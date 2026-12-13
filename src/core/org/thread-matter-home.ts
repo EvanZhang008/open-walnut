@@ -3,7 +3,7 @@
  * decision of 2026-12-11, from his words "thread is never just conversation based, it is issue
  * based"). With the switch on, a chat message of his that names no thread is filed on the open
  * thread of the matter he is on, as one more request there (threads_requests numbers it #n), and a
- * new thread is the exception the session marks with one line:
+ * new thread is the exception the session marks with one line. Two rules place it:
  *
  * 1. `quote`: it quotes the node's words (his `>` block, or a span between matched quote marks, at least
  *    QUOTE_MIN_WIDTH wide) found on exactly one open thread (its summary, its earlier note, the
@@ -15,14 +15,16 @@
  * 2. `recent`: sent right after his previous message (threads-model.ts recentConversation, three
  *    minutes), a question too. A question never goes to a thread waiting on his decision that way
  *    (M3); his plain answer there keeps the old path, with no home.
- * 3. `answered`: the node answered a message of his on exactly one thread he sees (justAnswered),
- *    within JUST_ANSWERED_MS, and nothing of his came since: he is answering what he just read.
- *    Never a thread waiting on his decision.
+ *
+ * A third rule, "right after the node's answer on one thread", was built and taken out (the lead's
+ * decision of 2026-12-13): on his data copy no window of it (5 minutes to 2 hours) placed his messages
+ * as well as the three-minute rule does.
  *
  * Each is filed with the join mark (ThreadMessage.joined 'recent'), so the session's line with a
  * title and apart= takes it out to a card of its own (reply-card-apart.ts), and the status question
- * asks as for any join; only the `recent` home goes to the quick model's subject judge (judgedJoin); `home` says which rule placed it, and goes wherever the join mark goes
- * (threads-model.ts withoutJoin). A question filed so is always his new request there, the node's
+ * asks as for any join; only the `recent` home goes to the quick model's subject judge (judgedJoin).
+ * `home` says which rule placed it, and goes wherever the join mark goes (threads-model.ts withoutJoin);
+ * an unknown `home` a message holds is dropped when it is read (normalizeMessage). A question filed so is always his new request there, the node's
  * turn (M3). Its title rule (P4): a new thread is never named by the words he quoted (withoutQuoted,
  * quotedTitle).
  *
@@ -30,26 +32,21 @@
  */
 import { widthUnits } from '../../lib/thread-latest.js';
 import { QUOTE_MIN_WIDTH, quoteTokens, type QuoteToken } from './thread-quote-tokens.js';
-import { hisOwnMessage } from './thread-answer-facts.js';
-import { requestsOf } from './thread-requests.js';
 import { waitsOnHisDecision } from './thread-one-matter.js';
 import { descriptionOf, earlierNoteOf } from './thread-reply-view.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 
 /** Which rule placed his message on the matter's thread (ThreadMessage.home). */
-export type MatterHome = 'quote' | 'recent' | 'answered';
-export const MATTER_HOMES: readonly MatterHome[] = ['quote', 'recent', 'answered'];
+export type MatterHome = 'quote' | 'recent';
+export const MATTER_HOMES: readonly MatterHome[] = ['quote', 'recent'];
 
 /**
  * A join the quick model's subject judge reads (thread-join-check.ts checkJoinedMessage): one the
  * three-minute rule placed, or one with no home (the switch off). The judge reads his earlier
- * messages there, never the node's words he quoted or just got, so a `quote` or `answered` home is
- * never handed to it (review step 2a r2, R1); the session's line with apart= is its way out. Pure.
+ * messages there, never the node's words he quoted, so a `quote` home is never handed to it
+ * (review step 2a r2, R1); the session's line with apart= is its way out. Pure.
  */
 export const judgedJoin = (home: MatterHome | undefined): boolean => !home || home === 'recent';
-
-/** Within this of the node's newest words on one thread, his next chat message answers them. */
-export const JUST_ANSWERED_MS = 2 * 3_600_000;
 
 /** A thread his message may be filed on: open, not moved away, not merged into another. */
 const takesHis = (t: OrgThread): boolean => !t.closed && !t.movedTo && !t.mergedInto;
@@ -163,46 +160,6 @@ export function quotedHome(file: Pick<ThreadsFile, 'threads'>, text: string): Or
   return fits.length === 1 && !waitsOnHisDecision(fits[0]!) ? fits[0] : undefined;
 }
 
-/** A thread he sees in his list: open, not moved or merged away, not snoozed, not folded out of his sight under another. */
-function inHisList(t: OrgThread, now: number): boolean {
-  return takesHis(t) && !t.foldedUnder && !(t.snoozed && Date.parse(t.snoozed.until) > now);
-}
-
-/** A reply that answers: the result or news, never holding words, a decision or the node's own first post. */
-const ANSWERS: ReadonlySet<string> = new Set(['answer', 'update']);
-
-/**
- * When the node answered a request of his on `t` (thread-requests.ts requestsOf: the replies under
- * his request, numbered or read from the thread as it was before numbers). A reply another session
- * wrote than the one his request went to is not its answer (a hand-off, another session's summary).
- */
-function answerTimes(t: OrgThread): number[] {
-  const mine = new Map(t.messages.filter((m) => hisOwnMessage(m)).map((m) => [m.id, m] as const));
-  return requestsOf(t).flatMap((r) => {
-    const head = r.from === 'person' ? r.messageIds.map((id) => mine.get(id)).find(Boolean) : undefined;
-    if (!head) return [];
-    return r.replies.filter((x) => ANSWERS.has(x.kind) && x.from !== 'opener' && x.from !== 'ask' && !(head.sid && x.sid && x.sid !== head.sid));
-  }).map((x) => Date.parse(x.at)).filter(Number.isFinite);
-}
-
-/**
- * 3: the one thread in his list (inHisList) where the node answered a message of his since his
- * newest message, within JUST_ANSWERED_MS, not waiting on his decision (review step 2a r1, M4: a
- * summary written in a cron or hand-off turn, or a thread out of his sight, takes nothing). Pure.
- */
-export function justAnswered(file: Pick<ThreadsFile, 'threads'>, at: string, within = JUST_ANSWERED_MS): OrgThread | undefined {
-  const now = Date.parse(at);
-  if (!Number.isFinite(now)) return undefined;
-  let his = -Infinity;
-  for (const t of file.threads) for (const m of t.messages) {
-    const ms = Date.parse(m.at);
-    if (hisOwnMessage(m) && Number.isFinite(ms) && ms > his) his = ms;
-  }
-  const written = file.threads.filter((t) => inHisList(t, now) && answerTimes(t).some((w) => w > his && w <= now + 60_000 && now - w <= within));
-  const t = written.length === 1 ? written[0]! : undefined;
-  return t && !waitsOnHisDecision(t) ? t : undefined;
-}
-
 /**
  * His text with what he quoted taken off (P4): his `>` lines, and a span in quote marks at its
  * start. The same string when it quotes nothing that way. Pure.
@@ -228,5 +185,4 @@ export function quotedTitle(file: Pick<ThreadsFile, 'threads'>, text: string): s
 export const HOME_WHY: Record<MatterHome, string> = {
   quote: 'it quotes your words there',
   recent: 'it came right after his last message there',
-  answered: 'it came right after your answer there',
 };

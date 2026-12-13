@@ -335,8 +335,8 @@ describe('the class: every rule that files his message into a thread he did not 
     const kinds = decl![1].split('|').map((k) => k.trim().replace(/'/g, ''))
     expect(kinds.filter((k) => !CLASSIFIED[k]), 'a new kind: classify it here, and mark its messages if it can join another subject').toEqual([])
     const pick = /const target = ([^;]+);/.exec(src.slice(src.indexOf('export function fileMessage(')))
-    // homed (threads_matter_home, thread-matter-home.ts): his quote or the answer he just got; reported and marked as recent.
-    expect(pick![1].split('??').map((x) => x.trim()), 'fileMessage picks its thread by these rules only').toEqual(['named', 'recent', 'reaction', 'homed'])
+    // quoted (threads_matter_home, thread-matter-home.ts): his quote of the node's words; reported and marked as recent.
+    expect(pick![1].split('??').map((x) => x.trim()), 'fileMessage picks its thread by these rules only').toEqual(['named', 'recent', 'reaction', 'quoted'])
   })
 
   it('each kind files as classified: only a recent join carries the mark', () => {

@@ -232,8 +232,7 @@ describe('work handed on with no thread named still puts the task on his card (t
     expect(callersOf('quoteSettleDecision').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/org/thread-hand-quote.ts'])
     expect(callersOf('quotedMatches').sort()).toEqual(['src/core/org/thread-hand-quote.ts', 'src/core/org/thread-handoff.ts'])
     // "His own words" is one reading: the quote rule and the decisions' "when he last wrote" ask the same predicate.
-    // thread-matter-home.ts: his newest message on the node, so the answer he just got came after it (threads_matter_home).
-    expect(callersOf('hisOwnMessage').sort()).toEqual(['src/core/org/thread-answer-facts.ts', 'src/core/org/thread-hand-quote.ts', 'src/core/org/thread-matter-home.ts', 'src/core/org/thread-report-ask.ts'])
+    expect(callersOf('hisOwnMessage').sort()).toEqual(['src/core/org/thread-answer-facts.ts', 'src/core/org/thread-hand-quote.ts', 'src/core/org/thread-report-ask.ts'])
   })
 
   /**

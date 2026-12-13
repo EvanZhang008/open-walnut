@@ -2,11 +2,14 @@
  * His chat message goes to the matter he is on (experiment threads_matter_home,
  * src/core/org/thread-matter-home.ts), on a real server and the real card-line path
  * (tests/helpers/reply-card-flow.ts): he types, the CLI takes the line, the Stop hook asks, the turn
- * ends and the reply's card line is written; numbered requests (threads_requests) give #n.
+ * ends and the reply's card line is written; numbered requests (threads_requests) give #n. The
+ * three-minute rule is on here (the flow turns it off by default), and the subject judge keeps
+ * every join (SAME), so a join leaves only by the session's line.
  *
- *   1. the node answers him on T1; his next question goes to T1 as request #2, no new thread;
+ *   1. the node answers him on T1; his next question, right after his last message, goes to T1 as
+ *      request #2 (home recent), no new thread;
  *   2. a quote of T1's reply with a question goes to T1 as #3, and no title comes from the quote;
- *   3. another matter, filed on T1 as the answer he just got, opens its own thread with the
+ *   3. another matter, filed on T1 by the three-minute rule, opens its own thread with the
  *      session's one line (title= and apart=, threads_apart_own_card, on as matterHomeNow reads
  *      it), keeping its #n and its marks but the join mark and its home;
  *   4. threads_apart_own_card off (no way back out): no home is used, his question opens its own thread;
@@ -24,6 +27,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { matterHomeNow } from '../../src/core/org/thread-matter-home-switch.js'
+import { setJoinJudgeOverride } from '../../src/core/org/thread-join-check.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { cliTakes, filedUnder, flow, hintOf, questionAfter, setTag, say, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
@@ -46,7 +50,7 @@ async function answers(rows: Awaited<ReturnType<typeof asks>>['rows'], reply: st
   const ended = await turnEnds(rows, reply)
   const summary = /summary="([^"]*)"/.exec(reply)?.[1]
   await vi.waitFor(async () => expect((await threads()).some((t) => t.reply === summary && t.replyAt)).toBe(true), { timeout: 15_000, interval: 200 })
-  // The reply under his request (threads_requests): what the just-answered rule reads (review r1, M4).
+  // The reply under his request (threads_requests), so his next request is numbered after it.
   await vi.waitFor(async () => expect((await threads()).some((t) => t.messages.some((m) => rows.some((r) => r.message.includes(m.text)) && m.replies?.some((x) => x.text === summary)))).toBe(true), { timeout: 15_000, interval: 200 })
   await questionAfter(ended)
 }
@@ -56,15 +60,19 @@ let t1 = ''
 beforeAll(async () => {
   _resetOrgEnabledForTesting(true)
   await startFlow({ sid: SID, title: 'Vegetable bed helper', project: 'Allotment' })
+  // The three-minute rule, which startFlow turns off; the judge keeps each join it reads.
+  process.env.WALNUT_THREAD_JOIN_SECS = '180'
+  setJoinJudgeOverride(async () => 'SAME')
   await switches(true)
 }, 60_000)
 afterAll(async () => {
+  setJoinJudgeOverride(null)
   _resetOrgEnabledForTesting()
   await stopFlow()
 })
 
 describe('his chat message goes to the matter he is on', () => {
-  it('1. after the node answered on T1, his question goes to T1 as #2, no new thread', async () => {
+  it('1. after the node answered on T1, his question right after his last message goes to T1 as #2, no new thread', async () => {
     const first = await asks('How deep should I dig the new carrot bed?')
     t1 = first.id
     await answers(first.rows, line(t1, REPLY_1, ' title="Carrot bed digging"'))
@@ -72,10 +80,10 @@ describe('his chat message goes to the matter he is on', () => {
 
     const second = await asks('Should I add sand to the carrot bed as well?')
     expect(second.id).toBe(t1)
-    expect(hintOf(second.rows[0])).toContain('it came right after your answer there')
+    expect(hintOf(second.rows[0])).toContain('it came right after his last message there')
     expect((await threads()).length).toBe(before)
     const m = (await thread(t1)).messages.at(-1)!
-    expect(m).toMatchObject({ joined: 'recent', home: 'answered', req: 2 })
+    expect(m).toMatchObject({ joined: 'recent', home: 'recent', req: 2 })
     await answers(second.rows, line(t1, REPLY_2))
   }, 90_000)
 
@@ -97,7 +105,7 @@ describe('his chat message goes to the matter he is on', () => {
     expect(other.id).toBe(t1)
     const before = (await thread(t1)).messages.at(-1)!
     const msg = before.id
-    expect(before).toMatchObject({ joined: 'recent', home: 'answered', req: 4 })
+    expect(before).toMatchObject({ joined: 'recent', home: 'recent', req: 4 })
     await answers(other.rows, line(t1, 'Ordered two packets of an early variety.', ' title="Tomato seed order" apart="ordering seed is another matter than the carrot bed"'))
     await vi.waitFor(async () => {
       const own = (await threads()).find((t) => !t.closed && t.messages.some((m) => m.id === msg))
@@ -121,7 +129,7 @@ describe('his chat message goes to the matter he is on', () => {
     const t = await thread(q.id)
     expect(t.messages).toHaveLength(1)
     expect(t.messages[0]!.home).toBeUndefined()
-    expect(hintOf(q.rows[0])).not.toContain('it came right after your answer there')
+    expect(hintOf(q.rows[0])).not.toContain('it came right after his last message there')
     expect((await threads()).length).toBe(before + 1)
     await answers(q.rows, line(q.id, 'Yes, in a cold frame first.', ' title="Sowing tomato seed"'))
   }, 90_000)

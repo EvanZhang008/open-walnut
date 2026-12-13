@@ -94,7 +94,7 @@ import { normalizeAskRead, type AskReadMark } from './ask-read-mark.js';
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, isKnown, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
-import { justAnswered, MATTER_HOMES, quotedHome, quotedTitle, hasQuote, withoutQuoted, type MatterHome } from './thread-matter-home.js';
+import { MATTER_HOMES, quotedHome, quotedTitle, hasQuote, withoutQuoted, type MatterHome } from './thread-matter-home.js';
 import { matterHomeNow } from './thread-matter-home-switch.js';
 import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged, type ThreadOpened } from './thread-merged-record.js';
@@ -189,7 +189,7 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
   joined?: 'recent';
   /**
    * threads_matter_home: which rule filed it on the matter's thread (thread-matter-home.ts): his quote
-   * of the node's words there, his previous message, or the node's answer he just got. Always beside
+   * of the node's words there, or his previous message. Always beside
    * `joined` 'recent': whatever takes the join mark off takes it too (withoutJoin). Optional: an older
    * release keeps it unread.
    */
@@ -1507,16 +1507,13 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const newest = plain || actsOnNewest ? answeredNewest : undefined;
   const reaction = newest && (!lastTalk || (actsOnNewest && newest === lastTalk)) ? newest : undefined;
   const recent = reaction ? undefined : lastTalk;
-  // threads_matter_home: else right after the node's answer on one thread (thread-matter-home.ts justAnswered).
-  const answered = homeOn && !quoting && !recent && !reaction ? justAnswered(file, input.at) : undefined;
-  const homed = quoted ?? answered;
-  const home: MatterHome | undefined = quoted ? 'quote' : recent && homeOn && !waitsOnHisDecision(recent) ? 'recent' : answered ? 'answered' : undefined;
-  // His new request on the matter's thread, the node's turn: by his quote or right after its answer,
-  // and a question by any rule, so the same question reads the same at 60 s and at 300 s (M3).
+  const home: MatterHome | undefined = quoted ? 'quote' : recent && homeOn && !waitsOnHisDecision(recent) ? 'recent' : undefined;
+  // His new request on the matter's thread, the node's turn: by his quote, and a question by either
+  // rule, so the same question reads the same at 60 s and at 300 s (M3).
   const request = !!home && (home !== 'recent' || asks);
   // The join mark, with the rule that placed it (threads_matter_home); off, the mark alone as before.
   const joinMark = { joined: 'recent' as const, ...(home ? { home } : {}) };
-  const target = named ?? recent ?? reaction ?? homed;
+  const target = named ?? recent ?? reaction ?? quoted;
   if (inBox || readsNothingNow(text, target && (isOpen(target) || reopened) ? target : undefined)) message.readsNothing = true;
   // Typed in one box of the named card: about that box alone, read as its Acknowledge reads it, only
   // on a live filing. Every refusal (BOX_REFUSALS, tests/core/org/thread-box-lost-guard.test.ts) keeps the marks above.
@@ -1539,10 +1536,10 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     if (late(target)) {
       // threads_settle_seen_own: his thanks typed on the answered card is his act here too (review r31 r2, m5: found by the act guard's behaviour test).
       const acts = (target === named || target === reaction) && actOnAnswered(target, message, inBox || reopened);
-      const filed: ThreadMessage = (recent || homed) && !named ? { ...message, ...joinMark } : acts ? { ...message, act: true } : message;
+      const filed: ThreadMessage = (recent || quoted) && !named ? { ...message, ...joinMark } : acts ? { ...message, act: true } : message;
       const next = withLateMessage(readsNothingOnItsThread(filed) ? target : recordReaction(target, input.at), filed);
       if (named) delete next.forNow;
-      const joined = target === reaction ? 'reaction' as const : (recent || homed) && !named ? 'recent' as const : undefined;
+      const joined = target === reaction ? 'reaction' as const : (recent || quoted) && !named ? 'recent' as const : undefined;
       return { file: replace(file, next, next.updatedAt), thread: next, message: filed, created: false, duplicate: false, ...(joined ? { joined } : {}), ...(joined === 'recent' && home ? { home } : {}) };
     }
     // A bare reaction moves nothing: it is his "ok" to what the node said, never an answer to a
@@ -1581,12 +1578,12 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       const next: OrgThread = { ...target, messages: [...target.messages, filed], updatedAt: input.at, by: 'human' };
       return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, joined: 'recent', ...(home ? { home } : {}) };
     }
-    // threads_matter_home: his quote of the node's words there, his words right after its answer
-    // there, or his question right after his last message there, are a new request on that matter
-    // (thread-matter-home.ts; never a card waiting on his decision): the node's turn again, as for
-    // any word of his on a card. Marked joined, so the session's line with a title and apart= takes
-    // it out when it is another matter (reply-card-apart.ts). His quote of it, or his words on the answer he just got, read what he answered as any word of his
-    // on a card does (recordReaction; review step 2a r2, R3); a question the three-minute rule placed
+    // threads_matter_home: his quote of the node's words there, or his question right after his last
+    // message there, is a new request on that matter (thread-matter-home.ts; never a card waiting on
+    // his decision): the node's turn again, as for any word of his on a card. Marked joined, so the
+    // session's line with a title and apart= takes it out when it is another matter (reply-card-apart.ts).
+    // His quote reads what he answered as any word of his on a card does (recordReaction; review
+    // step 2a r2, R3); a question the three-minute rule placed
     // reads nothing until the subject judge has checked it, as any join by timing.
     if (request && !named) {
       const filed: ThreadMessage = { ...message, ...joinMark };

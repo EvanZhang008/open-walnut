@@ -211,7 +211,7 @@ export async function judgeJoin(t: Pick<OrgThread, 'title' | 'messages'>, messag
   }
 }
 
-/** The message still joined there by timing, its first message aside; never one his quote or the answer he just got placed (judgedJoin). Pure. */
+/** The message still joined there by timing, its first message aside; never one his quote placed (judgedJoin). Pure. */
 function stillJoined(t: OrgThread | undefined, messageId: string): ThreadMessage | undefined {
   if (!t || t.closed || t.movedTo) return undefined;
   const i = t.messages.findIndex((m) => m.id === messageId);

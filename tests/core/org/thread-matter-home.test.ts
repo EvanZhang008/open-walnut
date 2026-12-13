@@ -2,8 +2,9 @@
  * His chat message goes to the matter he is on (experiment threads_matter_home,
  * src/core/org/thread-matter-home.ts; the lead's decision of 2026-12-11). The filing (threads-model.ts
  * fileMessage): his quote of the node's words on one open thread, his previous message (a question
- * too), the node's answer he just got; no own_question refusal (P2); no title from quoted words (P4);
- * the note on his message (thread-capture.ts threadHintText). Off: today's filing.
+ * too); never the node's answer he just got (that rule was taken out, 2026-12-13); no own_question
+ * refusal (P2); no title from quoted words (P4); the note on his message (thread-capture.ts
+ * threadHintText). Off: today's filing.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -20,7 +21,7 @@ import { setApartOwnCard } from '../../../src/core/org/reply-card-apart-switch.j
 import { clearJoin } from '../../../src/core/sessions/status-thread-split.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { hasQuote, judgedJoin, justAnswered, quotedHome, quotedSpans, withoutQuoted } from '../../../src/core/org/thread-matter-home.js'
+import { hasQuote, judgedJoin, quotedHome, quotedSpans, withoutQuoted } from '../../../src/core/org/thread-matter-home.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
 
 const TASK = 'garden-matter-home'
@@ -144,33 +145,22 @@ describe('a quote is a > block or a span between matched quote marks (review r2,
 })
 
 describe('only the three-minute rule\'s home goes to the subject judge (review r2, R1)', () => {
-  it('judgedJoin: a quote or an answered home never, the recent home and a plain join yes', () => {
+  it('judgedJoin: a quote home never, the recent home and a plain join yes', () => {
     expect(judgedJoin('quote')).toBe(false)
-    expect(judgedJoin('answered')).toBe(false)
     expect(judgedJoin('recent')).toBe(true)
     expect(judgedJoin(undefined)).toBe(true)
   })
 })
 
 describe('his words on a home read what he answered (review r2, R3)', () => {
-  it('an answered home marks the answer under his message read and known, as on its card', () => {
-    const one = chat(emptyThreads(TASK), 'when should I sow the carrots?', 0)
-    const f = answer(one.file, one.thread.id, 'Mid April, once the soil is above 7 C.', 60)
-    on()
-    const r = chat(f, 'and what depth do they need in sandy soil?', 1800)
-    expect(r.home).toBe('answered')
-    const first = r.thread.messages.find((m) => m.id === one.message.id)!
-    expect(first.readAt).toBe(at(1800))
-    expect(r.thread.known?.through).toBe(one.message.id)
-  })
-
-  it('a quote home too; a question the three-minute rule placed reads nothing before the judge', () => {
+  it('a quote home marks the answer under his message read and known; a question the three-minute rule placed reads nothing before the judge', () => {
     const one = chat(emptyThreads(TASK), 'when should I sow the carrots?', 0)
     const f = answer(one.file, one.thread.id, 'Mid April, once the soil is above 7 C.', 60)
     on()
     const q = chat(f, '> Mid April, once the soil is above 7 C\nhow do I measure that?', 1800)
     expect(q.home).toBe('quote')
     expect(q.thread.messages.find((m) => m.id === one.message.id)!.readAt).toBe(at(1800))
+    expect(q.thread.known?.through).toBe(one.message.id)
     const r = chat(f, 'and what depth do they need?', 90)
     expect(r.home).toBe('recent')
     expect(r.thread.messages.find((m) => m.id === one.message.id)!.readAt).toBeUndefined()
@@ -201,73 +191,16 @@ describe('recent: right after his previous message, a question too', () => {
   })
 })
 
-describe('answered: right after the node answered him on one thread', () => {
-  it('one thread written since his last message, within two hours: it goes there, the node\'s turn again', () => {
+describe('no home for the node\'s answer he just got (the rule taken out, 2026-12-13)', () => {
+  it('his message past the three minutes, right after the node answered him on one thread: its own thread, the answered card kept', () => {
     const g = garden()
     const f = answer(g.f, g.t3, OIL, 1300)
     on()
-    expect(justAnswered(f, at(1900))?.id).toBe(g.t3)
     const r = chat(f, 'what kind of oil?', 1900)
-    expect(r.thread.id).toBe(g.t3)
-    expect(r.home).toBe('answered')
-    expect(r.thread.state).toBe('working')
-    // Past two hours: no longer the answer he just got.
-    expect(justAnswered(f, at(1300 + 2 * 3600 + 1))).toBeUndefined()
-  })
-
-  it('two threads written since his last message: no home', () => {
-    const g = garden()
-    let f = answer(g.f, g.t3, OIL, 1300)
-    f = answer(f, g.t1, 'Beer traps work as well.', 1310)
-    on()
-    expect(justAnswered(f, at(1900))).toBeUndefined()
-    expect(chat(f, 'what kind of oil?', 1900).created).toBe(true)
-  })
-
-  it('a message of his since the answer: no home (the only answer within two hours, so only that rule refuses it)', () => {
-    const one = chat(emptyThreads(TASK), Q1, 0)
-    let f = answer(one.file, one.thread.id, R1, 60)
-    // His other subject, past the three minutes: a thread of its own, after the answer.
-    f = chat(f, M2, 400).file
-    on()
-    expect(justAnswered(f, at(900))).toBeUndefined()
-    expect(chat(f, 'what kind of copper tape?', 900).created).toBe(true)
-    // Without his message since, the same answer is the home: that rule alone refused it above (review r1, m1).
-    expect(justAnswered(answer(one.file, one.thread.id, R1, 60), at(900))?.id).toBe(one.thread.id)
-  })
-
-  // What this proves: a summary written with no answer under his message counts for nothing in the pure model. In
-  // production the write layer files every summary under his newest request, whatever turn wrote it, so a cron or
-  // hand-off turn's summary still counts there (no turn mark on a reply; stage3 step2a-left, a condition for the switch).
-  it('a summary alone, with no answer under his message, is no answer to him in the pure model (M4)', () => {
-    const g = garden()
-    const f = updateThread(g.f, g.t3, { reply: OIL }, NODE, at(1300)).file
-    on()
-    expect(justAnswered(f, at(1900))).toBeUndefined()
-    expect(chat(f, 'what kind of oil?', 1900).created).toBe(true)
-  })
-
-  it('a thread out of his list takes nothing and counts for nothing (M4: snoozed, folded under another, closed)', () => {
-    const g = garden()
-    let f = answer(g.f, g.t3, OIL, 1300)
-    f = answer(f, g.t1, 'Beer traps work as well.', 1310)
-    const hide = (x: ThreadsFile, how: Partial<OrgThread>): ThreadsFile => ({ ...x, threads: x.threads.map((t) => (t.id === g.t1 ? { ...t, ...how } : t)) })
-    on()
-    expect(justAnswered(f, at(1900))).toBeUndefined()
-    expect(justAnswered(hide(f, { snoozed: { until: at(99_999), at: at(1320), by: 'human' } } as Partial<OrgThread>), at(1900))?.id).toBe(g.t3)
-    expect(justAnswered(hide(f, { foldedUnder: { into: g.t2, at: at(1320) } } as Partial<OrgThread>), at(1900))?.id).toBe(g.t3)
-    expect(justAnswered(hide(f, { closed: { at: at(1320), by: 'human', how: 'done' } } as Partial<OrgThread>), at(1900))?.id).toBe(g.t3)
-    // Snoozed alone with the answer: no home there.
-    const only = answer(g.f, g.t3, OIL, 1300)
-    expect(justAnswered({ ...only, threads: only.threads.map((t) => (t.id === g.t3 ? { ...t, snoozed: { until: at(99_999), at: at(1320), by: 'human' } } : t)) } as ThreadsFile, at(1900))).toBeUndefined()
-  })
-
-  it('a card waiting on his decision: no home', () => {
-    const g = garden()
-    const answered = answer(g.f, g.t3, OIL, 1300)
-    const f: ThreadsFile = { ...answered, threads: answered.threads.map((t) => (t.id === g.t3 ? { ...t, state: 'needs' as const } : t)) }
-    on()
-    expect(justAnswered(f, at(1900))).toBeUndefined()
+    expect(r.created).toBe(true)
+    expect(r.home).toBeUndefined()
+    expect(byId(r.file, g.t3).messages).toHaveLength(1)
+    expect(byId(r.file, g.t3).state).toBe(byId(f, g.t3).state)
   })
 })
 
@@ -278,7 +211,6 @@ describe('once he quotes, the quote alone decides (review r1, M1)', () => {
     let f = answer(g.f, g.t3, OIL, 1300)
     f = { ...f, threads: f.threads.map((t) => (t.id === g.t1 ? { ...t, state: 'needs' as const } : t)) }
     on()
-    expect(justAnswered(f, at(1900))?.id).toBe(g.t3)
     const r = chat(f, QUOTE, 1900)
     expect(r.created).toBe(true)
     expect(r.home).toBeUndefined()
@@ -350,14 +282,13 @@ describe('a decision waiting on him, and a question\'s state (review r1, M3)', (
     expect(onRun).toContain('"state":"working"')
   })
 
-  it('the same question reads the same at 60 s (recent) and at 300 s (answered): his new request, the node\'s turn', () => {
+  it('his question right after his last message, on a card just answered: his new request, the node\'s turn', () => {
     const g = garden()
     const f = answer(g.f, g.t3, OIL, 1230)
     on()
     const soon = chat(f, 'which oil is best for it?', 1260)
-    const later = chat(f, 'which oil is best for it?', 1500)
-    expect([soon.home, later.home]).toEqual(['recent', 'answered'])
-    expect([soon.thread.state, later.thread.state]).toEqual(['working', 'working'])
+    expect(soon.home).toBe('recent')
+    expect(soon.thread.state).toBe('working')
     // A statement right after his last message stays as the three-minute rule had it: the card keeps its state.
     expect(chat(f, 'the reel is green, by the way', 1260).thread.state).toBe('answered')
   })
@@ -366,11 +297,10 @@ describe('a decision waiting on him, and a question\'s state (review r1, M3)', (
 describe('the home goes wherever the join mark goes (review r1, m3)', () => {
   it('a split, and the status answer that clears the join, take both off', () => {
     const g = garden()
-    const f = answer(g.f, g.t3, OIL, 1300)
     on()
-    const r = chat(f, 'what kind of oil?', 1900)
-    expect(r.message).toMatchObject({ joined: 'recent', home: 'answered' })
-    const split = splitThreadMessage(r.file, g.t3, r.message.id, NODE, at(1950))
+    const r = chat(g.f, 'is the hose reel worth oiling?', 1260)
+    expect(r.message).toMatchObject({ joined: 'recent', home: 'recent' })
+    const split = splitThreadMessage(r.file, g.t3, r.message.id, NODE, at(1300))
     const moved = split.thread.messages.find((m) => m.id === r.message.id)!
     expect(moved.joined).toBeUndefined()
     expect(moved.home).toBeUndefined()
@@ -407,12 +337,14 @@ describe('switch off: today\'s filing', () => {
     expect(run()).toBe(off)
   })
 
-  it('an unknown home value is dropped on read, the join mark kept', () => {
+  it('an unknown home value is dropped on read without throwing, the join mark kept (the taken-out answered home too)', () => {
     const { f, t1 } = garden()
-    const raw = { ...f, threads: f.threads.map((t) => (t.id === t1 ? { ...t, messages: [...t.messages, { id: 'tm-aaaaaaaaaaaa', at: at(1800), text: 'x', via: 'chat', joined: 'recent', home: 'elsewhere' }] } : t)) }
-    const m = normalizeThreads(raw, TASK).threads.find((t) => t.id === t1)!.messages[1]!
-    expect(m.joined).toBe('recent')
-    expect(m.home).toBeUndefined()
+    for (const home of ['elsewhere', 'answered', 42, null, { rule: 'quote' }]) {
+      const raw = { ...f, threads: f.threads.map((t) => (t.id === t1 ? { ...t, messages: [...t.messages, { id: 'tm-aaaaaaaaaaaa', at: at(1800), text: 'x', via: 'chat', joined: 'recent', home }] } : t)) }
+      const m = normalizeThreads(raw, TASK).threads.find((t) => t.id === t1)!.messages[1]!
+      expect(m.joined, String(home)).toBe('recent')
+      expect(m.home, String(home)).toBeUndefined()
+    }
   })
 })
 
@@ -463,6 +395,5 @@ describe('the note on his message (threadHintText)', () => {
     const text = threadHintText({ ...base, home: 'quote', card: true, said: { req: 2 } } as ThreadHintState)
     expect(text).toContain('as #2: it quotes your words there.')
     expect(text).toContain('or end with its line with title= and apart="<why>"')
-    expect(threadHintText({ ...base, home: 'answered' })).toContain('it came right after your answer there.')
   })
 })

@@ -119,14 +119,14 @@ describe('the verdict', () => {
 })
 
 // threads_matter_home (thread-matter-home.ts judgedJoin): the judge reads his earlier messages, never the node's
-// words he quoted or just got, so only the three-minute rule's home is handed to it (review step 2a r2, R1).
-describe('a home placed by his quote or the answer he just got is never judged', () => {
-  const homed = (home: 'quote' | 'answered' | 'recent') => {
+// words he quoted, so only the three-minute rule's home is handed to it (review step 2a r2, R1).
+describe('a home placed by his quote is never judged', () => {
+  const homed = (home: 'quote' | 'recent') => {
     const p = pair()
     const f = { ...p.f, threads: p.f.threads.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === p.joined ? { ...m, home } : m)) })) } as ThreadsFile
     return { ...p, f }
   }
-  for (const home of ['quote', 'answered'] as const) {
+  for (const home of ['quote'] as const) {
     it(`${home}: no judge call, the message stays where it was filed`, async () => {
       const p = homed(home)
       await store.writeThreadsFor(NODE, () => ({ file: p.f, out: null }))
