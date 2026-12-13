@@ -74,6 +74,7 @@ export const SLOW_TEST_FILES = [
   'tests/integration/note-journal-twins.test.ts', // the daemon as a process, a follower and a session saving one note, 120 autosaves, a drain (WP11)
   'tests/core/offline-merge/notes-property.test.ts', // ~90s: 1,000 seeded runs, three drain orders each, every one in a fresh temp vault (WP11)
   'tests/core/loop-sqlite-budget.test.ts', // ~2.5 min (load 80; ~4 min at load 130): builds a home of a real user's size (8,344 sessions, 8,930 tasks, a 22,000-doc index) and holds every store's loop SQLite to the budget
+  'tests/core/host-replica-loop-sqlite-budget.test.ts', // ~15s (load 55): builds a host replica's store of a busy dev host's size (8,300 sessions, 45 MB of payload) and holds its loop SQLite to the budget
   'tests/core/leader/permit/model-check.test.ts', // ~6 min: about 1,300 seeded 15-minute schedules of the write permission (op sends, two processes a machine), safe and with each safety part removed
   'tests/core/leader/permit/instance.test.ts', // ~11s: the instance lock between real processes (a crash, SIGSTOP past the stale time)
   'tests/core/leader/permit/net-slow-witness.test.ts', // ~3s: 10-minute simulated leaders with one slow witness, through the real network transport

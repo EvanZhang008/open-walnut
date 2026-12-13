@@ -125,6 +125,69 @@ export async function fillSessions(): Promise<string[]> {
   return ids
 }
 
+/**
+ * A host replica's sessions.sqlite as a busy dev host holds it (clouddev, 2026-12-13): the leader's
+ * copy of every session plus the host's own. Its own host has HOST_OWN_ROWS rows holding
+ * HOST_OWN_PAYLOAD_BYTES of payload, HOST_JUDGED_ROWS of them judged by the host; the rest of the
+ * rows (other hosts and none) hold HOST_OTHER_PAYLOAD_BYTES.
+ */
+export const HOST_SESSION_ROWS = 8_300
+export const HOST_OWN_ROWS = 4_981
+export const HOST_JUDGED_ROWS = 872
+export const HOST_OWN_PAYLOAD_BYTES = 37_612_467
+export const HOST_OTHER_PAYLOAD_BYTES = 7_412_153
+/** The host's key in that store. */
+export const REPLICA_HOST = 'devbox-a'
+
+/** One row of the host replica's store, `payloadChars` of text in its payload. */
+function hostRow(i: number, r: () => number, now: number, opts: { host?: string; judged: boolean; payloadChars: number }): Record<string, unknown> {
+  const ageDays = i % 28 === 0 ? r() * 7 : 7 + r() * 143
+  const last = new Date(now - ageDays * 86_400_000).toISOString()
+  const ps = i % 97 === 0 ? 'running' : i % 41 === 0 ? 'idle' : i % 13 === 0 ? 'error' : 'stopped'
+  return {
+    claudeSessionId: `hsess-${i.toString(16).padStart(8, '0')}-4abc-8def-${(i * 7919).toString(16).padStart(12, '0')}`,
+    taskId: `task-${Math.floor(i / 4)}`, project: ['Walnut', 'Infra', 'Home', 'Research'][i % 4], process_status: ps, mode: 'bypass',
+    provider: 'claude-code', type: 'exec', activity: text(r, 60), last_status_change: last, startedAt: last, lastActiveAt: last,
+    messageCount: Math.floor(r() * 400), cwd: `/home/user/work/tasks/${Math.floor(i / 4)}`, host: opts.host, title: text(r, 50),
+    model: 'opus', archived: i % 3 === 0,
+    ...(opts.judged ? { judge: 'host' } : {}),
+    status_history: Array.from({ length: 6 }, (_, k) => ({ at: new Date(now - ageDays * 86_400_000 + k * 60_000).toISOString(), from: 'idle', to: 'running', reason: 'turn_started', by: 'daemon' })),
+    overview: text(r, opts.payloadChars),
+  }
+}
+
+/**
+ * Fill a host replica's sessions store (the server role a host replica, its host key REPLICA_HOST)
+ * through the copy's own write (session-db.ts applySessionCopy). Returns the ids of the judged rows.
+ */
+export async function fillHostReplicaSessions(): Promise<{ judged: string[]; ids: string[] }> {
+  const sdb = await import('../../src/core/session-db.js')
+  const r = rng(61)
+  const now = Date.now()
+  const other = HOST_SESSION_ROWS - HOST_OWN_ROWS
+  // About 1 KB of each payload is the fields besides the text.
+  const ownChars = Math.round(HOST_OWN_PAYLOAD_BYTES / HOST_OWN_ROWS) - 1_000
+  const otherChars = Math.round(HOST_OTHER_PAYLOAD_BYTES / other) - 670
+  const rows: Record<string, unknown>[] = []
+  const judged: string[] = []
+  // The own host's rows spread evenly over the rows, HOST_OWN_ROWS of them; a judged one in each
+  // HOST_OWN_ROWS / HOST_JUDGED_ROWS of those.
+  let ownSoFar = 0
+  for (let i = 0; i < HOST_SESSION_ROWS; i++) {
+    const ownRow = Math.floor((i + 1) * HOST_OWN_ROWS / HOST_SESSION_ROWS) > Math.floor(i * HOST_OWN_ROWS / HOST_SESSION_ROWS)
+    const isJudged = ownRow && Math.floor((ownSoFar + 1) * HOST_JUDGED_ROWS / HOST_OWN_ROWS) > Math.floor(ownSoFar * HOST_JUDGED_ROWS / HOST_OWN_ROWS)
+    if (ownRow) ownSoFar++
+    const row = hostRow(i, r, now, {
+      host: ownRow ? REPLICA_HOST : (i % 3 === 0 ? 'devbox-b' : undefined), judged: isJudged,
+      payloadChars: Math.max(0, Math.round((ownRow ? ownChars : otherChars) * (0.5 + r()))),
+    })
+    if (isJudged) judged.push(row.claudeSessionId as string)
+    rows.push(row)
+  }
+  for (let b = 0; b < rows.length; b += 200) sdb.applySessionCopy({ rows: rows.slice(b, b + 200) as never })
+  return { judged, ids: rows.map((x) => x.claudeSessionId as string) }
+}
+
 /** tasks.sqlite: TASK_ROWS tasks with the text fields a long-used store holds (about 50 MB). */
 export async function fillTasks(): Promise<void> {
   const tm = await import('../../src/core/task-manager.js')

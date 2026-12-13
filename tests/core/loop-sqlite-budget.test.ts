@@ -44,10 +44,8 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-loop-sqlite-
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { _resetBlockingCallsForTesting, installBlockingCallTiming } from '../../src/core/blocking-calls.js'
-import {
-  LOOP_SQLITE_BUDGET_MS, LOOP_SQLITE_READ_BUDGET_BYTES, LOOP_SQLITE_STORAGE_BUDGET_BYTES, _setLoopSqliteBudgetForTesting,
-  _setLoopSqliteStorageClockForTesting, takeLoopSqliteOverBudget, type OverBudget,
-} from '../../src/core/sqlite-loop-budget.js'
+import { _setLoopSqliteBudgetForTesting, _setLoopSqliteStorageClockForTesting } from '../../src/core/sqlite-loop-budget.js'
+import { loopDriver, loopVerdict, type LoopBaseline } from '../helpers/loop-sqlite-verdict.js'
 import { setWalCheckpointsOffLoop } from '../../src/lib/sqlite.js'
 import { BUSY_HOST, evictFromOsCache, fillLedger, fillSearchIndex, fillSessions, fillTasks, fillThreads } from '../helpers/real-size-home.js'
 
@@ -55,7 +53,7 @@ import { BUSY_HOST, evictFromOsCache, fillLedger, fillSearchIndex, fillSessions,
  * Callers still over the budget in this scenario: how many of their calls may reach half of it, and
  * why they are slow (the family of the 2026-12-12 stall lines). DO NOT raise a number or add a caller.
  */
-const BASELINE: Record<string, [number, string]> = {
+const BASELINE: LoopBaseline = {
   // Sessions (session-db.ts, session-tracker.ts).
   'sessionCacheRows session-db.ts': [1, 'the store cache\'s full scan of every row, at a start and after another connection\'s commit'],
   'listOrphanCandidates session-tracker.ts': [1, 'the orphan scan by status, which matches nearly every row'],
@@ -80,29 +78,7 @@ const BASELINE: Record<string, [number, string]> = {
   'backfillAttachments': [1, 'four small columns read past each row\'s text'],
 }
 
-const seen = new Map<string, OverBudget & { family: string }>()
-
-/** Run `fn` with the over-budget tally empty, and keep what went over under `family`. */
-async function drive<T>(family: string, fn: () => Promise<T> | T): Promise<T> {
-  takeLoopSqliteOverBudget()
-  try {
-    return await fn()
-  } finally {
-    for (const o of takeLoopSqliteOverBudget()) {
-      // A store function that ends in a tail call (`return db.prepare(...).all()`) leaves no frame of
-      // its own (JavaScriptCore runs proper tail calls), so its caller is this file: the family names it.
-      const site = /loop-sqlite-budget\.test/.test(o.site) ? family : o.site
-      const had = seen.get(site)
-      seen.set(site, had
-        ? {
-          ...had, n: had.n + o.n, near: (had.near ?? 0) + (o.near ?? 0), noted: (had.noted ?? 0) + (o.noted ?? 0),
-          maxMs: Math.max(had.maxMs, o.maxMs), maxCpuMs: Math.max(had.maxCpuMs ?? 0, o.maxCpuMs ?? 0), maxReadKb: Math.max(had.maxReadKb ?? 0, o.maxReadKb ?? 0),
-          ...(had.maxStorageKb !== undefined || o.maxStorageKb !== undefined ? { maxStorageKb: Math.max(had.maxStorageKb ?? 0, o.maxStorageKb ?? 0) } : {}),
-        }
-        : { ...o, site, family })
-    }
-  }
-}
+const { drive, seen } = loopDriver(/loop-sqlite-budget\.test/)
 
 /** The search index file, beside the stores (the server's own lives at the home's top). */
 let searchFile = ''
@@ -285,39 +261,7 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
   }, 60_000)
 
   it('every caller over the budget is in BASELINE, at most that many times, and BASELINE holds no caller that is not', () => {
-    /** The call's cost as a share of the budget, on its heavier clock, and which clock that is. */
-    const level = (o: OverBudget) => {
-      const cpu = (o.maxCpuMs ?? 0) / LOOP_SQLITE_BUDGET_MS
-      const read = (o.maxReadKb ?? 0) * 1024 / LOOP_SQLITE_READ_BUDGET_BYTES
-      const storage = (o.maxStorageKb ?? 0) * 1024 / LOOP_SQLITE_STORAGE_BUDGET_BYTES
-      if (storage > cpu && storage > read) return { share: storage, clock: 'storage' }
-      return cpu >= read ? { share: cpu, clock: 'cpu' } : { share: read, clock: 'read' }
-    }
-    const line = (o: OverBudget & { family: string }) => {
-      const l = level(o)
-      return `${o.family}: ${o.site}: ${o.n} over, ${o.near} from half, ${o.noted} from a quarter of the budget; heaviest ${o.maxCpuMs ?? 0} ms CPU, ${o.maxReadKb ?? 0} KB read, ${o.maxStorageKb !== undefined ? `${o.maxStorageKb} KB from storage, ` : ''}${o.maxMs} ms wall (${Math.round(l.share * 100)}% of the budget, on ${l.clock}); ${o.what}`
-    }
-    const problems: string[] = []
-    const under: Array<OverBudget & { family: string }> = []
-    for (const o of seen.values()) {
-      const entry = BASELINE[o.site]
-      if (entry) {
-        if ((o.near ?? 0) > entry[0]) problems.push(`${o.site}: ${o.near} call(s) at or over half the loop budget, BASELINE allows ${entry[0]} (${o.family}; ${o.what}). Make the call cheap or move it off the loop thread.`)
-        if (level(o).share < 0.5) problems.push(`${o.site}: its heaviest call is under half the loop budget on every clock: delete it from BASELINE.`)
-      } else if (o.n > 0) {
-        problems.push(`${o.site}: ${o.n} call(s) over the loop budget and not in BASELINE (${o.family}; ${o.what}). Make the call cheap or move it off the loop thread.`)
-      } else {
-        under.push(o)
-      }
-    }
-    for (const site of Object.keys(BASELINE)) {
-      if (!seen.has(site)) problems.push(`${site}: no call reached a quarter of the loop budget: delete it from BASELINE.`)
-    }
-    const nearest = under.sort((a, b) => level(b).share - level(a).share)[0]
-    const report = [
-      'callers from a quarter of the budget:', ...[...seen.values()].map(line),
-      nearest ? `the heaviest caller BASELINE does not name: ${line(nearest)}` : 'no caller BASELINE does not name reached a quarter of the budget',
-    ].join('\n')
+    const { problems, report } = loopVerdict(seen, BASELINE)
     console.info(report)
     expect(problems, `${problems.join('\n')}\n\n${report}`).toEqual([])
   })
