@@ -4,7 +4,7 @@ import path from 'node:path';
 import { hasUnstoredRows, unstoredGeneration, unstoredTasks } from './unstored-rows.js';
 import { cloneOf, freezeCachedTask, pluginTaskCopy, noteFrozenWriteError, sameShallow, STORE_FREEZE_ENABLED, type FrozenTask, type RowFingerprint } from './task-cache-rows.js';
 import { boundRow, frozenReseedTasks, INSERT_COLS, judgeUnchanged, noIdChange, patchShadow, preservesShadowOrder, readDataVersion, rowFingerprint, sameFingerprint, sameIdsAs, shadowFromStoredRows, type PendingRowShadow, type RowShadow } from './task-row-shadow.js';
-import { decodeTaskRows, decodeTaskRowsInSlices, readTaskRowsOffThread, type DecodedTaskRows } from './task-store-load.js';
+import { decodeTaskRows, decodeTaskRowsInSlices, readTaskRowsOffThread, REGISTRY_SQL, type DecodedTaskRows, type RegistryRows } from './task-store-load.js';
 import { INBOX_PROJECT, isInboxProject, projectOrInbox, sameProject } from './inbox-project.js';
 import { migrateInboxProject } from './inbox-migration.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -270,7 +270,8 @@ function invalidateTaskStoreCache(): void {
 
 /** Store-shape counters for tests and the daily loop check (`scripts/walnut-logs.sh loop`). */
 /** `copiedRows`: task rows copied out by listTasks and the whole-store clone. */
-const storeStats = { storedShadows: 0, fullScans: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0, sampledRows: 0, visitedRows: 0 };
+/** `inPlaceLoads`/`offThreadLoads`: full loads read on the loop thread / on a worker (the boot load). */
+const storeStats = { storedShadows: 0, fullScans: 0, inPlaceLoads: 0, offThreadLoads: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0, sampledRows: 0, visitedRows: 0 };
 export function _storeStatsForTesting(): Readonly<typeof storeStats> { return { ...storeStats }; }
 /** Forget the cached snapshot (the next reader scans), leaving init and the connection alone. */
 export function _dropTaskStoreCacheForTesting(): void { invalidateTaskStoreCache(); }
@@ -330,12 +331,15 @@ function shadowFromSnapshot(handle: Parameters<typeof readDataVersion>[0]): RowS
  * (shadowFromSnapshot: 150 ms of CPU for the user's 8.9k tasks, inside the write's transaction).
  * WALNUT_STORE_FREEZE=0: no shadow, as before (the first write builds its shadow from the snapshot).
  */
-function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: DecodedTaskRows): TaskStore {
+function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: DecodedTaskRows, how: 'in place' | 'off thread'): TaskStore {
   storeStats.fullScans += 1;
+  if (how === 'in place') storeStats.inPlaceLoads += 1;
+  else storeStats.offThreadLoads += 1;
   // A fresh read is a new snapshot, cached or not (WALNUT_STORE_CACHE=0 reads every time).
   taskStoreGen += 1;
   cacheUnstoredIds = new Set();
-  const store: TaskStore = withUnstored({ tasks: decoded.tasks, ...readRegistryTables(db) });
+  // The registry read with the rows (the boot load's worker, the same snapshot), else here.
+  const store: TaskStore = withUnstored({ tasks: decoded.tasks, ...(decoded.registry ? registryOfRows(decoded.registry) : readRegistryTables(db)) });
   if (STORE_CACHE_ENABLED) {
     taskStoreCache = store;
     taskStoreCacheDataVersion = readDataVersion(db);
@@ -348,13 +352,64 @@ function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: De
   return store;
 }
 
-// ── The boot's load, its rows read off the loop thread ──
-/** The boot's load while it runs (prewarmTaskStore): every loadStore waits for it, then reads the cache it filled or loads in place. */
+// ── The boot load: the first full load of a server's start, its rows read off the loop thread ──
+/** The boot load while it runs: every reader and writer of the store waits for it (joinBootLoad). */
 let bootLoad: Promise<void> | null = null;
+/** The next full load on an empty or stale cache goes through the worker (armTaskStoreBootLoad, prewarmTaskStore). */
+let bootLoadArmed = false;
 /** Reads of the rows a write made stale before they were applied, read again this many times in all. */
 const BOOT_LOAD_ATTEMPTS = 3;
-/** WALNUT_TASK_BOOT_LOAD_OFF_THREAD=0: the boot loads in place, as before (an instant revert). */
-const BOOT_LOAD_OFF_THREAD = process.env.WALNUT_TASK_BOOT_LOAD_OFF_THREAD !== '0';
+/** WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0: the boot loads in place on the loop, as before (an instant revert). */
+const BOOT_LOAD_OFF_LOOP = process.env.WALNUT_TASK_BOOT_LOAD_OFF_LOOP !== '0';
+
+/**
+ * A server's start (server.ts, before anything there reads tasks): the store's first full load,
+ * whoever asks for it first, reads its rows on a worker thread. 2026-12-13: the one `SELECT * FROM
+ * tasks` of a host's start held the loop 4,309 ms (8,853 rows, its file cold), and the first to ask
+ * was not the prewarm before listen but a boot step 1,800 lines earlier.
+ */
+export function armTaskStoreBootLoad(): void {
+  if (BOOT_LOAD_OFF_LOOP && STORE_CACHE_ENABLED) bootLoadArmed = true;
+}
+
+/** The cache holds the store as the file has it now (no other connection's commit since). */
+function storeViewCurrent(): boolean {
+  if (taskStoreCache === null) return false;
+  const db = getDb();
+  if (!db) return false;
+  const current = readDataVersion(db);
+  return current !== null && current === taskStoreCacheDataVersion;
+}
+
+/**
+ * The boot load to wait for: the one running, or one started now when it is armed, the store's init
+ * is done and the cache is empty or stale. Null when there is none: the caller goes on as before.
+ * Readers (loadStore and the three that read the cache or SQL of their own), writers (before the
+ * cross-process file lock, so a hook process's write never waits out the load behind it) and the
+ * prewarm all come here.
+ */
+function joinBootLoad(): Promise<void> | null {
+  if (bootLoad !== null) return bootLoad;
+  if (!bootLoadArmed || !initialized || !STORE_CACHE_ENABLED || storeViewCurrent()) return null;
+  bootLoadArmed = false;
+  if (taskStoreCache !== null) {
+    log.task.warn('task store cache dropped: another connection wrote the DB, or it was reopened', {
+      cachedDataVersion: taskStoreCacheDataVersion, currentDataVersion: readDataVersion(getDb()!),
+    });
+    invalidateTaskStoreCache();
+  }
+  const run = loadOffThread().catch((err) => {
+    log.task.warn('task store boot load failed off the loop thread; the first reader loads in place', { error: err instanceof Error ? err.message : String(err) });
+  }).finally(() => { if (bootLoad === run) bootLoad = null; });
+  bootLoad = run;
+  return run;
+}
+
+/** Wait for the boot load, when there is one to wait for. */
+async function afterBootLoad(): Promise<void> {
+  const running = joinBootLoad();
+  if (running) await running;
+}
 
 /** The store's state when an off-thread read began: its rows are the store's only while every part still holds. */
 interface StoreMark { db: NonNullable<ReturnType<typeof getDb>>; version: string | null; changes: number; gen: number }
@@ -374,41 +429,44 @@ function markHolds(mark: StoreMark): boolean {
 }
 
 /**
- * The server's first load of the task store, before it listens (server.ts): the rows are read on a
- * worker thread and decoded on the loop in slices, so the load never holds the loop (2026-12-13: the
- * one `SELECT * FROM tasks` of a host's boot held it 4,309 ms, 8,853 rows, its file cold). A reader
- * that comes meanwhile waits for it (loadStore). Rows a commit made stale before they were applied
- * are read again, BOOT_LOAD_ATTEMPTS in all; when every attempt is stale or the read fails, nothing
- * is applied and the next reader loads in place, as before. The number of tasks.
+ * The store loaded before the server listens (server.ts): through the worker when the cache is empty
+ * or stale (the boot load, armed here too), else the cache. The number of tasks.
  */
 export async function prewarmTaskStore(): Promise<number> {
   await ensureInit();
-  if (BOOT_LOAD_OFF_THREAD && STORE_CACHE_ENABLED && taskStoreCache === null && bootLoad === null) {
-    const run = loadOffThread().catch((err) => {
-      log.task.warn('task store boot load failed off the loop thread; the first reader loads in place', { error: err instanceof Error ? err.message : String(err) });
-    }).finally(() => { if (bootLoad === run) bootLoad = null; });
-    bootLoad = run;
-  }
+  armTaskStoreBootLoad();
+  await afterBootLoad();
   return (await readStoreView()).tasks.length;
 }
 
+/**
+ * The rows read on a worker, in parts, decoded on the loop in slices, applied in one step when no
+ * commit landed since the read began; else read again, BOOT_LOAD_ATTEMPTS in all. When every attempt
+ * was stale nothing is applied and the next reader loads in place, as before.
+ */
 async function loadOffThread(): Promise<void> {
+  const reads: number[] = [];
   for (let attempt = 1; attempt <= BOOT_LOAD_ATTEMPTS; attempt++) {
     const db = getDb();
     if (!db || taskStoreCache !== null) return;
     const mark = storeMark(db);
     const startedAt = Date.now();
-    const rows = await readTaskRowsOffThread(db);
+    const { rows, registry } = await readTaskRowsOffThread(db);
     const readMs = Date.now() - startedAt;
-    const decoded = await decodeTaskRowsInSlices(rows, true);
+    reads.push(readMs);
+    const decoded = { ...(await decodeTaskRowsInSlices(rows, true)), registry };
     // Checked and applied in one step: nothing runs between.
     if (taskStoreCache !== null) return;
     if (!markHolds(mark)) {
-      // `next`: read again, or (the last attempt) leave the load to the first reader, in place.
-      log.task.info('task store boot load: a commit landed while the rows were read', { attempt, rows: rows.length, next: attempt < BOOT_LOAD_ATTEMPTS ? 'read again' : 'load in place' });
+      if (attempt < BOOT_LOAD_ATTEMPTS) {
+        log.task.info('task store boot load: a commit landed while the rows were read; reading again', { attempt, rows: rows.length, readMs });
+      } else {
+        // A stream of commits through the whole load (a host replica taking copies at its start): the first reader loads in place.
+        log.task.warn('task store boot load: a commit landed under every read; the first reader loads in place', { attempts: attempt, rows: rows.length, readMs: reads });
+      }
       continue;
     }
-    applyLoadedStore(db, decoded);
+    applyLoadedStore(db, decoded, 'off thread');
     log.task.info('task store loaded off the loop thread', { tasks: rows.length, readMs, decodeMs: Date.now() - startedAt - readMs, attempt });
     return;
   }
@@ -596,6 +654,7 @@ export function _resetForTesting(): void {
   pendingRowShadow = null;
   writeLockDepth = 0;
   bootLoad = null;
+  bootLoadArmed = false;
   sessionHistoryReady = false;
   sessionHistoryError = undefined;
   // Statements are bound to a connection the caller is about to replace.
@@ -639,6 +698,9 @@ function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
   let seededAtStart = -1;
   let changesAtStart = -1;
   return prev
+    // The boot load first, outside the cross-process file lock: a hook process gives up on that lock
+    // after 10 s (file-lock.ts), and a cold load takes seconds.
+    .then(() => afterBootLoad())
     .then(() => withFileLock(TASKS_FILE, async () => {
       if (!sessionHistoryReady && !isHostReplica() && !taskReplicaApply.getStore()) {
         try {
@@ -968,9 +1030,16 @@ function peekStoreView(): TaskStore | null {
 
 /** The registry tables as loadStore holds them: a key only when its table has rows. */
 function readRegistryTables(db: NonNullable<ReturnType<typeof getDb>>): Pick<TaskStore, 'projects' | 'task_groups' | 'custom_tiers'> {
-  const projectRows = db
-    .prepare('SELECT name, source, order_index, metadata FROM task_projects ORDER BY (order_index IS NULL), order_index ASC, name ASC')
-    .all() as { name: string; source: string; order_index: number | null; metadata: string | null }[];
+  return registryOfRows({
+    projects: db.prepare(REGISTRY_SQL.projects).all() as RegistryRows['projects'],
+    groups: db.prepare(REGISTRY_SQL.groups).all() as RegistryRows['groups'],
+    tiers: db.prepare(REGISTRY_SQL.tiers).all() as RegistryRows['tiers'],
+  });
+}
+
+/** The registry tables' rows as a load reads them (here, or with the rows on a worker: task-store-load.ts). */
+function registryOfRows(rows: RegistryRows): Pick<TaskStore, 'projects' | 'task_groups' | 'custom_tiers'> {
+  const projectRows = rows.projects;
   const projects: Record<string, ProjectRecord> = {};
   for (const row of projectRows) {
     const metadata = parseProjectMetadataJson(row.metadata, row.name);
@@ -981,9 +1050,7 @@ function readRegistryTables(db: NonNullable<ReturnType<typeof getDb>>): Pick<Tas
     };
   }
 
-  const groupRows = db
-    .prepare('SELECT id, label, hidden, project, parent_id FROM task_groups')
-    .all() as { id: string; label: string; hidden: number; project: string | null; parent_id: string | null }[];
+  const groupRows = rows.groups;
   const taskGroups: Record<string, TaskGroupRecord> = {};
   for (const row of groupRows) {
     taskGroups[row.id] = {
@@ -994,9 +1061,7 @@ function readRegistryTables(db: NonNullable<ReturnType<typeof getDb>>): Pick<Tas
     };
   }
 
-  const tierRows = db
-    .prepare('SELECT id, label FROM custom_tiers ORDER BY order_index ASC')
-    .all() as { id: string; label: string }[];
+  const tierRows = rows.tiers;
   const customTiers: CustomTierRecord[] = tierRows.map((row) => ({ id: row.id, label: row.label }));
   return {
     ...(Object.keys(projects).length > 0 ? { projects } : {}),
@@ -1008,8 +1073,8 @@ function readRegistryTables(db: NonNullable<ReturnType<typeof getDb>>): Pick<Tas
 /** The canonical store: the cache while it is current, else a fresh scan that re-seeds it. */
 async function loadStore(): Promise<TaskStore> {
   await ensureInit();
-  // The boot's load is filling the cache: wait for it rather than scan the table on the loop beside it.
-  if (bootLoad !== null) await bootLoad;
+  // The boot load: wait for it (or start it) rather than scan the table on the loop beside it.
+  await afterBootLoad();
   if (STORE_CACHE_ENABLED && taskStoreCache !== null) {
     // Trust the cache only while no OTHER connection has committed since it was
     // filled (same trust boundary as rowShadowIfCurrent — see the cache decl).
@@ -1025,7 +1090,7 @@ async function loadStore(): Promise<TaskStore> {
   }
   const db = getDb()!;
   const taskRows = db.prepare('SELECT * FROM tasks').all() as Record<string, any>[];
-  return applyLoadedStore(db, decodeTaskRows(taskRows, STORE_CACHE_ENABLED));
+  return applyLoadedStore(db, decodeTaskRows(taskRows, STORE_CACHE_ENABLED), 'in place');
 }
 
 /**
@@ -3881,6 +3946,8 @@ export async function listTaskTitles(opts: { recent?: number } = {}): Promise<st
  */
 export async function listTasksSlim(filter: ListTasksSlimFilter = {}): Promise<SlimTask[]> {
   await ensureInit();
+  // The boot load fills the cache: its list, never the SQL scan below beside it.
+  await afterBootLoad();
 
   const minimal = filter.minimal === true;
   // The canonical cache is current: the list is its rows, filtered and projected in JS (taskToSlimTask,
@@ -4346,6 +4413,7 @@ async function runTaskQuery(
   // A test run's own window sees its test tasks, unmarked (test-run.ts); everyone else does not.
   const testViewer = ambientTestRun() !== undefined;
   await ensureInit();
+  await afterBootLoad();
   // ONE captured clock for the whole evaluation — a relative window must not
   // straddle a second boundary between normalization and matching.
   const normalized = normalizeTaskQuery(query, new Date());
@@ -4454,6 +4522,7 @@ export async function queryTasksSlim(
  */
 export async function listOpenTaskViews(max: number, opts: { completedSince?: string } = {}): Promise<ReadonlyArray<FrozenTask>> {
   await ensureInit();
+  await afterBootLoad();
   // A service with no copy shows its slice beneath the store: never the SQL path, which does not hold it.
   const view = peekStoreView() ?? (hasUnstoredRows() ? await loadStore() : null);
   // `completedSince`: COMPLETE tasks closed since then come too (a watcher that follows a closed

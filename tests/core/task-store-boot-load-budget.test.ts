@@ -1,16 +1,18 @@
 /**
- * The server's first load of the task store (task-manager.ts prewarmTaskStore) holds no synchronous
- * SQLite call on the loop thread past the loop budget (src/core/sqlite-loop-budget.ts), on a store of
- * the size that showed it, its file cold as a start finds it.
+ * The server's first load of the task store (task-manager.ts, the boot load) holds no synchronous
+ * SQLite call on the loop thread past the loop budget (src/core/sqlite-loop-budget.ts), and the loop
+ * no longer than BOOT_LOAD_CPU_HOLD_MS at once, on a store of the size that showed it, its file cold
+ * as a start finds it.
  *
  * 2026-12-13, a host's restart: the boot's one `SELECT * FROM tasks` (8,853 rows, 35 MB of text)
  * held the loop 4,309 ms before the server listened, off the CPU (785 ms on the CPU in a 5,607 ms
  * hold): the pages came from storage. The rows are now read on a worker thread and decoded on the
- * loop in slices. This drives that boot load on a host replica, as there (a leader's boot runs more
- * before it: the open's timestamp backfill and the init's migrations, not this test's subject), with the
- * blocking-call ledger judging every outermost SQLite call on this thread by the test clocks (CPU,
- * bytes read, bytes fetched from storage), and prints the longest turn of the loop it saw (a 1 ms
- * timer's lateness) beside them.
+ * loop in slices. This drives that boot load as the server does (armed at startServer's top, then
+ * the first boot step that reads tasks: server.ts's one-tree step reads the list), on a host replica as
+ * there (a leader's boot runs more before it: the open's timestamp backfill and the init's migrations,
+ * not this test's subject), with the blocking-call ledger judging every outermost SQLite call on this
+ * thread by the test clocks (CPU, bytes read, bytes fetched from storage), and the longest turn of the
+ * loop judged on the loop thread's CPU time (load elsewhere on the runner does not move it).
  *
  * Linux only: the clocks read /proc/thread-self/io, and the file is dropped from the OS cache with
  * posix_fadvise (tests/helpers/real-size-home.ts).
@@ -31,6 +33,13 @@ import { evictFromOsCache, rng, text } from '../helpers/real-size-home.js'
 /** The store of the restart that showed it: 8,853 tasks holding 35 MB of text. */
 const ROWS = 8_853
 const TEXT_CHARS = 35_000_000
+
+/**
+ * The most CPU the loop thread may spend between two turns during the load. The in-place load held
+ * it 186 ms of CPU in one SQLite call; one 35 MB message from the worker took 81 to 132 ms of wall
+ * time to decode. With the rows in parts and the decode in slices, a turn is a few ms.
+ */
+const BOOT_LOAD_CPU_HOLD_MS = 40
 
 const { drive, seen } = loopDriver(/task-store-boot-load-budget\.test/)
 let written = 0
@@ -69,15 +78,27 @@ afterAll(() => {
   setWalCheckpointsOffLoop(false)
 })
 
-/** The longest gap between two runs of a 1 ms timer while `fn` runs: how long the loop was held at once. */
-async function longestLoopHold<T>(fn: () => Promise<T>): Promise<{ result: T; holdMs: number }> {
+/** The loop thread's CPU time, ms: a clock a loaded runner does not lengthen. */
+const threadCpuMs = (): number => { const u = process.threadCpuUsage(); return (u.user + u.system) / 1000 }
+
+/**
+ * The longest gap between two runs of a 1 ms timer while `fn` runs, on the wall clock (`holdMs`) and
+ * on the loop thread's CPU (`cpuHoldMs`: what the loop spent between two turns, which load elsewhere
+ * on the machine does not move).
+ */
+async function longestLoopHold<T>(fn: () => Promise<T>): Promise<{ result: T; holdMs: number; cpuHoldMs: number }> {
   let last = performance.now()
+  let lastCpu = threadCpuMs()
   let holdMs = 0
+  let cpuHoldMs = 0
   let on = true
   const tick = () => {
     const t = performance.now()
+    const c = threadCpuMs()
     holdMs = Math.max(holdMs, t - last)
+    cpuHoldMs = Math.max(cpuHoldMs, c - lastCpu)
     last = t
+    lastCpu = c
     if (on) setTimeout(tick, 1)
   }
   setTimeout(tick, 1)
@@ -89,11 +110,11 @@ async function longestLoopHold<T>(fn: () => Promise<T>): Promise<{ result: T; ho
   }
   // The hold that ends with fn's own last step counts too.
   tick()
-  return { result, holdMs: Math.round(holdMs) }
+  return { result, holdMs: Math.round(holdMs), cpuHoldMs: Math.round(cpuHoldMs) }
 }
 
 /** A restart, then the boot's load with the ledger on, its file cold: the over-budget report, the tasks, the longest hold. */
-async function bootLoad(label: string): Promise<{ tasks: number; holdMs: number }> {
+async function bootLoad(label: string): Promise<{ tasks: number; holdMs: number; cpuHoldMs: number }> {
   const tm = await import('../../src/core/task-manager.js')
   const taskDb = await import('../../src/core/task-db.js')
   // A restart: a new connection and an empty cache, the file and its WAL not in the OS cache.
@@ -106,10 +127,15 @@ async function bootLoad(label: string): Promise<{ tasks: number; holdMs: number 
   const info = vi.spyOn(log.task, 'info')
   try {
     const startedAt = performance.now()
-    const { result: tasks, holdMs } = await longestLoopHold(() => drive(label, () => tm.prewarmTaskStore()))
+    // As the server: armed at the top of startServer, then the first boot step that reads tasks.
+    const { result: tasks, holdMs, cpuHoldMs } = await longestLoopHold(() => drive(label, async () => {
+      tm.armTaskStoreBootLoad()
+      return (await tm.listTasks()).length
+    }))
     const offThread = info.mock.calls.find((c) => c[0] === 'task store loaded off the loop thread')?.[1]
-    console.log(`[boot load, ${label}] ${tasks} tasks, ${(fs.statSync(file).size / 1e6).toFixed(1)} MB file, ${Math.round(performance.now() - startedAt)} ms in all, longest loop hold ${holdMs} ms, full scans ${tm._storeStatsForTesting().fullScans}, off the loop thread: ${JSON.stringify(offThread ?? null)}`)
-    return { tasks, holdMs }
+    const stats = tm._storeStatsForTesting()
+    console.log(`[boot load, ${label}] ${tasks} tasks, ${(fs.statSync(file).size / 1e6).toFixed(1)} MB file, ${Math.round(performance.now() - startedAt)} ms in all, longest loop hold ${holdMs} ms wall, ${cpuHoldMs} ms of loop CPU, loads in place ${stats.inPlaceLoads}, off thread ${stats.offThreadLoads}: ${JSON.stringify(offThread ?? null)}`)
+    return { tasks, holdMs, cpuHoldMs }
   } finally {
     info.mockRestore()
     _setLoopSqliteStorageClockForTesting(null)
@@ -127,8 +153,11 @@ describe.skipIf(process.platform !== 'linux')('the task store\'s boot load, on a
   it('a host replica (the restart that showed it): no synchronous SQLite call on the loop over the budget', async () => {
     process.env.WALNUT_HOST_SERVER = '1'
     _resetServerRoleForTesting()
+    let cpuHoldMs = 0
     try {
-      expect((await bootLoad('replica boot')).tasks).toBe(ROWS)
+      const run = await bootLoad('replica boot')
+      expect(run.tasks).toBe(ROWS)
+      cpuHoldMs = run.cpuHoldMs
     } finally {
       delete process.env.WALNUT_HOST_SERVER
       _resetServerRoleForTesting()
@@ -137,5 +166,6 @@ describe.skipIf(process.platform !== 'linux')('the task store\'s boot load, on a
     const { problems, report } = loopVerdict(replica, {})
     console.log(report)
     expect(problems).toEqual([])
+    expect(cpuHoldMs, 'the loop thread\'s CPU between two of its turns during the load').toBeLessThan(BOOT_LOAD_CPU_HOLD_MS)
   }, 300_000)
 })

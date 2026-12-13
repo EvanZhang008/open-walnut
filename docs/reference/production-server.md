@@ -304,6 +304,20 @@ compares every task (no judgement, no sample), the slim task list and the lists 
 copies) (`tests/core/task-store-freeze-off.test.ts`).
 (`WALNUT_STORE_CACHE=0` turns the whole cache off, the freeze with it.)
 
+**A server's first full load of the task store reads its rows on a worker thread.** `startServer`
+arms it at its very start, so whoever asks for the tasks first (a boot step, a host replica's
+first round, a route) waits for that one load, and every reader and writer that comes meanwhile
+joins it; a writer waits before it takes the store's cross-process file lock. The worker sends the
+rows 500 at a time from one read transaction, and the loop decodes them in 4 ms slices. A commit
+that lands while the rows are read makes it read again, three times at most; after the third, the
+warn `task store boot load: a commit landed under every read` (with each read's time) says the
+first reader loads in place, on the loop, as before. At the user's size (8.9k tasks, 35 MB of text,
+cold file) the start's longest hold of the loop went from 527 ms to about 20 ms of loop CPU.
+Set `WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0` in the server's environment and restart it to load on the
+loop again (`tests/core/task-store-boot-load-off.test.ts`). A host server gets only the variables
+the leader lists for it (`hostServerEnvOf`, `src/core/host-server/replica-run.ts`); this switch is
+not among them.
+
 ## What a deploy runs: the compiled file, and nothing else
 
 **What a deploy runs: the compiled file, and nothing else.** After `bun run web:build` (the dist: the

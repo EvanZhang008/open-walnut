@@ -5,11 +5,11 @@
  * The rows of the server's first load are read on a worker thread (readTaskRowsOffThread): at a
  * host's restart on 2026-12-13 the one `SELECT * FROM tasks` of the boot held the loop thread
  * 4,309 ms before the server listened (8,853 rows, 35 MB of text, its file cold: 785 ms on the CPU
- * in a 5,607 ms hold). Their decode then runs on the loop in slices (decodeTaskRowsInSlices), so no
- * one step holds it long either. Which of the two loads applies, and when an off-thread read is
- * dropped, is task-manager.ts's (prewarmTaskStore).
+ * in a 5,607 ms hold). They come back in parts of TASK_ROWS_PER_MESSAGE rows and are decoded on
+ * the loop in slices (decodeTaskRowsInSlices), so no one step holds it long either. Which of the two
+ * loads applies, and when an off-thread read is dropped, is task-manager.ts's (the boot load).
  */
-import { sharedLoopBudget, type LoopBudget } from '../providers/loop-budget.js';
+import { LOOP_BUDGET_MS } from '../providers/loop-budget.js';
 import { readOffThread } from '../lib/sqlite-read-worker.js';
 import type { Database } from '../lib/sqlite.js';
 import { freezeCachedTask, STORE_FREEZE_ENABLED } from './task-cache-rows.js';
@@ -23,15 +23,42 @@ export type TaskRow = Record<string, any>;
 export interface DecodedTaskRows {
   tasks: Task[];
   shadow: RowShadow | null;
+  /** The registry tables' rows, when read with the rows (the worker's snapshot). */
+  registry?: RegistryRows;
+}
+
+/** The registry tables a load reads beside the rows (task-manager.ts registryOfRows). */
+export const REGISTRY_SQL = {
+  projects: 'SELECT name, source, order_index, metadata FROM task_projects ORDER BY (order_index IS NULL), order_index ASC, name ASC',
+  groups: 'SELECT id, label, hidden, project, parent_id FROM task_groups',
+  tiers: 'SELECT id, label FROM custom_tiers ORDER BY order_index ASC',
+} as const;
+export interface RegistryRows {
+  projects: { name: string; source: string; order_index: number | null; metadata: string | null }[];
+  groups: { id: string; label: string; hidden: number; project: string | null; parent_id: string | null }[];
+  tiers: { id: string; label: string }[];
 }
 
 /** An off-thread read of the rows that has not answered by then is given up: the first reader loads in place. */
 export const BOOT_LOAD_DEADLINE_MS = 30_000;
 
-/** Every task row, read on a worker thread from one snapshot of `db`'s file, in the order the loop's own scan reads them. */
-export async function readTaskRowsOffThread(db: Database, deadlineMs = BOOT_LOAD_DEADLINE_MS): Promise<TaskRow[]> {
-  const [rows] = await readOffThread(db, [{ sql: 'SELECT * FROM tasks' }], { deadlineMs });
-  return (rows ?? []) as TaskRow[];
+/** Rows per message from the worker: about 2 MB of a heavy store, a few ms for the loop to take. */
+export const TASK_ROWS_PER_MESSAGE = 500;
+
+/**
+ * Every task row, in the order the loop's own scan reads them, and the registry tables' rows, read
+ * on a worker thread from one snapshot of `db`'s file: the apply on the loop then runs no SQLite at
+ * all (the registry's cold pages held it 19 ms read there, 2026-12-13).
+ */
+export async function readTaskRowsOffThread(db: Database, deadlineMs = BOOT_LOAD_DEADLINE_MS): Promise<{ rows: TaskRow[]; registry: RegistryRows }> {
+  const [rows, projects, groups, tiers] = await readOffThread(db, [
+    { sql: 'SELECT * FROM tasks' },
+    { sql: REGISTRY_SQL.projects }, { sql: REGISTRY_SQL.groups }, { sql: REGISTRY_SQL.tiers },
+  ], { deadlineMs, chunkRows: TASK_ROWS_PER_MESSAGE });
+  return {
+    rows: (rows ?? []) as TaskRow[],
+    registry: { projects: (projects ?? []) as RegistryRows['projects'], groups: (groups ?? []) as RegistryRows['groups'], tiers: (tiers ?? []) as RegistryRows['tiers'] },
+  };
 }
 
 function decodeOne(row: TaskRow, fingerprints: Map<string, RowFingerprint> | null, order: string[] | null): Task {
@@ -60,14 +87,21 @@ export function decodeTaskRows(rows: readonly TaskRow[], withShadow: boolean): D
   return { tasks, shadow: fingerprints && order ? { fingerprints, order } : null };
 }
 
-/** decodeTaskRows, yielding the loop whenever this turn's shared budget is spent. Its objects are no one's until applied. */
-export async function decodeTaskRowsInSlices(rows: readonly TaskRow[], withShadow: boolean, budget: LoopBudget = sharedLoopBudget): Promise<DecodedTaskRows> {
+/**
+ * The loop's own setImmediate, taken when this module loads: a test's fake timers (installed later)
+ * never hold back a server's boot load.
+ */
+const yieldTurn: () => Promise<void> = ((real) => () => new Promise<void>((resolve) => { real(resolve); }))(globalThis.setImmediate);
+
+/** decodeTaskRows, yielding the loop every LOOP_BUDGET_MS of decoding. Its objects are no one's until applied. */
+export async function decodeTaskRowsInSlices(rows: readonly TaskRow[], withShadow: boolean, sliceMs = LOOP_BUDGET_MS): Promise<DecodedTaskRows> {
   const keep = withShadow && STORE_FREEZE_ENABLED;
   const fingerprints = keep ? new Map<string, RowFingerprint>() : null;
   const order = keep ? [] as string[] : null;
   const tasks = new Array<Task>(rows.length);
+  let sliceAt = performance.now();
   for (let i = 0; i < rows.length; i++) {
-    if (budget.over()) await budget.yieldTurn();
+    if (performance.now() - sliceAt >= sliceMs) { await yieldTurn(); sliceAt = performance.now(); }
     tasks[i] = decodeOne(rows[i]!, fingerprints, order);
   }
   return { tasks, shadow: fingerprints && order ? { fingerprints, order } : null };

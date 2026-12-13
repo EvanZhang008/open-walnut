@@ -59,7 +59,7 @@ const BASELINE: LoopBaseline = {
   'listOrphanCandidates session-tracker.ts': [1, 'the orphan scan by status, which matches nearly every row'],
   'runLocked session-db.ts': [5, 'write sections of hundreds of rows in one transaction; the prompt passes'],
   // Tasks (task-manager.ts).
-  'loadStore task-manager.ts': [1, 'the store\'s full load after another connection\'s commit (a start\'s reads its rows off the loop thread: prewarmTaskStore)'],
+  'loadStore task-manager.ts': [1, 'the store\'s full load where it still reads on the loop: after another connection\'s commit (this drive), after a write section dropped the cache, when a start\'s boot load went stale three times or failed, and with WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0'],
   'listTasksSlim task-manager.ts': [1, 'the slim list with the store cache cold (after another connection\'s commit): a full scan of every task row'],
   // Threads.
   'mutateNow threads-sync.ts': [3, 'each write parses the whole node and writes it in its transaction'],

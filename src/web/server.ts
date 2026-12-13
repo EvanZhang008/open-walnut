@@ -106,7 +106,7 @@ import { SessionHealthMonitor } from '../core/session-health-monitor.js'
 import { SessionReaper } from '../core/session-reaper.js'
 import { isClaudeCliInstalled } from '../core/claude-cli-detect.js'
 import { subagentRunner } from '../providers/subagent-runner.js'
-import { getTask, listTasks, prewarmTaskStore } from '../core/task-manager.js'
+import { armTaskStoreBootLoad, getTask, listTasks, prewarmTaskStore } from '../core/task-manager.js'
 import { noteFrozenWriteError } from '../core/task-cache-rows.js'
 import { SyncRetrySchedule } from '../core/sync-retry-schedule.js'
 import { retryUnsyncedCreates, cardedCreatesOf, seedCardedCreates } from '../core/sync-create-retry.js'
@@ -1483,6 +1483,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   resetServerStopping()
   if (httpServer || handedOverServer) throw new Error('Server already running. Call stopServer() first.')
   resetDaemonDialsForBoot()
+  // The task store's first full load, whichever boot step asks first, reads its rows off the loop
+  // thread (task-manager.ts armTaskStoreBootLoad): armed before anything here can read tasks.
+  armTaskStoreBootLoad()
   // A trial start is known from here: no dial from its first line on, whatever the permit answers
   // below (setBootMode closes it again). A switch's trial or commit start (set only by `walnut leader
   // switch`) is always checked: boot.ts refuses it without the permit. The one read of WALNUT_LEADER_TRIAL.
@@ -3946,7 +3949,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // Force task-store initialization and migrations before accepting traffic.
   // A successful but incomplete response during lazy initialization is worse
   // than a short connection wait: the SPA can persist the bogus empty state.
-  // Its rows are read off the loop thread (task-manager.ts prewarmTaskStore).
+  // Loaded already by the first boot step that read tasks (the boot load, armed at the top); this
+  // loads it again off the loop thread only when another process committed since.
   const taskPrewarmStartedAt = Date.now()
   try {
     const tasks = await prewarmTaskStore()

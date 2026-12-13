@@ -1,6 +1,6 @@
 /**
  * The server's first load of the task store reads its rows off the loop thread
- * (task-manager.ts prewarmTaskStore, task-store-load.ts): at a host's restart on 2026-12-13 the one
+ * (task-manager.ts armTaskStoreBootLoad, prewarmTaskStore; task-store-load.ts): at a host's restart on 2026-12-13 the one
  * `SELECT * FROM tasks` of the boot held the loop 4,309 ms before the server listened.
  *
  * What must hold whatever happens while the worker reads: the store a reader gets is the table's
@@ -27,6 +27,7 @@ vi.mock('../../src/core/task-store-load.js', async (importOriginal) => {
   };
 });
 
+import fs from 'node:fs';
 import Database from '../../src/lib/sqlite.js';
 import * as tm from '../../src/core/task-manager.js';
 import * as taskDb from '../../src/core/task-db.js';
@@ -45,7 +46,11 @@ function restart(): void {
 async function seed(n: number): Promise<string[]> {
   const tasks = Array.from({ length: n }, (_, i) => ({
     title: `Task ${i}`, project: 'Acme', status: 'todo', phase: 'TODO', priority: 'none', source: 'local', category: '',
-    note: `note ${i} ${'n'.repeat(200)}`, description: `what ${i}`, summary: '', session_ids: [`s-${i}`], tags: [],
+    // Every kind of column a row holds: JSON (ext, tags), a boolean (pinned), a payload key, and
+    // text past ASCII (test data: an accented letter and two CJK characters).
+    note: `note ${i} \u00e9\u4e2d\u6587 ${'n'.repeat(200)}`, description: `what ${i}`, summary: '', session_ids: [`s-${i}`],
+    tags: i % 2 ? ['label:urgent', `label:t${i}`] : [], ...(i % 3 === 0 ? { pinned: true } : {}),
+    ext: { tracker: { id: `ext-${i}`, url: `https://tracker.example/${i}` } }, boot_load_probe: `payload ${i}`,
   }));
   await tm.addTasksBulk(tasks as never);
   return (await tm.listTasks()).map((t) => t.id);
@@ -83,7 +88,10 @@ describe('the boot load of the task store, off the loop thread', () => {
     expect(between.reads).toBe(1);
     // The one full scan was the worker's: every reader after it reads the cache.
     await tm.getTask((await tm.listTasks())[0]!.id);
-    expect(tm._storeStatsForTesting().fullScans).toBe(1);
+    expect(tm._storeStatsForTesting()).toMatchObject({ fullScans: 1, offThreadLoads: 1, inPlaceLoads: 0 });
+    const first = await tm.getTask((await tm.listTasks())[0]!.id) as Task & Record<string, unknown>;
+    expect(first).toMatchObject({ pinned: true, boot_load_probe: 'payload 0', ext: { tracker: { id: 'ext-0' } } });
+    expect(first.note).toContain('\u00e9\u4e2d\u6587');
     expect(tm._rowShadowForTesting()).toEqual({ rows: 40 });
     // The shadow describes the rows as stored: a whole-store write after the load writes only its own row.
     const before = tm._storeStatsForTesting();
@@ -106,7 +114,7 @@ describe('the boot load of the task store, off the loop thread', () => {
 
     expect((await early!).title).toBe('Task 3');
     expect(between.reads).toBe(1);
-    expect(tm._storeStatsForTesting().fullScans).toBe(1);
+    expect(tm._storeStatsForTesting()).toMatchObject({ fullScans: 1, offThreadLoads: 1, inPlaceLoads: 0 });
   });
 
   it('a write through the store during the read waits for the load, then lands', async () => {
@@ -118,7 +126,11 @@ describe('the boot load of the task store, off the loop thread', () => {
     await tm.prewarmTaskStore();
     await write;
 
+    // It waited for the load (one read, applied), then wrote its row to the file.
+    expect(between.reads).toBe(1);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 0 });
     expect((await tm.getTask(ids[2]!)).title).toBe('renamed while loading');
+    expect(taskDb.getDb()!.prepare('SELECT title FROM tasks WHERE id = ?').get(ids[2]!)).toEqual({ title: 'renamed while loading' });
     expect(await tm.listTasks()).toHaveLength(10);
   });
 
@@ -154,14 +166,19 @@ describe('the boot load of the task store, off the loop thread', () => {
     restart();
     between.after = (attempt) => { rawTitle(ids[0]!, `write ${attempt}`); };
     const info = vi.spyOn(log.task, 'info');
+    const warn = vi.spyOn(log.task, 'warn');
 
     expect(await tm.prewarmTaskStore()).toBe(10);
 
     expect(between.reads).toBe(3);
-    expect(info.mock.calls.filter((c) => String(c[0]).startsWith('task store boot load: a commit landed'))).toHaveLength(3);
+    const landed = (calls: unknown[][]) => calls.filter((c) => String(c[0]).startsWith('task store boot load: a commit landed'));
+    expect(landed(info.mock.calls)).toHaveLength(2);
+    // The last one is a warn, with how long each read took: the loop is held as before this change.
+    expect(landed(warn.mock.calls)).toHaveLength(1);
+    expect(landed(warn.mock.calls)[0]![1]).toMatchObject({ readMs: [expect.any(Number), expect.any(Number), expect.any(Number)] });
     expect((await tm.getTask(ids[0]!)).title).toBe('write 3');
     // The in-place load, only.
-    expect(tm._storeStatsForTesting().fullScans).toBe(1);
+    expect(tm._storeStatsForTesting()).toMatchObject({ fullScans: 1, offThreadLoads: 0, inPlaceLoads: 1 });
   });
 
   it('a read that fails off the thread: a warn, and the first reader loads in place', async () => {
@@ -194,7 +211,90 @@ describe('the boot load of the task store, off the loop thread', () => {
     expect(between.reads).toBe(1);
   });
 
-  it('a host replica applying its leader\'s copy during the read: the rows are read again and hold the copy', async () => {
+  it('armed as a server arms it, the first reader of any kind loads through the worker', async () => {
+    const ids = await seed(6);
+    restart();
+    tm.armTaskStoreBootLoad();
+
+    expect((await tm.getTask(ids[4]!)).title).toBe('Task 4');
+
+    expect(between.reads).toBe(1);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 0 });
+  });
+
+  it('two prewarms at once share one load', async () => {
+    await seed(8);
+    restart();
+
+    expect(await Promise.all([tm.prewarmTaskStore(), tm.prewarmTaskStore()])).toEqual([8, 8]);
+
+    expect(between.reads).toBe(1);
+    expect(tm._storeStatsForTesting()).toMatchObject({ fullScans: 1, offThreadLoads: 1, inPlaceLoads: 0 });
+  });
+
+  it('the readers with an SQL path of their own wait for the load and answer from its store', async () => {
+    const ids = await seed(9);
+    restart();
+    const answeredAfterLoad: Record<string, number> = {};
+    const loadsWhen = (name: string) => () => { answeredAfterLoad[name] = tm._storeStatsForTesting().offThreadLoads; };
+    let readers: Promise<unknown>[] = [];
+    between.after = () => {
+      readers = [
+        tm.listTasksSlim({ minimal: true }).then(loadsWhen('listTasksSlim')),
+        tm.queryTasks({}).then(loadsWhen('queryTasks')),
+        tm.listOpenTaskViews(50).then(loadsWhen('listOpenTaskViews')),
+      ];
+    };
+
+    await tm.prewarmTaskStore();
+    await Promise.all(readers);
+
+    // Each answered once the load was applied: none ran its own scan beside it.
+    expect(answeredAfterLoad).toEqual({ listTasksSlim: 1, queryTasks: 1, listOpenTaskViews: 1 });
+    expect((await tm.listTasksSlim({ minimal: true })).map((t) => t.id).sort()).toEqual([...ids].sort());
+  });
+
+  it('a writer that comes during the load waits for it without holding the cross-process file lock', async () => {
+    const ids = await seed(5);
+    restart();
+    const { TASKS_FILE } = await import('../../src/constants.js');
+    const lockDir = `${TASKS_FILE}.lock`;
+    let write: Promise<unknown> | undefined;
+    let lockedWhileWaiting: boolean | undefined;
+    between.after = async () => {
+      write = tm.updateTask(ids[1]!, { title: 'written after the load' });
+      // Taking the lock is file I/O off the loop (mkdir on the thread pool), so the writer gets 300 ms
+      // to reach it, watched every turn: a writer that takes it before it waits shows it in a few ms.
+      const until = Date.now() + 300;
+      lockedWhileWaiting = false;
+      while (!lockedWhileWaiting && Date.now() < until) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        lockedWhileWaiting = fs.existsSync(lockDir);
+      }
+    };
+
+    await tm.prewarmTaskStore();
+    await write;
+
+    expect(lockedWhileWaiting).toBe(false);
+    expect((await tm.getTask(ids[1]!)).title).toBe('written after the load');
+  });
+
+  it('a prewarm on a cache another process made stale loads through the worker again', async () => {
+    const ids = await seed(4);
+    restart();
+    await tm.prewarmTaskStore();
+    const other = new Database(taskDb.TASK_DB_PATH);
+    try { other.prepare('UPDATE tasks SET title = ? WHERE id = ?').run('from another process', ids[0]!); } finally { other.close(); }
+
+    await tm.prewarmTaskStore();
+
+    expect(between.reads).toBe(2);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 2, inPlaceLoads: 0 });
+    expect((await tm.getTask(ids[0]!)).title).toBe('from another process');
+  });
+
+  it('a host replica: its leader\'s copy that comes during the read waits for the load, then lands; another process\'s commit makes it read again', async () => {
     process.env.WALNUT_HOST_SERVER = '1';
     _resetServerRoleForTesting();
     const row = (id: string, title: string) => ({
@@ -206,13 +306,22 @@ describe('the boot load of the task store, off the loop thread', () => {
     await apply({ rows: [row('r-1', 'first copy'), row('r-2', 'second')], order: ['r-1', 'r-2'] });
     expect(await tm.listTasks()).toHaveLength(2);
     restart();
-    between.after = async (attempt) => {
-      if (attempt === 1) await apply({ rows: [row('r-1', 'the next copy'), row('r-3', 'new on the leader')], order: ['r-1', 'r-2', 'r-3'] });
+    let copy: Promise<unknown> | undefined;
+    between.after = (attempt) => {
+      // The copy's apply is a writer: it joins the load (never awaited here, the load would wait on it).
+      if (attempt === 1) copy = apply({ rows: [row('r-1', 'the next copy'), row('r-3', 'new on the leader')], order: ['r-1', 'r-2', 'r-3'] });
+      // A session's stop hook writes the copy from its own process.
+      if (attempt === 1) {
+        const other = new Database(taskDb.TASK_DB_PATH);
+        try { other.prepare('UPDATE tasks SET title = ? WHERE id = ?').run('from a hook', 'r-2'); } finally { other.close(); }
+      }
     };
 
-    expect(await tm.prewarmTaskStore()).toBe(3);
+    expect(await tm.prewarmTaskStore()).toBe(2);
+    await copy;
 
     expect(between.reads).toBe(2);
-    expect((await tm.listTasks()).map((t) => [t.id, t.title])).toEqual([['r-1', 'the next copy'], ['r-2', 'second'], ['r-3', 'new on the leader']]);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 0 });
+    expect((await tm.listTasks()).map((t) => [t.id, t.title])).toEqual([['r-1', 'the next copy'], ['r-2', 'from a hook'], ['r-3', 'new on the leader']]);
   });
 });
