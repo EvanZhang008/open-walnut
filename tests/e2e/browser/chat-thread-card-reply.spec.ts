@@ -7,7 +7,8 @@
  * stored thread (so after a reload too). Escape or Cancel closes the field with its draft kept and the
  * focus back on the key; a greyed card stays greyed; a send the server does not take keeps the field
  * open with his words and its "Not sent" line. At a 420 px column the key and the field stay whole
- * inside the card.
+ * inside the card. A Reply on a card he acknowledged long before (its thread closed) is filed by the
+ * server as a thread that follows it: the card stays closed and greyed, and his words still sit under it.
  *
  * The chat's rows are mocked (mock-session-harness.ts) over a real lead task whose threads file is
  * written before its first read; the lead's own session runs on the stand-in CLI
@@ -34,7 +35,7 @@ const SHOTS = process.env.CHAT_CARD_REPLY_SHOTS ?? 'playwright-report/chat-card-
 const made: string[] = []
 const lead = { task: '' }
 let releaseServer: RestoreServerFlags | null = null
-const T = { drip: 'th-00000000ce01', seed: 'th-00000000ce02' }
+const T = { drip: 'th-00000000ce01', seed: 'th-00000000ce02', fern: 'th-00000000ce03' }
 const FLAGS = ['threads_chat_cards', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays']
 const START = 'snapshot-clean-turn:Started.'
 
@@ -45,8 +46,9 @@ const FILED_AT = new Date(Date.parse(REPLY_AT) + 1_300).toISOString()
 const ASK = `CR_ASK how are the beds? ${STAMP}`
 const DRIP = 'CR_DRIP Watering moved to 6 am, and mulch goes on the two south beds this week.'
 const SEED = 'CR_SEED The seed tray sprouted: twelve of sixteen cells show leaves.'
+const FERN = 'CR_FERN The fern bed is weeded and edged with the old bricks.'
 const END = (id: string) => `<walnut-card thread="${id}" state="answered" latest="Garden news"/>`
-const PARTS: Array<[string, string]> = [[T.drip, DRIP], [T.seed, SEED]]
+const PARTS: Array<[string, string]> = [[T.drip, DRIP], [T.seed, SEED], [T.fern, FERN]]
 const WRITTEN = PARTS.map(([id, words]) => [cardOpenLine(id), words, END(id)].join('\n')).join('\n\n')
 const ROWS = [
   { role: 'user', text: ASK, timestamp: at(21), msgId: 'cr-u1' },
@@ -77,6 +79,9 @@ test.beforeAll(async ({ request }) => {
   const threads = [
     { ...base(T.drip, 'Drip line'), messages: old('tm-00000000ce11'), reply: DRIP, replyAt: FILED_AT },
     { ...base(T.seed, 'Seed tray'), messages: [{ id: 'tm-00000000ce21', at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, readAt: at(10), answer: { at: REPLY_AT, text: SEED, part: true, sid: MOCK_SESSION_ID } }] },
+    // He acknowledged this one a quarter of an hour ago, which closed it: past the minutes in which a Follow up opens a thread again.
+    { ...base(T.fern, 'Fern bed'), updatedAt: at(15), by: 'human', closed: { how: 'acked', at: at(15), by: 'human' },
+      messages: [{ id: 'tm-00000000ce31', at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, answer: { at: REPLY_AT, text: FERN, part: true, sid: MOCK_SESSION_ID } }] },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
@@ -118,10 +123,12 @@ async function openChat(page: Page) {
 const cardOf = (hist: Locator, id: string) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)
 const fieldOf = (card: Locator) => card.getByTestId('org-thread-box-follow-input')
 
-type Stored = { id: string; messages: Array<{ id: string; text: string; re?: string; readsNothing?: boolean; answer?: { text: string } }>; entriesRead?: Record<string, unknown>; closed?: unknown }
+type Stored = { id: string; follows?: string; messages: Array<{ id: string; text: string; re?: string; readsNothing?: boolean; answer?: { text: string } }>; entriesRead?: Record<string, unknown>; closed?: unknown }
+async function storedAll(request: APIRequestContext): Promise<Stored[]> {
+  return ((await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json()) as { threads?: Stored[] }).threads ?? []
+}
 async function stored(request: APIRequestContext, id: string): Promise<Stored | undefined> {
-  const res = await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json() as { threads?: Stored[] }
-  return res.threads?.find((x) => x.id === id)
+  return (await storedAll(request)).find((x) => x.id === id)
 }
 
 const dripAnswered = async (request: APIRequestContext) => !!(await stored(request, T.drip))?.messages.find((m) => m.text.includes('CR_REPLY'))?.answer
@@ -259,6 +266,31 @@ test('a greyed card keeps its grey through a Reply; at a 420 px column the key a
   await expect(seed).toHaveAttribute('data-foot', 'read')
   expect(await replyFits(seed)).toEqual([])
   await shot(page, seed, 'reply-sent-420')
+  expect(errors).toEqual([])
+})
+
+test('a Reply on a card he acknowledged long before: a thread that follows it; his words sit under the card, which stays as he left it', async ({ page, request }) => {
+  const { hist, errors } = await openChat(page)
+  const fern = cardOf(hist, T.fern)
+  // Closed by his Acknowledge: greyed, and it still takes a Reply.
+  await expect(fern).toHaveAttribute('data-ack-stay-box', '', { timeout: 30_000 })
+  await expect(fern).toHaveAttribute('data-foot', 'read')
+  expect(await replyFits(fern)).toEqual([])
+  await fern.getByTestId('chat-thread-card-reply').click()
+  await fieldOf(fern).fill('CR_FERNREPLY do the ferns need shade?')
+  await fieldOf(fern).press('Enter')
+  const sent = fern.getByTestId('chat-thread-card-sent')
+  await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_FERNREPLY', { timeout: 20_000 })
+  // As the server files a Follow up on a thread closed that long: a thread of its own that follows it. The card he acknowledged stays closed.
+  await expect.poll(async () => (await storedAll(request)).find((x) => x.follows === T.fern)?.messages[0]?.text ?? '', { timeout: 20_000 }).toContain('CR_FERNREPLY')
+  expect((await stored(request, T.fern))?.closed).toBeTruthy()
+  await expect(fern).toHaveAttribute('data-ack-stay-box', '')
+  await shot(page, fern, 'reply-sent-closed')
+  // After a reload the page holds no send of its own: his words are read from the thread that follows the card's.
+  await page.reload()
+  await expect(hist).toContainText('CR_FERN', { timeout: 60_000 })
+  await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_FERNREPLY', { timeout: 30_000 })
+  await expect(fern).toHaveAttribute('data-ack-stay-box', '')
   expect(errors).toEqual([])
 })
 

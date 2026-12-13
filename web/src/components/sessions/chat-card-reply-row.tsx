@@ -3,8 +3,10 @@
  * (thread-card-answer.tsx FollowUp, the chat's composer: Enter sends, Shift+Enter a new line, its
  * "Not sent" line on a failed send with his words kept) and Cancel. Escape or Cancel closes it, its
  * draft kept for that card (chatCardDraftKey). It sends through the box field's own send
- * (thread-follow-up-send.ts threadFollowUp) where chat-card-reply-model.ts replyTargetOf says, with
- * no time and no `seen`, so it reads nothing: replying never acknowledges.
+ * (thread-follow-up-send.ts threadFollowUp) where chat-card-reply-model.ts replyTargetOf says. With a
+ * box named it carries no time and no `seen`, so it reads nothing: replying never acknowledges. With
+ * none (threads_box_input off, a closed card) it is the card's one field's send, filed and read as
+ * the Threads list's own Follow up is.
  *
  * Given to the chat by the panel that hosts it (ReplyThreadHost.replyField: SessionPanel, the Org
  * node's chat), never imported by the chat history: the composer's tree reads the router and holds
@@ -36,7 +38,7 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, onClose }: C
   const onSend = useLeanCallback(async (text: string, images?: ImageAttachment[]) => {
     if (!sessionId) return false;
     log.info('chat-thread-card', 'reply sent from the chat card', { taskId: chat, sessionId, threadId: target.threadId, boxId: re ?? '' });
-    // No `at`, no `seen`: the server reads nothing with it, so replying never acknowledges.
+    // From a box: no `at`, no `seen`, so the server reads nothing with it and replying never acknowledges.
     const ok = await threadFollowUp(send, sessionId)(target.threadId, text, images, re ? { re } : undefined, (id) => chatReplies.add(cardKey, id));
     if (ok) onClose();
     else log.warn('chat-thread-card', 'reply from the chat card not sent', { taskId: chat, sessionId, threadId: target.threadId });

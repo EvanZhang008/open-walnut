@@ -8,24 +8,26 @@
  * box this part is (`re`, its ack id), else the card's newest open box, and never the time a box drew
  * (`at`): so the server reads nothing with it (core/org/thread-box-follow-up.ts) and replying never
  * acknowledges. A card the server takes no box on (closed: takesBoxInput) sends as the card's one
- * field does, naming none.
+ * field does, naming none: the server files it as it files any Follow up on a closed thread
+ * (threads-model.ts fileMessage), on that thread, opened again, when he closed it minutes ago, else
+ * as a new thread that follows it (a new ask about a closed subject), and the closed card stays as
+ * he left it.
  *
- * After the send, the card shows his words under it, read from the thread as stored (so the same
- * after a reload and in a second window): his messages typed in a box of the thread's card (the
- * store's own mark: `re`, or `inBox` once that box is gone, reads-nothing.ts typedInBox) that he sent
- * after this card's words and before the next words the node wrote on the thread. So each of his
- * replies sits under the card that was the node's newest word when he sent it, and stays there when
- * the answer changes the card's boxes (2026-12-13: matched by the box's id, his words left the card
- * the moment the answer came). A send this page made from another card stays under that one while the
- * page lives; one filed with no box (threads_box_input off, a closed card) is found by the send id
- * this page holds alone. Each waits ("Waiting for an answer") as he is told everywhere else: the
- * server's one fact (still-waits.ts toldWaits).
+ * After the send, the card shows his words under it, read from the threads as stored (so the same
+ * after a reload and in a second window): his Follow ups (typed on a card of the thread, never in
+ * the chat itself; his pick on a decision is the decision card's own) on the thread, and the first
+ * message of a thread that follows it, that he sent after this card's words and before the next
+ * words the node wrote on the thread. So each of his replies sits under the card that was the node's
+ * newest word when he sent it, and stays there when the answer changes the card's boxes (2026-12-13:
+ * matched by the box's id, his words left the card the moment the answer came; and a Reply on a card
+ * he had acknowledged long before, filed as a thread of its own, never showed at all). A send this
+ * page made from another card stays under that one while the page lives. Each waits ("Waiting for an
+ * answer") as he is told everywhere else: the server's one fact (still-waits.ts toldWaits).
  */
 import { cardView } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { boxesOfCard } from '@/components/org/thread-card-boxes-model';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
-import { typedInBox } from '../../../../src/core/org/reads-nothing';
 import { toldWaits } from '../../../../src/core/org/still-waits';
 
 export const REPLY_WORDS = 'Reply';
@@ -53,8 +55,8 @@ export interface ChatCardReplyFieldProps {
   onClose: () => void;
 }
 
-/** One message of his sent from a card, and whether it still waits for an answer. */
-export interface SentReply { m: OrgThreadMessage; waits: boolean }
+/** One message of his shown under a card: the thread it is filed on (the card's, or one that follows it), and whether it still waits for an answer. */
+export interface SentReply { m: OrgThreadMessage; t: OrgThread; waits: boolean }
 
 /**
  * The reply row a card is in: its time, when its turn filed the part when that was later
@@ -88,21 +90,28 @@ function replySpanOf(t: OrgThread, row: ReplyRow): { from: number; to: number } 
   return { from, to: wrote.length ? Math.min(...wrote) : Number.POSITIVE_INFINITY };
 }
 
+/** His words typed on a card of their thread (a Follow up), not his pick on a decision: the decision card shows that itself. Pure. */
+const typedOnCard = (m: OrgThreadMessage): boolean => m.via === 'follow-up' && !m.chose;
+
 /**
- * His messages of `t` shown under the card `cardKey` of reply row `row`, oldest first (`sends`: the
- * send ids this page holds, each with the card it was sent from). Pure.
+ * His messages shown under the card `cardKey` of `t` in reply row `row`, oldest first: those of `t`,
+ * and the first message of each thread of `threads` (the chat's list) that follows `t`, his Reply
+ * on the card once `t` was closed. `sends`: the send ids this page holds, each with the card it was
+ * sent from. Pure.
  */
-export function sentRepliesOf(t: OrgThread, row: ReplyRow, cardKey: string, sends: ReadonlyMap<string, string>): SentReply[] {
+export function sentRepliesOf(t: OrgThread, row: ReplyRow, cardKey: string, sends: ReadonlyMap<string, string>, threads: readonly OrgThread[] = []): SentReply[] {
   const span = replySpanOf(t, row);
   const out: SentReply[] = [];
-  for (const m of t.messages) {
+  const take = (on: OrgThread, m: OrgThreadMessage) => {
     const from = sends.get(m.id) ?? (m.key ? sends.get(m.key) : undefined);
     const at = ms(m.at);
-    const inSpan = !!span && typedInBox(m) && at > span.from && at < span.to;
+    const inSpan = !!span && typedOnCard(m) && at > span.from && at < span.to;
     // Sent from a card on this page: under that card, whichever span it falls in.
-    if (from !== undefined ? from === cardKey : inSpan) out.push({ m, waits: toldWaits(t, m) });
-  }
-  return out;
+    if (from !== undefined ? from === cardKey : inSpan) out.push({ m, t: on, waits: toldWaits(on, m) });
+  };
+  for (const m of t.messages) take(t, m);
+  for (const x of threads) if (x.follows === t.id && x.id !== t.id && x.messages[0]) take(x, x.messages[0]);
+  return out.sort((a, b) => ms(a.m.at) - ms(b.m.at));
 }
 
 /** The send ids of his Replies, each with the card (pressKey) it was sent from, while the page lives. */

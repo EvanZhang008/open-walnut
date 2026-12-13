@@ -44,14 +44,14 @@ export async function pickCards(page: Page, panel: Locator): Promise<void> {
 }
 
 /**
- * Whether a press of his moves a card: its top is read in the page as the press lands (capture, before
- * any handler of the app), then again when asked. A top read by the test before the click is of
+ * Whether a press of his moves a card: its top is read in the page as the press lands (the pointer
+ * going down, in capture: before any handler of the app, a focus or pointer one too), then again when asked. A top read by the test before the click is of
  * another place: bringing a key into view from a test is no scroll of his (hooks/scroll-jump.ts), so
  * the chat's scroll keeper may put the list back where it held it, and the click scrolls once more.
  */
 export async function markTopAtPress(card: Locator): Promise<void> {
   await card.evaluate((el) => {
-    el.addEventListener('click', () => { (el as HTMLElement).dataset.topAtPress = String(el.getBoundingClientRect().top) }, { capture: true, once: true })
+    el.addEventListener('pointerdown', () => { (el as HTMLElement).dataset.topAtPress = String(el.getBoundingClientRect().top) }, { capture: true, once: true })
   })
 }
 

@@ -156,7 +156,7 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const line = away ? AWAY_FOOTS[away] : look?.kind === 'line' && !greyed && !failed ? look : null;
   // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
   const target = useMemo(() => (t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null) : null), [t, standing?.foot, shared, now, answer?.box]);
-  const reply = useCardReply({ t, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key });
+  const reply = useCardReply({ t, threads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key });
   return (
     <section className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={standing?.foot ?? away ?? ''}
       {...(greyed ? { 'data-ack-stay-box': '' } : {})}>
@@ -173,7 +173,8 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
         {words && <RichMarkdown text={words} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
       </div>
       {reply.sent}
-      {(ack || greyed || failed) && (
+      {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
+      {(ack || greyed || failed || (!line && reply.key)) && (
         <div className="org-thread-entry-meta chat-thread-card-foot">
           <span className="org-thread-box-end">
             {/* A write of his here that did not go, and why, beside the key he pressed (thread-write-failure.tsx). */}
