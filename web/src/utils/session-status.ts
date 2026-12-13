@@ -108,6 +108,11 @@ export function taskCircleClass(
 
 // ── Labels ──
 
+/** Whether a process status is a live process: a turn running or waiting for the next one. */
+export function processIsLive(status: string | null | undefined): boolean {
+  return status === 'running' || status === 'idle';
+}
+
 export const PROCESS_LABELS: Record<ProcessStatus, string> = {
   running: 'Running',
   idle: 'Idle',
@@ -215,7 +220,7 @@ export function deriveDisplayStatus(
   processStatus: ProcessStatus,
   pendingPermission?: { requestId?: string } | null,
 ): ProcessStatus | 'waiting' {
-  return (processStatus === 'running' || processStatus === 'idle') && pendingPermission
+  return processIsLive(processStatus) && pendingPermission
     ? 'waiting'
     : processStatus;
 }

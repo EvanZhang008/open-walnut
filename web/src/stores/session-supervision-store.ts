@@ -2,6 +2,7 @@ import { fetchSessionSupervision, setSessionSupervision, terminateSession, type 
 import { isBrowserNetworkMessage, readErrorWords } from '@/utils/operation-error-words';
 import { sessionReplaced } from '@/stores/session-status-store';
 import { keepEqual } from '@/utils/keep-equal';
+import { processIsLive } from '@/utils/session-status';
 
 export interface SupervisionSnapshot {
   value: SessionSupervision | null;
@@ -32,8 +33,8 @@ interface Entry {
   actionError: string | null;
   /** The poll's next read, POLL_MS after the last read ended (null: no subscriber). */
   timer: ReturnType<typeof setTimeout> | null;
-  /** The process status of the last session event that asked for a read (null: none, or one with no status). */
-  askedStatus: string | null;
+  /** What the last session event that asked for a read said of the process (statusClass; null: none, or one with no status). */
+  askedClass: string | null;
   /** When the reads started failing after a good one (0: they do not). */
   failingSince: number;
   retry: ReturnType<typeof setTimeout> | null;
@@ -72,7 +73,7 @@ class StaleSupervisionRead extends Error {
 function entryFor(sid: string): Entry {
   let entry = entries.get(sid);
   if (!entry) {
-    entry = { snapshot: EMPTY, listeners: new Set(), holds: 0, revision: 0, read: null, refreshAgain: false, actionError: null, timer: null, askedStatus: null, failingSince: 0, retry: null, soon: null };
+    entry = { snapshot: EMPTY, listeners: new Set(), holds: 0, revision: 0, read: null, refreshAgain: false, actionError: null, timer: null, askedClass: null, failingSince: 0, retry: null, soon: null };
     entries.set(sid, entry);
   }
   return entry;
@@ -156,20 +157,34 @@ function statusChangesNothing(value: SessionSupervision | null): boolean {
 }
 
 /**
+ * What a process status says about the process that supervision can change on. A live process
+ * going from running to idle and back (a turn starting or ending) changes nothing the read
+ * answers: the host's recovery state follows whether the process is alive and its crons, on the
+ * host's own 30 s check (daemon-cron-runtime.ts), and the stop request a stop. So running and idle
+ * are one class; stopped, and any other status, its own. An error is never one class with
+ * anything (null: it always asks).
+ */
+function statusClass(status: string): string | null {
+  if (status === 'error') return null;
+  return processIsLive(status) ? 'live' : status;
+}
+
+/**
  * A read for a session event: one for a burst of them (EVENT_REREAD_MS), only while someone reads.
- * `status`, the process status the event carries: an event that repeats the status the last one
- * asked with says nothing new about the process (a send's end comes as two or three `stopped`
- * events, 10 to 300 ms apart, 2026-12-12), and asks for nothing. Nor does a status change of a
- * session whose recovery is off (statusChangesNothing), unless it is an error: a send's end on a
- * loaded runner came as `idle` then `stopped` 252 ms apart, a read each beside the one for
- * `running`. An event with no status (a reconnect) always asks.
+ * `status`, the process status the event carries: an event whose status is of the class the last
+ * asking event's was says nothing new (statusClass), and asks for nothing, however long after it
+ * comes. 2026-12-12, task 9bceb9f2: a send's end came as `idle` then `stopped` 252 ms apart, or
+ * as two or three `stopped` events, and each was a read beside the one for `running`. Nor does a
+ * status change of a session whose recovery is off (statusChangesNothing), unless it is an
+ * error. An error and an event with no status (a reconnect) always ask.
  */
 export function refreshSessionSupervisionSoon(sid: string, status?: string): void {
   const entry = entries.get(sid);
   if (!entry?.listeners.size) return;
-  if (status !== undefined && status !== 'error' && !entry.snapshot.unavailable && statusChangesNothing(entry.snapshot.value)) { entry.askedStatus = status; return; }
-  if (status !== undefined && status === entry.askedStatus) return;
-  entry.askedStatus = status ?? null;
+  const asked = status === undefined ? null : statusClass(status);
+  if (asked !== null && !entry.snapshot.unavailable && statusChangesNothing(entry.snapshot.value)) { entry.askedClass = asked; return; }
+  if (asked !== null && asked === entry.askedClass) return;
+  entry.askedClass = asked;
   if (entry.soon) clearTimeout(entry.soon);
   entry.soon = setTimeout(() => {
     entry.soon = null;

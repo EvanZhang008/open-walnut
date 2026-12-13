@@ -641,6 +641,51 @@ describe('session-supervision store: a burst of session events is one read', () 
     expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(4);
   });
 
+  // 2026-12-13 (task 9bceb9f2): what an event says, not when it comes. A live process going from
+  // running to idle and back changes nothing a read answers; only whether it is alive does. Any
+  // quiet window has an edge: the probe's `idle` then `stopped` missed one read by 13 ms.
+  describe('a status of the class the last asking one had asks for nothing', () => {
+    const at = async (sid: string, steps: ReadonlyArray<readonly [number, string | undefined]>) => {
+      for (const [gap, status] of steps) { await vi.advanceTimersByTimeAsync(gap); refreshSessionSupervisionSoon(sid, status); }
+      await vi.advanceTimersByTimeAsync(1_000);
+    };
+    const open = async (sid: string) => {
+      serveGet(sup({ enabled: true }));
+      reader(sid);
+      await flush();
+      expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(1);
+    };
+
+    it('running, idle, then stopped 260 ms later: one read for running, one for stopped', async () => {
+      await open('sess-class-turn-end');
+      await at('sess-class-turn-end', [[0, 'running'], [400, 'idle'], [260, 'stopped']]);
+      expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(3);
+    });
+
+    it('a live process going running and idle five times reads once', async () => {
+      await open('sess-class-live');
+      await at('sess-class-live', Array.from({ length: 10 }, (_, i) => [400, i % 2 ? 'idle' : 'running'] as const));
+      expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(2);
+    });
+
+    it('stopped three times reads once', async () => {
+      await open('sess-class-stopped');
+      await at('sess-class-stopped', [[0, 'stopped'], [300, 'stopped'], [300, 'stopped']]);
+      expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(2);
+    });
+
+    it('an error always reads, and so does an event with no status (a reconnect)', async () => {
+      await open('sess-class-error');
+      await at('sess-class-error', [[0, 'error'], [300, 'error']]);
+      expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(3);
+      await at('sess-class-error', [[0, undefined], [300, undefined]]);
+      expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(5);
+      // After a reconnect the next status asks again, whatever it is.
+      await at('sess-class-error', [[0, 'running']]);
+      expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(6);
+    });
+  });
+
   it('the poll reads 15 s after the last read, never in the middle of an event\'s reads', async () => {
     const SID = 'sess-poll-after';
     serveGet(sup({ enabled: true }));
