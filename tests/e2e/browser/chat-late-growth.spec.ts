@@ -19,6 +19,11 @@
  *     what lies over its top. A message that fits lands in the room's middle; one taller than the
  *     room lands with its start at the room's top (2026-12-13, the user's chat: a thread's card 445 px
  *     tall, and a reply 1188 px tall jumped to showed its middle, its first 426 px behind the card).
+ *  6. The box narrows and comes back (no experiment): the session's Files window opens (the chat
+ *     becomes a narrow column, every reply wraps again, and what lies over its top is another
+ *     height there), then closes. The line read is back where it was (2026-12-13, the user's chat:
+ *     169 px off after one round, 53 px on another chat). A reader who scrolls while it is narrow
+ *     stays where they went.
  *
  * Each test is written as the product should behave (the line within 1 px) and prints one LATE_GROWTH
  * line with what it measured. The chat's rows and stream are mocked (mock-session-harness.ts); the
@@ -353,6 +358,95 @@ for (const anchorOn of [false, true]) {
     expect(s.h).toBeLessThan(s.roomH)
     expect(Math.abs(s.centreOff), JSON.stringify(s)).toBeLessThanOrEqual(2)
     report('5-jump-room', { run: info.repeatEachIndex, anchorOn, tall: t, short: s })
+    expect(errors).toEqual([])
+  })
+}
+
+// ─── 6. The box narrows and comes back ──────────────────────────────────────────────────────
+
+/** Replies of long paragraphs: each wraps to more lines in a narrow column. */
+const wideLine = (i: number, n: number) => `LG_WIDE ${i}.${n} ` + Array.from({ length: 28 }, (_w, k) => `word${k}`).join(' ') + '.'
+/**
+ * A chat of long replies whose top cover is taller in the narrow column of the Files window, and
+ * settles there a moment after the column narrowed (its card wraps again, the composer too): the
+ * box changes height once more, with the first resize's hold still in flight.
+ */
+async function wideChat(page: Page, anchorOn: boolean) {
+  await pinExperiment(page, false, { chat_reader_anchor: anchorOn })
+  const rows = Array.from({ length: 24 }, (_r, i) => (i % 2 === 0
+    ? { role: 'user', text: `LG_ASK ${i}`, timestamp: at(i), msgId: `lg-w${i}` }
+    : { role: 'assistant', timestamp: at(i), msgId: `lg-w${i}`, text: Array.from({ length: 5 }, (_l, n) => wideLine(i, n)).join('\n\n') }))
+  const chat = await openChat(page, rows, { first: 'LG_ASK' })
+  await expect(chat.hist).toContainText('LG_WIDE 23.4', { timeout: 30_000 })
+  await page.addStyleTag({ content: `
+    .session-panel-body .session-history { padding-top: 200px !important; scroll-padding-top: 200px !important; }
+    .open-walnut-fullscreen .session-panel-body .session-history { padding-top: 260px !important; scroll-padding-top: 260px !important; }
+    .lg-settled .open-walnut-fullscreen .session-panel-body .session-history { padding-top: 340px !important; scroll-padding-top: 340px !important; margin-bottom: 36px !important; }` })
+  await expect.poll(() => chat.hist.evaluate((el) => getComputedStyle(el).scrollPaddingTop)).toBe('200px')
+  await chat.hist.evaluate((el) => {
+    const wide = el.clientWidth
+    // A task after the frame that narrowed the box, before the next frame: as a commit of the page is.
+    new ResizeObserver(() => { if (el.clientWidth < wide - 60) setTimeout(() => document.documentElement.classList.add('lg-settled'), 0); else document.documentElement.classList.remove('lg-settled') }).observe(el)
+  })
+  const width = await chat.hist.evaluate((el) => el.clientWidth)
+  /** The Files window opens: the chat is its narrow column, settled. */
+  const narrow = async () => {
+    await chat.panel.locator('.session-header-tool').filter({ hasText: 'Files' }).first().click()
+    await expect.poll(() => chat.hist.evaluate((el) => el.clientWidth), { timeout: 15_000 }).toBeLessThan(width - 60)
+    await expect.poll(() => chat.hist.evaluate((el) => getComputedStyle(el).scrollPaddingTop)).toBe('340px')
+    await scrollSettled(chat.hist)
+  }
+  /** It closes: the chat is as wide as it was, settled. */
+  const back = async () => {
+    await page.keyboard.press('Escape')
+    await expect.poll(() => chat.hist.evaluate((el) => el.clientWidth), { timeout: 15_000 }).toBe(width)
+    await scrollSettled(chat.hist)
+    await page.waitForTimeout(1000)
+  }
+  return { ...chat, width, narrow, back }
+}
+
+for (const anchorOn of [false, true]) {
+  test(`the Files window opened and closed leaves the line read where it was (reader anchor ${anchorOn ? 'on' : 'off'})`, async ({ page }, info) => {
+    const { hist, errors, width, narrow, back } = await wideChat(page, anchorOn)
+    const words = wideLine(13, 2)
+    await wheelToMiddle(page, hist, words)
+    const before = await expectFurtherUp(hist, words)
+    await narrow()
+    const inside = await hist.evaluate((el) => ({ width: el.clientWidth, scrollTop: el.scrollTop }))
+    await back()
+    const after = (await readingAt(hist, words))!
+    report('6-files-round', { run: info.repeatEachIndex, anchorOn, width, narrow: inside.width, lineBefore: before.line, lineAfter: after.line, moved: Math.round((after.line - before.line) * 10) / 10, scrollTopDelta: after.scrollTop - before.scrollTop })
+    expect(Math.abs(after.line - before.line), `the line read moved ${after.line - before.line} px`).toBeLessThanOrEqual(1)
+    // A second round from there: the same.
+    await narrow()
+    await back()
+    const again = (await readingAt(hist, words))!
+    expect(Math.abs(again.line - before.line), `after a second round the line read moved ${again.line - before.line} px`).toBeLessThanOrEqual(1)
+    expect(errors).toEqual([])
+  })
+
+  test(`a reader who scrolls in the narrow column of the Files window stays where they went once it closes (reader anchor ${anchorOn ? 'on' : 'off'})`, async ({ page }, info) => {
+    const { hist, errors, narrow, back } = await wideChat(page, anchorOn)
+    const words = wideLine(13, 2)
+    await wheelToMiddle(page, hist, words)
+    const before = await expectFurtherUp(hist, words)
+    await narrow()
+    // Up the chat with a real wheel, in the narrow column: the place they stop at is theirs.
+    const box = (await hist.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.75)
+    for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -500); await page.waitForTimeout(150) }
+    await scrollSettled(hist)
+    const went = (await readingAt(hist))!
+    expect(went.text, 'another line stands in the middle now').not.toBe(words)
+    await back()
+    const after = (await readingAt(hist, words))!
+    const there = (await readingAt(hist, went.text))!
+    report('6-files-let-go', { run: info.repeatEachIndex, anchorOn, lineBefore: before.line, lineAfter: after.line, went: went.text.slice(0, 16), wentAt: there.line, boxHeight: there.boxHeight })
+    // Not taken back to the line read before the window opened, and the line they went to is in view.
+    expect(after.line - before.line, `the old line stands ${after.line - before.line} px lower than it did`).toBeGreaterThan(200)
+    expect(there.line, 'the line they went to is in view').toBeGreaterThanOrEqual(0)
+    expect(there.line, 'the line they went to is in view').toBeLessThan(there.boxHeight)
     expect(errors).toEqual([])
   })
 }

@@ -143,7 +143,7 @@ describe('one owner of the reading place', () => {
     expect(hook).toMatch(/const resized = useLeanCallback\(\(\): boolean => \{\n\s*if \(!hold\.current[^\n]*return false;\n\s*hold\.current\.follow\(\);\n\s*return true;/)
     const anchor = read('components/sessions/useLineAnchor.ts')
     const ro = anchor.slice(anchor.indexOf('const ro = new ResizeObserver(() => {'), anchor.indexOf('ro.observe(el);'))
-    const standDown = ro.indexOf('if (onResized?.()) { held = null; stopChase(); readSoon(); return; }')
+    const standDown = ro.indexOf('if (onResized?.()) { held = null; origin = null; stopChase(); readSoon(); return; }')
     expect(standDown, 'the resize asks the hold first').toBeGreaterThan(0)
     expect(standDown).toBeLessThan(ro.indexOf('putBack('))
     expect(ro.split('onResized?.(').length, 'the stand-down is the one call: a line put back never stops the hold').toBe(2)

@@ -35,8 +35,35 @@
  * shorter than the box: the scroll stops at the end) stays the anchor: the next
  * resize (fullscreen off again) puts that line back, not the end the clamp left.
  * The reader's own input, or a new row, lets go of it.
+ *
+ * A width the box leaves and comes back to (the session's Files window opens and the chat is a
+ * narrow column, then it closes) brings the reader back to the line read before it left: the anchor
+ * read at that width is kept (`origin`) while the box is away, and put back when the width is that
+ * one again. Away, the anchor is read again whenever what lies over the box's top changes height
+ * (a thread's card wraps again in the narrow column), and that line, read in the other wrap under
+ * another edge, is not the line the reader was on (2026-12-13, the user's chat: 169 px off after
+ * one round, 53 px on another chat). The reader's own scroll while away, or any other writer's,
+ * lets go of it: the place they made there is theirs.
+ *
+ * This hook's own writes are never another writer's: a second change of the box's size while the
+ * first one's line is still being put back (the narrow column settles over a few frames) goes on
+ * with the same line. It used to read "scrolled since the anchor was read" off its own write and
+ * take a fresh line there, mid change. Where the box stood before that write is this hook's too:
+ * WebKit's revert takes the box back there, and a resize that finds it there goes on with the line.
+ *
+ * Whether somebody else moved the box while it was away is judged in the frames between the
+ * resizes, never in the frame that brings the width back: there the browser moves the box itself.
+ * WebKit lays the page out more than once in that frame and clamps the box to the end of a layout
+ * in between, which is not the end of the final one, so no rule tells that clamp from a writer
+ * (2026-12-13, WebKit run: the box left 34 px short of its end read as another writer's place, the
+ * kept line was let go of and nothing was put back, 1754 px off).
+ *
+ * What grows while the box is away, between its top line and the line the reader anchor holds,
+ * stays between them: back at the width, the top line stands where it stood and the line read
+ * lower by what grew. Letting go of the kept line there would leave the other wrap's top line,
+ * which is further off.
  */
-import { useEffect, type MutableRefObject, type RefObject } from 'react';
+import { useEffect, useRef, type MutableRefObject, type RefObject } from 'react';
 import { isShown, type RouteShownSignal } from '@/contexts/RouteShownContext';
 import { applyLineAnchor, followsAtResize, lineAnchorDrift, readLineAnchor, type LineAnchor } from './line-anchor';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
@@ -63,7 +90,17 @@ export interface UseLineAnchorArgs {
   onResized?: () => boolean;
 }
 
-export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive, onResized }: UseLineAnchorArgs): void {
+export interface LineAnchorDoor {
+  /** Another hold scrolled the box by `by` px to keep the reader's line where it was (the reader
+   *  anchor, for what grew above it): no move of the reader, and the line kept for the width the
+   *  box left stays kept. */
+  held(by: number): void;
+}
+
+export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive, onResized }: UseLineAnchorArgs): LineAnchorDoor {
+  const door = useRef<LineAnchorDoor['held']>(() => {});
+  /** One object for the component's life: what it calls is the running effect's. */
+  const api = useRef<LineAnchorDoor>({ held: (by) => door.current(by) });
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -75,6 +112,13 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     /** scrollTop at the last read: another writer since (a jump to the end made in the
      *  same commit that resized the box) makes the anchor stale. */
     let topAtRead = el.scrollTop;
+    /** The anchor read at a width the box has left since, and where this hook last left the box:
+     *  put back when the box is that wide again (see the header). */
+    let origin: { w: number; a: LineAnchor; at: number } | null = null;
+    /** Where the box stood before this hook's write still being put back (NaN: none): WebKit's
+     *  revert takes it there, and the box found there was moved by nobody else. */
+    let revertTo = NaN;
+    const reverted = (top: number) => Math.abs(top - revertTo) <= 1;
     let w = el.clientWidth;
     let h = el.clientHeight;
     let readRaf = 0;
@@ -90,11 +134,24 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       }
       return readLineAnchor(el);
     };
+    /** Away from the origin's width, the box stands elsewhere than this hook left it: the reader
+     *  (or a jump) made a place there, and the origin is let go. Not for the browser's own clamp
+     *  to the box's new end (the rows got shorter in all): nobody moved the reader. */
+    const originStands = () => {
+      if (!origin || chasing) return;
+      const top = el.scrollTop;
+      if (Math.abs(top - origin.at) <= 1 || reverted(top)) return;
+      if (top < origin.at && top >= el.scrollHeight - el.clientHeight - 1) return;
+      origin = null;
+    };
     const read = () => {
       readRaf = 0;
-      if (held || chasing || !isShown(shown) || el.clientHeight === 0) return;
+      // A change of size not seen yet: its ResizeObserver callback judges this frame (see the header).
       if (el.clientWidth !== w || el.clientHeight !== h) return;
+      originStands();
+      if (held || chasing || !isShown(shown) || el.clientHeight === 0) return;
       topAtRead = el.scrollTop;
+      revertTo = NaN;
       following = isAtBottom.current;
       anchor = following ? null : fresh(anchor);
     };
@@ -115,8 +172,15 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       stopChase();
       chasing = true;
       const before = el.scrollTop;
+      revertTo = before;
+      /** Where this hook left the box: its own write, never another writer's (see the header). */
+      const wrote = () => {
+        topAtRead = el.scrollTop;
+        if (origin) origin.at = topAtRead;
+        return topAtRead;
+      };
       step();
-      let left = el.scrollTop;
+      let left = wrote();
       let frames = 0;
       const done = () => {
         chasing = false;
@@ -126,14 +190,15 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
         // A held line is a place mid-history, whatever the clamp's echo made of isAtBottom.
         following = held ? false : isAtBottom.current;
         topAtRead = el.scrollTop;
+        revertTo = NaN;
       };
       const tick = () => {
         chaseRaf = 0;
         if (el.clientWidth !== w || el.clientHeight !== h) { chasing = false; return; } // the next resize takes over
         const now = el.scrollTop;
-        if (Math.abs(now - left) > 1 && Math.abs(now - before) > 1) { chasing = false; held = null; readSoon(); return; }
+        if (Math.abs(now - left) > 1 && Math.abs(now - before) > 1) { chasing = false; held = null; origin = null; revertTo = NaN; readSoon(); return; }
         step();
-        left = el.scrollTop;
+        left = wrote();
         if (++frames < CHASE_FRAMES) { chaseRaf = requestAnimationFrame(tick); return; }
         done();
       };
@@ -146,9 +211,13 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       if (isAtBottom.current && offEnd()) el.dispatchEvent(new Event(READER_SCROLL_EVENT));
     };
     // The reader's input is his: stop putting the old line back.
-    const onInput = () => {
+    const onInput = (e: Event) => {
+      // A wheel or a finger scrolls the box: the place they go to is theirs (a press or a key may
+      // be the one that closes the window the box is narrow in).
+      if (e.type === 'wheel' || e.type === 'touchstart') origin = null;
       const was = chasing || held;
       held = null;
+      revertTo = NaN;
       if (chasing) stopChase();
       if (was) readSoon();
     };
@@ -159,19 +228,29 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       if (nw === 0 || nh === 0) return; // hidden: keep the anchor for when it shows again
       if (nw === w && nh === h) return;
       const widthChanged = nw !== w;
+      const from = w;
       w = nw;
       h = nh;
       if (readRaf) { cancelAnimationFrame(readRaf); readRaf = 0; }
       // A landing holds the box: it put its row back in the new size, and the line is read
       // again once it settled. Whether a frame came between the landing and this resize (so a
       // line was read off the landing) depends on how the commits fall, never on the reader.
-      if (onResized?.()) { held = null; stopChase(); readSoon(); return; }
+      if (onResized?.()) { held = null; origin = null; stopChase(); readSoon(); return; }
       const top = el.scrollTop;
       // The resize's own clamp to the end only lowers scrollTop to its new maximum.
       const clamped = top < topAtRead && top >= el.scrollHeight - el.clientHeight - 1;
       // Following: before the change, or since by a path that set it with no scroll (a
       // wheel down at the end, End), unless that is the clamp's echo.
       // A held line goes first: only the reader's input or a new row lets go of it.
+      // Back at the width the box left (a pixel of rounding apart at most): the line read then,
+      // when it is still drawn. Before the follow below: the wider box's rows are shorter in all,
+      // the browser clamps the box to its new end, and WebKit's scroll event for that clamp
+      // reaches the follow paths first (see the header), so `isAtBottom` says nothing here.
+      if (widthChanged && origin && Math.abs(origin.w - nw) <= 1) {
+        const a = origin.a;
+        origin = null;
+        if (lineAnchorDrift(el, a) !== null) { held = null; chase(() => putBack(a), a); return; }
+      }
       if (held) {
         const a = held;
         chase(() => putBack(a), a);
@@ -180,21 +259,24 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       // A follow read before another writer took the box off the end is stale (followsAtResize).
       const follows = followsAtResize({ following, atBottom: isAtBottom.current, clamped, offEnd: offEnd() });
       if (follows) {
+        origin = null;
         if (widthChanged && !selectionActive()) chase(() => { el.scrollTop = el.scrollHeight; isAtBottom.current = true; });
         else readSoon(); // a height change alone: Path B-2 owns it
         return;
       }
       // Scrolled since the anchor was read, and not by the clamp: that writer's place stands.
-      if (Math.abs(top - topAtRead) > 1 && !clamped && !chasing) { stopChase(); readSoon(); return; }
+      if (Math.abs(top - topAtRead) > 1 && !reverted(top) && !clamped && !chasing) { origin = null; stopChase(); readSoon(); return; }
       const a = anchor;
-      if (!a || lineAnchorDrift(el, a) === null) { stopChase(); readSoon(); return; }
+      if (!a || lineAnchorDrift(el, a) === null) { origin = null; stopChase(); readSoon(); return; }
+      // The box leaves a width: the line read there is kept for when it comes back to it.
+      if (widthChanged && !origin) origin = { w: from, a, at: top };
       chase(() => putBack(a), a);
     });
     ro.observe(el);
     // Rows change (a stream, a row opening, older rows above): the anchor is read again.
     // A new row lets go of a kept line: the box shows what came since.
     const mo = new MutationObserver((records) => {
-      if (held && records.some((r) => r.type === 'childList' && Array.from(r.addedNodes).some(isTimelineRow))) held = null;
+      if ((held || origin) && records.some((r) => r.type === 'childList' && Array.from(r.addedNodes).some(isTimelineRow))) { held = null; origin = null; }
       readSoon();
     });
     mo.observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'open', 'hidden'] });
@@ -202,10 +284,12 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     // A picture loading moves the rows under it with no mutation (load does not bubble: capture).
     el.addEventListener('load', readSoon, true);
     for (const t of INPUTS) el.addEventListener(t, onInput, { passive: true });
+    door.current = (by) => { if (origin) origin.at += by; };
     readSoon();
     // Shown again: the anchor is read again (a read while away was skipped).
     const unwatch = shown?.watch((now) => { if (now) readSoon(); });
     return () => {
+      door.current = () => {};
       unwatch?.();
       ro.disconnect();
       mo.disconnect();
@@ -216,4 +300,5 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       stopChase();
     };
   }, [containerRef, isAtBottom, selectionActive, onResized, shown]);
+  return api.current;
 }

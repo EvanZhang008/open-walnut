@@ -1990,7 +1990,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const releasePlace = readerPane ? NOOP_RELEASE : readingPlace.release;
   // The top line stays the top line when the box changes size (fullscreen, the
   // window, the panel's width, the split's divider and its turn): line-anchor.ts.
-  useLineAnchor({ containerRef, isAtBottom, shown: shownSignal, selectionActive, onResized: readingPlace.resized });
+  const lineAnchor = useLineAnchor({ containerRef, isAtBottom, shown: shownSignal, selectionActive, onResized: readingPlace.resized });
   const placeHeldFn = useCallback(() => readingPlace.held.current, [readingPlace.held]);
   /** The page's landing is not the load's to make: a question page, or a kept place. */
   const landingOwnedRef = useRef(() => onQuestionPageRef.current || readingPlace.held.current);
@@ -6325,6 +6325,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       && !readingPlace.landing() && !askHold.current && !selectionActive() && isShown(shownSignal),
     onPut: (by, why) => {
       ignoreScrollUntil.current = Date.now() + 100;
+      // No move of the reader: the line kept for a width the box left stays kept (useLineAnchor).
+      lineAnchor.held(by);
       scrollLog('content', `READER-ANCHOR ${why} by=${Math.round(by)}`, containerRef.current);
     },
   }, readerAnchorOn);
