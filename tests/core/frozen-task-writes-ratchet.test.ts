@@ -7,10 +7,13 @@
  * themselves. Their types say `Task` (425 call sites pass them to `Task` parameters, 2026-12-12), so
  * the compiler does not refuse `task.tags.push(x)` on one: in production it throws a TypeError.
  * This scans src/ for those writes on a value bound from one of them, and fails on any (the
- * baseline is empty). A field given a fresh value first (`t.tags = [...t.tags]`) is the caller's.
+ * baseline is empty). A field given a fresh value first (`t.tags = [...t.tags]`) is the caller's,
+ * but only by a statement that always runs before the write: one under an `if`, an `else`, a `&&`
+ * or a `?:`, or in a block closed before the write, may not have run (the field is still frozen).
  *
  * What it looks for, after a binding (`const t = await getTask(…)`, `for (const t of await
- * listTasks(…))`, `tasks.forEach((t) => …)` on a list bound so, a whole-store writer's
+ * listTasks(…))`, `tasks.forEach((t) => …)` on a list bound so, a callback's parameter anywhere in a
+ * chain on it (`tasks.filter(…).forEach((t) => …)`), a whole-store writer's
  * `store.tasks.find(…)` on `await readStore()`): push, pop, shift, unshift, splice, sort, reverse,
  * fill or copyWithin on a field; an assignment below a field (`t.ext.y = z`, `t.tags[0] = x`);
  * `delete t.ext.y`; `Object.assign(t.ext, …)`, each also through `!` and `as` casts
@@ -42,6 +45,68 @@ const REACH = 6000
 /** Not preceded by an identifier character or a dot: `t` never matches inside `ctx.t`. */
 const B = '(?<![\\w$.])'
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Callbacks of a list's methods: their first parameter is one of its rows. */
+const ROW_CALLBACKS = new Set(['forEach', 'map', 'filter', 'find', 'findLast', 'some', 'every', 'flatMap', 'sort'])
+
+/** The index just past the `)` that closes the `(` at `open`, or -1. */
+function closeOf(code: string, open: number): number {
+  let depth = 0
+  for (let i = open; i < code.length; i++) {
+    const c = code[i]
+    if (c === '(') depth++
+    else if (c === ')' && --depth === 0) return i + 1
+  }
+  return -1
+}
+
+/**
+ * Each row callback's parameter in the chain of calls that starts at `from` (just past the list's
+ * name): `.filter((t) => …).forEach((t) => …)` names both. `at` is where the parameter is bound.
+ */
+function chainParams(code: string, from: number): { name: string; at: number }[] {
+  const out: { name: string; at: number }[] = []
+  const step = /^\s*\??\.\s*([\w$]+)\s*\(/
+  let i = from
+  for (;;) {
+    const m = step.exec(code.slice(i, i + 200))
+    if (!m) return out
+    const open = i + m[0].length - 1
+    if (ROW_CALLBACKS.has(m[1]!)) {
+      const arg = /^\(\s*(?:async\s+)?(?:function\s*)?\(?\s*([\w$]+)/.exec(code.slice(open, open + 200))
+      if (arg) out.push({ name: arg[1]!, at: open + arg[0].length })
+    }
+    const end = closeOf(code, open)
+    if (end < 0) return out
+    i = end
+  }
+}
+
+/**
+ * Whether the assignment at `a` always runs before the write at `w`: it starts a statement that no
+ * `if`, `else`, `&&`, `?:` or arrow makes conditional, and no block it is in closes before `w`.
+ */
+function alwaysBefore(code: string, a: number, w: number): boolean {
+  const before = code.slice(0, a).trimEnd()
+  if (/(?:^|[^\w$])(?:else|do)$/.test(before)) return false
+  const last = before.at(-1)
+  if (last && /[&|?:,(=>!<+\-*\/%]/.test(last)) return false
+  if (last === ')') {
+    let depth = 0
+    let i = before.length - 1
+    for (; i >= 0; i--) {
+      if (before[i] === ')') depth++
+      else if (before[i] === '(' && --depth === 0) break
+    }
+    if (/(?:^|[^\w$])(?:if|for|while)\s*$/.test(before.slice(0, Math.max(i, 0)))) return false
+  }
+  let depth = 0
+  for (let i = a; i < w; i++) {
+    if (code[i] === '{') depth++
+    else if (code[i] === '}' && --depth < 0) return false
+  }
+  return true
+}
 
 /** Comments become spaces (offsets and lines stay where they were). */
 function withoutComments(src: string): string {
@@ -76,7 +141,9 @@ function bindings(src: string): Binding[] {
   for (const { pattern: list, at, frozen } of lists) {
     const reach = src.slice(at, at + REACH)
     for (const k of reach.matchAll(new RegExp(`for\\s*\\(\\s*(?:const|let)\\s+([\\w$]+)\\s+of\\s+${list}\\b`, 'g'))) one(k[1]!, at + k.index! + k[0].length, frozen)
-    for (const k of reach.matchAll(new RegExp(`${B}${list}\\s*\\.\\s*(?:forEach|map|filter|find|some|every|flatMap)\\(\\s*\\(?\\s*([\\w$]+)`, 'g'))) one(k[1]!, at + k.index! + k[0].length, frozen)
+    for (const k of reach.matchAll(new RegExp(`${B}${list}(?![\\w$])`, 'g'))) {
+      for (const p of chainParams(src, at + k.index! + k[0].length)) one(p.name, p.at, frozen)
+    }
     for (const k of reach.matchAll(new RegExp(`(?:const|let)\\s+([\\w$]+)\\s*(?::[^=\\n]+)?=\\s*${list}\\s*\\.\\s*find\\(`, 'g'))) one(k[1]!, at + k.index! + k[0].length, frozen)
     // A row found and written in one expression: `store.tasks.find(...).session_ids.push(x)`.
     out.push({ name: `${list.replace(/\\/g, '')}.find()`, pattern: `${B}${list}\\s*\\.\\s*find\\([^;\\n]*?\\)`, at, frozen })
@@ -94,6 +161,16 @@ const heads = (x: string) => [
   `\\(\\s*${x}!*\\s+as\\s+[^)]+\\)!*\\??\\.([\\w$]+)!*`,
 ]
 
+/** Whether `x.field` is given a value of its own (not `x.field ?? …`) by a statement that always runs before `w`. */
+function freshFirst(reach: string, x: string, field: string, w: number): boolean {
+  for (const a of reach.slice(0, w).matchAll(new RegExp(`${x}!*\\.${esc(field)}\\s*=(?![=>])\\s*`, 'g'))) {
+    const rhs = reach.slice(a.index! + a[0].length, w)
+    if (new RegExp(`^${x}!*\\??\\.${esc(field)}\\s*(?:\\?\\?|\\|\\|)`).test(rhs)) continue
+    if (alwaysBefore(reach, a.index!, w)) return true
+  }
+  return false
+}
+
 /** `file:line: name.field` for every in-place write on a value bound from an accessor above. */
 export function inPlaceWrites(src: string, file: string): string[] {
   const code = withoutComments(src)
@@ -105,8 +182,8 @@ export function inPlaceWrites(src: string, file: string): string[] {
     for (const p of patterns) {
       for (const m of reach.matchAll(new RegExp(p, 'g'))) {
         const field = m[1] ?? ''
-        // A fresh value set on the field first is the caller's own (not for the frozen objects).
-        if (!frozen && field && new RegExp(`${x}!*\\.${esc(field)}\\s*=(?!=)`).test(reach.slice(0, m.index!))) continue
+        // A fresh value set on the field first, always, is the caller's own (not for the frozen objects).
+        if (!frozen && field && freshFirst(reach, x, field, m.index!)) continue
         const line = code.slice(0, at + m.index!).split('\n').length
         hits.add(`${file}:${line}: ${name}.${field}`)
       }
@@ -149,14 +226,25 @@ describe('a task read from the store is never changed in place', () => {
       'async function a() { const d = await getDashboardData(); for (const t of d.urgent_tasks) t.tags.push("x") }': 't.tags',
       'async function a(ids) { const rows = await listTasksByIds(ids); rows.map((t) => t.session_ids.reverse()) }': 't.session_ids',
       'async function a(q) { for (const t of await queryTasks(q)) t.ext.k = 1 }': 't.ext',
+      // A fresh value that may not have run: the field is still the frozen one when it exists.
+      'async function a(id) { const t = await getTask(id); if (!t.tags) t.tags = []; t.tags.push("x") }': 't.tags',
+      'async function a(id) { const t = await getTask(id)\n  if (!t.tags) {\n    t.tags = []\n  }\n  t.tags.push("x") }': 't.tags',
+      'async function a(id) { const t = await getTask(id); t.tags = t.tags ?? []; t.tags.push("x") }': 't.tags',
+      'async function a(id, c) { const t = await getTask(id); c && (t.tags = []); t.tags.push("x") }': 't.tags',
+      // A callback's parameter further down a chain on the list.
+      'async function a() { const list = await listTasks({}); list.filter((t) => t.phase).forEach((t) => t.tags.push("x")) }': 't.tags',
+      'async function a() { const list = await listTasks({})\n  list\n    .filter((t) => t.phase)\n    .map((t) => t)\n    .forEach(function (r) { r.ext.k = 1 }) }': 'r.ext',
     }
-    for (const [src, field] of Object.entries(found)) expect(inPlaceWrites(src, 'p.ts'), src).toEqual([`p.ts:1: ${field}`])
+    // One hit each, at the write's line (a case on several lines writes on its last).
+    for (const [src, field] of Object.entries(found)) expect(inPlaceWrites(src, 'p.ts'), src).toEqual([`p.ts:${src.split('\n').length}: ${field}`])
     const own = [
       'async function a(id) { const t = await getTask(id); t.tags = [...(t.tags ?? [])]; t.tags.push("x") }',
       'async function a(id) { const t = await getTask(id); const ctx = { t: {} }; ctx.t.x = 1; out.result.push(t.id) }',
       'async function a(id) { const t = await getTask(id); t.title = "renamed" }',
       'async function a(id) { const store = await readStore(); const task = store.tasks.find((t) => t.id === id)!; task.tags = [...task.tags]; task.tags.push("x") }',
       '// const t = await getTask(id); t.tags.push("x")',
+      'async function a(id) { const t = await getTask(id)\n  log(t.id)\n  t.tags = [...(t.tags ?? [])]\n  t.tags.push("x") }',
+      'async function a(id) { const t = await getTask(id); if (t) { t.tags = [...t.tags]; t.tags.push("x") } }',
     ]
     for (const src of own) expect(inPlaceWrites(src, 'own.ts'), src).toEqual([])
   })

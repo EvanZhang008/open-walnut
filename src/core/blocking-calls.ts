@@ -270,7 +270,7 @@ let startsTimer: ReturnType<typeof setInterval> | null = null;
 /**
  * Rows a whole-store write judged unchanged that its sample then found changed (task-row-shadow.ts):
  * each is a judgement the frozen store got wrong, so the 10-minute line counts them where the loop
- * budget's are read.
+ * budget's are read. The one count of them (tests read it here too).
  */
 let rowsJudgedUnchangedDiffered = 0;
 export function noteRowJudgedUnchangedDiffered(): void { rowsJudgedUnchangedDiffered += 1; }
@@ -442,6 +442,7 @@ export function _resetBlockingCallsForTesting(): void {
   if (startsTimer) clearInterval(startsTimer);
   startsTimer = null;
   startsByCommand.clear();
+  rowsJudgedUnchangedDiffered = 0;
   _setBlockingThresholdsForTesting(null);
   _setLoopSqliteBudgetForTesting(null);
 }

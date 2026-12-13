@@ -224,9 +224,8 @@ export interface Judgement {
   visit: number[];
   /** How the store's ids differ from the shadow's order; null when not by removals and appends alone. */
   ids: IdChange | null;
-  /** Rows of the sample re-encoded, and the ids of those that did not encode as stored. */
+  /** Rows of the sample re-encoded (one that did not encode as stored is counted in blocking-calls.ts). */
   sampled: number;
-  differed: string[];
 }
 
 /**
@@ -251,16 +250,15 @@ export function judgeUnchanged(tasks: readonly Task[], shadow: RowShadow): Judge
     known[i] = prev;
     if (prev === undefined) visit.push(i);
   }
-  const { sampled, differed } = sampleUnchanged(tasks, known, visit);
+  const sampled = sampleUnchanged(tasks, known, visit);
   verifySkippedRows(tasks, known, rowFingerprint, encodeStored);
-  return { known, visit, ids: idChangeOf(shadow, tasks), sampled, differed };
+  return { known, visit, ids: idChangeOf(shadow, tasks), sampled };
 }
 
-/** The production sample of judgeUnchanged: a row that differs is unjudged and added to `visit`. */
-function sampleUnchanged(tasks: readonly Task[], known: (RowFingerprint | undefined)[], visit: number[]): { sampled: number; differed: string[] } {
+/** The production sample of judgeUnchanged: a row that differs is unjudged and added to `visit`. Returns the rows sampled. */
+function sampleUnchanged(tasks: readonly Task[], known: (RowFingerprint | undefined)[], visit: number[]): number {
   const n = tasks.length;
-  const differed: string[] = [];
-  if (n === 0) return { sampled: 0, differed };
+  if (n === 0) return 0;
   let sampled = 0;
   let at = sampleCursor % n;
   // A store of mostly changed tasks is rare; a bounded look ahead keeps the cost bounded with it.
@@ -271,7 +269,6 @@ function sampleUnchanged(tasks: readonly Task[], known: (RowFingerprint | undefi
       if (!encodesAsStored(tasks[at], prev, rowFingerprint, encodeStored)) {
         known[at] = undefined;
         insertSorted(visit, at);
-        differed.push(tasks[at].id);
         noteRowJudgedUnchangedDiffered();
         // Which columns, never their values (a task's text stays out of the log).
         const now = rowFingerprint(tasks[at]);
@@ -282,7 +279,7 @@ function sampleUnchanged(tasks: readonly Task[], known: (RowFingerprint | undefi
     at = at + 1 === n ? 0 : at + 1;
   }
   sampleCursor = at;
-  return { sampled, differed };
+  return sampled;
 }
 
 function insertSorted(list: number[], v: number): void {

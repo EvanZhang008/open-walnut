@@ -20,7 +20,7 @@ import {
   _dropTaskStoreCacheForTesting, _plantShadowMismatchForTesting, _readStoreForTesting, _resetForTesting, _storeStatsForTesting, _writeStoreForTesting,
 } from '../../src/core/task-manager.js';
 import { SAMPLED_ROWS_PER_WRITE } from '../../src/core/task-row-shadow.js';
-import { takeRowsJudgedUnchangedDiffered } from '../../src/core/blocking-calls.js';
+import { _resetBlockingCallsForTesting, takeRowsJudgedUnchangedDiffered } from '../../src/core/blocking-calls.js';
 import { TASK_DB_PATH } from '../../src/core/task-db.js';
 import type { Task } from '../../src/core/types.js';
 
@@ -54,20 +54,20 @@ describe('the sample a write takes of the rows it judged unchanged', () => {
   it('finds a row that differs, logs it by id alone, counts it and rewrites it in the same write', async () => {
     const warn = vi.spyOn(log.task, 'warn');
     expect(_plantShadowMismatchForTesting(ids[2], 'title', 'what the shadow wrongly holds')).toBe(true);
+    _resetBlockingCallsForTesting();
     const before = stats();
     // A write that changes nothing: every row is judged unchanged, the planted one too.
     await _writeStoreForTesting(await _readStoreForTesting());
     const after = stats();
-    expect(after.sampleDiffered - before.sampleDiffered).toBe(1);
+    expect(takeRowsJudgedUnchangedDiffered()).toBe(1);
     expect(after.rowsWritten - before.rowsWritten).toBe(1);
     const line = warn.mock.calls.find((c) => c[0] === 'task store: a row judged unchanged differs');
     // The id and the columns that differ, never their values.
     expect(line?.[1]).toEqual({ taskId: ids[2], columns: ['title'] });
-    expect(takeRowsJudgedUnchangedDiffered()).toBe(1);
     expect(storedTitle(ids[2])).toBe('row 2');
     // The shadow holds the row as written again: the next write finds nothing.
     await _writeStoreForTesting(await _readStoreForTesting());
-    expect(stats().sampleDiffered - after.sampleDiffered).toBe(0);
+    expect(takeRowsJudgedUnchangedDiffered()).toBe(0);
     expect(stats().rowsWritten - after.rowsWritten).toBe(0);
     warn.mockRestore();
   });

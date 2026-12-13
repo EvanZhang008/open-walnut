@@ -269,7 +269,7 @@ function invalidateTaskStoreCache(): void {
 
 /** Store-shape counters for tests and the daily loop check (`scripts/walnut-logs.sh loop`). */
 /** `copiedRows`: task rows copied out by listTasks and the whole-store clone. */
-const storeStats = { storedShadows: 0, fullScans: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0, sampledRows: 0, sampleDiffered: 0, visitedRows: 0 };
+const storeStats = { storedShadows: 0, fullScans: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0, sampledRows: 0, visitedRows: 0 };
 export function _storeStatsForTesting(): Readonly<typeof storeStats> { return { ...storeStats }; }
 /** Forget the cached snapshot (the next reader scans), leaving init and the connection alone. */
 export function _dropTaskStoreCacheForTesting(): void { invalidateTaskStoreCache(); }
@@ -1095,10 +1095,8 @@ async function writeStore(store: TaskStore): Promise<void> {
   const judgedAgainst = STORE_FREEZE_ENABLED && STORE_CACHE_ENABLED && !inCopyApply() ? rowShadow : null;
   const judgement = judgedAgainst ? judgeUnchanged(store.tasks, judgedAgainst) : null;
   const known = judgement?.known ?? null;
-  if (judgement) {
-    storeStats.sampledRows += judgement.sampled;
-    storeStats.sampleDiffered += judgement.differed.length;
-  }
+  // A sampled row that differed is counted once, where the 10-minute line reads it (blocking-calls.ts).
+  if (judgement) storeStats.sampledRows += judgement.sampled;
   betweenJudgeAndWriteForTesting?.();
   /** The judgement held in the transaction: `known` names the tasks it left as stored. */
   let judged = false;
@@ -3930,8 +3928,14 @@ export async function derivedFromTasks<T>(key: symbol, derive: (tasks: readonly 
 }
 const taskDerivations = new Map<symbol, { gen: number; tasks: readonly FrozenTask[]; value: unknown }>();
 
-/** One task as listTasksSlim({ minimal: true }) lists it (a new object; its nested values are the task's). */
-export function slimTaskOf(task: FrozenTask): SlimTask {
+/**
+ * One task as listTasksSlim({ minimal: true }) lists it (a new object; its nested values are the task's).
+ * A row the slim list already projected (what derivedFromTasks hands `derive` with the switch off) is
+ * returned as it is: projecting it again would read its absent note, summary, description and ext as
+ * empty and set every has_* flag false.
+ */
+export function slimTaskOf(task: FrozenTask | SlimTask): SlimTask {
+  if ('has_note' in task) return task as SlimTask;
   return taskToSlimTask(task as Task, true);
 }
 

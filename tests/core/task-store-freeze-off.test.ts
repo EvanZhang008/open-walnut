@@ -13,7 +13,7 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-test-freeze-off'));
 
 import {
-  addNote, addTask, appendConversationLog, bulkMigrateTasks, getTask, listTasks, listTasksSlim, taskStoreForReplica, _dropTaskStoreCacheForTesting, _resetForTesting, _rowShadowForTesting, _storeStatsForTesting,
+  addNote, addTask, addTaskFull, appendConversationLog, bulkMigrateTasks, derivedFromTasks, getTask, slimTaskOf, listTasks, listTasksSlim, taskStoreForReplica, _dropTaskStoreCacheForTesting, _resetForTesting, _rowShadowForTesting, _storeStatsForTesting,
 } from '../../src/core/task-manager.js';
 import { TASK_DB_PATH } from '../../src/core/task-db.js';
 import { guardSync, setSyncGuardHooksForTest, TASK_ARG_METHODS, TASK_LIST_METHODS } from '../../src/core/private-tasks/sync-guard.js';
@@ -58,6 +58,23 @@ describe('with the frozen task store off', () => {
       const stored = db.prepare('SELECT tags FROM tasks WHERE id = ?').get(ids[3]) as { tags: string };
       expect(JSON.parse(stored.tags)).toEqual(['label:one', 'label:two']);
     } finally { db.close(); }
+  });
+});
+
+describe('with the frozen task store off, a derivation that keeps slim rows', () => {
+  it('keeps the presence flags the slim list gave a row (the project leads, src/web/routes/projects.ts)', async () => {
+    const lead = await addTaskFull({
+      title: 'off lead', project: 'Off svc', source: 'svc', phase: 'TODO', org_role: 'lead', note: 'n',
+      summary: 's', description: 'd', ext: { svc: { id: 'r1' } },
+    } as unknown as Omit<Task, 'id'>);
+    const listed = (await listTasksSlim({ minimal: true })).find((t) => t.id === lead.id)!;
+    const flags = (t: Record<string, unknown>) => ({
+      has_note: t.has_note, has_summary: t.has_summary, has_description: t.has_description, has_ext: t.has_ext, has_synced: t.has_synced,
+    });
+    expect(flags(listed)).toEqual({ has_note: true, has_summary: true, has_description: true, has_ext: true, has_synced: true });
+    // The derivation is handed the slim rows; projecting one again must not reset its flags.
+    const kept = await derivedFromTasks(Symbol('leads'), (tasks) => tasks.filter((t) => t.id === lead.id).map(slimTaskOf), { minimal: true });
+    expect(kept.map(flags)).toEqual([flags(listed)]);
   });
 });
 
