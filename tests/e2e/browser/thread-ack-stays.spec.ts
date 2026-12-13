@@ -194,6 +194,16 @@ async function resting(page: Page, rail: Locator): Promise<void> {
   }
 }
 
+/** Every request to /api the page sends from now on that is not a GET or HEAD, none left out (writesFrom leaves two out), as "METHOD path". */
+function everyApiWrite(page: Page): string[] {
+  const writes: string[] = []
+  page.on('request', (r) => {
+    const at = new URL(r.url()).pathname
+    if (r.method() !== 'GET' && r.method() !== 'HEAD' && at.startsWith('/api/')) writes.push(`${r.method()} ${at}`)
+  })
+  return writes
+}
+
 /** His Acknowledge on a card, its write answered. */
 async function acknowledge(page: Page, id: string): Promise<void> {
   const card = page.locator(cardSel(id))
@@ -478,7 +488,7 @@ test('on a greyed card a task chip opens its task, the card stays greyed, and Ac
   const chip = card.getByTestId('org-thread-task')
   await expect(chip).toHaveAttribute('data-task-id', n.plot)
   expect(await chip.evaluate((el) => ({ tab: (el as HTMLElement).tabIndex, off: el.getAttribute('aria-disabled'), pointer: getComputedStyle(el).pointerEvents }))).toEqual({ tab: 0, off: null, pointer: 'auto' })
-  const writes = writesFrom(page)
+  const writes = everyApiWrite(page)
   // His Acknowledge, sent as a screen reader sends a click (it is hidden under "Acknowledged"): refused.
   await card.getByTestId('org-thread-ack').dispatchEvent('click')
   await framesDrawn(page, 4)
@@ -487,9 +497,11 @@ test('on a greyed card a task chip opens its task, the card stays greyed, and Ac
   const box = (await chip.boundingBox())!
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
   await expect(page.getByTestId('org-side-title')).toHaveText(n.plotTitle, { timeout: 15_000 })
+  await framesDrawn(page, 30)
   await expect(card).toHaveCount(1)
   await expect(card.getByRole('status')).toHaveText('Acknowledged')
-  expect(writes.filter((w) => w.includes('/threads') || w.includes(id)), 'the clicks write nothing to the thread').toEqual([])
+  // Not only the thread's routes: no request but a GET or HEAD went to /api from the clicks to the settled panel.
+  expect(writes, 'the clicks write nothing').toEqual([])
 })
 
 test('a watched card greys in Watching and in its group, and leaves both', async ({ page }) => {
