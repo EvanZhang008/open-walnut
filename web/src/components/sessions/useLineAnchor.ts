@@ -62,11 +62,19 @@
  * stays between them: back at the width, the top line stands where it stood and the line read
  * lower by what grew. Letting go of the kept line there would leave the other wrap's top line,
  * which is further off.
+ *
+ * Rows WebKit's layer release has out of the layout when the size changes (release-offscreen-layers.ts)
+ * keep the height they had in the old size, and the pass that took them puts back a row's top it
+ * read before the change once they return. So they come back before anything is measured, with
+ * no scroll of the pass's own: the line is put back in the layout the reader sees, and nobody
+ * moves it after (2026-12-13, CI WebKit: a window made narrower while a batch was out, the pass
+ * put its row's top back 0.5 s later and the line read went 264 px down in both panes).
  */
 import { useEffect, useRef, type MutableRefObject, type RefObject } from 'react';
 import { isShown, type RouteShownSignal } from '@/contexts/RouteShownContext';
 import { applyLineAnchor, followsAtResize, lineAnchorDrift, readLineAnchor, type LineAnchor } from './line-anchor';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
+import { endLayerRelease } from './release-offscreen-layers';
 import { isTimelineRow } from './timeline-rows';
 
 /** Frames the anchor is applied again after a resize (WebKit's revert). */
@@ -227,6 +235,10 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       const nh = el.clientHeight;
       if (nw === 0 || nh === 0) return; // hidden: keep the anchor for when it shows again
       if (nw === w && nh === h) return;
+      // Rows WebKit's layer release has out keep the height they had in the old size: they come
+      // back first, so the line is measured and put back in the layout the reader will see (see
+      // the header).
+      endLayerRelease(el);
       const widthChanged = nw !== w;
       const from = w;
       w = nw;

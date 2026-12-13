@@ -101,8 +101,22 @@ export function keepsRowAsIs(row: HTMLElement): boolean {
  * was away (moved far up off the window, utils/home-away.ts) and put them back after it showed
  * scrolled the box by that whole distance, to its end (2026-12-12, WebKit: row 361 at -1201 came
  * back as row 377 at -1259, the box's bottom).
+ *
+ * Only while the box keeps its size: a box that changed size since is the line anchor's
+ * (useLineAnchor), which brings the rows back before it measures and keeps the line read, never
+ * a row's top. Put back across the change, that row's top undid it: a row that rewrapped above the
+ * line moved the line by the rewrap (2026-12-13, CI WebKit: 264 px, a window made narrower while a
+ * batch was out).
  */
 function holdPlace(box: HTMLElement, follows: boolean): () => void {
+  const place = holdPlaceInSize(box, follows);
+  const w = box.clientWidth;
+  const h = box.clientHeight;
+  return () => { if (box.clientWidth === w && box.clientHeight === h) place(); };
+}
+
+/** holdPlace's place while the box keeps its size. */
+function holdPlaceInSize(box: HTMLElement, follows: boolean): () => void {
   if (follows) {
     const fromBottom = box.scrollHeight - box.scrollTop - box.clientHeight;
     return () => {
