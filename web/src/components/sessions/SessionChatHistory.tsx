@@ -117,7 +117,7 @@ import { RowDisclosureScope, disclosureIds } from './row-disclosure';
 import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ChatCardHoldContext, ChatCardTimesContext } from './chat-card-reply';
-import { cardTimesOf } from './chat-card-reply-model';
+import { cardTimesKept } from './chat-card-reply-model';
 import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
 import { HiddenAsides } from './hidden-asides';
@@ -6828,7 +6828,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // is never absorbed) stays a stream block.
   const historyMsgIds = useMemo(() => new Set(messages.flatMap((m) => (m.msgId ? [m.msgId] : []))), [messages]);
   // Each thread's card rows in this chat, read once per change of the rows: a card's Reply span ends at the thread's next card.
-  const cardTimes = useMemo(() => cardTimesOf(messages), [messages]);
+  // The same map while the times are the same (cardTimesKept): every card reads it, so a new one would draw every card again.
+  const cardTimesRef = useRef<ReadonlyMap<string, readonly number[]> | null>(null);
+  const cardTimes = useMemo(() => (cardTimesRef.current = cardTimesKept(cardTimesRef.current, messages)), [messages]);
   const streamReplyIds = new Set<string>();
   // Timeline positions of replies drawn as history rows (their own key in
   // bodyRows); every other live item gets a live-row wrapper.

@@ -101,6 +101,27 @@ export function cardTimesOf(rows: readonly TimedRow[]): ReadonlyMap<string, read
   return out;
 }
 
+/** Whether two chats' card times say the same: every thread with the same times. Pure. */
+function sameCardTimes(a: ReadonlyMap<string, readonly number[]>, b: ReadonlyMap<string, readonly number[]>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [id, list] of a) {
+    const other = b.get(id);
+    if (!other || other.length !== list.length || list.some((x, i) => x !== other[i])) return false;
+  }
+  return true;
+}
+
+/**
+ * The card times of `rows`, as `prev` itself while they say the same. The chat gives them to every
+ * card (ChatCardTimesContext), and its rows are made again on each history read, translation and
+ * held streamed chunk: a new map each time drew every card of the chat again (2026-12-13 review), so
+ * the value is new only when a thread's cards are. Pure.
+ */
+export function cardTimesKept(prev: ReadonlyMap<string, readonly number[]> | null, rows: readonly TimedRow[]): ReadonlyMap<string, readonly number[]> {
+  const next = cardTimesOf(rows);
+  return prev && sameCardTimes(prev, next) ? prev : next;
+}
+
 /** The time of the first row after `rowAt` with a card of any of `ids` (the thread now, the thread the part named); undefined: none. Pure. */
 export function nextCardAtOf(times: ReadonlyMap<string, readonly number[]> | null, ids: readonly string[], rowAt: string): string | undefined {
   const at = ms(rowAt);
