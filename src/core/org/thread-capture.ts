@@ -323,6 +323,8 @@ export async function prepareThreadCapture(input: {
     afterAnswer: true,
     async commit({ told }) {
       try {
+        // Filed before its send (his reply from a card above): this session is where it went.
+        if (planned.duplicate && !planned.message.sid && input.sid) await store.noteSentToSession(task.id, [planned.message.id], input.sid);
         if (!planned.duplicate) {
           const filed = await store.fileThreadMessage(task.id, draft);
           // Its ids were chosen ahead, so only a thread that moved in between (the Follow up's

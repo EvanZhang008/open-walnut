@@ -28,7 +28,7 @@ import { mergeOneReply, type OneReplyMerge } from './thread-one-reply.js';
 import { isFollower } from '../server-role.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark, type QuoteKept,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
@@ -1589,6 +1589,22 @@ export async function updateReplyDeliveries(taskId: string, step: (t: OrgThread,
   });
   if (changed.length) emit({ taskId, kind: 'updated', ...(new Set(changed.map((c) => c.thread.id)).size === 1 ? { threadId: changed[0].thread.id } : {}) });
   return changed;
+}
+
+/**
+ * His messages `ids`, filed on this task before their send (thread-reply.ts replyOnThread: from a card
+ * above, pending, with no session), went to the node's session `sid` (thread-reply.ts deliverPending;
+ * a send the capture finds filed under its key, thread-capture.ts). That is the session they were sent
+ * to (ThreadMessage.sid), so the turn that reads them moves the session's read mark (reply-turn-read.ts
+ * noteRead) and the next turn's start is known, as for words typed in its chat. QA r28 (c), 2026-12-13:
+ * no relayed reply carried a session, every turn's start was unknown, and a full answer never went
+ * under an earlier message still owed one (reply-part.ts owedBefore). Quiet: nothing the user sees
+ * changed. Guard: tests/core/org/sent-to-session-guard.test.ts.
+ */
+export async function noteSentToSession(taskId: string, ids: readonly string[], sid: string, opts: { replace?: boolean } = {}): Promise<void> {
+  if (isFollower() || !ids.length || !sid) return;
+  const want = new Set(ids);
+  await mutateThreads(taskId, (cur) => ({ file: sentToSession(cur, want, sid, opts.replace === true), out: null }), { heard: false });
 }
 
 /** Whether any of this task's threads holds a reply not yet in its session. */

@@ -217,6 +217,11 @@ async function deliverPending(owner: string): Promise<void> {
     await store.updateReplyDeliveries(owner, (_t, m) => (m.delivery?.queued === qm && m.delivery.state === 'claimed' ? backToPending(m.delivery, at) : undefined));
     throw err;
   }
+  // Sent to this session: each reply of the row is that session's (ThreadMessage.sid), so the turn that
+  // reads them moves its read mark (threads-store.ts noteSentToSession). The capture stamps only the
+  // first, the one the row's key names: the others of a burst went in the same row. Sent again under
+  // a new row, a reply is the session's that runs now.
+  await store.noteSentToSession(owner, going.map((g) => g.message.id), session.claudeSessionId, { replace: true }).catch((err: unknown) => log.task.warn('org thread replies: session not noted', { owner, error: err instanceof Error ? err.message : String(err) }));
   log.task.info('org thread replies sent to their owner', { owner, sessionId: session.claudeSessionId, messageId: qm, replies: going.map((g) => g.message.id) });
   if (await store.hasOpenDeliveries(owner)) again.add(owner);
   else pendingOwners.delete(owner);

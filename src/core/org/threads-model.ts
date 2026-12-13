@@ -1395,6 +1395,24 @@ export function readsNothingNow(text: string, into?: Pick<OrgThread, 'state'>): 
   return replyIsCardNow() && !readsAsPlainReaction(text) && into?.state !== 'needs';
 }
 
+/**
+ * His messages `ids`, filed before their send reached a node session, take `sid`: the session they
+ * were sent to (ThreadMessage.sid; threads-store.ts noteSentToSession). One that names a session keeps
+ * it, unless `replace` (a reply sent again under a new row goes to the session that runs now). The file
+ * as it was when nothing changed. Pure.
+ */
+export function sentToSession(file: ThreadsFile, ids: ReadonlySet<string>, sid: string, replace = false): ThreadsFile {
+  const to = sid.slice(0, 80);
+  const takes = (m: ThreadMessage) => ids.has(m.id) && m.sid !== to && (replace || !m.sid);
+  let changed = false;
+  const threads = file.threads.map((t) => {
+    if (!t.messages.some(takes)) return t;
+    changed = true;
+    return { ...t, messages: t.messages.map((m) => (takes(m) ? { ...m, sid: to } : m)) };
+  });
+  return changed ? { ...file, threads } : file;
+}
+
 /** File one message of the user's. Never throws on a missing thread: the message is never lost. */
 export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMessageResult {
   const text = clip(input.text, THREAD_MESSAGE_MAX);
