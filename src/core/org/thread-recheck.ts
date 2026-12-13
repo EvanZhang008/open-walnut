@@ -255,9 +255,19 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
     const quieted = new Set(all.filter((t) => t.team_stop).flatMap((root) => teamOf(root, all).map((m) => m.id)));
     const nodes = all.filter((t: Task) => keepsThreads(t) && t.phase !== 'COMPLETE' && !t.plugin_only && !quieted.has(t.id));
     const store = await import('./threads-store.js');
+    const settle = await import('./thread-handed-settle.js');
+    // The request records are reached at most once in a pass, and only for a node with a hand-off row to read.
+    const records = settle.recordsOnce();
     for (const node of nodes) {
-      const file = await store.readThreads(node.id).catch(() => null);
+      let file = await store.readThreads(node.id).catch(() => null);
       if (!file?.threads.length) continue;
+      // A hand-off row with no settle is read against the records first (never throws): a request the
+      // handed task answered after the node's summary makes the thread owe him whether or not anyone
+      // opened the card since (answered-since.ts finishedAfter reads only the recorded settle).
+      if (settle.hasUnsettledHold(file) && await settle.settleHandedHolds(node.id, records)) {
+        file = await store.readThreads(node.id).catch(() => file);
+        if (!file?.threads.length) continue;
+      }
       // A done thread a day after its newest answer closes on this same pass (org/thread-settle-run.ts).
       const settleRun = await import('./thread-settle-run.js');
       await settleRun.closeDoneDays(node.id, file, nowMs);

@@ -2393,7 +2393,7 @@ and a thread due only by such a question carries no line). The record's reading 
 (`thread-recheck.ts`: it still makes the node answer a question held while another was answered, review
 round 3's M3; on an answered thread whose summary the node wrote after his question, only something
 recorded after that summary brings the reminder back: his asking message, later holding words, or a
-hand-off's settle, never a handed task's live status, `answered-since.ts`, 2026-12-13) and its own read, `thread_get`'s `interim`, which names the same held question the
+hand-off's settle, never a handed task's live status, `answered-since.ts`, 2026-12-13; the overdue pass writes that settle itself, `settleHandedHolds`, so it never waits for the card to be opened; a hand-off with no request record, handed by starting a task or named by the node's own write, on an answered thread is the node's word, and nothing reminds it again when that task stops) and its own read, `thread_get`'s `interim`, which names the same held question the
 reminder does; for what reads as unread (an exchange's `known`, the route's `hold_replaced`, which the
 phone reads as known) and for the close and merge refusals: no card changes group or unread state with
 the fact. The words are written once (`src/core/org/thread-card-words.ts`), and every file that imports

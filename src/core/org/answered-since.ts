@@ -13,7 +13,10 @@
  * was last written) is no record of the hand-off's result, so it never makes an answered thread owe
  * again (2026-12-13: a long-lived teammate's status, written again every hour or two, brought one
  * answered question back to the overdue note again and again). The reply clock still reads it
- * (thread-view.ts handedClock).
+ * (thread-view.ts handedClock). So a hand-off with no request record (handed by starting a task, or
+ * named by the node's own write) on an answered thread is the node's word: nothing reminds it again
+ * when that task stops. The recorded settle is written on the overdue pass too (thread-recheck.ts),
+ * never only when someone opens the card.
  *
  * The one reading for every reader that reminds the node or refuses its close (thread-view.ts
  * overdueBy, thread-recheck.ts, threads-model.ts checkClose, the Stop hook's open asks:

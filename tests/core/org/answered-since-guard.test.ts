@@ -28,6 +28,20 @@ const root = path.resolve(import.meta.dirname, '../../..')
 const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8')
 /** The body of `function name` in `src`, comments blanked. */
 const bodyOf = (src: string, name: string) => new RegExp(`function ${name}\\b[\\s\\S]*?\\n\\}`).exec(blankComments(src))?.[0] ?? ''
+/** How many parameters `fn` declares, defaults included: its source's first parameter list, split at depth 0. */
+function declaredParams(fn: (...a: never[]) => unknown): number {
+  const s = fn.toString()
+  const open = s.indexOf('(')
+  let depth = 0, count = 0, any = false
+  for (let i = open + 1; i < s.length; i++) {
+    const c = s[i]!
+    if ('([{'.includes(c)) depth++
+    else if (')]}'.includes(c)) { if (depth === 0) break; depth-- }
+    else if (c === ',' && depth === 0) count++
+    else if (!/\s/.test(c)) any = true
+  }
+  return any ? count + 1 : 0
+}
 
 const day = (h: number, m: number) => new Date(Date.UTC(2026, 2, 21, h, m)).toISOString()
 const NODE = 'task:node-1' as const
@@ -146,6 +160,16 @@ describe('the rule that decides whether an answered thread owes again reads only
     const imports = [...src.matchAll(/^import[^;]*?from '([^']+)'/gm)].map((m) => m[1]!)
     expect(imports.length).toBeGreaterThan(0)
     expect(imports.sort()).toEqual([...RECORD_MODULES].sort())
+  })
+
+  it('takes no more than the record: a new parameter (a live reading handed in as a callback) must be judged here first', () => {
+    // answeredSince(thread, held?), heldOwed(thread, message), owesNothingSince(thread).
+    const limits: [(...a: never[]) => unknown, number][] = [[answeredSince, 2], [heldOwed, 2], [owesNothingSince, 1]]
+    for (const [fn, max] of limits) {
+      expect(fn.length, fn.name).toBeLessThanOrEqual(max)
+      // Function.length stops at the first parameter with a default: count the declared ones too.
+      expect(declaredParams(fn), fn.name).toBeLessThanOrEqual(max)
+    }
   })
 
   it('names no live task state: no handed-work lookup, no task list, no status', () => {

@@ -23,9 +23,12 @@
  * One still open, settled by another task, expired or ended with an error, or a result before the
  * settle: the question keeps waiting. Records unreadable: nothing changes.
  *
- * Read and written by settleHandedHolds, from the threads reads and the answers' write, once per
- * version of a node's threads with a hand-off row in it (never on every draw). Tests:
- * tests/core/org/handed-settle.test.ts, tests/core/org/handed-settle-durable.test.ts.
+ * Read and written by settleHandedHolds, from the threads reads, the answers' write and the overdue
+ * pass (thread-recheck.ts, so a reminder never waits for someone to open the card), once per version
+ * of a node's threads with a hand-off row in it and of the request records (their file's stamp: a
+ * request settled later, with no thread written since, is read at the next call), never on every
+ * draw. Tests: tests/core/org/handed-settle.test.ts, tests/core/org/handed-settle-durable.test.ts,
+ * tests/core/org/handed-settle-later.test.ts.
  */
 import { isInterim, recordedAsks } from './thread-answer-facts.js';
 import type { ThreadAnswer } from './thread-answer-write.js';
@@ -120,9 +123,32 @@ function versionOf(file: Pick<ThreadsFile, 'threads'>): string {
 const checked = new Map<string, string>();
 const CHECKED_MAX = 2000;
 
+/** Whether `file` has a hand-off row to read against the records: one with no settle known yet. Pure. */
+export function hasUnsettledHold(file: Pick<ThreadsFile, 'threads'>): boolean {
+  return file.threads.some((t) => t.messages.some((m) => unsettled(m.answer)));
+}
+
+/**
+ * How the request records are reached: their stamp (one stat, no read; null: cannot tell) and their
+ * rows (null: unreadable). The stamp is always asked before the rows, so a write after it shows as a
+ * new stamp at the next read.
+ */
+export interface RecordsRead { stamp(): Promise<string | null>; rows(): Promise<SettleRow[] | null> }
+
 /** The request records as they stand, null when they cannot be read (nothing changes then). */
 async function readRows(): Promise<SettleRow[] | null> {
   try { return await (await import('../session-requests.js')).listAllSessionRequests(); } catch { return null; }
+}
+async function recordsStamp(): Promise<string | null> {
+  try { return await (await import('../session-requests.js')).sessionRequestsStamp(); } catch { return null; }
+}
+const liveRecords: RecordsRead = { stamp: recordsStamp, rows: readRows };
+
+/** The records reached once for many nodes (one overdue pass): the first call of each reads, the rest share it. */
+export function recordsOnce(): RecordsRead {
+  let stamp: Promise<string | null> | undefined;
+  let rows: Promise<SettleRow[] | null> | undefined;
+  return { stamp: () => (stamp ??= recordsStamp()), rows: () => (rows ??= readRows()) };
 }
 
 /** When the turn of `sid` that ended about `atMs` began, as this server knows it (turn-ends.ts). */
@@ -132,25 +158,38 @@ async function turnStartOf(): Promise<(sid: string, atMs: number) => number | un
 }
 
 /** The settles `file` gains from the records now, or none (no hand-off row to read, records unreadable). */
-export async function readSettles(file: Pick<ThreadsFile, 'threads'>): Promise<Map<string, HoldSettle>> {
-  if (!file.threads.some((t) => t.messages.some((m) => unsettled(m.answer)))) return new Map();
-  const rows = await readRows();
+export async function readSettles(file: Pick<ThreadsFile, 'threads'>, rowsOf: () => Promise<SettleRow[] | null> = readRows): Promise<Map<string, HoldSettle>> {
+  if (!hasUnsettledHold(file)) return new Map();
+  const rows = await rowsOf();
   return rows ? holdSettles(file, rows, await turnStartOf()) : new Map();
 }
 
 /**
- * Reads node `taskId`'s hand-off rows against the request records and writes what they gained, with
- * the fills it makes, once per version of its threads. Returns whether it wrote. Never throws.
+ * What a read of `file` is remembered by: its threads' version and, while a row waits on the records,
+ * their stamp (`stamp`); null when the stamp cannot tell (read again next time).
  */
-export async function settleHandedHolds(taskId: string): Promise<boolean> {
+const gateOf = (file: Pick<ThreadsFile, 'threads'>, stamp: string | null): string | null =>
+  (hasUnsettledHold(file) ? (stamp === null ? null : `${versionOf(file)}\n${stamp}`) : versionOf(file));
+
+/**
+ * Reads node `taskId`'s hand-off rows against the request records and writes what they gained, with
+ * the fills it makes, once per version of its threads and of the records (a request settled later,
+ * with no thread written since, is read at the next call; nothing changed: no record is read).
+ * `records`: how they are reached (one overdue pass shares one read: recordsOnce). Returns whether it
+ * wrote. Never throws.
+ */
+export async function settleHandedHolds(taskId: string, records: RecordsRead = liveRecords): Promise<boolean> {
   try {
     const store = await import('./threads-store.js');
     const file = await store.readThreads(taskId);
-    const version = versionOf(file);
-    if (!version || checked.get(taskId) === version) return false;
-    const settles = await readSettles(file);
+    if (!versionOf(file)) return false;
+    // Asked before the rows are read: a write after this stat reads again next time.
+    const stamp = hasUnsettledHold(file) ? await records.stamp() : '';
+    const gate = gateOf(file, stamp);
+    if (gate !== null && checked.get(taskId) === gate) return false;
+    const settles = await readSettles(file, records.rows);
     const fills = settledFills(file, settles);
-    if (!settles.size && !fills.size) { remember(taskId, version); return false; }
+    if (!settles.size && !fills.size) { remember(taskId, gate); return false; }
     // A result standing there fills them through the store's one write of answers, which puts the
     // settles on their rows in the same write (threads-store.ts setThreadAnswers); else the rows
     // only gain what the records said.
@@ -159,14 +198,15 @@ export async function settleHandedHolds(taskId: string): Promise<boolean> {
       const next = withSettles(cur, settles);
       return { file: next, out: null, ...(next !== cur ? { changed: { kind: 'swept' as const } } : {}) };
     });
-    remember(taskId, versionOf(await store.readThreads(taskId)));
+    remember(taskId, gateOf(await store.readThreads(taskId), stamp));
     return true;
   } catch {
     return false;
   }
 }
-function remember(taskId: string, version: string): void {
+function remember(taskId: string, version: string | null): void {
   checked.delete(taskId);
+  if (version === null) return;
   checked.set(taskId, version);
   while (checked.size > CHECKED_MAX) checked.delete(checked.keys().next().value!);
 }

@@ -21,7 +21,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { WALNUT_HOME } from '../constants.js';
 import { readJsonFile, updateJsonFile, writeJsonFile } from '../utils/fs.js';
-import { readJsonFileKept } from '../utils/json-kept.js';
+import { keptStampOf, readJsonFileKept } from '../utils/json-kept.js';
 import { buildWalnutMessage, sessionHandle } from './peers/walnut-message-tag.js';
 import { createEnvelopeKit, type EnvelopeHandedOn } from './peers/envelope-kit.js';
 import { isHeldElsewhereReason } from './sessions/undelivered-requests.js';
@@ -382,6 +382,14 @@ const EMPTY: RequestStore = { requests: [] };
  */
 async function readRequestStore(options: { readErrors?: 'throw' } = {}): Promise<RequestStore> {
   return await readJsonFileKept<RequestStore>(REQUESTS_FILE, EMPTY, options) as RequestStore;
+}
+
+/**
+ * The stored file's stamp (inode, size, mtime, ctime), one stat and no read: it changes with every
+ * write, from any process. Null when it cannot tell (written a moment ago, unreadable): read the rows.
+ */
+export async function sessionRequestsStamp(): Promise<string | null> {
+  return keptStampOf(REQUESTS_FILE);
 }
 
 // --- Writes, for the leader's requests copy (replication/kinds/requests.ts) ---
