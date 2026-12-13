@@ -33,18 +33,19 @@ const STALL_LOG_LINES = [
 /**
  * The most the server's process may write to disk in 24 hours before `disk.written` rings.
  *
- * Read off the maintainer's Mac, 2026-12-08 to 12-10 (the kernel's count per process, sampled
- * every 5 minutes): 89 GiB and 72 GiB a day. Two parts of about the same size:
- *  - a start on a new build writes about 0.9 GiB (the host servers' packages for every platform,
- *    the process manager's binary, plugin bundles), and the server was deployed 58 and 44 times a
- *    day; deploys are now at most one an hour while someone uses Walnut, so at most about 22 GiB;
- *  - between starts, 25 to 60 MB a minute while sessions run (next to nothing overnight), most of
- *    it files and rows written again unchanged, which the writers now leave out: about 15 GiB
- *    on a day of 14 busy hours is what is left.
- * 40 leaves a day of hourly deploys and heavy use inside the budget and rings well before the
- * 70 to 89 of those days. A person changes it on the Health page.
+ * Read off the maintainer's Mac (the kernel's count per process). 2026-12-08 to 12-10: 89 GiB and
+ * 72 GiB a day, about half of it what a start on a new build writes (58 and 44 starts a day) and
+ * half files and rows written again unchanged while sessions run. With those writers changed, the
+ * days from 08:00 UTC of 12-10, 12-11 and 12-12 came to 57, 36 and 30 GiB. What the 30 are made of
+ * (52 starts that day):
+ *  - the ten minutes after each start: 12 GiB, about 6 more than those minutes write otherwise;
+ *  - the daily backup's staged copy of every database (backup/sqlite-snapshot.ts): about 2.4;
+ *  - the rest, a median of 11 MB a minute.
+ * 36 is that day and a fifth. The 36 GiB day, read before the last two writers were changed, is
+ * inside it; a writer that comes back at the size of any one removed (1.5 to 5 GiB a day each) on
+ * top of a busy day is not. A person changes it on the Health page.
  */
-export const DISK_WRITTEN_BUDGET_GB = 40
+export const DISK_WRITTEN_BUDGET_GB = 36
 
 export const BUILTIN_ALARMS: readonly AlarmDef[] = [
   {
