@@ -115,7 +115,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
   /** The kept place this showing started from. */
   const shownPlace = useRef<ReadingPlace | null>(null);
   const pending = useRef<{ key: string; place: ReadingPlace; until: number; olderAsked?: boolean } | null>(null);
-  const hold = useRef<{ stop: () => void; follow: () => void } | null>(null);
+  const hold = useRef<{ stop: () => void; follow: () => void; place: ReadingPlace } | null>(null);
   const recordTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** A reader's scroll paused before its quiet-period write when Home was hidden. */
   const recordOwed = useRef(false);
@@ -193,7 +193,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    hold.current = { stop, follow };
+    hold.current = { stop, follow, place };
   }, [isAtBottom, stopHold, boxId]);
 
   /** Apply the pending place if its rows are drawn; widen the window when not. */
@@ -253,7 +253,13 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     if (recordTimer.current !== undefined && dirty.current) record();
     // A row the switch was asked to keep (`carryRow`) goes first.
     const named = carried.current;
-    const seen = el && !pending.current ? readPlace(el, boxId) : null;
+    // While a place still lands (its hold keeps the box), that place is what the new view goes
+    // to, never the rows on screen: they stand as THIS view lays them out, and the first of
+    // them in view may be another row than the place names. 2026-12-13, a reload whose full
+    // read was slow: the chat drew as Conversation Mode first, where the kept row is 197 px
+    // shorter and ended above the box's edge; Tree Mode took the next row's height from the
+    // screen and came back 197 px off.
+    const seen = el && !pending.current ? (hold.current?.place ?? readPlace(el, boxId)) : null;
     if (named) named.place.rows.push(...(seen?.rows ?? []).filter((r) => r.id !== named.place.rows[0]?.id));
     else carried.current = seen && (seen.atBottom || seen.rows.length) ? { place: seen, from: keyRef.current } : null;
   }
