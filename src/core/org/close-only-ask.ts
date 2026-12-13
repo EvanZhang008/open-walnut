@@ -11,7 +11,8 @@
  * is told, status-question.ts), and the explicit ones through userKindVerdict (task_report_set,
  * thread_update into needs, an action_required letter: refused, unless the user's own earlier words
  * are cited for it). A word rule, on the safe side: an ask with anything else in it (another
- * question, an instruction, a sentence it cannot read as a plain statement) is left alone. Pure.
+ * question, an instruction, a sentence it cannot read as a plain statement) is left alone. Pure but
+ * for tellCloseAsk.
  */
 
 /** Words that close or finish the task, its card or this subject (English). */
@@ -64,3 +65,10 @@ export function asksOnlyToClose(ask: string | undefined): boolean {
 export const CLOSE_ASK_RULE =
   'Whether to close the task is never the user\'s question: closing is reversible (any new message reopens it), so it is yours. '
   + 'When the work and every request you hold are done, close it with task_complete; otherwise keep working. Nothing was put on the user.';
+
+/** A status answer's ask read as no ask for asking only to close (`waitingOn`: its words): the session's next message tells it so. */
+export async function tellCloseAsk(sessionId: string, taskId: string, waitingOn: string | undefined): Promise<void> {
+  if (!asksOnlyToClose(waitingOn)) return;
+  const { rideLine } = await import('../sessions/status-riding.js');
+  rideLine(sessionId, `close-ask:${taskId}`, `- Your status answer asked the user whether to close this task. ${CLOSE_ASK_RULE}`);
+}

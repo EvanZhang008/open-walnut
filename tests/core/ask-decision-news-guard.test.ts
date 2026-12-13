@@ -562,6 +562,7 @@ describe('every path that tells an ask changed compares the decision', () => {
     const READ_ONLY: Record<string, string> = {
       'src/core/org/threads-store.ts': 'writes the threads file through updateThread, which keeps a reworded ask quiet',
       'src/core/org/thread-reply.ts': 'rides a line telling the owner his reply answers an older ask, no ask of the user',
+      'src/core/org/close-only-ask.ts': 'rides one line telling a session its ask only asked whether to close the task, which it does itself, no ask of the user',
       'src/core/org/thread-ack.ts': 'keeps a thread he acknowledged pending through updateThread and rides a line that he knows it, no ask of the user',
       'src/core/org/reply-card-told.ts': 'rides a line telling the session which of its card lines were not written and why, no ask of the user',
       'src/core/org/thread-answered-notes.ts': 'rides a line telling a lead he answered a thread below, no ask of the user',
