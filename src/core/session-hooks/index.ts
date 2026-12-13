@@ -34,6 +34,7 @@ export type {
 } from './types.js';
 
 import { SessionHookDispatcher } from './dispatcher.js';
+import { setTurnWindow } from './turn-window.js';
 
 /** Module-level singleton — initialized in startServer(). */
 let dispatcher: SessionHookDispatcher | null = null;
@@ -45,6 +46,7 @@ export function getSessionHookDispatcher(): SessionHookDispatcher | null {
 export function setSessionHookDispatcher(d: SessionHookDispatcher | null, reload?: () => Promise<void>): void {
   dispatcher = d;
   reloadFromConfig = d ? reload ?? null : null;
+  setTurnWindow(d ? (sessionId) => d.peekTurnReplies(sessionId) : null);
 }
 
 let reloadFromConfig: (() => Promise<void>) | null = null;

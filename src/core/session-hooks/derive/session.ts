@@ -174,9 +174,17 @@ function dropSentBack(state: SessionState | undefined, msgIds: unknown): void {
   dropSentBackReplies(state?.replies, msgIds);
 }
 
+/**
+ * The turn's visible messages so far, read and never taken: the check before the turn's end reads
+ * the lines of every message (org/reply-card-stop.ts), and its end still gets them all (takeReplies).
+ */
+export function peekTurnReplies(state: SessionState | undefined): string[] {
+  return [...(state?.replies?.values() ?? [])].filter((t) => t.trim());
+}
+
 /** The turn's visible messages, handed to its turn-end hooks once, then forgotten. */
 function takeReplies(state: SessionState): string[] {
-  const out = [...(state.replies?.values() ?? [])].filter((t) => t.trim());
+  const out = peekTurnReplies(state);
   state.replies = undefined;
   state.replyIds = undefined;
   return out;

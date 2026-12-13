@@ -35,6 +35,7 @@ const LISTED: Record<string, Why> = {
   'src/core/org/reply-card-merged.ts:turnPlaces': { why: 'reads each message\'s lines for their place in the turn (message, line), no words' },
   'src/core/org/reply-card-merged.ts:withDoneMerges': { why: 'reads each message\'s merge lines done before the turn\'s end for their place; their words join lines that come joined (withTurnParts) through withCarriers, by joinTurnWords' },
   'src/core/org/reply-card-told.ts:readRefusals': { why: 'reads each message\'s read errors to tell them, no thread\'s words' },
+  'src/core/org/reply-card-stop.ts:turnLinesSoFar': { why: 'the Stop check\'s lines of the turn so far, for the threads they place or name (decision B): thread ids and placing attributes, never words' },
   'src/core/org/turn-unpaired.ts:unpairedOf': { why: 'the text outside every pair (ReplyTurn.unpaired), the words of no thread\'s card' },
   'src/core/org/reply-card.ts:writeCards': { handsTo: 'src/core/org/reply-part-answers.ts:filePartAnswers', why: 'hands the turn\'s lines to the per-question split; the cards it writes come joined (withTurnParts)' },
   'src/core/org/reply-part-answers.ts:filePartAnswers': { handsTo: 'src/core/org/reply-part-answers.ts:partAnswers', why: 'files what partAnswers gives' },

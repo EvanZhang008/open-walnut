@@ -98,7 +98,7 @@ export interface ForNowHold { thread: OrgThread; candidates: OrgThread[]; under?
 
 /**
  * B: the unplaced threads of this turn the reply's lines do not place, each with its candidates, for
- * one hold. Placed: a merge line for it, or its own line with a reason (apartOf), or (threads_layers)
+ * one hold. Placed, by any line of the turn's messages: a merge line for it, or its own line with a reason (apartOf), or (threads_layers)
  * its line's under="..." (one the store refuses is named by the Stop check itself). No candidate on
  * the node: nothing is asked. With threads_layers on the candidates are those it could join and those
  * it could go under (a thread waiting on his decision is one), newest first. The Stop check holds each
@@ -113,8 +113,8 @@ export function forNowAtStop(file: Pick<ThreadsFile, 'threads'>, cards: readonly
     const join = joinCandidates(file.threads, t);
     const candidates = layers ? [...new Map([...join, ...branchCandidates(file.threads, t)].map((x) => [x.id, x] as const)).values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) : join;
     if (!candidates.length) continue;
-    const line = cards.find((c) => c.thread === t.id);
-    if (line?.merge || (layers && line?.under) || apartOf(line)) continue;
+    // Any line of the turn that places it (the Stop check hands every message's: reply-card-stop.ts turnLinesSoFar).
+    if (cards.some((c) => c.thread === t.id && (c.merge || (layers && c.under) || apartOf(c)))) continue;
     out.push({ thread: t, candidates: candidates.slice(0, CANDIDATES_SHOWN), ...(layers ? { under: true as const } : {}) });
   }
   return out;

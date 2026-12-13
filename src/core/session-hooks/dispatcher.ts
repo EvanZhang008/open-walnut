@@ -31,6 +31,7 @@ import { PayloadBuilder } from './payload.js';
 import {
   deriveSessionHookPoints,
   getOrCreateSessionState,
+  peekTurnReplies,
   type SessionState,
   type DerivedHookPoint,
 } from './derive/session.js';
@@ -77,6 +78,11 @@ export class HookDispatcher {
   private enabledDomains: Set<HookDomain> | null = null;
 
   constructor(_config?: SessionHooksConfig) {}
+
+  /** The messages of `sessionId`'s running turn so far, never taken (derive/session.ts peekTurnReplies). */
+  peekTurnReplies(sessionId: string): string[] {
+    return peekTurnReplies(this.sessionState.get(sessionId));
+  }
 
   /**
    * Register hook definitions and subscribe to the event bus.

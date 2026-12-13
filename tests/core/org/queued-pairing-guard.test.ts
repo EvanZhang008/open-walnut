@@ -123,6 +123,7 @@ const PAIRING: Record<string, Record<string, string>> = {
   },
   replyTurnOf: {
     'src/core/org/reply-card-stop.ts > check x2': 'the Stop check\'s trial merge and its apart lines held for the turn\'s end, each fenced with the queue it read (fenceTurn x2)',
+    'src/core/org/reply-card-stop.ts > owedFrom': 'only where the turn owed a line starts (its `after`): the message still queued is left out per message (queuedUnread)',
     'src/core/org/reply-card.ts > applyReplyCards': 'the turn the lines are written for, fenced with the queue it read (fenceTurn)',
     'src/core/org/reply-card.ts > turnEndedWith x2': 'the turn its end hands on (for-now settle, the answered check), each fenced before it is read (fencedTurn x2)',
     'src/web/routes/org-threads-v1.ts > callerTurn': 'a thread_update of the session\'s own turn, fenced (fencedTurn)',
