@@ -83,7 +83,7 @@ const FILE = path.join(WALNUT_HOME, 'cache', 'held-notices.json')
 // A cold test process loads the list's modules on its first call, slower than the deadline on a busy
 // host: every test but the deadline's own gets a long one.
 beforeEach(async () => { _clearHeldNotices(); await openStore(); setHeldNotesVisible(true); _setHeldNotesReadMsForTesting(60_000); requests.byIdReads = 0; requests.hang = false })
-afterEach(() => { vi.unstubAllEnvs(); _resetServerRoleForTesting(); forgetHeldNotesVisible(); _setHeldNotesReadMsForTesting(null); requests.hang = false })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); _resetServerRoleForTesting(); forgetHeldNotesVisible(); _setHeldNotesReadMsForTesting(null); requests.hang = false })
 
 describe('GET /api/sessions/:id/held-notes', () => {
   it('nothing held: an empty list', async () => {
@@ -93,6 +93,9 @@ describe('GET /api/sessions/:id/held-notes', () => {
   })
 
   it('lists every kind of held item with its title, sender and time, oldest first', async () => {
+    // Its items are held at fixed times, and the list drops one past its age (HOLD_MAX_MS, 3 days by
+    // the clock): read at a fixed now, or it starts failing 3 days after T0 (2026-12-13 deep test).
+    vi.useFakeTimers({ toFake: ['Date'], now: T0 + 10 * 60_000 })
     await holdQuietNote(SID, { key: 'automation: CRON - Monitor Slack@dev-host', label: 'automation: CRON - Monitor Slack (on dev-host, not your user)' },
       { at: T0, title: 'Alex: tomorrow 9am Efficiency Offsite, first session on capacity', text: 'Digest line one.\nMore words.', mid: 'm-script-1', by: 'script' })
     await holdQuietNote(SID, { key: 'sess-lead', label: 'Lead: fleet cost cut [abcd1234]' },
