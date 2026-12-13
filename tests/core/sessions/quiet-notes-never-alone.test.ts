@@ -8,7 +8,8 @@
  * to 21 hours (one said "offsite tomorrow 9am"): "can we make it fifteen minutes ... or ten messages".
  * The rule now, by class (src/core/sessions/held-notices-sweep.ts deliverDueQuietNotes, the cold
  * hold's lap; held-notices-store.ts goesAlone / batchDue; hold-limits.ts QUIET_NOTE_BATCH):
- *  - a quiet note a session or a script sent (QUIET) never goes before its rule (under 15 minutes
+ *  - a quiet note a session, a script or Walnut itself sent (QUIET; Walnut's own since 2026-12-13, the
+ *    VP from the daily audit: three title notices waited 173 to 257 minutes) never goes before its rule (under 15 minutes
  *    and under 10 held for the target, every sender together) and always goes once it is due (15
  *    minutes, or the 10th), in ONE message with everything held for the target: to an idle target
  *    (with a quiet turn open to it or not) and a stopped one (that message starts it). A task that
@@ -18,8 +19,8 @@
  *    prompt open, a chat lane) waits for its next message (WAITS), as does a session whose task is
  *    gone, never started; the senders' tells keep their 60-minute base (TELL_AFTER_BASE_MS);
  *  - every send Walnut's own code makes with wake=false is marked Walnut's own (no caller, a source
- *    that is no person's, no callerLabel), so it never becomes a note that goes alone;
- *  - every other held part (RIDERS: Walnut's own notices, a sender's tells, a subtask's completion, a
+ *    that is no person's, no callerLabel), so the held-notes list names it Walnut's;
+ *  - every other held part (RIDERS: a sender's tells, a subtask's completion, a
  *    request's notices, a status notice, a topic's posts) never goes on its own, however old (1 h,
  *    6 h, 3 days), for any target, nor wakes its sender: it rides the next message;
  *  - a batched notice (PartMeta.batch, BATCHED below, each by name and owner) goes by its own rule only.
@@ -137,13 +138,13 @@ const KINDS: Record<string, { words: string; hold: (sid: string, at: number) => 
     hold: (sid, at) => holdNotice(sid, 'topic-not-taken:tp-2', 'The topic was not taken.', { now: at }),
   },
 };
-/** The kinds that go on their own by QUIET_NOTE_BATCH: a quiet note a session or a script sent. */
-const QUIET = ['a session\'s wake=false note', 'a script\'s no-reply note'];
+/** The kinds that go on their own by QUIET_NOTE_BATCH: a quiet note a session, a script or Walnut sent. */
+const QUIET = ['a session\'s wake=false note', 'a script\'s no-reply note', 'Walnut\'s own wake=false notice', 'Walnut\'s own, held before `by` was kept'];
 /** Every other kind: it never goes on its own, it rides. */
 const RIDERS = Object.keys(KINDS).filter((k) => !QUIET.includes(k));
 const EACH_RIDER = RIDERS.map((k) => KINDS[k]!);
 KINDS['every rider at once'] = {
-  words: 'Your title moved.',
+  words: 'Your note was dropped.',
   hold: async (sid, at) => { for (const k of EACH_RIDER) await k.hold(sid, at); },
 };
 RIDERS.push('every rider at once');
@@ -444,7 +445,7 @@ describe('a quiet note goes by its rule: never before 15 minutes or the 10th, al
   });
 });
 
-describe('Walnut\'s own wake=false sends are marked its own, so none becomes a note that goes alone', () => {
+describe('Walnut\'s own wake=false sends are marked its own', () => {
   it('every performSessionSend in src with wake: false and no caller names a source that is no person\'s, and no callerLabel', async () => {
     const { isPersonSource } = await import('../../../src/core/sessions/send-sent-by.js');
     const walk = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((d) => {
@@ -468,7 +469,7 @@ describe('Walnut\'s own wake=false sends are marked its own, so none becomes a n
       for (const args of callsIn(src)) {
         if (!/\bwake: false\b/.test(args) || /\bcallerSid\b/.test(args)) continue;
         found.push(rel);
-        expect(args, `${rel}: an internal wake=false send names no callerLabel (it would read as a script's note, which goes alone)`).not.toMatch(/\bcallerLabel\b|\bcallerJob\b/);
+        expect(args, `${rel}: an internal wake=false send names no callerLabel (it would read as a script's note)`).not.toMatch(/\bcallerLabel\b|\bcallerJob\b/);
         const lit = args.match(/\bsource: '([^']+)'/)?.[1];
         const ident = args.match(/\bsource: ([A-Z][A-Z0-9_]*)\b/)?.[1];
         const value = lit ?? (ident ? src.match(new RegExp(`\\b${ident} = '([^']+)'`))?.[1] : undefined);
@@ -482,7 +483,7 @@ describe('Walnut\'s own wake=false sends are marked its own, so none becomes a n
 });
 
 describe('the held parts that go on their own are the quiet notes and the listed batches', () => {
-  it('goesAlone: a quiet note a session or a script sent, or a part with a sane batch rule, under a quiet note key; nothing else', () => {
+  it('goesAlone: every part under a quiet note key (a quiet note of anyone, a batch); nothing else', () => {
     const keys = [`${QUIET_NOTE_KEY}${SENDER}`, `${QUIET_NOTE_KEY}automation: x@local`, `${QUIET_NOTE_KEY}Walnut (t)@local`, BELOW_NOTICE_KEY,
       DROP_TELL_KEY, 'riding-notices', 'topic:tp', 'topic-not-taken:tp', 'subtask-completed:t', 'request-timeout:r', 'overdue:r'];
     const metas: Array<Record<string, unknown>> = [
@@ -497,9 +498,8 @@ describe('the held parts that go on their own are the quiet notes and the listed
       for (const meta of metas) {
         for (const [batch, sane] of batches) {
           const part = { at: 1, text: 't', ...meta, ...(batch === undefined ? {} : { batch }) };
-          const by = meta.by;
-          const fromSomeone = by === undefined ? !key.startsWith(`${QUIET_NOTE_KEY}Walnut (`) : by !== 'walnut';
-          expect(goesAlone(key, part), `${key} ${JSON.stringify(part)}`).toBe(key.startsWith(QUIET_NOTE_KEY) && (sane || fromSomeone));
+          void sane;
+          expect(goesAlone(key, part), `${key} ${JSON.stringify(part)}`).toBe(key.startsWith(QUIET_NOTE_KEY));
         }
       }
     }

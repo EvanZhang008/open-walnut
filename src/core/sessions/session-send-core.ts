@@ -1137,8 +1137,8 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
       label: caller.kind === 'session' ? label : `${label} (on ${host}, not your user)`,
     }, {
       at: Date.now(), ...(input.title ? { title: input.title } : {}), text: body, mid: noteId,
-      // Who sent it: a session's or a script's note goes on its own by its rule (15 minutes or 10) and
-      // tells its sender when it cannot; Walnut's own never goes alone (held-notices-sweep.ts deliverDueQuietNotes).
+      // Who sent it: every note goes on its own by its rule (15 minutes or 10); a session's or a
+      // script's tells its sender when it cannot, Walnut's own has nobody to tell (held-notices-sweep.ts deliverDueQuietNotes).
       // In the order its label is picked: an App's or a named automation's note is a script's.
       by: caller.kind === 'session' ? 'session'
         : (caller.kind === 'external' && caller.app) || input.callerLabel ? 'script' : walnutSends ? 'walnut' : 'script',

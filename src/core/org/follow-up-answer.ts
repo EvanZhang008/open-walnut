@@ -131,7 +131,8 @@ export function settledInSessionNote(words: string, answer: FollowUpAnswer, word
 
 /**
  * Tell the session that words it already has answered a decision (the drain's `inSession`): one quiet
- * note that starts no turn and rides its next message, keyed by the send's id so a redrain holds
+ * note that starts no turn and rides its next message (or goes on its own once held 15 minutes, as
+ * every held note), keyed by the send's id so a redrain holds
  * nothing more (session-send-core.ts holdQuietNote). Never throws.
  */
 export async function tellSettledInSession(sessionId: string, messageId: string, words: string, answer: FollowUpAnswer): Promise<void> {

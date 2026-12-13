@@ -19,8 +19,9 @@
  * every note held for its target in ONE message (hold-limits.ts QUIET_NOTE_BATCH, the same numbers
  * and lap as a cold session's held queue rows; 2026-12-11, the user, after eight such notes to an
  * idle task waited up to 21 hours). From 2026-12-08 (the CEO node: seven turns in one night, each
- * such a note sent alone past a one-hour hold) to 12-11 it never went alone. Walnut's own notices
- * (`by: 'walnut'`) never go alone. A task that waits on the user or is snoozed takes them by the same
+ * such a note sent alone past a one-hour hold) to 12-11 it never went alone. Walnut's own wake=false
+ * notes (`by: 'walnut'`, a title change) go by the same rule since 2026-12-13 (the VP, from the daily
+ * audit: three waited 173 to 257 minutes). A task that waits on the user or is snoozed takes them by the same
  * rule but only in a quiet turn (a normal one would move it on his board), its stopped session
  * resumed for it. One that cannot go when due (a turn runs, such a task no quiet turn can reach) tells its
  * sender it is not delivered yet; when its target's task is complete, it is recorded not delivered
@@ -61,9 +62,9 @@ export interface QuietNotePart {
   task?: string;
   /**
    * Who sent it: a session (a task's wake=false note), a script (an automation's no-reply note) or
-   * Walnut itself (its own wake=false notice, e.g. title-topic-notice.ts). A session's and a script's
-   * go on their own by QUIET_NOTE_BATCH; Walnut's own never do, and the quiet lap does not watch them
-   * (no sender to tell, held-notices-store.ts quietWatched).
+   * Walnut itself (its own wake=false notice, e.g. title-topic-notice.ts). Each goes on its own by
+   * QUIET_NOTE_BATCH (Walnut's own since 2026-12-13); Walnut's own has no sender to tell
+   * (held-notices-store.ts walnutsOwn).
    */
   by?: QuietNoteBy;
   /** The sending session's task: where its sender is told when that session is gone. */

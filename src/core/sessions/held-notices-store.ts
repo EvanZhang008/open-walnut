@@ -128,7 +128,7 @@ export interface PartMeta {
   /**
    * A batched notice (org/thread-below-notice.ts): it goes on its own (goesAlone) by its own rule,
    * once its key holds `count` parts or its oldest part waited `afterMs`, whichever comes first
-   * (batchDue). A quiet note from a session or a script goes alone too, by QUIET_NOTE_BATCH.
+   * (batchDue). Every other quiet note goes alone too, by QUIET_NOTE_BATCH.
    */
   batch?: { afterMs: number; count: number };
 }
@@ -159,9 +159,9 @@ export interface DropTell {
 
 /**
  * The key prefix every quiet note waits under, one key per sender (quiet-notes.ts): a session's
- * wake=false note, a script's no-reply note, or Walnut's own. Each rides its target's next message;
- * a session's or a script's goes on its own once the oldest waited 15 minutes or 10 wait
- * (QUIET_NOTE_BATCH; held-notices-sweep.ts deliverDueQuietNotes). Walnut's own never goes alone.
+ * wake=false note, a script's no-reply note, or Walnut's own. Each rides its target's next message,
+ * or goes on its own once the oldest waited 15 minutes or 10 wait (QUIET_NOTE_BATCH;
+ * held-notices-sweep.ts deliverDueQuietNotes); Walnut's own too since 2026-12-13.
  */
 export const QUIET_NOTE_KEY = 'quiet-note:';
 /**
@@ -170,29 +170,26 @@ export const QUIET_NOTE_KEY = 'quiet-note:';
  * their own (nor count toward a quiet note's 10).
  */
 export const DROP_TELL_KEY = 'note-dropped';
-/** The key Walnut's own wake=false notices wait under (session-send-core.ts: `Walnut (<source>)@<host>`). */
+/** The key Walnut's own wake=false notes wait under (session-send-core.ts: `Walnut (<source>)@<host>`). */
 const WALNUT_QUIET_KEY = `${QUIET_NOTE_KEY}Walnut (`;
+
+/** A quiet note Walnut itself made (one held before `by` was kept: by its key): it has no sender to tell. */
+export function walnutsOwn(key: string, part: unknown): boolean {
+  const by = metaOf(part).by;
+  return by === undefined ? key.startsWith(WALNUT_QUIET_KEY) : by === 'walnut';
+}
 
 /**
  * Does the quiet lap (held-notices-sweep.ts deliverDueQuietNotes) watch this held part: a quiet
- * note a session or a script sent, a batched notice, or a sender's tell. The lap sends the notes
- * and a batch on their own when their rule falls due (goesAlone, batchDue), never a tell; it tells a
- * note's sender once it waited past its max hold unsent (2026-11-24: a sender never told), and drops
- * them, told, when their target's task completes.
- * Walnut's own notices it does not watch: they ride and wake nothing. A part from before `by` was
- * kept reads Walnut's by its key.
+ * note (a session's, a script's or Walnut's own wake=false one), a batched notice, or a sender's
+ * tell. The lap sends the notes and a batch on their own when their rule falls due (goesAlone,
+ * batchDue), never a tell; it tells a note's sender once it waited past its max hold unsent
+ * (2026-11-24: a sender never told), and drops them, told, when their target's task completes.
+ * Walnut's riding status notices (wake-policy.ts) are not quiet notes: they ride and wake nothing.
  */
 export function quietWatched(key: string, part: unknown): boolean {
-  if (key === DROP_TELL_KEY) return true;
-  if (!key.startsWith(QUIET_NOTE_KEY)) return false;
-  if (metaOf(part).batch) return true;
-  return sentByOther(key, part);
-}
-
-/** A quiet note's part a session or a script sent, not Walnut itself (one from before `by` was kept: by its key). */
-function sentByOther(key: string, part: unknown): boolean {
-  const by = metaOf(part).by;
-  return by === undefined ? !key.startsWith(WALNUT_QUIET_KEY) : by !== 'walnut';
+  void part;
+  return key === DROP_TELL_KEY || key.startsWith(QUIET_NOTE_KEY);
 }
 
 /**
@@ -201,11 +198,13 @@ function sentByOther(key: string, part: unknown): boolean {
  * sent by QUIET_NOTE_BATCH (2026-12-11, the user: a held note waits at most 15 minutes, or until 10
  * wait; on 12-10 eight such notes to an idle task waited up to 21 hours, one saying "offsite tomorrow
  * 9am"). Before, from 2026-12-08 (the CEO node: seven turns in one night, each a note sent alone past
- * its one-hour max hold), no note ever went alone. Never Walnut's own notices nor a sender's tell:
- * they ride their target's next message.
+ * its one-hour max hold), no note ever went alone. Walnut's own wake=false notes (a title change) go
+ * by the same rule since 2026-12-13 (the VP, from the daily audit: three waited 173 to 257 minutes;
+ * a held note is a held note). Never a sender's tell, nor a riding status notice: they ride.
  */
 export function goesAlone(key: string, part: unknown): boolean {
-  return key.startsWith(QUIET_NOTE_KEY) && (batchOf(part) !== null || sentByOther(key, part));
+  void part;
+  return key.startsWith(QUIET_NOTE_KEY);
 }
 
 /** The rule a part that goes alone goes by: its own batch's, else (a quiet note) QUIET_NOTE_BATCH. */

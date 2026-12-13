@@ -24,7 +24,7 @@
  * cannot go then (held-notices-sweep.ts deliverDueQuietNotes).
  */
 import {
-  DROP_TELL_KEY, FOLD_PARTS_MAX, HOLD_MAX_MS, QUIET_NOTE_KEY, batchDue, expiredByAge, fateOf, held, heldTellOf, metaOf, persist, queueTell, quietWatched,
+  DROP_TELL_KEY, FOLD_PARTS_MAX, HOLD_MAX_MS, QUIET_NOTE_KEY, batchDue, expiredByAge, fateOf, held, heldTellOf, metaOf, persist, queueTell, quietWatched, walnutsOwn,
   quietWaitWhyOf, recordFate, setFolded, setPushedOutHandler, slotOf, storeLoading, taken, takeTells, waitingNote, mergeOlder,
   clearNow, heldChanged, partTimes, type DropTell, type Held, type PartMeta, type TellKind,
 } from './held-notices-store.js';
@@ -258,8 +258,8 @@ export function tellStillWaiting(
     if (!key.startsWith(QUIET_NOTE_KEY)) continue;
     for (const p of v.parts ?? []) {
       const m = metaOf(p);
-      // A script's note has no session to tell; Walnut's own are not watched.
-      if (!quietWatched(key, p) || !m.mid || !m.from || m.waitTold !== undefined || (m.at ?? v.at) > waitedSince) continue;
+      // Only a session's note has a sender to tell (`from`): a script's and Walnut's own have none.
+      if (!quietWatched(key, p) || walnutsOwn(key, p) || !m.mid || !m.from || m.waitTold !== undefined || (m.at ?? v.at) > waitedSince) continue;
       // Not told the last time (no live session took it): tried again once a max hold went by.
       if (m.waitUntold && (m.waitUntold.final || m.waitUntold.at > untoldRetryBefore)) continue;
       m.waitTold = now;
@@ -522,7 +522,7 @@ export async function moveHeldNotices(fromSid: string, toSid: string): Promise<n
 
 /** Why a held quiet note has nobody to tell it still waits (tellStillWaiting skips it): who made it. */
 function noSenderWords(key: string, part: unknown): string {
-  if (!quietWatched(key, part) || metaOf(part).batch) return 'nobody to tell: Walnut itself made this notice';
+  if (!quietWatched(key, part) || metaOf(part).batch || walnutsOwn(key, part)) return 'nobody to tell: Walnut itself made this notice';
   return metaOf(part).by === 'script' ? 'nobody to tell: a script sent it and has no session to read a tell' : 'nobody to tell: its sender left no session to tell';
 }
 

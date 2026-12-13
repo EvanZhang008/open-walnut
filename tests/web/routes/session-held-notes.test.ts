@@ -140,17 +140,20 @@ describe('GET /api/sessions/:id/held-notes', () => {
     // Riding the next message is what every one of them does: the line says so, a note's `why` only
     // what is more. A threads-below batch goes on its own at its time; a script's or a session's
     // note goes on its own once the oldest held waited QUIET_NOTE_BATCH.afterMs, and says when
-    // (the words op_result gives); Walnut's own notices and the plain keys say nothing more.
+    // (the words op_result gives), and so does Walnut's own wake=false note since 2026-12-13 (a held
+    // note is a held note); Walnut's riding notices and the plain keys say nothing more.
     expect(notes.find((n) => n.key === BELOW_NOTICE_KEY)?.why).toMatch(/goes on its own with its batch/)
     const goes = `it goes on its own at ${new Date(T0 + QUIET_NOTE_BATCH.afterMs).toISOString()}, with every note held for its target`
-    const quiet = notes.filter((n) => n.by === 'script' || n.by === 'session')
-    expect(quiet).toHaveLength(3)
+    const quiet = notes.filter((n) => n.key.startsWith('quiet-note:') && n.key !== BELOW_NOTICE_KEY)
+    expect(quiet.map((n) => n.by).sort()).toEqual(['script', 'session', 'session', 'walnut'])
     for (const n of quiet) expect(n.why).toContain(goes)
     // The same time for a person, as a time (the chat says it in its own words, HeldNotesLine.tsx).
     for (const n of quiet) expect(n.goesAt).toBe(new Date(T0 + QUIET_NOTE_BATCH.afterMs).toISOString())
-    expect(notes.filter((n) => n.by === 'walnut' && n.key !== BELOW_NOTICE_KEY).filter((n) => n.goesAt)).toEqual([])
+    const riders = notes.filter((n) => n.by === 'walnut' && !n.key.startsWith('quiet-note:'))
+    expect(riders.length).toBeGreaterThan(0)
+    expect(riders.filter((n) => n.goesAt)).toEqual([])
     expect(notes.some((n) => /starts no turn|however late/.test(n.why ?? ''))).toBe(false)
-    expect(notes.filter((n) => n.by === 'walnut' && n.key !== BELOW_NOTICE_KEY).filter((n) => n.why)).toEqual([])
+    expect(riders.filter((n) => n.why)).toEqual([])
   })
 
   it('leaves out what the next message would drop: past its age limit, or its requests all answered', async () => {

@@ -32,7 +32,8 @@
  * task) keeps its 60-minute base (hold-limits.ts TELL_AFTER_BASE_MS, RIDER_DROP_AFTER_MS).
  * From 2026-12-08 (the CEO node: seven agent-ack turns in one night, each a note sent alone past its
  * one-hour max hold) to 12-11 no note ever went alone. A batched notice (org/thread-below-notice.ts)
- * goes alone by its own rule; Walnut's own notices and a sender's tell never do: they ride.
+ * goes alone by its own rule, and Walnut's own wake=false notes by the quiet notes' (since 12-13); a
+ * sender's tell and Walnut's riding status notices never do: they ride.
  * The cold hold's lap (deliverDueQuietNotes, cold-hold.ts) looks at what waits: its task complete,
  * it is recorded not delivered and its senders told; what cannot go when due (a turn runs, a switch,
  * a snooze) tells a note's sender once that it is not delivered yet, and why (QUIET_WAITS;
@@ -198,7 +199,7 @@ export async function sweepHeldNotices(now = Date.now()): Promise<{ dropped: num
 }
 
 /**
- * Walnut's own notices (those the quiet lap does not watch: a title-topic or status notice, a subtask's
+ * Walnut's own notices (those the quiet lap does not watch: a status notice, a subtask's
  * completion its reply told, a request's reminder; quietWatched is false) held for a session whose task is
  * complete, once they waited RIDER_DROP_AFTER_MS (60 minutes): dropped, recorded so (DROP_WHY.complete), as the
  * quiet notes of such a target are (lookAtQuiet). Before, they waited out the 3-day age limit
@@ -803,8 +804,9 @@ async function lookAtQuiet(
     return { changed, sent: false };
   }
   if (v.act === 'complete') {
-    // Read again after the awaits: a message may have carried them meanwhile. Walnut's own
-    // notices among them stay: they ride, with their own age limit.
+    // Read again after the awaits: a message may have carried them meanwhile. Walnut's riding
+    // notices among them stay, with their own age limit (dropRidersOfComplete); its quiet notes go
+    // as every quiet note does (a held note is a held note, 2026-12-13).
     let changed = false;
     const slot = held.get(sid);
     for (const [key, h] of [...(slot ?? [])]) {
@@ -865,13 +867,13 @@ async function lookAtQuiet(
 }
 
 /**
- * One look at what is held for each target that the lap watches (quietWatched: a session's or a
- * script's quiet note, a sender's tell, a batched notice; the cold hold's lap, every minute while
+ * One look at what is held for each target that the lap watches (quietWatched: a quiet note, a
+ * sender's tell, a batched notice; the cold hold's lap, every minute while
  * any is held). A target is looked at once its quiet notes fall due (the oldest waited 15 minutes,
  * or 10 wait: QUIET_NOTE_BATCH), a batch held for it falls due, or its oldest tell waited
  * COLD_HOLD_MAX_MS (by each part's own `at`, kept on disk, so a restart keeps the clock:
  * held-notices-store.ts quietDueAt). The quiet notes and a batch go on their own when due (goesAlone);
- * a tell and Walnut's own notices only ride with them or with the target's next message.
+ * a tell and Walnut's riding notices only ride with them or with the target's next message.
  *  - can take a message (idle, its process alive) and something fell due: it and every notice held
  *    for it go in ONE message, through the normal send path (session-message-queue.ts
  *    sendMessageToSession: queued, stored, retried like any), under HELD_NOTES_SOURCE (no person's

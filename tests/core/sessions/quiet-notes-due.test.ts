@@ -1062,16 +1062,22 @@ describe('held notes that asked for no reply, past the max hold', () => {
     expect((await heldNoteState('qm-s')).state).toBe('delivered');
   });
 
-  it('Walnut\'s own wake=false notice is not watched: it keeps no lap running', async () => {
+  // 2026-12-13, the VP from the daily audit: three title notices waited 173 to 257 minutes. A held
+  // note is a held note: Walnut's own wake=false ones go by the same 15 minutes / 10.
+  it('Walnut\'s own wake=false notice goes by the 15 minutes too: not before, once at it, both in one message', async () => {
     await target('idle');
     const t0 = Date.now() - 2 * MIN;
     await holdQuietNote(TARGET, { key: 'Walnut (title-topic)@local', label: 'Walnut (title-topic)' }, { at: t0, mid: 'qm-w', text: 'Your title moved.', by: 'walnut' });
-    // One held before `by` was kept reads Walnut's by its key.
+    // One held before `by` was kept reads Walnut's by its key, and goes the same way.
     await holdQuietNote(TARGET, { key: 'Walnut (other)@local', label: 'Walnut (other)' }, { at: t0, mid: 'qm-w2', text: 'Older notice.' });
     const { deliverDueQuietNotes } = await import('../../../src/core/sessions/held-notices-sweep.js');
-    expect(await deliverDueQuietNotes(t0 + 3 * COLD_HOLD_MAX_MS)).toBe(0);
+    // The lap answers how many targets it still holds for.
+    expect(await deliverDueQuietNotes(t0 + COLD_HOLD_MAX_MS - 1000)).toBe(1);
     expect(sends).toEqual([]);
-    expect((await heldNoteState('qm-w')).why).toContain('Walnut\'s own notice');
+    expect(await deliverDueQuietNotes(t0 + COLD_HOLD_MAX_MS + 1000)).toBe(0);
+    expect(sends).toHaveLength(1);
+    expect((await heldNoteState('qm-w')).state).not.toBe('waiting');
+    expect((await heldNoteState('qm-w2')).state).not.toBe('waiting');
   });
 
   it('the org off: CEO or a VP is not woken; an idle record whose process is gone is stopped, and started for due notes', async () => {
