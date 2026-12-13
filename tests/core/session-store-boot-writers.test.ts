@@ -207,7 +207,7 @@ const SNAPSHOT_SEES: Record<string, Record<string, string>> = {
     promptBatch: `the strip and unsplit batches, through runLockedSessionRowJob: ${IN_LOCK}`,
     fillTextRefsBatch: `the prompt_text_refs fill, through runLockedSessionRowJob: ${IN_LOCK}`,
     refreshPromptStubsIn: 'the leader switch path rewrite (leader/switch/home-paths.ts), on a connection of its own to a file no server has open',
-    applySessionCopy: "a replica's copy of the leader's rows: on a host through its own apply connection (a foreign commit: data_version drops the snapshot); the leader never runs it",
+    applySessionCopy: "a replica's copy of the leader's rows: on a host through its apply connection, the one writer of the process, whose recorded rows the snapshot patches in; the leader never runs it",
     applyCompanionSessionCopy: "the companion's own file of the Mac's sessions, never this store",
     ensureSessionStatusColumns: 'the schema backfill at open, before any snapshot exists',
   },

@@ -19,8 +19,8 @@ import type {
   SessionStatusSnapshot,
 } from './types.js';
 import {
-  PROMPT_TEXT_REFS_COLUMN, PROMPT_TEXT_CACHE_CHARS, promptTextCacheStats, type StoredPromptState, dbGeneration, getDb, rowToSession, rowToSessionIn, decodeSessionRow, putSessionRow, readSessionPrompts, deleteSessionPrompts, sessionCacheRows, sessionScanStats, sessionWriteHandle, statusSnapshotRows, type StatusSnapshotField,
-  ownRowHostKey, transactionWhenFree, readChannelCursor, writeChannelCursor, takeChangedSessionRows, sessionRowWriteStats, ownSessionIdsInStore,
+  PROMPT_TEXT_REFS_COLUMN, PROMPT_TEXT_CACHE_CHARS, promptTextCacheStats, type StoredPromptState, getDb, rowToSession, rowToSessionIn, decodeSessionRow, putSessionRow, readSessionPrompts, deleteSessionPrompts, sessionCacheRows, sessionScanStats, sessionWriteHandle, statusSnapshotRows, type StatusSnapshotField,
+  ownRowHostKey, sessionSnapshotHandle, sessionSnapshotVersion, transactionWhenFree, readChannelCursor, writeChannelCursor, takeChangedSessionRows, sessionRowWriteStats, ownSessionIdsInStore,
   PAYLOAD_LANE, PAYLOAD_STOP_REQUEST_STATE, PAYLOAD_TASK_COMPLETE_STOP_STATE,
 } from './session-db.js';
 import { BLANK_CHARS_SQL, promptChangesOf, promptChangesSetting, promptRefOf, promptsOf, promptStubOf, standingRef, type PromptChanges, type SessionPrompts } from './session-prompts.js';
@@ -127,9 +127,12 @@ registerMemoryHolder({
  * The version a snapshot is trusted at: which open of the database (a reopened
  * handle starts its own `data_version` count, so a match across opens means
  * nothing) and `PRAGMA data_version`, which moves when another connection commits.
+ * Judged on the connection that writes the file in this process (session-db.ts
+ * sessionSnapshotHandle: a host replica's apply connection), so this process's own
+ * writes never move it; their rows are patched in instead.
  */
-function storeVersion(db: NonNullable<ReturnType<typeof getDb>>): string {
-  return `${dbGeneration()}:${db.pragma('data_version', { simple: true }) as number}`;
+function storeVersion(_db: NonNullable<ReturnType<typeof getDb>>): string {
+  return sessionSnapshotVersion();
 }
 
 /** Drop the cached whole-store snapshot. Called from withWriteLock.finally. */
@@ -197,7 +200,7 @@ export function withPromptFields(record: SessionRecord): SessionRecord {
 const sessionStoreStats = {
   fullScans: 0, externalScans: 0, scanMs: 0, patchedRows: 0, cloneReads: 0, viewReads: 0, clonedRows: 0,
   // Why a current snapshot was dropped (each drop costs the next reader a full scan): a section
-  // wrote through a connection that records no changed rows (a host's own-row writer), a section
+  // wrote through a connection that records no changed rows, a section
   // ended inside an open transaction, or another connection committed (seen by a write's patch; a
   // read's rescan counts as externalScans).
   dropUnnamed: 0, dropOpenTx: 0, dropForeign: 0,
@@ -618,9 +621,11 @@ function cloneSession(s: SessionRecord): SessionRecord {
  * snapshot: such a write leaves data_version alone, so nothing else would tell. Not while a section
  * runs or a transaction is open: the section's own settle takes its rows when it ends.
  */
-function catchUpUnlockedWrites(db: NonNullable<ReturnType<typeof getDb>>): void {
-  if (sessionStoreCache === null || touchedSessionIds !== null || db.inTransaction) return;
-  const ids = takeChangedSessionRows(db);
+function catchUpUnlockedWrites(_db: NonNullable<ReturnType<typeof getDb>>): void {
+  if (sessionStoreCache === null || touchedSessionIds !== null) return;
+  const writer = sessionSnapshotHandle();
+  if (!writer || writer.inTransaction) return;
+  const ids = takeChangedSessionRows(writer);
   if (ids === null || ids.length === 0) return;
   sessionStoreStats.unlockedWrites += 1;
   patchSessionCacheRows(new Set(ids));
@@ -700,6 +705,9 @@ async function loadStoreRows(): Promise<SessionRecord[]> {
     let before = currentDataVersion;
     let rows: Record<string, any>[];
     let after: string;
+    // What the writer recorded so far is in the scan: patching it again would only re-read rows.
+    const writer = sessionSnapshotHandle();
+    if (writer && !writer.inTransaction && touchedSessionIds === null) takeChangedSessionRows(writer);
     do {
       before = dataVersion();
       rows = sessionCacheRows(db);
@@ -741,13 +749,12 @@ function settleSnapshot(db: ReturnType<typeof sessionWriteHandle>, touched: Set<
   // written twice is one row, a bulk UPDATE names its rows, a rolled-back write none.
   const changed = db ? takeChangedSessionRows(db) : null;
   if (changed === null && touched !== null && total === changesBefore) {
-    // A connection that records no rows (a host's own-row writer or its read-only copy) and changed
-    // nothing in this section (a no-op update, a refused conditional write, a read under the lock):
-    // the snapshot holds.
+    // A connection that records no rows (a host replica's read-only shared handle, whose sections
+    // only read) and changed nothing in this section (a no-op update, a refused conditional write, a
+    // read under the lock): the snapshot holds.
     patchSessionCacheRows(touched);
   } else if (changed === null || touched === null) {
-    // It changed rows it cannot list. On a host's own-row writer that commit is foreign to the
-    // snapshot's connection anyway (data_version), so a patch would drop it too.
+    // It changed rows it cannot list.
     if (sessionStoreCache !== null) sessionStoreStats.dropUnnamed += 1;
     invalidateSessionStoreCache();
   } else {

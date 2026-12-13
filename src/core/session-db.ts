@@ -312,13 +312,80 @@ function closeShared(old: DatabaseType): void {
   old.close();
 }
 
-/** The follower apply connection of this store on a host replica (replica/copy-guard.ts). */
+/**
+ * The follower apply connection of this store on a host replica (replica/copy-guard.ts): the one
+ * connection of this process that writes the file there. The copy's applies and a host's own rows
+ * (ownRowWriter) both go through it, and it records the rows it changes, so the store's snapshot
+ * (session-tracker.ts) patches them in and judges its version by this connection's data_version:
+ * only a commit from outside the process moves that.
+ *
+ * Why one: with the shared handle read only and two writers beside it, every write of the
+ * process was a foreign commit to the snapshot, and the next reader scanned every row again. On
+ * clouddev (2026-12-13) each own session's status write and each copy apply did that: 8,300 rows,
+ * 243 ms of SQL and 123 ms of decode warm, 400 s of its loop in 15 hours.
+ */
 export function openCopyApplyConnection(): DatabaseType {
   getDb();
-  return openApplyConnection(SESSION_DB_PATH, 'sessions');
+  const handle = openApplyConnection(SESSION_DB_PATH, 'sessions');
+  try {
+    // A REPLACE deletes the row it replaces: the delete triggers (own rows, changed rows) see it too.
+    handle.pragma('recursive_triggers = ON');
+    // Set while a copy write runs (asCopyWriter): the own-row guard stands aside for it.
+    handle.exec('CREATE TEMP TABLE IF NOT EXISTS copy_write_open (k INTEGER NOT NULL)');
+    recordChangedSessionRows(handle);
+  } catch (err) {
+    try { handle.close(); } catch { /* the open failed anyway */ }
+    throw err;
+  }
+  applyGeneration += 1;
+  return handle;
 }
 
 let applyHandle: DatabaseType | null = null;
+/** Bumped on every open of the apply connection: its data_version count starts again. */
+let applyGeneration = 0;
+
+/** The apply connection of a host replica, opened on first use. */
+function copyWriter(): DatabaseType {
+  return applyHandle ??= openCopyApplyConnection();
+}
+
+/**
+ * Run `fn` in one IMMEDIATE transaction of the apply connection as the copy's writer: the
+ * own-row guard (ownRowWriter's triggers) stands aside for its writes only. The mark is a row of a
+ * TEMP table written inside the transaction, so a rollback takes it away too.
+ */
+function asCopyWriter<T>(handle: DatabaseType, fn: () => T): T {
+  return handle.transaction(() => {
+    prepared(handle, 'INSERT INTO temp.copy_write_open (k) VALUES (1)').run();
+    try {
+      return fn();
+    } finally {
+      prepared(handle, 'DELETE FROM temp.copy_write_open').run();
+    }
+  }).immediate();
+}
+
+/**
+ * The connection the store's snapshot is judged by (session-tracker.ts): the one that writes
+ * the file in this process and records the rows it changes. A host replica's apply connection;
+ * anywhere else the shared handle. Null when the store is not open.
+ */
+export function sessionSnapshotHandle(): DatabaseType | null {
+  const shared = getDb();
+  if (!shared) return null;
+  return isHostReplica() ? copyWriter() : shared;
+}
+
+/**
+ * The version a snapshot of the store is trusted at: which opens of its connections, and the
+ * snapshot connection's `PRAGMA data_version`, which moves only when another connection commits.
+ */
+export function sessionSnapshotVersion(): string {
+  const handle = sessionSnapshotHandle();
+  if (!handle) return 'closed';
+  return `${generation}:${handle === db ? 0 : applyGeneration}:${handle.pragma('data_version', { simple: true }) as number}`;
+}
 
 /**
  * The ids this store holds (the sessions copy's local keys). `exceptHost`: leave out the
@@ -503,7 +570,7 @@ function ownRowGoneLately(sid: string, now = Date.now()): boolean {
 export function applySessionCopy(change: { rows?: readonly SessionRecord[]; removeIds?: readonly string[]; ownHost?: string }): { keptOwn: number; skippedOwn: number } {
   const shared = getDb();
   if (!shared) throw new Error('session-db: applySessionCopy() called before database was successfully opened');
-  const handle = isHostReplica() ? (applyHandle ??= openCopyApplyConnection()) : shared;
+  const handle = isHostReplica() ? copyWriter() : shared;
   const del = handle.prepare('DELETE FROM sessions WHERE claude_session_id = ?');
   const get = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?');
   // This host's own rows (judged here, sessions/session-row-owner.ts): never removed by the copy,
@@ -520,7 +587,7 @@ export function applySessionCopy(change: { rows?: readonly SessionRecord[]; remo
   let keptOwn = 0;
   let skippedOwn = 0;
   let disowned = 0;
-  handle.transaction(() => {
+  const write = (): void => {
     for (const id of change.removeIds ?? []) {
       if (ownRow(id)) { keptOwn++; continue; }
       deleteSessionPrompts(handle, id);
@@ -549,7 +616,9 @@ export function applySessionCopy(change: { rows?: readonly SessionRecord[]; remo
       if ((mine || claimed) && !rowOwnedHere(r, own)) { noteLeaderDisown(handle, r); disowned++; }
       else forgetLeaderDisown(handle, sid);
     }
-  }).immediate();
+  };
+  if (handle === shared) handle.transaction(write).immediate();
+  else asCopyWriter(handle, write);
   if (disowned > 0) try { disownNotice?.(); } catch { /* the sweep runs on its own clock too */ }
   return { keptOwn, skippedOwn };
 }
@@ -597,7 +666,7 @@ function forgetLeaderDisown(handle: DatabaseType, sid: string): void {
 export function ownRowsTheLeaderDisowns(): Array<{ row: SessionRecord; leader: SessionRecord; key: string; at: number }> {
   const hostKey = ownRowHostKey();
   if (!hostKey) return [];
-  const handle = applyHandle ??= openCopyApplyConnection();
+  const handle = copyWriter();
   const kept = handle.prepare('SELECT claude_session_id AS sid, row, at FROM session_leader_disowns').all() as Array<{ sid: string; row: string; at: number }>;
   if (kept.length === 0) return [];
   const get = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?');
@@ -611,7 +680,7 @@ export function ownRowsTheLeaderDisowns(): Array<{ row: SessionRecord; leader: S
     if (!row || !leader || !rowOwnedHere(row, hostKey) || rowOwnedHere(leader, hostKey)) { stale.push(k.sid); continue; }
     out.push({ row, leader, key: k.row, at: Number(k.at) || 0 });
   }
-  if (stale.length > 0) handle.transaction(() => { for (const sid of stale) forgetLeaderDisown(handle, sid); }).immediate();
+  if (stale.length > 0) asCopyWriter(handle, () => { for (const sid of stale) forgetLeaderDisown(handle, sid); });
   return out;
 }
 
@@ -623,8 +692,8 @@ export function ownRowsTheLeaderDisowns(): Array<{ row: SessionRecord; leader: S
 export function handOwnRowBack(sid: string, key: string): boolean {
   const hostKey = ownRowHostKey();
   if (!hostKey || !sid) return false;
-  const handle = applyHandle ??= openCopyApplyConnection();
-  return handle.transaction(() => {
+  const handle = copyWriter();
+  return asCopyWriter(handle, () => {
     if (isClaimed(sid)) return false;
     const now = handle.prepare('SELECT row FROM session_leader_disowns WHERE claude_session_id = ?').pluck().get(sid) as string | undefined;
     if (now !== key) return false;
@@ -634,7 +703,7 @@ export function handOwnRowBack(sid: string, key: string): boolean {
     putSessionRow(handle, JSON.parse(key) as SessionRecord, { appliedAppendSystemPrompt: null, systemPrompt: null });
     forgetLeaderDisown(handle, sid);
     return true;
-  }).immediate();
+  });
 }
 
 /**
@@ -651,8 +720,8 @@ export function handOwnRowBack(sid: string, key: string): boolean {
 export function claimStartingRow(sid: string, leaderRow?: SessionRecord): void {
   const key = ownRowHostKey();
   if (!key || !sid) return;
-  const handle = applyHandle ??= openCopyApplyConnection();
-  handle.transaction(() => {
+  const handle = copyWriter();
+  asCopyWriter(handle, () => {
     const raw = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?').get(sid) as Record<string, any> | undefined;
     // A resume names the leader's row (host-routes.ts resume), as the leader had it the moment it
     // handed it over: newer than any copy here (a copy round may not have brought its last stop yet,
@@ -678,7 +747,7 @@ export function claimStartingRow(sid: string, leaderRow?: SessionRecord): void {
     // disown (the stranded sweep must not hand it back); a copy from before its mark is one.
     if (leaderRow && given && rowOwnedHere(leaderRow, key)) forgetLeaderDisown(handle, sid);
     else noteLeaderDisown(handle, rec);
-  }).immediate();
+  });
 }
 
 /**
@@ -912,43 +981,42 @@ let ownRows: { hostKey: string; handle: DatabaseType | null } | null = null;
 /** Turn the own-row writer on for `hostKey` (a host whose service runs its sessions), or off (null). */
 export function allowOwnRowWrites(hostKey: string | null): void {
   const key = (hostKey ?? '').trim();
-  if (ownRows?.handle && ownRows.hostKey !== key) {
-    try { ownRows.handle.close(); } catch { /* replaced anyway */ }
-    ownRows.handle = null;
-  }
   ownRows = key ? { hostKey: key, handle: ownRows?.hostKey === key ? ownRows.handle : null } : null;
 }
 
+/** The own-row writer is the apply connection: closing that (closeShared, closeDb) closes it. */
 function closeOwnRowWriter(): void {
-  if (!ownRows?.handle) return;
-  try { ownRows.handle.close(); } catch { /* closing anyway */ }
-  ownRows.handle = null;
+  if (ownRows) ownRows.handle = null;
 }
 
+/**
+ * The connection a host's own rows are written through: the apply connection (copyWriter, the
+ * one writer of the file in this process), with TEMP triggers that refuse any write of a row not
+ * this host's, before and after the write, except inside a copy write (asCopyWriter). The host key
+ * is a TEMP row the triggers read, so a new key needs no new triggers.
+ */
 function ownRowWriter(): DatabaseType | null {
   if (!ownRows || !isHostReplica()) return null;
-  if (ownRows.handle) return ownRows.handle;
-  getDb();
-  const h = openApplyConnection(SESSION_DB_PATH, 'sessions (own rows)');
-  // A REPLACE deletes the row it replaces: the delete trigger must see that too. (A stored row of
-  // this host is updated where it is, putSessionRow: the update trigger reads the row as stored.)
-  h.pragma('recursive_triggers = ON');
+  const h = copyWriter();
+  if (ownRows.handle === h) return h;
   h.exec('CREATE TEMP TABLE IF NOT EXISTS own_host (k TEXT NOT NULL); DELETE FROM temp.own_host;');
   h.prepare('INSERT INTO temp.own_host (k) VALUES (?)').run(ownRows.hostKey);
   const own = (r: string) => `(${r}.host = (SELECT k FROM temp.own_host) AND ${r}.payload IS NOT NULL AND json_valid(${r}.payload) AND json_extract(${r}.payload, '$.judge') = 'host')`;
+  const guarded = 'NOT EXISTS (SELECT 1 FROM temp.copy_write_open) AND';
   const refuse = `SELECT RAISE(ABORT, '${NOT_OWN_ROW}');`;
+  // A stored row of this host is updated where it is (putSessionRow): the update trigger reads the row as stored.
   h.exec(`
-    CREATE TEMP TRIGGER IF NOT EXISTS own_rows_insert BEFORE INSERT ON main.sessions WHEN NOT ${own('NEW')} BEGIN ${refuse} END;
-    CREATE TEMP TRIGGER IF NOT EXISTS own_rows_update BEFORE UPDATE ON main.sessions WHEN NOT (${own('OLD')} AND ${own('NEW')}) BEGIN ${refuse} END;
-    CREATE TEMP TRIGGER IF NOT EXISTS own_rows_delete BEFORE DELETE ON main.sessions WHEN NOT ${own('OLD')} BEGIN ${refuse} END;
+    CREATE TEMP TRIGGER IF NOT EXISTS own_rows_insert BEFORE INSERT ON main.sessions WHEN ${guarded} NOT ${own('NEW')} BEGIN ${refuse} END;
+    CREATE TEMP TRIGGER IF NOT EXISTS own_rows_update BEFORE UPDATE ON main.sessions WHEN ${guarded} NOT (${own('OLD')} AND ${own('NEW')}) BEGIN ${refuse} END;
+    CREATE TEMP TRIGGER IF NOT EXISTS own_rows_delete BEFORE DELETE ON main.sessions WHEN ${guarded} NOT ${own('OLD')} BEGIN ${refuse} END;
   `);
   // A prompt row is its session's: only an own row's (putSessionRow writes the row first, and a
   // delete takes the prompts before the row).
   const ownPrompt = (r: string) => `EXISTS (SELECT 1 FROM sessions s WHERE s.claude_session_id = ${r}.claude_session_id AND ${own('s')})`;
   h.exec(`
-    CREATE TEMP TRIGGER IF NOT EXISTS own_prompts_insert BEFORE INSERT ON main.session_prompts WHEN NOT ${ownPrompt('NEW')} BEGIN ${refuse} END;
-    CREATE TEMP TRIGGER IF NOT EXISTS own_prompts_update BEFORE UPDATE ON main.session_prompts WHEN NOT (${ownPrompt('OLD')} AND ${ownPrompt('NEW')}) BEGIN ${refuse} END;
-    CREATE TEMP TRIGGER IF NOT EXISTS own_prompts_delete BEFORE DELETE ON main.session_prompts WHEN NOT ${ownPrompt('OLD')} BEGIN ${refuse} END;
+    CREATE TEMP TRIGGER IF NOT EXISTS own_prompts_insert BEFORE INSERT ON main.session_prompts WHEN ${guarded} NOT ${ownPrompt('NEW')} BEGIN ${refuse} END;
+    CREATE TEMP TRIGGER IF NOT EXISTS own_prompts_update BEFORE UPDATE ON main.session_prompts WHEN ${guarded} NOT (${ownPrompt('OLD')} AND ${ownPrompt('NEW')}) BEGIN ${refuse} END;
+    CREATE TEMP TRIGGER IF NOT EXISTS own_prompts_delete BEFORE DELETE ON main.session_prompts WHEN ${guarded} NOT ${ownPrompt('OLD')} BEGIN ${refuse} END;
   `);
   ownRows.handle = h;
   return h;
