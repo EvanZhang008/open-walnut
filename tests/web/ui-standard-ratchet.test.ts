@@ -309,6 +309,19 @@ describe('UI standard: one look per kind of control', () => {
     expect(isSquareKey('.my-thing-btn', 'var(--radius-full)', keys)).toBe(false);
     expect(isSquareKey('.my-thing-btn', '50%', keys)).toBe(false);
     expect(isSquareKey('.split-btn', 'var(--radius-full) 0 0 var(--radius-full)', keys)).toBe(false);
+    // A key drawn through its tag: its scope says whether it is a key or a row of a menu or a list.
+    expect(isSquareKey('.home-board-done-note button:not(.wn-notice-close)', 'var(--radius-xs)', keys)).toBe(true);
+    expect(isSquareKey('.session-msg-queued-actions > button:not(.btn):hover', '4px', keys)).toBe(true);
+    expect(isSquareKey('button', '8px', keys)).toBe(true);
+    expect(isSquareKey('.x button[type=submit]', '8px', keys)).toBe(true);
+    // ONE row holds keys (only a scope of rows holds rows), and the label corner on a key is a square key.
+    expect(isSquareKey('.apps-make-manual-row button', '8px', keys)).toBe(true);
+    expect(isSquareKey('.my-actions button', 'var(--label-radius)', keys)).toBe(true);
+    expect(isSquareKey('.my-rows button', 'var(--label-radius)', keys)).toBe(false);
+    expect(isSquareKey('.home-board-done-note button', 'var(--radius-full)', keys)).toBe(false);
+    expect(isSquareKey('.notes-context-menu button', 'var(--radius-sm)', keys)).toBe(false);
+    expect(isSquareKey('.approval-dialog-list li button', 'var(--radius-sm)', keys)).toBe(false);
+    expect(isSquareKey('.scope button.my-row', '8px', keys)).toBe(false);
     expect(isSquareKey('.my-tag', 'var(--label-radius)', keys)).toBe(false);
     expect(isSquareKey('.my-thing-row', '8px', keys)).toBe(false);
     expect(isSquareKey('.my-thing-card', '16px', keys)).toBe(false);

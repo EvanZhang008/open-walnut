@@ -308,7 +308,12 @@ test('each board card has Snooze and Done right on it, and Done can be undone', 
   await board.getByRole('button', { name: 'Mark Sort card buttons task done', exact: true }).click();
   await expect.poll(async () => (await read(request, id)).phase).toBe('COMPLETE');
   await expect(page.locator(`[data-board-task="${id}"]`)).toHaveCount(0);
-  await board.locator('.home-board-done-note').getByRole('button', { name: 'Undo', exact: true }).click();
+  // Undo is a key of the family, round as every key (until 2026-12-13 a 4 px box with a border,
+  // drawn through `.home-board-done-note button`, which no count of square keys could see).
+  const undo = board.locator('.home-board-done-note').getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toHaveClass(/(?:^|\s)btn(?:\s|$)/);
+  expect(await undo.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) >= el.getBoundingClientRect().height / 2), 'Undo is round').toBe(true);
+  await undo.click();
   await expect.poll(async () => (await read(request, id)).phase).not.toBe('COMPLETE');
   await expect(page.locator(`[data-board-task="${id}"]`)).toBeVisible();
   await board.getByRole('radio', { name: 'By status', exact: true }).click();

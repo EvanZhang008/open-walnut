@@ -227,7 +227,7 @@ input[type='text']:focus {
 button {
   padding: 8px 14px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 999px; /* a key is round, as every key of Walnut */
   background: var(--accent);
   color: var(--on-accent);
   font: inherit;

@@ -412,7 +412,11 @@ test('a tokenless reference never opens a file without an explicit user click', 
   await click(page, page.getByRole('link', { name: 'Open reference', exact: true }));
   await expect(page.getByRole('heading', { name: 'Open in Walnut', exact: true })).toBeVisible();
   await expect(page.locator('.file-viewer-overlay')).toHaveCount(0);
-  await click(page, page.getByRole('button', { name: 'Open', exact: true }));
+  // Open is the family's main key, round as every key (until 2026-12-13 an 8 px box of its own).
+  const open = page.getByRole('button', { name: 'Open', exact: true });
+  await expect(open).toHaveClass(/(?:^|\s)btn-primary(?:\s|$)/);
+  expect(await open.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) >= el.getBoundingClientRect().height / 2), 'Open is round').toBe(true);
+  await click(page, open);
   await expect(page.locator('.file-viewer-overlay .cm-content')).toContainText('Line two', { timeout: 30_000 });
   await closeFile(page);
 });

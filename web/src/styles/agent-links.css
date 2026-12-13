@@ -15,15 +15,6 @@ a.letter-link:hover {
 [data-agent-text] > :last-child { margin-bottom: 0; }
 
 .open-agent-ref { color: var(--fg); background: var(--bg); overflow-wrap: anywhere; }
-.open-agent-ref button {
-  padding: 8px 18px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  font: inherit;
-  cursor: pointer;
-}
 .file-viewer-panel .sfe-notice[role="alert"] {
   padding: 16px;
   color: var(--fg);

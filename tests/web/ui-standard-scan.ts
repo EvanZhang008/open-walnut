@@ -285,6 +285,35 @@ export function lastCompoundClasses(selector: string): string[] {
   const last = selector.slice(start).replace(/\[[^\]]*\]/g, '').replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').replace(/::?[A-Za-z-]+(?!\()/g, '');
   return [...last.matchAll(/\.([A-Za-z0-9_-]+)/g)].map((m) => m[1]);
 }
+/**
+ * A scope whose buttons are its rows (a menu, a list), never keys: 8 px is their corner. Plural
+ * names only: ONE row or option (`.apps-make-manual-row`) holds keys.
+ */
+const ROW_SCOPE = /-(menu|list|options|rows|tree)$/;
+/**
+ * A rule for a key by its tag alone (`.scope button`, `.scope > button:not(.btn):hover`): the classes
+ * of the nearest scope that has any, `[]` for a rule with no scope, undefined when the last compound
+ * is not a bare `button`. A class written inside `:is()`, `:where()` or `:has()` is not read: such a
+ * button counts as bare, and such a scope is passed over for the next one up.
+ */
+export function bareButtonScope(selector: string): string[] | undefined {
+  const strip = (s: string) => s.replace(/\[[^\]]*\]/g, '').replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').replace(/::?[A-Za-z-]+(?:\((?:[^()]|\([^()]*\))*\))?/g, '');
+  const parts: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i <= selector.length; i++) {
+    const c = selector[i];
+    if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (depth === 0 && (c === undefined || /[\s>+~]/.test(c))) { if (i > from) parts.push(selector.slice(from, i)); from = i + 1; }
+  }
+  if (strip(parts[parts.length - 1] ?? '') !== 'button') return undefined;
+  for (let i = parts.length - 2; i >= 0; i--) {
+    const cls = [...strip(parts[i]!).matchAll(/\.([A-Za-z0-9_-]+)/g)].map((m) => m[1]!);
+    if (cls.length) return cls;
+  }
+  return [];
+}
 /** `.my-key { border-radius: 6px }`: a key, chip, tab or label drawn with a corner short of round. */
 export function isSquareKey(selector: string, radius: string, pressables: Set<string>): boolean {
   const v = radius.replace(/\s*!important$/, '').trim();
@@ -293,6 +322,11 @@ export function isSquareKey(selector: string, radius: string, pressables: Set<st
   if (/(input-key|input-radius|choice-radius-box)/.test(v)) return false; // the input box's own keys and the tab's focus ring
   if (/\[aria-orientation=['"]?vertical/.test(selector)) return false; // a vertical tab list is a list of rows
   if (selector.includes('::')) return false; // a mark drawn inside the key (a tick, a ring), not the key
+  // A key drawn through its tag has no class to read, so its scope says what it is: a menu's or a
+  // list's buttons are rows, any other scope's are keys (2026-12-13: the Home board's Undo and Retry,
+  // a queued message's text keys and the /open-ref page's Open were square keys this count missed).
+  const scope = bareButtonScope(selector);
+  if (scope !== undefined) return !scope.some((c) => ROW_SCOPE.test(c)); // a bare button is never the label itself
   const cls = lastCompoundClasses(selector);
   // A class on a pressable named like a menu is the key that opens it (`todo-section-tabs-menu`,
   // 2026-11-24: a 22 px square trigger the name kept out of this count), not the menu.

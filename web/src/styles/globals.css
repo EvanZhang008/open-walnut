@@ -16063,7 +16063,7 @@ td.usage-share-col {
   border: none;
   cursor: pointer;
   padding: 2px 6px;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-full);
 }
 
 .session-msg-queued-actions button:not(.btn):hover {

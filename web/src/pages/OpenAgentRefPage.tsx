@@ -75,7 +75,7 @@ export function OpenAgentRefPage() {
         : 'Opening in Walnut…'}</p>}
       {/* One Open: confirms a plain reference, or, once the source document did not answer, looks the file up everywhere. */}
       {!opened && (!expiredFile || waitedLong) && (
-        <button type="button" onClick={expiredFile ? openAnywhere : () => setConfirmed(true)}>Open</button>
+        <button type="button" className="btn btn-primary" onClick={expiredFile ? openAnywhere : () => setConfirmed(true)}>Open</button>
       )}
     </>}
   </main>;
