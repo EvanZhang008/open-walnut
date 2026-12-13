@@ -17,7 +17,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createBorrowIndex, ensureTaskDir, gitRunnerWith, readOpenPaths, removeTaskDirs, sweepStop } from '../../src/providers/task-dir-core.js'
-import { OLD, useSweepFixture } from './task-dir-sweep-fixture.js'
+import { OLD, useSweepFixture, walkClock } from './task-dir-sweep-fixture.js'
 
 const { fx, git, remote, doneDir } = useSweepFixture()
 
@@ -75,7 +75,7 @@ describe('a known borrower keeps its lender, wherever the lent store sits', () =
     git(lender, 'clone', '-q', bare, store)
     const borrowerDir = doneDir('hidden-borrower')
     git(borrowerDir, 'clone', '-q', '--shared', store, path.join(borrowerDir, 'b'))
-    const index = createBorrowIndex(fx.root)
+    const index = createBorrowIndex(fx.root, { now: walkClock })
     const res = await removeTaskDirs(fx.root, ['hidden-lender'], { lenders: () => index.lenders() })
     expect(res.removed).toEqual([])
     expect(res.kept).toEqual([{ taskId: 'hidden-lender', reasons: ['a repo in task directory hidden-borrower borrows its objects (node_modules/pkg/.git/objects)'] }])
@@ -125,11 +125,11 @@ describe('a borrow record is trusted only for the folder it walked, and only onc
     doneDir('plain-a')
     doneDir('plain-b')
     const file = path.join(fx.root, '.walnut-borrow-index.json')
-    expect((await createBorrowIndex(fx.root, { file }).lenders())?.walked).toBe(2)
+    expect((await createBorrowIndex(fx.root, { now: walkClock, file }).lenders())?.walked).toBe(2)
     const data = JSON.parse(fs.readFileSync(file, 'utf8')) as { records: Record<string, { walkedAt: number }> }
     for (const r of Object.values(data.records)) r.walkedAt = Date.now() + 3_600_000
     fs.writeFileSync(file, JSON.stringify(data))
-    expect((await createBorrowIndex(fx.root, { file }).lenders())?.walked).toBe(2)
+    expect((await createBorrowIndex(fx.root, { now: walkClock, file }).lenders())?.walked).toBe(2)
   })
 
   it('another folder moved in under the same name, with old times, is walked again', async () => {
@@ -138,7 +138,7 @@ describe('a borrow record is trusted only for the folder it walked, and only onc
     git(lender, 'clone', '-q', bare, path.join(lender, 'app'))
     doneDir('swap-borrower')
     const file = path.join(fx.root, '.walnut-borrow-index.json')
-    const first = await createBorrowIndex(fx.root, { file }).lenders()
+    const first = await createBorrowIndex(fx.root, { now: walkClock, file }).lenders()
     expect(first?.lenders.size).toBe(0)
     // Made elsewhere, borrowing from the lender, with every time put back to a month ago.
     const elsewhere = path.join(fx.tmp, 'elsewhere')
@@ -149,7 +149,7 @@ describe('a borrow record is trusted only for the folder it walked, and only onc
     // After the move: on some file systems a folder moved to a new parent reads as changed.
     const swapped = path.join(fx.root, 'swap-borrower')
     for (const p of [path.join(swapped, 'b'), swapped]) fs.utimesSync(p, OLD, OLD)
-    const next = await createBorrowIndex(fx.root, { file }).lenders()
+    const next = await createBorrowIndex(fx.root, { now: walkClock, file }).lenders()
     expect(next?.walked).toBe(1)
     expect([...next!.lenders.values()]).toEqual([new Set(['swap-borrower'])])
   })

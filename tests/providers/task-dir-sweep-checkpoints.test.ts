@@ -24,7 +24,7 @@ import childProcess from 'node:child_process'
 import { createBorrowIndex, ensureTaskDir, gitRunnerWith, inspectTaskDir, listTaskDirs, pruneCacheEntries, pruneHostCaches, pruneTaskDirs, removeTaskDirs, sweepStop } from '../../src/providers/task-dir-core.js'
 import type { BorrowFs } from '../../src/providers/task-dir-borrow-index.js'
 import { findRepos } from '../../src/providers/task-dir-inspect.js'
-import { isRoot, useSweepFixture } from './task-dir-sweep-fixture.js'
+import { isRoot, useSweepFixture, walkClock } from './task-dir-sweep-fixture.js'
 
 const { fx, git, remote, doneDir, marker, lenderAndBorrower } = useSweepFixture()
 const noBorrows = async () => ({ lenders: new Map<string, Set<string>>(), walked: 0, unknown: [], continuing: [] })
@@ -115,7 +115,10 @@ describe('the borrow index', () => {
     const lent = path.join(lender, 'app')
     git(lender, 'clone', '-q', bare, lent)
     const other = doneDir('borrower-task')
-    const index = createBorrowIndex(fx.root)
+    // Time goes on between the steps (tick), as it does between a host's walks.
+    let clock = walkClock()
+    const tick = (): Date => new Date((clock += 10_000))
+    const index = createBorrowIndex(fx.root, { now: () => clock })
     const first = await index.lenders()
     expect(first?.walked).toBe(2)
     expect(first?.lenders.size).toBe(0)
@@ -127,12 +130,16 @@ describe('the borrow index', () => {
     // Its commits are on a remote it trusts too, so nothing but the borrow decides.
     git(borrower, 'remote', 'add', 'up', bare)
     git(borrower, 'fetch', '-q', 'up')
+    const changed = tick()
+    fs.utimesSync(other, changed, changed)
+    tick()
     const after = await index.lenders()
     expect(after?.walked).toBe(1)
     const objects = fs.realpathSync(path.join(lent, '.git', 'objects'))
     expect([...after!.lenders.get(objects) ?? []]).toEqual(['borrower-task'])
     // A use of a directory (its marker) is a sign too, and so is live work in it.
-    ensureTaskDir(fx.root, 'lender-task')
+    ensureTaskDir(fx.root, 'lender-task', undefined, tick())
+    tick()
     expect((await index.lenders())?.walked).toBe(1)
     expect((await index.lenders({ busy: (_d, name) => name === 'lender-task' }))?.walked).toBe(1)
     expect((await index.lenders())?.walked).toBe(1)
@@ -163,7 +170,7 @@ describe('the borrow index', () => {
 
   it('a directory too big for one call is unknown in it, and the others still get their records', async () => {
     doneDir('small-task')
-    const index = createBorrowIndex(fx.root, { walkDirs: 12 })
+    const index = createBorrowIndex(fx.root, { now: walkClock, walkDirs: 12 })
     expect((await index.lenders())?.unknown).toEqual([])
     const big = doneDir('big-task')
     for (let i = 0; i < 30; i++) fs.mkdirSync(path.join(big, `d${i}`))
@@ -180,7 +187,7 @@ describe('round 1 of the review: a borrow that is not known keeps its lender', (
     const { lender, borrowerDir } = lenderAndBorrower()
     fs.chmodSync(borrowerDir, 0o000)
     fx.locked.push(borrowerDir)
-    const index = createBorrowIndex(fx.root)
+    const index = createBorrowIndex(fx.root, { now: walkClock })
     const answer = await index.lenders()
     expect(answer?.unknown).toEqual(['borrower-task'])
     const pruned = await pruneTaskDirs(fx.root, ['lender-task'], { lenders: () => index.lenders() })
@@ -198,7 +205,7 @@ describe('round 1 of the review: a borrow that is not known keeps its lender', (
         readdir: async (d) => { if (d.endsWith('borrower-task')) throw Object.assign(new Error(code), { code }); return fs.promises.readdir(d, { withFileTypes: true }) },
         stat: (p) => fs.promises.stat(p), lstat: (p) => fs.promises.lstat(p), readFile: (p) => fs.promises.readFile(p, 'utf8'),
       }
-      const answer = await createBorrowIndex(fx.root, { fs: failing }).lenders()
+      const answer = await createBorrowIndex(fx.root, { now: walkClock, fs: failing }).lenders()
       expect(answer?.unknown, code).toEqual(['borrower-task'])
     }
   })
@@ -206,15 +213,15 @@ describe('round 1 of the review: a borrow that is not known keeps its lender', (
   it('the records are kept on disk: a new Walnut server walks nothing that did not change', async () => {
     lenderAndBorrower()
     const file = path.join(fx.root, '.walnut-borrow-index.json')
-    expect((await createBorrowIndex(fx.root, { file }).lenders())?.walked).toBe(2)
-    const next = await createBorrowIndex(fx.root, { file }).lenders()
+    expect((await createBorrowIndex(fx.root, { now: walkClock, file }).lenders())?.walked).toBe(2)
+    const next = await createBorrowIndex(fx.root, { now: walkClock, file }).lenders()
     expect(next?.walked).toBe(0)
     expect(next?.lenders.size).toBe(1)
     // Not a task directory: never listed, never swept.
     expect((await listTaskDirs(fx.root)).map((d) => d.taskId).sort()).toEqual(['borrower-task', 'lender-task'])
     // A file that does not parse is read as empty.
     fs.writeFileSync(file, '{not json')
-    expect((await createBorrowIndex(fx.root, { file }).lenders())?.walked).toBe(2)
+    expect((await createBorrowIndex(fx.root, { now: walkClock, file }).lenders())?.walked).toBe(2)
   })
 
   it('while a borrow is unknown, a directory with an object store stays and one with only a worktree of an outside repo goes', async () => {

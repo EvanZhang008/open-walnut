@@ -18,8 +18,8 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createBorrowIndex, ensureTaskDir } from '../../src/providers/task-dir-core.js'
-import type { BorrowFs } from '../../src/providers/task-dir-borrow-index.js'
-import { useSweepFixture } from './task-dir-sweep-fixture.js'
+import { CHANGE_CLOCK_SLACK_MS, type BorrowFs } from '../../src/providers/task-dir-borrow-index.js'
+import { useSweepFixture, walkClock } from './task-dir-sweep-fixture.js'
 
 const { fx, git, remote, doneDir } = useSweepFixture()
 
@@ -43,8 +43,8 @@ describe('a borrow walk too big for one call', () => {
     const lender = doneDir('resume-lender')
     git(lender, 'clone', '-q', bare, path.join(lender, 'app'))
     // The lender first, alone and whole, so the calls below walk only the big directory.
-    expect((await createBorrowIndex(fx.root, { file: indexFile() }).lenders())?.unknown).toEqual([])
-    const index = createBorrowIndex(fx.root, { walkDirs: 12, file: indexFile() })
+    expect((await createBorrowIndex(fx.root, { now: walkClock, file: indexFile() }).lenders())?.unknown).toEqual([])
+    const index = createBorrowIndex(fx.root, { now: walkClock, walkDirs: 12, file: indexFile() })
     bigBorrower('resume-big', path.join(lender, 'app'))
     const seen: number[] = []
     let answer = await index.lenders()
@@ -63,19 +63,19 @@ describe('a borrow walk too big for one call', () => {
 
   it('a new Walnut server goes on from the cursor kept on disk', async () => {
     doneDir('disk-small')
-    expect((await createBorrowIndex(fx.root, { file: indexFile() }).lenders())?.unknown).toEqual([])
+    expect((await createBorrowIndex(fx.root, { now: walkClock, file: indexFile() }).lenders())?.unknown).toEqual([])
     const big = doneDir('disk-big')
     for (let i = 0; i < 30; i++) fs.mkdirSync(path.join(big, `d${i}`))
-    await createBorrowIndex(fx.root, { walkDirs: 12, file: indexFile() }).lenders()
+    await createBorrowIndex(fx.root, { now: walkClock, walkDirs: 12, file: indexFile() }).lenders()
     expect(walkedSoFar('disk-big')).toBe(12)
-    await createBorrowIndex(fx.root, { walkDirs: 12, file: indexFile() }).lenders()
+    await createBorrowIndex(fx.root, { now: walkClock, walkDirs: 12, file: indexFile() }).lenders()
     expect(walkedSoFar('disk-big')).toBe(24)
   })
 
   it('a use since the walk began starts it over, and a live session in it keeps no cursor', async () => {
     const big = doneDir('used-big')
     for (let i = 0; i < 30; i++) fs.mkdirSync(path.join(big, `d${i}`))
-    const index = createBorrowIndex(fx.root, { walkDirs: 12, file: indexFile() })
+    const index = createBorrowIndex(fx.root, { now: walkClock, walkDirs: 12, file: indexFile() })
     await index.lenders()
     expect(walkedSoFar('used-big')).toBe(12)
     // A session started in it after the walk began (a time later than any the walk can have).
@@ -83,15 +83,31 @@ describe('a borrow walk too big for one call', () => {
     await index.lenders()
     expect(walkedSoFar('used-big')).toBe(12)
 
-    const live = createBorrowIndex(fx.root, { walkDirs: 12, file: path.join(fx.tmp, 'live.json') })
+    const live = createBorrowIndex(fx.root, { now: walkClock, walkDirs: 12, file: path.join(fx.tmp, 'live.json') })
     const answer = await live.lenders({ busy: () => true })
     expect(answer?.unknown).toEqual(['used-big'])
     expect(answer?.continuing).toEqual([])
   })
 
+  it('a change stamped by a clock that trails the walk start is still seen; one well before it holds', async () => {
+    const dir = doneDir('lagging')
+    const index = createBorrowIndex(fx.root, { now: walkClock, file: indexFile() })
+    expect((await index.lenders())?.walked).toBe(1)
+    const walkedAt = (): number =>
+      (JSON.parse(fs.readFileSync(indexFile(), 'utf8')) as { records: Record<string, { walkedAt: number }> }).records.lagging!.walkedAt
+    // A change after the walk began, stamped by a coarse kernel clock or a whole-second file system:
+    // its folder time reads a little before the walk began.
+    const lag = new Date(walkedAt() - CHANGE_CLOCK_SLACK_MS / 2)
+    fs.utimesSync(dir, lag, lag)
+    expect((await index.lenders())?.walked).toBe(1)
+    const old = new Date(walkedAt() - CHANGE_CLOCK_SLACK_MS * 2)
+    fs.utimesSync(dir, old, old)
+    expect((await index.lenders())?.walked).toBe(0)
+  })
+
   it('a call walks only within its share, and answers the rest from their records', async () => {
     doneDir('known-task')
-    const index = createBorrowIndex(fx.root, { file: indexFile() })
+    const index = createBorrowIndex(fx.root, { now: walkClock, file: indexFile() })
     expect((await index.lenders())?.walked).toBe(1)
     doneDir('new-task')
     const answer = await index.lenders({ walkMs: 0 })
@@ -104,7 +120,7 @@ describe('a borrow walk too big for one call', () => {
     const { bare } = remote('partial')
     const lender = doneDir('partial-lender')
     git(lender, 'clone', '-q', bare, path.join(lender, 'app'))
-    expect((await createBorrowIndex(fx.root, { file: indexFile() }).lenders())?.unknown).toEqual([])
+    expect((await createBorrowIndex(fx.root, { now: walkClock, file: indexFile() }).lenders())?.unknown).toEqual([])
     const big = doneDir('partial-big')
     for (let i = 0; i < 30; i++) fs.mkdirSync(path.join(big, `a${String(i).padStart(2, '0')}`))
     // Read in name order, last name first: the borrower is found early, the 30 folders are left.
@@ -113,7 +129,7 @@ describe('a borrow walk too big for one call', () => {
       readdir: async (d) => (await fs.promises.readdir(d, { withFileTypes: true })).sort((x, y) => x.name.localeCompare(y.name)),
       stat: (p) => fs.promises.stat(p), lstat: (p) => fs.promises.lstat(p), readFile: (p) => fs.promises.readFile(p, 'utf8'),
     }
-    const index = createBorrowIndex(fx.root, { walkDirs: 12, fs: sorted, file: indexFile() })
+    const index = createBorrowIndex(fx.root, { now: walkClock, walkDirs: 12, fs: sorted, file: indexFile() })
     let partial = 0
     for (let call = 0; call < 20; call++) {
       const answer = await index.lenders()
@@ -131,7 +147,7 @@ describe('a borrow walk too big for one call', () => {
   it('a cursor too big to keep is dropped: that walk starts over next call', async () => {
     const big = doneDir('wide-big')
     for (let i = 0; i < 30; i++) fs.mkdirSync(path.join(big, `d${i}`))
-    const answer = await createBorrowIndex(fx.root, { walkDirs: 12, maxCursorStack: 5, file: indexFile() }).lenders()
+    const answer = await createBorrowIndex(fx.root, { now: walkClock, walkDirs: 12, maxCursorStack: 5, file: indexFile() }).lenders()
     expect(answer?.unknown).toEqual(['wide-big'])
     expect(answer?.continuing).toEqual([])
     expect(walkedSoFar('wide-big')).toBeUndefined()

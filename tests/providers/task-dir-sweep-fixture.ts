@@ -11,6 +11,14 @@ import { execFileSync } from 'node:child_process'
 import { ensureTaskDir, TASK_DIR_MARKER } from '../../src/providers/task-dir-core.js'
 
 export const OLD = new Date(Date.now() - 30 * 86_400_000)
+/**
+ * The clock a test's borrow index walks by: later than every folder time the test just made, by
+ * more than CHANGE_CLOCK_SLACK_MS, as a walk on a real host comes long after the folders it reads.
+ * A walk begun in the same millisecond as a test's last mkdir reads that folder as changed (CI,
+ * 2026-12-13). Every index of one test takes it, so a record one writes is not "in the future" of another.
+ * A change a test makes after a walk is stamped by it too (utimes, ensureTaskDir's time).
+ */
+export const walkClock = (): number => Date.now() + 10_000
 export const isRoot = typeof process.getuid === 'function' && process.getuid() === 0
 
 /** Registers the hooks; read `fx.tmp` and `fx.root` inside a test (they change per test). */
