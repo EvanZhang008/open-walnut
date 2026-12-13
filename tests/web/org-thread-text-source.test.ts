@@ -123,8 +123,9 @@ describe('guard: every text block of a card drawn as boxes (thread-card-boxes.ts
     expect(src).toMatch(/if \(b\.history\) return threadSummarySource\(t\);/)
     expect(elements('AgentText')).toHaveLength(0)
     for (const a of desc) expect(a, 'never the node\'s own task as the writer').not.toMatch(/\btask=|\bowner\b|\bsessionId=/)
-    // His words: the card's own Words part, as the old rows draw them.
-    expect(src).toMatch(/<Words m=\{m\} t=\{t\} \/>/)
+    // His words: the card's own Words part, as the old rows draw them, in the bubble the boxes draw (thread-bubble.tsx).
+    expect(src).toMatch(/<Bubble key=\{m\.id\} m=\{m\} t=\{t\}/)
+    expect(code('web/src/components/org/thread-bubble.tsx')).toMatch(/<Words m=\{m\} t=\{t\} \/>/)
     expect(src).not.toMatch(/dangerouslySetInnerHTML/)
   })
 })

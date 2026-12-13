@@ -21,6 +21,8 @@ import { pinPageFlags } from './page-flags'
 import { pickCards } from './chat-cards-mode-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
+import { gateFiles } from './gate-files'
+import { sayDirective } from './card-stream-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { THREAD_BOX_CAP } from '../../../src/core/org/box-ref'
 import { REPLY_WORDS, WAITING_WORDS } from '../../../web/src/components/sessions/chat-card-reply-model'
@@ -50,9 +52,10 @@ const ROWS = [
   { role: 'user', text: ASK, timestamp: at(21), msgId: 'cr-u1' },
   { role: 'assistant', text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${END(id)}`).join('\n'), timestamp: REPLY_AT, msgId: 'cr-1' },
 ]
-// The stand-in CLI holds its answer this long (its `slow:` prefix), so the wait is seen before it ends.
-const SLOW_MS = 40_000
-const ASKED = `slow:${SLOW_MS} CR_REPLY can the drip line wait until the weekend?`
+// The stand-in CLI answers his Reply as a card of the thread it was filed under ({thread}), and holds
+// the answer's end at [[gate]] until the spec opens the gate, so the wait is seen for as long as needed.
+const GATES = gateFiles(STAMP, 'card-reply')
+const ANSWER_LINES = ['<walnut-card open="{thread}"/>', 'CR_ANSWER The drip line can wait [[gate]] until Saturday.', '<walnut-card thread="{thread}" state="answered" latest="Drip line"/>']
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(300_000)
@@ -82,6 +85,7 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
+  GATES.clear()
   for (const id of made) await removeTask(request, id)
   if (releaseServer) await releaseServer(request)
 })
@@ -197,7 +201,8 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   await fieldOf(drip).pressSequentially('CR_LINE')
   await fieldOf(drip).press('Shift+Enter')
   await expect(fieldOf(drip)).toHaveValue('CR_LINE\n')
-  await fieldOf(drip).fill(ASKED)
+  const gate = await GATES.make('drip')
+  await fieldOf(drip).fill(`${sayDirective(ANSWER_LINES, gate)} CR_REPLY`)
   await fieldOf(drip).press('Enter')
   await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0, { timeout: 20_000 })
   await expect(key).toBeFocused()
@@ -214,9 +219,11 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   await expect(hist).toContainText('CR_DRIP', { timeout: 60_000 })
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY', { timeout: 30_000 })
   const answered = async () => !!(await stored(request, T.drip))?.messages.find((m) => m.text.includes('CR_REPLY'))?.answer
+  // Still waiting while the session holds its answer (its gate holds a minute at most); then the answer comes:
+  // the line goes, his words stay.
   if (!(await answered())) await expect(sent.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
-  // The answer comes: the line goes, his words stay.
-  await expect.poll(answered, { timeout: SLOW_MS + 90_000 }).toBe(true)
+  GATES.open(gate)
+  await expect.poll(answered, { timeout: 180_000, intervals: [500, 1000, 2000] }).toBe(true)
   await expect(sent.getByTestId('chat-thread-card-waits')).toHaveCount(0, { timeout: 30_000 })
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY')
   expect(errors).toEqual([])
