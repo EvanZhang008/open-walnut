@@ -200,6 +200,8 @@ async function quiet(page: Page): Promise<void> {
  * for the minute to be 3 s past, should the list draw nothing for it), then for the page to go quiet.
  * Before (2026-12-13, task 9bceb9f2): a write whose window held the minute counted that draw as
  * the write's, OrgThreads 1 in 2 of 20 runs; started 500 ms before a minute, in 4 of 4.
+ * Every count of this spec starts here: it runs on the wall clock (a send's ack is timed), so a
+ * count that skips this takes the minute's draw one run in about ten.
  */
 async function clearOfTheMinute(page: Page, need = 10_000): Promise<void> {
   const { at, left, drew } = await page.evaluate(() => {
@@ -252,6 +254,8 @@ test('a send from the chat of an Org node draws each big component a few times a
   const sends: Send[] = []
   for (let i = 0; i < SENDS + WARMUP; i++) {
     await quiet(page)
+    // The list's own minute is no send's draw (clearOfTheMinute).
+    await clearOfTheMinute(page)
     const words = `org send number ${i} now`
     await input.fill(words)
     sendNo++
@@ -283,6 +287,7 @@ test('a send from the chat of an Org node draws each big component a few times a
   // status line, draw (a send sets off both, several times).
   const step = async (act: () => Promise<void>): Promise<Record<string, number>> => {
     await quiet(page)
+    await clearOfTheMinute(page)
     await page.evaluate(() => { (window as any).__walnutRenderCounts = {} })
     await act()
     await page.waitForTimeout(1_000)
