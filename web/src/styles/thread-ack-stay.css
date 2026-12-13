@@ -71,9 +71,12 @@
   pointer-events: none;
   cursor: default;
 }
-/* Given back to what is live and all inside it, also where a quiet control around it (a bubble that
-   shows the message in the chat) took the pointer from it: pointer-events is inherited. */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is([data-stay-live], [data-stay-live] *) { pointer-events: auto; }
+/* Given back to the controls that are live or inside what is live, also where a quiet control around
+   them (a bubble that shows the message in the chat) took the pointer from them: pointer-events is
+   inherited. Only the controls: plain words inside a quiet key (a greyed choice's label) stay as dead
+   as the key, so it shows no hover; and what turns the pointer off for its own reasons inside the
+   words (an overlay, a key that is off) keeps it off. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button, summary, input, select, textarea, [role="button"], [contenteditable]):is([data-stay-live], [data-stay-live] *):not(:disabled, [data-stay-quiet] *) { pointer-events: auto; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) [data-stay-quiet] :is(a[href], button, summary, input, select, textarea, [role="button"]) {
   pointer-events: none;
   cursor: default;
