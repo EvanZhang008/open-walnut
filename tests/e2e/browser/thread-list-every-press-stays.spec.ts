@@ -590,10 +590,14 @@ for (const width of WIDTHS) {
     await still(page, `${width}-news-5-let-go`)
   })
 
-  // `long`: words that wrap to three lines or more in the field at every width, so the field is taller at his
-  // Send than when it is empty: it keeps that height from his Send till the stay is drawn (2026-12-12: the
-  // box's stay is drawn once the server answers; at 390 px two lines of words shrank 20 px for four frames).
-  for (const long of [false, true]) test(`${width} px: his Follow up from a box greys that box, his words adding no box till the stay ends (QA 2026-12-10: +155 px)${long ? ', words of three lines or more' : ''}`, async ({ page }) => {
+  // His Follow up from a box: main's rule (review C2, thread-box-input.spec.ts), by the task owner's decision
+  // 2026-12-13 (round y), which takes back the 2026-12-10 hold of his words (+155 px): his words are a new box
+  // at the card's end at once with the focus in its field; nothing above the box he pressed moves, that box
+  // keeps its place and height, and the card may grow below it. `long`: words that wrap to three lines or
+  // more in the field at every width, so the field is taller at his Send than when it is empty: the pressed
+  // box keeps that height from his Send while its stay is drawn (2026-12-12: at 390 px two lines of words
+  // shrank 20 px for four frames).
+  for (const long of [false, true]) test(`${width} px: his Follow up from a box greys that box and is a new box at the card's end at once, the focus in it, nothing above that box moving${long ? ', words of three lines or more' : ''}`, async ({ page }) => {
     const { ids: [, pressed, next] } = await open(page, width, 'box-follow')
     const card = await openCard(page, pressed)
     const field = card.getByTestId('org-thread-box-follow-input').first()
@@ -609,11 +613,31 @@ for (const width of WIDTHS) {
       expect(lines, 'the words wrap to three lines or more').toBeGreaterThanOrEqual(2.9)
     }
     await watchPlace(page, pressed, next, 4_000, card.getByTestId('org-thread-box-follow-send').first())
+    // The box he presses in, watched every frame with the card: its top in the window and its height.
+    await field.evaluate((el, ms) => {
+      const box = el.closest<HTMLElement>('[data-testid="org-thread-entry"]')!
+      const r0 = box.getBoundingClientRect()
+      const d = ((window as unknown as { __boxDrift: Record<string, number> }).__boxDrift = { top: 0, height: 0, gone: 0 })
+      const end = performance.now() + ms
+      const tick = () => {
+        if (!box.isConnected) d.gone++
+        else { const r = box.getBoundingClientRect(); d.top = Math.max(d.top, Math.round(Math.abs(r.top - r0.top))); d.height = Math.max(d.height, Math.round(Math.abs(r.height - r0.height))) }
+        if (performance.now() < end) requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    }, 4_000)
     await card.getByTestId('org-thread-box-follow-send').first().click()
     await expect(card.locator('[data-ack-stay-box] [data-testid="thread-ack-stay-label"]').filter({ hasText: 'Followed up' }).first()).toBeVisible({ timeout: 5_000 })
+    // His words a new box at the card's end, at once, the focus in its field.
+    const mine = card.locator('[data-testid="org-thread-entry"]').last()
+    await expect(mine.getByTestId('org-thread-bubble').last(), 'his words a new box at the card\'s end at once').toHaveText(words, { timeout: 5_000 })
+    await expect(mine.getByTestId('org-thread-box-follow-input'), 'the focus in the new box\'s field').toBeFocused()
+    await expect(card.getByTestId('org-thread-entry').filter({ hasText: words }), 'his words drawn once').toHaveCount(1)
     await page.waitForTimeout(4_200)
-    expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0, view: 0 })
-    await expect(card.getByTestId('org-thread-entry').filter({ hasText: words }), 'his words add no box meanwhile').toHaveCount(0)
+    const drift = await driftOf(page)
+    expect({ card: drift.card, gone: drift.gone, view: drift.view }, 'the card\'s top, in the list and in the window (px, every frame for 4 s)').toEqual({ card: 0, gone: 0, view: 0 })
+    expect(drift.next, 'the card below moves only by the card\'s growth').toBeLessThanOrEqual(drift.height)
+    expect(await page.evaluate(() => (window as unknown as { __boxDrift: Record<string, number> }).__boxDrift), 'the box he pressed in: its top and height (px, every frame for 4 s)').toEqual({ top: 0, height: 0, gone: 0 })
     await still(page, `${width}-box-follow-1-stay`)
     expect(await endTimer(page)).toBeGreaterThan(0)
     await expect(page.locator(`[data-testid="org-rail"] [data-testid="org-thread"][data-thread-id="${pressed}"]`).filter({ hasText: words }).first(), 'his words drawn once the stay ends').toBeVisible({ timeout: 10_000 })

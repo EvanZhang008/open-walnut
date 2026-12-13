@@ -218,7 +218,10 @@ export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | 
   // Drawn live only when greyed whole: with only the decision box greyed (an answer while another box
   // still waits) the card is drawn as at his answer, so words written on it meanwhile never push that box
   // down under him (2026-12-12: the session's live answer drawn as the update box above it, 178 px).
-  const drawn = rows.map((t) => { const s = m.stays.get(t.id); if (!s) return t; if (placeOnly(s)) return t.closed && !s.row.closed && s.ownClose ? s.row : t; if (s.whole) return greyedLive(t, s); const p = pictureOf(s); return p ? withLeft(p, t) : withoutSent(s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row), s); });
+  // A box his Follow up greyed ("Followed up") is drawn live too: his words a new box at the card's end
+  // at once, the focus in its field, nothing above the box he pressed moving, the card growing below
+  // (main's rule, review C2; the task owner's decision 2026-12-13 took back the 2026-12-10 hold of them).
+  const drawn = rows.map((t) => { const s = m.stays.get(t.id); if (!s) return t; if (placeOnly(s)) return t.closed && !s.row.closed && s.ownClose ? s.row : t; if (s.whole) return greyedLive(t, s); const p = pictureOf(s); return p ? withLeft(p, t) : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row); });
   const have = new Set(rows.map((t) => t.id));
   for (const [id, s] of m.stays) { const p = have.has(id) ? null : heldRowOf(s); if (p) drawn.push(p); }
   return drawn;
@@ -230,13 +233,13 @@ export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | 
  * list the row at his press had (inPlace), its boxes where they stood (asAtPress: a read since folds
  * nothing away under his eyes), and takes the live row's own height; the scroll anchor keeps
  * what he looks at still when that height changes (useScrollAnchor.ts). A row his own press closed
- * is drawn as at the press (a closed card draws no grey); the words his press filed wait for the stay's end
- * (withoutSent, withoutHisWords).
+ * is drawn as at the press (a closed card draws no grey); the words his choice or reply filed wait for the
+ * stay's end (withoutHisWords). His words from a box's own field are drawn at once (drawStays).
  * Pure.
  */
 export function greyedLive(live: OrgThread, s: Stay): OrgThread {
   if (live.closed && !s.row.closed) return withLeft(s.row, live);
-  return withoutHisWords(withoutSent(inPlace(asAtPress(s.said ? withoutOwed(live, s) : live, s.row), s.row, s.said ? CHOICE_FIELDS : PLACE_FIELDS), s), s);
+  return withoutHisWords(inPlace(asAtPress(s.said ? withoutOwed(live, s) : live, s.row), s.row, s.said ? CHOICE_FIELDS : PLACE_FIELDS), s);
 }
 
 /**
@@ -265,19 +268,6 @@ function withLeft(picture: OrgThread, live: OrgThread): OrgThread {
   const out = { ...picture };
   if (live.left) out.left = live.left; else delete out.left;
   return out;
-}
-
-/**
- * A card whose box his Follow up greyed ("Followed up", stayFollowed) is drawn without the words he sent
- * from it while nothing answers them yet: they would come as a new box below, the card growing and the
- * card below it moving under his hand (QA 2026-12-10, the old list: +155 px). They show when the stay
- * ends, or once the node answers them (news for him). `drawn` itself otherwise. Pure.
- */
-export function withoutSent(drawn: OrgThread, s: Stay): OrgThread {
-  if (!s.followed?.size) return drawn;
-  const was = new Set(s.row.messages.map((x) => x.id));
-  const messages = drawn.messages.filter((x) => was.has(x.id) || !!x.answer);
-  return messages.length === drawn.messages.length ? drawn : { ...drawn, messages };
 }
 
 /**

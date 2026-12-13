@@ -390,10 +390,9 @@ describe('his words from a box\'s own field (threads_box_input)', () => {
     expect(s.kept, 'kept in its place').toBe(true)
     expect([...s.followed!]).toEqual(['tm-plot0000002'])
     await draw([filed])
-    // His question adds no box during the stay (the lead, 2026-12-10 15:35Z: the card grew 155 px); the
-    // card's place (its state) and its greyed box as at his press. It is drawn once the stay ends (below).
-    expect(drawn(PLOT.id).messages.map((m) => m.text)).not.toContain('Is the mint up too?')
-    expect(filed.messages.at(-1)!.text).toBe('Is the mint up too?')
+    // His question drawn at once (main's rule; the task owner's decision 2026-12-13 took back the
+    // 2026-12-10 hold); the card's place (its state) and its greyed box as at his press.
+    expect(drawn(PLOT.id).messages.at(-1)!.text).toBe('Is the mint up too?')
     expect(drawn(PLOT.id).state).toBe('answered')
     expect(drawn(PLOT.id).messages[1]!.readAt).toBeUndefined()
     await advance(ACK_STAY_MS - 1)

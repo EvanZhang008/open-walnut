@@ -206,14 +206,13 @@ describe('his words from the card\'s last unread box', () => {
     expect(boxFollowed(other, BREAD.id, 'tm-aaaaaaaaaaa2')).toBe(true)
     expect(other.stays.get(BREAD.id)!.kept).toBeUndefined()
   })
-  it('his new question adds no box while the stay holds the card (it shows when the stay ends), and the card keeps its group', () => {
-    // The lead's decision 2026-12-10 15:35Z (QA on the old list: his sent line came as a new box, +155 px): nothing moves for the stay.
+  it('his new question is drawn at once as the card\'s last box, live, and the card keeps its group', () => {
+    // Main's rule (review C2); the task owner's decision 2026-12-13 took back the 2026-12-10 hold of his words.
     for (const live of [sent, filed]) {
       const m = settled(live)
       expect(m.stays.get(BREAD.id)?.kept, 'still kept').toBe(true)
       const t = drawnOf(m, live)
-      expect(boxesOf(t).open.map((x) => [x.kind, x.messages[0]?.text])).toEqual([['answer', 'And how hot should the oven be?']])
-      expect(boxesOf(drawStays([live], NO_STAYS)![0]!).open.map((x) => [x.kind, x.messages[0]?.text]), 'once the stay is over: his question is there, the box he read gone').toEqual([['waiting', 'And with steam?']])
+      expect(boxesOf(t).open.map((x) => [x.kind, x.messages[0]?.text])).toEqual([['answer', 'And how hot should the oven be?'], ['waiting', 'And with steam?']])
       expect(t.state).toBe('answered')
       expect(placeOf([t])).toBe('read')
       expect(listedForHim([t], NOW).map((x) => x.id)).toEqual([BREAD.id])

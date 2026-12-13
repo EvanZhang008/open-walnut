@@ -134,14 +134,14 @@ describe('the list\'s hold greys the box "Followed up", never the card whole', (
       expect(boxFollowed(m, t.id, 'tm-loaf0000001'), `last: ${last}`).toBe(true)
     }
   })
-  it('his words sent from the box add no box while the stay holds it; an answer to them, or the stay\'s end, draws them (QA 2026-12-10: +155 px)', () => {
+  it('his words sent from the box are drawn at once, after what the card held, the stay holding it or not (main\'s rule; the task owner\'s decision 2026-12-13)', () => {
     const asked = { id: 'tm-loaf0000001', at: '2026-12-07T08:00:00.000Z', text: 'Is the loaf risen?', via: 'chat', answer: { text: 'It doubled in the warm room.', at: '2026-12-07T08:30:00.000Z' } }
     const t = { id: 'th-loaf00000001', title: 'Loaf', state: 'answered', createdAt: '2026-12-07T08:00:00.000Z', updatedAt: '2026-12-07T08:30:00.000Z', messages: [asked] } as unknown as OrgThread
     const sent = { id: 'tm-loaf0000002', at: '2026-12-07T08:40:00.000Z', text: 'Bake it now?', via: 'follow-up' }
     const filed = { ...t, state: 'working', updatedAt: '2026-12-07T08:40:00.000Z', messages: [asked, sent] } as unknown as OrgThread
     for (const last of [false, true]) {
       const m = stayFollowed(NO_STAYS, t, asked.id, 0, last)
-      expect(drawStays([filed], m)![0]!.messages.map((x) => x.id), `last: ${last}`).toEqual([asked.id])
+      expect(drawStays([filed], m)![0]!.messages.map((x) => x.id), `last: ${last}`).toEqual([asked.id, sent.id])
       const answered = { ...filed, messages: [asked, { ...sent, answer: { text: 'Baking at noon.', at: '2026-12-07T08:45:00.000Z' } }] } as unknown as OrgThread
       expect(drawStays([answered], m)![0]!.messages.map((x) => x.id), `last: ${last}: news shows`).toEqual([asked.id, sent.id])
       expect(drawStays([filed], NO_STAYS)![0]!.messages.map((x) => x.id), 'the stay over').toEqual([asked.id, sent.id])
