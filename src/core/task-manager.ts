@@ -333,6 +333,8 @@ function shadowFromSnapshot(handle: Parameters<typeof readDataVersion>[0]): RowS
  */
 function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: DecodedTaskRows, how: 'in place' | 'off thread'): TaskStore {
   storeStats.fullScans += 1;
+  // The boot load is the first full load: once one is applied, however, nothing is left armed.
+  bootLoadArmed = false;
   if (how === 'in place') storeStats.inPlaceLoads += 1;
   else storeStats.offThreadLoads += 1;
   // A fresh read is a new snapshot, cached or not (WALNUT_STORE_CACHE=0 reads every time).
@@ -359,6 +361,11 @@ let bootLoad: Promise<void> | null = null;
 let bootLoadArmed = false;
 /** Reads of the rows a write made stale before they were applied, read again this many times in all. */
 const BOOT_LOAD_ATTEMPTS = 3;
+/**
+ * A write section (the store's file lock held) that meets a boot load in flight waits this long for
+ * it, then loads in place: a hook process gives up on that lock after 10 s (file-lock.ts).
+ */
+let bootLoadJoinInLockMs = 5_000;
 /** WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0: the boot loads in place on the loop, as before (an instant revert). */
 const BOOT_LOAD_OFF_LOOP = process.env.WALNUT_TASK_BOOT_LOAD_OFF_LOOP !== '0';
 
@@ -389,8 +396,13 @@ function storeViewCurrent(): boolean {
  * prewarm all come here.
  */
 function joinBootLoad(): Promise<void> | null {
-  if (bootLoad !== null) return bootLoad;
-  if (!bootLoadArmed || !initialized || !STORE_CACHE_ENABLED || storeViewCurrent()) return null;
+  if (bootLoad !== null) return writeLockDepth > 0 ? joinWithin(bootLoad, bootLoadJoinInLockMs) : bootLoad;
+  if (!bootLoadArmed || !initialized || !STORE_CACHE_ENABLED) return null;
+  // Loaded already (an earlier full load, or a prewarm armed on a full cache): nothing left to arm for.
+  if (storeViewCurrent()) { bootLoadArmed = false; return null; }
+  // Inside a write section the file lock is held: no worker load starts there, the section loads in
+  // place, as before (a writer reaches the lock before the init when it never awaited it).
+  if (writeLockDepth > 0) return null;
   bootLoadArmed = false;
   if (taskStoreCache !== null) {
     log.task.warn('task store cache dropped: another connection wrote the DB, or it was reopened', {
@@ -403,6 +415,23 @@ function joinBootLoad(): Promise<void> | null {
   }).finally(() => { if (bootLoad === run) bootLoad = null; });
   bootLoad = run;
   return run;
+}
+
+/** `load`, or `ms` of it: then the caller goes on, and loads in place. */
+function joinWithin(load: Promise<void>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const bound = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      log.task.warn('task store boot load: a write section waited its bound with the file lock held; it loads in place', { waitedMs: ms });
+      resolve();
+    }, ms);
+  });
+  return Promise.race([load, bound]).finally(() => clearTimeout(timer));
+}
+
+/** Tests: the bound of joinWithin for a write section. */
+export function _setBootLoadJoinInLockMsForTesting(ms: number): void {
+  bootLoadJoinInLockMs = ms;
 }
 
 /** Wait for the boot load, when there is one to wait for. */
@@ -435,7 +464,8 @@ function markHolds(mark: StoreMark): boolean {
 export async function prewarmTaskStore(): Promise<number> {
   await ensureInit();
   armTaskStoreBootLoad();
-  await afterBootLoad();
+  // Armed for this load only: a cache made stale later reloads in place, as any reload does.
+  try { await afterBootLoad(); } finally { bootLoadArmed = false; }
   return (await readStoreView()).tasks.length;
 }
 
@@ -655,6 +685,7 @@ export function _resetForTesting(): void {
   writeLockDepth = 0;
   bootLoad = null;
   bootLoadArmed = false;
+  bootLoadJoinInLockMs = 5_000;
   sessionHistoryReady = false;
   sessionHistoryError = undefined;
   // Statements are bound to a connection the caller is about to replace.

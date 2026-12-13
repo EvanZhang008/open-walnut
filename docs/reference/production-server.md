@@ -307,12 +307,20 @@ copies) (`tests/core/task-store-freeze-off.test.ts`).
 **A server's first full load of the task store reads its rows on a worker thread.** `startServer`
 arms it at its very start, so whoever asks for the tasks first (a boot step, a host replica's
 first round, a route) waits for that one load, and every reader and writer that comes meanwhile
-joins it; a writer waits before it takes the store's cross-process file lock. The worker sends the
-rows 500 at a time from one read transaction, and the loop decodes them in 4 ms slices. A commit
-that lands while the rows are read makes it read again, three times at most; after the third, the
-warn `task store boot load: a commit landed under every read` (with each read's time) says the
-first reader loads in place, on the loop, as before. At the user's size (8.9k tasks, 35 MB of text,
-cold file) the start's longest hold of the loop went from 527 ms to about 20 ms of loop CPU.
+joins it; a writer waits before it takes the store's cross-process file lock. A writer already
+inside that lock (it took it before the store's init was done) starts no worker load and loads in
+place, as before; one that meets a load in flight there waits for it at most 5 s, then loads in
+place (the warn `task store boot load: a write section waited its bound`). Only the start's first
+load is armed: a cache made stale later reloads in place. The worker sends the rows 500 at a time
+from one read transaction, with each query's row count at the end (an answer short of it is an
+error, never a short store), and the loop decodes them in 4 ms slices. A commit that lands while the
+rows are read makes it read again, three times at most; after the third, the warn
+`task store boot load: a commit landed under every read` (with each read's time) says the first
+reader loads in place, on the loop, as before. Measured on a host replica's start at the user's size
+(8,853 tasks, 35 MB of text, a 43 MB file, cold): the longest hold of the loop went from 389 ms of
+wall time (245 ms of loop CPU) to 18 ms (17 ms). On a leader the open's timestamp backfill and tag
+repair, the Inbox migration's plan and the projects seed still scan the table on the loop before the
+load (about 1 s cold at that size).
 Set `WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0` in the server's environment and restart it to load on the
 loop again (`tests/core/task-store-boot-load-off.test.ts`). A host server gets only the variables
 the leader lists for it (`hostServerEnvOf`, `src/core/host-server/replica-run.ts`); this switch is

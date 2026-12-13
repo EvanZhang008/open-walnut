@@ -4,10 +4,28 @@
  * single step (the task store's boot load, 2026-12-13: 35 MB as one message held the loop 81 to
  * 132 ms). The answer is the same as the one-message read: every query's rows, in order.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+
+// A worker that answers with these messages instead of reading, when set (the parts a real one sent, one lost).
+const fake = vi.hoisted(() => ({ messages: null as null | unknown[] }));
+vi.mock('../../src/lib/sqlite.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/lib/sqlite.js')>();
+  return {
+    ...actual,
+    sqliteWorker: (...args: Parameters<typeof actual.sqliteWorker>) => {
+      if (!fake.messages) return actual.sqliteWorker(...args);
+      const worker = Object.assign(new EventEmitter(), { terminate: async () => 0 });
+      const messages = fake.messages;
+      setImmediate(() => { for (const m of messages) worker.emit('message', m); });
+      return worker as unknown as ReturnType<typeof actual.sqliteWorker>;
+    },
+  };
+});
+
 import Database from '../../src/lib/sqlite.js';
 import { readOffThread } from '../../src/lib/sqlite-read-worker.js';
 
@@ -24,6 +42,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  fake.messages = null;
   db.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -44,6 +63,16 @@ describe('readOffThread in parts', () => {
     expect(parts[0]![6]).toEqual({ id: 7, label: 'row 7 \u00e9\u4e2d\u6587' });
     expect(parts[1]).toEqual([{ id: 6 }, { id: 7 }]);
     expect(parts[2]).toEqual([]);
+  });
+
+  it('an answer that lost a part on the way is an error, never fewer rows', async () => {
+    // The worker read 3 rows and sent two parts; one never arrived.
+    fake.messages = [
+      { part: true, query: 0, rows: [{ id: 1 }, { id: 2 }] },
+      { ok: true, results: null, counts: [3] },
+    ];
+
+    await expect(readOffThread(db, [{ sql: 'SELECT id FROM t LIMIT 3' }], { chunkRows: 2 })).rejects.toThrow(/lost rows on the way: query 0 sent 3 rows, 2 arrived/);
   });
 
   it('a read that fails in the worker still fails', async () => {

@@ -294,6 +294,90 @@ describe('the boot load of the task store, off the loop thread', () => {
     expect((await tm.getTask(ids[0]!)).title).toBe('from another process');
   });
 
+  it('after the start\'s load nothing is left armed: a cache made stale later reloads in place, and a writer starts no worker load', async () => {
+    const ids = await seed(5);
+    restart();
+    // As a real start: a boot step loads first, then the prewarm before listen finds the cache full and arms again.
+    tm.armTaskStoreBootLoad();
+    await tm.listTasks();
+    await tm.prewarmTaskStore();
+    const foreign = (title: string) => {
+      const other = new Database(taskDb.TASK_DB_PATH);
+      try { other.prepare('UPDATE tasks SET title = ? WHERE id = ?').run(title, ids[0]!); } finally { other.close(); }
+    };
+
+    foreign('a hook wrote this');
+    expect((await tm.getTask(ids[0]!)).title).toBe('a hook wrote this');
+    foreign('and this');
+    await tm.updateTask(ids[1]!, { title: 'written after' });
+
+    expect(between.reads).toBe(1);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 2 });
+    expect((await tm.getTask(ids[0]!)).title).toBe('and this');
+    expect((await tm.getTask(ids[1]!)).title).toBe('written after');
+  });
+
+  it('a writer that is the first to touch the store loads in place inside its lock, with no worker read', async () => {
+    const ids = await seed(5);
+    restart();
+    tm.armTaskStoreBootLoad();
+
+    // updateTask takes the write lock before anything inits the store: the init runs inside it.
+    await tm.updateTask(ids[3]!, { title: 'the first call' });
+
+    expect(between.reads).toBe(0);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 0, inPlaceLoads: 1 });
+    expect((await tm.getTask(ids[3]!)).title).toBe('the first call');
+    expect(taskDb.getDb()!.prepare('SELECT title FROM tasks WHERE id = ?').get(ids[3]!)).toEqual({ title: 'the first call' });
+    // Disarmed by that load: a later stale cache is no boot load either.
+    await tm.listTasks();
+    expect(between.reads).toBe(0);
+  });
+
+  it('a writer that gets inside the file lock while a load is in flight waits its bound, then loads in place, and the load applies nothing over it', async () => {
+    const ids = await seed(6);
+    restart();
+    await tm.prewarmTaskStore();
+    tm._dropTaskStoreCacheForTesting();
+    tm._setBootLoadJoinInLockMsForTesting(150);
+    const { withFileLock } = await import('../../src/utils/file-lock.js');
+    const { TASKS_FILE } = await import('../../src/constants.js');
+    // A hook process holds the store's lock: the writer passes the check outside it (nothing armed
+    // yet), then waits for the lock.
+    let releaseHook!: () => void;
+    const hookHolds = new Promise<void>((resolve) => { releaseHook = resolve; });
+    let hookTook!: () => void;
+    const took = new Promise<void>((resolve) => { hookTook = resolve; });
+    const hook = withFileLock(TASKS_FILE, async () => { hookTook(); await hookHolds; });
+    await took;
+    let writeDone = false;
+    const write = tm.updateTask(ids[2]!, { title: 'written inside the lock' }).then(() => { writeDone = true; });
+    for (let i = 0; i < 5; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    // Then a load starts, outside any lock (a reader), and the hook lets go during its read; the
+    // read is held until the writer is done.
+    tm.armTaskStoreBootLoad();
+    let doneDuringTheRead: boolean | undefined;
+    between.after = async () => {
+      releaseHook();
+      const until = Date.now() + 10_000;
+      while (!writeDone && Date.now() < until) await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      doneDuringTheRead = writeDone;
+    };
+    const warn = vi.spyOn(log.task, 'warn');
+
+    const tasks = await tm.listTasks();
+    await Promise.all([write, hook]);
+
+    // The writer did not hold the lock for the read: it finished while the read still ran.
+    expect(doneDuringTheRead).toBe(true);
+    expect(warn.mock.calls.some((c) => String(c[0]).startsWith('task store boot load: a write section waited its bound'))).toBe(true);
+    expect(between.reads).toBe(2);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 1 });
+    expect(tasks.find((t) => t.id === ids[2]!)?.title).toBe('written inside the lock');
+    expect((await tm.getTask(ids[2]!)).title).toBe('written inside the lock');
+    expect(taskDb.getDb()!.prepare('SELECT title FROM tasks WHERE id = ?').get(ids[2]!)).toEqual({ title: 'written inside the lock' });
+  });
+
   it('a host replica: its leader\'s copy that comes during the read waits for the load, then lands; another process\'s commit makes it read again', async () => {
     process.env.WALNUT_HOST_SERVER = '1';
     _resetServerRoleForTesting();

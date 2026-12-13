@@ -65,7 +65,8 @@ try {
     results.forEach((rows, query) => {
       for (let at = 0; at < rows.length; at += chunk) parentPort.postMessage({ part: true, query, rows: rows.slice(at, at + chunk) })
     })
-    parentPort.postMessage({ ok: true, results: null })
+    // Each query's row count: the parent rejects an answer that lost a part on the way.
+    parentPort.postMessage({ ok: true, results: null, counts: results.map((rows) => rows.length) })
   } else {
     parentPort.postMessage({ ok: true, results })
   }
@@ -118,13 +119,18 @@ export function readOffThread(db: Database, queries: readonly ReadQuery[], opts:
       if (err) reject(err)
       else resolve(results ?? [])
     }
-    worker.on('message', (m: { ok?: boolean; part?: true; query?: number; rows?: ReadRows; results?: ReadRows[] | null; message?: string }) => {
+    worker.on('message', (m: { ok?: boolean; part?: true; query?: number; rows?: ReadRows; results?: ReadRows[] | null; counts?: number[]; message?: string }) => {
       if (m.part) {
         const into = parts[m.query ?? -1]
         if (into && m.rows) for (const row of m.rows) into.push(row)
         return
       }
-      settle(m.ok ? undefined : new Error(m.message ?? 'the database read failed'), m.results ?? parts)
+      if (!m.ok) return settle(new Error(m.message ?? 'the database read failed'))
+      if (m.results) return settle(undefined, m.results)
+      // In parts: a short answer is never taken for the table (a whole-store write's diff against it would delete rows).
+      const lost = parts.findIndex((rows, i) => rows.length !== m.counts?.[i])
+      if (lost >= 0) return settle(new Error(`the database read lost rows on the way: query ${lost} sent ${m.counts?.[lost] ?? '?'} rows, ${parts[lost]!.length} arrived`))
+      settle(undefined, parts)
     })
     worker.once('error', (err) => settle(err instanceof Error ? err : new Error(String(err))))
     worker.once('exit', (code) => settle(new Error(`the database read worker exited with code ${code}`)))
