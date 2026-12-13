@@ -167,16 +167,43 @@ export function sentRepliesOf(t: OrgThread, row: ReplyRow, cardKey: string, send
   return out.sort((a, b) => ms(a.m.at) - ms(b.m.at));
 }
 
+/**
+ * His words on their way from a card (pressKey), from his Enter until the stored thread holds them:
+ * the field empties at his Enter (ChatInput's send), so the card draws them at once, as the Threads
+ * list's held field says them ("Sending", stay-words-sent.ts) until the server took them (`id`, its
+ * answer: then they wait for an answer as any Reply). A send that failed takes them away: the field
+ * has them back with its "Not sent" line (2026-12-13: while the session's answer to the send was slow,
+ * his words were nowhere for 20 s).
+ */
+export interface PendingReply { text: string; at: string; id?: string }
+
+/** Whether the card still draws its pending Reply: none of its Replies read from the stored threads is it. Pure. */
+export function pendingShown(p: PendingReply | undefined, replies: readonly SentReply[]): p is PendingReply {
+  return !!p && !replies.some((r) => !!p.id && (r.m.id === p.id || r.m.key === p.id));
+}
+
 /** The send ids of his Replies, each with the card (pressKey) it was sent from, while the page lives. */
 let sends: ReadonlyMap<string, string> = new Map();
+/** Each card's Reply on its way (PendingReply), while the page lives. */
+let pending: ReadonlyMap<string, PendingReply> = new Map();
 const listeners = new Set<() => void>();
+const tell = () => { for (const fn of [...listeners]) fn(); };
 
 export const chatReplies = {
   subscribe(fn: () => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; },
   /** Every send of the page: a new map after each, so a reader comparing by identity sees the change. */
   all(): ReadonlyMap<string, string> { return sends; },
+  /** The server took the send from card `key`: its id. */
   add(key: string, id: string): void {
     sends = new Map([...sends, [id, key]]);
-    for (const fn of [...listeners]) fn();
+    const p = pending.get(key);
+    if (p) pending = new Map([...pending, [key, { ...p, id }]]);
+    tell();
   },
+  /** Every card's Reply on its way: a new map after each change. */
+  pendingAll(): ReadonlyMap<string, PendingReply> { return pending; },
+  /** His Enter on card `key`: his words, on their way. */
+  sending(key: string, text: string, at: string): void { pending = new Map([...pending, [key, { text, at }]]); tell(); },
+  /** The send from card `key` did not go: its words are back in the field. */
+  failed(key: string): void { if (!pending.has(key)) return; const next = new Map(pending); next.delete(key); pending = next; tell(); },
 };

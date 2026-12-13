@@ -7,7 +7,7 @@
  * checked against where his words really land. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { cardTimesOf, chatReplies, nextCardAtOf, replyTargetOf, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
+import { cardTimesOf, chatReplies, nextCardAtOf, pendingShown, replyTargetOf, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import { partStandingOf } from '../../web/src/components/sessions/chat-thread-card-model'
 import { threadNow } from '../../web/src/components/sessions/hidden-card-lines-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -299,5 +299,30 @@ describe('two cards of one thread in the chat: each Reply under one card, the th
     const r = fileMessage(file, { text: 'Should the tray go outside?', via: 'follow-up', threadId: id, re: 'description', key: 'send-6', at: sec(900), sid: SID })
     const t = web(r.file.threads).find((x) => x.id === id)!
     expect(sentRepliesOf(t, { at: B_AT, box: 'description' }, 'card-b', new Map()).map((x) => [x.m.text, x.waits])).toEqual([['Should the tray go outside?', true]])
+  })
+})
+
+describe('his Reply on its way: drawn under the card from his Enter until the stored thread holds it', () => {
+  const T_ID = 'th-00000000ff01'
+  const MINE: Msg = { id: 'tm-00000000ff12', at: at(10), text: 'Can it wait until the weekend?', via: 'follow-up', key: 'send-ff' }
+
+  it('from his Enter, before the server answered; still after its answer until the thread read here holds it; then the stored one alone', () => {
+    chatReplies.sending('card-ff', 'Can it wait until the weekend?', at(10))
+    const going = chatReplies.pendingAll().get('card-ff')
+    expect(pendingShown(going, [])).toBe(true)
+    chatReplies.add('card-ff', 'send-ff')
+    const answered = chatReplies.pendingAll().get('card-ff')
+    expect(answered?.id).toBe('send-ff')
+    expect(pendingShown(answered, [])).toBe(true)
+    const stored = sentRepliesOf(thread(T_ID, [MINE]), { at: at(20) }, 'card-ff', chatReplies.all())
+    expect(stored.map((r) => r.m.id)).toEqual(['tm-00000000ff12'])
+    expect(pendingShown(answered, stored)).toBe(false)
+  })
+
+  it('a send that did not go takes them away: the field has them back', () => {
+    chatReplies.sending('card-fg', 'Is the hose long enough?', at(5))
+    chatReplies.failed('card-fg')
+    expect(chatReplies.pendingAll().get('card-fg')).toBeUndefined()
+    expect(pendingShown(undefined, [])).toBe(false)
   })
 })

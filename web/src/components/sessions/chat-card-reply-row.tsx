@@ -39,9 +39,13 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, onClose }: C
     if (!sessionId) return false;
     log.info('chat-thread-card', 'reply sent from the chat card', { taskId: chat, sessionId, threadId: target.threadId, boxId: re ?? '' });
     // From a box: no `at`, no `seen`, so the server reads nothing with it and replying never acknowledges.
-    const ok = await threadFollowUp(send, sessionId)(target.threadId, text, images, re ? { re } : undefined, (id) => chatReplies.add(cardKey, id));
+    // The field empties at his Enter: the card draws his words on their way until the answer (chatReplies.sending).
+    chatReplies.sending(cardKey, text, new Date().toISOString());
+    const ok = await threadFollowUp(send, sessionId)(target.threadId, text, images, re ? { re } : undefined, (id) => chatReplies.add(cardKey, id))
+      .catch((e: unknown) => { chatReplies.failed(cardKey); throw e; });
     if (ok) onClose();
-    else log.warn('chat-thread-card', 'reply from the chat card not sent', { taskId: chat, sessionId, threadId: target.threadId });
+    else chatReplies.failed(cardKey);
+    if (!ok) log.warn('chat-thread-card', 'reply from the chat card not sent', { taskId: chat, sessionId, threadId: target.threadId });
     return ok;
   }, [sessionId, send, target.threadId, re, cardKey, chat, onClose]);
   return (

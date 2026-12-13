@@ -379,7 +379,10 @@ test('a Reply on a card he acknowledged long before: a thread that follows it; h
   await fieldOf(fern).fill('CR_FERNREPLY do the ferns need shade?')
   await fieldOf(fern).press('Enter')
   const sent = fern.getByTestId('chat-thread-card-sent')
-  await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_FERNREPLY', { timeout: 20_000 })
+  // The field empties at his Enter: his words show under the card at once, on their way, however long
+  // the session's answer to the send takes (2026-12-13: that answer took 20 s once, and his words were
+  // nowhere on the page meanwhile).
+  await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_FERNREPLY', { timeout: 5_000 })
   // As the server files a Follow up on a thread closed that long: a thread of its own that follows it. The card he acknowledged stays closed.
   await expect.poll(async () => (await storedAll(request)).find((x) => x.follows === T.fern)?.messages[0]?.text ?? '', { timeout: 20_000 }).toContain('CR_FERNREPLY')
   expect((await stored(request, T.fern))?.closed).toBeTruthy()
