@@ -272,14 +272,40 @@ final class ThreadCardStreamUITests: XCTestCase {
                        "the stored answer's words are not drawn once")
         XCTAssertTrue(texts.allElementsBoundByIndex.contains { $0.label.contains(Self.secondPhrase) }, "the stored answer is not whole")
         // Across the whole screen: no second copy of the words anywhere, and no live copy beside the stored one.
-        XCTAssertLessThanOrEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", Self.firstPhrase)).count, 1,
-                                 "the reply is drawn more than once on the screen")
+        let copies = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", Self.firstPhrase)).allElementsBoundByIndex
+        XCTAssertLessThanOrEqual(copies.count, 1, "the reply is drawn more than once on the screen: "
+                                 + copies.map { "\($0.identifier) at \($0.frame)" }.joined(separator: "; "))
         XCTAssertFalse(element(app, "org.thread.box.live").exists, "live words are left on the screen")
         XCTAssertEqual(tag.count, 0, "a card line is drawn")
         // And it stays so: the words never come back after the swap.
         Thread.sleep(forTimeInterval: 1.0)
         XCTAssertFalse(live.exists, "the live words came back")
         shot(app, "2-stored-answer-once")
+    }
+
+    /// A thread push taken before the server's flags arrive opens the task's Threads sheet; once they
+    /// say Threads only, the page is the threads, and the sheet over it would draw the card twice
+    /// (CI run 49105992644: two copies of the answer, the sheet's and the page's). The flags are held
+    /// here, so the push always comes first: the sheet goes and the card is drawn once.
+    func testAPushTakenBeforeTheFlagsDrawsTheCardOnceUnderThreadsOnly() throws {
+        try startFixture(stream: true)
+        let server = try XCTUnwrap(fixture)
+        server.holdAnswers { method, path in method == "GET" && path == "/api/v1/config" }
+        let app = try launchPaired()
+        let card = element(app, "org.thread.\(Self.threadID)")
+        XCTAssertTrue(card.waitForExistence(timeout: 45), "no card for the thread")
+        // The push came first: its sheet is up and the page is not Threads only yet (else this
+        // test would pass with nothing to show).
+        let sheet = element(app, "task.threads.sheet")
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "the push opened no sheet before the flags")
+        XCTAssertFalse(element(app, "threadsOnly.view").exists, "the page was Threads only before the flags")
+        server.releaseHeld()
+        XCTAssertTrue(poll(20) { element(app, "threadsOnly.view").exists }, "the page never turned Threads only")
+        XCTAssertTrue(poll(10) { !sheet.exists }, "the push's sheet stays over the Threads only page")
+        let question = NSPredicate(format: "label CONTAINS %@", "How much soil do I need")
+        XCTAssertTrue(poll(10) { app.staticTexts.matching(question).count == 1 },
+                      "the card is not drawn once: \(app.staticTexts.matching(question).count) copies")
+        shot(app, "push-before-flags-one-card")
     }
 
     func testWithTheSwitchOffTheCardDrawsNoLiveWords() throws {

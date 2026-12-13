@@ -62,6 +62,8 @@ struct SessionConversationView: View {
     @State private var showMemory = false
     /// A leader's Threads (additive, 2026-11-18): the sheet, and a switch that did not save.
     @State private var showThreads = false
+    /// The thread a link opened the sheet on, kept while it is open (`threadsOnlyActive` hands it on).
+    @State private var sheetLink: OrgThreadFocus?
     @State private var threadsFailed = false
     /// Threads modes (experiment threads_modes, the `+` menu's Threads row): what the Threads only
     /// page's box sent and the page has not flown yet, its open thread, its chat shown in its
@@ -253,7 +255,8 @@ struct SessionConversationView: View {
                 guard threadsKept, let taskId = session.taskId else { return }
                 await OrgThreadsStore.forNode(taskId).warm()
             }
-            .sheet(isPresented: $showThreads) {
+            // A sheet he closed hands no thread on to a later Threads only page.
+            .sheet(isPresented: $showThreads, onDismiss: { sheetLink = nil }) {
                 if let taskId = session.taskId {
                     TaskThreadsSheet(taskId: taskId, name: (linkedTask ?? fetchedTask)?.title ?? session.taskTitle ?? "Task",
                                      sessionId: session.id, turnOff: { await turnThreads(on: false, alertOnFailure: false) })
@@ -273,6 +276,17 @@ struct SessionConversationView: View {
             // A cold launch: the push came before the task's row, or the phone's copy of it is older
             // than his turning Threads on elsewhere; it is taken once the row says they are on.
             .onChange(of: threadsKept) { _, _ in takeThreadsLink() }
+            // Threads only that comes in after a link opened the sheet (the server's flags or the
+            // task's mode read after the push was taken, on a cold launch): the page is the threads
+            // now, so the sheet over it would draw every card twice (CI run 49105992644,
+            // ThreadCardStreamUITests). It closes, and the thread it opened on is the page's focus.
+            .onChange(of: threadsOnlyActive) { _, only in
+                guard only, showThreads else { return }
+                showThreads = false
+                onlyChatShown = false
+                if let link = sheetLink { onlyFocus = link }
+                sheetLink = nil
+            }
     }
 
     var body: some View {
@@ -1032,6 +1046,7 @@ struct SessionConversationView: View {
             if let id = request.threadId { onlyFocus = OrgThreadFocus(threadId: id, at: request.at) }
             return
         }
+        sheetLink = request.threadId.map { OrgThreadFocus(threadId: $0, at: request.at) }
         showThreads = true
     }
 
