@@ -673,40 +673,6 @@ Mac back: takes Y's state (its claim, its proof, that mark) ─► withdraws X, 
   `supersedes`: that step has its ask on the Mac and its command still waits on it. So one step is
   never both waited on as the Mac's ask and told to be taken again
   (`tests/providers/ask-again-host.test.ts`, `tests/core/approvals/approve-ask-again.test.ts`).
-- **The same call asked by the companion and noted by its host.** The companion took an
-  `approval_request` and made Y, its answer was lost on the way, and a later copy of that same call
-  (the command sends every copy under one `_call_id`, `lib/wait-through-restart.ts`) found nobody
-  and was kept as a note: Y on the phone, and a note the Mac would turn into "take the step again".
-  The rule above all: a step may in a rare case be asked twice, it is never left with no ask.
-  - **The host always keeps the note.** It cannot know whether the companion made Y (no answer in
-    time says neither), so it remembers no call and refuses none. It only names the asking call on
-    the note, by the hash a store keeps of the write that call asks with (`askKeyHash`;
-    `offline-host-core.ts` `askKeyHashOfCall`: `askKeyHashOf` of the call's first
-    `POST /approvals`, from the `_call_id` in the arguments, else the gateway's call id, which is
-    the id the server that runs the call takes). Y's record on the companion keeps the same hash
-    from the same call, and its mirror carries it. A note of an older host has no hash.
-  - **The Mac decides, by the call** (`src/core/approvals/away-asks.ts`). A note whose hash a
-    mirror carries, for the same asker (`same-asker.ts`), is Y's own call: it is dropped. The
-    mirror first: `keepAwayAsk` holds nothing (`asked_since`). The note first: the mirror's state
-    ends the held note as asked by Y (`ledAskTookNotes`, `endTakenElsewhere`), and the held sweep
-    ends it the same way when it reads first (`awayNoteGate`); its session is told nothing. Never
-    by the step's words or by time: another run of the same command is another call, so its note
-    is kept and asked, and a mirror lost with the companion's data drops no note.
-  - **A keyed note waits for the companion's asks once.** While the experiment is on and a
-    companion is set up, the sweep does not release a keyed note until the companion's journal was
-    read to its end once since the note was taken (`companion-journal-drain.ts` says so only for a
-    read that left no record behind and was not refused; the Mac asks for the journal itself when
-    it takes a keyed note and at every sweep while one waits), or until
-    `AWAY_NOTE_COMPANION_WAIT_MS` (three minutes of this Mac awake, three of the companion's own
-    one minute rounds; time asleep does not count, `lib/sleep-ledger.ts`) passed since the note
-    was taken. Then: Y's mirror is there and the note is dropped, or there is
-    none (the companion never made Y) and the note goes as before. In this process's memory only:
-    after a restart a note waits for the next read, within the same bound.
-  - **Experiment off, no companion set up, or a note with no hash:** exactly as before. No mirror
-    is read, nothing waits, the companion is not read.
-  Guards: `tests/replica/away-ask-kept-ratchet.test.ts` (rule 4),
-  `tests/core/approvals/away-note-companion.test.ts`, `tests/e2e/away-ask-kept-e2e.test.ts`,
-  `tests/providers/offline-host-held-ask.test.ts`.
 
 Not built, and what happens instead:
 
@@ -723,21 +689,9 @@ Not built, and what happens instead:
   until its command or its task ends it.
 - **A wait with no session behind it** (a bare script) is not told to ask again: its new ask
   would not be taken.
-- **The companion out of reach for longer than the bound.** The note is released after
-  `AWAY_NOTE_COMPANION_WAIT_MS` with the companion's asks unread: its session takes the step again
-  and the Mac makes its ask. When the companion did make Y, the step is then asked twice: Y's
-  mirror arrives later and finds the note already told, which is left told once. The same when the
-  companion's journal keeps a record it cannot hand over (the read never reaches its end). Twice is
-  the allowed failure here; no ask at all is not.
-- **A note with no room to be held** (the task already keeps three held asks) is told to its
-  session at once, after one read of the companion's journal made in place; with the companion
-  out of reach that read fails and the step can be asked twice.
-- **A step noted on a host and asked on the companion by another run of the command** (another
-  call id): the note is kept, and the step can be asked twice once the Mac is back. A note keeps
-  the hash of the first call that made it: a second run of the command while the note waits on
-  its host joins the note and its call is not named.
-- **A note carries no detail**, so a note says nothing of what Y showed him; the two are matched
-  by the asking call alone, and for a session known only by its host's word by the host's name too.
+- **The Mac's own reading of a note against the mirrors** (a step noted on a host and later asked
+  on the companion by another run of the command) is not built: such a step can still be asked
+  twice once the Mac is back.
 - **The proof on real processes** is `tests/e2e/led-asks-mac-away-live-e2e.test.ts`: a real Mac
   server stopped mid-run, a real cloud companion that leads the dev box, a real process manager
   there, and the real `walnut approve`. It covers an ask made while the Mac is away, an ask made

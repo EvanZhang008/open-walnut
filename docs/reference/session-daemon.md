@@ -507,13 +507,7 @@ drains `held-ask`, the daemon's hold (`offline-host-core.ts` holdAwayAsk) keeps 
 whose asking process it saw inside its session (its caller proof verified) as an `op` record with only
 `what`, `command`, `cwd` and `single_use`: never the detail, the reason line, the proof or a terminal. One record
 per step of the session (the command and folder, else the line: `held-asks.ts` stepKey), under
-`held-ask-<hash>`, since every copy the CLI sends again comes with a new gateway call id. Beside the
-step the record names the asking call by a hash (`askKeyHash`: the hash a store keeps of the write
-that call asks with, from the call id every copy carries in its arguments, else the gateway's own;
-never the call id itself). The host decides nothing by it and always keeps the note: the Mac reads
-it to tell a note of a call the cloud companion already asked from any other
-(`docs/reference/approvals.md`, "The same call asked by the companion and noted by its host"). An
-older host's note has none. The CLI prints
+`held-ask-<hash>`, since every copy the CLI sends again comes with a new gateway call id. The CLI prints
 "not asked yet", the held mark and the id, and exits 4. When the Mac drains it, nothing of it runs:
 `approvals/away-asks.ts` checks the session runs on that host, takes its task from the Mac's own
 session record, drops a step asked since, and holds it as a held ask (`held-asks.ts`, reason

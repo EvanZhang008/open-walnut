@@ -22,9 +22,7 @@ import { APPROVE_EXIT, HELD_MARK, awayAskWords, runApprove } from '../../src/cor
 import { stepKey } from '../../src/core/approvals/held-asks.js'
 import { cleanWhat } from '../../src/core/approvals/store.js'
 import { gatewayOpCall } from '../../src/providers/wn-cli.js'
-import { CALL_ID_ARG, writeOpId } from '../../src/lib/op-call-id.js'
-import { askKeyHashOf } from '../../src/core/approvals/ask-again.js'
-import { getOp } from '../../src/ops/index.js'
+import { CALL_ID_ARG } from '../../src/lib/op-call-id.js'
 import { ASK_PROOF, ASK_SAMPLES } from '../helpers/held-samples.js'
 import { JHOME, SID_A, SID_B, cleanupJournalDirs, journalHost, journalTmpDir, jslice } from '../helpers/offline-journal-harness.js'
 
@@ -75,38 +73,6 @@ describe('an approval ask the leader cannot take now is kept on the host as a no
     for (const never of ['callerProof', 'detail', 'diff --git', 'terminal_session', 'sess-term', 'request_only', 'mtaskzzz-0009', CALL_ID_ARG, 'oc-askonce01', 'oc-heldask', 'callId']) {
       expect(text, never).not.toContain(never)
     }
-    // The asking call is named by a hash only, beside the step and never inside it.
-    expect(rec.askKeyHash).toMatch(/^[0-9a-f]{64}$/)
-  })
-
-  it('the note names its asking call by the hash a store keeps of the ask that call makes, however the hold is asked, and is kept all the same', () => {
-    // The write the op asks with, as the server that runs the call names it (ops/executor.ts
-    // nextWriteOpId: the call's first write to the op's own route), and the hash a store keeps of it.
-    const bind = (getOp('approval_request') as unknown as { bind: { method: string; path: string } }).bind
-    expect(bind).toEqual({ method: 'POST', path: '/approvals' })
-    const storeHash = (callId: string) => askKeyHashOf(writeOpId(callId, bind.method, bind.path, 0))
-    const CALL = 'oc-askonce02_0001'
-    for (const about of ABOUTS) {
-      const h = host()
-      // Every copy of one ask names the ask's call in its arguments, each under a new gateway call id.
-      const first = ask(h, { ...SAMPLE, [CALL_ID_ARG]: CALL }, { about }) as { ok: boolean; result: Record<string, unknown> }
-      const again = ask(h, { ...SAMPLE, [CALL_ID_ARG]: CALL }, { about }) as { ok: boolean; result: Record<string, unknown> }
-      // Never left with nothing kept: the call is noted whatever its key, and its copy finds the note.
-      expect(first, String(about)).toMatchObject({ ok: true, result: { held: true, op: 'approval_request', asked: false } })
-      expect(again, String(about)).toMatchObject({ ok: true, result: { held: true, duplicate: true, heldAsk: first.result.heldAsk } })
-      expect(notes(h), String(about)).toHaveLength(1)
-      expect(notes(h)[0]!.askKeyHash, String(about)).toBe(storeHash(CALL))
-      cleanupJournalDirs()
-    }
-    // A caller that names no call in its arguments: the gateway's own call id is the one the server takes.
-    const plain = host()
-    ask(plain, SAMPLE)
-    expect(notes(plain)[0]!.askKeyHash).toBe(storeHash(`oc-heldask${String(n).padStart(3, '0')}_0001`))
-    // A call id no server would take names no ask: the note is kept, with no hash (as an older host's).
-    const bad = host()
-    expect(ask(bad, { ...SAMPLE, [CALL_ID_ARG]: 'not-a-call-id' })).toMatchObject({ ok: true, result: { held: true } })
-    expect(notes(bad)).toHaveLength(1)
-    expect(Object.hasOwn(notes(bad)[0]!, 'askKeyHash')).toBe(false)
   })
 
   it('one record per step: every copy under a new call id, and a new line of the same command and folder, is the same note', () => {

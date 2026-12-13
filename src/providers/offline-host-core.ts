@@ -275,10 +275,8 @@ export type OfflineRecord =
    * either: the task reads open everywhere until the server ran the close with its own checks.
    * `since`: on a held close, when the server last confirmed this host's copy (its own clock): what
    * the session shipped from then to the call is what the server reads before it runs the close.
-   * `askKeyHash`: on the note of an approval ask (holdAwayAsk), the hash of the write its call asks
-   * with, as a store keeps it of the ask that call makes; absent from an older host's note.
    */
-  | { seq: number; at: number; online?: true; kind: 'op'; op: string; args: Record<string, unknown>; callerSid: string; base?: string; trigger?: OfflineTrigger; callId?: string; armed?: boolean; held?: true; closes?: string; since?: number; askKeyHash?: string }
+  | { seq: number; at: number; online?: true; kind: 'op'; op: string; args: Record<string, unknown>; callerSid: string; base?: string; trigger?: OfflineTrigger; callId?: string; armed?: boolean; held?: true; closes?: string; since?: number }
   /**
    * A model, effort or permission mode the cloud companion applied to a live
    * session here while it led (leader.settings, leader.control): the server
@@ -2713,31 +2711,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * scope); tests/providers/offline-agent-memory.test.ts holds it equal to writeOpId.
    */
   function memoryWriteOpId(callId: string, taskRef: string): string {
-    return firstWriteOpId(callId, 'PUT /tasks/' + encodeURIComponent(taskRef) + '/agent-memory')
-  }
-
-  /** The op id of a call's first write to `route` ("METHOD path"), as src/lib/op-call-id.ts writeOpId makes it (seq 0). Inlined, as above. */
-  function firstWriteOpId(callId: string, route: string): string {
+    const route = 'PUT /tasks/' + encodeURIComponent(taskRef) + '/agent-memory'
     let h = 0x811c9dc5
     for (let i = 0; i < route.length; i++) { h ^= route.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }
     return callId + '-' + h.toString(16).padStart(8, '0') + '-0'
-  }
-
-  /**
-   * The hash a store keeps of the write an `approval_request` call asks with
-   * (core/approvals/ask-again.ts askKeyHashOf of that call's first `POST /approvals`), from the
-   * call id the server that runs the call takes: the one its arguments name (`_call_id`, which
-   * every copy the asking command sends carries: lib/wait-through-restart.ts askOnce), else the
-   * gateway's own. The cloud companion's ask of this same call carries the same hash, so the leader
-   * can tell a note of a call the companion already asked from any other (holdAwayAsk). A hash,
-   * never the call id: a note keeps no call id. Undefined: the call names no id a server would
-   * take. Inlined; tests/providers/offline-host-held-ask.test.ts holds it equal to the two.
-   */
-  function askKeyHashOfCall(payload: Record<string, unknown>): string | undefined {
-    const raw = (payload.args && typeof payload.args === 'object' && !Array.isArray(payload.args) ? payload.args : {}) as Record<string, unknown>
-    const id = Object.hasOwn(raw, '_call_id') ? raw._call_id : payload.callId
-    if (typeof id !== 'string' || !/^oc-[A-Za-z0-9_-]{8,48}$/.test(id)) return undefined
-    return createHash('sha256').update('walnut-ask-key-v1\0' + firstWriteOpId(id, 'POST /approvals'), 'utf8').digest('hex')
   }
 
   /**
@@ -3371,11 +3348,6 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * refusal. One record per step of the session while it waits here (held-asks.ts stepKey: the
    * command and folder, else the line), keyed by neither call id: every copy the CLI sends again
    * comes with a new one. Never an ask made again for one the leader holds (`supersedes`).
-   *
-   * The record names the asking call by a hash (`askKeyHash`, askKeyHashOfCall): the cloud companion
-   * may have made its ask from an earlier copy of this same call, its answer lost on the way, and
-   * the leader then drops this note in that ask's favour (core/approvals/away-asks.ts). This host
-   * decides nothing by it and always keeps the note: a step is never left with no ask at all.
    */
   function holdAwayAsk(home: string, callerSid: string, payload: Record<string, unknown>, args: Record<string, unknown>): GatewayResult | null {
     const proof = payload.callerProof && typeof payload.callerProof === 'object' ? payload.callerProof as { verified?: unknown } : null
@@ -3398,8 +3370,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const key = `held-ask-${createHash('sha256').update(`${callerSid}\n${step}`).digest('hex').slice(0, 32)}`
     const waiting = recordsOf(home).find((r) => r.kind === 'op' && typeof (r as { opId?: unknown }).opId === 'string' && String((r as { opId?: unknown }).opId).startsWith(`${key}-`))
     const opId = waiting ? String((waiting as { opId?: unknown }).opId) : `${key}-${deps.now().toString(36)}`
-    const askKeyHash = askKeyHashOfCall(payload)
-    return appendHeld(home, callerSid, 'approval_request', note, undefined, opId, '', askKeyHash ? { askKeyHash } : {})
+    return appendHeld(home, callerSid, 'approval_request', note, undefined, opId)
   }
 
   /**
@@ -3407,7 +3378,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * follower's memory folder note: followerCall). Needs a Mac that drains `held-op`. `note`: words
    * the answer adds of what was left out of the record (a trigger's park).
    */
-  function appendHeld(home: string, callerSid: string, name: string, args: Record<string, unknown>, rawCallId: unknown, opIdWithoutCall?: string, note = '', extra: { closes?: string; since?: number; askKeyHash?: string } = {}): GatewayResult {
+  function appendHeld(home: string, callerSid: string, name: string, args: Record<string, unknown>, rawCallId: unknown, opIdWithoutCall?: string, note = '', extra: { closes?: string; since?: number } = {}): GatewayResult {
     // The caller's call id (src/lib/op-call-id.ts) keys the record: a retry of the same call is
     // answered from the first one, never written twice. Without one, each call is its own.
     const callId = typeof rawCallId === 'string' && /^oc-[A-Za-z0-9_-]{8,48}$/.test(rawCallId) ? rawCallId : ''
@@ -3422,8 +3393,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // The caller's own call id rides along, verbatim: the Mac replays under it, so the caller's
     // retry of the same call after the server is back meets the replay instead of running again.
     // `closes`: the task a held close completes (holdOwnClose), so a second close of it is found; `since`: see holdOwnClose.
-    // `askKeyHash`: the asking call of an approval ask's note (holdAwayAsk).
-    const saved = append(home, { kind: 'op', op: name, args, callerSid, ...(callId ? { callId } : {}), held: true, ...(extra.closes ? { closes: extra.closes } : {}), ...(extra.since ? { since: extra.since } : {}), ...(extra.askKeyHash ? { askKeyHash: extra.askKeyHash } : {}) }, false, {
+    const saved = append(home, { kind: 'op', op: name, args, callerSid, ...(callId ? { callId } : {}), held: true, ...(extra.closes ? { closes: extra.closes } : {}), ...(extra.since ? { since: extra.since } : {}) }, false, {
       ...(stable ? { opId: `held-${stable}` } : opIdWithoutCall ? { opId: opIdWithoutCall } : {}), limit: true, admit: () => admitWrite(callerSid) ?? roomFor(home),
     })
     const no = refusal(saved)

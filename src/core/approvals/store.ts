@@ -247,19 +247,15 @@ export async function withdrawTaskAsks(taskId: string, reason: string): Promise<
  */
 export function heldSweepDeps(tell?: SweepDeps['tell']): SweepDeps {
   return {
-    verdict: async (sweptAt) => {
+    verdict: async () => {
       const activity = await readActivity()
       const read = await readJsonFile<ApprovalsFile>(approvalsFile(), EMPTY)
       const now = Date.now()
-      // A host's note of a call the cloud companion asked never goes, and one the companion's asks
-      // were not read for yet waits, on the sweep's own time (away-asks.ts).
-      const awayNoteWaits = await (await import('./away-asks.js')).awayNoteGate(sweptAt ?? now)
       // As createApproval sees it after settleClock: an ask past its time counts as expired (a view, never written).
       // With the companion's asks as this leader last heard of them, while it can still hear of them
       // (led-mirror-effects.ts mirrorsOnHisDevices): they are on his devices too.
       const file: ApprovalsFile = { ...read, approvals: [...read.approvals.map((a) => (a.status === 'pending' && Date.parse(a.expiresAt) <= now ? { ...a, status: 'expired' as const } : a)), ...await mirrorsOnHisDevices(now)] }
       return (h: HeldAsk): HeldVerdict => {
-        if (awayNoteWaits(h)) return 'wait'
         // A plain step its host kept while this leader was away: no fence, so only the caps a fresh plain ask meets.
         if (plainHeld(h)) {
           const asker = { requester: { taskId: h.requester.taskId, sessionId: h.requester.sessionId }, testRun: h.testRun } as ApprovalRecord

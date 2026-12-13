@@ -1409,7 +1409,7 @@ async function applyRecord(
       if (record.op === 'approval_request') {
         const { keepAwayAsk } = await import('./approvals/away-asks.js');
         const opId = (record as { opId?: unknown }).opId;
-        const r = await keepAwayAsk({ callerSid: record.callerSid, args: record.args, madeAt: record.at + offset, ...(typeof opId === 'string' ? { opId } : {}), ...(record.askKeyHash ? { askKeyHash: record.askKeyHash } : {}) }, host);
+        const r = await keepAwayAsk({ callerSid: record.callerSid, args: record.args, madeAt: record.at + offset, ...(typeof opId === 'string' ? { opId } : {}) }, host);
         if (r.kept) result.replayed++;
         else result.skipped++;
         log.session.info('offline handover: an ask kept while away', { host, callerSid: record.callerSid, seq: record.seq, ...r });
