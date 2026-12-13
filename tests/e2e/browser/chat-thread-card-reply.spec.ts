@@ -337,6 +337,17 @@ test('a Reply on a card of an earlier page: the chat stays where he reads, that 
   await card.getByTestId('chat-thread-card-reply').scrollIntoViewIfNeeded()
   const words = 'CR_EARLY can the tray wait a week?'
   await markTopAtPress(card)
+  // The chat's own place, read off the first card of the row (nothing of the row lies above it): the
+  // drip card above this one loses its wait line when the session files the holding words of the drip
+  // Reply's answer, mid-walk and at no fixed time, which moves this card inside its row while the chat
+  // holds still. The row's first card moves only when the chat does.
+  const first = cardOf(hist, T.drip)
+  await card.evaluate((el, id) => {
+    el.addEventListener('pointerdown', () => {
+      const f = el.ownerDocument.querySelector<HTMLElement>(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)
+      if (f) f.dataset.topAtPress = String(f.getBoundingClientRect().top)
+    }, { capture: true, once: true })
+  }, T.drip)
   await card.getByTestId('chat-thread-card-reply').click()
   await fieldOf(card).fill(words)
   await fieldOf(card).press('Enter')
@@ -349,7 +360,7 @@ test('a Reply on a card of an earlier page: the chat stays where he reads, that 
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   // The queue read drew his words as a queued bubble of the timeline (outside the card): the moment that threw the chat before.
   await expect(hist.locator('.session-msg-received, .session-msg-delivered, .session-msg-queued').filter({ hasText: 'CR_EARLY' })).toHaveCount(1, { timeout: 15_000 })
-  expect(await movedSincePress(card)).toBeLessThanOrEqual(1)
+  expect(await movedSincePress(first)).toBeLessThanOrEqual(1)
   // Then delivered: the row is in the history, the node's answer under it, and the queue is empty.
   rows.push({ role: 'user', text: words, timestamp: new Date().toISOString(), msgId: 'cr-early-u' })
   rows.push({ role: 'assistant', text: 'CR_EARLYANSWER The tray can wait a week.', timestamp: new Date().toISOString(), msgId: 'cr-early-a' })
@@ -359,7 +370,7 @@ test('a Reply on a card of an earlier page: the chat stays where he reads, that 
   // For 6 s after: the card stays, its top where his press landed, his words under it, the earlier page kept.
   for (let i = 0; i < 12; i++) {
     await expect(card).toHaveCount(1)
-    expect(await movedSincePress(card), `card moved ${i * 0.5} s after the delivered row`).toBeLessThanOrEqual(1)
+    expect(await movedSincePress(first), `the chat moved ${i * 0.5} s after the delivered row`).toBeLessThanOrEqual(1)
     await page.waitForTimeout(500)
   }
   await expect(sent.getByTestId('org-thread-bubble').filter({ hasText: 'CR_EARLY' })).toHaveCount(1)
