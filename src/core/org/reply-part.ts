@@ -98,13 +98,15 @@ export function turnMessages(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: {
  * result may fill (thread-answer-facts.ts mayFillHeld: never while a newer message of his there still
  * waits), as one exchange. `also`: a message the caller counts as the turn's too (reply-part-answers.ts:
  * another read of a turn already filed). `full`: the words are a full answer (thread-answer-earlier.ts
- * fullAnswer), so every message owedBefore names goes with them. The one rule of both the store
+ * fullAnswer), so every message owedBefore names goes with them. `held` false: the words are the
+ * answer to a message of his on another thread, spoken on this card (reply-part-answers.ts
+ * strayAnswer), so they fill no holding words here. The one rule of both the store
  * (partAnswers) and the live card (web card-live-thread.ts liveAnswers). Pure.
  */
-export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'state'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean, also?: (m: ThreadMessage) => boolean, full = false): string[] {
+export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'state'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean, also?: (m: ThreadMessage) => boolean, full = false, held = true): string[] {
   const now = new Set(turnMessages(t, turn, saw).filter((m) => !isInterim(m)).map((m) => m.id));
   const owed = new Set(full ? owedBefore(t, turn, saw).map((m) => m.id) : []);
-  return t.messages.filter((m) => now.has(m.id) || !!also?.(m) || (m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m)) || owed.has(m.id)).map((m) => m.id);
+  return t.messages.filter((m) => now.has(m.id) || !!also?.(m) || (m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m)) && held || owed.has(m.id)).map((m) => m.id);
 }
 
 /**

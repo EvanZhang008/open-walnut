@@ -175,6 +175,7 @@ export function partAnswers(
 ): PartAnswer[] {
   const out: PartAnswer[] = [];
   const done = new Set<string>();
+  const stray = strayAnswer(file, cards, saw, turn);
   for (const c of cards) {
     if (c.merge || closesNow(c) || done.has(c.thread)) continue;
     const text = replyPartText(c.part);
@@ -188,7 +189,10 @@ export function partAnswers(
     // the session read that is still owed one (reply-part.ts owedBefore), with this line's words.
     const full = endsMatter(c.state) && !c.carriedState && fullAnswer({ text });
     const owed = new Set(full ? owedBefore(t, turn, (m) => saw(t, m)).map((m) => m.id) : []);
-    const messages = partMessageIds(t, turn, (m) => saw(t, m), again ? (m) => !!m.answer?.part && m.answer.at === again : undefined, full);
+    // A part on a thread where the turn answered none of his messages, while it left one of his elsewhere with no line of its
+    // own, is that message's answer spoken on this card: it fills no holding words here (QA r28, 2026-12-13: q1's holding
+    // words took the answer to his question on another thread).
+    const messages = partMessageIds(t, turn, (m) => saw(t, m), again ? (m) => !!m.answer?.part && m.answer.at === again : undefined, full, !(stray && !his.length));
     // Logged only while the thread still owes a message of his an answer (thread-answer-earlier.ts owedPlain, the one rule of
     // what is owed, never a second reading of m.answer: thread-reply-standing-guard): a line on a thread that owes him nothing
     // is the normal case (review r1, m3).
@@ -217,6 +221,15 @@ export function partAnswers(
     }
   }
   return out;
+}
+
+/**
+ * The turn answered a message of his on a thread it wrote no line for (not a merge line either): its
+ * words for him went on another card. Read once per turn end. Pure.
+ */
+function strayAnswer(file: ThreadsFile, cards: readonly PartLine[], saw: (t: OrgThread, m: ThreadMessage) => boolean, turn: { after?: string; upTo: string } | undefined): boolean {
+  const lined = new Set(cards.flatMap((c) => [c.thread, ...(c.merge ? [c.merge] : [])]));
+  return file.threads.some((t) => !t.closed && !t.movedTo && !lined.has(t.id) && turnMessages(t, turn, (m) => saw(t, m)).length > 0);
 }
 
 /** The answers by message, as the store files them (threads-store.ts setThreadAnswers), each with the session that wrote it. Pure. */
