@@ -145,8 +145,22 @@ describe('the part of a card cut by the top edge that holds', () => {
     expect(heldPartIndex([earlier, decision, field], card.top, card.bottom, 1299)).toBe(1)
     // 390 px: the view 271 px, the card from -130 to 199; the field he pressed in from 40 to 190, the middle 99.5 in it.
     expect(heldPartIndex([{ top: -24, bottom: 24 }, { top: 40, bottom: 190 }], -130, 199, 271)).toBe(1)
-    // No part at the middle (the card's head, a gap): none.
-    expect(heldPartIndex([{ top: -24, bottom: 24 }], -130, 199, 271)).toBe(-1)
+    // No part at the middle (the card's head, a gap): the part nearest it, never the card's top (review of
+    // rsfix2, medium 2); none only when the card has no part with a height.
+    expect(heldPartIndex([{ top: -24, bottom: 24 }], -130, 199, 271)).toBe(0)
+    expect(heldPartIndex([{ top: 30, bottom: 30 }], -130, 199, 271)).toBe(-1)
+  })
+  it('the middle in the gap between two parts: the nearer of them holds, so news above moves nothing in view', () => {
+    // The 390 px every-press news case scrolled so the middle (99.5) falls in the 6 px gap between two entries,
+    // the field and Send under them: the entry below it, 2.5 px off, is nearer than the one above, 3.5 px off.
+    const parts = [{ top: -124, bottom: 96 }, { top: 102, bottom: 130 }, { top: 136, bottom: 190 }]
+    expect(heldPartIndex(parts, -130, 199, 271)).toBe(1)
+    // 40 px of news drawn above it: that entry moved 40 px in the card, the card goes up 40 px and the
+    // field and Send under it stay (the card's top held dropped them 40 px).
+    expect(cutReadTop(-130, 329, 369, 271, false, { moved: 40, foot: false })).toBe(-170)
+    // On the card's head line (above every part, the card's bottom in view at 60, the middle 30): the first
+    // part below it, the innermost of those as near (an entry and the field starting on its top line).
+    expect(heldPartIndex([{ top: 36, bottom: 56 }, { top: 36, bottom: 50 }], -130, 60, 271)).toBe(1)
   })
   it('holds to the pixel what grew above or below it; gone, the edge it was tied to', () => {
     // Drawn under the box he looks at: the box did not move in the card, the card keeps its top.
@@ -157,6 +171,9 @@ describe('the part of a card cut by the top edge that holds', () => {
     // Gone (drawn anew): out of the card's foot its top holds (1280 px), in its foot its bottom (390 px, 40 px of news).
     expect(cutReadTop(-884, 2169, 2222, 1299, false, { moved: undefined, foot: false })).toBe(-884)
     expect(cutReadTop(-130, 329, 369, 400, false, { moved: undefined, foot: true })).toBe(-170)
+    // Its height the same while the part moved in it (a line above it shrank, one below grew): the part
+    // still holds (review of rsfix2, minor 2: the card's top held).
+    expect(cutReadTop(-884, 2169, 2169, 1299, false, { moved: 26, foot: false })).toBe(-910)
     // Parts not known (any other list): its bottom, as before; his own input since the mark: its top, whatever moved.
     expect(cutReadTop(-130, 329, 369, 400, false)).toBe(-170)
     expect(cutReadTop(-130, 329, 369, 400, true, { moved: 40, foot: false })).toBe(-130)

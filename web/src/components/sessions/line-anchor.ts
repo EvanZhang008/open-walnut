@@ -102,12 +102,17 @@ function charTop(node: Text, offset: number): number | null {
   return b.height > 0 ? b.top : null;
 }
 
+/** The top on screen of the line holding character `offset` of `node` (an element: its own top), or null when it is not drawn. */
+export function lineTopOf(node: Node, offset: number): number | null {
+  if (node.nodeType === Node.TEXT_NODE) return charTop(node as Text, offset);
+  const r = (node as Element).getBoundingClientRect();
+  return r.height > 0 ? r.top : null;
+}
+
 /** The anchor's top on screen now, or null when it is gone or not drawn. */
 function anchorTop(a: LineAnchor, el: HTMLElement): number | null {
   if ((!a.node.isConnected || !el.contains(a.node)) && !relink(a, el)) return null;
-  if (a.node.nodeType === Node.TEXT_NODE) return charTop(a.node as Text, a.offset);
-  const r = (a.node as Element).getBoundingClientRect();
-  return r.height > 0 ? r.top : null;
+  return lineTopOf(a.node, a.offset);
 }
 
 /**
@@ -142,20 +147,20 @@ function firstCharBelow(node: Text, edge: number): { offset: number; top: number
   return top === null ? null : { offset: lo, top };
 }
 
-/** Read the box's top line, or null when the box is not laid out or shows no text. */
-export function readLineAnchor(el: HTMLElement): LineAnchor | null {
-  if (!el.isConnected || el.clientHeight === 0) return null;
-  const box = el.getBoundingClientRect();
-  const edge = visibleTop(el, box);
-  let found: LineAnchor | null = null;
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+/**
+ * The first line the reader sees in `root` under `edge` (on screen), drawn above `bottom`: the character
+ * starting it (a picture: itself, offset 0) and that line's top on screen; null when none is. Also the
+ * line a card he reads, cut by a list's top edge, holds inside the part he looks at (scroll-anchor-rows.ts).
+ */
+export function topLineIn(root: Node, edge: number, bottom: number): { node: Node; offset: number; top: number } | null {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode(n) {
       if (n.nodeType === Node.TEXT_NODE) return (n as Text).data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       const r = (n as Element).getBoundingClientRect();
       // A box drawn wholly above the edge holds no line of the top: skip all of it.
       // (display:contents and inline wrappers measure 0 and are walked into.)
       if (r.height > 0 && r.bottom <= edge) return NodeFilter.FILTER_REJECT;
-      if (r.height > 0 && r.top >= box.bottom) return NodeFilter.FILTER_REJECT;
+      if (r.height > 0 && r.top >= bottom) return NodeFilter.FILTER_REJECT;
       // A sticky or fixed box does not move with the scroll: no anchor for it.
       const pos = getComputedStyle(n as Element).position;
       if (pos === 'sticky' || pos === 'fixed') return NodeFilter.FILTER_REJECT;
@@ -168,15 +173,20 @@ export function readLineAnchor(el: HTMLElement): LineAnchor | null {
     if (n.nodeType === Node.TEXT_NODE) {
       const hit = firstCharBelow(n as Text, edge);
       if (!hit) continue;
-      if (hit.top >= box.bottom) return null;
-      found = { node: n, offset: hit.offset, dy: hit.top - edge };
-    } else {
-      const r = (n as Element).getBoundingClientRect();
-      found = { node: n, offset: 0, dy: r.top - edge };
+      return hit.top >= bottom ? null : { node: n, offset: hit.offset, top: hit.top };
     }
-    break;
+    return { node: n, offset: 0, top: (n as Element).getBoundingClientRect().top };
   }
-  return found ? withRow(found, el) : null;
+  return null;
+}
+
+/** Read the box's top line, or null when the box is not laid out or shows no text. */
+export function readLineAnchor(el: HTMLElement): LineAnchor | null {
+  if (!el.isConnected || el.clientHeight === 0) return null;
+  const box = el.getBoundingClientRect();
+  const edge = visibleTop(el, box);
+  const line = topLineIn(el, edge, box.bottom);
+  return line ? withRow({ node: line.node, offset: line.offset, dy: line.top - edge }, el) : null;
 }
 
 /** Scroll `el` so the anchor's line sits where it did; false when the anchor is not drawn any more. */

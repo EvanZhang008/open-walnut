@@ -1,0 +1,168 @@
+/**
+ * A card he reads, cut by the list's top edge, holds the part of it he looks at
+ * (web/src/hooks/scroll-anchor-rows.ts lookedPart and partSeen, read by scroll-anchor.ts cutReadTop):
+ *  - the part cut by that edge too: the line of it at the edge holds, the words he reads there, so what
+ *    grows inside the part above the view moves nothing in view (review of rsfix2, medium 1: a 120 px
+ *    picture opened in the part above the view dropped the text he read 120 px, the part's top held);
+ *  - his field drawn anew where he pressed, in the same commit that changes the card's height: the box
+ *    around it, still drawn, holds (minor 1: only the field was kept, and the card's top held).
+ * A fake layout on linkedom (as tests/web/line-anchor-top-line.test.ts): each element's box is set by the
+ * test, each text node's lines run LINE px apart from the top the test gives it.
+ */
+import { beforeAll, describe, expect, it } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { lookedPart, partSeen, readAnchor } from '../../web/src/hooks/scroll-anchor-rows'
+import { cutReadTop } from '../../web/src/hooks/scroll-anchor'
+
+const LINE = 22
+const GLYPH = 18
+const LINE_CHARS = 10
+const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 400, width: 400, x: 0, y: top, toJSON() {} }) as DOMRect
+
+/** Where each text node's first line starts on screen, for the fake layout below. */
+const lineTops = new Map<Node, number>()
+const charRect = (node: Node, i: number) => rect(lineTops.get(node)! + Math.floor(i / LINE_CHARS) * LINE, GLYPH)
+
+class FakeRange {
+  node: Node | null = null
+  start = 0
+  end = 0
+  selectNodeContents(n: Node) { this.node = n; this.start = 0; this.end = (n as Text).data.length }
+  setStart(n: Node, o: number) { this.node = n; this.start = o }
+  setEnd(_n: Node, o: number) { this.end = o }
+  getClientRects() {
+    const lines = new Map<number, DOMRect>()
+    for (let i = this.start; i < this.end; i++) lines.set(Math.floor(i / LINE_CHARS), charRect(this.node!, i))
+    return [...lines.values()]
+  }
+  getBoundingClientRect() { const r = this.getClientRects(); return r.length ? rect(r[0]!.top, r[r.length - 1]!.bottom - r[0]!.top) : rect(0, 0) }
+}
+
+const NodeFilter = { SHOW_ELEMENT: 0x1, SHOW_TEXT: 0x4, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 }
+type Filter = { acceptNode(n: Node): number }
+
+/** A TreeWalker that honours its filter as the DOM does (linkedom's ignores it). */
+function treeWalker(root: Node, show: number, filter: Filter) {
+  const out: Node[] = []
+  const visit = (n: Node) => {
+    for (const c of Array.from(n.childNodes)) {
+      const shown = (c.nodeType === 1 && show & NodeFilter.SHOW_ELEMENT) || (c.nodeType === 3 && show & NodeFilter.SHOW_TEXT)
+      const verdict = shown ? filter.acceptNode(c) : NodeFilter.FILTER_SKIP
+      if (verdict === NodeFilter.FILTER_ACCEPT) out.push(c)
+      if (verdict !== NodeFilter.FILTER_REJECT) visit(c)
+    }
+  }
+  visit(root)
+  let i = 0
+  return { nextNode: () => out[i++] ?? null }
+}
+
+beforeAll(() => {
+  const dom = parseHTML('<html><body></body></html>')
+  Object.assign(globalThis, {
+    window: dom.window, document: dom.document, Node: dom.window.Node, NodeFilter, HTMLElement: dom.window.HTMLElement,
+    getComputedStyle: () => ({ position: 'static' }),
+  })
+  Object.assign(document, { createRange: () => new FakeRange(), createTreeWalker: treeWalker })
+})
+
+/** An element laid out at `top`, `height` tall (both changed later through `at`). */
+function el(tag: string, testid: string | null, top: number, height: number) {
+  const e = document.createElement(tag)
+  if (testid) e.setAttribute('data-testid', testid)
+  const box = { top, height }
+  e.getBoundingClientRect = () => rect(box.top, box.height)
+  e.getClientRects = () => (box.height > 0 ? [rect(box.top, box.height)] : []) as unknown as DOMRectList
+  return Object.assign(e, { at: box })
+}
+
+const ROWS = '[data-testid="org-thread"]'
+const PARTS = '[data-testid="org-thread-entry"], [data-testid="reply-composer"]'
+
+/** A list box `view` px tall at the page's top holding one card. */
+function list(card: Element, view = 400) {
+  const box = el('div', null, 0, view)
+  Object.defineProperty(box, 'clientHeight', { get: () => view })
+  box.appendChild(card)
+  document.body.appendChild(box)
+  return box
+}
+
+describe('the part he looks at, itself cut by the list\'s top edge, holds by its line at that edge', () => {
+  // The review's numbers: the card -900..300 in a 400 px view, the entry at its middle -800..200, a picture
+  // in it at -500 (opened to 120 px later), and a paragraph whose lines run from -160 across the top edge.
+  function page() {
+    const card = el('div', 'org-thread', -900, 1200)
+    const entry = el('div', 'org-thread-entry', -800, 1000)
+    const img = el('img', null, -500, 0)
+    const p = el('p', null, -160, 15 * LINE)
+    const text = document.createTextNode('w'.repeat(15 * LINE_CHARS))
+    lineTops.set(text, -160)
+    p.appendChild(text)
+    entry.append(img, p)
+    card.appendChild(entry)
+    const box = list(card)
+    return { box, card, entry, img, p, text }
+  }
+
+  it('holds the line at the edge: a picture opened in the part above the view moves nothing in view', () => {
+    const { box, card, entry, img, p, text } = page()
+    const held = readAnchor(box, ROWS, card, { parts: PARTS, pressed: [] })!
+    expect(lookedPart(card, { parts: PARTS, pressed: [] }, 0, 400).part).toBe(entry)
+    // The picture opens to 120 px: everything under it in the part goes 120 px down, the card 120 px taller.
+    img.at.height = 120
+    p.at.top += 120
+    lineTops.set(text, -40)
+    entry.at.height += 120
+    card.at.height += 120
+    // The card goes up by the picture: the line he reads at the edge, and all under it, stay (the part's top
+    // held kept the card at -900 and dropped them 120 px).
+    expect(partSeen(held)).toEqual({ moved: 120, foot: false })
+    expect(cutReadTop(-900, 1200, 1320, 400, false, partSeen(held))).toBe(-1020)
+  })
+
+  it('words streamed at the part\'s end move nothing: the line at the edge did not move', () => {
+    const { box, card, entry } = page()
+    const held = readAnchor(box, ROWS, card, { parts: PARTS, pressed: [] })!
+    entry.at.height += 60
+    card.at.height += 60
+    expect(partSeen(held)?.moved).toBe(0)
+    expect(cutReadTop(-900, 1200, 1260, 400, false, partSeen(held))).toBe(-900)
+  })
+
+  it('the line drawn anew, the part still there: the part holds, as before', () => {
+    const { box, card, entry, p } = page()
+    const held = readAnchor(box, ROWS, card, { parts: PARTS, pressed: [] })!
+    entry.removeChild(p)
+    const above = el('div', null, -900, 26)
+    card.insertBefore(above, entry)
+    entry.at.top += 26
+    card.at.height += 26
+    expect(partSeen(held)?.moved).toBe(26)
+  })
+})
+
+describe('his field drawn anew where he pressed: the box around it, still drawn, holds', () => {
+  it('holds the decision box he pressed in when his field is drawn anew in the commit that grows the card', () => {
+    // 1280 px shape, a 1299 px view: the card -884..1285, his decision box -43..1206 (the card's last part)
+    // with his field 1081..1197 in it.
+    const card = el('div', 'org-thread', -884, 2169)
+    const earlier = el('div', 'org-thread-entry', -835, 784)
+    const decision = el('div', 'org-thread-entry', -43, 1249)
+    const field = el('div', 'reply-composer', 1081, 116)
+    decision.appendChild(field)
+    card.append(earlier, decision)
+    const box = list(card, 1299)
+    const look = { parts: PARTS, pressed: [field, decision] }
+    const held = readAnchor(box, ROWS, card, look)!
+    // One commit: his field turns into his words (a new element) and the 26 px answer is drawn under them.
+    decision.removeChild(field)
+    decision.append(el('div', null, 1081, 60), el('div', null, 1141, 26))
+    decision.at.height += 26
+    card.at.height += 26
+    // The box did not move in the card: the card keeps its top, the box and his words stay (only the field
+    // kept: none drawn, the card's foot, so its bottom held and the box went 26 px up).
+    expect(partSeen(held)).toEqual({ moved: 0, foot: true })
+    expect(cutReadTop(-884, 2169, 2195, 1299, false, partSeen(held))).toBe(-884)
+  })
+})

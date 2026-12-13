@@ -67,17 +67,20 @@ export function shrunkCopyTop(top: number, was: number | undefined, now: number,
  * the card opens where he pressed) keeps its top too.
  * `seen` (a row whose parts are known: lookedPart, the task owner's rule of 2026-12-13): the part of it he
  * looks at holds instead, to the pixel, whatever grew or shrank above or below it (`moved`: how far that
- * part moved in the row since the mark, undefined once it is no longer drawn), the row cut by both edges
- * too. Once it is gone, the edge it was tied to: its bottom when it was in the row's last part (`foot`: a
- * Threads card's field and Send, 390 px, news took the field away), else its top, the row's place in its
- * list (1280 px, thread-reply-stays.spec.ts: the answer to his reply drew the decision box he used anew,
- * and holding the bottom moved the card 18 to 53 px). Pure.
+ * part moved in the row since the mark, or the line of it at the top edge when the part is cut there too,
+ * partSeen; undefined once it is no longer drawn), the row cut by both edges too, and its height the same
+ * (a line above it shrank, one below grew: review of rsfix2, minor 2). Once it is gone, the edge it was
+ * tied to: its bottom when it was in the row's last part (`foot`: a Threads card's field and Send, 390 px,
+ * news took the field away), else its top, the row's place in its list (1280 px, thread-reply-stays.spec.ts:
+ * the answer to his reply drew the decision box he used anew, and holding the bottom moved the card 18 to
+ * 53 px). Pure.
  */
 export function cutReadTop(top: number, was: number | undefined, now: number, view: number, his: boolean, seen?: { moved: number | undefined; foot: boolean }): number {
-  if (his || was === undefined || top >= -ANCHOR_SLOP_PX || Math.abs(now - was) < ANCHOR_SLOP_PX) return top;
+  if (his || was === undefined || top >= -ANCHOR_SLOP_PX) return top;
   const bottom = top + was;
   if (bottom <= 0) return top;
   if (seen?.moved !== undefined) return top - seen.moved;
+  if (Math.abs(now - was) < ANCHOR_SLOP_PX) return top;
   if (bottom > view + ANCHOR_SLOP_PX || (seen && !seen.foot)) return top;
   return bottom - now;
 }
@@ -85,10 +88,13 @@ export function cutReadTop(top: number, was: number | undefined, now: number, vi
 /**
  * Which part of a row cut by the top edge he looks at (cutReadTop `seen`; the task owner's rule,
  * 2026-12-13): the part he last pressed in while any of it is in view (his box, his field, the decision
- * he answered); else the part holding the middle of what is in view of the row. `parts` in document
- * order (a part before the parts inside it), each with its top and bottom in the box's view and whether
- * his last press was in it; `top` and `bottom` the row's, `view` the box's height. The innermost part
- * of those that qualify; -1 when none does. Pure.
+ * he answered); else the part holding the middle of what is in view of the row, and when the middle
+ * falls between parts (the gap between two entries, the card's head line) the part nearest it, never the
+ * row's own top (review of rsfix2, medium 2: 390 px, the middle in a 6 px gap held the card's top and 40
+ * px of news above dropped the field and Send 40 px). `parts` in document order (a part before the parts
+ * inside it), each with its top and bottom in the box's view and whether his last press was in it; `top`
+ * and `bottom` the row's, `view` the box's height. The innermost part of those that qualify; -1 when the
+ * row has no part with a height. Pure.
  */
 export function heldPartIndex(parts: readonly { top: number; bottom: number; pressed?: boolean }[], top: number, bottom: number, view: number): number {
   const last = (ok: (p: { top: number; bottom: number; pressed?: boolean }) => boolean) => {
@@ -98,7 +104,16 @@ export function heldPartIndex(parts: readonly { top: number; bottom: number; pre
   const pressed = last((p) => !!p.pressed && p.bottom > 0 && p.top < view && p.bottom > p.top);
   if (pressed >= 0) return pressed;
   const mid = (Math.max(0, top) + Math.min(view, bottom)) / 2;
-  return last((p) => p.top <= mid && p.bottom > mid);
+  const at = last((p) => p.top <= mid && p.bottom > mid);
+  if (at >= 0) return at;
+  let near = -1;
+  let gap = Infinity;
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i]!;
+    const d = p.top > mid ? p.top - mid : mid - p.bottom;
+    if (p.bottom > p.top && d < gap) { near = i; gap = d; }
+  }
+  return near;
 }
 
 /** Whether input of his that scrolls or opens came since `mark` was read (or a pointer is held down). */

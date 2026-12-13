@@ -5,6 +5,7 @@
  */
 import { ANCHOR_SLOP_PX, heldPartIndex, holdsRows, type AnchorMark } from './scroll-anchor';
 import { coveredTop } from '@/utils/open-at-newest';
+import { lineTopOf, topLineIn } from '@/components/sessions/line-anchor';
 
 export interface Anchor extends AnchorMark {
   el: Element;
@@ -20,9 +21,8 @@ export interface Anchor extends AnchorMark {
   stand?: boolean;
   /** Its height as it was read (readAnchor): a copy that shrank while cut by the top edge holds its bottom (shrunkCopyTop). */
   height?: number;
-  /** Cut by the top edge, with its parts known: the part of it he looks at (lookedPart), that part's top in it then, and whether it was in the row's last part (partSeen, cutReadTop). */
-  part?: Element;
-  partTop?: number;
+  /** Cut by the top edge, with its parts known: what of the part he looks at holds, the first still drawn (lookedPart, partSeen), and whether that part was in the row's last part (cutReadTop). */
+  holds?: PartHold[];
   foot?: boolean;
   /** The box sat at the end of its range when it was picked, at `at` (enginePull). */
   atEnd?: boolean;
@@ -117,7 +117,7 @@ export function readAnchor(box: HTMLElement, rows: string, el: Element, look?: P
   const next = i >= 0 ? list[i + 1] ?? null : null;
   const topOf = (row: Element | null) => (row && hasBox(row) ? row.getBoundingClientRect().top - edge : undefined);
   const seen = look && r.top - edge < -ANCHOR_SLOP_PX ? lookedPart(el, look, edge, box.clientHeight) : null;
-  return { el, read: true, top: r.top - edge, height: r.height, scrollTop: box.scrollTop, prev, next, prevTop: topOf(prev), nextTop: topOf(next), ...(seen ? { part: seen.part ?? undefined, partTop: seen.part ? seen.part.getBoundingClientRect().top - r.top : undefined, foot: seen.foot } : {}) };
+  return { el, read: true, top: r.top - edge, height: r.height, scrollTop: box.scrollTop, prev, next, prevTop: topOf(prev), nextTop: topOf(next), ...(seen ? { holds: seen.holds, foot: seen.foot } : {}) };
 }
 
 /**
@@ -134,13 +134,20 @@ export function pressedParts(target: Element | null, parts: string): Element[] {
   return out;
 }
 
+/** One thing of the part he looks at that holds (partSeen): a part, or a line in it (a character of a text node, or a picture), and its top in the row as read. */
+export interface PartHold { node: Node; offset: number; top: number }
+
 /**
  * The part of `row` he looks at, the row cut by the top edge `edge` of a box `view` tall (heldPartIndex):
  * the part his last press was in while any of it is in view, else the part at the middle of what is in
- * view of the row (null when none), and whether that part, or that middle, is in the row's last part
- * drawn in its flow (`foot`, footOf: a card's answer row, drawn at its bottom edge).
+ * view of the row, or nearest it (null when the row has none), and whether that part, or that middle, is
+ * in the row's last part drawn in its flow (`foot`, footOf: a card's answer row, drawn at its bottom edge).
+ * `holds`, the first still drawn holding (partSeen): the line of the part at the top edge when the edge
+ * cuts the part too (the words he reads there: what grows in the part above the view moves nothing in
+ * view; review of rsfix2, medium 1), then the part, then each part around it in the row (his field drawn
+ * anew where he pressed leaves the box around it: minor 1).
  */
-export function lookedPart(row: Element, look: PartLook, edge: number, view: number): { part: Element | null; foot: boolean } {
+export function lookedPart(row: Element, look: PartLook, edge: number, view: number): { part: Element | null; foot: boolean; holds: PartHold[] } {
   const list = Array.from(row.querySelectorAll(look.parts)).filter(hasBox);
   const r = row.getBoundingClientRect();
   const at = list.map((p) => {
@@ -149,12 +156,18 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
   });
   const i = heldPartIndex(at, r.top - edge, r.bottom - edge, view);
   const part = i >= 0 ? list[i]! : null;
+  const holds: PartHold[] = [];
+  if (part) {
+    const line = at[i]!.top < -ANCHOR_SLOP_PX ? topLineIn(part, edge, edge + view) : null;
+    if (line) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
+    for (const p of pressedParts(part, look.parts)) if (p !== row && row.contains(p)) holds.push({ node: p, offset: 0, top: p.getBoundingClientRect().top - r.top });
+  }
   const foot = footOf(row);
-  if (!foot) return { part, foot: false };
-  if (part) return { part, foot: foot.contains(part) };
+  if (!foot) return { part, foot: false, holds };
+  if (part) return { part, foot: foot.contains(part), holds };
   const mid = (Math.max(edge, r.top) + Math.min(edge + view, r.bottom)) / 2;
   const f = foot.getBoundingClientRect();
-  return { part, foot: f.top <= mid && mid < f.bottom };
+  return { part, foot: f.top <= mid && mid < f.bottom, holds };
 }
 
 /** The last part of `row` drawn in its flow, looked for inside a part that is all of it (a card drawn as one ask card); null when it has none or one only. */
@@ -168,12 +181,16 @@ function footOf(row: Element): Element | null {
   return null;
 }
 
-/** What `held` saw of itself (lookedPart) as cutReadTop reads it: how far that part moved in it since it was read (undefined once it is no longer drawn there), and whether it was in its foot. Undefined when its parts are not known. */
-export function partSeen(held: Pick<Anchor, 'el' | 'part' | 'partTop' | 'foot'>): { moved: number | undefined; foot: boolean } | undefined {
+/** What `held` saw of itself (lookedPart) as cutReadTop reads it: how far the first of its holdings still drawn in it moved in it since it was read (undefined once none is), and whether its part was in its foot. Undefined when its parts are not known. */
+export function partSeen(held: Pick<Anchor, 'el' | 'holds' | 'foot'>): { moved: number | undefined; foot: boolean } | undefined {
   if (held.foot === undefined) return undefined;
-  const part = held.part;
-  const there = !!part && held.partTop !== undefined && drawn(part) && held.el.contains(part);
-  return { moved: there ? part!.getBoundingClientRect().top - held.el.getBoundingClientRect().top - held.partTop! : undefined, foot: held.foot };
+  const rowTop = held.el.getBoundingClientRect().top;
+  for (const h of held.holds ?? []) {
+    if (!h.node.isConnected || !held.el.contains(h.node) || (h.node.nodeType === 1 && !drawn(h.node as Element))) continue;
+    const at = lineTopOf(h.node, h.offset);
+    if (at !== null) return { moved: at - rowTop - h.top, foot: held.foot };
+  }
+  return { moved: undefined, foot: held.foot };
 }
 
 /**
