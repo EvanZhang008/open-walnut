@@ -883,23 +883,32 @@ const PROBE_FALLBACK_LOG_EVERY_MS = 10 * 60_000;
 const probeFallbackLog = { at: -Infinity, since: 0 };
 export function _resetProbeFallbackLogForTesting(): void { probeFallbackLog.at = -Infinity; probeFallbackLog.since = 0; }
 
+/** Reads a search's probes off the loop thread, or rejects (they are then read here). */
+export type ProbeReader = (probes: readonly ReadQuery[], deadlineMs: number) => Promise<ReadRows[]>;
+
 const probeReads = { offThread: 0, here: 0 };
 /** For tests: the probe batches keywordHitsOffLoop read on the worker, and here after a worker failed. */
 export const _probeReadsForTesting = (): { offThread: number; here: number } => ({ ...probeReads });
 
 /**
- * The keyword hits of `typed`, its coverage probes read in one worker read (src/lib/sqlite-read-worker.ts):
+ * The keyword hits of `typed`, its coverage probes read in one worker read (`read`):
  * on the loop thread, a MATCH per query word over 250 candidate ids held it up to 43 ms a probe, about
  * 20 probes a search (tests/core/loop-sqlite-budget.test.ts, a 22,000-doc index). The lanes and the
  * df gate before them still run on this thread (docs/plan/search-worker.md moves them). A worker
  * that fails or is late: the probes are read here, so the answer is always the synchronous one.
  */
-export async function keywordHitsOffLoop(db: SearchDb, typed: string, options: KeywordSearchOptions = {}): Promise<KeywordHit[]> {
+export async function keywordHitsOffLoop(
+  db: SearchDb,
+  typed: string,
+  options: KeywordSearchOptions = {},
+  /** The worker read: an index handle's kept reader (sqlite-read-worker.ts keptReader); else a one-shot worker. */
+  read: ProbeReader = (probes, deadlineMs) => readOffThread(db, probes, { deadlineMs }),
+): Promise<KeywordHit[]> {
   const plan = searchKeyword(db, typed, options);
   if ('hits' in plan) return plan.hits;
   let rows: ReadRows[];
   try {
-    rows = await readOffThread(db, plan.probes, { deadlineMs: PROBE_READ_DEADLINE_MS });
+    rows = await read(plan.probes, PROBE_READ_DEADLINE_MS);
     probeReads.offThread += 1;
   } catch (err) {
     rows = readProbesHere(db, plan.probes);
@@ -1212,8 +1221,12 @@ function searchKeyword(
   // expression per id, and a phrase pays a position-list seek each time (a
   // "dock hub"-shaped phrase over two common halves: 26ms over 250 ids, vs 2ms
   // for every match in a 12k-doc index). Probed per id, the forms had tripled
-  // the latency of descriptive queries.
-  const formSql = `SELECT rowid FROM doc_fts WHERE doc_fts MATCH ?`;
+  // the latency of descriptive queries. `+rowid` keeps that plan (the IN list
+  // only filters the matches, never drives the match) and sends back only the
+  // candidates: a whole-index match crossed from the worker as up to 16,666
+  // rows a probe and 22,208 a search, up to 25 ms to copy across (2026-12-13,
+  // the budget test's 22,000-doc index).
+  const formSql = `SELECT rowid FROM doc_fts WHERE doc_fts MATCH ? AND +rowid IN (${ids.join(',')})`;
   /** One coverage set to build: the probes it reads, and the candidates it is bounded to. */
   interface SetPlan { among: readonly number[]; perId?: number; whole?: number; phraseForms?: number }
   // `rowid IN` evaluates the expression once per id: ~5-10ms over 250 ids for

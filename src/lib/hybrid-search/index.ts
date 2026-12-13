@@ -59,6 +59,7 @@ import {
   type KeywordHit,
 } from './query.js';
 import { forgetSpellingCorrections, spellingCorrections } from './stored-typos.js';
+import { keptReader } from '../sqlite-read-worker.js';
 import { createEmbedder, embedFailureKind, RESCORE_BUDGET_MS, type Embedder, type RescoreStats } from './embedder.js';
 import { readMaxCosines } from './doc-vec-cosine.js';
 import { borrowedEmbedder, embedderLoanOf, registerEmbedderLoan } from './borrowed-embedder.js';
@@ -567,9 +568,11 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   function runKeyword(query: string, searchOptions: SearchOptions, limit?: number): KeywordHit[] {
     return keywordHits(db, query, keywordOptions(searchOptions, limit));
   }
+  /** The worker the coverage probes of this handle's searches are read on, kept between them and ended in close(). */
+  const probeReader = keptReader(db);
   /** The coverage probes read on a worker (query.ts keywordHitsOffLoop): the same hits. */
   function runKeywordOffLoop(query: string, searchOptions: SearchOptions, limit?: number): Promise<KeywordHit[]> {
-    return keywordHitsOffLoop(db, query, keywordOptions(searchOptions, limit));
+    return keywordHitsOffLoop(db, query, keywordOptions(searchOptions, limit), (probes, deadlineMs) => probeReader.read(probes, { deadlineMs }));
   }
 
   function toScored(hit: KeywordHit, semantic: string): ScoredHit {
@@ -1113,6 +1116,8 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     },
     close: () => {
       closed = true; // in-flight backfill/searches bail instead of touching a closed handle
+      // Before the file's own connection closes (and before a caller removes the file).
+      probeReader.close();
       void embedder?.dispose();
       db.close();
     },

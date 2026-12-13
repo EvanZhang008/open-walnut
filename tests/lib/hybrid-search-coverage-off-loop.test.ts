@@ -13,7 +13,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createSearchIndex, type ScoredHit, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
 import { _probeReadsForTesting, _resetProbeFallbackLogForTesting } from '../../src/lib/hybrid-search/query.js';
-import { readOffThread } from '../../src/lib/sqlite-read-worker.js';
+import { _keptWorkersStartedForTesting, readOffThread } from '../../src/lib/sqlite-read-worker.js';
 
 const FILLER = 'The crate rides the pallet and the dock crew stacks it before the round. ';
 
@@ -166,19 +166,27 @@ describe('readOffThread: a statement that asks for no rows on an error', () => {
   });
 });
 
+const opts = () => ({
+  logger: (level: string, msg: string, data?: Record<string, unknown>) => { if (level === 'warn') warns.push({ msg, data }); },
+  kinds: { task: { weight: 1, noteOnlyCoverage: 0.5 }, session: { weight: 1 } },
+});
+
 describe('a worker that cannot read the index', () => {
   it('the probes are read on the loop: the same answer, and one throttled warning with the error', async () => {
     _resetProbeFallbackLogForTesting();
     const file = path.join(dir, 'search.sqlite');
     const q = 'tunnel server replica redesign';
     const sync = index.search(q, { limit: 30 });
-    // The worker opens the index by its path; the open handle keeps reading the moved file.
+    // A handle that has not searched yet: its worker starts on its first search, and opens the
+    // index by its path; the open handle keeps reading the moved file.
+    const fresh = createSearchIndex({ dbPath: file, ...opts() });
     fs.renameSync(file, `${file}.moved`);
     try {
       const before = _probeReadsForTesting();
       warns.length = 0;
-      const first = await index.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
-      const second = await index.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+      // The first: the worker fails to open. The second: inside the cooldown, refused at once.
+      const first = await fresh.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+      const second = await fresh.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
       const after = _probeReadsForTesting();
       expect(after.here - before.here).toBe(2);
       expect(after.offThread).toBe(before.offThread);
@@ -189,6 +197,43 @@ describe('a worker that cannot read the index', () => {
       expect(String(fallback[0]!.data?.error)).not.toBe('');
     } finally {
       fs.renameSync(`${file}.moved`, file);
+      fresh.close();
+    }
+  });
+});
+
+describe('the kept worker of a handle', () => {
+  const q = 'crate tunnel replica server';
+  it('one worker serves every search of a handle', async () => {
+    const h = createSearchIndex({ dbPath: path.join(dir, 'search.sqlite'), ...opts() });
+    try {
+      const started = _keptWorkersStartedForTesting();
+      const before = _probeReadsForTesting();
+      for (let i = 0; i < 5; i++) await h.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+      expect(_keptWorkersStartedForTesting() - started).toBe(1);
+      expect(_probeReadsForTesting().offThread - before.offThread).toBe(5);
+    } finally {
+      h.close();
+    }
+  });
+
+  it('each handle owns its own, by handle and not by file: closing one leaves the other reading on its worker', async () => {
+    const a = createSearchIndex({ dbPath: path.join(dir, 'search.sqlite'), ...opts() });
+    const b = createSearchIndex({ dbPath: path.join(dir, 'search.sqlite'), ...opts() });
+    try {
+      const started = _keptWorkersStartedForTesting();
+      await a.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+      await b.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+      expect(_keptWorkersStartedForTesting() - started).toBe(2);
+      a.close();
+      const before = _probeReadsForTesting();
+      const hits = await b.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+      expect(hits.length).toBeGreaterThan(0);
+      expect(_probeReadsForTesting()).toEqual({ offThread: before.offThread + 1, here: before.here });
+      expect(_keptWorkersStartedForTesting() - started).toBe(2);
+    } finally {
+      try { a.close(); } catch { /* closed */ }
+      b.close();
     }
   });
 });

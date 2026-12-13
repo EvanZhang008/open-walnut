@@ -13,8 +13,13 @@
  * load. A failed read rejects: an error is never an empty answer, but for a statement that asks for
  * one (`emptyOnError`: a search's probe the FTS parser may reject, which matched nothing on the loop
  * too). A database with no file of its own (`:memory:`, which no other thread can open) is read in place.
+ *
+ * `keptReader` is the same read on a worker its owner keeps (a search index handle, whose every search
+ * reads): `readOffThread` starts a worker and opens the file for each read, about 20 ms a read, and a
+ * full search reads three or four times one after another.
  */
-import { setAwakeTimeout } from './awake-deadline.js'
+import type { Worker } from 'node:worker_threads'
+import { setAwakeTimeout, type AwakeTimer } from './awake-deadline.js'
 import { sqliteWorker, type Database } from './sqlite.js'
 
 /** One read-only statement. */
@@ -106,4 +111,172 @@ export function readOffThread(db: Database, queries: readonly ReadQuery[], opts:
     worker.once('error', (err) => settle(err instanceof Error ? err : new Error(String(err))))
     worker.once('exit', (code) => settle(new Error(`the database read worker exited with code ${code}`)))
   })
+}
+
+/**
+ * The kept worker: one read-only connection, opened once, serving one request at a time in the order
+ * they came. Each request is its own snapshot (BEGIN, then COMMIT in a finally), so between requests
+ * the connection holds no read mark and a checkpoint is never held back by it. Each statement is
+ * prepared and finalized, never `db.query` (which caches every SQL text, and a search's are all new).
+ */
+const KEPT_READ_WORKER = String.raw`
+const { parentPort, workerData } = require('node:worker_threads')
+// create: false: a file removed meanwhile is not made again, empty. A failed open throws: the reader's 'error'.
+const db = new Database(workerData.file, { readonly: true, create: false })
+db.exec('PRAGMA busy_timeout = ' + workerData.busyTimeout)
+// The page cache every connection of sqlite.ts gets: at SQLite's 2 MB default a search's probes
+// read their pages again each time, and a full search was 5 to 10% slower than on the loop.
+db.exec('PRAGMA cache_size = -16000')
+const all = (sql, args) => {
+  const stmt = db.prepare(sql)
+  try { return stmt.all(...(args || [])) } finally { stmt.finalize() }
+}
+parentPort.on('message', (m) => {
+  if (m.close) {
+    try { db.close() } catch {}
+    parentPort.postMessage({ closed: true })
+    return
+  }
+  let results
+  let failure
+  let open = false
+  try {
+    db.exec('BEGIN')
+    open = true
+    let tables
+    const read = (q) => {
+      if (q.ifTable) {
+        tables = tables || new Set(all(workerData.tablesSql).map((r) => r.name))
+        if (!tables.has(q.ifTable)) return []
+      }
+      try { return all(q.sql, q.args) } catch (error) { if (q.emptyOnError) return []; throw error }
+    }
+    results = m.queries.map(read)
+  } catch (error) {
+    failure = error && error.message ? error.message : String(error)
+  } finally {
+    if (open) { try { db.exec('COMMIT') } catch {} }
+  }
+  parentPort.postMessage(failure === undefined ? { id: m.id, ok: true, results } : { id: m.id, ok: false, message: failure })
+})
+`
+
+/** After a kept reader's worker failed, reads are refused this long (each caller reads in place), then a new one starts. */
+export const KEPT_READER_COOLDOWN_MS = 30_000
+/** An idle worker asked to close that has not closed by then is ended. */
+const KEPT_READER_CLOSE_GRACE_MS = 2_000
+
+export interface KeptReader {
+  /**
+   * The rows of each statement, in order, from one snapshot, read on the kept worker (started on the
+   * first read). The deadline counts from the call, so the time spent behind earlier requests counts.
+   * A deadline, a failed read or a worker that exits rejects every request waiting and ends the worker;
+   * reads are then refused for the cooldown, and the next read after it starts a new worker.
+   */
+  read(queries: readonly ReadQuery[], opts?: { deadlineMs?: number }): Promise<ReadRows[]>
+  /** Rejects what waits and ends the worker; an idle one closes its connection first. Later reads reject. */
+  close(): void
+  /** For tests: whether a worker runs, the requests it has not answered, the workers started, and until when reads are refused. */
+  readonly state: { running: boolean; pending: number; started: number; coolingUntil: number }
+}
+
+let keptWorkersStarted = 0
+/** For tests: the kept readers' workers started in this process. */
+export const _keptWorkersStartedForTesting = (): number => keptWorkersStarted
+
+/** A reader of `db`'s file on a worker kept between reads (see KeptReader). `:memory:` is read in place. */
+export function keptReader(db: Database, opts: { cooldownMs?: number; now?: () => number } = {}): KeptReader {
+  const file = db.name
+  const inPlace = !file || file === ':memory:'
+  const cooldownMs = opts.cooldownMs ?? KEPT_READER_COOLDOWN_MS
+  /** The cooldown's clock (a test moves it). */
+  const now = opts.now ?? Date.now
+  const pending = new Map<number, { resolve: (rows: ReadRows[]) => void; reject: (err: Error) => void; timer: AwakeTimer }>()
+  let worker: Worker | null = null
+  let nextId = 0
+  let started = 0
+  let coolingUntil = 0
+  let closed = false
+
+  /** The worker's answer listener, on only while a read waits: in Bun a 'message' listener keeps an unref()'d worker, and the process, alive. */
+  let onMessage: ((m: { id?: number; ok?: boolean; results?: ReadRows[]; message?: string }) => void) | null = null
+  const listen = (on: boolean): void => {
+    if (!worker || !onMessage) return
+    if (on) worker.on('message', onMessage)
+    else worker.off('message', onMessage)
+  }
+  const rejectAll = (err: Error): void => {
+    for (const p of pending.values()) { p.timer.clear(); p.reject(err) }
+    pending.clear()
+  }
+  /** The worker failed (a deadline, a read, an exit): every waiting read rejects, and it ends. */
+  const fail = (err: Error): void => {
+    const w = worker
+    if (pending.size > 0) listen(false)
+    worker = null
+    if (w) void w.terminate()
+    coolingUntil = now() + cooldownMs
+    rejectAll(err)
+  }
+  const start = (): Worker => {
+    const w = sqliteWorker(KEPT_READ_WORKER, { workerData: { file, tablesSql: TABLES_SQL, busyTimeout: 5_000 } })
+    started++
+    keptWorkersStarted++
+    // Never what keeps the process alive.
+    w.unref()
+    onMessage = (m) => {
+      if (w !== worker || m.id === undefined) return
+      const p = pending.get(m.id)
+      if (!p) return
+      pending.delete(m.id)
+      p.timer.clear()
+      if (pending.size === 0) listen(false)
+      if (m.ok) { p.resolve(m.results ?? []); return }
+      const err = new Error(m.message ?? 'the database read failed')
+      p.reject(err)
+      fail(err)
+    }
+    w.on('error', (err) => { if (w === worker) fail(err instanceof Error ? err : new Error(String(err))) })
+    w.on('exit', (code) => { if (w === worker) fail(new Error(`the database read worker exited with code ${code}`)) })
+    return w
+  }
+
+  return {
+    read(queries, { deadlineMs = READ_OFF_THREAD_DEADLINE_MS } = {}) {
+      if (closed) return Promise.reject(new Error('the database reader is closed'))
+      if (inPlace) return Promise.resolve().then(() => readInPlace(db, queries, []))
+      if (!worker && now() < coolingUntil) return Promise.reject(new Error('the database read worker failed a moment ago'))
+      const w = worker ?? (worker = start())
+      const id = ++nextId
+      return new Promise<ReadRows[]>((resolve, reject) => {
+        // Awake time: a read armed before the Mac slept is not timed out the moment it wakes.
+        const timer = setAwakeTimeout(() => fail(new Error(`the database read did not finish in ${deadlineMs} ms`)), deadlineMs)
+        if (pending.size === 0) listen(true)
+        pending.set(id, { resolve, reject, timer })
+        w.postMessage({ id, queries })
+      })
+    },
+    close() {
+      if (closed) return
+      closed = true
+      const w = worker
+      const busy = pending.size > 0
+      if (busy) listen(false)
+      worker = null
+      rejectAll(new Error('the database reader is closed'))
+      if (!w) return
+      // A worker mid-read (or with reads queued) is ended at once: nobody waits for what it reads.
+      if (busy) { void w.terminate(); return }
+      const grace = setAwakeTimeout(() => void w.terminate(), KEPT_READER_CLOSE_GRACE_MS).unref()
+      w.on('message', (m: { closed?: boolean }) => {
+        if (!m.closed) return
+        grace.clear()
+        void w.terminate()
+      })
+      w.postMessage({ close: true })
+    },
+    get state() {
+      return { running: worker !== null, pending: pending.size, started, coolingUntil }
+    },
+  }
 }
