@@ -213,6 +213,26 @@ describe('releaseRows', () => {
     expect(mid.state.scrollTop).toBe(3012);
   });
 
+  it('says what its hold scrolled the box by: no move of the reader for whoever tells one by the box\'s place', () => {
+    const mid = history(Array(10).fill(600), 3000);
+    const f = frameClock();
+    const wrote: number[] = [];
+    releaseRows(mid.box, [mid.rows[0]!], () => false, undefined, f.clock, undefined, undefined, (by) => wrote.push(by));
+    const anchor = mid.rows[5]!;
+    const was = anchor.getBoundingClientRect;
+    anchor.getBoundingClientRect = () => ({ ...was(), top: was().top - 24 }) as DOMRect;
+    f.frame(); f.frame();
+    expect(mid.state.scrollTop).toBe(2976);
+    expect(wrote).toEqual([-24]);
+    // A row that came back where it was: nothing written, nothing said.
+    const same = history(Array(10).fill(600), 3000);
+    const g = frameClock();
+    releaseRows(same.box, [same.rows[0]!], () => false, undefined, g.clock, undefined, undefined, (by) => wrote.push(by));
+    g.frame(); g.frame();
+    expect(same.state.scrolls).toBe(0);
+    expect(wrote).toEqual([-24]);
+  });
+
   it('holds the reader on their row in the box when the box itself moves on the page while the rows are out', () => {
     // Home moved far up off the window (utils/home-away.ts) when the pass took the rows, shown again
     // before they came back: 2026-12-12 in WebKit, a place held in the window scrolled the box by the
@@ -504,5 +524,18 @@ describe('useReleaseOffscreenLayers', () => {
     const seen = new Set<number>(marked(rows));
     runFrames(40, rows, seen);
     expect(seen.has(0) && seen.has(19)).toBe(true);
+  });
+});
+
+describe('a release pass and the line anchor (useLineAnchor.ts)', () => {
+  const read = (file: string) => readFileSync(new URL(`../../web/src/components/sessions/${file}`, import.meta.url), 'utf8');
+
+  it('what a hold scrolled the box by reaches the line anchor, which takes it for no move of the reader', () => {
+    // 2026-12-13, WebKit, the user's chat copy: a hold's 24 px in the narrow column of the Files
+    // window read as the reader scrolling there, the line kept for the width the box left was let
+    // go, and the chat came back 653 px off. Each of the three links is needed.
+    expect(read('release-offscreen-layers.ts')).toContain('wrote(box.scrollTop - before);');
+    expect(read('SessionChatHistory.tsx')).toContain('useReleaseOffscreenLayers(containerRef, isStreaming, isAtBottom, lineAnchor.held);');
+    expect(read('useLineAnchor.ts')).toContain('door.current = (by) => { if (origin) origin.at += by; topAtRead += by; };');
   });
 });

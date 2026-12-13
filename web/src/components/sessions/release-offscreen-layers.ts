@@ -107,16 +107,21 @@ export function keepsRowAsIs(row: HTMLElement): boolean {
  * a row's top. Put back across the change, that row's top undid it: a row that rewrapped above the
  * line moved the line by the rewrap (2026-12-13, CI WebKit: 264 px, a window made narrower while a
  * batch was out).
+ *
+ * `wrote` hears what a hold scrolled the box by: no move of the reader, so the holds that tell a
+ * reader's scroll by the box's place do not take it for one (2026-12-13, WebKit, the user's chat
+ * copy: a hold's 24 px in the narrow column of the Files window read as the reader scrolling
+ * there, the line kept for the width the chat left was let go, and the chat came back 653 px off).
  */
-function holdPlace(box: HTMLElement, follows: boolean): () => void {
-  const place = holdPlaceInSize(box, follows);
+function holdPlace(box: HTMLElement, follows: boolean, wrote: (by: number) => void): () => void {
+  const place = holdPlaceInSize(box, follows, wrote);
   const w = box.clientWidth;
   const h = box.clientHeight;
   return () => { if (box.clientWidth === w && box.clientHeight === h) place(); };
 }
 
 /** holdPlace's place while the box keeps its size. */
-function holdPlaceInSize(box: HTMLElement, follows: boolean): () => void {
+function holdPlaceInSize(box: HTMLElement, follows: boolean, wrote: (by: number) => void): () => void {
   if (follows) {
     const fromBottom = box.scrollHeight - box.scrollTop - box.clientHeight;
     return () => {
@@ -140,7 +145,10 @@ function holdPlaceInSize(box: HTMLElement, follows: boolean): () => void {
   return () => {
     if (selectionInside(box) || !box.contains(anchor)) return;
     const moved = anchor.getBoundingClientRect().top - box.getBoundingClientRect().top - was;
-    if (Math.abs(moved) > 0.5) box.scrollTop += moved;
+    if (Math.abs(moved) <= 0.5) return;
+    const before = box.scrollTop;
+    box.scrollTop += moved;
+    wrote(box.scrollTop - before);
   };
 }
 
@@ -182,6 +190,7 @@ export function releaseRows(
   taken: (rows: readonly HTMLElement[]) => void = () => {},
   frames: FrameClock = browserFrames, batch: number = MAX_ROWS_PER_PASS,
   ended: PassEnd = () => {},
+  wrote: (by: number) => void = () => {},
 ): ReleasePass {
   let held: HTMLElement[] = [];
   let next = 0;
@@ -227,7 +236,7 @@ export function releaseRows(
     const offView = new Set(rowsOffView(edges, view));
     const out = chunk.filter((row, i) => offView.has(i) && row.isConnected && !keepsRowAsIs(row));
     if (out.length === 0) { frame = frames.request(step); return; }
-    restore = holdPlace(box, follows());
+    restore = holdPlace(box, follows(), wrote);
     for (const row of out) {
       noteLayerReleaseWrite(row);
       row.style.setProperty(RELEASE_HEIGHT_VAR, `${edges[chunk.indexOf(row)]!.height}px`);
@@ -259,7 +268,11 @@ export function useReleaseOffscreenLayers(
   containerRef: RefObject<HTMLElement | null>,
   isStreaming: boolean,
   isAtBottom: RefObject<boolean>,
+  /** A pass's hold scrolled the box by this much to keep the reader's row where it was (holdPlace). */
+  onHeld?: (by: number) => void,
 ): void {
+  const heldBy = useRef(onHeld);
+  heldBy.current = onHeld;
   const wasStreaming = useRef(isStreaming);
   const streaming = useRef(isStreaming);
   streaming.current = isStreaming;
@@ -327,7 +340,7 @@ export function useReleaseOffscreenLayers(
       if (drawnOwed.current) askDrawn.current();
     };
     pass.current = releaseRows(box, chosen, () => isAtBottom.current === true,
-      (out) => { for (const row of out) set.add(row); }, undefined, undefined, ended);
+      (out) => { for (const row of out) set.add(row); }, undefined, undefined, ended, (by) => heldBy.current?.(by));
   };
 
   useEffect(() => {

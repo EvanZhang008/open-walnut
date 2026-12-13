@@ -100,8 +100,9 @@ export interface UseLineAnchorArgs {
 
 export interface LineAnchorDoor {
   /** Another hold scrolled the box by `by` px to keep the reader's line where it was (the reader
-   *  anchor, for what grew above it): no move of the reader, and the line kept for the width the
-   *  box left stays kept. */
+   *  anchor, for what grew above it; WebKit's layer release, for rows that came back another
+   *  height): no move of the reader, so the line kept for the width the box left stays kept, and
+   *  the next change of size does not read it as another writer's place. */
   held(by: number): void;
 }
 
@@ -296,7 +297,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     // A picture loading moves the rows under it with no mutation (load does not bubble: capture).
     el.addEventListener('load', readSoon, true);
     for (const t of INPUTS) el.addEventListener(t, onInput, { passive: true });
-    door.current = (by) => { if (origin) origin.at += by; };
+    door.current = (by) => { if (origin) origin.at += by; topAtRead += by; };
     readSoon();
     // Shown again: the anchor is read again (a read while away was skipped).
     const unwatch = shown?.watch((now) => { if (now) readSoon(); });

@@ -1639,9 +1639,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // never at the bottom, so new rows below leave what the reader reads in place.
   const ownAtBottom = useRef(true);
   const isAtBottom = readerPane ? NEVER_AT_BOTTOM : ownAtBottom;
-  // WebKit keeps old layer surfaces for rows off the view: drop them after each reply settles, after
-  // rows are drawn, and after the column's width changes (release-offscreen-layers.ts).
-  useReleaseOffscreenLayers(containerRef, isStreaming, isAtBottom);
   // Selection guard: every auto-scroll write shifts content under the cursor,
   // which mid-drag makes the browser extend the selection to the bottom (the
   // "select lines 2-10 but get 2-to-bottom" bug). All scroll paths consult
@@ -1993,6 +1990,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // The top line stays the top line when the box changes size (fullscreen, the
   // window, the panel's width, the split's divider and its turn): line-anchor.ts.
   const lineAnchor = useLineAnchor({ containerRef, isAtBottom, shown: shownSignal, selectionActive, onResized: readingPlace.resized });
+  // WebKit keeps old layer surfaces for rows off the view: drop them after each reply settles, after
+  // rows are drawn, and after the column's width changes (release-offscreen-layers.ts). What its
+  // hold scrolls the box by is no move of the reader: the line anchor hears it.
+  useReleaseOffscreenLayers(containerRef, isStreaming, isAtBottom, lineAnchor.held);
   const placeHeldFn = useCallback(() => readingPlace.held.current, [readingPlace.held]);
   /** The page's landing is not the load's to make: a question page, or a kept place. */
   const landingOwnedRef = useRef(() => onQuestionPageRef.current || readingPlace.held.current);
