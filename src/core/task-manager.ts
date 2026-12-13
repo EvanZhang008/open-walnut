@@ -4,6 +4,7 @@ import path from 'node:path';
 import { hasUnstoredRows, unstoredGeneration, unstoredTasks } from './unstored-rows.js';
 import { cloneOf, freezeCachedTask, pluginTaskCopy, noteFrozenWriteError, sameShallow, STORE_FREEZE_ENABLED, type FrozenTask, type RowFingerprint } from './task-cache-rows.js';
 import { boundRow, frozenReseedTasks, INSERT_COLS, judgeUnchanged, noIdChange, patchShadow, preservesShadowOrder, readDataVersion, rowFingerprint, sameFingerprint, sameIdsAs, shadowFromStoredRows, type PendingRowShadow, type RowShadow } from './task-row-shadow.js';
+import { decodeTaskRows, type DecodedTaskRows } from './task-store-load.js';
 import { INBOX_PROJECT, isInboxProject, projectOrInbox, sameProject } from './inbox-project.js';
 import { migrateInboxProject } from './inbox-migration.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -322,20 +323,28 @@ function shadowFromSnapshot(handle: Parameters<typeof readDataVersion>[0]): RowS
 }
 
 /**
- * The shadow of a full load: the rows as read, each the stored-fingerprint of the task decoded
- * from it (`tasks[i]` from `rows[i]`), which is frozen here. Without it the first whole-store write
- * after a start or another connection's commit fingerprinted every row (shadowFromSnapshot: 150 ms
- * of CPU for the user's 8.9k tasks, inside the write's transaction). WALNUT_STORE_FREEZE=0: nothing
- * here, as before (the first write builds its shadow from the snapshot).
+ * A full load's tasks and shadow become the cached snapshot (loadStore's read). The shadow is the rows as read, each the
+ * stored-fingerprint of the task decoded from it (task-store-load.ts, which froze them). Without it
+ * the first whole-store write after a start or another connection's commit fingerprinted every row
+ * (shadowFromSnapshot: 150 ms of CPU for the user's 8.9k tasks, inside the write's transaction).
+ * WALNUT_STORE_FREEZE=0: no shadow, as before (the first write builds its shadow from the snapshot).
  */
-function seedShadowFromLoad(rows: readonly Record<string, any>[], tasks: readonly Task[], version: string | null): void {
-  if (!STORE_FREEZE_ENABLED) return;
-  const shadow = shadowFromStoredRows(rows);
-  // The cached object, decoded from this row a moment ago, is frozen and known to encode to it.
-  for (let r = 0; r < rows.length; r++) freezeCachedTask(tasks[r], shadow.fingerprints.get(String(rows[r].id)));
-  if (version === null) return;
-  rowShadow = shadow;
-  rowShadowDataVersion = version;
+function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: DecodedTaskRows): TaskStore {
+  storeStats.fullScans += 1;
+  // A fresh read is a new snapshot, cached or not (WALNUT_STORE_CACHE=0 reads every time).
+  taskStoreGen += 1;
+  cacheUnstoredIds = new Set();
+  const store: TaskStore = withUnstored({ tasks: decoded.tasks, ...readRegistryTables(db) });
+  if (STORE_CACHE_ENABLED) {
+    taskStoreCache = store;
+    taskStoreCacheDataVersion = readDataVersion(db);
+    taskStoreIndex = null; taskStoreGen += 1;
+    if (decoded.shadow && taskStoreCacheDataVersion !== null) {
+      rowShadow = decoded.shadow;
+      rowShadowDataVersion = taskStoreCacheDataVersion;
+    }
+  }
+  return store;
 }
 
 /** Adopt the shadow built by a transaction that committed successfully. */
@@ -945,21 +954,8 @@ async function loadStore(): Promise<TaskStore> {
     invalidateTaskStoreCache();
   }
   const db = getDb()!;
-  storeStats.fullScans += 1;
-  // A fresh read is a new snapshot, cached or not (WALNUT_STORE_CACHE=0 reads every time).
-  taskStoreGen += 1;
   const taskRows = db.prepare('SELECT * FROM tasks').all() as Record<string, any>[];
-  const tasks = taskRows.map(rowToTask);
-
-  cacheUnstoredIds = new Set();
-  const store: TaskStore = withUnstored({ tasks, ...readRegistryTables(db) });
-  if (STORE_CACHE_ENABLED) {
-    taskStoreCache = store;
-    taskStoreCacheDataVersion = readDataVersion(db);
-    taskStoreIndex = null; taskStoreGen += 1;
-    seedShadowFromLoad(taskRows, tasks, taskStoreCacheDataVersion);
-  }
-  return store;
+  return applyLoadedStore(db, decodeTaskRows(taskRows, STORE_CACHE_ENABLED));
 }
 
 /**
