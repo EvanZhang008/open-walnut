@@ -1896,8 +1896,8 @@ async function experimentSwitched(): Promise<boolean> {
   layers.setFollowUpJoins(experimentalEnabled(flags, 'threads_followup_joins'));
   // A card with an open sub-card under it stays open (org/thread-layers-switch.ts): the settle rules and the branch write.
   layers.setBranchKeepsParent(experimentalEnabled(flags, 'threads_branch_keeps_parent'));
-  // Rule 3 of the settled close reads only his words on or about the card (org/thread-settle.ts reactedOnCard).
-  (await import('./org/thread-settle.js')).setSettleSeenOwn(experimentalEnabled(flags, 'threads_settle_seen_own'));
+  // Rule 3 of the settled close reads only his words on or about the card (org/thread-settle.ts reactedOnCard, org/settle-seen-switch.ts).
+  (await import('./org/settle-seen-switch.js')).setSettleSeenOwn(experimentalEnabled(flags, 'threads_settle_seen_own'));
   if (briefOffMoved || (threadsMoved && briefOff)) dropSlow('choices');
   return moved || threadsMoved || popMoved || lettersMoved || oneCardMoved || briefOffMoved || oneIdMoved || askThreadsMoved;
 }

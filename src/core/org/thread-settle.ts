@@ -46,6 +46,8 @@ import { wordsOverOrigin } from './thread-words-over.js';
 import { closedByHim, reopened, settledByWalnut } from './thread-closed-by.js';
 import { branchKeepsParentNow } from './thread-layers-switch.js';
 import { hasOpenSubCard, openSubCards } from './thread-layers-view.js';
+// threads_settle_seen_own: rule 3 reads only his words on or about the card.
+import { settleSeenOwnNow } from './settle-seen-switch.js';
 
 const flag = experimentCache('threads_close_settled');
 /** The switch as last read (sync, for the model's close check); `settleOn` reads the config now. */
@@ -54,17 +56,7 @@ export const settleOn = flag.on;
 export const setSettle = flag.set;
 // The finished kind of thread follows the same switch on the server (thread-done-kind.ts); its look is the web's.
 setDoneKindRead(() => ({ counts: flag.now(), group: false }));
-
-/**
- * threads_settle_seen_own (2026-12-13, the lead's decision on his words, rq-9ed814be4ec5): rule 3 counts
- * as seen only his words on or about this card, never words he wrote in the same chat about something
- * else. Read sync by the pure rule, set on every config change (user-status-sync.ts) and read fresh by
- * each settle pass (thread-settle-run.ts).
- */
-const seenOwnFlag = experimentCache('threads_settle_seen_own');
-export const settleSeenOwnNow = seenOwnFlag.now;
-export const settleSeenOwnOn = seenOwnFlag.on;
-export const setSettleSeenOwn = seenOwnFlag.set;
+export { settleSeenOwnNow, settleSeenOwnOn, setSettleSeenOwn } from './settle-seen-switch.js';
 
 /** A summary written this soon after a seen chat answer was written in that same turn (its card line, or the status answer right after). */
 export const SUMMARY_TURN_MS = 2 * 60_000;

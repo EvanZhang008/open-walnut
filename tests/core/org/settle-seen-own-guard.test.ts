@@ -88,7 +88,8 @@ describe('every close Walnut makes by itself goes through its check', () => {
     expect(verdict).toMatch(/const waits = waitsOnHim\(t, file, opts\)/)
     // reactedOnCard reuses the card's own reading of his reaction (thread-view.ts exchangesOf `known`), never a copy.
     expect(functions(rule).find((f) => f.name === 'reactedOnCard')!.body).toMatch(/return x\.known;/)
-    expect(rule).toMatch(/const seenOwnFlag = experimentCache\('threads_settle_seen_own'\);/)
+    expect(rule).toMatch(/import \{ settleSeenOwnNow \} from '\.\/settle-seen-switch\.js';/)
+    expect(read('src/core/org/settle-seen-switch.ts')).toMatch(/const seenOwnFlag = experimentCache\('threads_settle_seen_own'\);/)
     // Every settle pass reads the switch fresh; every config change sets it.
     expect(read('src/core/org/thread-settle-run.ts')).toMatch(/await settleSeenOwnOn\(\);/)
     expect(read('src/core/user-status-sync.ts')).toMatch(/setSettleSeenOwn\(experimentalEnabled\(flags, 'threads_settle_seen_own'\)\)/)
