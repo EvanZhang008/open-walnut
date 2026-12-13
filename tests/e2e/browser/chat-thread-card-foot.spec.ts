@@ -1,17 +1,22 @@
 /**
- * Every thread card of a finished reply in the chat says where it stands (experiment threads_chat_cards;
- * web/src/components/sessions/chat-thread-card.tsx, chat-thread-card-model.ts partStandingOf). One reply
- * holds four parts, its row with no entry for any thread (no `thread`, no `wrote`: no turn time):
+ * Every thread card of a finished reply in the chat says where it stands, and every standing draws a
+ * foot (experiment threads_chat_cards; web/src/components/sessions/chat-thread-card.tsx,
+ * chat-thread-card-model.ts partStandingOf and PART_FOOTS). One reply holds six parts, its row with no
+ * entry for any thread (no `thread`, no `wrote`: no turn time); a later reply holds one more:
  *
- *  - Herb spiral: the part became the thread's summary (the node's own update, no answer time): found
- *    by its words, its Acknowledge in the chat; a press greys it; after a reload it is still greyed
- *    "Acknowledged" and the store the Threads list draws reads its box as read.
- *  - Seed tray: an answer he read already: greyed "Read", no key.
- *  - Rain barrel: a newer update replaced the part 20 seconds later (the older words kept beside it as
- *    the earlier note, behind Earlier, never read by him): no foot at all, no grey, no key.
- *  - Mulch: no box holds the words and nothing newer: no foot at all.
- *  (The quiet foot lines for those two wait for a design, 2026-12-12: such a card draws no foot, as on main.)
- *  At a 337 px column nothing in a foot overlaps or leaves its card.
+ *  - Herb spiral (ack): the part became the thread's summary: its Acknowledge in the chat; a press
+ *    greys it without moving the card; after a reload it is still greyed "Acknowledged" and the store
+ *    the Threads list draws reads its box as read.
+ *  - Seed tray (read): an answer he read already: greyed "Read", no key.
+ *  - Rain barrel (replaced): a newer update replaced the part 20 seconds later (the older words kept
+ *    as the earlier note behind Earlier): "Updated · Latest reply", which goes to the later reply's
+ *    card of the same thread.
+ *  - Pond (updated): no box holds the words, a newer summary does, and no later card of it is in this
+ *    chat: "Updated · Latest reply" opens the thread in the Threads list.
+ *  - Compost (kept): its box is on a card the node closed, nothing to press, no read of his: the
+ *    head's state word alone.
+ *  - Mulch (missing): no box holds the words and nothing newer: "Not on the card · Open thread".
+ *  Each foot is the same after a reload. At a 337 px column nothing in a foot overlaps or leaves its card.
  *
  * The chat's rows are mocked (mock-session-harness.ts) over a real lead task whose threads file is
  * written before its first read, so the threads and the Acknowledge are the server's. Cards are a
@@ -28,7 +33,8 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { replyKeyOf } from '../../../src/core/org/thread-reply-view'
-import { READ_WORD } from '../../../web/src/components/sessions/chat-thread-card-model'
+import { LATEST_WORDS, MISSING_WORDS, OPEN_WORDS, READ_WORD, UPDATED_WORDS } from '../../../web/src/components/sessions/chat-thread-card-model'
+import { onShownPage } from './shown-page-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -37,7 +43,7 @@ const SHOTS = process.env.CHAT_CARD_FOOT_SHOTS ?? 'test-results/chat-card-foot-s
 const made: string[] = []
 const lead = { task: '' }
 let releaseServer: RestoreServerFlags | null = null
-const T = { herb: 'th-00000000cf01', seed: 'th-00000000cf02', rain: 'th-00000000cf03', mulch: 'th-00000000cf04' }
+const T = { herb: 'th-00000000cf01', seed: 'th-00000000cf02', rain: 'th-00000000cf03', mulch: 'th-00000000cf04', pond: 'th-00000000cf05', compost: 'th-00000000cf06' }
 const FLAGS = ['threads_chat_cards', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays']
 
 const now = Date.now()
@@ -52,12 +58,20 @@ const SEED = 'CF_SEED The seed tray sprouted: twelve of sixteen cells show leave
 const RAIN = 'CF_RAIN The rain barrel is half full after the night.'
 const RAIN_NEWER = 'CF_RAIN2 The rain barrel overflowed; I fitted a diverter.'
 const MULCH = 'CF_MULCH The mulch is spread on the north beds.'
+const POND = 'CF_POND The pond pump hums again after a clean.'
+const POND_NEWER = 'CF_POND2 The pond pump stopped; a leaf blocked the intake.'
+const COMPOST = 'CF_COMPOST The compost heap is turned and covered for the winter.'
 const END = (id: string, latest: string) => `<walnut-card thread="${id}" state="answered" latest="${latest}"/>`
-const PARTS: Array<[string, string]> = [[T.herb, HERB], [T.seed, SEED], [T.rain, RAIN], [T.mulch, MULCH]]
-const WRITTEN = PARTS.map(([id, words]) => [cardOpenLine(id), words, END(id, 'Garden news')].join('\n')).join('\n\n')
+const PARTS: Array<[string, string]> = [[T.herb, HERB], [T.seed, SEED], [T.rain, RAIN], [T.pond, POND], [T.compost, COMPOST], [T.mulch, MULCH]]
+const LATER_PARTS: Array<[string, string]> = [[T.rain, RAIN_NEWER]]
+const written = (parts: Array<[string, string]>) => parts.map(([id, words]) => [cardOpenLine(id), words, END(id, 'Garden news')].join('\n')).join('\n\n')
+const replyRow = (parts: Array<[string, string]>, timestamp: string, msgId: string) => ({ role: 'assistant', text: parts.map(([, w]) => w).join('\n\n'), hidden: parts.map(([id]) => `${cardOpenLine(id)}\n${END(id, 'Garden news')}`).join('\n'), timestamp, msgId })
+const WRITTEN: Record<string, string> = { 'cf-1': written(PARTS), 'cf-2': written(LATER_PARTS) }
 const ROWS = [
   { role: 'user', text: ASK, timestamp: at(21), msgId: 'cf-u1' },
-  { role: 'assistant', text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${END(id, 'Garden news')}`).join('\n'), timestamp: REPLY_AT, msgId: 'cf-1' },
+  replyRow(PARTS, REPLY_AT, 'cf-1'),
+  { role: 'user', text: `CF_ASK2 and the rain barrel? ${STAMP}`, timestamp: new Date(Date.parse(NEWER_AT) - 2_000).toISOString(), msgId: 'cf-u2' },
+  replyRow(LATER_PARTS, NEWER_AT, 'cf-2'),
 ]
 
 test.describe.configure({ mode: 'serial' })
@@ -79,6 +93,9 @@ test.beforeAll(async ({ request }) => {
     { ...base(T.seed, 'Seed tray'), messages: [{ id: 'tm-00000000cf21', at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, readAt: at(10), answer: { at: REPLY_AT, text: SEED, part: true, sid: MOCK_SESSION_ID } }] },
     { ...base(T.rain, 'Rain barrel'), messages: old('tm-00000000cf31'), reply: RAIN_NEWER, replyAt: NEWER_AT, replyEarlier: RAIN, replyKey: replyKeyOf(RAIN_NEWER) },
     { ...base(T.mulch, 'Mulch'), updatedAt: at(40), messages: old('tm-00000000cf41'), reply: 'CF_MULCH0 The mulch was ordered.', replyAt: at(40) },
+    { ...base(T.pond, 'Pond'), updatedAt: at(5), messages: old('tm-00000000cf51'), reply: POND_NEWER, replyAt: at(5) },
+    // Closed by the node, not by him: its box is on the card with nothing to press and no read of his.
+    { ...base(T.compost, 'Compost'), messages: old('tm-00000000cf61'), reply: COMPOST, replyAt: FILED_AT, closed: { how: 'acked', at: at(10), by: 'agent' } },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
@@ -96,7 +113,7 @@ async function openChat(page: Page) {
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     const url = new URL(route.request().url())
     if (url.searchParams.get('raw') !== '1') return route.fallback()
-    const messages = ROWS.map((r) => ({ ...r, ...(r.msgId === 'cf-1' ? { rawText: WRITTEN } : {}) }))
+    const messages = ROWS.map((r) => ({ ...r, ...(WRITTEN[r.msgId] ? { rawText: WRITTEN[r.msgId] } : {}) }))
     await route.fulfill({ json: { messages, cursor: ROWS.length, delta: false } })
   })
   const hist = await open(page)
@@ -110,6 +127,28 @@ async function openChat(page: Page) {
 
 const cardOf = (hist: Locator, id: string) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)
 const reply = (hist: Locator) => hist.locator('.session-msg', { hasText: 'CF_MULCH' })
+const lineOf = (card: Locator) => card.getByTestId('chat-thread-card-foot-line')
+/** The Threads list shows thread `id` focused (the title's own action). */
+const focusedThread = (page: Page, id: string) => page.locator(onShownPage(`[data-testid="org-thread"][data-thread-id="${id}"][data-focused="true"]`)).first()
+
+/** The quiet foot of each card with nothing to press: drawn, with its words and its link. */
+async function quietFootsShown(hist: Locator): Promise<void> {
+  const rain = cardOf(hist, T.rain).first(), pond = cardOf(hist, T.pond), compost = cardOf(hist, T.compost), mulch = cardOf(hist, T.mulch)
+  await expect(rain).toHaveAttribute('data-foot', 'replaced', { timeout: 30_000 })
+  await expect(rain).not.toHaveAttribute('data-ack-stay-box', '')
+  await expect(lineOf(rain)).toHaveText(`${UPDATED_WORDS} · ${LATEST_WORDS}`)
+  await expect(pond).toHaveAttribute('data-foot', 'updated')
+  await expect(lineOf(pond)).toHaveText(`${UPDATED_WORDS} · ${LATEST_WORDS}`)
+  await expect(compost).toHaveAttribute('data-foot', 'kept')
+  // The head's state word, as the head says it, and no key.
+  const word = (await compost.getByTestId('chat-thread-card-head').getByTestId('org-thread-state').innerText()).trim()
+  expect(word.length).toBeGreaterThan(0)
+  await expect(compost.getByTestId('chat-thread-card-line')).toHaveText(word)
+  await expect(compost.getByTestId('chat-thread-card-line-link')).toHaveCount(0)
+  await expect(mulch).toHaveAttribute('data-foot', 'missing')
+  await expect(lineOf(mulch)).toHaveText(`${MISSING_WORDS} · ${OPEN_WORDS}`)
+  for (const c of [rain, pond, compost, mulch]) await expect(c.getByTestId('chat-thread-card-ack')).toHaveCount(0)
+}
 
 async function shot(page: Page, target: Locator, name: string): Promise<void> {
   fs.mkdirSync(SHOTS, { recursive: true })
@@ -143,32 +182,36 @@ async function footsFit(hist: Locator): Promise<string[]> {
   }))
 }
 
-test('four cards say where each stands; a press on the summary\'s card holds through a reload and reads its box in the Threads list', async ({ page, request }) => {
+test.beforeEach(async ({ page }) => {
   await pinPageFlags(page, FLAGS, ['top_thread'])
+})
+
+test('every card says where it stands; a press on the summary\'s card holds through a reload and reads its box in the Threads list', async ({ page, request }) => {
   const { hist, errors } = await openChat(page)
-  const herb = cardOf(hist, T.herb), seed = cardOf(hist, T.seed), rain = cardOf(hist, T.rain), mulch = cardOf(hist, T.mulch)
+  const herb = cardOf(hist, T.herb), seed = cardOf(hist, T.seed)
   await expect(herb.getByTestId('chat-thread-card-ack')).toBeVisible({ timeout: 30_000 })
   await expect(herb).toHaveAttribute('data-foot', 'ack')
   // Read already: greyed with the stay's label, nothing to press.
   await expect(seed).toHaveAttribute('data-ack-stay-box', '')
   await expect(seed.getByTestId('thread-ack-stay-label')).toContainText(READ_WORD)
-  // Replaced by newer words he never read: never greyed, never "Read".
-  await expect(rain).toHaveAttribute('data-foot', 'replaced')
-  await expect(rain).not.toHaveAttribute('data-ack-stay-box', '')
-  await expect(rain.locator('.chat-thread-card-foot')).toHaveCount(0)
-  // No box holds the words, nothing newer: no foot either.
-  await expect(mulch).toHaveAttribute('data-foot', 'missing')
-  await expect(mulch.locator('.chat-thread-card-foot')).toHaveCount(0)
+  // Nothing to press and nothing read: each its quiet line, never greyed, never an Acknowledge.
+  await quietFootsShown(hist)
+  // The later reply's card of the rain barrel is its own, with its Acknowledge.
+  await expect(cardOf(hist, T.rain).nth(1)).toHaveAttribute('data-foot', 'ack')
   const row = reply(hist)
-  await shot(page, row, 'four-cards-light')
+  await shot(page, row, 'every-foot-light')
   await page.emulateMedia({ colorScheme: 'dark' })
-  await shot(page, row, 'four-cards-dark')
+  await shot(page, row, 'every-foot-dark')
   await page.emulateMedia({ colorScheme: 'light' })
 
-  // His press greys it; after a reload it is still greyed with its label, from the store's own record.
+  // His press greys it in place: the card's top does not move; after a reload it is still greyed with its label.
+  // Measured once the key is in view (the click would scroll it there first).
+  await herb.getByTestId('chat-thread-card-ack').scrollIntoViewIfNeeded()
+  const top = (await herb.boundingBox())!.y
   await herb.getByTestId('chat-thread-card-ack').click()
   await expect(herb).toHaveAttribute('data-ack-stay-box', '')
   await expect(herb).toHaveAttribute('data-foot', 'read', { timeout: 15_000 })
+  expect(Math.abs((await herb.boundingBox())!.y - top)).toBeLessThanOrEqual(1)
   await page.reload()
   await expect(hist).toContainText('CF_HERB', { timeout: 60_000 })
   await expect(herb).toHaveAttribute('data-foot', 'read', { timeout: 30_000 })
@@ -177,11 +220,34 @@ test('four cards say where each stands; a press on the summary\'s card holds thr
   // The Threads list's box is read, by the store the list draws: his press may close the card, so it
   // leaves the open list; the store's own read of the box (entriesRead.description, or closed) is the proof.
   await expect.poll(() => summaryRead(request), { timeout: 15_000 }).toBe(true)
+  // The quiet foots are the same after the reload.
+  await quietFootsShown(hist)
+  expect(errors).toEqual([])
+})
+
+test('each quiet line\'s link works: Latest reply goes to the later card of the thread in this chat; Not on the card opens the thread', async ({ page }) => {
+  const { hist, errors } = await openChat(page)
+  await quietFootsShown(hist)
+  // Rain barrel: a later card of the thread is in this chat: scrolled to, its title focused.
+  const later = cardOf(hist, T.rain).nth(1)
+  await cardOf(hist, T.rain).first().getByTestId('chat-thread-card-line-link').click()
+  await expect(later.getByTestId('chat-thread-card-title')).toBeFocused()
+  await expect(later).toBeInViewport()
+  // Mulch: Open thread is the title's own action (the Threads it opens take the chat's place, so last).
+  await cardOf(hist, T.mulch).getByTestId('chat-thread-card-line-link').click()
+  await expect(focusedThread(page, T.mulch)).toBeVisible({ timeout: 15_000 })
+  expect(errors).toEqual([])
+})
+
+test('Latest reply with no later card of the thread in this chat opens the thread', async ({ page }) => {
+  const { hist, errors } = await openChat(page)
+  await expect(cardOf(hist, T.pond)).toHaveAttribute('data-foot', 'updated', { timeout: 30_000 })
+  await cardOf(hist, T.pond).getByTestId('chat-thread-card-line-link').click()
+  await expect(focusedThread(page, T.pond)).toBeVisible({ timeout: 15_000 })
   expect(errors).toEqual([])
 })
 
 test('at a 337 px column every foot fits its card and nothing overlaps', async ({ page }) => {
-  await pinPageFlags(page, FLAGS, ['top_thread'])
   const { hist, panel, errors } = await openChat(page)
   // The cards have their standing (the first test's press greyed the herb card, so wait on the mulch card's).
   await expect(cardOf(hist, T.mulch)).toHaveAttribute('data-foot', 'missing', { timeout: 30_000 })
@@ -191,6 +257,6 @@ test('at a 337 px column every foot fits its card and nothing overlaps', async (
   await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(337)
   expect(await footsFit(hist)).toEqual([])
   await reply(hist).scrollIntoViewIfNeeded()
-  await shot(page, reply(hist), 'four-cards-narrow')
+  await shot(page, reply(hist), 'every-foot-narrow')
   expect(errors).toEqual([])
 })

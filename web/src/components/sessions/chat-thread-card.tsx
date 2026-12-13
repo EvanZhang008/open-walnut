@@ -16,8 +16,8 @@
  * Every card of a finished row says where it stands (2026-12-11: two of four cards had no foot): its
  * Acknowledge; greyed once read, by his press here, in the Threads list or another way, after a reload
  * too ("Acknowledged" where his Acknowledge read it, else "Read"). A card with nothing to press and
- * nothing read (its box replaced, kept, updated since or gone: PartFoot) draws no foot, its look
- * waiting for a design (2026-12-12).
+ * nothing read (its box replaced, kept, updated since or gone: PartFoot) draws one quiet line instead
+ * (chat-thread-card-model.ts PART_FOOTS, 2026-12-12): its words, and where newer words or the thread are.
  *
  * Nothing in it moves the words: the head reads the thread's store, never the reply's end line, so a
  * reply still written shows the frame from its opening line on and the end line arriving changes
@@ -45,7 +45,8 @@ import { filedPress } from '@/components/org/useAckStay';
 import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone } from '@/components/org/thread-write-failure';
-import { READ_WORD, chatPresses, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
+import { PART_FOOTS, READ_WORD, chatPresses, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
+import { CHAT_CARD_ROWS, FootLine } from './chat-thread-card-foot';
 import '@/styles/thread-reply-entries.css';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
@@ -56,7 +57,7 @@ import '@/styles/chat-thread-card.css';
 export interface ChatWordsProps { cwd?: string | undefined; host?: string | undefined; inlineImages?: boolean | undefined }
 
 /** The card's own frame: its greyed state is read by the stay's styles and its label's quiet scope. */
-export const CHAT_CARD_ROWS = '[data-testid="chat-thread-card"]';
+export { CHAT_CARD_ROWS };
 const UNKNOWN_TITLE = 'A thread';
 
 /** The word for a thread the chat cannot read here: moved to another task, or no longer kept. */
@@ -146,6 +147,9 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   }, [t, key, state, host?.chat]);
 
   const elsewhere = elsewhereWord(at);
+  // Nothing to press and nothing read: the standing's quiet line (PART_FOOTS), unless his press is on it.
+  const look = standing?.foot ? PART_FOOTS[standing.foot] : null;
+  const line = look?.kind === 'line' && !greyed && !failed ? look : null;
   return (
     <section className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={standing?.foot ?? ''}
       {...(greyed ? { 'data-ack-stay-box': '' } : {})}>
@@ -171,6 +175,7 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
           </span>
         </div>
       )}
+      {line && <FootLine look={line} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id} />}
     </section>
   );
 }

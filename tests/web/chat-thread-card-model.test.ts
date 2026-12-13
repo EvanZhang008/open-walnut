@@ -8,8 +8,9 @@
  * opening each go to their own row. And a reply cut per question (`[Qn]`, tagged-reply-split.ts)
  * draws no cards, so nothing is drawn twice (writtenIsShown). Invented garden data.
  */
-import { describe, expect, it } from 'vitest'
-import { PART_BOX_KINDS, partAnswerOf, partStandingOf, writtenIsShown } from '../../web/src/components/sessions/chat-thread-card-model'
+import { afterEach, describe, expect, it } from 'vitest'
+import { MISSING_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, partAnswerOf, partStandingOf, writtenIsShown, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
+import { setHoldingAckRead } from '../../src/core/org/thread-answer-facts'
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model'
 import { THREAD_REPLY_MAX, clipTo } from '../../src/core/org/thread-answer-max'
 import { replyKeyOf } from '../../src/core/org/thread-reply-view'
@@ -312,4 +313,53 @@ describe('every kind of box is placed for the words rule (class guard)', () => {
       expect(v === true || (typeof v === 'string' && v.length > 20), k).toBe(true)
     }
   })
+})
+
+describe('every standing draws a foot (class guard, 2026-12-12)', () => {
+  it('each PartFoot value, read from the source union, has a foot that draws something', () => {
+    const src = readFileSync(join(__dirname, '../../web/src/components/sessions/chat-thread-card-model.ts'), 'utf8')
+    const union = /export type PartFoot = ([^;]+);/.exec(src)?.[1] ?? ''
+    const values = [...union.matchAll(/'([a-z]+)'/g)].map((m) => m[1]!)
+    expect(values.length).toBeGreaterThan(0)
+    expect(Object.keys(PART_FOOTS).sort()).toEqual([...values].sort())
+    for (const v of values) {
+      const look = PART_FOOTS[v as PartFoot]
+      // A line draws its words, the state word (null), or a link: never nothing.
+      expect(look.kind === 'ack' || look.kind === 'read' || look.words !== '' || look.link !== null, v).toBe(true)
+    }
+  })
+
+  it('the quiet lines: replaced and updated say Updated with the latest reply, kept the state word, missing Not on the card with Open thread', () => {
+    expect(PART_FOOTS.replaced).toEqual({ kind: 'line', words: UPDATED_WORDS, link: 'latest' })
+    expect(PART_FOOTS.updated).toEqual({ kind: 'line', words: UPDATED_WORDS, link: 'latest' })
+    expect(PART_FOOTS.kept).toEqual({ kind: 'line', words: null, link: null })
+    expect(PART_FOOTS.missing).toEqual({ kind: 'line', words: MISSING_WORDS, link: 'open' })
+    expect(PART_FOOTS.ack.kind).toBe('ack')
+    expect(PART_FOOTS.read.kind).toBe('read')
+  })
+})
+
+describe('a part under a working or update line, the newest words of its thread, unread: his to acknowledge', () => {
+  const HOLD = 'Still weighing the two compost bins: the slatted one breathes better, the closed one keeps rats out. I will pick by Friday.'
+  afterEach(() => { setHoldingAckRead(() => undefined) })
+  // Holding words (a `working` line) answering his question; filed at the row's time.
+  const held = (): OrgThread => ({
+    ...thread([]), state: 'working',
+    messages: [{ id: 'tm-00000000ab51', at: at(30), text: 'Which compost bin do we buy?', via: 'chat', sid: SID, answer: { at: at(29), text: HOLD, part: true, interim: true, sid: SID } }],
+  } as unknown as OrgThread)
+  for (const on of [false, true]) {
+    it(`a working line's words (threads_holding_ack ${on ? 'on' : 'off'}): ack, the read of exactly that box`, () => {
+      if (on) setHoldingAckRead(() => at(600))
+      const got = partStandingOf(held(), EMPTY, NOW, saved(at(29)), closedPart(HOLD))
+      expect(got.foot).toBe('ack')
+      expect(got.answer).toEqual({ box: 'tm-00000000ab51', ack: { id: 'tm-00000000ab51', at: at(29) } })
+    })
+    it(`an update line's words, the card's summary (threads_holding_ack ${on ? 'on' : 'off'}): ack, the summary's own`, () => {
+      if (on) setHoldingAckRead(() => at(600))
+      const base = thread([{ id: 'tm-00000000ab52', at: at(60), text: 'How are the bins?', answer: { at: at(59), text: 'Ordered.' } }])
+      const t = { ...base, messages: base.messages.map((m) => ({ ...m, readAt: at(58) })), state: 'working', reply: HOLD, replyAt: at(29), by: 'agent' } as unknown as OrgThread
+      const got = partStandingOf(t, EMPTY, NOW, saved(at(29)), closedPart(HOLD))
+      expect(got).toEqual({ answer: { box: 'description', ack: { id: 'description', at: at(29) } }, foot: 'ack' })
+    })
+  }
 })

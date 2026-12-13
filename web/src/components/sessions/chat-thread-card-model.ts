@@ -128,12 +128,39 @@ export function partAnswerOf(t: OrgThread, shared: ReadonlySet<string>, now: num
  *            answer still asked about)
  *   updated  no box holds these words, and the card has words filed after this row
  *   missing  no box holds them, and nothing newer
- * The card draws a foot only for `ack` and `read` (and a failed press); the other four draw none, their
- * look waiting for a design (2026-12-12).
+ * Every one draws a foot (PART_FOOTS; 2026-12-12, the user, paraphrased: a finished card always
+ * has an action unless it is acknowledged, then one greyed look).
  *   null     no foot yet: the row streams, the part's end line has not come, or the row has no time
  */
 export type PartFoot = 'ack' | 'read' | 'replaced' | 'kept' | 'updated' | 'missing';
 export interface PartStanding { answer: PartAnswer | null; foot: PartFoot | null; how?: 'acknowledged' | 'read' }
+
+/** The words of the quiet foot lines (PART_FOOTS), written once. */
+export const UPDATED_WORDS = 'Updated';
+export const LATEST_WORDS = 'Latest reply';
+export const MISSING_WORDS = 'Not on the card';
+export const OPEN_WORDS = 'Open thread';
+
+/**
+ * What a card's foot draws for each standing: the primary Acknowledge (`ack`); the stay's greyed label
+ * with its Undo while it can be taken back (`read`); else one quiet line (`line`): its words (null:
+ * the thread's state word as the card's head says it) and its link, `latest` scrolling the chat to the
+ * newest card of the thread drawn in it (none drawn after this one: the thread opens where the title
+ * opens it), `open` the title's own action. `replaced` and `updated` get no Acknowledge of their own:
+ * the store records no read of words no box of the card holds any more (the carried earlier note has
+ * no read mark of its own, its summary's Acknowledge reads the newer summary too; a part a newer
+ * write replaced is in no box), and a press never reads words this card does not draw. Guard:
+ * tests/web/chat-thread-card-model.test.ts (a new standing fails until its foot is placed here).
+ */
+export type FootLook = { kind: 'ack' } | { kind: 'read' } | { kind: 'line'; words: string | null; link: 'latest' | 'open' | null };
+export const PART_FOOTS: Record<PartFoot, FootLook> = {
+  ack: { kind: 'ack' },
+  read: { kind: 'read' },
+  replaced: { kind: 'line', words: UPDATED_WORDS, link: 'latest' },
+  updated: { kind: 'line', words: UPDATED_WORDS, link: 'latest' },
+  kept: { kind: 'line', words: null, link: null },
+  missing: { kind: 'line', words: MISSING_WORDS, link: 'open' },
+};
 
 /** The stay's label on a box read another way than by his Acknowledge. */
 export const READ_WORD = 'Read';
@@ -160,7 +187,11 @@ export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: n
   const all = foundBoxesOf(t, shared, now);
   const hit = hitOf(all, row, part.words);
   if (hit) {
-    const answer: PartAnswer = { box: hit.b.key, ack: hit.open ? hit.b.ack : null };
+    // Holding words for him with no Acknowledge of their own (threads_holding_ack not in force) are read
+    // by the write the Threads list sends once they were on his screen (the box's `seen`): the same read
+    // of exactly these words is this card's Acknowledge, so a part this long is always his to acknowledge.
+    const seen = hit.b.seen ? { id: hit.b.seen.id, at: hit.b.seen.at } : null;
+    const answer: PartAnswer = { box: hit.b.key, ack: hit.open ? hit.b.ack ?? seen : null };
     if (answer.ack) return { answer, foot: 'ack' };
     // Behind Earlier only because newer words replaced it: no record he read it.
     if (!hit.open && hit.b.history) return { answer, foot: 'replaced' };
