@@ -91,6 +91,41 @@ export type CompactEdit = { lines: number[]; text: string };
 export type CompactRefusal = { lines: number[]; why: string };
 export type CompactResult = { kind: 'read'; edits: CompactEdit[]; refused: CompactRefusal[] } | { kind: 'failed'; why: string };
 
+/**
+ * The limits a line sets, each as its core: the negation and what it negates (in English up to three words after it,
+ * in Chinese "bu" and up to four characters after it, its other negations read as "bu"). A freedom is no limit ("no
+ * need to ask", "not only", "no longer", "without asking"; Chinese "no need", "not", "others", "especially").
+ * Said shorter, a limit keeps its core; dropped or turned into a permission, it does not. Pure.
+ */
+const ZH_NEG_RE = /(?:\u4e0d\u8981|\u4e0d\u80fd|\u4e0d\u5f97|\u4e0d\u518d|\u4e0d\u8bb8|\u522b\u518d|\u5207\u52ff|\u7981\u6b62|\u4e25\u7981|\u6ca1\u6709|\u6ca1|(?<!\u7279)\u522b(?![\u7684\u4eba])|\u52ff)/g;
+const ZH_NOT_RE = /(?<!\u8981)\u4e0d(?![\u540c\u65ad\u5c11\u4e45\u8fc7\u4ec5\u4f46\u7136\u7ba1\u8bba\u6b62\u662f\u7528\u5fc5\u8981])([\u4e00-\u4e0c\u4e0e-\u9fff]{1,4})/g;
+const EN_NEG = String.raw`(?:never|not|no|don't|do not|nor|cannot|can't|won't|shouldn't|mustn't|must not)`;
+const EN_NOT_RE = new RegExp(String.raw`\b${EN_NEG}\s+(?!(?:only|just|longer|matter|need|more than)\b)((?:[\w'-]+\s*){1,4})`, 'gi');
+/** Small words a limit's core leaves out. */
+const EN_SMALL = new Set('to be the a an it its him his her them they he she you your ever on in of for at by and or with any'.split(' '));
+export function limitCoresOf(line: string): string[] {
+  const zh = line.replace(ZH_NEG_RE, '\u4e0d');
+  const en = [...line.matchAll(EN_NOT_RE)].map((m) => m[1]!.toLowerCase().split(/\s+/).filter((w) => w.length >= 3 && !EN_SMALL.has(w)).slice(0, 3))
+    .filter((ws) => ws.length).map((ws) => `not ${ws.join(' ')}`);
+  return [...[...zh.matchAll(ZH_NOT_RE)].map((m) => m[0]), ...en];
+}
+/**
+ * Whether a rewrite keeps a limit's core: in English one of its words with a negation at most three words before it
+ * in one clause;
+ * in Chinese a negation of the same first character, or of two characters of it in a row (review of the 12-13 diff: a
+ * negation anywhere in the line, or one character shared, let "never do X" become "do X only when needed"). Pure.
+ */
+export function keepsLimit(core: string, text: string): boolean {
+  // English: in one clause of the rewrite, a negation with one of the core's words at most three words after it.
+  if (core.startsWith('not ')) {
+    const words = core.slice(4).split(' ');
+    return text.split(/[;,.:!?]/).some((cl) => words.some((w) => new RegExp(String.raw`\b${EN_NEG}\s+(?:\S+\s+){0,2}["'(]?${w.replace(/[^\w'-]/g, '')}`, 'i').test(cl)));
+  }
+  const want = core.slice(1);
+  const pairs = [...want].slice(0, -1).map((ch, k) => ch + want[k + 1]!);
+  return [...text.replace(ZH_NEG_RE, '\u4e0d').matchAll(ZH_NOT_RE)].some((m) => m[1]![0] === want[0] || pairs.some((p) => m[1]!.includes(p)));
+}
+
 /** One edit checked against the lines by rule: why it is refused, or '' when it holds. Pure. */
 function editRefusal(nums: readonly number[], text: string, lines: readonly GuidanceLine[], targets: ReadonlySet<number>): string {
   if (!nums.length || nums.length > COMPACT_EDIT_LINES_MAX || new Set(nums).size !== nums.length || nums.some((n) => !lines[n - 1])) return `not 1 to ${COMPACT_EDIT_LINES_MAX} different lines of the list`;
@@ -111,6 +146,12 @@ function editRefusal(nums: readonly number[], text: string, lines: readonly Guid
     let n = 0;
     for (const t of own) if (words.has(t)) n++;
     if (n < Math.min(SHARED_TOKENS_MIN, own.size)) return `the rewrite says nothing of line ${nums[i]}`;
+  }
+  // A clause that sets a limit (never, not, don't, no need) is never dropped by rule: a reader following the new line
+  // would do what the old one forbade (2026-12-13 audit: "do not play it to him" left a line and the check let it go).
+  for (const [i, l] of old.entries()) {
+    const lost = limitCoresOf(l).find((c) => !keepsLimit(c, text));
+    if (lost) return `the rewrite drops a limit of line ${nums[i]}: "${lost}"`;
   }
   if (screenSkillWrite(text, 'reflection guidance compact')) return 'the rewrite was refused by the injection screen';
   return '';

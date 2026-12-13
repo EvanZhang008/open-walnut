@@ -17,7 +17,8 @@ import { judge, callModelDefault, normalizeForQuote, PRODUCT_DEFECT_KINDS, type 
 import { readTranscriptDefault, renderTurns, splitCardAnswers, turnsAround, turnsSince, type TurnText } from './context.js';
 import { parseCardAnswer, type ReflectionSignal, type SpokenMessage } from './signals.js';
 import { addGuidance, appendDayEntry, appendDayNote, dayNoteSaid, deletedSince, nearlySame, recordDayPass, readGuidance, readGuidanceStrict, writeFindingSkill, type DayEntry, type DayRule } from './records.js';
-import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, dailyCallsMax, DAILY_CALLS_RESERVED, localDate, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
+import { awakeBetween } from '../../../lib/sleep-ledger.js';
+import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, dailyCallsMax, DAILY_CALLS_RESERVED, LEFT_WAIT_MAX_MS, localDate, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { managedTasks } from './team.js';
 import { collectCandidates, sessionNowOf, type Candidate, type CandidateDeps } from './candidates.js';
@@ -411,6 +412,9 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   // The spent budget's leftovers: today's moments (left for a later pass) and an earlier day's (dropped).
   const left: string[] = [];
   const dropped: string[] = [];
+  const stale: string[] = [];
+  // Anger and long talks: the signals the reserve is kept from.
+  const general = (signal: string) => signal === 'frustration' || signal === 'many_rounds';
   const today = localDate(now);
   const thisPass = new Set<string>();
   // Newest first: when the budget runs out, what is left is the oldest, the least worth correcting.
@@ -418,7 +422,13 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
     // The language check calls no model: it spends nothing of the day's budget. Anger and long
     // talks alone never take the day's last calls: those stay for the asks, defects and words that
     // say a question was not his (11-20: 120 angry messages would have spent the day by noon).
-    const max = c.signal === 'frustration' || c.signal === 'many_rounds' ? generalMax : generalMax + DAILY_CALLS_RESERVED;
+    const max = general(c.signal) ? generalMax : generalMax + DAILY_CALLS_RESERVED;
+    // Anger or a long talk the budget left waiting past LEFT_WAIT_MAX_MS of awake time is dropped unjudged: by then it
+    // is mostly fixed, and a call on it keeps a newer one waiting (2026-12-13 audit: 9 of the 10 judged 8 hours or more
+    // late were fixed; the tenth was a correction still of use, the price of this). The reserved signals (asks,
+    // defects) always wait for their call. Awake time only: a night the machine slept fixes nothing.
+    const waited = state.leftAt?.[c.key];
+    if (waited && general(c.signal) && awakeBetween(Date.parse(waited), now) > LEFT_WAIT_MAX_MS) { stale.push(c.key); continue; }
     const claim = await claimCandidate(node.id, c.key, now, max, { free: c.signal === 'wrong_language' });
     // Left for a later pass (today or the next days) while it can still be judged then; only a moment
     // that will be past MOMENT_MAX_AGE_MS by tomorrow's budget is dropped.
@@ -439,15 +449,16 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
     log.task.info('reflection: judged', { nodeId: node.id, taskId: c.task.id, signal: c.signal, verdict: out.verdict.verdict, ...(out.verdict.verdict !== 'bad_decision' ? { why: out.verdict.why.slice(0, 200) } : {}) });
     result.findings.push({ candidate: c, verdict: out.verdict, ...(out.entry ? { entry: out.entry } : {}) });
   }
-  if (left.length || dropped.length) {
+  if (left.length || dropped.length || stale.length) {
     // Never dropped unsaid: the ones that can wait stay unseen for a later pass; the rest are marked
     // seen and counted as dropped. Both are logged and said in the day's record.
-    result.skipped = left.length + dropped.length;
-    const { count: leftToday, first } = await recordBudgetLeft(node.id, left, dropped, now);
-    log.task.info('reflection: the day\'s judge budget is spent', { nodeId: node.id, leftForLater: left.length, dropped: dropped.length, leftToday });
+    result.skipped = left.length + dropped.length + stale.length;
+    const { count: leftToday, first } = await recordBudgetLeft(node.id, left, [...dropped, ...stale], now);
+    log.task.info('reflection: the day\'s judge budget is spent', { nodeId: node.id, leftForLater: left.length, dropped: dropped.length, stale: stale.length, leftToday });
     // Said in the day's record, which the audit and the nightly note read: once a day, and for each drop.
     // Read from the record, not only the state's flag: a flag an older build spent left a day unsaid (2026-11-24 audit).
-    if (first || dropped.length || !(await dayNoteSaid(node.id, today, 'Judge budget'))) {
+    if (stale.length && !(await dayNoteSaid(node.id, today, 'Judge wait'))) await appendDayNote(node.id, nodeName, today, `Judge wait: anger or long talks that waited past ${LEFT_WAIT_MAX_MS / 3600_000} awake hours for a judge call are dropped unjudged (${stale.length} at ${new Date(now).toISOString().slice(11, 16)} UTC; the day counts them as dropped).`, now).catch(() => {});
+    if ((left.length || dropped.length) && (first || dropped.length || !(await dayNoteSaid(node.id, today, 'Judge budget')))) {
       const used = (await readReflectionState(node.id, now)).day.calls;
       const paced = generalMax < callsMax - DAILY_CALLS_RESERVED ? `, more open each hour` : '';
       const kind = used >= callsMax ? `the day's ${callsMax} judge calls` : used >= generalMax + DAILY_CALLS_RESERVED ? `the judge calls open so far today (${used} of ${callsMax}${paced})` : `the judge calls anger and long talks may use (${used} of ${callsMax}; the last ${DAILY_CALLS_RESERVED} are kept for asks and defects${paced})`;

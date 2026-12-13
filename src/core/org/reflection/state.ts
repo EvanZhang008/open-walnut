@@ -73,6 +73,10 @@ export interface ReflectionState {
   askFirst?: Record<string, string>;
   /** Guidance lines the step check held that the node was told about (normalized), once each. */
   linesHeldTold?: string[];
+  /** When each moment the day's judge budget left first waited (by key): one waiting past LEFT_WAIT_MAX_MS is dropped. */
+  leftAt?: Record<string, string>;
+  /** Held lessons said in the day's record, by lesson and reason (hashed): each said once, a new gate version too. */
+  heldNoted?: string[];
   /** The guidance as the reflection last saw it, its own writes applied (guidance-lost.ts): what else leaves it is named to the node. */
   guidanceSeen?: { at: string; lines: string[] };
   /** Sentences the node was told its guidance lost (guidance-lost.ts), each named once more a day later if still gone (`again`). */
@@ -164,6 +168,12 @@ export const CARD_CORRECTION_GAP_MS = 6 * 3600_000;
 export const CARD_CORRECTIONS_MAX = 2;
 /** Keys of `budgetLeft` kept; past it a pass that meets one counts it again. */
 export const BUDGET_LEFT_KEPT = 200;
+/**
+ * How long a moment the day's budget left may wait for a call: past it, it is dropped unjudged (2026-12-13 audit: of
+ * the ten one node judged 8 hours or more after they waited, nine were fixed already, each a call spent for nothing,
+ * while newer moments waited behind them).
+ */
+export const LEFT_WAIT_MAX_MS = 8 * 3600_000;
 
 export const stateFileOf = (nodeId: string): string => {
   if (!TASK_ID_RE.test(nodeId)) throw new Error(`Invalid node id: ${nodeId}`);
@@ -213,6 +223,9 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(Array.isArray(r.ownWrote) ? { ownWrote: stampsOf(r.ownWrote) } : {}),
     ...(Array.isArray(r.lostTold) ? { lostTold: r.lostTold.filter((t: unknown): t is { at: string; text: string; again?: boolean } => !!t && typeof (t as { at?: unknown }).at === 'string' && typeof (t as { text?: unknown }).text === 'string').slice(-100) } : {}),
     ...(Array.isArray(r.linesHeldTold) ? { linesHeldTold: r.linesHeldTold.filter((s): s is string => typeof s === 'string').slice(-500) } : {}),
+    ...(r.leftAt && typeof r.leftAt === 'object' ? { leftAt: Object.fromEntries(Object.entries(r.leftAt as Record<string, unknown>)
+      .filter((e): e is [string, string] => typeof e[1] === 'string' && nowMs - Date.parse(e[1]) < 2 * 24 * 3600_000).slice(-BUDGET_LEFT_KEPT)) } : {}),
+    ...(Array.isArray(r.heldNoted) ? { heldNoted: r.heldNoted.filter((s): s is string => typeof s === 'string').slice(-1000) } : {}),
     ...(Array.isArray(r.covered) ? { covered: r.covered.filter((s): s is string => typeof s === 'string').slice(-1000) } : {}),
     ...(typeof r.coveredChecked === 'string' ? { coveredChecked: r.coveredChecked } : {}),
     ...(typeof r.callsFrom === 'string' ? { callsFrom: r.callsFrom } : {}),
@@ -258,6 +271,7 @@ export async function claimCandidate(
       s.day.calls++;
     }
     s.seen[key] = { at: new Date(nowMs).toISOString(), verdict: 'pending' };
+    if (s.leftAt?.[key]) delete s.leftAt[key];
     return 'ok';
   }, nowMs);
 }
@@ -280,6 +294,9 @@ export async function recordBudgetLeft(nodeId: string, left: readonly string[], 
       if (kept.length < BUDGET_LEFT_KEPT) kept.push(k);
     }
     s.day.budgetLeft = kept;
+    s.leftAt ??= {};
+    for (const k of left) s.leftAt[k] ??= new Date(nowMs).toISOString();
+    for (const k of dropped) delete s.leftAt[k];
     s.day.budgetLeftCount = count;
     if (dropped.length) s.day.budgetDropped = (s.day.budgetDropped ?? 0) + dropped.length;
     for (const k of dropped) s.seen[k] ??= { at: new Date(nowMs).toISOString(), verdict: 'skipped_dropped' };

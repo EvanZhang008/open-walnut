@@ -23,6 +23,7 @@
  * A merge never grows the lines past what the sessions' hint shows (team-guidance-hint.ts
  * guidanceRoomLeft): when that room is spent, the record says so, for the user to tidy the file.
  */
+import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
@@ -34,6 +35,7 @@ import { GUIDANCE_LINE_MAX } from './guidance-budget.js';
 import { localDate, readReflectionState, teamKeptLines, updateReflectionState, type ReflectionState } from './state.js';
 import { guidanceRoomLeft } from './team-guidance-hint.js';
 import { contentTokens, kept } from './words.js';
+import { readOrgRules } from '../org-rules-store.js';
 import { ASK_FIRST_CONFLICTS, askFirstLesson, checkCached, checkStepOf, stepCheckKey, verdictOf, type StepCheck } from './step-gate.js';
 
 /** Merge calls a node may spend a day (apart from the judge's budget), and the backfill's share of them. */
@@ -257,8 +259,30 @@ const DROPPED_MD_RE = /^- Rule: none \(not added \((?:day_full|file_full)(?:; no
  * tests/core/org/reflection-audit6.test.ts (no other file writes stepHeld).
  */
 export async function holdLesson(node: Task, nodeName: string, key: string, why: string, nowMs: number): Promise<void> {
-  await updateReflectionState(node.id, (s) => { s.stepHeld = [...new Set([...(s.stepHeld ?? []), key])].slice(-1000); }, nowMs);
-  await appendDayNote(node.id, nodeName, localDate(nowMs), why, nowMs).catch(() => {});
+  // Said once for a lesson and its reason: a new gate version judges it again, and the same hold is not said again
+  // (2026-12-13 audit: the same four held lessons were said at two gate versions two hours apart).
+  const noted = crypto.createHash('sha256').update(`${key}\n${why}`).digest('hex').slice(0, 16);
+  const fresh = await updateReflectionState(node.id, (s) => {
+    s.stepHeld = [...new Set([...(s.stepHeld ?? []), key])].slice(-1000);
+    return !s.heldNoted?.includes(noted);
+  }, nowMs);
+  if (!fresh) return;
+  // Marked said only once it is in the record: a write that failed is said on a later hold.
+  if (await appendDayNote(node.id, nodeName, localDate(nowMs), why, nowMs).then(() => true, () => false))
+    await updateReflectionState(node.id, (s) => { s.heldNoted = [...new Set([...(s.heldNoted ?? []), noted])].slice(-1000); }, nowMs);
+}
+
+/**
+ * His words are in these lines: whole, or without a short lead-in clause ("actually, ...") that a node quoting them
+ * left out, the rest being most of them. Pure.
+ */
+export function wordsPlaced(quote: string, lines: readonly string[]): boolean {
+  const text = normalizeForQuote(lines.join('\n'));
+  const q = normalizeForQuote(quote);
+  // Too short to be his words for sure ("ok", "ship it").
+  if (q.length < 8) return false;
+  const tail = q.replace(/^[^,\uff0c]{1,15}[,\uff0c]\s*/, '');
+  return text.includes(q) || (tail !== q && tail.length >= q.length * 0.7 && text.includes(tail));
 }
 
 /** A line the reflection may rewrite: one with its source note or one it remembers writing, never a line the user wrote. Pure. */
@@ -384,7 +408,12 @@ export async function backfillDropped(node: Task, nodeName: string, deps: MergeD
       // them: whether they are a standing instruction for the team is the node's to judge with their context
       // (review of 77eeef8687: words about one batch would have become a rule for every session).
       if (asked === ASK_FIRST_CONFLICTS) {
-        const where = l.said ? ` His words, written ${l.said.at ? `at ${l.said.at}` : `by ${l.date}`} in task ${l.said.task}${l.said.thread ? `, thread ${l.said.thread}` : ''}: "${l.said.quote}". If they are a standing instruction of his for your team, write it in your guidance in his words with that place, and say the cases it covers.` : '';
+        // His words already in the node's guidance or ORG rules: nothing to write (2026-12-13 audit: a node was asked to
+        // write in its guidance words it had put in its ORG rules).
+        const placed = l.said ? wordsPlaced(l.said.quote, [...(await readGuidance(node.id)).map((x) => x.text),
+          ...await readOrgRules(node.id).then((d) => [...d.rules, ...d.memory].map((r) => r.text)).catch(() => [] as string[])]) : false;
+        const at = l.said ? ` His words, written ${l.said.at ? `at ${l.said.at}` : `by ${l.date}`} in task ${l.said.task}${l.said.thread ? `, thread ${l.said.thread}` : ''}: "${l.said.quote}".` : '';
+        const where = !l.said ? '' : placed ? `${at} They are in your guidance or ORG rules already: nothing to do.` : `${at} If they are a standing instruction of his for your team, write it in your guidance in his words with that place, and say the cases it covers.`;
         await holdLesson(node, nodeName, key, `A dropped lesson with the user's own words was not taken up: the step check held it (${g.steps.join(', ')}), and its point is to act on his yes without asking again, which a rewrite to ask first would reverse. The lesson: "${l.text.slice(0, 300)}".${where}`, nowMs);
         continue;
       }
