@@ -20,13 +20,15 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-answer-earli
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { bus, EventNames } from '../../src/core/event-bus.js'
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { readThreads, updateReplyDeliveries } from '../../src/core/org/threads-store.js'
+import { markDelivered } from '../../src/core/org/thread-reply.js'
+import { backToPending } from '../../src/core/org/thread-reply-rows.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import type { ThreadMessage } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnder, flow, questionAfter, resultEnds, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
+import { cliAnswers, cliTakes, filedUnder, flow, questionAfter, resultEnds, setTag, startFlow, stopFlow, stopHook } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000ea230'
 // QA's production set of the day: every experiment on, with the few it turned off.
@@ -48,8 +50,11 @@ async function msg(text: string): Promise<{ t: string; m: ThreadMessage }> {
   throw new Error(`no message ${text}`)
 }
 
-/** He asks on `threadId` from the lead's Threads; once it is in the session's queue, the turn ends with `reply` (streamed, no transcript). */
-async function turn(text: string, reply: string, threadId: string): Promise<void> {
+/**
+ * He asks on `threadId` from the lead's Threads; once it is in the session's queue, the CLI reads it
+ * and the turn ends with `reply` (streamed, no transcript). `atStop`: the turn's Stop hook runs first.
+ */
+async function turn(text: string, reply: string, threadId: string, atStop?: () => Promise<void>): Promise<void> {
   const r = await post(`/api/v1/tasks/${lead}/threads`, { text, thread: threadId })
   expect(r.status, JSON.stringify(r.json)).toBe(200)
   await vi.waitFor(async () => { expect((await getQueue(flow.sid)).length).toBeGreaterThan(0) }, { timeout: 10_000, interval: 100 })
@@ -59,6 +64,11 @@ async function turn(text: string, reply: string, threadId: string): Promise<void
     bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: flow.sid, taskId: flow.taskId, delta: reply.slice(i, i + 12), msgId: `msg-${text.length}` }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
     await new Promise((r) => setTimeout(r, 10))
   }
+  // The CLI answers his line and the runner tells it read (claude-code-session.ts reportDelivered).
+  await cliAnswers(rows)
+  bus.emit(EventNames.SESSION_MESSAGES_DELIVERED, { sessionId: flow.sid, count: rows.length, messageIds: rows.map((r) => r.id) }, ['main-ai'], { source: 'session-runner' })
+  await vi.waitFor(async () => { expect((await msg(text)).m.delivery?.state).toBe('delivered') }, { timeout: 10_000, interval: 100 })
+  if (atStop) await atStop()
   await questionAfter(await resultEnds(rows, reply))
   await new Promise((r) => setTimeout(r, 1500))
 }
@@ -109,7 +119,15 @@ describe('shape (c) with his words through the lead\'s Threads', () => {
     await turn(Q1, `Checking the bean variety first.\n\n${card(`thread="${home}" state="working"`)}`, home)
     await turn(Q2, `Use poles two metres tall, lean them together and tie the tops with twine.\n\n${card(`thread="${home}" state="answered"`)}`, home)
     await answeredWith(Q2, 'two metres tall')
-    await turn(Q3, `A crossbar helps on windy plots, lashed where the poles cross.\n\n${card(`thread="${home}" state="answered"`)}`, other)
+    const q3Reply = `A crossbar helps on windy plots, lashed where the poles cross.\n\n${card(`thread="${home}" state="answered"`)}`
+    // Review r28c r1, M1: q3 reached this session, so its Stop check owes a line for the thread it went
+    // to, exactly as for words typed in this chat (tests/e2e/reply-card-stop.test.ts: the same line).
+    await turn(Q3, q3Reply, other, async () => {
+      const held = await stopHook(`x\n\n${card(`thread="${home}" state="answered"`)}`)
+      expect(held.decision).toBe('block')
+      expect(held.reason).toContain(`your reply holds no card line for thread ${other} "Bean pole crossbar", where his message went`)
+      expect(held.reason).not.toContain(`thread ${home} `)
+    })
     expect((await msg(Q3)).t).toBe(other)
     const r = await op('thread_update', { id: other, merge_into: home })
     expect(r.ok, JSON.stringify(r)).toBe(true)
@@ -122,4 +140,22 @@ describe('shape (c) with his words through the lead\'s Threads', () => {
     // Each send reached this session: it is the session the reply went to (ThreadMessage.sid).
     for (const q of [Q1, Q2, Q3, Q4]) expect((await msg(q)).m.sid, q).toBe(SID)
   }, 300_000)
+
+  it('a reply left unsent goes back to no session; the delivered event of its earlier row names the session that read it (review r28c r1, m1)', async () => {
+    const { m } = await msg(Q4)
+    const first = m.delivery!.queued!
+    expect(first).toBeTruthy()
+    const at = new Date().toISOString()
+    // Its row left unsent (the sweep's placeClaimed): pending again, in no session's hands.
+    await updateReplyDeliveries(flow.taskId, (_t, x) => (x.id === m.id ? backToPending({ ...x.delivery!, state: 'claimed' }, at) : undefined))
+    expect((await msg(Q4)).m.sid).toBeUndefined()
+    // Claimed again for another session: named in the claim's own write.
+    await updateReplyDeliveries(flow.taskId, (_t, x) => (x.id === m.id ? { ...x.delivery!, state: 'claimed', at, queued: 'qm-sent-again' } : undefined), { sid: 'session-two' })
+    expect((await msg(Q4)).m.sid).toBe('session-two')
+    // The first session's late delivered event for the earlier row: it read the reply.
+    await markDelivered(flow.taskId, first, SID)
+    const now = (await msg(Q4)).m
+    expect(now.delivery?.state).toBe('delivered')
+    expect(now.sid).toBe(SID)
+  }, 60_000)
 })

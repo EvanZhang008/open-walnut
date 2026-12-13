@@ -28,7 +28,7 @@ import { mergeOneReply, type OneReplyMerge } from './thread-one-reply.js';
 import { isFollower } from '../server-role.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark, type QuoteKept,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
@@ -1565,9 +1565,11 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
 /**
  * His replies from a card above, on their way to this task's session (thread-reply.ts): `step`
  * returns a message's next delivery, or undefined to leave it. Only messages that carry one are
- * asked. Returns the changed messages with their threads, as they are now.
+ * asked. `sid`: the session a claim or delivery here is for; each changed message names the session
+ * its new delivery says (threads-model.ts deliverySid). Returns the changed messages with their
+ * threads, as they are now.
  */
-export async function updateReplyDeliveries(taskId: string, step: (t: OrgThread, m: ThreadMessage) => ThreadDelivery | undefined): Promise<Array<{ thread: OrgThread; message: ThreadMessage }>> {
+export async function updateReplyDeliveries(taskId: string, step: (t: OrgThread, m: ThreadMessage) => ThreadDelivery | undefined, opts: { sid?: string } = {}): Promise<Array<{ thread: OrgThread; message: ThreadMessage }>> {
   if (isFollower()) return [];
   const changed = await mutateThreads(taskId, (cur) => {
     const out: Array<{ thread: OrgThread; message: ThreadMessage }> = [];
@@ -1578,7 +1580,11 @@ export async function updateReplyDeliveries(taskId: string, step: (t: OrgThread,
         const next = m.delivery ? step(t, m) : undefined;
         if (!next) return m;
         touched = true;
-        return { ...m, delivery: next };
+        const out: ThreadMessage = { ...m, delivery: next };
+        const sid = deliverySid(m, next, opts.sid);
+        if (sid) out.sid = sid;
+        else delete out.sid;
+        return out;
       });
       if (!touched) return t;
       const thread = { ...t, messages };
@@ -1593,18 +1599,18 @@ export async function updateReplyDeliveries(taskId: string, step: (t: OrgThread,
 
 /**
  * His messages `ids`, filed on this task before their send (thread-reply.ts replyOnThread: from a card
- * above, pending, with no session), went to the node's session `sid` (thread-reply.ts deliverPending;
- * a send the capture finds filed under its key, thread-capture.ts). That is the session they were sent
+ * above, pending, with no session), went to the node's session `sid` (a send the capture finds filed
+ * under its key, thread-capture.ts; the relay stamps its claims in their own write, updateReplyDeliveries). That is the session they were sent
  * to (ThreadMessage.sid), so the turn that reads them moves the session's read mark (reply-turn-read.ts
  * noteRead) and the next turn's start is known, as for words typed in its chat. QA r28 (c), 2026-12-13:
  * no relayed reply carried a session, every turn's start was unknown, and a full answer never went
  * under an earlier message still owed one (reply-part.ts owedBefore). Quiet: nothing the user sees
  * changed. Guard: tests/core/org/sent-to-session-guard.test.ts.
  */
-export async function noteSentToSession(taskId: string, ids: readonly string[], sid: string, opts: { replace?: boolean } = {}): Promise<void> {
+export async function noteSentToSession(taskId: string, ids: readonly string[], sid: string): Promise<void> {
   if (isFollower() || !ids.length || !sid) return;
   const want = new Set(ids);
-  await mutateThreads(taskId, (cur) => ({ file: sentToSession(cur, want, sid, opts.replace === true), out: null }), { heard: false });
+  await mutateThreads(taskId, (cur) => ({ file: sentToSession(cur, want, sid), out: null }), { heard: false });
 }
 
 /** Whether any of this task's threads holds a reply not yet in its session. */

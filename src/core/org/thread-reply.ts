@@ -203,7 +203,10 @@ async function deliverPending(owner: string): Promise<void> {
     human ??= personsReply(m);
     if (personsReply(m) !== human) return undefined;
     return { ...m.delivery!, state: 'claimed', at, queued: qm };
-  });
+    // Each claimed reply names this session in the claim's own write, before the send: a short turn's
+    // read cannot miss it, and the queued fence keeps one not read yet out of the read mark
+    // (reply-queued.ts). Provisional: the delivered event's session replaces it (markDelivered).
+  }, { sid: session.claudeSessionId });
   const going = claimed.filter((c) => c.message.delivery?.state === 'claimed');
   if (claimed.some((c) => c.message.delivery?.state === 'dropped')) {
     log.task.info('org thread replies dropped: their threads settled first', { owner, messages: claimed.filter((c) => c.message.delivery?.state === 'dropped').map((c) => c.message.id) });
@@ -217,11 +220,6 @@ async function deliverPending(owner: string): Promise<void> {
     await store.updateReplyDeliveries(owner, (_t, m) => (m.delivery?.queued === qm && m.delivery.state === 'claimed' ? backToPending(m.delivery, at) : undefined));
     throw err;
   }
-  // Sent to this session: each reply of the row is that session's (ThreadMessage.sid), so the turn that
-  // reads them moves its read mark (threads-store.ts noteSentToSession). The capture stamps only the
-  // first, the one the row's key names: the others of a burst went in the same row. Sent again under
-  // a new row, a reply is the session's that runs now.
-  await store.noteSentToSession(owner, going.map((g) => g.message.id), session.claudeSessionId, { replace: true }).catch((err: unknown) => log.task.warn('org thread replies: session not noted', { owner, error: err instanceof Error ? err.message : String(err) }));
   log.task.info('org thread replies sent to their owner', { owner, sessionId: session.claudeSessionId, messageId: qm, replies: going.map((g) => g.message.id) });
   if (await store.hasOpenDeliveries(owner)) again.add(owner);
   else pendingOwners.delete(owner);
@@ -280,10 +278,10 @@ async function markWithdrawn(owner: string, qm: string): Promise<void> {
  * (`earlierRows`), is settled so. A newer row such a reply went under since would carry his words a
  * second time, and is taken back (takeBackSpent).
  */
-async function settleByRow(owner: string, qm: string, settle: (d: ThreadDelivery, at: string) => ThreadDelivery): Promise<Array<{ thread: OrgThread; message: ThreadMessage }>> {
+async function settleByRow(owner: string, qm: string, settle: (d: ThreadDelivery, at: string) => ThreadDelivery, sid?: string): Promise<Array<{ thread: OrgThread; message: ThreadMessage }>> {
   const store = await import('./threads-store.js');
   const at = new Date().toISOString();
-  const done = await store.updateReplyDeliveries(owner, (_t, m) => (deliveryOpen(m) && carries(m.delivery, qm) ? settle(m.delivery!, at) : undefined));
+  const done = await store.updateReplyDeliveries(owner, (_t, m) => (deliveryOpen(m) && carries(m.delivery, qm) ? settle(m.delivery!, at) : undefined), sid ? { sid } : {});
   queuedRows.delete(qm);
   const newer = new Set(done.flatMap((d) => { const rows = rowsOf(d.message.delivery); return rows.slice(rows.indexOf(qm) + 1); }));
   if (newer.size) await takeBackSpent(owner, done, newer);
@@ -417,23 +415,27 @@ function noteOwnerChanged(owner: string): void {
  * 2026-12-03 review of the at-once card reply: the write alone marked it delivered.
  */
 const writtenRows = new Set<string>();
+/** The session each written row went to (its delivered event's), named on its replies once it is taken (markDelivered). Row ids are unique, so one left here is never misread; bounded with writtenRows. */
+const writtenSessions = new Map<string, string>();
 /** Rows the CLI took before their write's delivered event was handled (the two race). */
 const takenRows = new Set<string>();
 
 function noteTaken(id: string): void {
+  const sid = writtenSessions.get(id);
+  writtenSessions.delete(id);
   const waited = writtenRows.delete(id);
   if (!waited) {
     if (takenRows.size >= 2_000) takenRows.clear();
     takenRows.add(id);
     return;
   }
-  settleDelivered(id);
+  settleDelivered(id, sid);
 }
 
-function settleDelivered(id: string): void {
+function settleDelivered(id: string, sid?: string): void {
   const owners = ownersOfRow(id);
   movedRows.delete(id);
-  for (const owner of owners) void markDelivered(owner, id).catch(() => {});
+  for (const owner of owners) void markDelivered(owner, id, sid).catch(() => {});
 }
 
 /** A delivered event: a row the session's queue no longer holds was read; one it still holds waits for its take. */
@@ -446,15 +448,21 @@ async function deliveredOrWritten(sessionId: string | undefined, ids: string[]):
     } catch { /* unknown: count it read, as before */ }
   }
   for (const id of ids) {
-    if (takenRows.delete(id) || !held.has(id)) { settleDelivered(id); continue; }
-    if (writtenRows.size >= 2_000) writtenRows.clear();
+    if (takenRows.delete(id) || !held.has(id)) { settleDelivered(id, sessionId); continue; }
+    if (writtenRows.size >= 2_000) { writtenRows.clear(); writtenSessions.clear(); }
     writtenRows.add(id);
+    if (sessionId) writtenSessions.set(id, sessionId);
   }
 }
 
-/** The owner's session read the replies in row `qm` (or an earlier row of theirs): delivered, then the leaders above hear it once. */
-export async function markDelivered(owner: string, qm: string): Promise<void> {
-  const done = await settleByRow(owner, qm, (d, at) => ({ ...d, state: 'delivered', at }));
+/**
+ * The owner's session read the replies in row `qm` (or an earlier row of theirs): delivered, then the
+ * leaders above hear it once. `sid`: the session the delivered event came from, which each takes
+ * (ThreadMessage.sid), over the one a later claim named (review r28c r1, m1: a row left unsent in one
+ * session and sent again to another, then read late by the first). Unknown (a sweep): the claim's stands.
+ */
+export async function markDelivered(owner: string, qm: string, sid?: string): Promise<void> {
+  const done = await settleByRow(owner, qm, (d, at) => ({ ...d, state: 'delivered', at }), sid);
   if (done.length) await tellAbove(owner);
 }
 

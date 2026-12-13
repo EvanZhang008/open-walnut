@@ -1398,12 +1398,11 @@ export function readsNothingNow(text: string, into?: Pick<OrgThread, 'state'>): 
 /**
  * His messages `ids`, filed before their send reached a node session, take `sid`: the session they
  * were sent to (ThreadMessage.sid; threads-store.ts noteSentToSession). One that names a session keeps
- * it, unless `replace` (a reply sent again under a new row goes to the session that runs now). The file
- * as it was when nothing changed. Pure.
+ * it. The file as it was when nothing changed. Pure.
  */
-export function sentToSession(file: ThreadsFile, ids: ReadonlySet<string>, sid: string, replace = false): ThreadsFile {
+export function sentToSession(file: ThreadsFile, ids: ReadonlySet<string>, sid: string): ThreadsFile {
   const to = sid.slice(0, 80);
-  const takes = (m: ThreadMessage) => ids.has(m.id) && m.sid !== to && (replace || !m.sid);
+  const takes = (m: ThreadMessage) => ids.has(m.id) && !m.sid;
   let changed = false;
   const threads = file.threads.map((t) => {
     if (!t.messages.some(takes)) return t;
@@ -1411,6 +1410,21 @@ export function sentToSession(file: ThreadsFile, ids: ReadonlySet<string>, sid: 
     return { ...t, messages: t.messages.map((m) => (takes(m) ? { ...m, sid: to } : m)) };
   });
   return changed ? { ...file, threads } : file;
+}
+
+/**
+ * The session his reply from a card above names (ThreadMessage.sid) once its delivery moves to `next`
+ * (threads-store.ts updateReplyDeliveries). Claimed for, or delivered to, session `sid`: that one, in
+ * the same write as the claim, before the send (review r28c r1, m2: a stamp after the send missed a
+ * short turn's read). The claim's is provisional: the delivered event's own session replaces it
+ * (thread-reply.ts markDelivered; m1: a late event of an earlier row says which session read it).
+ * Back to pending: none, as it is in no session's hands (no turn's read mark counts it, and its
+ * answer is read in the session it goes to next). Else as it was. Pure.
+ */
+export function deliverySid(m: Pick<ThreadMessage, 'sid'>, next: ThreadDelivery, sid?: string): string | undefined {
+  if (next.state === 'pending') return undefined;
+  if (sid && (next.state === 'claimed' || next.state === 'delivered')) return sid.slice(0, 80);
+  return m.sid;
 }
 
 /** File one message of the user's. Never throws on a missing thread: the message is never lost. */
