@@ -72,6 +72,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  /* The list scrolls past 260px: a row keeps the height its title needs, never shrunk to this floor. */
+  flex-shrink: 0;
   min-height: 32px;
   padding: 6px 10px;
   border: none;

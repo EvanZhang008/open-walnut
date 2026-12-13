@@ -430,9 +430,10 @@
     gap: 14px;
   }
   /* The title line holds the 32 px boxes, so their targets stay inside the line
-     (a first line's would be cut by the list's own scroll edge). */
+     (a first line's would be cut by the list's own scroll edge). A floor, not a height: a name
+     on two lines makes the line taller. */
   .app-shell-navigation .mail-group-title {
-    height: 34px;
+    min-height: 34px;
     /* The name, its count and the keys share the line's middle: at the desktop's baseline the name
        sat at the top of the 44 px line with the white under it. */
     align-items: center;

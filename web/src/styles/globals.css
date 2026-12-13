@@ -9013,6 +9013,15 @@ body.walnut-dragging {
   gap: 2px;
 }
 
+/* No row of the list shrinks. A card has a floor height (min-height), and a flex item with a floor
+   may be shrunk down to it: where the list has less room than its rows need (the Recent tab, a
+   tier dragged short) every card went back to its floor and a title on two or three lines was
+   drawn over the next row (2026-12-13, Recent in a narrow panel). The list scrolls instead.
+   `:where()`: a row that sets its own flex still wins. */
+:where(.todo-pinned-list) > * {
+  flex-shrink: 0;
+}
+
 .todo-pinned-list-scroll {
   overflow-y: auto;
 }

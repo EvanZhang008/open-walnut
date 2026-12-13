@@ -78,6 +78,67 @@ export async function findCutTitles(page: Page, scopes: string[], skip: string[]
   }, { scopes, skip, source: TITLE_CLASS_SOURCE })
 }
 
+export interface SpilledTitle {
+  scope: string
+  className: string
+  /** The first class of the row the title leaves. */
+  row: string
+  /** How far the title's box runs past the row's, in px. */
+  spill: number
+}
+
+/**
+ * Every visible title inside `scopes` that is drawn outside a box it stands in: the row did not
+ * grow with its wrapped title (a floor height in a column flex box that ran out of room, or a
+ * fixed height), so its other lines are drawn over the next row.
+ *
+ * 2026-12-13: Home's Recent tab in a narrow panel. Its list is a column flex box that scrolls;
+ * each card has a 27 px floor and could shrink, so every card went back to 27 px and titles on
+ * two or three lines were drawn over the rows under them.
+ *
+ * Two ways a title shows it. Its box runs past a box it stands in (a row that centres its parts
+ * keeps the title's box whole): the walk goes up from the title and stops at the first box that
+ * clips or scrolls (a title scrolled out of view is not spilled) or that is taken out of the flow.
+ * Or its words run past its own box (a row that stretches its parts cuts the title's box to the
+ * row's height and the words hang out of it). Half a line (6 px) is the least that counts: a tight
+ * line-height lets a glyph box pass its line by a pixel or two.
+ */
+export async function findSpilledTitles(page: Page, scopes: string[], skip: string[] = []): Promise<SpilledTitle[]> {
+  return page.evaluate(({ scopes, skip, source }) => {
+    const re = new RegExp(source)
+    const out: SpilledTitle[] = []
+    const seen = new Set<Element>()
+    const isTitle = (el: Element) => [...el.classList].some((c) => re.test(c))
+    for (const scopeSel of scopes) {
+      for (const scope of document.querySelectorAll(scopeSel)) {
+        for (const el of scope.querySelectorAll<HTMLElement>('[class]')) {
+          if (seen.has(el) || !isTitle(el)) continue
+          const r = el.getBoundingClientRect()
+          if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > innerHeight) continue
+          const own = getComputedStyle(el)
+          if (own.visibility === 'hidden' || own.position === 'absolute' || own.position === 'fixed') continue
+          if (el.closest('[data-text-fit="skip"], [data-peek-open], [data-peek-placeholder]')) continue
+          if (skip.some((s) => el.matches(s) || el.closest(s))) continue
+          seen.add(el)
+          const row = (a: Element | null) => a?.className.split(' ')[0] || a?.tagName.toLowerCase() || ''
+          // Its words past its own box: a box (an inline has no height of its own) that does not clip.
+          const hang = el.clientHeight > 0 && own.overflowY === 'visible' ? el.scrollHeight - el.clientHeight : 0
+          if (hang > 6) { out.push({ scope: scopeSel, className: el.className, row: row(el.parentElement), spill: Math.round(hang) }); continue }
+          for (let a = el.parentElement; a && a !== scope.parentElement; a = a.parentElement) {
+            const s = getComputedStyle(a)
+            if (s.overflowY !== 'visible' || s.position === 'absolute' || s.position === 'fixed') break
+            if (s.display === 'inline' || s.display === 'contents') continue
+            const b = a.getBoundingClientRect()
+            const spill = Math.max(0, r.bottom - b.bottom) + Math.max(0, b.top - r.top)
+            if (spill > 6) { out.push({ scope: scopeSel, className: el.className, row: row(a), spill: Math.round(spill) }); break }
+          }
+        }
+      }
+    }
+    return out
+  }, { scopes, skip, source: TITLE_CLASS_SOURCE })
+}
+
 /** The failing ones: cut while a metadata sibling kept its room, or any part of it hidden. */
 export function violations(found: CutTitle[], maxHidden = 0): CutTitle[] {
   return found.filter((f) => f.metaKeptRoom || f.hidden > maxHidden)

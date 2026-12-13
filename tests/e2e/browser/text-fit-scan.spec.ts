@@ -11,10 +11,16 @@
  * kept its room, or when any part of one is hidden (by its own ellipsis or clamp, or by an
  * ancestor that clips it). A new view that cuts its title fails here
  * (and its CSS fails cutTitle in tests/web/ui-standard-ratchet.test.ts).
+ *
+ * 2026-12-13: a wrapped title must also stay inside its row. Home's Recent tab in a narrow panel
+ * drew each title's second and third line over the rows under it: the list is a column flex box
+ * that scrolls, and its cards (a 27 px floor, free to shrink) all went back to 27 px. Every screen
+ * here is also checked for a title drawn outside its row, and Recent at the panel's narrowest has
+ * its own test (the CSS that makes it is tests/web/title-row-grows-guard.test.ts).
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
-import { findCutTitles, violations } from './text-fit-helpers'
-import { openHome } from './home-navigation-helpers'
+import { findCutTitles, findSpilledTitles, violations } from './text-fit-helpers'
+import { chooseViewOption, openHome } from './home-navigation-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { deliver, mailRow, openMailAnyWidth, startGroupsFixture } from './mail-grouping-helpers'
 import { showAllMail, smartRow, warmMail, type MailFixture, type MailFixtureServer } from './mail-review-helpers'
@@ -80,6 +86,8 @@ async function expectNoCutTitle(page: Page, scopes: string[], where: string, ski
   await page.waitForTimeout(400)
   const bad = violations(await findCutTitles(page, scopes, skip))
   expect(bad.map((b) => `${where}: .${b.className.split(' ')[0]} hides ${Math.round(b.hidden * 100)}%${b.metaKeptRoom ? ' while metadata kept its room' : ''}: "${b.text}"`), 'A title is cut. Make it .wn-title (web/src/styles/text-fit.css) and cut metadata instead').toEqual([])
+  const spilled = await findSpilledTitles(page, scopes, skip)
+  expect(spilled.map((t) => `${where}: .${t.className.split(' ')[0]} runs ${t.spill} px out of .${t.row}`), 'A title is drawn outside its row: the row did not grow with it. A row with a floor height in a column flex box says flex-shrink: 0; a fixed height is min-height (tests/web/title-row-grows-guard.test.ts)').toEqual([])
 }
 
 for (const [width, height] of [[1512, 920], [1280, 800], [1024, 768]] as const) {
@@ -181,6 +189,42 @@ test('the Org list dragged to its narrowest still cuts no name', async ({ page, 
   await expectNoCutTitle(page, ['[data-testid="org-page"] .org-list'], `Org list at ${Math.round(width)} px`, ORG_ROW_NAME)
 })
 
+test('in the Recent tab at the panel\'s narrowest every row grows with its wrapped title', async ({ page, baseURL }) => {
+  test.setTimeout(120_000)
+  // A short window: the rows need more room than the list has, which is when a row was squeezed.
+  await page.setViewportSize({ width: 1280, height: 400 })
+  await isolateUiPrefs(page)
+  // The spec's three tasks as the last three the person opened (the tab lists opens, newest first).
+  const opens = made.tasks.slice(0, 3).map((id, i) => ({ id, at: new Date(Date.now() - i * 60_000).toISOString(), human: true }))
+  await page.addInitScript(([key, value]) => { localStorage.setItem(key!, value!) }, ['walnut-todo-recent-opened', JSON.stringify(opens)])
+  await openHome(page, baseURL!)
+  const handle = page.locator('.todo-resize-handle').first()
+  const box = (await handle.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x - 600, box.y + box.height / 2, { steps: 8 })
+  await page.mouse.up()
+  expect((await page.locator('.home-navigation-scroll').boundingBox())!.width).toBeLessThan(260)
+  await chooseViewOption(page, 'recent')
+  const list = page.locator('.todo-pinned-list-recent')
+  const rows = list.locator('> .todo-pinned-card')
+  await expect(rows).toHaveCount(3, { timeout: 20_000 })
+  // The titles wrap, and the list has less room than its rows need: it scrolls.
+  expect(await lines(rows.first().locator('.todo-pinned-title'))).toBeGreaterThan(2)
+  expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(20)
+  await expectNoCutTitle(page, ['.home-navigation-scroll'], 'Recent at the narrowest panel')
+  // Each row is as tall as its title, and none starts before the one above it ends.
+  const boxes = await rows.evaluateAll((els) => els.map((el) => {
+    const row = el.getBoundingClientRect()
+    const title = el.querySelector('.todo-pinned-title')!.getBoundingClientRect()
+    return { top: row.top, bottom: row.bottom, title: title.height, height: row.height }
+  }))
+  for (const [i, b] of boxes.entries()) {
+    expect(b.height, `row ${i} holds its title`).toBeGreaterThanOrEqual(b.title)
+    if (i > 0) expect(b.top, `row ${i} starts after row ${i - 1} ends`).toBeGreaterThanOrEqual(boxes[i - 1]!.bottom)
+  }
+})
+
 // The Tasks page: the project rail and the table's rows (they wrap, and the window measures them).
 for (const [width, height] of [[1512, 920], [1024, 768]] as const) {
   test(`no title is cut on the Tasks page at ${width}`, async ({ page, baseURL }) => {
@@ -206,4 +250,20 @@ test('the scan finds a cut title beside metadata that kept its room, and passes 
   const found = violations(await findCutTitles(page, ['#scope']))
   expect(found.map((f) => f.text.slice(0, 20))).toEqual([LATIN[0].slice(0, 20)])
   expect(found[0].metaKeptRoom).toBe(true)
+})
+
+test('the scan finds a title drawn outside a row that was squeezed to its floor, and passes a row that kept its height', async ({ page }) => {
+  test.setTimeout(30_000)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  // A row that centres its parts (the title's box runs past the row) and one that stretches them
+  // (the title's box is cut to the row and its words hang out of it).
+  const row = (shrink: number, name: string, align: string) => `<div class="${name}" style="display:flex;align-items:${align};min-height:27px;flex-shrink:${shrink}"><span class="demo-title wn-title" style="flex:1;min-width:0;white-space:normal">${LATIN[0]}</span></div>`
+  const list = (rows: string) => `<div style="display:flex;flex-direction:column;gap:2px;height:120px;overflow-y:auto">${rows}</div>`
+  await page.setContent(`<div id="scope" style="width:200px;font:13px/1.3 sans-serif">
+    ${list(row(1, 'centred', 'center') + row(1, 'centred', 'center') + row(1, 'stretched', 'stretch'))}
+    ${list(row(0, 'kept', 'center') + row(0, 'kept', 'stretch'))}
+  </div>`)
+  const spilled = await findSpilledTitles(page, ['#scope'])
+  expect(spilled.map((t) => t.row)).toEqual(['centred', 'centred', 'stretched'])
+  expect(Math.min(...spilled.map((t) => t.spill))).toBeGreaterThan(20)
 })

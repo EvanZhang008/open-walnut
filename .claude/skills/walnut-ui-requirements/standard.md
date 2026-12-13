@@ -672,6 +672,13 @@ One rule for every list row, tree row, card and header (`web/src/styles/text-fit
   `tests/web/ui-standard-ratchet.test.ts` counts those that exist today (they only go down), and
   `tests/e2e/browser/text-fit-scan.spec.ts` measures the main screens at 1512, 1280 and their
   narrowest column and fails when a title is cut.
+- **A row grows with its title.** A row that holds a `.wn-title` has a floor (`min-height`), never
+  a `height`. In a column flex box that can run out of room (a list that scrolls, a capped menu)
+  the row also says `flex-shrink: 0`, or the box says it for all its rows
+  (`:where(.box) > * { flex-shrink: 0 }`): a flex item with a floor is shrunk down to it, and the
+  title's second line is then drawn over the next row (2026-12-13, Home's Recent tab in a narrow
+  panel). `tests/web/title-row-grows-guard.test.ts` reads the JSX and the stylesheets, and the scan
+  above also fails when a title is drawn outside its row.
 - **The one exception is one-line chrome** whose room is fixed by design (a tab in a tab strip, a
   file path bar, a breadcrumb, a toolbar's current-item label): there a name may cut, the full text
   shown on hover, and the cut says why on its own line, `text-overflow: ellipsis; /* meta: <why> */`
