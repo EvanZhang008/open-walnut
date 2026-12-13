@@ -5167,7 +5167,8 @@ function relayRoutedAfresh(relayId: number, plan: { silentSince?: number } = {})
  * to the primary (wait-hand-core.ts): each relay of such an op still unanswered there goes to it
  * now, by the rules the caller's next call would meet, instead of waiting out the call's time for a
  * primary that is away. Only an op of that table moves (movesWithTheLead); every other relay may
- * have run at the primary and stays its relay until its own end. Paused for a handover or stopping,
+ * have run at the primary and stays its relay until its own end, and so does a wait whose caller
+ * hung up (nobody would read the answer). Paused for a handover or stopping,
  * nothing moves: a call routed then is answered `stopping`, and these relays end as the stop ends them.
  */
 function handWaitsToBackup(home: string): void {
@@ -5177,7 +5178,8 @@ function handWaitsToBackup(home: string): void {
     const call = entry.call
     if (!call || call.home !== home) continue
     const leftMs = call.deadline - now
-    if (!movesWithTheLead({ capability: call.capability, op: call.payload.name, pluginJob: !!call.caller, leftMs, minRelayMs: GATEWAY_MIN_RELAY_MS })) continue
+    const callerLeft = gatewayCallerLeft.get(entry.respond)?.() === true
+    if (!movesWithTheLead({ capability: call.capability, op: call.payload.name, pluginJob: !!call.caller, callerLeft, leftMs, minRelayMs: GATEWAY_MIN_RELAY_MS })) continue
     logMsg('info', WAIT_HANDED_LINE, { relayId, callerSid: call.callerSid, op: call.payload.name, attempts: call.attempts, leftMs })
     relayRoutedAfresh(relayId)
   }

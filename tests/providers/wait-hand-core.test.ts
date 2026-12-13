@@ -47,7 +47,7 @@ const PROVEN: Record<string, Array<{ file: string; has: RegExp; why: string }>> 
   ],
 }
 
-const wait: OpenWait = { capability: 'tools.call', op: 'approval_wait', pluginJob: false, leftMs: 60_000, minRelayMs: GATEWAY_MIN_RELAY_MS }
+const wait: OpenWait = { capability: 'tools.call', op: 'approval_wait', pluginJob: false, callerLeft: false, leftMs: 60_000, minRelayMs: GATEWAY_MIN_RELAY_MS }
 
 describe('the table of calls that move with the lead', () => {
   it('holds only ops with a written reason and a proven row: a second op fails here until someone says why it is safe on both boxes', () => {
@@ -76,6 +76,8 @@ describe('the table of calls that move with the lead', () => {
     expect(movesWithTheLead({ ...wait, leftMs: -5 })).toBe(false)
     // A plugin job's call keeps its own route.
     expect(movesWithTheLead({ ...wait, pluginJob: true })).toBe(false)
+    // Its caller hung up: an answer the companion keeps is not spent for a run that ended.
+    expect(movesWithTheLead({ ...wait, callerLeft: true })).toBe(false)
     for (const capability of ['tools.list', 'peers.send', 'leader.deliverText', '']) expect(movesWithTheLead({ ...wait, capability }), capability).toBe(false)
   })
 
@@ -89,7 +91,8 @@ describe('the table of calls that move with the lead', () => {
 describe('the process manager hands a wait over only by the table, only at a granted claim that says so', () => {
   it('the hand asks the table and names no op itself', () => {
     const hand = fnBody('handWaitsToBackup')
-    expect(hand).toMatch(/if \(!movesWithTheLead\(\{ capability: call\.capability, op: call\.payload\.name, pluginJob: !!call\.caller, leftMs, minRelayMs: GATEWAY_MIN_RELAY_MS \}\)\) continue/)
+    expect(hand).toMatch(/const callerLeft = gatewayCallerLeft\.get\(entry\.respond\)\?\.\(\) === true/)
+    expect(hand).toMatch(/if \(!movesWithTheLead\(\{ capability: call\.capability, op: call\.payload\.name, pluginJob: !!call\.caller, callerLeft, leftMs, minRelayMs: GATEWAY_MIN_RELAY_MS \}\)\) continue/)
     expect(hand).not.toMatch(/['"`]approval_/)
     expect(hand).not.toMatch(/payload\.name ===/)
     // Only the relays of the Walnut the companion came to lead, and none while this process manager pauses or stops.

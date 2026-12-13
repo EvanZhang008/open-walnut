@@ -634,10 +634,13 @@ Mac back: takes Y's state (its claim, its proof, that mark) ─► withdraws X, 
   is never run on another. The Mac's answer to a wait that moved, when it comes after all (it was
   slow, not away), finds no relay and is dropped as every late answer is, so the command hears one
   answer; if that answer was a yes the command never read, the step is asked again like any other
-  and the Mac, back, settles the two asks as below. A claim that does not say the word (the
-  experiment off, no `lead-approvals`, an older companion), a process manager that does not know
-  it (an older one), and a wait with under 8 s of its call left move nothing: the relay waits out
-  its time as before. Guards: `tests/providers/wait-hand-core.test.ts` (the table and where the
+  and the Mac, back, settles the two asks as below; if it was a no, the step is asked again too,
+  and a yes on the phone before the Mac's state reaches the companion runs it (as with any answer
+  lost on the way; the hand widens that to a Mac that answers within what was left of the call).
+  A claim that does not say the word (the experiment off, no `lead-approvals`, an older
+  companion), a process manager that does not know it (an older one), a wait whose caller hung
+  up, and a wait with under 8 s of its call left move nothing: the relay waits out its time as
+  before. Guards: `tests/providers/wait-hand-core.test.ts` (the table and where the
   hand runs), `tests/integration/wait-hand-twins.test.ts` (a real process manager),
   `tests/core/backup-leader.test.ts` (the claim, and a wait read before the grant).
 - **The command asks the same step again, once in a run** (`src/core/approvals/cli-ask-again.ts`
@@ -723,9 +726,11 @@ Not built, and what happens instead:
   its own follower Walnut server (its server answers first, then relays), single-use asks, a Mac
   that is offline or shut down instead of stopped, a companion restart mid-ask.
 - **Measured there, not promised:** an ask made on the Mac that goes away mid-wait is on the
-  phone about 12 s after the Mac goes, which is the time the companion takes to lead in that
-  test's world (a short takeover window; 60 s by default) and well under a second after it leads
-  (three runs: 0.02 to 0.04 s from the lead to the step asked again). Before 2026-12-13 the wait
+  phone list the test reads about 12 s after the Mac goes. About 6 s of that is the takeover
+  window of that test's world (60 s by default); the wait is handed in the same millisecond the
+  companion leads and the step is asked again within 0.1 s; the rest is the test waiting for the
+  companion's next presence tick (5 s) before it reads the list, so the time from the lead to
+  the ask being listed was not measured apart. Before 2026-12-13 the wait
   in flight was held for the rest of its call's 90 s first, and the ask reached the phone 91 s
   after the Mac went. With the experiment off the command takes about 80 s to end "kept"; the
   companion's list can lack `macAway` for one presence tick (5 s) after it starts leading.

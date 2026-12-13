@@ -431,6 +431,32 @@ describe.skipIf(!BUN)('a wait in flight to a Mac that went away goes to the clou
     wait.close()
   }, 120_000)
 
+  it('a wait whose caller hung up stays the Mac\'s relay: only the wait someone still reads is handed', async () => {
+    const before = { handed: handed.length, lines: logged(WAIT_HANDED_LINE).length, at: atPrimary('approval_wait').length }
+    const goneArgs = { ...waitArgs, reader: 'reader-gone-0123456789ab' }
+    const gone = gatewayCall('approval_wait', goneArgs, 60_000)
+    await waitFor(() => atPrimary('approval_wait').length === before.at + 1, 20_000, 'the first wait at the Mac')
+    gone.close()
+    // A second wait, opened after the first one's caller left and still read: its hand is the proof the claim's hand ran.
+    const read = gatewayCall('approval_wait', waitArgs, 60_000)
+    await waitFor(() => atPrimary('approval_wait').length === before.at + 2, 20_000, 'the second wait at the Mac')
+
+    await macSleepsAndCompanionLeads({ takesWaits: true })
+    await waitFor(() => handed.length > before.handed, 20_000, 'the wait still read at the companion')
+    await waitFor(() => logged(WAIT_HANDED_LINE).length > before.lines, 20_000, 'the hand in the process manager\'s log')
+    // One pass over the relay book handed the read wait; the older relay, whose caller left, was passed over in it.
+    const mine = handed.slice(before.handed)
+    expect(mine.map((f) => f.payload?.args?.reader)).toEqual([waitArgs.reader])
+    expect(logged(WAIT_HANDED_LINE)).toHaveLength(before.lines + 1)
+
+    expect(await companionSaysAskAgain(mine[0]!.relayId)).toMatchObject({ ok: true })
+    expect(saysAskAgain(await read.answer)).toBe(true)
+    expect(handed).toHaveLength(before.handed + 1)
+    read.close()
+    await macWakes()
+    await macAnswersWhatItHolds()
+  }, 120_000)
+
   it('the table names what this test moved, and nothing else', () => {
     expect(Object.keys(MOVES_WITH_THE_LEAD)).toEqual(['approval_wait'])
   })

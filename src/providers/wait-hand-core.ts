@@ -43,6 +43,8 @@ export interface OpenWait {
   op: unknown
   /** A plugin job's call: it keeps its own route, which the hand would not carry. */
   pluginJob: boolean
+  /** Its caller hung up: nobody reads the answer, so the companion is not asked to spend one for it. */
+  callerLeft: boolean
   /** What is left of the call's own time. */
   leftMs: number
   /** The least time worth asking the companion with (gateway-core.ts GATEWAY_MIN_RELAY_MS). */
@@ -52,7 +54,7 @@ export interface OpenWait {
 /** Whether a relay still unanswered at the primary goes to the companion that came to lead. */
 export function movesWithTheLead(o: OpenWait): boolean {
   return o.capability === 'tools.call' && typeof o.op === 'string' && Object.prototype.hasOwnProperty.call(MOVES_WITH_THE_LEAD, o.op)
-    && !o.pluginJob && o.leftMs >= o.minRelayMs
+    && !o.pluginJob && !o.callerLeft && o.leftMs >= o.minRelayMs
 }
 
 /** The companion's word in its `leader.claim`: it takes the waits in flight to the primary. */
