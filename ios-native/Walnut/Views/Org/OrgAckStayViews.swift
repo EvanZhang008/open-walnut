@@ -1,21 +1,23 @@
 import SwiftUI
 
-/// What a group head shows while it holds greyed cards (`OrgAckStay`): "· N acknowledged" after its
-/// count, and one small pie of the time left, moving in 12 steps of 25 s (no pie with Reduce Motion).
+/// What a group head shows while it holds greyed cards (`OrgAckStay`): "· 2 acknowledged, 1 handled"
+/// after its count (`OrgAckStay.stayedWords`), and one small pie of the time left, moving in 12 steps
+/// of 25 s (no pie with Reduce Motion).
 struct OrgAckStayCount: View {
-    let count: Int
+    let greyed: OrgAckStay.Greyed
     let end: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let words = OrgAckStay.stayedWords(greyed)
         HStack(spacing: 4) {
-            Text("\u{00B7} \(count) acknowledged")
+            Text("\u{00B7} \(words)")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             if let end, !reduceMotion { OrgAckPie(end: end) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(count) acknowledged")
+        .accessibilityLabel(words)
     }
 }
 

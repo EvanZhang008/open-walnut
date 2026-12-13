@@ -969,7 +969,7 @@ struct OrgThreadsView: View {
         let open = foldBinding(OrgThreadGroupFolds.watching)
         if !list.isEmpty {
             let acked = greyedIn(list)
-            groupFoldHead(OrgThreadGroupFolds.watching, label: "Watching", count: list.count - acked, acked: acked, dot: hasNews(list, shared),
+            groupFoldHead(OrgThreadGroupFolds.watching, label: "Watching", count: list.count - acked.total, acked: acked, dot: hasNews(list, shared),
                           open: open, proxy: proxy, identifier: "org.threads.group.watching")
             if open.wrappedValue {
                 ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
@@ -1001,7 +1001,7 @@ struct OrgThreadsView: View {
         let open = foldBinding(OrgThreadGroupFolds.triage)
         if !drawn.isEmpty || !unfiled.isEmpty {
             let acked = greyedIn(sections.triage)
-            groupFoldHead(OrgThreadGroupFolds.triage, label: OrgThreadTriage.label, count: sections.triage.count - acked + unfiled.count,
+            groupFoldHead(OrgThreadGroupFolds.triage, label: OrgThreadTriage.label, count: sections.triage.count - acked.total + unfiled.count,
                           acked: acked, dot: hasNews(sections.triage, shared), open: open, proxy: proxy, identifier: "org.threads.group.triage")
             if open.wrappedValue {
                 ForEach(Array(unfiled)) { send in
@@ -1024,7 +1024,7 @@ struct OrgThreadsView: View {
         let open = foldBinding(g.rawValue)
         if !drawn.isEmpty {
             let acked = greyedIn(list)
-            groupFoldHead(g.rawValue, label: g.label(doneKinds), count: list.count - acked + feedWaiting(g.rawValue), acked: acked, dot: hasNews(list, shared),
+            groupFoldHead(g.rawValue, label: g.label(doneKinds), count: list.count - acked.total + feedWaiting(g.rawValue), acked: acked, dot: hasNews(list, shared),
                           open: open, proxy: proxy, identifier: "org.threads.group.\(g.rawValue)")
             if open.wrappedValue {
                 ForEach(drawn) { d in leavingCard(d, shared: shared, now: now, parent: parents[d.row.id]) }
@@ -1047,10 +1047,12 @@ struct OrgThreadsView: View {
     }
 
     /// How many cards of a group (as drawn) stand greyed: its head counts them out and says so.
-    private func greyedIn(_ list: [OrgThread]) -> Int {
-        guard ackStaysOn, !ackStays.isEmpty else { return 0 }
-        let greyed = ackStays.greyedIDs
-        return list.filter { greyed.contains($0.id) }.count
+    private func greyedIn(_ list: [OrgThread]) -> OrgAckStay.Greyed {
+        guard ackStaysOn, !ackStays.isEmpty else { return .init() }
+        let greyed = ackStays.greyedIDs, handled = ackStays.handledIDs
+        let ids = list.map(\.id).filter { greyed.contains($0) }
+        let byChoice = ids.filter { handled.contains($0) }.count
+        return .init(acked: ids.count - byChoice, handled: byChoice)
     }
 
     /// The section each card of `threads` is drawn in (`OrgAckStay.place`), read once.
@@ -1207,7 +1209,7 @@ struct OrgThreadsView: View {
         let list = f.threads(in: sections).filter { !gone.contains($0.id) }
         // Archived: the server's count of every closed one but Closed's; the fold lists the newest the read brought.
         let acked = greyedIn(list)
-        let count = f == .archived ? archivedTotal(sections) : list.count - acked + feedWaiting(f.rawValue)
+        let count = f == .archived ? archivedTotal(sections) : list.count - acked.total + feedWaiting(f.rawValue)
         let open = foldBinding(f)
         fold(f, count: count, acked: acked, dot: hasNews(list, shared), open: open, proxy: proxy)
         if open.wrappedValue {
@@ -1227,8 +1229,8 @@ struct OrgThreadsView: View {
 
     /// A fold's head (`groupFoldHead`). A group with no thread draws nothing.
     @ViewBuilder
-    private func fold(_ f: Fold, count: Int, acked: Int = 0, dot: Bool, open: Binding<Bool>, proxy: ScrollViewProxy) -> some View {
-        if count > 0 || acked > 0 {
+    private func fold(_ f: Fold, count: Int, acked: OrgAckStay.Greyed = .init(), dot: Bool, open: Binding<Bool>, proxy: ScrollViewProxy) -> some View {
+        if count > 0 || acked.total > 0 {
             groupFoldHead(f.rawValue, label: f.group.label(doneKinds), count: count, acked: acked, dot: dot, open: open, proxy: proxy,
                           identifier: "org.threads.fold.\(f.rawValue)")
         }
@@ -1238,7 +1240,7 @@ struct OrgThreadsView: View {
     /// a caption; 2026-12-06: every group folds). Folded with news for him inside, the one unread dot
     /// follows its name (no word, no number), its name for a screen reader says so.
     @ViewBuilder
-    private func groupFoldHead(_ id: String, label: String, count: Int, acked: Int = 0, dot: Bool, open: Binding<Bool>,
+    private func groupFoldHead(_ id: String, label: String, count: Int, acked: OrgAckStay.Greyed = .init(), dot: Bool, open: Binding<Bool>,
                                proxy: ScrollViewProxy, identifier: String) -> some View {
         Group {
             if !foldsOn && OrgThreadGroupFolds.foldOnlyWhenOn.contains(id) {
@@ -1250,14 +1252,14 @@ struct OrgThreadsView: View {
         .modifier(OrgThreadFeedHeadMark(hold: feedOn ? feed : nil, key: id, spacing: Self.cardSpacing) { landFeed($0) })
     }
 
-    /// While a group holds greyed cards (`OrgAckStay`): "· N acknowledged" and the timer's pie.
+    /// While a group holds greyed cards (`OrgAckStay`): "· 2 acknowledged, 1 handled" and the timer's pie.
     @ViewBuilder
-    private func ackedNote(_ acked: Int) -> some View {
-        if acked > 0 { OrgAckStayCount(count: acked, end: ackStays.end) }
+    private func ackedNote(_ acked: OrgAckStay.Greyed) -> some View {
+        if acked.total > 0 { OrgAckStayCount(greyed: acked, end: ackStays.end) }
     }
 
     /// The head of a group always open (the switch off): its name and count, never a button.
-    private func staticHead(_ label: String, count: Int, acked: Int, eye: Bool, identifier: String) -> some View {
+    private func staticHead(_ label: String, count: Int, acked: OrgAckStay.Greyed, eye: Bool, identifier: String) -> some View {
         HStack(spacing: 6) {
             if eye {
                 Image(systemName: "eye.fill")
@@ -1281,7 +1283,7 @@ struct OrgThreadsView: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private func foldHead(_ id: String, label: String, count: Int, acked: Int, dot: Bool, open: Binding<Bool>, proxy: ScrollViewProxy,
+    private func foldHead(_ id: String, label: String, count: Int, acked: OrgAckStay.Greyed, dot: Bool, open: Binding<Bool>, proxy: ScrollViewProxy,
                           identifier: String) -> some View {
         Button {
             OrgThreadsPerf.tapped()
@@ -1322,7 +1324,7 @@ struct OrgThreadsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(label), \(count)\(dot && !open.wrappedValue ? ", unread" : "")\(acked > 0 ? ", \(acked) acknowledged" : "")")
+        .accessibilityLabel("\(label), \(count)\(dot && !open.wrappedValue ? ", unread" : "")\(acked.total > 0 ? ", \(OrgAckStay.stayedWords(acked))" : "")")
         .accessibilityValue(open.wrappedValue ? "Shown" : "Hidden")
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier(identifier)

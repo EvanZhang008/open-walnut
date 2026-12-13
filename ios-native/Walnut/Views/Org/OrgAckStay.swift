@@ -17,6 +17,22 @@ import Foundation
 /// the card drawn as at his choice, greyed whole or only its decision box, until the timer or
 /// something newer for him. Pure: the page holds it.
 enum OrgAckStay {
+    /// A group's greyed cards as its head says them (web ThreadGroupHead.tsx groupStayed): his
+    /// Acknowledge is "acknowledged", any other press of his that greys a card whole (a reply, a
+    /// choice) "handled". The phone holds no greyed card its node closed (the web's "closed").
+    struct Greyed: Equatable {
+        var acked = 0
+        var handled = 0
+        var total: Int { acked + handled }
+    }
+
+    /// What a head says of them: "2 acknowledged", "1 handled", "2 acknowledged, 1 handled" (web
+    /// stayedWords, without its middle dot). Pure.
+    static func stayedWords(_ g: Greyed) -> String {
+        [g.acked > 0 ? "\(g.acked) acknowledged" : "", g.handled > 0 ? "\(g.handled) handled" : ""]
+            .filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
     static let experimentID = "threads_ack_stays"
     static func inForce(_ isOn: (String) -> Bool) -> Bool { isOn(experimentID) }
 
@@ -378,6 +394,10 @@ enum OrgAckStay {
 
         /// The ids greyed whole. Pure.
         var greyedIDs: Set<String> { Set(stays.filter { $0.value.whole }.keys) }
+
+        /// The cards among them greyed whole by a press of his other than Acknowledge (his choice or
+        /// reply: `word`): their group's head says "handled" (web ThreadGroupHead.tsx groupStayed). Pure.
+        var handledIDs: Set<String> { Set(stays.filter { $0.value.whole && $0.value.word != nil }.keys) }
 
         /// The cards that leave their place when the timer runs out: greyed whole, or kept by his
         /// words (web releaseIds). Pure.
