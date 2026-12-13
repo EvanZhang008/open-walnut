@@ -18,8 +18,8 @@
  * but every one of them must end a drag with a clean body.
  */
 import { test, expect } from '@playwright/test'
-import { isolateUiPrefs } from './todo-panel-helpers'
-import { waitForBoardList } from './home-navigation-helpers'
+import { isolateUiPrefs, showAllSections } from './todo-panel-helpers'
+import { activeView, waitForBoardList } from './home-navigation-helpers'
 
 const HANDLES = [
   { sel: '.todo-tier-resize-handle', dx: 0, dy: 90, cursor: 'row-resize', label: 'tier (useResizableHeight)' },
@@ -34,8 +34,10 @@ test('every TodoPanel drag handle arms on press and fully releases on mouseup', 
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
 
-  // The tier handle + pinned splitter only render on the stacked "All" tab WITH
-  // pinned tasks present — seed pins through the focus-bar registry first.
+  // The tier handles belong to the stacked All view WITH pinned tasks present:
+  // seed pins through the focus-bar registry first. Today only the todo width
+  // handle draws there (Recent's handle waits on a Recent region All leaves out,
+  // and the pinned splitter is gone); the others run here again if they return.
   const list = await (await page.request.get('/api/tasks')).json()
   const tasks = (Array.isArray(list) ? list : list.tasks ?? []) as Array<{ id: string }>
   for (const t of tasks.slice(0, 3)) {
@@ -43,13 +45,12 @@ test('every TodoPanel drag handle arms on press and fully releases on mouseup', 
   }
 
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
-  await page.waitForTimeout(1200)
+  await waitForBoardList(page)
 
-  const allTab = page.locator('.todo-section-tab-all')
-  await expect(allTab).toBeVisible()
-  await allTab.click()
-  await page.waitForTimeout(800)
+  // The stacked All view, picked as a person does: its tab when the tab bar is on,
+  // else the Display menu's View page (the bar is off by default).
+  await showAllSections(page)
+  expect(await activeView(page)).toBe('all')
 
   const bodyState = () => page.evaluate(() => ({
     cursor: document.body.style.cursor,
@@ -72,18 +73,16 @@ test('every TodoPanel drag handle arms on press and fully releases on mouseup', 
     await page.mouse.move(cx, cy)
     await page.mouse.down()
     for (let i = 1; i <= 10; i++) await page.mouse.move(cx + (dx * i) / 10, cy + (dy * i) / 10)
-    await page.waitForTimeout(120)
 
     // Armed: the hook owns the cursor while the pointer is down.
-    expect(await bodyState(), `${label} mid-drag`).toEqual({
+    await expect.poll(bodyState, { message: `${label} mid-drag` }).toEqual({
       cursor, userSelect: 'none', dragClass: true,
     })
 
     await page.mouse.up()
-    await page.waitForTimeout(150)
 
     // THE regression: released must mean released.
-    expect(await bodyState(), `${label} after release`).toEqual({
+    await expect.poll(bodyState, { message: `${label} after release` }).toEqual({
       cursor: '', userSelect: '', dragClass: false,
     })
 

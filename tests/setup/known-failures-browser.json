@@ -1,6 +1,6 @@
 {
   "suite": "playwright: chromium, chromium-host-fixture",
-  "count": 201,
+  "count": 200,
   "failures": [
     "agent-search-followup.spec.ts :: when there is no conversation to continue, the question comes back",
     "agent-search-open-session.spec.ts :: done with zero rows keeps ONE header line with the button (no rows, no summary)",
@@ -194,7 +194,6 @@
     "time-task-slots.spec.ts :: nothing recorded means no Time fact and no stray label",
     "todo-batch-vanish.spec.ts :: a single completed task still vanishes after ~3s",
     "todo-batch-vanish.spec.ts :: completing a second task extends the first one's grace window — both vanish together",
-    "todo-panel-drag-release.spec.ts :: every TodoPanel drag handle arms on press and fully releases on mouseup",
     "todo-section-tabs.spec.ts :: todo panel section tabs › a bar nobody customised is All and Pinned by name, and the Pinned tab stacks the tiers without the project list",
     "todo-tier-inline-add.spec.ts :: tier inline add › adding a task to Satellite keeps it (no silent 409 rollback)",
     "trigger-description.spec.ts :: the schedule shortcut preserves drafts and leaves the choice of trigger or cron open",
@@ -402,7 +401,6 @@
     "time-task-slots.spec.ts :: nothing recorded means no Time fact and no stray label": "TimeoutError: page.waitForResponse: Timeout 30000ms exceeded while waiting for event \"response\"",
     "todo-batch-vanish.spec.ts :: a single completed task still vanishes after ~3s": "Error: expect(locator).toBeVisible() failed",
     "todo-batch-vanish.spec.ts :: completing a second task extends the first one's grace window — both vanish together": "Error: expect(locator).toBeVisible() failed",
-    "todo-panel-drag-release.spec.ts :: every TodoPanel drag handle arms on press and fully releases on mouseup": "Error: expect(locator).toBeVisible() failed",
     "todo-section-tabs.spec.ts :: todo panel section tabs › a bar nobody customised is All and Pinned by name, and the Pinned tab stacks the tiers without the project list": "Error: expect(received).toBeGreaterThanOrEqual(expected)",
     "todo-tier-inline-add.spec.ts :: tier inline add › adding a task to Satellite keeps it (no silent 409 rollback)": "",
     "trigger-description.spec.ts :: the schedule shortcut preserves drafts and leaves the choice of trigger or cron open": "Error: expect(locator).toBeVisible() failed",
