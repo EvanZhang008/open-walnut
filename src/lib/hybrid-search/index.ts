@@ -1116,7 +1116,8 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     },
     close: () => {
       closed = true; // in-flight backfill/searches bail instead of touching a closed handle
-      // Before the file's own connection closes (and before a caller removes the file).
+      // Asked to close before the file's own connection closes: the worker ends a read in flight,
+      // closes its own connection and exits a moment later (a stuck one is ended after a grace).
       probeReader.close();
       void embedder?.dispose();
       db.close();

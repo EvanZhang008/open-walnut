@@ -13,7 +13,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createSearchIndex, type ScoredHit, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
 import { _probeReadsForTesting, _resetProbeFallbackLogForTesting } from '../../src/lib/hybrid-search/query.js';
-import { _keptWorkersStartedForTesting, readOffThread } from '../../src/lib/sqlite-read-worker.js';
+import { _keptWorkersStartedForTesting, ReaderClosedError, readOffThread } from '../../src/lib/sqlite-read-worker.js';
 
 const FILLER = 'The crate rides the pallet and the dock crew stacks it before the round. ';
 
@@ -215,6 +215,19 @@ describe('the kept worker of a handle', () => {
     } finally {
       h.close();
     }
+  });
+
+  it('a search in flight when its handle closes ends as a search on a closed handle does: no read on the loop, no warning', async () => {
+    _resetProbeFallbackLogForTesting();
+    const h = createSearchIndex({ dbPath: path.join(dir, 'search.sqlite'), ...opts() });
+    const before = _probeReadsForTesting();
+    warns.length = 0;
+    // The search runs up to its probe read, then waits on the worker; the handle closes then.
+    const inFlight = h.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+    h.close();
+    await expect(inFlight).rejects.toBeInstanceOf(ReaderClosedError);
+    expect(_probeReadsForTesting()).toEqual(before);
+    expect(warns.filter((w) => /coverage probes/.test(w.msg))).toEqual([]);
   });
 
   it('each handle owns its own, by handle and not by file: closing one leaves the other reading on its worker', async () => {

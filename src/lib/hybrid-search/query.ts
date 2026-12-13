@@ -37,7 +37,7 @@
 
 import { foldWidth, tokenize } from './tokenizer.js';
 import { docCards, type SearchDb } from './db.js';
-import { readOffThread, type ReadQuery, type ReadRows } from '../sqlite-read-worker.js';
+import { ReaderClosedError, readOffThread, type ReadQuery, type ReadRows } from '../sqlite-read-worker.js';
 import type { LogFn } from './index.js';
 
 /**
@@ -911,6 +911,8 @@ export async function keywordHitsOffLoop(
     rows = await read(plan.probes, PROBE_READ_DEADLINE_MS);
     probeReads.offThread += 1;
   } catch (err) {
+    // The handle closed meanwhile: the search ends as any search on a closed handle does.
+    if (err instanceof ReaderClosedError) throw err;
     rows = readProbesHere(db, plan.probes);
     probeReads.here += 1;
     // A worker that fails every time costs each search its start and holds the loop as before: said, throttled.
