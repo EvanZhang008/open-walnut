@@ -129,6 +129,14 @@ test.describe('Session outline, message time, and rewind', () => {
     // otherwise look like the hover rule never applied.
     await expect.poll(async () => { await target.hover(); return opacityOf(strip) }).toBe(1)
 
+    // The strip's keys are one height: the copy keys (MD, Rich) are dense, as tall as the 24 px
+    // icon keys beside them, and the strip is no taller than its keys.
+    const keys = await strip.locator('.btn').evaluateAll((els) => els.map((el) => ({ icon: el.classList.contains('btn-icon'), h: Math.round(el.getBoundingClientRect().height) })))
+    expect(keys.some((k) => k.icon)).toBe(true)
+    expect(keys.some((k) => !k.icon)).toBe(true)
+    expect([...new Set(keys.map((k) => k.h))]).toEqual([24])
+    expect(Math.round((await strip.boundingBox())!.height)).toBe(24)
+
     // 2. Relative age on screen ("2 minutes ago" / "just now" — fixture is fresh).
     const time = strip.locator('.msg-time')
     await expect(time).toHaveText(/\S/)

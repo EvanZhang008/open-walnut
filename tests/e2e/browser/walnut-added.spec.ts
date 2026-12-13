@@ -102,6 +102,8 @@ test('with the setting off, the bubble is only the words; its footer shows the n
   const toggle = b.getByTestId('walnut-added-toggle')
   await b.hover()
   await expect(toggle).toHaveText(/^Walnut added 1›?$/)
+  // Dense: as tall as the 24 px icon keys of the strip it stands in.
+  expect(Math.round((await toggle.boundingBox())!.height)).toBe(24)
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
   await expect(riderAbove(b).locator('[data-testid="rider-fold"] .tool-run-toggle')).toHaveText(/^Received 1 message(?: from [^·›]+?)?›?$/)

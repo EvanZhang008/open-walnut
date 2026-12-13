@@ -310,6 +310,10 @@ test('an agent\'s browser steps are recorded and play back in the task\'s Browse
   await page.waitForTimeout(1500)
   expect(await stepNow()).toBe(paused)
 
+  // The head's keys are one height: the close is as tall as the 28 px keys beside it.
+  const headKeys = await replay(page).locator('.session-browser-replay-head .btn').evaluateAll((els) => els.filter((el) => (el as HTMLElement).offsetParent !== null).map((el) => Math.round(el.getBoundingClientRect().height)))
+  expect(headKeys.length).toBeGreaterThanOrEqual(2)
+  expect([...new Set(headKeys)]).toEqual([28])
   // Larger, and dark.
   await press(page, replay(page).getByTestId('session-browser-replay-size'))
   await expect(replay(page)).toHaveClass(/session-browser-card--large/)

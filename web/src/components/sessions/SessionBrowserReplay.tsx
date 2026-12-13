@@ -320,7 +320,7 @@ export function SessionBrowserReplay({ taskId, large, onLarge, onBack, onClose, 
         )}
         <FitButton icon={large ? ICON_COLLAPSE : ICON_EXPAND} label={large ? 'Smaller' : 'Larger'} onClick={onLarge} aria-pressed={large} data-testid="session-browser-replay-size" />
         <HeaderFitMore testId="session-browser-replay-more" />
-        <button type="button" className="btn btn-icon btn-sm session-browser-btn--icon" aria-label="Close the Browser view" title="Close"
+        <button type="button" className="btn btn-icon session-browser-btn--icon" aria-label="Close the Browser view" title="Close"
           onClick={onClose} data-testid="session-browser-replay-hide">{ICON_CLOSE}</button>
       </header>
       <div className="session-browser-replay-body">

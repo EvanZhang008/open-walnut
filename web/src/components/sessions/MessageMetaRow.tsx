@@ -128,7 +128,7 @@ export const MessageMetaRow = memo(function MessageMetaRow({
       {walnutAdded && walnutAdded.count > 0 && (
         <button
           type="button"
-          className="btn btn-sm btn-ghost msg-copy-btn msg-walnut-added-btn"
+          className="btn btn-sm btn-dense btn-ghost msg-copy-btn msg-walnut-added-btn"
           data-testid="walnut-added-toggle"
           onClick={(e) => { e.stopPropagation(); walnutAdded.onToggle(); }}
           aria-expanded={walnutAdded.open}

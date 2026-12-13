@@ -398,6 +398,10 @@ test('@? folder search works in a real session and keeps its draft in a short vi
   await input.pressSequentially('@?')
   const picker = panel.locator('.file-mention-popup')
   await expect(picker).toBeVisible()
+  // The picker's toolbar keeps one height: "Select folder" is dense, as tall as the icon keys beside it.
+  const toolbarKeys = picker.locator('.file-mention-toolbar .btn')
+  await expect(toolbarKeys).toHaveCount(3)
+  expect([...new Set(await toolbarKeys.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height))))]).toEqual([24])
   await input.pressSequentially('zmarinax')
   await expect(picker.locator('.fmp-recent-item', { hasText: sibling })).toBeVisible({ timeout: 20_000 })
   await input.fill('Review @?two')

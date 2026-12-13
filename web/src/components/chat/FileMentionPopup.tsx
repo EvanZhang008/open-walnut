@@ -446,7 +446,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
             </span>
           )}
           <button
-            className="btn btn-sm btn-primary fmp-select-folder"
+            className="btn btn-sm btn-dense btn-primary fmp-select-folder"
             onMouseDown={(e) => { e.preventDefault(); onSelect(browseDir); }}
             title="Select this folder (⌘⏎ also selects the highlighted item)"
           >
