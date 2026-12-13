@@ -147,14 +147,27 @@ export function holdSessionSupervision(sid: string): () => void {
 }
 
 /**
+ * Whether a process status change can change nothing of `value`: its host answered, automatic
+ * recovery is off and no stop is in flight. Then only a write (this page's, or another device's,
+ * which the poll reads) changes it; the process going from running to idle to stopped does not.
+ */
+function statusChangesNothing(value: SessionSupervision | null): boolean {
+  return !!value && value.available && !value.stale && !value.supervision?.enabled && !value.stopRequest;
+}
+
+/**
  * A read for a session event: one for a burst of them (EVENT_REREAD_MS), only while someone reads.
  * `status`, the process status the event carries: an event that repeats the status the last one
  * asked with says nothing new about the process (a send's end comes as two or three `stopped`
- * events, 10 to 300 ms apart, 2026-12-12), and asks for nothing. An event with none always asks.
+ * events, 10 to 300 ms apart, 2026-12-12), and asks for nothing. Nor does a status change of a
+ * session whose recovery is off (statusChangesNothing), unless it is an error: a send's end on a
+ * loaded runner came as `idle` then `stopped` 252 ms apart, a read each beside the one for
+ * `running`. An event with no status (a reconnect) always asks.
  */
 export function refreshSessionSupervisionSoon(sid: string, status?: string): void {
   const entry = entries.get(sid);
   if (!entry?.listeners.size) return;
+  if (status !== undefined && status !== 'error' && !entry.snapshot.unavailable && statusChangesNothing(entry.snapshot.value)) { entry.askedStatus = status; return; }
   if (status !== undefined && status === entry.askedStatus) return;
   entry.askedStatus = status ?? null;
   if (entry.soon) clearTimeout(entry.soon);

@@ -593,6 +593,7 @@ describe('session-supervision store: a burst of session events is one read', () 
   // end came as `stopped` three times, 10 to 300 ms apart, and the poll landed inside the send.
   it('a status repeated by the events after it asks for nothing, however far apart they come', async () => {
     const SID = 'sess-burst-2';
+    serveGet(sup({ enabled: true }));
     reader(SID);
     await flush();
     expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(1);
@@ -614,8 +615,35 @@ describe('session-supervision store: a burst of session events is one read', () 
     expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(6);
   });
 
+  // 2026-12-12, the probe build's marks: a send's end came as `idle` then `stopped` 252 ms apart
+  // (statusRevision 3 then 4), each a read of its own when the first one's quiet ended before the
+  // second, beside the read for `running`: three for a session whose recovery is off.
+  it('with recovery off and no stop in flight, a status change reads nothing, an error still reads', async () => {
+    const SID = 'sess-recovery-off';
+    reader(SID);
+    await flush();
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(1);
+    for (const [gap, status] of [[0, 'running'], [400, 'idle'], [260, 'stopped'], [300, 'stopped']] as const) {
+      await vi.advanceTimersByTimeAsync(gap);
+      refreshSessionSupervisionSoon(SID, status);
+    }
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(1);
+    refreshSessionSupervisionSoon(SID, 'error');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(2);
+    // Recovery turned on (another device; the poll brought it): its status changes read again.
+    serveGet(sup({ enabled: true }));
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(3);
+    refreshSessionSupervisionSoon(SID, 'running');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(4);
+  });
+
   it('the poll reads 15 s after the last read, never in the middle of an event\'s reads', async () => {
     const SID = 'sess-poll-after';
+    serveGet(sup({ enabled: true }));
     reader(SID);
     await flush();
     expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(1);
