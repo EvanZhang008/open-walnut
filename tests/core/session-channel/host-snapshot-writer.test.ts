@@ -267,21 +267,21 @@ describe('a host replica\'s snapshot follows the writes of its own process', () 
     sdb.applySessionCopy({ rows: leaderRows(2), ownHost: KEY })
     const other = new Database(sdb.SESSION_DB_PATH)
     other.exec('BEGIN IMMEDIATE')
-    let ticks = 0
-    const timer = setInterval(() => { ticks++ }, 5)
     try {
-      const t0 = performance.now()
+      // Taken inside SQLite (BEGIN IMMEDIATE under busy_timeout) each call would hold the thread
+      // until the timeout and then fail busy; waiting with the loop free, both are still pending
+      // after many turns of the loop, and land once the lock is free.
+      const settled: string[] = []
       const put = sdb.applySessionCopyInSlices({ rows: [row('leader-0', { activity: 'waited' })], ownHost: KEY })
+        .then(() => settled.push('put'), (err) => settled.push(`put failed: ${err}`))
       const own = tracker.updateSessionRecord('own-lock', { activity: 'waited too' })
-      // Both calls came back at once, and the loop runs while they wait.
-      expect(performance.now() - t0).toBeLessThan(100)
-      await new Promise((resolve) => setTimeout(resolve, 120))
-      expect(ticks).toBeGreaterThan(3)
+        .then(() => settled.push('own'), (err) => settled.push(`own failed: ${err}`))
+      for (let turn = 0; turn < 50; turn++) await nextTurn()
+      expect(settled).toEqual([])
       other.exec('COMMIT')
-      await put
-      await own
+      await Promise.all([put, own])
+      expect(settled.sort()).toEqual(['own', 'put'])
     } finally {
-      clearInterval(timer)
       if (other.inTransaction) other.exec('ROLLBACK')
       other.close()
     }
