@@ -30,7 +30,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { createSessionRequest, settleReplied } from '../../../src/core/session-requests.js'
+import { createSessionRequest, sessionRequestsStamp, settleReplied } from '../../../src/core/session-requests.js'
 import { _resetHandedSettleForTesting, settleHandedHolds } from '../../../src/core/org/thread-handed-settle.js'
 import { runThreadRecheck } from '../../../src/core/org/thread-recheck.js'
 import { _resetOrgEnabledForTesting } from '../../../src/core/org/org-enabled.js'
@@ -44,7 +44,8 @@ const HOLD = 'Handed to the grafting task, it is checking the rootstock.'
 const SUMMARY = 'The pears go along the north wall; the plums stand by the pond.'
 const SUMMARY_2 = 'The pears are grafted on quince; they go along the north wall in March.'
 const MIN = 60_000
-const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** The records' file stamp can tell again: a file written a moment ago reads as "cannot tell" (json-kept.ts RACY_MS), and the gate then reads every time. */
+const stampTells = () => vi.waitFor(async () => { expect(await sessionRequestsStamp()).not.toBeNull() }, { timeout: 5_000, interval: 20 })
 
 beforeEach(async () => {
   _resetHandedSettleForTesting()
@@ -80,14 +81,14 @@ describe('a request settled after the summary, with no thread written since', ()
   it('the overdue pass writes its settle and reminds the node once; a summary after the settle ends it', async () => {
     const t0 = Date.now()
     const c = await answeredCard(t0)
-    await pause(150) // past the stamp's racy window of the files just written
+    await stampTells() // past the stamp's racy window of the file just written
     // Read while the request is open: nothing to write, remembered.
     expect(await settleHandedHolds(c.lead)).toBe(false)
     expect((await row(c.lead)).handedSettledAt).toBeUndefined()
 
     // The task answers later; no thread is written.
     const settled = (await settleReplied(c.rq))!
-    await pause(150)
+    await stampTells()
     const readsBefore = reads.n
     const now = t0 + 90 * MIN
     expect(await runThreadRecheck(now)).toEqual([c.lead])
@@ -110,13 +111,13 @@ describe('a request settled after the summary, with no thread written since', ()
 
   it('with nothing changed the records are read once; a settle after that is read at the next call', async () => {
     const c = await answeredCard(Date.now())
-    await pause(150)
+    await stampTells()
     expect(await settleHandedHolds(c.lead)).toBe(false)
     expect(await settleHandedHolds(c.lead)).toBe(false)
     expect(reads.n).toBe(1)
 
     await settleReplied(c.rq)
-    await pause(150)
+    await stampTells()
     expect(await settleHandedHolds(c.lead)).toBe(true)
     expect(reads.n).toBe(2)
     expect((await row(c.lead)).handedSettledAt).toBeTruthy()
