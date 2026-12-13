@@ -1,0 +1,109 @@
+/**
+ * His Follow up from a box's own field, sent by a click on its Send (web/src/components/org/ack-stay-focus.ts
+ * boxPressOf, focusAfterWords): the focus goes to the new box his words made, as by Enter (main's rule,
+ * review C2; the task owner's decision 2026-12-13).
+ *
+ * Round z, 2026-12-13: on the org rail's Threads list the focus landed on the card's head instead. The
+ * place he pressed was read at the send's answer, when both facts it needs were gone: the clicked Send
+ * had been disabled as the field emptied (the focus fell to the page and the list's keepFocusHome put
+ * it on the card's head), and his words' box was drawn already (no box read as new). Read at his press,
+ * before the send, they hold. Invented garden data.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { parseHTML } from 'linkedom'
+
+const { boxPressOf, focusAfterWords } = await import('../../web/src/components/org/ack-stay-focus')
+
+const ID = 'th-plums000001'
+let active: Element | null = null
+const saved: Record<string, unknown> = {}
+
+beforeAll(() => {
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  for (const k of ['window', 'document', 'Node', 'HTMLElement', 'MutationObserver', 'requestAnimationFrame', 'cancelAnimationFrame']) saved[k] = g[k]
+  g.window = dom.window
+  g.document = dom.document
+  g.Node = dom.window.Node
+  g.HTMLElement = dom.window.HTMLElement
+  g.MutationObserver = dom.window.MutationObserver
+  g.requestAnimationFrame = (f: () => void) => setTimeout(f, 1) as unknown as number
+  g.cancelAnimationFrame = (n: number) => clearTimeout(n)
+  Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => active ?? dom.document.body })
+})
+afterAll(() => {
+  const g = globalThis as unknown as Record<string, unknown>
+  for (const [k, v] of Object.entries(saved)) g[k] = v
+})
+
+/** A card on a Threads list with one box, its field and its Send; focus() moves `active` as a browser does. */
+function card(): { list: HTMLElement; head: HTMLElement; send: HTMLElement; field: HTMLElement; addBox: (key: string) => HTMLElement } {
+  const list = document.createElement('ul')
+  list.setAttribute('data-testid', 'org-threads')
+  list.innerHTML = `<li data-testid="org-thread" data-thread-id="${ID}"><button data-testid="org-thread-head"></button><ol>`
+    + '<li data-testid="org-thread-entry" data-entry="tm-plums00001"><textarea data-testid="org-thread-box-follow-input"></textarea><button data-testid="org-thread-box-follow-send"></button></li>'
+    + '</ol></li>'
+  document.body.appendChild(list)
+  const focusable = (el: HTMLElement) => { el.focus = () => { active = el } }
+  const head = list.querySelector<HTMLElement>('[data-testid="org-thread-head"]')!
+  const send = list.querySelector<HTMLElement>('[data-testid="org-thread-box-follow-send"]')!
+  const field = list.querySelector<HTMLElement>('[data-testid="org-thread-box-follow-input"]')!
+  for (const el of [head, send, field]) focusable(el)
+  const addBox = (key: string) => {
+    const li = document.createElement('li')
+    li.setAttribute('data-testid', 'org-thread-entry')
+    li.setAttribute('data-entry', key)
+    li.innerHTML = '<textarea data-testid="org-thread-box-follow-input"></textarea>'
+    list.querySelector('ol')!.appendChild(li)
+    const f = li.querySelector<HTMLElement>('textarea')!
+    focusable(f)
+    return f
+  }
+  return { list, head, send, field, addBox }
+}
+const frames = () => new Promise((r) => setTimeout(r, 30))
+
+describe('his clicked Send on a box: the focus goes to his new box', () => {
+  it('read at his press: the Send disabled, the list\'s head took the focus, his box drawn before the answer', async () => {
+    const c = card()
+    active = c.send
+    const press = boxPressOf(ID)
+    expect(press?.before).toEqual(new Set(['tm-plums00001']))
+    // The send: the Send disabled as the field empties (the focus falls), the list puts it on the card's head,
+    // and his words' box is drawn, all before the send's answer (heard).
+    active = c.head
+    const mine = c.addBox('local-1796600000000')
+    focusAfterWords(ID, press)
+    await frames()
+    expect(active, 'the focus in his new box\'s field').toBe(mine)
+    c.list.remove()
+  })
+  it('the server\'s record taking the place of the drawn box: the focus follows into it', async () => {
+    const c = card()
+    active = c.field
+    const press = boxPressOf(ID)
+    const drawn = c.addBox('local-1796600000001')
+    focusAfterWords(ID, press)
+    await frames()
+    expect(active).toBe(drawn)
+    drawn.closest('li')!.remove()
+    active = null
+    const record = c.addBox('tm-plums00002')
+    await frames()
+    expect(active).toBe(record)
+    c.list.remove()
+  })
+  it('read only at the answer, as before round z, the same page leaves the focus on the head (the cause)', async () => {
+    const c = card()
+    active = c.head
+    c.addBox('local-1796600000002')
+    focusAfterWords(ID)
+    await frames()
+    expect(active).toBe(c.head)
+    c.list.remove()
+  })
+  it('the focus elsewhere at his press (another card, the page): no press is read', () => {
+    active = null
+    expect(boxPressOf(ID)).toBeNull()
+  })
+})

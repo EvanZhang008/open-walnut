@@ -34,7 +34,7 @@ import { useStayRows } from './stay-row-read';
 import { nodeClosesBetween, stayNodeClosed } from './node-close-stay';
 import { undoGone } from './thread-write-failure';
 import { CARD_ROWS, ENTRY_ROWS, heldNoLeave } from './leave-motion-parts';
-import { focusOnward, focusPastClear } from './ack-stay-focus';
+import { boxPressOf, focusAfterWords, focusOnward, focusPastClear, type BoxPress } from './ack-stay-focus';
 import type { ApprovalPress } from '@/components/approvals/ApprovalPrompts';
 import '@/styles/thread-ack-stay.css';
 
@@ -247,6 +247,13 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     } finally { end(); }
   }, [given.update, live, every]);
 
+  // His press on a box's own Send, read before its send (ack-stay-focus.ts BoxPress): where his focus goes after it (heard).
+  const pressed = useRef(new Map<string, BoxPress>());
+  const boxPress = useLeanCallback((threadId: string): void => {
+    const p = boxPressOf(threadId);
+    if (p) pressed.current.set(threadId, p); else pressed.current.delete(threadId);
+  }, []);
+
   // His Follow up from one box's own field (threads_box_input): that box greys with "Followed up", one
   // timer, one release; never the card whole, also from its last box (ack-stay.ts stayFollowed): then
   // the card keeps its place, his new question live in it.
@@ -261,7 +268,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       const before = stay && !stay.whole ? (boxSeen.current.get(threadId) ?? []).filter((s) => stay.boxes.has(s.id)) : [];
       const last = patchLeaves(ackAnswersPatch([...before, seen]), now, live ?? undefined) === 'ack';
       // Never onward to a button (focusOnward is his Acknowledge's): a second Enter would acknowledge a box he may not have read.
-      focusAfterWords(threadId);
+      const press = pressed.current.get(threadId);
+      pressed.current.delete(threadId);
+      focusAfterWords(threadId, press);
       boxSeen.current.set(threadId, [...before, seen]);
       setHeld((h) => ({ key: h.key, m: stayFollowed(h.m, row, seen.id, Date.now(), last, words ?? '') }));
     }
@@ -402,7 +411,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     void given.update(threadId, { reopen: true }).then((ok) => { if (ok) setHeld((h) => ({ key: h.key, m: dropStay(h.m, threadId) })); }).finally(end);
   }, [given.update]);
 
-  const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(live, m), update, heard, hold, ...(every ? { approved, approvalsLive } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, live, m, update, heard, hold, leave, every, approved, approvalsLive]);
+  const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(live, m), update, heard, boxPress, hold, ...(every ? { approved, approvalsLive } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, live, m, update, heard, boxPress, hold, leave, every, approved, approvalsLive]);
   const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}><AckReopenContext.Provider value={reopen}><AckClearContext.Provider value={clear}><AckFoldContext.Provider value={folds ? fold : null}>{tree}</AckFoldContext.Provider></AckClearContext.Provider></AckReopenContext.Provider></AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider> : tree);
   return { state, provide, greyed: m };
 }
@@ -444,64 +453,6 @@ function beginOut(out: Map<string, number>, id: string): () => void {
 /** His acts on a card's decision that hold it greyed for the stay (stayChose). */
 const holdsChoice = (how: LeaveHow): boolean => how === 'choice' || how === 'reply' || how === 'answer';
 
-/** A box's own Follow up field (thread-card-answer.tsx FollowUp with a box). */
-const BOX_FIELDS = '[data-testid="org-thread-box-follow-input"]';
-
-/**
- * Which of a card's live box fields takes the focus after his words from the box `typedKey`: the
- * field of a box no key in `before` names (his new question's box, the newest), else his own box's
- * while it still takes words, else none, never another box's (he would type into that box). Pure.
- */
-export function fieldAfterWords<F>(live: readonly F[], keyOf: (f: F) => string, before: ReadonlySet<string>, typedKey: string): F | null {
-  return live.filter((f) => !before.has(keyOf(f))).at(-1) ?? live.find((f) => keyOf(f) === typedKey) ?? null;
-}
-
-/** A box of a card, by its key (thread-card-boxes.tsx CardBoxRow `data-entry`). */
-const BOX_ROW = '[data-testid="org-thread-entry"]';
-
-/**
- * After his words from one box's own field (threads_box_input) the focus stays in a text field, never
- * on a button a second Enter or Space would press, and never in another box's field (he would type
- * into that box): his new question's box, the box no key of the card had when he sent; else the box
- * he typed in while it takes words still (his words joined its waiting question); else nowhere. A box
- * not drawn yet (a slow answer, the server's record taking the place of the drawn one) is waited for
- * while nothing else holds the focus, for KEEP_FIELD_MS. Never scrolls.
- */
-function focusAfterWords(threadId: string): void {
-  if (typeof document === 'undefined' || typeof requestAnimationFrame === 'undefined' || typeof MutationObserver === 'undefined') return;
-  const typed = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const from = typed?.closest<HTMLElement>(CARD_ROWS);
-  if (!typed || !from || from.dataset.threadId !== threadId) return;
-  const list = from.closest<HTMLElement>('[data-testid=org-threads]') ?? document.body;
-  const keyOf = (el: Element) => el.closest<HTMLElement>(BOX_ROW)?.dataset.entry ?? '';
-  const before = new Set(Array.from(from.querySelectorAll<HTMLElement>(BOX_ROW)).map((b) => b.dataset.entry ?? ''));
-  const typedKey = keyOf(typed);
-  const cardNow = () => (from.isConnected ? from : list.querySelector<HTMLElement>(`${CARD_ROWS}[data-thread-id="${threadId}"]:not([data-copy])`));
-  let mine: HTMLElement | null = null;
-  // Where the focus may be while this still places it: nowhere, a group's head (OrgThreadsByState
-  // keepFocusHome took it from a field that went), the field he typed in, or the one placed here.
-  const ours = (a: Element | null) => !a || a === document.body || a === typed || a === mine || a.matches('[data-testid="org-thread-group-head"]') || !!a.closest('[data-ack-stay-box], [data-ack-stay], [inert]');
-  let frame = 0;
-  const place = () => {
-    frame = 0;
-    const active = document.activeElement;
-    if (!ours(active)) { stop(); return; }
-    const card = cardNow();
-    const live = Array.from(card?.querySelectorAll<HTMLElement>(BOX_FIELDS) ?? []).filter((f) => !f.closest('[data-ack-stay-box], [data-ack-stay], [inert]'));
-    const target = fieldAfterWords(live, keyOf, before, typedKey);
-    if (target) {
-      if (active !== target) target.focus({ preventScroll: true });
-      mine = target;
-    } else if (active instanceof HTMLElement && active !== document.body && card?.contains(active)) active.blur();
-  };
-  const observer = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(place); });
-  const timer = setTimeout(() => stop(), KEEP_FIELD_MS);
-  function stop() { observer.disconnect(); clearTimeout(timer); if (frame) cancelAnimationFrame(frame); frame = 0; }
-  observer.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['inert', 'data-ack-stay', 'data-ack-stay-box'] });
-  requestAnimationFrame(() => { frame = requestAnimationFrame(place); });
-}
-/** How long after his words the focus follows his new box's field when it is drawn anew. */
-const KEEP_FIELD_MS = 3000;
 
 /**
  * What a greyed card's row carries: its look (thread-ack-stay.css: what he could do on it takes no

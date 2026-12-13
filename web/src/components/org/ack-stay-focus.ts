@@ -75,3 +75,83 @@ const BOX_KEYS = '[data-testid="org-thread-entry-ack"]';
 
 /** Where the focus goes on in a Threads list (focusOnwardFrom). */
 const LIST_ONWARD: FocusOnward = { keys: BOX_KEYS, list: '[data-testid=org-threads]', cards: CARD_ROWS, head: '[data-testid=org-thread-head]' };
+
+/** A box's own Follow up field (thread-card-answer.tsx FollowUp with a box). */
+const BOX_FIELDS = '[data-testid="org-thread-box-follow-input"]';
+
+/**
+ * Which of a card's live box fields takes the focus after his words from the box `typedKey`: the
+ * field of a box no key in `before` names (his new question's box, the newest), else his own box's
+ * while it still takes words, else none, never another box's (he would type into that box). Pure.
+ */
+export function fieldAfterWords<F>(live: readonly F[], keyOf: (f: F) => string, before: ReadonlySet<string>, typedKey: string): F | null {
+  return live.filter((f) => !before.has(keyOf(f))).at(-1) ?? live.find((f) => keyOf(f) === typedKey) ?? null;
+}
+
+/** A box of a card, by its key (thread-card-boxes.tsx CardBoxRow `data-entry`). */
+const BOX_ROW = '[data-testid="org-thread-entry"]';
+const keyOf = (el: Element) => el.closest<HTMLElement>(BOX_ROW)?.dataset.entry ?? '';
+
+/**
+ * His press on one box's own Send (threads_box_input), read as he presses it, before the send: the
+ * key he pressed (the field, or the Send key a click focused) and the keys of the card's boxes then.
+ * Read later, at the send's answer, both were gone (round z, 2026-12-13): his clicked Send is disabled
+ * as the field empties, so the focus fell to the page and the list put it on the card's head
+ * (OrgThreadsByState keepFocusHome), and his words' box was drawn already, so no box read as new.
+ */
+export interface BoxPress { typed: HTMLElement; card: HTMLElement; before: ReadonlySet<string> }
+
+/** The press on the card `threadId` now (BoxPress), or null when the focus is not in that card. */
+export function boxPressOf(threadId: string): BoxPress | null {
+  if (typeof document === 'undefined' || typeof HTMLElement === 'undefined') return null;
+  const typed = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const card = typed?.closest<HTMLElement>(CARD_ROWS);
+  if (!typed || !card || card.dataset.threadId !== threadId) return null;
+  return { typed, card, before: new Set(Array.from(card.querySelectorAll<HTMLElement>(BOX_ROW)).map((b) => b.dataset.entry ?? '')) };
+}
+
+/**
+ * After his words from one box's own field (threads_box_input) the focus stays in a text field, never
+ * on a button a second Enter or Space would press, and never in another box's field (he would type
+ * into that box): his new question's box, the box no key of the card had when he pressed Send; else
+ * the box he typed in while it takes words still (his words joined its waiting question); else
+ * nowhere. `press`: read at his press (boxPressOf), else now. A box not drawn yet (a slow answer, the
+ * server's record taking the place of the drawn one) is waited for while nothing else holds the
+ * focus, for KEEP_FIELD_MS. Never scrolls.
+ */
+export function focusAfterWords(threadId: string, press?: BoxPress | null): void {
+  if (typeof document === 'undefined' || typeof requestAnimationFrame === 'undefined' || typeof MutationObserver === 'undefined') return;
+  const at = press ?? boxPressOf(threadId);
+  if (!at) return;
+  const { typed, card: from, before } = at;
+  const list = from.closest<HTMLElement>('[data-testid=org-threads]') ?? document.body;
+  const typedKey = keyOf(typed);
+  const cardNow = () => (from.isConnected ? from : list.querySelector<HTMLElement>(`${CARD_ROWS}[data-thread-id="${threadId}"]:not([data-copy])`));
+  // This card's own head: the list put the focus there when his clicked Send, disabled by the send, let it fall (keepFocusHome).
+  const ownHead = (a: Element) => a.matches(LIST_ONWARD.head) && a.closest<HTMLElement>(CARD_ROWS)?.dataset.threadId === threadId;
+  let mine: HTMLElement | null = null;
+  // Where the focus may be while this still places it: nowhere, a group's head or this card's own
+  // (OrgThreadsByState keepFocusHome took it from a key that went), the key he pressed, or the field placed here.
+  const ours = (a: Element | null) => !a || a === document.body || a === typed || a === mine || a.matches(GROUP_HEAD) || ownHead(a) || !!a.closest('[data-ack-stay-box], [data-ack-stay], [inert]');
+  let frame = 0;
+  const place = () => {
+    frame = 0;
+    const active = document.activeElement;
+    if (!ours(active)) { stop(); return; }
+    const card = cardNow();
+    const live = Array.from(card?.querySelectorAll<HTMLElement>(BOX_FIELDS) ?? []).filter((f) => !f.closest('[data-ack-stay-box], [data-ack-stay], [inert]'));
+    const target = fieldAfterWords(live, keyOf, before, typedKey);
+    if (target) {
+      if (active !== target) target.focus({ preventScroll: true });
+      mine = target;
+    // No field takes it: off a key a second Enter would press, never off the card's head, the list's home for it.
+    } else if (active instanceof HTMLElement && active !== document.body && card?.contains(active) && !ownHead(active)) active.blur();
+  };
+  const observer = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(place); });
+  const timer = setTimeout(() => stop(), KEEP_FIELD_MS);
+  function stop() { observer.disconnect(); clearTimeout(timer); if (frame) cancelAnimationFrame(frame); frame = 0; }
+  observer.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['inert', 'data-ack-stay', 'data-ack-stay-box'] });
+  requestAnimationFrame(() => { frame = requestAnimationFrame(place); });
+}
+/** How long after his words the focus follows his new box's field when it is drawn anew. */
+const KEEP_FIELD_MS = 3000;

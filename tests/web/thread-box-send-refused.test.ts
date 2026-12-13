@@ -66,7 +66,7 @@ describe('the "Not sent" line says why when the page knows it', () => {
 // Review round 2 (item 5): after his words from a box, the focus goes to his new box's field only.
 describe('the field that takes the focus after a send from a box', () => {
   it('his new question\'s box once drawn; before it is drawn none, never the other box\'s field', async () => {
-    const { fieldAfterWords } = await import('../../web/src/components/org/useAckStay')
+    const { fieldAfterWords } = await import('../../web/src/components/org/ack-stay-focus')
     const before = new Set(['tm-aaaaaaaaaaa1', 'tm-bbbbbbbbbbb2'])
     const key = (f: string) => f
     // A greyed: only B is live, the new box not drawn yet (a slow answer): nothing, never B.

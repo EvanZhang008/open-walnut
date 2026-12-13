@@ -89,6 +89,8 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
     },
     patch: (patch, box, saved) => patchCard(state, threadId, patch, motion, card, box, saved),
     boxWords: async (box, words, send) => {
+      // Before the send: it empties the field and disables a clicked Send (ack-stay-focus.ts BoxPress).
+      state.boxPress?.(threadId);
       // A refusal that says why goes on to the box's "Not sent" line (thread-follow-up-send.ts FollowUpRefused).
       const ok = await send().catch((e: unknown) => { if (e instanceof FollowUpRefused) throw e; return false; });
       if (!ok) return false;
