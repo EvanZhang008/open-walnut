@@ -196,7 +196,7 @@ function companionBuildChanged(was: string | null, now: string): void {
 // --- the gates ----------------------------------------------------------------
 
 type Gate =
-  | { open: true; ep: Endpoint; mine: string; autoUpdate: true; held?: { why: string; passed: string[] } }
+  | { open: true; ep: Endpoint; mine: string; autoUpdate: true; held?: Held }
   | { open: false; state: CompanionBuildState; message?: string; mine: string | null; autoUpdate: boolean }
 
 /**
@@ -204,17 +204,26 @@ type Gate =
  * back from the companion, or null when nothing holds it. The file lists the commits a test run
  * passed, one per line (a full sha or a prefix of 7 or more); the build id ends in its commit
  * (`<version>-<commit>`). A missing or unreadable file holds it: the gate never opens on a guess.
+ * Lines `keep <commit>` name builds the stage may pass later (a slower test run still judging
+ * them): this Mac keeps their packages while it is held, so a pass that comes hours later still
+ * finds the build it names. Older Macs read only the bare commit lines.
  */
 export async function updateGateHold(mine: string, file: string | undefined): Promise<string | null> {
   return (await gateHold(mine, file))?.why ?? null
 }
 
-/** The commits the gate file names, in its order (the newest last); null when it cannot be read. */
-async function gateList(where: string): Promise<string[] | null> {
+/** What holds this Mac's build, with the gate file's commits: those it passed, and those to keep for a later pass. */
+interface Held { why: string; passed: string[]; keep?: string[] }
+
+/** The commits the gate file names, in its order (the newest last): passed, and `keep` lines; null when it cannot be read. */
+export async function gateList(where: string): Promise<{ passed: string[]; keep: string[] } | null> {
   try {
     const full = where.startsWith('~/') ? path.join(os.homedir(), where.slice(2)) : where
-    const text = await fs.promises.readFile(full, 'utf8')
-    return text.split(/\r?\n/).map((l) => l.trim().toLowerCase()).filter((l) => /^[0-9a-f]{7,40}$/.test(l))
+    const lines = (await fs.promises.readFile(full, 'utf8')).split(/\r?\n/).map((l) => l.trim().toLowerCase())
+    return {
+      passed: lines.filter((l) => /^[0-9a-f]{7,40}$/.test(l)),
+      keep: lines.map((l) => /^keep\s+([0-9a-f]{7,40})$/.exec(l)?.[1]).filter((c): c is string => !!c),
+    }
   } catch {
     return null
   }
@@ -230,15 +239,16 @@ function passedAt(passed: readonly string[], commit: string | null): number {
 }
 
 /** updateGateHold, with the list it read: the commits a later stage passed (empty when the file is missing). */
-async function gateHold(mine: string, file: string | undefined): Promise<{ why: string; passed: string[] } | null> {
+async function gateHold(mine: string, file: string | undefined): Promise<Held | null> {
   if (!file?.trim()) return null
   const where = file.trim()
   const commit = commitOf(mine)
   if (!commit) return { why: `Held: updates wait for ${where} to name this build's commit, and this build (${mine}) names none.`, passed: [] }
-  const passed = await gateList(where)
-  if (!passed) return { why: `Held: the companion takes ${thisMachine()}'s build (${commit}) once ${where} names its commit; that file is not there yet.`, passed: [] }
+  const list = await gateList(where)
+  if (!list) return { why: `Held: the companion takes ${thisMachine()}'s build (${commit}) once ${where} names its commit; that file is not there yet.`, passed: [] }
+  const { passed, keep } = list
   if (passedAt(passed, commit) >= 0) return null
-  return { why: `Held: the companion takes ${thisMachine()}'s build (${commit}) once ${where} names its commit (a later stage of the pipeline writes it).`, passed }
+  return { why: `Held: the companion takes ${thisMachine()}'s build (${commit}) once ${where} names its commit (a later stage of the pipeline writes it).`, passed, keep }
 }
 
 /** `0.6.37` against `0.6.36`: >0 when a is newer. */
@@ -279,11 +289,14 @@ export function newestPassedPackage(cached: readonly CachedPackage[], passed: re
 
 /** Packages kept while the gate holds: the newest builds back to the newest one the list names, at most this many. */
 const KEEP_HELD = 6
-function keptWhileHeld(cached: readonly CachedPackage[], passed: readonly string[], mine: string, theirs: string | null): string[] {
+/** Besides those, the newest builds the list's `keep` lines name, at most this many (about 90 MB each). */
+export const KEEP_CANDIDATES = 8
+export function keptWhileHeld(cached: readonly CachedPackage[], passed: readonly string[], mine: string, theirs: string | null, keep: readonly string[] = []): string[] {
   const named = cached.findIndex((c) => passedAt(passed, c.commit) >= 0)
   const recent = cached.slice(0, named >= 0 ? Math.min(named, KEEP_HELD) : KEEP_HELD).map((c) => c.id)
+  const candidates = cached.filter((c) => passedAt(keep, c.commit) >= 0).slice(0, KEEP_CANDIDATES).map((c) => c.id)
   // The newest named build always stays (a send of it may have to go again), and so does the companion's.
-  return [...new Set([mine, ...recent, ...(named >= 0 ? [cached[named]!.id] : []), ...(theirs ? [theirs] : [])])]
+  return [...new Set([mine, ...recent, ...candidates, ...(named >= 0 ? [cached[named]!.id] : []), ...(theirs ? [theirs] : [])])]
 }
 
 /** The earlier build the last held flow picked to send: a Retry is for it too. */
@@ -479,7 +492,7 @@ async function runFlow(reason: string, gen: number): Promise<void> {
  * then pick the newest kept build the list names that is newer than the companion's. True when the
  * flow goes on to send it (ctx.mine and ctx.pkg name it); false when it said why nothing goes.
  */
-async function heldPick(ctx: Ctx, status: BoxBuildStatus, held: { why: string; passed: string[] }): Promise<boolean> {
+async function heldPick(ctx: Ctx, status: BoxBuildStatus, held: Held): Promise<boolean> {
   const box = { platform: status.platform, arch: status.arch }
   const own = ctx.mine
   const hold = (extra?: string) => {
@@ -491,7 +504,7 @@ async function heldPick(ctx: Ctx, status: BoxBuildStatus, held: { why: string; p
   let cached = await cachedCompanionPackages(box).catch(() => [] as CachedPackage[])
   if (!cached.some((c) => c.id === own)) {
     try {
-      await buildCompanionPackage(box, { keep: keptWhileHeld(cached, held.passed, own, ctx.theirs) })
+      await buildCompanionPackage(box, { keep: keptWhileHeld(cached, held.passed, own, ctx.theirs, held.keep) })
       cached = await cachedCompanionPackages(box)
     } catch (err) {
       log.session.info('companion build: could not keep this build\'s package while it is held', { id: own, why: err instanceof Error ? err.message : String(err) })

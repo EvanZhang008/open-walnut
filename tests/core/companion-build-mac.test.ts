@@ -73,7 +73,8 @@ vi.mock('../../src/core/config-manager.js', async (importOriginal) => ({
 import { WALNUT_HOME } from '../../src/constants.js'
 import { installRequestProblem, type BoxBuildStatus } from '../../src/core/companion-build/wire.js'
 import {
-  _companionBuildChangesForTesting, _resetCompanionBuildForTesting, companionAutoUpdateChanged, companionBuildView, refreshCompanionBuildView, retryCompanionBuild, tickCompanionBuild,
+  _companionBuildChangesForTesting, _resetCompanionBuildForTesting, companionAutoUpdateChanged, companionBuildView, gateList, KEEP_CANDIDATES, keptWhileHeld,
+  refreshCompanionBuildView, retryCompanionBuild, tickCompanionBuild,
 } from '../../src/core/companion-build/mac.js'
 import { companionBuildRouter } from '../../src/web/routes/companion-build.js'
 
@@ -716,5 +717,27 @@ describe('requestError', () => {
     expect(requestError(err)).toBe('fetch failed (UND_ERR_SOCKET)')
     expect(requestError(new Error('plain'))).toBe('plain')
     expect(requestError('text')).toBe('text')
+  })
+})
+
+describe('the gate file\'s keep lines', () => {
+  const pkg = (n: number): { id: string; commit: string } => ({ id: `0.6.20-${String(n).padStart(7, 'a')}`, commit: String(n).padStart(7, 'a') })
+
+  it('reads passed commits and keep lines apart; a line it does not know is neither', async () => {
+    const file = path.join(WALNUT_HOME, 'gate-keep-lines')
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, ['aaaaaa1', 'keep aaaaaa2', 'KEEP AAAAAA3', 'keep', 'kept aaaaaa4', 'note: x', ''].join('\n'))
+    expect(await gateList(file)).toEqual({ passed: ['aaaaaa1'], keep: ['aaaaaa2', 'aaaaaa3'] })
+  })
+
+  it('while held, the builds keep lines name stay besides the recent ones, at most KEEP_CANDIDATES', () => {
+    // Newest first, as the cache lists them: 20 builds, the 6 newest kept by age alone.
+    const cached = Array.from({ length: 20 }, (_, i) => pkg(20 - i))
+    const keep = Array.from({ length: 12 }, (_, i) => pkg(1 + i).commit)
+    const kept = keptWhileHeld(cached, [], cached[0]!.id, null, keep)
+    // The 6 newest, then the newest KEEP_CANDIDATES the keep lines name (12 down to 5).
+    expect(kept).toEqual([...cached.slice(0, 6).map((c) => c.id), ...Array.from({ length: KEEP_CANDIDATES }, (_, i) => pkg(12 - i).id)])
+    // Without keep lines: only the recent ones, as before.
+    expect(keptWhileHeld(cached, [], cached[0]!.id, null)).toEqual(cached.slice(0, 6).map((c) => c.id))
   })
 })
