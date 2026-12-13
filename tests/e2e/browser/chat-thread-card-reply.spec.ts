@@ -318,7 +318,8 @@ test('a Reply row opened and closed at the live end gives following back: the ne
   const rows: Array<Record<string, unknown>> = [...ROWS]
   const { hist, errors } = await openChat(page, rows)
   const drip = cardOf(hist, T.drip)
-  await expect(drip).toHaveAttribute('data-foot', 'ack', { timeout: 30_000 })
+  // Its foot is not read: the drip Reply of the walk before may have its holding words filed by now, which changes it.
+  await expect(drip.getByTestId('chat-thread-card-reply')).toBeVisible({ timeout: 30_000 })
   await expect.poll(() => toLiveEnd(hist), { timeout: 10_000 }).toBeLessThanOrEqual(2)
   // The row opens on a card that is not the last thing in the chat (the seed and fern cards are below it), and closes unsent.
   await markTopAtPress(drip)
@@ -415,18 +416,21 @@ test('a Reply on a card he acknowledged long before: a thread that follows it; h
   const notSent = fern.getByTestId('org-thread-follow-failed')
   // The field empties at his Enter and his words show under the card at once, on their way ("Sending").
   // The walk waits for the state that means the server took the send (the card's wait line, drawn only
-  // then) or for "Not sent" (his words back in the field). Only "Not sent" sends again, as a person
-  // would: a refusal seen in two pre-land runs (2026-12-13) while the stand-in session, found dead (exit
-  // code 0) after the walks before, was being started again with --resume. Its reason is
-  // kept on the test as an annotation. A bubble drawn at Enter is never read as taken.
+  // then) or for "Not sent" (his words back in the field), and sends again only on "Not sent", a moment
+  // later, as a person would. The refusal seen in pre-land runs (2026-12-13) never reached the server
+  // (no session:send in its log): refused in the page, by the row finding no session for the node's
+  // task (chat-card-reply-row.tsx `!sessionId`) or by an RPC on a socket not open, and four sends at once
+  // all met it. Its words are kept on the test as an annotation. A bubble drawn at Enter is never read as taken.
   const waits = sent.getByTestId('chat-thread-card-waits')
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
     await fieldOf(fern).press('Enter')
     await expect(waits.or(notSent).first()).toBeVisible({ timeout: 60_000 })
     if (await waits.count()) break
     test.info().annotations.push({ type: 'not sent', description: (await notSent.textContent({ timeout: 1_000 }).catch(() => null)) ?? '' })
     await expect(fieldOf(fern)).toHaveValue('CR_FERNREPLY do the ferns need shade?')
+    await page.waitForTimeout(2_000)
   }
+  await expect(waits).toHaveCount(1, { timeout: 1_000 })
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_FERNREPLY', { timeout: 5_000 })
   // As the server files a Follow up on a thread closed that long: a thread of its own that follows it. The card he acknowledged stays closed.
   await expect.poll(async () => (await storedAll(request)).find((x) => x.follows === T.fern)?.messages[0]?.text ?? '', { timeout: 20_000 }).toContain('CR_FERNREPLY')
