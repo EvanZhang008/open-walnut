@@ -338,10 +338,9 @@ input[list]::-webkit-list-button { display: none !important; opacity: 0; }
 }
 .wn-field-key svg { width: 12px; height: 12px; }
 .wn-field-key:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-/* A mic over a bare field's right end (MicField) is the same circle, no taller than the
-   size box-mic.css gives it: the mic is a `.btn`, whose 34 px min-height stood it out of a 28 px
-   Settings field. */
-.mic-field:not(.wn-field) > .mic-field-mic .mic-btn { min-height: 0; border-radius: var(--input-key-radius); }
+/* A mic over a bare field's right end (MicField) is the same circle, at the size box-mic.css
+   gives it (the mic's own rule keeps the family's 34 px floor off it, globals.css). */
+.mic-field:not(.wn-field) > .mic-field-mic .mic-btn { border-radius: var(--input-key-radius); }
 /* A phone: the field's words at 16 px, or the phone zooms the page into the field; and every
    one-line field a finger's height (46 px), whatever height its row gives it on a desktop. Low
    specificity, so a field box's own words (`.wn-field > input`) keep no height of their own. */

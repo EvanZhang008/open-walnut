@@ -160,6 +160,14 @@ test('note is labeled and edits in place without a second input outline', async 
     // nothing floats beside the text.
     await expect(bar.locator('.session-notes-body .mic-btn')).toHaveCount(0)
     expect(await bar.locator('.mic-btn').count()).toBe(await bar.locator('.session-notes-heading .mic-btn').count())
+    // The heading's mic is a circle that fits the heading (until 2026-12-13 it was 24 px wide and,
+    // through the button family's 34 px floor, 34 px tall).
+    for (const mic of await bar.locator('.session-notes-heading .mic-btn').all()) {
+      const micBox = (await mic.boundingBox())!
+      expect(Math.abs(micBox.width - micBox.height), `the mic is ${micBox.width} x ${micBox.height}`).toBeLessThanOrEqual(1)
+      // A window: the heading's 22 px. A phone's width: a finger's 44 px.
+      expect(micBox.height).toBeLessThanOrEqual(page.viewportSize()!.width > 768 ? 24 : 44)
+    }
     const box = (await bar.boundingBox())!
     const panelBox = (await panel.boundingBox())!
     expect(box.x + box.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1)

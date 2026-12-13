@@ -1874,7 +1874,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .session-notes-heading { justify-content: space-between; gap: 8px; min-height: 22px; }
 .session-notes-label { font-size: var(--font-size-sm); font-weight: 600; letter-spacing: 0.01em; color: var(--fg-muted); }
 .session-notes-heading-actions { gap: 4px; flex-shrink: 0; margin-right: -6px; }
-.session-notes-heading-actions .mic-btn { min-width: 24px; height: 22px; padding: 0 5px; }
+.session-notes-heading-actions .mic-btn { min-width: 22px; height: 22px; padding: 0 4px; }
 .session-notes-heading-actions .mic-btn svg { width: 13px; height: 13px; }
 .session-notes-action {
   padding: 2px 6px;
@@ -6525,6 +6525,9 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   color: var(--fg-secondary);
   min-width: 34px;
   height: 34px;
+  /* The mic is a `.btn`, whose 34 px floor would stand a smaller mic out of its field (a 22 px
+     mic in a session note's heading was 34 px tall): its height is the one written for it. */
+  min-height: 0;
   padding: 0 6px;
   border-radius: 50%;
   cursor: pointer;
@@ -6545,8 +6548,11 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   cursor: not-allowed;
 }
 
+/* The small mic's sides: 4 px, so its 14 px icon fits the smallest key a field gives it (22 px) and
+   the key stays a circle. Until 2026-12-13 the sides were 6 px: in a 22 px or 24 px field key the
+   mic came out 26 px wide, an oval (tests/web/mic-key-circle-guard.test.ts). */
 .mic-btn-sm {
-  padding: 4px 6px;
+  padding: 0 4px;
 }
 .mic-btn-sm svg {
   width: 14px;

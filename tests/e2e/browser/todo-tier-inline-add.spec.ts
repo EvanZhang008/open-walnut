@@ -96,6 +96,11 @@ test.describe('tier inline add', () => {
     await openTierInlineAdd(page, tierBar(page))
     const addRow = page.locator('.focus-inline-add')
     await expect(addRow).toBeVisible()
+    // The row's mic is a circle, as every key in a field (until 2026-12-13 the small mic's side
+    // padding made it a 26 x 22 oval in this compact field).
+    const micBox = await addRow.locator('.mic-btn').boundingBox()
+    expect(micBox, 'the add row has a mic').not.toBeNull()
+    expect(Math.abs(micBox!.width - micBox!.height), `the mic is ${micBox!.width} x ${micBox!.height}`).toBeLessThanOrEqual(1)
 
     // The contract: the add row starts at or below the bottom of the LAST card, and
     // overlaps no card at all. Before the fix the row cut across the last card.
