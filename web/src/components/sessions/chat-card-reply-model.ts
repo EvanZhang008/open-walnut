@@ -10,15 +10,23 @@
  * acknowledges. A card the server takes no box on (closed: takesBoxInput) sends as the card's one
  * field does, naming none.
  *
- * After the send, his messages of that thread sent from this card, read from the thread as stored:
- * those naming the card's box (`re`) filed after the reply row (so the same after a reload and in a
- * second window), and those whose send id this page holds (one the server filed with no box). Each
- * waits ("Waiting for an answer") until the thread holds an answer to it or to a later message of his.
+ * After the send, the card shows his words under it, read from the thread as stored (so the same
+ * after a reload and in a second window): his messages typed in a box of the thread's card (the
+ * store's own mark: `re`, or `inBox` once that box is gone, reads-nothing.ts typedInBox) that he sent
+ * after this card's words and before the next words the node wrote on the thread. So each of his
+ * replies sits under the card that was the node's newest word when he sent it, and stays there when
+ * the answer changes the card's boxes (2026-12-13: matched by the box's id, his words left the card
+ * the moment the answer came). A send this page made from another card stays under that one while the
+ * page lives; one filed with no box (threads_box_input off, a closed card) is found by the send id
+ * this page holds alone. Each waits ("Waiting for an answer") as he is told everywhere else: the
+ * server's one fact (still-waits.ts toldWaits).
  */
 import { cardView } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { boxesOfCard } from '@/components/org/thread-card-boxes-model';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
+import { typedInBox } from '../../../../src/core/org/reads-nothing';
+import { toldWaits } from '../../../../src/core/org/still-waits';
 
 export const REPLY_WORDS = 'Reply';
 export const WAITING_WORDS = 'Waiting for an answer';
@@ -48,30 +56,65 @@ export interface ChatCardReplyFieldProps {
 /** One message of his sent from a card, and whether it still waits for an answer. */
 export interface SentReply { m: OrgThreadMessage; waits: boolean }
 
-/** His messages of `t` sent from the card (`target`, its reply row at `rowAt`; `sent`: the send ids this page holds), oldest first. Pure. */
-export function sentRepliesOf(t: OrgThread, target: ReplyTarget, rowAt: string, sent: ReadonlySet<string>): SentReply[] {
-  const after = Date.parse(rowAt);
-  const ms = t.messages;
+/**
+ * The reply row a card is in: its time, when its turn filed the part when that was later
+ * (ReplyThread.turnAt), and the box of the thread's card this part is (null: in none).
+ */
+export interface ReplyRow { at: string; turnAt?: string | undefined; box?: string | null | undefined }
+
+const ms = (iso: string | undefined) => (iso ? Date.parse(iso) : Number.NaN);
+
+/** When the node wrote the words of box `box` of `t`'s card: its summary, its first post, or its answer under that message of his. */
+function boxWroteAt(t: OrgThread, box: string | null | undefined): number {
+  if (!box) return Number.NaN;
+  if (box === 'description') return ms(t.replyAt);
+  if (box === 'opener') return ms(t.opener?.at);
+  return ms(t.messages.find((m) => m.id === box)?.answer?.at);
+}
+
+/**
+ * The span his replies to a card fall in: after the card's own words (the latest of its row, its
+ * turn's filing and the time its box was written: a summary is filed a moment after its row) and
+ * before the next words the node wrote on `t` (an answer under a message of his, by the session's
+ * clock, or its summary); null for a row with no time. Pure.
+ */
+function replySpanOf(t: OrgThread, row: ReplyRow): { from: number; to: number } | null {
+  const starts = [ms(row.at), ms(row.turnAt)].filter(Number.isFinite);
+  if (!starts.length) return null;
+  const own = boxWroteAt(t, row.box);
+  if (Number.isFinite(own)) starts.push(own);
+  const from = Math.max(...starts);
+  const wrote = [...t.messages.map((m) => ms(m.answer?.at)), ms(t.replyAt)].filter((x) => Number.isFinite(x) && x > from);
+  return { from, to: wrote.length ? Math.min(...wrote) : Number.POSITIVE_INFINITY };
+}
+
+/**
+ * His messages of `t` shown under the card `cardKey` of reply row `row`, oldest first (`sends`: the
+ * send ids this page holds, each with the card it was sent from). Pure.
+ */
+export function sentRepliesOf(t: OrgThread, row: ReplyRow, cardKey: string, sends: ReadonlyMap<string, string>): SentReply[] {
+  const span = replySpanOf(t, row);
   const out: SentReply[] = [];
-  ms.forEach((m, i) => {
-    const byPage = sent.has(m.id) || (!!m.key && sent.has(m.key));
-    const byBox = !!target.re && m.re === target.re && Number.isFinite(after) && Date.parse(m.at) > after;
-    if (byPage || byBox) out.push({ m, waits: !ms.slice(i).some((x) => !!x.answer) });
-  });
+  for (const m of t.messages) {
+    const from = sends.get(m.id) ?? (m.key ? sends.get(m.key) : undefined);
+    const at = ms(m.at);
+    const inSpan = !!span && typedInBox(m) && at > span.from && at < span.to;
+    // Sent from a card on this page: under that card, whichever span it falls in.
+    if (from !== undefined ? from === cardKey : inSpan) out.push({ m, waits: toldWaits(t, m) });
+  }
   return out;
 }
 
-/** The send ids of his Replies per card (pressKey), while the page lives. */
-const sends = new Map<string, Set<string>>();
+/** The send ids of his Replies, each with the card (pressKey) it was sent from, while the page lives. */
+let sends: ReadonlyMap<string, string> = new Map();
 const listeners = new Set<() => void>();
-const NONE: ReadonlySet<string> = new Set();
 
 export const chatReplies = {
   subscribe(fn: () => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; },
-  get(key: string): ReadonlySet<string> { return sends.get(key) ?? NONE; },
+  /** Every send of the page: a new map after each, so a reader comparing by identity sees the change. */
+  all(): ReadonlyMap<string, string> { return sends; },
   add(key: string, id: string): void {
-    // A new set each time: a reader comparing by identity sees the change.
-    sends.set(key, new Set([...(sends.get(key) ?? []), id]));
+    sends = new Map([...sends, [id, key]]);
     for (const fn of [...listeners]) fn();
   },
 };

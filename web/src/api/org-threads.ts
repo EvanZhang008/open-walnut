@@ -36,6 +36,8 @@ export interface OrgThreadMessage {
   result_since?: true;
   /** Typed in one box of the card (threads_box_input): that box's ack id; it read that box alone (src/core/org/thread-box-follow-up.ts). */
   re?: string;
+  /** Typed in one box, kept when that box is gone and `re` with it (src/core/org/reads-nothing.ts typedInBox). */
+  inBox?: true;
   /** His choice on the decision (threads_choice_reads_box): it read the decision's box alone (src/core/org/choice-reads.ts). */
   chose?: true;
   /** The send's own id it was filed under (src/core/org/threads-model.ts ThreadMessage.key): a card's Branch out finds its words by it. */

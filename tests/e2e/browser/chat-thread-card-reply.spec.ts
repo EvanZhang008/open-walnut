@@ -70,7 +70,8 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   // threads_box_input: the server keeps the box a Reply names (ThreadMessage.re), which the card reads back.
-  releaseServer = await holdServerFlags(request, walnutHome, { threads_layers: true, threads_ack_stays: true, threads_box_input: true })
+  // The reply-is-card switches: the server reads the session's card lines, so its answer is filed under his Reply.
+  releaseServer = await holdServerFlags(request, walnutHome, { threads_layers: true, threads_ack_stays: true, threads_box_input: true, threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true })
   const old = (id: string) => [{ id, at: at(60), text: 'How is it going?', via: 'chat', sid: MOCK_SESSION_ID, readAt: at(58), answer: { at: at(59), text: 'Started.', part: true, sid: MOCK_SESSION_ID } }]
   const base = (id: string, title: string) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', createdAt: at(60), updatedAt: FILED_AT, by: 'agent' })
   const threads = [
@@ -139,7 +140,10 @@ async function replyFits(card: Locator): Promise<string[]> {
     const parts = Array.from(el.querySelectorAll('.chat-thread-card-foot button, .chat-thread-card-reply-row, .chat-thread-card-reply-row button, .chat-thread-card-reply-row textarea'))
       .map((x) => ({ x, r: x.getBoundingClientRect() })).filter(({ r }) => r.width > 0 && r.height > 0)
     for (const { x, r } of parts) if (r.left < c.left - 0.5 || r.right > c.right + 0.5 || r.bottom > c.bottom + 0.5) out.push(`${x.className}: outside its card`)
-    const keys = parts.filter(({ x }) => x.tagName === 'BUTTON' && el.ownerDocument.defaultView!.getComputedStyle(x).visibility === 'visible').map(({ r }) => r)
+    // What he sees in the foot and the row: each key, and the greyed card's label (it stands over the hidden Acknowledge alone).
+    const seen = (x: Element) => el.ownerDocument.defaultView!.getComputedStyle(x).visibility === 'visible'
+    const labels = Array.from(el.querySelectorAll('.chat-thread-card-foot [role="status"]')).filter(seen).map((x) => x.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
+    const keys = [...parts.filter(({ x }) => x.tagName === 'BUTTON' && seen(x) && !x.closest('[role="status"]')).map(({ r }) => r), ...labels]
     for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) {
       const a = keys[i]!, b = keys[j]!
       if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) out.push('keys overlap')
@@ -163,6 +167,7 @@ test('a send the server does not take keeps the field open with his words and sa
   const drip = cardOf(hist, T.drip)
   await expect(drip).toHaveAttribute('data-foot', 'ack', { timeout: 30_000 })
   await drip.getByTestId('chat-thread-card-reply').click()
+  await expect(fieldOf(drip)).toHaveAttribute('placeholder', `${REPLY_WORDS}\u2026`)
   await fieldOf(drip).fill('CR_FAIL is the hose long enough?')
   await fieldOf(drip).press('Enter')
   await expect(drip.getByTestId('org-thread-follow-failed')).toBeVisible({ timeout: 15_000 })
@@ -215,6 +220,10 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   const sent = drip.getByTestId('chat-thread-card-sent')
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY', { timeout: 20_000 })
   await expect(sent.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
+  // His words sit between the card's words and its foot: the foot stays the card's last line.
+  const sentBox = (await sent.boundingBox())!
+  const footBox = (await drip.locator('.chat-thread-card-foot').boundingBox())!
+  expect(sentBox.y + sentBox.height).toBeLessThanOrEqual(footBox.y + 1)
   await expect(drip).toHaveAttribute('data-foot', 'ack')
   expect((await stored(request, T.drip))?.entriesRead?.description).toBeUndefined()
   await shot(page, drip, 'reply-sent')

@@ -57,6 +57,7 @@ const TELLS: Record<string, string> = {
   'src/web/routes/org-threads-v1.ts': 'sends `result_since`, judged on the whole thread (withResultSince), in the list, cut and single reads',
   'web/src/components/org/thread-card-boxes-model.ts': 'a box\'s time line (boxFootOf through CardBox.waits)',
   'web/src/components/org/thread-reply-entries.tsx': 'the holding row of a card without boxes says "Still waiting for its answer" only while it does',
+  'web/src/components/sessions/chat-card-reply-model.ts': 'the grey line under his Reply on a chat thread card ("Waiting for an answer") shows only while it does',
 }
 
 /** The record's reading, each with why its question is another one. */

@@ -154,7 +154,7 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const line = look?.kind === 'line' && !greyed && !failed ? look : null;
   // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
   const target = useMemo(() => (t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null) : null), [t, standing?.foot, shared, now, answer?.box]);
-  const reply = useCardReply({ t, chat: host?.chat, field: host?.replyField, target, rowAt, cardKey: key });
+  const reply = useCardReply({ t, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key });
   return (
     <section className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={standing?.foot ?? ''}
       {...(greyed ? { 'data-ack-stay-box': '' } : {})}>
@@ -170,6 +170,7 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
       <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
         {words && <RichMarkdown text={words} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
       </div>
+      {reply.sent}
       {(ack || greyed || failed) && (
         <div className="org-thread-entry-meta chat-thread-card-foot">
           <span className="org-thread-box-end">
@@ -177,12 +178,13 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
             <CardWriteFailure failure={failed} box={failed?.box} />
             <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(word ? { word } : {})} {...(press?.undoAt ? { undo: () => void onUndo() } : {})} />
             {(ack || greyed) && <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
-            {reply.key}
           </span>
+          {/* Beside the keys' slot, never in it: the greyed label stands over that slot's end (thread-ack-stay.css), and would cover the key. */}
+          {reply.key}
         </div>
       )}
       {line && <FootLine look={line} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id}>{reply.key}</FootLine>}
-      {reply.under}
+      {reply.row}
     </section>
   );
 }

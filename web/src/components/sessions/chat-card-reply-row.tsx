@@ -21,7 +21,7 @@ import { log } from '@/utils/log';
 import { FollowUp } from '@/components/org/thread-card-answer';
 import { chatCardDraftKey } from '@/components/org/thread-box-draft';
 import { threadFollowUp } from '@/components/org/thread-follow-up-send';
-import { chatReplies, type ChatCardReplyFieldProps } from './chat-card-reply-model';
+import { REPLY_WORDS, chatReplies, type ChatCardReplyFieldProps } from './chat-card-reply-model';
 
 export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, onClose }: ChatCardReplyFieldProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -45,7 +45,7 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, onClose }: C
   return (
     <div ref={ref} className="chat-thread-card-reply-row" data-testid="chat-thread-card-reply-row" data-stay-live=""
       onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
-      <FollowUp threadId={target.threadId} title={t.title} owner={owner} placeholder="" box={{ key: re ?? 'card', name: t.title }}
+      <FollowUp threadId={target.threadId} title={t.title} owner={owner} placeholder={`${REPLY_WORDS}\u2026`} box={{ key: re ?? 'card', name: t.title }}
         draft={chatCardDraftKey(target.threadId, rowAt)} onSend={onSend} />
       <button type="button" className="btn btn-sm" data-testid="chat-thread-card-reply-cancel" onClick={(e) => { e.stopPropagation(); onClose(); }}>Cancel</button>
     </div>

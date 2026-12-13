@@ -190,6 +190,8 @@ export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: n
     // Holding words for him with no Acknowledge of their own (threads_holding_ack not in force) are read
     // by the write the Threads list sends once they were on his screen (the box's `seen`): the same read
     // of exactly these words is this card's Acknowledge, so a part this long is always his to acknowledge.
+    // Short holding words (under the store's bare-hold length, thread-answer-facts.ts answerForHim) carry no
+    // `seen` with the experiment off: they are no news for him, and the card says the thread's state (kept).
     const seen = hit.b.seen ? { id: hit.b.seen.id, at: hit.b.seen.at } : null;
     const answer: PartAnswer = { box: hit.b.key, ack: hit.open ? hit.b.ack ?? seen : null };
     if (answer.ack) return { answer, foot: 'ack' };

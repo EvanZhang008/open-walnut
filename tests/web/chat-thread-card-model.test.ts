@@ -362,4 +362,25 @@ describe('a part under a working or update line, the newest words of its thread,
       expect(got).toEqual({ answer: { box: 'description', ack: { id: 'description', at: at(29) } }, foot: 'ack' })
     })
   }
+
+  it('short holding words with threads_holding_ack off: no news for him, the card says the thread\'s state (kept)', () => {
+    const BARE = 'Still weighing the two bins.'
+    const t = { ...held(), messages: held().messages.map((m) => ({ ...m, answer: { ...m.answer!, text: BARE } })) } as unknown as OrgThread
+    const got = partStandingOf(t, EMPTY, NOW, saved(at(29)), closedPart(BARE))
+    expect(got.answer?.ack ?? null).toBeNull()
+    expect(got.foot).toBe('kept')
+  })
+
+  it('two replies of one thread nine seconds apart: the first card says updated, only the second is his to acknowledge', () => {
+    // The second reply's words took the place of the first's under the same message of his.
+    const FIRST_AT = at(29)
+    const SECOND_AT = new Date(Date.parse(FIRST_AT) + 9_000).toISOString()
+    const t = thread([{ id: 'tm-00000000ab53', at: at(30), text: 'Which compost bin do we buy?', answer: { at: SECOND_AT, text: NEW_WORDS } }])
+    const first = partStandingOf(t, EMPTY, NOW, saved(FIRST_AT), closedPart(HOLD))
+    const second = partStandingOf(t, EMPTY, NOW, { ...saved(FIRST_AT), turnAt: SECOND_AT }, closedPart(NEW_WORDS))
+    expect(first).toEqual({ answer: null, foot: 'updated' })
+    expect(second).toEqual({ answer: { box: 'tm-00000000ab53', ack: { id: 'tm-00000000ab53', at: SECOND_AT } }, foot: 'ack' })
+    // The second reply as its own row, at its own time: the same.
+    expect(partStandingOf(t, EMPTY, NOW, saved(SECOND_AT), closedPart(NEW_WORDS)).foot).toBe('ack')
+  })
 })
