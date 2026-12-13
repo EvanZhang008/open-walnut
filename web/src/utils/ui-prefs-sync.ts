@@ -572,6 +572,15 @@ function applyLatePrefs(prefs: Record<string, PrefEntry>): void {
 }
 
 /**
+ * Whether this browser holds a pref of the user's (a value it stamped itself or took from the
+ * server; defaults written at a mount are stamped 0). False on a first run: there is nothing to
+ * draw the first render from but defaults.
+ */
+export function hasStoredPrefs(): boolean {
+  return Object.values(readMeta()).some((ts) => ts > 0);
+}
+
+/**
  * Merge server prefs into localStorage (LWW per key), then start mirroring writes back.
  *
  * `firstRead: 'before-render'`: await this before the first render (components read the keys
@@ -585,17 +594,8 @@ function applyLatePrefs(prefs: Record<string, PrefEntry>): void {
  * only at a hidden moment (its copy differs only by another device's change); one with nothing
  * stored may remount in view while the person has not touched the page. A first run that waited
  * for the server's sign-in answer anyway does not come here: console-boot.ts reads its prefs
- * before the render, so it is drawn once.
+ * `before-render`, so it is drawn once when they answer within BOOT_TIMEOUT_MS.
  */
-/**
- * Whether this browser holds a pref of the user's (a value it stamped itself or took from the
- * server; defaults written at a mount are stamped 0). False on a first run: there is nothing to
- * draw the first render from but defaults.
- */
-export function hasStoredPrefs(): boolean {
-  return Object.values(readMeta()).some((ts) => ts > 0);
-}
-
 export async function initUiPrefsSync(opts: { firstRead?: 'before-render' | 'background' } = {}): Promise<void> {
   meta = readMeta();
 
@@ -624,13 +624,19 @@ export async function initUiPrefsSync(opts: { firstRead?: 'before-render' | 'bac
   } else {
     listenUntilRead(true);
     watchInteraction(true);
+    // Watched before the wait, as on the background path: a default some code writes while the
+    // read is out is held (stamped 0), so the server's value wins over it. Unwatched, it had no
+    // stamp at the merge and was sent up over the user's value.
+    wrapLocalStorageWrites();
     // `reading` keeps an online/visibility retry from asking a second time meanwhile.
     reading = true;
     try {
       const prefs = await readServerPrefs(BOOT_TIMEOUT_MS).finally(() => { reading = false; });
+      meta = readMeta();
       const { push } = mergeServerPrefs(prefs, heldKeys);
       persistMeta();
       serverRead = true;
+      heldKeys.clear();
       listenUntilRead(false);
       watchInteraction(false);
       if (Object.keys(push).length > 0) void apiPut('/api/ui-prefs', { prefs: push }, { background: true, quietRetry: true }).catch(() => {});

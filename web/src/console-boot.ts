@@ -21,12 +21,13 @@
  *     and drafts start from this browser's copy, and the server's are applied when they answer
  *     (ui-prefs-sync.ts, draft-mirror.ts). tests/web/console-boot-waits.test.ts lists every
  *     request a start makes before its mount and fails on a new wait.
- *   - One start has no copy to draw from: a first run (no stored sign-in answer, no pref of this
- *     browser's). It waits for the server's sign-in answer in any case, so it reads the prefs
- *     next, before its render (FIRST_RUN_WAITS, at most BOOT_TIMEOUT_MS), and is drawn once.
- *     2026-12-12: drawn on defaults instead, it was mounted a second time when the prefs
- *     answered a moment later; a press landing then found its target gone, and /open-ref lost
- *     the reference its first mount had taken off the address (url-taken.ts).
+ *   - One start has no copy to draw from: a first run (this browser was not last told "signed
+ *     in", and holds no pref of the user's). It waits for the gate's answer in any case, so it
+ *     reads the prefs next, before its render (FIRST_RUN_WAITS, at most BOOT_TIMEOUT_MS), and
+ *     is drawn once when they answer in that time; past it, it is drawn on defaults and the
+ *     late read applies as on any start. 2026-12-12: always drawn on defaults, it was mounted
+ *     a second time when the prefs answered a moment later, and /open-ref lost the reference
+ *     its first mount had taken off the address (url-taken.ts).
  * */
 import type { ComponentType } from 'react';
 import { lastSignInAnswer, rememberSignInAnswer, resolveSignInGate, type SignInGate } from './api/sign-in-gate';
@@ -41,7 +42,7 @@ export const REPROBE_WAIT_MS = 4_000;
 /** A browser with no last answer says the server did not answer once it has waited this long. */
 export const NO_ANSWER_WORDS_MS = 10_000;
 
-/** What let the console mount: this browser's stored "signed in", or the server's answer to this start. */
+/** What let the console mount: this browser's stored "signed in", or the gate's answer to this start. */
 export type BootStart = 'stored-answer' | 'server-answer';
 
 export interface SignInGateHost {
@@ -149,8 +150,8 @@ export const FIRST_RUN_WAITS = ['the user\'s prefs, at most BOOT_TIMEOUT_MS'] as
  * `start` is what let the console mount (SignInGateHost.boot): only a first run waits for more.
  */
 export function whenMountReady(shellReady: Promise<ComponentType>, start: BootStart = 'stored-answer'): Promise<ComponentType> {
-  // A first run (FIRST_RUN_WAITS): drawn once, on the user's prefs. Every other start draws from
-  // this browser's copy at once.
+  // A first run (FIRST_RUN_WAITS): drawn on the user's prefs when they answer in time. Every
+  // other start draws from this browser's copy at once.
   const firstRun = start === 'server-answer' && !hasStoredPrefs();
   const prefs = initUiPrefsSync({ firstRead: firstRun ? 'before-render' : 'background' }).catch(() => undefined);
   void initDraftSync({ firstRead: 'background' }).catch(() => undefined);

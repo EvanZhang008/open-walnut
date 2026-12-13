@@ -7,8 +7,11 @@
  * the reference off its address.
  *
  * So the page says it took something, and this document is never mounted again for late prefs
- * (they show on its next load). Every address rewrite in web/src either goes through here or is
- * listed as one that takes nothing (tests/web/url-taken-guard.test.ts).
+ * (they show on its next load). Every raw history.replaceState in web/src either goes through
+ * here or is listed as one that drops nothing a second mount needs
+ * (tests/web/url-taken-guard.test.ts). A rewrite through the router (navigate with replace,
+ * setSearchParams) is not counted there: one that drops a value only a component holds calls
+ * markUrlValueTaken too.
  */
 let taken = false;
 

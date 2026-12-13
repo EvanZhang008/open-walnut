@@ -8,9 +8,9 @@
  * again (ui-prefs-remount.ts); the page then read "This reference is not valid" where its Open
  * button had been. The class is "an address rewrite that drops a value only a component holds".
  *
- * The guard: every `history.replaceState(` in web/src is listed here with why it drops nothing
+ * The guard: every raw `history.replaceState(` in web/src is listed here with why it drops nothing
  * a second mount needs. A new one fails until its author either calls takeFromUrl instead, or
- * adds it to the list with that reason.
+ * adds it to the list with that reason. Rewrites through the router are not counted (url-taken.ts).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -28,7 +28,9 @@ const RAW: Record<string, { count: number; why: string }> = {
   'web/src/components/settings/usePhoneSettingsPane.ts': { count: 1, why: 'a history.state marker, the address is unchanged' },
   'web/src/components/inbox/item-drafts.ts': { count: 2, why: 'history.state only, the address is unchanged' },
   'web/src/hooks/usePhoneOverlayHistory.ts': { count: 3, why: 'layer markers in history.state; the one address it writes is the layer\'s base page' },
-  'web/src/api/sign-in-gate.ts': { count: 1, why: 'the pair code, traded before the console mounts' },
+  'web/src/api/sign-in-gate.ts': { count: 1, why: 'the mark of a restored sign-in, read by the gate before the console mounts' },
+  'web/src/components/passwords/VaultBrowser.tsx': { count: 1, why: 'the item goes to the page\'s kept view (usePageView): a mount reads it back' },
+  'web/src/components/drawing/ExcalidrawCanvas.tsx': { count: 1, why: 'a library link with a bad value: nothing was taken' },
   'web/src/api/browser-pair.ts': { count: 1, why: 'the pair code, traded before the console mounts' },
 }
 
@@ -57,9 +59,11 @@ describe('a value read from the URL and removed is taken through url-taken.ts', 
   })
 
   it('the pages that take a value say so', () => {
-    for (const file of ['web/src/pages/OpenAgentRefPage.tsx', 'web/src/components/passwords/VaultBrowser.tsx', 'web/src/components/drawing/ExcalidrawCanvas.tsx']) {
+    for (const file of ['web/src/pages/OpenAgentRefPage.tsx', 'web/src/components/drawing/ExcalidrawCanvas.tsx']) {
       expect(fs.readFileSync(path.join(ROOT, file), 'utf8'), file).toMatch(/\btakeFromUrl\(/)
     }
+    // /open-ref says it at the read, before its first commit: the address is rewritten in an effect.
+    expect(fs.readFileSync(path.join(ROOT, 'web/src/pages/OpenAgentRefPage.tsx'), 'utf8')).toMatch(/useState\(\(\) => \{\s*const ref = parseAgentRef\(window\.location\.href\);\s*if \(ref\) markUrlValueTaken\(\);/)
   })
 
   it('the late-prefs remount asks before it mounts again', () => {

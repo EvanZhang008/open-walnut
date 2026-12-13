@@ -47,7 +47,13 @@ test('a first run entering /open-ref: the reference and its Open button stay whe
   open()
   // The answer was applied: the server's value is in this browser's storage.
   await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), PREF), { timeout: TEST_MS }).toBe('false')
-  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  // A second mount is asked for in the same turn as that write: a task after it, then two frames,
+  // and it has committed if there was one.
+  await page.evaluate(() => new Promise<void>((done) => {
+    const after = new MessageChannel()
+    after.port1.onmessage = () => requestAnimationFrame(() => requestAnimationFrame(() => done()))
+    after.port2.postMessage(0)
+  }))
 
   await expect(page.getByText('This reference is not valid.')).toHaveCount(0)
   await expect(page.getByText(FILE, { exact: true })).toBeVisible()

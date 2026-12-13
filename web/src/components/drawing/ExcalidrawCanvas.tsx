@@ -333,8 +333,11 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
     const take = () => {
       const taken = takeAddLibrary(window.location.hash);
       if (!taken) return;
-      // Cleared first, even when the value is bad, so a reload never reads it again.
-      takeFromUrl(`${window.location.pathname}${window.location.search}${taken.rest}`);
+      // Cleared first, even when the value is bad, so a reload never reads it again. A library
+      // that was taken lives in the page from here on (url-taken.ts).
+      const rest = `${window.location.pathname}${window.location.search}${taken.rest}`;
+      if (taken.source) takeFromUrl(rest);
+      else history.replaceState(history.state, '', rest);
       if (taken.source) latest.current.onLibrarySource?.(taken.source);
     };
     take();

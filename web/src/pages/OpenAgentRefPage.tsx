@@ -3,13 +3,20 @@ import { useNavigate } from 'react-router-dom';
 import { AGENT_REF_CHANNEL, openAgentRef, parseAgentRef } from '@/utils/agent-ref-open';
 import { randomId } from '@/utils/random-id';
 import { openFileAnywhere } from '@/utils/open-anywhere';
-import { takeFromUrl } from '@/utils/url-taken';
+import { markUrlValueTaken, takeFromUrl } from '@/utils/url-taken';
 
 export const OPEN_REF_PATIENCE_MS = 2500;
 
 export function OpenAgentRefPage() {
   const navigate = useNavigate();
-  const [parsed] = useState(() => parseAgentRef(window.location.href));
+  // Said at the read, before the first commit: the address is rewritten in an effect below, and a
+  // second mount between the two (late prefs, ui-prefs-remount.ts) would run that effect first
+  // and then read a bare address.
+  const [parsed] = useState(() => {
+    const ref = parseAgentRef(window.location.href);
+    if (ref) markUrlValueTaken();
+    return ref;
+  });
   const [opened, setOpened] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const expiredFile = !!parsed?.token && parsed.ref.kind === 'file';
