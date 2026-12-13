@@ -14,6 +14,7 @@
  *   const hits = index.search('kind event operator');   // phase 2
  */
 
+import { hostname } from 'node:os';
 import {
   openSearchDb,
   collectStats,
@@ -440,6 +441,27 @@ export const EMBED_HEALTH_PROBE_TEXT = 'search index health check';
 /** Host entries are namespaced so they can never shadow a version gate. */
 const hostMetaKey = (key: string): string => `host:${key}`;
 
+/**
+ * The query worker's last timed cold loads (embedder.ts coldLoadEstimate), kept in the index's
+ * meta table so the first search after a restart counts on this machine's loads, not the default.
+ * Stored as {"host": <hostname>, "loads": [ms, ...]}, oldest first: the index file can go to
+ * another machine (a replica's copy), whose loads are not these.
+ */
+export const COLD_LOADS_META_KEY = 'hybrid-search.cold-loads.v1';
+
+/** The loads in a stored cold-load record written on `host`; none for another host's, or a bad one. */
+export function storedColdLoads(raw: string | null, host: string): number[] {
+  if (raw === null) return [];
+  try {
+    const rec = JSON.parse(raw) as { host?: unknown; loads?: unknown };
+    if (rec.host !== host || !Array.isArray(rec.loads)) return [];
+    // A load longer than ten minutes is no load this embedder timed.
+    return rec.loads.filter((ms): ms is number => typeof ms === 'number' && Number.isFinite(ms) && ms > 0 && ms <= 600_000);
+  } catch {
+    return [];
+  }
+}
+
 export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   const log = options.logger ?? noopLog;
   const loan = !options.embedder && options.borrowEmbedder ? embedderLoanOf(options.borrowEmbedder) : undefined;
@@ -499,7 +521,13 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       // The recall lane's worker opens its own readonly connection — only
       // possible for a real file (a :memory: db is invisible across threads).
       dbPath: options.dbPath !== ':memory:' ? options.dbPath : undefined,
-    }, log, { queryIdleMs: options.embedder.queryIdleMs })
+    }, log, {
+      queryIdleMs: options.embedder.queryIdleMs,
+      coldLoads: storedColdLoads(getMeta(db, hostMetaKey(COLD_LOADS_META_KEY)) ?? null, hostname()),
+      onColdLoad: (loads) => {
+        if (!closed) setMeta(db, hostMetaKey(COLD_LOADS_META_KEY), JSON.stringify({ host: hostname(), loads }));
+      },
+    })
     : loan ? borrowedEmbedder(loan, options.dbPath !== ':memory:' ? options.dbPath : undefined, (max) => (
       // The borrower's recall candidates: its docs with vectors, newest first (two index reads, no vector).
       db.prepare('SELECT id FROM doc WHERE id IN (SELECT doc_id FROM doc_vec WHERE seq = 0) ORDER BY updated_at DESC LIMIT ?')

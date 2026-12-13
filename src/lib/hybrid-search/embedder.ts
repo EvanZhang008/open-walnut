@@ -119,7 +119,7 @@ export interface Embedder {
   isSuspended(): boolean;
   /** The model library is on this machine (config.moduleUrl did not answer null). */
   available(): boolean;
-  /** The cold load a search counts on now: the shortest of the last three timed (DEFAULT_COLD_LOAD_MS before one). */
+  /** The cold load a search counts on now: the longest of the last three timed (DEFAULT_COLD_LOAD_MS before one). */
   coldLoadMs(): number;
   /** Which workers run now (not suspended or disposed): a caller that must never start one
    *  (a send path) embeds only on a lane that is true here, in the same tick. */
@@ -280,15 +280,19 @@ export interface EmbedderOptions {
   now?: () => number;
   /** Test seam: the cold load counted before this embedder has timed one (default DEFAULT_COLD_LOAD_MS). */
   coldLoadMs?: number;
+  /** Cold loads timed by an earlier process on this machine, oldest first (the index keeps them). */
+  coldLoads?: readonly number[];
+  /** Told the kept cold loads, oldest first, each time a cold load is timed. */
+  onColdLoad?: (loads: number[]) => void;
 }
 
 /**
  * How long a cold query worker takes to answer (start, model load, first embed), counted before
- * this embedder has timed a load of its own: the shortest of the 18 cold loads read in production
- * logs (3.4 to 5.0 s). A caller whose wait is shorter than the load is answered at once (see
- * embedQuery): in every one of those loads its wait would have run out before the model answered.
+ * this machine has timed a load: the longest of the 18 cold loads read in production logs (3.4 to
+ * 5.0 s). A caller whose wait is shorter than the rest of the load is answered at once (see
+ * embedQuery). Counted long on purpose, see coldLoadEstimate.
  */
-export const DEFAULT_COLD_LOAD_MS = 3_400;
+export const DEFAULT_COLD_LOAD_MS = 5_000;
 /** After a cold load fails, the next is tried after this long, doubling up to COLD_LOAD_RETRY_MAX_MS (a crash
  *  also counts toward the three-crash rule: 30 s, 60 s, then the lane is off for the process). */
 export const COLD_LOAD_RETRY_MS = 30_000;
@@ -612,13 +616,16 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
   // waited 2.5 s for it and then ranked by keyword anyway, two thirds of the searches) ──
   const clock = options.now ?? Date.now;
   /**
-   * The last COLD_LOADS_KEPT cold loads' times, start to first answer. The estimate is the shortest
-   * of them (DEFAULT_COLD_LOAD_MS before the first): one too short only makes a caller wait, as
-   * before, while one too long answers by keyword a caller the model would have reached in time.
+   * The last COLD_LOADS_KEPT cold loads' times, start to first answer, oldest first. The estimate is
+   * the longest of them (DEFAULT_COLD_LOAD_MS before the first), so a caller waits only when the
+   * model will very probably be there in time. The two mistakes do not cost the same: a wrong skip
+   * costs one keyword-only answer, and the model is there for the next search; a wrong wait costs
+   * the caller's whole deadline and still answers keyword-only (2026-12, with the shortest load as
+   * the estimate: a search 1 s into a load waited 2.5 s, the load took longer, and it timed out).
    */
-  const coldLoads: number[] = [];
+  const coldLoads: number[] = (options.coldLoads ?? []).slice(-COLD_LOADS_KEPT);
   const coldLoadEstimate = (): number =>
-    (coldLoads.length > 0 ? Math.min(...coldLoads) : options.coldLoadMs ?? DEFAULT_COLD_LOAD_MS);
+    (coldLoads.length > 0 ? Math.max(...coldLoads) : options.coldLoadMs ?? DEFAULT_COLD_LOAD_MS);
   /** When the load in progress began (a job submitted to a stopped query lane, not answered yet). */
   let loadingSince: number | null = null;
   let loadToken = 0;
@@ -638,6 +645,7 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
       if (coldLoads.length > COLD_LOADS_KEPT) coldLoads.shift();
       loadingSince = null;
       loadFailures = 0;
+      try { options.onColdLoad?.([...coldLoads]); } catch { /* keeping them is best effort */ }
     }, () => {
       if (token === loadToken) loadingSince = null;
     });
@@ -664,9 +672,26 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
       error: err instanceof Error ? err.message : String(err), kind: modelLoad ? 'model-load' : kind, failures: loadFailures, retryMs,
     });
   }
-  /** The model is loading and its expected rest is longer than `deadlineMs`. */
-  const loadOutlasts = (deadlineMs: number): boolean =>
-    loadingSince !== null && coldLoadEstimate() - (clock() - loadingSince) > deadlineMs;
+  /**
+   * The model is loading and will not answer within `deadlineMs`: the rest of the load (the
+   * estimate less the time it has run) is longer, or there is no rest left. A load that has run
+   * past the estimate is later than any load timed here, so how much longer it takes is not known,
+   * and a caller that waited for it would wait out its whole deadline as often as not.
+   */
+  const loadOutlasts = (deadlineMs: number): boolean => {
+    if (loadingSince === null) return false;
+    const rest = coldLoadEstimate() - (clock() - loadingSince);
+    return rest <= 0 || rest > deadlineMs;
+  };
+  /**
+   * In-flight jobs a caller was answered at once for, because the load would not answer it in time.
+   * The lanes of one search (tasks, sessions, memory: src/core/search.ts) embed the same text one
+   * after another, so they share one job: the first lane's verdict holds for the lanes after it,
+   * and a search answers all its lanes by keyword together rather than one at once and the next
+   * after a wait the load has come to fit. A later search of the same text during that load is
+   * answered at once too; one of another text judges the load afresh.
+   */
+  const lateJobs = new WeakSet<Promise<WorkerReply>>();
 
   const rescoreStats: RescoreStats = { ok: 0, suspended: 0, disposed: 0, unavailable: 0, timeout: 0, failed: 0 };
   /** Fallback reasons already warned about (a failure by its message, at most a few kept). */
@@ -775,7 +800,10 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
       }
       // The model is loading and will not answer within this caller's wait: answered now, as a
       // missed deadline is (the same 'timeout' for the search), and the load goes on for the next.
-      if (loadOutlasts(deadlineMs)) return rescue();
+      if (loadingSince !== null && (lateJobs.has(promise) || loadOutlasts(deadlineMs))) {
+        lateJobs.add(promise);
+        return rescue();
+      }
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         // The deadline timer stays REF'd: it is short-lived, cleared in
