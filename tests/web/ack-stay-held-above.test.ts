@@ -12,7 +12,7 @@ import path from 'node:path'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
-import { DECISION_BOX, NO_STAYS, stayAcked, stayChose } from '../../web/src/components/org/ack-stay'
+import { DECISION_BOX, NO_STAYS, stayAcked, stayChose, stayLastBox } from '../../web/src/components/org/ack-stay'
 import { REPLIED_WORD } from '../../web/src/components/org/stay-words'
 import { BELOW_KEY, heldAboveOf, holdAbove, newPartOf, pressAboveOf, type HeldAbove } from '../../web/src/components/org/thread-box-held-above'
 import { blankComments } from '../helpers/source-literals'
@@ -170,6 +170,18 @@ describe('a card his press on its decision holds: nothing new above the box he p
     expect(holdAbove([decision, second, beansWaiting], held).map((b) => b.key), 'as he saw it at his press').toEqual([second.key, beansWaiting.key, DECISION_BOX])
     // With no key known it falls back to the kind (the first such box), as before.
     expect(pressAboveOf(null, chose(), [second, beansWaiting, decision])?.key).toBe(second.key)
+  })
+
+  // Rebase onto 57a67b0d9d: here every card greyed whole is drawn live (drawStays greyedLive), a box press
+  // of his still out (`pending`) included, so its hold stays on while that press is out.
+  it('a card greyed whole by his choice with a box press of his still out keeps the decision box first', () => {
+    const row = rowOf()
+    const chosen = stayChose(NO_STAYS, row, T0, REPLIED_WORD, false)
+    const s = stayLastBox(chosen, row, rowsWaiting.key, T0 + 1000).stays.get(row.id)!
+    expect(s.whole && !!s.pending, 'greyed whole, the box press out').toBe(true)
+    const [press, start] = walk([s, s], [[decision], [beansLive, decision]])
+    expect(press).toEqual([DECISION_BOX])
+    expect(start, 'the live words under the decision box, as with no press out').toEqual([DECISION_BOX, beansLive.key])
   })
 
   it('a card acknowledged whole, no box pressed, is unchanged', () => {
