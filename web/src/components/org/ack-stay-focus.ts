@@ -82,25 +82,32 @@ const BOX_FIELDS = '[data-testid="org-thread-box-follow-input"]';
 
 /**
  * Which of a card's live box fields takes the focus after his words from the box `typedKey`: the
- * field of a box no key in `before` names (his new question's box, the newest), else his own box's
- * while it still takes words, else none, never another box's (he would type into that box). Pure.
+ * field of a box no key in `before` names (his new question's box, the newest), else the box his
+ * words went into (`joined`: they joined a question of his still waiting there, main's rule merges
+ * them; the task owner, 2026-12-13: the focus follows his words, as into a new box), else his own
+ * box's while it still takes words, else none, never a box his words did not reach. Pure.
  */
-export function fieldAfterWords<F>(live: readonly F[], keyOf: (f: F) => string, before: ReadonlySet<string>, typedKey: string): F | null {
-  return live.filter((f) => !before.has(keyOf(f))).at(-1) ?? live.find((f) => keyOf(f) === typedKey) ?? null;
+export function fieldAfterWords<F>(live: readonly F[], keyOf: (f: F) => string, before: ReadonlySet<string>, typedKey: string, joined: (f: F) => boolean = () => false): F | null {
+  return live.filter((f) => !before.has(keyOf(f))).at(-1) ?? live.filter(joined).at(-1) ?? live.find((f) => keyOf(f) === typedKey) ?? null;
 }
 
 /** A box of a card, by its key (thread-card-boxes.tsx CardBoxRow `data-entry`). */
 const BOX_ROW = '[data-testid="org-thread-entry"]';
 const keyOf = (el: Element) => el.closest<HTMLElement>(BOX_ROW)?.dataset.entry ?? '';
+/** His words in a card's boxes, by message id (thread-card-boxes.tsx Question bubbles). */
+const SAID = '[data-testid="org-thread-bubble"][data-message-id]';
+const saidIn = (el: Element): string[] => Array.from(el.querySelectorAll<HTMLElement>(SAID)).map((b) => b.dataset.messageId ?? '');
 
 /**
  * His press on one box's own Send (threads_box_input), read as he presses it, before the send: the
- * key he pressed (the field, or the Send key a click focused) and the keys of the card's boxes then.
+ * key he pressed (the field, or the Send key a click focused), the keys of the card's boxes then, and
+ * the ids of his words drawn in them then (`said`: a box holding words of his not among them is the
+ * one his words joined).
  * Read later, at the send's answer, both were gone (round z, 2026-12-13): his clicked Send is disabled
  * as the field empties, so the focus fell to the page and the list put it on the card's head
  * (OrgThreadsByState keepFocusHome), and his words' box was drawn already, so no box read as new.
  */
-export interface BoxPress { typed: HTMLElement; card: HTMLElement; before: ReadonlySet<string> }
+export interface BoxPress { typed: HTMLElement; card: HTMLElement; before: ReadonlySet<string>; said: ReadonlySet<string> }
 
 /** The press on the card `threadId` now (BoxPress), or null when the focus is not in that card. */
 export function boxPressOf(threadId: string): BoxPress | null {
@@ -108,15 +115,16 @@ export function boxPressOf(threadId: string): BoxPress | null {
   const typed = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const card = typed?.closest<HTMLElement>(CARD_ROWS);
   if (!typed || !card || card.dataset.threadId !== threadId) return null;
-  return { typed, card, before: new Set(Array.from(card.querySelectorAll<HTMLElement>(BOX_ROW)).map((b) => b.dataset.entry ?? '')) };
+  return { typed, card, before: new Set(Array.from(card.querySelectorAll<HTMLElement>(BOX_ROW)).map((b) => b.dataset.entry ?? '')), said: new Set(saidIn(card)) };
 }
 
 /**
  * After his words from one box's own field (threads_box_input) the focus stays in a text field, never
- * on a button a second Enter or Space would press, and never in another box's field (he would type
- * into that box): his new question's box, the box no key of the card had when he pressed Send; else
- * the box he typed in while it takes words still (his words joined its waiting question); else
- * nowhere. `press`: read at his press (boxPressOf), else now. A box not drawn yet (a slow answer, the
+ * on a button a second Enter or Space would press, and never in the field of a box his words did not
+ * reach (he would type into that box): his new question's box, the box no key of the card had when he
+ * pressed Send; else the box his words joined (a question of his still waiting there: words of his
+ * drawn in it that it did not hold at his press); else the box he typed in while it takes words
+ * still; else nowhere. `press`: read at his press (boxPressOf), else now. A box not drawn yet (a slow answer, the
  * server's record taking the place of the drawn one) is waited for while nothing else holds the
  * focus, for KEEP_FIELD_MS, and while the field it placed is his words' box drawn before the server
  * filed them, till the record takes its place (RECORD_WAIT_MS at most). Never scrolls.
@@ -125,7 +133,7 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
   if (typeof document === 'undefined' || typeof requestAnimationFrame === 'undefined' || typeof MutationObserver === 'undefined') return;
   const at = press ?? boxPressOf(threadId);
   if (!at) return;
-  const { typed, card: from, before } = at;
+  const { typed, card: from, before, said } = at;
   const list = from.closest<HTMLElement>('[data-testid=org-threads]') ?? document.body;
   const typedKey = keyOf(typed);
   const cardNow = () => (from.isConnected ? from : list.querySelector<HTMLElement>(`${CARD_ROWS}[data-thread-id="${threadId}"]:not([data-copy])`));
@@ -144,7 +152,8 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
     if (!ours(active)) { stop(); return; }
     const card = cardNow();
     const live = Array.from(card?.querySelectorAll<HTMLElement>(BOX_FIELDS) ?? []).filter((f) => !f.closest('[data-ack-stay-box], [data-ack-stay], [inert]'));
-    const target = fieldAfterWords(live, keyOf, before, typedKey);
+    const joined = (f: HTMLElement) => { const box = f.closest<HTMLElement>(BOX_ROW); return !!box && saidIn(box).some((id) => !said.has(id)); };
+    const target = fieldAfterWords(live, keyOf, before, typedKey, joined);
     if (target) {
       if (active !== target) target.focus({ preventScroll: true });
       mine = target;

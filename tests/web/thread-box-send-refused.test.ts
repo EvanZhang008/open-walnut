@@ -76,5 +76,7 @@ describe('the field that takes the focus after a send from a box', () => {
     expect(fieldAfterWords(['tm-bbbbbbbbbbb2', 'tm-ccccccccccc3'], key, before, 'tm-aaaaaaaaaaa1')).toBe('tm-ccccccccccc3')
     // His words joined the waiting question of the box he typed in (no new box): it keeps the focus.
     expect(fieldAfterWords(['tm-bbbbbbbbbbb2', 'tm-aaaaaaaaaaa1'], key, before, 'tm-aaaaaaaaaaa1')).toBe('tm-aaaaaaaaaaa1')
+    // His words from A joined his question still waiting in B (A greyed, no new box): B, the box they went into (2026-12-13).
+    expect(fieldAfterWords(['tm-bbbbbbbbbbb2'], key, before, 'tm-aaaaaaaaaaa1', (f) => f === 'tm-bbbbbbbbbbb2')).toBe('tm-bbbbbbbbbbb2')
   })
 })

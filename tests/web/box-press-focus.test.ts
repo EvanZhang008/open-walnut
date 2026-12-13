@@ -133,6 +133,33 @@ describe('his clicked Send on a box: the focus goes to his new box', () => {
     expect(active).toBe(c.head)
     c.list.remove()
   })
+  // The task owner's decision 2026-12-13 (round zz): his words from box A that join a question of his still
+  // waiting in box B (main's rule merges them there, no new box) take the focus into B, the box they went into.
+  it('his words joining a question still waiting in another box: the focus goes into that box, by a click and by Enter', async () => {
+    for (const by of ['click', 'enter'] as const) {
+      const c = card()
+      // Box B: a question of his still waiting for an answer, its own field.
+      const waiting = c.addBox('tm-plums00009')
+      const asked = document.createElement('div')
+      asked.setAttribute('data-testid', 'org-thread-bubble')
+      asked.setAttribute('data-message-id', 'tm-plums00009')
+      waiting.closest('li')!.prepend(asked)
+      active = by === 'click' ? c.send : c.field
+      const press = boxPressOf(ID)
+      expect(press?.said).toEqual(new Set(['tm-plums00009']))
+      // The send: box A greyed ("Followed up"), the list put the focus on the card's head, his words drawn in B.
+      c.field.closest('li')!.setAttribute('data-ack-stay-box', '')
+      active = c.head
+      const words = document.createElement('div')
+      words.setAttribute('data-testid', 'org-thread-bubble')
+      words.setAttribute('data-message-id', 'local-1796600000009')
+      waiting.closest('li')!.appendChild(words)
+      focusAfterWords(ID, press)
+      await frames()
+      expect(active, `by ${by}: the focus in the field of the box his words joined`).toBe(waiting)
+      c.list.remove()
+    }
+  })
   it('the focus elsewhere at his press (another card, the page): no press is read', () => {
     active = null
     expect(boxPressOf(ID)).toBeNull()
