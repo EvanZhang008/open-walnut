@@ -46,7 +46,7 @@ export function getSessionHookDispatcher(): SessionHookDispatcher | null {
 export function setSessionHookDispatcher(d: SessionHookDispatcher | null, reload?: () => Promise<void>): void {
   dispatcher = d;
   reloadFromConfig = d ? reload ?? null : null;
-  setTurnWindow(d ? (sessionId) => d.peekTurnReplies(sessionId) : null);
+  setTurnWindow(d ? (sessionId) => d.peekTurnWindow(sessionId) : null);
 }
 
 let reloadFromConfig: (() => Promise<void>) | null = null;

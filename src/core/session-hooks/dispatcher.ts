@@ -31,10 +31,11 @@ import { PayloadBuilder } from './payload.js';
 import {
   deriveSessionHookPoints,
   getOrCreateSessionState,
-  peekTurnReplies,
+  peekTurnWindow,
   type SessionState,
   type DerivedHookPoint,
 } from './derive/session.js';
+import type { TurnWindow } from './turn-window.js';
 import { deriveTaskHookPoints, buildTaskContext } from './derive/task.js';
 import { log } from '../../logging/index.js';
 import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
@@ -79,9 +80,9 @@ export class HookDispatcher {
 
   constructor(_config?: SessionHooksConfig) {}
 
-  /** The messages of `sessionId`'s running turn so far, never taken (derive/session.ts peekTurnReplies). */
-  peekTurnReplies(sessionId: string): string[] {
-    return peekTurnReplies(this.sessionState.get(sessionId));
+  /** `sessionId`'s running turn so far, never taken (derive/session.ts peekTurnWindow). */
+  peekTurnWindow(sessionId: string): TurnWindow {
+    return peekTurnWindow(this.sessionState.get(sessionId));
   }
 
   /**

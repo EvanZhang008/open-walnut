@@ -13,7 +13,8 @@
  * end writes every message's lines): the Stop check holds nothing, and the turn's end stores the
  * placement. A message of his on an open thread whose line
  * is in the turn's first message: no `missing` line is asked. And the Stop check's time on a long turn
- * (12 messages near the per-message cap), logged for the change's record.
+ * (12 messages near the per-message cap): its median stays under STOP_MEDIAN_MS, a loose cost guard
+ * (the hook runs on every turn of every session; measured at 1 to 4 ms when it was built).
  *
  * What's real: server, routes, stores, the send path, the Stop check, the turn-end hooks, the card
  * lines. Mocked: constants, the daemon file reader, the CLI.
@@ -35,6 +36,8 @@ import { cliTakesAndAnswers, filedUnder, flow, say, setTag, startFlow, stopFlow,
 const SID = '5e55104a-0000-4000-8000-00000000f0c3'
 const HOLD = 'is the thread Walnut opened for his message, and your reply did not place it yet'
 const MISSING = 'your reply holds no card line for thread'
+/** The Stop check's median time on a long turn, through the route: far above what it costs, far below a turn's wait. */
+const STOP_MEDIAN_MS = 50
 
 async function switches(replyIsCard: boolean): Promise<void> {
   await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_matter: true, threads_reply_is_card: replyIsCard })
@@ -93,7 +96,7 @@ describe('the Stop check reads the lines of every message of the turn', () => {
     await turnEnds(rows, closing)
   }, 90_000)
 
-  it('a long turn: the Stop check\'s time is logged (12 messages near the per-message cap, lines in each)', async () => {
+  it('a long turn: the Stop check stays cheap (12 messages near the per-message cap, lines in each)', async () => {
     await say('Plan every bed for next spring, please.', hedge)
     const rows = await cliTakesAndAnswers()
     const body = 'Rows of beans, then onions, then a strip of marigolds against the aphids. '.repeat(220)
@@ -108,8 +111,9 @@ describe('the Stop check reads the lines of every message of the turn', () => {
       times.push(performance.now() - t0)
     }
     times.sort((a, b) => a - b)
-    // eslint-disable-next-line no-console -- the change's record of the hook's time (median, fastest, slowest)
+    // eslint-disable-next-line no-console -- the hook's time on record beside its bound (median, fastest, slowest)
     console.log(`stop check on a long turn: median ${times[7]!.toFixed(1)} ms, min ${times[0]!.toFixed(1)} ms, max ${times[14]!.toFixed(1)} ms`)
+    expect(times[7]!).toBeLessThan(STOP_MEDIAN_MS)
     await turnEnds(rows, closing)
   }, 90_000)
 })

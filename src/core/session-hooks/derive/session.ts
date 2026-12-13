@@ -26,6 +26,8 @@ import type {
 import { isQuietTurn } from '../../sessions/quiet-turn.js';
 import { isOwnEnd } from '../../sessions/turn-end-announcers.js';
 import { log } from '../../../logging/index.js';
+import { eventAt, markMessage, markTake, windowOf, type TurnMarks } from './turn-marks.js';
+import type { TurnWindow } from '../turn-window.js';
 
 // ── Per-session derived state ──
 
@@ -43,6 +45,8 @@ export interface SessionState {
    * earlierTurnAnswer; review M2 round 2, R2-1). At most REPLY_IDS_MAX, the oldest let go.
    */
   replyIds?: string[];
+  /** The order of the turn's messages and the lines the CLI took during it (turn-marks.ts), emptied with `replies`. */
+  marks?: TurnMarks;
   /** The turn's last main-lane line so far is the engine's own error reply (its `cliError` mark). */
   endedOnError?: boolean;
   /**
@@ -157,10 +161,14 @@ export function dropSentBackReplies(replies: Map<string, string> | undefined, ms
 }
 
 /** Keep one main-lane text delta of the turn for its turn-end hooks (noteTurnReply). */
-function noteReply(state: SessionState, data: Record<string, unknown>): void {
+function noteReply(state: SessionState, data: Record<string, unknown>, at: number): void {
   state.replies = noteTurnReply(state.replies, data);
   const id = data.msgId;
-  if (typeof id !== 'string' || !id || data.parentToolUseId || data.replayed === true) return;
+  if (data.parentToolUseId || data.replayed === true) return;
+  // Its place in the turn's order, against the lines the CLI took (turn-marks.ts): the window's key (noteTurnReply).
+  const key = typeof id === 'string' && id ? id : '_';
+  if (state.replies?.has(key)) state.marks = markMessage(state.marks, key, at);
+  if (typeof id !== 'string' || !id) return;
   const ids = state.replyIds ?? (state.replyIds = []);
   if (ids.includes(id)) return;
   ids.push(id);
@@ -175,18 +183,20 @@ function dropSentBack(state: SessionState | undefined, msgIds: unknown): void {
 }
 
 /**
- * The turn's visible messages so far, read and never taken: the check before the turn's end reads
- * the lines of every message (org/reply-card-stop.ts), and its end still gets them all (takeReplies).
+ * The turn's visible messages so far with their order against the lines the CLI took, read and never
+ * taken: the check before the turn's end reads the lines of every message (org/reply-card-stop.ts),
+ * and its end still gets them all (takeReplies).
  */
-export function peekTurnReplies(state: SessionState | undefined): string[] {
-  return [...(state?.replies?.values() ?? [])].filter((t) => t.trim());
+export function peekTurnWindow(state: SessionState | undefined): TurnWindow {
+  return windowOf(state?.replies, state?.marks);
 }
 
 /** The turn's visible messages, handed to its turn-end hooks once, then forgotten. */
 function takeReplies(state: SessionState): string[] {
-  const out = peekTurnReplies(state);
+  const out = [...(state.replies?.values() ?? [])].filter((t) => t.trim());
   state.replies = undefined;
   state.replyIds = undefined;
+  state.marks = undefined;
   return out;
 }
 
@@ -269,6 +279,14 @@ export function deriveSessionHookPoints(
       break;
     }
 
+    case EventNames.SESSION_USER_LINE: {
+      // The CLI took a line (its command_lifecycle started; a replayed one is never announced): the turn's
+      // messages before it never read it (turn-marks.ts; org/reply-card-stop.ts reads the order).
+      const state = getOrCreateSessionState(states, sessionId);
+      state.marks = markTake(state.marks, data.rowIds, eventAt(event));
+      break;
+    }
+
     case EventNames.SESSION_REPLY_SENT_BACK: {
       dropSentBack(states.get(sessionId), data.msgIds);
       break;
@@ -278,7 +296,7 @@ export function deriveSessionHookPoints(
     case EventNames.SESSION_TOOL_USE: {
       const state = getOrCreateSessionState(states, sessionId);
       state.lastActivityAt = Date.now();
-      if (event.name === EventNames.SESSION_TEXT_DELTA) noteReply(state, data);
+      if (event.name === EventNames.SESSION_TEXT_DELTA) noteReply(state, data, eventAt(event));
       // The turn went on after an error line: it no longer ends on it.
       if (!data.parentToolUseId && data.replayed !== true) state.endedOnError = false;
 
@@ -336,7 +354,7 @@ export function deriveSessionHookPoints(
     case EventNames.SESSION_STATUS_CHANGED: {
       const state = getOrCreateSessionState(states, sessionId);
       // A process that died mid-turn sends no result: its lines are not the next turn's.
-      if (data.process_status === 'stopped' || data.process_status === 'error') state.replies = undefined;
+      if (data.process_status === 'stopped' || data.process_status === 'error') { state.replies = undefined; state.marks = undefined; }
       const newMode = data.mode as SessionMode | undefined;
       const oldMode = state.lastMode;
 

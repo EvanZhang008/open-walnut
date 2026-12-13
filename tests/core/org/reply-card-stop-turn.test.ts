@@ -4,6 +4,11 @@
  *  - a line in an earlier message of the turn (threads_reply_is_card: the turn's end writes every
  *    message's lines) names his thread: no `missing`;
  *  - a thread this session wrote (thread_update) after his message carries its mark: no `missing`;
+ *    a merge brings the marks of the thread it took, which count the same;
+ *  - only what came after his message reached the turn counts (review step 2b r1): a write the turn
+ *    before made, or one made before the CLI took his line mid-turn, and a line in a message written
+ *    before that take, answer nothing; a message he wrote after the turn began whose take was never
+ *    seen counts nothing earlier than the reply's last lines, as before;
  *  - after a restart, the turn starts at the session record's read mark (reply-turn-read.ts
  *    replyTurnOf): his message an earlier turn read is owed no line;
  *  - the earlier messages cannot be read: the reply's last lines alone are, as before, and it is logged.
@@ -22,7 +27,7 @@ const BED = 'th-0000000c01'
 const NOW = Date.now()
 const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
 
-const state: { replyIsCard: boolean; earlier: string[] | Error; rec: Record<string, unknown> } = { replyIsCard: true, earlier: [], rec: {} }
+const state: { replyIsCard: boolean; earlier: string[] | Error; win?: TurnWindow; rec: Record<string, unknown> } = { replyIsCard: true, earlier: [], rec: {} }
 
 vi.mock('../../../src/core/org/reply-card-switch.js', async (orig) => ({ ...(await orig<object>()), replyTagOn: async () => true, replyTagNow: () => true }))
 vi.mock('../../../src/core/org/reply-is-card-switch.js', async (orig) => ({ ...(await orig<object>()), replyIsCardNow: () => state.replyIsCard }))
@@ -41,10 +46,15 @@ import { resetHeldCards } from '../../../src/core/org/reply-card.js'
 import { resetReadMarks } from '../../../src/core/org/reply-turn-read.js'
 import { resetTurnEnds } from '../../../src/core/sessions/turn-ends.js'
 import { log } from '../../../src/logging/index.js'
-import { setTurnWindow } from '../../../src/core/session-hooks/turn-window.js'
-import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { setTurnWindow, type TurnWindow } from '../../../src/core/session-hooks/turn-window.js'
+import { noteTurnEnd } from '../../../src/core/sessions/turn-ends.js'
+import { mergeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const MISSING = `your reply holds no card line for thread ${BED}`
+/** The queue row his message went under (hints/hint-send.ts: his message is filed under its row's id). */
+const ROW = 'qm-0000000c02'
+const ms = (minAgo: number) => NOW - minAgo * 60_000
+const LINE = `Thirty centimetres.\n\n<walnut-card thread="${BED}" state="answered"/>`
 
 /** One thread of his: answered long ago, then his message of `hisAt` minutes ago, sent to this session, with no answer yet. */
 function bed(more: Partial<OrgThread> = {}, hisAt = 5): OrgThread {
@@ -52,7 +62,7 @@ function bed(more: Partial<OrgThread> = {}, hisAt = 5): OrgThread {
     id: BED, title: 'Raised bed soil', titled: true, state: 'working', reply: 'Mixing the soil.', replyAt: at(40), createdAt: at(60), updatedAt: at(hisAt), by: `task:${TASK}`,
     messages: [
       { id: 'tm-0000000c01', at: at(60), text: 'What soil for the raised bed?', via: 'chat', sid: SID, answer: { text: 'Loam and compost.', at: at(40) } },
-      { id: 'tm-0000000c02', at: at(hisAt), text: 'And how deep should it be?', via: 'chat', sid: SID },
+      { id: 'tm-0000000c02', at: at(hisAt), text: 'And how deep should it be?', via: 'chat', sid: SID, key: ROW },
     ],
     ...more,
   } as OrgThread
@@ -72,7 +82,8 @@ beforeAll(async () => {
   // The dispatcher's window of the turn's messages so far (session-hooks/derive/session.ts peekTurnReplies).
   setTurnWindow((sid) => {
     if (state.earlier instanceof Error) throw state.earlier
-    return sid === SID ? state.earlier : []
+    if (sid !== SID) return { messages: [], takes: [] }
+    return state.win ?? { messages: state.earlier.map((text, i) => ({ text, seq: i + 1 })), takes: [] }
   })
   await threads(bed())
   for (let i = 0; i < 5 && !(await cardLinesAtStop(SID, CLOSING, NOW)); i++) { /* loading: try again */ }
@@ -80,7 +91,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   resetCardNudges(); resetHeldCards(); resetReadMarks(); resetTurnEnds()
-  state.replyIsCard = true; state.earlier = []; state.rec = {}
+  state.replyIsCard = true; state.earlier = []; state.win = undefined; state.rec = {}
 })
 
 describe('the Stop check reads the whole turn for the lines his message is owed', () => {
@@ -131,5 +142,59 @@ describe('the Stop check reads the whole turn for the lines his message is owed'
     expect(await stop()).toContain(MISSING)
     expect(warn.mock.calls.some(([m]) => /earlier messages could not be read/.test(String(m)))).toBe(true)
     warn.mockRestore()
+  })
+
+  it('a write the turn before made, while his message waited in the queue, answers nothing; one after that turn\'s end does (review step 2b r1, blocker a)', async () => {
+    // He wrote at 5 minutes ago; the turn then running wrote the thread at 4 and ended at 4, so this turn read his message.
+    noteTurnEnd(SID, ms(4))
+    await threads(bed({ turnWrites: [{ sid: SID, at: at(4), op: 'thread_update' }] }))
+    expect(await stop()).toContain(MISSING)
+    resetCardNudges()
+    await threads(bed({ turnWrites: [{ sid: SID, at: at(4), op: 'thread_update' }, { sid: SID, at: at(2), op: 'thread_update' }] }))
+    expect(await stop()).not.toContain(MISSING)
+  })
+
+  it('a write before the CLI took his line mid-turn answers nothing; one after the take does (blocker b)', async () => {
+    // The turn began at 8 minutes ago; he wrote at 5; the CLI took his row at 3.
+    const win: TurnWindow = { messages: [{ text: 'Digging the bed.', seq: 1 }, { text: CLOSING, seq: 3 }], takes: [{ rowIds: [ROW], seq: 2, at: ms(3) }], openedAt: ms(8) }
+    state.win = win
+    await threads(bed({ turnWrites: [{ sid: SID, at: at(4), op: 'thread_update' }] }))
+    expect(await stop()).toContain(MISSING)
+    resetCardNudges()
+    await threads(bed({ turnWrites: [{ sid: SID, at: at(2), op: 'thread_update' }] }))
+    expect(await stop()).not.toContain(MISSING)
+  })
+
+  it('a line in a message written before his line was taken mid-turn names nothing for it; one in a later message does (M2)', async () => {
+    await threads(bed())
+    state.win = { messages: [{ text: LINE, seq: 1 }, { text: CLOSING, seq: 3 }], takes: [{ rowIds: [ROW], seq: 2, at: ms(3) }], openedAt: ms(8) }
+    expect(await stop()).toContain(MISSING)
+    resetCardNudges()
+    state.win = { messages: [{ text: 'Digging the bed.', seq: 1 }, { text: LINE, seq: 3 }, { text: CLOSING, seq: 4 }], takes: [{ rowIds: [ROW], seq: 2, at: ms(3) }], openedAt: ms(8) }
+    expect(await stop()).not.toContain(MISSING)
+  })
+
+  it('his message filed after the turn began with no take seen: neither an earlier line nor a write answers it, as before (M2 fallback)', async () => {
+    await threads(bed({ turnWrites: [{ sid: SID, at: at(2), op: 'thread_update' }] }))
+    state.win = { messages: [{ text: 'Digging the bed.', seq: 1 }, { text: LINE, seq: 2 }, { text: CLOSING, seq: 3 }], takes: [], openedAt: ms(8) }
+    expect(await stop()).toContain(MISSING)
+    // Control: the same turn began after he wrote, so it began with his message in hand.
+    resetCardNudges()
+    state.win = { ...state.win, openedAt: ms(4) }
+    expect(await stop()).not.toContain(MISSING)
+  })
+
+  it('a merge brings the marks of the thread it took: this session\'s write there after his message counts for it (minor 4)', async () => {
+    // His message on the bed; this session wrote the compost thread, then that thread was merged into the bed.
+    const merged = (wroteAgo: number): OrgThread => {
+      const compost = { ...bed(), id: 'th-0000000c02', title: 'Compost mix', messages: [{ id: 'tm-0000000c09', at: at(30), text: 'Which compost?', via: 'chat', sid: SID, answer: { text: 'Leaf mould.', at: at(25) } }], turnWrites: [{ sid: SID, at: at(wroteAgo), op: 'thread_update' }] } as OrgThread
+      return mergeThreads({ version: 1, taskId: TASK, threads: [bed(), compost] } as ThreadsFile, compost.id, BED, 'human', at(1)).thread
+    }
+    await threads(merged(2))
+    expect(await stop()).not.toContain(MISSING)
+    // The control: the merged thread was written before his message.
+    resetCardNudges()
+    await threads(merged(10))
+    expect(await stop()).toContain(MISSING)
   })
 })

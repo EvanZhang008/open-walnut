@@ -164,6 +164,15 @@ describe('the Stop check', () => {
     }
     expect(apartOf({ apart: 'another subject: who invented grafting' })).toBe('another subject: who invented grafting')
   })
+  it('any line of the turn that places it is enough: a plain line for it elsewhere in the turn does not undo it (the Stop check hands every message\'s lines)', () => {
+    on()
+    const { f, pear, why } = two()
+    // An earlier message placed it, a later one only named it: placed.
+    expect(forNowAtStop(f, [card(why, { apart: 'the grafting history, not the cut' }), card(why)], SID, at(30))).toEqual([])
+    expect(forNowAtStop(f, [card(why), { thread: why, merge: pear } as CardTag], SID, at(30))).toEqual([])
+    // Only plain lines: still asked.
+    expect(forNowAtStop(f, [card(why), card(why)], SID, at(30)).map((h) => h.thread.id)).toEqual([why])
+  })
   it('every unplaced thread of the turn in one hold; one of an earlier turn or another session is not asked', () => {
     on()
     const { f, pear, why } = two()

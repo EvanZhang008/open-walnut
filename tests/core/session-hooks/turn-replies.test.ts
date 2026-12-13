@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, vi } from 'vitest'
 import { EventNames } from '../../../src/core/event-bus.js'
-import { deriveSessionHookPoints, dropSentBackReplies, noteTurnReply, REPLY_MAX_CHARS, REPLIES_MAX } from '../../../src/core/session-hooks/derive/session.js'
+import { deriveSessionHookPoints, dropSentBackReplies, noteTurnReply, peekTurnWindow, REPLY_MAX_CHARS, REPLIES_MAX } from '../../../src/core/session-hooks/derive/session.js'
 import { REPLY_PART_MAX } from '../../../src/core/org/reply-part.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000b001'
@@ -17,8 +17,10 @@ function session() {
   const states = new Map()
   const run = (name: string, data: Record<string, unknown> = {}) => deriveSessionHookPoints({ name, data: { sessionId: SID, ...data } } as never, states, vi.fn())
   const words = (delta: string, msgId: string, more: Record<string, unknown> = {}) => run(EventNames.SESSION_TEXT_DELTA, { delta, msgId, ...more })
+  const take = (rowIds: string[], timestamp: number) => deriveSessionHookPoints({ name: EventNames.SESSION_USER_LINE, data: { sessionId: SID, uuid: 'u', rowIds }, timestamp } as never, states, vi.fn())
+  const peek = () => peekTurnWindow(states.get(SID))
   const end = () => (run(EventNames.SESSION_RESULT, { result: 'done', isError: false, turnGen: 1 }).find((p) => p.hookPoint === 'onTurnComplete')?.extraPayload as { replies?: string[] } | undefined)?.replies
-  return { run, words, end }
+  return { run, words, take, peek, end }
 }
 
 describe('the turn\'s messages at its end', () => {
@@ -83,5 +85,22 @@ describe('the turn\'s messages at its end', () => {
     expect(m!.get('m199')!.length).toBe(REPLY_MAX_CHARS)
     dropSentBackReplies(m, ['m199', 7])
     expect(m!.has('m199')).toBe(false)
+  })
+
+  it('the window keeps the order of its messages against the lines the CLI took, read without taking, emptied with the turn (derive/turn-marks.ts)', () => {
+    const s = session()
+    const t0 = Date.now() - 60_000
+    s.take(['qm-first'], t0)
+    s.words('Fence: posts in.', 'm1')
+    s.words(' And the gate.', 'm1')
+    s.take(['qm-mid'], t0 + 1000)
+    s.words(`Seeds: Friday.\n${LINE}`, 'm2')
+    const win = s.peek()
+    expect(win.messages).toEqual([{ text: 'Fence: posts in. And the gate.', seq: 2 }, { text: `Seeds: Friday.\n${LINE}`, seq: 4 }])
+    expect(win.takes).toEqual([{ rowIds: ['qm-first'], seq: 1, at: t0 }, { rowIds: ['qm-mid'], seq: 3, at: t0 + 1000 }])
+    expect(win.openedAt).toBe(t0)
+    // Read, never taken: the turn's end still gets every message.
+    expect(s.end()).toHaveLength(2)
+    expect(s.peek()).toEqual({ messages: [], takes: [] })
   })
 })
