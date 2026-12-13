@@ -301,6 +301,8 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
 
     try {
       const found: string[] = []
+      // The folders read: what a slow find walked (a history read's marks, history-read-marks.ts).
+      let dirs = 0
       async function walk(dir: string, depth: number) {
         if (depth > maxDepth || found.length >= 10) return
         let entries: fs.Dirent[]
@@ -309,6 +311,7 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
         } catch {
           return
         }
+        dirs++
         for (const e of entries) {
           if (found.length >= 10) return
           const full = path.join(dir, e.name)
@@ -323,7 +326,7 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
       for (const root of roots) await walk(root, 0)
       // A `<sid>.jsonl` find also matches an archived `<sid>.jsonl.gz`, or the manifest of one kept
       // only in remote storage: answer it restored, as its plain path.
-      return ok({ files: await plainFindResults(found, name) })
+      return ok({ files: await plainFindResults(found, name), dirs })
     } catch (err: unknown) {
       return fail('fs.find failed: ' + (err as Error).message)
     }

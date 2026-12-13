@@ -309,6 +309,9 @@ describe('answers for a whole repository are cut to the Walnut\'s scope (WP6 fix
     const sock = {}
     if ('pass' in d && d.scope) rf.hold(sock, 1, d.scope)
     expect(rf.settle(sock, 1, { files: [path.join(projects, '-x', 'sa.jsonl'), path.join(projects, '-x', 'sb.jsonl')] })).toEqual({ files: [path.join(projects, '-x', 'sa.jsonl')] })
+    // The count of folders the walk read is of every Walnut's folders: it does not reach the follower.
+    if ('pass' in d && d.scope) rf.hold(sock, 2, d.scope)
+    expect(rf.settle(sock, 2, { files: [], dirs: 40 })).toEqual({ files: [] })
   })
 
   it('settle: no scope leaves the answer as it is; an error answer only lets the scope go', () => {

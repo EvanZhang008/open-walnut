@@ -334,3 +334,69 @@ describe('createInProcessClient: direct calls', () => {
     expect(() => client.call({ id: 10, cmd: 'fs.read' })).toThrow('in-process client of the Walnut server is closed')
   })
 })
+
+describe('createInProcessClient: a request that waits long for its answer', () => {
+  // The test's own clock: a request's wait is what the test moved it by, never a sleep.
+  function timed(names: string[] = []) {
+    const clock = { t: 0 }
+    const warn: Array<{ msg: string; data: Record<string, unknown> }> = []
+    const held: Array<{ frame: Frame; ws: InProcessWs }> = []
+    let release: Array<() => void> = []
+    const made = createInProcessClient<InProcessWs>({
+      handleCommandFrame: (socket, frame) => { held.push({ frame, ws: socket }) },
+      direct: { has: (cmd) => names.includes(cmd as string), call: (_socket, frame) => new Promise<Frame>((resolve) => { release.push(() => resolve({ id: frame.id, ok: true })) }) },
+      register: () => {}, unregister: () => {}, heardFrom: () => {},
+      warn: (msg, data) => { warn.push({ msg, data }) },
+      now: () => clock.t,
+    }, () => {})
+    const answerHeld = () => { for (const h of held.splice(0)) h.ws.data.deliverFrame({ id: h.frame.id, ok: true }) }
+    const answerDirect = () => { for (const r of release.splice(0)) r() }
+    return { ...made, clock, warn, answerHeld, answerDirect }
+  }
+  const slow = (w: Array<{ msg: string; data: Record<string, unknown> }>) => w.filter((x) => x.msg === 'in-process client: request waited long for its answer')
+
+  it('warns with the command, its wait and what was in flight when a frame request waited over 250 ms', async () => {
+    const { client, clock, warn, answerHeld } = timed()
+    const a = client.request('fs.stat', { path: '/a' })
+    const b = client.request('fs.stat', { path: '/b' })
+    clock.t += 900
+    answerHeld()
+    await Promise.all([a, b])
+    const lines = slow(warn)
+    // One line per command per window; the second slow one is counted on the next line.
+    expect(lines).toHaveLength(1)
+    expect(lines[0]!.data).toEqual({ cmd: 'fs.stat', way: 'frame', waitMs: 900, inFlight: 1, replyQueuedMs: 0, queueLength: 1 })
+  })
+
+  it('says nothing for a request answered within 250 ms, nor for one the client sent and the runtime answered fast', async () => {
+    const { client, clock, warn, answerHeld } = timed()
+    const a = client.request('fs.stat', { path: '/a' })
+    client.send({ id: 3, cmd: 'fs.ls', path: '/' })
+    clock.t += 250
+    answerHeld()
+    await a
+    await settle()
+    expect(slow(warn)).toEqual([])
+  })
+
+  it('warns for a direct call too, and counts the slow ones it did not log on the next line', async () => {
+    const { client, clock, warn, answerDirect } = timed(['fs.find'])
+    const first = client.call({ id: 1, cmd: 'fs.find', name: 'x' })!
+    clock.t += 400
+    answerDirect()
+    await first
+    const second = client.call({ id: 2, cmd: 'fs.find', name: 'y' })!
+    clock.t += 300
+    answerDirect()
+    await second
+    clock.t += 10_000
+    const third = client.call({ id: 3, cmd: 'fs.find', name: 'z' })!
+    clock.t += 500
+    answerDirect()
+    await third
+    expect(slow(warn).map((l) => l.data)).toEqual([
+      { cmd: 'fs.find', way: 'direct', waitMs: 400, inFlight: 0 },
+      { cmd: 'fs.find', way: 'direct', waitMs: 500, inFlight: 0, slowNotLogged: 1 },
+    ])
+  })
+})

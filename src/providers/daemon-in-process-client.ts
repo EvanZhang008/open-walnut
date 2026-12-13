@@ -46,7 +46,16 @@ export interface InProcessClientDeps<Ws> {
   warn(msg: string, data: Record<string, unknown>): void
   /** Freeze every frame and report one JSON would change (tests). */
   checkFrames?: boolean
+  /** The clock a request's wait is measured on (tests); Date.now otherwise. */
+  now?: () => number
 }
+
+/** A request answered later than this after it was handed over is warned about (with its wait). */
+export const IN_PROCESS_SLOW_REQUEST_MS = 250
+/** At most one such warn per command per this long: a command slow by its nature (a git diff) would fill the log. */
+const SLOW_REQUEST_LINE_MS = 10_000
+/** Frame-way requests whose reply is awaited at most (one that never answers leaves an entry). */
+const MAX_PENDING_FRAMES = 1024
 
 function deepFreeze(value: unknown): void {
   if (!value || typeof value !== 'object' || Object.isFrozen(value)) return
@@ -104,11 +113,44 @@ export function createInProcessClient<Ws>(
   const queue: Frame[] = []
   let flushing = false
   let head = 0
+  // How long a request waited before its answer was served (2026-12-13: after a host's restart its
+  // first history reads waited 14 s and more before their window read began, and nothing said where).
+  // Frame-way requests by id: when handed over, and when their reply joined the queue to the caller.
+  const now = deps.now ?? Date.now
+  const pendingFrames = new Map<number, { cmd: unknown; at: number; queuedAt?: number }>()
+  let inFlight = 0
+  // Per command: when its last slow line went out, and the slow ones since (said on the next line).
+  const slowLines = new Map<string, { at: number; quiet: number }>()
+  const servedAfter = (cmd: unknown, way: 'frame' | 'direct' | 'bytes', at: number, extra?: Record<string, unknown>) => {
+    const t = now()
+    const waitMs = t - at
+    if (waitMs <= IN_PROCESS_SLOW_REQUEST_MS) return
+    const key = String(cmd)
+    const last = slowLines.get(key)
+    if (last && t - last.at < SLOW_REQUEST_LINE_MS) { last.quiet++; return }
+    if (slowLines.size >= 256) slowLines.delete(slowLines.keys().next().value!)
+    slowLines.delete(key)
+    slowLines.set(key, { at: t, quiet: 0 })
+    // `inFlight`: this client's requests not yet answered (this one's queue); `slowNotLogged`: the slow ones of this command since its last line.
+    deps.warn('in-process client: request waited long for its answer', {
+      cmd, way, waitMs, inFlight, ...extra, ...(last?.quiet ? { slowNotLogged: last.quiet } : {}),
+    })
+  }
+  const replyServed = (frame: Frame) => {
+    if (typeof frame.id !== 'number' || frame.ev !== undefined) return
+    const p = pendingFrames.get(frame.id)
+    if (!p) return
+    pendingFrames.delete(frame.id)
+    inFlight--
+    // `replyQueuedMs`: of that wait, the time its reply sat in the queue to the caller; `queueLength`: what was still behind it.
+    servedAfter(p.cmd, 'frame', p.at, { replyQueuedMs: now() - (p.queuedAt ?? now()), queueLength: queue.length - head })
+  }
   const flush = () => {
     while (head < queue.length) {
       if (budget.over()) { setImmediate(flush); return }
       const frame = queue[head]!
       queue[head++] = undefined as unknown as Frame
+      if (pendingFrames.size > 0) replyServed(frame)
       // An answer carries its command's id; an event (`ev`) is never one, whatever its fields.
       const own = typeof frame.id === 'number' && frame.id < 0 && frame.ev === undefined ? waiting.get(frame.id) : undefined
       if (own) { waiting.delete(frame.id as number); own(frame); continue }
@@ -127,6 +169,10 @@ export function createInProcessClient<Ws>(
   const deliver = (frame: Frame) => {
     if (ws.readyState !== OPEN) return
     checked(frame, 'to the client')
+    if (typeof frame.id === 'number' && frame.ev === undefined) {
+      const p = pendingFrames.get(frame.id)
+      if (p && p.queuedAt === undefined) p.queuedAt = now()
+    }
     queue.push(frame)
     if (!flushing) { flushing = true; setImmediate(flush) }
   }
@@ -151,6 +197,8 @@ export function createInProcessClient<Ws>(
       ws.readyState = CLOSED
       queue.length = 0
       head = 0
+      pendingFrames.clear()
+      inFlight = 0
       deps.unregister(socket)
       for (const answer of waiting.values()) answer({ ok: false, error: 'client closed' })
       waiting.clear()
@@ -171,6 +219,12 @@ export function createInProcessClient<Ws>(
   const handOver = (frame: Frame) => {
     checked(frame, 'to the runtime')
     deps.heardFrom(socket)
+    if (typeof frame.id === 'number' && !pendingFrames.has(frame.id)) {
+      // A command never answered leaves its entry: the oldest go past a bound.
+      if (pendingFrames.size >= MAX_PENDING_FRAMES) { pendingFrames.delete(pendingFrames.keys().next().value!); inFlight-- }
+      pendingFrames.set(frame.id, { cmd: frame.cmd, at: now() })
+      inFlight++
+    }
     try { deps.handleCommandFrame(socket, frame) } catch (err) {
       const reply = failed(frame, err)
       if (typeof frame.id === 'number') deliver(reply)
@@ -184,8 +238,11 @@ export function createInProcessClient<Ws>(
     let answered: Promise<Frame> | null
     try { answered = deps.direct.call(socket, frame) } catch (err) { answered = Promise.resolve(failed(frame, err)) }
     if (!answered) return null
+    const at = now()
+    inFlight++
+    const done = () => { inFlight--; servedAfter(frame.cmd, 'direct', at) }
     // A reply to a client that closed meanwhile is dropped, as a frame to it would be.
-    return answered.then((reply) => (ws.readyState === OPEN ? checked(reply, 'to the client') : null), (err) => (ws.readyState === OPEN ? failed(frame, err) : null))
+    return answered.then((reply) => (ws.readyState === OPEN ? (done(), checked(reply, 'to the client')) : null), (err) => (ws.readyState === OPEN ? (done(), failed(frame, err)) : null))
   }
   // The command frame is checked as any other; its answer is bytes, never a frame, so it is not.
   const readRange = (frame: Frame): Promise<RangeBytesAnswer | null> | null => {
@@ -200,8 +257,11 @@ export function createInProcessClient<Ws>(
     let answered: Promise<RangeBytesAnswer> | null
     try { answered = deps.rangeBytes(socket, frame) } catch (err) { answered = Promise.resolve(threw(err)) }
     if (!answered) return null
+    const at = now()
+    inFlight++
+    const done = () => { inFlight--; servedAfter(frame.cmd, 'bytes', at) }
     // An answer to a client that closed meanwhile is dropped, as a frame to it would be.
-    return answered.then((got) => (ws.readyState === OPEN ? got : null), (err) => (ws.readyState === OPEN ? threw(err) : null))
+    return answered.then((got) => (ws.readyState === OPEN ? (done(), got) : null), (err) => (ws.readyState === OPEN ? (done(), threw(err)) : null))
   }
   const client: InProcessClient = {
     send(frame) {

@@ -28,6 +28,7 @@ import {
 import { accumulateWorkflowProgress, sortedPhases, sortedAgents } from './workflow-progress.js';
 import { sessionModeFromCli, type InPlaceRewindCut, type JsonlLineCheck } from './types.js';
 import type { PersistedHistoryInc } from './history-disk-cache.js';
+import type { FindWalked } from './daemon-file-reader.js';
 import type { SessionBackgroundTasksPayload, WorkflowPhaseInfo, WorkflowAgentInfo } from './event-types.js';
 import path from 'node:path';
 import { findImagePaths, findRelativeImageNames } from '../providers/session-io.js';
@@ -46,6 +47,7 @@ import { HISTORY_OPEN_PREVIEW_BYTES } from './history-open-preview.js';
 import { withoutRowAsides } from '../lib/raw-reply.js';
 import { ownString } from '../lib/own-string.js';
 import { jsonlLineCheckOf, jsonlLineMatches } from '../lib/jsonl-line-check.js';
+import { ReadMarks } from './history-read-marks.js';
 import { keptHostHistoryOf, keptHostHistoryState, shareHistoryBudget, shedKeptHostHistory, viaJudgingHost } from './sessions/host-history-reads.js';
 
 // The parser itself (parseSessionMessages and the row types) lives in history-parse.ts, pure, so
@@ -1824,6 +1826,8 @@ async function readSessionHistoryTailHere(
  * different shape than it asked for. Add to the key if ReadHistoryOptions grows.
  */
 const historyInflightByKey = new Map<string, Promise<SessionHistoryMessage[]>>();
+/** The steps of each read in historyInflightByKey (history-read-marks.ts): a read that joins one is counted on it. */
+const historyInflightMarks = new WeakMap<Promise<SessionHistoryMessage[]>, ReadMarks>();
 
 /**
  * The background full reads a cold window read schedules (below), until they settle. A warm-up
@@ -1869,9 +1873,14 @@ export function readSessionHistory(sessionId: string, cwd?: string, host?: strin
 function readSessionHistoryShared(sessionId: string, cwd?: string, host?: string, outputFile?: string, options?: ReadHistoryOptions): Promise<SessionHistoryMessage[]> {
   const key = `${sessionId}@${host ?? '__local__'}|${options?.skipSubagents ? 's' : ''}|w${options?.maxColdReadBytes ?? ''}`;
   const existing = historyInflightByKey.get(key);
-  if (existing) return existing;
+  if (existing) {
+    historyInflightMarks.get(existing)?.joined();
+    return existing;
+  }
 
-  const run = readSessionHistoryInner(sessionId, cwd, host, outputFile, options);
+  const marks = new ReadMarks();
+  const run = readSessionHistoryInner(sessionId, cwd, host, outputFile, options, marks);
+  historyInflightMarks.set(run, marks);
   historyInflightByKey.set(key, run);
   void run.finally(() => {
     if (historyInflightByKey.get(key) === run) historyInflightByKey.delete(key);
@@ -1879,7 +1888,7 @@ function readSessionHistoryShared(sessionId: string, cwd?: string, host?: string
   return run;
 }
 
-async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: string, outputFile?: string, options?: ReadHistoryOptions): Promise<SessionHistoryMessage[]> {
+async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: string, outputFile?: string, options?: ReadHistoryOptions, marks = new ReadMarks()): Promise<SessionHistoryMessage[]> {
   let messages: SessionHistoryMessage[] | null = null;
   // Did we PROVE the transcript source exists (successful stat / reader returned
   // content)? Independent of how many messages the parse produced — see
@@ -1915,8 +1924,10 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
     {
       try {
         const { DaemonFileReader } = await import('./daemon-file-reader.js');
+        marks.mark('import');
         const reader = new DaemonFileReader(daemonHost);
-        const statResult = await locateTranscript(reader, sessionId, cwd, daemonHost);
+        const statResult = await locateTranscript(reader, sessionId, cwd, daemonHost, marks);
+        marks.mark('locate');
         if (statResult) statPath = statResult.path;
         if (statResult) {
           mtimeMs = statResult.mtimeMs;
@@ -1945,6 +1956,8 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
             try {
               const { readHistoryCache } = await import('./history-disk-cache.js');
               const disk = await readHistoryCache(sessionId);
+              marks.diskCache = disk ? 'hit' : 'miss';
+              marks.mark('diskCache');
               if (disk?.mtimeMs !== undefined && disk.mtimeMs === mtimeMs && (disk.size === undefined || disk.size === statResult.size)) {
                 log.session.info('history disk cache hit (mtime match) — skipping full read', {
                   sessionId, host: host ?? '__local__', messages: disk.messages.length,
@@ -1973,6 +1986,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
                   messages: disk.messages, approxChars: disk.inc.parsedBytes, diskInc: disk.inc,
                   ...(disk.finishedAgentIds?.length ? { orphanFinishedIds: disk.finishedAgentIds } : {}),
                 }, statResult, reader, options);
+                marks.mark('resume');
                 if (resumed) return handOff(resumed);
               }
             } catch { /* disk cache unusable — fall through to full read */ }
@@ -1980,6 +1994,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
           // A disk hit's kept state, its first change since: resume from it.
           if (cached && !cached.inc && cached.diskInc) {
             const resumed = await resumeFromKept(sessionId, host, cached, statResult, reader, options);
+            marks.mark('resume');
             if (resumed) return handOff(resumed);
           }
           // mtime CHANGED but incremental state exists and the file only grew:
@@ -1998,6 +2013,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
               sessionId, host, cached, statResult.mtimeMs, reader, statResult.size,
               statResult.path === cached.inc.filePath ? { mtimeMs: statResult.mtimeMs, size: statResult.size, epoch: statResult.epoch } : undefined,
             );
+            marks.mark('incremental');
             if (incMessages) return handOff(incMessages);
             // Incremental failed (rewrite detected / transport) — state was
             // dropped; fall through to a normal full read that re-seeds.
@@ -2007,6 +2023,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
           }
         }
       } catch (err) {
+        marks.mark('locateFailed');
         // stat failed (old daemon without fs.stat, transport error, or local
         // daemon mid-restart) — skip the cache and fall through to a full read.
         // Not fatal.
@@ -2037,6 +2054,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
   // return — so the common case (no recorded rewind) pays this one PK SELECT
   // only when a real read is happening anyway.
   const rewindCuts = await getInPlaceRewinds(sessionId);
+  marks.mark('rewinds');
   // The stat taken above: the window reads below are for it, as the entries they keep are.
   const knownStat: KnownTranscriptStat | undefined = statPath && mtimeMs !== undefined && statSize !== undefined
     ? { path: statPath, mtimeMs, size: statSize, ...(statEpoch !== undefined ? { epoch: statEpoch } : {}) } : undefined;
@@ -2044,6 +2062,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
   if (options?.maxColdReadBytes && !rewindCuts && statPath && statSize !== undefined
       && statSize > options.maxColdReadBytes) {
     const windowAt = Date.now();
+    marks.mark('windowStart');
     // Why no cached state answered this read (a window read again is the cost the
     // window's incremental state exists to save): what the cache held for the session.
     const before = cachePeek(sessionId, host);
@@ -2052,12 +2071,16 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
       known: knownStat, keep: keepsTailWindow(host, options.maxColdReadBytes),
     });
     const win = read?.messages;
+    marks.mark('windowDone');
     if (read && win) {
       // `window`: the kept window answered (held), grew by `movedBytes`, or was read whole (fresh).
+      // `marks`: each step's ms from the read's entry, `largestGap` the step that waited longest
+      // (history-read-marks.ts), `joinedReads`/`joinWaitMs` the reads of the same key that joined it.
       log.session.info('history cold read bounded to tail window', {
         sessionId, host: host ?? '__local__', fileSize: statSize,
         windowBytes: options.maxColdReadBytes, messages: win.length, windowReadMs: Date.now() - windowAt,
         prior, window: read.how, movedBytes: read.movedBytes, ...(read.endsWithLine ? {} : { partialLastLine: true }),
+        ...marks.fields(),
       });
       if (mtimeMs !== undefined) {
         // A full-width window of a file past the whole-file ceiling is the very tail the
@@ -2486,10 +2509,11 @@ const PLAN_TAIL_PIECE_BYTES = 1024 * 1024;
  * (2026-10-31: about 700 whole reads, 4 GB, an hour from one host).
  */
 async function locateTranscript(
-  reader: { stat(p: string): Promise<{ mtimeMs: number; size: number; epoch?: string } | null>; findSessionPath(sessionId: string): Promise<string | null> },
+  reader: { stat(p: string): Promise<{ mtimeMs: number; size: number; epoch?: string } | null>; findSessionPath(sessionId: string, timeoutMs?: number, walked?: FindWalked): Promise<string | null> },
   sessionId: string,
   cwd: string | undefined,
   daemonHost: string,
+  marks?: ReadMarks,
 ): Promise<{ path: string; size: number; mtimeMs: number; epoch?: string } | null> {
   const memo = getResolvedRemotePath(sessionId, daemonHost);
   const direct = [
@@ -2499,8 +2523,9 @@ async function locateTranscript(
   for (const p of new Set(direct)) {
     const st = await reader.stat(p);
     // Remembered (and kept recent) where it was found, so the next stat goes there first.
-    if (st) { setResolvedRemotePath(sessionId, daemonHost, p); return { ...st, path: p }; }
+    if (st) { marks?.mark('stat'); setResolvedRemotePath(sessionId, daemonHost, p); return { ...st, path: p }; }
   }
+  marks?.mark('stat');
   // No file yet (a session that has not written one, an old one swept away): a find
   // walks every project dir, so a miss is remembered for a while instead of walked
   // again by each caller of the same read.
@@ -2508,10 +2533,13 @@ async function locateTranscript(
   const missAt = locateMisses.get(missKey);
   if (missAt !== undefined && Date.now() - missAt < LOCATE_MISS_MS) return null;
   let found: string | null;
+  const walked: FindWalked = { roots: 0, dirs: 0 };
   try {
-    found = await reader.findSessionPath(sessionId);
+    found = await reader.findSessionPath(sessionId, undefined, walked);
   } catch {
     return null; // not located; the caller's own read decides what failed
+  } finally {
+    if (marks) { marks.mark('find'); marks.findRoots = walked.roots; marks.findDirs = walked.dirs; }
   }
   if (!found) {
     locateMisses.set(missKey, Date.now());

@@ -27,6 +27,8 @@ export { DaemonNeedsUpgradeError, streamTextHeldConversation }
 
 /** A file as one stat saw it: which file (epoch, when the daemon says), its size and mtime. */
 export interface FileIdentity { mtimeMs: number; size: number; epoch?: string }
+/** What a findSessionPath walked: the roots it asked a find of, and the folders those finds read. */
+export interface FindWalked { roots: number; dirs: number }
 
 export class DaemonFileReader implements SessionFileReader {
   private host: string
@@ -739,7 +741,7 @@ export class DaemonFileReader implements SessionFileReader {
    * for hashed-cwd sessions, where a full read just to learn the path would
    * defeat the point).
    */
-  async findSessionPath(sessionId: string, timeoutMs?: number): Promise<string | null> {
+  async findSessionPath(sessionId: string, timeoutMs?: number, walked?: FindWalked): Promise<string | null> {
     await this.resolve()
     const conn = await link(this.host)
     // The resolved transcripts root first (the local CLAUDE_CONFIG_DIR), then the
@@ -750,6 +752,11 @@ export class DaemonFileReader implements SessionFileReader {
         name: sessionId + '.jsonl',
         maxDepth: TRANSCRIPT_FIND_DEPTH,
       }, timeoutMs)
+      if (walked) {
+        walked.roots++
+        // An older Walnut server does not count the folders its find read.
+        if (typeof result.dirs === 'number') walked.dirs += result.dirs
+      }
       if (result.ok && (result.files as string[])?.length) return (result.files as string[])[0]
     }
     return null

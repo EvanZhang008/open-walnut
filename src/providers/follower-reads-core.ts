@@ -486,7 +486,11 @@ export function createFollowerReads(deps: FollowerReadsDeps) {
     const real = realOf(expand(str(cmd.path) || '~/.claude/projects'))
     const under = (deps.claudeProjectsDirs ?? []).some((d) => { const r = realRoot(d); return real === r || real.startsWith(r + path.sep) })
     if (!under) return refuse(home, 'fs.find')
-    return { pass: true, scope: (a) => (Array.isArray(a.files) ? { ...a, files: a.files.filter((f: unknown) => inScope(home, f)) } : a) }
+    // The count of folders the walk read is of every Walnut's folders: not the follower's.
+    return { pass: true, scope: (a) => {
+      const { dirs: _dirs, ...rest } = a
+      return Array.isArray(a.files) ? { ...rest, files: a.files.filter((f: unknown) => inScope(home, f)) } : rest
+    } }
   }
 
   /** Keep a passed frame's scope until its answer goes out (`settle`). */
