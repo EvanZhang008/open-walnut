@@ -24,9 +24,10 @@
  * Pure (the switch is read by the caller, thread-matter-home-switch.ts).
  */
 import { widthUnits } from '../../lib/thread-latest.js';
-import { QUOTE_MIN_WIDTH, quoteTokens } from './thread-hand-quote.js';
+import { QUOTE_MIN_WIDTH, quoteTokens } from './thread-quote-tokens.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { waitsOnHisDecision } from './thread-one-matter.js';
+import { descriptionOf, earlierNoteOf } from './thread-reply-view.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 
 /** Which rule placed his message on the matter's thread (ThreadMessage.home). */
@@ -72,7 +73,7 @@ export function quotedSpans(text: string): string[][] {
 
 /** The node's words on a thread that he may quote. Pure. */
 function nodeTexts(t: OrgThread): string[] {
-  return [t.reply, t.replyWhole, t.replyEarlier, t.opener?.text, t.ask ? `${t.title}: ${t.ask}` : undefined, ...t.messages.map((m) => m.answer?.text)]
+  return [descriptionOf(t), earlierNoteOf(t), t.opener?.text, t.ask ? `${t.title}: ${t.ask}` : undefined, ...t.messages.map((m) => m.answer?.text)]
     .filter((s): s is string => !!s && !!s.trim());
 }
 

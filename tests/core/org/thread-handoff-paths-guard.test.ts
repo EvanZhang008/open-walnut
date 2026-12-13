@@ -215,8 +215,8 @@ describe('work handed on with no thread named still puts the task on his card (t
     const ended = card.slice(at(card, 'export function turnEndedWith(', 'turnEndedWith'))
     expect(at(ended, 'settleQuotedAtTurnEnd(', 'the turn end settles')).toBeGreaterThan(at(ended, 'await applyReplyCards(', 'the lines are written first'))
     expect(code(read('src/core/org/thread-follow.ts'))).toContain('.dropStaleQuoted(')
-    // One reader of the switch, and it needs threads_each_question too (its answered check keeps a plain answer).
-    expect(code(read('src/core/org/thread-hand-quote.ts'))).toMatch(/return \(await flag\.on\(\)\) && \(await eachQuestionOn\(\)\);/)
+    // One reader of the switch, and it needs threads_each_question or threads_matter_home too (its answered check keeps a plain answer).
+    expect(code(read('src/core/org/thread-hand-quote.ts'))).toMatch(/return \(await flag\.on\(\)\) && \(\(await eachQuestionOn\(\)\) \|\| \(await matterHomeOn\(\)\)\);/)
     expect(callersOf('experimentCache').filter((f) => read(f).includes("experimentCache('threads_hand_quoted')"))).toEqual(['src/core/org/thread-hand-quote.ts'])
     // The switch first: with it off, a turn end reads no thread file for this rule.
     const settleSrc = code(read('src/core/org/thread-hand-quote-settle.ts'))
@@ -232,7 +232,8 @@ describe('work handed on with no thread named still puts the task on his card (t
     expect(callersOf('quoteSettleDecision').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/org/thread-hand-quote.ts'])
     expect(callersOf('quotedMatches').sort()).toEqual(['src/core/org/thread-hand-quote.ts', 'src/core/org/thread-handoff.ts'])
     // "His own words" is one reading: the quote rule and the decisions' "when he last wrote" ask the same predicate.
-    expect(callersOf('hisOwnMessage').sort()).toEqual(['src/core/org/thread-answer-facts.ts', 'src/core/org/thread-hand-quote.ts', 'src/core/org/thread-report-ask.ts'])
+    // thread-matter-home.ts: his newest message on the node, so the answer he just got came after it (threads_matter_home).
+    expect(callersOf('hisOwnMessage').sort()).toEqual(['src/core/org/thread-answer-facts.ts', 'src/core/org/thread-hand-quote.ts', 'src/core/org/thread-matter-home.ts', 'src/core/org/thread-report-ask.ts'])
   })
 
   /**
