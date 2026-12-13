@@ -8,7 +8,9 @@
  * restarts it when it exits (exit 75 = "the config changed what I am": at once; else
  * with a backoff; exit 78 = "I cannot read this config": back to the last one it came
  * up on), and walnut-net exits when the daemon's pipe to it closes, so a dead
- * daemon never leaves one behind. The server only writes the config (`net.configure`)
+ * daemon never leaves one behind. With the experiment `net_survives_restart` it runs on
+ * a lease instead and outlives a restart of the daemon, whose successor takes it over
+ * (net-adopt.ts). The server only writes the config (`net.configure`)
  * and asks for links (`net.forward`): a 127.0.0.1 port whose every connection is a
  * stream to another member's daemon.
  *
@@ -19,7 +21,8 @@
  *
  * Bundled into the binary daemon and shipped as the net-core.cjs sidecar for the source
  * twin; 'net-v1' is advertised only where it loads. It never signals a process group:
- * it ends its own child with SIGTERM, then SIGKILL.
+ * it ends its own child with SIGTERM, then SIGKILL (one it took over: `stop` on its socket,
+ * then its pid after a start-time check).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -27,9 +30,13 @@ import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { fetchNetBinary } from './net-binary.js'
 import { netChildEnv, netConfigFileText, parseNetConfig, previousNetBinary, pruneNetBinaries, type NetConfigureRequest } from './net-config-core.js'
 import {
-  endpointArg, ensurePrivateDir, inviteList, JOIN_PROTOCOL, joinRequest, NETWORK_CHANGE_PROTOCOL, NetConfigRefused, netControlCall, netControlPath, netKeyId,
+  endpointArg, ensurePrivateDir, inviteList, JOIN_PROTOCOL, joinRequest, LEASE_PROTOCOL, NETWORK_CHANGE_PROTOCOL, NetConfigRefused, netControlCall, netControlPath, netKeyId,
   OLD_NET, OLD_NET_RELAY, OLD_NET_RELAY_RETRY, writeFileAtomic, type JoinAsk, type NetStatus,
 } from './net-control.js'
+import {
+  adoptNet, clearRunning, defaultAdoptIo, holdNet, judgeRunning, NET_HOLD_MS, NET_LEASE_SECS, netHello, netLogTail, rotateNetLog, runningFile, sha256Text,
+  type AdoptedNet, type AdoptIo, type NetFound,
+} from './net-adopt.js'
 
 export { netControlCall, netControlPath, type NetStatus } from './net-control.js'
 
@@ -58,6 +65,17 @@ export interface NetDeps {
   previousBin?: () => string | null
   log?: (level: 'info' | 'warn', msg: string, fields?: Record<string, unknown>) => void
   now?: () => number
+  /**
+   * The experiment `net_survives_restart`: start walnut-net on a lease, detached, so it outlives
+   * this daemon, and take over the one a previous daemon left running (net-adopt.ts). Off (the
+   * default): it runs as before, ending with this daemon.
+   */
+  survivesRestart?: boolean
+  /** The lease walnut-net is started on (default 45 s) and how often it is held (default 5 s). */
+  leaseSecs?: number
+  holdMs?: number
+  /** Process reads and signals for a walnut-net this daemon did not start (tests stand in). */
+  adoptIo?: AdoptIo
 }
 
 export function createNetSupervisor(deps: NetDeps) {
@@ -97,6 +115,20 @@ export function createNetSupervisor(deps: NetDeps) {
   let catching: { want: string; run: Promise<void> } | null = null
   let configChain: Promise<unknown> = Promise.resolve()
   const binDir = path.join(stateDir, 'bin')
+  const leaseSecs = deps.leaseSecs ?? NET_LEASE_SECS
+  // Held at least three times a lease, so one late hold never ends it (a 5 s lease in a test too).
+  const holdMs = deps.holdMs ?? Math.min(NET_HOLD_MS, Math.floor((leaseSecs * 1000) / 3))
+  const io = deps.adoptIo ?? defaultAdoptIo
+  // The child runs on a lease (started so, or taken over): it may outlive this daemon.
+  let leased = false
+  let adopted = false
+  let stopHolding: (() => void) | null = null
+  // A walnut-net that refused --lease-secs (older than 0.4.0): every later start is as before.
+  let leaseRefused = false
+  // The child ended to be started again at once (it ignored the lease).
+  let startAgain: ChildProcess | null = null
+  // A look at what runs on the control socket before the first start: nothing starts meanwhile.
+  let taking: Promise<void> | null = null
   const fetchBin = deps.fetchBin ?? (() => fetchNetBinary({ dir: binDir, log }))
   const previousBin = deps.previousBin ?? (() => previousNetBinary(binDir))
 
@@ -211,14 +243,14 @@ export function createNetSupervisor(deps: NetDeps) {
       throw new NetConfigRefused(typeof res.error === 'string' ? res.error : 'invalid')
     }
     // A new key, relay or root: it exits 75 and the next one starts on the file.
-    if (res.restart === true) { ready = false; return }
+    if (res.restart === true) { ready = false; if (adopted) (child as AdoptedNet | null)?.expectRestart(); return }
     applied = want
     try { writeFileAtomic(goodFile, want) } catch { /* best effort */ }
   }
 
   function spawnChild(): void {
     timer = null
-    if (stopping || child || !fs.existsSync(configFile)) return
+    if (stopping || child || taking || !fs.existsSync(configFile)) return
     let bin = deps.bin()
     onPrevious = false
     if (!bin) {
@@ -235,15 +267,27 @@ export function createNetSupervisor(deps: NetDeps) {
     spawnedWith = readText(configFile)
     let cameUp = false
     childStartedAt = now()
+    // On a lease (net_survives_restart): its own session, stdin closed, its log written by itself;
+    // an older download run while this version downloads knows no lease and starts as before.
+    const onLease = !!deps.survivesRestart && !runsPrevious && !leaseRefused
+    let logFd: number | null = null
     let proc: ChildProcess
     try {
-      proc = deps.spawn(bin, ['run', '--config', configFile, '--exit-on-stdin-eof'], { stdio: ['pipe', 'pipe', 'pipe'], detached: false, env: netChildEnv() })
+      if (onLease) logFd = fs.openSync(logFile, 'a', 0o600)
+      proc = onLease
+        ? deps.spawn(bin, ['run', '--config', configFile, '--lease-secs', String(leaseSecs)], { stdio: ['ignore', 'pipe', logFd ?? 'ignore'], detached: true, env: netChildEnv() })
+        : deps.spawn(bin, ['run', '--config', configFile, '--exit-on-stdin-eof'], { stdio: ['pipe', 'pipe', 'pipe'], detached: false, env: netChildEnv() })
     } catch (err) {
       lastError = `walnut-net did not start: ${(err as Error).message}`
       scheduleRestart()
       return
+    } finally {
+      // The child has its own copy of the descriptor.
+      if (logFd !== null) { try { fs.closeSync(logFd) } catch { /* closed */ } }
     }
     child = proc
+    leased = false
+    adopted = false
     let out = ''
     proc.stdout?.setEncoding('utf8')
     proc.stdout?.on('data', (d: string) => {
@@ -256,6 +300,15 @@ export function createNetSupervisor(deps: NetDeps) {
           const ev = JSON.parse(line) as { event?: string; id?: string; protocol?: number }
           if (ev.event === 'ready' && typeof ev.id === 'string') {
             protocol = typeof ev.protocol === 'number' ? ev.protocol : 1
+            // One older than 0.4.0 ignores --lease-secs: no lease and no pipe would end it, so it is
+            // started again as before (and every later start too).
+            if (onLease && protocol < LEASE_PROTOCOL) {
+              leaseRefused = true
+              log('warn', 'walnut-net does not take a lease; it runs as before, ending with this Walnut server', { protocol })
+              startAgain = proc
+              try { proc.kill('SIGTERM') } catch { /* gone */ }
+              return
+            }
             ready = true
             cameUp = true
             id = ev.id
@@ -263,7 +316,8 @@ export function createNetSupervisor(deps: NetDeps) {
             applied = spawnedWith
             if (spawnedWith) { try { writeFileAtomic(goodFile, spawnedWith) } catch { /* best effort */ } }
             if (!runsPrevious && bin && path.dirname(bin) === binDir) pruneNetBinaries(binDir)
-            log('info', 'walnut-net ready', { id: ev.id, pid: proc.pid, previous: runsPrevious })
+            if (onLease && protocol >= LEASE_PROTOCOL) { leased = true; stopHolding?.(); stopHolding = holdNet(control, holdMs, () => { void rotateNetLog(logFile, LOG_MAX_BYTES) }) }
+            log('info', 'walnut-net ready', { id: ev.id, pid: proc.pid, previous: runsPrevious, ...(onLease ? { leaseSecs } : {}) })
             settleReady(true)
             // The config may have changed while it was starting (it reads it once, before ready).
             catchUp().catch((err: Error) => { lastError = err.message; log('warn', 'walnut-net did not take its new config', { error: err.message }) })
@@ -276,23 +330,113 @@ export function createNetSupervisor(deps: NetDeps) {
     proc.stderr?.on('data', (d: string) => { appendLog(d); errTail = (errTail + d).slice(-2000) })
     proc.stdin?.on('error', () => { /* it exited */ })
     proc.on('error', (err) => { lastError = `walnut-net: ${err.message}` })
-    proc.on('exit', (code, signal) => {
-      if (child === proc) child = null
+    watchExit(proc, { cameUp: () => cameUp, runsPrevious, errTail: () => errTail, onLease })
+  }
+
+  /** The child's end, started or taken over: restart it, at once (75) or with the backoff. */
+  function watchExit(proc: ChildProcess, at: { cameUp: () => boolean; runsPrevious: boolean; errTail: () => string; onLease: boolean }): void {
+    proc.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
+      if (child === proc) {
+        child = null
+        stopHolding?.()
+        stopHolding = null
+        leased = false
+        adopted = false
+      }
       ready = false
       applied = null
       lastExit = { code, signal, at: now() }
       if (stopping) { settleReady(false); return }
-      // A restart for a new config: whoever waits for it waits for the next child.
-      if (code === EXIT_RESTART) { restarts++; log('info', 'walnut-net restarts for a new config'); spawnChild(); return }
+      // A restart for a new config (or as before, see leaseRefused): whoever waits for it waits for the next child.
+      if (code === EXIT_RESTART || startAgain === proc) {
+        log('info', code === EXIT_RESTART ? 'walnut-net restarts for a new config' : 'walnut-net starts again with no lease')
+        startAgain = null
+        restarts++
+        spawnChild()
+        return
+      }
       settleReady(false)
-      const tail = errTail.trim().split('\n').slice(-3).join(' | ')
+      const tail = at.errTail().trim().split('\n').slice(-3).join(' | ')
       lastError = `walnut-net exited (${signal ?? code})${tail ? `: ${tail.slice(-400)}` : ''}`
       log('warn', 'walnut-net exited', { code, signal, tail: tail.slice(-400) })
+      // On a lease its stderr is its own log file: the error gets its last lines once read.
+      if (at.onLease) {
+        const said = lastError
+        void netLogTail(logFile).then((t) => {
+          const last = t.trim().split('\n').slice(-3).join(' | ')
+          if (last && lastError === said) lastError = `${said}: ${last.slice(-400)}`
+        })
+      }
       // Only a config it cannot read goes back (an older version may not read a newer one).
-      if (!cameUp && code === EXIT_CONFIG && !runsPrevious) rollBack()
+      if (!at.cameUp() && code === EXIT_CONFIG && !at.runsPrevious) rollBack()
       if (now() - childStartedAt > HEALTHY_MS) failures = 0
       scheduleRestart()
     })
+  }
+
+  /**
+   * The first start of this daemon's network with net_survives_restart on: take over the
+   * walnut-net a previous daemon left running when it is the one this daemon would start; else
+   * end it (one on a lease) or wait for it to go, then start as before. Off: a walnut-net on a
+   * lease (only an earlier daemon with it on starts one, and only such a one writes running.json)
+   * is asked to stop first, so turning it off never leaves the network waiting out the lease.
+   */
+  async function takeOver(): Promise<void> {
+    let found: NetFound
+    try {
+      if (deps.survivesRestart) found = await judgeRunning({ control, stateDir, bin: deps.bin(), io })
+      else {
+        // Off: only a walnut-net on a lease is asked to stop (one with none ends with its own daemon).
+        const h = await netHello(control)
+        found = h && h !== 'old' && h.leased ? { kind: 'replace', why: 'net_survives_restart is off', stop: true, pid: null, start: null } : { kind: 'none' }
+      }
+    } catch (err) {
+      found = { kind: 'replace', why: (err as Error).message, stop: false, pid: null, start: null }
+    }
+    // A daemon stopping while it looks leaves what runs alone: its lease ends it, or the next daemon takes it.
+    if (stopping) return
+    if (found.kind === 'adopt' && fs.existsSync(configFile)) {
+      try { await adopt(found); return } catch (err) {
+        if (stopping) return
+        log('warn', 'walnut-net: could not take over the one running', { error: (err as Error).message })
+        found = { kind: 'replace', why: 'it could not be taken over', stop: true, pid: found.hello.pid, start: found.start }
+      }
+    }
+    if (found.kind === 'none') return
+    const replace = found.kind === 'replace' ? found : { kind: 'replace' as const, why: 'this host has no network config', stop: true, pid: found.hello.pid, start: found.start }
+    log('info', 'walnut-net: the one running is not taken over', { why: replace.why })
+    if (!(await clearRunning(replace, control, io, () => stopping)) && !stopping) {
+      // Still answering: a start now would be refused, so the usual backoff tries again.
+      log('warn', 'walnut-net: the one running did not go; starting a new one after the backoff')
+      scheduleRestart()
+    }
+  }
+
+  async function adopt(found: Extract<NetFound, { kind: 'adopt' }>): Promise<void> {
+    const me = await identity()
+    // Held first: the lease may be close to its end after a slow restart, and one that no longer
+    // answers is not taken over.
+    const held = await netControlCall(control, { op: 'hold' }, 3_000)
+    if (held.ok !== true) throw new Error('it did not take a hold')
+    if (stopping) throw new Error('the Walnut server is stopping')
+    ensureState()
+    const proc: AdoptedNet = adoptNet({ control, pid: found.hello.pid, start: found.start, holdMs, io, onTick: () => { void rotateNetLog(logFile, LOG_MAX_BYTES) } })
+    child = proc
+    childStartedAt = now()
+    protocol = found.hello.protocol
+    id = me
+    leased = true
+    adopted = true
+    onPrevious = false
+    lastError = null
+    // The text it runs is known by its hash: the same as the file needs no reload.
+    spawnedWith = readText(configFile)
+    applied = spawnedWith && found.hello.configSha === sha256Text(spawnedWith) ? spawnedWith : null
+    ready = true
+    watchExit(proc, { cameUp: () => true, runsPrevious: false, errTail: () => '', onLease: true })
+    log('info', 'walnut-net taken over from the previous Walnut server', { pid: found.hello.pid, version: found.hello.version, protocol, reload: applied === null })
+    settleReady(true)
+    catchUp().catch((err: Error) => { lastError = err.message; log('warn', 'walnut-net did not take its new config', { error: err.message }) })
   }
 
   function scheduleRestart(): void {
@@ -349,7 +493,34 @@ export function createNetSupervisor(deps: NetDeps) {
     stopping = was
   }
 
+  async function stop(): Promise<void> {
+    stopping = true
+    if (timer) { clearTimeout(timer); timer = null }
+    if (fetchTimer) { clearTimeout(fetchTimer); fetchTimer = null }
+    if (taking) await taking
+    if (child) await endChild(child, false)
+  }
+
+  /** The running walnut-net is on a lease: it may be left running. */
+  function onLeaseNow(): boolean {
+    return !!child && ready && leased && protocol >= LEASE_PROTOCOL
+  }
+
+  function release(): void {
+    stopping = true
+    if (timer) { clearTimeout(timer); timer = null }
+    if (fetchTimer) { clearTimeout(fetchTimer); fetchTimer = null }
+    stopHolding?.()
+    stopHolding = null
+    const proc = child
+    if (!proc) return
+    log('info', 'walnut-net left running for the next Walnut server', { pid: proc.pid, leaseSecs })
+    if (adopted) (proc as AdoptedNet).release()
+    else { proc.stdout?.destroy(); proc.unref() }
+  }
+
   async function applyConfig(req: NetConfigureRequest): Promise<{ endpointId: string; running: boolean }> {
+    if (taking) await taking
     if (req.enabled === false) {
       // The config first: the server's link to this daemon may ride the child it stops.
       try { fs.rmSync(configFile, { force: true }) } catch { /* gone */ }
@@ -409,8 +580,13 @@ export function createNetSupervisor(deps: NetDeps) {
     controlPath: control,
     /** `net.configure` takes `phones` and `webSocket` (Walnut Connect): what capability net-web-v1 says. */
     webDoor: true as const,
-    /** At daemon start: run it when this host has a config. */
+    /** At daemon start: run it when this host has a config (net_survives_restart: take over the one running first). */
     start(): void {
+      if (deps.survivesRestart || fs.existsSync(runningFile(stateDir))) {
+        taking = takeOver().catch((err: Error) => { log('warn', 'walnut-net: the look at the one running failed', { error: err.message }) })
+          .finally(() => { taking = null; if (!child && !timer) spawnChild() })
+        return
+      }
       if (fs.existsSync(configFile)) spawnChild()
     },
 
@@ -424,7 +600,7 @@ export function createNetSupervisor(deps: NetDeps) {
       }
       return {
         available: !!(deps.bin() ?? previousBin()), enabled, running: !!child && ready, pid: child?.pid ?? null, endpointId: id, restarts,
-        lastExit, lastError, node, ...(ready ? { protocol } : {}),
+        lastExit, lastError, node, ...(ready ? { protocol } : {}), ...(leased ? { leased, adopted } : {}),
       }
     },
 
@@ -516,12 +692,18 @@ export function createNetSupervisor(deps: NetDeps) {
 
     stopChild,
 
-    /** Daemon shutdown. */
-    async stop(): Promise<void> {
-      stopping = true
-      if (timer) { clearTimeout(timer); timer = null }
-      if (fetchTimer) { clearTimeout(fetchTimer); fetchTimer = null }
-      if (child) await endChild(child, false)
+    /** walnut-net ends with the daemon (its stop, and a start that failed part way). */
+    stop,
+
+    /**
+     * The daemon's shutdown drain. With net_survives_restart and a walnut-net on a lease (protocol 5
+     * or later, started so or taken over), it is left running, unheld, for the next daemon to take
+     * over within its lease (none comes: it ends by itself); otherwise it ends, as before.
+     */
+    async shutdown(): Promise<void> {
+      if (taking) await taking
+      if (deps.survivesRestart && onLeaseNow()) return release()
+      return stop()
     },
   }
 }

@@ -377,6 +377,10 @@ export const REARMING: Record<string, Clock[]> = {
   'src/integrations/cloud-bridge-config.ts': [['gated', 'A machine token a leader switch\'s commit held back, tried again after 2, 5, 10 and 20 s when its mint fails (releaseHeldMint, HELD_MINT_RETRY_MS): writes sync/bridge-tokens.json and pushes the host\'s bridge; it returns at once when homeWritesStopped(), and ends after its four tries.']],
   'src/providers/usage-budget-runtime.ts': [['not-server', 'Per-session budget check debounce inside the host daemon (createUsageBudgetRuntime is built by daemon-usage-budget.ts for daemon-standalone).']],
   'src/providers/host-exec-watch.ts': [['not-server', 'Prompt watcher of the host daemon\'s host-exec runs (created in host-exec-core.ts for daemon-standalone); polls running jobs for a macOS dialog.']],
+  'src/providers/net-adopt.ts': [
+    ['none', 'The watch of a walnut-net this daemon took over (net_survives_restart): hello and hold on its control socket every 5 s, every 200 ms while it is asked to end; network and memory only, writes no file.'],
+    ['none', 'The 5 s hold of a walnut-net this daemon started on a lease, with its log rotation; writes only walnut-net.log in the net state dir, which is never under the synced data dir.'],
+  ],
   'src/providers/paced-stdin.ts': [['none', 'The own-time deadline of one SSH upload connection (ownTimeDeadline): waits again for what its pace held; kills only its own ssh child, writes no file.']],
   'src/providers/upload-yield.ts': [['none', 'The pace of the SSH uploads (startUploadYield): pings every host link about every 2 s while an upload runs and sets its pacer; network only, writes no file, ends with the last upload.']],
   'src/providers/link-upload-pace.ts': [['none', 'The linger of the shared upload pace for file parts written over a host link (holdLinkPace): lets the pace go 15 s after the last part; in memory only, writes no file.']],

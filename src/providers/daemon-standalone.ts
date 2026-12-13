@@ -263,6 +263,8 @@ const WRITES_PID_FILE = LISTEN || options.pidFile === true
 /** What its hello says it is (`serves`): a daemon program, or a host's one Walnut service. */
 const RUNS_AS: 'daemon' | 'walnut-serve' = LISTEN ? 'daemon' : (options.serves ?? 'daemon')
 const PROGRAM_SCRIPT = options.program?.script ?? ''
+/** walnut-net outlives this runtime and the next one takes it over (experiment net_survives_restart, net-adopt.ts). */
+const NET_SURVIVES_RESTART = options.netSurvivesRestart ?? daemonEnv.WALNUT_NET_SURVIVES_RESTART === '1'
 // Every timer this runtime starts ends with stop(). In a server's process (no door) one that throws
 // is logged, never the server's crash; a daemon program lets it reach its crash handler, which
 // exits for a clean restart that re-adopts every CLI, as it always did (daemon-runtime-timers.ts).
@@ -1945,7 +1947,7 @@ function handlerThrew(cmd: Record<string, unknown>, err: unknown): Answer {
  * forward are reached through it. A runtime inside a server's process has none, so it does not
  * claim them (the server then says the host lacks them, never a silent failure).
  */
-const DOOR_CAPABILITIES = new Set(['net-v1', 'net-join-v1', 'net-web-v1', 'net-recheck-v1', 'host-server-v1', 'hub-forward-v1'])
+const DOOR_CAPABILITIES = new Set(['net-v1', 'net-join-v1', 'net-web-v1', 'net-recheck-v1', 'net-adopt-v1', 'host-server-v1', 'hub-forward-v1'])
 function helloCapabilities(): string[] {
   const advertised = DOOR ? ADVERTISED_DAEMON_CAPABILITIES : ADVERTISED_DAEMON_CAPABILITIES.filter((c) => !DOOR_CAPABILITIES.has(c))
   return [...advertised, 'service-handover-v1', ...(cronRuntime ? ['cron-supervision-v1', 'service-update-v1', 'service-update-force-v1'] : []), ...(acp.hostEngines ? ['acp-host-v1'] : []), ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])]
@@ -6597,7 +6599,7 @@ const hostMcp = createHostMcp({
 const hostHttp = createHostHttp()
 
 // ── A session's servers, the host network, hub forwards, shared secrets, task workspaces (daemon-host-services.ts) ──
-const hostServices = createDaemonHostServices({ daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, SET_ID, GATEWAY_SHIM_DIR, PORT_FILE, spawn, childUse, sessions, acp, gatewaySidAliases, freshLeaderLinks, leaderBook, streamRelay, isServerClient, walnutScope, gatewayClientHomes, daemonCommands, setInterval, clearInterval, logMsg })
+const hostServices = createDaemonHostServices({ daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, SET_ID, GATEWAY_SHIM_DIR, PORT_FILE, NET_SURVIVES_RESTART, spawn, childUse, sessions, acp, gatewaySidAliases, freshLeaderLinks, leaderBook, streamRelay, isServerClient, walnutScope, gatewayClientHomes, daemonCommands, setInterval, clearInterval, logMsg })
 const { daemonPorts, DAEMON_MACHINE_ID, netSupervisor, hubForwards, hubLinksChanged, SECRETS_ROOT, secretStore, secretsSessionEnv, WORKSPACE_STATE_DIR } = hostServices
 
 // ── A session's first-paint view, parsed next to its transcript ('history-ready-v1') ──
@@ -7777,7 +7779,9 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       const drainCap = new Promise<'cap'>((resolve) => { drainTimer = setTimeout(() => resolve('cap'), SHUTDOWN_DRAIN_MAX_MS) })
       // The resumable runs it ended answer the reads waiting on them before the sockets close.
       // The standby watch ends with this runtime (a failure of its stop fails no stop): the next one starts it again on its own program.
-      const settled = await Promise.race([Promise.allSettled([daemonCommands.close(), cronRuntime?.close(), netSupervisor.stop(), hostExec.untilEnded(3_000), standbyWatch.stop().catch(() => {})]), drainCap])
+      // walnut-net ends with it too, unless net_survives_restart is on and it runs on a lease: then it
+      // keeps every host link up for the next runtime to take over (net-core.ts shutdown).
+      const settled = await Promise.race([Promise.allSettled([daemonCommands.close(), cronRuntime?.close(), NET_SURVIVES_RESTART ? netSupervisor.shutdown() : netSupervisor.stop(), hostExec.untilEnded(3_000), standbyWatch.stop().catch(() => {})]), drainCap])
       clearTimeout(drainTimer)
       if (settled === 'cap') logMsg('warn', 'daemon shutdown: work still running after the drain limit; exiting without it', { limitMs: SHUTDOWN_DRAIN_MAX_MS })
       const drained = settled === 'cap' ? [] : settled

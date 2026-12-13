@@ -43,6 +43,8 @@ export interface DaemonHostServicesDeps<W extends object> {
   GATEWAY_SHIM_DIR: string
   /** The daemon's port file (walnut-net reads it). */
   PORT_FILE: string
+  /** The experiment net_survives_restart: walnut-net outlives this runtime, the next one takes it over (net-adopt.ts). */
+  NET_SURVIVES_RESTART: boolean
   /** The runtime's spawn (its children get the runtime's env and umask), and its child-process use. */
   spawn: ChildProcessFns['spawn']
   childUse: ChildProcessUse
@@ -87,7 +89,7 @@ export function agentRootPids(
 }
 
 export function createDaemonHostServices<W extends object>(deps: DaemonHostServicesDeps<W>) {
-  const { daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, SET_ID, GATEWAY_SHIM_DIR, PORT_FILE, spawn, childUse, sessions, acp, gatewaySidAliases, freshLeaderLinks, leaderBook, streamRelay, isServerClient, walnutScope, gatewayClientHomes, daemonCommands, setInterval, clearInterval, logMsg } = deps
+  const { daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, SET_ID, GATEWAY_SHIM_DIR, PORT_FILE, NET_SURVIVES_RESTART, spawn, childUse, sessions, acp, gatewaySidAliases, freshLeaderLinks, leaderBook, streamRelay, isServerClient, walnutScope, gatewayClientHomes, daemonCommands, setInterval, clearInterval, logMsg } = deps
 
   // ── The servers a session started (capability 'ports-v1', port-scan-core.ts) ──
   // PARITY: NOT in BRIDGE_ALLOWED_COMMANDS or
@@ -121,6 +123,10 @@ export function createDaemonHostServices<W extends object>(deps: DaemonHostServi
     portFile: PORT_FILE,
     bin: () => resolveNetBinary({ dirs: [path.dirname(process.execPath), DAEMON_DIR, path.join(NET_STATE_DIR, 'bin')] }),
     log: (level, msg, data) => logMsg(level, msg, data),
+    survivesRestart: NET_SURVIVES_RESTART,
+    // A shorter lease for tests (WALNUT_NET_LEASE_SECS, 3 to 3600); 45 s otherwise.
+    ...(/^\d+$/.test(daemonEnv.WALNUT_NET_LEASE_SECS ?? '') && Number(daemonEnv.WALNUT_NET_LEASE_SECS) >= 3 && Number(daemonEnv.WALNUT_NET_LEASE_SECS) <= 3600
+      ? { leaseSecs: Number(daemonEnv.WALNUT_NET_LEASE_SECS) } : {}),
   })
 
   // ── Hub forwards (capability 'hub-forward-v1', hub-forward-core.ts) ──

@@ -62,6 +62,12 @@ export interface DaemonRuntimeOptions {
    * Its host-server supervisor never starts or adopts a follower of that Walnut here.
    */
   leadsWalnut?: string
+  /**
+   * The experiment net_survives_restart (net-adopt.ts): walnut-net runs on a lease and outlives this
+   * runtime's stop, and the next runtime takes it over. Absent: WALNUT_NET_SURVIVES_RESTART=1 in
+   * `env` turns it on (a daemon program, a test); otherwise off, walnut-net ending with the runtime.
+   */
+  netSurvivesRestart?: boolean
   /** With listen false: the data dir of the server this runtime runs in (its lock banner names it: in-process-daemon.ts AnotherServiceError). */
   serverHome?: string
   /** With listen false: the launcher's facts for hello, from the process that writes its marks (serve-launcher-beat.ts). */

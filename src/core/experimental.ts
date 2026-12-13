@@ -1004,6 +1004,15 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'net_survives_restart',
+    name: 'Host links stay up through a restart',
+    summary: 'Links to your other machines stay up while this computer\'s Walnut server restarts.',
+    description: 'When a deploy or an update restarts the Walnut server on this computer, its host network connection keeps running and the new server takes it over, so links to your other machines do not drop for several seconds. A connection that no server takes over within 45 seconds ends by itself, and a new version of it still starts fresh. Off: the connection stops and starts again with the server, as before. "Every experiment on" does not turn this on: it changes how a process on this computer outlives the server, so it keeps its own switch.',
+    default: false,
+    // Process lifecycle on this computer (a child that outlives the server): only its own switch turns it on.
+    ownSwitchOnly: true,
+  },
+  {
     id: 'hidden_page_rests',
     name: 'A hidden window rests',
     summary: 'A hidden Walnut window or tab stops drawing what its chats stream and stops reading the server on each change.',

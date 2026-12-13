@@ -49,6 +49,22 @@ export function inProcessDaemonWanted(): Promise<boolean> {
   return wanted
 }
 
+/**
+ * Does this runtime leave walnut-net running across its stop for the next one to take over
+ * (net-adopt.ts)? WALNUT_NET_SURVIVES_RESTART=1 or 0 decides for one process; otherwise the
+ * experiment net_survives_restart, read at each start of the runtime.
+ */
+export async function netSurvivesRestartWanted(): Promise<boolean> {
+  const forced = process.env.WALNUT_NET_SURVIVES_RESTART
+  if (forced === '1' || forced === '0') return forced === '1'
+  try {
+    const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../core/config-manager.js'), import('../core/experimental.js')])
+    return experimentalEnabled((await getConfig()).experimental, 'net_survives_restart')
+  } catch {
+    return false
+  }
+}
+
 /** The answer without waiting (undefined until the first ask settled: the server's boot asks it). */
 export function inProcessDaemonWantedNow(): boolean | undefined { return wantedNow }
 
@@ -165,6 +181,7 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
       // host's follower server, hub forwards, a leader's tunnel): turning the experiment on
       // takes none of them away. No daemon.pid: this pid is the server's, never a daemon's to signal.
       door: true,
+      netSurvivesRestart: await netSurvivesRestartWanted(),
       program: { script },
       // The runtime ended itself (another daemon took its dir, a stop it was asked for): the
       // server stays up; its next dial starts it again or finds the daemon that took the dir.

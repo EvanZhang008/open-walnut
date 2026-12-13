@@ -764,6 +764,12 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // once (protocol 4, walnut-net 0.3.3; an older walnut-net is left alone: `{sent: false}`).
   // Not bridge- or follower-reachable.
   'net-recheck-v1',
+  // 'net-adopt-v1' — walnut-net can outlive this daemon (experiment net_survives_restart, net-adopt.ts):
+  // started on a lease (walnut-net 0.4.0, protocol 5) and held every 5 s, it keeps running across
+  // the daemon's stop, and the next daemon takes it over when it runs the same binary; `net.status`
+  // says `leased` and `adopted`. Off, or an older walnut-net: it ends with the daemon, as before.
+  // Not bridge- or follower-reachable.
+  'net-adopt-v1',
   // 'host-mcp-v1' — a task on another host calling an MCP server configured here
   // (host-mcp-core.ts): `mcp.list {cwd}` names the servers Claude Code would see,
   // `mcp.tools {callId, taskId, server, cwd, wait}` and `mcp.call {..., tool,

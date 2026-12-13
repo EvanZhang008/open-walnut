@@ -19,6 +19,8 @@ const SOCKET_PATH_MAX = 100
 export const JOIN_PROTOCOL = 2
 /** The control protocol that takes `network-change` and says `live` on each link (walnut-net 0.3.3). */
 export const NETWORK_CHANGE_PROTOCOL = 4
+/** The control protocol that runs on a lease and answers `hello`, `hold` and `stop` (walnut-net 0.4.0, net-adopt.ts). */
+export const LEASE_PROTOCOL = 5
 export const OLD_NET = "This host's walnut-net is older than this Walnut and cannot take a machine in yet; it moves to the new version once that is downloaded."
 export const OLD_NET_RELAY = "This host's walnut-net is older than this Walnut and cannot use public relays or no relay yet; it moves to the new version once that is downloaded."
 export const OLD_NET_RELAY_RETRY = "This host's walnut-net is older than this Walnut and cannot use public relays or no relay; the new version is downloading, so try again in a minute."
@@ -39,6 +41,9 @@ export interface NetStatus {
   node: Record<string, unknown> | null
   /** The running walnut-net's control protocol (its ready line; 3 takes phones, Walnut Connect). Absent from an older daemon. */
   protocol?: number
+  /** It runs on a lease and may outlive this daemon (net_survives_restart); `adopted`: a previous daemon started it. Absent otherwise. */
+  leased?: boolean
+  adopted?: boolean
 }
 
 /** The endpoint id of the key in `keyFile` (`walnut-net id`), making the key on first use (no network needed). */

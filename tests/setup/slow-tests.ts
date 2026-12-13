@@ -42,6 +42,7 @@ export const SLOW_TEST_FILES = [
   'tests/core/notes-index-rebuild-writes.test.ts', // 24-37s
   'tests/providers/local-daemon.test.ts', // 41s
   'tests/providers/local-daemon-session-e2e.test.ts', // 29s
+  'tests/providers/net-restart-e2e.test.ts', // ~160s at load 100: three daemons and real walnut-nets a case, across a daemon restart (net_survives_restart)
   'tests/providers/claude-stream-partial.e2e.test.ts', // 11s
   'tests/providers/acp-worker.test.ts', // 9s
   'tests/providers/pi-acp-bundle.test.ts', // 6.5s

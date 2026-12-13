@@ -4,115 +4,21 @@
  * ("the Mac") reaches the other ("the host") through a forward, and the socket it gets is
  * the host DAEMON's own (its hello names the host's instance); a member the host no longer
  * lets in is cut and gets no new stream; a walnut-net that dies comes back; `enabled:false`
- * stops it; a daemon that dies takes its walnut-net with it.
+ * stops it; a daemon that dies takes its walnut-net with it. Across a daemon restart:
+ * tests/providers/net-restart-e2e.test.ts.
  *
- * Needs the walnut-net binary (scripts/build-walnut-net.sh): WALNUT_NET_TEST_BIN, else
- * dist/daemon-binaries/walnut-net-<platform>-<arch>. Without it the suite is skipped.
+ * Needs the walnut-net binary (tests/helpers/net-daemons.ts); without it the suite is skipped.
  * No relay: the Mac is given the host's direct addresses, so nothing leaves this machine.
  *
- * MACHINE SAFETY: HOME, the daemon dirs and the net state are temp paths; every daemon is
- * SIGKILLed after each case (its walnut-net exits on its closed pipe); the only process
- * signalled by pid is a walnut-net this test's daemon reported.
+ * MACHINE SAFETY: tests/helpers/net-daemons.ts; the only process signalled by pid here is a
+ * walnut-net this test's daemon reported.
  */
-import { afterAll, afterEach, describe, expect, it } from 'vitest'
-import { WebSocket } from 'ws'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
-import { guardedPath } from '../setup/exec-guard.js'
-import { testBun } from '../helpers/bun-runtime.js'
-import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
+import { alive, BUN, NET_BIN, netDaemons, openWs, rpcOn, until } from '../helpers/net-daemons.js'
 
-const NET_BIN = (() => {
-  const env = process.env.WALNUT_NET_TEST_BIN
-  if (env && fs.existsSync(env)) return env
-  const built = path.resolve(__dirname, `../../dist/daemon-binaries/walnut-net-${process.platform}-${process.arch}`)
-  return fs.existsSync(built) ? built : null
-})()
-
-const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wn-net-twins-')))
-afterAll(() => { if (root.includes('wn-net-twins-')) fs.rmSync(root, { recursive: true, force: true }) })
-const BUN: string | undefined = testBun()
-const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalone.ts')
-
-interface Daemon { proc: ChildProcess; ws: WebSocket; port: number; rpc: (cmd: Record<string, unknown>, timeoutMs?: number) => Promise<Record<string, unknown>> }
-const live: Daemon[] = []
-afterEach(async () => {
-  for (const d of live.splice(0)) {
-    try { d.ws.close() } catch { /* closed */ }
-    if (d.proc.exitCode === null && d.proc.signalCode === null) {
-      const exited = new Promise<void>((r) => { const t = setTimeout(r, 10_000); d.proc.once('exit', () => { clearTimeout(t); r() }) })
-      d.proc.kill('SIGKILL')
-      await exited
-    }
-  }
-})
-
-function rpcOn(sock: WebSocket) {
-  let rpcId = 1
-  return (cmd: Record<string, unknown>, timeoutMs = 60_000): Promise<Record<string, unknown>> => {
-    const id = rpcId++
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('rpc timeout: ' + String(cmd.cmd))), timeoutMs)
-      const onMessage = (data: Buffer) => {
-        let msg: Record<string, unknown>
-        try { msg = JSON.parse(data.toString()) } catch { return }
-        if (msg.id === id) { clearTimeout(timer); sock.off('message', onMessage); resolve(msg) }
-      }
-      sock.on('message', onMessage)
-      sock.send(JSON.stringify({ id, ...cmd }))
-    })
-  }
-}
-
-function openWs(url: string): Promise<WebSocket> {
-  return new Promise((resolve, reject) => {
-    const s = new WebSocket(url)
-    const t = setTimeout(() => { s.terminate(); reject(new Error('ws open timeout')) }, 20_000)
-    s.on('open', () => { clearTimeout(t); resolve(s) })
-    s.on('error', (e) => { clearTimeout(t); reject(e) })
-  })
-}
-
-async function boot(dir: string): Promise<Daemon> {
-  const home = path.join(dir, 'home')
-  fs.mkdirSync(home, { recursive: true })
-  const env: Record<string, string | undefined> = {
-    ...process.env, SHELL: '/bin/sh', PATH: guardedPath([], '/usr/bin:/bin'), HOME: home, WALNUT_HOME_OVERRIDE: home,
-    WALNUT_DAEMON_DIR: path.join(dir, 'd'), WALNUT_STREAMS_DIR: path.join(dir, 'streams'),
-    WALNUT_LEGACY_STREAMS_DIR: path.join(dir, 'no-legacy'), WALNUT_SPAWN_JOURNAL: path.join(dir, 'spawn-journal.jsonl'),
-    WALNUT_TASK_DIR_ROOT: path.join(dir, 'state', 'tasks'), WALNUT_NET_BIN: NET_BIN!,
-  }
-  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'XDG_STATE_HOME']) delete env[k]
-  const proc = spawn(BUN!, [STANDALONE, '--start'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-  const port = await new Promise<number>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('daemon spawn timeout')), 30_000)
-    proc.stdout?.on('data', (chunk) => {
-      const m = chunk.toString().trim().match(/^\d+$/m)
-      if (m) { clearTimeout(timer); resolve(parseInt(m[0], 10)) }
-    })
-    onDaemonEarlyExit(proc, { daemonDir: env.WALNUT_DAEMON_DIR }, (err) => { clearTimeout(timer); reject(err) })
-  })
-  const ws = await openWs(`ws://127.0.0.1:${port}`)
-  const d = { proc, ws, port, rpc: rpcOn(ws) }
-  live.push(d)
-  return d
-}
-
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true } catch { return false }
-}
-
-async function until<T>(f: () => Promise<T | null | undefined | false>, what: string, ms = 20_000): Promise<T> {
-  const end = Date.now() + ms
-  for (;;) {
-    const v = await f()
-    if (v) return v
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
-    await new Promise((r) => setTimeout(r, 200))
-  }
-}
+const { root, boot } = netDaemons('wn-net-twins-')
 
 describe.skipIf(!NET_BIN || !BUN)('standalone daemon (bun)', () => {
   it('runs walnut-net, carries the Mac to the host daemon, cuts a removed member, restarts a dead one', async () => {

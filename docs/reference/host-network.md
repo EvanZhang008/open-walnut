@@ -533,7 +533,7 @@ when it is removed is not told, but it can no longer reach anything.
   and walnut-net tells iroh and dials every member fresh as after a sleep, once per 5 s burst. An
   older walnut-net (protocol 3) is left alone.
 
-## Across a server restart (walnut-net 0.4.0, dormant)
+## Across a server restart (experiment `net_survives_restart`, off by default)
 
 Today the server starts walnut-net with `--exit-on-stdin-eof` and stops it when it shuts down, so
 every restart of the server (a deploy) drops every host link for about 8 s (2026-12-11: 15 restarts,
@@ -553,14 +553,44 @@ none of it is on until a server asks:
   start, version, protocol, binary, config, control socket, lease; on exit it removes it (only
   while it still names it) before its control socket, so a successor's is never removed. A crash
   leaves it behind: a server trusts it only while `hello` on its socket answers the same pid.
-- Its log is still its stderr, kept by the server that started it; a walnut-net that outlives
-  that server needs its own log file (the server-side step).
+- Its stderr goes to whatever the server gave it: with a lease, `walnut-net.log` itself (below).
 - A second walnut-net on the same control socket refuses to run while one answers there, before
   it binds an endpoint or writes anything (`control.rs` `bind`).
 
-The server side (adopt by the control socket, hold every few seconds, replace only a changed
-binary, keep it through the shutdown drain) is the next step. Tests:
-`native/walnut-net/tests/lease.rs` (the built binary), `tests/providers/net-lease-dormant.test.ts`.
+The server side (`src/providers/net-adopt.ts`, wired in `net-core.ts`), only with the experiment
+`net_survives_restart` on (its own switch: "every experiment on" leaves it off; a daemon program
+reads `WALNUT_NET_SURVIVES_RESTART=1`; capability `net-adopt-v1`):
+
+- **Start:** detached (its own session and process group: a signal to the daemon's group passes it by), stdin
+  closed, stderr appended to `walnut-net.log` (the supervisor copies it to `.1` and cuts it past
+  1 MB on its hold clock), `--lease-secs 45`. A walnut-net older than 0.4.0 ignores the flag and
+  says an older protocol in its ready line: it is ended at once and started as before.
+- **Hold:** `hold` every 5 s.
+- **Shutdown drain:** `netSupervisor.shutdown()` leaves a leased walnut-net running, unheld; off, or
+  one with no lease, it is stopped as before.
+- **The next daemon's start:** `hello` on the control socket. It takes the one running over when
+  it answers protocol 5 or later with a lease, `running.json` names the same pid, that pid's start
+  time can be read (Linux `/proc/<pid>/stat`, macOS libproc, else `ps -o lstart=`; every later
+  signal to the pid is checked against it), and its binary's SHA-256 is that of the walnut-net this daemon would start (the file
+  streamed, never read in one go). Then: no new start, a reload only when the config's SHA-256
+  differs, and a watch: `hello` (same pid) and `hold` every 5 s, two misses or its pid gone being
+  its exit (restart with the usual backoff; after a reload that needs a new endpoint, looked at every
+  200 ms and started again at once).
+- **Not taken over:** a leased one (a changed binary, a running.json that names another pid) is
+  asked to `stop` over its socket, then SIGKILLed by pid only if it still answers 10 s later and its
+  start time is unchanged; an older or unleased one is only waited for (10 s); then a new one starts.
+- **Ending one taken over** (`enabled: false`, a binary update, the daemon's `stop`): `stop` on its
+  socket, SIGTERM or SIGKILL to its pid only after the start-time check. Never a group, never a name.
+- **Turning it off:** a daemon with it off that finds `running.json` (only a leased walnut-net writes
+  one) asks that walnut-net to stop before it starts its own, so the network does not wait out the
+  lease. A release from before this step does not look: its start is refused ("another walnut-net
+  already runs") and backs off until the lease ends, about 45 to 75 s with no host links, once.
+
+Tests: `native/walnut-net/tests/lease.rs` (the built binary), `tests/providers/net-adopt.test.ts`
+(a stand-in walnut-net that outlives its supervisor: take over, changed binary, mismatched pid,
+crash, restart on reload, `enabled: false`, rollback), `tests/providers/net-lease-dormant.test.ts`
+(off: today's start and drain), `tests/providers/net-twins-e2e.test.ts` (two daemons and real
+walnut-nets across a daemon restart: no link drop on, a new link off, a new binary, rollback).
 
 ## Limits
 
@@ -681,6 +711,8 @@ Compare a change by running the same profiles from its tree (`NETSIM_REPO=<tree>
 | `WALNUT_NET_CC=bbr` | walnut-net's QUIC paths use BBR instead of Cubic (walnut-net reads it from its environment; the Walnut server that starts it passes `cubic` when its own environment names none) |
 | `WALNUT_NET_STATS_SECS=<n>` | walnut-net logs each connection's congestion state (`path stats`) every n seconds |
 | `WALNUT_NET_NO_DOWNLOAD=1` | Never download it |
+| `WALNUT_NET_SURVIVES_RESTART=1` / `0` | walnut-net outlives the daemon and the next one takes it over (a daemon program; for the server, the experiment `net_survives_restart`), or never |
+| `WALNUT_NET_LEASE_SECS=<n>` | The lease a walnut-net outliving its daemon is started on (3 to 3600; tests; default 45) |
 | `WALNUT_NET_RELEASE_BASE_URL` | Where releases are downloaded from |
 | `WALNUT_NET_ALLOW_HTTP_RELAY=1` | Let walnut-net use a plain-HTTP relay (tests) |
 | `WALNUT_NET_ALLOW_HTTP_JOIN=1` | Let `walnut net join` talk to a plain-HTTP companion (tests) |

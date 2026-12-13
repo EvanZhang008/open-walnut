@@ -1,0 +1,347 @@
+/**
+ * A walnut-net that outlives the server that started it (experiment `net_survives_restart`, capability
+ * 'net-adopt-v1'), the supervisor's side (net-core.ts). Before it, every restart of the Walnut server
+ * stopped walnut-net and the next one started a fresh one, which dropped every host link for about
+ * 8 s (2026-12-11: 15 production restarts that day, walnut-net "stopping SIGTERM" 0.1 to 0.2 s after
+ * each).
+ *
+ * With it on, the supervisor starts walnut-net (0.4.0, control protocol 5) detached, in a session of
+ * its own, stdin closed, its log written by walnut-net into `walnut-net.log` itself, and with
+ * `--lease-secs 45`: walnut-net ends by itself once no `hold` came for 45 s (awake time), so one that
+ * no server takes over is never left behind. The supervisor sends `hold` every 5 s. The next server
+ * finds it by its control socket and takes it over (judgeRunning) only when all of these hold:
+ *
+ *   - it answers `hello` on protocol 5 or later, with a lease and the SHA-256 of its binary;
+ *   - `running.json` beside its config names the same pid, and that pid's start time can be read
+ *     (every later signal to it is checked against that start, so a pid used again is never hit);
+ *   - its binary is byte for byte the one this server would start (hashed by streaming the file).
+ *
+ * Anything else answering there is not taken over: one on a lease is asked to `stop` over its own
+ * socket (a socket in this host's private net state dir, so it is this host's walnut-net and no
+ * other process); an older one, or one with no lease (it ends with the server that started it), is
+ * only waited for, never signalled. A signal goes only to the pid that answered, after its start time
+ * is read again and found unchanged; never to a process group, never by name.
+ *
+ * Self-contained apart from net-control.ts, proc-start-time.ts and detached-registry.ts: bundled with net-core.ts into the
+ * binary daemon and its net-core.cjs sidecar.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import type { ChildProcess } from 'node:child_process'
+import { LEASE_PROTOCOL, netControlCall } from './net-control.js'
+import { libprocStartTime } from './proc-start-time.js'
+import { processStart } from './detached-registry.js'
+
+/** How long walnut-net runs with no `hold` (it counts awake time only). */
+export const NET_LEASE_SECS = 45
+/** How often the server holds it, and looks at an adopted one. */
+export const NET_HOLD_MS = 5_000
+/** A hello this slow counts as no answer. */
+const HELLO_MS = 3_000
+/** How long a walnut-net that is not taken over is given to go away before a new one starts. */
+const GONE_WAIT_MS = 10_000
+
+/** What `hello` said (protocol 5). */
+export interface NetHello {
+  protocol: number
+  version: string
+  pid: number
+  startedAt: number | null
+  binarySha: string | null
+  configSha: string | null
+  leased: boolean
+}
+
+/** `running.json`, written by a walnut-net on a lease before its ready line, removed as it exits. */
+export interface NetRunning {
+  pid: number
+  startedAt: number
+  protocol: number
+  binarySha: string | null
+  control: string
+}
+
+/** A process's start time as this host reads it: `id` compared as text, `ms` when it converts. */
+export interface ProcStart { id: string; ms: number | null }
+
+/** What the supervisor reads the world through: real by default, stand-ins in tests. */
+export interface AdoptIo {
+  startOf: (pid: number) => Promise<ProcStart | null>
+  alive: (pid: number) => boolean
+  signal: (pid: number, sig: NodeJS.Signals) => void
+  sha256: (file: string) => Promise<string | null>
+}
+
+export const defaultAdoptIo: AdoptIo = { startOf: processStartOf, alive: pidAlive, signal: (pid, sig) => process.kill(pid, sig), sha256: fileSha256 }
+
+function pidAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM' }
+}
+
+let bootSecs: Promise<number | null> | null = null
+
+/**
+ * The start time of `pid`. Linux: field 22 of /proc/<pid>/stat (clock ticks since boot, 100 a
+ * second) with /proc/stat's btime, a file read with no child process. macOS: proc_pidinfo through
+ * libproc (proc-start-time.ts), else `ps -o lstart=` (asynchronous). null: gone or unknown.
+ */
+export async function processStartOf(pid: number): Promise<ProcStart | null> {
+  if (!Number.isSafeInteger(pid) || pid <= 1) return null
+  if (process.platform === 'linux') {
+    let stat: string
+    try { stat = await fs.promises.readFile(`/proc/${pid}/stat`, 'utf8') } catch { return null }
+    const ticks = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19])
+    if (!Number.isFinite(ticks)) return null
+    bootSecs ??= fs.promises.readFile('/proc/stat', 'utf8').then((s) => Number(/^btime (\d+)$/m.exec(s)?.[1]) || null, () => null)
+    const boot = await bootSecs
+    return { id: `ticks:${ticks}`, ms: boot ? (boot + ticks / 100) * 1000 : null }
+  }
+  const viaLibproc = libprocStartTime(pid)
+  if (viaLibproc === null) return null
+  if (typeof viaLibproc === 'string') return { id: viaLibproc, ms: lstartLocalMs(viaLibproc) }
+  // ps under TZ=UTC (detached-registry.ts): the same text whatever this process's zone.
+  const viaPs = await processStart(pid)
+  return viaPs ? { id: viaPs, ms: lstartLocalMs(`${viaPs} UTC`) } : null
+}
+
+/** "Sat Dec 13 00:31:09 2026" (this process's zone, or with " UTC" after it) as ms. */
+function lstartLocalMs(s: string): number | null {
+  const ms = Date.parse(s.trim().replace(/\s+/g, ' '))
+  return Number.isFinite(ms) ? ms : null
+}
+
+/** The SHA-256 of a file, streamed (never one synchronous read of a binary that may be 240 MB). Read once a daemon start. */
+export async function fileSha256(file: string): Promise<string | null> {
+  return new Promise<string | null>((resolve) => {
+    const h = crypto.createHash('sha256')
+    fs.createReadStream(file).on('data', (d) => h.update(d)).on('error', () => resolve(null)).on('end', () => resolve(h.digest('hex')))
+  })
+}
+
+/** `hello` on the socket: its answer, 'old' (an older walnut-net: no such op), or null (no answer). */
+export async function netHello(control: string, timeoutMs = HELLO_MS): Promise<NetHello | 'old' | null> {
+  let res: Record<string, unknown>
+  try { res = await netControlCall(control, { op: 'hello' }, timeoutMs) } catch { return null }
+  if (res.ok !== true || typeof res.protocol !== 'number' || res.protocol < LEASE_PROTOCOL) return 'old'
+  const bin = (res.binary ?? {}) as { sha256?: unknown }
+  return {
+    protocol: res.protocol,
+    version: typeof res.version === 'string' ? res.version : '',
+    pid: typeof res.pid === 'number' ? res.pid : 0,
+    startedAt: typeof res.startedAt === 'number' ? res.startedAt : null,
+    binarySha: typeof bin.sha256 === 'string' ? bin.sha256 : null,
+    configSha: typeof res.configSha256 === 'string' ? res.configSha256 : null,
+    leased: !!res.lease && typeof res.lease === 'object',
+  }
+}
+
+export function runningFile(stateDir: string): string {
+  return path.join(stateDir, 'running.json')
+}
+
+export async function readRunning(stateDir: string): Promise<NetRunning | null> {
+  try {
+    const r = JSON.parse(await fs.promises.readFile(runningFile(stateDir), 'utf8')) as Record<string, unknown>
+    const bin = (r.binary ?? {}) as { sha256?: unknown }
+    if (typeof r.pid !== 'number' || typeof r.startedAt !== 'number' || typeof r.control !== 'string') return null
+    return { pid: r.pid, startedAt: r.startedAt, protocol: Number(r.protocol) || 0, binarySha: typeof bin.sha256 === 'string' ? bin.sha256 : null, control: r.control }
+  } catch {
+    return null
+  }
+}
+
+export function sha256Text(text: string): string {
+  return crypto.createHash('sha256').update(text).digest('hex')
+}
+
+/** What runs on this host's control socket now, and what to do with it. */
+export type NetFound =
+  | { kind: 'none' }
+  | { kind: 'adopt'; hello: NetHello; start: ProcStart }
+  /** Not taken over; `stop`: it runs on a lease, so it is asked to end. `why` is logged. */
+  | { kind: 'replace'; why: string; stop: boolean; pid: number | null; start: ProcStart | null }
+
+/** Look at what answers on `control`, against what this server would run (`bin`). */
+export async function judgeRunning(opts: { control: string; stateDir: string; bin: string | null; io: AdoptIo }): Promise<NetFound> {
+  const { control, io } = opts
+  const hello = await netHello(control)
+  if (hello === null) return { kind: 'none' }
+  if (hello === 'old') return { kind: 'replace', why: 'an older walnut-net (no hello) still answers', stop: false, pid: null, start: null }
+  if (!hello.leased) return { kind: 'replace', why: 'a walnut-net with no lease (it ends with the server that started it) still answers', stop: false, pid: null, start: null }
+  const start = hello.pid > 1 ? await io.startOf(hello.pid) : null
+  const replace = (why: string): NetFound => ({ kind: 'replace', why, stop: true, pid: hello.pid > 1 ? hello.pid : null, start })
+  const running = await readRunning(opts.stateDir)
+  if (!running || running.pid !== hello.pid || path.resolve(running.control) !== path.resolve(control)) return replace('running.json does not name the walnut-net that answers')
+  // Its start time, read now, is what any later signal to this pid is checked against. (Not compared
+  // with running.json's startedAt: on a Linux dev container the two were more than 15 s apart for a
+  // walnut-net just started, 2026-12-13, so a wall-clock check refused the very one it should keep;
+  // the answer from this pid on this host's private socket already says the pid is this walnut-net.)
+  if (!start) return replace('the start time of the walnut-net that answers cannot be read')
+  const want = opts.bin ? await io.sha256(opts.bin) : null
+  if (!want) return replace('this server has no walnut-net of its own to compare with')
+  if (hello.binarySha !== want || (running.binarySha && running.binarySha !== want)) return replace('it runs another walnut-net binary')
+  return { kind: 'adopt', hello, start }
+}
+
+/** The same process start: the same text, or (read another way, libproc or ps) the same second. */
+export function sameStart(a: ProcStart, b: ProcStart): boolean {
+  return a.id === b.id || (a.ms !== null && b.ms !== null && Math.abs(a.ms - b.ms) < 1_500)
+}
+
+/** Signal `pid` only while it is still the process that started at `start`. */
+export async function signalIfSame(io: AdoptIo, pid: number, start: ProcStart | null, sig: NodeJS.Signals): Promise<boolean> {
+  if (!start || pid <= 1) return false
+  const now = await io.startOf(pid)
+  if (!now || !sameStart(now, start)) return false
+  try { io.signal(pid, sig); return true } catch { return false }
+}
+
+/**
+ * A walnut-net that is not taken over goes before a new one starts: one on a lease is asked to
+ * `stop` (SIGKILL by pid after the start check if it still answers after GONE_WAIT_MS); any other
+ * is only waited for. True once nothing answers; false when one still did at the end of the wait,
+ * or `quit()` said to stop waiting (the daemon is stopping).
+ */
+export async function clearRunning(found: Extract<NetFound, { kind: 'replace' }>, control: string, io: AdoptIo, quit: () => boolean = () => false): Promise<boolean> {
+  if (found.stop) await netControlCall(control, { op: 'stop' }, HELLO_MS).catch(() => {})
+  const until = Date.now() + GONE_WAIT_MS
+  let killed = false
+  for (;;) {
+    if ((await netHello(control, 1_000)) === null) return true
+    if (quit()) return false
+    if (Date.now() > until) {
+      // One more short wait after the kill, for its socket to go.
+      if (killed || !found.stop || !found.pid || !(await signalIfSame(io, found.pid, found.start, 'SIGKILL'))) return false
+      killed = true
+    }
+    await new Promise((r) => setTimeout(r, 200))
+  }
+}
+
+/**
+ * The log walnut-net writes itself (opened for append, so it writes at the end after a cut):
+ * past `max`, copied to `.1` and cut to empty. Never throws.
+ */
+export async function rotateNetLog(file: string, max: number): Promise<void> {
+  try {
+    if ((await fs.promises.stat(file)).size <= max) return
+    await fs.promises.copyFile(file, file + '.1')
+    await fs.promises.truncate(file, 0)
+  } catch { /* absent, or another rotation got there first */ }
+}
+
+/** The last lines of the log, for an exit's error. */
+export async function netLogTail(file: string, bytes = 2_000): Promise<string> {
+  try {
+    const fh = await fs.promises.open(file, 'r')
+    try {
+      const { size } = await fh.stat()
+      const buf = Buffer.alloc(Math.min(bytes, size))
+      await fh.read(buf, 0, buf.length, size - buf.length)
+      return buf.toString('utf8')
+    } finally { await fh.close() }
+  } catch {
+    return ''
+  }
+}
+
+/** A walnut-net this server did not start, handled as its child: pid, kill, 'exit'. */
+export interface AdoptedNet extends ChildProcess {
+  /** A restart it asked for (a reload's `restart: true`): watched closely, its exit reads as 75. */
+  expectRestart(): void
+  /** Stop watching and holding it, leaving it running (this server's shutdown). */
+  release(): void
+}
+
+/**
+ * Takes over the walnut-net that `found` names. Every `holdMs`: `hello` (the same pid must answer)
+ * and `hold`; two misses in a row, or its pid gone, is its exit ('exit' with code null, or 75 after
+ * expectRestart). `kill('SIGTERM')` asks it to `stop` over its socket (by pid after the start check
+ * when that gets no answer); `kill('SIGKILL')` signals the pid after the start check. After either,
+ * and after expectRestart, it is looked at every 200 ms.
+ */
+export function adoptNet(opts: { control: string; pid: number; start: ProcStart; holdMs: number; io: AdoptIo; onTick?: () => void }): AdoptedNet {
+  const { control, pid, start, io } = opts
+  const proc = new EventEmitter() as AdoptedNet
+  let misses = 0
+  let done = false
+  let restartAsked = false
+  let fast = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const exitWith = () => {
+    if (done) return
+    done = true
+    if (timer) clearTimeout(timer)
+    proc.emit('exit', restartAsked ? 75 : null, null)
+  }
+  const schedule = () => {
+    if (done) return
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => { void tick() }, fast ? 200 : opts.holdMs)
+    timer.unref?.()
+  }
+  const tick = async () => {
+    timer = null
+    if (done) return
+    if (!io.alive(pid)) { exitWith(); return }
+    if (fast) {
+      // Asked to end: gone once its pid is gone or names another process.
+      const now = await io.startOf(pid)
+      if (done) return
+      if (!now || !sameStart(now, start)) { exitWith(); return }
+    } else {
+      const h = await netHello(control)
+      if (done) return
+      if (h && h !== 'old' && h.pid === pid) {
+        misses = 0
+        await netControlCall(control, { op: 'hold' }, HELLO_MS).catch(() => {})
+        opts.onTick?.()
+      } else if (++misses >= 2) { exitWith(); return }
+    }
+    if (done) return
+    // closer() may have armed one while this tick waited: one timer at a time.
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => { void tick() }, fast ? 200 : opts.holdMs)
+    timer.unref?.()
+  }
+  const closer = () => { fast = true; if (timer) { clearTimeout(timer); timer = null } schedule() }
+  Object.assign(proc, {
+    pid,
+    stdin: null, stdout: null, stderr: null,
+    kill(sig?: NodeJS.Signals | number): boolean {
+      if (done) return false
+      if (sig === 'SIGKILL') {
+        void signalIfSame(io, pid, start, 'SIGKILL').finally(closer)
+      } else {
+        void netControlCall(control, { op: 'stop' }, HELLO_MS)
+          .then((r) => (r.ok === true ? true : signalIfSame(io, pid, start, 'SIGTERM')), () => signalIfSame(io, pid, start, 'SIGTERM'))
+          .finally(closer)
+      }
+      return true
+    },
+    unref() { /* holds nothing open but its timer, which is unref'd */ },
+    expectRestart() { restartAsked = true; closer() },
+    release() { done = true; if (timer) { clearTimeout(timer); timer = null } },
+  })
+  schedule()
+  return proc
+}
+
+/**
+ * The `hold` a walnut-net this server started on a lease gets every `holdMs` (its own 'exit' event
+ * says when it ends). `onTick` runs after each (the log's rotation). Returns its stop.
+ */
+export function holdNet(control: string, holdMs: number, onTick?: () => void): () => void {
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const tick = async () => {
+    await netControlCall(control, { op: 'hold' }, HELLO_MS).catch(() => {})
+    onTick?.()
+    if (!stopped) { timer = setTimeout(() => { void tick() }, holdMs); timer.unref?.() }
+  }
+  timer = setTimeout(() => { void tick() }, holdMs)
+  timer.unref?.()
+  return () => { stopped = true; if (timer) clearTimeout(timer) }
+}

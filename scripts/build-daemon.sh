@@ -212,6 +212,7 @@ SOURCES=(
   src/providers/net-binary.ts
   src/providers/net-config-core.ts
   src/providers/net-control.ts
+  src/providers/net-adopt.ts
   src/providers/machine-id-core.ts
   src/providers/host-mcp-core.ts
   src/providers/host-http-core.ts

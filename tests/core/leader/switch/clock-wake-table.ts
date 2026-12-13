@@ -203,6 +203,7 @@ export const WAKE_REARMING: Record<string, Wake[]> = {
   'src/lib/hybrid-search/embedder.ts': [UNREAD, UNREAD],
   'src/providers/daemon-connection.ts': [UNREAD, UNREAD, UNREAD, UNREAD, UNREAD, UNREAD, UNREAD, UNREAD],
   'src/integrations/cloud-bridge-config.ts': [UNREAD],
+  'src/providers/net-adopt.ts': [['light', 'one hello and one hold on a local unix socket a tick: nothing to catch up after a wake'], ['light', 'one hold on a local unix socket and a stat of the log a tick']],
   'src/providers/paced-stdin.ts': [UNREAD],
   'src/providers/upload-yield.ts': [UNREAD],
   'src/providers/link-upload-pace.ts': [UNREAD],

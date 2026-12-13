@@ -272,6 +272,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/net-binary.ts',
   'src/providers/net-config-core.ts',
   'src/providers/net-control.ts',
+  // A walnut-net that outlives the daemon (net_survives_restart), taken over by the next one.
+  'src/providers/net-adopt.ts',
   // The stable id of this machine, sent in hello (imported by the binary, inlined by the source twin).
   'src/providers/machine-id-core.ts',
   // A task on another host calling the MCP servers and web services of this host
