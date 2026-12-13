@@ -66,7 +66,6 @@ const BASELINE: LoopBaseline = {
   // A search (query.ts), first driven 2026-12-12 on an index of the user's size: the search itself
   // runs on the loop thread. The fix is a search worker: docs/plan/search-worker.md.
   'runLane query.ts': [10, 'the bm25 lanes: a MATCH over common words ranks every doc holding them'],
-  'probeSet query.ts': [19, 'the coverage probes: a MATCH per query word over the candidate docs'],
   'searchKeyword query.ts': [20, 'the df gate: a bounded MATCH count per word, up to 15% of the docs'],
   'vocabCounts query.ts': [4, 'the exact doc counts of the query words and their forms'],
   // The applied-ops ledger, its prune driven as a start finds the file (first driven cold

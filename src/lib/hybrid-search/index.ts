@@ -51,7 +51,8 @@ import {
 import { TOKENIZER_VERSION, tokenize, type TokenStreams } from './tokenizer.js';
 import {
   allowedDocIds,
-  searchKeyword,
+  keywordHits,
+  keywordHitsOffLoop,
   DEFAULT_DF_THRESHOLD,
   RECENCY_HALF_LIFE_DAYS,
   W_RECENCY,
@@ -551,15 +552,23 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   let lastQueryAt = 0;
   const BACKFILL_QUERY_QUIET_MS = 2_500;
 
-  function runKeyword(query: string, searchOptions: SearchOptions, limit?: number): KeywordHit[] {
-    return searchKeyword(db, query, {
+  function keywordOptions(searchOptions: SearchOptions, limit?: number) {
+    return {
       kinds: searchOptions.kinds,
       refPrefixes: searchOptions.refPrefixes,
       limit,
       dfThreshold: options.dfThreshold ?? DEFAULT_DF_THRESHOLD,
       kindWeights,
       noteOnlyCoverage,
-    });
+    };
+  }
+  /** Every read on this thread (the synchronous `search`). */
+  function runKeyword(query: string, searchOptions: SearchOptions, limit?: number): KeywordHit[] {
+    return keywordHits(db, query, keywordOptions(searchOptions, limit));
+  }
+  /** The coverage probes read on a worker (query.ts keywordHitsOffLoop): the same hits. */
+  function runKeywordOffLoop(query: string, searchOptions: SearchOptions, limit?: number): Promise<KeywordHit[]> {
+    return keywordHitsOffLoop(db, query, keywordOptions(searchOptions, limit));
   }
 
   function toScored(hit: KeywordHit, semantic: string): ScoredHit {
@@ -674,7 +683,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         return hits;
       };
       if (!embedder || deadline <= 0) {
-        const hits = runKeyword(query, searchOptions, limit)
+        const hits = (await runKeywordOffLoop(query, searchOptions, limit))
           .map((h) => toScored(h, embedder ? 'skipped' : 'disabled'));
         seg.keywordMs = performance.now() - t0;
         seg.poolSize = hits.length;
@@ -686,7 +695,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       // in the 40s of the keyword pool (coverage ~0.5, no rare-term bm25) —
       // a 30-deep pool never let the rescore see it. Never below the caller's
       // limit, so a large page is at worst unrescored, never truncated.
-      const pool = runKeyword(
+      const pool = await runKeywordOffLoop(
         query,
         searchOptions,
         Math.max(limit, Math.min(100, Math.max(60, limit * 3))),
@@ -695,6 +704,8 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       seg.poolSize = pool.length;
       /** Keyword order, labelled why the rescore did not run. */
       const keywordOrder = (why: string) => pool.slice(0, Math.min(limit, seg.poolSize)).map((h) => toScored(h, why));
+      // Closed while the probes were read: nothing below may touch the handle.
+      if (closed) return publish('skipped', keywordOrder('skipped'));
       const recallK = searchOptions.kinds?.length || searchOptions.refPrefixes ? RECALL_K_KIND_FILTERED : RECALL_K;
       // A scope (refPrefixes) small enough is recalled over its own docs (scoped-recall.ts), never
       // the index's nearest docs filtered after: the query embeds alone, without the index-wide recall.

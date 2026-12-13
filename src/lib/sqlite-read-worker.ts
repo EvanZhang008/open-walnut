@@ -10,8 +10,9 @@
  *
  * The worker is an eval string over bun:sqlite (sqliteWorker gives it Database), as sqlite.ts's backup worker and
  * sqlite-late-index.ts are, so it runs the same in the compiled binary, which has no worker file to
- * load. A failed read rejects: an error is never an empty answer. A database with no file of its own
- * (`:memory:`, which no other thread can open) is read in place.
+ * load. A failed read rejects: an error is never an empty answer, but for a statement that asks for
+ * one (`emptyOnError`: a search's probe the FTS parser may reject, which matched nothing on the loop
+ * too). A database with no file of its own (`:memory:`, which no other thread can open) is read in place.
  */
 import { setAwakeTimeout } from './awake-deadline.js'
 import { sqliteWorker, type Database } from './sqlite.js'
@@ -23,6 +24,8 @@ export interface ReadQuery {
   args?: readonly unknown[]
   /** Read only when this table exists; else the answer is no rows (a table another module creates on first use). */
   ifTable?: string
+  /** A statement that fails answers no rows, and the others still answer (an FTS expression the parser rejects). */
+  emptyOnError?: boolean
 }
 
 export type ReadRows = Record<string, unknown>[]
@@ -43,7 +46,11 @@ try {
   for (const sql of workerData.prelude || []) db.exec(sql)
   db.exec('BEGIN')
   const tables = new Set(db.query(workerData.tablesSql).all().map((r) => r.name))
-  const results = workerData.queries.map((q) => (q.ifTable && !tables.has(q.ifTable) ? [] : db.query(q.sql).all(...(q.args || []))))
+  const read = (q) => {
+    if (q.ifTable && !tables.has(q.ifTable)) return []
+    try { return db.query(q.sql).all(...(q.args || [])) } catch (error) { if (q.emptyOnError) return []; throw error }
+  }
+  const results = workerData.queries.map(read)
   parentPort.postMessage({ ok: true, results })
 } catch (error) {
   parentPort.postMessage({ ok: false, message: error && error.message ? error.message : String(error) })
@@ -55,7 +62,16 @@ try {
 function readInPlace(db: Database, queries: readonly ReadQuery[], prelude: readonly string[]): ReadRows[] {
   for (const sql of prelude) db.exec(sql)
   const tables = new Set((db.prepare(TABLES_SQL).all() as { name: string }[]).map((r) => r.name))
-  return db.transaction(() => queries.map((q) => (q.ifTable && !tables.has(q.ifTable) ? [] : db.prepare(q.sql).all(...(q.args ?? [])) as ReadRows)))()
+  const read = (q: ReadQuery): ReadRows => {
+    if (q.ifTable && !tables.has(q.ifTable)) return []
+    try {
+      return db.prepare(q.sql).all(...(q.args ?? [])) as ReadRows
+    } catch (error) {
+      if (q.emptyOnError) return []
+      throw error
+    }
+  }
+  return db.transaction(() => queries.map(read))()
 }
 
 /**

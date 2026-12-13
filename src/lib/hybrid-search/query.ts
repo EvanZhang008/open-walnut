@@ -37,6 +37,7 @@
 
 import { foldWidth, tokenize } from './tokenizer.js';
 import { docCards, type SearchDb } from './db.js';
+import { readOffThread, type ReadQuery, type ReadRows } from '../sqlite-read-worker.js';
 
 /**
  * FTS5 column weights per field. Sub-stream weights are DERIVED at 60% of the
@@ -842,15 +843,76 @@ interface LaneRow {
   s: number;
 }
 
-export function searchKeyword(
+/**
+ * A search read up to its coverage probes: either its answer already (`hits`), or the probe
+ * statements still to read and the scoring that takes their rows, in order (`finish` reads
+ * nothing more, so it may run after an await, even once the handle is closed).
+ */
+type KeywordPlan =
+  | { hits: KeywordHit[] }
+  | { probes: ReadQuery[]; finish: (rows: readonly ReadRows[]) => KeywordHit[] };
+
+/** A search's probes, read on this thread; a statement the FTS parser rejects matches nothing. */
+function readProbesHere(db: SearchDb, probes: readonly ReadQuery[]): ReadRows[] {
+  return probes.map((q) => {
+    try {
+      return db.prepare(q.sql).all(...(q.args ?? [])) as ReadRows;
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** The keyword hits of `typed`, every read on this thread. */
+export function keywordHits(db: SearchDb, typed: string, options: KeywordSearchOptions = {}): KeywordHit[] {
+  const plan = searchKeyword(db, typed, options);
+  return 'hits' in plan ? plan.hits : plan.finish(readProbesHere(db, plan.probes));
+}
+
+/**
+ * A search's probes on a worker past this are read here instead (the slowest measured search had
+ * about 20 probes of up to 43 ms each on the loop, under 1 s in all).
+ */
+const PROBE_READ_DEADLINE_MS = 5_000;
+
+const probeReads = { offThread: 0, here: 0 };
+/** For tests: the probe batches keywordHitsOffLoop read on the worker, and here after a worker failed. */
+export const _probeReadsForTesting = (): { offThread: number; here: number } => ({ ...probeReads });
+
+/**
+ * The keyword hits of `typed`, its coverage probes read in one worker read (src/lib/sqlite-read-worker.ts):
+ * on the loop thread, a MATCH per query word over 250 candidate ids held it up to 43 ms a probe, about
+ * 20 probes a search (tests/core/loop-sqlite-budget.test.ts, a 22,000-doc index). The lanes and the
+ * df gate before them still run on this thread (docs/plan/search-worker.md moves them). A worker
+ * that fails or is late: the probes are read here, so the answer is always the synchronous one.
+ */
+export async function keywordHitsOffLoop(db: SearchDb, typed: string, options: KeywordSearchOptions = {}): Promise<KeywordHit[]> {
+  const plan = searchKeyword(db, typed, options);
+  if ('hits' in plan) return plan.hits;
+  let rows: ReadRows[];
+  try {
+    rows = await readOffThread(db, plan.probes, { deadlineMs: PROBE_READ_DEADLINE_MS });
+    probeReads.offThread += 1;
+  } catch {
+    rows = readProbesHere(db, plan.probes);
+    probeReads.here += 1;
+  }
+  return plan.finish(rows);
+}
+
+/**
+ * The search itself, up to its coverage probes (see KeywordPlan). Its name is what the loop's
+ * blocking-call ledger names its own reads by (the df gate, the word forms).
+ */
+function searchKeyword(
   db: SearchDb,
   typed: string,
   options: KeywordSearchOptions = {},
-): KeywordHit[] {
+): KeywordPlan {
   const query = foldWidth(typed);
   const origSeq = tokenize(query).orig; // ordered — adjacency feeds the pair lane
   const uniqueOrig = [...new Set(origSeq)];
-  if (uniqueOrig.length === 0) return [];
+  if (uniqueOrig.length === 0) return { hits: [] };
   const existsStmt = db.prepare(`SELECT 1 FROM doc_fts WHERE doc_fts MATCH ? LIMIT 1`);
   const known = new Map<string, boolean>();
   const exists = (token: string): boolean => {
@@ -872,7 +934,7 @@ export function searchKeyword(
 
   // ── document frequency gate (R1): the cap, needed by the word forms too ──
   const corpusSize = (db.prepare(`SELECT COUNT(*) AS n FROM doc`).get() as { n: number }).n;
-  if (corpusSize === 0) return [];
+  if (corpusSize === 0) return { hits: [] };
   const dfCap = Math.max(1, Math.ceil(corpusSize * dfThreshold));
 
   const forms = compoundForms(origSeq, uniqueOrig, exists);
@@ -889,7 +951,7 @@ export function searchKeyword(
   // measured 371ms joined vs 1.8ms bare on a 12k corpus (rowid IN (subquery)
   // was 184ms). Loading the allowed-id Set costs ~0.3ms.
   const allowedIds = allowedDocIds(db, options.kinds, options.refPrefixes);
-  if (options.refPrefixes && allowedIds?.size === 0) return [];
+  if (options.refPrefixes && allowedIds?.size === 0) return { hits: [] };
   // A small scope is matched inside each lane: its docs that rank below the global over-fetch are
   // still candidates (the bm25 of a row is the same, the corpus statistics are the whole table's).
   // `+rowid`, never a bare `rowid IN`: see SCOPED_LANE_MAX_IDS for the measured cost of each.
@@ -1098,7 +1160,7 @@ export function searchKeyword(
     if (allowedIds && !allowedIds.has(docId)) continue;
     if (!candidates.has(docId)) candidates.set(docId, {});
   }
-  if (candidates.size === 0) return [];
+  if (candidates.size === 0) return { hits: [] };
   const bestStrict = Math.min(...strictRows.map((r) => r.s), 0);
   const bestRelaxed = Math.min(...relaxedRows.map((r) => r.s), 0);
   const bestWidened = Math.min(...widenedRows.map((r) => r.s), 0);
@@ -1111,60 +1173,48 @@ export function searchKeyword(
   const docRows = docCards(db, ids);
 
   // ── coverage sets, bounded to the candidates ──
-  const idList = ids.join(',');
-  const coverStmt = db.prepare(
-    `SELECT rowid FROM doc_fts WHERE doc_fts MATCH ? AND rowid IN (${idList})`,
-  );
+  // Every set below is planned here and read as one batch (`probes`, each distinct statement
+  // once), so an async search reads them all on a worker in one round trip; `finish` builds the
+  // sets from their rows and scores.
+  const probes: ReadQuery[] = [];
+  const probeAt = new Map<string, number>();
+  /** The index in `probes` of `sql` matching `expr`; a statement the FTS parser rejects matches nothing. */
+  const probe = (sql: string, expr: string): number => {
+    const key = `${sql}\u0000${expr}`;
+    let at = probeAt.get(key);
+    if (at === undefined) {
+      at = probes.length;
+      probes.push({ sql, args: [expr], emptyOnError: true });
+      probeAt.set(key, at);
+    }
+    return at;
+  };
+  const coverSql = `SELECT rowid FROM doc_fts WHERE doc_fts MATCH ? AND rowid IN (${ids.join(',')})`;
   // A term's compound forms are matched ONCE against the whole index and
   // intersected here, never through `rowid IN`: that path re-evaluates the
   // expression per id, and a phrase pays a position-list seek each time (a
   // "dock hub"-shaped phrase over two common halves: 26ms over 250 ids, vs 2ms
   // for every match in a 12k-doc index). Probed per id, the forms had tripled
   // the latency of descriptive queries.
-  const formRows = new Map<string, Set<number>>();
-  const formStmt = db.prepare(`SELECT rowid FROM doc_fts WHERE doc_fts MATCH ?`);
-  const rowsOfForms = (expr: string): Set<number> => {
-    let rows = formRows.get(expr);
-    if (!rows) {
-      try {
-        rows = new Set((formStmt.all(expr) as Array<{ rowid: number }>).map((r) => r.rowid));
-      } catch {
-        rows = new Set();
-      }
-      formRows.set(expr, rows);
-    }
-    return rows;
-  };
+  const formSql = `SELECT rowid FROM doc_fts WHERE doc_fts MATCH ?`;
+  /** One coverage set to build: the probes it reads, and the candidates it is bounded to. */
+  interface SetPlan { among: readonly number[]; perId?: number; whole?: number; phraseForms?: number }
   // `rowid IN` evaluates the expression once per id: ~5-10ms over 250 ids for
   // one token whatever its df, 20-70ms for a common word OR-ed with its
   // inflections. Reading every doc an expression matches costs ~0.05ms (1 doc)
   // to ~2ms (1,800 docs), ~8ms for a word in half the index. So only a bare
   // token as common as the df gate rejects keeps the per-id path, whose cost
   // stays flat as the index grows.
-  const probeSet = (
+  const planSet = (
     expr: string, phraseFormsExpr: string | undefined, perId: boolean,
-    among: readonly number[] = ids, stmt = coverStmt,
-  ): Set<number> => {
-    let found: Set<number>;
-    if (!perId) {
-      const all = rowsOfForms(expr);
-      found = new Set(among.filter((id) => all.has(id)));
-    } else {
-      try {
-        found = new Set((stmt.all(expr) as Array<{ rowid: number }>).map((r) => r.rowid));
-      } catch {
-        found = new Set();
-      }
-    }
-    if (phraseFormsExpr) {
-      const viaForms = rowsOfForms(phraseFormsExpr);
-      for (const id of among) if (viaForms.has(id)) found.add(id);
-    }
-    return found;
-  };
-  const termSets = new Map<string, Set<number>>();
+    among: readonly number[] = ids, perIdSql = coverSql,
+  ): SetPlan => ({
+    among,
+    ...(perId ? { perId: probe(perIdSql, expr) } : { whole: probe(formSql, expr) }),
+    ...(phraseFormsExpr ? { phraseForms: probe(formSql, phraseFormsExpr) } : {}),
+  });
   const perId = (term: Term): boolean => term.coverExpr === ftsQuote(term.token) && coverDf(term) > dfCap;
-  for (const term of terms) termSets.set(term.token, probeSet(term.coverExpr, term.phraseFormsExpr, perId(term)));
+  const termPlans = terms.map((term) => planSet(term.coverExpr, term.phraseFormsExpr, perId(term)));
 
   // ── body coverage sets, same bounded probe, restricted to summary/note ──
   // Only the DISCRIMINATIVE terms participate: a term the df gate rejected is
@@ -1173,10 +1223,7 @@ export function searchKeyword(
   const bodyTerms = terms.length >= BODY_COVERAGE_MIN_TERMS
     ? terms.filter((t) => !overDf(t))
     : [];
-  const bodyTermSets = new Map<string, Set<number>>();
-  for (const term of bodyTerms) {
-    bodyTermSets.set(term.token, probeSet(term.bodyExpr, term.bodyPhraseFormsExpr, perId(term)));
-  }
+  const bodyPlans = bodyTerms.map((term) => planSet(term.bodyExpr, term.bodyPhraseFormsExpr, perId(term)));
 
   // ── focus sets: which candidates hold each term outside their note ──
   // Probed only for the kinds that discount a note-only term, over those candidates alone.
@@ -1184,25 +1231,21 @@ export function searchKeyword(
     const v = options.noteOnlyCoverage?.[kind];
     return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
   };
-  const focusTermSets = new Map<string, Set<number>>();
   // Only a doc WITH a summary is discounted: its summary says what it is, and it does not say the
   // query. A doc with none has its note as its only description (the 2026-09-21 "tablet reader app"
   // case: a full note beside an empty stub titled with the query must still win).
   const shareOf = (r: { kind: string; has_summary: number }): number => (r.has_summary ? noteOnlyShare(r.kind) : 1);
   const discounted = docRows.filter((r) => shareOf(r) < 1).map((r) => r.id);
-  if (discounted.length > 0) {
-    const focusStmt = db.prepare(
-      `SELECT rowid FROM doc_fts WHERE doc_fts MATCH ? AND rowid IN (${discounted.join(',')})`,
-    );
-    for (const term of terms) {
-      focusTermSets.set(term.token, probeSet(term.focusExpr, term.focusPhraseFormsExpr, perId(term), discounted, focusStmt));
-    }
-  }
+  const focusSql = `SELECT rowid FROM doc_fts WHERE doc_fts MATCH ? AND rowid IN (${discounted.join(',')})`;
+  const focusPlans = discounted.length > 0
+    ? terms.map((term) => planSet(term.focusExpr, term.focusPhraseFormsExpr, perId(term), discounted, focusSql))
+    : null;
 
   // ── score ──
   // Identifier-query detection: on a 1-2 token query the identifier IS the
   // intent, so ownership outweighs prose quoting it.
   const wIdent = terms.length <= 2 && prefixTokens.length > 0 ? W_IDENT_ID_QUERY : W_IDENT;
+  // Read before the probes: `finish` reads nothing.
   const weights = termWeights();
   const totalWeight = weights.reduce((sum, w) => sum + w, 0);
   // A doc whose title is the query's words, or begins with them (the last one
@@ -1219,58 +1262,87 @@ export function searchKeyword(
     return origSeq.every((token, i) => (i === lastAt ? words[i]?.startsWith(token) : words[i] === token))
       || [...new Set(words)].sort().join(' ') === queryWords;
   };
-  const hits: KeywordHit[] = [];
-  for (const row of docRows) {
-    const lanes = candidates.get(row.id)!;
-    let covered = 0;
-    const share = shareOf(row);
-    terms.forEach((term, i) => {
-      if (!termSets.get(term.token)?.has(row.id)) return;
-      covered += share < 1 && !focusTermSets.get(term.token)?.has(row.id) ? weights[i] * share : weights[i];
-    });
-    let bodyCovered = 0;
-    for (const term of bodyTerms) {
-      if (bodyTermSets.get(term.token)?.has(row.id)) bodyCovered++;
-    }
-    const components = {
-      bm25Strict: lanes.strict !== undefined
-        ? norm(lanes.strict, bestStrict)
-        : lanes.widened !== undefined
-          ? WIDENED_STRICT_SHARE * norm(lanes.widened, bestWidened)
-          : WIDENED_STRICT_SHARE * norm(lanes.core, bestCore),
-      bm25Relaxed: norm(lanes.relaxed, bestRelaxed),
-      coverage: totalWeight > 0 ? covered / totalWeight : 0,
-      // No discriminative term (every one over the df cap, or the query is a
-      // handle lookup) → 0 for EVERY candidate, so the component is neutral
-      // rather than arbitrary.
-      bodyCoverage: bodyTerms.length === 0 ? 0
-        : namedByQuery(row.title) ? 1
-        : bodyCovered / bodyTerms.length,
-      exactIdent: identMatch.get(row.id) ?? 0,
-      selfIdent: selfMatch.get(row.id) ?? 0,
-      recency: Math.exp(-Math.max(0, now - row.updated_at) / (RECENCY_HALF_LIFE_DAYS * 86_400_000)),
+  const finish = (rows: readonly ReadRows[]): KeywordHit[] => {
+    const matched = new Map<number, Set<number>>();
+    const rowsOf = (at: number): Set<number> => {
+      let set = matched.get(at);
+      if (!set) {
+        set = new Set((rows[at] ?? []).map((r) => r.rowid as number));
+        matched.set(at, set);
+      }
+      return set;
     };
-    const kindWeight = options.kindWeights?.[row.kind] ?? 1;
-    const score = kindWeight * (
-      W_STRICT * components.bm25Strict
-      + W_RELAXED * components.bm25Relaxed
-      + W_COVERAGE * components.coverage
-      + W_BODY_COVERAGE * components.bodyCoverage
-      + wIdent * components.exactIdent
-      + W_SELF_IDENT * components.selfIdent
-      + W_RECENCY * components.recency
-    );
-    hits.push({
-      docId: row.id,
-      kind: row.kind,
-      ref: row.ref,
-      title: row.title,
-      updatedAt: row.updated_at,
-      score,
-      components,
-    });
-  }
+    const setOf = (plan: SetPlan): Set<number> => {
+      let found: Set<number>;
+      if (plan.perId !== undefined) {
+        found = new Set(rowsOf(plan.perId));
+      } else {
+        const all = rowsOf(plan.whole!);
+        found = new Set(plan.among.filter((id) => all.has(id)));
+      }
+      if (plan.phraseForms !== undefined) {
+        const viaForms = rowsOf(plan.phraseForms);
+        for (const id of plan.among) if (viaForms.has(id)) found.add(id);
+      }
+      return found;
+    };
+    const termSets = new Map<string, Set<number>>(terms.map((term, i) => [term.token, setOf(termPlans[i]!)]));
+    const bodyTermSets = new Map<string, Set<number>>(bodyTerms.map((term, i) => [term.token, setOf(bodyPlans[i]!)]));
+    const focusTermSets = new Map<string, Set<number>>(focusPlans ? terms.map((term, i) => [term.token, setOf(focusPlans[i]!)]) : []);
+    const hits: KeywordHit[] = [];
+    for (const row of docRows) {
+      const lanes = candidates.get(row.id)!;
+      let covered = 0;
+      const share = shareOf(row);
+      terms.forEach((term, i) => {
+        if (!termSets.get(term.token)?.has(row.id)) return;
+        covered += share < 1 && !focusTermSets.get(term.token)?.has(row.id) ? weights[i] * share : weights[i];
+      });
+      let bodyCovered = 0;
+      for (const term of bodyTerms) {
+        if (bodyTermSets.get(term.token)?.has(row.id)) bodyCovered++;
+      }
+      const components = {
+        bm25Strict: lanes.strict !== undefined
+          ? norm(lanes.strict, bestStrict)
+          : lanes.widened !== undefined
+            ? WIDENED_STRICT_SHARE * norm(lanes.widened, bestWidened)
+            : WIDENED_STRICT_SHARE * norm(lanes.core, bestCore),
+        bm25Relaxed: norm(lanes.relaxed, bestRelaxed),
+        coverage: totalWeight > 0 ? covered / totalWeight : 0,
+        // No discriminative term (every one over the df cap, or the query is a
+        // handle lookup) → 0 for EVERY candidate, so the component is neutral
+        // rather than arbitrary.
+        bodyCoverage: bodyTerms.length === 0 ? 0
+          : namedByQuery(row.title) ? 1
+          : bodyCovered / bodyTerms.length,
+        exactIdent: identMatch.get(row.id) ?? 0,
+        selfIdent: selfMatch.get(row.id) ?? 0,
+        recency: Math.exp(-Math.max(0, now - row.updated_at) / (RECENCY_HALF_LIFE_DAYS * 86_400_000)),
+      };
+      const kindWeight = options.kindWeights?.[row.kind] ?? 1;
+      const score = kindWeight * (
+        W_STRICT * components.bm25Strict
+        + W_RELAXED * components.bm25Relaxed
+        + W_COVERAGE * components.coverage
+        + W_BODY_COVERAGE * components.bodyCoverage
+        + wIdent * components.exactIdent
+        + W_SELF_IDENT * components.selfIdent
+        + W_RECENCY * components.recency
+      );
+      hits.push({
+        docId: row.id,
+        kind: row.kind,
+        ref: row.ref,
+        title: row.title,
+        updatedAt: row.updated_at,
+        score,
+        components,
+      });
+    }
 
-  hits.sort((a, b) => b.score - a.score);
-  return hits.slice(0, limit);
+    hits.sort((a, b) => b.score - a.score);
+    return hits.slice(0, limit);
+  };
+  return { probes, finish };
 }
