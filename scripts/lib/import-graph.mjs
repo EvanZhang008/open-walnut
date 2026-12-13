@@ -116,6 +116,7 @@ export function buildImportGraph(root) {
   }
 
   const importers = new Map()
+  const imports = new Map() // the other way: a file -> the files it imports
   const dangling = new Map() // stem of a missing target -> the files importing it
   for (const f of code) {
     let src
@@ -131,6 +132,8 @@ export function buildImportGraph(root) {
       if (t === f) continue
       if (!importers.has(t)) importers.set(t, new Set())
       importers.get(t).add(f)
+      if (!imports.has(f)) imports.set(f, new Set())
+      imports.get(f).add(t)
     }
   }
 
@@ -180,5 +183,6 @@ export function buildImportGraph(root) {
   }
 
   const importersOf = (rel) => [...(importers.get(path.join(root, rel)) || [])].map((f) => path.relative(root, f))
-  return { testsWithin, importersOf, importerCount: (rel) => importersOf(rel).length }
+  const importsOf = (rel) => [...(imports.get(path.join(root, rel)) || [])].map((f) => path.relative(root, f))
+  return { testsWithin, importersOf, importsOf, importerCount: (rel) => importersOf(rel).length }
 }

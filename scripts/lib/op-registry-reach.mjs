@@ -16,6 +16,14 @@
  *   - every one naming one of the module's ops in a string ('host_exec_read').
  * The other readers (about 200 import the registry to run one op by name) are left alone, so a
  * change to one op module selects tens of tests, not hundreds.
+ *
+ * A change to any other module the op modules import, however deep within src/, reaches the
+ * readers of every op: its text can flow into an op's definition (2026-12-12: one sentence of
+ * src/core/org/user-kind.ts is part of human_inbox_send's parameter text; the generated skill
+ * went stale and tests/scripts/generated-ops-docs.test.ts turned main red, since only a change to
+ * an op module selected them). That closure holds nearly all of src/, so nearly every product
+ * change runs the readers of every op (about 70 files, most of them under 1.5 s); the readers of
+ * one op still wait for a change to that op's module or a helper of a few.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -86,8 +94,9 @@ export function registryReaders({ graph, files, read }) {
  * A helper of the op modules (src/ops/host-exec-shown.ts: the text and caps host-exec.ts answers
  * with) changes their ops as much as the modules themselves: it stands for the op modules that
  * import it, through other helpers of src/ops. A file of src/ops that more op modules than this
- * import (registry.ts, executor.ts, answer.ts: the machinery every op uses) is left to the import
- * and scan rules: through it, every reader would read every op.
+ * import (registry.ts, executor.ts, answer.ts: the machinery every op uses) stands for no module:
+ * through it, every reader would read every op. It still reaches the readers of every op
+ * (definesAnOp), as every file the op modules import does.
  */
 export const HELPER_MAX_MODULES = 8
 
@@ -111,31 +120,61 @@ export function opModulesOf(file, { graph, members }) {
   return found.size <= HELPER_MAX_MODULES ? [...found] : []
 }
 
+// The closure of each graph (a land asks for several changes): graph -> { key, files }.
+const closures = new WeakMap()
+
+/**
+ * The files of src/ an op's definition is made of: the registry, its op modules and every file of
+ * src/ they import, directly or through other files of src/ (nearly all of src/). Empty past the
+ * op modules for a graph without importsOf (a test's stand-in).
+ */
+export function opImportClosure({ graph, members }) {
+  const key = [...members].sort().join('\n')
+  const kept = closures.get(graph)
+  if (kept?.key === key) return kept.files
+  const files = new Set([OP_REGISTRY, ...members])
+  for (let frontier = [...files]; frontier.length && graph.importsOf;) {
+    const next = []
+    for (const f of frontier) for (const t of graph.importsOf(f)) if (t.startsWith('src/') && !files.has(t)) { files.add(t); next.push(t) }
+    frontier = next
+  }
+  closures.set(graph, { key, files })
+  return files
+}
+
+/** Whether a change can alter an op's definition: it changes a file of opImportClosure. */
+export const definesAnOp = (changed, { graph, members }) => {
+  const closure = opImportClosure({ graph, members })
+  return changed.some((f) => closure.has(f))
+}
+
 // The readers of one tree, kept for the process: a layer is asked several times per run.
 const readersCache = new Map()
 
 /**
- * The tests a change reaches through the op registry: Map file -> why. Empty for a change to no
- * op module or helper of a few (opModulesOf). `graph`: scripts/lib/import-graph.mjs (one without
- * importersOf, a test's stand-in, reaches nothing); `files`: the repo's code files (or a function
- * giving them, called only for a change to an op module), to find run-time loaders; `readers`:
+ * The tests a change reaches through the op registry: Map file -> why. The readers of every op for
+ * a change that can alter an op's definition (definesAnOp), and the readers naming an op of a
+ * changed op module or of the modules a changed helper serves (opModulesOf). `graph`:
+ * scripts/lib/import-graph.mjs (one without importersOf, a test's stand-in, reaches nothing); `files`: the repo's code files (or a function
+ * giving them, called only for a change that reaches an op), to find run-time loaders; `readers`:
  * those of registryReaders, when the caller asks for many changes (by default kept per root when
  * the tree's own files are read).
  */
 export function opRegistryReach(changed, { root, graph, files = [], read, readers }) {
   const out = new Map()
-  if (!changed.some((f) => f.startsWith('src/ops/')) || !graph.importersOf) return out
+  if (!changed.some((f) => f.startsWith('src/')) || !graph.importersOf) return out
   const own = !read
   read ??= readText(root)
   const members = new Set(registryMembers(read))
   const hit = [...new Set(changed.flatMap((f) => opModulesOf(f, { graph, members })))]
-  if (!hit.length) return out
+  if (!hit.length && !definesAnOp(changed, { graph, members })) return out
   const names = new Set(hit.flatMap((f) => opNamesOf(read(f))))
   if (!readers && own && readersCache.has(root)) readers = readersCache.get(root)
   readers ??= registryReaders({ graph, files, read })
   if (own) readersCache.set(root, readers)
   for (const r of readers) {
     if (r.whole) { out.set(r.file, READS_EVERY_OP); continue }
+    if (!names.size) continue
     for (const m of r.text.matchAll(/['"`]([\w-]+)['"`]/g)) if (names.has(m[1])) { out.set(r.file, READS_CHANGED_OP); break }
   }
   return out

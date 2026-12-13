@@ -14,12 +14,17 @@
  * the names the registry gains when that module is imported. A reader of an op module is one
  * that names one of its ops in a string, or reads every op through a listing call. A new reader,
  * a new op module or a new op the selection misses fails this test.
+ *
+ * 2026-12-12: one sentence of src/core/org/user-kind.ts, a module the op modules import, flows
+ * into human_inbox_send's parameter text; the generated skill went stale and
+ * generated-ops-docs.test.ts turned main red, because only a change to an op module selected the
+ * readers of every op. Any module of the op modules' import closure within src/ selects them now.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { buildImportGraph } from '../../scripts/lib/import-graph.mjs'
-import { HELPER_MAX_MODULES, opRegistryReach, READS_CHANGED_OP, registryMembers, registryReaders } from '../../scripts/lib/op-registry-reach.mjs'
+import { HELPER_MAX_MODULES, opRegistryReach, READS_CHANGED_OP, READS_EVERY_OP, registryMembers, registryReaders } from '../../scripts/lib/op-registry-reach.mjs'
 import { landLayer, localLayer, quickUniverse, slowUniverse } from '../../scripts/test-layers.mjs'
 import { listCode } from '../../scripts/test-changed-refs.mjs'
 
@@ -109,6 +114,17 @@ async function opsByModule(members: string[]): Promise<Map<string, string[]>> {
 const opsDir = fs.readdirSync(path.join(ROOT, 'src/ops')).filter((f) => /\.ts$/.test(f)).map((f) => `src/ops/${f}`).sort()
 const members = opsDir.filter((f) => f !== 'src/ops/registry.ts' && /\bdefineOp\s*\(/.test(code(f)))
 
+/** Every file of src/ the op modules import, directly or through other files of src/ (the registry's own imports too). */
+function importedByOps(): Set<string> {
+  const out = new Set<string>(['src/ops/index.ts', ...members])
+  for (let frontier = [...out]; frontier.length;) {
+    const next: string[] = []
+    for (const f of frontier) for (const t of relImports(f)) if (t.startsWith('src/') && !out.has(t)) { out.add(t); next.push(t) }
+    frontier = next
+  }
+  return out
+}
+
 /** The op modules a helper of src/ops serves: those importing it, through other helpers. */
 function servedBy(helper: string): string[] {
   const importers = new Map<string, string[]>()
@@ -192,6 +208,32 @@ describe('a change to an op module selects every test reading its ops through th
     expect(missed, 'tests reading an op whose helper changed, which no layer selects').toEqual([])
     expect(opRegistryReach(['src/ops/host-exec-shown.ts'], { root: ROOT, graph, read, readers: selected }).has('tests/mcp/answer-shapes.test.ts')).toBe(true)
   })
+
+  it('a module the op modules import, however deep within src/, selects every reader of every op', () => {
+    // The 2026-12-12 red: user-kind.ts is three or more import steps from human_inbox_send's op module.
+    const change = 'src/core/org/user-kind.ts'
+    expect(importedByOps().has(change), `${change} is in the op modules' import closure`).toBe(true)
+    const reach = opRegistryReach([change], { root: ROOT, graph, read, readers: selected })
+    expect(reach.get('tests/scripts/generated-ops-docs.test.ts')).toBe(READS_EVERY_OP)
+    // Kept tight: the readers running one op by name wait for a change to that op's module.
+    expect([...reach].filter(([, why]) => why !== READS_EVERY_OP), 'readers of one op selected for a deep change').toEqual([])
+    // What land-guards takes: the local layer, chosen with the real registry reach.
+    expect(localLayer([change], { graph, namedBy: () => new Set<string>() }).files).toContain('tests/scripts/generated-ops-docs.test.ts')
+  })
+
+  it('every module of the op modules\' import closure reaches every reader of every op', () => {
+    const every = [...found].filter(([t, all]) => all && (quick.has(t) || slow.has(t))).map(([t]) => t)
+    expect(every).toContain('tests/scripts/generated-ops-docs.test.ts')
+    const closure = importedByOps()
+    expect(closure.size).toBeGreaterThan(500)
+    const missed: string[] = []
+    for (const f of closure) {
+      const reach = opRegistryReach([f], { root: ROOT, graph, read, readers: selected })
+      const lost = every.filter((t) => !reach.has(t))
+      if (lost.length) missed.push(`${f} -> ${lost[0]}${lost.length > 1 ? ` (+${lost.length - 1})` : ''}`)
+    }
+    expect(missed.length, `modules the op modules import whose change selects no reader of every op, e.g. ${missed.slice(0, 5).join(', ')}`).toBe(0)
+  }, 60_000)
 
   it('the layers run them: the land layer all, the local layer the quick ones and the slow ones naming the op', () => {
     for (const [m, reds] of [['src/ops/host-exec.ts', ['tests/mcp/answer-shapes.test.ts']], ['src/ops/org-threads.ts', ['tests/scripts/generated-ops-docs.test.ts', 'tests/core/org/thread-op-size.test.ts']]] as const) {
