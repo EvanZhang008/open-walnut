@@ -294,25 +294,26 @@ test('a Reply on a card of an earlier page: the chat stays where he reads, that 
     rows.push({ role: 'assistant', text: `CR_LATE answer ${i}: the compost is warm.\n\n${'The pile was turned and watered again. '.repeat(8)}`, timestamp: at(19 - i * 0.5 - 0.2), msgId: `cr-late-a${i}` })
   }
   const { hist, errors } = await openChat(page, rows, 'CR_LATE answer 23')
-  const drip = cardOf(hist, T.drip)
-  await expect(drip).toHaveCount(0)
+  // The seed card: the drip card's Reply waits for the last walk's answer, so his words here go under another card.
+  const card = cardOf(hist, T.seed)
+  await expect(card).toHaveCount(0)
   // Up to the top, "Load earlier turns" until the cards' row is drawn.
-  for (let i = 0; i < 6 && !(await drip.count()); i++) {
+  for (let i = 0; i < 6 && !(await card.count()); i++) {
     await hist.hover()
     await page.mouse.wheel(0, -1_000_000)
     const more = hist.locator('.session-show-earlier-btn')
     if (await more.isVisible().catch(() => false)) await more.click()
     await page.waitForTimeout(400)
   }
-  await expect(drip).toHaveCount(1, { timeout: 15_000 })
-  await expect(drip).toHaveAttribute('data-foot', 'ack', { timeout: 30_000 })
-  await drip.getByTestId('chat-thread-card-reply').scrollIntoViewIfNeeded()
-  const words = 'CR_EARLY can the mulch wait a week?'
-  await markTopAtPress(drip)
-  await drip.getByTestId('chat-thread-card-reply').click()
-  await fieldOf(drip).fill(words)
-  await fieldOf(drip).press('Enter')
-  const sent = drip.getByTestId('chat-thread-card-sent')
+  await expect(card).toHaveCount(1, { timeout: 15_000 })
+  await expect(card).toHaveAttribute('data-foot', 'read', { timeout: 30_000 })
+  await card.getByTestId('chat-thread-card-reply').scrollIntoViewIfNeeded()
+  const words = 'CR_EARLY can the tray wait a week?'
+  await markTopAtPress(card)
+  await card.getByTestId('chat-thread-card-reply').click()
+  await fieldOf(card).fill(words)
+  await fieldOf(card).press('Enter')
+  const sent = card.getByTestId('chat-thread-card-sent')
   await expect(sent.getByTestId('org-thread-bubble').filter({ hasText: 'CR_EARLY' })).toHaveCount(1, { timeout: 20_000 })
   const toBottom = () => hist.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
   expect(await toBottom()).toBeGreaterThan(2_000)
@@ -322,14 +323,14 @@ test('a Reply on a card of an earlier page: the chat stays where he reads, that 
   await page.waitForTimeout(1_500)
   // Then delivered: the row is in the history, the node's answer under it, and the queue is empty.
   rows.push({ role: 'user', text: words, timestamp: new Date().toISOString(), msgId: 'cr-early-u' })
-  rows.push({ role: 'assistant', text: 'CR_EARLYANSWER The mulch can wait a week.', timestamp: new Date().toISOString(), msgId: 'cr-early-a' })
+  rows.push({ role: 'assistant', text: 'CR_EARLYANSWER The tray can wait a week.', timestamp: new Date().toISOString(), msgId: 'cr-early-a' })
   await setMockRpc(page, 'session:get-queue', { messages: [] })
   await injectEvent(page, 'session:batch-completed', { sessionId: MOCK_SESSION_ID, count: 1, messageIds: ['qm-cr-early'] })
   await expect(hist).toContainText('CR_EARLYANSWER', { timeout: 20_000 })
   // For 6 s after: the card stays, its top where his press landed, his words under it, the earlier page kept.
   for (let i = 0; i < 12; i++) {
-    await expect(drip).toHaveCount(1)
-    expect(await movedSincePress(drip), `card moved ${i * 0.5} s after the delivered row`).toBeLessThanOrEqual(1)
+    await expect(card).toHaveCount(1)
+    expect(await movedSincePress(card), `card moved ${i * 0.5} s after the delivered row`).toBeLessThanOrEqual(1)
     await page.waitForTimeout(500)
   }
   await expect(sent.getByTestId('org-thread-bubble').filter({ hasText: 'CR_EARLY' })).toHaveCount(1)
