@@ -5,6 +5,7 @@
  * owner, 2026-12-14: "no change just grey out overlay"; the key he pressed is in view by definition).
  */
 import { CARD_ROWS } from './leave-motion-names';
+import { clippingAncestors } from '@/utils/clip-ancestors';
 
 const places = new Map<string, { dy: number; dx: number }>();
 
@@ -23,15 +24,15 @@ export function notePress(target: EventTarget | null): void {
 /** His last press on the card `threadId`, as noted (none: no press of his noted there). */
 export const pressPlaceOf = (threadId: string): { dy: number; dx: number } | undefined => places.get(threadId);
 
-/** The part of the window `el` can be seen in: the window cut by every box around it that clips (one that may scroll, or does not: the list's own box only sizes to its rows). */
+/** The part of the window `el` can be seen in: the window cut by every box around it that clips it on its height (clip-ancestors.ts; the list's own box only sizes to its rows, the box that scrolls is further out). */
 export function viewOf(el: HTMLElement): { top: number; bottom: number } {
   let top = 0;
   let bottom = window.innerHeight;
-  for (let box = el.parentElement; box && box !== document.body; box = box.parentElement) {
-    if (getComputedStyle(box).overflowY === 'visible') continue;
-    const r = box.getBoundingClientRect();
-    top = Math.max(top, r.top + box.clientTop);
-    bottom = Math.min(bottom, r.top + box.clientTop + box.clientHeight);
+  for (const c of clippingAncestors(el)) {
+    if (!c.y || !(c.el instanceof HTMLElement)) continue;
+    const r = c.el.getBoundingClientRect();
+    top = Math.max(top, r.top + c.el.clientTop);
+    bottom = Math.min(bottom, r.top + c.el.clientTop + c.el.clientHeight);
   }
   return { top, bottom };
 }
