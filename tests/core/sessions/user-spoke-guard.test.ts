@@ -213,7 +213,9 @@ describe('every path that settles an ask for the user reads his words first', ()
       expect(c).toMatch(/const asksHim = \(t: OrgThread\): boolean => !t\.closed && !t\.movedTo && t\.state === 'needs' && !t\.askOwner/)
       // The same decision by the id the thread stores, else by the one task's words rule (never shared words alone).
       expect(c).toMatch(/export function needsThreadOf[\s\S]*?threads\.find\(\(t\) => asksHim\(t\) && sameAsThread\(/)
-      expect(c).toMatch(/function sameAsThread[\s\S]*?isDecisionId\(t\.askId\) && isDecisionId\(ask\.id\) && t\.askId\.toLowerCase\(\) === ask\.id\.toLowerCase\(\)\) return true;\s*return sameOwnDecision\(/)
+      // One rule for one task's decision in two places (ask-decision.ts sameTaskDecision), the merge's too.
+      expect(c).toMatch(/const sameAsThread = \(t: OrgThread, ask: DecisionWords\): boolean => sameTaskDecision\(threadWords\(t\), ask\)/)
+      expect(read('src/core/ask-decision.ts')).toMatch(/export function sameTaskDecision[\s\S]*?isDecisionId\(a\.id\) && isDecisionId\(b\.id\) && a\.id\.toLowerCase\(\) === b\.id\.toLowerCase\(\)\) return true;\s*return sameOwnDecision\(/)
     },
     // The task's own report: stamped with when it began asking, so a reworded ask keeps the time.
     'src/core/sessions/status-question.ts': (c) => {
