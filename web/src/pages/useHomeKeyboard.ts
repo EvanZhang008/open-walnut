@@ -230,7 +230,10 @@ export function carryTypingToNextBox(closingColumnId: string): void {
     carried = box instanceof HTMLTextAreaElement && box !== ownBox() ? { box, text, fromColumn: closingColumnId } : null;
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) {
+    // Option (Mac) and AltGr (Windows, where it also reads as Ctrl) type characters (an accented letter, @):
+    // a single character they give is typing, not a chord.
+    const altTyped = e.key.length === 1 && !e.metaKey && ((e.altKey && !e.ctrlKey) || !!e.getModifierState?.('AltGraph'));
+    if (!altTyped && (e.metaKey || e.ctrlKey || e.altKey)) {
       // A chord is the person going somewhere else: what was kept goes.
       if (!['Meta', 'Control', 'Alt', 'Shift'].includes(e.key)) stop(false, true);
       return;

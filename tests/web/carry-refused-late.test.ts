@@ -112,6 +112,36 @@ describe('the carry of a completion keeps what was typed for a refusal that come
     expect(back.value).toBe('')
   })
 
+  it('a character typed with Option or AltGr is typing, not a chord: it is kept', () => {
+    // 2026-12-14 review: Option (Mac) and AltGr (Windows) carry altKey (AltGr also ctrlKey), and
+    // the carry took them for a chord and dropped everything kept.
+    const own = column('b')
+    own.focus()
+    mod.carryTypingToNextBox('b')
+    keys('caf')
+    const option = new Event('keydown', { bubbles: true, cancelable: true }) as Event & { key: string }
+    Object.assign(option, { key: '\u00e9', metaKey: false, ctrlKey: false, altKey: true, isComposing: false })
+    window.dispatchEvent(option)
+    const altGr = new Event('keydown', { bubbles: true, cancelable: true }) as Event & { key: string }
+    Object.assign(altGr, { key: '@', metaKey: false, ctrlKey: true, altKey: true, isComposing: false, getModifierState: (k: string) => k === 'AltGraph' })
+    window.dispatchEvent(altGr)
+    expect(option.defaultPrevented && altGr.defaultPrevented).toBe(true)
+    mod.endCarry(true)
+    expect(own.value).toBe('caf\u00e9@')
+  })
+
+  it('Option with a key that types no character is still a chord: what was kept goes', () => {
+    const own = column('b')
+    own.focus()
+    mod.carryTypingToNextBox('b')
+    keys('dropped')
+    const chord = new Event('keydown', { bubbles: true, cancelable: true }) as Event & { key: string }
+    Object.assign(chord, { key: 'ArrowLeft', metaKey: false, ctrlKey: false, altKey: true, isComposing: false })
+    window.dispatchEvent(chord)
+    mod.endCarry(true)
+    expect(own.value).toBe('')
+  })
+
   it('refused during the tick with the caret already elsewhere, nothing is left for a later refusal', () => {
     const own = column('b')
     own.focus()
