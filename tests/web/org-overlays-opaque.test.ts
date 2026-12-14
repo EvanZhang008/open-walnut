@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { seeThrough } from './helpers/css-see-through';
+import { NOT_OVERLAY } from './overlay-family-scan';
 
 const WEB = path.resolve(__dirname, '../../web/src');
 const ORG = path.join(WEB, 'components/org');
@@ -32,7 +33,8 @@ function cssFiles(dir: string): string[] {
 function orgOverlayClasses(): Set<string> {
   const classes = new Set<string>();
   for (const name of fs.readdirSync(ORG)) {
-    if (!name.endsWith('.tsx')) continue;
+    // A portal into place, not an overlay (overlay-family-scan.ts NOT_OVERLAY): nothing floats.
+    if (!name.endsWith('.tsx') || NOT_OVERLAY[`components/org/${name}`]) continue;
     const text = fs.readFileSync(path.join(ORG, name), 'utf8');
     for (const p of text.matchAll(/createPortal\(\s*(\w+)?/g)) {
       // `createPortal(sheet, ...)` portals a JSX value built earlier: read from where it is built.

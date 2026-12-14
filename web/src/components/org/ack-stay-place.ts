@@ -171,15 +171,6 @@ export function undoRefused(m: AckStays, was: AckStays, id: string, now: number)
 }
 
 /**
- * The server's record of the press that named `boxes` (none: the card's own), on the row it returned:
- * its last record, when it names exactly those boxes. Pure.
- */
-export function filedPress(t: OrgThread | undefined, boxes: readonly string[]): FiledPress | undefined {
-  const r = t?.ackUndo?.at(-1);
-  return r && r.boxes.length === boxes.length && r.boxes.every((b) => boxes.includes(b)) ? { at: r.at, boxes: r.boxes } : undefined;
-}
-
-/**
  * What the Undo of his press takes back, from the server's answer to it: its record of the press
  * (`filed`, filedPress), or, for a press on `boxes` it took reading nothing of (`none`: what he saw
  * there was read already, by his choice, or filed anew since), the page's own (ack-stay.ts localPress),

@@ -36,6 +36,7 @@ export function offFamilyRoots(roots: readonly string[]): boolean {
  */
 export const NOT_OVERLAY: Record<string, string> = {
   'components/chat/AskWalnutSlot.tsx': 'the Ask Walnut session slot, a page region moved into place',
+  'components/org/stay-label.tsx': 'portals a greyed card\'s stay label into the root of the card it greys, in place at his press, never a floating surface',
   'components/common/KeptBox.tsx': 'fills a chat panel\'s kept page element in place (stable_chat_scrollers), never a floating surface',
   'components/common/corner-stack.tsx': 'the corner stack of notices (NoticeCard is their family)',
   'components/content/ContentActionsHost.tsx': 'a host that portals other components into place',

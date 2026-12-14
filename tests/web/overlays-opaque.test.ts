@@ -18,6 +18,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { NOT_OVERLAY } from './overlay-family-scan';
 import { seeThrough } from './helpers/css-see-through';
 
 const WEB = path.resolve(__dirname, '../../web/src');
@@ -89,6 +90,8 @@ function portalledClasses(): Set<string> {
   const floats = (tokens: string[]): boolean => tokens.some((cls) => FAMILY_SURFACES.includes(cls)
     || all.some((r) => targets(r, cls) && /^(?:absolute|fixed)$/.test(decl(r.body, 'position') ?? '')));
   for (const file of files(WEB, '.tsx')) {
+    // A portal into place, not an overlay (overlay-family-scan.ts NOT_OVERLAY): nothing floats.
+    if (NOT_OVERLAY[path.relative(WEB, file).split(path.sep).join('/')]) continue;
     const text = fs.readFileSync(file, 'utf8');
     for (const p of text.matchAll(/createPortal\(\s*(\w+)?/g)) {
       const built = p[1] ? text.search(new RegExp(`(?:const|let)\\s+${p[1]}\\s*=`)) : -1;
