@@ -150,18 +150,24 @@ function pathInputsOfText(line: string, into: Set<string>): void {
 export interface LedgerCursor { epoch: string | null; at: number }
 /** One step's answer: the cursor it reached, the file's size, and the names it read. */
 export interface LedgerStep extends LedgerCursor { size: number; names: string[] }
+/** The host looked where the transcript would be and found none. */
+export interface LedgerMissing { missing: true }
 
-/** One step of the session's ledger, scanned where its transcript is. Null: not readable this way. */
-export function readSessionLedger(row: SessionRecord, from: LedgerCursor | null): Promise<LedgerStep | null> {
+/**
+ * One step of the session's ledger, scanned where its transcript is. `missing`: its host looked and
+ * found no transcript. Null: not read now (a remote session whose host does not answer this read, an
+ * older host or one away): no verdict on the transcript.
+ */
+export function readSessionLedger(row: SessionRecord, from: LedgerCursor | null): Promise<LedgerStep | LedgerMissing | null> {
   return viaJudgingHost(row.claudeSessionId, row.host, 'readSessionLedger', [from], () => readSessionLedgerHere(row, from));
 }
 
-async function readSessionLedgerHere(row: SessionRecord, from: LedgerCursor | null): Promise<LedgerStep | null> {
+async function readSessionLedgerHere(row: SessionRecord, from: LedgerCursor | null): Promise<LedgerStep | LedgerMissing | null> {
   // A remote session read here would move its whole transcript over the link: only its host scans it.
   if (readHostOf(row) && !thisHostKey()) return null;
   const { locateSessionTranscript } = await import('../session-history.js');
   const loc = await locateSessionTranscript(row.claudeSessionId, row.cwd, row.host);
-  if (!loc) return null;
+  if (!loc) return { missing: true };
   const epoch = loc.epoch ?? null;
   // Another file under the same name (a rewrite), or one shorter than the cursor: from its start.
   const start = from && from.epoch === epoch && from.at <= loc.size ? from.at : 0;
@@ -232,18 +238,19 @@ export const MISS_RETRY_MS = 24 * 60 * 60_000;
  * transcript, and `pending`: names were found that the session's document does not hold yet (its
  * resync was asked for; a restart before it ran asks again).
  */
-export interface KeptCursor extends LedgerCursor { size: number; missAt?: number; pending?: true }
+export interface KeptCursor extends LedgerCursor { size: number; missingAt?: number; pending?: true }
 
 /** The cursor kept for a session (null: never scanned). */
 export function ledgerCursorOf(index: SearchIndex, sid: string): KeptCursor | null {
   const raw = index.readHostMeta(AT_KEY(sid));
   if (!raw) return null;
   try {
-    const v = JSON.parse(raw) as { epoch?: unknown; at?: unknown; size?: unknown; missAt?: unknown; pending?: unknown };
+    // `missAt` (the first release) is not read: it also marked sessions whose host did not answer yet.
+    const v = JSON.parse(raw) as { epoch?: unknown; at?: unknown; size?: unknown; missingAt?: unknown; pending?: unknown };
     if (typeof v.at !== 'number' || typeof v.size !== 'number') return null;
     return {
       epoch: typeof v.epoch === 'string' ? v.epoch : null, at: v.at, size: v.size,
-      ...(typeof v.missAt === 'number' ? { missAt: v.missAt } : {}), ...(v.pending === true ? { pending: true as const } : {}),
+      ...(typeof v.missingAt === 'number' ? { missingAt: v.missingAt } : {}), ...(v.pending === true ? { pending: true as const } : {}),
     };
   } catch {
     return null;
@@ -275,7 +282,7 @@ export interface LedgerAdvance {
 /**
  * One step of a session's ledger, kept. Null: the step could not run (no transcript where it was
  * looked for, a host that does not answer the read, the index busy): what was kept stays, and a
- * missing transcript is marked (missAt) so the walk asks again only after MISS_RETRY_MS.
+ * transcript its host found missing is marked (missingAt) so the walk asks again only after MISS_RETRY_MS.
  */
 export async function advanceSessionLedger(index: SearchIndex, session: Pick<SessionRecord, 'claudeSessionId' | 'host' | 'cwd'>): Promise<LedgerAdvance | null> {
   const sid = session.claudeSessionId;
@@ -293,17 +300,19 @@ const stepping = new Set<string>();
 
 async function advanceOnce(index: SearchIndex, sid: string, session: Pick<SessionRecord, 'claudeSessionId' | 'host' | 'cwd'>): Promise<LedgerAdvance | null> {
   const kept = ledgerCursorOf(index, sid);
-  let step: LedgerStep | null;
+  let step: LedgerStep | LedgerMissing | null;
   try {
     step = await readSessionLedger(session as SessionRecord, kept && { epoch: kept.epoch, at: kept.at });
   } catch (err) {
     log.memory.debug('search: session ledger step failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) });
     return null;
   }
-  if (!step || typeof step.at !== 'number' || typeof step.size !== 'number' || !Array.isArray(step.names)) {
-    if (step === null) keep(index, () => index.writeHostMeta(AT_KEY(sid), JSON.stringify({ ...(kept ?? { epoch: null, at: 0, size: 0 }), missAt: Date.now() })));
+  if (step && 'missing' in step) {
+    const { epoch, at, size } = kept ?? { epoch: null, at: 0, size: 0 };
+    keep(index, () => index.writeHostMeta(AT_KEY(sid), JSON.stringify({ epoch, at, size, missingAt: Date.now() })));
     return null;
   }
+  if (!step || typeof step.at !== 'number' || typeof step.size !== 'number' || !Array.isArray(step.names)) return null;
   const names = ledgerNamesOf(index, sid);
   const have = new Set(names);
   const added: string[] = [];
@@ -312,7 +321,7 @@ async function advanceOnce(index: SearchIndex, sid: string, session: Pick<Sessio
     have.add(n); names.push(n); added.push(n);
   }
   const moved = !kept || kept.epoch !== step.epoch || kept.at !== step.at;
-  const changed = moved || kept.size !== step.size || kept.missAt !== undefined;
+  const changed = moved || kept.size !== step.size || kept.missingAt !== undefined;
   const ok = keep(index, () => {
     if (added.length) index.writeHostMeta(NAMES_KEY(sid), JSON.stringify(names));
     if (changed) index.writeHostMeta(AT_KEY(sid), JSON.stringify({ epoch: step.epoch, at: step.at, size: step.size, ...(kept?.pending ? { pending: true } : {}) }));

@@ -201,6 +201,23 @@ describe('a session on another host', () => {
     const sid = 'ledger-remote';
     await write(sid, [tool('Read', { file_path: '/w/remote.ts' }, 1)]);
     expect(await readSessionLedger(row(sid, { host: 'remote-a' }), null)).toBeNull();
+    // No verdict on its transcript: nothing is marked, so the walk asks again once its host answers.
+    expect(await advanceSessionLedger(index, row(sid, { host: 'remote-a' }))).toBeNull();
+    expect(ledgerCursorOf(index, sid)).toBeNull();
+  });
+
+  it('a mark the first release wrote for a host that did not answer is walked again', async () => {
+    const sid = 'ledger-old-mark';
+    await write(sid, [tool('Read', { file_path: '/w/after-mark.ts' }, 1)]);
+    await indexSession(sid, false);
+    index.writeHostMeta(`session-ledger-at:${sid}`, JSON.stringify({ epoch: null, at: 0, size: 0, missAt: Date.now() }));
+    const walk = createLedgerWalk({
+      index: () => index, sessions: async () => [row(sid)], sessionOf: async (s) => row(s),
+      indexed: () => true, resync: () => {}, pauseMs: () => 0,
+    });
+    await walk.idle();
+    expect(ledgerNamesOf(index, sid)).toEqual(['after-mark.ts']);
+    walk.stop();
   });
 });
 
@@ -226,7 +243,7 @@ describe('the catch-up walk', () => {
     expect(ledgerCursorOf(index, 'walk-unindexed')).toBeNull();
     expect(resynced).toEqual(['walk-old']);
     // No transcript: marked, so the next start's walk does not look for it again for a day.
-    expect(ledgerCursorOf(index, 'walk-gone')?.missAt).toBeGreaterThan(0);
+    expect(ledgerCursorOf(index, 'walk-gone')?.missingAt).toBeGreaterThan(0);
     walk.stop();
   }, 60_000);
 

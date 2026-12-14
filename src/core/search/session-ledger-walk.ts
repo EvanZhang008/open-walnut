@@ -58,7 +58,9 @@ export function createLedgerWalk(opts: {
   const due = (sid: string, forced: boolean): boolean => {
     const cursor = ledgerCursorOf(opts.index(), sid);
     if (!cursor || forced) return true;
-    if (cursor.missAt !== undefined) return Date.now() - cursor.missAt >= MISS_RETRY_MS;
+    if (cursor.missingAt !== undefined) return Date.now() - cursor.missingAt >= MISS_RETRY_MS;
+    // Never read yet (a mark of the first release, which marked a host that did not answer).
+    if (cursor.size === 0 && cursor.epoch === null) return true;
     return cursor.at < cursor.size;
   };
 
