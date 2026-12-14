@@ -14,7 +14,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
 import { reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
 import { addGuidance, guidanceFileOf, readDayEntries, readGuidance, readGuidanceStrict, reflectionDayFileOf } from '../../../src/core/org/reflection/records.js'
-import { DAILY_CALLS_START, localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
+import { DAILY_CALLS_START, JUDGE_TRIES_MAX, localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 
 const NOW = Date.parse('2026-11-19T20:00:00Z')
 const iso = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
@@ -164,13 +164,15 @@ describe('reflection pass', () => {
     expect(calls).toHaveLength(1)
   })
 
-  it('judges a candidate once even when its step fails, and the failure sends nothing', async () => {
+  // A failed call is judged again a few times (2026-12-14 audit: calls a restart cut were never judged), never more.
+  it(`judges a candidate whose call fails at most ${JUDGE_TRIES_MAX} times, and the failure sends nothing`, async () => {
     let n = 0
     const { d, sent } = deps({ callModel: async () => { n++; throw new Error('model down') } })
     const r = await reflectForNode(vp, NAME, ALL, d)
     expect(r.findings[0].verdict.verdict).toBe('unverified')
-    await reflectForNode(vp, NAME, ALL, d)
-    expect(n).toBe(1)
+    // Each pass after the pause a failed call starts (JUDGE_PAUSE_MS).
+    for (let i = 0; i < JUDGE_TRIES_MAX + 2; i++) { await updateReflectionState(vp.id, (st) => { delete st.judgeFailedAt }, NOW); await reflectForNode(vp, NAME, ALL, d) }
+    expect(n).toBe(JUDGE_TRIES_MAX)
     expect(sent).toHaveLength(0)
     expect((await readReflectionState(vp.id, NOW)).seen['msg:w-1:m1']?.verdict).toBe('unverified')
   })

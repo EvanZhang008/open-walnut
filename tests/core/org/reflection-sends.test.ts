@@ -16,7 +16,7 @@ import type { Task } from '../../../src/core/types.js'
 import { confirmSendCheck, reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
 import type { ReflectionThread } from '../../../src/core/org/reflection/candidates.js'
 import { guidanceFileOf, readDayEntries, reflectionDayFileOf } from '../../../src/core/org/reflection/records.js'
-import { DAILY_CALLS_MAX, DAILY_CALLS_EASE_DAYS, DAILY_CALLS_RESERVED, CHAT_SENDS_PER_DAY_MAX, LEFT_WAIT_MAX_MS, localDate, pacedCalls, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
+import { DAILY_CALLS_MAX, DAILY_CALLS_EASE_DAYS, DAILY_CALLS_RESERVED, CHAT_SENDS_PER_DAY_MAX, JUDGE_TRIES_MAX, LEFT_WAIT_MAX_MS, PENDING_STALE_MS, JUDGED, localDate, pacedCalls, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 
 const NOW = Date.parse('2026-11-19T20:00:00Z')
 const iso = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
@@ -213,9 +213,9 @@ describe('the day\'s judge budget', () => {
     expect(s.seen['msg:w-1:long']?.verdict).toBe('bad_decision')
     expect(s.leftAt?.['msg:w-1:long']).toBeUndefined()
     const day = await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')
-    expect(day).toContain(`Judge wait: 1 anger or long talk waited past 8 awake hours for a judge call and was judged for the lesson only, no correction sent`)
+    expect(day).toContain(`Judge wait: 1 anger or long talk waited past 8 awake hours for a judge call, or was about to be dropped, and was judged for the lesson only, no correction sent`)
     expect(day).toContain(`"${worker.title}"`)
-    expect(day).toContain('judged late: it waited past 8 awake hours for a judge call, so only its lesson was kept')
+    expect(day).toContain('judged late: it waited past 8 awake hours for a judge call, or was about to be dropped, so only its lesson was kept')
     expect(r.skipped).toBe(0)
   })
 
@@ -247,6 +247,78 @@ describe('the day\'s judge budget', () => {
     expect(await pass(at(1), 'a1', 'this is stupid')).toBe(0)
     expect(await pass(at(1), 'b1', 'the reply used to show under the card')).toBe(1)
     expect(await pass(at(20), 'a2', 'this is stupid')).toBe(1)
+  })
+
+  // 2026-12-14 audit: the budget left the oldest anger waiting until it was dropped unjudged, its lesson with it.
+  it('judges anger about to be dropped first, for its lesson only, before newer anger', async () => {
+    await updateReflectionState(vp.id, (s) => { s.since = iso(3 * 24 * 60) }, NOW)
+    await setCalls(pacedCalls(DAILY_CALLS_MAX - DAILY_CALLS_RESERVED, NOW) - 1)
+    const lesson = 'Say what a page lost before it ships.'
+    const { d, sent } = deps({ messages: [{ id: 'old', at: iso(60 * 50), text: 'this is stupid' }, { id: 'new', at: iso(10), text: 'this is so dumb' }] })
+    d.callModel = async () => answer({ user_quote: 'this is stupid', guidance: lesson })
+    const r = await reflectForNode(vp, 'Marina VP', [vp, worker], d)
+    expect(r.findings.map((f) => f.candidate.key)).toEqual(['msg:w-1:old'])
+    expect(r.findings[0].entry?.notSent).toBe('late')
+    expect(sent).toHaveLength(0)
+    expect(await fs.readFile(guidanceFileOf(vp.id), 'utf-8')).toContain(lesson)
+    // The newer one waits for a later pass, unseen.
+    expect((await readReflectionState(vp.id, NOW)).seen['msg:w-1:new']).toBeUndefined()
+  })
+
+  // 2026-12-14 audit: three moments whose judge calls a deploy restart cut were never judged again.
+  it('judges again a moment whose judge call failed, at most a few times', async () => {
+    await setCalls(0)
+    let fail = true
+    const { d } = deps({ messages: [{ id: 'm1', at: iso(30), text: 'this is stupid' }] })
+    d.callModel = async () => { if (fail) throw new Error('claude-cli spawn failed: the link dropped'); return answer({ user_quote: 'this is stupid' }) }
+    const first = await reflectForNode(vp, 'Marina VP', [vp, worker], d)
+    expect(first.findings[0].verdict.verdict).toBe('unverified')
+    let s = await readReflectionState(vp.id, NOW)
+    expect(s.seen['msg:w-1:m1']).toBeUndefined()
+    // The call stays spent: one a restart cut may have been billed.
+    expect(s.day.calls).toBe(1)
+    fail = false
+    // Within JUDGE_PAUSE_MS of a failed call nothing is judged: a model that is down costs one call a pause.
+    expect((await reflectForNode(vp, 'Marina VP', [vp, worker], d)).judged).toBe(0)
+    const unpause = () => updateReflectionState(vp.id, (st) => { delete st.judgeFailedAt }, NOW)
+    await unpause()
+    const second = await reflectForNode(vp, 'Marina VP', [vp, worker], d)
+    expect(second.findings[0].verdict.verdict).toBe('bad_decision')
+    // A moment whose calls keep failing is kept as unverified after JUDGE_TRIES_MAX tries.
+    fail = true
+    const again = deps({ messages: [{ id: 'm2', at: iso(20), text: 'this is so dumb' }] })
+    again.d.callModel = d.callModel
+    for (let i = 0; i < JUDGE_TRIES_MAX; i++) { await unpause(); await reflectForNode(vp, 'Marina VP', [vp, worker], again.d) }
+    s = await readReflectionState(vp.id, NOW)
+    expect(s.seen['msg:w-1:m2']?.verdict).toBe('unverified')
+    expect(s.judgeTries?.['msg:w-1:m2']).toBeUndefined()
+  })
+
+  // Review of the 12-14 diff: a restart after the verdict, before the record, gave the moment back and its hold went twice.
+  it('marks a claim judged as soon as its call answers, before anything is sent, held or written', async () => {
+    await setCalls(0)
+    const { d } = deps({ messages: [{ id: 'm1', at: iso(30), text: 'this is stupid' }], answerText: answer({ user_quote: 'this is stupid' }) })
+    let atSend = ''
+    d.send = async () => { atSend = (await readReflectionState(vp.id, NOW)).seen['msg:w-1:m1']?.verdict ?? ''; return true }
+    await reflectForNode(vp, 'Marina VP', [vp, worker], d)
+    expect(atSend).toBe(JUDGED)
+  })
+
+  it('gives back a claim a restart left pending, never one whose judge call had answered', async () => {
+    await setCalls(1)
+    const cut = new Date(NOW - PENDING_STALE_MS - 60_000).toISOString()
+    await updateReflectionState(vp.id, (s) => {
+      s.seen['msg:w-1:m1'] = { at: cut, verdict: 'pending' }
+      s.seen['msg:w-1:m2'] = { at: cut, verdict: JUDGED }
+    }, NOW)
+    const { d, sent } = deps({ messages: [{ id: 'm1', at: iso(30), text: 'this is stupid' }, { id: 'm2', at: iso(25), text: 'this is so dumb' }], answerText: answer({ user_quote: 'this is stupid' }) })
+    const r = await reflectForNode(vp, 'Marina VP', [vp, worker], d)
+    expect(r.findings.map((f) => f.candidate.key)).toEqual(['msg:w-1:m1'])
+    expect(sent).toHaveLength(1)
+    // Cut after its verdict: never judged again, kept as unverified, and the record says a restart cut it.
+    const s = await readReflectionState(vp.id, NOW)
+    expect(s.seen['msg:w-1:m2']?.verdict).toBe('unverified')
+    expect(await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')).toContain('Cut by a restart: 1 moment was judged')
   })
 })
 

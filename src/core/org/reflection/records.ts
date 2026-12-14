@@ -38,7 +38,7 @@ const NOT_SENT_WHY: Record<NonNullable<DayEntry['notSent']>, string> = {
   duty_off: 'the node\'s reflection switch is off', org_off: 'the org is off', gone: 'the task or the node is gone', off: 'cause not recorded',
   card_corrected: 'the same ask or card got a correction a short while ago, and he wrote nothing about it since',
   handled_since: 'what it is about was done or answered since (his words were hours old, or the card he reads now has it)',
-  late: `judged late: it waited past ${LEFT_WAIT_MAX_MS / 3600_000} awake hours for a judge call, so only its lesson was kept`,
+  late: `judged late: it waited past ${LEFT_WAIT_MAX_MS / 3600_000} awake hours for a judge call, or was about to be dropped, so only its lesson was kept`,
 };
 
 export interface GuidanceLine { text: string; from?: string; date?: string }

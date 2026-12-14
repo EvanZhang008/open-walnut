@@ -63,6 +63,15 @@ const FRUSTRATION_RE = new RegExp([
   '\\u8001\\u662f', // lao shi (always)
   '\\u603b\\u662f', // zong shi (always)
   '\\u6211\\u64cd|\\u64cd\\u4f60|\\u64cd[!\\uff01]', // wo cao, cao ni, cao! (never cao zuo, operate)
+  // He was misread or not believed (2026-12-14 audit: "that is not what I mean, can you look", "can it be you did not
+  // look" were never looked at): at most about 27 of his 1,172 thread messages in a week.
+  // Only where it pushes back (review of the 12-14 diff: "I meant to say thanks", "what I mean is deploy tomorrow,
+  // thanks", "ming ming bai bai" and "the design is plainly good" are none).
+  '\\bnot what i meant\\b', '\\bi meant\\b(?!\\s+to\\b)[^.!?]{0,40}\\b(?:not|didn\'t|never)\\b', '\\bno,? i meant\\b',
+  '\\u4e0d\\u662f\\u6211\\u7684\\u610f\\u601d(?!\\u5417)', // bu shi wo de yi si, never ... ma (that is not what I mean; not "isn't that what I meant?")
+  '\\u4e0d\\u662f[^\\u3002]{0,8}\\u6211\\u7684\\u610f\\u601d(?!\\u5417)', // bu shi ... wo de yi si (no, no, what I mean)
+  '\\u96be\\u9053(?:\\u4f60|\\u4e0d)', // nan dao ni, nan dao bu (can it be that you, can it be not)
+  '\\u660e\\u660e(?!\\u767d)(?:\\u5199|\\u8bf4|\\u663e\\u793a|\\u6807)', // ming ming xie, shuo, xian shi, biao (it plainly says, shows)
 ].join('|'), 'im');
 
 /** Something that worked is broken now. */

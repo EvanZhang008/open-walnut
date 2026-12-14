@@ -28,6 +28,7 @@ import fsp from 'node:fs/promises';
 import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote, type CallModel } from './judge.js';
+import { keepsLimit, limitCoresOf } from './guidance-limits.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, ruleLine, type GuidanceLine } from './records.js';
 import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
@@ -64,6 +65,13 @@ export const KEEP_LESSON_MIN = 0.2;
 
 export const MERGES_SPENT = 'today\'s merges are spent';
 export const ROOM_SPENT = 'the guidance fills what the sessions read: a line would fall out of their hint';
+/**
+ * A full hint and a rewrite longer than its line: a try of that lesson, so the backfill goes on to the next one (review
+ * of the 12-14 diff: kept at the head of the queue, one lesson took every merge of the day).
+ */
+export const ROOM_TIGHT = 'the hint is full and the rewrite is longer than the line it replaces';
+/** A full hint and a lesson in another language than every line it could join: that lesson waits, the next one is tried. */
+export const ROOM_OTHER_LANGUAGE = 'the hint is full and the lesson is in another language than the lines it could join';
 export const NO_LINE = 'no line to merge into';
 export const NO_OWN_LINE = 'no line the reflection may rewrite (the user\'s own, lines quoting him, or lines the team wrote or put back lately)';
 /**
@@ -74,6 +82,8 @@ export const NO_OWN_LINE = 'no line the reflection may rewrite (the user\'s own,
  * (guard: tests/core/org/reflection-guidance-merge.test.ts).
  */
 export const GUIDANCE_BLOCKED: ReadonlySet<string> = new Set([MERGES_SPENT, ROOM_SPENT, NO_LINE, NO_OWN_LINE]);
+/** Failures before the model call that are about one lesson: it waits, no try spent, and the backfill goes on to the next. */
+export const LESSON_WAITS: ReadonlySet<string> = new Set([ROOM_OTHER_LANGUAGE]);
 
 export type MergeResult =
   | { kind: 'merged'; line: number; text: string; was: string }
@@ -90,7 +100,8 @@ export const MERGE_SYSTEM = [
 export function mergePrompt(lines: readonly GuidanceLine[], lesson: string, replyLanguage: string | null, ownLines: ReadonlySet<number> = new Set(), roomLeft?: number): string {
   return [
     `REPLY LANGUAGE: ${replyLanguage ?? 'the language the lines are written in'}`,
-    ...(roomLeft !== undefined ? [`ROOM: the rewritten line may be at most ${roomLeft} characters longer than the line it replaces; when the lesson needs more, state the rule more generally.`] : []),
+    ...(roomLeft === 0 ? ['ROOM: the sessions read these lines in a hint that is full: the rewritten line may be no longer than the line it replaces; say the line and the lesson together more generally and more tightly.']
+      : roomLeft !== undefined ? [`ROOM: the rewritten line may be at most ${roomLeft} characters longer than the line it replaces; when the lesson needs more, state the rule more generally.`] : []),
     '', 'THE LINES:', ...lines.map((l, i) => `${i + 1}. ${l.text}${ownLines.has(i + 1) ? ' (kept as it is)' : ''}`),
     '', 'THE NEW LESSON:', lesson,
   ].join('\n');
@@ -198,8 +209,12 @@ export async function mergeGuidance(
   if (!targets.size) return { kind: 'failed', why: NO_OWN_LINE };
   const own = new Set(lines.map((_, i) => i + 1).filter((i) => !targets.has(i)));
   // The sessions read the lines in a hint of fixed size: a merge never pushes a line out of it (team-guidance-hint.ts).
-  const roomLeft = guidanceRoomLeft(nodeName, lines.map((l) => l.text));
-  if (roomLeft <= 0) return { kind: 'failed', why: ROOM_SPENT };
+  // A full hint still takes a lesson said in no more characters than the line it joins (2026-12-14 audit: a node's
+  // hint stayed full for days and 36 lessons waited, none merged, as a full hint refused every merge before its call).
+  const roomLeft = Math.max(0, guidanceRoomLeft(nodeName, lines.map((l) => l.text)));
+  // A lesson in another language than every line it could join must grow the line it is translated into (readMerge),
+  // which a full hint never lets it: it waits, no call spent (review of the 12-14 diff).
+  if (!roomLeft && ![...targets].some((n) => mostlyCjk(lines[n - 1]!.text) === mostlyCjk(lesson.text))) return { kind: 'failed', why: ROOM_OTHER_LANGUAGE };
   const date = localDate(nowMs);
   // Both calls are taken at once (the rewrite and its check), so a rewrite never waits for a check the day has no call for.
   const took = await updateReflectionState(node.id, (s) => {
@@ -219,7 +234,15 @@ export async function mergeGuidance(
   const into = normalizeForQuote(r.text);
   if (r.kind === 'merged') {
     const old = lines[r.line - 1];
-    if (r.text.length - old.text.length > roomLeft) return { kind: 'failed', why: 'the rewrite would push a line out of the sessions\' hint' };
+    if (r.text.length - old.text.length > roomLeft) {
+      // No check call was made: it goes back to the day.
+      await updateReflectionState(node.id, (s) => { if (s.merges?.date === date && s.merges.count > 0) s.merges = { date, count: s.merges.count - 1 }; }, nowMs);
+      return { kind: 'failed', why: roomLeft ? 'the rewrite would push a line out of the sessions\' hint' : ROOM_TIGHT };
+    }
+    // The rule the compaction keeps holds for a merge too: a limit of the line is never said away (review of the 12-14
+    // diff: a merge at no room is where a line is most often squeezed).
+    const lost = limitCoresOf(old.text).find((c) => !keepsLimit(c, r.text));
+    if (lost) return { kind: 'failed', why: `the rewrite drops a limit of the line: "${lost}"` };
     const checked = readEditCheck(await deps.callModel(EDIT_CHECK_SYSTEM, editCheckPrompt([{ old: [old.text], text: r.text }]), node.id).catch(() => ''), 1);
     if (!checked) return { kind: 'failed', why: 'the rewrite could not be checked' };
     if (checked.has(1)) return { kind: 'failed', why: `the rewrite acts against the line: ${checked.get(1)}` };
@@ -443,6 +466,7 @@ export async function backfillDropped(node: Task, nodeName: string, deps: MergeD
     // Blocked by the guidance or the day, not by this lesson: it waits for a later pass (a new day, room freed,
     // a line the reflection may rewrite), no try spent. The node hears of it from the tidy (guidance-tidy.ts).
     if (merged?.kind === 'failed' && GUIDANCE_BLOCKED.has(merged.why)) break;
+    if (merged?.kind === 'failed' && LESSON_WAITS.has(merged.why)) continue;
     // A line rewritten by a backfill has no day entry of its own: the day's record says it, with the old text (the undo), as keepRule's entry does.
     if (merged?.kind === 'merged') await appendDayNote(node.id, nodeName, date, `A dropped lesson was taken up: ${ruleLine({ kind: 'guidance', text: merged.text, line: merged.line, was: merged.was })}. The lesson: "${l.text.slice(0, 300)}".`, nowMs).catch(() => {});
     const tries = merged?.kind === 'failed' ? (state.backfillTries?.[key] ?? 0) + 1 : 0;

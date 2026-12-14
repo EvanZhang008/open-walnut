@@ -18,7 +18,7 @@ import { readTranscriptDefault, renderTurns, splitCardAnswers, turnsAround, turn
 import { parseCardAnswer, type ReflectionSignal, type SpokenMessage } from './signals.js';
 import { addGuidance, appendDayEntry, appendDayNote, dayNoteSaid, deletedSince, nearlySame, recordDayPass, readGuidance, readGuidanceStrict, writeFindingSkill, type DayEntry, type DayRule } from './records.js';
 import { awakeBetween } from '../../../lib/sleep-ledger.js';
-import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, dailyCallsMax, DAILY_CALLS_RESERVED, LEFT_WAIT_MAX_MS, localDate, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
+import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, cutClaims, dailyCallsMax, JUDGE_PAUSE_MS, DAILY_CALLS_RESERVED, LEFT_WAIT_MAX_MS, localDate, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, releaseClaim, JUDGED, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { managedTasks } from './team.js';
 import { collectCandidates, sessionNowOf, type Candidate, type CandidateDeps } from './candidates.js';
@@ -225,6 +225,11 @@ export async function reflectOnCandidate(
   const before = await newestTurn();
   let sources: JudgeInput['saidSources'] = [];
   const verdict = await verdictOf(node, c, deps, guidance, (input) => { sources = input.saidSources ?? []; });
+  // Judged: from here on a restart never gives the moment back, so its correction, hold, lesson, pain and record are
+  // never made twice (review of the 12-14 diff). Only a call that never answered is judged again (releaseClaim).
+  if (!(verdict.verdict === 'unverified' && verdict.callFailed)) {
+    await updateReflectionState(node.id, (s) => { const v = s.seen[c.key]; if (v?.verdict === 'pending') v.verdict = JUDGED; }, deps.nowMs());
+  }
   if (verdict.verdict !== 'bad_decision') return { verdict };
   // It had not answered his message when the judge read, and has now: judged again on the next pass, with
   // that answer (nothing sent or written now; the second judgment sees the answer, so it never loops).
@@ -400,6 +405,19 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   await rememberDeletedGuidance(node.id, now);
   // The step check's rules changed: what it held is judged again by the new ones.
   await resetForGateVersion(node.id, now);
+  // A judge call a restart cut off left its claim pending: given back, so the moment is judged (2026-12-14 audit).
+  const cut = await cutClaims(node.id, now);
+  for (const key of cut.pending) {
+    const back = await releaseClaim(node.id, key, now);
+    if (!back) await updateReflectionState(node.id, (s) => { if (s.seen[key]?.verdict === 'pending') s.seen[key] = { at: s.seen[key].at, verdict: 'unverified' }; }, now);
+    log.task.info('reflection: a judge call a restart cut off', { nodeId: node.id, key, judgedAgain: back });
+  }
+  // Cut after its verdict: whatever it had done stays, nothing is done twice; the record says so (review of the 12-14 diff).
+  if (cut.judged.length) {
+    await updateReflectionState(node.id, (s) => { for (const key of cut.judged) if (s.seen[key]?.verdict === JUDGED) s.seen[key] = { at: s.seen[key].at, verdict: 'unverified' }; }, now);
+    await appendDayNote(node.id, nodeName, localDate(now), `Cut by a restart: ${cut.judged.length} moment${cut.judged.length === 1 ? ' was' : 's were'} judged but a restart cut ${cut.judged.length === 1 ? 'its' : 'their'} pass before the record: its correction or lesson may be missing, and it is not judged again.`, now).catch(() => {});
+    log.task.warn('reflection: judged moments a restart cut before their record', { nodeId: node.id, keys: cut.judged });
+  }
   // Read and kept in one write: a node seen for the first time keeps the `since` of this pass, never
   // a new "now" at every pass (2026-11-19 on production: a node with no guidance file saved nothing).
   const state = await updateReflectionState(node.id, (s) => { s.callsFrom ??= new Date(now).toISOString(); return structuredClone(s); }, now);
@@ -421,8 +439,17 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   const general = (signal: string) => signal === 'frustration' || signal === 'many_rounds';
   const today = localDate(now);
   const thisPass = new Set<string>();
-  // Newest first: when the budget runs out, what is left is the oldest, the least worth correcting.
-  for (const c of candidates.sort((a, b) => b.to.localeCompare(a.to))) {
+  // Too old to wait for tomorrow's budget: dropped unjudged if the budget leaves it now.
+  const expiring = (c: Candidate) => Date.parse(c.to) < now - (MOMENT_MAX_AGE_MS - 24 * 3600_000);
+  // Newest first: when the budget runs out, what is left is the oldest, the least worth correcting. Anger or a long
+  // talk about to be dropped takes every other call, the oldest first, judged for its lesson only (2026-12-14 audit:
+  // the budget left the oldest of them waiting until they were dropped unjudged, the lesson with them).
+  // Every other call, so newer anger still gets its corrections in a backlog (review of the 12-14 diff).
+  const newest = [...candidates].sort((a, b) => b.to.localeCompare(a.to));
+  const soon = newest.filter((c) => general(c.signal) && expiring(c)).reverse();
+  const rest = newest.filter((c) => !soon.includes(c));
+  const ordered = Array.from({ length: Math.max(soon.length, rest.length) }, (_, i) => [soon[i], rest[i]]).flat().filter((c): c is Candidate => !!c);
+  for (const c of ordered) {
     // The language check calls no model: it spends nothing of the day's budget. Anger and long
     // talks alone never take the day's last calls: those stay for the asks, defects and words that
     // say a question was not his (11-20: 120 angry messages would have spent the day by noon).
@@ -432,33 +459,42 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
     // correction goes, but what his words teach is still kept (the Reflection VP, 12-13: the audit asks every day
     // whether his angry words were learned). The reserved signals (asks, defects) are judged and sent as usual.
     // Awake time only: a night the machine slept fixes nothing.
+    // A judge call failed a short while ago: nothing is judged until the pause is over; every moment waits, unseen.
+    const failedAt = (await readReflectionState(node.id, now)).judgeFailedAt;
+    if (failedAt && now - Date.parse(failedAt) < JUDGE_PAUSE_MS && c.signal !== 'wrong_language') continue;
     const waited = state.leftAt?.[c.key];
-    const lessonOnly = !!waited && general(c.signal) && awakeBetween(Date.parse(waited), now) > LEFT_WAIT_MAX_MS;
+    const lessonOnly = general(c.signal) && (expiring(c) || (!!waited && awakeBetween(Date.parse(waited), now) > LEFT_WAIT_MAX_MS));
     const claim = await claimCandidate(node.id, c.key, now, max, { free: c.signal === 'wrong_language' });
     // Left for a later pass (today or the next days) while it can still be judged then; only a moment
     // that will be past MOMENT_MAX_AGE_MS by tomorrow's budget is dropped.
-    if (claim === 'budget') { (Date.parse(c.to) < now - (MOMENT_MAX_AGE_MS - 24 * 3600_000) ? dropped : left).push(c.key); continue; }
+    if (claim === 'budget') { (expiring(c) ? dropped : left).push(c.key); continue; }
     if (claim === 'seen') continue;
     result.judged++;
     let out: { verdict: Verdict; entry?: DayEntry; again?: boolean };
     try {
       out = await reflectOnCandidate(node, nodeName, c, deps, lines.map((l) => l.text), thisPass, lessonOnly);
-      if (lessonOnly) late.push(c.task.title);
     } catch (err) {
       // Claimed already: a failure is never judged (or sent) again.
       out = { verdict: { verdict: 'unverified', why: `the step failed: ${err instanceof Error ? err.message : String(err)}` } };
     }
-    await updateReflectionState(node.id, (s) => {
+    // A call that got no verdict (failed, a restart cut it) is judged again on a later pass, a few times at most; the
+    // pass stops there, so a model that is down costs one try a pass, never one for every moment (review of the 12-14 diff).
+    const failed = out.verdict.verdict === 'unverified' && !!out.verdict.callFailed;
+    const back = failed ? await releaseClaim(node.id, c.key, now, true) : false;
+    if (!back) await updateReflectionState(node.id, (s) => {
       if (out.again) delete s.seen[c.key];
       else s.seen[c.key] = { at: new Date(now).toISOString(), verdict: out.verdict.verdict };
+      if (s.judgeTries?.[c.key] !== undefined) delete s.judgeTries[c.key];
     }, now);
+    if (lessonOnly && !back) late.push(c.task.title);
     log.task.info('reflection: judged', { nodeId: node.id, taskId: c.task.id, signal: c.signal, verdict: out.verdict.verdict, ...(out.verdict.verdict !== 'bad_decision' ? { why: out.verdict.why.slice(0, 200) } : {}) });
     result.findings.push({ candidate: c, verdict: out.verdict, ...(out.entry ? { entry: out.entry } : {}) });
+    if (failed) break;
   }
   // Said in the day's record, each pass that judged one: which ones, so the audit finds their lessons.
   if (late.length) {
     const names = [...new Set(late)].map((t) => `"${t.slice(0, 80)}"`).join(', ');
-    await appendDayNote(node.id, nodeName, today, `Judge wait: ${late.length} anger or long talk${late.length === 1 ? '' : 's'} waited past ${LEFT_WAIT_MAX_MS / 3600_000} awake hours for a judge call and ${late.length === 1 ? 'was' : 'were'} judged for the lesson only, no correction sent (${new Date(now).toISOString().slice(11, 16)} UTC): ${names}. Their entries say "judged late".`, now).catch(() => {});
+    await appendDayNote(node.id, nodeName, today, `Judge wait: ${late.length} anger or long talk${late.length === 1 ? '' : 's'} waited past ${LEFT_WAIT_MAX_MS / 3600_000} awake hours for a judge call, or was about to be dropped, and ${late.length === 1 ? 'was' : 'were'} judged for the lesson only, no correction sent (${new Date(now).toISOString().slice(11, 16)} UTC): ${names}. Their entries say "judged late".`, now).catch(() => {});
   }
   if (left.length || dropped.length) {
     // Never dropped unsaid: the ones that can wait stay unseen for a later pass; the rest are marked

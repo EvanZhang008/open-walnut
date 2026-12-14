@@ -19,7 +19,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
 import { addGuidance, appendDayEntry, guidanceFileOf, readDayEntries, readGuidance, reflectionDayFileOf, renderGuidance, GUIDANCE_NEW_PER_DAY_MAX, type DayEntry } from '../../../src/core/org/reflection/records.js'
 import { GUIDANCE_LINES_MAX } from '../../../src/core/org/reflection/guidance-budget.js'
-import { backfillDropped, mergeGuidance, readMerge, shared, BACKFILL_CALLS_PER_DAY_MAX, KEEP_OLD_MIN, MERGE_CALLS_PER_DAY_MAX, MERGE_SYSTEM, MERGES_SPENT, ROOM_SPENT, NO_OWN_LINE, GUIDANCE_BLOCKED, type MergeDeps } from '../../../src/core/org/reflection/guidance-merge.js'
+import { backfillDropped, mergeGuidance, readMerge, shared, BACKFILL_CALLS_PER_DAY_MAX, KEEP_OLD_MIN, MERGE_CALLS_PER_DAY_MAX, MERGE_SYSTEM, MERGES_SPENT, ROOM_SPENT, ROOM_TIGHT, NO_OWN_LINE, GUIDANCE_BLOCKED, LESSON_WAITS, type MergeDeps } from '../../../src/core/org/reflection/guidance-merge.js'
 import * as mergeModule from '../../../src/core/org/reflection/guidance-merge.js'
 import { askTidy, SOURCE_NOTE_RULE } from '../../../src/core/org/reflection/guidance-tidy.js'
 import { reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
@@ -368,16 +368,18 @@ describe('the backfill never stalls on one lesson', () => {
   })
 
   // Guard for the class: a failure mergeGuidance returns before its model call is about the guidance or the day,
-  // never about the lesson, so it must be one the backfill stops on (GUIDANCE_BLOCKED) instead of a lesson's try.
+  // never about the lesson, so it must be one the backfill stops on (GUIDANCE_BLOCKED) instead of a lesson's try, or one
+  // that is about the lesson but spends no try (LESSON_WAITS).
   it('every failure mergeGuidance returns before its model call is one the backfill stops on', async () => {
     const src = await fs.readFile(path.join(process.cwd(), 'src/core/org/reflection/guidance-merge.ts'), 'utf-8')
     const body = src.slice(src.indexOf('export async function mergeGuidance'))
     const before = body.slice(0, body.indexOf('deps.callModel('))
     const whys = [...before.matchAll(/kind: 'failed', why: ([^}]+?) \}/g)].map((x) => x[1].trim())
-    expect(whys.length).toBeGreaterThanOrEqual(4)
+    expect(whys.length).toBeGreaterThanOrEqual(3)
     for (const w of whys) {
       expect(w, `a failure before the model call must name an exported constant: ${w}`).toMatch(/^[A-Z_]+$/)
-      expect(GUIDANCE_BLOCKED.has((mergeModule as Record<string, unknown>)[w] as string), `${w} is not in GUIDANCE_BLOCKED`).toBe(true)
+      const why = (mergeModule as Record<string, unknown>)[w] as string
+      expect(GUIDANCE_BLOCKED.has(why) || LESSON_WAITS.has(why), `${w} is in neither GUIDANCE_BLOCKED nor LESSON_WAITS`).toBe(true)
     }
     expect(GUIDANCE_BLOCKED.has(NO_OWN_LINE)).toBe(true)
   })
@@ -477,19 +479,38 @@ describe('what the sessions read', () => {
     expect(text).not.toContain('more in /g.md')
   })
 
-  it('when the lines fill the hint, no call is made and the record says so; a rewrite that would overflow is refused', async () => {
+  // 2026-12-14 audit: a node's hint stayed full for days and 36 lessons waited, as a full hint refused every merge.
+  it('when the lines fill the hint, a lesson still merges said in no more characters than its line; a longer rewrite is refused', async () => {
     const long = Array.from({ length: 26 }, (_, i) => ({ text: `Rule ${i}: ${'keep the words of this rule short and clear. '.repeat(3)}`.trim(), from: 'x', date: DAY }))
     await write([{ text: ASK, from: 'x', date: DAY }, ...long])
     expect(guidanceRoomLeft('Marina VP', (await readGuidance(vp.id)).map((l) => l.text))).toBeLessThanOrEqual(0)
     const m = md(JSON.stringify({ line: 1, text: MERGED }))
-    expect(await mergeGuidance(vp, 'Marina VP', lesson, m.deps, NOW)).toEqual({ kind: 'failed', why: ROOM_SPENT })
-    expect(m.calls).toHaveLength(0)
+    expect(MERGED.length).toBeGreaterThan(ASK.length)
+    expect(await mergeGuidance(vp, 'Marina VP', lesson, m.deps, NOW)).toEqual({ kind: 'failed', why: ROOM_TIGHT })
+    expect(m.calls[0]).toContain('may be no longer than the line it replaces')
+    expect((await readGuidance(vp.id))[0].text).toBe(ASK)
+    // Said as tightly as the line it joins: merged, and the hint grows by nothing.
+    const wordy = 'Before asking the user anything at all, first check very carefully whether it really is his own to decide.'
+    await write([{ text: wordy, from: 'x', date: DAY }, ...long])
+    const tight = 'Before asking the user, check it is his to decide; a step he agreed to is yours.'
+    expect(tight.length).toBeLessThanOrEqual(wordy.length)
+    expect(await mergeGuidance(vp, 'Marina VP', lesson, md(JSON.stringify({ line: 1, text: tight })).deps, NOW)).toMatchObject({ kind: 'merged' })
+    expect((await readGuidance(vp.id))[0].text).toBe(tight)
     // Just under full: the rewrite's growth is more than is left.
     const fit = Array.from({ length: 8 }, (_, i) => ({ text: `Rule ${i}: ${'keep the words of this rule short and clear. '.repeat(3)}`.trim(), from: 'x', date: DAY }))
     const pad = guidanceRoomLeft('Marina VP', [ASK, ...fit.map((l) => l.text)]) - 20
     await write([{ text: ASK, from: 'x', date: DAY }, ...fit, { text: 'p'.repeat(pad - 3), from: 'x', date: DAY }])
     expect((await mergeGuidance(vp, 'Marina VP', lesson, md(JSON.stringify({ line: 1, text: MERGED })).deps, NOW)).kind).toBe('failed')
     expect((await readGuidance(vp.id))[0].text).toBe(ASK)
+  })
+
+  // Review of the 12-14 diff: a merge squeezing a line said a limit of it away, and only the model's check stood in the way.
+  it('a merge that drops a limit of its line is refused by rule, whatever the check says', async () => {
+    const limit = 'Never post in his name; ask him first and wait for his yes before anything goes out.'
+    await write([{ text: limit, from: 'x', date: DAY }])
+    const dropped = 'Ask him first before anything goes out; a step that follows from what he already agreed to is yours.'
+    expect(await mergeGuidance(vp, 'Marina VP', lesson, md(JSON.stringify({ line: 1, text: dropped })).deps, NOW)).toEqual({ kind: 'failed', why: 'the rewrite drops a limit of the line: "not post name"' })
+    expect((await readGuidance(vp.id))[0].text).toBe(limit)
   })
 
   it('guidance of only the user\'s own lines spends no call', async () => {

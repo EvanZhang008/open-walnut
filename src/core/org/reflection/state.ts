@@ -77,6 +77,10 @@ export interface ReflectionState {
   leftAt?: Record<string, string>;
   /** Held lessons said in the day's record, by lesson and reason (hashed): each said once, a new gate version too. */
   heldNoted?: string[];
+  /** Judge calls that got no verdict (failed, or cut by a restart), by key: judged again until JUDGE_TRIES_MAX. */
+  judgeTries?: Record<string, number>;
+  /** When a judge call last failed: the node judges nothing for JUDGE_PAUSE_MS after it. */
+  judgeFailedAt?: string;
   /** The guidance as the reflection last saw it, its own writes applied (guidance-lost.ts): what else leaves it is named to the node. */
   guidanceSeen?: { at: string; lines: string[] };
   /** Sentences the node was told its guidance lost (guidance-lost.ts), each named once more a day later if still gone (`again`). */
@@ -174,6 +178,47 @@ export const BUDGET_LEFT_KEPT = 200;
  * while newer moments waited behind them).
  */
 export const LEFT_WAIT_MAX_MS = 8 * 3600_000;
+/**
+ * A moment whose judge call got no verdict is judged again, at most this many times in all (2026-12-14 audit: three
+ * moments whose calls a restart cut were never judged, one of them his anger, so neither corrected nor learned from).
+ */
+export const JUDGE_TRIES_MAX = 5;
+/**
+ * After a judge call failed, the node judges nothing this long: a model that is down costs a try and a call each
+ * JUDGE_PAUSE_MS, never one a pass (review of the 12-14 diff: two hours down spent a day's calls and five moments).
+ */
+export const JUDGE_PAUSE_MS = 30 * 60_000;
+/** A claim still pending this long was cut off (a restart): no pass takes this long. */
+export const PENDING_STALE_MS = 15 * 60_000;
+/** The verdict a claim reads once its judge call answered: never released, so a restart never acts on it twice. */
+export const JUDGED = 'judged';
+
+/**
+ * Give a moment whose judge call got no verdict back to later passes, or, past JUDGE_TRIES_MAX,
+ * keep it judged as unverified. Answers whether it goes back.
+ */
+export async function releaseClaim(nodeId: string, key: string, nowMs = Date.now(), failed = false): Promise<boolean> {
+  return updateReflectionState(nodeId, (s) => {
+    // A call that failed pauses the node's judging (JUDGE_PAUSE_MS); a claim a restart cut does not.
+    if (failed) s.judgeFailedAt = new Date(nowMs).toISOString();
+    const tries = (s.judgeTries?.[key] ?? 0) + 1;
+    if (tries >= JUDGE_TRIES_MAX) { if (s.judgeTries) delete s.judgeTries[key]; return false; }
+    (s.judgeTries ??= {})[key] = tries;
+    // The call stays spent: a call a restart cut may have been billed (review of the 12-14 diff).
+    delete s.seen[key];
+    return true;
+  }, nowMs);
+}
+
+/**
+ * Claims a restart cut off past PENDING_STALE_MS: `pending` ones (their call never answered) for the pass to release
+ * (releaseClaim), `judged` ones (cut after their verdict, before their record) to be said and kept as unverified.
+ */
+export async function cutClaims(nodeId: string, nowMs = Date.now()): Promise<{ pending: string[]; judged: string[] }> {
+  const s = await readReflectionState(nodeId, nowMs);
+  const stale = (verdict: string) => Object.entries(s.seen).filter(([, v]) => v.verdict === verdict && nowMs - Date.parse(v.at) > PENDING_STALE_MS).map(([k]) => k);
+  return { pending: stale('pending'), judged: stale(JUDGED) };
+}
 
 export const stateFileOf = (nodeId: string): string => {
   if (!TASK_ID_RE.test(nodeId)) throw new Error(`Invalid node id: ${nodeId}`);
@@ -225,6 +270,9 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(Array.isArray(r.linesHeldTold) ? { linesHeldTold: r.linesHeldTold.filter((s): s is string => typeof s === 'string').slice(-500) } : {}),
     ...(r.leftAt && typeof r.leftAt === 'object' ? { leftAt: Object.fromEntries(Object.entries(r.leftAt as Record<string, unknown>)
       .filter((e): e is [string, string] => typeof e[1] === 'string' && nowMs - Date.parse(e[1]) < 2 * 24 * 3600_000).slice(-BUDGET_LEFT_KEPT)) } : {}),
+    ...(r.judgeTries && typeof r.judgeTries === 'object' ? { judgeTries: Object.fromEntries(Object.entries(r.judgeTries as Record<string, unknown>)
+      .filter((e): e is [string, number] => Number.isInteger(e[1])).slice(-BUDGET_LEFT_KEPT)) } : {}),
+    ...(typeof r.judgeFailedAt === 'string' ? { judgeFailedAt: r.judgeFailedAt } : {}),
     ...(Array.isArray(r.heldNoted) ? { heldNoted: r.heldNoted.filter((s): s is string => typeof s === 'string').slice(-1000) } : {}),
     ...(Array.isArray(r.covered) ? { covered: r.covered.filter((s): s is string => typeof s === 'string').slice(-1000) } : {}),
     ...(typeof r.coveredChecked === 'string' ? { coveredChecked: r.coveredChecked } : {}),

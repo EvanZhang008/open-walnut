@@ -44,7 +44,8 @@ export interface Finding {
 export type Verdict =
   | { verdict: 'bad_decision'; finding: Finding }
   | { verdict: 'no_issue'; why: string }
-  | { verdict: 'unverified'; why: string };
+  /** callFailed: no verdict, the call itself failed (a restart cut it): judged again on a later pass (pipeline.ts). */
+  | { verdict: 'unverified'; why: string; callFailed?: true };
 
 export interface JudgeInput {
   signal: ReflectionSignal;
@@ -267,7 +268,7 @@ export async function judge(input: JudgeInput, callModel: CallModel, nodeId?: st
     try {
       raw = await callModel(JUDGE_SYSTEM, judgePrompt(input), nodeId);
     } catch (err) {
-      return { verdict: 'unverified', why: `the judge call failed: ${err instanceof Error ? err.message : String(err)}` };
+      return { verdict: 'unverified', why: `the judge call failed: ${err instanceof Error ? err.message : String(err)}`, callFailed: true };
     }
     if (raw.includes('{') || attempt >= 1) return verifyFinding(raw, input);
   }

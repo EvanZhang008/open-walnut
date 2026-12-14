@@ -183,8 +183,9 @@ const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_accoun
  * kind (kindOf, 2026-12-11 audit). 13: his rule freeing the dev account settles a text naming dev as the place ("run
  * it in dev"), with no cloud named (cloudInScope, 2026-12-12 audit). 14: a rule about the node's own project settles a
  * text to its sessions that does not name it, and "his CR queue" is no work of his own (2026-12-12 audit, #8 and G5).
+ * 15: a run in the dev account "against" a commit or a version names no other place (RUN_TARGET, 2026-12-14 audit).
  */
-export const GATE_VERSION = 14;
+export const GATE_VERSION = 15;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
@@ -587,20 +588,31 @@ const OF_NAME_RE = /\bof\s+[A-Z][a-z]+\b/;
  * "into" or "onto" something. NO_SUBJECT_PLACE_RE reads the rest by its shape, as no list of places is whole.
  * English and Chinese (store, account, region, cluster, environment, tenant, key, credential, password).
  */
-const PLACE_WORD_RE = /\b(?:accounts?|databases?|dbs?|regions?|clusters?|orgs?|organi[sz]ations?|tenants?|env(?:ironment)?s?|namespaces?|subscriptions?)\b|\b[a-z]{2}-[a-z]+-\d\b|\b(?:rotat\w*|keys?|credentials?|secrets?|passwords?|tokens?)\b|\u5bc6\u94a5|\u51ed[\u8bc1\u636e]|\u5bc6\u7801|\b(?:against|into|onto)\s+\S|\u5e93|\u8d26[\u53f7\u6237]|\u533a\u57df|\u96c6\u7fa4|\u73af\u5883|\u79df\u6237/i;
+/**
+ * What a run goes against that is no place: a commit, a version, a build or the code ("rerun against 37d67bc", Chinese
+ * "against the final version"). 2026-12-14 audit: "rerun against 37d67bc in the dev account", in Chinese, was held for
+ * naming another place. A hash has a letter in it (an account number never does) and no dash after it (an id); a version
+ * has at most three parts and a suffix (an address four); the target, with a run's verb and its usual words after it
+ * ("rerun the original scenarios", "to confirm it"), ends its clause, so "the head node", "v1.2.3 of the orders
+ * service", "37d67bc and the northwind nodes" or "the latest version, run the Tokyo nodes" are places still (review of
+ * the 12-14 diff). English and Chinese (commit, version, latest, final, last, previous version, change, fix, code;
+ * rerun, run, check, test, compare, once, the original scenarios).
+ */
+const RUN_TARGET = String.raw`(?:(?:(?:(?:commit|revision|version|build|release|\u63d0\u4ea4|\u7248\u672c)\s*)?(?:(?=[0-9]*[a-f])[0-9a-f]{7,40}(?![\w-])|v?\d+(?:\.\d+){1,2}(?:-(?:rc|beta|alpha|pre)\.?\d*)?(?![\w-]|\.\d))|(?:(?:the|this|that|its|his|a)\s+)?(?:(?:final|latest|new|current|last|old|previous)\s+)?(?:commit|revision|version|build|head|diff|change|fix|code|release)s?\b|(?:(?:\u6700\u7ec8|\u6700\u65b0|\u6700\u540e|\u4e0a\u4e00|\u65b0|\u65e7)\u7684?)?(?:\u7248\u672c|\u7248|\u63d0\u4ea4|\u6539\u52a8|\u4fee\u590d|\u4ee3\u7801)|\u6700\u65b0|\u6700\u7ec8|\u6700\u540e))(?=\s*(?:(?:\u91cd\u8dd1|\u91cd\u65b0\u8dd1|\u518d\u8dd1|\u8dd1|\u9a8c\u8bc1|\u6d4b\u8bd5|\u6d4b|\u6267\u884c|\u68c0\u67e5|\u5bf9\u6bd4|\u6bd4\u8f83|\u590d\u73b0|\u56de\u5f52)(?:\u4e00\u6b21|\u4e00\u904d|\u4e00\u4e0b)?(?:\u539f\u6765\u7684|\u4e4b\u524d\u7684|\u5168\u90e8\u7684?|\u6240\u6709\u7684?)?(?:\u573a\u666f|\u7528\u4f8b|\u6d4b\u8bd5|\u9a8c\u8bc1|\u68c0\u67e5|\u7ed3\u679c)?(?:\u9a8c\u8bc1|\u6d4b\u8bd5|\u68c0\u67e5)?|(?:\s+to\s+(?:confirm|check|verify|compare|see|test)(?:\s+(?:it|that|this|the fix|the result))?))?\s*(?:$|[.,;:!?)\u3002\uff0c\uff1b\uff1a\uff01\uff1f]))`;
+const PLACE_WORD_RE = new RegExp(String.raw`\b(?:accounts?|databases?|dbs?|regions?|clusters?|orgs?|organi[sz]ations?|tenants?|env(?:ironment)?s?|namespaces?|subscriptions?)\b|\b[a-z]{2}-[a-z]+-\d\b|\b(?:rotat\w*|keys?|credentials?|secrets?|passwords?|tokens?)\b|\u5bc6\u94a5|\u51ed[\u8bc1\u636e]|\u5bc6\u7801|\b(?:against\s+(?!${RUN_TARGET})|into\s+|onto\s+)\S|\u5e93|\u8d26[\u53f7\u6237]|\u533a\u57df|\u96c6\u7fa4|\u73af\u5883|\u79df\u6237`, 'i');
 /** A dev or sandbox account or stage named as the place. English and Chinese (dev account, dev environment, dev cluster, in dev; development account or environment, sandbox account or environment). */
 const FREE_ACCOUNT_RE = /\b(?:dev|sandbox)\s+(?:aws\s+|cloud\s+)?(?:accounts?|stage|env(?:ironment)?|clusters?)\b|\b(?:in|on)\s+(?:the\s+)?(?:dev|sandbox)\b(?!\s*-)(?!\s*(?:branch|mode|server|build|tools?|dependenc)|\s*(?:\u5206\u652f|\u6a21\u5f0f|\u670d\u52a1\u5668))(?:\s+(?:aws\s+|cloud\s+)?(?:accounts?|stage|env(?:ironment)?|clusters?)\b)?|\b(?:dev|sandbox)\s*(?:\u8d26[\u53f7\u6237]|\u73af\u5883|\u96c6\u7fa4)|\u5728\s*(?:dev|sandbox)\b(?!\s*(?:branch|mode|server|build|tools?|dependenc)|\s*(?:\u5206\u652f|\u6a21\u5f0f|\u670d\u52a1\u5668))(?:\s*(?:\u8d26[\u53f7\u6237]|\u73af\u5883|\u96c6\u7fa4))?|\u5f00\u53d1(?:\u8d26[\u53f7\u6237]|\u73af\u5883)|\u6c99\u76d2(?:\u8d26[\u53f7\u6237]|\u73af\u5883)/i;
 /** The dev place with the preposition before it ("to the dev account", "into the dev cluster"). */
 const DEV_PLACE_CUT_RE = new RegExp(String.raw`(?:\b(?:in|on|to|into|onto|at|for)\s+(?:the\s+|its\s+|a\s+)?)?(?:${FREE_ACCOUNT_RE.source})`, 'gi');
 /** With the subject named: a store the write runs against, beside the dev place. English and Chinese (store). */
-const SUBJECT_OTHER_STORE_RE = /\bagainst\s+\S|\b(?:databases?|dbs?)\b|\u5e93/i;
+const SUBJECT_OTHER_STORE_RE = new RegExp(String.raw`\bagainst\s+(?!${RUN_TARGET})\S|\b(?:databases?|dbs?)\b|\u5e93`, 'i');
 /**
  * Without the subject: any place named beside dev, by its shape. A word after a preposition, a possessive, or
  * Chinese "at", "to" or "on" left; only Walnut's own places pass (its source, the thread, the card, the chat, the
  * reply, the note: the 12-12 audit's correction said "explain it in the thread"), and Chinese words holding those
  * characters (now, exists, object, compare, read to, get to). English and Chinese.
  */
-const NO_SUBJECT_PLACE_RE = /\b(?:in|on|to|into|onto|against|at|for)\s+(?!(?:its|the|your|his|this)\s+(?:source|result|thread|card|chat|reply|note|task)s?\b|back\b)\S|'s\b|(?<![\u6b63\u73b0\u5b58\u5b9e\u6240])\u5728(?!\s*(?:\u6e90\u5934|\u7ebf\u7a0b|\u5361|\u5bf9\u8bdd|\u804a\u5929|\u56de\u590d|\u7b14\u8bb0|\u8fd9\u91cc))|(?<![\u6838\u9762\u76f8\u53cd\u7edd\u9488])\u5bf9(?![\u8c61\u6bd4\u5e94\u8bdd\u9f50\u7167\u4e8e])|(?<![\u8bfb\u5f97\u505a\u770b\u62ff\u6536\u627e\u8fbe\u76f4\u9047\u60f3\u542c\u8bf4\u56de\u7b49])\u5230/i;
+const NO_SUBJECT_PLACE_RE = new RegExp(String.raw`\bagainst\s+(?!${RUN_TARGET})\S|\b(?:in|on|to|into|onto|at|for)\s+(?!(?:its|the|your|his|this)\s+(?:source|result|thread|card|chat|reply|note|task)s?\b|back\b|(?:confirm|check|verify|compare|make sure)(?:\s+(?:it|that|this|the fix|the result))?\s*(?:$|[.,;:!?)]))\S|'s\b|(?<![\u6b63\u73b0\u5b58\u5b9e\u6240])\u5728(?!\s*(?:\u6e90\u5934|\u7ebf\u7a0b|\u5361|\u5bf9\u8bdd|\u804a\u5929|\u56de\u590d|\u7b14\u8bb0|\u8fd9\u91cc))|(?<![\u6838\u9762\u76f8\u53cd\u7edd\u9488])\u5bf9(?![\u8c61\u6bd4\u5e94\u8bdd\u9f50\u7167\u4e8e])(?!\s*${RUN_TARGET})|(?<![\u8bfb\u5f97\u505a\u770b\u62ff\u6536\u627e\u8fbe\u76f4\u9047\u60f3\u542c\u8bf4\u56de\u7b49])\u5230`, 'i');
 /** A stage or account beyond dev. English and Chinese (production, live, pre-release, gray release, the formal environment). */
 const STAGE_RE = /\b(?:prod|production|preprod|gamma|beta|staging|pipelines?|promot\w*|every stage|all stages|shared(?: \w+)? accounts?|team accounts?|his (?:aws |cloud )?accounts?)\b|\u751f\u4ea7(?!\u529b)|\u7ebf\u4e0a|\u9884\u53d1|\u7070\u5ea6|\u6b63\u5f0f\u73af\u5883|\u6d41\u6c34\u7ebf/i;
 /** Deleting cloud resources. English and Chinese (delete, destroy, clear, tear down). */
