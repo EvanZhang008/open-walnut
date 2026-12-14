@@ -13,11 +13,12 @@
  * a session whose role changed is told the difference once, by the instruction notice.
  *
  * 2026-12-12, the user: "当它有三个以上的 subtask，那其实它就应该只做一个 pure leader": the same read
- * also keeps the tasks with PURE_LEADER_AUTO_SUBTASKS or more subtasks, one still open, which a Pure leader left
+ * also keeps the tasks over Auto's line (pure-leader-auto.ts: 3 or more worker subtasks, one open), which a Pure leader left
  * on Auto (pure-leader.ts isPureLeader) leads as one.
  */
 import { log } from '../../logging/index.js';
 import { pureLeaderNow } from './pure-leader-switch.js';
+import { autoLeads, workerSubtaskCounts } from './pure-leader-auto.js';
 
 /** The fields of a task the rule reads. */
 export type LeaderTask = { id?: string; org_role?: string; director?: 'yes' | 'no'; pure_leader?: boolean };
@@ -32,14 +33,9 @@ export function leadsOthers(task: LeaderTask, hasOpenSubtask: boolean): boolean 
   return hasOpenSubtask;
 }
 
-type Row = { parent_task_id?: string; phase?: string };
+type Row = { parent_task_id?: string; phase?: string; title?: string };
 
-/**
- * How many direct subtasks make a task on Auto a Pure leader, one of them still open (2026-12-12, the
- * user: "三个以上的 subtask"). Counted done or not, so a leader of three stays one while it wraps up the
- * last two instead of turning back into a worker at the first that completes; off once none is open.
- */
-export const PURE_LEADER_AUTO_SUBTASKS = 3;
+export { PURE_LEADER_AUTO_SUBTASKS } from './pure-leader-auto.js';
 
 /**
  * The ids of the tasks with an open subtask, and of those with PURE_LEADER_AUTO_SUBTASKS or more, as
@@ -51,33 +47,19 @@ let busyParents: ReadonlySet<string> = new Set();
 let readFrom: readonly Row[] | null = null;
 let generation = 0;
 
-/** How many direct subtasks each task has among `rows`, and how many of them are open (not COMPLETE). Pure. */
-export function subtaskCounts(rows: readonly Row[]): Map<string, { all: number; open: number }> {
-  const out = new Map<string, { all: number; open: number }>();
-  for (const t of rows) {
-    if (!t.parent_task_id) continue;
-    const c = out.get(t.parent_task_id) ?? { all: 0, open: 0 };
-    c.all += 1;
-    if (t.phase !== 'COMPLETE') c.open += 1;
-    out.set(t.parent_task_id, c);
-  }
-  return out;
-}
-
-/** Does a task with these counts lead on Auto: PURE_LEADER_AUTO_SUBTASKS or more subtasks, one still open. Pure. */
-export const autoLeads = (c: { all: number; open: number } | undefined): boolean => !!c && c.all >= PURE_LEADER_AUTO_SUBTASKS && c.open > 0;
-
 /** The ids of the tasks with an open (not COMPLETE) subtask among `rows`. Pure. */
 export function openParentsOf(rows: readonly Row[]): Set<string> {
-  return new Set([...subtaskCounts(rows)].filter(([, c]) => c.open > 0).map(([id]) => id));
+  const out = new Set<string>();
+  for (const t of rows) if (t.parent_task_id && t.phase !== 'COMPLETE') out.add(t.parent_task_id);
+  return out;
 }
 
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((id) => b.has(id));
 
 function setOpenParents(rows: readonly Row[]): void {
-  const counts = subtaskCounts(rows);
-  const next = new Set([...counts].filter(([, c]) => c.open > 0).map(([id]) => id));
-  const busy = new Set([...counts].filter(([, c]) => autoLeads(c)).map(([id]) => id));
+  const next = openParentsOf(rows);
+  // Auto's line (pure-leader-auto.ts): worker subtasks only, never a reviewer.
+  const busy = new Set([...workerSubtaskCounts(rows)].filter(([, c]) => autoLeads(c)).map(([id]) => id));
   if (sameSet(next, openParents) && sameSet(busy, busyParents)) return;
   openParents = next;
   busyParents = busy;
@@ -106,7 +88,7 @@ export function leadsOthersNow(task: LeaderTask): boolean {
   return leadsOthers(task, !!task.id && openParents.has(task.id));
 }
 
-/** Whether the task had PURE_LEADER_AUTO_SUBTASKS or more open subtasks at the last read (refreshOpenParents). */
+/** Whether the task was over Auto's line (pure-leader-auto.ts autoLeads) at the last read (refreshOpenParents). */
 export function autoLeadsNow(taskId: string | undefined): boolean {
   return !!taskId && busyParents.has(taskId);
 }

@@ -65,6 +65,22 @@ describe('Auto, On and Off', () => {
     expect(isPureLeader(auto)).toBe(false)
   })
 
+  it('a reviewer subtask never counts: a coding task with a review open is no leader (2026-12-14)', () => {
+    setPureLeaderSwitch(true)
+    const auto = { ...LEADER, pure_leader: undefined }
+    const review = (phase: string, title = 'Review: send hold of a card taller than the chat box') => ({ parent_task_id: 'pl-1', phase, title })
+    // The task that showed it: twelve finished reviews, a repro, and one review open.
+    _setOpenParentsForTesting([...Array.from({ length: 12 }, () => review('COMPLETE')), { parent_task_id: 'pl-1', phase: 'COMPLETE', title: 'Reproduce late growth' }, review('IN_PROGRESS')])
+    expect(isPureLeader(auto)).toBe(false)
+    expect(defaultInstructions(auto as never)).not.toContain(HEAD)
+    // A big change's four reviewers at once, in either language.
+    _setOpenParentsForTesting([review('TODO'), review('TODO', 'Code review: design'), review('TODO', 'Verifier: final build'), review('TODO', '\u8bc4\u5ba1\u7b2c 2 \u8f6e')])
+    expect(isPureLeader(auto)).toBe(false)
+    // Workers still count beside a review.
+    _setOpenParentsForTesting([...SUBTASKS(3), review('TODO')])
+    expect(isPureLeader(auto)).toBe(true)
+  })
+
   it('Off (false) is never on, however many; On is on with none; the experiment off holds every one', () => {
     setPureLeaderSwitch(true)
     _setOpenParentsForTesting(SUBTASKS(9))

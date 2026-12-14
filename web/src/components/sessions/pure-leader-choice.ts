@@ -14,8 +14,9 @@ import { ICON_ORG_CHART } from '@/components/common/Icons';
 import type { PlusMenuChoice } from '@/components/chat/plus-menu-actions';
 import { log } from '@/utils/log';
 
-/** The same line as the server's (src/core/org/leads-others.ts PURE_LEADER_AUTO_SUBTASKS). */
-export const PURE_LEADER_AUTO_SUBTASKS = 3;
+// Auto's rule is the server's own module (src/core/org/pure-leader-auto.ts), so "Auto · On" says what it does.
+import { PURE_LEADER_AUTO_SUBTASKS, autoLeadsOf } from '@open-walnut/pure-leader-auto';
+export { PURE_LEADER_AUTO_SUBTASKS, autoLeadsOf };
 
 export type PureLeaderSetting = 'auto' | 'on' | 'off';
 
@@ -39,20 +40,6 @@ export function pureLeaderDraftOffered(draft: { fork: boolean; walnut: boolean; 
 /** The task's setting as stored: true On, false Off, no value Auto. */
 export function pureLeaderSettingOf(task: Pick<Task, 'pure_leader'> | null | undefined): PureLeaderSetting {
   return task?.pure_leader === true ? 'on' : task?.pure_leader === false ? 'off' : 'auto';
-}
-
-/**
- * Does Auto make the task a Pure leader now: PURE_LEADER_AUTO_SUBTASKS or more of `tasks` are its
- * direct subtasks, one still open (not COMPLETE). The server's own rule (src/core/org/leads-others.ts
- * subtaskCounts and autoLeads: exact parent id, phase), so the row's "Auto · On" says what the server
- * does. The task list's subtask index (tasks/subtask-index.ts) answers a nearby question with other
- * rules (legacy prefix ids, a done status), so it is not reused here.
- */
-export function autoLeadsOf(tasks: readonly Pick<Task, 'parent_task_id' | 'phase'>[], taskId: string | null | undefined): boolean {
-  if (!taskId) return false;
-  let all = 0, open = 0;
-  for (const t of tasks) if (t.parent_task_id === taskId) { all += 1; if (t.phase !== 'COMPLETE') open += 1; }
-  return all >= PURE_LEADER_AUTO_SUBTASKS && open > 0;
 }
 
 /**

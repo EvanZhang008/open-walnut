@@ -51,18 +51,28 @@ describe('the Pure leader row', () => {
   it('reads the stored setting, and Auto leads with the server\'s rule: 3 or more direct subtasks, one open', () => {
     setPureLeaderSwitch(true)
     expect([true, false, undefined].map((pure_leader) => pureLeaderSettingOf({ pure_leader }))).toEqual(['on', 'off', 'auto'])
-    const kid = (parent_task_id: string | undefined, phase: string) => ({ parent_task_id, phase })
-    const cases: Array<[string, Array<{ parent_task_id?: string; phase: string }>]> = [
+    const kid = (parent_task_id: string | undefined, phase: string) => ({ parent_task_id, phase, title: 'Count east' })
+    const rev = (parent_task_id: string, phase: string) => ({ parent_task_id, phase, title: 'Review: send hold of a card' })
+    const cases: Array<[string, Array<{ parent_task_id?: string; phase: string; title: string }>]> = [
       ['two open', [kid('t1', 'TODO'), kid('t1', 'IN_PROGRESS')]],
       ['three open', [kid('t1', 'TODO'), kid('t1', 'TODO'), kid('t1', 'TODO')]],
       ['two done, one open', [kid('t1', 'COMPLETE'), kid('t1', 'COMPLETE'), kid('t1', 'TODO')]],
       ['three done', [kid('t1', 'COMPLETE'), kid('t1', 'COMPLETE'), kid('t1', 'COMPLETE')]],
       ['others\' and loose rows', [kid('t1', 'TODO'), kid('t1', 'TODO'), kid('t2', 'TODO'), kid(undefined, 'TODO')]],
+      // 2026-12-14: a coding task's reviews are its own work checked, never workers it leads.
+      ['twelve reviews done, one open', [...Array.from({ length: 12 }, () => rev('t1', 'COMPLETE')), rev('t1', 'IN_PROGRESS'), kid('t1', 'COMPLETE')]],
+      ['three reviews open', [rev('t1', 'TODO'), rev('t1', 'TODO'), rev('t1', 'TODO')]],
+      ['two workers and a review', [kid('t1', 'TODO'), kid('t1', 'TODO'), rev('t1', 'TODO')]],
+      ['three workers and reviews', [kid('t1', 'COMPLETE'), kid('t1', 'TODO'), kid('t1', 'COMPLETE'), rev('t1', 'TODO')]],
     ]
     for (const [name, rows] of cases) {
       _setOpenParentsForTesting(rows)
       expect(autoLeadsOf(rows as never, 't1'), name).toBe(isPureLeader({ id: 't1' }))
     }
+    expect(cases.map(([name, rows]) => [name, autoLeadsOf(rows as never, 't1')])).toEqual([
+      ['two open', false], ['three open', true], ['two done, one open', true], ['three done', false], ['others\' and loose rows', false],
+      ['twelve reviews done, one open', false], ['three reviews open', false], ['two workers and a review', false], ['three workers and reviews', true],
+    ])
     expect(autoLeadsOf(cases[1][1] as never, null)).toBe(false)
     expect(PURE_LEADER_AUTO_SUBTASKS).toBe(SERVER_AUTO)
   })

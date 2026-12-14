@@ -21,6 +21,7 @@ export default defineConfig({
       '@open-walnut/pending-markup': path.resolve(import.meta.dirname, 'src/core/stream/pending-markup.ts'),
       '@open-walnut/service-url': path.resolve(import.meta.dirname, 'src/core/service-url.ts'),
       '@open-walnut/page-places': path.resolve(import.meta.dirname, 'src/core/page-places.ts'),
+      '@open-walnut/pure-leader-auto': path.resolve(import.meta.dirname, 'src/core/org/pure-leader-auto.ts'),
       '@open-walnut/leader-words': path.resolve(import.meta.dirname, 'src/core/replication/leader-words.ts'),
       '@open-walnut/mail-folder-name': path.resolve(import.meta.dirname, 'src/integrations/mail/folder-name.ts'),
       '@open-walnut/content-item': path.resolve(import.meta.dirname, 'src/core/content-actions/content-item.ts'),

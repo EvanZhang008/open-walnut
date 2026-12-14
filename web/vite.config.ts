@@ -35,6 +35,8 @@ export default defineConfig({
       '@open-walnut/service-url': path.resolve(__dirname, '../src/core/service-url.ts'),
       // Same reason: a place's visit key has ONE definition, counted here and judged by the server's real use.
       '@open-walnut/page-places': path.resolve(__dirname, '../src/core/page-places.ts'),
+      // Same reason: Pure leader's Auto rule has ONE definition, the row's value and the server's prompt.
+      '@open-walnut/pure-leader-auto': path.resolve(__dirname, '../src/core/org/pure-leader-auto.ts'),
       // Same reason: what a replica and its console call the leader has ONE rewrite (leader-words.ts).
       '@open-walnut/leader-words': path.resolve(__dirname, '../src/core/replication/leader-words.ts'),
       '@open-walnut/mail-folder-name': path.resolve(__dirname, '../src/integrations/mail/folder-name.ts'),
