@@ -257,7 +257,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const earlier = joined(earlierLines(nowFile, blocks)).filter((c) => !last.has(lineSlot(c)));
     if (earlier.length) log.task.info('reply card lines: read from every message of the turn', { taskId: task.id, sessionId, messages: blocks.length + 1, threads: earlier.map((c) => c.thread) });
     const spoken = new Set([...last, ...earlier.map(lineSlot)]);
-    const turnNow = cardsNowRead(nowFile, [...cardsNow(nowFile, mine.cards).filter((c) => !spoken.has(lineSlot(c))), ...earlier, ...said]); cards = turnNow.cards; // the one slot rule over the turn's join too: a merge line beside a decision or close of its thread in another message is one line per thread, told (rawcard r2, M2)
+    cards = [...cardsNow(nowFile, mine.cards).filter((c) => !spoken.has(lineSlot(c))), ...earlier, ...said]; // across messages a merge keeps its own slot (lineSlot; carrier rule F2): slotsAmong holds within one message only
     // A worded merge line done before the turn's end (cardsNowRead leaves it out): its words still land (reply-card-merged.ts withDoneMerges).
     cards = (await import('./reply-card-merged.js')).withDoneMerges(nowFile, cards, reads, refuse);
     // threads_reply_is_card: a card with no words of its own takes the words the turn gave its thread, from the turn's messages its end hook carries (reply-card-earlier.ts).
@@ -278,7 +278,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
       if (moved && replyIsCardNow()) await keepReadMark(sessionId, moved);
     }
     // Two lines of the reply named one thread, one of them by an id merged into it: one was written.
-    refuse(...[...saidNow.dropped, ...turnNow.dropped].map((d) => refusal.unread(droppedWhy(d), d.thread)));
+    refuse(...saidNow.dropped.map((d) => refusal.unread(droppedWhy(d), d.thread)));
     // The turn's own chat messages: an answer the Threads read filed from one of them is this turn's (thread-answer-write.ts earlierTurnAnswer).
     const own: TurnOwn = { ids: input.replyIds ?? [], texts: [...(input.replies ?? []), ...(input.reply ? [input.reply] : [])] };
     // reply_turn_threads: the threads these lines wrote are linked to the turn's reply (turn-wrote.ts), at the turn's end.

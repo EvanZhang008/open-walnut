@@ -82,11 +82,11 @@ describe('a merge line beside an answered line of the same thread, in one messag
     for (const p of pieces ?? []) expect(p.text).not.toContain(`<${CARD_TAG_NAME}`)
   }, 90_000)
 
-  // Review rawcard r2, M2: the rule holds across the messages of one turn. A decision on a thread in one message and a
-  // merge line of that thread in the last are one line per thread (reply-card-decision.ts cardsNowRead over the turn's
-  // join): the decision stays on its thread for him, the merge is not written and is told, never a merge that takes the
-  // decision's thread away so the decision is put nowhere.
-  it('a decision line in one message and a merge line of its thread in the last: the decision stays, the merge is not written', async () => {
+  // Across the messages of one turn the one slot rule does not join a merge line to a decision of its thread: the merge
+  // keeps its own slot and goes on, the decision line stays behind with its reading (the carrier rule,
+  // tests/core/org/handed-on-answer.test.ts F2 and tests/e2e/reply-handed-on.test.ts). 2026-12-14 a change applied the
+  // one-message rule over the turn's join and refused the merge; main's CI went red on F2's e2e. This pins it.
+  it('a decision line in one message and a merge line of its thread in the last: the merge goes on, the decision line is not refused', async () => {
     await say('Separately: should the bean poles be wire or wood?')
     const rows = await cliTakes()
     const poles = filedUnder(rows[0])
@@ -97,8 +97,6 @@ describe('a merge line beside an answered line of the same thread, in one messag
     await stopHook(first)
     await streamMessage(last)
     await questionAfter(await resultEnds(rows, last))
-    await vi.waitFor(async () => { expect((await thread(poles))?.state).toBe('needs') }, { timeout: 10_000, interval: 200 })
-    expect((await thread(poles))!.closed).toBeFalsy()
-    expect((await thread(seeds))!.messages.some((m) => m.mergedFrom === poles)).toBe(false)
+    await vi.waitFor(async () => { expect((await thread(seeds))!.messages.some((m) => m.mergedFrom === poles)).toBe(true) }, { timeout: 10_000, interval: 200 })
   }, 90_000)
 })
