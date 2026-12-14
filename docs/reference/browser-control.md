@@ -274,6 +274,15 @@ extension's Settings, reached from the key's popover in the side panel or the to
   The agent's waiting call says you may be away and to leave the tab alone (`still: true`). An
   ask whose tab you took is kept 7 days from that moment, not its first hour, so your Done,
   whenever it comes, ends it and wakes the task.
+- **A wait that ends without your Done says so.** A `request_sign_in` call that reads the end of
+  its ask gets a `note` for every ending (`sign-in-late.ts` `END_WORDS`): done, ready, stopped
+  (your Deny or Stop) and gone (the tab closed, left the site that asked or went to another task
+  before your Done). For stopped and gone the CLI prints `not signed in` first, never `ok`, and
+  the gone note says that whether you signed in is not known and that the agent must not start
+  the sign-in again by itself, since a second code would reach you. Every ending also leaves a
+  log row (`browser sign-in ask: ended`, with `why`). (2026-12-14: a tab closed 25 s after the
+  person took it printed `ok  tab N`; the agent could not tell it from Done and signed in again
+  in a new tab.)
 - **A passkey request that was not held leaves a record.** The watch goes into an agent's page as
   it starts loading; on a busy machine a page that asks for a passkey as it loads can ask before
   the watch is in, and that request goes to the browser unheard, in a tab nobody looks at. The

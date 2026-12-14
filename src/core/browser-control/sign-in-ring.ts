@@ -523,6 +523,8 @@ export function initSignInRing(d: RingDeps): void {
   started = true
   onSignInEnded((ask) => {
     const why = ask.end?.why
+    // Every ending leaves a row: a hand-off is walked in the log afterwards (a closed tab left none, 2026-12-14).
+    log.web.info('browser sign-in ask: ended', { device: ask.device, owner: ask.owner, tab: ask.tab, why, ...(ask.site ? { site: ask.site } : {}), kind: ask.kind ?? 'sign-in', ...(ask.takenAt ? { takenSec: Math.round((Date.now() - ask.takenAt) / 1000) } : {}) })
     withdraw(ask, why === 'done' ? 'You signed in' : why === 'ready' ? 'You said you are ready' : why === 'stopped' ? 'You stopped the agent in that tab' : 'The tab is past that step', why === 'done' || why === 'ready')
     tellUnheard(ask)
     reminding.delete(ask.id)

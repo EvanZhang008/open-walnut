@@ -274,6 +274,11 @@ onTabsReported((device) => {
   }
 })
 
+/** How many calls wait on this ask now (a test waits for one before it ends the ask). */
+export function _waitersForTesting(id: string): number {
+  return waiters.get(id)?.size ?? 0
+}
+
 export function _resetSignInAsksForTesting(): void {
   asks.clear()
   waiters.clear()

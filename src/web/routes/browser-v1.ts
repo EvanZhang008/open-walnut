@@ -902,10 +902,12 @@ async function signInAct(res: Response, b: Record<string, unknown>, at: { device
     // `ready`: the person said yes after the page stopped waiting; the step is done again
     // (sign-in-late.ts). A client older than `ready` prints a hand_off's note beside its own words
     // for an ask that ended without Done, so it reads what to do too.
-    const note = now.end.why === 'ready' ? late.readyNote({ site: now.site ?? now.page }) : undefined
+    // Every ending says what happened and what to do next (sign-in-late.ts END_WORDS): a tab that
+    // closed before their Done is not read as a sign-in.
+    const note = late.END_WORDS[now.end.why]({ tab: at.tab, site: now.site, page: now.page, ...(facts ? { url: facts.url } : {}) })
     return {
       browser: at.label, tab: at.tab, signIn: now.end.why, ...(now.end.why === 'done' ? { done: true } : {}),
-      ...(note ? { ready: true, note, hand_off: { why: 'person_ready', note } } : {}), ...(facts ? { url: facts.url, title: facts.title } : {}),
+      note, ...(now.end.why === 'ready' ? { ready: true, hand_off: { why: 'person_ready', note } } : {}), ...(facts ? { url: facts.url, title: facts.title } : {}),
     }
   }
   // Where the person was really asked (sign-in-ring.ts): never a notification that was not sent, and the button by its name.

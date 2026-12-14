@@ -506,6 +506,11 @@ function render(action: string | undefined, b: Record<string, unknown>): string 
   }
   if (action && ACT_WORDS[action] && typeof b.where !== 'string') return actLine(action, b) + readLines(b)
   const where = [typeof b.tab === 'number' ? `tab ${b.tab}` : '', typeof b.url === 'string' ? b.url : '', typeof b.title === 'string' ? `"${b.title}"` : ''].filter(Boolean).join('  ')
+  // A sign-in ask that ended without the person's Done (they stopped it, or the tab went) is not
+  // an "ok": the first word says so, then the server's words on what happened (sign-in-late.ts END_WORDS).
+  if (action === 'request_sign_in' && typeof b.signIn === 'string' && b.signIn !== 'done' && b.signIn !== 'ready') {
+    return `not signed in${where ? `  ${where}` : ''}\n${typeof b.note === 'string' ? b.note : `The sign-in ask ended (${b.signIn}) without the person's Done: ask them in the chat what they want.`}`
+  }
   // Which window and tab, and the person's own tabs on the site (where-words.ts), each on a line of its own.
   if (typeof b.where === 'string') {
     const theirs = typeof b.person_tabs_note === 'string' ? `\n${b.person_tabs_note}` : ''

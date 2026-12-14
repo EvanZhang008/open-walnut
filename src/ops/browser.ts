@@ -198,7 +198,8 @@ function outcomeOf(args: Record<string, unknown>, body: Record<string, unknown>)
       ? { outcome: String(body.note ?? 'The person said they are ready for the passkey step now.'), next: 'Do the step that asks for the passkey again now (reload or open the page again, or its "Try again"); then request_sign_in on that tab with wait_ms 25000 until it answers done.' }
       : body.done
       ? { outcome: `The person signed in and handed tab ${String(body.tab ?? '')} back${body.url ? ` (now at ${String(body.url)})` : ''}.`, next: 'snapshot to see where the page is now, then go on.' }
-      : { outcome: `The person ended the sign-in ask (${String(body.signIn ?? 'ended')}) without handing the tab back.`, next: 'Ask the person in chat what they want; do not act in that tab again unless it is still yours (tabs).' }
+      // Stopped by them, or the tab went before their Done: the route's note says which and what to do (sign-in-late.ts END_WORDS).
+      : { outcome: typeof body.note === 'string' ? body.note : `The sign-in ask ended (${String(body.signIn ?? 'ended')}) without the person's Done.`, next: 'Ask the person in chat what they want; do not act in that tab again unless it is still yours (tabs).' }
     case 'fill_code': return { outcome: `Filled the one-time code of "${(body.item as { title?: string } | undefined)?.title ?? ''}"${tab}; you never see the code.`, next: 'click the verify or continue button (snapshot for its ref).' }
     case 'evaluate': return { outcome: `The script ran${tab}${body.cut ? '; its result was cut at 50 KB' : ''}.`, next: 'No further action is required.' }
     case 'close': {

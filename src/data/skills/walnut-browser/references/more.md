@@ -155,6 +155,9 @@ A tab that went to them and was left unfinished for 5 minutes (their yes can com
 phone, away from that computer, or they finished and did not press Done) answers `still`: Walnut
 asked them once, with a card, whether they finished (its Approve is their Done). Leave the tab
 alone, make no second request, tell them at most once, and wait: Done answers however late.
+A wait that prints `not signed in` (`signIn` `gone` or `stopped`) is not their Done: the tab
+closed or left the site before it, or they stopped the ask. Do not start the sign-in again by
+yourself (a second code or prompt would reach them): tell them what you saw and ask.
 
 When the site then asks for a one-time code (two-step verification from an authenticator app),
 use `fill-code` (`action: "fill_code"`): Walnut computes the current code of the saved login's

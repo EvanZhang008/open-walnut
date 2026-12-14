@@ -216,6 +216,23 @@ export function readyNote(o: { site?: string; device?: string }): string {
     + 'Then wait for their Done with request_sign_in on that tab (a new request: the old one is over, do not wait on it again). Do it now, before anything else: they are waiting at their computer.'
 }
 
+/**
+ * What a request_sign_in call that reads the ask's end is told, for every way an ask ends: what
+ * happened, then the step after it. The route sends it as the answer's `note`, which every client
+ * prints, so an ask that ended without the person's Done never reads as a bare "ok" (2026-12-14: a
+ * tab closed 25 s after the person took it answered "ok  tab N"; the agent could not tell that
+ * from Done and signed in again in a new tab).
+ */
+export const END_WORDS: Record<SignInEnd, (a: { tab: number; site?: string; page?: string; url?: string }) => string> = {
+  done: (a) => `The person said they are finished${a.site ? ` on ${a.site}` : ''} and gave tab ${a.tab} back (Done on the tab, or Approve on Walnut's reminder): the tab is yours again${a.url ? `, now at ${a.url}` : ''}. `
+    + 'Take a snapshot to see where the page is now, then go on.',
+  ready: (a) => readyNote({ site: a.site ?? a.page }),
+  stopped: (a) => `The person ended the sign-in ask${a.site ? ` on ${a.site}` : ''} without signing in (Deny on Walnut's card, or Stop on the tab): tab ${a.tab} was not handed back as signed in. `
+    + 'Do not ask again for the same step; tabs says whether the tab is still yours. Ask them in the chat what they want.',
+  gone: (a) => `The sign-in ask${a.site ? ` on ${a.site}` : ''} is over with no answer from the person: before they pressed Done, tab ${a.tab} was closed in the browser, left the site that asked, or went to another task. Whether they signed in is not known. `
+    + 'tabs says whether the tab is still yours (then snapshot to see where it is). Do not start the sign-in again by yourself, since a second code or prompt would reach them: tell them in the chat what you saw and ask what they want.',
+}
+
 /** What the task hears when the person finished a sign-in nobody was waiting on. */
 export function doneNote(a: Pick<SignInAsk, 'id' | 'site' | 'tab'>): string {
   return `The person said they are finished${a.site ? ` on ${a.site}` : ''} and gave tab ${a.tab} back (Done on the tab, or Approve on Walnut's reminder): the tab is yours again. No call of yours was waiting on that sign-in (request ${a.id}), so Walnut tells you here. Take a snapshot to see where the page is now, then carry on with the step that needed it.`

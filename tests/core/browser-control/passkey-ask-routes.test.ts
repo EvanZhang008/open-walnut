@@ -33,8 +33,9 @@ import * as h from '../../../src/core/browser-control/hub.js'
 import * as store from '../../../src/core/approvals/store.js'
 import { HAND_OFFS, askPasskey, passkeyNote } from '../../../src/core/browser-control/passkey-ask.js'
 import { OWNER_PROMPTS_PER_HOUR, PROMPTS_PER_HOUR, _resetSignInRingForTesting, signInWords } from '../../../src/core/browser-control/sign-in-ring.js'
-import { _resetSignInAsksForTesting, endSignIn, getAsk, openAsk } from '../../../src/core/browser-control/sign-in-ask.js'
+import { _resetSignInAsksForTesting, endSignIn, getAsk, openAsk, _waitersForTesting } from '../../../src/core/browser-control/sign-in-ask.js'
 import { signInRefusalOf } from '../../../src/core/browser-control/sign-in-refusal.js'
+import { END_TOLD, END_WORDS } from '../../../src/core/browser-control/sign-in-late.js'
 import { withTestRun } from '../../../src/core/test-run.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -322,7 +323,41 @@ describe('the person answers', () => {
     await until(() => !!getAsk(asked.body.request)?.end)
     expect(getAsk(asked.body.request)?.end?.why).toBe('stopped')
     expect(seen.some((c) => c.action === 'view_takeover')).toBe(false)
-    expect((await act('request_sign_in', { request: asked.body.request })).body).toMatchObject({ signIn: 'stopped' })
+    const r = await act('request_sign_in', { request: asked.body.request })
+    expect(r.body).toMatchObject({ signIn: 'stopped' })
+    expect(r.body.note).toMatch(/without signing in \(Deny on Walnut's card, or Stop on the tab\)/)
+    expect(r.body.done).toBeUndefined()
+  })
+
+  it('a tab that closed after they took it, before their Done, answers the waiting call as gone, in words: never as a sign-in', async () => {
+    // 2026-12-14, production: he pressed Approve, the tab went 25 s later with no Done, and the
+    // agent's wait printed "ok  tab N". It took that for Done and signed in again in a new tab.
+    const asked = await pageAsks()
+    const [a] = await pending()
+    await answer(a.id, 'approve')
+    await until(() => h.viewOf('agent').tabs[0]?.driving === true)
+    // The agent's call is waiting on the ask when the tab goes (a later call is refused as not_your_tab, in words).
+    const waiting = act('request_sign_in', { request: asked.body.request, wait_ms: 20_000 })
+    await until(() => _waitersForTesting(asked.body.request) > 0)
+    h.releaseTab(A.device, TAB, 'gone')
+    expect(getAsk(asked.body.request)?.end?.why).toBe('gone')
+    const r = await waiting
+    expect(r.status, JSON.stringify(r.body)).toBe(200)
+    expect(r.body).toMatchObject({ signIn: 'gone', tab: TAB })
+    expect(r.body.done).toBeUndefined()
+    expect(r.body.note).toMatch(/is over with no answer from the person/)
+    expect(r.body.note).toMatch(/Whether they signed in is not known/)
+    expect(r.body.note).toMatch(/Do not start the sign-in again by yourself/)
+  })
+
+  it('every way an ask ends has words for the call that reads it, and only Done says the tab is theirs again', () => {
+    // A new ending joins END_TOLD and END_WORDS (both Records over SignInEnd): this fails when its words do not say what happened.
+    expect(Object.keys(END_WORDS).sort()).toEqual(Object.keys(END_TOLD).sort())
+    for (const why of Object.keys(END_WORDS) as Array<keyof typeof END_WORDS>) {
+      const words = END_WORDS[why]({ tab: 7, site: 'pay.example.com' })
+      expect(words.length, why).toBeGreaterThan(80)
+      expect(/the tab is yours again/.test(words), why).toBe(why === 'done')
+    }
   })
 
   it('Done withdraws an approval nobody answered: no card is left asking for a step already taken', async () => {

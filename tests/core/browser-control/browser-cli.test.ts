@@ -195,6 +195,35 @@ describe('the newer actions', () => {
     expect(pauses).toEqual([1000, 2000, 3000])
   })
 
+  it('a sign-in ask that ended without the person\'s Done is never printed as "ok": the first words say so, then what happened', async () => {
+    // 2026-12-14: a tab closed before their Done printed "ok  tab 4", which the agent took for a sign-in.
+    // Any ending but done and ready, a new one too, prints this way.
+    for (const signIn of ['gone', 'stopped', 'an-ending-of-tomorrow']) {
+      const p = parseBrowserArgv(['request-sign-in', '--tab', '4'])
+      if (!p.ok) throw new Error('parse')
+      const printed: string[] = []
+      const note = `The sign-in ask is over (${signIn}): what happened and what to do.`
+      const code = await runBrowser(p, {
+        call: async () => ({ ok: true, result: { tab: 4, signIn, note } }),
+        say: () => undefined, out: (t) => printed.push(t), cwd: os.tmpdir(), now: () => 0,
+      })
+      expect(code).toBe(BROWSER_EXIT.ok)
+      const out = printed.join('')
+      expect(out, signIn).toMatch(/^not signed in {2}tab 4\n/)
+      expect(out, signIn).toContain(note)
+      expect(out, signIn).not.toMatch(/^ok\b/m)
+    }
+    // Done still reads as done, with the server's words under it.
+    const p = parseBrowserArgv(['request-sign-in', '--tab', '4'])
+    if (!p.ok) throw new Error('parse')
+    const printed: string[] = []
+    await runBrowser(p, {
+      call: async () => ({ ok: true, result: { tab: 4, signIn: 'done', done: true, note: 'The person said they are finished.' } }),
+      say: () => undefined, out: (t) => printed.push(t), cwd: os.tmpdir(), now: () => 0,
+    })
+    expect(printed.join('')).toMatch(/^ok {2}tab 4\nThe person said they are finished\./)
+  })
+
   it('Walnut away past the deadline ends the wait as a timeout; a first call that finds no Walnut fails at once', async () => {
     const p = parseBrowserArgv(['request-sign-in', '--tab', '4'])
     if (!p.ok) throw new Error('parse')
