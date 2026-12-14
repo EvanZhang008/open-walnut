@@ -1,0 +1,204 @@
+/**
+ * The class guard of src/core/org/thread-merge-way.ts: no pair of cards on one node is refused both
+ * ways with a refusal that names a call that is itself refused (2026-12-14: the thread of a task's
+ * own question and a card in needs each told the node to merge the other way, and both were refused).
+ *
+ *  - The refusals of mergeThreads are read from its source: every throw goes through `refuse` with a
+ *    reason of MERGE_REFUSALS, and every reason has a card shape here (a reason added later with no
+ *    case fails this guard).
+ *  - For every ordered pair of those shapes, with the switches on and off: one direction merges (and
+ *    the card that stays carries the needs and the task's own question of the moving one), or every
+ *    call or step the refusals name (a merge, a supersedes, reopen, answer his question, shorten) is
+ *    made and the merge then goes. Only the refusals that keep two cards apart by their own rule
+ *    (APART: two decisions, a folded card, his words beside a decision, a closed target) name none.
+ *
+ * Invented orchard data.
+ */
+import { readFileSync } from 'node:fs'
+import { afterEach, describe, expect, it } from 'vitest'
+import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { MERGE_REFUSALS, type MergeRefusal } from '../../../src/core/org/thread-merge-way.js'
+import { setAsideNamed } from '../../../src/core/org/thread-supersede.js'
+import { setMergeLossless, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
+import { setEachQuestion } from '../../../src/core/org/thread-question.js'
+
+const NODE = 'orchard-lead'
+const BY = `task:${NODE}` as const
+const NOW = Date.parse('2026-12-14T12:00:00.000Z')
+const H = 3_600_000
+const at = (hAgo: number) => new Date(NOW - hAgo * H).toISOString()
+const opener = (text: string, hAgo: number) => ({ from: 'node', at: at(hAgo), text, by: BY }) as OrgThread['opener']
+const choices = (...labels: string[]) => labels.map((label, i) => ({ id: `o${i + 1}`, label })) as OrgThread['options']
+const said = (id: string, text: string, hAgo: number, answered: boolean) => ({ id, at: at(hAgo), text, via: 'chat', ...(answered ? { answer: { text: 'Done: the ladders are in the barn.', at: at(hAgo - 0.5) } } : {}) })
+const LONG = (tag: string) => `${tag}: ${'The pear rows were pruned and the cuttings went to the chipper. '.repeat(32)}`.slice(0, 1900)
+
+type Shape = (id: string, hAgo: number) => OrgThread
+const card = (id: string, hAgo: number, extra: Partial<OrgThread>): OrgThread => ({
+  id, title: `Orchard card ${id}`, titled: true, state: 'answered', messages: [], createdAt: at(hAgo), updatedAt: at(hAgo - 1), by: BY, ...extra,
+} as OrgThread)
+const ASK = 'Prune the pear trees in March or in April?'
+
+/**
+ * One card shape per refusal reason, each holding what that refusal reads (a pair of the same shape
+ * meets it). `same_thread` is a card merged into itself, not a pair: its own case below.
+ */
+const SHAPES: Record<Exclude<MergeRefusal, 'same_thread'>, Shape> = {
+  into_closed: (id, h) => card(id, h, { closed: { how: 'done', at: at(h - 2), by: 'human' } as OrgThread['closed'], messages: [said(`tm-${id.slice(3)}`, 'Are the ladders back?', h, true)] as OrgThread['messages'] }),
+  from_closed: (id, h) => card(id, h, { closed: { how: 'dropped', at: at(h - 2), by: BY } as OrgThread['closed'], opener: opener('The ladders are back.', h) }),
+  folded: (id, h) => card(id, h, { state: 'pending', foldedUnder: { into: 'th-f0f0f0f0', at: at(h - 1) } as OrgThread['foldedUnder'], opener: opener('Spray the apples this week?', h) }),
+  own_question: (id, h) => card(id, h, { state: 'working', messages: [said(`tm-${id.slice(3)}`, 'Which ladder reaches the top pears?', h, false)] as OrgThread['messages'] }),
+  // Two decisions: a needs card asking another decision than the other shapes' ask.
+  two_decisions: (id, h) => card(id, h, { state: 'needs', title: 'Net the cherries or not?', ask: 'Net the cherries or not?', askId: `ask-${id.slice(3)}`, options: choices('Net them', 'Leave them'), opener: opener('The birds found the cherries.', h), reply: 'Net the cherries or not? I recommend nets.', replyAt: at(h - 1), reply_by: BY }),
+  // A card that keeps its place: waiting on his decision, the task's own question, a letter, a Board choice, or the node's first post.
+  stays: (id, h) => card(id, h, { state: 'needs', title: ASK, ask: ASK, askId: `ask-${id.slice(3)}`, options: choices('March', 'April'), opener: opener('The pear buds are swelling.', h), reply: `${ASK} I recommend March.`, replyAt: at(h - 1), reply_by: BY }),
+  join: (id, h) => card(id, h, { state: 'working', messages: [said(`tm-${id.slice(3)}`, 'the pear rows look ready', h, true)] as OrgThread['messages'] }),
+  cut_unread: (id, h) => card(id, h, { opener: opener('Pruning report.', h), reply: LONG(`Report ${id}`), replyAt: at(h - 1), reply_by: BY }),
+}
+/** More cards that keep their place by the rule `stays` (each pairs with every shape too). */
+const STAYS_TOO: Record<string, Shape> = {
+  'the task\'s own question': (id, h) => card(id, h, { state: 'pending', title: ASK, askThread: { id: 'ask-pears', at: at(h) }, reportAsk: { id: 'ask-pears', at: at(h), ask: ASK }, opener: opener('The pear buds are swelling; March pruning gives bigger fruit.', h) }),
+  'a decision letter': (id, h) => card(id, h, { state: 'needs', title: 'Order the new pear saplings?', letter: { id: `lt-${id.slice(3)}`, task: NODE, options: [{ id: 'yes', label: 'Order' }, { id: 'no', label: 'Wait' }] } as OrgThread['letter'], opener: opener('The nursery has saplings.', h) }),
+  'a Board choice': (id, h) => card(id, h, { title: 'Which mulch for the orchard?', choice: { board: NODE, id: `ch-${id.slice(3)}`, options: [{ value: 'a', label: 'Bark' }, { value: 'b', label: 'Straw' }] } as OrgThread['choice'], opener: opener('A choice about the mulch.', h) }),
+  'the node\'s own card': (id, h) => card(id, h, { opener: opener('The orchard gate was oiled.', h), reply: 'The gate swings freely now.', replyAt: at(h - 1), reply_by: BY }),
+  'his request': (id, h) => card(id, h, { messages: [said(`tm-${id.slice(3)}`, 'Oil the orchard gate', h, true)] as OrgThread['messages'], reply: 'The gate is oiled.', replyAt: at(h - 1), reply_by: BY }),
+}
+const ALL: Record<string, Shape> = { ...SHAPES, ...STAYS_TOO }
+/** The refusals that keep two cards apart by their own rule: they may stand both ways, naming no merge. */
+const APART: ReadonlySet<MergeRefusal> = new Set(['two_decisions', 'folded', 'join', 'into_closed'])
+
+const fileOf = (...threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: NODE, threads } as ThreadsFile)
+type Tried = { ok: true; kept: OrgThread; file: ThreadsFile } | { ok: false; why: MergeRefusal | undefined; message: string }
+function tryMerge(file: ThreadsFile, from: string, into: string): Tried {
+  try {
+    const r = mergeThreads(file, from, into, BY, at(0))
+    return { ok: true, kept: r.thread, file: r.file }
+  } catch (err) {
+    if (!(err instanceof ThreadError)) throw err
+    return { ok: false, why: err.mergeRefusal, message: err.message }
+  }
+}
+const waitsNeeds = (t: OrgThread) => t.state === 'needs'
+const asksOwn = (t: OrgThread) => !!t.reportAsk && !!t.askThread
+
+/** The calls a refusal names, as JSON. */
+const namedCalls = (message: string): Array<Record<string, unknown>> =>
+  [...message.matchAll(/thread_update (\{[^}]*\})/g)].map((m) => JSON.parse(m[1]!) as Record<string, unknown>)
+
+/**
+ * Make the call a refusal names and say whether it went through. A card that stays because the way
+ * under it is refused too is judged by that refusal; words that name a step (reopen, answer, shorten)
+ * are taken, and the merge is tried again (`depth`: steps taken so far).
+ */
+function makeCall(file: ThreadsFile, refusal: { why: MergeRefusal | undefined; message: string }, from: OrgThread, into: OrgThread, depth = 0): boolean {
+  if (depth > 3) return false
+  const calls = namedCalls(refusal.message)
+  for (const c of calls) {
+    if (typeof c.merge_into === 'string') { if (!tryMerge(file, String(c.id), c.merge_into).ok) return false; continue }
+    if (Array.isArray(c.supersedes)) {
+      const out = setAsideNamed(file, String(c.supersedes[0]), 'Asked on the other card now.', BY, at(0)).out
+      if (out !== 'closed' && out !== 'aside') return false
+      if (file.threads.find((t) => t.id === c.id)?.state !== 'needs') return false
+      continue
+    }
+    // Any other write it names (a title, a shorter summary) changes one card only: no merge to check.
+  }
+  if (calls.length) return true
+  // A refusal that keeps them apart by its own rule names no call to make.
+  if (refusal.why !== undefined && APART.has(refusal.why)) return true
+  // `from` stays and the way under it is refused: what that refusal names must go.
+  if (refusal.why === 'stays') {
+    const back = tryMerge(file, into.id, from.id)
+    return back.ok || makeCall(file, back, into, from, depth + 1)
+  }
+  // Named in words: reopen the closed card, answer his question, or shorten the long summary; then the merge is tried again.
+  const fix = (t: OrgThread): OrgThread => {
+    if (refusal.why === 'from_closed') { const { closed: _c, ...rest } = t; return rest as OrgThread }
+    if (refusal.why === 'own_question') return { ...t, messages: t.messages.map((m) => ({ ...m, answer: { text: 'The tall ladder.', at: at(0.1) } })) } as OrgThread
+    if (refusal.why === 'cut_unread') return { ...t, reply: 'Pruned.' }
+    return t
+  }
+  if (refusal.why === 'from_closed' || refusal.why === 'own_question' || refusal.why === 'cut_unread') {
+    const fixed = fix(from)
+    const f2 = fileOf(...file.threads.map((t) => (t.id === from.id ? fixed : t)))
+    const again = tryMerge(f2, from.id, into.id)
+    return again.ok || makeCall(f2, again, fixed, into, depth + 1)
+  }
+  return false
+}
+
+afterEach(() => { setOneMatter(false); setEachQuestion(false); setMergeLossless(false) })
+
+describe('the merge refusals, read from the source', () => {
+  const model = readFileSync(new URL('../../../src/core/org/threads-model.ts', import.meta.url), 'utf8')
+  const way = readFileSync(new URL('../../../src/core/org/thread-merge-way.ts', import.meta.url), 'utf8')
+  const body = model.slice(model.indexOf('export function mergeThreads('), model.indexOf('\n}\n', model.indexOf('export function mergeThreads(')))
+  it('every throw of mergeThreads names its reason, and every reason has a case here', () => {
+    const throws = body.split('\n').filter((l) => /\bthrow\b/.test(l))
+    expect(throws.length).toBeGreaterThan(5)
+    for (const l of throws) expect(l, `a merge refusal without its reason: ${l.trim()}`).toMatch(/throw refuse\('[a-z_]+'|throw refuse\(way\.refusal/)
+    const found = new Set([...body.matchAll(/refuse\('([a-z_]+)'/g)].map((m) => m[1]!))
+    for (const m of way.matchAll(/refusal: '([a-z_]+)'/g)) found.add(m[1]!)
+    expect([...found].sort()).toEqual([...MERGE_REFUSALS].sort())
+    for (const r of MERGE_REFUSALS) if (r !== 'same_thread') expect(Object.keys(SHAPES), `no case for the refusal ${r}`).toContain(r)
+  })
+
+  it('a card into itself names no call', () => {
+    const a = SHAPES.stays('th-a1a1a1a1', 5)
+    const r = tryMerge(fileOf(a), a.id, a.id)
+    expect(r.ok).toBe(false)
+    if (!r.ok) { expect(r.why).toBe('same_thread'); expect(namedCalls(r.message)).toEqual([]) }
+  })
+})
+
+describe('every ordered pair of shapes: one way merges, or what the refusals name goes through', () => {
+  const names = Object.keys(ALL)
+  for (const on of [true, false]) {
+    it(`with the switches ${on ? 'on' : 'off'}`, () => {
+      let merged = 0
+      let apart = 0
+      for (const x of names) for (const y of names) {
+        setOneMatter(on); setEachQuestion(on); setMergeLossless(on)
+        // The first card is the older.
+        const a = ALL[x]!('th-a0a0a0a0', 10)
+        const b = ALL[y]!('th-b0b0b0b0', 5)
+        const label = `${x} + ${y} (switches ${on ? 'on' : 'off'})`
+        const file = fileOf(a, b)
+        const ab = tryMerge(file, a.id, b.id)
+        const ba = tryMerge(file, b.id, a.id)
+        for (const [r, from, into] of [[ab, a, b], [ba, b, a]] as const) {
+          if (r.ok) {
+            merged += 1
+            // The card that stays carries the moving card's decision: one card, one decision.
+            if (waitsNeeds(from) || waitsNeeds(into)) expect(r.kept.state, `${label}: the needs is carried`).toBe('needs')
+            if (asksOwn(from)) expect(r.kept.reportAsk?.id, `${label}: the task's own question is carried`).toBe(from.reportAsk!.id)
+            if (from.options?.length && !into.options?.length) expect(r.kept.options, `${label}: its options are carried`).toEqual(from.options)
+            continue
+          }
+          expect(r.why, `${label}: a refusal without its reason: ${r.message}`).toBeDefined()
+          // A refusal names a merge only when it goes; any other call it names goes through too.
+          expect(makeCall(file, r, from, into), `${label}: ${from.id} into ${into.id} names a call that is refused: ${r.message}`).toBe(true)
+        }
+        // Refused both ways: each refusal's call or step was made above and went (his question answered,
+        // a long summary shortened, a closed card reopened), or it keeps them apart by its own rule.
+        if (!ab.ok && !ba.ok) apart += 1
+      }
+      expect(merged).toBeGreaterThan(40)
+      expect(apart).toBeGreaterThan(5)
+    })
+  }
+
+  it('the reported pair: the task\'s own question and a needs card asking it merge one way, carrying both', () => {
+    const q = STAYS_TOO['the task\'s own question']!('th-c0c0c0c0', 5)
+    const n = SHAPES.stays('th-d0d0d0d0', 10)
+    const file = fileOf(q, n)
+    const wrong = tryMerge(file, n.id, q.id)
+    expect(wrong.ok).toBe(false)
+    if (!wrong.ok) expect(wrong.message).toContain(`thread_update {"id":"${q.id}","merge_into":"${n.id}"}`)
+    const right = tryMerge(file, q.id, n.id)
+    expect(right.ok).toBe(true)
+    if (right.ok) {
+      expect(right.kept).toMatchObject({ state: 'needs', askId: n.askId, options: n.options, reportAsk: q.reportAsk, askThread: q.askThread })
+      expect(right.file.threads.filter((t) => !t.closed && t.reportAsk).map((t) => t.id)).toEqual([n.id])
+    }
+  })
+})

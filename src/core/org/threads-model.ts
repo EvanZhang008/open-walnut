@@ -134,6 +134,7 @@ export type ThreadCloseHow = typeof THREAD_CLOSE_HOWS[number];
 /** Where a thread message came from (defined with the row match, thread-row-words.ts, which the web shares). */
 export type { ThreadVia };
 import { validAckUndo, type AckUndo, type AckUndoTarget } from './thread-ack-undo.js';
+import { carriedDecision, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
 import { boxAnswersDecision, replyBoxSeen } from './thread-requests-ack.js';
 /** Who made a change: the user, or a task's session. */
 export type ThreadWriter = 'human' | 'agent' | `task:${string}`;
@@ -721,6 +722,8 @@ export interface ThreadsFile {
 export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'own_question' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
 
 export class ThreadError extends Error {
+  /** A merge's refusal: its reason (thread-merge-way.ts MERGE_REFUSALS). */
+  mergeRefusal?: MergeRefusal;
   constructor(public code: ThreadErrorCode, public status: number, message: string) {
     super(message);
     this.name = 'ThreadError';
@@ -2466,6 +2469,8 @@ export interface MergeOptions {
    * whoever merges (their words are the node's own posts, never his).
    */
   carry?: boolean;
+  /** A try of the merge the other way, so a refusal names it only when it goes (thread-merge-way.ts): it tries no further way. */
+  trial?: boolean;
 }
 
 /**
@@ -2477,43 +2482,43 @@ export interface MergeOptions {
  * whole, and a one-line progress post took the place of a result he had not read.
  */
 export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, by: ThreadWriter, at: string, opts: MergeOptions = {}): { file: ThreadsFile; thread: OrgThread } {
-  if (fromId === intoId) throw new ThreadError('same_thread', 400, 'A thread cannot be merged into itself.');
+  // Every refusal below names its reason (thread-merge-way.ts MERGE_REFUSALS; its guard enumerates them here).
+  const refuse = (why: MergeRefusal, err: ThreadError): ThreadError => Object.assign(err, { mergeRefusal: why });
+  if (fromId === intoId) throw refuse('same_thread', new ThreadError('same_thread', 400, 'A thread cannot be merged into itself.'));
   file = stampLegacyReplyAt(file);
   const fromFound = find(file, fromId);
   const intoFound = find(file, intoId);
   const from = preserveReaction(fromFound);
   // A thread Walnut closed by itself takes a join of its subject: it opens again (thread-settle.ts reopenSettled).
-  const into = preserveReaction(settledByWalnut(intoFound) ? reopenSettled(intoFound, at) : intoFound);
+  let into = preserveReaction(settledByWalnut(intoFound) ? reopenSettled(intoFound, at) : intoFound);
   // A closed subject asked again is a new thread that follows it, never a reopened one.
-  if (!isOpen(into)) throw new ThreadError('thread_closed', 409, `Thread ${intoId} is closed; a new ask about it stays its own thread (it follows ${intoId}).`);
+  if (!isOpen(into)) throw refuse('into_closed', new ThreadError('thread_closed', 409, `Thread ${intoId} is closed; a new ask about it stays its own thread (it follows ${intoId}).`));
   // A thread the user closed stays closed: merging it would open it again unasked.
-  if (!isOpen(from)) throw new ThreadError('thread_closed', 409, `Thread ${fromId} is closed; reopen it first if it belongs under ${intoId}.`);
+  if (!isOpen(from)) throw refuse('from_closed', new ThreadError('thread_closed', 409, `Thread ${fromId} is closed; reopen it first if it belongs under ${intoId}.`));
   // threads_decision_one_card: a folded card joins only its decision card (thread-fold-mark.ts), for every caller.
   const folded = foldedMergeRefusal(from, into, (id) => threadIdNow(file, id));
-  if (folded) throw new ThreadError('bad_input', 409, folded);
+  if (folded) throw refuse('folded', new ThreadError('bad_input', 409, folded));
   // threads_each_question: a thread his question opened stays its own while it waits for its answer
   // (thread-question.ts). `questionMoves` false: a split's one message that did not open its thread
   // (splitMessageInto). `userWords`: he asked to combine them, in a message of his on this node.
   // `replyTurn`: the reply that carries the merge answers his question of its turn (questionAnswered).
   const own = opts.questionMoves === false ? null : ownQuestionRefusal(from, into, by, askedToCombine(file, opts.userWords), opts.replyTurn);
-  if (own) throw new ThreadError('own_question', 409, own);
-  // A thread the node opened keeps its first post: his ask goes under it, never the other way.
-  if (from.opener && !into.opener) {
-    throw new ThreadError('bad_input', 409, `Thread ${fromId} opens with your own post and ${intoId} with his ask; his ask goes under your post, so merge the other way: thread_update {"id":"${intoId}","merge_into":"${fromId}"}.`);
-  }
-  // A decision he still has to make stays where he sees it: merging it under a thread that does not
-  // ask it would drop the ask, its options or its letter (review 2026-11-23).
-  const holds = from.state === 'needs' && into.state !== 'needs' ? 'a decision waiting on him (needs)'
-    : askQuestionStands(from) && !into.reportAsk ? 'the task\'s own question to him (the thread Walnut opened for it)'
-      : from.letter && !into.letter ? `its letter ${from.letter.id}`
-      : from.choice && !into.choice ? 'his pick of a choice' : null;
-  if (holds) {
-    throw new ThreadError('bad_input', 409, `Thread ${fromId} holds ${holds} that ${intoId} does not: merge the other way (thread_update {"id":"${intoId}","merge_into":"${fromId}"}), or settle it first.`);
-  }
+  if (own) throw refuse('own_question', new ThreadError('own_question', 409, own));
+  // Which card stays when each holds something to keep: the one waiting on his decision, a card the
+  // node opened, or the older of two asking one decision; two decisions never merge (thread-merge-way.ts).
+  // The other way is named only once it was tried with this same rule (`trial`: no second try inside it).
+  const way = wayRefusal(from, into, () => {
+    if (opts.trial) return 'merge it the other way.';
+    try { mergeThreads(file, intoId, fromId, by, at, { ...opts, trial: true }); return null; } catch (err) { return (err as Error).message; }
+  }, { by, node: file.taskId });
+  if (way) throw refuse(way.refusal, new ThreadError('bad_input', 409, way.message));
   // threads_one_matter: his words never join a thread waiting on his decision (thread-one-matter.ts).
   // It carries the join it refused: with threads_join_later the write that meets it remembers it (thread-join-due.ts).
-  const apart = joinRefusal(from, into, by, askedToCombine(file, opts.userWords));
-  if (apart) throw carryJoin(new ThreadError('bad_input', 409, apart), { from: fromId, into: intoId, by, ...(opts.replyTurn ? { turn: opts.replyTurn } : {}) });
+  // A card that waits on him for the same decision is no loose words of his: it goes under the one that stays.
+  const apart = waitingOn(from).length ? null : joinRefusal(from, into, by, askedToCombine(file, opts.userWords));
+  if (apart) throw refuse('join', carryJoin(new ThreadError('bad_input', 409, apart), { from: fromId, into: intoId, by, ...(opts.replyTurn ? { turn: opts.replyTurn } : {}) }));
+  // The decision `from` waits on him for goes onto the card that stays: its needs and the task's own question.
+  into = carriedDecision(into, from);
   // The words the kept card carries (thread-merge-carry.ts). A moving card the node opened means both
   // were (refused above otherwise): those always carry, as since 2026-11-23. His words are always kept (messages).
   const hisOwn = by === 'human' || !!opts.userWords;
@@ -2522,7 +2527,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // Words he has not read are never cut by a merge he did not make: both do not fit on one card.
   if (carried?.cutUnread && !hisOwn) {
     const n = carried.cutUnread;
-    throw new ThreadError('bad_input', 409, `Thread ${fromId} carries ${n.from} characters and ${intoId} ${n.into}, more than one card holds whole (${THREAD_REPLY_MAX}), and he has not read all of them: merging would cut them. Keep them apart, or shorten one with thread_update first.`);
+    throw refuse('cut_unread', new ThreadError('bad_input', 409, `Thread ${fromId} carries ${n.from} characters and ${intoId} ${n.into}, more than one card holds whole (${THREAD_REPLY_MAX}), and he has not read all of them: merging would cut them. Keep them apart, or shorten one with thread_update first.`));
   }
   // A watch goes with the messages: the thread he watches is the one they are in now (his watch wins).
   const watched = into.watched?.by === 'human' ? into.watched : from.watched?.by === 'human' ? from.watched : into.watched ?? from.watched;

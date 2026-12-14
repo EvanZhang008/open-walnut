@@ -88,7 +88,8 @@ const LISTED: Record<string, [Carry, string]> = {
   'src/core/org/thread-one-reply.ts#1': ['default', 'threads one reply answered at once fold into the oldest'],
   'src/core/org/thread-tree-merge.ts#1': ['passes', 'a merge across the node\'s tree, with the options of its caller'],
   'src/core/org/threads-model.ts#1': ['default', 'a quoted message\'s one-message thread moves under the thread it quotes (no summary of its own)'],
-  'src/core/org/threads-model.ts#2': ['default', 'splitMessageInto: the thread a split made in this write, one message and no summary'],
+  'src/core/org/threads-model.ts#2': ['default', 'the trial of the merge the other way before a refusal names it (thread-merge-way.ts): this merge\'s own options spread with trial set, its result never written'],
+  'src/core/org/threads-model.ts#3': ['default', 'splitMessageInto: the thread a split made in this write, one message and no summary'],
   'src/core/org/threads-store.ts#1': ['passes', 'the store\'s merge: carry only when its caller asked it (Walnut\'s auto merge)'],
   'src/core/sessions/status-thread-title.ts#1': ['default', 'a status answer\'s merge line'],
 }
