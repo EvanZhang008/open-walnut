@@ -19,7 +19,7 @@ import { routerKey } from '../../src/core/router/store.js'
 import { RETRY_FAILED_PREFIX, RETRY_OFFERED_PREFIX, RETRY_WINDOW_MS, type RouterRoute, type RouterSource } from '../../src/core/router/types.js'
 import {
   ROUTER_WAKE_BATCH, ROUTER_WAKE_INPUT, ROUTER_WAKE_INSTRUCTIONS, ROUTER_WAKE_OWNER_NOTE, ROUTER_WAKE_TEMPLATE,
-  checkRouterPending, configureRouterWake, createRouterWakeExecutor, pendingSources, retryOwed, routerWakeJobId, routerWakeMessage, routerWakeMessageId, wakeWindow,
+  checkRouterPending, configureRouterWake, createRouterWakeExecutor, pendingSources, retryOwed, routerWakeJobId, routerWakeKey, routerWakeMessage, routerWakeMessageId, wakeWindow,
   type RouterWakeDeps,
 } from '../../src/core/router/wake.js'
 import { templateRun } from '../../src/core/routines/trigger-templates.js'
@@ -325,6 +325,29 @@ describe('router executor', () => {
     expect(fake.sent).toHaveLength(2)
     expect(fake.sent[0]!.message).toBe(fake.sent[1]!.message)
     expect(fake.sent[0]!.messageId).not.toBe(fake.sent[1]!.messageId)
+  })
+
+  it('a fire while its last wake is still queued goes onto that row; one after it ran is a new row (2026-12-14)', async () => {
+    // The router session errored or sleeps: every 5-minute fire queued one more wake beside the one not taken.
+    const fake = deps({ sessions: [routerSession('error')] })
+    const queued = new Map<string, string>()
+    fake.queuedWake = async (_sid, key) => queued.get(key)
+    const send = fake.send
+    fake.send = async (sessionId, message, messageId, taskId) => {
+      await send(sessionId, message, messageId, taskId)
+      queued.set(routerWakeKey(ROUTER), messageId)
+    }
+    const executor = createRouterWakeExecutor(fake)
+    await executor.run(await wakeJob(), ref, '')
+    expect((await executor.run(await wakeJob(), ref, '')).summary).toBe('Its earlier wake is still queued for the router.')
+    expect(fake.sent).toHaveLength(2)
+    expect(fake.sent[1]!.messageId).toBe(fake.sent[0]!.messageId)
+    expect(fake.sent[0]!.messageId.startsWith(`${routerWakeKey(ROUTER)}-`)).toBe(true)
+    // It ran: the next fire is a new wake.
+    queued.clear()
+    await executor.run(await wakeJob(), ref, '')
+    expect(fake.sent[2]!.messageId).not.toBe(fake.sent[0]!.messageId)
+    expect(routerWakeKey('another-router')).not.toBe(routerWakeKey(ROUTER))
   })
 
   it('leaves a running router alone and starts a new one only when it has no session', async () => {

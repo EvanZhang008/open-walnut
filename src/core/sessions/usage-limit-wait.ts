@@ -32,6 +32,7 @@ import { AUTO_CONTINUE_SOURCE } from '../session-auto-continue.js'
 import { frameAsWalnut } from './send-frame.js'
 import { isQuietTurn } from './quiet-turn.js'
 import { noteTurnAttempt, turnRetryEnded, type TurnRetrier } from './turn-run.js'
+import { eventRowId, wakeKey, wakeRowId } from './event-rows.js'
 import { isPersonSource } from './send-sent-by.js'
 import { engineCaps, resolveEngine } from '../agents/engine-registry.js'
 import { matchesUsageLimitText, parseUsageLimitReset } from '../../providers/usage-limit-text.js'
@@ -67,7 +68,9 @@ export interface UsageLimitWaitDeps {
   listSessions: () => Promise<SessionRecord[]>
   /** Write the record's wait (null removes it). */
   patchWait: (sid: string, fn: (cur: SessionUsageLimit | undefined) => SessionUsageLimit | null) => Promise<void>
-  send: (sid: string, text: string, opts: { source: string; taskId?: string }) => Promise<unknown>
+  send: (sid: string, text: string, opts: { source: string; taskId?: string; messageId?: string }) => Promise<unknown>
+  /** The row id a continue of `key` goes out under (event-rows.ts wakeRowId: the one still queued, else a new one). */
+  wakeRowId?: (sid: string, key: string) => Promise<string>
   note: (sid: string, taskId: string | undefined, text: string) => void
   /** The host's last Claude limit reading: the reset of a window it reports rejected (epoch ms), if
    *  any (`host` undefined is this machine). */
@@ -427,7 +430,17 @@ export class UsageLimitWaiter {
     // The user's Continue now goes out on the same source (every automated-send rule knows it), but
     // its envelope names it as theirs, never "auto continue".
     const text = manual ? frameAsWalnut(LIMIT_CONTINUE_NOW_TEXT, AUTO_CONTINUE_SOURCE, 'your Continue now') : LIMIT_CONTINUE_TEXT
-    await this.deps.send(sid, text, { source: AUTO_CONTINUE_SOURCE, ...(rec.taskId ? { taskId: rec.taskId } : {}) })
+    // Walnut's own continue of this wait goes onto the one still queued, if any: a continue that
+    // started no turn (the host asleep) is tried again each round, and each round queued one more
+    // copy (2026-12-14, 6 copies of one wake on a sleeping host). One that ran is gone from the
+    // queue, so the next continue is a new row. The user's Continue now is theirs, never folded.
+    const messageId = manual ? undefined : await this.rowId(sid, usageLimitContinueKey(sid, w))
+    await this.deps.send(sid, text, { source: AUTO_CONTINUE_SOURCE, ...(rec.taskId ? { taskId: rec.taskId } : {}), ...(messageId ? { messageId } : {}) })
+  }
+
+  /** The row id of a continue of `key`; deps with no queue behind them (tests) get a new one each time. */
+  private rowId(sid: string, key: string): Promise<string> {
+    return this.deps.wakeRowId ? this.deps.wakeRowId(sid, key) : Promise.resolve(eventRowId(key))
   }
 
   /** Write `next` only while the record still holds the wait `seen` (same state, same start). */
@@ -451,6 +464,11 @@ export class UsageLimitWaiter {
       log.session.warn('usage-limit wait: give-up hand-back failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
     })
   }
+}
+
+/** The key of Walnut's continue of one wait: the session and the wait's first stop (`since`). */
+export function usageLimitContinueKey(sid: string, w: Pick<SessionUsageLimit, 'since'>): string {
+  return wakeKey('usage-limit', sid, w.since)
 }
 
 // ── What the status and the turn-end notices read ──
@@ -554,6 +572,7 @@ function defaultDeps(handBack: UsageLimitWaitDeps['handBack']): UsageLimitWaitDe
       await noteTurnAttempt(sid, 'usage_limit')
       return (await import('../session-message-queue.js')).sendMessageToSession(sid, text, opts)
     },
+    wakeRowId,
     setContinued: async (sid, note) => {
       const { updateSessionRecordConditionally } = await import('../session-tracker.js')
       const written = await updateSessionRecordConditionally(sid, { usageLimitContinued: note ?? undefined } as Partial<SessionRecord>,

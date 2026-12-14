@@ -8,7 +8,9 @@ import type { SessionRecord, Task } from '../../src/core/types.js'
 
 const tasks = new Map<string, Task>()
 const writes: { id: string; patch: Record<string, unknown> }[] = []
-const sends: { sid: string; text: string; source?: string }[] = []
+const sends: { sid: string; text: string; source?: string; messageId?: string }[] = []
+/** The rows each session still holds (a send of an id still queued collapses onto it, as enqueueMessage does). */
+const queues = new Map<string, { id: string; status: string }[]>()
 
 vi.mock('../../src/core/task-manager.js', () => ({
   listTasks: async () => [...tasks.values()],
@@ -35,10 +37,17 @@ vi.mock('../../src/core/routines/routines-core.js', () => ({
   listRoutines: async () => ({ jobs: routines }),
 }))
 vi.mock('../../src/core/session-message-queue.js', () => ({
-  sendMessageToSession: async (sid: string, text: string, o: { source?: string }) => { sends.push({ sid, text, source: o.source }) },
+  sendMessageToSession: async (sid: string, text: string, o: { source?: string; messageId?: string }) => {
+    sends.push({ sid, text, source: o.source, messageId: o.messageId })
+    const q = queues.get(sid) ?? []
+    if (o.messageId && !q.some((m) => m.id === o.messageId)) q.push({ id: o.messageId, status: 'pending' })
+    queues.set(sid, q)
+  },
+  getQueue: async (sid: string) => queues.get(sid) ?? [],
 }))
 
-import { runNeedsRecheck, NEEDS_RECHECK_MS } from '../../src/core/sessions/needs-recheck.js'
+import { runNeedsRecheck, needsRecheckKey, NEEDS_RECHECK_MS } from '../../src/core/sessions/needs-recheck.js'
+import { isEventRowOf } from '../../src/core/sessions/event-rows.js'
 
 const NOW = Date.parse('2026-10-28T18:00:00Z')
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
@@ -48,11 +57,33 @@ const needs = (id: string, checkedAt: string): Task => ({
 }) as Task
 
 beforeEach(() => {
-  tasks.clear(); writes.length = 0; sends.length = 0; routines = []
+  tasks.clear(); writes.length = 0; sends.length = 0; routines = []; queues.clear()
   for (const t of [needs('old', ago(NEEDS_RECHECK_MS + 60_000)), needs('fresh', ago(60_000)), needs('nosess', ago(10 * NEEDS_RECHECK_MS))]) tasks.set(t.id, t)
 })
 
 describe('a re-check pass', () => {
+  it('a re-check of the same ask while the last one is still queued goes onto that row; one after it ran is new (2026-12-14)', async () => {
+    const checkedAt = tasks.get('old')!.user_status!.checkedAt
+    const key = needsRecheckKey('old', 'Sign in on the Mac', checkedAt)
+    expect(await runNeedsRecheck(NOW)).toEqual(['old'])
+    expect(isEventRowOf(sends[0].messageId!, key)).toBe(true)
+    // Its host asleep: nothing took it, and the next period re-checks the same ask onto the same row.
+    expect(await runNeedsRecheck(NOW + NEEDS_RECHECK_MS + 60_000)).toContain('old')
+    const old = sends.filter((x) => x.sid === 's-old')
+    expect(old).toHaveLength(2)
+    expect(old[1].messageId).toBe(old[0].messageId)
+    expect(queues.get('s-old')).toHaveLength(1)
+    // It ran (gone from the queue), the ask unchanged: the next re-check is a new row of the same key.
+    queues.set('s-old', [])
+    await runNeedsRecheck(NOW + 2 * (NEEDS_RECHECK_MS + 60_000))
+    const third = sends.filter((x) => x.sid === 's-old')[2]
+    expect(third.messageId).not.toBe(old[0].messageId)
+    expect(isEventRowOf(third.messageId!, key)).toBe(true)
+    // The session said the ask again (a new check), or another decision: another key.
+    expect(needsRecheckKey('old', 'Sign in on the Mac', ago(0))).not.toBe(key)
+    expect(needsRecheckKey('old', 'dec-2', checkedAt)).not.toBe(key)
+  })
+
   it('a tick while the last pass still runs does nothing: one note, never two (2026-12-04 review: a slow pass overlapped)', async () => {
     let release!: () => void
     held = new Promise<void>((r) => { release = r })

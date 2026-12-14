@@ -103,7 +103,10 @@ export async function noteToolResult(
     const message = buildWalnutMessage({
       kind: 'notification', attrs: { from: 'Walnut', note: `the tool mcp__walnut__${name} is not offered here` }, body,
     });
-    await deliverToSession(record, { busText: message, enqueueText: message, source: 'walnut-notify', ...(tid ? { taskId: tid } : {}) });
+    // One notice per tool while it waits unsent: a restart forgets `told` (2026-12-14).
+    const { wakeKey, wakeRowId } = await import('./event-rows.js');
+    const messageId = await wakeRowId(sid, wakeKey('missing-tool', sid, name));
+    await deliverToSession(record, { busText: message, enqueueText: message, source: 'walnut-notify', messageId, ...(tid ? { taskId: tid } : {}) });
   });
   try {
     await send(sessionId, text, taskId);

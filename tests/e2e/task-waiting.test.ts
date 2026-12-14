@@ -348,6 +348,21 @@ describe('wait_until: the clock', () => {
     expect(back.wait_until).toBeUndefined()
     // A second sweep finds nothing.
     expect(await sweepWaitUntil(Date.now() + 3 * 3_600_000)).not.toContain(taskId)
+
+    // A restart forgets the in-memory mark; a task its session had not moved yet is still WAITING on
+    // the same clock (2026-12-14: 6 copies to a sleeping host, one per boot). The wake's row id is
+    // taken once, ever, in the queue's own store: no second copy reaches the session.
+    await until('the turn to end', () => task(taskId), (t) => t.phase !== 'IN_PROGRESS')
+    stopWaitUntilWatch()
+    startWaitUntilWatch({ ephemeral: false })
+    await updateTaskRaw(taskId, { phase: 'WAITING', wait_until: until1h } as never, { source: 'api' })
+    await loadWaitUntilDeadlines()
+    daemon.clearCommandHistory()
+    await sweepWaitUntil(Date.now() + 2 * 3_600_000)
+    await new Promise((r) => setTimeout(r, 500))
+    expect(envelopes()).toEqual([])
+    expect((await getQueue(sid)).filter((m) => m.message.includes('from="Walnut: wait until"'))).toEqual([])
+    await updateTaskRaw(taskId, { phase: 'NEED_ACTION', wait_until: undefined } as never, { source: 'api' })
   })
 
   it('with no session to wake, the task comes back as Need Action with a red dot and a notice', async () => {

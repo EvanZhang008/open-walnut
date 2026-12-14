@@ -13,8 +13,9 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-usage-lim
 import { EventNames } from '../../../src/core/event-bus.js'
 import type { BusEvent } from '../../../src/core/event-bus.js'
 import {
-  UsageLimitWaiter, LIMIT_CONTINUE_TEXT, LIMIT_CONTINUE_NOW_TEXT, recordInUsageLimit, usageLimitOfRecord, type UsageLimitWaitDeps,
+  UsageLimitWaiter, LIMIT_CONTINUE_TEXT, LIMIT_CONTINUE_NOW_TEXT, recordInUsageLimit, usageLimitContinueKey, usageLimitOfRecord, type UsageLimitWaitDeps,
 } from '../../../src/core/sessions/usage-limit-wait.js'
+import { eventRowId, isEventRowOf } from '../../../src/core/sessions/event-rows.js'
 import {
   LIMIT_MAX_TRIES, limitDueAt, limitName, claudeUsageLimitFacts, blockedLimitOf, usageLimitTakes, type UsageLimitFacts,
 } from '../../../src/core/sessions/usage-limit-model.js'
@@ -138,7 +139,7 @@ describe('the usage-limit words', () => {
   })
 })
 
-function rig(opts: { holdsOff?: () => string | null; hostReset?: number; sendStartsNoTurn?: boolean; onHoldsOff?: () => void } = {}) {
+function rig(opts: { holdsOff?: () => string | null; hostReset?: number; sendStartsNoTurn?: boolean; onHoldsOff?: () => void; queue?: boolean } = {}) {
   let now = T0
   const timers: Array<{ at: number; fn: () => void; id: number }> = []
   let nextId = 1
@@ -150,6 +151,10 @@ function rig(opts: { holdsOff?: () => string | null; hostReset?: number; sendSta
   const notes: string[] = []
   const handedBack: string[] = []
   const released: string[] = []
+  /** Each send's row id (undefined: none). */
+  const ids: Array<string | undefined> = []
+  /** With `queue`: the rows still queued, by wake key (event-rows.ts wakeRowId's reading of the queue). */
+  const queued = new Map<string, string>()
   const deps: UsageLimitWaitDeps = {
     now: () => now,
     setTimer: (fn, ms) => { const id = nextId++; timers.push({ at: now + ms, fn, id }); return id as unknown as ReturnType<typeof setTimeout> },
@@ -158,7 +163,12 @@ function rig(opts: { holdsOff?: () => string | null; hostReset?: number; sendSta
     listSessions: async () => [rec],
     patchWait: async (_sid, fn) => { const next = fn(rec.usageLimit); if (next) rec.usageLimit = next; else delete rec.usageLimit },
     // A continue starts a turn (its own end is the test's next limited() or cleanTurn()).
-    send: async (_sid, text, o) => { sent.push({ text, source: o.source }); if (!opts.sendStartsNoTurn) rec.process_status = 'running' },
+    send: async (_sid, text, o) => {
+      sent.push({ text, source: o.source }); ids.push(o.messageId)
+      if (opts.queue && o.messageId) queued.set(o.messageId.slice(0, o.messageId.length - 37), o.messageId)
+      if (!opts.sendStartsNoTurn) rec.process_status = 'running'
+    },
+    ...(opts.queue ? { wakeRowId: async (_sid: string, key: string) => queued.get(key) ?? eventRowId(key) } : {}),
     note: (_sid, _task, text) => { notes.push(text) },
     hostReset: async () => (opts.hostReset ? { resetsAt: opts.hostReset, window: 'five_hour' } : null),
     handBack: async (_rec, w) => { handedBack.push(w.state) },
@@ -194,7 +204,7 @@ function rig(opts: { holdsOff?: () => string | null; hostReset?: number; sendSta
     waiter.handleEvent(ev(EventNames.SESSION_RESULT, { isError: false, result: 'done' }))
     await flush()
   }
-  return { rec, sent, notes, handedBack, released, waiter, advance, limited, cleanTurn, ev, flush, setNow: (t: number) => { now = t }, now: () => now }
+  return { rec, sent, ids, queued, notes, handedBack, released, waiter, advance, limited, cleanTurn, ev, flush, setNow: (t: number) => { now = t }, now: () => now }
 }
 
 describe('the usage-limit wait', () => {
@@ -406,6 +416,41 @@ describe('the usage-limit wait', () => {
     r.rec.process_status = 'stopped'
     await r.advance(6 * MIN)
     expect(r.rec.usageLimit).toMatchObject({ state: 'waiting', tries: 1 })
+  })
+
+  it('a continue tried again while the first is still queued goes onto that row; one after it ran is a new row', async () => {
+    // 2026-12-14: one wake stacked 6 copies on a sleeping host. Here the host takes nothing.
+    const r = rig({ sendStartsNoTurn: true, queue: true })
+    await r.limited({ resetsAt: T0 + HOUR })
+    const key = usageLimitContinueKey(SID, r.rec.usageLimit!)
+    await r.advance(HOUR + 2 * MIN)
+    r.rec.process_status = 'stopped'
+    await r.advance(12 * HOUR)
+    expect(r.sent.length).toBeGreaterThan(2)
+    expect(isEventRowOf(r.ids[0]!, key)).toBe(true)
+    expect(new Set(r.ids)).toEqual(new Set([r.ids[0]]))
+    // The host took it and its turn hit the limit again: the same wait (same since), a new row.
+    r.queued.clear()
+    const before = r.sent.length
+    await r.limited({ resetsAt: r.now() + HOUR })
+    expect(usageLimitContinueKey(SID, r.rec.usageLimit!)).toBe(key)
+    await r.advance(HOUR + 2 * MIN)
+    expect(r.sent.length).toBeGreaterThan(before)
+    expect(r.ids[before]).not.toBe(r.ids[0])
+    expect(isEventRowOf(r.ids[before]!, key)).toBe(true)
+  })
+
+  it("the continue's key is the session and the wait's first stop; the user's Continue now carries no id", async () => {
+    const since = new Date(T0).toISOString()
+    expect(usageLimitContinueKey(SID, { since })).toBe(usageLimitContinueKey(SID, { since }))
+    expect(usageLimitContinueKey(SID, { since: new Date(T0 + HOUR).toISOString() })).not.toBe(usageLimitContinueKey(SID, { since }))
+    expect(usageLimitContinueKey('sess-other', { since })).not.toBe(usageLimitContinueKey(SID, { since }))
+    const r = rig({ queue: true })
+    await r.limited({ resetsAt: T0 + HOUR })
+    expect(await r.waiter.act(SID, 'continue')).toMatchObject({ ok: true })
+    await r.flush()
+    expect(r.sent).toHaveLength(1)
+    expect(r.ids).toEqual([undefined])
   })
 
   it('picks up an open wait after a restart', async () => {

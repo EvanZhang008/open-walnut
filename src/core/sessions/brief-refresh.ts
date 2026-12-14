@@ -29,6 +29,7 @@ import { briefFreshness, type BriefFreshness, type BriefRefreshRecord } from './
 import { briefNeedsAsks, briefNeedsDecisions } from './brief.js';
 import { sameAskReworded } from '../same-ask.js';
 import { ACK_LINE_ONLY } from '../../lib/turn-end-marker.js';
+import { eventRowId, queuedEventRow, wakeKey } from './event-rows.js';
 
 /** At most one refresh turn per node in this long. */
 export const BRIEF_REFRESH_GAP_MS = 15 * 60_000;
@@ -61,6 +62,11 @@ export function briefRefreshDue(owner: Task, tasks: readonly Task[], opts: { now
   const fresh = briefFreshness(owner, tasks);
   if (!fresh?.stale) return { due: false, why: 'fresh' };
   return { due: true, fresh };
+}
+
+/** The key of a refresh of one node's Brief: the node and when its Brief was written. */
+export function briefRefreshKey(taskId: string, writtenAt: string): string {
+  return wakeKey('brief-refresh', taskId, writtenAt);
 }
 
 /** The note the refresh brings into the node's session. */
@@ -197,7 +203,16 @@ export async function requestBriefRefresh(taskId: string, by: BriefRefreshRecord
     const changes = needsChanges(needs, owner.brief_refresh?.told, decisions, owner.brief_refresh?.toldDecisions);
     // What this note hands the node is what it has told him once the turn ends; a failed send keeps
     // the earlier list, so the next note still names these changes.
-    const record: BriefRefreshRecord = { at: new Date(now).toISOString(), by, moved, told: needs, toldDecisions: decisions };
+    // The same Brief, not rewritten since, is the same refresh: while one waits in the queue (its
+    // host asleep) the next goes onto it, never a copy beside it (2026-12-14, 6 copies of one wake
+    // on a sleeping host). That row keeps its own words, so what it tells stays the told list: a
+    // change since then is told by the next note after it ran, never marked told unsent.
+    const key = briefRefreshKey(taskId, decision.fresh.writtenAt);
+    const waiting = await queuedEventRow(target.claudeSessionId, key).catch(() => undefined);
+    const messageId = waiting?.id ?? eventRowId(key);
+    const record: BriefRefreshRecord = waiting
+      ? { at: new Date(now).toISOString(), by, moved, told: owner.brief_refresh?.told, toldDecisions: owner.brief_refresh?.toldDecisions }
+      : { at: new Date(now).toISOString(), by, moved, told: needs, toldDecisions: decisions };
     // Recorded first, under the row lock: two windows asking at once send one note, and a failed
     // send never repeats sooner than the gap.
     let claimed = false;
@@ -217,7 +232,7 @@ export async function requestBriefRefresh(taskId: string, by: BriefRefreshRecord
         kind: 'trigger',
         attrs: { from: 'Walnut: Brief refresh', note: 'the user is looking at you now' },
         body: refreshBody(owner, decision.fresh, tasks, now, changes),
-      }), { source: BRIEF_REFRESH_SOURCE, taskId });
+      }), { source: BRIEF_REFRESH_SOURCE, taskId, messageId });
     } catch (err) {
       log.task.warn('brief refresh not delivered', { taskId, sessionId: target.claudeSessionId, error: err instanceof Error ? err.message : String(err) });
       // Kept, so the gap still holds; marked, so the page does not say it is updating.

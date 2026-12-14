@@ -23,6 +23,7 @@
  * real task's session id on the test server, so two copies of one session
  * edited the same working tree.
  */
+import { createHash } from 'node:crypto';
 import { IS_EPHEMERAL } from '../constants.js';
 import { bootPolicy } from './boot-policy.js';
 import { log } from '../logging/index.js';
@@ -222,16 +223,35 @@ async function wakeClaimed(task: Task, nowMs: number): Promise<boolean> {
   const target = pickDeliverySession(sessions);
   if (target) {
     try {
-      const { sendMessageToSession } = await import('./session-message-queue.js');
+      const { sendMessageToSession, rewriteFrozenRows } = await import('./session-message-queue.js');
+      const { queuedEventRow, withFreshEnvelope } = await import('./sessions/event-rows.js');
       // Marked before the send: a task event during it must not track this clock again.
       noteWoken(task.id, task.wait_until!, nowMs, target.claudeSessionId);
+      const sid = target.claudeSessionId;
+      const id = waitWakeMessageId(task.id, task.wait_until!, sid);
+      const text = await wakeMessage(task, nowMs);
+      // One clock is one wake, kept on disk: the in-memory mark above is gone after a restart, and a
+      // task whose session has not taken the wake yet is still WAITING, so every boot woke it again
+      // (2026-12-14: a host asleep 7 hours got 6 copies, one per server restart). Its row still
+      // waiting gets the newest words; a row already taken (its id's fate) is never queued again.
+      const queued = await queuedEventRow(sid, id);
+      if (queued) {
+        const fresh = withFreshEnvelope(queued.message, text);
+        if (fresh && fresh !== queued.message) await rewriteFrozenRows(sid, [{ id, from: queued.message, to: fresh }], { onlyWaiting: true });
+        // The same id again collapses onto that row (enqueueMessage) and tells the runner to try it.
+        await sendMessageToSession(sid, text, { source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id, messageId: id, onceById: true });
+        log.task.info('wait_until passed: its wake is still queued, words refreshed', {
+          taskId: task.id, sessionId: sid, until: task.wait_until, messageId: id, refreshed: !!fresh,
+        });
+        return true;
+      }
       // The send itself moves the task: session:input → IN_PROGRESS, and the
       // turn's end → NEED_ACTION, the same path a trigger fire takes.
-      await sendMessageToSession(target.claudeSessionId, await wakeMessage(task, nowMs), {
-        source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id,
+      await sendMessageToSession(sid, text, {
+        source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id, messageId: id, onceById: true,
       });
       log.task.info('wait_until passed: session woken', {
-        taskId: task.id, sessionId: target.claudeSessionId, until: task.wait_until,
+        taskId: task.id, sessionId: sid, until: task.wait_until, messageId: id,
       });
       return true;
     } catch (err) {
@@ -266,6 +286,18 @@ async function wakeClaimed(task: Task, nowMs: number): Promise<boolean> {
     log.task.warn('wait_until notification failed', { taskId: task.id, error: errText(err) });
   }
   return true;
+}
+
+/**
+ * The one row id a clock's wake into a session goes under: the same task, clock and session is the
+ * same wake. The session is in it because the queue's taken mark is kept by id across sessions: a
+ * wake that went to a session since replaced must still reach the new one.
+ */
+export function waitWakeMessageId(taskId: string, until: string, sessionId: string): string {
+  const at = Date.parse(until);
+  // Hashed whole: a uuid task id would carry it past the 64 characters the message routes take.
+  const h = createHash('sha256').update([taskId, Number.isFinite(at) ? String(at) : until, sessionId].join('\n')).digest('hex').slice(0, 24);
+  return `qm-wait-until-${h}`;
 }
 
 function noteWoken(taskId: string, until: string, atMs: number, sessionId?: string): void {

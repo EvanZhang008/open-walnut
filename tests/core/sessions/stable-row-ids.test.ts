@@ -23,7 +23,7 @@ vi.mock('../../../src/core/session-message-queue.js', async (importOriginal) => 
 
 import { enqueueMessage, getQueue, markProcessing, parkIfQueued, removeTaken, resetCache, settledLineUuid } from '../../../src/core/session-message-queue.js'
 import { resetLineCarriesForTesting } from '../../../src/providers/batch-uuid.js'
-import { eventRowId, isEventRowOf, queuedEventRow } from '../../../src/core/sessions/event-rows.js'
+import { eventRowId, isEventRowOf, queuedEventRow, wakeKeyOfRowId, wakeKey, wakeRowId } from '../../../src/core/sessions/event-rows.js'
 import { sendTaskNews } from '../../../src/core/task-news.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 
@@ -119,6 +119,61 @@ describe('news that can recur', () => {
   })
 })
 
+describe('an automated wake of one subject (wakeRowId)', () => {
+  const WAKE = wakeKey('usage-limit', SID, '2026-12-14T03:00:00.000Z')
+
+  it('the same subject is the same key; another subject is another key; the ids are queue ids the routes take', () => {
+    expect(wakeKey('usage-limit', SID, '2026-12-14T03:00:00.000Z')).toBe(WAKE)
+    expect(wakeKey('usage-limit', SID, '2026-12-14T04:00:00.000Z')).not.toBe(WAKE)
+    expect(wakeKey('endpoint', SID, '2026-12-14T03:00:00.000Z')).not.toBe(WAKE)
+    // The longest kind in use, with a uuid behind it: what messages-v1 and session-controls accept.
+    for (const kind of ['letter-recheck', 'router-wake', 'recover']) expect(eventRowId(wakeKey(kind, SID, 'x'.repeat(500)))).toMatch(/^qm-[A-Za-z0-9-]{1,64}$/)
+  })
+
+  it('a wake sent again while the first is still queued is one row (2026-12-14: 6 copies on a sleeping host)', async () => {
+    const first = await wakeRowId(SID, WAKE)
+    await enqueueMessage(SID, NEWS, { id: first })
+    const again = await wakeRowId(SID, WAKE)
+    expect(again).toBe(first)
+    await enqueueMessage(SID, NEWS, { id: again })
+    expect(await getQueue(SID)).toHaveLength(1)
+  })
+
+  it('a wake after the first ran is a new row with a new uuid, never the line the CLI already ran', async () => {
+    const first = await wakeRowId(SID, WAKE)
+    await enqueueMessage(SID, NEWS, { id: first })
+    const ran = await runLine()
+    const next = await wakeRowId(SID, WAKE)
+    expect(next).not.toBe(first)
+    const row = await enqueueMessage(SID, NEWS, { id: next })
+    expect(row.lineUuid).toBeUndefined()
+    expect(await runLine()).not.toBe(ran)
+  })
+
+  it('two looks that both missed the row (a race, or a host queue given its leader\'s row) still store one: the queue collapses under its lock', async () => {
+    await enqueueMessage(SID, NEWS, { id: eventRowId(WAKE) })
+    const second = await enqueueMessage(SID, NEWS, { id: eventRowId(WAKE) })
+    expect(await getQueue(SID)).toHaveLength(1)
+    expect(second.id).toBe((await getQueue(SID))[0]!.id)
+    expect(wakeKeyOfRowId(second.id)).toBe(WAKE)
+    // A topic wake carries new posts each time: never folded onto the last one.
+    const topic = wakeKey('topic', 'topic-1', 'member-1')
+    expect(wakeKeyOfRowId(eventRowId(topic))).toBeNull()
+    // The router's own tail (a hash of its items and a nonce) is a wake's too.
+    expect(wakeKeyOfRowId(`${wakeKey('router-wake', 'task-1')}-${'a'.repeat(32)}`)).toBe(wakeKey('router-wake', 'task-1'))
+    // Any other id is not a wake's.
+    expect(wakeKeyOfRowId('qm-1797214176149-l7bl2o')).toBeNull()
+    expect(wakeKeyOfRowId(WAKE)).toBeNull()
+  })
+
+  it('a wake of another subject is not held by one still queued', async () => {
+    await enqueueMessage(SID, NEWS, { id: await wakeRowId(SID, WAKE) })
+    const other = wakeKey('usage-limit', SID, '2026-12-14T04:00:00.000Z')
+    await enqueueMessage(SID, NEWS, { id: await wakeRowId(SID, other) })
+    expect(await getQueue(SID)).toHaveLength(2)
+  })
+})
+
 // ── Ratchet: every caller that names its own queue row id says why that id never recurs ──
 //
 // Enumerated from the source: each call of a queue entry point whose arguments carry a
@@ -140,14 +195,26 @@ const CALLERS: Record<string, { kind: 'resend' | 'unique' | 'event' | 'forward';
   'src/core/sessions/session-send-core.ts': { kind: 'forward', why: 'task_send and peer replies: the caller id for a retry, else a generated one' },
   'src/core/task-news.ts': { kind: 'event', why: 'watch news (changes, pull requests) told again later is a new event' },
   'src/core/sessions/subtask-notices.ts': { kind: 'event', why: "a child's stop, block or wait can happen again" },
-  'src/core/task-dir-size-notice.ts': { kind: 'unique', why: 'tds-<task>-<time>' },
+  'src/core/task-dir-size-notice.ts': { kind: 'event', why: 'the size notice of one task, onto the one still queued, else new (tds-<task>-<time> names the round only)' },
+  'src/core/routines/trigger-health.ts': { kind: 'event', why: 'the same notice of one trigger, onto the one still queued, else new' },
+  'src/core/hosts/host-exec-stale-reads.ts': { kind: 'event', why: 'the stale-read notice of one job, onto the one still queued, else new' },
+  'src/core/sessions/missing-walnut-tool.ts': { kind: 'event', why: 'the notice about one missing tool, onto the one still queued, else new' },
   'src/core/org/thread-reply.ts': { kind: 'unique', why: 'qm-reply-<uuid>' },
-  'src/core/router/wake.ts': { kind: 'unique', why: 'a fresh nonce per wake' },
+  'src/core/task-wait-until.ts': { kind: 'resend', why: 'qm-wait-until-<task>-<clock> with onceById: one clock is one wake, ever; a sweep after a restart meets the row still queued or the id taken' },
+  'src/core/router/wake.ts': { kind: 'unique', why: "a fresh nonce per wake under the router task's key, or the id of its wake still queued" },
   'src/core/sessions/idle-compaction.ts': { kind: 'unique', why: 'idle-compact-<uuid>' },
   'src/core/sessions/held-notices-sweep.ts': { kind: 'unique', why: 'qm-quiet-kept-held-notes-<uuid>: one line of held quiet notes' },
   'src/core/sessions/context-full-recovery.ts': { kind: 'unique', why: 'context-compact-<uuid>, qm-context-resend-<uuid>' },
   'src/core/sessions/safeguard-switch.ts': { kind: 'unique', why: 'qm-safeguard-switch-<uuid>' },
-  'src/core/session-auto-recover.ts': { kind: 'unique', why: 'qm-recover-<uuid>, or the released row it sends again' },
+  'src/core/session-auto-recover.ts': { kind: 'event', why: "qm-recover-<session key>-<uuid>: a resume of the session, onto the one still queued, else new; or the released row it sends again" },
+  'src/core/sessions/usage-limit-wait.ts': { kind: 'event', why: "Walnut's continue of one usage-limit wait, onto the one still queued, else new" },
+  'src/core/sessions/endpoint-wait.ts': { kind: 'event', why: 'a continue of one endpoint wait, onto the one still queued, else new' },
+  'src/core/sessions/needs-recheck.ts': { kind: 'event', why: 'a re-check of one ask, onto the one still queued, else new' },
+  'src/core/sessions/letter-recheck.ts': { kind: 'event', why: "a re-check of a task's open letters, onto the one still queued, else new" },
+  'src/core/sessions/brief-refresh.ts': { kind: 'event', why: "a refresh of one node's Brief, onto the one still queued, else new" },
+  'src/core/sessions/machine-wake.ts': { kind: 'event', why: 'a wake for a report that waits on the machine, onto the one still queued, else new' },
+  'src/core/sessions/nothing-wakes.ts': { kind: 'event', why: 'the note about one report, onto the one still queued, else new' },
+  'src/core/topics/topic-delivery.ts': { kind: 'event', why: "a member's topic wake: always a new row under the member's key, which holds the next wake back while it waits" },
   'src/core/usage-watch/runtime.ts': { kind: 'resend', why: 'qm-usage-<note row id>: one batched note (or one watch verdict) to one task, once; a retry of that row is the same note' },
   'src/core/router/service.ts': { kind: 'resend', why: 'qm-route-<hash of area, item and task>: one external item to one task, once' },
   'src/core/org/direction-notice.ts': { kind: 'resend', why: 'qm-dir-<hash of the delivered message id and the leader>: one notice per message, once; a drain replaying that delivery is the same notice' },
@@ -221,9 +288,9 @@ describe('callers that name their own queue row id', () => {
     expect(Object.keys(CALLERS).filter((f) => !found.has(f)), 'a listed caller no longer names an id: drop it').toEqual([])
   })
 
-  it('news that can recur gets its row id from eventRowId', () => {
+  it('news that can recur gets its row id from eventRowId (or wakeRowId, which falls back to it)', () => {
     for (const [file, { kind }] of Object.entries(CALLERS)) {
-      if (kind === 'event') expect(fs.readFileSync(path.join(ROOT, file), 'utf8'), file).toMatch(/\beventRowId\(/)
+      if (kind === 'event') expect(fs.readFileSync(path.join(ROOT, file), 'utf8'), file).toMatch(/\b(eventRowId|wakeRowId)\(/)
     }
   })
 })

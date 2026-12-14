@@ -62,6 +62,7 @@ import { keepWalnutFrame } from './sessions/queue-edit-frame.js';
 import { assertDemoAdmission, demoAdmissionClosed, DemoAdmissionClosedError } from './sessions/demo-admission.js';
 import { noteTaskInput } from './sessions/task-input-clock.js';
 import { recordQueuedRow } from './sessions/delivery-ledger.js';
+import { unsentEventRow, wakeKeyOfRowId } from './sessions/event-rows.js';
 import { noteQueueExit, type ExitNote } from './session-queue-exits.js';
 
 // ── Types and store (session-queue-store.ts) ──
@@ -216,6 +217,11 @@ export async function enqueueMessage(
     if (opts?.id) {
       const existing = s.queues[sessionId].find((m) => m.id === opts.id);
       if (existing) return { queueDepth: s.queues[sessionId].length, existing };
+      // An automated wake whose subject has a row still unsent here (a send that raced its look, or
+      // a host's own queue holding the row its leader handed it): that row, never a copy beside it.
+      const wake = wakeKeyOfRowId(opts.id);
+      const same = wake ? unsentEventRow(s.queues[sessionId], wake) : undefined;
+      if (same) return { queueDepth: s.queues[sessionId].length, existing: same };
     }
     // This row's own earlier try landed (its write threw after the rename): not a second copy.
     if (s.queues[sessionId].some((m) => m.id === msg.id)) return { queueDepth: s.queues[sessionId].length, existing: null };

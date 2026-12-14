@@ -15,6 +15,7 @@ import { routerAreaId, routerKey } from './store.js';
 import { retryOwed, type RouterRoute, type RouterSource } from './types.js';
 import { ROUTER_RUNTIME_SOURCE, takeRouterWakeGrant } from './delivery-scope.js';
 import { currentRouterSources } from './source-registry.js';
+import { queuedEventRow, wakeKey } from '../sessions/event-rows.js';
 
 export const ROUTER_WAKE_OWNER = 'router';
 export const ROUTER_WAKE_TEMPLATE = 'router:pending';
@@ -64,6 +65,8 @@ export interface RouterWakeDeps {
   offerRetries?(areaId: string, sources: readonly RouterSource[]): Promise<void>;
   /** The hourly missed-arrival check (reconcile.ts), started in the background; absent = none. */
   reconcile?(areaId: string): Promise<void>;
+  /** The id of the router's wake still waiting in its queue under `key` (event-rows.ts queuedEventRow); absent = none. */
+  queuedWake?(sessionId: string, key: string): Promise<string | undefined>;
 }
 
 function defaultDeps(): RouterWakeDeps {
@@ -98,6 +101,10 @@ function defaultDeps(): RouterWakeDeps {
     },
     nonce: () => randomUUID(),
     currentSources: currentRouterSources,
+    async queuedWake(sessionId, key) {
+      // Unreadable now: a new wake, as before.
+      return (await queuedEventRow(sessionId, key).catch(() => undefined))?.id;
+    },
     async reconcile(areaId) {
       const { reconcileIfDue } = await import('./reconcile.js');
       await reconcileIfDue(areaId);
@@ -205,10 +212,15 @@ export function routerWakeMessage(areaId: string, items: readonly RouterSource[]
   });
 }
 
+/** The key of a router's wakes (event-rows.ts): one per router task, whatever items a wake lists. */
+export function routerWakeKey(taskId: string): string {
+  return wakeKey('router-wake', taskId);
+}
+
 /** One id per real wake: a wake is no item receipt, so a batch still unrouted is sent again next time. */
 export function routerWakeMessageId(taskId: string, items: readonly RouterSource[], nonce: string): string {
   const identities = items.map((source) => [source.kind, source.account, source.message, source.version ?? '']);
-  return `qm-router-wake-${createHash('sha256').update(JSON.stringify(['router-wake-v2', taskId, identities, nonce])).digest('hex').slice(0, 32)}`;
+  return `${routerWakeKey(taskId)}-${createHash('sha256').update(JSON.stringify(['router-wake-v2', taskId, identities, nonce])).digest('hex').slice(0, 32)}`;
 }
 
 export async function routerWakeJobId(taskId: string): Promise<string> {
@@ -326,9 +338,14 @@ async function wake(gate: Extract<RouterWakeGate, { ready: true }>, target: stri
   if (pending.length === 0) return { status: 'ok', summary: 'No incoming item awaits this router.' };
   const window = wakeWindow(pending, cursors.get(fresh.area.id) ?? 0);
   const message = routerWakeMessage(fresh.area.id, window.items, pending.length - window.items.length);
-  const messageId = routerWakeMessageId(target, window.items, deps.nonce());
   const sid = sessionId;
+  // The wake before this one still waits in the router's queue (the session errored, held, or on a
+  // prompt): this fire goes onto it, never a copy beside it every 5 minutes (2026-12-14, 6 copies of
+  // one wake on a sleeping host). It keeps the items it listed; the rest are listed once it ran.
+  const queued = await deps.queuedWake?.(sid, routerWakeKey(target));
+  const messageId = queued ?? routerWakeMessageId(target, window.items, deps.nonce());
   await withRouterWake(sid, () => deps.send(sid, message, messageId, target));
+  if (queued) return { status: 'ok', delivered: { sessionId: sid }, summary: 'Its earlier wake is still queued for the router.' };
   cursors.set(fresh.area.id, window.next);
   // Sent: a refused delivery it listed had its one retry offered, whatever the router does with it.
   await deps.offerRetries?.(fresh.area.id, window.items).catch(() => undefined);

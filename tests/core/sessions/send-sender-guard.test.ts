@@ -147,7 +147,7 @@ const CALL_SITES: Record<string, number> = {
   'src/core/task-dir-size-notice.ts': 1,
   // A link watcher's news (pull requests: source pr-watch; changes: source change-watch), a Walnut envelope.
   'src/core/task-news.ts': 1,
-  'src/core/task-wait-until.ts': 1,
+  'src/core/task-wait-until.ts': 2, // the wake, and the same id again onto its row still queued
   // A topic's wake: a `topic` envelope (source topic), an agent's row, never the user's own.
   'src/core/topics/topic-delivery.ts': 1,
   'src/core/transfer/transfer.ts': 1,

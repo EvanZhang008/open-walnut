@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { claimsWorkNothingWakes, deriveUserStatus, MACHINE_WAIT_SOURCES, OWN_TASK_WAIT_SOURCES, type StatusReport, type UserStatusInput } from '../../../src/core/user-status.js'
 import {
-  NOTHING_WAKES_BODY, NOTHING_WAKES_FRESH_MS, NOTHING_WAKES_REPEAT_MS, NOTHING_WAKES_SOURCE, noteNothingWakes, _resetNothingWakesForTesting,
+  NOTHING_WAKES_BODY, NOTHING_WAKES_FRESH_MS, NOTHING_WAKES_REPEAT_MS, NOTHING_WAKES_SOURCE, noteNothingWakes, nothingWakesKey, _resetNothingWakesForTesting,
 } from '../../../src/core/sessions/nothing-wakes.js'
 import { BOOT_POLICY } from '../../../src/core/boot-policy.js'
 
@@ -148,14 +148,16 @@ describe('the note: once per window, through the queue, small', () => {
 
   it('tells the session when nothing wakes it, and not again within its window', async () => {
     let now = NOW
-    const sent: Array<{ sid: string; text: string; taskId: string }> = []
+    const sent: Array<{ sid: string; text: string; taskId: string; key: string }> = []
     const deps = {
       now: () => now,
-      send: async (sid: string, text: string, taskId: string) => { sent.push({ sid, text, taskId }) },
+      send: async (sid: string, text: string, taskId: string, key: string) => { sent.push({ sid, text, taskId, key }) },
     }
     expect(await noteNothingWakes('task-1', 'sid-1', REPORTS.working, holds, deps)).toBe(true)
     expect(sent).toHaveLength(1)
-    expect(sent[0]).toMatchObject({ sid: 'sid-1', taskId: 'task-1' })
+    // Keyed by the session and the report: a restart that tells the same report again goes onto the
+    // note still queued (2026-12-14, 6 copies of one wake on a sleeping host); a later report is new.
+    expect(sent[0]).toMatchObject({ sid: 'sid-1', taskId: 'task-1', key: nothingWakesKey('sid-1', REPORTS.working) })
     expect(sent[0].text).toContain(NOTHING_WAKES_BODY)
     expect(sent[0].text).toContain('walnut-trigger')
     // The turn the note started ends the same way: no loop.
@@ -167,6 +169,9 @@ describe('the note: once per window, through the queue, small', () => {
     const later = { ...REPORTS['waiting own'], at: new Date(now - 30_000).toISOString() } as StatusReport
     expect(await noteNothingWakes('task-1', 'sid-1', later, holds, deps)).toBe(true)
     expect(sent).toHaveLength(2)
+    expect(sent[1].key).toBe(nothingWakesKey('sid-1', later))
+    expect(sent[1].key).not.toBe(sent[0].key)
+    expect(nothingWakesKey('sid-2', REPORTS.working)).not.toBe(sent[0].key)
   })
 
   it('says nothing of a report that claims no work of its own, or of an old one', async () => {
@@ -238,7 +243,7 @@ describe('wiring', () => {
     expect(helper).toContain('isExternalImportTask(task)')
     expect(helper).toContain('reportIsCurrent(input)')
     expect(helper).toContain('claimsWorkNothingWakes(input, report, nowMs)')
-    expect(read('src/core/sessions/nothing-wakes.ts')).toContain('sendMessageToSession(sessionId, text, { source: NOTHING_WAKES_SOURCE, taskId })')
+    expect(read('src/core/sessions/nothing-wakes.ts')).toContain('sendMessageToSession(sessionId, text, { source: NOTHING_WAKES_SOURCE, taskId, messageId: await wakeRowId(sessionId, key) })')
     expect(NOTHING_WAKES_SOURCE).toBe('nothing-wakes')
   })
 

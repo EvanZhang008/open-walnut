@@ -12,7 +12,9 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 import type { SessionRecord } from '../../src/core/types.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-letter-recheck'))
-const sends: { sid: string; text: string; source?: string }[] = []
+const sends: { sid: string; text: string; source?: string; messageId?: string }[] = []
+/** The rows each session still holds (a send of an id still queued collapses onto it, as enqueueMessage does). */
+const queues = new Map<string, { id: string; status: string }[]>()
 vi.mock('../../src/core/session-tracker.js', () => ({
   getSessionsForTask: async (id: string) => [{ claudeSessionId: `s-${id}`, taskId: id, process_status: 'stopped' } as SessionRecord],
 }))
@@ -20,13 +22,20 @@ vi.mock('../../src/core/routines/session-target.js', () => ({ pickDeliverySessio
 let routines: { id: string; enabled: boolean }[] = []
 vi.mock('../../src/core/routines/routines-core.js', () => ({ listRoutines: async () => ({ jobs: routines }) }))
 vi.mock('../../src/core/session-message-queue.js', () => ({
-  sendMessageToSession: async (sid: string, text: string, o: { source?: string }) => { sends.push({ sid, text, source: o.source }) },
+  sendMessageToSession: async (sid: string, text: string, o: { source?: string; messageId?: string }) => {
+    sends.push({ sid, text, source: o.source, messageId: o.messageId })
+    const q = queues.get(sid) ?? []
+    if (o.messageId && !q.some((m) => m.id === o.messageId)) q.push({ id: o.messageId, status: 'pending' })
+    queues.set(sid, q)
+  },
+  getQueue: async (sid: string) => queues.get(sid) ?? [],
 }))
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { addTask, completeTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { answerLetter, getLetter, sendLetter } from '../../src/core/human-inbox/store.js'
-import { runLetterRecheck } from '../../src/core/sessions/letter-recheck.js'
+import { letterRecheckKey, runLetterRecheck } from '../../src/core/sessions/letter-recheck.js'
+import { isEventRowOf } from '../../src/core/sessions/event-rows.js'
 import { NEEDS_RECHECK_MS } from '../../src/core/user-status.js'
 
 const ask = (taskId: string, subject: string) => sendLetter({
@@ -36,7 +45,7 @@ const ask = (taskId: string, subject: string) => sendLetter({
 
 beforeAll(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }); await fs.mkdir(WALNUT_HOME, { recursive: true }) })
 afterAll(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
-beforeEach(() => { sends.length = 0; routines = [] })
+beforeEach(() => { sends.length = 0; routines = []; queues.clear() })
 
 describe('a letter re-check pass', () => {
   it('settles a completed task\'s decision, wakes an open task once per period, leaves the rest', async () => {
@@ -75,6 +84,29 @@ describe('a letter re-check pass', () => {
     await answerLetter(waiting.id, { actionId: 'ok' })
     await runLetterRecheck(now + 3 * NEEDS_RECHECK_MS)
     expect((await getTask(open.id)).letter_recheck ?? null).toBeNull()
+  })
+
+  it('a re-check of the same letters while the last one is still queued goes onto that row; one after it ran is new (2026-12-14)', async () => {
+    const t = (await addTask({ title: 'Sleeping host' })).task
+    const a = await ask(t.id, 'Approve the quota')
+    const b = await ask(t.id, 'Approve the budget')
+    const key = letterRecheckKey(t.id, [a.id, b.id])
+    expect(letterRecheckKey(t.id, [b.id, a.id])).toBe(key)
+    expect(letterRecheckKey(t.id, [a.id])).not.toBe(key)
+    const now = Date.now()
+    const mine = () => sends.filter((x) => x.sid === `s-${t.id}`)
+    await runLetterRecheck(now + NEEDS_RECHECK_MS + 60_000)
+    await runLetterRecheck(now + 2 * NEEDS_RECHECK_MS + 120_000)
+    expect(mine()).toHaveLength(2)
+    expect(isEventRowOf(mine()[0].messageId!, key)).toBe(true)
+    expect(mine()[1].messageId).toBe(mine()[0].messageId)
+    expect(queues.get(`s-${t.id}`)).toHaveLength(1)
+    // It ran: the next re-check of the same letters is a new row.
+    queues.set(`s-${t.id}`, [])
+    await runLetterRecheck(now + 3 * NEEDS_RECHECK_MS + 180_000)
+    expect(mine()).toHaveLength(3)
+    expect(mine()[2].messageId).not.toBe(mine()[0].messageId)
+    expect(isEventRowOf(mine()[2].messageId!, key)).toBe(true)
   })
 
   it('an ephemeral server never wakes a task for a letter it copied', async () => {

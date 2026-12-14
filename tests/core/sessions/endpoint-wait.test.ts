@@ -14,8 +14,9 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-endpoint-
 import { EventNames } from '../../../src/core/event-bus.js'
 import type { BusEvent } from '../../../src/core/event-bus.js'
 import {
-  EndpointWaiter, ENDPOINT_WAIT_MAX_RESUMES, type EndpointWaitDeps, type EndpointProbeAnswer, recordInEndpointWait,
+  EndpointWaiter, ENDPOINT_WAIT_MAX_RESUMES, type EndpointWaitDeps, type EndpointProbeAnswer, recordInEndpointWait, endpointContinueKey,
 } from '../../../src/core/sessions/endpoint-wait.js'
+import { eventRowId, isEventRowOf } from '../../../src/core/sessions/event-rows.js'
 import { AUTO_CONTINUE_SOURCE } from '../../../src/core/session-auto-continue.js'
 import { deriveUserStatus } from '../../../src/core/user-status.js'
 import type { SessionRecord, SessionEndpointWait } from '../../../src/core/types.js'
@@ -24,7 +25,7 @@ const REFUSED = 'API Error: Connection refused — a firewall or proxy may be bl
 const SID = 'sess-endpoint-1'
 const MIN = 60_000
 
-function rig(opts: { probe?: (n: number) => EndpointProbeAnswer | Promise<EndpointProbeAnswer>; holdsOff?: () => string | null } = {}) {
+function rig(opts: { probe?: (n: number) => EndpointProbeAnswer | Promise<EndpointProbeAnswer>; holdsOff?: () => string | null; queue?: boolean } = {}) {
   let now = Date.parse('2026-11-03T14:00:00Z')
   const timers: Array<{ at: number; fn: () => void; id: number }> = []
   let nextId = 1
@@ -36,6 +37,10 @@ function rig(opts: { probe?: (n: number) => EndpointProbeAnswer | Promise<Endpoi
   const notes: string[] = []
   const gaveUp: string[] = []
   let probes = 0
+  /** Each send's row id. */
+  const ids: Array<string | undefined> = []
+  /** With `queue`: the rows still queued, by wake key (event-rows.ts wakeRowId's reading of the queue). */
+  const queued = new Map<string, string>()
   const deps: EndpointWaitDeps = {
     now: () => now,
     setTimer: (fn, ms) => { const id = nextId++; timers.push({ at: now + ms, fn, id }); return id as unknown as ReturnType<typeof setTimeout> },
@@ -44,7 +49,11 @@ function rig(opts: { probe?: (n: number) => EndpointProbeAnswer | Promise<Endpoi
     listSessions: async () => [rec],
     patchWait: async (_sid, fn) => { const next = fn(rec.endpointWait); if (next) rec.endpointWait = next; else delete rec.endpointWait },
     probe: async () => { probes++; return opts.probe ? opts.probe(probes) : { kind: 'probed', url: 'http://127.0.0.1:8402', probed: 'http://127.0.0.1:8402', reachable: false, error: 'ECONNREFUSED' } },
-    send: async (_sid, text, o) => { sent.push({ text, source: o.source }) },
+    send: async (_sid, text, o) => {
+      sent.push({ text, source: o.source }); ids.push(o.messageId)
+      if (opts.queue && o.messageId) queued.set(o.messageId.slice(0, o.messageId.length - 37), o.messageId)
+    },
+    ...(opts.queue ? { wakeRowId: async (_sid: string, key: string) => queued.get(key) ?? eventRowId(key) } : {}),
     note: (_sid, _task, text) => { notes.push(text) },
     gaveUp: async (_rec, _w, words) => { gaveUp.push(words) },
     holdsOff: async () => opts.holdsOff?.() ?? null,
@@ -72,7 +81,7 @@ function rig(opts: { probe?: (n: number) => EndpointProbeAnswer | Promise<Endpoi
     await flush()
   }
   const result = (r: Record<string, unknown>) => emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId: 'task-1', ...r })
-  return { rec, sent, notes, gaveUp, waiter, advance, emit, result, probes: () => probes }
+  return { rec, sent, ids, queued, notes, gaveUp, waiter, advance, emit, result, probes: () => probes }
 }
 
 /** The status a task with this session reads (worker of a lead, its turn handed back). */
@@ -199,6 +208,30 @@ describe('the endpoint wait', () => {
     expect(r.rec.endpointWait).toBeUndefined()
     await r.advance(60 * MIN)
     expect(r.sent).toHaveLength(1)
+  })
+
+  it('a continue tried again while the first is still queued goes onto that row; one after it ran is a new row', async () => {
+    // 2026-12-14: one wake stacked 6 copies on a sleeping host. The endpoint answers, the host takes nothing.
+    const r = rig({ queue: true, probe: () => ({ kind: 'probed', url: 'http://127.0.0.1:8402', probed: 'http://127.0.0.1:8402', reachable: true }) })
+    await r.result({ isError: true, result: REFUSED })
+    const key = endpointContinueKey(SID, r.rec.endpointWait!)
+    r.rec.process_status = 'stopped'
+    // Two rounds: each continue that started no turn counts a resume, and the third gives up.
+    await r.advance(6 * MIN)
+    expect(r.sent).toHaveLength(2)
+    expect(isEventRowOf(r.ids[0]!, key)).toBe(true)
+    expect(new Set(r.ids)).toEqual(new Set([r.ids[0]]))
+    // The host took it and the turn failed the same way: the same wait (same since), a new row.
+    r.queued.clear()
+    const before = r.sent.length
+    await r.result({ isError: true, result: REFUSED })
+    expect(endpointContinueKey(SID, r.rec.endpointWait!)).toBe(key)
+    await r.advance(5 * MIN)
+    expect(r.sent.length).toBeGreaterThan(before)
+    expect(r.ids[before]).not.toBe(r.ids[0])
+    expect(isEventRowOf(r.ids[before]!, key)).toBe(true)
+    // Another wait (a later first failure) is another key.
+    expect(endpointContinueKey(SID, { since: new Date(Date.parse(r.rec.endpointWait!.since) + MIN).toISOString() })).not.toBe(key)
   })
 
   it('a continue a person stopped (interrupted) closes the wait: no continue over their Stop', async () => {

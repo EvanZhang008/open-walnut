@@ -78,6 +78,8 @@ export interface AutoRecoverDeps {
   setTimer: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>
   clearTimer: (handle: ReturnType<typeof setTimeout>) => void
   send: (sessionId: string, message: string, opts: { source: string; taskId?: string; messageId?: string }) => Promise<unknown>
+  /** The row id a resume of `key` goes out under (event-rows.ts wakeRowId: the one still queued, else a new one). */
+  wakeRowId?: (sessionId: string, key: string) => Promise<string>
   getSession: (sessionId: string) => Promise<SessionRecord | null>
   /** The record without waiting; null when unknown or the store is not loaded yet. */
   getSessionSync: (sessionId: string) => SessionRecord | null
@@ -199,6 +201,7 @@ export function defaultDeps(): AutoRecoverDeps {
       const { sendMessageToSession } = await import('../session-message-queue.js')
       return sendMessageToSession(sessionId, message, opts)
     },
+    wakeRowId: async (sessionId, key) => (await import('./event-rows.js')).wakeRowId(sessionId, key),
     getSessionSync: syncSessionGetter(),
     getSession: async (sessionId) => {
       const { getSessionByClaudeId } = await import('../session-tracker.js')

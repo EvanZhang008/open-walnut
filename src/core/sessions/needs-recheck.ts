@@ -27,6 +27,7 @@ import { ACK_LINE_ONLY } from '../../lib/turn-end-marker.js';
 import { snoozeEndedMs } from '../snooze.js';
 import { itemSnoozeEndedMs } from '../action-needed.js';
 import { statusDecision } from '../ask-decision.js';
+import { wakeKey, wakeRowId } from './event-rows.js';
 
 /** A "needs you" checked longer ago than this is checked again (user-status.ts reads it as not
  *  verified a little later, once the re-check had its turn). */
@@ -125,6 +126,11 @@ export function recheckDue(task: Pick<Task, 'phase' | 'status' | 'user_status' |
   return true;
 }
 
+/** The key of a re-check of one ask: the task, its decision (or its words), and its last check. */
+export function needsRecheckKey(taskId: string, decisionOrAsk: string, checkedAt: string | undefined): string {
+  return wakeKey('needs-recheck', taskId, decisionOrAsk, checkedAt);
+}
+
 let timer: ReturnType<typeof setInterval> | null = null;
 let startedAt = 0;
 let ephemeral = false;
@@ -192,13 +198,17 @@ async function recheckPass(nowMs: number): Promise<string[]> {
       const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');
       const { sendMessageToSession } = await import('../session-message-queue.js');
       const { WAIT_UNTIL_SEND_SOURCE } = await import('../task-wait-until.js');
+      // The same ask, not checked since, is the same re-check: while one waits in the queue (its
+      // host asleep) the next round goes onto it, never a copy beside it (2026-12-14, 6 copies of
+      // one wake on a sleeping host). One that ran is gone, and the next goes as a new row.
+      const messageId = await wakeRowId(target.claudeSessionId, needsRecheckKey(task.id, decision ?? ask, task.user_status!.checkedAt));
       try {
         await sendMessageToSession(target.claudeSessionId, buildWalnutMessage({
           kind: 'trigger',
           attrs: { from: 'Walnut: re-check', note: choice ? 'is the choice on your Board still needed' : 'is what you asked the user still needed' },
           body: choice ? choiceRecheckBody(choice, ask, task, task.user_status!.checkedAt, nowMs) : recheckBody(ask, task.user_status!.checkedAt, nowMs, decision),
         // A Board owner asked about a choice only gives words: its own wait comes back (task-wait-resume.ts).
-        }), { source: choice ? 'choice-recheck' : WAIT_UNTIL_SEND_SOURCE, taskId: owner.id });
+        }), { source: choice ? 'choice-recheck' : WAIT_UNTIL_SEND_SOURCE, taskId: owner.id, messageId });
         woken.push(task.id);
         log.task.info('needs-you re-check sent', { taskId: task.id, sessionId: target.claudeSessionId, count: next.count });
       } catch (err) {

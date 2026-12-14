@@ -54,6 +54,7 @@ const SITES: Record<string, { why: Why; how: string; calls?: number }> = {
   'src/core/org/thread-reply-rows.ts takeBackRow': { why: 'primitive', how: 'here, else on the host', calls: 2 },
   'src/core/org/thread-reply-rows.ts takeBackAllRows': { why: 'primitive', how: 'every row of a reply, before it is sent again' },
   'src/core/org/thread-reply-rows.ts placeUnplaced': { why: 'went-another-way', how: 'a reply whose row left unsent goes again under a new row' },
+  'src/core/task-wait-until.ts wakeClaimed': { why: 'walnut-own', how: 'the clock\'s own wake, still queued, given its newest words in place of a second copy' },
   'src/core/org/thread-reply.ts settleByRow': { why: 'went-another-way', how: 'a reply that went under one row: only its newer rows are taken back' },
   'src/core/org/thread-reply.ts takeBackSpent': { why: 'primitive', how: 'the newer rows settleByRow names' },
   'src/core/org/thread-reply.ts withdrawHostRows': { why: 'went-another-way', how: 'the sweep asks again for a newer row a host could not be asked about' },

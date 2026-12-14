@@ -579,6 +579,23 @@ describe('runCheckProcess (real /bin/sh)', () => {
     expect(checkErrorOf(r, null)).toContain('timed out');
   });
 
+  it('measures a check on the monotonic clock: a machine asleep mid-check adds no time', async () => {
+    // 2026-12-14: a Mac that slept read 558 to 1046 s on a 180 s check; the wall clock jumped over the
+    // sleep. Stand in for the sleep with a wall clock that leaps ten minutes on every read.
+    const real = Date.now();
+    let leaps = 0;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => real + 600_000 * ++leaps);
+    try {
+      const r = await runCheckProcess({ run: 'true', timeoutSeconds: 5 }, '{}');
+      expect(r.timedOut).toBe(false);
+      // Not one leap of the faked wall clock: the duration came from the monotonic one.
+      expect(r.durationMs).toBeLessThan(600_000); // wall-clock-ok: the bound is the faked wall clock's leap, not a timing of the run
+      expect(Number.isInteger(r.durationMs)).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('reports a non-zero exit with the stderr tail, and a missing cwd by name', async () => {
     const r = await runCheckProcess({ run: 'echo boom >&2; exit 3' }, '{}');
     expect(r.exitCode).toBe(3);

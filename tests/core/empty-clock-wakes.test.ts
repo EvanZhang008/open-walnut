@@ -46,8 +46,15 @@ vi.mock('../../src/core/routines/session-target.js', () => ({
   pickDeliverySession: (s: { claudeSessionId: string }[]) => s[0] ?? null,
 }))
 const sendMessageToSession = vi.fn(async () => ({ id: 'qm-1' }))
+/** Rows the session has not taken yet, per session: what getQueue answers. */
+const unsent = new Map<string, { id: string; message: string; status: string }[]>()
+const rewriteFrozenRows = vi.fn(async (sid: string, rows: { id: string; from: string; to: string }[]) => {
+  for (const r of rows) { const m = unsent.get(sid)?.find((x) => x.id === r.id && x.message === r.from); if (m) m.message = r.to }
+})
 vi.mock('../../src/core/session-message-queue.js', () => ({
   sendMessageToSession: (...a: unknown[]) => sendMessageToSession(...(a as [])),
+  getQueue: async (sid: string) => unsent.get(sid) ?? [],
+  rewriteFrozenRows: (...a: unknown[]) => rewriteFrozenRows(...(a as [string, never[]])),
 }))
 const pendingRequestsFromSession = vi.fn(async () => [] as { id: string }[])
 vi.mock('../../src/core/session-requests.js', () => ({
@@ -60,7 +67,8 @@ vi.mock('../../src/core/sessions/session-request-notify.js', () => ({
 
 import { phaseForReport, reportNeedsEvidence, clockWakeOnlyAcked } from '../../src/core/sessions/report-phase.js'
 import { outsideWaitEvidence, parksOnlyOnTrigger } from '../../src/core/sessions/outside-wait.js'
-import { clockWokeAt, loadWaitUntilDeadlines, startWaitUntilWatch, stopWaitUntilWatch, sweepWaitUntil, WAIT_WAKE_FROM } from '../../src/core/task-wait-until.js'
+import { clockWokeAt, loadWaitUntilDeadlines, startWaitUntilWatch, stopWaitUntilWatch, sweepWaitUntil, waitWakeMessageId, WAIT_WAKE_FROM } from '../../src/core/task-wait-until.js'
+import { withFreshEnvelope } from '../../src/core/sessions/event-rows.js'
 import { buildWalnutMessage } from '../../src/core/peers/walnut-message-tag.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import type { StatusReport, WaitKind } from '../../src/core/user-status.js'
@@ -77,7 +85,7 @@ const parkingReports: StatusReport[] = [
 
 beforeEach(() => {
   tasks.clear(); children.clear(); triggers.clear(); sessionsOf.clear()
-  sendMessageToSession.mockClear()
+  sendMessageToSession.mockClear(); rewriteFrozenRows.mockClear(); unsent.clear()
   pendingRequestsFromSession.mockReset(); pendingRequestsFromSession.mockResolvedValue([])
   lastTurn = undefined
 })
@@ -139,6 +147,69 @@ describe('the wait_until clock', () => {
     bus.emit(EventNames.TASK_UPDATED, { task: tasks.get('vp-2') }, ['*'], { source: 'test' })
     expect(await sweepWaitUntil(NOW + 120_000)).toEqual(['vp-2'])
     expect(sendMessageToSession).toHaveBeenCalledTimes(2)
+  })
+
+  it('a restart before the session took its wake queues no second one: the waiting row gets the newest words; a taken one is sent under the same once-only id', async () => {
+    // 2026-12-14: a host asleep 7 hours got 6 copies of one clock's wake, one per server restart,
+    // because the mark that a clock woke its task lived only in memory and the task stayed WAITING.
+    const until = new Date(NOW - 1_000).toISOString()
+    tasks.set('ios-1', parked('ios-1', until))
+    sessionsOf.set('ios-1', [{ claudeSessionId: 'ios-sid', taskId: 'ios-1', process_status: 'idle' }])
+    await loadWaitUntilDeadlines()
+    expect(await sweepWaitUntil(NOW)).toEqual(['ios-1'])
+    expect(sendMessageToSession).toHaveBeenCalledTimes(1)
+    const [sid, text, opts] = sendMessageToSession.mock.calls[0] as unknown as [string, string, Record<string, unknown>]
+    const id = waitWakeMessageId('ios-1', until, 'ios-sid')
+    expect(opts).toMatchObject({ messageId: id, onceById: true })
+    // The host is asleep: the row waits, framed by whatever rode in front of it.
+    // Its words as first written go stale ("last check 1 min ago"): stand in an older body.
+    expect(text).toContain('The wait on this task ran until')
+    const stale = text.replace('The wait on this task ran until', 'STALE wait ran until')
+    unsent.set(sid, [{ id, message: `<walnut-message kind="notification">held</walnut-message>\n\n${stale}`, status: 'pending' }])
+
+    for (let restart = 1; restart <= 5; restart++) {
+      stopWaitUntilWatch(); startWaitUntilWatch({ ephemeral: false })
+      await loadWaitUntilDeadlines()
+      // The boot's own timer may sweep this past clock first; either sweep finds the row waiting.
+      await sweepWaitUntil(NOW + restart * 30 * 60_000)
+    }
+    // Each later sweep sends under the same id only (the queue collapses it onto the row and tries it).
+    const ids = (sendMessageToSession.mock.calls as unknown as [string, string, { messageId?: string; onceById?: boolean }][]).map((c) => c[2])
+    expect(ids.length).toBeGreaterThan(1)
+    for (const o of ids) expect(o).toMatchObject({ messageId: id, onceById: true })
+    expect(unsent.get(sid)).toHaveLength(1)
+    const row = unsent.get(sid)![0]
+    expect(row.message.match(/from="Walnut: wait until"/g)).toHaveLength(1)
+    expect(row.message.startsWith('<walnut-message kind="notification">held</walnut-message>')).toBe(true)
+    expect(rewriteFrozenRows).toHaveBeenCalled()
+    expect(row.message).not.toContain('STALE')
+    expect(row.message).toContain(text)
+
+    // Taken, and still WAITING (its turn has not started): the next boot's send goes under the same id,
+    // which the queue takes once, ever.
+    unsent.clear()
+    stopWaitUntilWatch(); startWaitUntilWatch({ ephemeral: false })
+    await loadWaitUntilDeadlines()
+    const before = sendMessageToSession.mock.calls.length
+    await sweepWaitUntil(NOW + 4 * 3_600_000)
+    expect(sendMessageToSession.mock.calls.length).toBe(before + 1)
+    expect(sendMessageToSession.mock.calls[before]).toMatchObject([sid, expect.any(String), { messageId: id, onceById: true }])
+    // A new clock is a new wake, under its own id.
+    expect(waitWakeMessageId('ios-1', new Date(NOW + 60_000).toISOString(), 'ios-sid')).not.toBe(id)
+    // A uuid task id still makes an id the message routes take.
+    expect(waitWakeMessageId('6d91aca7-cd27-5366-a12e-50324a44c2ce', until, '563c0032-8eef-412f-885c-508af3378074')).toMatch(/^qm-[A-Za-z0-9-]{1,64}$/)
+    // Another session (the first one replaced) gets its own wake.
+    expect(waitWakeMessageId('ios-1', until, 'other-sid')).not.toBe(id)
+  })
+
+  it('withFreshEnvelope swaps only the wake envelope, and leaves a row without it alone', () => {
+    const wake = (n: string) => buildWalnutMessage({ kind: 'trigger', attrs: { from: WAIT_WAKE_FROM, note: 'n' }, body: `last check ${n}` })
+    const before = `<walnut-message kind="notification">x</walnut-message>\n\n${wake('1 min ago')}`
+    const after = withFreshEnvelope(before, wake('5 hours ago'))!
+    expect(after).toContain('last check 5 hours ago')
+    expect(after).not.toContain('1 min ago')
+    expect(after.startsWith('<walnut-message kind="notification">x</walnut-message>')).toBe(true)
+    expect(withFreshEnvelope('just words', wake('now'))).toBeNull()
   })
 
   it('two sweeps that overlap while the first looks the session up wake it once', async () => {

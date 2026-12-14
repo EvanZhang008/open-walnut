@@ -42,21 +42,26 @@ import {
 import { messageLine, renderFoldedTopic, topicWakeText, unreadFor, type FoldPart } from './topic-text.js';
 import type { DeliveryPlan, DeliveryRefusal } from './topic-wake.js';
 import { notePendingTurn } from './topic-replies.js';
-import { sessionTurnLive, turnHoldsWake } from './topic-turn-live.js';
+import { sessionTurnLive, topicWakeKey, topicWakeQueued, turnHoldsWake } from './topic-turn-live.js';
+import { eventRowId } from '../sessions/event-rows.js';
 
 /** The send source of a topic wake (task-wait-resume.ts: an interruption; hints/hint-send.ts: hinted). */
 export const TOPIC_SEND_SOURCE = 'topic';
 
-export type TopicSend = (sessionId: string, text: string, opts: { taskId: string }) => Promise<void>;
+/** `key`: the member's topic wake key (topicWakeKey); each wake goes as a new row under it. */
+export type TopicSend = (sessionId: string, text: string, opts: { taskId: string; key: string }) => Promise<void>;
 
 let sendOverride: TopicSend | null = null;
 /** Test seam: replace the session send. */
 export function _setTopicSendForTesting(fn: TopicSend | null): void { sendOverride = fn; }
 
-async function sendWake(sessionId: string, text: string, opts: { taskId: string }): Promise<void> {
+async function sendWake(sessionId: string, text: string, opts: { taskId: string; key: string }): Promise<void> {
   if (sendOverride) return sendOverride(sessionId, text, opts);
   const { sendMessageToSession } = await import('../session-message-queue.js');
-  await sendMessageToSession(sessionId, text, { source: TOPIC_SEND_SOURCE, taskId: opts.taskId });
+  // A new row every time, never folded onto one still queued: each wake carries its own unread
+  // lines and moves readUpto past them. Under the key, so a turn whose wake waits untaken holds the
+  // next one back (claimTurn) and is not dropped by its age (topic-replies.ts expirePendingTurns).
+  await sendMessageToSession(sessionId, text, { source: TOPIC_SEND_SOURCE, taskId: opts.taskId, messageId: eventRowId(opts.key) });
 }
 
 /** A member's wakes of other members, per sender and target, like any task-to-task note. */
@@ -172,7 +177,7 @@ export async function deliver(topic: Topic, message: TopicMessage, plan: Deliver
     }
     notePendingTurn(target.sessionId, topic.id);
     try {
-      await sendWake(target.sessionId, text, { taskId: target.taskId });
+      await sendWake(target.sessionId, text, { taskId: target.taskId, key: topicWakeKey(topic.id, id) });
       outcome.woke.push(id);
       readUpto.set(id, message.id);
     } catch (err) {
@@ -232,11 +237,12 @@ async function claimTurn(topicId: string, id: MemberId, sessionId: string, messa
   // between this read and the lock is under TOPIC_TURN_SETTLE_MS old, so it holds the wake anyway.
   const seen = (await readTopic(topicId).catch(() => null))?.members.find((x) => x.id === id)?.pendingTurn;
   const live = seen?.sessionId === sessionId ? await sessionTurnLive(sessionId) : false;
+  const wakeQueued = seen?.sessionId === sessionId ? await topicWakeQueued(sessionId, topicId, id) : false;
   const { out } = await mutateTopic(topicId, (t): { queued: true } | { queued: false; before?: TopicPendingTurn } => {
     const member = t.members.find((x) => x.id === id);
     if (!member) return { queued: false };
     const cur = member.pendingTurn;
-    if (cur && turnHoldsWake(cur, sessionId, live, Date.parse(nowIso))) {
+    if (cur && turnHoldsWake(cur, sessionId, live, Date.parse(nowIso), wakeQueued)) {
       cur.more = true;
       return { queued: true };
     }
@@ -266,7 +272,7 @@ export async function wakeAgain(topicId: string, memberId: string, userName: str
   if (claim.queued) return false;
   notePendingTurn(target.sessionId, topic.id);
   try {
-    await sendWake(target.sessionId, text, { taskId: target.taskId });
+    await sendWake(target.sessionId, text, { taskId: target.taskId, key: topicWakeKey(topic.id, member.id) });
   } catch (err) {
     log.task.warn('topics: a follow-up wake was not delivered', { topicId, memberId, sessionId: target.sessionId, error: err instanceof Error ? err.message : String(err) });
     await restorePendingTurn(topic.id, member.id, last.id, claim.before).catch(() => {});

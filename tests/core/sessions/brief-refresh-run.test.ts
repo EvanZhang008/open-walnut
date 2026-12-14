@@ -12,7 +12,9 @@ import { join } from 'node:path'
 import type { SessionRecord, Task } from '../../../src/core/types.js'
 
 const tasks = new Map<string, Task>()
-const sends: { sid: string; text: string; source?: string }[] = []
+const sends: { sid: string; text: string; source?: string; messageId?: string }[] = []
+/** The rows each session still holds (a send of an id still queued collapses onto it, as enqueueMessage does). */
+const queues = new Map<string, { id: string; status: string }[]>()
 let sessions: Record<string, SessionRecord[]> = {}
 
 vi.mock('../../../src/core/task-manager.js', () => ({
@@ -29,10 +31,17 @@ vi.mock('../../../src/core/session-tracker.js', () => ({
   getSessionsForTask: async (id: string) => sessions[id] ?? [],
 }))
 vi.mock('../../../src/core/session-message-queue.js', () => ({
-  sendMessageToSession: async (sid: string, text: string, o: { source?: string }) => { sends.push({ sid, text, source: o.source }) },
+  sendMessageToSession: async (sid: string, text: string, o: { source?: string; messageId?: string }) => {
+    sends.push({ sid, text, source: o.source, messageId: o.messageId })
+    const q = queues.get(sid) ?? []
+    if (o.messageId && !q.some((m) => m.id === o.messageId)) q.push({ id: o.messageId, status: 'pending' })
+    queues.set(sid, q)
+  },
+  getQueue: async (sid: string) => queues.get(sid) ?? [],
 }))
 
-import { requestBriefRefresh, briefRefreshDue, BRIEF_REFRESH_GAP_MS, BRIEF_REFRESH_SOURCE } from '../../../src/core/sessions/brief-refresh.js'
+import { requestBriefRefresh, briefRefreshDue, briefRefreshKey, BRIEF_REFRESH_GAP_MS, BRIEF_REFRESH_SOURCE } from '../../../src/core/sessions/brief-refresh.js'
+import { isEventRowOf } from '../../../src/core/sessions/event-rows.js'
 import { briefSnapshot } from '../../../src/core/sessions/brief-fresh.js'
 import { keepsBrief } from '../../../src/core/sessions/brief.js'
 
@@ -53,6 +62,7 @@ function seed(role: 'lead' | 'main', moved: boolean): void {
 
 beforeEach(() => {
   sends.length = 0
+  queues.clear()
   sessions = { L: [{ claudeSessionId: 's-L', taskId: 'L', process_status: 'stopped' } as SessionRecord] }
 })
 
@@ -74,6 +84,32 @@ describe('requestBriefRefresh', () => {
       expect(sends).toHaveLength(2)
     })
   }
+
+  it('a refresh of the same Brief while the last one is still queued goes onto that row; one after it ran is new (2026-12-14)', async () => {
+    seed('lead', true)
+    const key = briefRefreshKey('L', tasks.get('L')!.brief!.at)
+    expect(briefRefreshKey('L', '2026-10-31T15:00:00Z')).not.toBe(key)
+    expect((await requestBriefRefresh('L', 'web', NOW)).sent).toBe(true)
+    // The node's host asleep: nothing took it, and the next look after the gap goes onto the same row.
+    expect((await requestBriefRefresh('L', 'web', NOW + BRIEF_REFRESH_GAP_MS + 1)).sent).toBe(true)
+    expect(sends).toHaveLength(2)
+    expect(isEventRowOf(sends[0]!.messageId!, key)).toBe(true)
+    expect(sends[1]!.messageId).toBe(sends[0]!.messageId)
+    expect(queues.get('s-L')).toHaveLength(1)
+    // What the waiting row tells is still the told list: a change since is never marked told unsent.
+    const toldFirst = tasks.get('L')!.brief_refresh?.told
+    tasks.set('w9', { ...worker('Approve the budget'), id: 'w9' } as Task)
+    expect((await requestBriefRefresh('L', 'web', NOW + 2 * (BRIEF_REFRESH_GAP_MS + 1))).sent).toBe(true)
+    expect(sends[2]!.messageId).toBe(sends[0]!.messageId)
+    expect(tasks.get('L')!.brief_refresh?.told).toEqual(toldFirst)
+    tasks.delete('w9')
+    sends.splice(2)
+    // It ran, the Brief not rewritten: the next refresh is a new row of the same key.
+    queues.set('s-L', [])
+    expect((await requestBriefRefresh('L', 'web', NOW + 3 * (BRIEF_REFRESH_GAP_MS + 1))).sent).toBe(true)
+    expect(sends[2]!.messageId).not.toBe(sends[0]!.messageId)
+    expect(isEventRowOf(sends[2]!.messageId!, key)).toBe(true)
+  })
 
   it('a current Brief, a running turn, no session, or a task that keeps none: no note', async () => {
     seed('lead', false)
@@ -111,6 +147,8 @@ describe('a refresh restates only the Needs you items that changed', () => {
     const letter = LETTER.replace('### Working\n- None', '### Working\n- <task-ref id="w2" label="Build"/>: building.')
     // Each look finds the Brief stale through w2 alone: written with w2 open, then w2 finished.
     const stale = () => {
+      // Each note before it was taken: the session ran it.
+      queues.clear()
       const owner = tasks.get('L')!
       tasks.set('w2', other('working'))
       tasks.set('L', { ...owner, brief: { text: letter, at: new Date(NOW).toISOString(), ...briefSnapshot(letter, owner, [...tasks.values()]) } } as Task)

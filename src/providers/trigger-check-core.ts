@@ -1397,7 +1397,10 @@ export function runCheckProcess(
     childProcess?: ChildProcessUse<'spawn'>;
   } = {},
 ): Promise<CheckProcessResult> {
-  const now = opts.nowMs ?? Date.now;
+  // A monotonic clock: a machine asleep mid-check does not count as check time (2026-12-14: a Mac
+  // that slept read 558 to 1046 s on a check with a 180 s limit; the kill timer, also monotonic,
+  // never fired). Date.now() jumps over the sleep; performance.now() does not, on macOS or Linux.
+  const now = opts.nowMs ?? (() => performance.now());
   const startedAt = now();
   const timeoutMs = clampTimeoutSeconds(spec.timeoutSeconds) * 1000;
   return new Promise((resolve) => {
@@ -1425,7 +1428,7 @@ export function runCheckProcess(
         stderrTail: tailChars(stderr, CHECK_STDERR_TAIL),
         timedOut,
         stdoutOverflow,
-        durationMs: Math.max(0, now() - startedAt),
+        durationMs: Math.max(0, Math.round(now() - startedAt)),
         ...partial,
       });
     };

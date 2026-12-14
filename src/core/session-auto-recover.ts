@@ -47,7 +47,6 @@
  * queued until it returns, for at most `ownerWaitMs`.
  */
 
-import { randomUUID } from 'node:crypto'
 import { bus, EventNames } from './event-bus.js'
 import type { BusEvent } from './event-bus.js'
 import type { RestartLossCause, SessionRecord, SessionRestartLoss, StatusReason } from './types.js'
@@ -78,10 +77,20 @@ import { log } from '../logging/index.js'
 import { hasUnreadFirstLine, setStartDeathHandler } from './sessions/start-recovery.js'
 import type { TurnRetrier } from './sessions/turn-run.js'
 import { clause } from '../utils/format.js'
+import { eventRowId, wakeKey } from './sessions/event-rows.js'
 import { restartToldOf } from './sessions/told-copies.js'
 
 export { AUTO_RECOVER_SOURCE, resolveAutoRecoverConfig }
 export type { AutoRecoverConfig, AutoRecoverDeps, AutoRecoverTask } from './sessions/auto-recover-env.js'
+
+/**
+ * The key of a session's resume (`qm-recover-…`): the session alone, not its loss. Every resume says
+ * the same words, and a boot while the last one still waits in the queue sees a new loss (a new
+ * `at`): keyed by the loss, that boot would queue a second copy beside it.
+ */
+export function restartResumeKey(sid: string): string {
+  return wakeKey('recover', sid)
+}
 
 /** Why schedule() did not take a session on. */
 export type SkipReason = 'disabled' | 'already-tracked' | 'already-decided' | 'archived' | 'not-infra' | 'no-task' | 'not-interactive' | 'session-budget' | 'leader-switch' | 'judged-elsewhere'
@@ -147,6 +156,9 @@ export class SessionAutoRecover {
   constructor(cfg: AutoRecoverConfig, deps: Partial<AutoRecoverDeps> = {}) {
     this.cfg = cfg
     this.deps = { ...defaultDeps(), ...deps }
+    // The row id reads the queue the default send writes: a send of the caller's own has no such
+    // queue behind it, so its resumes go as new rows unless the caller reads its own.
+    if (deps.send && !deps.wakeRowId) delete this.deps.wakeRowId
   }
 
   get enabled(): boolean { return this.cfg.enabled && !this.stopped }
@@ -943,7 +955,8 @@ export class SessionAutoRecover {
       // A delivery the host's daemon could not take puts the batch back in the
       // queue and says so only on the bus (the record is left as it was), and it
       // can say so before the send returns: listen first.
-      const undelivered: { error?: string; messageId: string } = { messageId: `qm-recover-${randomUUID()}` }
+      const resumeKey = restartResumeKey(sid)
+      const undelivered: { error?: string; messageId: string } = { messageId: eventRowId(resumeKey) }
       const stopListening = this.deps.onDeliveryFailed(sid, (error) => { undelivered.error = error })
       try {
         // A first line its process never read is still queued, held (whatever death
@@ -961,7 +974,14 @@ export class SessionAutoRecover {
             return
           }
         } else {
-          await this.deps.send(sid, RESUME_MESSAGE, { source: AUTO_RECOVER_SOURCE, taskId: rec.taskId, messageId: undelivered.messageId })
+          // An attempt goes onto the resume still queued, never a copy beside it: one whose row its
+          // host has not taken yet (asleep) queued one more each attempt and each boot (2026-12-14,
+          // 6 copies of one wake on a sleeping host). A resume that ran is gone, so the next is new.
+          if (this.deps.wakeRowId) undelivered.messageId = await this.deps.wakeRowId(sid, resumeKey)
+          const row = await this.deps.send(sid, RESUME_MESSAGE, { source: AUTO_RECOVER_SOURCE, taskId: rec.taskId, messageId: undelivered.messageId })
+          // The queue may fold it onto another row of the same resume (its lock's look): keep that row's id.
+          const stored = (row as { id?: unknown } | undefined)?.id
+          if (typeof stored === 'string') undelivered.messageId = stored
         }
         const sentAt = new Date(this.deps.now()).toISOString()
         await this.deps.patchLoss(sid, (cur) => cur && cur.state === 'queued' ? { ...cur, state: 'sent', sentAt } : cur)

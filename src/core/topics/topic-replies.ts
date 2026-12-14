@@ -24,7 +24,7 @@ import { holdNotice } from '../sessions/held-notices.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { PENDING_TURN_MAX_MS, TOPIC_TEXT_MAX, walnutLine, type MemberId, type Topic } from './topics-model.js';
 import { TOPIC_NEWS_OUTCOME } from './topic-text.js';
-import { sessionTurnLive, TOPIC_TURN_SETTLE_MS } from './topic-turn-live.js';
+import { sessionTurnLive, TOPIC_TURN_SETTLE_MS, topicWakeQueued } from './topic-turn-live.js';
 
 /** A transcript row as the projection gives it (thread-answers.ts AnswerRow). */
 export interface ReplyRow { role: string; text: string; timestamp: string; kind?: string; textWithoutContext?: string; opensTurn?: true; cliError?: boolean }
@@ -219,6 +219,9 @@ export async function expirePendingTurns(nowMs = Date.now()): Promise<number> {
   for (const t of await store.listTopics()) {
     for (const m of t.members) {
       if (!m.pendingTurn || nowMs - Date.parse(m.pendingTurn.since) <= PENDING_TURN_MAX_MS) continue;
+      // Its wake still waits untaken in the queue (the host asleep): the turn has not begun. Dropped,
+      // a follow-up wake went in beside it every 2 hours (2026-12-14, a sleeping host's stacked wakes).
+      if (await topicWakeQueued(m.pendingTurn.sessionId, t.id, m.id)) continue;
       await store.updateMember(t.id, m.id, { pendingTurn: undefined }).catch(() => {});
       waiting.get(m.pendingTurn.sessionId)?.delete(t.id);
       dropped++;

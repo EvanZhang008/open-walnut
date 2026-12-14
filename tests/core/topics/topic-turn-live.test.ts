@@ -26,8 +26,10 @@ import {
   type ReplyRow,
 } from '../../../src/core/topics/topic-replies.js'
 import {
-  _setTopicTurnLiveForTesting, sessionTurnLive, TOPIC_TURN_SETTLE_MS, turnHoldsWake,
+  _setTopicTurnLiveForTesting, sessionTurnLive, TOPIC_TURN_SETTLE_MS, topicWakeKey, topicWakeQueued, turnHoldsWake,
 } from '../../../src/core/topics/topic-turn-live.js'
+import { deleteMessage, enqueueMessage } from '../../../src/core/session-message-queue.js'
+import { eventRowId } from '../../../src/core/sessions/event-rows.js'
 import { createTopic, postMessage } from '../../../src/core/topics/topic-post.js'
 import { readTopic, updateMember } from '../../../src/core/topics/topics-store.js'
 import { PENDING_TURN_MAX_MS, type Topic, type TopicMember } from '../../../src/core/topics/topics-model.js'
@@ -90,6 +92,9 @@ describe('which turn holds a new wake back', () => {
     expect(turnHoldsWake(turn(TOPIC_TURN_SETTLE_MS - 1000), 's-a', false, now)).toBe(true)
     expect(turnHoldsWake(turn(5 * 60_000, 's-old'), 's-a', true, now)).toBe(false)
     expect(turnHoldsWake(turn(PENDING_TURN_MAX_MS + 1000), 's-a', true, now)).toBe(false)
+    // Its own wake still waits untaken in that session's queue: it holds, whatever its age.
+    expect(turnHoldsWake(turn(PENDING_TURN_MAX_MS + 1000), 's-a', false, now, true)).toBe(true)
+    expect(turnHoldsWake(turn(PENDING_TURN_MAX_MS + 1000, 's-old'), 's-a', false, now, true)).toBe(false)
   })
 
   it('reads the session itself: an idle session with nothing queued, or none at all, runs no turn', async () => {
@@ -194,6 +199,34 @@ describe('a stopped or failed session lets its turns go (M2)', () => {
     } finally {
       replies.stop()
     }
+  })
+
+  it('a turn whose wake still waits untaken in the queue is never expired, and holds the next wake (2026-12-14)', async () => {
+    // The host sleeps: its wake row sits in the queue. Dropping the turn after 2 hours queued a follow-up beside it.
+    live.add('s-marina')
+    await turnOfMarina('s-marina', 5 * 60_000)
+    await postMessage(topic.id, { author: 'human', text: '@Marina while you slept', via: 'ui' })
+    const m = await marina()
+    await updateMember(topic.id, m.id, { pendingTurn: { ...m.pendingTurn!, since: ago(PENDING_TURN_MAX_MS + 60_000) } })
+    live.delete('s-marina')
+    const key = topicWakeKey(topic.id, m.id)
+    expect(topicWakeKey(topic.id, (await readTopic(topic.id))!.members.find((x) => x.name === 'Orchard')!.id)).not.toBe(key)
+    const row = await enqueueMessage('s-marina', 'the earlier topic wake', { id: eventRowId(key) })
+    expect(await topicWakeQueued('s-marina', topic.id, m.id)).toBe(true)
+    const sends = sentTo('s-marina').length
+    expect(await expirePendingTurns()).toBe(0)
+    expect((await marina()).pendingTurn?.more).toBe(true)
+    // A new post past the 2 hours is held by the wake still queued: marked more, nothing sent.
+    const out = await postMessage(topic.id, { author: 'human', text: '@Marina and another', via: 'ui' })
+    expect(sentTo('s-marina').slice(sends)).toHaveLength(0)
+    expect((await readTopic(topic.id))!.messages.find((x) => x.id === out.message.id)?.refused).toContainEqual({ member: m.id, why: QUEUED_WHY })
+    // The row went (taken or removed): the turn expires, and one follow-up carries both lines.
+    await deleteMessage('s-marina', row.id)
+    expect(await expirePendingTurns()).toBe(1)
+    const followUp = sentTo('s-marina').slice(sends)
+    expect(followUp).toHaveLength(1)
+    expect(followUp[0]).toContain('and another')
+    expect(followUp[0]).toContain('while you slept')
   })
 
   it('an expired turn that was told more sends its one follow-up wake', async () => {

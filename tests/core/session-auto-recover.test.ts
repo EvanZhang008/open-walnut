@@ -20,10 +20,12 @@ import {
   SessionAutoRecover,
   resolveAutoRecoverConfig,
   AUTO_RECOVER_SOURCE,
+  restartResumeKey,
   type AutoRecoverConfig,
   type AutoRecoverDeps,
 } from '../../src/core/session-auto-recover.js'
 import { RESUME_MESSAGE } from '../../src/core/sessions/restart-loss.js'
+import { eventRowId, isEventRowOf } from '../../src/core/sessions/event-rows.js'
 import type { SessionRecord, SessionRestartLoss, TaskPhase } from '../../src/core/types.js'
 import type { SessionSnapshot } from '../../src/providers/daemon-fold.js'
 
@@ -45,6 +47,11 @@ class World {
   load = 0.5
   cwdOk: boolean | null = true
   sends: Array<{ sessionId: string; message: string; source: string }> = []
+  /** Each send's row id. */
+  sentIds: Array<string | undefined> = []
+  /** With `queueWakes`: the resumes still queued, by wake key (event-rows.ts wakeRowId's reading of the queue). */
+  queueWakes = false
+  wakeQueue = new Map<string, string>()
   handBacks: string[] = []
   notes: Array<{ sessionId: string; message: string }> = []
   /** Messages waiting in each session's queue (a delivery the host could not take puts its batch back). */
@@ -81,8 +88,11 @@ class World {
       clearTimer: (h) => { this.timers.delete(h as unknown as number) },
       send: async (sessionId, message, opts) => {
         this.sends.push({ sessionId, message, source: opts.source })
+        this.sentIds.push(opts.messageId)
+        if (this.queueWakes && opts.messageId) this.wakeQueue.set(opts.messageId.slice(0, opts.messageId.length - 37), opts.messageId)
         this.onSend(sessionId)
       },
+      ...(this.queueWakes ? { wakeRowId: async (_sid: string, key: string) => this.wakeQueue.get(key) ?? eventRowId(key) } : {}),
       getSession: async (sid) => this.records.get(sid) ?? null,
       getSessionSync: (sid) => this.records.get(sid) ?? null,
       listSessions: async () => [...this.records.values()],
@@ -568,6 +578,29 @@ describe('resume queue', () => {
     expect(w.records.get('a')!.autoRecover?.attempts).toBe(3)
     expect(w.loss('a')?.state).toBe('gave_up')
     expect(w.handBacks).toEqual(['task-a'])
+  })
+
+  it('an attempt while the last resume is still queued goes onto that row; one after it ran is a new row (2026-12-14)', async () => {
+    const w = new World()
+    w.queueWakes = true
+    let n = 0
+    // Each spawn fails; after the second, the host has taken the row (gone from the queue).
+    w.onSend = (sid) => { n++; if (n === 2) w.wakeQueue.clear(); w.patch(sid, { process_status: 'error', errorMessage: 'spawn failed' }) }
+    const sar = make(w, { retryDelayMs: 60_000 })
+    const { rec, before } = dead(w, 'a', 'IN_PROGRESS', { snapshot: snap({ turnActive: true }) })
+    sar.noteLoss(rec, 'server_restart', before, { requireInfra: false })
+    await w.advance(10 * 60_000)
+    expect(w.sentIds).toHaveLength(3)
+    const key = restartResumeKey('a')
+    for (const id of w.sentIds) {
+      expect(id).toMatch(/^qm-recover-/)
+      expect(isEventRowOf(id!, key)).toBe(true)
+    }
+    expect(w.sentIds[1]).toBe(w.sentIds[0])
+    expect(w.sentIds[2]).not.toBe(w.sentIds[0])
+    // The key is the session's alone: a later boot's loss of the same session is the same resume.
+    expect(restartResumeKey('a')).toBe(key)
+    expect(restartResumeKey('b')).not.toBe(key)
   })
 
   // 2026-10-26: the user's login on the Mac ended; for hours the session daemon

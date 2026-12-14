@@ -244,14 +244,18 @@ export function buildRoutineTroubleNotice(input: { title: string; body: string }
  * Deliver into one task's best session. `liveOnly` never resumes a stopped one. A failed
  * delivery answers null, so the next task up is tried.
  */
-async function deliverToTask(taskId: string, host: string | undefined, text: string, liveOnly: boolean): Promise<string | null> {
+async function deliverToTask(taskId: string, host: string | undefined, text: string, liveOnly: boolean, jobId: string): Promise<string | null> {
   try {
     const { getSessionsForTask } = await import('../session-tracker.js');
     const sessions = await getSessionsForTask(taskId).catch(() => []);
     const target = pickDeliverySession(sessions, host ? { reachableHost: host } : {});
     if (!target || (liveOnly && !isLiveSessionStatus(target.process_status))) return null;
     const { deliverToSession } = await import('../sessions/session-send-core.js');
-    await deliverToSession(target, { busText: text, enqueueText: text, source: NOTICE_SOURCE, taskId });
+    // The same notice of the same trigger while one waits unsent (its host asleep, or told again
+    // after a restart forgot the in-memory mark): onto that row, never a copy beside it (2026-12-14).
+    const { wakeKey, wakeRowId } = await import('../sessions/event-rows.js');
+    const messageId = await wakeRowId(target.claudeSessionId, wakeKey('trigger-notice', jobId, text));
+    await deliverToSession(target, { busText: text, enqueueText: text, source: NOTICE_SOURCE, taskId, messageId });
     return target.claudeSessionId;
   } catch (err) {
     log.cron.warn('trigger notice to session failed', { taskId, error: err instanceof Error ? err.message : String(err) });
@@ -281,7 +285,7 @@ export async function tellTriggerTeam(input: {
     const owner = await getTask(input.taskId).catch(() => null);
     if (!owner) return nobody('task gone');
     if (input.reach !== 'above' && isOpen(owner)) {
-      const sid = await deliverToTask(owner.id, input.host, input.text({ kind: 'owner' }), input.reach === 'live-owner');
+      const sid = await deliverToTask(owner.id, input.host, input.text({ kind: 'owner' }), input.reach === 'live-owner', input.jobId);
       if (sid) return { to: 'owner', taskId: owner.id, sessionId: sid };
     }
     if (input.reach === 'owner' || input.reach === 'live-owner') return nobody('owner cannot be told');
@@ -292,7 +296,7 @@ export async function tellTriggerTeam(input: {
     // is not woken for a state notice), the next lead up is tried. Main is not a task's lead.
     for (const lead of statusFollowersOf(owner, byId, vpOf, main)) {
       if (!isOpen(lead) || lead.org_role === 'main') continue;
-      const sid = await deliverToTask(lead.id, undefined, text, true);
+      const sid = await deliverToTask(lead.id, undefined, text, true, input.jobId);
       if (sid) return { to: 'lead', taskId: lead.id, sessionId: sid };
     }
     return nobody('no open lead above it has a live session');

@@ -26,6 +26,7 @@ import { log } from '../../logging/index.js';
 import { clause } from '../../utils/format.js';
 import type { StatusReport } from '../user-status.js';
 import type { NothingWakesRead } from '../user-status-sync.js';
+import { wakeKey, wakeRowId } from './event-rows.js';
 
 export const NOTHING_WAKES_SOURCE = 'nothing-wakes';
 /** A session told once is not told again within this long. */
@@ -64,12 +65,21 @@ const told = new Map<string, number>();
 
 export interface NothingWakesDeps {
   now(): number;
-  send(sessionId: string, text: string, taskId: string): Promise<unknown>;
+  /** `key`: the note's wake key (nothingWakesKey); one still queued under it takes this send. */
+  send(sessionId: string, text: string, taskId: string, key: string): Promise<unknown>;
 }
 
-async function defaultSend(sessionId: string, text: string, taskId: string): Promise<unknown> {
+/** The key of the note about one report: the session and the report's time. */
+export function nothingWakesKey(sessionId: string, report: Pick<StatusReport, 'at'>): string {
+  return wakeKey('nothing-wakes', sessionId, report.at);
+}
+
+async function defaultSend(sessionId: string, text: string, taskId: string, key: string): Promise<unknown> {
   const { sendMessageToSession } = await import('../session-message-queue.js');
-  return sendMessageToSession(sessionId, text, { source: NOTHING_WAKES_SOURCE, taskId });
+  // The window above is in memory: after a restart the same report is told again, and while the
+  // first note waits in the queue (its host asleep) that went in as a copy beside it (2026-12-14,
+  // 6 copies of one wake on a sleeping host). It goes onto the one still queued now.
+  return sendMessageToSession(sessionId, text, { source: NOTHING_WAKES_SOURCE, taskId, messageId: await wakeRowId(sessionId, key) });
 }
 
 /**
@@ -114,7 +124,7 @@ export async function noteNothingWakes(
       log.session.debug('nothing-wakes: a report is on its way, read now: no note', { taskId, sessionId });
       return false;
     }
-    await (d.send ?? defaultSend)(sessionId, text, taskId);
+    await (d.send ?? defaultSend)(sessionId, text, taskId, nothingWakesKey(sessionId, report));
     log.session.info('a turn claimed its own work with nothing to wake it: told the session', { taskId, sessionId, state: report.state, unwaking: read.unwaking.map((t) => t.id) });
     return true;
   } catch (err) {

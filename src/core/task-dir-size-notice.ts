@@ -126,10 +126,14 @@ export async function tellOversizeTasks(conn: Conn, dirs: Array<{ taskId: string
   return out
 }
 
-async function deliverNotice(task: SizeNoticeTask, text: string, messageId: string): Promise<void> {
+async function deliverNotice(task: SizeNoticeTask, text: string, _roundId: string): Promise<void> {
   const { getSessionByClaudeId } = await import('./session-tracker.js')
   const record = await getSessionByClaudeId(task.session_id!)
   if (!record) throw new Error('no session record')
   const { deliverToSession } = await import('./sessions/session-send-core.js')
+  // Told again every 6 or 24 hours whether or not the session took the last one: while one waits
+  // unsent (its host asleep, the session stopped) the next goes onto it, never beside it (2026-12-14).
+  const { wakeKey, wakeRowId } = await import('./sessions/event-rows.js')
+  const messageId = await wakeRowId(record.claudeSessionId, wakeKey('task-dir-size', task.id))
   await deliverToSession(record, { busText: text, enqueueText: text, source: 'walnut-notify', taskId: task.id, messageId })
 }

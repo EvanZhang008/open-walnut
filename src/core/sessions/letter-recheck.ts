@@ -27,6 +27,7 @@ import { agoWords, NEEDS_RECHECK_MS } from '../user-status.js';
 import { MAX_RECHECKS } from './needs-recheck.js';
 import { snoozeEndedMs, snoozedUntil } from '../snooze.js';
 import { itemSnoozeEndedMs, snoozeOfItem } from '../action-needed.js';
+import { wakeKey, wakeRowId } from './event-rows.js';
 
 export interface LetterRecheck {
   /** When the last note went in (ISO). */
@@ -49,6 +50,11 @@ export function letterRecheckBody(letters: readonly LetterRecord[], nowMs: numbe
       + `Still needed and nothing changed: leave it, and ${ACK_LINE_ONLY}. `
       + 'If a script can tell when it is done, arm a trigger on it (trigger_create, wait:false, watches:"<letter id>"); this re-check stays quiet about that letter while the trigger is armed.',
   ].join('\n');
+}
+
+/** The key of a re-check of a task's letters: the task and the letters it names, in any order. */
+export function letterRecheckKey(taskId: string, letterIds: readonly string[]): string {
+  return wakeKey('letter-recheck', taskId, ...[...letterIds].sort());
 }
 
 /** Whether a task is due a letter re-check now. Pure; exported for tests. */
@@ -152,12 +158,16 @@ async function letterRecheckPass(nowMs: number, opts: { notBefore?: number }): P
       const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');
       const { sendMessageToSession } = await import('../session-message-queue.js');
       const { WAIT_UNTIL_SEND_SOURCE } = await import('../task-wait-until.js');
+      // The same letters are the same re-check: while one waits in the queue (its host asleep) the
+      // next round goes onto it, never a copy beside it (2026-12-14, 6 copies of one wake on a
+      // sleeping host). One that ran is gone, and the next goes as a new row.
+      const messageId = await wakeRowId(target.claudeSessionId, letterRecheckKey(taskId, next.letters));
       try {
         await sendMessageToSession(target.claudeSessionId, buildWalnutMessage({
           kind: 'trigger',
           attrs: { from: 'Walnut: re-check', note: 'do your letters to the user still need an answer' },
           body: letterRecheckBody(letters, nowMs, letterActivityAt),
-        }), { source: WAIT_UNTIL_SEND_SOURCE, taskId });
+        }), { source: WAIT_UNTIL_SEND_SOURCE, taskId, messageId });
         out.woken.push(taskId);
         log.task.info('letter re-check sent', { taskId, sessionId: target.claudeSessionId, letters: next.letters, count: next.count });
       } catch (err) {

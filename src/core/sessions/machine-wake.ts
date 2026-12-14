@@ -16,6 +16,7 @@
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
+import { wakeKey, wakeRowId } from './event-rows.js';
 
 export const MACHINE_WAKE_SOURCE = 'machine-recovered';
 /** At most this many tasks are woken per recovery; the rest still read Waiting on the machine. */
@@ -43,6 +44,11 @@ export function machineWaiters(tasks: readonly Task[], nowMs: number): Task[] {
     const moved = t.phase_changed_at ? Date.parse(t.phase_changed_at) : NaN;
     return !Number.isFinite(moved) || at >= moved - 10 * 60_000;
   });
+}
+
+/** The key of a wake for one report: the task and the time of its report that it waits on the machine. */
+export function machineWakeKey(taskId: string, reportAt: string): string {
+  return wakeKey('machine-wake', taskId, reportAt);
 }
 
 export function machineWakeText(cause: MachineRecovery): string {
@@ -78,7 +84,11 @@ export async function wakeMachineWaiters(cause: MachineRecovery, nowMs = Date.no
         // A turn running now reads its own failure and needs no extra message.
         if (!target || target.process_status === 'running') continue;
         if (woken.length) await sleep(STAGGER_MS);
-        await sendMessageToSession(target.claudeSessionId, text, { source: MACHINE_WAKE_SOURCE, taskId: task.id });
+        // A machine that recovers again (a disk that fills and frees twice) wakes the same report
+        // again: while the first wake waits in the queue (its host asleep) the next goes onto it,
+        // never a copy beside it (2026-12-14, 6 copies of one wake on a sleeping host).
+        const messageId = await wakeRowId(target.claudeSessionId, machineWakeKey(task.id, task.status_report!.at));
+        await sendMessageToSession(target.claudeSessionId, text, { source: MACHINE_WAKE_SOURCE, taskId: task.id, messageId });
         woken.push(task.id);
         log.task.info('machine fixed: waiting task woken', { taskId: task.id, sessionId: target.claudeSessionId, cause });
       } catch (err) {

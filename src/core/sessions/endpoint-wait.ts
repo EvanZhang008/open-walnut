@@ -38,6 +38,7 @@ export { endpointWaitEnabled, endpointGaveUpWords }
 import { AUTO_CONTINUE_SOURCE } from '../session-auto-continue.js'
 import { isQuietTurn } from './quiet-turn.js'
 import { noteTurnAttempt, turnRetryEnded, type TurnRetrier } from './turn-run.js'
+import { eventRowId, wakeKey, wakeRowId } from './event-rows.js'
 
 export type { SessionEndpointWait }
 
@@ -115,7 +116,9 @@ export interface EndpointWaitDeps {
   /** Write the record's wait (null removes it); returns the record after. */
   patchWait: (sid: string, fn: (cur: SessionEndpointWait | undefined) => SessionEndpointWait | null) => Promise<void>
   probe: (host: string, cwd: string | undefined) => Promise<EndpointProbeAnswer>
-  send: (sid: string, text: string, opts: { source: string; taskId?: string }) => Promise<unknown>
+  send: (sid: string, text: string, opts: { source: string; taskId?: string; messageId?: string }) => Promise<unknown>
+  /** The row id a continue of `key` goes out under (event-rows.ts wakeRowId: the one still queued, else a new one). */
+  wakeRowId?: (sid: string, key: string) => Promise<string>
   note: (sid: string, taskId: string | undefined, text: string) => void
   /** The wait gave up: the session's failure is the user's now (phase, error card). */
   gaveUp: (rec: SessionRecord, wait: SessionEndpointWait, words: string) => Promise<void>
@@ -353,13 +356,22 @@ export class EndpointWaiter {
       : blind
       ? `Trying the model endpoint again on ${w.where}: continuing the turn it cut off.`
       : `The model endpoint${w.url ? ` ${w.url}` : ''} on ${w.where} answers again: continuing the turn it cut off.`)
+    // A continue that started no turn (the host asleep) is tried again on the next probe: it goes
+    // onto the one still queued, never a copy beside it (2026-12-14, 6 copies of one wake on a
+    // sleeping host). One that ran is gone from the queue, so the next continue is a new row.
+    const messageId = await this.rowId(sid, endpointContinueKey(sid, w))
     this.sending.add(sid)
     try {
-      await this.deps.send(sid, CONTINUE_TEXT, { source: AUTO_CONTINUE_SOURCE, ...(rec.taskId ? { taskId: rec.taskId } : {}) })
+      await this.deps.send(sid, CONTINUE_TEXT, { source: AUTO_CONTINUE_SOURCE, ...(rec.taskId ? { taskId: rec.taskId } : {}), messageId })
     } finally {
       this.sending.delete(sid)
     }
     this.schedule(sid, this.t.resumeCheckMs)
+  }
+
+  /** The row id of a continue of `key`; deps with no queue behind them (tests) get a new one each time. */
+  private rowId(sid: string, key: string): Promise<string> {
+    return this.deps.wakeRowId ? this.deps.wakeRowId(sid, key) : Promise.resolve(eventRowId(key))
   }
 
   /** Write `next` only while the record still holds the wait `seen` (same state, same start). */
@@ -385,6 +397,11 @@ export class EndpointWaiter {
       log.session.warn('endpoint wait: give-up hand-back failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
     })
   }
+}
+
+/** The key of a continue of one wait: the session and the wait's first failure (`since`). */
+export function endpointContinueKey(sid: string, w: Pick<SessionEndpointWait, 'since'>): string {
+  return wakeKey('endpoint', sid, w.since)
 }
 
 // ── Wiring ──
@@ -445,6 +462,7 @@ function defaultDeps(gaveUp: EndpointWaitDeps['gaveUp']): EndpointWaitDeps {
       await noteTurnAttempt(sid, 'endpoint_wait')
       return (await import('../session-message-queue.js')).sendMessageToSession(sid, text, opts)
     },
+    wakeRowId,
     note: (sid, taskId, message) => {
       bus.emit(EventNames.SESSION_SYSTEM_EVENT, { sessionId: sid, taskId, variant: 'info' as const, message },
         ['main-ai'], { source: AUTO_CONTINUE_SOURCE, urgency: 'urgent' })

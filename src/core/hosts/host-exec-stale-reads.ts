@@ -128,7 +128,10 @@ async function deliverNotice(seen: JobReadSeen, repeats: number, sinceMs: number
   const message = buildWalnutMessage({
     kind: 'notification', attrs: { from: 'Walnut', note: `job ${seen.jobId} cannot change any more` }, body: staleReadNotice(seen, repeats, sinceMs, endedSeen),
   })
-  await deliverToSession(record, { busText: message, enqueueText: message, source: 'walnut-notify', taskId: seen.taskId })
+  // One notice per job while it waits unsent: a restart forgets `told`, and the loop reads on (2026-12-14).
+  const { wakeKey, wakeRowId } = await import('../sessions/event-rows.js')
+  const messageId = await wakeRowId(record.claudeSessionId, wakeKey('stale-read', record.claudeSessionId, seen.jobId))
+  await deliverToSession(record, { busText: message, enqueueText: message, source: 'walnut-notify', taskId: seen.taskId, messageId })
   return true
 }
 
