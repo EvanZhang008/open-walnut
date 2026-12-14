@@ -73,8 +73,9 @@ export function useOldCards(given: OrgThreadsState, node: string, tasks: readonl
   // A node's close of a thread never stays here (NONE_SEEN): the stay decides which threads the section
   // holds, so any thread of the node it closed would come into it; the section's cards leave as they did.
   // `folds`: his × on a card greys it in place too, and folds it to its line when the stay ends.
+  // `liveUndo`: his Undo of the card's own press ends its grey at once (QA 2026-12-14: grey 2.5 s on a busy host).
   const key = `${node}|old-cards`;
-  const stay = useAckStay(given, key, { every: true, seen: NONE_SEEN, node, folds: true });
+  const stay = useAckStay(given, key, { every: true, seen: NONE_SEEN, node, folds: true, liveUndo: true });
   const rows = stay.state.threads;
   const waiting = useWaitingApprovals(rows, tasks);
   const held = stay.greyed.stays;

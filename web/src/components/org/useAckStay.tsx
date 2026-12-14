@@ -98,14 +98,17 @@ export interface AckStayList {
  * `placeTillInput`: a card holding only its place (news ended its grey) keeps it past the timer, till his next
  * input elsewhere in the list (the Threads list, whose groups hold it there: turn-groups.ts `placed`); without
  * it, it leaves with the rest at the timer.
+ * `liveUndo` (the old cards only): his Undo of the card's own press ends its grey at once (undoAtOnce); on the Threads
+ * list it stays greyed till the server answers, through a Clear all too (thread-list-stay-every-guard.test.ts).
  */
-export interface AckStayOpts { every?: boolean; folds?: boolean; seen?: (t: OrgThread) => boolean; node?: string; placeTillInput?: boolean }
+export interface AckStayOpts { every?: boolean; folds?: boolean; seen?: (t: OrgThread) => boolean; node?: string; placeTillInput?: boolean; liveUndo?: boolean }
 
 /** `key`: what the list shows (a node); another one shown starts with none greyed. */
 export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOpts): AckStayList {
   const every = !!opts?.every;
   const tillInput = !!opts?.placeTillInput;
   const folds = !!opts?.folds;
+  const liveUndo = every && !!opts?.liveUndo;
   const seen = opts?.seen;
   const on = useExperimental('threads_ack_stays');
   const clearOn = useExperimental('threads_ack_clear');
@@ -356,8 +359,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   }, [given.leave, hold]);
 
   // His Undo on a greyed card or box: the server takes back that one press (thread-ack-undo.ts). The card's own press on a list
-  // that holds every press is live at once, drawn as before it while the write is out (undoAtOnce; QA 2026-12-14: grey 2.5 s on);
-  // else the grey goes once it answered (undoStay), so nothing flashes as read or gone. Refused: grey kept or back, its failure said.
+  // with `liveUndo` (the old cards) is live at once, drawn as before it while the write is out (undoAtOnce; QA 2026-12-14: grey
+  // 2.5 s on); else the grey goes once it answered (undoStay), so nothing flashes as read or gone. Refused: grey kept or back, its failure said.
   const undoing = useRef(new Set<string>());
   // What opens each card his × greyed again (stayFolded), by card: his Undo calls it.
   const unfolds = useRef(new Map<string, () => void>());
@@ -383,7 +386,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       // What it takes back: his Snooze's stay, else the press the server filed. `was`: the model before, for a refusal.
       const after = (m: AckStays): AckStays => (back !== undefined || !press ? dropStay(m, threadId) : undoStay(m, threadId, press));
       const was = latest.current;
-      const atOnce = every && ackId === undefined && (back !== undefined || (!!press && !press.local)) && !!undoAtOnce(was, after(was), threadId).stays.get(threadId)?.undoOut;
+      const atOnce = liveUndo && ackId === undefined && (back !== undefined || (!!press && !press.local)) && !!undoAtOnce(was, after(was), threadId).stays.get(threadId)?.undoOut;
       if (atOnce) setHeld((h) => ({ key: h.key, m: undoAtOnce(h.m, after(h.m), threadId) }));
       const settled = (m: AckStays, ok: boolean): AckStays => (atOnce ? (ok ? undoAnswered(m, threadId) : undoRefused(m, was, threadId)) : ok ? undone(m, after(m), threadId) : m);
       // `gone`: refused as too late: no Undo key offers that press again.
@@ -405,7 +408,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       let gone = false; const failed = (err: unknown) => { gone = undoGone(err); };
       answered(await given.update(threadId, { unack: { at: press.at, ...(press.boxes.length ? { boxes: [...press.boxes] } : {}) } }, undefined, { ...(ackId !== undefined ? { box: ackId } : {}), failed }), gone);
     } finally { undoing.current.delete(key); end(); }
-  }, [given.update, every]);
+  }, [given.update, every, liveUndo]);
   const undoKey = useLeanCallback((threadId: string, ackId?: string) => { void undo(threadId, ackId); }, [undo]);
   // His × on a list that holds folds: the card greys "Folded" where it is, drawn as at his press (stayFolded).
   const fold = useLeanCallback((threadId: string, show: () => void) => {

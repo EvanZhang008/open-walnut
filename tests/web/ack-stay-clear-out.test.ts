@@ -5,7 +5,8 @@
  *  - the model: with nothing out, a clear is the timer's release; a card named out and a press on a
  *    last box not answered (`pending`) keep their stays, the list's timer and their presses' ends;
  *  - the hook, with real React on a DOM and fake clocks: an Undo in flight (the card is not told to
- *    the close motion, then comes back live once the server answers); a press in flight that then
+ *    the close motion, then comes back live once the server answers; on the Threads list it keeps its
+ *    grey till then, on the old cards it is live at once); a press in flight that then
  *    fails (still greyed after the clear, then live again as without the key); a press made in the
  *    same frame as the click (it stays greyed, its write answered);
  *  - the focus: the card he pressed in when it stays, else the next one that stays, else the last
@@ -32,6 +33,7 @@ type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsStat
 type Thread = import('../../web/src/api/org-threads').OrgThread
 type Clear = import('../../web/src/components/org/ack-stay-release').StayClear
 type Stays = import('../../web/src/components/org/ack-stay').AckStays
+type AckStayOpts = import('../../web/src/components/org/useAckStay').AckStayOpts
 
 const T0 = Date.parse('2026-12-06T09:00:00.000Z')
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -113,15 +115,17 @@ describe('the hook: Clear all while a write is out', () => {
     list.undo = useContext(AckUndoContext)
     return null
   }
+  // The list's options (none: a list that holds only his Acknowledge).
+  let opts: AckStayOpts | undefined
   function One() {
-    const l = useAckStay(given, 'node-beds')
+    const l = useAckStay(given, 'node-beds', opts)
     list = { state: l.state, greyed: l.greyed, clear: null, undo: null }
     return l.provide(createElement(Probe)) as never
   }
   const ACK = { close: 'acked' as const }
   async function draw() { await act(async () => { root!.render(createElement(One)) }) }
   async function ack(id: string) { await act(async () => { await list.state.update(id, ACK, 'card-1') }) }
-  beforeEach(() => { held.length = 0; holdWrites = () => false; update.mockClear() })
+  beforeEach(() => { held.length = 0; holdWrites = () => false; update.mockClear(); opts = undefined })
 
   it('an Undo in flight: the card is not let go, then comes back live once the server answers, with no leave told', async () => {
     await draw()
@@ -139,6 +143,48 @@ describe('the hook: Clear all while a write is out', () => {
     expect(list.greyed.stays.has(BEANS.id), 'the Undo answered: live again in its place').toBe(false)
     expect(releasedAt([BEANS.id])).toBeNull()
     expect(list.state.threads).toEqual(rows)
+  })
+
+  // Round 2's live Undo (undoAtOnce) reached the Threads list too and ended this grey at once (thread-ack-stays.spec.ts
+  // "Clear all while his Undo is on its way" red): it is the old cards' alone (useAckStay `liveUndo`).
+  it('an Undo in flight on the Threads list (every press held): its grey kept through the clear, live in place once answered', async () => {
+    opts = { every: true, placeTillInput: true, seen: () => true }
+    await draw()
+    await ack(BEANS.id)
+    await ack(SHED.id)
+    holdWrites = (patch) => 'unack' in patch
+    await act(async () => { list.undo!(BEANS.id) })
+    expect(held.map((w) => w.id), 'his Undo is on its way').toEqual([BEANS.id])
+    expect(cardGreyed(list.greyed, BEANS.id), 'its grey kept while the Undo is out').toBe(true)
+    await act(async () => { list.clear!.run() })
+    expect(releasedAt([SHED.id])).not.toBeNull()
+    expect(releasedAt([BEANS.id]), 'the card he took back is not played leaving').toBeNull()
+    expect(cardGreyed(list.greyed, BEANS.id), 'still greyed after the clear').toBe(true)
+    await act(async () => { held[0]!.answer(true) })
+    expect(cardGreyed(list.greyed, BEANS.id), 'answered: live again').toBe(false)
+    expect(list.greyed.stays.has(BEANS.id), 'in its place').toBe(true)
+    expect(releasedAt([BEANS.id])).toBeNull()
+  })
+
+  it('an Undo in flight on the old cards (liveUndo): live at once, kept in its place through the clear, never played leaving', async () => {
+    opts = { every: true, seen: () => false, folds: true, liveUndo: true }
+    await draw()
+    await ack(BEANS.id)
+    await ack(SHED.id)
+    holdWrites = (patch) => 'unack' in patch
+    await act(async () => { list.undo!(BEANS.id) })
+    expect(held.map((w) => w.id)).toEqual([BEANS.id])
+    expect(cardGreyed(list.greyed, BEANS.id), 'live at once, its write still out').toBe(false)
+    expect(list.greyed.stays.get(BEANS.id)?.undoOut).toBe(true)
+    expect(list.clear?.n, 'Clear all names only the card still greyed').toBe(1)
+    await act(async () => { list.clear!.run() })
+    expect(releasedAt([SHED.id])).not.toBeNull()
+    expect(releasedAt([BEANS.id])).toBeNull()
+    expect(list.greyed.stays.has(BEANS.id), 'its place kept while the Undo is out').toBe(true)
+    await act(async () => { held[0]!.answer(true) })
+    expect(cardGreyed(list.greyed, BEANS.id)).toBe(false)
+    expect(list.greyed.stays.get(BEANS.id)?.undoOut).toBeUndefined()
+    expect(releasedAt([BEANS.id])).toBeNull()
   })
 
   it('a press in flight that then fails: still greyed after the clear, then live again as without the key', async () => {

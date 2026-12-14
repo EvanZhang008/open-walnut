@@ -78,6 +78,12 @@ describe('every Threads list holds every press of his', () => {
     expect(uses.flatMap((u) => u.calls).length).toBeGreaterThan(2)
     expect(uses.map((u) => u.f).sort(), 'a new file names useAckStay: class it in CALLERS').toEqual(Object.keys(CALLERS).sort())
   })
+  // Round 2's live Undo reached the Threads list too, where main's rule keeps the grey till the server answers
+  // (thread-ack-stays.spec.ts "Clear all while his Undo is on its way"; ack-stay-clear-out.test.ts plays both).
+  it('only the old cards pass liveUndo (the Threads list keeps the grey till the server answers his Undo)', () => {
+    const live = uses.filter((u) => u.calls.some((args) => /\bliveUndo\b/.test(args))).map((u) => u.f)
+    expect(live).toEqual(['web/src/components/org/request-view-old-cards.tsx'])
+  })
   it('every use of the name is a direct call under its own name (no alias, re-export or hook passed on)', () => {
     for (const u of uses) expect(u.others, `${u.f}: useAckStay used other than as a call`).toEqual([])
   })

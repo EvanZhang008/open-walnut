@@ -130,7 +130,7 @@ export function placeAfterUndo(m: AckStays, after: AckStays, id: string): AckSta
 }
 
 /**
- * His Undo of a press greying the card whole, on a list that holds every press: the grey ends at once,
+ * His Undo of a press greying the card whole, on the old cards (useAckStay `liveUndo`): the grey ends at once,
  * never waiting for the server (QA 2026-12-14: still grey 2.5 s after it on a busy host). Its place is
  * held (placeAfterUndo), drawn as before his press while the write is out (`undoOut`): the list's row
  * still reads his press then (closed, snoozed, its owner gone). `after`: the model with the press taken
