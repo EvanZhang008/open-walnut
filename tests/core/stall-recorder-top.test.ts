@@ -198,6 +198,11 @@ describe('command names never carry an argument', () => {
     expect(JSON.stringify(s)).not.toContain('0.6.48')
   })
 
+  // scripts/build-binary.mjs builds a musl executable for each Linux arch too.
+  it.each(['walnut-darwin-arm64', 'walnut-darwin-x64', 'walnut-linux-arm64', 'walnut-linux-x64', 'walnut-linux-x64-musl', 'walnut-linux-arm64-musl'])('names %s\'s worker by its script', (exe) => {
+    expect(commandName(`/opt/walnut/dist-bin/${exe} /opt/walnut/runtime/dist/lib/hybrid-search/embed-worker.js`)).toBe(`${exe} embed-worker.js`)
+  })
+
   it('names bundles, kernel threads and plain interpreters', () => {
     expect(commandName('/Applications/Quiet Owl.app/Contents/MacOS/Quiet Owl')).toBe('Quiet Owl')
     expect(commandName('[kworker/u16:2-events_unbound]')).toBe('[kworker/u16:2-events_unbound]')

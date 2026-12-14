@@ -68,7 +68,7 @@ const ROW = /^\s*([\d.,]+)\s+(\d+)\s+(\S+)\s+(\d+)\s+(\d+)\s+(.*)$/;
  * `<exe> <dir>/embed-worker.js`. 2026-12-14: the recorder named such a child only by its
  * executable, so which worker had the CPU was not said.
  */
-const INTERPRETER = /^(?:node|nodejs|bun|deno|python[\d.]*|pypy[\d.]*|ruby|perl|php|osascript|sh|bash|zsh|dash|ksh|fish|lua|walnut(?:-(?:darwin|linux)-(?:arm64|x64))?)$/;
+const INTERPRETER = /^(?:node|nodejs|bun|deno|python[\d.]*|pypy[\d.]*|ruby|perl|php|osascript|sh|bash|zsh|dash|ksh|fish|lua|walnut(?:-(?:darwin|linux)-(?:arm64|x64)(?:-musl)?)?)$/;
 const PYTHON = /^(?:python[\d.]*|pypy[\d.]*)$/;
 /** Letters of a short-flag cluster that make the rest inline code (-c, -e, -E, -p, -r; fish's -C). */
 const INLINE_LETTERS = /[ceEpr]/;
