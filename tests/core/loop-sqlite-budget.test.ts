@@ -56,7 +56,6 @@ import { BUSY_HOST, evictFromOsCache, fillLedger, fillSearchIndex, fillSessions,
 const BASELINE: LoopBaseline = {
   // Sessions (session-db.ts, session-tracker.ts).
   'sessionCacheRows session-db.ts': [1, 'the store cache\'s full scan of every row, at a start and after another connection\'s commit'],
-  'listOrphanCandidates session-tracker.ts': [1, 'the orphan scan by status, which matches nearly every row'],
   'runLocked session-db.ts': [5, 'write sections of hundreds of rows in one transaction; the prompt passes'],
   // Tasks (task-manager.ts).
   'loadStore task-manager.ts': [1, 'the store\'s full load where it still reads on the loop: every reload (after another connection\'s commit, as in this drive, or a write section that dropped the cache); at a start only when the boot load went stale three times or failed, when a writer was first to the store (it loads inside its file lock) or waited out its bound there, and with WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0'],

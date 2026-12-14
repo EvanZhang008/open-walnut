@@ -1936,6 +1936,16 @@ export function getSessionsForTaskSync(taskId: string): SessionRecord[] {
 //   - stopped/error within the recency window: needed by connection-lost recovery
 //     and the orphan sweeps; a real orphan only appears near its death window.
 const HEALTH_SCAN_RECENT_MS = 24 * 60 * 60 * 1000;
+/**
+ * The terminal rows changed since the cutoff (the one `?`), found by their time. The `+` keeps
+ * SQLite off the status index: with no table statistics it prefers an equality over a range, and
+ * 'stopped' is nearly every row (8,239 of clouddev's 8,317), so it read every row to keep about a
+ * hundred: the Mac's orphan scan 282 ms 33 s after its start (2026-12-13); on a copy of clouddev's
+ * store, cold, 1.3 s and 23.6 MB from storage, against 15 ms and 80 KB by time.
+ * The health scan's snapshot path (listSessionsForHealthScan) states the same rule in JS: keep the two alike.
+ * Plan test: tests/core/session-recent-terminal-plan.test.ts.
+ */
+const RECENT_TERMINAL_ROWS = `+process_status IN ('stopped', 'error') AND last_status_change >= ?`;
 
 export async function listSessionsForTaskHandback(taskIds: string[]): Promise<SessionRecord[]> {
   if (!taskIds.length) return [];
@@ -2009,11 +2019,12 @@ export async function listSessionsForHealthScan(): Promise<SessionRecord[]> {
   }
   // archived IS NOT 1 (not `= 0`): rows created before the archived column
   // default — or via sessionToRow, which skips undefined fields — hold NULL.
+  // `+process_status` in the terminal arm (RECENT_TERMINAL_ROWS): the recent rows by time.
   const rows = db.prepare(`
     SELECT * FROM sessions
     WHERE archived IS NOT 1 AND (
       process_status IN ('running', 'idle')
-      OR (process_status IN ('stopped', 'error') AND last_status_change >= ?)
+      OR (${RECENT_TERMINAL_ROWS})
     )
   `).all(cutoff) as Record<string, any>[];
   // The same stub records the snapshot path above hands out.
@@ -2090,12 +2101,7 @@ export async function listOrphanCandidates(): Promise<SessionRecord[]> {
   const db = getDb();
   if (!db) return [];
   const cutoff = new Date(Date.now() - HEALTH_SCAN_RECENT_MS).toISOString();
-  const rows = db.prepare(`
-    SELECT * FROM sessions
-    WHERE pid IS NOT NULL
-      AND process_status IN ('stopped', 'error')
-      AND last_status_change >= ?
-  `).all(cutoff) as Record<string, any>[];
+  const rows = db.prepare(`SELECT * FROM sessions WHERE pid IS NOT NULL AND ${RECENT_TERMINAL_ROWS}`).all(cutoff) as Record<string, any>[];
   // A session its host runs and judges is its host's to sweep (sessions/session-command-gate.ts).
   return judgedHereRecords(rows.map(rowToSession));
 }
