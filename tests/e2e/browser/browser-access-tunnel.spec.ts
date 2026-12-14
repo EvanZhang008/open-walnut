@@ -31,7 +31,7 @@ import { test, expect, devices, type Browser, type Locator, type Page } from '@p
 import { backToDevices, openWay } from './devices-ways-helpers'
 import { browserKindFromUserAgent } from '../../../src/core/browser-kind'
 import { expectQrEncodes } from './phone-link-qr-check'
-import { endServerTunnel, mintBrowserCode, settleSignedIn, signInWithCode, useServerTunnel } from './sign-in-state'
+import { endServerTunnel, markSignedInBoots, mintBrowserCode, settleSignedIn, signedInPageLoaded, signInWithCode, useServerTunnel } from './sign-in-state'
 import { LEAN_SIGNATURE } from '../../../src/lib/ws-lean-protocol'
 
 test.setTimeout(180_000)
@@ -64,6 +64,7 @@ async function shot(page: Page, name: string, region?: ReturnType<Page['locator'
 async function tunnelPage(browser: Browser): Promise<Page> {
   // A different device: nothing stored, a phone-sized window.
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await markSignedInBoots(context)
   return context.newPage()
 }
 
@@ -195,7 +196,9 @@ test.describe('Open from a browser', () => {
     // A right code reloads the page with the new token: a read that lands mid-reload ("execution
     // context was destroyed") counts as not yet, and the poll asks again (as the #pair case does).
     await expect.poll(() => phone.evaluate(() => localStorage.getItem('walnut.deviceToken')).catch(() => null), { timeout: 15_000 }).toMatch(/.{20,}/)
-    await phone.waitForLoadState('domcontentloaded')
+    // The reloaded console has its code in (its load), as a goto would wait: the socket checked
+    // below opens only then (signedInPageLoaded).
+    await signedInPageLoaded(phone)
     const tasks = await phone.evaluate(async () => {
       const res = await fetch('/api/tasks', { headers: { authorization: `Bearer ${localStorage.getItem('walnut.deviceToken')}` } })
       return res.status

@@ -14,7 +14,7 @@
  * own phone by what its sign-in answered (signInWithCode), never "the newest browser".
  */
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
-import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test'
 import { putExactSection } from './config-section-helpers'
 
 const WORK = '/tmp/walnut-fake-tunnel'
@@ -95,6 +95,36 @@ export async function startServerTunnel(request: APIRequestContext, baseURL: str
 export async function endServerTunnel(request: APIRequestContext): Promise<void> {
   await request.put('/api/expose', { data: { enabled: false } }).catch(() => {})
   await putExactSection(request, 'expose', {}).catch(() => {})
+}
+
+/**
+ * Mark each document this context opens with whether it started signed in (a token stored), so
+ * signedInPageLoaded tells the document a sign-in reloaded into from the one before it.
+ */
+export async function markSignedInBoots(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    let signedIn = false
+    // A document with no storage of its own (about:blank, a sandboxed frame) throws on the read.
+    try { signedIn = !!localStorage.getItem('walnut.deviceToken') } catch { /* not signed in */ }
+    (window as unknown as { __walnutBootedSignedIn?: boolean }).__walnutBootedSignedIn = signedIn
+  })
+}
+
+/**
+ * Wait until the document a sign-in reloaded into (it started with the token) has loaded, as
+ * page.goto waits for the page it opens. The console opens its socket once its code is in, and in
+ * the dev server the load event waits for that code (web/src/boot-shell.ts holdLoadForApp), so a
+ * deadline on the console started at domcontentloaded runs while its modules still come in
+ * (2026-12-14, browser-access-tunnel.spec.ts: through the tunnel about 3,000 modules took 9 to 23 s
+ * to load on a busy host, the socket opened about 2 s after the load, and the 30 s for its first
+ * frame ran out before the page had opened it). It ends about 2 s before the socket opens, which the
+ * socket's own wait covers. Only for a sign-in that reloads the page: one that keeps the page never
+ * starts a signed-in document. The context must be marked (markSignedInBoots). The bound is the one
+ * settleSignedIn gives a sign-in to settle. Guard: tests/web/socket-deadline-after-load.test.ts.
+ */
+export async function signedInPageLoaded(page: Page): Promise<void> {
+  await page.waitForFunction(() => document.readyState === 'complete'
+    && (window as unknown as { __walnutBootedSignedIn?: boolean }).__walnutBootedSignedIn === true, null, { timeout: 90_000 })
 }
 
 /** A one-time browser sign-in code, minted by the computer (and its `#pair=` link when there is a tunnel). */
