@@ -55,8 +55,8 @@ export const STATUS_REPORT_CHANNEL = 'your status report (Walnut asks for it in 
  * (ios-native/Walnut/Timeline/InternalLines.swift, review 2026-11-25).
  */
 const STATUS_FIELD_LINE = /^\s{0,3}(?:\*\*)?FOR_USER_[A-Z][A-Z0-9_]*(?:\*\*)?(?:(?:\s+[^\s:\uFF1A]{1,40})?\s*(?:\*\*)?[:\uFF1A]|\s*$)/u;
-/** The version tag a versioned block put before each of its lines until 2026-11-19. */
-const VERSION_TAG = /^(\s{0,3})\[v[0-9a-f]{8}\]\s+/u;
+/** The version tag a versioned block put before each of its lines until 2026-11-19 (one or several, then a space or the line's end). */
+const VERSION_TAG = /^(\s{0,3})(?:\[v[0-9a-f]{8}\]\s*)*\[v[0-9a-f]{8}\](?:\s+|$)/u;
 /** A line of Walnut's own tags (the turn-end marker, the tasks line): others read them, so kept. */
 const WALNUT_TAG_LINE = /^\s{0,3}<\/?walnut-/u;
 /** A line that carries a field's value on: indented, or an item of a list. */
@@ -324,9 +324,9 @@ function stripReportLines(text: string, streaming: boolean): string {
   const first = out.findIndex((l) => bare(l).trim());
   // Nothing but blank lines once the version tags are cut (a reply that was only a tag): no report to look for,
   // and every scan below walks down to `first`, which would read past the start.
-  if (first < 0) return out.join('\n');
+  if (first < 0) return '';
   // A text that opens with the report: the answer to Walnut's own question, left whole.
-  if (first >= 0 && isField(first)) return out.join('\n') === text ? text : out.join('\n');
+  if (isField(first)) return out.join('\n') === text ? text : out.join('\n');
   const last = out.length - 1;
   // The lines of a tag of Walnut's that names a thread, to its closing tag (one that spans lines).
   const inThreadTag: boolean[] = [];
