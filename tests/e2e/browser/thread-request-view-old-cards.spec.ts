@@ -344,6 +344,22 @@ const ACTS: readonly Act[] = [
   } },
 ]
 
+/** Where the focus is after a press on the card `id`: its own label, a card head in or out of the view that really scrolls, or elsewhere. */
+const focusPlace = (page: Page, id: string): Promise<string> => page.evaluate((id) => {
+  const el = document.activeElement as HTMLElement | null
+  if (!el || el === document.body) return 'the page'
+  const card = el.closest<HTMLElement>('[data-testid="org-thread"]')
+  if (card?.dataset.threadId === id) return el.closest('[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"]') ? 'own label' : `in the card: ${el.dataset.testid ?? el.tagName}`
+  if (el.matches('[data-testid="org-thread-head"]')) {
+    // The box that really scrolls (the list's own .org-requests sizes to its rows: overflow-x hidden makes its overflowY auto).
+    let box: HTMLElement = el.parentElement!
+    while (box !== document.body && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement!
+    const r = el.getBoundingClientRect(); const v = box.getBoundingClientRect()
+    return r.top >= v.top && r.bottom <= v.bottom ? 'a head in view' : 'a head out of view'
+  }
+  return `elsewhere: ${el.dataset.testid ?? el.tagName}`
+}, id)
+
 for (const width of [1440, 800, 390]) {
   for (const a of ACTS) {
     test(`on, ${width} px: ${a.name} on an old card greys it in place for the stay, then it leaves`, async ({ page }) => {
@@ -376,20 +392,7 @@ for (const width of [1440, 800, 390]) {
       // Follow up): main's rule, on to the head of the next card he can act on (ack-stay-focus.ts focusOnward),
       // here only one in his view, else on this card's own label; never the page, never another card's field.
       if (['option', 'reply', 'follow-up', 'acknowledge'].includes(a.name)) {
-        const at = await page.evaluate((id) => {
-          const el = document.activeElement as HTMLElement | null
-          if (!el || el === document.body) return 'the page'
-          const card = el.closest<HTMLElement>('[data-testid="org-thread"]')
-          if (card?.dataset.threadId === id) return el.closest('[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"]') ? 'own label' : `in the card: ${el.dataset.testid ?? el.tagName}`
-          if (el.matches('[data-testid="org-thread-head"]')) {
-            // The box that really scrolls (the list's own .org-requests sizes to its rows: overflow-x hidden makes its overflowY auto).
-            let box: HTMLElement = el.parentElement!
-            while (box !== document.body && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement!
-            const r = el.getBoundingClientRect(); const v = box.getBoundingClientRect()
-            return r.top >= v.top && r.bottom <= v.bottom ? 'a head in view' : 'a head out of view'
-          }
-          return `elsewhere: ${el.dataset.testid ?? el.tagName}`
-        }, PRESSED)
+        const at = await focusPlace(page, PRESSED)
         expect(['own label', 'a head in view'], `the focus after his ${a.name}: ${at}`).toContain(at)
       }
       // The menu's pick of a Snooze or the dialog of an approval is drawn over the list: its own scroll counts too.
@@ -929,6 +932,34 @@ for (const [width, how] of [[1440, 'snooze'], [800, 'acknowledge']] as const) {
     expect((await placeOf(card)).top, 'in its place').toBe(was.top)
   })
 }
+
+// The focus rule of the old cards (ack-stay-focus.ts oldCardsOnward `seen`): onward only to a card head in his view, else
+// the card's own label. A tall card in a short window, its top at the list's top: the next card's head is below his view,
+// so a rule that took any next head would put the focus out of his sight (proved red with `seen` off: left-ov6.md, round ov6f).
+test('on, 800 px, a short window: after his option the focus is on the card\'s own label, never a card head out of his view', async ({ page }) => {
+  await serve(page, 'needs')
+  const view = await openLeadThreads(page, 800)
+  const card = oldCard(view, PRESSED)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await page.setViewportSize({ width: 800, height: 520 })
+  await card.evaluate((el) => {
+    let box: HTMLElement = el.parentElement!
+    while (box !== document.body && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement!
+    box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 4
+  })
+  await page.waitForTimeout(300)
+  const v = await listViewOf(view)
+  const nextHead = (await oldCard(view, NEXT).getByTestId('org-thread-head').boundingBox())!
+  expect(nextHead.y, 'the next card\'s head is below his view').toBeGreaterThan(v.bottom)
+  const option = card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' })
+  await expect(option).toBeInViewport({ ratio: 1 })
+  await option.click()
+  await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
+  // Read once it settled, as the press cases read it: a frame of the focus nowhere while the label is drawn is not its place.
+  await page.waitForTimeout(1_500)
+  const at = await focusPlace(page, PRESSED)
+  expect(['own label', 'a head in view'], `the focus after his option: ${at}`).toContain(at)
+})
 
 // The guard's own check (the owner, 2026-12-14): the kept room of the keys a label drawn at his press stands over counts
 // as drawn, and nothing else does. A still page of invented cards, on a page of its own (the case's page stays clean).

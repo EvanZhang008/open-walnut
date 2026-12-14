@@ -52,6 +52,8 @@ const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its ti
   'task-unread-dot org-thread-box-unread': 'its label',
   // The box itself (data-entry, data-ack-id: what the close motion reads).
   'org-thread-entry': 'its keys',
+  // Its slot for its stay label drawn at his press (stay-label.tsx): the stay's own keys (Undo), out of the flow.
+  AtPressRoot: 'its keys',
 }
 
 /** Every field of a box, and what it draws or carries. */
