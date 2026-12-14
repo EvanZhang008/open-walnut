@@ -16,7 +16,8 @@ describe('experimental-cache stays slim', () => {
     expect(cache).not.toMatch(/import\(?\s*['"][^'"]*config-manager/)
     expect(cache).not.toMatch(/from\s+['"][^'"]*config-manager/)
     const manager = fs.readFileSync(path.join(ROOT, 'src/core/config-manager.ts'), 'utf8')
-    expect(manager).toMatch(/setExperimentConfigReader\(getConfig\)/)
+    // getConfig's `experimental`, read without a copy of the whole config (config-manager.ts experimentalConfig).
+    expect(manager).toMatch(/setExperimentConfigReader\(experimentalConfig\)/)
   })
 
   it('reads the switch through the reader it was handed', async () => {

@@ -310,8 +310,31 @@ export async function getConfig(): Promise<Config> {
   }
 }
 
+/**
+ * getConfig's `experimental`, for the experiment switches (experimental-cache.ts): config.yaml read
+ * as getConfig reads it, its parse taken as kept (read only), not a copy of the whole config made
+ * and merged with the hosts for one section. A Threads read made about 9 config reads, nearly all of
+ * them switches, each a whole getConfig: 3 to 5 ms of a 110 ms read on his data (2026-12-14). A
+ * replica, no file and a file no backup covers go through getConfig itself.
+ */
+export async function experimentalConfig(): Promise<{ experimental?: Config['experimental'] }> {
+  if (isHostReplicaProgram()) return getConfig();
+  try {
+    const read = await readConfigDoc({ shared: true });
+    // The file, or the backup answering for it (as getConfig reads them both); none or broken: getConfig.
+    if (read.source === 'primary' || read.source === 'backup') {
+      // getConfig keeps the request tag switch from every read; this read is one too.
+      noteRequestTagConfig(read.doc);
+      const flags = read.doc.experimental;
+      // A copy of the section (the parse is shared); anything else as getConfig hands it on.
+      return { experimental: (flags && typeof flags === 'object' ? { ...flags } : flags) as Config['experimental'] };
+    }
+  } catch { /* getConfig says why */ }
+  return getConfig();
+}
+
 // The experiment switches server code reads through experimental-cache.ts read this config.
-setExperimentConfigReader(getConfig);
+setExperimentConfigReader(experimentalConfig);
 
 /**
  * Merge the ~/.ssh/config hosts into config.hosts (core/hosts/found-hosts.ts): a

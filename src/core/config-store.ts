@@ -132,8 +132,9 @@ export type ReadResult =
  * handed to the restore, which waits until it has kept still (repairWhenQuiet).
  * 'none' is a genuine first run: no file and no backup.
  */
-export async function readConfigDoc(): Promise<ReadResult> {
-  let snap = await readConfigSnapshot(CONFIG_FILE);
+/** `shared`: a primary doc is the parse kept for config.yaml's text, read only (config-file-io.ts parseConfigMapping). */
+export async function readConfigDoc(opts: { shared?: boolean } = {}): Promise<ReadResult> {
+  let snap = await readConfigSnapshot(CONFIG_FILE, opts);
   if (snap.state === 'ok') return { source: 'primary', doc: snap.doc! };
   let backup = await readBackup();
   if (snap.state === 'missing' && !backup) return { source: 'none' };
@@ -143,7 +144,7 @@ export async function readConfigDoc(): Promise<ReadResult> {
   const until = Date.now() + (seenBefore ? 0 : timings.readRetryMs);
   while (snap.state !== 'ok' && Date.now() < until) {
     await sleep(Math.min(25, timings.readRetryMs));
-    snap = await readConfigSnapshot(CONFIG_FILE);
+    snap = await readConfigSnapshot(CONFIG_FILE, opts);
   }
   if (snap.state === 'ok') return { source: 'primary', doc: snap.doc! };
   lastRetriedBad = badKey(snap);

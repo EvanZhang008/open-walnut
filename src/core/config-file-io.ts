@@ -111,8 +111,12 @@ export function cloneYamlData<T>(value: T, seen: Map<object, unknown> = new Map(
   return out as T
 }
 
-export function parseConfigMapping(content: string): { doc: Record<string, unknown> | null; error?: string } {
-  if (lastParsed && lastParsed.content === content) return { doc: cloneYamlData(lastParsed.doc) }
+/**
+ * `shared`: the kept mapping itself, no copy, for a reader that only reads it (the experiment
+ * switches, config-manager.ts experimentalConfig): never change it, every later reader gets it.
+ */
+export function parseConfigMapping(content: string, opts: { shared?: boolean } = {}): { doc: Record<string, unknown> | null; error?: string } {
+  if (lastParsed && lastParsed.content === content) return { doc: opts.shared ? lastParsed.doc : cloneYamlData(lastParsed.doc) }
   try {
     const parsed = yaml.load(content)
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -140,7 +144,8 @@ const KEPT_TEXT_SETTLED_MS = 2_000
 let keptTextSettledMs = KEPT_TEXT_SETTLED_MS
 
 /** Read the file and its identity on one descriptor, so the two describe the same bytes. */
-export async function readConfigSnapshot(file: string): Promise<ConfigSnapshot> {
+/** `shared`: the parsed mapping is the kept one, read only (parseConfigMapping). */
+export async function readConfigSnapshot(file: string, opts: { shared?: boolean } = {}): Promise<ConfigSnapshot> {
   let fh: fs.FileHandle
   try { fh = await fs.open(file, 'r') } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
@@ -172,7 +177,7 @@ export async function readConfigSnapshot(file: string): Promise<ConfigSnapshot> 
   }
   const changing = !sameFileId(before, after)
   if (!content.trim()) return { state: 'empty', content, doc: null, id: after, changing }
-  const { doc, error } = parseConfigMapping(content)
+  const { doc, error } = parseConfigMapping(content, opts)
   if (!doc) return { state: 'unparseable', content, doc: null, id: after, changing, error }
   return { state: 'ok', content, doc, id: after, changing }
 }
