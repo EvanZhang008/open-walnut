@@ -323,8 +323,11 @@ export class LiveReplyHold {
     if (this.isSentBack(id)) return ''
     const c = this.cur
     if (c && c.id === id) {
-      if (!c.pending) return text
-      return text.endsWith(c.pending) ? text.slice(0, text.length - c.pending.length) : ''
+      const whole = !c.pending || text.endsWith(c.pending)
+      // Words this stream missed (no phone listened while they came) are the reply's too: a reply
+      // sent back later names all of it (shownOfSentBack).
+      if (whole && text.length > c.text.length) { c.text = text; c.line = lastLineOf(text) }
+      return whole ? text.slice(0, text.length - c.pending.length) : ''
     }
     const list = this.listHidden()
     const verdict = liveReplyVerdict(text, script, list)
@@ -388,10 +391,11 @@ export class LiveReplyHold {
    * The words of the reply judged now that this view already showed, when `ids` name it and it was not
    * sent back before: what a view that drew them takes out again (the phone's `reply-sent-back` frame).
    * Read before `sentBack`, which remembers the reply, so a second word of the same hold gives ''.
+   * Words with no message id are the turn's last, the reply the check judged (as `sentBack` reads them).
    */
   shownOfSentBack(ids: readonly unknown[]): string {
     const c = this.cur
-    if (!c || !c.id || !ids.includes(c.id) || this.isSentBack(c.id)) return ''
+    if (!c || this.isSentBack(c.id) || (c.id && !ids.includes(c.id))) return ''
     return c.text.slice(0, c.text.length - c.pending.length)
   }
 

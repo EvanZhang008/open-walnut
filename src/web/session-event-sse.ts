@@ -46,11 +46,12 @@ function holdOf(sid: string): LiveReplyHold {
  */
 export function withoutHeldWords<T extends { blocks: Array<{ type: string; content?: string; msgId?: string; parentToolUseId?: string }>; isStreaming: boolean }>(sid: string, snapshot: T): T {
   const script = liveHoldScript()
-  if (!script && !threadListHiddenNow()) return snapshot
   // Progress lines in another language (a tool followed them) are no row of the phone's either.
   const steps = offLanguageStepIndices(snapshot.blocks, script)
   if (steps.length) snapshot = { ...snapshot, blocks: snapshot.blocks.filter((_, i) => !steps.includes(i)) }
   if (!snapshot.isStreaming) return snapshot
+  // With nothing to hold, the reply is still read: a phone that attaches part way through a reply a
+  // turn-end check sends back later drew its beginning from this snapshot (takeBack names all of it).
   const { blocks } = snapshot
   let i = blocks.length - 1
   while (i >= 0 && blocks[i]!.parentToolUseId) i--
@@ -76,6 +77,8 @@ function release(key: string, sid: string, next = false): void {
  * cause nothing read backs: providers/readback-guard-hook.ts) go out once more in a `reply-sent-back`
  * frame, and the app takes them out of its live turn; an app older than the frame ignores it and shows
  * them until the turn ends and it reads the history, which leaves that reply out. Once per reply.
+ * The words are the reply as this stream gave it, its beginning in an attach snapshot included
+ * (withoutHeldWords reads it); with no phone attached nothing reads them and no frame is owed.
  */
 function takeBack(key: string, sid: string, ids: readonly unknown[]): void {
   const h = holdOf(sid)

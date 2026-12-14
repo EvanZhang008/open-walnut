@@ -195,6 +195,35 @@ describe('the words of a reply sent back that a view already showed', () => {
     expect(h.shownOfSentBack(['m1'])).toBe('')
   })
 
+  // Review 2026-12-14: a phone that attached part way through drew the reply's beginning from its
+  // snapshot; only the words that streamed after it were named, so the beginning stayed on screen.
+  it('names the whole reply when a view opened part way through it, with nothing to hold', () => {
+    const h = new LiveReplyHold()
+    expect(h.adopt('m1', 'The gate fails because ', null)).toBe('The gate fails because ')
+    expect(h.text('m1', 'the hinge is rusted.', null)).toBe('the hinge is rusted.')
+    expect(h.shownOfSentBack(['m1'])).toBe('The gate fails because the hinge is rusted.')
+  })
+
+  it('reads again the words it missed while no view listened, when one opens on the same reply', () => {
+    const h = new LiveReplyHold()
+    expect(h.text('m1', 'The gate fails ', null)).toBe('The gate fails ')
+    // 'because the hinge ' came while no phone was attached; the next snapshot holds it.
+    expect(h.adopt('m1', 'The gate fails because the hinge ', null)).toBe('The gate fails because the hinge ')
+    expect(h.text('m1', 'is rusted.', null)).toBe('is rusted.')
+    expect(h.shownOfSentBack(['m1'])).toBe('The gate fails because the hinge is rusted.')
+    // A snapshot shorter than what streamed (the buffer keeps back a tag being written) changes nothing.
+    expect(h.adopt('m1', 'The gate fails because the hinge is', null)).toBe('The gate fails because the hinge is')
+    expect(h.shownOfSentBack(['m1'])).toBe('The gate fails because the hinge is rusted.')
+  })
+
+  it('takes words with no message id for the reply the check judged, once', () => {
+    const h = new LiveReplyHold()
+    expect(h.text(undefined, 'The gate fails because the hinge is rusted.', null)).toBe('The gate fails because the hinge is rusted.')
+    expect(h.shownOfSentBack([])).toBe('The gate fails because the hinge is rusted.')
+    h.sentBack([])
+    expect(h.shownOfSentBack([])).toBe('')
+  })
+
   it('leaves out the words still held: they never went out', () => {
     const h = new LiveReplyHold()
     // English words under a Han script wait, then are held.

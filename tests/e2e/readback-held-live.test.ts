@@ -133,6 +133,31 @@ describe('a reply the readback check held leaves the live chat', () => {
     expect(sentBack).toEqual([])
   })
 
+  // Review 2026-12-14: the reply's first half streamed before any phone listened, so the phone drew it
+  // from its attach snapshot; the frame names the whole reply, not only the half that streamed after.
+  // Stands before every other phone test: a stream that lingers after a phone left would hear the deltas.
+  it('a phone that attaches part way through the held reply is told all of it', async () => {
+    bus.emit(EventNames.SESSION_STATUS_CHANGED, { sessionId: SID, process_status: 'running' }, ['*'], { source: 'session-runner' })
+    const half = HELD.slice(0, 40)
+    streamReply(half, 'msg_held_mid')
+    await vi.waitFor(() => expect(bufferText()).toContain(half.slice(0, 20)))
+    const phone = await phoneStream()
+    try {
+      await phone.until('snapshot')
+      const snapshot = phone.frames.find((f) => f.event === 'snapshot')!.data
+      expect(snapshot.isStreaming).toBe(true)
+      expect(JSON.stringify(snapshot.blocks)).toContain(half)
+      streamReply(HELD.slice(40), 'msg_held_mid')
+      held('msg_held_mid')
+      await phone.until('reply-sent-back')
+      expect(phone.frames.filter((f) => f.event === 'reply-sent-back').map((f) => f.data)).toEqual([{ text: HELD }])
+      expect(phone.frames.filter((f) => f.event === 'text-delta').map((f) => f.data.delta).join('')).toBe(HELD.slice(40))
+      const ends = phone.count('turn-end')
+      bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, result: REWRITE }, ['*'], { source: 'session-runner' })
+      await phone.until('turn-end', ends)
+    } finally { phone.close() }
+  })
+
   // The phone cannot take back words it drew: the stream names them in a frame of its own, once, and the
   // app takes them off its live turn (ios-native SessionConversationStore `reply-sent-back`).
   it('the phone\'s stream says which words it sent of the held reply, once, and the rewrite follows', async () => {

@@ -3881,8 +3881,11 @@ primary box the same endpoints serve directly — no bridge involved.
   - `reply-sent-back { text }` (additive, 2026-12-14) — a turn-end check sent
     the reply the turn ended on back to be written again (it told a cause or a
     number nothing read backs) after this stream sent its words. `text` is
-    that reply as the stream's `text-delta` frames said it: a client takes it
-    off the end of its live turn, and the rewrite follows as `text-delta`. An
+    that reply as the stream gave it: the words of it in the attach `snapshot`
+    of a client that connected part way through, then its `text-delta`
+    frames. A client takes it off the end of its live turn, and the rewrite
+    follows as `text-delta`. Sent once per reply, and only when the stream gave
+    words of it. An
     older client ignores the event and shows the reply until `turn-end`, when
     the transcript it reads leaves that reply out.
   - `bridge-online {}` / `bridge-offline {}` (cloud only) — sent on attach
