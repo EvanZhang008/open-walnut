@@ -1654,8 +1654,11 @@ test('an Undo toast out of sight behind a newer one keeps its time, and comes ba
     // Out of sight for longer than that: a clock that ran meanwhile would have ended it.
     expect(back.at - hid.at).toBeGreaterThan(leftAtHide)
     // Back with the time it had left (its bar is drawn with the stack's own time left), never a
-    // fresh window. Less only by what its first draw took before it reached the screen.
-    expect(back.ms).toBeLessThanOrEqual(leftAtHide + 50)
+    // fresh window: at most what it had when the key that hid it was pressed. Its clock ran at least
+    // from its first draw (no later than the page saw it) to that key (no later than the clock
+    // stopped), so this holds however slow the page is; the page sees it go only later.
+    const pressedAt = Math.max(...(await keysAt(page)).filter((at) => at <= hid.at))
+    expect(back.ms).toBeLessThanOrEqual(shown.ms - (pressedAt - shown.at)) // wall-clock-ok: no fixed number; page stamps on both sides, true at any speed
     expect(back.ms).toBeGreaterThan(leftAtHide - 800)
     // And its Undo is the live one again.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
@@ -1676,8 +1679,11 @@ test('an Undo toast out of sight behind a newer one keeps its time, and comes ba
  */
 async function recordToastTimes(page: Page, title: string, text: string): Promise<void> {
   await page.evaluate(({ title, text }) => {
-    const w = window as unknown as { __toastTimes: Array<{ at: number; on: boolean; ms: number }> }
+    const w = window as unknown as { __toastTimes: Array<{ at: number; on: boolean; ms: number }>; __keysAt: number[] }
     w.__toastTimes = []
+    w.__keysAt = []
+    // Each key as it reaches the page, before the app's own handlers (capture).
+    window.addEventListener('keydown', () => { w.__keysAt.push(Date.now()) }, true)
     const find = () => [...document.querySelectorAll('.notification-toast')].find((el) =>
       (el.querySelector('.notification-toast-title')?.textContent ?? '').includes(title) && (el.textContent ?? '').includes(text)) ?? null
     let on = false
@@ -1692,6 +1698,10 @@ async function recordToastTimes(page: Page, title: string, text: string): Promis
 }
 async function toastTimes(page: Page): Promise<Array<{ at: number; on: boolean; ms: number }>> {
   return page.evaluate(() => (window as unknown as { __toastTimes: Array<{ at: number; on: boolean; ms: number }> }).__toastTimes)
+}
+/** When each key reached the page since recordToastTimes, by the page's own clock. */
+async function keysAt(page: Page): Promise<number[]> {
+  return page.evaluate(() => (window as unknown as { __keysAt: number[] }).__keysAt)
 }
 
 test('what is typed after Cmd+Shift+D goes to the next task box when its column is already open', async ({ page }) => {

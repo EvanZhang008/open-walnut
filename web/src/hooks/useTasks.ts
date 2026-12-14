@@ -1076,6 +1076,8 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       // A status older than this page's own write of the row stays out (task-list-merge.ts), judged
       // here, as the update is applied: it waits its turn behind the page's own (a transition), and
       // an Undo pressed meanwhile made the status of the event older (2026-12-13, keyboard-triage).
+      // Not enough alone: React may draw the result worked out as the event came (its eager
+      // state), so the page's own write also lays on the status it implies (predictStatus).
       const statusOlder = statusOlderThanEdit(task, localEdits.current.get(task.id), fields, performance.now());
       const merged = mergeTask(prev[idx], statusOlder ? { ...incoming, user_status: prev[idx].user_status } as Task : incoming);
       if (tasksShallowEqual(prev[idx], merged)) {
@@ -1257,7 +1259,13 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     // A second prediction builds on the first; the server's last word stays the base.
     const from = prior ? { ...row, user_status: prior.predicted } as Task : row;
     const predicted = make(from);
-    if (statusKey(predicted) === statusKey(from.user_status)) return () => {};
+    // Laid on even when the row reads it already: a server update queued before this write and not
+    // drawn yet (a transition) may carry a status older than the write, and React draws it with the
+    // result it worked out as it came (its eager state), whatever its updater would judge by now.
+    // Only an update queued after it, as this one is, puts the status this write implies back over
+    // it. 2026-12-13, keyboard-triage: the snooze's status pass came just before its Undo, the Undo
+    // predicted nothing as the row on screen still read Needs you, and the snooze's Waiting was
+    // drawn over the woken row (own-write-pins-status.test.ts).
     if (prior) clearTimeout(prior.timer);
     const layer: PredictionLayer = { token: ++predictionSeq.current, make, live: opts?.live, holds: opts?.holds };
     // Every layer goes and the server's last word is back on the row.
@@ -1291,7 +1299,13 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       timer: setTimeout(expire, opts?.keepMs ?? PREDICTION_MS),
     };
     predictions.current.set(id, entry);
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, user_status: predicted } as Task : t)));
+    setTasks((prev) => {
+      const i = prev.findIndex((t) => t.id === id);
+      if (i === -1 || statusKey(prev[i].user_status) === statusKey(predicted)) return prev;
+      const next = prev.slice();
+      next[i] = { ...prev[i], user_status: predicted } as Task;
+      return next;
+    });
     return back;
   }, []);
   /** A phase set by hand: every badge reads the phase's state now, not after the server's pass. */
