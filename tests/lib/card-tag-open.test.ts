@@ -388,13 +388,10 @@ describe('a line of a thread the turn never opened', () => {
 
   // Review answer-once r2, M1: a merge line the reader refuses claims nothing, so A's words stay open and A's fault
   // tells them, as without the option, in one message or with the turn going on in a later one.
-  it('a merge line not read as a card (unknown attribute, two lines of one thread) leaves its target\'s words open and told', () => {
-    const merge = `<walnut-card thread="${B}" merge="${A}"/>`
+  it('a merge line not read as a card (unknown attribute) leaves its target\'s words open and told', () => {
     const shapes: Array<[string, string[]]> = [
       ['unknown attribute', [reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}" colour="red"/>`)]],
       ['unknown attribute, split', [reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}" colour="red"/>`), 'More.']],
-      ['QA round 4', [reply(cardOpenLine(A), 'The fence is up.', merge, end(B, 'waiting'))]],
-      ['QA round 4, split', [reply(cardOpenLine(A), 'The fence is up.', merge, end(B, 'waiting')), 'More.']],
     ]
     for (const [name, msgs] of shapes) {
       const reads = readCardTurn(msgs, { reply: true, mergeCloses: true })
@@ -406,6 +403,19 @@ describe('a line of a thread the turn never opened', () => {
     const second = merged(reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}" colour="red"/>`, `<walnut-card thread="${C}" merge="${A}"/>`))
     expect(second.parts).toEqual([[[C, '']]])
     expect(second.faults.map((f) => f.thread)).toEqual([A])
+  })
+
+  // QA round 4's shape (a merge line, then a state line of the same thread): until 2026-12-14 two lines of one thread,
+  // both refused, the target's words open and told. A plain merge line takes its own slot now (lib/card-merge-line.ts
+  // slotsOf), as in two messages of one turn: both lines read, the merge takes its target's open words, no fault.
+  it('a merge line beside a state line of its own thread is read as a card and takes its target\'s open words', () => {
+    const merge = `<walnut-card thread="${B}" merge="${A}"/>`
+    for (const msgs of [[reply(cardOpenLine(A), 'The fence is up.', merge, end(B, 'waiting'))], [reply(cardOpenLine(A), 'The fence is up.', merge, end(B, 'waiting')), 'More.']]) {
+      const reads = readCardTurn(msgs, { reply: true, mergeCloses: true })
+      expect(reads.flatMap((r) => r.faults ?? [])).toEqual([])
+      expect(reads.flatMap((r) => r.errors)).toEqual([])
+      expect(reads[0]!.cards).toEqual([{ thread: B, merge: A, part: 'The fence is up.' }, { thread: B, state: 'waiting', part: '' }])
+    }
   })
 
   // Review answer-once r2, M2: words a reopening gives a merge line were the interim words before the tool calls:

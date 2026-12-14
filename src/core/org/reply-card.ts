@@ -257,7 +257,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const earlier = joined(earlierLines(nowFile, blocks)).filter((c) => !last.has(lineSlot(c)));
     if (earlier.length) log.task.info('reply card lines: read from every message of the turn', { taskId: task.id, sessionId, messages: blocks.length + 1, threads: earlier.map((c) => c.thread) });
     const spoken = new Set([...last, ...earlier.map(lineSlot)]);
-    cards = [...cardsNow(nowFile, mine.cards, true).filter((c) => !spoken.has(lineSlot(c))), ...earlier, ...said];
+    cards = [...cardsNow(nowFile, mine.cards).filter((c) => !spoken.has(lineSlot(c))), ...earlier, ...said];
     // A worded merge line done before the turn's end (cardsNowRead leaves it out): its words still land (reply-card-merged.ts withDoneMerges).
     cards = (await import('./reply-card-merged.js')).withDoneMerges(nowFile, cards, reads, refuse);
     // threads_reply_is_card: a card with no words of its own takes the words the turn gave its thread, from the turn's messages its end hook carries (reply-card-earlier.ts).

@@ -110,18 +110,23 @@ describe('a merge line never takes the place of a state line for its thread (202
     expect(out.map((c) => c.state)).toEqual(['working'])
   })
 
-  it('lines of several messages (perKind): a state line and a merge line that name one thread now are both kept, in the order written', () => {
+  // 2026-12-14: one message's lines as a turn's are, one line per thread of each kind (lineSlot).
+  it.each([
+    ['lines of several messages', true],
+    ['the lines of one message', false],
+  ])('%s: a state line and a merge line that name one thread now are both kept, in the order written', (_name, apart) => {
     const OLD = 'th-dddddddddddd'
     const moved = { version: 1, taskId: 'lead-1', threads: [thread(FENCE), thread(SEEDS, { was: [OLD] })] } as never
-    const now = cardsNowRead(moved, [...cards(`${seedsPart}\n\n${line(OLD)}`), ...cards(merge)], true)
+    const lines = apart ? [...cards(`${seedsPart}\n\n${line(OLD)}`), ...cards(merge)] : cards(`${seedsPart}\n\n${line(OLD)}\n${merge}`)
+    const now = cardsNowRead(moved, lines)
     expect(now.cards.map((c) => [c.thread, c.state ?? `merge ${c.merge}`])).toEqual([[SEEDS, 'answered'], [SEEDS, `merge ${FENCE}`]])
     expect(now.dropped).toEqual([])
   })
 
-  it('the lines of one message: a state line and a merge line that name one thread now are one line per thread, the other dropped (told)', () => {
+  it('two state lines that name one thread now are still one line per thread, the other dropped (told)', () => {
     const OLD = 'th-dddddddddddd'
     const moved = { version: 1, taskId: 'lead-1', threads: [thread(FENCE), thread(SEEDS, { was: [OLD] })] } as never
-    const now = cardsNowRead(moved, cards(`${seedsPart}\n\n${line(OLD)}\n${merge}`))
+    const now = cardsNowRead(moved, cards(`${seedsPart}\n\n${line(OLD)}\n${line(SEEDS, 'working')}`))
     expect(now.cards).toHaveLength(1)
     expect(now.dropped).toEqual([{ thread: OLD, under: SEEDS }])
   })

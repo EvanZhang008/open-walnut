@@ -99,6 +99,33 @@ describe('the forms a card line takes', () => {
     expect(readCardTags(`${WORDS}\n\n${cardTagLine(FENCE)}\n${cardTagLine(FENCE)}`, RIDES).errors[0]).toMatch(/2 card lines name/)
   })
 
+  // 2026-12-14, a real reply: its body, the thread's answered line (title, no latest), a few lines of the agent's own,
+  // then a merge line for the same thread. Both were refused as two lines of one thread, the answer filed nowhere. A
+  // merge line takes its own slot (card-merge-line.ts slotsOf): the merge goes on and the state line's words file under
+  // the thread it joins (the writer's turn rule, reply-card-merged.ts). Another thread's line beside them still reads.
+  it('an answered line and a merge line of one thread in one message are both read; a conflicting line is dropped alone', () => {
+    const BEDS = 'th-00000000000b'
+    const body = 'The tomato beds are dug:\n\n- two beds\n- the plan is in `garden/beds.md`'
+    const list = `${FENCE}: answered | title Fence | posts in | unknown`
+    const shape = `${body}\n\n<walnut-card thread="${SEEDS}" state="answered" title="Tomato beds"/>\n${list}\n<walnut-card thread="${SEEDS}" merge="${FENCE}"/>`
+    for (const opts of [RIDES, { ...RIDES, mergeCloses: true }, { reply: true }]) {
+      const read = readCardTags(shape, opts)
+      expect(read.errors, JSON.stringify(opts)).toEqual([])
+      expect(read.cards, JSON.stringify(opts)).toEqual([
+        { thread: SEEDS, state: 'answered', title: 'Tomato beds', part: body },
+        { thread: SEEDS, merge: FENCE, part: list },
+      ])
+      expect(read.text).not.toContain('<walnut-card')
+    }
+    // Either order, with no reply option too (the tail rule): both lines read.
+    expect(readCardTags(`${WORDS}\n\n<walnut-card thread="${SEEDS}" merge="${FENCE}"/>\n${cardTagLine(SEEDS)}`).errors).toEqual([])
+    // A third line of the thread that takes a slot again (a second state line) is refused with the other state line;
+    // the merge and another thread's line still read.
+    const third = readCardTags(`${shape}\n${cardTagLine(SEEDS, 'working')}\n${cardTagLine(BEDS)}`, RIDES)
+    expect(third.errors).toEqual([expect.stringMatching(new RegExp(`^2 card lines name ${SEEDS}: one line per thread`))])
+    expect(third.cards.map((c) => [c.thread, c.state ?? `merge ${c.merge}`])).toEqual([[SEEDS, `merge ${FENCE}`], [BEDS, 'answered']])
+  })
+
   // QA r23 item 2: a decision on a thread the same message merges was dropped; the card read For your information.
   // Review r23a r1: read as its two ordinary lines, one unit, the words above it the decision's.
   const NEEDS_MERGE = `<walnut-card thread="${SEEDS}" merge="${FENCE}" state="needs" ask="Wire or wood?" options="Wire (recommended); Wood" kind="user_own" why="He picks the fence" latest="Waits on him" title="Fence kind"/>`

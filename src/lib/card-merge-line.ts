@@ -124,20 +124,38 @@ export function setParts(read: readonly TailLine[], parts: ReadonlyArray<string 
   }
 }
 
+/**
+ * The slots a line takes in one message: a merge line the thread's merge slot, every other line its state slot. A merge
+ * line moves its thread and says nothing of it, so beside one state line of that thread it is no second line of the
+ * thread: the merge goes on and the state line's words file under the thread it joined, as when the two stand in two
+ * messages of one turn (core/org/reply-card-decision.ts lineSlot; 2026-12-14, a real reply wrote its answered line,
+ * then the merge line: both were refused, the answer filed nowhere). A decision merge line is one unit with the
+ * decision it carries: it takes both slots, so beside that thread's own line, or another merge line of it, it is
+ * refused as before. Pure.
+ */
+const slotsOf = (e: TailLine): string[] => {
+  const t = e.card.thread;
+  if (!e.card.merge) return [`state:${t}`];
+  return e.units.length ? [`merge:${t}`, `state:${t}`] : [`merge:${t}`];
+};
+
 const timesOf = (read: readonly TailLine[]) => {
   const times = new Map<string, number>();
-  for (const e of read) times.set(e.card.thread, (times.get(e.card.thread) ?? 0) + 1);
+  for (const e of read) for (const k of slotsOf(e)) times.set(k, (times.get(k) ?? 0) + 1);
   return times;
 };
 
+/** Whether `e` shares a slot with another line (timesOf). */
+const twiceIn = (times: ReadonlyMap<string, number>, e: TailLine): boolean => slotsOf(e).some((k) => times.get(k)! > 1);
+
 /**
- * One line per thread: which lines are read. A thread two lines name is refused, and a decision merge line is one
- * unit, so one half refused refuses the other: never half applied. Pure.
+ * One line per thread (per slot: slotsOf): which lines are read. A slot two lines take refuses both, and a decision
+ * merge line is one unit, so one half refused refuses the other: never half applied. Pure.
  */
 export function onePerThread(read: readonly TailLine[]): (e: TailLine) => boolean {
   const times = timesOf(read);
-  const off = new Set(read.flatMap((e) => (times.get(e.card.thread)! > 1 ? e.units : [])));
-  return (e) => times.get(e.card.thread) === 1 && !e.units.some((u) => off.has(u));
+  const off = new Set(read.flatMap((e) => (twiceIn(times, e) ? e.units : [])));
+  return (e) => !twiceIn(times, e) && !e.units.some((u) => off.has(u));
 }
 
 /**
@@ -147,9 +165,12 @@ export function onePerThread(read: readonly TailLine[]): (e: TailLine) => boolea
 export function namedTwice(read: readonly TailLine[], lostEnd: string): { errors: string[]; unread: CardUnread[] } {
   const errors: string[] = [];
   const unread: CardUnread[] = [];
-  for (const [id, n] of timesOf(read)) {
-    if (n < 2) continue;
-    const of = read.filter((e) => e.card.thread === id);
+  const times = timesOf(read);
+  // Each thread once, with every line of it that shares a slot with another (a plain merge line beside one state line shares none).
+  const twice = new Map<string, TailLine[]>();
+  for (const e of read) if (twiceIn(times, e)) twice.set(e.card.thread, [...(twice.get(e.card.thread) ?? []), e]);
+  for (const [id, of] of twice) {
+    const n = of.length;
     const halves = of.flatMap((e) => halvesOf(read, e)).filter((h) => h.card.thread !== id);
     // A merge said answered and the same merge carrying a decision (addTailLines keeps them apart): the reply says both.
     const clash = of.find((e) => e.said === 'needs' && of.some((o) => o.said === 'answered' && o.card.merge === e.card.merge));

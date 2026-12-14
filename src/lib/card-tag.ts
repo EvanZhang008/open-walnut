@@ -328,7 +328,8 @@ function withoutCards(lines: readonly string[], card: readonly boolean[]): strin
 /**
  * Read the card lines off a reply's text. A card line is a tag on lines of its own outside a code
  * fence (cardSpans); the ones that count are among the reply's last lines (at most CARD_TAIL_LINES
- * other lines after each, a tag counting as one). A thread named twice, more than CARD_MAX lines, a
+ * other lines after each, a tag counting as one). A thread named twice (a plain merge line beside one
+ * state line of its thread is not: card-merge-line.ts slotsOf), more than CARD_MAX lines, a
  * line that cannot be read or one further up gives a reason and no card for it. `text` holds no card
  * line, wherever it stood: a line that showed until more of the reply came would flash up while it
  * streams. Pure.
