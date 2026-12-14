@@ -43,7 +43,7 @@
  */
 import { log } from '../../logging/index.js';
 import {
-  DROP_TELL_KEY, TELL_KEEP_MS, batchDue, closeStore, expiredByAge, held, keptWhole, metaOf, oldestQuietAt, oldestWatchedAt, openStore, persist, pruneFates, quietDueAt,
+  DROP_TELL_KEY, TELL_KEEP_MS, batchDue, batchFellDueAt, closeStore, expiredByAge, held, keptWhole, metaOf, oldestQuietAt, oldestWatchedAt, openStore, persist, pruneFates, quietDueAt,
   quietWatched, setQuietWaitWhy, settleTells, storeLoading, storeOpened, taken, waitingNote, type BatchDueWhy, type BatchPick, type DropTell, type Held, type TellKind,
 } from './held-notices-store.js';
 import {
@@ -499,6 +499,35 @@ export function longWaitStep(ageMs: number): number {
   return ageMs >= last + LONG_WAIT_REPEAT_MS ? passed + Math.floor((ageMs - last) / LONG_WAIT_REPEAT_MS) : passed;
 }
 
+/**
+ * A batch held past its own time (its target stopped: a batch alone never starts it; or a task held
+ * for the user that no quiet turn can carry): said once it first waits past that time, then at the
+ * long-wait steps after it, with the reason and the time it fell due. Until then it waits by its own
+ * rule, which its hold's log line names (org/thread-below-notice.ts tellBelow). 2026-12-14, the VP:
+ * an audit read 119 thread copies up to 17.8 hours late and could not tell one waiting for its
+ * stopped leader from one waiting for its 4 hours or 20 messages: such a wait left no line at all.
+ */
+const longBatchWaitMark = new Map<string, { since: number; level: number; nextLookAt: number }>();
+/** How often a batch past its time is read again for its line: reading it reads every part (laps come every minute, and with each hold). */
+const BATCH_WAIT_LOOK_MS = 10 * 60_000;
+function warnBatchWait(sid: string, kind: QuietWaitKind, target: string, now: number): void {
+  const due = batchDue(sid, 'batch');
+  if (!due || due.at > now) { longBatchWaitMark.delete(sid); return; }
+  if ((longBatchWaitMark.get(sid)?.nextLookAt ?? 0) > now) return;
+  const since = batchFellDueAt(sid) ?? now;
+  const level = 1 + longWaitStep(now - since);
+  // A mark of an earlier batch (it went with a message since) does not hold this one back.
+  const mark = longBatchWaitMark.get(sid);
+  if (mark && mark.since === since && level <= mark.level) { mark.nextLookAt = now + BATCH_WAIT_LOOK_MS; return; }
+  longBatchWaitMark.set(sid, { since, level, nextLookAt: now + BATCH_WAIT_LOOK_MS });
+  const oldest = oldestWatchedAt(sid);
+  log.session.warn('held batch past its time, not delivered: it waits on', {
+    sessionId: sid, target, dueAt: new Date(since).toISOString(), dueBy: due.why, parts: due.parts,
+    pastDueMin: Math.round((now - since) / 60_000), ...(oldest !== null ? { waitingMin: Math.round((now - oldest) / 60_000) } : {}),
+    reason: kind, why: waitWhy(kind),
+  });
+}
+
 function warnLongWait(sid: string, kind: QuietWaitKind, target: string, now: number): void {
   const oldest = oldestQuietAt(sid);
   if (oldest === null) { longWaitMark.delete(sid); return; }
@@ -837,6 +866,7 @@ async function lookAtQuiet(
     if (holdFor) {
       const changed = waitOn(sid, holdFor, v.target, now, tellBaseMs);
       warnLongWait(sid, holdFor, v.target, now);
+      warnBatchWait(sid, holdFor, v.target, now);
       retryLater(sid, now);
       return { changed, sent: false };
     }
@@ -859,6 +889,7 @@ async function lookAtQuiet(
     const notesWait: QuietWaitKind = notesDue ? holdFor : 'idle';
     const changed = waitOn(sid, notesWait, v.target, now, tellBaseMs, { batch: holdFor });
     if (notesDue) warnLongWait(sid, holdFor, v.target, now);
+    warnBatchWait(sid, holdFor, v.target, now);
     retryLater(sid, now);
     return { changed, sent: false };
   }
@@ -912,7 +943,7 @@ export async function deliverDueQuietNotes(now = Date.now()): Promise<number> {
   const due: Array<{ sid: string; oldest: number }> = [];
   for (const sid of [...held.keys()]) {
     const oldest = oldestWatchedAt(sid);
-    if (oldest === null) { quietRetryAt.delete(sid); failingSince.delete(sid); parked.delete(sid); continue; }
+    if (oldest === null) { quietRetryAt.delete(sid); failingSince.delete(sid); parked.delete(sid); longBatchWaitMark.delete(sid); continue; }
     if (isParked(sid, now)) continue;
     if (now < (quietDueAt(sid, COLD_HOLD_MAX_MS) ?? Infinity) || (quietRetryAt.get(sid) ?? 0) > now) continue;
     due.push({ sid, oldest });
@@ -947,6 +978,7 @@ export async function deliverDueQuietNotes(now = Date.now()): Promise<number> {
 /** Test seam: forget the delivery retries. */
 export function _resetQuietDelivery(): void {
   longWaitMark.clear();
+  longBatchWaitMark.clear();
   quietRetryAt.clear();
   failingSince.clear();
   parked.clear();

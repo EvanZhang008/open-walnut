@@ -234,6 +234,19 @@ export type BatchDueWhy = 'batch-count' | 'batch-time';
  */
 export type BatchPick = 'any' | 'notes' | 'batch';
 
+/** The k-th smallest of `xs` (its largest when it holds fewer), in one pass: k is a batch's count, small, and this runs on every hold. */
+function kthSmallest(xs: readonly number[], k: number): number {
+  const keep: number[] = [];
+  for (const x of xs) {
+    if (keep.length === k && x >= keep[k - 1]!) continue;
+    let i = keep.length;
+    while (i > 0 && keep[i - 1]! > x) i--;
+    keep.splice(i, 0, x);
+    if (keep.length > k) keep.pop();
+  }
+  return keep[keep.length - 1]!;
+}
+
 /**
  * When the first batch held for a session falls due (-Infinity: it holds its `count` parts), its
  * reason, how many parts it holds and whether it is the quiet notes' (`notes`); or null when none
@@ -264,6 +277,24 @@ export function batchDue(sid: string, pick: BatchPick = 'any'): { at: number; wh
     if (!due || one.at < due.at) due = one;
   }
   return due;
+}
+
+/**
+ * When the batched notice held for `sid` fell due, or will (by its count: when its count-th part
+ * came; by its time: its oldest part plus its minutes), or null when none is held. For what a log
+ * says (held-notices-sweep.ts warnBatchWait), never on the hold path: it reads every part again.
+ */
+export function batchFellDueAt(sid: string): number | null {
+  const due = batchDue(sid, 'batch');
+  if (!due) return null;
+  if (due.why === 'batch-time') return due.at;
+  for (const [key, v] of held.get(sid) ?? []) {
+    const parts = (v.parts ?? []).filter((p) => goesAlone(key, p) && batchOf(p) !== null);
+    if (parts.length < due.parts) continue;
+    const ats = parts.map((p) => metaOf(p).at ?? v.at).filter((at): at is number => typeof at === 'number' && Number.isFinite(at));
+    return kthSmallest(ats, ruleOf(parts[0]).count);
+  }
+  return null;
 }
 
 /**

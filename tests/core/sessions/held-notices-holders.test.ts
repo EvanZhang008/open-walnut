@@ -39,6 +39,7 @@ const HOLDERS: Record<string, How> = {
   'src/core/sessions/held-notices-sweep.ts#parked': { 'no-text': 'which idle targets the lap set aside once their senders were told, and the facts it looked at; a restart only looks at them again' },
   'src/core/sessions/held-notices-sweep.ts#failingSince': { 'no-text': 'when a target\'s quiet delivery first failed in a row; a restart only starts that clock again, so its senders are told a max hold later' },
   'src/core/sessions/held-notices-sweep.ts#longWaitMark': { 'no-text': 'which long-wait warning a target\'s held notes were last logged at; a restart only logs the current step once more' },
+  'src/core/sessions/held-notices-sweep.ts#longBatchWaitMark': { 'no-text': 'which past-its-time line a target\'s held batch was last logged at; a restart only logs the current step once more' },
   'src/core/sessions/held-notices-sweep.ts#goneSince': { 'no-text': 'when a sweep lap first found a session gone; a restart only means one more lap before what waits for it is moved or dropped' },
   // The queue itself: what it keeps beside its rows (the rows are in the queue file).
   'src/core/session-message-queue.ts#ranAlreadyRows': { 'no-text': 'the message objects one enqueue just returned without storing (an id taken once already), read by the same call\'s send; a WeakSet, empty of anything a restart could need' },

@@ -16,7 +16,7 @@ import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { log } from '../../logging/index.js';
 import type { HeardWords } from './thread-below-heard.js';
 import { holdFoldedNotice, noteKnown } from '../sessions/held-notices.js';
-import { QUIET_NOTE_KEY, foldCapOf, storeLoading, storeOpened } from '../sessions/held-notices-store.js';
+import { QUIET_NOTE_KEY, batchDue, batchFellDueAt, foldCapOf, storeLoading, storeOpened } from '../sessions/held-notices-store.js';
 import { QUIET_NOTES_OUTCOME } from '../sessions/quiet-notes.js';
 
 export { threadsBelowOn, threadsBelowNow, setThreadsBelow } from './thread-below-switch.js';
@@ -133,6 +133,7 @@ export async function tellBelow(owner: string, words: readonly HeardWords[]): Pr
   const byId = new Map(all.map((t) => [t.id, t] as const));
   const rule = belowRuleOf((await getConfig()).org);
   const name = orgDisplayTitle(ownerTask);
+  const liveOf = new Map<string, boolean>();
   const leader = await nearestLeader(await viewerIdsOf(owner, all), async (id) => {
     const v = byId.get(id);
     if (!v || id === owner || !keepsThreads(v) || !openTask(v)) return null;
@@ -141,6 +142,7 @@ export async function tellBelow(owner: string, words: readonly HeardWords[]): Pr
     // Alive as the held-notice sweep reads it (held-notices-sweep.ts): a host's session by its
     // reported status, a local one by the runner holding its process.
     const live = rec.host ? rec.process_status !== 'stopped' && rec.process_status !== 'error' : sessionRunner.holdsLiveSession(rec.claudeSessionId);
+    liveOf.set(id, live);
     return { sid: rec.claudeSessionId, live };
   });
   if (!leader) return 0;
@@ -149,6 +151,18 @@ export async function tellBelow(owner: string, words: readonly HeardWords[]): Pr
     if (now - (Date.parse(w.at) || now) > BELOW_LATE_MS) continue;
     if (await holdBelowNotice(leader.sid, { messageId: w.messageId, at: Date.parse(w.at) || Date.now(), taskId: owner, taskTitle: name, threadId: w.threadId, threadTitle: w.threadTitle, words: w.words, rule })) held++;
   }
-  if (held) log.task.info('threads below: his words held for the nearest leader', { owner, leader: leader.id, messages: words.length, held });
+  if (held) {
+    // What it waits for, so an audit reads it here (2026-12-14, the VP): its batch's own time or
+    // count (`goesAt`), and whether its leader's session is stopped, in which case the batch rides
+    // that session's next message instead (held-notices-sweep.ts warnBatchWait says so once due).
+    const due = batchDue(leader.sid, 'batch');
+    const goesAt = due ? batchFellDueAt(leader.sid) : null;
+    log.task.info('threads below: his words held for the nearest leader', {
+      owner, leader: leader.id, leaderSessionId: leader.sid, messages: words.length, held,
+      leaderStopped: liveOf.get(leader.id) === false,
+      ...(due ? { ...(goesAt !== null ? { goesAt: new Date(goesAt).toISOString() } : {}), goesBy: due.why, batchParts: due.parts } : {}),
+      rule: { minutes: Math.round(rule.afterMs / 60_000), messages: rule.count },
+    });
+  }
   return held;
 }

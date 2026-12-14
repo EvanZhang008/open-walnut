@@ -253,6 +253,33 @@ describe('a stopped leader', () => {
     expect(sends).toEqual([]);
     expect((await heldNoteState(`tm-garden-0@${LEADER}`)).why).toContain('a batched notice alone never starts it');
   });
+
+  // 2026-12-14, the VP: an audit read thread copies up to 17.8 hours late and could not tell one
+  // waiting for its stopped leader from one waiting for its own 4 hours / 20: such a wait left no line.
+  it('a batch held past its time says so once, with why and when it fell due; not before its time, nor every lap', async () => {
+    const { updateSessionRecord } = await import('../../../src/core/session-tracker.js');
+    const { log } = await import('../../../src/logging/index.js');
+    const warn = vi.spyOn(log.session, 'warn');
+    const said = () => warn.mock.calls.filter(([m]) => m === 'held batch past its time, not delivered: it waits on');
+    await updateSessionRecord(LEADER, { process_status: 'stopped' });
+    alive.delete(LEADER);
+    const t0 = Date.now() - 10 * MIN;
+    await hold(0, t0);
+    await sweepColdHolds(t0 + RULE.afterMs - MIN);
+    expect(said()).toEqual([]);
+    await sweepColdHolds(t0 + RULE.afterMs + MIN);
+    await vi.waitFor(() => expect(said()).toHaveLength(1));
+    expect(said()[0]![1]).toMatchObject({ sessionId: LEADER, reason: 'stoppedBatch', dueAt: new Date(t0 + RULE.afterMs).toISOString(), dueBy: 'batch-time', pastDueMin: 1 });
+    expect(String((said()[0]![1] as { why: string }).why)).toContain('a batched notice alone never starts it');
+    for (const m of [3, 30, 90]) await sweepColdHolds(t0 + RULE.afterMs + m * MIN);
+    // A sweep waits for the lap before it: the 90-minute look is over before the count is read.
+    await sweepColdHolds(t0 + RULE.afterMs + 90 * MIN);
+    expect(said()).toHaveLength(1);
+    // Past the first long-wait step after its time: said again.
+    await sweepColdHolds(t0 + RULE.afterMs + 4 * 60 * MIN + MIN);
+    await vi.waitFor(() => expect(said()).toHaveLength(2));
+    expect(sends).toEqual([]);
+  });
 });
 
 describe('late filings', () => {
