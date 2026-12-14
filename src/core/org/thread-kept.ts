@@ -3,7 +3,7 @@
  * exchangesOf, thread-answer-replaced.ts answerReplacedInRequests) may be kept per object across
  * reads, not only inside one read (thread-view.ts inViewMemo). Marked by whoever hands them out read
  * only, never by a reader:
- *   threads-store.ts readThreads   the store's threads, one object per stored version
+ *   threads-store.ts handedOut     the store's shared parse (readThreads), one object per version
  *   node-view.ts                   a kept view's threads
  *   thread-popup.ts poppedRow      a row a lead lists of a task below it
  * A write's copy (threads-store.ts mutateThreads, thread-requests-edit.ts) is never marked, so what a

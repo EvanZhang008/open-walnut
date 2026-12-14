@@ -119,10 +119,7 @@ setKeptFreeze(freezeReadForTests);
  */
 export async function readThreads(taskId: string): Promise<ThreadsFile> {
   if (isFollower()) return emptyThreads(taskId);
-  const file = askThreadsView(await readStoredThreads(taskId));
-  // Read only, one object per stored version: a thread's pure readings are kept with it (thread-kept.ts).
-  markThreadsReadOnly(file.threads);
-  return file;
+  return askThreadsView(await readStoredThreads(taskId));
 }
 
 /**
@@ -163,10 +160,16 @@ async function readStoredThreads(taskId: string): Promise<ThreadsFile> {
   // A message a send filed after it answered (thread-filings.ts) is part of what every reader sees.
   await filingsSettled(taskId);
   const file = threadsFile(taskId);
-  if (await useThreadsDb()) return sharedShown(await dbReadThreads(taskId));
+  if (await useThreadsDb()) return handedOut(sharedShown(await dbReadThreads(taskId)));
   await jsonReady(taskId);
   const lang = await letterLang();
-  return sharedShown(await readJsonFileShaped(file, null, (raw) => freezeReadForTests(normalizeThreads(raw, taskId, lang)), { keepMs: VIEW_KEEP_MS }));
+  return handedOut(sharedShown(await readJsonFileShaped(file, null, (raw) => freezeReadForTests(normalizeThreads(raw, taskId, lang)), { keepMs: VIEW_KEEP_MS })));
+}
+
+/** The shared parse as readers get it: read only, one object per stored version, so a thread's pure readings are kept with it (thread-kept.ts). */
+function handedOut(file: ThreadsFile): ThreadsFile {
+  markThreadsReadOnly(file.threads);
+  return file;
 }
 
 /**
