@@ -436,6 +436,7 @@ test('a tab the person opened themselves on the same site is as the browser made
   // The agent's own tab on this site is watched, and has the tab's note for the early hold.
   expect((await act(page, { action: 'snapshot', tab: agentTab })).status).toBe(200)
   await expect.poll(async () => Number(await tabPage().evaluate((note) => sessionStorage.getItem(note), WATCH_NOTE)), { timeout: 20_000, message: 'the agent\'s tab has its note for the origin' }).toBeGreaterThan(0)
+  const agents = tabPage()
   // The person's own tab on the same site: the early script runs there too (it is in every page) and finds no note.
   const own = await ctx.newPage()
   await own.goto(site.url())
@@ -473,9 +474,9 @@ test('a tab the person opened themselves on the same site is as the browser made
   const theirs = { ...made, window: [...made.window, ...EARLY].sort() }
   expect(await asMade(own)).toEqual(theirs)
   // The agent's tab is where the hold's marks are (so the reading above would show them).
-  const agents = await tabPage().evaluate(() => Reflect.ownKeys(window).filter((k) => typeof k === 'symbol').map((k) => String((k as symbol).description)))
-  expect(agents).toEqual(expect.arrayContaining(['walnut.passkey-watch', 'walnut.passkey-live', 'walnut.passkey-top', 'walnut.passkey-unheard', 'walnut.passkey-early']))
-  expect(made.keys.filter((k) => /walnut|passkey-step/i.test(k))).toEqual([])
+  const marks = await agents.evaluate(() => Reflect.ownKeys(window).filter((k) => typeof k === 'symbol').map((k) => String((k as symbol).description)))
+  expect(marks).toEqual(expect.arrayContaining(['walnut.passkey-watch', 'walnut.passkey-live', 'walnut.passkey-top', 'walnut.passkey-unheard', 'walnut.passkey-early']))
+  expect(made.keys.filter((k) => /passkey/i.test(k))).toEqual([])
   // And after a reload of that tab, with the agent's tab still on the site.
   await own.reload()
   expect(await read()).toEqual(untouched)
