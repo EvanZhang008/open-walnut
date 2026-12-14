@@ -77,6 +77,25 @@ describe('cron listKept', () => {
     expect((await ops.listKept(state)).map((j) => j.name)).toEqual(['Evening digest']);
   });
 
+  // 2026-12-14, CI and clouddev: routine-clock-host.spec.ts wrote cron-state.json as another writer
+  // does and GET /api/routines/:id kept answering the store this process held, for 20 s and more.
+  // The class: a kept read never shows the store over a change another writer made to either file.
+  it.each([
+    ['the jobs file', (state: CronServiceState) => state.deps.storePath, (raw: any) => { raw.jobs[0].name = 'Evening digest'; }, (j: any) => j.name, 'Evening digest'],
+    ['the state sidecar', (state: CronServiceState) => path.join(path.dirname(state.deps.storePath), 'cron-state.json'), (raw: any) => { raw.states['job-a'] = { ...(raw.states['job-a'] ?? {}), clockHost: 'fixture-remote' }; }, (j: any) => j.state.clockHost, 'fixture-remote'],
+  ])('shows a change another writer just made to %s', async (_name, fileOf, change, read, want) => {
+    const state = await makeState();
+    expect((await ops.listKept(state, { includeDisabled: true })).map((j) => j.id)).toEqual(['job-a']);
+    await ops.update(state, 'job-a', { name: 'Morning digest' });
+    const file = fileOf(state);
+    const raw = JSON.parse(await fs.readFile(file, 'utf-8'));
+    change(raw);
+    await fs.writeFile(file, JSON.stringify(raw), 'utf-8');
+    // The copy in memory is fresh: only the files' stamps tell it is stale.
+    expect(Date.now() - (state.keptAt ?? 0)).toBeLessThan(ops.KEPT_LIST_MAX_AGE_MS);
+    expect(read((await ops.listKept(state, { includeDisabled: true }))[0])).toBe(want);
+  });
+
   // The class: a status source that took the locked list would wait behind every trigger check again.
   it('the user-status pass reads the routines without the lock', () => {
     const src = readFileSync(path.join(__dirname, '../../../src/core/user-status-sync.ts'), 'utf-8');

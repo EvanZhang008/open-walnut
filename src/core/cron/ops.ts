@@ -19,7 +19,7 @@ import {
   recomputeNextRuns,
   scheduleNextRunAtMs,
 } from './jobs.js';
-import { ensureLoaded, flushCronAudit, persist, warnIfDisabled } from './store.js';
+import { diskStampOf, ensureLoaded, flushCronAudit, persist, warnIfDisabled } from './store.js';
 import { armTimer, cronFireOpId, emit, executeJob, findDueJobs, keptSection, locked, replayGuardOf, settleSentRuns, slotRegisters, stopTimer } from './timer.js';
 import { WALNUT_HOME } from '../../constants.js';
 import { flushRoutineChecks } from './trigger-apply.js';
@@ -154,14 +154,21 @@ export const KEPT_LIST_MAX_AGE_MS = 60_000;
  * reader that only shows them (the user-status pass). Every op reloads the store under the lock,
  * and each recorded trigger check is one, so on the Mac (2026-11-20: a check recorded every second
  * or so, a 1.9 MB store) a list waited behind them for up to 11.7 s, and a brief_write for that list.
- * Older than `maxAgeMs`, or never loaded: the locked list, as stored (no recompute).
+ * Older than `maxAgeMs`, never loaded, or with files another writer changed since: the locked list,
+ * as stored (no recompute).
  */
 export async function listKept(state: CronServiceState, opts?: { includeDisabled?: boolean; maxAgeMs?: number }) {
   const maxAgeMs = opts?.maxAgeMs ?? KEPT_LIST_MAX_AGE_MS;
-  if (!state.store || state.keptAt === undefined || Date.now() - state.keptAt > maxAgeMs) {
+  // Files another writer changed since this process last read or wrote them (a second process,
+  // git-sync, the routines copy) are read again by the locked list: two stats, no lock. Without this
+  // a read showed the store as this process held it for up to a minute after such a write.
+  // Taken once: this read holds no lock, so an op may replace either while the stamps are read.
+  const { store, disk } = state;
+  if (!store || state.keptAt === undefined || Date.now() - state.keptAt > maxAgeMs
+    || !disk || (await diskStampOf(state)) !== disk.stamp) {
     return await list(state, { includeDisabled: opts?.includeDisabled, recompute: false });
   }
-  const jobs = state.store.jobs.filter((j) => opts?.includeDisabled === true || j.enabled);
+  const jobs = store.jobs.filter((j) => opts?.includeDisabled === true || j.enabled);
   return [...jobs].sort((a, b) => (a.state.nextRunAtMs ?? 0) - (b.state.nextRunAtMs ?? 0));
 }
 
