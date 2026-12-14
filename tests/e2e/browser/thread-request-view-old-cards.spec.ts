@@ -17,7 +17,7 @@ import { STAMP } from './threads-hold-changes'
 import { PROD, endTimer, preparePage } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
 import { holdApprovalsLock } from './approvals-lock'
-import { armStayLookGuard, expectNoStayLookFaults } from './stay-look-guard'
+import { armStayLookGuard, armStayLookGuardNow, expectNoStayLookFaults, stayLookFaults } from './stay-look-guard'
 import { keepSocket } from './threads-hold-page'
 import { dropFakes } from './route-teardown'
 import { stopOverlaps, watchOverlaps } from './card-overlap-watch'
@@ -929,3 +929,24 @@ for (const [width, how] of [[1440, 'snooze'], [800, 'acknowledge']] as const) {
     expect((await placeOf(card)).top, 'in its place').toBe(was.top)
   })
 }
+
+// The guard's own check (the owner, 2026-12-14): the kept room of the keys a label drawn at his press stands over counts
+// as drawn, and nothing else does. A still page of invented cards, on a page of its own (the case's page stays clean).
+test('the stay look guard: hidden keys under a label drawn at his press are drawn; a card without it, or with room below, is a gap', async ({ browser }) => {
+  const still = await browser.newPage()
+  try {
+    const card = (id: string, o: { label: 'at-press' | 'none'; height?: number }) => `<li class="org-thread" data-testid="org-thread" data-thread-id="${id}" data-ack-stay=""
+      style="position:relative;display:block;padding:8px;width:420px;box-sizing:border-box;${o.height ? `height:${o.height}px;` : ''}">
+      <p style="margin:0">Water the tomatoes</p>
+      <div style="visibility:hidden"><button type="button" style="height:60px">Acknowledge</button></div>
+      ${o.label === 'at-press' ? '<span class="thread-ack-stay-label" data-at-press="" style="position:absolute;top:8px;right:8px">Acknowledged</span>' : ''}
+    </li>`
+    await still.setContent(`<ul style="list-style:none;margin:0;padding:0">${card('th-guard-at', { label: 'at-press' })}${card('th-guard-left', { label: 'none' })}${card('th-guard-room', { label: 'at-press', height: 300 })}</ul>`)
+    await armStayLookGuardNow(still)
+    await expect.poll(async () => (await stayLookFaults(still)).length, { timeout: 5_000 }).toBeGreaterThanOrEqual(2)
+    const faults = await stayLookFaults(still)
+    expect(faults.filter((f) => f.includes('th-guard-at')), 'the label at his press over its hidden keys: no gap').toEqual([])
+    expect(faults.some((f) => /^empty gap of \d+ px in greyed card th-guard-left$/.test(f)), `the copy that lost its label: a gap (${faults.join('; ')})`).toBe(true)
+    expect(faults.some((f) => /^empty gap of \d+ px in greyed card th-guard-room$/.test(f)), `room below the last thing drawn: a gap (${faults.join('; ')})`).toBe(true)
+  } finally { await still.close() }
+})

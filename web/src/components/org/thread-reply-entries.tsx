@@ -59,7 +59,8 @@ import { Words, clock } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { isLive, type LiveMark } from './card-live-thread';
 import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
-import { BoxStayLabelContext, BoxStaySlot, useBoxStay } from './stay-label';
+import { AtPressRoot, BoxStayLabelContext, BoxStaySlot, useBoxStay } from './stay-label';
+import { ENTRY_ROWS } from './leave-motion-names';
 import { CardWriteFailure } from './thread-write-failure';
 import { useOpenerFrom } from './thread-opener-from';
 import { STILL_WAITING } from '../../../../src/core/org/thread-card-words';
@@ -217,7 +218,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
  */
 function BoxStayRow({ threadId, ackId, children, ...rest }: { threadId: string; ackId: string | undefined; children: ReactNode } & LiHTMLAttributes<HTMLLIElement> & Record<`data-${string}`, string | undefined>) {
   const stay = useBoxStay(threadId, ackId);
-  return <li {...rest} {...stay.attrs}><BoxStayLabelContext.Provider value={stay.label}>{children}</BoxStayLabelContext.Provider></li>;
+  return <li {...rest} {...stay.attrs}><AtPressRoot scope={ENTRY_ROWS}><BoxStayLabelContext.Provider value={stay.label}>{children}</BoxStayLabelContext.Provider></AtPressRoot></li>;
 }
 
 /**

@@ -124,7 +124,8 @@ import { useLeaveMotion } from './useLeaveMotion';
 import { AckStayContext, ackStayAttrs, useAckStay } from './useAckStay';
 import { newsShows } from './ack-stay';
 import { placedIds } from './ack-stay-draw';
-import { AckStayLabel, FoldStayHead } from './stay-label';
+import { AckStayLabel, AtPressRoot, FoldStayHead } from './stay-label';
+import { CARD_ROWS } from './leave-motion-names';
 import { CardWriteFailure } from './thread-write-failure';
 import { moveLineSaid, useWentOf } from './thread-went';
 import { holdStayPlaces, placesIn, type DrawnPlaces } from './stay-places';
@@ -373,6 +374,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   return (
     <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...ackStayAttrs(use(AckStayContext), t.id)}>
+      {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
+      <AtPressRoot scope={CARD_ROWS}>
       {copy && <WatchGrip title={t.title} copy={copy} />}
       {close && <NoticeClose onClose={close} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       {close && !copy && <FoldStayHead threadId={t.id} />}
@@ -523,6 +526,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         </div>
       )}
       </>)}
+      </AtPressRoot>
     </li>
   );
 }

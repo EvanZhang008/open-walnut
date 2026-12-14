@@ -57,7 +57,8 @@ import { installHoverTip } from '@/components/common/hover-tip';
 import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
 import { liveBoxes } from './card-live-thread';
 import { AckStayContext, AckStayDrawnContext, useCardGreyed } from './useAckStay';
-import { DecisionStayLabel, useBoxStay } from './stay-label';
+import { AtPressRoot, DecisionStayLabel, useBoxStay } from './stay-label';
+import { ENTRY_ROWS } from './leave-motion-names';
 import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
@@ -172,6 +173,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
   const foot = boxFootOf(b, { earlier, state: t.state }, (at) => clock(at, now));
   return (
     <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
+      <AtPressRoot scope={ENTRY_ROWS}>
       {label && (
         <div className="org-thread-box-label" data-testid="org-thread-entry-head">
           {label}
@@ -198,6 +200,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
           {!b.history && !b.part && (beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
         </span>
       </div>
+      </AtPressRoot>
     </li>
   );
 }

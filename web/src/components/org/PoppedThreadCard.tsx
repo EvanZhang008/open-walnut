@@ -52,7 +52,8 @@ import type { FoldPlace } from './thread-fold-default';
 import { latestLine } from './thread-reply-card-model';
 import { useLeaveCard } from './useLeaveCard';
 import { AckStayContext, ackStayAttrs, useCardGreyed, useChoiceHeld, useHoldsPresses } from './useAckStay';
-import { AckStayLabel, CardStayTools, FoldStayHead } from './stay-label';
+import { AckStayLabel, AtPressRoot, CardStayTools, FoldStayHead } from './stay-label';
+import { CARD_ROWS } from './leave-motion-names';
 import { ThreadReplyBody } from './thread-reply-body';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
@@ -180,6 +181,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} {...(fold.byState ? { latest: replyCard ? latestLine(t, card?.summary.whole ? card.summary : null)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
   return (
     <li className="org-thread is-popped" data-testid="org-thread" data-thread-id={t.id} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)}>
+      {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
+      <AtPressRoot scope={CARD_ROWS}>
       <AskCardFrame
         testId="org-thread-popped"
         data={{ 'data-can-answer': t.can_answer_now === false ? 'false' : 'true' }}
@@ -235,6 +238,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         </>)}</>}
         tools={<><CardStayTools threadId={t.id} /><OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} /></>}
       />
+      </AtPressRoot>
     </li>
   );
 }
