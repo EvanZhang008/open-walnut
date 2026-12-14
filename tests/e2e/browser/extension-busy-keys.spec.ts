@@ -28,6 +28,7 @@ import { ensureVaultSetUp, vaultSession, VAULT_MASTER } from './vault-session-he
 import { holdVaultLock } from './vault-lock'
 import { pixelContrast } from './pixel-contrast'
 import { startRpSite, type RpSite } from './passkey-rp-site'
+import { clickThatCloses } from './closing-click'
 import { reservePort } from './fixture-port'
 
 // One lab, one vault and one shop for every test (beforeAll): serial, holding the vault lock for the file.
@@ -512,7 +513,7 @@ for (const mode of ['pass', 'fail'] as const) {
     const main = w.getByTestId('passkey-confirm')
     // Pass: the right password, answered late (the window then closes); fail: a wrong one, the key is back with the error.
     await exercise({ name: 'passkey-main', page: w, owner: w, key: main, rest: /^Save passkey$/, busy: /^Checking…$/, mode: 'pass', only: ['passkey-begin', 'passkey-approve'], click: () => main.click(), leaves: mode === 'pass',
-      after: mode === 'fail' ? async () => { await expect(w.getByTestId('passkey-error')).toBeVisible({ timeout: 15_000 }); await w.getByTestId('passkey-cancel').click() } : async () => { await expect(w.getByTestId('passkey-done')).toBeVisible({ timeout: 20_000 }) } })
+      after: mode === 'fail' ? async () => { await expect(w.getByTestId('passkey-error')).toBeVisible({ timeout: 15_000 }); await clickThatCloses(w, 'passkey-cancel') } : async () => { await expect(w.getByTestId('passkey-done')).toBeVisible({ timeout: 20_000 }) } })
     await page.close()
   })
 }

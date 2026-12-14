@@ -23,6 +23,7 @@ import { bunRuntime } from '../../helpers/bun-runtime'
 import { vaultSession } from './vault-session-helper'
 import { holdVaultLock } from './vault-lock'
 import { startRpSite, type RpSite } from './passkey-rp-site'
+import { clickThatCloses } from './closing-click'
 
 test.describe.configure({ mode: 'serial' })
 holdVaultLock('shared', 'file')
@@ -191,16 +192,16 @@ test('Cancel tells the site no; "Use the browser instead" gives the request to t
   await virtualAuthenticator(page)
   await page.goto(site.url())
   let w = await walnutWindowFrom(page, '#signin')
-  await w.getByTestId('passkey-cancel').click()
+  await clickThatCloses(w, 'passkey-cancel')
   await expect(page.locator('#status')).toContainText('NotAllowedError', { timeout: 15_000 })
   // Another way, for a new passkey: the browser's own authenticator (this page's) makes it.
   await page.locator('#name').fill(`${account}-other`)
   w = await walnutWindowFrom(page, '#register')
-  await w.getByTestId('passkey-another').click()
+  await clickThatCloses(w, 'passkey-another')
   await expect(page.locator('#status')).toHaveText(`Passkey created for ${account}-other. The site checked it.`, { timeout: 15_000 })
   // And for a sign-in: the browser's authenticator answers with its own passkey.
   w = await walnutWindowFrom(page, '#signin')
-  await w.getByTestId('passkey-another').click()
+  await clickThatCloses(w, 'passkey-another')
   await expect(page.locator('#status')).toHaveText(`Signed in as ${account}-other with a passkey. The site checked the signature.`, { timeout: 15_000 })
   // Closing the window is a no too.
   w = await walnutWindowFrom(page, '#signin')
