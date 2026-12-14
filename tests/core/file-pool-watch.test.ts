@@ -14,7 +14,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { log } from '../../src/logging/index.js';
-import { filesFromLsof, outsideOpen, parsePoolProc, parsePoolSample, startFilePoolWatch, type PoolCapture } from '../../src/core/file-pool-watch.js';
+import { filesFromLsof, machineView, outsideOpen, parsePoolProc, parsePoolSample, parseProcPressure, parseTopSample, startFilePoolWatch, type PoolCapture } from '../../src/core/file-pool-watch.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -167,3 +167,61 @@ describe('wiring', () => {
     expect(server).toMatch(/startFilePoolWatch\(\{ probePath: WALNUT_HOME \}\)/);
   });
 });
+
+describe('machine view', () => {
+  // Two samples of macOS `top -l 2 -s 1 -n 5 -o cpu -stats pid,command,cpu`; only the second is read.
+  const TOP = [
+    'Processes: 900 total, 3 running, 897 sleeping, 5000 threads',
+    'Load Avg: 1.00, 1.00, 1.00',
+    'CPU usage: 1.0% user, 1.0% sys, 98.0% idle',
+    'PhysMem: 10G used (1G wired, 0B compressor), 20G unused.',
+    'VM: 10T vsize, 1G framework vsize, 100(0) swapins, 200(0) swapouts.',
+    '',
+    'PID    COMMAND          %CPU',
+    '1      launchd          0.0',
+    'Processes: 901 total, 4 running, 897 sleeping, 5001 threads',
+    'Load Avg: 9.37, 7.12, 6.50',
+    'CPU usage: 15.32% user, 8.20% sys, 76.46% idle',
+    'PhysMem: 47G used (8602M wired, 16G compressor), 94M unused.',
+    'VM: 379T vsize, 6144M framework vsize, 8351560(42) swapins, 16222966(7) swapouts.',
+    'Networks: packets: 1/1G in, 1/1G out.',
+    '',
+    'PID    COMMAND          %CPU',
+    '31640  videocall        35.2',
+    '40441  Browser Helper   29.1',
+    '0      kernel_task      17.5',
+  ].join('\n')
+
+  it('reads the second top sample: CPU, memory, that second\'s swaps and the busiest processes', () => {
+    expect(parseTopSample(TOP)).toEqual({
+      load: '9.37, 7.12, 6.50', cpu: '15.32% user, 8.20% sys, 76.46% idle',
+      mem: '47G used (8602M wired, 16G compressor), 94M unused.', swapIns: 42, swapOuts: 7,
+      top: [{ pid: 31640, command: 'videocall', cpu: 35.2 }, { pid: 40441, command: 'Browser Helper', cpu: 29.1 }, { pid: 0, command: 'kernel_task', cpu: 17.5 }],
+    })
+    expect(parseTopSample('')).toBeNull()
+  })
+
+  it('reads the Linux load and pressure lines', () => {
+    const text = 'load\t4.10 3.00 2.00 2/900 1234\nio\tsome avg10=12.50 avg60=3.00 avg300=1.00 total=1 full avg10=9.00 avg60=2.00 avg300=0.50 total=1 \nmemory\tsome avg10=0.00 avg60=0.00 avg300=0.00 total=0 full avg10=0.00 avg60=0.00 avg300=0.00 total=0 \n'
+    expect(parseProcPressure(text)).toEqual({
+      top: [], load: '4.10 3.00 2.00 2/900 1234',
+      pressure: { io: 'some avg10=12.50 avg60=3.00 avg300=1.00 total=1 full avg10=9.00 avg60=2.00 avg300=0.50 total=1', memory: 'some avg10=0.00 avg60=0.00 avg300=0.00 total=0 full avg10=0.00 avg60=0.00 avg300=0.00 total=0' },
+    })
+  })
+
+  it.runIf(process.platform === 'linux')('reads this Linux machine for real', async () => {
+    const got = await machineView('linux')
+    expect(got?.load).toMatch(/^\d+\.\d+ /)
+  })
+
+  it('a held line carries the machine view the capture took', async () => {
+    const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => undefined)
+    const machine = { load: '9.37, 7.12, 6.50', swapIns: 42, top: [{ pid: 7, command: 'busy', cpu: 90 }] }
+    const captureFn = async (): Promise<PoolCapture> => ({ pool: { threads: 18, busy: 14, leaves: [] }, fifos: [], opened: [], machine })
+    const statFn = () => new Promise((r) => setTimeout(r, 400))
+    const watch = startFilePoolWatch({ probePath: '/', everyMs: 3_600_000, heldMs: 200, statFn, captureFn })
+    await watch.probeOnce()
+    watch.stop()
+    expect(warn.mock.calls.find((c) => c[0] === 'file pool held')?.[1]).toMatchObject({ machine })
+  })
+})

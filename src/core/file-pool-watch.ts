@@ -28,6 +28,11 @@
  * probed directory by another process, inside that process (`outsideOpenMs`), and the child's whole
  * run (`outsideRunMs`, its start included): a slow outside open means the kernel's open is slow for
  * every process at that moment, not only this server's pool; a fast one points back at this server.
+ *
+ * 12-14 23:45Z the outside open took 257 ms and its run 6.2 s: the whole machine was slow, not this
+ * server alone. So the capture also takes the machine's state in that second (`machine`): on macOS a
+ * two-sample `top` (CPU split, memory used and compressed, swap-ins and swap-outs during the sample,
+ * the busiest processes), on Linux the load and the kernel's pressure files (cpu, io, memory).
  */
 
 import { execFile } from 'node:child_process';
@@ -131,7 +136,7 @@ function run(bin: string, args: string[], killSignal: NodeJS.Signals = 'SIGTERM'
  * `opened`: files open now that were not 30 s after boot (a read held in a file keeps it open).
  * `outside`: an open of the probed directory by another process (see the header); absent where none ran.
  */
-export interface PoolCapture { pool: PoolView; fifos: string[]; opened: string[]; outside?: OutsideOpen }
+export interface PoolCapture { pool: PoolView; fifos: string[]; opened: string[]; outside?: OutsideOpen; machine?: MachineView }
 
 /** `openMs`: the open as timed inside the other process (null when it printed no time); `runMs`: its whole run. */
 export interface OutsideOpen { openMs: number | null; runMs: number }
@@ -148,6 +153,57 @@ export async function outsideOpen(dir: string, perl = '/usr/bin/perl'): Promise<
   return { openMs: Number.isFinite(openMs) ? openMs : null, runMs };
 }
 
+/** The machine in the second of a hold: what was busy and whether memory was swapping. */
+export interface MachineView {
+  cpu?: string; mem?: string; swapIns?: number; swapOuts?: number; load?: string
+  pressure?: Record<string, string>
+  top: { pid: number; command: string; cpu: number }[]
+}
+
+/** The last sample of `top -l 2 -s 1 -n N -o cpu -stats pid,command,cpu` (macOS); the "(n)" counts are that sample's own. */
+export function parseTopSample(text: string): MachineView | null {
+  const at = text.lastIndexOf('Processes:');
+  if (at < 0) return null;
+  const lines = text.slice(at).split('\n');
+  const view: MachineView = { top: [] };
+  let rows = false;
+  for (const line of lines) {
+    if (line.startsWith('Load Avg:')) view.load = line.slice(9).trim();
+    else if (line.startsWith('CPU usage:')) view.cpu = line.slice(10).trim();
+    else if (line.startsWith('PhysMem:')) view.mem = line.slice(8).trim();
+    else if (line.startsWith('VM:')) {
+      const i = /\((\d+)\)\s+swapins/.exec(line); const o = /\((\d+)\)\s+swapouts/.exec(line);
+      if (i) view.swapIns = Number(i[1]);
+      if (o) view.swapOuts = Number(o[1]);
+    } else if (/^PID\s+COMMAND/.test(line)) rows = true;
+    else if (rows) {
+      const m = /^(\d+)\s+(.+?)\s+([\d.]+)\s*$/.exec(line);
+      if (m) view.top.push({ pid: Number(m[1]), command: m[2], cpu: Number(m[3]) });
+    }
+  }
+  return view;
+}
+
+/** Linux: `/proc/loadavg`, then `name some ... full ...` per pressure file, as the shell below prints them. */
+export function parseProcPressure(text: string): MachineView {
+  const view: MachineView = { top: [], pressure: {} };
+  for (const line of text.split('\n')) {
+    const [k, ...rest] = line.split('\t');
+    if (!k || !rest.length) continue;
+    if (k === 'load') view.load = rest.join(' ').trim();
+    else view.pressure![k] = rest.join(' ').replace(/\s+/g, ' ').trim();
+  }
+  return view;
+}
+
+/** The machine's state now, from another process (never a file read here: it would wait in the pool). */
+export async function machineView(platform: NodeJS.Platform): Promise<MachineView | null> {
+  if (platform === 'darwin') return parseTopSample(await run('/usr/bin/top', ['-l', '2', '-s', '1', '-n', '5', '-o', 'cpu', '-stats', 'pid,command,cpu']));
+  if (platform !== 'linux') return null;
+  const script = 'printf "load\\t%s\\n" "$(cat /proc/loadavg 2>/dev/null)"; for f in cpu io memory; do [ -r /proc/pressure/$f ] && printf "%s\\t%s\\n" "$f" "$(tr "\\n" " " < /proc/pressure/$f)"; done';
+  return parseProcPressure(await run('/bin/sh', ['-c', script]));
+}
+
 const LIST_MAX = 20;
 
 /** The files the process holds open, by name (macOS `lsof`, Linux /proc); null on any other OS. */
@@ -162,6 +218,7 @@ async function capture(platform: NodeJS.Platform, pid: number, atBoot: ReadonlyS
   if (platform !== 'darwin' && platform !== 'linux') return null;
   // Started with the stacks, while the hold still holds: by the time `sample` ends it may be over.
   const outside = outsideOpen(probePath).catch(() => null);
+  const machine = machineView(platform).catch(() => null);
   let pool: PoolView;
   if (platform === 'darwin') pool = parsePoolSample(await run('/usr/bin/sample', [String(pid), '1', '10', '-mayDie', '-file', '/dev/stdout'], 'SIGINT'));
   else {
@@ -170,9 +227,11 @@ async function capture(platform: NodeJS.Platform, pid: number, atBoot: ReadonlyS
   }
   const open = await openFiles(platform, pid);
   const other = await outside;
+  const box = await machine;
   return {
     pool, fifos: (open?.fifos ?? []).slice(0, LIST_MAX), opened: (open?.files ?? []).filter((f) => !atBoot.has(f)).slice(0, LIST_MAX),
     ...(other ? { outside: other } : {}),
+    ...(box ? { machine: box } : {}),
   };
 }
 
@@ -254,7 +313,7 @@ export function startFilePoolWatch(opts: FilePoolWatchOptions): FilePoolWatch {
       const seen = pending ? await pending : null;
       log.web.warn('file pool held', {
         probeMs: ms, heldSinceStart: held,
-        ...(seen ? { poolThreads: seen.pool.threads, poolBusy: seen.pool.busy, poolLeaves: seen.pool.leaves, fifos: seen.fifos, opened: seen.opened, ...(seen.outside ? { outsideOpenMs: seen.outside.openMs, outsideRunMs: seen.outside.runMs } : {}) } : { captured: false }),
+        ...(seen ? { poolThreads: seen.pool.threads, poolBusy: seen.pool.busy, poolLeaves: seen.pool.leaves, fifos: seen.fifos, opened: seen.opened, ...(seen.outside ? { outsideOpenMs: seen.outside.openMs, outsideRunMs: seen.outside.runMs } : {}), ...(seen.machine ? { machine: seen.machine } : {}) } : { captured: false }),
       });
     } finally {
       probing = false;
