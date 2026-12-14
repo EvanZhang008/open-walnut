@@ -17,10 +17,13 @@
  * the next replay, so a stop or a crash between the claim and the end of the run loses nothing;
  * it may run that entry a second time (the replays are close to idempotent: a rename or a moved
  * mark set twice, a delete answered 404, an unsubscribe the ledger's claim refuses). A replay
- * refused again holds it again; an opening whose replay finds that key still running here is not
- * spent: the run replays once it ends. A replayer that answers 'keep' (its plugin is not loaded)
- * gives its claim back; kept entries, and entries with a `notBefore` (a failed delete's retry), are
- * tried again every KEEP_RETRY_MS and at each opening.
+ * refused again holds it again. A real opening (the doors' notice, or a retry timer) that comes
+ * while a key's run here holds that key again is not spent: the run replays once it ends. A hold's
+ * own replay is no opening: a refusal that re-holds while the doors read open (a host replica
+ * whose leader answers without the permit) waits for the next opening or retry, never loops. A
+ * replayer that answers 'keep' (its plugin is not loaded) gives its claim back; kept entries, and
+ * entries with a `notBefore` (a failed delete's retry), are tried again every KEEP_RETRY_MS and at
+ * each opening.
  *
  * The file is read under its lock with every read error but a missing file thrown, so an I/O
  * error never writes the held work away; a file that does not parse is moved aside to
@@ -88,10 +91,17 @@ const running = new Set<string>()
 const memoryHeld = new Map<string, string>()
 /**
  * Keys a replay found held and due while their run here had not ended (the run held its key again:
- * a refusal mid-replay, while an opening came). That run replays once it ends; without it the
- * opening was spent and the entry waited for the next one.
+ * a refusal mid-replay). The run replays once it ends, but only when a real opening came since it
+ * was claimed (`openings` moved): without it that opening was spent and the entry waited for the
+ * next one. Any replay notes; only an opening makes the note count.
  */
 const missedWhileRunning = new Set<string>()
+/**
+ * Real openings so far: the doors' notice (subscribe's callback, a host replica's backoff retry)
+ * and this module's retry timer. A hold's, a register's or an arm's replay does not count, so a run
+ * that re-holds its key while the doors read open ends without replaying it at once.
+ */
+let openings = 0
 let armedHome: string | null = null
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 let me: DeferredClaim = newIncarnation()
@@ -162,12 +172,12 @@ async function change(fn: (entries: DeferredEntry[]) => DeferredEntry[]): Promis
 }
 
 function subscribe(): void {
-  onceOutwardDoorsOpened(REPLAY_KEY, () => { void replayDeferredDoorWork() })
+  onceOutwardDoorsOpened(REPLAY_KEY, () => { void replay(true) })
 }
 
-/** The doors opened before this subscribed (a hold or a keep racing an opening): replay now. */
+/** The doors opened before this subscribed (a hold or a keep racing an opening): replay now. Not an opening. */
 function replayIfOpen(): void {
-  if (active() && outwardDoorsOpen()) void replayDeferredDoorWork()
+  if (active() && outwardDoorsOpen()) void replay(false)
 }
 
 /**
@@ -181,7 +191,7 @@ function subscribeIfHeld(): void {
 
 function scheduleRetry(): void {
   if (retryTimer) return
-  retryTimer = setTimeout(() => { retryTimer = null; if (homeWritesStopped()) return; void replayDeferredDoorWork() }, KEEP_RETRY_MS)
+  retryTimer = setTimeout(() => { retryTimer = null; if (homeWritesStopped()) return; void replay(true) }, KEEP_RETRY_MS)
   retryTimer.unref?.()
 }
 
@@ -216,6 +226,7 @@ function holdInMemory(entry: DeferredEntry): void {
   if (!((memoryHeld.get(entry.key) ?? '') > entry.at)) memoryHeld.set(entry.key, entry.at)
   onceOutwardDoorsOpened(`${REPLAY_KEY}:${entry.key}`, () => {
     void (async () => {
+      const opened = ++openings
       if (running.has(entry.key)) { holdInMemory(entry); return }
       running.add(entry.key)
       if (memoryHeld.get(entry.key) === entry.at) memoryHeld.delete(entry.key)
@@ -230,7 +241,7 @@ function holdInMemory(entry: DeferredEntry): void {
         }
         return all.filter((e) => e !== there)
       }).catch(() => undefined)
-      await runClaimed([todo], claimed)
+      await runClaimed([todo], opened, claimed)
     })()
   })
 }
@@ -295,14 +306,14 @@ async function runHeld(entry: DeferredEntry): Promise<'done' | 'keep' | 'failed'
 /**
  * Run entries this process claimed (keys in `running`). After each run its entry goes, unless a
  * newer hold replaced it meanwhile; a kept one gets its claim back. `onDisk`: the entries carry
- * this process's claim in the file (false: the in-memory fallback). Answers how many ran.
+ * this process's claim in the file (false: the in-memory fallback). `opened`: `openings` when they
+ * were claimed. Answers how many ran.
  */
-async function runClaimed(taken: DeferredEntry[], onDisk = true): Promise<number> {
+async function runClaimed(taken: DeferredEntry[], opened: number, onDisk = true): Promise<number> {
   for (const e of taken) running.add(e.key)
   const ours = (e: DeferredEntry, t: DeferredEntry) => e.key === t.key && e.claim?.token === me.token && e.at === t.at
   let ran = 0
   let kept = false
-  let missed = false
   for (const entry of taken) {
     try {
       const outcome = await runHeld(entry)
@@ -324,23 +335,31 @@ async function runClaimed(taken: DeferredEntry[], onDisk = true): Promise<number
       }
     } finally {
       running.delete(entry.key)
-      if (missedWhileRunning.delete(entry.key)) missed = true
+      // Held again while it ran and an opening came since its claim: that opening runs it now,
+      // as this key's run ends (the batch's other keys still run, so nothing claims them).
+      if (missedWhileRunning.delete(entry.key) && openings !== opened) void replay(false)
     }
   }
   if (kept) scheduleRetry()
-  if (missed) void replayDeferredDoorWork()
   return ran
 }
 
 /**
  * Run every held entry that has a replayer and is due, each by one process: claimed (stamped)
  * before it runs, removed after. Nothing while no permit guards this process, on a boot that is
- * not normal, or while its doors are closed. Resolves with how many ran.
+ * not normal, or while its doors are closed. Resolves with how many ran. Called from outside, it is
+ * an opening (the doors opened: tests, a caller that knows).
  */
-export async function replayDeferredDoorWork(): Promise<number> {
+export function replayDeferredDoorWork(): Promise<number> {
+  return replay(true)
+}
+
+/** `opening`: a real opening asks (see `openings`); false for a hold's, a register's, an arm's or a catch-up's replay. */
+async function replay(opening: boolean): Promise<number> {
   if (!active()) return 0
   // Asked while the doors are closed (an opening that closed again at once): the next one replays.
   if (!outwardDoorsOpen()) { subscribe(); return 0 }
+  const opened = opening ? ++openings : openings
   const now = Date.now()
   const claimable = (e: DeferredEntry) => replayers.has(e.kind) && !running.has(e.key)
     && (!e.claim || staleClaim(e.claim)) && !(e.notBefore && e.notBefore > now)
@@ -375,12 +394,13 @@ export async function replayDeferredDoorWork(): Promise<number> {
       return next
     })
   } catch (err) {
-    for (const e of taken) running.delete(e.key)
+    // Claimed nothing after all: its keys neither run nor wait for a run's end here.
+    for (const e of taken) { running.delete(e.key); missedWhileRunning.delete(e.key) }
     log.task.warn('deferred door work: could not be read', { error: err instanceof Error ? err.message : String(err) })
     return 0
   }
   if (later) scheduleRetry()
-  const ran = await runClaimed(taken)
+  const ran = await runClaimed(taken, opened)
   if (ran) log.task.info('deferred door work done once the doors opened', { ran, kept: taken.length - ran })
   return ran
 }
@@ -395,6 +415,7 @@ export function _resetDeferredDoorWorkForTesting(): void {
   running.clear()
   memoryHeld.clear()
   missedWhileRunning.clear()
+  openings = 0
   if (retryTimer) clearTimeout(retryTimer)
   retryTimer = null
   me = newIncarnation()

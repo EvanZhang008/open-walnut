@@ -192,6 +192,36 @@ describe('held at a closed door', () => {
     expect(run).toHaveBeenCalledTimes(2)
   })
 
+  it('a run refused again while the doors read open holds its key for the next opening, never replays it at once', async () => {
+    // A host replica reads its doors open once its leader answers, but a leader holding no permit
+    // refuses every send: the replay is refused and held again with no retryAfterMs
+    // (deferSyncForPermit), and that hold's own replay finds the key still running here. A hold is no
+    // opening: only the next real opening (or a retry timer) runs it, else this loops hot.
+    const p = await boot(); last = p
+    const key = 'task-sync:delete:ms-todo:t10'
+    const run = vi.fn(async (payload: unknown) => {
+      // Refused every time, as PermitNotHeld is; the cap only lets a looping run end.
+      if (run.mock.calls.length < 20) await p.work.holdDurablyUntilDoorsOpen('task-sync:delete', key, payload)
+    })
+    p.work.registerDeferredReplay('task-sync:delete', run)
+    guard(p, { now: true })
+    await p.work.holdDurablyUntilDoorsOpen('task-sync:delete', key, { n: 1 })
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(unclaimed()).toEqual([key]))
+    // Nothing opens: a few turns of the loop later it has still run once.
+    for (let i = 0; i < 5; i++) await settle()
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(unclaimed()).toEqual([key])
+
+    // A real opening runs it once more; refused again, it waits again.
+    p.doors.notifyOutwardDoorsOpened()
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(unclaimed()).toEqual([key]))
+    for (let i = 0; i < 5; i++) await settle()
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(unclaimed()).toEqual([key])
+  })
+
   it('a replayer that cannot run yet keeps its entry; one with no replayer is left for the owner that registers later', async () => {
     const p = await boot(); last = p
     const open = { now: false }
@@ -239,9 +269,14 @@ describe('held at a closed door', () => {
     await p.work.holdDurablyUntilDoorsOpen('task-sync:mark-moved', 'task-sync:mark-moved:slow:t5', { steps: ['title'] })
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
     await vi.waitFor(() => expect(unclaimed()).toEqual(['task-sync:mark-moved:slow:t5']))
-    const retry = timers.mock.calls.find(([, ms]) => ms === p.work.KEEP_RETRY_MS)
+    // The claim goes back into the file a moment before the run arms its retry (the lock is still
+    // being let go): wait for the timer, never read it at the instant the file changed.
+    const retry = await vi.waitFor(() => {
+      const found = timers.mock.calls.find(([, ms]) => ms === p.work.KEEP_RETRY_MS)
+      expect(found).toBeDefined()
+      return found
+    })
     timers.mockRestore()
-    expect(retry).toBeDefined()
     loaded = true
     ;(retry![0] as () => void)()
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
