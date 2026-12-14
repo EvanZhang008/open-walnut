@@ -12,6 +12,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { TaskState, SessionData, WsData, DaemonCronRuntime } from './daemon-session-types.js'
 import { findDeliveryMarkers, validMarkerIds } from './marker-find-core.js'
+import { forEachBounded } from './fs-find-core.js'
+
+/** `list`'s file reads in flight at once (fs-find-core.ts forEachBounded). */
+export const LIST_READ_WINDOW = 64
 import { readLeanTail } from './stream-lean-tail-core.js'
 import { foldLine, initialFoldState, assembleSnapshot, detachedBgIdsOf, type FoldState, type SessionSnapshot } from './daemon-fold.js'
 import type { createFoldCheckpoint } from './fold-checkpoint-core.js'
@@ -436,37 +440,42 @@ export function createDaemonSessionState<W extends { data: WsData }>(deps: Daemo
   }
 
   // ── List all sessions ──
-  function cmdList(ws: W, id: number) {
+  // Every .pgid file of the streams dir (a session this runtime started, alive or long ended: the
+  // file goes with its stream family, kept 90 days) and the sessions in memory without one. Its
+  // files are read LIST_READ_WINDOW at once, never one synchronous read each: on clouddev
+  // (2026-12-13) the 1,902 .pgid files among 8,927 entries were 1.4 s of readFileSync in a 1.9 s
+  // hold of a host server's loop, 25 s after its start (the boot's own-session attach lists once a
+  // pass). The answer is the same rows in the same order (readdir's, then memory's).
+  async function cmdList(ws: W, id: number) {
     const result: Array<{
       sid: string; pid: number | null; alive: boolean; mtime: string | null; size: number
     }> = []
 
     // Scan streams dir for PGID files
     try {
-      const files = fs.readdirSync(STREAMS_DIR)
-      for (const f of files) {
-        if (!f.endsWith('.pgid')) continue
+      const pgids = (await fs.promises.readdir(STREAMS_DIR)).filter((f) => f.endsWith('.pgid'))
+      const rows: Array<typeof result[number] | null> = new Array(pgids.length).fill(null)
+      await forEachBounded(pgids, async (f, i) => {
         const sid = f.replace('.pgid', '')
+        let pid: number
+        try { pid = parseInt((await fs.promises.readFile(path.join(STREAMS_DIR, f), 'utf-8')).trim(), 10) } catch { return }
+        let alive = false
+        try { process.kill(pid, 0); alive = true } catch {}
+        let mtime: string | null = null, size = 0
         try {
-          const pid = parseInt(fs.readFileSync(path.join(STREAMS_DIR, f), 'utf-8').trim(), 10)
-          let alive = false
-          try { process.kill(pid, 0); alive = true } catch {}
-
-          let mtime: string | null = null, size = 0
-          try {
-            const stat = fs.statSync(path.join(STREAMS_DIR, sid + '.jsonl'))
-            mtime = stat.mtime.toISOString()
-            size = stat.size
-          } catch {}
-
-          result.push({ sid, pid, alive, mtime, size })
+          const stat = await fs.promises.stat(path.join(STREAMS_DIR, sid + '.jsonl'))
+          mtime = stat.mtime.toISOString()
+          size = stat.size
         } catch {}
-      }
+        rows[i] = { sid, pid, alive, mtime, size }
+      }, LIST_READ_WINDOW)
+      for (const row of rows) if (row) result.push(row)
     } catch {}
 
     // Also include in-memory sessions not yet persisted
+    const listed = new Set(result.map((r) => r.sid))
     for (const [sid, session] of sessions) {
-      if (!result.find(r => r.sid === sid)) {
+      if (!listed.has(sid)) {
         // Prefer the authoritative state field; only fall back to kill(pid,0)
         // if we've never seen a death signal for this record.
         let alive = session.state === 'running' && session.pid !== null

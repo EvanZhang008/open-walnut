@@ -1121,7 +1121,7 @@ sessionsRouter.get('/', async (req: Request, res: Response, next: NextFunction) 
   try {
     const query = typeof req.query.q === 'string' ? req.query.q.trim() : ''
     // With q: bounded most-recent-first candidate window (see cap above).
-    const all = query ? await listRecentSessionRecords(SEARCH_CANDIDATE_LIMIT) : await listSessions()
+    const all = query ? await listRecentSessionRecords(SEARCH_CANDIDATE_LIMIT, { repeated: true }) : await listSessions()
     // isListableSession = not an environment session AND not lane-bound (a lane
     // session backs a UI conversation surface, not a listed session). Nor the
     // session of a plugin's own task (Task.plugin_only): its plugin's view shows it.
@@ -1143,7 +1143,7 @@ sessionsRouter.get('/recent', async (req: Request, res: Response, next: NextFunc
     // candidate set stays bounded (SEARCH_CANDIDATE_LIMIT, index-backed) so a
     // keystroke can never trigger a whole-table read.
     const query = typeof req.query.q === 'string' ? req.query.q.trim() : ''
-    const all = query ? await listRecentSessionRecords(SEARCH_CANDIDATE_LIMIT) : await getRecentSessions(limit)
+    const all = query ? await listRecentSessionRecords(SEARCH_CANDIDATE_LIMIT, { repeated: true }) : await getRecentSessions(limit)
     // The sessions of a plugin's own tasks (Task.plugin_only) live in that plugin's view.
     const hidden = await pluginOnlyTaskIds()
     let sessions = all.filter(s => isListableSession(s) && !s.archived && !(s.taskId && hidden.has(s.taskId)))

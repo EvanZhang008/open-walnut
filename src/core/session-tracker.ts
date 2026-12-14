@@ -19,7 +19,7 @@ import type {
   SessionStatusSnapshot,
 } from './types.js';
 import {
-  PROMPT_TEXT_REFS_COLUMN, PROMPT_TEXT_CACHE_CHARS, promptTextCacheStats, type StoredPromptState, getDb, rowToSession, rowToSessionIn, decodeSessionRow, putSessionRow, readSessionPrompts, deleteSessionPrompts, sessionCacheRows, sessionScanStats, sessionWriteHandle, statusSnapshotRows, type StatusSnapshotField,
+  PROMPT_TEXT_REFS_COLUMN, PROMPT_TEXT_CACHE_CHARS, promptTextCacheStats, type StoredPromptState, getDb, readRepeatedSessionRowsOffLoop, readSessionRowsOffLoop, rowToSession, rowToSessionIn, decodeSessionRow, putSessionRow, readSessionPrompts, deleteSessionPrompts, sessionCacheRows, sessionScanStats, sessionWriteHandle, statusSnapshotRows, type StatusSnapshotField,
   ownRowHostKey, sessionSnapshotHandle, sessionSnapshotVersion, transactionWhenFree, readChannelCursor, writeChannelCursor, takeChangedSessionRows, sessionRowWriteStats, ownSessionIdsInStore,
   PAYLOAD_LANE, PAYLOAD_STOP_REQUEST_STATE, PAYLOAD_TASK_COMPLETE_STOP_STATE,
 } from './session-db.js';
@@ -57,6 +57,7 @@ import { foldTurnSpeed } from './sessions/speed-totals.js';
 import { cliHostOf, execHostOf, isWritingAsHost, judgedByHost, mergeHostFacts, ownedPartOf, rowOwnedHere, thisHostKey, writingAsHost } from './sessions/session-row-owner.js';
 import { FACT_INLINE_CAP } from './session-channel/fact-log.js';
 import { readOffThread } from '../lib/sqlite-read-worker.js';
+import { decodeSessionRowsInSlices, readSessionRowsOffThread, SESSION_LOAD_DEADLINE_MS } from './session-store-load.js';
 import { leaderToldAtBoundary, toldIntoLeaderCopies } from './sessions/told-copies.js';
 import { judgedHereRecords } from './sessions/judge-of.js';
 import { clearLeaderDrops, leaderDroppedIn, noteLeaderDrop } from './session-channel/leader-drops.js';
@@ -137,6 +138,8 @@ function storeVersion(): string {
 
 /** Drop the cached whole-store snapshot. Called from withWriteLock.finally. */
 function invalidateSessionStoreCache(): void {
+  // A load off the loop that is under way cannot take what this drop stands for: it reads again.
+  storeDrops += 1;
   sessionStoreCache = null;
   sessionStoreCacheDataVersion = null;
   sessionStoreGen += 1;
@@ -207,6 +210,9 @@ const sessionStoreStats = {
   // Reads that found rows the store's writer changed outside a locked section: on a leader none should;
   // on a host replica each is a copy put (its apply writes no section).
   unlockedWrites: 0,
+  // A server's loads (fullScans counts both kinds): read on a worker and applied, read there and
+  // found stale (read again), and read in place on the loop.
+  offThreadLoads: 0, offThreadStale: 0, inPlaceLoads: 0,
 };
 // What the store's reads cost, on every `memory sample` and `memory burst` line: a full scan reads
 // and parses every row (about 7.4k), and the CPU profiles of the 22 GB climb on 2026-11-23 had
@@ -228,6 +234,11 @@ export function _dropSessionStoreCacheForTesting(): void { invalidateSessionStor
 function patchSessionCacheRows(ids: ReadonlySet<string>): void {
   forgetWholeRecords(ids);
   const db = getDb();
+  if (db && STORE_CACHE_ENABLED && sessionStoreCache === null && offThreadLoad !== null) {
+    // No snapshot yet, its rows on a worker: they are patched in once it is applied.
+    for (const id of ids) offThreadLoad.patch.add(id);
+    return;
+  }
   if (!db || !STORE_CACHE_ENABLED || sessionStoreCache === null) {
     invalidateSessionStoreCache();
     return;
@@ -298,6 +309,9 @@ export function _resetSessionTrackerForTesting(): void {
   sessionStoreCache = null;
   sessionStoreCacheDataVersion = null;
   sessionStoreGen += 1;
+  storeDrops += 1;
+  serverMode = false;
+  offThreadLoad = null;
   _resetWholeRecordsForTesting();
   touchedSessionIds = null;
   for (const key of Object.keys(sessionStoreStats) as (keyof typeof sessionStoreStats)[]) sessionStoreStats[key] = 0;
@@ -706,33 +720,162 @@ async function loadStoreRows(): Promise<SessionRecord[]> {
     throw new Error('readStore: SQLite handle is null');
   }
   catchUpUnlockedWrites();
-  const dataVersion = () => storeVersion();
-  const currentDataVersion = dataVersion();
-  if (sessionStoreCache === null
-    || sessionStoreCacheDataVersion !== currentDataVersion) {
-    // An on-stop hook writes through a separate SQLite connection. Retry if
-    // that external commit races this SELECT so the cached rows and version
-    // always describe the same database state.
+  // A server reads the rows on a worker (enterSessionStoreServerMode): every reader waits for the one
+  // load. A commit of another connection right after it lands means one more; past that, in place.
+  for (let join = 0; serverMode && join < 2 && !snapshotCurrent(); join++) {
+    const live = getDb();
+    if (!live) break;
+    const load = offThreadLoad ?? startOffThreadLoad(live);
+    await load.done;
+    catchUpUnlockedWrites();
+    // A load that failed or gave up (its deadline, rows it cannot name) would only do so again: the
+    // reader scans in place now (the next load tries the worker).
+    if (load.failed) break;
+  }
+  if (!snapshotCurrent()) {
+    // The handle again: one reopened while the reader waited is the store's now.
+    const live = getDb();
+    if (!live) throw new Error('readStore: SQLite handle is null');
+    // An on-stop hook writes through a separate SQLite connection: externalScans.
     if (sessionStoreCache !== null) sessionStoreStats.externalScans += 1;
-    const scanStart = performance.now();
-    let before = currentDataVersion;
-    let rows: Record<string, any>[];
-    let after: string;
-    // What the writer recorded so far is in the scan: patching it again would only re-read rows.
+    scanInPlace(live);
+  }
+  return sessionStoreCache!;
+}
+
+/** The snapshot is loaded and no other connection committed since. */
+function snapshotCurrent(): boolean {
+  return sessionStoreCache !== null && sessionStoreCacheDataVersion === storeVersion();
+}
+
+/** The full scan on the loop thread, applied. Read again if another connection's commit raced it, so the rows and version always describe one state. */
+function scanInPlace(db: NonNullable<ReturnType<typeof getDb>>): void {
+  const scanStart = performance.now();
+  let before: string;
+  let rows: Record<string, any>[];
+  let after: string;
+  // What the writer recorded so far is in the scan: patching it again would only re-read rows.
+  const writer = sessionSnapshotHandle();
+  if (writer && !writer.inTransaction) takeChangedSessionRows(writer);
+  do {
+    before = storeVersion();
+    rows = sessionCacheRows(db);
+    after = storeVersion();
+  } while (before !== after);
+  sessionStoreCache = rows.map((r) => decodeSessionRow(r));
+  sessionStoreCacheDataVersion = after;
+  sessionStoreGen += 1;
+  sessionStoreStats.fullScans += 1;
+  sessionStoreStats.inPlaceLoads += 1;
+  sessionStoreStats.scanMs += performance.now() - scanStart;
+}
+
+// ── A server's loads: the rows read off the loop thread ──
+//
+// 2026-12-13, clouddev's restart: the store's one full scan held its loop 3,729 ms (8,317 rows, its
+// file cold: on a copy 4.6 to 5.6 s for 0.5 s of CPU), and the Mac's 398 ms at +3 s. In a server
+// every full load (the first, and each after another connection's commit) reads its rows on a
+// worker thread (session-store-load.ts) and decodes them in slices. The worker's snapshot is the
+// store's when no other connection committed since the read began (the snapshot connection's
+// version did not move). Rows this process writes meanwhile are not in that test (its own commits
+// leave data_version alone) and need none: their ids are known (the section's settle, the writer's
+// record) and are patched in after the apply, read as stored then, whichever side of the worker's
+// snapshot they landed. A drop that names no rows (invalidateSessionStoreCache), another
+// connection's commit or too many rows to patch reads again; past SESSION_LOAD_DEADLINE_MS of
+// reads the first reader scans in place, its pages in the OS cache by then.
+
+/** enterSessionStoreServerMode was called (a server's start): full loads go through a worker. */
+let serverMode = false;
+/** WALNUT_SESSION_LOAD_OFF_LOOP=0: every load in place, as before (an instant revert). */
+const LOAD_OFF_LOOP = process.env.WALNUT_SESSION_LOAD_OFF_LOOP !== '0';
+/** Drops of the snapshot (invalidateSessionStoreCache): one during a worker's read means read again. */
+let storeDrops = 0;
+/** The load under way: the rows written meanwhile, patched in after it is applied. `failed`: it gave up, and its readers scan in place. */
+interface OffThreadLoad { done: Promise<void>; patch: Set<string>; failed: boolean }
+let offThreadLoad: OffThreadLoad | null = null;
+/** More rows than this written during a read (a copy round on a host replica): read again rather than patch them on the loop. */
+const LOAD_PATCH_MAX = 100;
+
+/** A server's start (server.ts): from here every full load of the store reads its rows off the loop thread. */
+export function enterSessionStoreServerMode(): void {
+  if (LOAD_OFF_LOOP && STORE_CACHE_ENABLED) serverMode = true;
+}
+
+function startOffThreadLoad(db: NonNullable<ReturnType<typeof getDb>>): OffThreadLoad {
+  const load: OffThreadLoad = { done: Promise.resolve(), patch: new Set<string>(), failed: false };
+  const external = sessionStoreCache !== null;
+  // A stale snapshot goes now, as the task store's boot load drops its own: while the worker reads,
+  // this process's writes then go to the load's patch, where on a stale snapshot each would be a
+  // foreign drop (patchSessionCacheRows) and cost the load its read.
+  if (external) invalidateSessionStoreCache();
+  // Set before the load's first step, which checks it is still the store's load.
+  offThreadLoad = load;
+  load.done = loadOffThread(db, load, external).catch((err) => {
+    load.failed = true;
+    log.session.warn('session store load off the loop thread failed; the reader loads in place', { error: err instanceof Error ? err.message : String(err) });
+  }).finally(() => { if (offThreadLoad === load) offThreadLoad = null; });
+  return load;
+}
+
+async function loadOffThread(db: NonNullable<ReturnType<typeof getDb>>, load: OffThreadLoad, external: boolean): Promise<void> {
+  const startedAt = Date.now();
+  const reads: number[] = [];
+  for (;;) {
+    if (getDb() !== db || offThreadLoad !== load) return;
+    // What the writer recorded so far is committed, so in the read.
     const writer = sessionSnapshotHandle();
     if (writer && !writer.inTransaction) takeChangedSessionRows(writer);
-    do {
-      before = dataVersion();
-      rows = sessionCacheRows(db);
-      after = dataVersion();
-    } while (before !== after);
-    sessionStoreCache = rows.map((r) => decodeSessionRow(r));
-    sessionStoreCacheDataVersion = after;
-    sessionStoreGen += 1;
-    sessionStoreStats.fullScans += 1;
-    sessionStoreStats.scanMs += performance.now() - scanStart;
+    load.patch.clear();
+    const version = storeVersion();
+    const drops = storeDrops;
+    const readAt = Date.now();
+    // The worker's own deadline is what is left of the load's: a load gives up once, whatever its reads.
+    const rows = await readSessionRowsOffThread(db, Math.max(1, SESSION_LOAD_DEADLINE_MS - (readAt - startedAt)));
+    const records = await decodeSessionRowsInSlices(rows);
+    reads.push(Date.now() - readAt);
+    // Checked and applied in one step: nothing runs between.
+    if (getDb() !== db || offThreadLoad !== load || snapshotCurrent()) return;
+    const w = sessionSnapshotHandle();
+    const late = w && !w.inTransaction ? takeChangedSessionRows(w) : null;
+    if (late === null) {
+      // The rows the writer changed meanwhile cannot be named now (a transaction open on it, a
+      // connection that records none): another read would end the same way. In place, as before.
+      load.failed = true;
+      log.session.warn('session store load: the rows written during the read off the loop cannot be named; the reader loads in place', { reads: reads.length, readMs: reads, inTransaction: !!w?.inTransaction });
+      return;
+    }
+    for (const id of late) load.patch.add(id);
+    const holds = storeVersion() === version && storeDrops === drops && load.patch.size <= LOAD_PATCH_MAX;
+    if (holds) {
+      sessionStoreCache = records;
+      sessionStoreCacheDataVersion = version;
+      sessionStoreGen += 1;
+      const patch = new Set(load.patch);
+      load.patch.clear();
+      try {
+        if (patch.size > 0) patchSessionCacheRows(patch);
+      } catch (err) {
+        // A snapshot that misses rows written meanwhile is not the store's: dropped, and its readers
+        // load again (off the loop, as any load whose read went stale).
+        invalidateSessionStoreCache();
+        log.session.warn('session store load: patching the rows written during the read failed; dropped', { error: err instanceof Error ? err.message : String(err), rows: patch.size });
+        return;
+      }
+      // Counted once applied whole: a load dropped above counts nothing.
+      sessionStoreStats.fullScans += 1;
+      sessionStoreStats.offThreadLoads += 1;
+      if (external) sessionStoreStats.externalScans += 1;
+      sessionStoreStats.scanMs += Date.now() - startedAt;
+      log.session.info('session store loaded off the loop thread', { rows: records.length, reads: reads.length, readMs: reads, patched: patch.size, ms: Date.now() - startedAt });
+      return;
+    }
+    sessionStoreStats.offThreadStale += 1;
+    if (Date.now() - startedAt >= SESSION_LOAD_DEADLINE_MS) {
+      load.failed = true;
+      log.session.warn('session store load: a commit landed under every read off the loop; the reader loads in place', { reads: reads.length, readMs: reads, rows: rows.length });
+      return;
+    }
   }
-  return sessionStoreCache;
 }
 
 // ── Write lock: serializes read-modify-write operations in-process ────────
@@ -1076,17 +1219,23 @@ export const LIST_DECODES = ['listRecentSessionRecords', 'listRecentSessionsOnHo
  * window (e.g. the sessions `?q=` search on every debounced keystroke) — a
  * keystroke must never materialize the whole table (the browser-pool-saturation
  * class fixed in c0320af). Isolated rows (each decode builds fresh objects).
+ *
+ * Read on a worker thread (in place if the worker fails), as listRecentSessionsOnHost below: 400 whole payloads are 1.2 MB of
+ * pages, which the loop read past its budget on a cold store (tests/core/loop-sqlite-budget.test.ts).
+ * The full load once warmed this connection's page cache before it; it reads on a worker now too.
+ * `repeated`: a read made over and over (the search, on every debounced keystroke) goes to the
+ * store's kept worker; any other (a list of up to 10,000 rows, the models route's 2,000) to a worker
+ * of its own, so none queues the search behind it.
  */
-export async function listRecentSessionRecords(limit: number): Promise<SessionRecord[]> {
+export async function listRecentSessionRecords(limit: number, opts: { repeated?: boolean } = {}): Promise<SessionRecord[]> {
   await ensureSessionInit();
   const db = getDb();
   if (!db) return [];
   const bounded = Math.max(1, Math.min(Math.floor(limit), 10_000));
-  const rows = db.prepare(
-    'SELECT * FROM sessions ORDER BY last_active_at DESC LIMIT ?',
-  ).all(bounded) as Record<string, any>[];
+  const sql = 'SELECT * FROM sessions ORDER BY last_active_at DESC LIMIT ?';
+  const rows = opts.repeated ? await readRepeatedSessionRowsOffLoop(sql, [bounded]) : await readSessionRowsOffLoop(sql, [bounded]);
   // Stub records, as listSessions hands out: no reader of this list reads a prompt text (LIST_DECODES).
-  return rows.map((r) => decodeSessionRow(r));
+  return rows.map((r) => decodeSessionRow(r as Record<string, any>));
 }
 
 /**
@@ -1976,13 +2125,15 @@ export async function countOpenSessionsByHost(): Promise<Record<string, number>>
   await ensureSessionInit();
   const db = getDb();
   if (!db) return {};
-  const rows = db.prepare(`
+  // Off the loop: it reads the payload of every live row (3.8 MB on a leader's cold start, 2026-12-14),
+  // on the store's kept worker (the fleet page asks every 5 s).
+  const rows = await readRepeatedSessionRowsOffLoop(`
     SELECT COALESCE(NULLIF(host, ''), 'local') AS host, COUNT(*) AS n FROM sessions
     WHERE archived IS NOT 1 AND process_status IN ('running', 'idle')
       AND (provider IS NULL OR provider NOT IN ('embedded', 'sdk'))
       AND (payload IS NULL OR json_valid(payload) = 0 OR COALESCE(json_extract(payload, '$.lane'), '') NOT LIKE 'side:%')
     GROUP BY 1
-  `).all() as Array<{ host: string; n: number }>;
+  `) as Array<{ host: string; n: number }>;
   const out: Record<string, number> = {};
   for (const r of rows) out[r.host] = Number(r.n) || 0;
   return out;
@@ -2051,20 +2202,28 @@ export async function healStalePendingPermissions(): Promise<number> {
   // exception as the terminal-transition clear in applyUpdateToSession.
   // A stop the rescue may still undo keeps its prompt across the restart too: the rows are
   // narrowed here and judged by cannotAnswerPrompts below, the one rule for every drop.
-  const rows = db.prepare(`
+  // Read off the loop: the test reads the payload of every ended row (10.7 MB on a leader's cold
+  // start of the user's size, 2026-12-14). The few rows it finds are healed below, each in its write.
+  const rows = await readSessionRowsOffLoop(`
     SELECT * FROM sessions
     WHERE process_status IN ('stopped', 'error')
       AND COALESCE(status_reason, '') != 'remote_unreachable'
       AND payload IS NOT NULL
       AND json_extract(payload, '$.pendingPermission') IS NOT NULL
-  `).all() as Record<string, any>[];
+  `);
   let healed = 0;
   for (const row of rows) {
     const record = rowToSession(row);
     if (!cannotAnswerPrompts(record)) continue;
     const requestId = record.pendingPermission?.requestId;
     try {
-      await updateSessionRecord(record.claudeSessionId, { pendingPermission: undefined });
+      // Judged again on the row as it stands: the read above is seconds old on a cold file, and a
+      // session the rescue brought back meanwhile may hold a new prompt it can answer.
+      const cleared = await updateSessionRecordConditionally(record.claudeSessionId, { pendingPermission: undefined },
+        // The read's own rule again (remote_unreachable keeps its prompt), and a prompt still there.
+        (current) => (current.status_reason ?? '') !== 'remote_unreachable' && current.pendingPermission != null
+          && cannotAnswerPrompts(current) && current.pendingPermission.requestId === requestId);
+      if (!cleared) continue;
       // Expire the notification half too. NO bus emit at boot: this runs before
       // any browser has connected (and a reload fetches GET /api/notifications
       // anyway), so an event would fan out to zero subscribers. The startup
@@ -3099,6 +3258,8 @@ export async function updateSessionRecord(
 export async function batchUpdateSessionRecords(
   claudeSessionIds: string[],
   updates: SessionRecordUpdates,
+  /** `shouldUpdate`: each row judged again as it stands in the batch's transaction; a row it refuses is skipped. */
+  opts: { shouldUpdate?: (current: SessionRecord) => boolean } = {},
 ): Promise<string[]> {
   if (claudeSessionIds.length === 0) return [];
   await ensureSessionInit();
@@ -3117,6 +3278,7 @@ export async function batchUpdateSessionRecords(
           if (!row) continue; // missing row — skip, don't abort the batch
           const read: { stored?: StoredPromptState } = {};
           const session = decodeSessionRow(row, read);
+          if (opts.shouldUpdate && !opts.shouldUpdate(session)) continue;
           const before = storedHistoryFields(handle, id)!;
           // Reuse the shared no-op guard + status_history + terminal PID clear.
           const applied: { patch?: SessionRecordUpdates } = {};
@@ -3155,7 +3317,10 @@ export async function updateSessionRecordConditionally(
   // setLastActiveAt: write this activity time instead of "now" (a clock read
   // from the transcript, e.g. the importer learning an external session is
   // still in use). Wins over preserveLastActiveAt.
-  options?: { preserveLastActiveAt?: boolean; setLastActiveAt?: string },
+  // judgeStub: the predicate reads only the row's own fields (its stub record, no prompt text out of
+  // the prompt table): a pass over thousands of rows (the one-session-per-task split) reads no more
+  // than a plain update does.
+  options?: { preserveLastActiveAt?: boolean; setLastActiveAt?: string; judgeStub?: boolean },
 ): Promise<SessionRecord | null> {
   await ensureSessionInit();
   let searchContentChanged = false;
@@ -3171,11 +3336,17 @@ export async function updateSessionRecordConditionally(
         | Record<string, any>
         | undefined;
       if (!row) return null;
-      // The predicate reads the row whole (a notice's prompt hash, hint-send's prompt): the write
-      // itself goes from its stub.
-      if (!shouldUpdate(rowToSessionIn(handle, row))) return null;
+      // The predicate reads the row whole (a notice's prompt hash, hint-send's prompt), unless the
+      // caller judges the stub: the write itself goes from its stub.
       const read: { stored?: StoredPromptState } = {};
-      const session = decodeSessionRow(row, read);
+      let session: SessionRecord | undefined;
+      if (options?.judgeStub) {
+        session = decodeSessionRow(row, read);
+        if (!shouldUpdate(session)) return null;
+      } else if (!shouldUpdate(rowToSessionIn(handle, row))) {
+        return null;
+      }
+      session ??= decodeSessionRow(row, read);
       const lastActiveAt = session.lastActiveAt;
       const contentBefore = searchContentProjection(session);
       const permissionBefore = canonicalStatusProjection(session).pendingPermissionTool;

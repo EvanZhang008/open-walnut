@@ -107,6 +107,7 @@ import { SessionReaper } from '../core/session-reaper.js'
 import { isClaudeCliInstalled } from '../core/claude-cli-detect.js'
 import { subagentRunner } from '../providers/subagent-runner.js'
 import { enterTaskStoreServerMode, getTask, listTasks, prewarmTaskStore } from '../core/task-manager.js'
+import { enterSessionStoreServerMode } from '../core/session-tracker.js'
 import { noteFrozenWriteError } from '../core/task-cache-rows.js'
 import { SyncRetrySchedule } from '../core/sync-retry-schedule.js'
 import { retryUnsyncedCreates, cardedCreatesOf, seedCardedCreates } from '../core/sync-create-retry.js'
@@ -711,6 +712,12 @@ let unsubscribeEngineConfigResend: (() => void) | null = null
 let leaderLoopHandle: { stop: () => void } | null = null
 /** The leader side of the session channels (leader-boot.ts startLeaderSessionChannels): its stop, once it started. */
 let leaderChannelsStop: Promise<(() => void) | null> | null = null
+/** The start's steps that run after it returned and read the stores (the stale-prompt heal's chain). */
+let startHeal: Promise<unknown> | null = null
+/** Tests: once the start's later steps (its heal chain, the leader side of the session channels) have settled. */
+export async function _startStepsSettledForTesting(): Promise<void> {
+  await Promise.allSettled([startHeal, leaderChannelsStop])
+}
 let searchCopyHandle: { stop: () => Promise<void> } | null = null
 /** A host replica's leader door (replica/leader-door.ts), null elsewhere. */
 let hostReplicaDoor: import('../replica/leader-door.js').LeaderDoor | null = null
@@ -1487,6 +1494,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // first, run off the loop thread (task-manager.ts enterTaskStoreServerMode): set before anything
   // here can open or read tasks.
   enterTaskStoreServerMode()
+  // The session store's full loads read their rows off the loop thread too (session-tracker.ts).
+  enterSessionStoreServerMode()
   // A trial start is known from here: no dial from its first line on, whatever the permit answers
   // below (setBootMode closes it again). A switch's trial or commit start (set only by `walnut leader
   // switch`) is always checked: boot.ts refuses it without the permit. The one read of WALNUT_LEADER_TRIAL.
@@ -5625,7 +5634,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // Approve/Deny 404s. Both live death paths now stamp as they clear; this
     // sweep drains the BACKLOG. Chained after the heal (not parallel) so it
     // sees healed state and can't mistake a mid-heal row for a live pending one.
-    import('../core/session-tracker.js')
+    startHeal = import('../core/session-tracker.js')
       .then(({ healStalePendingPermissions }) => healStalePendingPermissions())
       .then(healed => {
         if (healed > 0) log.web.info('startup: healed stale pendingPermission rows', { healed })

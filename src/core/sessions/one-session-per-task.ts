@@ -90,11 +90,12 @@ export function assertTaskSessionFree(handle: DatabaseType, taskId: string, sess
 
 /** How many tasks still hold more than one session row. */
 export function countTasksWithSeveralSessions(handle: DatabaseType): number {
-  const row = handle
-    .prepare(`SELECT COUNT(*) AS n FROM (SELECT task_id FROM sessions WHERE ${TASK_SESSION_ROW_SQL} GROUP BY task_id HAVING COUNT(*) > 1)`)
-    .get() as { n: number };
+  const row = handle.prepare(SEVERAL_SESSIONS_SQL).get() as { n: number };
   return row.n;
 }
+
+/** countTasksWithSeveralSessions's statement (`n`), for a read off the loop thread. */
+export const SEVERAL_SESSIONS_SQL = `SELECT COUNT(*) AS n FROM (SELECT task_id FROM sessions WHERE ${TASK_SESSION_ROW_SQL} GROUP BY task_id HAVING COUNT(*) > 1)`;
 
 const TRIGGER_NAMES_SQL = ONE_SESSION_PER_TASK_TRIGGERS.map(() => '?').join(', ');
 
@@ -117,14 +118,15 @@ export function dropFileGuardTriggers(handle: DatabaseType): number {
  * guard still refuses every new duplicate, and the split migration removes the
  * old ones. TEMP triggers, so the file never carries them (see the header).
  */
-export function ensureOneSessionPerTaskGuard(handle: DatabaseType): boolean {
+export function ensureOneSessionPerTaskGuard(handle: DatabaseType, several?: number): boolean {
   handle.exec(`DROP INDEX IF EXISTS ${RETIRED_INDEX}`);
   dropFileGuardTriggers(handle);
   const present = handle
     .prepare(`SELECT COUNT(*) AS n FROM temp.sqlite_master WHERE type = 'trigger' AND name IN (${TRIGGER_NAMES_SQL})`)
     .get(...ONE_SESSION_PER_TASK_TRIGGERS) as { n: number };
   if (present.n === ONE_SESSION_PER_TASK_TRIGGERS.length) return true;
-  if (countTasksWithSeveralSessions(handle) > 0) return false;
+  // `several`: the caller counted already (off the loop).
+  if ((several ?? countTasksWithSeveralSessions(handle)) > 0) return false;
   const clash = `${taskRowSql('NEW.')} AND EXISTS (SELECT 1 FROM main.sessions s WHERE s.task_id = NEW.task_id
     AND s.claude_session_id <> NEW.claude_session_id AND ${taskRowSql('s.')})`;
   const abort = `BEGIN SELECT RAISE(ABORT, '${ONE_SESSION_PER_TASK_ABORT}'); END`;

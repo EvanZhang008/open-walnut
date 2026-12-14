@@ -84,6 +84,29 @@ describe('push-gate-plan', () => {
     expect(plan.GATE_COMMIT.test('docs: explain the\n\nWalnut-Gate: land\n')).toBe(false)
   })
 
+  it('a land that goes to the full tiers runs the slow guards of the files it changes as a tier of its own', () => {
+    const guards = ['tests/core/session-store-boot-budget-host.test.ts', 'tests/core/session-store-boot-budget.test.ts']
+    const g = graph({}, { 'src/core/session-db.ts': plan.SHARED_IMPORTERS, 'web/src/components/sessions/SessionList.tsx': plan.SHARED_IMPORTERS })
+    const p = plan.planGate('land', ['src/core/session-db.ts'], opts(g))
+    expect(p.mode).toBe('full')
+    expect(p.slowFiles).toEqual(guards)
+    expect(p.include).toEqual([...plan.FULL_TIERS, { tier: 'slow guards', cmd: plan.slowGuardsCmd(guards) }])
+    expect(p.tiers).toBe(plan.FULL_TIERS.length + 2)
+    // A change to a web file guards nothing.
+    const web = plan.planGate('land', ['web/src/components/sessions/SessionList.tsx'], opts(g))
+    expect(web.mode).toBe('full')
+    expect(web.slowFiles).toEqual([])
+    expect(web.include).toEqual(plan.FULL_TIERS)
+    // A push of main runs the whole slow tier in CI after it: no guard tier here.
+    expect(plan.planGate('full', ['src/core/session-db.ts'], opts(g)).slowFiles).toEqual([])
+  })
+
+  it('a land that stays in land mode names the slow guards its first part runs', () => {
+    const p = plan.planGate('land', ['src/core/session-prompt-jobs.ts'], opts(graph({ 'src/core/session-prompt-jobs.ts': ['tests/a.test.ts'] })))
+    expect(p.mode).toBe('land')
+    expect(p.slowFiles).toContain('tests/core/session-store-boot-budget.test.ts')
+  })
+
   it('runs the whole tier for a land removing a file tests still import', () => {
     const g = graph({ 'src/gone.ts': ['tests/a.test.ts'] })
     expect(plan.planGate('land', ['src/gone.ts'], { ...opts(g), exists: () => false })).toMatchObject({ mode: 'full', why: expect.stringMatching(/removes src\/gone\.ts/) })

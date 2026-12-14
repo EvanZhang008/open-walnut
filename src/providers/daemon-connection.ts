@@ -67,7 +67,7 @@ import { isHomeMoveHeld, settledHomeMove } from '../core/home-move.js'
 import { BUILD_BACKOFF_MS, backoffLeftMs, buildBackedOff, readBuildBackoff, writeBuildBackoff, type BuildBackoffEntry } from './daemon-build-backoff.js'
 import { BACK_TRIES_MAX, pendingReplaces, serviceModeAsks } from './daemon-update-store.js'
 import { assertPersonOnlyReach, gateSessionCommand, settleSessionCommand } from './ephemeral-session-gate.js'
-import { assertSessionCommandReachesDaemon, hostJudgedSessionOfRuntime, sessionCommandTarget } from '../core/sessions/session-command-gate.js'
+import { assertSessionCommandReachesDaemon, hostJudgedSessionOfRuntime, hostRouteOf, runtimeMapFor, sessionCommandTarget } from '../core/sessions/session-command-gate.js'
 import { sshAliasOptions, sshDestination } from './session-io.js'
 import { buildDaemonStartCmd, buildDaemonStopCmd } from './daemon-start-cmd.js'
 import { DAEMON_PID_SH } from './daemon-live-sh.js'
@@ -1045,6 +1045,12 @@ export class DaemonConnection {
   private _netRodeConn: number | null = null
   /** A service set move holds this host's work (service-set-hold.ts): starts and sends wait as for a host that is away. */
   private readonly _setHold = new SetHold()
+  /**
+   * While a runtime-keyed command waits for the boot's map of runtimes (runtimeMapFor), every later
+   * command about a session's process on this link waits behind it, so none passes one sent before
+   * it. Null once none waits.
+   */
+  private _seedHold: Promise<void> | null = null
   /** Alias links (same daemon process) this link's move holds too (holdForServiceSet), released with it. */
   private readonly _heldAliases: DaemonConnection[] = []
   /** While this link's move holds: the daemon process it leaves (its hello's instance at the hold). */
@@ -3906,6 +3912,18 @@ export class DaemonConnection {
     if (this.ownSessionsOnly && LEADER_ONLY_COMMANDS.has(cmd)) throw new Error(`${cmd}: a host replica's own-sessions link sends no leader command`)
     // A session its host runs and judges has one process manager, its host's service: no command
     // about its process goes to that host's daemon, whichever path asked (sessions/session-command-gate.ts).
+    // A command keyed by a runtime id waits for the boot's map of them first (only while it reads, and
+    // where host-judged rows may exist, at most HOST_JUDGED_SEED_WAIT_MS); a later command about a
+    // session's process (hostRouteOf) waits behind it, any other (a ping, a file read) goes at once.
+    // Past the bound the map may be partial: routing by session never reads it, so only the assert
+    // below is off for a keyed command in that window.
+    const seeding = runtimeMapFor(cmd)
+    if (seeding || (this._seedHold && hostRouteOf(cmd))) {
+      const hold: Promise<void> = (this._seedHold ?? Promise.resolve()).then(() => seeding ?? undefined).then(() => {}, () => {})
+      this._seedHold = hold
+      await hold
+      if (this._seedHold === hold) this._seedHold = null
+    }
     assertSessionCommandReachesDaemon(this.hostKey, cmd, params)
     // A service set move holds this Walnut's work for the host (service-set-hold.ts): a start or send is
     // refused in the words of a link that is down (the runner keeps it pending and sends it on the
@@ -13395,6 +13413,8 @@ export async function probeDaemonSession(
  */
 export async function probeAcpWorker(hostKey: string, runtimeId: string, timeoutMs = STATUS_PROBE_TIMEOUT_MS): Promise<boolean | null> {
   // The worker of a host-judged session: its host's channel already said (sessions/session-command-gate.ts).
+  const seeding = runtimeMapFor('acpState')
+  if (seeding) await seeding
   const judged = hostJudgedSessionOfRuntime(runtimeId)
   if (judged && sessionCommandTarget(judged, 'acpState').to === 'host') {
     return (await (await import('./host-judged-view.js')).hostJudgedView(judged))?.alive ?? null

@@ -38,7 +38,7 @@ import { judgeRun, offenderText, record as recordFlaky, standingText } from './f
 import { buildImportGraph, isTestFile } from './lib/import-graph.mjs'
 import { opRegistryReach, READS_EVERY_OP } from './lib/op-registry-reach.mjs'
 import { fileIndex, listCode, namedPaths } from './test-changed-refs.mjs'
-import { SLOW_TEST_DIRS, SLOW_TEST_FILES } from '../tests/setup/slow-tests.ts'
+import { SLOW_GUARD_SOURCES, SLOW_TEST_DIRS, SLOW_TEST_FILES } from '../tests/setup/slow-tests.ts'
 import { QUARANTINE, QUARANTINED_TEST_FILES } from '../tests/setup/quarantine.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
@@ -244,9 +244,11 @@ export const LIMITS = {
  *     the readers of every op judging the ops' words also for a change to any file of src/ an op
  *     module imports, however deep (2026-12-12: src/core/org/user-kind.ts holds part of an op's text),
  *   every fast scan test (ratchets, guards: they caught most real problems, in milliseconds),
+ *   for the land layer, every slow-tier guard of a changed source file (tests/setup/slow-tests.ts
+ *     SLOW_GUARD_SOURCES), with the change's own slow-tier files,
  *   and for a change to the test setup, the tests of the setup itself.
  */
-export function scopedLayer(layer, changed, { universe = quickUniverse(), slow = slowUniverse(), durations = readDurations(), graph, namedBy = namers, opReaders, read, limits = {}, exists = (f) => fs.existsSync(path.join(ROOT, f)) } = {}) {
+export function scopedLayer(layer, changed, { universe = quickUniverse(), slow = slowUniverse(), durations = readDurations(), graph, namedBy = namers, opReaders, read, limits = {}, exists = (f) => fs.existsSync(path.join(ROOT, f)), guardSources = SLOW_GUARD_SOURCES } = {}) {
   const { fileMaxMs, maxReached, scanMaxMs, depth, hubAt, broadScanMs, slowEveryOpReaders } = { ...LIMITS[layer], ...limits }
   const inTier = new Set(universe)
   const why = new Map()
@@ -302,9 +304,34 @@ export function scopedLayer(layer, changed, { universe = quickUniverse(), slow =
     if (!slowSet.has(f) || why.has(f) || !exists(f) || (r === READS_EVERY_OP && !slowEveryOpReaders)) continue
     slowFiles.push(f); why.set(f, `${r} (slow tier)`)
   }
+  if (layer === 'land') {
+    for (const [f, r] of slowGuardsOf(changed, { guardSources, slow: slowSet, exists })) {
+      if (why.has(f)) continue
+      slowFiles.push(f); why.set(f, r)
+    }
+  }
   slowFiles.sort()
   return { files, slowFiles, why, leftToGate: [...new Set(leftToGate)].sort(), predictedMs: files.reduce((s, f) => s + cost(durations, f), 0) }
 }
+
+/**
+ * The slow-tier guards of a change (tests/setup/slow-tests.ts SLOW_GUARD_SOURCES): each guard one of
+ * whose source files the change touches, with why. The land layer runs them with the change's own
+ * slow-tier files; push-gate-plan.mjs carries them as a tier of their own when the land goes to the
+ * full tiers, which run no slow file.
+ */
+export function slowGuardsOf(changed, { guardSources = SLOW_GUARD_SOURCES, slow = new Set(slowUniverse()), exists = (f) => fs.existsSync(path.join(ROOT, f)) } = {}) {
+  const touched = new Set(changed)
+  const out = new Map()
+  for (const [f, sources] of Object.entries(guardSources)) {
+    const hit = sources.find((src) => touched.has(src))
+    if (hit && slow.has(f) && exists(f)) out.set(f, `guards ${hit} (slow tier)`)
+  }
+  return out
+}
+
+/** Guards that fail on their first failure: never run again alone (a guard over its budget one run in two is over it). */
+export const RUN_ONCE_FILES = new Set(Object.keys(SLOW_GUARD_SOURCES))
 
 /** The land layer (L1) for a change. */
 export const landLayer = (changed, opts) => scopedLayer('land', changed, opts)
@@ -392,25 +419,27 @@ export function partOf(files, slowFiles, part, durations = readDurations()) {
   return { files: bins[i - 1].sort(), slowFiles: i === 1 ? slowFiles : [] }
 }
 
-/** The verdict of a first run and the rerun of its failing files alone. */
-export function judge(first, again) {
+/** The verdict of a first run and the rerun of its failing files alone; a file of `once` is never rerun, its first failure fails. */
+export function judge(first, again, once = new Set()) {
   const againFiles = new Set([...again.failed.map((f) => f.split(' :: ')[0]), ...again.crashed])
+  const fileOf = (t) => t.split(' :: ')[0]
+  const firstFails = [...first.failed, ...first.crashed.map((f) => `${f} :: <file failed outside its tests>`)]
   // An unhandled error names no file, so it cannot be rerun alone: it fails the run (never a pass).
-  const fails = [...again.failed, ...again.crashed.map((f) => `${f} :: <file failed outside its tests>`), ...[first.runError, again.runError].filter(Boolean).map((e) => `<run> :: ${e}`)]
-  const flaky = [...first.failed, ...first.crashed.map((f) => `${f} :: <file failed outside its tests>`)].filter((t) => !againFiles.has(t.split(' :: ')[0]))
+  const fails = [...firstFails.filter((t) => once.has(fileOf(t))), ...again.failed, ...again.crashed.map((f) => `${f} :: <file failed outside its tests>`), ...[first.runError, again.runError].filter(Boolean).map((e) => `<run> :: ${e}`)]
+  const flaky = firstFails.filter((t) => !once.has(fileOf(t)) && !againFiles.has(fileOf(t)))
   return { fails, flaky }
 }
 
 /** One tier's run: the files, then the failing ones once more, alone. */
 function runTier(files, extra, config) {
   const first = runVitest(files, extra, { config })
-  const failing = [...new Set([...first.failed.map((f) => f.split(' :: ')[0]), ...first.crashed])]
+  const failing = [...new Set([...first.failed.map((f) => f.split(' :: ')[0]), ...first.crashed])].filter((f) => !RUN_ONCE_FILES.has(f))
   let again = { failed: [], crashed: [], ms: 0, runError: null }
   if (failing.length) {
     console.log(`[test-layers] ${failing.length} file(s) failed: running them once more, alone`)
     again = runVitest(failing, ['--maxWorkers=1', ...extra.filter((a) => !a.startsWith('--maxWorkers'))], { config })
   }
-  return { ...judge(first, again), ms: first.ms + again.ms }
+  return { ...judge(first, again, RUN_ONCE_FILES), ms: first.ms + again.ms }
 }
 
 /**

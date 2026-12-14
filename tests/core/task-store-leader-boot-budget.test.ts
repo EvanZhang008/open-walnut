@@ -69,7 +69,8 @@ afterAll(async () => {
 }, 60_000)
 
 describe.skipIf(process.platform !== 'linux')('a leader\'s start, on a task store of the measured size', () => {
-  it('no synchronous SQLite call of the task store on the loop over the budget, startServer to listening', async () => {
+  // Run once, whatever --retry the run was given (main's CI runs the slow tier with --retry=2): a start over the budget one run in three is over it.
+  it('no synchronous SQLite call of the task store on the loop over the budget, startServer to listening', { timeout: 300_000, retry: 0 }, async () => {
     expect(written).toBeGreaterThan(MEASURED_TASK_TEXT_CHARS * 0.97)
     expect(written).toBeLessThan(MEASURED_TASK_TEXT_CHARS * 1.03)
     const tm = await import('../../src/core/task-manager.js')
@@ -159,5 +160,5 @@ describe.skipIf(process.platform !== 'linux')('a leader\'s start, on a task stor
       after.close()
     }
     expect(problems).toEqual([])
-  }, 300_000)
+  })
 })

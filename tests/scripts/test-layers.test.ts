@@ -316,6 +316,46 @@ describe('the default base', () => {
   })
 })
 
+describe('the slow-tier guards of a changed source file', () => {
+  const REPO = path.resolve(import.meta.dirname, '../..')
+  const guard = 'tests/core/session-store-boot-budget.test.ts'
+  const opts = { universe: ['tests/x.test.ts'], slow: [guard, 'tests/other-slow.test.ts'], durations: {}, namedBy: () => new Set<string>(), read: () => '', graph: fakeGraph({}), opReaders: () => new Map(), exists: () => true }
+
+  it('a land that changes a file a guard guards runs that guard', () => {
+    const plan = layers.landLayer(['src/core/session-db.ts'], opts)
+    expect(plan.slowFiles).toEqual([guard])
+    expect(plan.why.get(guard)).toBe('guards src/core/session-db.ts (slow tier)')
+  })
+
+  it('a land that changes only another file runs none', () => {
+    expect(layers.landLayer(['web/src/components/sessions/SessionList.tsx'], opts).slowFiles).toEqual([])
+  })
+
+  it('the local layer leaves them to the land', () => {
+    expect(layers.localLayer(['src/core/session-db.ts'], opts).slowFiles).toEqual([])
+  })
+
+  it('each guard listed is a slow-tier file, and each source it lists exists', async () => {
+    const { SLOW_GUARD_SOURCES } = await import('../setup/slow-tests.js')
+    const slow = new Set(layers.slowUniverse())
+    for (const [f, sources] of Object.entries(SLOW_GUARD_SOURCES)) {
+      expect(slow.has(f), f).toBe(true)
+      for (const src of sources) expect(fs.existsSync(path.join(REPO, src)), `${f}: ${src}`).toBe(true)
+    }
+  })
+})
+
+describe('a slow guard\'s failure', () => {
+  const run = (failed: string[]) => ({ failed, crashed: [], ms: 0, runError: null })
+  it('fails the run at once: a guard is never run again alone', () => {
+    const guard = 'tests/core/session-store-boot-budget.test.ts'
+    expect(layers.RUN_ONCE_FILES.has(guard)).toBe(true)
+    const v = layers.judge(run([`${guard} :: over the budget`, 'tests/x.test.ts :: flaked']), run([]), layers.RUN_ONCE_FILES)
+    expect(v.fails).toEqual([`${guard} :: over the budget`])
+    expect(v.flaky).toEqual(['tests/x.test.ts :: flaked'])
+  })
+})
+
 describe('the slow tier as the land layer sees it', () => {
   it('holds only files vitest.slow.config.ts includes: none under tests/e2e', () => {
     const slow = layers.slowUniverse()

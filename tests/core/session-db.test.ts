@@ -381,7 +381,9 @@ describe('session-db migration: idempotency', () => {
 
     const second = await runSessionMigrationIfNeeded();
     expect(second.migrated).toBe(false);
-    expect(second.count).toBe(5);
+    // A no-op counts nothing (session-db-migration.ts SessionMigrationResult); the table keeps its five rows.
+    expect(second.count).toBe(0);
+    expect((getDb()!.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n).toBe(5);
 
     expect(fs.readFileSync(backupPath, 'utf-8')).toBe('TOUCHED');
   });

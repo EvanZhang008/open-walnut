@@ -45,14 +45,7 @@ import {
 } from '../helpers/real-size-home.js'
 
 /** Callers still over the budget here. DO NOT raise a number or add a caller. */
-const BASELINE: LoopBaseline = {
-  // A store function's tail call leaves no frame of its own: the scan's statement (sessionCacheRows) is named by its caller.
-  'loadStoreRows session-tracker.ts': [1, 'the store\'s full scan at a start (every row, its payload included)'],
-  // Only on a file whose judged rows' index is not built yet (the first two minutes after the
-  // upgrade's first open, or every round after a build that failed): the statement before the index
-  // reads the host's payloads. With the index it is a fraction of a millisecond.
-  'ownSessionIdsInStore session-db.ts': [1, 'the own-row ids on a file without the judged rows\' index (the no-index run)'],
-}
+const BASELINE: LoopBaseline = {}
 
 /** The leader's manifest of the store as it stands, every row named: nothing to remove. */
 async function manifestOf(rows: SessionRecord[], leftOut: ReadonlySet<string> = new Set()): Promise<Array<{ k: string; h: string }>> {
@@ -64,6 +57,8 @@ function restart(): void {
   sdb.allowOwnRowWrites(null)
   sdb.closeDb()
   tracker._resetSessionTrackerForTesting()
+  // As the server runs the store: its full loads read off the loop (server.ts enterSessionStoreServerMode).
+  tracker.enterSessionStoreServerMode()
   _resetSessionsCopyForTesting()
   sdb.allowOwnRowWrites(REPLICA_HOST)
 }

@@ -27,6 +27,7 @@ import { claimStart, isClaimed, releaseClaim } from './sessions/starting-claims.
 import { prepared } from '../lib/sqlite-prepared.js';
 import { reopenIfWiped } from '../lib/sqlite-wiped.js';
 import { ensureLateIndexes, hasIndex, type LateIndex } from '../lib/sqlite-late-index.js';
+import { keptReader, readFallback, readOffThread, ReaderClosedError, type KeptReader, type ReadQuery } from '../lib/sqlite-read-worker.js';
 import { OVERVIEW_HOST_LATE_INDEX } from './sessions/host-overviews.js';
 import { lateIndexReport } from './late-index-report.js';
 import type { SessionPromptRef, SessionRecord } from './types.js';
@@ -544,14 +545,15 @@ export function sessionTaskAndEngineInStore(claudeSessionId: string): { taskId: 
  * Every host-judged ACP session's runtime id (judge-of.ts seedHostJudgedRuntimes, once at the leader
  * side's boot): only rows with a host, whose payload says `judge: 'host'` and names a runtime, are parsed.
  */
-export function hostJudgedRuntimesInStore(): Array<{ sid: string; host: string; runtimeId: string }> {
-  const handle = getDb();
-  if (!handle) return [];
-  const rows = handle.prepare(
+export async function hostJudgedRuntimesInStore(): Promise<Array<{ sid: string; host: string; runtimeId: string }>> {
+  // Every row with a host has its payload read: off the loop (readSessionRowsOffLoop). Through the
+  // judged rows' index it would still read the payloads of every judged row (clouddev's copy, cold:
+  // 913 rows, 37.6 MB, 4.8 s), so no read of it fits the loop.
+  const rows = await readSessionRowsOffLoop(
     `SELECT claude_session_id AS sid, host, json_extract(payload, '$.acpRuntimeId') AS runtimeId FROM sessions
       WHERE host IS NOT NULL AND host <> '' AND instr(coalesce(payload, ''), '"judge":"host"') > 0
         AND instr(payload, '"acpRuntimeId"') > 0 AND json_valid(payload)`,
-  ).all() as Array<{ sid: string; host: string; runtimeId: unknown }>;
+  ) as Array<{ sid: string; host: string; runtimeId: unknown }>;
   return rows.filter((r): r is { sid: string; host: string; runtimeId: string } => typeof r.runtimeId === 'string' && r.runtimeId !== '');
 }
 
@@ -985,6 +987,9 @@ export function closeCompanionSessionCopy(): void {
 
 /** Bumped by every closeDb: a write that waited for the lock across one gives up (waitForLockThenRun). */
 let closes = 0;
+/** What a closeDb stops first (session-prompt-jobs.ts: its armed pass, and a pass under way before its next batch). */
+const onClose = new Set<() => void>();
+export function onSessionDbClose(fn: () => void): void { onClose.add(fn); }
 
 /** Tests: whether a connection of the store is open (the shared handle or the apply connection). */
 export function _sessionDbOpenForTesting(): boolean {
@@ -997,6 +1002,10 @@ export function _sessionDbOpenForTesting(): boolean {
  */
 export function closeDb(): void {
   closes += 1;
+  for (const fn of onClose) fn();
+  // Its reads waiting answer from the store if it is open again by then, else fail (readRepeatedSessionRowsOffLoop).
+  offLoopReader?.reader.close();
+  offLoopReader = null;
   closeCompanionSessionCopy();
   forgetOwnRowGuard();
   if (applyHandle) {
@@ -1911,9 +1920,36 @@ export function deleteSessionPrompts(handle: DatabaseType, sid: string): void {
   prepared(handle, 'DELETE FROM session_prompts WHERE claude_session_id = ?').run(sid);
 }
 
-/** Prompt rows whose session row is gone: nothing can read them. Returns how many went. */
-export function sweepOrphanSessionPrompts(handle: DatabaseType): number {
-  return Number(handle.prepare('DELETE FROM session_prompts WHERE claude_session_id NOT IN (SELECT claude_session_id FROM sessions)').run().changes ?? 0);
+/**
+ * The sessions whose prompt rows outlived their session row, read off the loop thread: the
+ * anti-join reads the whole prompt table (a leader's start on a cold file of the user's size,
+ * 2026-12-14: 16 MB read, 12.8 MB of it from storage, 1.3 s on the loop as one DELETE). It reads
+ * their texts too, so the pages the loop's DELETE frees are in the OS cache when it runs (without:
+ * up to 244 KB from storage a batch of 25 sessions in the leader's start guard).
+ */
+export async function orphanPromptSessionIdsOffLoop(): Promise<string[]> {
+  const rows = await readSessionRowsOffLoop('SELECT claude_session_id AS sid, sum(length(body)) AS chars FROM session_prompts WHERE claude_session_id NOT IN (SELECT claude_session_id FROM sessions) GROUP BY claude_session_id');
+  return rows.map((r) => String(r.sid));
+}
+
+/** The prompt rows of `sids`, each session's only while its session row is still gone (one may be back since the read). */
+export function sweepSessionPromptsOf(handle: DatabaseType, sids: readonly string[]): number {
+  const del = prepared(handle, 'DELETE FROM session_prompts WHERE claude_session_id = ? AND NOT EXISTS (SELECT 1 FROM sessions WHERE claude_session_id = ?)');
+  let n = 0;
+  for (const sid of sids) n += Number(del.run(sid, sid).changes ?? 0);
+  return n;
+}
+
+/**
+ * The rowids of the rows a refs pass fills (fillTextRefsBatch), read off the loop thread: no index
+ * names them, so finding them reads every row (12 MB on a leader's start of the user's size,
+ * 2026-12-14, in the pass's first batch on the loop). None once a store was filled.
+ */
+export async function textRefsRowidsOffLoop(): Promise<number[]> {
+  const handle = getDb();
+  if (!handle || !hasTextRefsColumn(handle)) return [];
+  const rows = await readSessionRowsOffLoop(`SELECT rowid AS rid FROM sessions WHERE ${PROMPT_TEXT_REFS_COLUMN} IS NULL ORDER BY rowid`);
+  return rows.map((r) => Number(r.rid));
 }
 
 /** The marker a finished strip pass leaves (diagnostics and the rollback check; no reader gates on it). */
@@ -1979,17 +2015,22 @@ function promptBatch(handle: DatabaseType, afterRowid: number, maxRows: number, 
  * release A's first pass, and a row a build before the split wrote since) get the stubs of the texts
  * their payload holds, measured by SQLite (no text reaches JS). Only that column changes.
  */
-export function fillTextRefsBatch(handle: DatabaseType, afterRowid: number, maxRows = 25, budgetMs = 15): PromptBatch {
+export function fillTextRefsBatch(handle: DatabaseType, afterRowid: number, maxRows = 25, budgetMs = 15, only?: readonly number[]): PromptBatch {
   const t0 = performance.now();
   const out: PromptBatch = { ids: [], lastRowid: afterRowid, done: true, rows: 0, bytesMoved: 0 };
   if (!hasTextRefsColumn(handle)) return out;
+  // `only`: the rowids to fill, as read off the loop (textRefsRowidsOffLoop), in order: each looked up
+  // by its rowid, never a scan over the rows between them. One filled since is passed by.
+  const pick = only ? only.filter((r) => r > afterRowid).slice(0, maxRows) : null;
+  if (pick?.length === 0) return out;
+  const where = pick ? `rowid IN (${pick.map(() => '?').join(', ')})` : 'rowid > ?';
   const rows = prepared(handle, `SELECT rid, claude_session_id, has_profile, ${TEXT_SIZE_COLUMNS} FROM (
       SELECT rowid AS rid, claude_session_id, payload, coalesce(${HAS_PROMPT_TEXT} AND json_valid(payload), 0) AS g,
         coalesce(json_valid(payload) AND json_type(payload, '$.profile') = 'object', 0) AS has_profile
-      FROM sessions WHERE rowid > ? AND ${PROMPT_TEXT_REFS_COLUMN} IS NULL ORDER BY rowid LIMIT ? OFFSET 0)`)
-    .all(afterRowid, maxRows) as Array<Record<string, any>>;
-  out.done = rows.length < maxRows;
+      FROM sessions WHERE ${where} AND ${PROMPT_TEXT_REFS_COLUMN} IS NULL ORDER BY rowid LIMIT ? OFFSET 0)`)
+    .all(...(pick ?? [afterRowid]), maxRows) as Array<Record<string, any>>;
   const set = prepared(handle, `UPDATE sessions SET ${PROMPT_TEXT_REFS_COLUMN} = ? WHERE claude_session_id = ? AND ${PROMPT_TEXT_REFS_COLUMN} IS NULL`);
+  let cut = false;
   for (const r of rows) {
     out.lastRowid = Number(r.rid);
     const refs: Record<string, SessionPromptRef> = {};
@@ -1998,7 +2039,14 @@ export function fillTextRefsBatch(handle: DatabaseType, afterRowid: number, maxR
     set.run(JSON.stringify(refs), String(r.claude_session_id));
     out.ids.push(String(r.claude_session_id));
     out.rows += 1;
-    if (performance.now() - t0 >= budgetMs) { out.done = false; break; }
+    if (performance.now() - t0 >= budgetMs) { cut = out.rows < rows.length; break; }
+  }
+  if (pick) {
+    // The whole pick handled (its rows filled, or filled since): the next batch starts after it.
+    if (!cut) out.lastRowid = pick[pick.length - 1]!;
+    out.done = !only!.some((r) => r > out.lastRowid);
+  } else {
+    out.done = !cut && rows.length < maxRows;
   }
   return out;
 }
@@ -2155,8 +2203,8 @@ export function sessionCacheRows(handle: DatabaseType): Record<string, any>[] {
     try {
       const n = Number(prepared(handle, `SELECT count(*) FROM sessions INDEXED BY ${TEXT_ROWS_INDEX} WHERE ${TEXT_ROW}`, 'pluck').get() ?? 0);
       if (n <= PLAIN_SCAN_MAX_TEXT_ROWS) {
-        const plain = prepared(handle, `SELECT rowid AS scan_rowid, ${EXPLICIT_SESSION_COLUMNS.join(', ')}, payload FROM sessions WHERE NOT (${TEXT_ROW}) ORDER BY rowid`).all() as Record<string, any>[];
-        const guarded = n === 0 ? [] : prepared(handle, `${sessionCacheRowsSql('rowid AS scan_rowid, ', `INDEXED BY ${TEXT_ROWS_INDEX}`)} WHERE ${TEXT_ROW} ORDER BY rowid`).all() as Record<string, any>[];
+        const plain = prepared(handle, plainRowsSql()).all() as Record<string, any>[];
+        const guarded = n === 0 ? [] : prepared(handle, textRowsSql()).all() as Record<string, any>[];
         scanStats.plain += 1;
         return guarded.length === 0 ? plain : mergeByRowid(plain, guarded);
       }
@@ -2166,6 +2214,121 @@ export function sessionCacheRows(handle: DatabaseType): Record<string, any>[] {
   }
   scanStats.guarded += 1;
   return prepared(handle, sessionCacheRowsSql()).all() as Record<string, any>[];
+}
+
+/** The rows that hold no prompt text, as stored (the text-rows index's other side). */
+function plainRowsSql(): string {
+  return `SELECT rowid AS scan_rowid, ${EXPLICIT_SESSION_COLUMNS.join(', ')}, payload FROM sessions WHERE NOT (${TEXT_ROW}) ORDER BY rowid`;
+}
+
+/** The rows that may hold a text, through the guarded SQL, found by the text-rows index (never a pass over every payload). */
+function textRowsSql(): string {
+  return `${sessionCacheRowsSql('rowid AS scan_rowid, ', `INDEXED BY ${TEXT_ROWS_INDEX}`)} WHERE ${TEXT_ROW} ORDER BY rowid`;
+}
+
+/**
+ * The same rows as sessionCacheRows, as statements a worker thread runs (sqlite-read-worker.ts
+ * readOffThread), and how their answers become one list. With the text-rows index: every other row
+ * plain, and the few that may hold a text through the guarded SQL, merged in rowid order. Without it:
+ * the guarded SQL over every row. No count first: it only chose the cheaper plan for the loop.
+ */
+export function sessionCacheReadQueries(handle: DatabaseType): { queries: ReadQuery[]; rowsOf: (answers: ReadonlyArray<readonly unknown[]>) => Record<string, any>[] } {
+  if (hasIndex(handle, TEXT_ROWS_INDEX)) {
+    return {
+      queries: [{ sql: plainRowsSql() }, { sql: textRowsSql() }],
+      rowsOf: ([plain = [], guarded = []]) => (guarded.length === 0 ? plain : mergeByRowid(plain as Record<string, any>[], guarded as Record<string, any>[])) as Record<string, any>[],
+    };
+  }
+  return { queries: [{ sql: sessionCacheRowsSql() }], rowsOf: ([rows = []]) => rows as Record<string, any>[] };
+}
+
+const offLoopFallback = readFallback();
+const keptReadFallback = readFallback();
+
+/**
+ * The worker the store's reads repeated every few seconds go to, kept between reads (the sessions
+ * search on every debounced keystroke, the fleet's open counts every 5 s): a worker started and a file opened per read is
+ * about 20 ms each (sqlite-read-worker.ts). One per handle, ended at closeDb. A start's one-off reads
+ * of thousands of rows never queue on it (readSessionRowsOffLoop): one late read fails every read
+ * waiting on a kept reader and sends its reads to the loop for its cooldown.
+ */
+let offLoopReader: { handle: DatabaseType; reader: KeptReader } | null = null;
+function storeReader(handle: DatabaseType): KeptReader {
+  if (offLoopReader?.handle !== handle) {
+    offLoopReader?.reader.close();
+    offLoopReader = { handle, reader: keptReader(handle) };
+  }
+  return offLoopReader.reader;
+}
+
+/**
+ * The statements read on the loop, on the store's handle as it is now: one reopened while a worker
+ * read is the one to read. A store closed meanwhile (closeDb: a stop, a test's teardown) is never
+ * opened again for it: the read fails.
+ */
+function readSessionQueriesHere(queries: readonly ReadQuery[]): Record<string, any>[][] {
+  // Never opened for it (db null: closed); a handle whose file was replaced is swapped (reopenIfWiped).
+  const live = db ? getDb() : null;
+  if (!live) throw new Error('sessions store closed while its read was off the loop');
+  return live.transaction(() => queries.map((q) => live.prepare(q.sql).all(...(q.args ?? [])) as Record<string, any>[]))();
+}
+
+/**
+ * The rows of one read-only statement of the store, read on a worker thread of its own
+ * (sqlite-read-worker.ts readOffThread) from one snapshot of the file: for a read a server's start or
+ * a pass makes once, and awaits, that reads rows by the thousand or their payloads (2026-12-14, a
+ * leader's start on a cold file of the user's size: the boot heal of stale prompts, the
+ * one-session-per-task split, the host-judged runtimes and the open sessions per host each read 4 to
+ * 31 MB on the loop). A worker that fails or is late reads it here instead (readFallback), said at
+ * most every ten minutes. Rows as stored: no record decode.
+ */
+export async function readSessionRowsOffLoop(sql: string, args: readonly unknown[] = [], opts: { deadlineMs?: number } = {}): Promise<Record<string, any>[]> {
+  return (await readSessionQueriesOffLoop([{ sql, args }], opts))[0] ?? [];
+}
+
+/** readSessionRowsOffLoop for several statements, all from one snapshot. `deadlineMs`: past it the worker's read is given up and the statements read here. */
+export async function readSessionQueriesOffLoop(queries: readonly ReadQuery[], opts: { deadlineMs?: number } = {}): Promise<Record<string, any>[][]> {
+  const handle = getDb();
+  if (!handle) return queries.map(() => []);
+  return offLoopFallback.run(
+    async () => (await readOffThread(handle, queries, opts.deadlineMs !== undefined ? { deadlineMs: opts.deadlineMs } : {})) as Record<string, any>[][],
+    () => readSessionQueriesHere(queries),
+    (error, failures) => log.session.warn('session store: a read off the loop thread failed; read on the loop', { error, failures }),
+  );
+}
+
+/** A read repeated every few seconds (the sessions search, the fleet's open counts), on the store's kept reader; else as readSessionRowsOffLoop. */
+export async function readRepeatedSessionRowsOffLoop(sql: string, args: readonly unknown[] = []): Promise<Record<string, any>[]> {
+  const handle = getDb();
+  if (!handle) return [];
+  const queries = [{ sql, args }];
+  try {
+    return (await keptReadFallback.run(
+      async () => (await storeReader(handle).read(queries)) as Record<string, any>[][],
+      () => readSessionQueriesHere(queries),
+      (error, failures) => log.session.warn('session store: a kept read off the loop thread failed; read on the loop', { error, failures }),
+    ))[0] ?? [];
+  } catch (err) {
+    // The reader was closed while the read waited (closeDb): the store as it is now answers, if it is open.
+    if (err instanceof ReaderClosedError && db) return readSessionQueriesHere(queries)[0] ?? [];
+    throw err;
+  }
+}
+
+/**
+ * The sessions copy's local keys (replication/kinds/sessions.ts localKeys) on a host replica: every
+ * id the store holds and the ids of the rows host `ownHost` judges (ownSessionIdsInStore's), read off
+ * the loop from one snapshot, once a copy round. On clouddev's store, cold: the ids 52 to 65 ms and
+ * 436 KB from storage; the own ids 6 to 11 ms with the judged rows' index and 3.9 to 4.1 s, 51 MB
+ * from storage, on a file without it (the first minutes after an upgrade).
+ */
+export async function sessionCopyKeysOffLoop(ownHost: string): Promise<{ all: string[]; own: string[] }> {
+  const handle = getDb();
+  if (!handle) return { all: [], own: [] };
+  const queries: ReadQuery[] = [{ sql: 'SELECT claude_session_id FROM sessions' }];
+  if (ownHost) queries.push({ sql: ownSessionIdsSql(hasIndex(handle, JUDGED_HOST_INDEX)), args: [ownHost] });
+  const [all = [], own = []] = await readSessionQueriesOffLoop(queries);
+  return { all: all.map((r) => r.claude_session_id as string), own: own.map((r) => r.claude_session_id as string) };
 }
 
 /** Two lists in rowid order (scan_rowid) as one. */
@@ -2213,10 +2376,24 @@ const PAYLOAD_LATE_INDEXES: LateIndex[] = ([
   warm: 'SELECT max(length(payload)) FROM sessions',
 }));
 
+/**
+ * The prompt texts' hashes by session (added 2026-12-14), so a record decode's lookup of them
+ * (decodePrompts) reads the index and never a text: in the table the hash sits after the body, and
+ * reaching it walked the body's overflow pages, 23 pages fetched from storage per lookup on a cold
+ * start (a leader's start of the user's size: 102 lookups at a quarter of the loop budget or more).
+ * An older build keeps it up to date on its own writes and never reads it.
+ */
+const PROMPT_HASHES_LATE_INDEX: LateIndex = {
+  name: 'session_prompts_hashes',
+  table: 'session_prompts',
+  sql: 'CREATE INDEX IF NOT EXISTS session_prompts_hashes ON session_prompts(claude_session_id, field, sha256)',
+  warm: 'SELECT max(length(sha256)) FROM session_prompts',
+};
+
 /** SCHEMA_SQL and the indexes built after it, on every handle that opens a sessions file. */
 function initSessionSchema(handle: DatabaseType, file: string): void {
   handle.exec(SCHEMA_SQL);
-  ensureLateIndexes(handle, [...PAYLOAD_LATE_INDEXES, JUDGED_HOST_LATE_INDEX], { report: lateIndexReport(file) });
+  ensureLateIndexes(handle, [...PAYLOAD_LATE_INDEXES, JUDGED_HOST_LATE_INDEX, PROMPT_HASHES_LATE_INDEX], { report: lateIndexReport(file) });
 }
 
 // ── Schema ─────────────────────────────────────────────────────────────────

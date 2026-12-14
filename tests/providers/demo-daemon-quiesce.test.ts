@@ -11,6 +11,8 @@ import { spawn } from 'node:child_process'
 import ts from 'typescript'
 import { createHostJournal } from '../../src/providers/host-journal-core.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
+import { forEachBounded } from '../../src/providers/fs-find-core.js'
+import { LIST_READ_WINDOW } from '../../src/providers/daemon-session-state.js'
 import { compileExtracted, offPath } from '../helpers/extracted-free-names.js'
 
 const ROOT = '/fixture/share/open-walnut-demo'
@@ -278,7 +280,7 @@ setTimeout(() => process.exit(0), 60000)
       const replies: Array<{ id: number; ok: boolean; data: Record<string, unknown> }> = []
       const off = offPath(['cancelTurnRetry', 'clearTurnRetryStreak', 'killProcessGroup', 'leaderGoneWithGroup', 'persistRegistryDurable', 'pidNowRunsAnotherProgram', 'readStartTimeAsync', 'wsId'])
       const env: Record<string, unknown> = {
-        fs, path, STREAMS_DIR: streams, sessions, demoQuiesce: fenced,
+        fs, path, forEachBounded, LIST_READ_WINDOW, STREAMS_DIR: streams, sessions, demoQuiesce: fenced,
         followerReads: { ownRows: (_h: unknown, rows: unknown) => rows }, followerHomeOf: () => '',
         sendOk: (_ws: unknown, id: number, data: Record<string, unknown>) => replies.push({ id, ok: true, data }),
         sendError: (_ws: unknown, id: number, error: string) => replies.push({ id, ok: false, data: { error } }),
@@ -289,26 +291,26 @@ setTimeout(() => process.exit(0), 60000)
       }
       const text = ['isProcessGroupAlive', 'cmdList', 'stopSessionProcess'].map((n) => extract(daemonText, n)).join('\n')
       const daemon = compileExtracted<{
-        cmdList: (ws: unknown, id: number) => void
+        cmdList: (ws: unknown, id: number) => Promise<void>
         stopSessionProcess: (ws: unknown, id: number, sid: string) => Promise<void>
       }>(text + '\nreturn { cmdList, stopSessionProcess };', env)
-      const list = (id: number) => {
-        daemon.cmdList({}, id)
+      const list = async (id: number) => {
+        await daemon.cmdList({}, id)
         const rows = replies.find((r) => r.id === id)!.data.sessions as Array<{ sid: string; alive: boolean }>
         return Object.fromEntries(rows.map((r) => [r.sid, r.alive]))
       }
 
       // Production list is unchanged: the leader is gone, so neither row reads alive.
-      expect(list(1)).toEqual({ 'pgid-row': false, 'memory-row': false })
+      expect(await list(1)).toEqual({ 'pgid-row': false, 'memory-row': false })
       fenced.fenced = true
-      expect(list(2)).toEqual({ 'pgid-row': true, 'memory-row': true })
+      expect(await list(2)).toEqual({ 'pgid-row': true, 'memory-row': true })
       await daemon.stopSessionProcess({}, 3, 'memory-row')
       expect(replies.find((r) => r.id === 3)).toMatchObject({ ok: false, data: { error: expect.stringMatching(/process group still exists/) } })
       expect(alive(childPid)).toBe(true)
 
       fs.writeFileSync(release, '')
       expect(await until(() => !alive(childPid), 10_000)).toBe(true)
-      expect(list(4)).toEqual({ 'pgid-row': false, 'memory-row': false })
+      expect(await list(4)).toEqual({ 'pgid-row': false, 'memory-row': false })
       expect(off.reached).toEqual([])
     } finally {
       fs.writeFileSync(release, '')

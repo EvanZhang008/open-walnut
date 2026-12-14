@@ -195,10 +195,12 @@ describe('ratchet: every place that replaces the store snapshot moves the held r
     };
     const owners = new Set<string>();
     for (const m of src.matchAll(/\bsessionStoreCache(?:DataVersion)?\s*=[^=]/g)) owners.add(fnAt(m.index!));
-    // invalidateSessionStoreCache clears; patchSessionCacheRows forgets the ids it patches;
-    // loadStoreRows sets a new version (held records are keyed by it); the reset clears for tests.
+    // invalidateSessionStoreCache clears; patchSessionCacheRows forgets the ids it patches; the full
+    // loads (scanInPlace on the loop, loadOffThread's apply of a worker's rows) set a new version
+    // (held records are keyed by it), and the rows written during a worker's read go through
+    // patchSessionCacheRows after the apply; the reset clears for tests.
     // A new owner must keep the held records right too, then join this list.
-    expect([...owners].sort()).toEqual(['_resetSessionTrackerForTesting', 'invalidateSessionStoreCache', 'loadStoreRows', 'patchSessionCacheRows']);
+    expect([...owners].sort()).toEqual(['_resetSessionTrackerForTesting', 'invalidateSessionStoreCache', 'loadOffThread', 'patchSessionCacheRows', 'scanInPlace']);
     expect(src).toMatch(/function invalidateSessionStoreCache\(\): void \{[^}]*clearWholeRecords\(\)/);
     expect(src).toMatch(/function patchSessionCacheRows\([^)]*\): void \{\s*forgetWholeRecords\(ids\)/);
   });

@@ -277,7 +277,9 @@ describe('ratchet (c): only named callers read the prompt table', () => {
     const bodyReaders = [...db].filter(([, body]) => /SELECT[^;]*\bbody\b[^;]*FROM session_prompts/.test(body)).map(([fn]) => fn).sort();
     // refreshPromptStubsIn: an offline home's stub refresh after the leader switch moved a path in a text.
     // decodePrompts: the whole read of a row, which takes unchanged texts by their hash (its cache).
-    expect(bodyReaders).toEqual(['decodePrompts', 'refreshPromptStubsIn', 'shadowCheck', 'tablePrompts']);
+    // orphanPromptSessionIdsOffLoop: the length of the texts of deleted sessions only, on a worker, so
+    // the sweep's DELETE finds their pages in the OS cache; no text reaches JS.
+    expect(bodyReaders).toEqual(['decodePrompts', 'orphanPromptSessionIdsOffLoop', 'refreshPromptStubsIn', 'shadowCheck', 'tablePrompts']);
     expect(callersOf('decodePrompts')).toEqual(['src/core/session-db.ts:wholeRecordOf']);
     // The stored state a writer compares, and the unsplit.
     expect(callersOf('tablePrompts')).toEqual([

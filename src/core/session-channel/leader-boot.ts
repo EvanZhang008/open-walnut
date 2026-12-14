@@ -359,7 +359,8 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
   }, { global: true, interest: [EventNames.SESSION_DELETED] })
   for (const view of hostServer.peekHostServerViews()) look(view)
   // The runtimes of host-judged ACP sessions, read once here so no send reads the store (sessions/session-command-gate.ts).
-  setImmediate(() => { seedHostJudgedRuntimes() })
+  // Set here, before any send of this start (its read is off the loop): a runtime-keyed command waits for it.
+  void seedHostJudgedRuntimes()
   // Hand-overs this leader had no answer to when it stopped: their lost checks run again (host-handover.ts).
   void import('../../providers/host-resume.js').then((m) => m.rearmHandOversAtBoot()).catch((err: unknown) => {
     log.session.warn('host hand-over: the unanswered hand-overs were not armed again', { error: err instanceof Error ? err.message : String(err) })

@@ -113,6 +113,51 @@ describe('sessions: the reads by a payload field use its index', () => {
   })
 })
 
+describe('sessions: a record\'s prompt hashes are read from an index, never past the texts', () => {
+  // decodePrompts (session-db.ts) asks which texts a row has, and their hashes, before it reads a
+  // text it does not hold. Each session_prompts row holds a text of tens of KB before its hash, so
+  // the lookup through the primary key walked each text's overflow pages to the hash: 22 calls past
+  // the loop budget in a cold leader start (tests/core/session-store-boot-budget.test.ts).
+  it('reads field and sha256 from session_prompts_hashes', async () => {
+    const { createSessionRecord, getSessionByClaudeId } = await import('../../src/core/session-tracker.js')
+    const { runPromptJob } = await import('../../src/core/session-prompt-jobs.js')
+    await createSessionRecord('s-prompt', 't-1', 'demo', '/w', { appliedAppendSystemPrompt: 'a spawn prompt. '.repeat(2000), profile: { systemPrompt: 'a persona. '.repeat(2000) } })
+    // The strip moves the texts from the payload to session_prompts (the writer keeps them in the payload until then).
+    await runPromptJob({ gate: async () => ({ open: true, reason: 'test: open' }), version: '9.9.9' })
+    await buildLateIndexesNow()
+    closeDb()
+    _resetSessionTrackerForTesting()
+    const db = getDb()!
+    expect(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'session_prompts_hashes'").get()).toBeTruthy()
+    const plans = await plansOf(db, async () => {
+      expect((await getSessionByClaudeId('s-prompt'))?.appliedAppendSystemPrompt).toBe('a spawn prompt. '.repeat(2000))
+    })
+    const hashes = plans.filter((p) => /^SELECT field, sha256 FROM session_prompts WHERE claude_session_id = \?$/.test(p.sql))
+    expect(hashes, plans.map((p) => p.sql).join('\n')).toHaveLength(1)
+    expect(hashes[0]!.plan).toMatch(/USING COVERING INDEX session_prompts_hashes/)
+  })
+})
+
+describe('sessions: a server\'s full load off the loop finds the rows with a text by their index', () => {
+  // session-db.ts sessionCacheReadQueries, the worker's statements: the plain rows read as stored,
+  // and the few that may hold a prompt text through the guarded SQL, found by the text-rows index.
+  // Without its INDEXED BY the guarded statement passed over every row's payload (a host's 45 MB).
+  it('reads the text rows through sessions_prompt_text_rows', async () => {
+    const { createSessionRecord } = await import('../../src/core/session-tracker.js')
+    const { sessionCacheReadQueries, TEXT_ROWS_INDEX } = await import('../../src/core/session-db.js')
+    for (let i = 0; i < 3; i++) await createSessionRecord(`s-${i}`, `t-${i}`, 'demo', '/w', i === 0 ? { appliedAppendSystemPrompt: 'a spawn prompt' } : {})
+    await buildLateIndexesNow()
+    closeDb()
+    _resetSessionTrackerForTesting()
+    const db = getDb()!
+    expect(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(TEXT_ROWS_INDEX)).toBeTruthy()
+    const { queries } = sessionCacheReadQueries(db)
+    expect(queries).toHaveLength(2)
+    const plan = (db.prepare(`EXPLAIN QUERY PLAN ${queries[1]!.sql}`).all() as Array<{ detail: string }>).map((r) => r.detail).join(' | ')
+    expect(plan, queries[1]!.sql).toMatch(new RegExp(`USING INDEX ${TEXT_ROWS_INDEX}`))
+  })
+})
+
 describe('notes index: the whole-table lists read an index, not the bodies', () => {
   it('lists every note the same, from a covering index', async () => {
     const db = getNotesIndexDb()!

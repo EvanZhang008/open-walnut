@@ -90,8 +90,8 @@ function applyLegacyFixups(session: SessionRecord): SessionRecord {
 export interface SessionMigrationResult {
   /** true only on the run that actually copied rows in. Subsequent runs return false. */
   migrated: boolean;
-  /** Row count in the `sessions` table on return. On a no-op this is the
-   *  pre-existing count (possibly 0). */
+  /** Row count in the `sessions` table after an import; 0 on a no-op (the table is not counted:
+   *  a COUNT(*) of a start's cold file fetched 308 KB from storage on the loop, 2026-12-14). */
   count: number;
 }
 
@@ -105,7 +105,7 @@ let sessionMigration: Promise<SessionMigrationResult> | null = null;
 /**
  * Run the one-shot JSON→SQLite migration if needed.
  *
- * Returns `{migrated: false, count: N}` in two cases:
+ * Returns `{migrated: false, count: 0}` in two cases:
  *   1. `sessions` table already has rows — idempotent no-op.
  *   2. sessions.json doesn't exist — fresh install, nothing to import.
  *
@@ -127,10 +127,11 @@ async function migrateSessionStore(): Promise<SessionMigrationResult> {
 
   db.exec('CREATE TABLE IF NOT EXISTS session_migrations (id TEXT PRIMARY KEY)');
   const done = db.prepare('SELECT 1 FROM session_migrations WHERE id = ?').get('legacy-json');
-  const existing = db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number };
-  if (done || existing.n > 0) {
-    if (!done) db.prepare('INSERT OR IGNORE INTO session_migrations (id) VALUES (?)').run('legacy-json');
-    return { migrated: false, count: existing.n };
+  if (done) return { migrated: false, count: 0 };
+  // Whether any row is there: one page, where a count reads the whole primary key index.
+  if (db.prepare('SELECT 1 FROM sessions LIMIT 1').get()) {
+    db.prepare('INSERT OR IGNORE INTO session_migrations (id) VALUES (?)').run('legacy-json');
+    return { migrated: false, count: 0 };
   }
 
   if (!fs.existsSync(SESSIONS_FILE)) {

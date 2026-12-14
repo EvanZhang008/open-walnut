@@ -76,6 +76,8 @@ export const SLOW_TEST_FILES = [
   'tests/core/loop-sqlite-budget.test.ts', // ~2.5 min (load 80; ~4 min at load 130): builds a home of a real user's size (8,344 sessions, 8,930 tasks, a 22,000-doc index) and holds every store's loop SQLite to the budget
   'tests/core/host-replica-loop-sqlite-budget.test.ts', // ~15s (load 55): builds a host replica's store of a busy dev host's size (8,300 sessions, 45 MB of payload) and holds its loop SQLite to the budget
   'tests/core/search-replica-loop-sqlite-budget.test.ts', // a follower's search copy of a host's size (22,000 docs, all stamped) at a start, its stamps read with the file out of the OS cache, held to the loop budget
+  'tests/core/session-store-boot-budget.test.ts', // ~2 min (load 65): builds a leader's session store of a real user's size (8,344 sessions), starts the real server with its file cold and holds its loop SQLite to the budget; the start holds the worker 30 to 34 s of CPU without a turn (on trunk too): the one-session-per-task split (sessions/split-multi-session-tasks.ts) detaches the fixture's 6,258 extra sessions (4 a task) one awaited write after another, with no turn between (BootRun.driveHold)
+  'tests/core/session-store-boot-budget-host.test.ts', // ~1 min (load 65): the same for a host replica's store of a busy dev host's size (8,300 sessions, 45 MB of payload)
   'tests/core/task-store-boot-load-budget.test.ts', // ~15s (load 60): builds a task store of 8,853 rows (35 MB of text) and holds a host replica's boot load to the loop budget, its file cold
   'tests/core/task-store-leader-boot-budget.test.ts', // ~70s (load 60): builds a task store of 8,853 rows (35 MB of text) and runs a real startServer on it, its file cold, holding the task store's calls to the loop budget
   'tests/core/leader/permit/model-check.test.ts', // ~6 min: about 1,300 seeded 15-minute schedules of the write permission (op sends, two processes a machine), safe and with each safety part removed
@@ -191,6 +193,32 @@ export const SLOW_TEST_FILES = [
   // 20k+ croner next-run comparisons against the shared schedule core (croner's own cost).
   'tests/core/cron/schedule-equiv.test.ts', // ~11s
 ] as const
+
+/**
+ * Slow-tier guards a land runs when it changes a file they guard (scripts/test-layers.mjs scopedLayer:
+ * the land layer takes a slow-tier file only when the change touches it otherwise, and main's CI runs
+ * the slow tier after the land). Each lists the source files whose code its verdict judges; each runs
+ * once (retry: 0 in the test itself). 2026-12-14: once the three start guards moved to the slow tier,
+ * no land that changed the stores or the start ran them.
+ */
+const SESSION_START_SOURCES = [
+  'src/core/session-tracker.ts', 'src/core/session-db.ts', 'src/core/session-store-load.ts',
+  'src/core/session-health-monitor.ts', 'src/core/sessions/judge-of.ts', 'src/core/session-channel/leader-boot.ts',
+  'src/lib/sqlite-read-worker.ts', 'src/web/server.ts', 'src/core/sqlite-loop-budget.ts', 'src/core/blocking-calls.ts',
+  // What the drives run besides: the prompt maintenance and its gate, the one-session-per-task split,
+  // the command gate and the link it holds, the host's copy round, the late indexes, the timing hooks.
+  'src/core/session-prompt-jobs.ts', 'src/core/session-prompt-gate.ts', 'src/core/sessions/split-multi-session-tasks.ts',
+  'src/core/sessions/one-session-per-task.ts', 'src/core/sessions/session-command-gate.ts', 'src/providers/daemon-connection.ts',
+  'src/core/replication/kinds/sessions.ts', 'src/lib/sqlite-late-index.ts', 'src/lib/sqlite.ts',
+] as const
+export const SLOW_GUARD_SOURCES: Readonly<Record<string, readonly string[]>> = {
+  'tests/core/session-store-boot-budget.test.ts': SESSION_START_SOURCES,
+  'tests/core/session-store-boot-budget-host.test.ts': SESSION_START_SOURCES,
+  'tests/core/task-store-leader-boot-budget.test.ts': [
+    'src/core/task-db.ts', 'src/core/task-manager.ts', 'src/lib/sqlite-read-worker.ts', 'src/web/server.ts',
+    'src/core/sqlite-loop-budget.ts', 'src/core/blocking-calls.ts',
+  ],
+}
 
 /**
  * Directories that are heavy END TO END — every file inside starts a server or a

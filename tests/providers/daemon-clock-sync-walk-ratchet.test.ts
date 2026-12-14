@@ -66,7 +66,7 @@ const LISTING_BASELINE: Record<string, { count: number; why: string }> = {
   'src/providers/daemon-agent-subs.ts': { count: 1, why: 'per subscription (10 s): one session\'s subagents dir, names only' },
   'src/providers/daemon-idle-scan.ts': { count: 1, why: 'startup: the orphaned process groups' },
   'src/providers/daemon-process-groups.ts': { count: 1, why: 'shutdown: /proc on Linux' },
-  'src/providers/daemon-session-state.ts': { count: 2, why: 'per command: readHistory, list' },
+  'src/providers/daemon-session-state.ts': { count: 1, why: 'per command: readHistory (list reads its dir with async calls since 2026-12-14)' },
   'src/providers/daemon-skills.ts': { count: 2, why: 'per command: skills.sync' },
   'src/providers/daemon-spawn-journal.ts': { count: 1, why: 'startup: the spawn journal backfill' },
   'src/providers/daemon-trigger-store.ts': { count: 1, why: 'startup and triggers.configure: the trigger state files' },

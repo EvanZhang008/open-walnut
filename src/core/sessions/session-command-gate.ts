@@ -29,7 +29,7 @@
  * daemon's switch and every `.send('<name>'` call site of src/, and fails on a session-process command
  * or call site this file and its table do not classify.
  */
-import { hostJudgedRowsMayExist, hostJudgedSessionOfRuntime, judgingHostOf } from './judge-of.js'
+import { hostJudgedRowsMayExist, hostJudgedRuntimesSeeding, hostJudgedSessionOfRuntime, judgingHostOf } from './judge-of.js'
 import { handOverMarkStands } from '../session-channel/handover-marks.js'
 import { log } from '../../logging/index.js'
 
@@ -95,6 +95,18 @@ function handOverUnanswered(sid: string): boolean {
 
 /** The host-judged session of an ACP worker's runtime id (judge-of.ts keeps the map: no store read). */
 export { hostJudgedSessionOfRuntime }
+
+/**
+ * While the boot's seed of that map reads (judge-of.ts seedHostJudgedRuntimes, seconds on a cold
+ * file), what a command keyed by a runtime id waits for before the gate maps it, at most
+ * HOST_JUDGED_SEED_WAIT_MS; null for any other command, once the map is seeded, and in a store that
+ * never held a host's row (nothing to map: hostJudgedRowsMayExist).
+ */
+export function runtimeMapFor(cmd: string): Promise<void> | null {
+  if (!RUNTIME_KEYED.has(cmd)) return null
+  const seeding = hostJudgedRuntimesSeeding()
+  return seeding && hostJudgedRowsMayExist() ? seeding : null
+}
 
 /** The session a daemon command is about: its `sid` (an ACP worker's runtime id mapped to its session), or a rename's old id. */
 function sessionOfCommand(cmd: string, params: Record<string, unknown>): string | null {

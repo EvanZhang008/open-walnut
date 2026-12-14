@@ -28,6 +28,8 @@ const FILE = path.join(repoRoot, 'src/providers/daemon-connection.ts')
 const WAITS: Array<[string, string, string, string]> = [
   ['gatedSend', 'await this._setHold.admit(', 'work only (service-set-hold.ts WORK: exec.run, exec.script, starts); never a read',
     'SET_HOLD_MAX_WAIT_MS (15 min), then refused. host_exec with wait_ms can wait that long during a service set move, on purpose: an earlier 503 could let the run start after its caller was told it failed'],
+  ['gatedSend', 'await hold', 'a command keyed by a runtime id (acp*, agent.*) while the boot\'s seed of host-judged runtimes reads, where host-judged rows may exist, and every command after it on the link',
+    'judge-of.ts HOST_JUDGED_SEED_WAIT_MS (10 s) from the seed\'s start: the seed or that, whichever is first'],
   ['gatedSend', 'await this.leftDaemonSet()', 'leaving duties only (LEAVING_COMMANDS)', 'a read of a local record'],
   ['gatedSend', 'await meterRemoteWait(', 'every command', 'a wrapper: it waits on sendAdmitted (or readRangeInProcess\'s read), whose waits are below'],
   ['readRangeInProcess', 'await this.homeMoveGate', 'fs.readRange to the process manager in this process, on a connection whose Walnut moved home',

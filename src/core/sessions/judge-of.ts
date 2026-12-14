@@ -132,19 +132,46 @@ export function hostJudgedSessionOfRuntime(runtimeId: string): string | null {
  * At the leader side's boot: the runtimes of the host-judged ACP sessions the store holds (one read,
  * off any send), so a runtime-keyed command is mapped before anything else learned its session.
  */
-export function seedHostJudgedRuntimes(): number {
+export function seedHostJudgedRuntimes(): Promise<number> {
+  const seed = seedFromStore()
+  // What a command waits for: the seed, or HOST_JUDGED_SEED_WAIT_MS, whichever is first; then it is
+  // mapped against what the map holds, as before the seed read off the loop.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const bounded: Promise<void> = Promise.race([
+    seed.then(() => {}, () => {}),
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, HOST_JUDGED_SEED_WAIT_MS); timer.unref?.() }),
+  ]).finally(() => { clearTimeout(timer); if (seeding === bounded) seeding = null })
+  seeding = bounded
+  lastSeed = seed
+  return seed
+}
+
+let lastSeed: Promise<number> | null = null
+/** Tests: the last seed's own read (not the bounded wait commands get), or null when none ran. */
+export function _hostJudgedSeedForTesting(): Promise<number> | null { return lastSeed }
+
+/** The longest a runtime-keyed command waits for the boot's seed (session-command-gate.ts runtimeMapFor). */
+export const HOST_JUDGED_SEED_WAIT_MS = 10_000
+
+async function seedFromStore(): Promise<number> {
   let rows: Array<{ sid: string; host: string; runtimeId: string }>
-  try { rows = hostJudgedRuntimesInStore() } catch { return 0 }
+  // Read off the loop (it reads the payload of every row with a host); applied in one step.
+  try { rows = await hostJudgedRuntimesInStore() } catch { return 0 }
   const here = thisHostKey()
   let n = 0
   for (const r of rows) {
-    if (!r.host || r.host === here || takenBack.has(r.sid)) continue
+    // A session learned while the read ran (learnRuntime) is known as it stands now, not as read.
+    if (!r.host || r.host === here || takenBack.has(r.sid) || runtimeOfSid.has(r.sid)) continue
     runtimeSessions.set(r.runtimeId, r.sid)
     runtimeOfSid.set(r.sid, r.runtimeId)
     n++
   }
   return n
 }
+
+/** The boot's seed while it reads, bounded by HOST_JUDGED_SEED_WAIT_MS (a runtime-keyed command waits for it: no map yet means no session found), else null. */
+let seeding: Promise<void> | null = null
+export function hostJudgedRuntimesSeeding(): Promise<void> | null { return seeding }
 
 /** The host whose service judges `sid`, or null (this server judges it, or no such row). */
 export function judgingHostOf(sid: string): string | null {
@@ -285,6 +312,8 @@ export function _resetJudgeOfForTesting(): void {
   takenBack.clear()
   runtimeSessions.clear()
   runtimeOfSid.clear()
+  seeding = null
+  lastSeed = null
   anyCursor = null
   startProbe = null
   standsDown = false

@@ -387,6 +387,27 @@ export interface ReapsGate {
   excluded(): ReadonlySet<string>
 }
 
+/** 2-min grace on last_status_change protects a record mid-spawn whose PID hasn't been persisted yet (mirrors killOrphanedProcesses' grace). */
+const ORPHAN_GRACE_MS = 2 * 60 * 1000
+/**
+ * Rows the orphan drain writes per transaction (a turn of the loop between two). A row costs about
+ * 1 ms of loop CPU (its decode, its history fields, its write and its indexes): batches of 25 took 17
+ * to 32 ms each, over the 25 ms loop budget, and batches of 10 at most 11 ms (the leader's start
+ * guard, tests/core/session-store-boot-budget.test.ts, 2026-12-14).
+ */
+export const ORPHAN_DRAIN_BATCH = 10
+
+/** A local session with no pid that still claims to run: it can never be alive (the orphan dead-pool). */
+export function isOrphanNoPid(s: SessionRecord, nowMs: number): boolean {
+  return s.host == null && s.pid == null &&
+    // ACP-backed sessions (engine='codex') NEVER carry a PID — the worker is
+    // a daemon child keyed by acpRuntimeId, and even a reaped worker stays
+    // resumable via session/load. pid==null is their normal state, not orphanhood.
+    engineCaps(s.engine).sidLivenessProbe &&
+    s.process_status !== 'stopped' && s.process_status !== 'error' &&
+    (nowMs - new Date(s.last_status_change ?? s.startedAt ?? 0).getTime()) > ORPHAN_GRACE_MS
+}
+
 export class SessionHealthMonitor {
   private readonly phases: HealthMonitorPhases
   private readonly reapsGate: ReapsGate | null
@@ -663,43 +684,38 @@ export class SessionHealthMonitor {
 
     let sessions = allSessions.filter(s => !isTerminalSession(s) && !s.archived)
 
-    // ── Drain the orphan dead-pool in ONE batch write (event-loop fix) ───────
+    // ── Drain the orphan dead-pool in batch writes (event-loop fix) ──────────
     // A local session (host==null) with pid==null can never be alive:
     // isSessionProcessAlive() returns false for it (no PID to probe, no daemon).
     // Yet such records accumulate (server restarts, daemon resets) and each tick
     // the per-session loop below would do a SEPARATE synchronous updateSessionRecord
     // for every one of them — ~293 serial transactions/tick, the confirmed source
-    // of the 15s HTTP stalls. Collapse them into a single batch transition, then
+    // of the 15s HTTP stalls. Collapse them into batch transitions, then
     // exclude them from the serial loop. Once 'stopped' they drop out of the
     // non-terminal filter above on the next tick, so the pool drains for good.
-    //
-    // 2-min grace on last_status_change protects a record mid-spawn whose PID
-    // hasn't been persisted yet (mirrors killOrphanedProcesses' grace).
-    const ORPHAN_GRACE_MS = 2 * 60 * 1000
     const nowMs = Date.now()
     const orphanIds: string[] = []
     sessions = sessions.filter((s) => {
-      const isOrphan =
-        s.host == null && s.pid == null &&
-        // ACP-backed sessions (engine='codex') NEVER carry a PID — the worker is
-        // a daemon child keyed by acpRuntimeId, and even a reaped worker stays
-        // resumable via session/load. pid==null is their normal state, not orphanhood.
-        engineCaps(s.engine).sidLivenessProbe &&
-        s.process_status !== 'stopped' && s.process_status !== 'error' &&
-        (nowMs - new Date(s.last_status_change ?? s.startedAt ?? 0).getTime()) > ORPHAN_GRACE_MS
-      if (isOrphan) { orphanIds.push(s.claudeSessionId); return false }
+      if (isOrphanNoPid(s, nowMs)) { orphanIds.push(s.claudeSessionId); return false }
       return true
     })
     if (orphanIds.length > 0) {
+      // In batches of ORPHAN_DRAIN_BATCH rows, a turn of the loop between two, each row judged again
+      // in its batch: a host's first tick after a restart finds every session of its last run here
+      // (its pids dead), and one transaction of 335 rows held the loop 307 ms of CPU (2026-12-14).
       const { batchUpdateSessionRecords } = await import('./session-tracker.js')
-      const written = await batchUpdateSessionRecords(orphanIds, {
-        process_status: 'stopped',
-        activity: undefined,
-        last_status_change: new Date().toISOString(),
-        status_reason: 'orphan_no_pid',
-        status_changed_by: 'health-monitor',
-      })
-      log.session.info('health monitor: drained orphan dead-pool', { orphanCount: orphanIds.length, written: written.length })
+      let written = 0
+      for (let i = 0; i < orphanIds.length; i += ORPHAN_DRAIN_BATCH) {
+        if (i > 0) await new Promise<void>((resolve) => { setImmediate(resolve) })
+        written += (await batchUpdateSessionRecords(orphanIds.slice(i, i + ORPHAN_DRAIN_BATCH), {
+          process_status: 'stopped',
+          activity: undefined,
+          last_status_change: new Date().toISOString(),
+          status_reason: 'orphan_no_pid',
+          status_changed_by: 'health-monitor',
+        }, { shouldUpdate: (current) => !current.archived && isOrphanNoPid(current, Date.now()) })).length
+      }
+      log.session.info('health monitor: drained orphan dead-pool', { orphanCount: orphanIds.length, written })
     }
 
     if (sessions.length === 0) {

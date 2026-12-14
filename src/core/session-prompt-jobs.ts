@@ -9,10 +9,12 @@
  * turn of the event loop (at most 25 rows or 15 ms each): a worker's commits would be foreign
  * commits that drop the cached snapshot. Each batch names its rows, so the snapshot is patched.
  * Idempotent and resumable: a moved row no longer matches, and a restart begins at rowid 0.
+ * What a pass or the sweep would find by reading every row (the rows a fill names, the sessions a
+ * sweep frees) is read off the loop thread first; each batch then takes its rows by key.
  */
 import { log } from '../logging/index.js';
 import {
-  dbGeneration, fillTextRefsBatch, keepPromptTextsInPayload, letPromptTextsLeavePayload, setPromptSplitMarker, stripPromptBatch, sweepOrphanSessionPrompts, unsplitPromptBatch,
+  dbGeneration, fillTextRefsBatch, keepPromptTextsInPayload, letPromptTextsLeavePayload, onSessionDbClose, orphanPromptSessionIdsOffLoop, setPromptSplitMarker, stripPromptBatch, sweepSessionPromptsOf, textRefsRowidsOffLoop, unsplitPromptBatch,
   type PromptBatch,
 } from './session-db.js';
 import { forgetServedVersions, noteServedVersion, ownVersion, promptStripGate, type PromptGate } from './session-prompt-gate.js';
@@ -24,6 +26,12 @@ export const PROMPT_BATCH_BUDGET_MS = 15;
 export const PROMPT_JOB_DELAY_MS = 120_000;
 
 export interface PromptPassResult { rows: number; batches: number; bytesMoved: number; ms: number; longestBatchMs: number; swept: number }
+
+/**
+ * Bumped by disarmPromptJob (every closeDb calls it): a pass or a sweep under way stops before its
+ * next batch, which would open the closed store again (getDb opens a closed one).
+ */
+let passEpoch = 0;
 
 /**
  * One whole pass: `strip` (release B's job), `unsplit` (the down migration), or `refs` (the fill of
@@ -38,14 +46,19 @@ export async function runPromptPass(
     inBatch?: (handle: import('../lib/sqlite.js').Database, b: PromptBatch) => void;
   } = {},
 ): Promise<PromptPassResult> {
+  const epoch = passEpoch;
   const { runLockedSessionRowJob } = await import('./session-tracker.js');
-  const batch = kind === 'strip' ? stripPromptBatch : kind === 'unsplit' ? unsplitPromptBatch : fillTextRefsBatch;
+  // The fill's rows, read off the loop: none to fill (every store once filled) is no batch at all.
+  const only = kind === 'refs' ? await textRefsRowidsOffLoop() : undefined;
+  const batch = kind === 'strip' ? stripPromptBatch : kind === 'unsplit' ? unsplitPromptBatch
+    : (h: Parameters<typeof fillTextRefsBatch>[0], after: number, n: number, ms: number) => fillTextRefsBatch(h, after, n, ms, only);
   const rows = opts.batchRows ?? PROMPT_BATCH_ROWS;
   const budget = opts.budgetMs ?? PROMPT_BATCH_BUDGET_MS;
   const out: PromptPassResult = { rows: 0, batches: 0, bytesMoved: 0, ms: 0, longestBatchMs: 0, swept: 0 };
   const t0 = performance.now();
   let cursor = 0;
   for (;;) {
+    if (only?.length === 0 || epoch !== passEpoch) break;
     const b0 = performance.now();
     const b = await runLockedSessionRowJob((h) => {
       const done = batch(h, cursor, rows, budget);
@@ -62,6 +75,11 @@ export async function runPromptPass(
     if (b.done) break;
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
+  if (epoch !== passEpoch) {
+    out.ms = performance.now() - t0;
+    log.session.info(`session prompts: ${kind} pass stopped, the store closed`, { rows: out.rows, batches: out.batches });
+    return out;
+  }
   // A host's own-row writer refuses a prompt row of no own session: the sweep is the leader's.
   const leader = !isHostReplica();
   if (kind === 'refs') {
@@ -69,12 +87,12 @@ export async function runPromptPass(
     if (out.rows > 0) log.session.info('session prompts: refs pass done', { ...out, ms: Math.round(out.ms), longestBatchMs: Math.round(out.longestBatchMs) });
     return out;
   }
-  const end = await runLockedSessionRowJob((h) => {
-    const swept = kind === 'strip' && leader ? sweepOrphanSessionPrompts(h) : 0;
+  out.swept = kind === 'strip' && leader ? await sweepOrphanPrompts() : 0;
+  if (epoch !== passEpoch) return out;
+  await runLockedSessionRowJob((h) => {
     if (leader) setPromptSplitMarker(h, kind === 'strip');
-    return { ids: [] as string[], swept };
+    return { ids: [] as string[] };
   });
-  out.swept = end.swept;
   out.ms = performance.now() - t0;
   log.session.info(`session prompts: ${kind} pass done`, { ...out, ms: Math.round(out.ms), longestBatchMs: Math.round(out.longestBatchMs) });
   return out;
@@ -83,9 +101,32 @@ export async function runPromptPass(
 /** The orphan sweep alone, on the leader (release A runs it where release B runs the strip). */
 export async function sweepSessionPrompts(): Promise<number> {
   if (isHostReplica()) return 0;
-  const { runLockedSessionRowJob } = await import('./session-tracker.js');
-  const { swept } = await runLockedSessionRowJob((h) => ({ ids: [] as string[], swept: sweepOrphanSessionPrompts(h) }));
+  const swept = await sweepOrphanPrompts();
   if (swept > 0) log.session.info('session prompts: prompt rows of deleted sessions removed', { swept });
+  return swept;
+}
+
+/**
+ * Sessions a sweep batch frees of their prompt rows (a turn of the loop between two): a session's
+ * rows read about 6 KB (25 a batch read up to 148 KB on the loop in the leader's start guard).
+ */
+export const PROMPT_SWEEP_BATCH = 10;
+
+/**
+ * The prompt rows of deleted sessions removed: the sessions read off the loop (a whole-table
+ * anti-join), then deleted PROMPT_SWEEP_BATCH sessions a batch, each only while its row is still gone.
+ */
+async function sweepOrphanPrompts(): Promise<number> {
+  const epoch = passEpoch;
+  const { runLockedSessionRowJob } = await import('./session-tracker.js');
+  const sids = await orphanPromptSessionIdsOffLoop();
+  let swept = 0;
+  for (let i = 0; i < sids.length; i += PROMPT_SWEEP_BATCH) {
+    if (i > 0) await new Promise<void>((resolve) => setImmediate(resolve));
+    if (epoch !== passEpoch) break;
+    const part = sids.slice(i, i + PROMPT_SWEEP_BATCH);
+    swept += (await runLockedSessionRowJob((h) => ({ ids: [] as string[], swept: sweepSessionPromptsOf(h, part) }))).swept;
+  }
   return swept;
 }
 
@@ -114,6 +155,7 @@ export async function runPromptJob(opts: {
 } = {}): Promise<PromptJobResult> {
   const { runLockedSessionRowJob } = await import('./session-tracker.js');
   const generation = opts.generation ?? dbGeneration();
+  const epoch = passEpoch;
   // The first batch that fills a row forgets the list in its own transaction: a kill between
   // a fill and a separate forget would leave no row to fill and the old list, so the next open
   // would take the build that wrote those rows for none this home goes back to.
@@ -126,6 +168,8 @@ export async function runPromptJob(opts: {
     },
   });
   const olderBuildWrote = fill.rows > 0;
+  const closed: PromptJobResult = { gate: { open: false, reason: 'the store closed during the pass' } };
+  if (epoch !== passEpoch) return closed;
   let handle: import('../lib/sqlite.js').Database | null = null;
   const version = opts.version === undefined ? ownVersion() : opts.version;
   await runLockedSessionRowJob((h) => {
@@ -165,8 +209,10 @@ export function armPromptJob(delayMs = PROMPT_JOB_DELAY_MS): void {
   jobTimer.unref?.();
 }
 
-/** Tests and a store close: the pending pass does not run. */
+/** Tests and a store close (closeDb): the pending pass does not run, and one under way stops before its next batch. */
 export function disarmPromptJob(): void {
   if (jobTimer) clearTimeout(jobTimer);
   jobTimer = null;
+  passEpoch += 1;
 }
+onSessionDbClose(disarmPromptJob);

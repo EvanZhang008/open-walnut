@@ -34,7 +34,8 @@
  *   - its land layer costs over COST_SHARE of the whole tier's measured time.
  *
  *   bun scripts/push-gate-plan.mjs [--mode land|full] [--base <ref>] [--changed-from <file>]
- * prints the plan as JSON ({ mode, why, tiers, include }); with GITHUB_OUTPUT set it also writes
+ * prints the plan as JSON ({ mode, why, tiers, include, slowFiles }: slowFiles, the slow-tier files the
+ * run takes, repo-relative paths: in land mode part 1's, in full mode the slow guards' own tier); with GITHUB_OUTPUT set it also writes
  * `matrix` (the test job's include list), `tiers` (statuses the verdict waits for), `mode`, `why`.
  * Without --mode it reads the mode from HEAD's message.
  */
@@ -42,7 +43,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { buildImportGraph, isTestFile } from './lib/import-graph.mjs'
-import { changedFiles, landLayer, quickUniverse, readDurations } from './test-layers.mjs'
+import { changedFiles, landLayer, quickUniverse, readDurations, slowGuardsOf } from './test-layers.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 
@@ -72,21 +73,29 @@ export function namedTests(message) {
 }
 
 const landCmd = (i, n) => `bun scripts/test-layers.mjs run land --base HEAD^ --part ${i}/${n} --maxWorkers=1`
+/** The slow guards' own tier on the full path: one at a time, as CI runs the slow tier, and never again on a failure (each sets retry: 0). */
+export const slowGuardsCmd = (files) => `bun run test:slow -- --maxWorkers=1 ${files.join(' ')}`
 
 /**
  * The plan for a change. `changed`: repo-relative paths; `mode`: what the gate commit asked for.
  * The graph, universe and durations are taken from the tree unless given (tests pass their own,
  * and the land layer's `namedBy` and `read`).
  */
-export function planGate(mode, changed, { universe = quickUniverse(), durations = readDurations(), graph, exists = (f) => fs.existsSync(path.join(ROOT, f)), ...rest } = {}) {
-  const full = (why) => ({ mode: 'full', why, tiers: FULL_TIERS.length + 1, include: FULL_TIERS })
+export function planGate(mode, changed, { universe = quickUniverse(), durations = readDurations(), graph, exists = (f) => fs.existsSync(path.join(ROOT, f)), slowGuards = (c) => [...slowGuardsOf(c, { exists }).keys()], ...rest } = {}) {
+  // The full tiers run no slow file: a land that goes there runs the slow guards of the files it
+  // changes as one tier of its own (tests/setup/slow-tests.ts SLOW_GUARD_SOURCES), once each.
+  const full = (why) => {
+    const guards = mode === 'land' ? slowGuards(changed).sort() : []
+    const include = guards.length ? [...FULL_TIERS, { tier: 'slow guards', cmd: slowGuardsCmd(guards) }] : FULL_TIERS
+    return { mode: 'full', why: guards.length ? `${why}; and ${guards.length} slow guard(s) of the changed files` : why, tiers: include.length + 1, include, slowFiles: guards }
+  }
   if (mode === 'files') {
     const quick = (rest.tests ?? []).filter((f) => f.startsWith('tests/') && !f.endsWith('.spec.ts'))
     // test-baseline refuses a run of fewer files than the tier holds (a broken include glob); a
     // files gate names a few on purpose. With no quick file named, a job that passes: an empty
     // matrix fails its job, which would read as a failure of the commit.
     const include = [{ tier: 'files', cmd: quick.length ? `WALNUT_BASELINE_MIN_FILES=0 bun run test:baseline -- --maxWorkers=1 ${quick.join(' ')}` : 'echo "no quick-tier test named"' }]
-    return { mode: 'files', why: `${quick.length} named test file(s), and the named browser specs`, tiers: 2, include }
+    return { mode: 'files', why: `${quick.length} named test file(s), and the named browser specs`, tiers: 2, include, slowFiles: [] }
   }
   if (mode !== 'land') return full('a push of main (or a gate that asked for no land run): the whole tier')
   const found = changed.filter((f) => FOUNDATION.test(f))
@@ -107,7 +116,7 @@ export function planGate(mode, changed, { universe = quickUniverse(), durations 
   const include = Array.from({ length: n }, (_, i) => ({ tier: `land ${i + 1}/${n}`, cmd: landCmd(i + 1, n), ...(i === 0 ? { frontend: true } : {}) }))
   const files = plan.files.length + plan.slowFiles.length
   // Each land part, the frontend tier (in part 1's job) and the browser specs write a status.
-  return { mode: 'land', why: `${files} test files (${Math.round(plan.predictedMs / 1000)} s measured) in ${n} job(s)`, tiers: n + 2, include }
+  return { mode: 'land', why: `${files} test files (${Math.round(plan.predictedMs / 1000)} s measured) in ${n} job(s)`, tiers: n + 2, include, slowFiles: plan.slowFiles }
 }
 
 /**

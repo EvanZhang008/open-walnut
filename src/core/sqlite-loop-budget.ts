@@ -38,6 +38,8 @@ export interface OverBudget {
   site: string;
   /** The heaviest call's statement (one line). */
   what: string;
+  /** The heaviest call's callers, three frames (callerSite): who asked, where `site` names only the first. */
+  caller?: string;
   /** Calls over the budget. */
   n: number;
   /**
@@ -72,6 +74,8 @@ let readBudget = LOOP_SQLITE_READ_BUDGET_BYTES;
 /** The storage clock's budget, or null when no drive asked for it (a warm drive reads nothing from storage). */
 let storageBudget: number | null = null;
 let testClocks = false;
+/** Tests: the calls on this database file are counted, every one of them (null: none). */
+let countedFile: string | null = null;
 
 /** Whether calls are judged by the test clocks (thread CPU and bytes read) instead of wall time. */
 export function loopBudgetTestClocks(): boolean {
@@ -143,6 +147,8 @@ export function siteKey(site: string | null): string {
  * absent). `site` is asked only for a call over the budget.
  */
 export function noteLoopSqliteCall(what: () => string, ms: number, before: ClockSample | null, site: () => string | null, file?: string, after?: ClockSample | null): void {
+  const counted = countedFile !== null && isCountedFile(file);
+  if (counted) judged.calls += 1;
   let cpuMs: number | undefined;
   let readKb: number | undefined;
   let storageKb: number | undefined;
@@ -162,12 +168,14 @@ export function noteLoopSqliteCall(what: () => string, ms: number, before: Clock
       storageKb = fetched / 1024;
       level = Math.max(level, fetched / storageBudget);
     }
+    if (counted) { judged.readKb += readKb; judged.storageKb += storageKb ?? 0; }
     if (level < 0.25) return;
   } else {
     level = ms / budgetMs;
     if (level < 1) return;
   }
-  const at = siteKey(site());
+  const full = site();
+  const at = siteKey(full);
   const name = testClocks && file ? file : undefined;
   const key = name === undefined ? at : `${at}\0${name}`;
   let row = tally.get(key);
@@ -183,7 +191,7 @@ export function noteLoopSqliteCall(what: () => string, ms: number, before: Clock
   if (level >= 1) row.n++;
   if (row.near !== undefined && level >= 0.5) row.near++;
   if (row.noted !== undefined) row.noted++;
-  if (ms > row.maxMs) { row.maxMs = ms; row.what = what(); }
+  if (ms > row.maxMs) { row.maxMs = ms; row.what = what(); row.caller = full ?? undefined; }
   if (cpuMs !== undefined && cpuMs > (row.maxCpuMs ?? 0)) row.maxCpuMs = cpuMs;
   if (readKb !== undefined && readKb > (row.maxReadKb ?? 0)) row.maxReadKb = readKb;
   if (storageKb !== undefined && storageKb > (row.maxStorageKb ?? 0)) row.maxStorageKb = storageKb;
@@ -218,8 +226,43 @@ export function _setLoopSqliteBudgetForTesting(next: { ms?: number; readBytes?: 
   readBudget = next?.readBytes ?? LOOP_SQLITE_READ_BUDGET_BYTES;
   testClocks = next?.testClocks ?? false;
   storageBudget = null;
+  countedFile = null;
+  countedFileId = null;
+  fileIds.clear();
   tally.clear();
   dropped = 0;
+}
+
+/**
+ * Tests: count every call on the database file `file` (the same file by device and inode, whatever
+ * path opened it), or stop (null). The tally keeps each file's calls apart (OverBudget.file); this
+ * says how many calls a guard that judges one file saw at all (one that saw none proves nothing).
+ */
+export function _countLoopSqliteCallsForTesting(file: string | null): void {
+  countedFile = file;
+  countedFileId = file === null ? null : fileIdOf(file);
+  fileIds.clear();
+  judged = { calls: 0, readKb: 0, storageKb: 0 };
+}
+
+/** Tests: the calls counted since the file was set, and what they read and fetched from storage. */
+export function _loopSqliteCountedForTesting(): Readonly<typeof judged> {
+  return { calls: judged.calls, readKb: Math.round(judged.readKb), storageKb: Math.round(judged.storageKb) };
+}
+
+let countedFileId: string | null = null;
+let judged = { calls: 0, readKb: 0, storageKb: 0 };
+/** Each path's device and inode, read once (a judged run's every call asks). */
+const fileIds = new Map<string, string | null>();
+function fileIdOf(file: string): string | null {
+  try { const st = fs.statSync(file); return `${st.dev}:${st.ino}`; } catch { return null; }
+}
+function isCountedFile(file: string | undefined): boolean {
+  if (file === countedFile) return true;
+  if (!file || countedFileId === null) return false;
+  let id = fileIds.get(file);
+  if (id === undefined) { id = fileIdOf(file); fileIds.set(file, id); }
+  return id === countedFileId;
 }
 
 /** Tests: judge the storage clock too (at `bytes`, by default its budget), or stop (null), for a drive that models a start. */

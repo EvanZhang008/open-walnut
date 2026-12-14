@@ -54,26 +54,28 @@ import { BUSY_HOST, evictFromOsCache, fillLedger, fillSearchIndex, fillSessions,
  * why they are slow (the family of the 2026-12-12 stall lines). DO NOT raise a number or add a caller.
  */
 const BASELINE: LoopBaseline = {
+  // Each cap: the entry's heaviest call when the cap was set (2026-12-14), bytes read x2 and CPU
+  // max(x3, 50 ms) (HeaviestCap); bytes from storage are reported, not capped.
   // Sessions (session-db.ts, session-tracker.ts).
-  'sessionCacheRows session-db.ts': [1, 'the store cache\'s full scan of every row, at a start and after another connection\'s commit'],
-  'runLocked session-db.ts': [5, 'write sections of hundreds of rows in one transaction; the prompt passes'],
+  'sessionCacheRows session-db.ts': [1, 'the store\'s load in place: a server\'s fallback once its load off the loop failed or gave up, and every load of a hook or the CLI (2026-12-14 here: 84 ms CPU, 20 MB read; on a host\'s cold copy 4.6 to 5.6 s)', { cpuMs: 250, readKb: 40_200 }],
+  'runLocked session-db.ts': [5, 'write sections of hundreds of rows in one transaction; the prompt passes', { cpuMs: 500, readKb: 40_000 }],
   // Tasks (task-manager.ts).
-  'loadStore task-manager.ts': [1, 'the store\'s full load where it still reads on the loop: every reload (after another connection\'s commit, as in this drive, or a write section that dropped the cache); at a start only when the boot load went stale three times or failed, when a writer was first to the store (it loads inside its file lock) or waited out its bound there, and with WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0'],
-  'listTasksSlim task-manager.ts': [1, 'the slim list with the store cache cold (after another connection\'s commit): a full scan of every task row'],
+  'loadStore task-manager.ts': [1, 'the store\'s full load where it still reads on the loop: every reload (after another connection\'s commit, as in this drive, or a write section that dropped the cache); at a start only when the boot load went stale three times or failed, when a writer was first to the store (it loads inside its file lock) or waited out its bound there, and with WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0', { cpuMs: 420, readKb: 110_000 }],
+  'listTasksSlim task-manager.ts': [1, 'the slim list with the store cache cold (after another connection\'s commit): a full scan of every task row', { cpuMs: 300, readKb: 150_000 }],
   // Threads.
-  'mutateNow threads-sync.ts': [3, 'each write parses the whole node and writes it in its transaction'],
+  'mutateNow threads-sync.ts': [3, 'each write parses the whole node and writes it in its transaction', { cpuMs: 190, readKb: 256 }],
   // A search (query.ts), first driven 2026-12-12 on an index of the user's size: the search itself
   // runs on the loop thread. The fix is a search worker: docs/plan/search-worker.md.
-  'runLane query.ts': [10, 'the bm25 lanes: a MATCH over common words ranks every doc holding them'],
-  'searchKeyword query.ts': [20, 'the df gate: a bounded MATCH count per word, up to 15% of the docs'],
-  'vocabCounts query.ts': [4, 'the exact doc counts of the query words and their forms'],
+  'runLane query.ts': [10, 'the bm25 lanes: a MATCH over common words ranks every doc holding them', { cpuMs: 600, readKb: 1_200 }],
+  'searchKeyword query.ts': [20, 'the df gate: a bounded MATCH count per word, up to 15% of the docs', { cpuMs: 90, readKb: 2_300 }],
+  'vocabCounts query.ts': [4, 'the exact doc counts of the query words and their forms', { cpuMs: 50, readKb: 9_400 }],
   // The applied-ops ledger, its prune driven as a start finds the file (first driven cold
   // 2026-12-12): its rows are read ahead on a worker (287 batches over the budget before, max 196 KB
   // from storage), and what is left is a batch's b-tree rebalancing, which fetches neighbour pages
   // no row read names (about 15 in the heaviest batch).
-  'pruneLedgerStep ledger.ts': [60, 'a batch\'s b-tree rebalancing fetches sibling and interior pages from storage'],
+  'pruneLedgerStep ledger.ts': [60, 'a batch\'s b-tree rebalancing fetches sibling and interior pages from storage', { cpuMs: 50, readKb: 900 }],
   // Attachments.
-  'backfillAttachments': [1, 'four small columns read past each row\'s text'],
+  'backfillAttachments': [1, 'four small columns read past each row\'s text', { cpuMs: 160, readKb: 122_000 }],
 }
 
 const { drive, seen } = loopDriver(/loop-sqlite-budget\.test/)
@@ -114,11 +116,19 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     const sdb = await import('../../src/core/session-db.js')
     const st = await import('../../src/core/session-tracker.js')
     const jobs = await import('../../src/core/session-prompt-jobs.js')
-    // A restart: the connection and the store cache are new.
+    // A restart: the connection and the store cache are new, and the server's store reads its full
+    // loads off the loop (server.ts enterSessionStoreServerMode).
     sdb.closeDb()
     st._resetSessionTrackerForTesting()
+    st.enterSessionStoreServerMode()
     const since = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
     await drive('sessionCacheRows', () => st.listSessions())
+    // The load in place, on the loop: a server's fallback once its load off the loop failed or gave
+    // up, and every load of a process that never enters server mode (a hook, the CLI). Driven once.
+    sdb.closeDb()
+    st._resetSessionTrackerForTesting()
+    await drive('scanInPlace', () => st.listSessions())
+    st.enterSessionStoreServerMode()
     await drive('listRecentSessionsOnHost', () => st.listRecentSessionsOnHost(BUSY_HOST, since(30)))
     // Host learning, as each session's recap and the boot catch-up run it (host-learning.ts): the
     // hosts that reported overviews, each host's count, and the busy host's newest lines.
@@ -129,7 +139,7 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     await drive('listRecentSessionRecords', () => st.listRecentSessionRecords(400))
     await drive('runLocked', () => st.batchUpdateSessionRecords(sessionIds.slice(0, 300), { activity: 'Checking the health of the session' }))
     await drive('promptBatch', () => jobs.runPromptPass('strip'))
-    await drive('sweepOrphanSessionPrompts', () => jobs.sweepSessionPrompts())
+    await drive('sweepSessionPrompts', () => jobs.sweepSessionPrompts())
   }, 300_000)
 
   it('tasks: the store\'s reads and writes', async () => {

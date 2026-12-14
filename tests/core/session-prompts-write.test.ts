@@ -11,7 +11,8 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-prompt-write'));
 
 import { TASKS_DIR, WALNUT_HOME } from '../../src/constants.js';
-import { applySessionCopy, closeDb, getDb, keepPromptTextsInPayload, stripPromptBatch, sweepOrphanSessionPrompts } from '../../src/core/session-db.js';
+import { _sessionDbOpenForTesting, applySessionCopy, closeDb, getDb, keepPromptTextsInPayload, orphanPromptSessionIdsOffLoop, PROMPT_TEXT_REFS_COLUMN, stripPromptBatch, sweepSessionPromptsOf } from '../../src/core/session-db.js';
+import { armPromptJob, disarmPromptJob, PROMPT_SWEEP_BATCH, runPromptPass, sweepSessionPrompts } from '../../src/core/session-prompt-jobs.js';
 import { closeDb as closeTaskDb } from '../../src/core/task-db.js';
 import { _resetForTesting, addTask } from '../../src/core/task-manager.js';
 import {
@@ -263,9 +264,51 @@ describe('renames and deletes take the prompt rows along', () => {
     expect(table('d1')).toEqual({});
     const db = getDb()!;
     db.prepare("INSERT INTO session_prompts (claude_session_id, field, body, sha256, updated_at) VALUES ('ghost', 'appliedAppendSystemPrompt', 'x', 'y', 'z')").run();
-    expect(sweepOrphanSessionPrompts(db)).toBe(1);
+    expect(await sweepSessionPrompts()).toBe(1);
     expect(table('ghost')).toEqual({});
     expect(table('d2')).toEqual({ appliedAppendSystemPrompt: PROMPT, 'profile.systemPrompt': PERSONA });
+  });
+
+  it('the leader\'s sweep reads its sessions off the loop and deletes each only while its row is still gone', async () => {
+    await seed('keep');
+    const db = getDb()!;
+    const ghost = (sid: string) => db.prepare("INSERT INTO session_prompts (claude_session_id, field, body, sha256, updated_at) VALUES (?, 'appliedAppendSystemPrompt', 'x', 'y', 'z')").run(sid);
+    for (let i = 0; i < PROMPT_SWEEP_BATCH + 3; i++) ghost(`ghost-${i}`);
+    ghost('back');
+    expect((await orphanPromptSessionIdsOffLoop()).sort()).toContain('back');
+    // A session whose row came back after the read keeps its prompt rows.
+    await seed('back');
+    expect(sweepSessionPromptsOf(db, ['back', 'ghost-0'])).toBe(1);
+    expect(table('back')).not.toEqual({});
+    expect(await sweepSessionPrompts()).toBe(PROMPT_SWEEP_BATCH + 2);
+    expect(await orphanPromptSessionIdsOffLoop()).toEqual([]);
+    expect(table('keep')).toEqual({ appliedAppendSystemPrompt: PROMPT, 'profile.systemPrompt': PERSONA });
+  });
+});
+
+describe('the prompt maintenance at a store close', () => {
+  it('a pass under way stops before its next batch: the closed store is not opened again for it', async () => {
+    for (let i = 0; i < 12; i++) await seed(`refs-${i}`);
+    getDb()!.exec(`UPDATE sessions SET ${PROMPT_TEXT_REFS_COLUMN} = NULL`);
+    let batches = 0;
+    const pass = await runPromptPass('refs', { batchRows: 3, onBatch: () => { if (++batches === 1) closeDb(); } });
+    expect(pass.batches).toBe(1);
+    expect(_sessionDbOpenForTesting()).toBe(false);
+  });
+
+  it('an armed pass does not run once the store closed', async () => {
+    await seed('armed');
+    // The open's own timer (two minutes, a real one) dropped: the test arms its own on the fake clock.
+    disarmPromptJob();
+    vi.useFakeTimers();
+    try {
+      armPromptJob(1_000);
+      closeDb();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(_sessionDbOpenForTesting()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

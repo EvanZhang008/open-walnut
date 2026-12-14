@@ -235,9 +235,11 @@ export function sessionsFollower(): RowSetFollower {
       if (onCompanion()) { ownIds = new Set(); return db.companionSessionCopyIds(companionCopyFile()) }
       // This host's own rows (sessions/session-row-owner.ts) stay listed, so their leader
       // fields still come down, but are never counted for removal (keptBy below).
+      // Both read off the loop, from one snapshot (session-db.ts sessionCopyKeysOffLoop).
       const own = ownHostKey()
-      ownIds = own ? new Set(db.ownSessionIdsInStore(own)) : new Set()
-      return db.sessionIdsInStore()
+      const keys = await db.sessionCopyKeysOffLoop(own)
+      ownIds = new Set(keys.own)
+      return keys.all
     },
     keptBy: (id) => ownIds.has(id),
     apply: async ({ rows, removeIds }) => {

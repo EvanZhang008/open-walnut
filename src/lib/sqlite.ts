@@ -475,8 +475,18 @@ class SqliteStatement implements Statement {
   *iterate(...params: unknown[]): IterableIterator<unknown> {
     const stmt = this.live()
     if (this.mode === 'object') {
-      for (const row of stmt.iterate(...bindArgs(params))) yield fixRow(row)
-      return
+      // Each step is a call of its own for the ledger (timed), as a get() is: the rows it reads to
+      // reach the next one are the loop's time, and an untimed iterate would escape every budget.
+      const rows = stmt.iterate(...bindArgs(params))[Symbol.iterator]()
+      try {
+        for (;;) {
+          const step = timed(this.source, this.writes, this.owner.name, () => rows.next())
+          if (step.done) return
+          yield fixRow(step.value)
+        }
+      } finally {
+        rows.return?.()
+      }
     }
     // values() has no iterator form; the rare pluck/raw iterate reads them all.
     for (const v of this.all(...params)) yield v
