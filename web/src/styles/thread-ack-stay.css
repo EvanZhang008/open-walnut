@@ -259,15 +259,7 @@
 .ask-card-tools:has(> .thread-ack-stay-label.is-tools) { flex: 1 1 auto; min-width: 0; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card-tools > .thread-ack-stay-label.is-tools { position: static; transform: none; order: -1; margin-right: auto; }
 /* Greyed by his x (stay-label.tsx FoldStayHead): "Folded" and its Undo stand where the x was, at the card's
-   top right over the head's end, the Undo at the x's corner; the slot's own fill keeps the head's words
-   from showing through between its keys. Never in the head's flow, so the card keeps its height. */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label.is-slot.is-head {
-  top: 2px;
-  right: 4px;
-  transform: none;
-  z-index: 2;
-  padding-left: 4px;
-  border-radius: var(--radius-full);
-  background-color: var(--bg) !important;
-}
+   top right over the head's end, the Undo at the x's corner. Never in the head's flow, so the card keeps
+   its height; drawn after the x, so it stacks over it. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label.is-slot.is-head { top: 2px; right: 4px; transform: none; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card.has-close > .thread-ack-stay-label.is-slot.is-head { top: -6px; right: -6px; }

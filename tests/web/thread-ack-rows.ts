@@ -46,6 +46,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread': cards('the card itself (its folded line is the other look): drawn again it is news or a refusal, and the copy goes'),
     WatchGrip: card('a Watching copy\'s grip'),
     'org-thread-close': card('the card\'s x that folds it'),
+    FoldStayHead: card('where the x was while his x greys the card (stay-label.tsx): drawn by his x, out of the flow, never by an acknowledge'),
     'org-thread-back-from-known': card('in the head: news since he acknowledged'),
     'org-thread-time': card('in the head: when, or when he acknowledged'),
     ThreadLatest: card('in the head: the latest line'),
