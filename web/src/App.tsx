@@ -53,6 +53,7 @@ import { usePageSwitchLatency } from './utils/page-switch-latency';
 import { HeldRouteLocation } from './contexts/HeldRouteLocation';
 import { useExperimental } from './hooks/useExperimental';
 import { HOME_AWAY_CLASS } from './utils/home-away';
+import { useMotionHeld } from './hooks/useMotionHeld';
 import { censusWanted, startScrollerCensus } from './utils/scroller-census';
 import { askThreadsView } from './components/sessions/session-threads-model';
 import { HiddenHomeKeeper } from './hooks/useHiddenHome';
@@ -192,6 +193,8 @@ export function App() {
   // Home's shown or away, read without a render (RouteShownContext.ts); moved by its setter below.
   const homeShown = useRouteShownSignal(isHomePath(location.pathname));
   const homeRef = useRef<HTMLDivElement>(null);
+  // Home's endless animations held while it is away: nobody sees them (utils/hidden-motion.ts).
+  useMotionHeld(homeRef, mainWindow && !isHomePath(location.pathname));
 
   // The Mac app's floating quick bar panel (desktop/QuickBarPanel.swift): the bar alone, no app around it.
   if (location.pathname === '/quickbar') return <QuickBarPanelPage />;

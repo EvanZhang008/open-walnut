@@ -1,6 +1,7 @@
 import { countRender } from '@/utils/render-count';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, Fragment, type Dispatch, type SetStateAction } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { useMotionHeld } from '@/hooks/useMotionHeld';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { useSameSet } from '@/hooks/useSameSet';
 import type { NavigateFunction } from 'react-router-dom';
@@ -981,6 +982,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   const todoWidth = todoAloneLayout
     ? todoPanelAloneWidth(todoAlone.dragged ? todoAlone.pct : null, todoPanel.pct)
     : todoPanelWidth(todoPanel.pct);
+  // The collapsed panel's endless animations held: it is drawn at no width (utils/hidden-motion.ts).
+  useMotionHeld(todoPanel.panelRef, !todoShown);
   // Both widths' hooks hold the panel (their drags mark it resizing, and the alone one measures it).
   const todoPanelCombinedRef = useLeanCallback((el: HTMLDivElement | null) => {
     (todoPanel.panelRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
