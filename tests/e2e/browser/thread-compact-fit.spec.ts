@@ -18,7 +18,11 @@
  *      less only what the top grew by;
  *   4. with the thread id line on (the developer switch), the same against the plain card;
  *   5. his own scroll of the boxes stays, and an answer streaming in fits the top at most once a
- *      frame, one pass of the levels on the plain card (numbers in stream-fits.json).
+ *      frame, one pass of the levels on the plain card (numbers in stream-fits.json);
+ *   6. the top takes at most MIN_SHARE of the room he sees, from where it starts to the composer
+ *      (2026-12-13, his 1256 x 775 window on a copy of his data: the body's share counted the 132 px
+ *      under the header, the top took 399 px and the chat kept 120 px to read), while the card stands
+ *      whole there; a card that cannot (PAST_SEEN) takes what it lacks, within the body's bound.
  * Stills of every case, light and dark (1440 x 900 and 800 x 600), and the numbers of every pass
  * (1440 x 700 too), to FIT_STILLS (geometry-<pass>.json).
  * Real: the fixture server, a mock CLI session, the threads routes. Condition waits only.
@@ -127,11 +131,21 @@ async function pageTo(top: Locator, id: string): Promise<void> {
 
 /** The most of the panel's body the top takes, whatever the rows (SessionActionStrip MIN_SHARE). */
 const MOST = 0.6
+/**
+ * The cards that cannot stand whole within MOST of the room he sees: they take what they lack there,
+ * within the body's bound, so their two answer lines stay (SessionActionStrip useTopRoom). At
+ * 800 x 600 the card with every optional row needs more than the 243 px that MOST of what he sees is:
+ * it stands whole at about 272 px, short of the body's 294. With the id line on as well it cannot
+ * stand whole even so, and folds within the body's bound as it did.
+ */
+const PAST_SEEN: Record<string, Case[]> = { '800x600': ['all'] }
 
 interface Fit {
   boxVisible: number; boxHeight: number; win: number; ackVisible: boolean; topHeight: number; chat: number; room: string
   /** The newest answer's px in the window, its line, and the body the top is a share of. */
   answerVisible: number; answerLine: number; body: number; more: boolean; fade: string; scrollTop: number
+  /** The room he sees: from where the top starts (under the header) to where the composer starts. */
+  seen: number
   /** The boxes' floor (top-card-rows.ts floorBoxes), for the report. */
   floor: number
 }
@@ -162,8 +176,11 @@ async function measureFit(page: Page, top: Locator): Promise<Fit> {
     const ack = box.querySelector<HTMLElement>('[data-testid="org-thread-entry-ack"]')?.getBoundingClientRect()
     const topEl = box.closest<HTMLElement>('.session-top')!
     const body = topEl.parentElement!
-    const chat = box.closest<HTMLElement>('.session-panel')!.querySelector<HTMLElement>('.session-history')!
+    const panel = box.closest<HTMLElement>('.session-panel')!
+    const chat = panel.querySelector<HTMLElement>('.session-history')!
+    const composer = panel.querySelector<HTMLElement>('.session-panel-input')
     return {
+      seen: (composer ?? body).getBoundingClientRect()[composer ? 'top' : 'bottom'] - topEl.getBoundingClientRect().top,
       boxVisible: Math.max(0, Math.min(b.bottom, winBottom) - Math.max(b.top, winTop)),
       boxHeight: b.height,
       win: ground.clientHeight,
@@ -200,13 +217,20 @@ async function measureAll(page: Page, top: Locator, shot?: (c: Case) => string |
   return fits
 }
 
+/** The most the top may take: MOST of the body, and of the room he sees. */
+const bound = (f: Fit) => Math.min(f.body, f.seen) * MOST
 /** The top stands at the most it may take: the rows past it give way, its two answer lines stay. */
-const atBound = (f: Fit) => f.topHeight >= f.body * MOST - 2
+const atBound = (f: Fit) => f.topHeight >= bound(f) - 2
 
-/** Two lines of the newest answer in sight, and the top within the most it may take. */
-function expectAnswerAndBound(c: string, f: Fit): void {
+/**
+ * Two lines of the newest answer in sight, and the top within the most it may take: MOST of the
+ * body, and of the room he sees unless the card cannot stand whole there (`past`).
+ */
+function expectAnswerAndBound(c: string, f: Fit, past = false): void {
   expect.soft(f.answerVisible, `${c}: at least two lines of the newest answer in sight`).toBeGreaterThanOrEqual(2 * f.answerLine - 1)
   expect.soft(f.topHeight, `${c}: the top takes at most ${MOST} of the body, the chat keeps the rest`).toBeLessThanOrEqual(f.body * MOST + 1)
+  if (!past) expect.soft(f.topHeight, `${c}: the top takes at most ${MOST} of the room he sees (${Math.round(f.seen)} px)`).toBeLessThanOrEqual(f.seen * MOST + 1)
+  else expect.soft(f.topHeight, `${c}: a card that cannot stand whole in ${MOST} of the room he sees takes more than that`).toBeGreaterThan(f.seen * MOST + 1)
 }
 
 /**
@@ -231,10 +255,19 @@ for (const [width, height] of [[1440, 900], [1440, 700], [800, 600]] as const) {
     const plain = fits.plain!
     expect(plain.boxVisible, 'the plain card shows its newest box').toBeGreaterThan(0)
     const base = BASE[`${width}x${height}`]!
+    const past = PAST_SEEN[`${width}x${height}`] ?? []
     for (const c of CASES) {
       const f = fits[c]!
-      expectAnswerAndBound(c, f)
-      expect.soft(f.boxVisible, `${c}: the newest box shows at least what it showed on the base commit`).toBeGreaterThanOrEqual(base[c].box - 1)
+      expectAnswerAndBound(c, f, past.includes(c))
+      // Past the room he sees it takes what it lacks and no more: whole, and short of the body's bound.
+      if (past.includes(c)) {
+        expect.soft(f.room, `${c}: past the room he sees the card still stands whole`).toBe('full')
+        expect.soft(f.topHeight, `${c}: it takes what it lacks there, never the whole of the body's bound`).toBeLessThan(f.body * MOST - 3)
+      }
+      // Less than there only by what the room he sees takes from the top it had there (a card past
+      // that room is held by the body's bound alone).
+      const most = past.includes(c) ? f.body * MOST : bound(f)
+      expect.soft(f.boxVisible, `${c}: the newest box shows at least what it showed on the base commit`).toBeGreaterThanOrEqual(base[c].box - 1 - Math.max(0, base[c].top - most))
       // Every card short of the bound shows at least the plain card's box (at the bound, its two lines).
       if (!atBound(f)) expect.soft(f.boxVisible, `${c}: the newest box shows at least what it shows on the plain card`).toBeGreaterThanOrEqual(plain.boxVisible - 1)
       // The card stands as on the base commit, or the chat gives up what the top grew by beside the plain
@@ -257,13 +290,14 @@ for (const [width, height] of [[1440, 900], [1440, 700], [800, 600]] as const) {
     await page.emulateMedia({ colorScheme: 'dark' })
     for (const c of STILL_CASES) {
       await pageTo(top, ROW_CASES[c])
-      expectAnswerAndBound(`${c} (dark)`, await measureFit(page, top))
+      expectAnswerAndBound(`${c} (dark)`, await measureFit(page, top), past.includes(c))
       await top.screenshot({ path: `${STILLS}/${c}-${width}x${height}-dark.png` })
     }
   })
 }
 
-for (const [width, height] of [[1440, 900], [1440, 700], [800, 600]] as const) {
+// His own window too (1256 x 775): the size the room he sees was measured at.
+for (const [width, height] of [[1440, 900], [1440, 700], [800, 600], [1256, 775]] as const) {
   test(`with the thread id line on at ${width} x ${height}, every compact card keeps two lines of its answer within the bound`, async ({ page }) => {
     // The plain card without the id line first, then every card with it (the id line is one switch for all).
     await pageTo(await openTop(page, width, height, false), ROW_CASES.plain)
@@ -273,8 +307,9 @@ for (const [width, height] of [[1440, 900], [1440, 700], [800, 600]] as const) {
     await expect(top.getByTestId('org-thread-id')).toBeVisible()
     const fits = await measureAll(page, top, (c) => (c === 'all' ? `${STILLS}/all-ids-${width}x${height}-light.png` : null))
     writeGeometry(`${width}x${height}-ids`, { plainWithoutIds: plain, ...fits })
+    const past = PAST_SEEN[`${width}x${height}`] ?? []
     for (const c of CASES) {
-      expectAnswerAndBound(`${c} with its id line`, fits[c]!)
+      expectAnswerAndBound(`${c} with its id line`, fits[c]!, past.includes(c))
       if (!atBound(fits[c]!)) expect.soft(fits[c]!.boxVisible, `${c} with its id line`).toBeGreaterThanOrEqual(plain.boxVisible - 1)
     }
   })

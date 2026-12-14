@@ -12,7 +12,10 @@
    head, its choices, its box and its buttons stay in sight. A boxed card's rows a plain one has not
    (the line that opens it whole, its chips, a title on two lines, its id, a banner) add their own
    height to that share (--session-top-extra, components/org/top-card-rows.ts): they never take the
-   window of its newest box, and the chat gives up only them (2026-12-06). */
+   window of its newest box, and the chat gives up only them (2026-12-06). A top that shows
+   every part takes at most 60% of the room he sees, from where it starts to the composer; one that
+   cannot stand whole there takes what it lacks, within the body's bound (useTopRoom, 2026-12-13:
+   the body's share counts the part under the header, and his 775 px window kept 134 px of chat). */
 .session-top {
   flex: none; display: flex; flex-direction: column; gap: 4px; margin: 0 8px; min-width: 0;
   max-height: calc(var(--session-top-room, calc(100% / 3)) + var(--session-top-extra, 0px)); min-height: 0;

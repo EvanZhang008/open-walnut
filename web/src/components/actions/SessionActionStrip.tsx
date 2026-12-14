@@ -125,6 +125,8 @@ const ROOM_LEVELS = [
 ] as const;
 /** The most a level with no cap (min) may take of the body before the next one is tried. */
 const MIN_SHARE = 0.6;
+/** The last level that shows every part of the top: the last `full` one. */
+const LAST_WHOLE_LEVEL = ROOM_LEVELS.map((level) => level.room as string).lastIndexOf('full');
 /**
  * The card's words that give way, each down to its level's floor of lines (top-thread.css scrolls
  * them): a card's own summary, unread answers and open conversation, and the summary of a card that
@@ -168,12 +170,29 @@ function floorWords(top: HTMLElement, lines: number): void {
   }
 }
 
+/**
+ * The part of the panel's body a person sees, from where the top starts to where the composer
+ * starts. The body is taller than that at both ends: the panel's header lies over its first rows
+ * (globals.css, the header overlay), and with the glass edges on it runs on under the composer.
+ * The start is the lower of the top's own edge and the header's: the top's margin follows the
+ * header's measured height a frame late (useHeightVar), the header's box never. Where the header
+ * does not reach the body (the Files split, a banner between them, a phone layer) nothing covers
+ * it: he sees the whole of it, the top's own small margin included.
+ */
+function seenRoom(top: HTMLElement, body: HTMLElement, header: Element | null, aboveComposer: number): number {
+  const from = body.getBoundingClientRect().top;
+  const cover = header?.getBoundingClientRect().bottom ?? from;
+  if (cover <= from + 1) return aboveComposer;
+  return Math.max(0, aboveComposer - (Math.max(top.getBoundingClientRect().top, cover) - from));
+}
+
 function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     const body = el?.parentElement;
     if (!el || !body) return;
+    const header = body.closest('.session-panel')?.querySelector(':scope > .session-panel-header') ?? null;
     const fit = () => {
       // The body runs on under the composer's glass (a negative bottom margin, session-scroll-glass.css):
       // its share is of the part above the composer.
@@ -182,16 +201,25 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
       // body and never folds away (snug), or its Show would open nothing (2026-11-27, a 390 px phone:
       // Show on the strip's one line left the top empty, the question nowhere on the page).
       const stripOnly = !el.querySelector(':scope > .top-thread:not(.is-hidden)');
-      // The levels from `from` on, each tried until the top holds its card; `grow`: the boxed card's rows
-      // a plain one has not add their height to the level's share (top-card-rows.ts), never past
-      // MIN_SHARE of the body, the most any level takes; the rows a level hides count nothing. Answers
-      // the level it stopped at and the rows measured at its first step.
-      const levels = (grow: boolean, from = 0): { at: number; rows: number } => {
+      // Two bounds on what the top takes. `loose`: MIN_SHARE of the body, the most it ever takes.
+      // `seen`: MIN_SHARE of the room he sees. The levels' shares are of the body, header included, so
+      // in a short window a half of it left the chat little of what he sees (2026-12-13, his
+      // 1256 x 775 window: a 132 px header, the top 399 px, 134 px of chat).
+      const loose = Math.floor(h * MIN_SHARE);
+      const seen = Math.min(loose, Math.floor(seenRoom(el, body, header, h) * MIN_SHARE));
+      // What the last level tried lacked, in px: its words at their floors and still past its room.
+      let spill = 0;
+      // The levels from `from` to `upTo`, each tried until the top holds its card, none taking more
+      // than `most`; `grow`: the boxed card's rows a plain one has not add their height to the level's
+      // share (top-card-rows.ts), never past `most`; the rows a level hides count nothing. Answers the
+      // level it stopped at (one past `upTo` when none held it; the last level holds whatever it
+      // shows) and the rows measured at its first step.
+      const levels = (most: number, grow: boolean, from = 0, upTo = ROOM_LEVELS.length - 1): { at: number; rows: number } => {
         let rows0 = -1;
         let at = from;
-        for (; at < ROOM_LEVELS.length; at++) {
+        for (; at <= upTo; at++) {
           const level = ROOM_LEVELS[at]!;
-          const room = Math.floor(h / level.share);
+          const room = Math.min(Math.floor(h / level.share), most);
           el.style.setProperty('--session-top-room', `${room}px`);
           el.dataset.room = level.room;
           // Measured while the level shows them (full and snug show every block).
@@ -201,33 +229,75 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
           floorBoxes(el);
           const rows = grow || rows0 < 0 ? optionalRowsHeight(el) : 0;
           if (rows0 < 0) rows0 = rows;
-          el.style.setProperty('--session-top-extra', `${grow ? Math.min(rows, Math.max(0, Math.floor(h * MIN_SHARE) - room)) : 0}px`);
+          el.style.setProperty('--session-top-extra', `${grow ? Math.min(rows, Math.max(0, most - room)) : 0}px`);
           el.dataset.share = String(level.share);
           if (at === ROOM_LEVELS.length - 1 || (stripOnly && level.room === 'full' && level.share === 2)) break;
           if (level.room === 'min' ? el.offsetHeight <= h * MIN_SHARE : el.scrollHeight <= el.clientHeight + 1) break;
+          spill = el.scrollHeight - el.clientHeight;
         }
         return { at, rows: Math.max(0, rows0) };
       };
-      // The levels as they always were: the level a card stands at with its rows inside its share.
-      const plain = levels(false);
-      // No optional row (a plain card, or no boxed card): that is all, one pass.
-      if (plain.rows === 0) return;
-      // A boxed card with optional rows: that level's share (a half at most, the room a card that
-      // spills there gets) grown by its rows, so they never take its newest box's window; unless the
-      // level without them shows more of that box. Neither less than a plain card, nor less than before
-      // (2026-12-06).
-      const before = newestBoxShown(el) ?? 0;
-      levels(true, Math.min(plain.at, 1));
-      if ((newestBoxShown(el) ?? 0) < before) levels(false, plain.at);
+      // Where the card stands with `most` as the most it takes, trying the levels from `from` up to
+      // `upTo`; answers its level and its optional rows' height.
+      const stand = (most: number, upTo = ROOM_LEVELS.length - 1, from = 0): { at: number; rows: number } => {
+        // The levels as they always were: the level a card stands at with its rows inside its share.
+        const plain = levels(most, false, from, upTo);
+        // No optional row (a plain card, or no boxed card): that is all, one pass.
+        if (plain.rows === 0) return plain;
+        // A boxed card with optional rows: that level's share (a half at most, the room a card that
+        // spills there gets) grown by its rows, so they never take its newest box's window; unless the
+        // level without them shows more of that box. Neither less than a plain card, nor less than before
+        // (2026-12-06).
+        const before = newestBoxShown(el) ?? 0;
+        const grown = levels(most, true, Math.min(plain.at, 1), upTo);
+        // No level held it without the growth: there is no state of that pass to go back to.
+        if (plain.at > upTo) return { at: grown.at, rows: plain.rows };
+        return { at: (newestBoxShown(el) ?? 0) < before ? levels(most, false, plain.at, upTo).at : grown.at, rows: plain.rows };
+      };
+      // Nothing lies over the body (a phone layer, the Files split): one bound, as it always was.
+      if (seen >= loose) { stand(loose); return; }
+      // Within the room he sees while the top shows every part there: the chat takes that room back
+      // from the card's words and boxes, which scroll inside themselves.
+      const whole = stand(seen, LAST_WHOLE_LEVEL);
+      if (whole.at <= LAST_WHOLE_LEVEL) return;
+      // A top with no optional row takes a level's own share at most: a whole level whose share is
+      // within `seen` stood there as it would under any larger bound, and is not tried again; nor is
+      // a need past the last whole level's share, which no such level can give it.
+      const same = whole.rows > 0 ? 0 : ROOM_LEVELS.findIndex((level, i) => i > LAST_WHOLE_LEVEL || Math.floor(h / level.share) > seen);
+      const reach = whole.rows > 0 ? loose : Math.min(loose, Math.floor(h / ROOM_LEVELS[LAST_WHOLE_LEVEL]!.share) + 1);
+      // It cannot stand whole there: it takes what it lacked (its words at their floors), within the
+      // body's bound, so no part he must read folds for the chat's sake and none takes more than it
+      // needs. A top that cannot stand whole even so stands as it always did, folding as it did.
+      const need = seen + Math.ceil(spill) + 1;
+      if (need < reach && stand(need, LAST_WHOLE_LEVEL, same).at <= LAST_WHOLE_LEVEL) return;
+      stand(loose, ROOM_LEVELS.length - 1, same);
     };
     fit();
     let frame = 0;
     const later = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(fit); };
     const resized = new ResizeObserver(later);
     resized.observe(body);
+    // The header's height moves where the top starts (the room he sees) and never the body's size.
+    // Fitted two frames on: the top's margin takes the new height on the frame between (useHeightVar).
+    // On a frame handle of its own, and only for a new height: a drag resizes the body and the header
+    // every frame, and this must neither cancel the fit the body asked for nor start over each frame.
+    let headerHeight = header?.getBoundingClientRect().height ?? 0;
+    let moving = 0;
+    const moved = new ResizeObserver(() => {
+      const height = header?.getBoundingClientRect().height ?? 0;
+      if (height === headerHeight) return;
+      headerHeight = height;
+      if (moving) return;
+      moving = requestAnimationFrame(() => { moving = requestAnimationFrame(() => { moving = 0; fit(); }); });
+    });
+    if (header) moved.observe(header);
     const changed = new MutationObserver(later);
     changed.observe(el, { childList: true, subtree: true, characterData: true });
-    return () => { resized.disconnect(); changed.disconnect(); cancelAnimationFrame(frame); };
+    // The chat column's own states move the top with no change of any box watched above (Tree
+    // Mode's path bar on glass lies over the body's first 44 px, session-scroll-glass.css).
+    const column = body.closest('.session-panel-chat-col');
+    if (column) changed.observe(column, { attributes: true, attributeFilter: ['class'] });
+    return () => { resized.disconnect(); moved.disconnect(); changed.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(moving); };
   }, [shown]);
   useTopFloat(ref, shown && float, leaves);
   return ref;

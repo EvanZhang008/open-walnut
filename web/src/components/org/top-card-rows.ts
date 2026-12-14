@@ -7,9 +7,11 @@
  * the card stands at with them inside it (a third, or a half where it spills) by its own height
  * (--session-top-extra, top-thread.css), so it never takes the newest box's window, and the chat
  * gives up that height and nothing more; unless that level without the growth shows more of that
- * box: then that, as before (newestBoxShown). The top never takes more than MIN_SHARE of the body for them, the most any
- * level takes (SessionActionStrip). Paging between cards of different rows moves the card's bottom edge and
- * the chat under it by those rows: accepted, it follows his own click (2026-12-06). The rows are measured, never listed: one the card
+ * box: then that, as before (newestBoxShown). The top never takes more than MIN_SHARE of the body
+ * for them, the most any level takes, nor of the room he sees while the card stands whole there
+ * (past it, only what it lacks; SessionActionStrip). Paging between cards of different rows moves
+ * the card's bottom edge and the chat under it by those rows: accepted, it follows his own click
+ * (2026-12-06). The rows are measured, never listed: one the card
  * draws tomorrow counts the day it is drawn. Off a boxed card (its words give way down to their own
  * floor of lines) nothing changes. Guard: tests/web/top-card-rows-guard.test.ts; the class in a
  * browser: tests/e2e/browser/thread-compact-fit.spec.ts.
