@@ -10,7 +10,7 @@
  * every reply until the chat has read its threads, so a card is drawn whole (chat-cards-threads.tsx).
  */
 import { useContext, useEffect, useMemo } from 'react';
-import { chatCardPieces, type ChatPiece } from '../../../../src/lib/card-chat-pieces';
+import { chatCardPieces, foldCardPieces, type ChatPiece } from '../../../../src/lib/card-chat-pieces';
 import { RichMarkdown } from '@/components/chat/RichBlocks';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { SessionHistoryMessage } from '@/types/session';
@@ -57,12 +57,19 @@ export function useCardThreadIds(pieces: ChatPiece[] | null, rowThreads?: readon
   }, [pieces, threads, rowKey]);
 }
 
-/** The reply's pieces in order: words as the reply's words, parts as their cards. */
-export function ChatCardPieces({ pieces, msgId, rowAt, rowThreads, streaming, md }: {
+/** The reply's pieces in order: words as the reply's words, parts as their cards, one card per thread they stand on now. */
+export function ChatCardPieces({ pieces: written, msgId, rowAt, rowThreads, streaming, md }: {
   pieces: readonly ChatPiece[]; msgId: string | undefined; rowAt: string; streaming: boolean; md: ChatWordsProps;
   /** The row's thread entries as served (`thread`, then `wrote`): each card finds its answer's time there. */
   rowThreads?: readonly ReplyThread[] | undefined;
 }) {
+  const threads = useContext(ReplyThreadsContext);
+  const rowKey = rowThreads?.map((e) => e.id).join(' ') ?? '';
+  // Parts on the same thread now (a merge into X beside X's answer) are its one card, as each card resolves its thread.
+  const pieces = useMemo(() => {
+    const row = rowKey ? rowKey.split(' ') : undefined;
+    return foldCardPieces(written, (p) => threadNow(p.thread, threads, p.tag, row).thread.id);
+  }, [written, threads, rowKey]);
   const last = pieces.length - 1;
   return (
     <>

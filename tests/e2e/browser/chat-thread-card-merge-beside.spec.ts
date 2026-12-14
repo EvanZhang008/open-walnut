@@ -5,7 +5,12 @@
  * slotsOf: the merge goes on, the answer files under the thread it joins); the chat draws the reply's body as the
  * thread's card, with chat_hidden_parts on and off: no card tag shows as text, and no hidden mark is drawn in place of a card.
  * The agent's own list (a line of it waits on him, so lib/internal-lines.ts keeps it as words) is the merge line's part:
- * it is drawn inside that line's card, never as plain words beside the cards.
+ * it is drawn inside the thread's one card, never as plain words beside it, and never as a second card of the thread
+ * (the lead, 2026-12-14: in one reply one thread draws ONE card).
+ *
+ * QA's shape (2026-12-14, a real Claude Code session in a lead's chat): thread Y's answered line, Y's merge line into
+ * X, the lead's tasks line, then one more merge line taking the message's own thread into X. The chat drew two cards
+ * of X, the second with no words and its own Acknowledge and Reply; now one card, one Acknowledge, one Reply.
  *
  * The setup is chat-thread-cards-many.spec.ts's: the chat's rows and stream are mocked (mock-session-harness.ts) over
  * a real lead task whose threads file is written before its first read. Invented garden data.
@@ -18,6 +23,7 @@ import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 import { CARD_TAG_NAME, stripCardTags } from '../../../src/lib/card-tag'
+import { stripTurnMarker } from '../../../src/lib/turn-end-marker'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -43,6 +49,18 @@ const ROWS = [
   { role: 'user', text: `MB_ASK are the beds dug? ${STAMP}`, timestamp: at(30), msgId: 'mb-u1' },
   { role: 'assistant', text: stripCardTags(REPLY), timestamp: at(29), msgId: 'mb-1' },
 ]
+// QA's shape: Y answered, Y merged into X, the tasks line, the message's own thread merged into X.
+const WATERING = 'th-00000000ee11'
+const TOMATO = 'th-00000000ee12'
+const OWN = 'th-00000000ee13'
+const QA_AT = at(9)
+const QA_FILED = new Date(Date.parse(QA_AT) + 1_300).toISOString()
+const QA_WORDS = 'QA_MRG I hold no record of your seed variety, so I cannot check it; most seedlings want full sun and the biggest pot.'
+const QA_REPLY = [QA_WORDS, tag(`thread="${TOMATO}" state="answered"`), tag(`thread="${TOMATO}" merge="${WATERING}"`), '<walnut-about tasks="task-garden1"/>', tag(`thread="${OWN}" merge="${WATERING}"`)].join('\n')
+const QA_ROWS = [
+  { role: 'user', text: `QA_ASK which pot for the seedlings? ${STAMP}`, timestamp: at(10), msgId: 'qa-u1' },
+  { role: 'assistant', text: stripTurnMarker(QA_REPLY), timestamp: QA_AT, msgId: 'qa-1' },
+]
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -55,7 +73,11 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
   const thread = (id: string, title: string, state: string) => ({ id, title: `${title} ${STAMP}`, titled: true, state, createdAt: at(31), updatedAt: at(29), messages: [{ id: `tm-${id.slice(3)}`, at: at(30), text: 'How is it going?', via: 'chat', sid: MOCK_SESSION_ID }] })
-  const threads = [thread(BEDS, 'Tomato beds', 'answered'), thread(TRELLIS, 'Trellis', 'working'), thread(SEEDS, 'Seed order', 'answered')]
+  // The thread both of QA's merges went into: his old message answered and read, the reply's words its summary (its Acknowledge).
+  const watering = { id: WATERING, title: `Watering ${STAMP}`, titled: true, state: 'answered', createdAt: at(60), updatedAt: QA_FILED, by: 'agent', was: [OWN, TOMATO],
+    messages: [{ id: 'tm-00000000ee11', at: at(60), text: 'How often do I water?', via: 'chat', sid: MOCK_SESSION_ID, readAt: at(58), answer: { at: at(59), text: 'Every other day.', part: true, sid: MOCK_SESSION_ID } }],
+    reply: QA_WORDS, replyAt: QA_FILED }
+  const threads = [thread(BEDS, 'Tomato beds', 'answered'), thread(TRELLIS, 'Trellis', 'working'), thread(SEEDS, 'Seed order', 'answered'), watering]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
 })
@@ -94,11 +116,43 @@ for (const hidden of [true, false]) {
     const first = row.locator(`[data-testid="chat-thread-card"][data-thread-id="${BEDS}"]`).first()
     await expect(first).toBeVisible({ timeout: 30_000 })
     await expect(first.getByTestId('chat-thread-card-words')).toContainText('The tomato beds are dug and edged')
-    // Each piece in order: the body's card, then the merge line's card holding the agent's list; no plain words, no mark.
-    expect(await sequence(row)).toEqual([`card:${BEDS}`, `card:${BEDS}`])
-    await expect(row.getByTestId('chat-thread-card').nth(1).getByTestId('chat-thread-card-words')).toContainText(`${TRELLIS}: needs`)
+    // One card of the thread, holding the body and then the agent's list (the merge line's part); no plain words, no mark.
+    expect(await sequence(row)).toEqual([`card:${BEDS}`])
+    await expect(first.getByTestId('chat-thread-card-words')).toContainText(`${TRELLIS}: needs`)
     await expect(row).not.toContainText(`<${CARD_TAG_NAME}`)
     await expect(row.locator('.chat-hidden-mark')).toHaveCount(0)
     expect(errors).toEqual([])
   })
 }
+
+test('QA\'s shape: an answer, its merge and one more merge into the same thread draw one card, one Acknowledge, one Reply', async ({ page }) => {
+  await pinPageFlags(page, FLAGS, ['top_thread', 'chat_hidden_parts'])
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await mockSession(page, QA_ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+  await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('raw') !== '1') return route.fallback()
+    const messages = QA_ROWS.map((r) => (r.msgId === 'qa-1' ? { ...r, rawText: QA_REPLY } : r))
+    await route.fulfill({ json: { messages, cursor: QA_ROWS.length, delta: false } })
+  })
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('QA_MRG', { timeout: 60_000 })
+  await pickCards(page, page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`))
+
+  const row = reply(hist, 'QA_MRG')
+  const card = row.getByTestId('chat-thread-card')
+  await expect(card.first()).toBeVisible({ timeout: 30_000 })
+  // It stands on the thread both merges went into, with the answer's words.
+  await expect(card.first()).toHaveAttribute('data-now-id', WATERING)
+  await expect(card.first().getByTestId('chat-thread-card-words')).toContainText('I hold no record of your seed variety')
+  await expect(card.first().getByTestId('chat-thread-card-ack')).toBeVisible({ timeout: 30_000 })
+  expect(await sequence(row)).toEqual([`card:${TOMATO}`])
+  await expect(card).toHaveCount(1)
+  await expect(row.getByTestId('chat-thread-card-ack')).toHaveCount(1)
+  await expect(row.getByTestId('chat-thread-card-reply')).toHaveCount(1)
+  await expect(row).not.toContainText(`<${CARD_TAG_NAME}`)
+  await expect(row).not.toContainText('walnut-about')
+  expect(errors).toEqual([])
+})

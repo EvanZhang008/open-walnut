@@ -14,12 +14,18 @@
  * ALONE (readCardTags of that one tag, as the live card reads: CARD_STREAM_READ) and the part has words.
  * The whole reply's read decides nothing here (2026-12-11, a real reply of 6 parts and 2 more lines drew
  * no card at all): its brakes on writes (CARD_MAX lines, one line per thread) are no drawing rules, so a
- * reply of nine parts draws nine cards, and a thread opened twice draws two. An opened part may end with
+ * reply of nine parts draws nine pieces. The chat then draws ONE card per thread a reply's parts stand on
+ * now (foldCardPieces; the lead, 2026-12-14: every extra card is one more "seen" mark for him). An opened
+ * part may end with
  * its own thread's merge line (the usual answer to a message that belongs to an open thread): it is a
  * card, as it was while written; so are the words above a merge line with no opening (2026-12-12: replies
  * that joined a follow-up to its thread with a merge line alone, or with the target's state line after it,
  * drew no card, though the store files those words as that thread's answer). A line that only merges a
- * thread or moves its state with no words of its own is no card (the chat keeps its thread line under the reply). While the words are still
+ * thread or moves its state with no words of its own is no card (the chat keeps its thread line under the reply);
+ * words are what the screen shows (shownWords: a tasks line or a turn marker above a merge line is none, as
+ * the store reads it: core/org/reply-part.ts replyPartText. 2026-12-14, QA: a lead's reply put its tasks
+ * line above a second merge line into the same thread and drew a second, empty card with its own
+ * Acknowledge and Reply). While the words are still
  * written a card is there from its opening line on (`closed` false): the frame is there before the
  * first word, and its end line arriving changes nothing above the words, whatever that line reads as:
  * an opened part whose end line the reader refuses alone (an attribute it does not know) stays its
@@ -31,6 +37,7 @@ import { CARD_TAG_NAME, cardSpans, partRanges, readCardTags, type CardSpan, type
 import { cardPairs, emptyCarry, openingOf } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
 import { CARD_STREAM_READ } from './card-stream.js';
+import { stripTurnMarker } from './turn-end-marker.js';
 
 /** One drawn piece of a reply: words as the chat draws them, or one thread's part in its card. */
 export type ChatPiece =
@@ -52,6 +59,9 @@ const blankTrimmed = (lines: readonly string[]): string => {
   while (e > s && !lines[e - 1].trim()) e--;
   return lines.slice(s, e).join('\n').replace(/\s+$/u, '');
 };
+
+/** A part's words as the screen shows them (Walnut's own lines, the tasks line and the turn marker never print), the store's rule. */
+const shownWords = (text: string): string => stripTurnMarker(text).trim();
 
 /** One part drawn as a card: its thread, whether its end line came, and that line as read alone when it reads. */
 interface CardPart { thread: string; ended: boolean; tag?: CardTag }
@@ -172,9 +182,46 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
       continue;
     }
     const closed = part.ended;
-    if (!text && closed) continue;
+    // An ended part with no words the screen shows draws nothing (its merge or state note stays on the thread).
+    if (closed && !shownWords(text)) continue;
     drawnCard = true;
     pieces.push({ kind: 'card', thread: part.thread, text, closed, ...(part.tag ? { tag: part.tag } : {}) });
   }
   return drawnCard ? pieces : null;
+}
+
+type CardPiece = Extract<ChatPiece, { kind: 'card' }>;
+
+/**
+ * One card per thread a reply's parts stand on now (the lead, 2026-12-14: in one reply one thread draws ONE card;
+ * QA saw a merge into X beside X's answer draw a second card of X). `standsOn`: the thread a part stands on now
+ * (the web's threadNow: followed through a merge or a move, by the threads as stored, so a merge the store refused
+ * folds nothing). A later part on the same thread joins the first one's card, its words after the ones there; the
+ * card is closed once every part of it is; it keeps the first part's thread and line. Words pieces stay where they
+ * are. Pure, shared with the web client.
+ */
+export function foldCardPieces(pieces: readonly ChatPiece[], standsOn: (p: CardPiece) => string): ChatPiece[] {
+  const out: ChatPiece[] = [];
+  const cardOn = new Map<string, CardPiece>();
+  for (const p of pieces) {
+    if (p.kind !== 'card') { out.push(p); continue; }
+    const on = standsOn(p);
+    const same = cardOn.get(on);
+    if (!same) {
+      const card = { ...p };
+      cardOn.set(on, card);
+      out.push(card);
+      continue;
+    }
+    same.text = [same.text, p.text].filter(Boolean).join('\n\n');
+    same.closed = same.closed && p.closed;
+    if (!same.tag && p.tag) same.tag = p.tag;
+  }
+  // Words on both sides of a card that joined an earlier one stay one run.
+  return out.reduce<ChatPiece[]>((acc, p) => {
+    const prev = acc[acc.length - 1];
+    if (p.kind === 'words' && prev?.kind === 'words') acc[acc.length - 1] = { kind: 'words', text: `${prev.text}\n\n${p.text}` };
+    else acc.push(p);
+    return acc;
+  }, []);
 }

@@ -4,7 +4,7 @@
  * shape a reply takes.
  */
 import { describe, expect, it } from 'vitest';
-import { chatCardPieces, type ChatPiece } from '../../src/lib/card-chat-pieces.js';
+import { chatCardPieces, foldCardPieces, type ChatPiece } from '../../src/lib/card-chat-pieces.js';
 import { CARD_TAG_NAME, cardOpenLine, readCardTags } from '../../src/lib/card-tag.js';
 import { stripTurnMarker } from '../../src/lib/turn-end-marker.js';
 import { CARD_STREAM_READ } from '../../src/lib/card-stream.js';
@@ -139,11 +139,15 @@ describe('chatCardPieces draws what was written, whatever the whole reply\'s rea
     });
   });
 
+  // Two pieces; the chat draws them as ONE card of the thread (foldCardPieces, below).
   it('two parts with words for one thread: two cards, each with its own words', () => {
     const plain = ['The hedge is trimmed.', end(A), '', 'The path is swept.', end(A, 'done')].join('\n');
     expect(cards(chatCardPieces(plain)).map((p) => [p.thread, p.text, p.kind === 'card' && p.tag?.state])).toEqual([[A, 'The hedge is trimmed.', 'answered'], [A, 'The path is swept.', 'done']]);
     const twice = [cardOpenLine(A), 'Rake the leaves.', end(A), '', cardOpenLine(A), 'Compost them.', end(A, 'done')].join('\n');
     expect(cards(chatCardPieces(twice)).map((p) => [p.thread, p.text, p.kind === 'card' && p.tag?.state])).toEqual([[A, 'Rake the leaves.', 'answered'], [A, 'Compost them.', 'done']]);
+    const one = (raw: string) => cards(foldCardPieces(chatCardPieces(raw)!, (p) => p.thread)).map((p) => [p.thread, p.text, p.kind === 'card' && p.tag?.state]);
+    expect(one(plain)).toEqual([[A, 'The hedge is trimmed.\n\nThe path is swept.', 'answered']]);
+    expect(one(twice)).toEqual([[A, 'Rake the leaves.\n\nCompost them.', 'answered']]);
   });
 
   it('nine parts: nine cards, opened or not', () => {
@@ -172,5 +176,60 @@ describe('chatCardPieces draws what was written, whatever the whole reply\'s rea
     const before = [cardOpenLine(A), 'Prune the roses in March.'].join('\n');
     expect(chatCardPieces(before, true)).toEqual([{ kind: 'card', thread: A, text: 'Prune the roses in March.', closed: false }]);
     expect(chatCardPieces(`${before}\n${merge}`)).toMatchObject([{ kind: 'card', thread: A, text: 'Prune the roses in March.', closed: true, tag: { thread: A, merge: B } }]);
+  });
+});
+
+// 2026-12-14, QA on a real Claude Code session in a lead's chat: a reply wrote thread Y's answered line, Y's merge
+// line into X, its tasks line, then one more merge line taking the message's own thread into X. The chat drew two
+// cards of X: the answer, and one with no words at all (the tasks line was that merge line's "part", which the screen
+// never shows) with its own Acknowledge and Reply.
+describe('one card per thread a reply stands on', () => {
+  const X = 'th-00000000aa02';
+  const OWN = 'th-00000000aa03';
+  const ANSWER = 'QA_MRG the seedlings want sun.\nWater them every other day.';
+  const merge = (from: string, to: string) => `<${CARD_TAG_NAME} thread="${from}" merge="${to}"/>`;
+  const hidden = { 'tasks line': '<walnut-about tasks="task-garden1"/>', 'turn marker': '<walnut-turn status="agent-ack"/>' };
+  const cards = (pieces: ChatPiece[] | null) => (pieces ?? []).filter((p) => p.kind === 'card');
+  // The threads as stored after that reply: Y and the own thread went into X.
+  const nowOn = (p: { thread: string }) => (p.thread === A || p.thread === OWN ? X : p.thread);
+  const drawn = (raw: string) => { const p = chatCardPieces(raw); return p && foldCardPieces(p, nowOn); };
+
+  for (const [what, line] of Object.entries(hidden)) {
+    it(`answered Y, Y merged into X, a ${what}, then the own thread merged into X: one card, Y's, with the answer`, () => {
+      const raw = [ANSWER, end(A), merge(A, X), line, merge(OWN, X)].join('\n');
+      const one = [{ kind: 'card', thread: A, text: ANSWER, closed: true, tag: { thread: A, state: 'answered', latest: 'Seeds are in' } }];
+      expect(chatCardPieces(raw)).toEqual(one);
+      expect(drawn(raw)).toEqual(one);
+    });
+
+    it(`a reply of merge lines only, with a ${what} among them, draws no card`, () => {
+      expect(chatCardPieces([merge(A, X), line, merge(OWN, X)].join('\n'))).toBeNull();
+      expect(chatCardPieces([line, merge(OWN, X)].join('\n'))).toBeNull();
+    });
+  }
+
+  it('a merge line into X with words of its own beside the answer now on X: one card holding both words', () => {
+    const raw = [ANSWER, end(A), merge(A, X), 'Moved your note there too.', merge(OWN, X)].join('\n');
+    expect(cards(chatCardPieces(raw))).toHaveLength(2);
+    expect(drawn(raw)).toEqual([{ kind: 'card', thread: A, text: `${ANSWER}\n\nMoved your note there too.`, closed: true, tag: { thread: A, state: 'answered', latest: 'Seeds are in' } }]);
+  });
+
+  it('words between two parts on one thread stay where they are, the later part joins the first card', () => {
+    const raw = [cardOpenLine(A), 'Beds are dug.', end(A), '', 'Meanwhile:', '', cardOpenLine(OWN), 'Seeds are ordered.', end(OWN)].join('\n');
+    expect(drawn(raw)).toEqual([
+      expect.objectContaining({ kind: 'card', thread: A, text: 'Beds are dug.\n\nSeeds are ordered.', closed: true }),
+      { kind: 'words', text: 'Meanwhile:' },
+    ]);
+  });
+
+  it('two threads with words, apart now: two cards, as before', () => {
+    const raw = ['Beds are dug.', end(A), 'Seeds are ordered.', end(B, 'working'), merge(OWN, X)].join('\n');
+    expect(cards(drawn(raw)).map((p) => [p.thread, p.text])).toEqual([[A, 'Beds are dug.'], [B, 'Seeds are ordered.']]);
+  });
+
+  it('a part still being written keeps the card it joined open', () => {
+    const raw = [cardOpenLine(A), 'Beds are dug.', end(A), cardOpenLine(OWN), 'Seeds are'].join('\n');
+    const pieces = foldCardPieces(chatCardPieces(raw, true)!, nowOn);
+    expect(pieces).toEqual([expect.objectContaining({ thread: A, text: 'Beds are dug.\n\nSeeds are', closed: false })]);
   });
 });
