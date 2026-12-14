@@ -20,6 +20,19 @@ import { registerPluginKeepsTasks, resetPluginTaskVisibilityForTesting } from '.
 
 const HOME = '/Users/me/.open-walnut'
 
+/**
+ * Reads of the real config (config-manager.ts getConfig) while this file runs. A pass under this
+ * file's fakes reads none: the manager reads it only where its deps inject nothing (copyless.ts
+ * copylessWanted), and its first read in a run loads the config module and its imports inside the
+ * pass, so a first test's one-second wait timed that load too (765 to 1,043 ms of it at a load of
+ * about 110 on 48 cores, 2026-12-14).
+ */
+const configReads = vi.hoisted(() => ({ n: 0 }))
+vi.mock('../../src/core/config-manager.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/config-manager.js')>()
+  return { ...real, getConfig: (...args: Parameters<typeof real.getConfig>) => { configReads.n += 1; return real.getConfig(...args) } }
+})
+
 /** The host server's end of a stream: what the Mac posts to it. */
 let follower: http.Server
 let followerPort = 0
@@ -69,6 +82,8 @@ function deps(over: Partial<ManagerDeps> = {}): ManagerDeps {
     pollMs: 60_000,
     // This build has served for long: a newer build is never held back (update-hold.ts) unless a test says so.
     servingSince: 0,
+    // The experiment service_without_copy as it ships (off), not read from the real config (configReads).
+    copylessWanted: async () => false,
     ...over,
   }
 }
@@ -1421,5 +1436,15 @@ describe('host server manager: a server that runs already reads as running befor
     await run
     expect(m.view('devbox').phase).toBe('running')
     expect(readies).toEqual(['devbox restarted'])
+  })
+})
+
+describe('host server manager: what this file fakes', () => {
+  it('a pass to running reads no real config, so no wait here times the load of its module', async () => {
+    configReads.n = 0
+    const m = createHostServerManager(deps())
+    await m.connected(fakeHost())
+    await vi.waitFor(() => expect(m.view('devbox').phase).toBe('running'))
+    expect(configReads.n).toBe(0)
   })
 })
