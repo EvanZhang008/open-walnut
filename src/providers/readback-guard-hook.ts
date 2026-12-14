@@ -49,7 +49,7 @@ import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
 import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
 import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
-  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 
 /** An ERE as an awk regex literal. */
@@ -368,12 +368,14 @@ function nums(t,   out, n, r, k, a, b) {
 }
 # A number the notices carried: the same, or money given as bare digits there ("copay 30" -> "$30").
 function carried(k) { return index(NT, " " k " ") || (k ~ /^[$]:[0-9.]+$/ && index(NT, " " substr(k, 2) " ")) }
-# The sentence around the span at a (b long) in t; SPRE and SPOST: its words before and after the span; SQ: it is a
+# The sentence around the span at a (b long) in t; SPRE and SPOST: its words before and after the span; SPREV: the
+# sentence before it; SQ: it is a
 # plain question about the span: it ends in a question mark, starts as an English question or ends as a Chinese
 # one with no comma or dash after the span, and is not rhetorical.
 function sentence(t, a, b,   e) {
   SPRE = substr(t, a > 300 ? a - 300 : 1, a > 300 ? 300 : a - 1)
-  while (match(SPRE, CENDRE)) SPRE = substr(SPRE, RSTART + RLENGTH)
+  # (A line's end after a full stop is an end too: the part between them is no sentence.)
+  SPREV = ""; while (match(SPRE, CENDRE)) { e = substr(SPRE, 1, RSTART - 1); if (e ~ /[^ \t\r\n]/) SPREV = e; SPRE = substr(SPRE, RSTART + RLENGTH) }
   SPOST = substr(t, a + b, 300); e = ""
   if (match(SPOST, CENDRE)) { e = substr(SPOST, RSTART, RLENGTH); SPOST = substr(SPOST, 1, RSTART - 1) }
   SQ = ((e ~ /[?]/ || index(e, QM) > 0) && (SPRE ~ QSTARTRE || (SPOST ~ QENDRE && SPOST !~ QBREAKRE)) && SPRE !~ RHETRE)
@@ -410,6 +412,8 @@ function causeof(p,   r, off, a, b, s, w, c, x, y, z) {
       x = (y ~ ASSERTRE && y !~ NOASSERTRE) || (SPRE ~ BEFORERE && SPRE !~ NOBEFORERE)
     }
     if (x && (SQ || SPRE ~ QBEFORERE || cond(tail(SPRE, CONDNEAR)) || SPOST ~ OPENRE || (w ~ WARNRE && SPRE ~ WARNBEFORERE) || (w ~ WHYRE && SPOST ~ WHYOWNRE))) x = 0
+    # (The reason it gives for not having checked: the reason noun opens the sentence after one that says it did not or cannot check, and says it cannot itself.)
+    if (x && w ~ OWNWHYRE && SPRE ~ /^[ \t\r\n]*$/ && (SPREV ~ UNCHECKRE || SPREV ~ OWNCANTRE) && SPOST ~ OWNCANTRE) x = 0
     if (x && s ~ SAIDRE && substr(p, off + a + b, BACKBYTES) ~ SAIDBACKRE) { x = 0; TB = 1 }
     if (x) { w = w whole(substr(SPOST, 1, SHOW)); gsub(/[\t\n\r"\\]/, " ", w); return w }
     off += a + b - 1; r = substr(r, a + b)
@@ -642,6 +646,8 @@ ${PATTERNS}
   CONDNEAR = ${CAUSE_COND_BYTES}
   WHYRE = ${str(CAUSE_WHY)}
   WHYOWNRE = ${str(CAUSE_OWN_AFTER)}
+  OWNWHYRE = ${str(CAUSE_OWN_REASON)}
+  OWNCANTRE = ${str(CAUSE_OWN_CANNOT)}
   OPENRE = ${str(CAUSE_OPEN_AFTER)}
   WARNRE = ${str(CAUSE_WARNS)}
   WARNBEFORERE = ${str(CAUSE_WARNS_BEFORE)}

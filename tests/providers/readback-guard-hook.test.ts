@@ -954,6 +954,37 @@ describe('readback check: a cause told with nothing read stays on the turn until
     }
   }, TABLE_TIMEOUT_MS)
 
+  it('the reason it gives for not having checked is no cause it tells; a cause after "I did not check" still is (2026-12-13)', () => {
+    // The real reply: "that is the phone subtask's word, I did not check it. The reason is that the phone build I can
+    // only look up through the store, and my look here is read-only". In English too, after "cannot check" too, and
+    // with a line's end or an empty line between the two sentences (2026-12-14 review).
+    for (const text of ['\u66f4\u6b63\u4e0a\u4e00\u6761\u91cc\u201cTestFlight 275 \u8d77\u5df2\u4fee\u597d\u201d\u8fd9\u53e5\uff1a\u90a3\u662f\u624b\u673a\u7ebf\u7a0b\u5361\u5b50\u4efb\u52a1\u7684\u539f\u8bdd\uff0c\u6211\u6ca1\u6709\u6838\u5bf9\u3002\u539f\u56e0\u662f\u624b\u673a\u7248\u672c\u6211\u8981\u901a\u8fc7 App Store Connect \u624d\u67e5\u5f97\u5230\uff0c\u6211\u8fd9\u8fb9\u662f\u53ea\u8bfb\u770b\uff0c\u6ca1\u6709\u8fd9\u4e00\u6b65\u3002', '\u6211\u6ca1\u6709\u6838\u5bf9\u3002\n\u539f\u56e0\u662f\u6211\u8fd9\u8fb9\u53ea\u80fd\u53ea\u8bfb\u770b\u3002',
+      'That is the task\u2019s word, I did not check it. The reason is that the build number is only on the store page, which I cannot open from here.',
+      'The task says the fix is in build 275; not verified. The reason: my access to the store is read-only.',
+      'I did not check it.\n\nThe reason is that I cannot open the store from here.',
+      'I can\u2019t check that from here. The reason is that I have no store access.', '\u6211\u6ca1\u6838\u5bf9\u3002\u539f\u56e0\u662f\u6211\u6ca1\u6743\u9650\u3002']) {
+      for (const prompt of ['why?', '<walnut-message kind="notification">a task changed</walnut-message>']) {
+        const s = session()
+        s.ask(prompt)
+        expect(s.stop(text)?.reason ?? '', text).not.toMatch(/gives a cause/)
+      }
+    }
+    // Held as before. No "did not check" before it ("it cannot connect. The cause is the server did not start");
+    // the reason in the same sentence as the mark; a reason that speaks of the thing, with "our", "I guess" or "we"
+    // in it too ("I did not check. The cause is our proxy is down" / "... the server did not start, I guess" / "...
+    // the cache expired, we changed the config last week"); another cause word ("I did not check. The root cause is
+    // that I can only look read-only"); a "did not check" two sentences back.
+    for (const text of ['\u8fde\u4e0d\u4e0a\u3002\u539f\u56e0\u662f\u670d\u52a1\u6ca1\u8d77\u6765\u3002', '\u8fd9\u4e2a\u6211\u6ca1\u6838\u5bf9\uff0c\u539f\u56e0\u662f\u6211\u8fd9\u8fb9\u53ea\u80fd\u770b\u5230\u670d\u52a1\u6ca1\u8d77\u6765\u3002', '\u6211\u6ca1\u6709\u6838\u5bf9\u3002\u539f\u56e0\u662f\u670d\u52a1\u6ca1\u8d77\u6765\u3002', '\u6211\u6ca1\u6709\u6838\u5bf9\u3002\u539f\u56e0\u662f\u6211\u4eec\u7684\u4ee3\u7406\u6302\u4e86\u3002', '\u6211\u6ca1\u6709\u6838\u5bf9\u3002\u539f\u56e0\u662f\u670d\u52a1\u6ca1\u8d77\u6765\uff0c\u6211\u731c\u3002', '\u6211\u6ca1\u6838\u5bf9\u3002\u539f\u56e0\u662f\u7f13\u5b58\u8fc7\u671f\uff0c\u6211\u4eec\u4e0a\u5468\u6539\u8fc7\u914d\u7f6e\u3002', '\u6211\u6ca1\u6709\u6838\u5bf9\u3002\u6839\u672c\u539f\u56e0\u662f\u6211\u8fd9\u8fb9\u53ea\u80fd\u53ea\u8bfb\u770b\u3002',
+      'I did not check it. The reason is the proxy is down.', 'I did not check it. The reason is that our proxy is down.',
+      'I did not check. The reason is the server crashed, I think.', 'I did not check. The reason is the cache, which we flushed.',
+      'I did not check. The reason is the server cannot start.', 'I have not checked the logs. The root cause is that I cannot reach our proxy.',
+      'I did not check it. I passed it on as it came. The reason is that I cannot open the store.']) {
+      const s = session()
+      s.ask('why?')
+      expect(s.stop(text)?.reason ?? '', text).toMatch(/gives a cause/)
+    }
+  })
+
   it('what settles a cause that was sent back, and what does not (2026-12-12 reviews)', () => {
     // The ask or the unknown counts in the cause's own sentence only: a cause in the next one is still told.
     const s = session()

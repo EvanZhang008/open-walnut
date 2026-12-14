@@ -504,6 +504,22 @@ export const CAUSE_OPEN_AFTER = alt([`^${alt(['\u54ea', '\u4ec0\u4e48'])}`, '^ (
 /** "That is why I ...": the session's own step after a why-word tells no cause ("the tests passed, that's why I merged"). */
 export const CAUSE_WHY = 'why$'
 export const CAUSE_OWN_AFTER = '^ ?(i|we) '
+/**
+ * The reason the session gives for not having checked something is no cause it tells (2026-12-13: "that is the
+ * task's word, I did not check it. The reason is that the build number is only on the store page, which I cannot
+ * open": held, so the reply lost the reason the relay rule asks for). It counts only in this shape: the reason noun
+ * opens the sentence right after one that says the session did not or cannot check (NOT_CHECKED, or CAUSE_OWN_CANNOT),
+ * and what it says is that the session itself cannot (CAUSE_OWN_CANNOT: I cannot, I can only, I have no, my access;
+ * wo zhi neng, wo zhe bian shi zhi du, wo yao tong guo, wo mei you quan xian). A cause after it that speaks of the
+ * thing is still one, with "our", "I think" or "I guess" in it too ("I did not check. The reason is that our proxy is
+ * down").
+ */
+export const CAUSE_OWN_REASON = `^(the reason|${'\u539f\u56e0'}(${'\u662f'}|${'\u5c31\u662f'}|:|${'\uff1a'})?)$`
+export const CAUSE_OWN_CANNOT = alt([
+  '(^|[^a-z])(i|we) (cannot|can(.|\u2019)t|could not|couldn(.|\u2019)t|can only|could only|am unable|are unable|was unable|were unable|am not able|have no|had no|have only|do not have|don(.|\u2019)t have|am not allowed|am not signed)',
+  '(^|[^a-z])(my|our) (access|look|view|session|account|role|permission)',
+  `\u6211(\u4eec)?(\u8fd9\u8fb9|\u8fd9\u91cc|\u73b0\u5728|\u76ee\u524d|\u81ea\u5df1)?(\u662f|\u90fd)?${alt(['\u53ea\u8bfb', '\u53ea\u80fd', '\u65e0\u6cd5', '\u6ca1\u6cd5', '\u67e5\u4e0d', '\u770b\u4e0d', '\u8bfb\u4e0d', '\u62ff\u4e0d', '\u6253\u4e0d\u5f00', '\u6ca1(\u6709)?\u6743\u9650', '\u8981\u901a\u8fc7', '\u9700\u8981\u901a\u8fc7', '\u5f97\u901a\u8fc7', '\u767b\u5f55\u4e0d', '\u6ca1\u767b\u5f55', '\u591f\u4e0d\u7740'])}`,
+])
 /** The cause word that also warns or predicts: dao zhi alone (dao zhi de, dao zhi le tell what happened). */
 export const CAUSE_WARNS = '^\u5bfc\u81f4$'
 /**
