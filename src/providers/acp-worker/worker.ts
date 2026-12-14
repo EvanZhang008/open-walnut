@@ -339,7 +339,8 @@ export class AcpWorker {
       const trust = await direct.transcriptGuardTrust(params.cwd)
       if (trust.state === 'untrusted' && trust.currentHash) {
         this.retiredDirect = direct
-        direct.kill()
+        // stdin closed, then a grace: an npm codex launcher passes TERM on, never a SIGKILL of its own.
+        await direct.close()
         direct = this.codexConnection(withCodexGuardHash(launch, trust.currentHash), params.cwd, env)
         const again = await direct.initialize()
         const after = await direct.transcriptGuardTrust(params.cwd)

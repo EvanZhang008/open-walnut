@@ -69,8 +69,20 @@ describe('Codex', () => {
   it('reaches Codex through the codex-acp adapter too', async () => {
     const env = await guardedAdapterEnv({ CODEX_PATH: '/opt/codex' })
     expect(JSON.parse(env[CODEX_EXTRA_ARGS_ENV]!)).toEqual(codexGuardArgs({}))
-    const patch = fs.readFileSync(path.join(__dirname, '../../patches/@agentclientprotocol%2Fcodex-acp@1.4.0.patch'), 'utf8')
-    expect(patch).toContain(`process.env.${CODEX_EXTRA_ARGS_ENV}`)
+    // The installed adapter (the patch applied) adds them to the app-server it starts, with or without a CODEX_CONFIG.
+    const dist = fs.readFileSync(path.join(__dirname, '../../node_modules/@agentclientprotocol/codex-acp/dist/index.js'), 'utf8')
+    expect(dist).toContain('startCodexConnection(codexPath, void 0, [...walnutStartupArgs, ...walnutCatalogArgs, ...walnutExtraArgs()])')
+    const at = dist.indexOf('function walnutExtraArgs()')
+    const fn = dist.slice(at, dist.indexOf('\n}\n', at) + 2)
+    const saved = process.env[CODEX_EXTRA_ARGS_ENV]
+    try {
+      process.env[CODEX_EXTRA_ARGS_ENV] = env[CODEX_EXTRA_ARGS_ENV]
+      expect(new Function(`${fn}; return walnutExtraArgs()`)()).toEqual(codexGuardArgs({}))
+      process.env[CODEX_EXTRA_ARGS_ENV] = 'not json'
+      expect(new Function(`${fn}; return walnutExtraArgs()`)()).toEqual([])
+    } finally {
+      if (saved === undefined) delete process.env[CODEX_EXTRA_ARGS_ENV]; else process.env[CODEX_EXTRA_ARGS_ENV] = saved
+    }
     expect((await guardedAdapterEnv({ CODEX_PATH: '/opt/codex', WALNUT_TRANSCRIPT_READ_GUARD: '0' }))[CODEX_EXTRA_ARGS_ENV]).toBeUndefined()
   })
 })
@@ -87,6 +99,22 @@ describe('Pi', () => {
     expect(fs.readFileSync(text.match(/-e '([^']+)'/)![1], 'utf8')).toBe(piGuardExtension())
     expect(await guardedAdapterEnv({ PI_ACP_PI_COMMAND: '/opt/pi', TMPDIR: tmp, WALNUT_TRANSCRIPT_READ_GUARD: '0' })).toEqual({ PI_ACP_PI_COMMAND: '/opt/pi', TMPDIR: tmp, WALNUT_TRANSCRIPT_READ_GUARD: '0' })
     expect(await guardedAdapterEnv({ OTHER: '1' })).toEqual({ OTHER: '1' })
+    // The worker's own env may carry the other engine's variable: each is guarded on its own.
+    const both = await guardedAdapterEnv({ PI_ACP_PI_COMMAND: '/opt/pi', CODEX_PATH: '/opt/codex', TMPDIR: tmp })
+    expect(both.PI_ACP_PI_COMMAND).toMatch(/pi-guarded-[0-9a-f]{16}$/)
+    expect(both[CODEX_EXTRA_ARGS_ENV]).toBeTruthy()
+  })
+
+  it('never writes into a folder another user or a link holds: a fresh private one instead', async () => {
+    const base = fs.mkdtempSync(path.join(tmp, 'shared-'))
+    const elsewhere = fs.mkdtempSync(path.join(tmp, 'elsewhere-'))
+    fs.symlinkSync(elsewhere, path.join(base, `walnut-acp-guard-${process.getuid!()}`))
+    const env = await guardedAdapterEnv({ PI_ACP_PI_COMMAND: '/opt/pi', TMPDIR: base })
+    const dir = path.dirname(env.PI_ACP_PI_COMMAND!)
+    expect(path.dirname(dir)).toBe(base)
+    expect(path.basename(dir)).toMatch(/^walnut-acp-guard-[A-Za-z0-9]{6}$/)
+    expect(fs.lstatSync(dir).isSymbolicLink()).toBe(false)
+    expect(fs.readdirSync(elsewhere)).toEqual([])
   })
 
   it('blocks a bulk read in each pi tool, with the guard reason, and lets one file and other places through', async () => {
@@ -106,6 +134,7 @@ describe('Pi', () => {
         ['grep', { pattern: 'token', path: '/home/u/.claude/projects' }],
         ['read', { path: '/home/u/.open-walnut/sessions.sqlite' }],
         ['write', { path: '/home/u/work/x.py', content: 'import glob\nfor f in glob.glob("/home/u/.claude/projects/*/*.jsonl"):\n    print(open(f).read())\n' }],
+        ['edit', { path: '/home/u/work/x.py', edits: [{ oldText: 'pass', newText: 'for f in glob.glob("/home/u/.claude/projects/*/*.jsonl"):\n    print(open(f).read())' }] }],
       ] as const) {
         const out = await call(tool, input)
         expect(out?.block, `${tool} ${JSON.stringify(input)}`).toBe(true)
@@ -119,6 +148,8 @@ describe('Pi', () => {
         ['ls', { path: '/home/u/.claude/projects' }],
         // Names only, as find and ls are for Claude Code.
         ['find', { path: '/home/u/.codex/sessions', pattern: '*.jsonl' }],
+        // An edit that takes such a loop out: what it leaves on disk is judged, not what it removes.
+        ['edit', { path: '/home/u/work/x.py', edits: [{ oldText: 'for f in glob.glob("/home/u/.claude/projects/*/*.jsonl"):\n    print(open(f).read())', newText: 'pass' }] }],
       ] as const) {
         expect(await call(tool, input), `${tool} ${JSON.stringify(input)}`).toBeUndefined()
       }

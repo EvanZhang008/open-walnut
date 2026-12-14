@@ -221,13 +221,21 @@ describe('transcript read guard: wiring', () => {
 })
 
 describe('transcript read guard: Codex apply_patch (acp-transcript-guard.ts)', () => {
-  const patch = (lines: string[]) => ['*** Begin Patch', '*** Add File: tools/dump.py', ...lines.map((l) => `+${l}`), '*** End Patch'].join('\n')
-  it('refuses a patch that writes a script reading every transcript', () => {
-    expect(run('apply_patch', { command: patch(['import glob', 'for f in glob.glob("/home/u/.claude/projects/*/*.jsonl"):', '    print(open(f).read())']) }))
-      .toMatch(/^Walnut refused this: .*\(in a patch\).* reads many of the user's conversation records at once/)
+  const LOOP = ['import glob', 'for f in glob.glob("/home/u/.claude/projects/*/*.jsonl"):', '    print(open(f).read())']
+  const patch = (lines: string[], file = 'tools/dump.py', head = 'Add File') => ['*** Begin Patch', `*** ${head}: ${file}`, ...lines, '*** End Patch'].join('\n')
+  const added = (lines: string[]) => lines.map((l) => `+${l}`)
+  it('refuses a patch that writes a script reading every transcript, naming the file', () => {
+    expect(run('apply_patch', { command: patch(added(LOOP)) }))
+      .toMatch(/^Walnut refused this: .*\(in the patch of tools\/dump\.py\).* reads many of the user's conversation records at once/)
+    // The second file of a patch is judged too.
+    expect(run('apply_patch', { command: ['*** Begin Patch', '*** Add File: a.py', '+print(1)', '*** Update File: b.py', '@@', ' x = 1', ...added(LOOP), '*** End Patch'].join('\n') }))
+      .toMatch(/\(in the patch of b\.py\)/)
   })
-  it('allows a patch that names no store, and one that reads one file', () => {
-    expect(run('apply_patch', { command: patch(['print("hello")']) })).toBe('')
-    expect(run('apply_patch', { command: patch(['print(open("/home/u/.claude/projects/p/one.jsonl").read())']) })).toBe('')
+  it('allows a patch that names no store, reads one file, removes such a loop, keeps it as context, or writes a doc', () => {
+    expect(run('apply_patch', { command: patch(added(['print("hello")'])) })).toBe('')
+    expect(run('apply_patch', { command: patch(added(['print(open("/home/u/.claude/projects/p/one.jsonl").read())'])) })).toBe('')
+    expect(run('apply_patch', { command: patch(['@@', ...LOOP.map((l) => `-${l}`), '+pass'], 'tools/dump.py', 'Update File') })).toBe('')
+    expect(run('apply_patch', { command: patch(['@@', ...LOOP.map((l) => ` ${l}`), '+print("done")'], 'tools/dump.py', 'Update File') })).toBe('')
+    expect(run('apply_patch', { command: patch(added(LOOP), 'docs/notes.md') })).toBe('')
   })
 })

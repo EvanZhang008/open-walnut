@@ -367,10 +367,20 @@ BEGIN {
     }
   }
   else if (tool == "apply_patch") {
-    # Codex file edits (acp-transcript-guard.ts): the added lines of the patch are the script it puts on disk.
-    txt = jstr(ti, "command", LIM); gsub(/\n[+]/, "\n", txt); sub(/^[+]/, "", txt)
-    if (txt ~ ALLRE) judge(txt, CWD)
-    if (FOUND != "") FOUND = FOUND " (in a patch)"
+    # Codex file edits (acp-transcript-guard.ts): per file, only the added lines are what it puts on
+    # disk, judged as a Write is (a doc file and a file git tracks are left alone).
+    PAN = split(jstr(ti, "command", LIM), PAL, "\n"); PAF = ""; PAB = ""
+    for (PAK = 1; PAK <= PAN + 1 && FOUND == ""; PAK++) {
+      if (PAK <= PAN && substr(PAL[PAK], 1, 1) == "+") { PAB = PAB substr(PAL[PAK], 2) "\n"; continue }
+      if (PAK <= PAN && PAL[PAK] !~ /^[*][*][*] (Add File|Update File|Delete File|End Patch)/) continue
+      if (PAF != "" && PAF !~ /[.](md|markdown|txt|json|jsonl|csv|tsv|html?|ya?ml|toml|xml|log|svg)$/ && PAB ~ ALLRE) {
+        judge(PAB, CWD)
+        if (FOUND != "" && tracked(PAF)) FOUND = ""
+        if (FOUND != "") FOUND = FOUND " (in the patch of " PAF ")"
+      }
+      PAB = ""; PAF = ""
+      if (PAK <= PAN && match(PAL[PAK], /^[*][*][*] (Add|Update) File: /)) PAF = substr(PAL[PAK], RLENGTH + 1)
+    }
   }
   else if (tool ~ /^mcp__walnut__host_copy$/) { p = jstr(ti, "from"); if (rank(refkind(p)) == 2) hit("host_copy of", p) }
   else if (tool == "NotebookEdit") { txt = jstr(ti, "new_source", LIM); if (txt ~ ALLRE) judge(txt, CWD); if (FOUND != "") FOUND = FOUND " (in the notebook " jstr(ti, "notebook_path") ")" }

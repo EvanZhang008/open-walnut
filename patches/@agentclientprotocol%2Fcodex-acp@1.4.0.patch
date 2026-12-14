@@ -2,7 +2,7 @@ diff --git a/dist/index.js b/dist/index.js
 index af0a0d9..5fed196 100755
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -22065,14 +22065,165 @@ var Logger = class {
+@@ -22065,14 +22065,167 @@ var Logger = class {
  var logger = new Logger();
  
  // src/CodexJsonRpcConnection.ts
@@ -44,9 +44,11 @@ index af0a0d9..5fed196 100755
 +  if (typeof provider === "string" && provider && (!definedHere || named.has(provider))) {
 +    args.push("-c", `model_provider=${JSON.stringify(provider)}`);
 +  }
-+  // Walnut: startup overrides the worker adds (WALNUT_CODEX_EXTRA_ARGS, a JSON list): the transcript read guard's hook.
-+  try { const extra = JSON.parse(process.env.WALNUT_CODEX_EXTRA_ARGS || "[]"); if (Array.isArray(extra)) for (const a of extra) if (typeof a === "string") args.push(a); } catch {}
 +  return args;
++}
++// Walnut: startup overrides the worker adds (WALNUT_CODEX_EXTRA_ARGS, a JSON list): the transcript read guard's hook.
++function walnutExtraArgs() {
++  try { const extra = JSON.parse(process.env.WALNUT_CODEX_EXTRA_ARGS || "[]"); return Array.isArray(extra) ? extra.filter((a) => typeof a === "string") : []; } catch { return []; }
 +}
 +// Walnut: where the model catalog lives, a state dir that outlives the session (the
 +// app-server rereads it each turn). WALNUT_CODEX_CATALOG_DIR names another.
@@ -171,7 +173,7 @@ index af0a0d9..5fed196 100755
    }
    attachLogs(codex);
    const reader = createJSONRPCReader(codex.stdout);
-@@ -29710,7 +29861,8 @@ var CodexAcpServer = class _CodexAcpServer {
+@@ -29710,7 +29863,8 @@ var CodexAcpServer = class _CodexAcpServer {
        authMethods: getCodexAuthMethods(_params.clientCapabilities),
        _meta: {
          steering: {
@@ -181,7 +183,7 @@ index af0a0d9..5fed196 100755
          },
          goal: {
            version: GOAL_EXTENSION_VERSION,
-@@ -30022,6 +30174,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+@@ -30022,6 +30176,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
      return null;
    }
    async loadSession(params) {
@@ -189,7 +191,7 @@ index af0a0d9..5fed196 100755
      logger.log("Loading session...", { sessionId: params.sessionId });
      const {
        sessionId,
-@@ -30042,6 +30195,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+@@ -30042,6 +30197,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
      };
    }
    async resumeSession(params) {
@@ -197,7 +199,7 @@ index af0a0d9..5fed196 100755
      logger.log("Resuming session...", { sessionId: params.sessionId });
      const [sessionId, modelState, modeState] = await this.getOrCreateSession(params);
      logger.log("Session resumed", {
-@@ -30129,6 +30283,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+@@ -30129,6 +30285,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
      return this.sessionOpenGenerations.get(sessionId) === this.getSessionGeneration(sessionId);
    }
    async newSession(params) {
@@ -205,7 +207,7 @@ index af0a0d9..5fed196 100755
      logger.log("Starting new session...");
      const [sessionId, modelState, modeState] = await this.getOrCreateSession(params);
      logger.log("New session created", {
-@@ -30389,6 +30544,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+@@ -30389,6 +30546,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
     *     outcome of starting a new turn.
     */
    async performSteeringRequest(params) {
@@ -213,7 +215,7 @@ index af0a0d9..5fed196 100755
      logger.log("Steering session requested", {
        sessionId: params.sessionId,
        prompt: params.prompt
-@@ -30403,6 +30559,13 @@ Check ${configPath} and project .codex directories, especially their config.toml
+@@ -30403,6 +30561,13 @@ Check ${configPath} and project .codex directories, especially their config.toml
          return { outcome: "injected" };
        }
      }
@@ -227,7 +229,7 @@ index af0a0d9..5fed196 100755
      return await this.startNewTurnFromSteering(params);
    }
    /**
-@@ -30541,7 +30704,8 @@ Check ${configPath} and project .codex directories, especially their config.toml
+@@ -30541,7 +30706,8 @@ Check ${configPath} and project .codex directories, especially their config.toml
      }
      return {
        sessionId,
@@ -237,7 +239,7 @@ index af0a0d9..5fed196 100755
      };
    }
    createSessionConfigOptions(sessionState) {
-@@ -31193,6 +31357,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+@@ -31193,6 +31359,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
      return turnId;
    }
    async prompt(params, signal, onTurnStarted) {
@@ -245,7 +247,7 @@ index af0a0d9..5fed196 100755
      logger.log("Prompt received", {
        sessionId: params.sessionId,
        prompt: params.prompt
-@@ -32728,7 +32893,10 @@ function startAcpServer() {
+@@ -32728,7 +32895,10 @@ function startAcpServer() {
      authRequest: authRequestString ?? null,
      defaultAuthRequest: defaultAuthRequest ?? null
    });
@@ -253,7 +255,7 @@ index af0a0d9..5fed196 100755
 +  const walnutStartupArgs = walnutProviderStartupArgs(config2);
 +  const walnutCatalogArgs = walnutModelCatalogArgs(codexPath, walnutStartupArgs, config2);
 +  walnutPrefixedModel(config2, walnutCatalogArgs);
-+  const codexConnection = startCodexConnection(codexPath, void 0, [...walnutStartupArgs, ...walnutCatalogArgs]);
++  const codexConnection = startCodexConnection(codexPath, void 0, [...walnutStartupArgs, ...walnutCatalogArgs, ...walnutExtraArgs()]);
    const maxStderrTailChars = 2 * 1024;
    let stderr = "";
    codexConnection.process.stderr.addListener("data", (data) => {
