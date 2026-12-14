@@ -978,8 +978,8 @@ async function seedProjectsFromConfig(): Promise<void> {
         const onTask = handle.prepare('SELECT 1 FROM tasks WHERE project = ? LIMIT 1');
         desired = found.filter((p) => !existing.has(p.name.toLowerCase()) && (p.fromTask === undefined || onTask.get(p.fromTask) !== undefined));
       } else {
-        const taskRows = handle.prepare(SEED_PROJECTS_SQL).all() as SeedProjectRow[];
-        desired = projectsToSeed(config, taskRows, existing, true);
+        const seedRows = handle.prepare(SEED_PROJECTS_SQL).all() as SeedProjectRow[];
+        desired = projectsToSeed(config, seedRows, existing, true);
       }
       if (desired.length === 0) return;
       const nextOrder = (handle
@@ -1013,7 +1013,7 @@ const SEED_LOOK_DEADLINE_MS = 5_000;
 type ProjectToSeed = { name: string; source: TaskSource; fromTask?: string };
 
 /** The registry rows the seed would add (seedProjectsFromConfig); `warn`: log the names it skips. */
-function projectsToSeed(config: Awaited<ReturnType<typeof getConfig>>, taskRows: readonly SeedProjectRow[], existing: ReadonlySet<string>, warn: boolean): ProjectToSeed[] {
+function projectsToSeed(config: Awaited<ReturnType<typeof getConfig>>, seedRows: readonly SeedProjectRow[], existing: ReadonlySet<string>, warn: boolean): ProjectToSeed[] {
   const desired: ProjectToSeed[] = [];
   const seen = new Set<string>();
   const addIfNew = (rawName: string, source: TaskSource, fromTask?: string) => {
@@ -1045,7 +1045,7 @@ function projectsToSeed(config: Awaited<ReturnType<typeof getConfig>>, taskRows:
     if (typeof reserved === 'string' && reserved) addIfNew(reserved, pluginId as TaskSource);
   }
 
-  for (const row of taskRows) {
+  for (const row of seedRows) {
     addIfNew(row.project, (row.source as TaskSource) ?? 'local', row.project);
   }
   return desired;
