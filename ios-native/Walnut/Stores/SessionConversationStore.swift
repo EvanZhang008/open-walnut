@@ -2512,9 +2512,44 @@ final class SessionConversationStore {
             if wasDown || !attachFrame || event.reconnect {
                 requestTranscriptRefresh()
             }
+        case "reply-sent-back":
+            // A turn-end check sent the reply this turn ended on back to be written again (it told a
+            // cause or a number nothing read backs): the words of it drawn here leave the live turn,
+            // as they left the web chat. The rewrite streams after it.
+            if let p = try? JSONDecoder().decode(SentBackPayload.self, from: data) {
+                takeBackLiveText(p.text)
+            }
         default:
             break
         }
+    }
+
+    private struct SentBackPayload: Codable { let text: String }
+
+    /// Take the words of a reply the server sent back out of the live region. `words` is that reply
+    /// as this stream sent it. Only the end of what is drawn is ever taken, and only when it is
+    /// those words (or the live region is a bounded tail of them): anything else is left as drawn.
+    private func takeBackLiveText(_ words: String) {
+        // Words a replay kept back are drawn first: they may be part of the reply.
+        endReplayTwin()
+        flushPendingDelta()
+        let gone = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !gone.isEmpty else { return }
+        var drawn = Substring(liveText)
+        while let last = drawn.last, last.isWhitespace || last.isNewline { drawn.removeLast() }
+        if drawn.hasSuffix(gone) {
+            drawn.removeLast(gone.count)
+            while let last = drawn.last, last.isWhitespace || last.isNewline { drawn.removeLast() }
+        } else if !drawn.isEmpty, gone.hasSuffix(drawn) {
+            drawn = ""
+        } else {
+            return
+        }
+        liveText = String(drawn)
+        // The rewrite is a block of its own: after what stays, or at the top as after a send.
+        liveTextBreaksBeforeNext = !liveText.isEmpty
+        if liveText.isEmpty { trimLiveLead = true }
+        FreezeContext.shared.setLiveText(chars: liveText.utf8.count, truncated: liveTextTruncated)
     }
 
     private struct RunToolPayload: Decodable {
