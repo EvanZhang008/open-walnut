@@ -301,6 +301,17 @@ export async function* iterateAllDocs(options: {
   }
 }
 
+/**
+ * Known cost, kept on purpose (2026-12-14): a whole rebuild (started by hand, or an index file that
+ * was lost) reads every session's body through readSessionBody, which restores an archived session
+ * (transcript-archive.ts). So a rebuild brings EVERY archived session back to disk: on the machine
+ * that showed it, 24,315 archived sessions, about 3.5 GB plain. They go back to the archive after a
+ * day untouched. A rebuild is rare (none in the four days before this note). Three ways to skip
+ * archived bodies were tried and dropped: each either showed a person "session not found" when they
+ * opened an old session or lost earlier history when a session that changed folders was resumed.
+ * A sync reads only the sessions that changed (one restore each); the file-name ledger never
+ * restores (session-ledger.ts).
+ */
 export async function buildFullSearchIndex(options: BuildOptions): Promise<BuildResult> {
   const t0 = performance.now();
   const index = createSearchIndex({ dbPath: options.dbPath, logger: options.logger });
