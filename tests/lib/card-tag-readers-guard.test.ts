@@ -534,6 +534,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/card-chat-pieces.ts', 'cardSpans', 'lines', 'every line of the reply as written, its inline openings moved first'],
     ['src/lib/card-chat-pieces.ts', 'cardSpans', 'lines', 'the same lines cut before a tag still being written'],
     ['src/lib/card-chat-pieces.ts', 'readCardTags', 'tagOf', 'one whole tag, every line cardSpans gave it (each end line alone: the whole reply\'s read decides no card)'],
+    ['src/lib/card-chat-pieces.ts', 'readCardTags', 'lines.join', 'the whole reply as written, cut before a tag still being written: only for the merges it keeps (replyMerges), which fold its cards'],
   ]
   const READER_CALL = /\b(readCardTags|readCardTurn|cardLinesOf|cardSpans|hasCardLine|stripCardTags)\(\s*([A-Za-z_$][\w$]*(?:\.[\w$]+)*)/g
   const calls = files.flatMap((f) => codeLines(f).flatMap(([, l]) => [...l.matchAll(READER_CALL)].map((m) => [f, m[1], m[2]] as const)))
