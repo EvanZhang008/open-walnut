@@ -54,7 +54,7 @@ import { FOLLOWED_WORD, REPLIED_WORD, choseWord } from './stay-words';
 import type { StaySent } from './stay-sent';
 
 // The stays that hold a press without a grey of their own, or the card's place alone: ack-stay-place.ts.
-export { approvalNews, approvalRow, foldHeld, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, pressFinal, snoozeHeld, snoozeUndoOf, stayFolded, staySnoozed } from './ack-stay-place';
+export { approvalNews, approvalRow, foldHeld, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, pressFinal, snoozeHeld, snoozeUndoOf, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
 
 /** How long greyed cards stay after his last Acknowledge in the list (ms). */
 export const ACK_STAY_MS = 300_000;
@@ -88,8 +88,10 @@ export const ACK_STAY_MS = 300_000;
  * approval came on a card his Acknowledge closed): it draws its own row then (ack-stay-draw.ts drawStays).
  * Any other place-only stay draws the thread as it is now, closed by its node included (2026-12-10 review M4).
  * `undone`: that place is held after his Undo (placeAfterUndo): a screen reader hears "Undone" (stay-label.tsx).
+ * `undoOut`: that Undo's write is still out (the grey ended at once, useAckStay undo): the card is drawn
+ * as before his press (`row`), whatever the list reads meanwhile, till the server answers (undoAnswered).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; closer?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; closer?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true }
 
 /**
  * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.

@@ -128,3 +128,38 @@ export function placeAfterUndo(m: AckStays, after: AckStays, id: string): AckSta
   const { folded: _f, snoozed: _s, pressWords: _w, ...place } = placeOf(s.row, s);
   return { stays: new Map(after.stays).set(id, { ...place, ownClose: true, undone: true }), deadline: after.deadline ?? m.deadline, presses: after.presses.size ? after.presses : m.presses };
 }
+
+/**
+ * His Undo of a press greying the card whole, on a list that holds every press: the grey ends at once,
+ * never waiting for the server (QA 2026-12-14: still grey 2.5 s after it on a busy host). Its place is
+ * held (placeAfterUndo), drawn as before his press while the write is out (`undoOut`): the list's row
+ * still reads his press then (closed, snoozed, its owner gone). `after`: the model with the press taken
+ * back. Pure.
+ */
+export function undoAtOnce(m: AckStays, after: AckStays, id: string): AckStays {
+  const placed = placeAfterUndo(m, after, id);
+  const s = placed.stays.get(id);
+  return s && placeOnly(s) ? { ...placed, stays: new Map(placed.stays).set(id, { ...s, undoOut: true }) } : placed;
+}
+
+/** The server took his Undo of `id`: the card is drawn from the list's row again, its own from then on. Pure. */
+export function undoAnswered(m: AckStays, id: string): AckStays {
+  const s = m.stays.get(id);
+  if (!s?.undoOut) return m;
+  const { undoOut: _o, ...rest } = s;
+  return { ...m, stays: new Map(m.stays).set(id, rest) };
+}
+
+/**
+ * The server refused his Undo of `id` (undoAtOnce ended the grey): the stay is put back as it stood
+ * before the Undo (`was`), its press still taken and its time kept, so the card greys again in its place
+ * and the refusal is said there. Pure.
+ */
+export function undoRefused(m: AckStays, was: AckStays, id: string): AckStays {
+  const s = was.stays.get(id);
+  if (!s) return m;
+  const presses = new Map(m.presses);
+  for (const [k, end] of was.presses) if (k === id || k.startsWith(`${id}\n`)) presses.set(k, end);
+  const deadline = m.deadline === null ? was.deadline : was.deadline === null ? m.deadline : Math.max(m.deadline, was.deadline);
+  return { stays: new Map(m.stays).set(id, s), presses, deadline };
+}

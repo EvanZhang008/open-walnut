@@ -140,7 +140,7 @@ function filedOf(t: Record<string, unknown>, how: 'words' | 'ack' | 'snooze'): R
 }
 
 /** The lead's Threads with three popped threads; each write to PRESSED answered as filed, and read so from then on. */
-async function serve(page: Page, kind: Kind, opts: { refuse?: number; alone?: boolean } = {}): Promise<{ writes: () => number; arrive: () => Promise<void>; settle: () => Promise<void> }> {
+async function serve(page: Page, kind: Kind, opts: { refuse?: number; alone?: boolean; undo?: { late: number; refuse?: true } } = {}): Promise<{ writes: () => number; arrive: () => Promise<void>; settle: () => Promise<void> }> {
   const approves = kind === 'approval' || kind === 'approval-only'
   let pressed = approves ? waitsOnApproval(PRESSED, 'Basil seedlings', 4, kind === 'approval-only') : popped(PRESSED, 'Basil seedlings', kind, 4)
   let writes = 0
@@ -203,7 +203,14 @@ async function serve(page: Page, kind: Kind, opts: { refuse?: number; alone?: bo
     }
     if (req.method() === 'PATCH' && url.pathname.endsWith(`/threads/${PRESSED}`)) {
       writes++
-      if (data && 'snooze' in data && data.snooze === '') { pressed = popped(PRESSED, 'Basil seedlings', kind, 4); return route.fulfill({ json: { thread: pressed } }) }
+      // His Undo (the snooze taken off, or an unack): `undo` answers it late, as a busy host does, or refuses it.
+      const undoes = !!data && (('snooze' in data && data.snooze === '') || 'unack' in data)
+      if (undoes && opts.undo) {
+        await new Promise((r) => setTimeout(r, opts.undo!.late))
+        if (opts.undo.refuse) return route.fulfill({ status: 500, json: { error: 'The potting shed is locked.' } })
+      }
+      // Taken back: the thread as it was before his press (the server's answer to an Undo, thread-ack-undo.ts).
+      if (undoes) { pressed = popped(PRESSED, 'Basil seedlings', kind, 4); return route.fulfill({ json: { thread: pressed } }) }
       pressed = filedOf(pressed, data && 'snooze' in data ? 'snooze' : 'ack')
       return route.fulfill({ json: { thread: pressed } })
     }
@@ -325,6 +332,11 @@ const ACTS: readonly Act[] = [
     const box = card.getByTestId('org-thread-popped-input').first()
     await box.click()
     await box.pressSequentially('Water them twice a week')
+    // His Send in his sight before he presses it, as he sees it: else Playwright's click scrolls the list to
+    // it first (7 px at 1440, 14 at 390 px: the driver's scroll, logged before any script of the page ran,
+    // no writer of scrollTop and no change of height), which the every-frame scroll check would count.
+    await card.getByTestId('org-thread-popped-send').first().scrollIntoViewIfNeeded()
+    await framesDrawn(card.page(), 2)
   }, press: async (card) => { await card.getByTestId('org-thread-popped-send').first().click() } },
   { name: 'acknowledge', kind: 'carries', writes: true, undoes: true, press: async (card) => { await card.getByTestId('org-thread-ack').click() } },
   { name: 'snooze', kind: 'needs', writes: true, undoes: true, press: async (card, page) => {
@@ -793,5 +805,96 @@ for (const width of [1440, 800, 390]) {
     expect(over.first, `no two cards drawn over each other in any frame (worst ${over.worst} px)`).toBeNull()
     await still(page, `${width}-fold-3-rest`)
     expect(served.writes()).toBe(2)
+  })
+}
+
+// QA 2026-12-14 on 8d99802cf: after his Undo the card was still grey 2.5 s later (1440 Snooze, 800 Acknowledge,
+// 2 of 6), and once in WebKit 800 it shrank 511 to 200 px. The grey waited for the server's answer to the
+// Undo; the card-stays rule says the card is back at once. Here the Undo's write is answered 2.5 s late.
+for (const [width, how] of [[1440, 'snooze'], [800, 'acknowledge']] as const) {
+  const kind: Kind = how === 'snooze' ? 'needs' : 'carries'
+  const press = async (card: Locator, page: Page) => {
+    if (how === 'acknowledge') return card.getByTestId('org-thread-ack').click()
+    await card.getByTestId('org-thread-snooze').click()
+    await page.getByTestId('org-thread-snooze-menu').getByRole('button', { name: '2h', exact: true }).click()
+  }
+  /** Every frame from now: when the card's grey ended (Date.now ms), its least and most height (px), frames it was not drawn. */
+  const watchUndo = (page: Page) => page.evaluate((id) => {
+    const w = window as unknown as { __undo: { greyEnd: number | null; min: number; max: number; gone: number; stop?: true } }
+    const u = (w.__undo = { greyEnd: null, min: Infinity, max: 0, gone: 0 })
+    const tick = () => {
+      const el = document.querySelector<HTMLElement>(`[data-testid="org-request-old"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+      if (!el) u.gone++
+      else {
+        const h = Math.round(el.getBoundingClientRect().height)
+        u.min = Math.min(u.min, h); u.max = Math.max(u.max, h)
+        if (u.greyEnd === null && !el.hasAttribute('data-ack-stay')) u.greyEnd = Date.now()
+      }
+      if (!u.stop) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, PRESSED)
+  const undoRead = (page: Page) => page.evaluate(() => { const w = window as unknown as { __undo: { greyEnd: number | null; min: number; max: number; gone: number; stop?: true } }; w.__undo.stop = true; return w.__undo })
+  /** The Undo's write: when it went and when it was answered (Date.now ms). */
+  const undoWrite = (page: Page) => {
+    const t: { start?: number; answer?: number } = {}
+    const mine = (u: string, m: string) => m === 'PATCH' && new URL(u).pathname.endsWith(`/threads/${PRESSED}`)
+    page.on('request', (r) => { if (mine(r.url(), r.method()) && t.start === undefined) t.start = Date.now() })
+    page.on('requestfinished', (r) => { if (mine(r.url(), r.method()) && t.start !== undefined && t.answer === undefined) t.answer = Date.now() })
+    page.on('requestfailed', (r) => { if (mine(r.url(), r.method()) && t.start !== undefined && t.answer === undefined) t.answer = Date.now() })
+    return t
+  }
+
+  test(`on, ${width} px: his Undo of his ${how} ends the grey at once, the card whole in its place, while the server's answer is out`, async ({ page }) => {
+    const served = await serve(page, kind, { undo: { late: 2_500 } })
+    const view = await openLeadThreads(page, width)
+    const card = oldCard(view, PRESSED)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await card.scrollIntoViewIfNeeded()
+    const was = await placeOf(card)
+    await press(card, page)
+    await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
+    await expect.poll(served.writes, { timeout: 10_000 }).toBe(1)
+    const undo = card.getByTestId('thread-ack-stay-undo')
+    await expect(undo).toBeInViewport({ ratio: 1 })
+    await page.waitForTimeout(500)
+    const write = undoWrite(page)
+    await watchUndo(page)
+    const clicked = Date.now()
+    await undo.click()
+    await expect(card, 'live again').not.toHaveAttribute('data-ack-stay', '', { timeout: 10_000 })
+    await expect.poll(() => write.answer ?? 0, { timeout: 10_000 }).toBeGreaterThan(0)
+    await page.waitForTimeout(1_000)
+    const u = await undoRead(page)
+    const row = await card.evaluate((el) => ({ state: el.dataset.state, owner: el.dataset.owner }))
+    // The probe the brief asked for: the Undo's write beside the end of the grey, and the row drawn after it.
+    console.log(`UNDO ${width} ${how}: write +${write.start! - clicked} ms, answered +${write.answer! - clicked} ms; grey ended +${u.greyEnd === null ? 'never' : u.greyEnd - clicked} ms; height ${was.height} px, from the Undo on ${u.min} to ${u.max} px, ${u.gone} frames not drawn; row ${JSON.stringify(row)}`)
+    expect(u.greyEnd, 'the grey ended').not.toBeNull()
+    expect(u.greyEnd! - clicked, 'the grey ends at once after his Undo (ms), never waiting for the server').toBeLessThan(1_000)
+    expect(u.greyEnd!, 'before the server answered').toBeLessThan(write.answer!)
+    expect({ min: u.min, max: u.max, gone: u.gone }, 'its height as before his press, every frame from his Undo on').toEqual({ min: was.height, max: was.height, gone: 0 })
+    expect(await placeOf(card), 'whole, in its place').toEqual(was)
+    if (how === 'snooze') await expect(card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' })).not.toHaveAttribute('aria-disabled', 'true')
+    else await expect(card.getByTestId('org-thread-ack')).toBeEnabled()
+    expect(served.writes()).toBe(2)
+  })
+
+  test(`on, ${width} px: his Undo of his ${how} the server refuses greys the card again, in its place, and says so`, async ({ page }) => {
+    const served = await serve(page, kind, { undo: { late: 1_000, refuse: true } })
+    const view = await openLeadThreads(page, width)
+    const card = oldCard(view, PRESSED)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await card.scrollIntoViewIfNeeded()
+    const was = await placeOf(card)
+    await press(card, page)
+    await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
+    await expect.poll(served.writes, { timeout: 10_000 }).toBe(1)
+    await card.getByTestId('thread-ack-stay-undo').click()
+    await expect.poll(served.writes, { timeout: 10_000 }).toBe(2)
+    // Refused: the press still stands, so the card is grey again with its word, and the failure said on it.
+    await expect(card, 'greyed again').toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
+    await expect(card.getByTestId('thread-ack-stay-label')).toContainText(how === 'snooze' ? 'Snoozed' : 'Acknowledged')
+    await expect(card.locator('[role="alert"]').first(), 'the failure said on the card').toBeVisible({ timeout: 5_000 })
+    expect((await placeOf(card)).top, 'in its place').toBe(was.top)
   })
 }

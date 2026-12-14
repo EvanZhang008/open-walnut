@@ -25,7 +25,7 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, placeAfterUndo, foldHeld, keepHeldFolds, stayFolded, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, localPress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, placeAfterUndo, undoAnswered, undoAtOnce, undoRefused, foldHeld, keepHeldFolds, stayFolded, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, localPress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
 import { clearPast, dropStay, drawStays, greyedCount, letPlacesGo, placedIds, releaseAll, releaseAtTimer, settleStays } from './ack-stay-draw';
 import { useLetGoOnInput } from './let-go-input';
 import { noteReleased, type StayClear } from './ack-stay-release';
@@ -355,9 +355,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     return (ok, saved, why) => { undo?.(ok); settle(ok, saved, why); };
   }, [given.leave, hold]);
 
-  // His Undo on a greyed card or box: the server takes back that one press (thread-ack-undo.ts); only
-  // once it answered does the grey go (undoStay), the row drawn as the server returned it, so nothing
-  // flashes as read or gone meanwhile. A write that did not go keeps the grey, its failure said there.
+  // His Undo on a greyed card or box: the server takes back that one press (thread-ack-undo.ts). The card's own press on a list
+  // that holds every press is live at once, drawn as before it while the write is out (undoAtOnce; QA 2026-12-14: grey 2.5 s on);
+  // else the grey goes once it answered (undoStay), so nothing flashes as read or gone. Refused: grey kept or back, its failure said.
   const undoing = useRef(new Set<string>());
   // What opens each card his × greyed again (stayFolded), by card: his Undo calls it.
   const unfolds = useRef(new Map<string, () => void>());
@@ -380,24 +380,30 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
         setHeld((h) => ({ key: h.key, m: undone(h.m, dropStay(h.m, threadId), threadId) }));
         return;
       }
+      // What it takes back: his Snooze's stay, else the press the server filed. `was`: the model before, for a refusal.
+      const after = (m: AckStays): AckStays => (back !== undefined || !press ? dropStay(m, threadId) : undoStay(m, threadId, press));
+      const was = latest.current;
+      const atOnce = every && ackId === undefined && (back !== undefined || (!!press && !press.local)) && !!undoAtOnce(was, after(was), threadId).stays.get(threadId)?.undoOut;
+      if (atOnce) setHeld((h) => ({ key: h.key, m: undoAtOnce(h.m, after(h.m), threadId) }));
+      const settled = (m: AckStays, ok: boolean): AckStays => (atOnce ? (ok ? undoAnswered(m, threadId) : undoRefused(m, was, threadId)) : ok ? undone(m, after(m), threadId) : m);
+      // `gone`: refused as too late: no Undo key offers that press again.
+      const answered = (ok: boolean, gone = false) => setHeld((h) => ({ key: h.key, m: gone && press ? pressGone(settled(h.m, ok), threadId, press) : settled(h.m, ok) }));
       // His Undo of his Snooze (staySnoozed): the snooze as it was put back, then the card is live again in its place.
       if (back !== undefined) {
         const out = snoozing.current.get(threadId);
         // The Snooze not written: nothing to take off, the card is back as it was (update's refusal did it).
-        if (out && !(await out)) return;
+        if (out && !(await out)) { if (atOnce) answered(true); return; }
         // A time that came meanwhile is no snooze to put back.
         const snooze = back && Date.parse(back) > Date.now() ? back : '';
         // Drawn as the server answers (`undo`): the row his Snooze left may lack what the card is drawn by (a task's thread's owner).
-        if (await given.update(threadId, { snooze }, undefined, { undo: true })) setHeld((h) => ({ key: h.key, m: undone(h.m, dropStay(h.m, threadId), threadId) }));
+        answered(await given.update(threadId, { snooze }, undefined, { undo: true }));
         return;
       }
       if (!press) return;
       // A press the server read nothing of: nothing to take back there, the box goes back as the card drew it before.
       if (press.local) { setHeld((h) => ({ key: h.key, m: undone(h.m, undoStay(h.m, threadId, press), threadId) })); return; }
-      // Refused as too late: the grey stays, its failure said there, and no Undo key offers that press again.
-      const failed = (err: unknown) => { if (undoGone(err)) setHeld((h) => ({ key: h.key, m: pressGone(h.m, threadId, press) })); };
-      const ok = await given.update(threadId, { unack: { at: press.at, ...(press.boxes.length ? { boxes: [...press.boxes] } : {}) } }, undefined, { ...(ackId !== undefined ? { box: ackId } : {}), failed });
-      if (ok) setHeld((h) => ({ key: h.key, m: undone(h.m, undoStay(h.m, threadId, press), threadId) }));
+      let gone = false; const failed = (err: unknown) => { gone = undoGone(err); };
+      answered(await given.update(threadId, { unack: { at: press.at, ...(press.boxes.length ? { boxes: [...press.boxes] } : {}) } }, undefined, { ...(ackId !== undefined ? { box: ackId } : {}), failed }), gone);
     } finally { undoing.current.delete(key); end(); }
   }, [given.update, every]);
   const undoKey = useLeanCallback((threadId: string, ackId?: string) => { void undo(threadId, ackId); }, [undo]);
