@@ -107,6 +107,8 @@ export class RemoteJudgedSession {
   get turnRunning(): boolean { return this.state.turnRunning === true }
   get teamActive(): boolean { return this.state.teamActive === true }
   get cronArmed(): boolean { return this.state.cronArmed === true }
+  /** The host's own runner judges its sessions' crons and was not restarted with this leader: never unknown here. */
+  get cronUnknown(): boolean { return false }
   get outlivingWork(): string[] { return (this.state.outliving ?? []).map(String) }
   /** The host's runner sees what outlives the turn (absent from an older host: taken as known, as before). */
   get outlivingWorkKnown(): boolean { return this.state.outlivingKnown !== false }

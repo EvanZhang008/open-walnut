@@ -13,7 +13,7 @@ import path from 'node:path'
 import { hasDiskCronInterest, lockLiveFifo, pgidProcessIsSession, type DaemonCore } from './daemon-core.js'
 import { Subscribers, type SessionData, type TaskState, type DaemonCronRuntime } from './daemon-session-types.js'
 import type { CliOwner } from './cli-owner-core.js'
-import type { FoldState } from './daemon-fold.js'
+import { cronLiveUntil, type FoldState } from './daemon-fold.js'
 import type { DaemonEnv, DaemonLog } from './daemon-module-deps.js'
 import { awakeBetween } from '../lib/sleep-ledger.js'
 
@@ -152,7 +152,8 @@ export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<
     if (supervised?.enabled && supervised.state !== 'inactive') {
       return { source: 'cron', killMs: Number.MAX_SAFE_INTEGER, detail: 'supervision:' + supervised.state }
     }
-    if (supervised?.state !== 'inactive' && Object.keys(session.foldState.cronIds).length > 0) {
+    // Only a job that can still fire (CRON_JOB_LIFETIME_MS from its create, daemon-fold.ts).
+    if (supervised?.state !== 'inactive' && cronLiveUntil(session.foldState.cronIds, now) > 0) {
       return { source: 'cron', killMs: SESSION_CRON_IDLE_KILL_MS, detail: 'fold' }
     }
     if (session.cwd) {

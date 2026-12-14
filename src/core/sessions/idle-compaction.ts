@@ -124,7 +124,8 @@ function defaultDeps(): IdleCompactionDeps {
         promptCache: runner?.promptCacheOf(id),
         inTurn: runner?.isInTurn(id) ?? null,
         outliving: runner?.hasWorkOutlivingTurn(id) ?? false,
-        cron: runner?.isCronArmed(id) ?? false,
+        // A cron not known yet (right after an attach) counts as one, as for the idle exit.
+        cron: (runner?.isCronArmed(id) || runner?.isCronUnknown?.(id)) ?? false,
       };
     },
     queued: async (id) => {
@@ -156,6 +157,7 @@ type RunnerView = {
   isInTurn(id: string): boolean | null;
   hasWorkOutlivingTurn(id: string): boolean;
   isCronArmed(id: string): boolean;
+  isCronUnknown?(id: string): boolean;
 };
 let liveRunner: RunnerView | null = null;
 

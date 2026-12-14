@@ -13,6 +13,8 @@ import { log } from '../../logging/index.js'
 export type IdleHeldReason =
   // Rules that give it a longer timeout than its exit:
   | 'cron' | 'outliving-work' | 'org-node' | 'user-here' | 'turn-running'
+  // Its cron state is not known yet: attached, the daemon's first snapshot not applied (bounded).
+  | 'cron-unknown'
   // Checks that keep it this tick whatever its timeout:
   | 'team-active' | 'permission' | 'no-quiet-clock' | 'background-active' | 'probe-unknown'
   | 'recent-turn-start' | 'stop-declined' | 'host-busy'

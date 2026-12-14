@@ -136,6 +136,11 @@ async function foldReaches(sid: string, size: number, ms = 60_000): Promise<numb
 const L = (o: unknown) => JSON.stringify(o) + '\n'
 const EARLY_TASK = L({ type: 'system', subtype: 'task_started', task_id: 'early-task', description: 'early' })
 
+/** When the fixture's cron job was confirmed (its line's timestamp), and the end the fold keeps for
+ *  it: the result names no kind, so the recurring rule (7 days and a day for its final fire). */
+const CRON_CONFIRMED = Date.parse(new Date(Date.now() - 3600_000).toISOString())
+const CRON_AT = CRON_CONFIRMED + 8 * 24 * 3600_000
+
 /** ~9 MB of stream: an early background task, a confirmed CronCreate, deltas, a result. */
 function streamContent(): string {
   const parts = [
@@ -143,7 +148,7 @@ function streamContent(): string {
     L({ type: 'user', message: { role: 'user', content: 'go' } }),
     EARLY_TASK,
     L({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tu-cron', name: 'CronCreate', input: { cron: '7 9 * * *' } }] } }),
-    L({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tu-cron', content: 'ok' }] }, tool_use_result: { id: 'job-1' } }),
+    L({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tu-cron', content: 'ok' }] }, tool_use_result: { id: 'job-1' }, timestamp: new Date(CRON_CONFIRMED).toISOString() }),
   ]
   const delta = L({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'x'.repeat(200) } } })
   for (let i = 0; i < 9 * 1024 * 1024 / delta.length; i++) parts.push(delta)
@@ -191,7 +196,7 @@ describe.skipIf(!BUN)('fold checkpoints: standalone daemon (bun)', () => {
     const ck = JSON.parse(fs.readFileSync(ckPath, 'utf8'))
     expect(ck.boundary).toBe(fs.statSync(jsonl).size)
     expect(ck.boundary).toBeGreaterThanOrEqual(size)
-    expect(ck.fold.cronIds).toEqual({ 'job-1': 1 })
+    expect(ck.fold.cronIds).toEqual({ 'job-1': CRON_AT })
     expect(Object.keys(ck.task.tasks)).toEqual(['early-task'])
     expect((fs.statSync(ckPath).mode & 0o777).toString(8)).toBe('600')
 
@@ -253,7 +258,7 @@ describe.skipIf(!BUN)('fold checkpoints: standalone daemon (bun)', () => {
     await stop('SIGTERM')
     const ck = JSON.parse(fs.readFileSync(jsonl + '.fold', 'utf8'))
     expect(ck.boundary).toBe(fs.statSync(jsonl).size)
-    expect(ck.fold.cronIds).toEqual({ 'job-1': 1 })
+    expect(ck.fold.cronIds).toEqual({ 'job-1': CRON_AT })
 
     // A fresh (non-resume) spawn recreates the stream file and drops the old checkpoint.
     await boot(dirs)

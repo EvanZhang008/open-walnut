@@ -178,7 +178,7 @@ import { isFolderGoneReason } from '../core/sessions/folder-gone-words.js'
 import { isSessionStopSuperseded } from '../core/sessions/session-stop.js'
 import { recordedSessionMode } from '../core/sessions/acp-recorded-mode.js'
 import { isWalnutOwnToolUse } from './acp-permission-posture.js'
-import { isWakeupArmed } from './daemon-fold.js'
+import { CRON_JOB_LIFETIME_MS, cronEndOf, cronJobFactsOf, cronJobUntil, cronOneShotFireMs, isWakeupArmed, lineTimeMs, snapshotCronUntil, type CronJobFacts, type SessionSnapshot } from './daemon-fold.js'
 import { resumesEndedCall } from './bg-task-resume.js'
 import { outlivingOf, type OutlivingSource } from '../core/sessions/outliving-work.js'
 import { noteSuppressedErrorReason } from '../core/session-snapshot-gate.js'
@@ -1875,7 +1875,15 @@ export class ClaudeCodeSession {
   private static readonly TEAM_IDLE_TIMEOUT_MS = 120_000 // 2 min
 
   // ── Cron (/loop) tracking ──
-  /** True when a CronCreate was seen and not every cron has been CronDelete'd.
+  /** Until when (epoch ms) a cron job may still fire, from what the runner did not see itself and
+   *  that names no job: the attach's tail fold, and a snapshot of an older daemon (cronActive or
+   *  cronUntil only). The jobs it saw created live are in _cronJobIds and _cronToolUseIds, the jobs a
+   *  daemon snapshot names in _cronSnapshotJobs, each with its own end; cronArmed holds while any is
+   *  ahead.
+   *  Every arm records an end (daemon-fold.ts cronJobUntil: a recurring job ends 7 days after its
+   *  creation, a one-shot at its fire), so none is for good (2026-12-14: a session whose last
+   *  CronCreate was 3.5 months old was held as a /loop past every idle exit; guard:
+   *  tests/providers/cron-arm-expiry-ratchet.test.ts).
    *  The CLI's cron EXECUTION timer lives in-process, and Walnut only permits
    *  non-durable (session-scoped) crons, so killing the CLI loses the loop —
    *  the health monitor's idle timeout must use the extended cron threshold
@@ -1884,27 +1892,78 @@ export class ClaudeCodeSession {
    *  session in the same directory; see the INVARIANT block in daemon-core.ts,
    *  which denies those.) Deliberately
    *  NOT cleared by turn end or user anchor — crons span turns by design. */
-  private _cronArmed = false
-  /** CronCreate tool_use ids seen (used to resolve job ids from tool_results). */
-  private _cronToolUseIds = new Set<string>()
-  /** Live cron job ids (from CronCreate tool_use_result.id); CronDelete removes. */
-  private _cronJobIds = new Set<string>()
+  private _cronArmedUntil = 0
+  /** After an attach, until the first daemon snapshot is applied or this time passes: whether a
+   *  cron is armed is not known yet (the attach fold reads only the stream's tail, and the daemon's
+   *  full fold has not answered), so the idle reap must not give the session its short exit
+   *  (2026-12-14: a live loop created hours before a restart was reaped minutes after it). */
+  private _cronUnknownUntil = 0
+  /** How long an attach leaves the cron state unknown at most, when no daemon snapshot comes (a
+   *  host that does not answer). Normally the first snapshot applied ends it sooner: the snapshot
+   *  pull takes 10 sessions a tick, sessions whose cron is unknown first (session-health-monitor.ts
+   *  checkSnapshotPull), so 45 idle sessions after a restart need 5 ticks, and a 2-minute window
+   *  ended before the last of them was pulled. */
+  static readonly CRON_UNKNOWN_AFTER_ATTACH_MS = 10 * 60_000
+  /** CronCreate tool_use ids seen, with what the create said (resolved into _cronJobIds by its result). */
+  private _cronToolUseIds = new Map<string, CronJobFacts & { createdAt: number }>()
+  /** Live cron job ids (from CronCreate tool_use_result.id), each with until when it can fire; CronDelete removes. */
+  private _cronJobIds = new Map<string, number>()
+  /** Job ids a CronDelete removed: a daemon snapshot assembled before its fold met the delete names
+   *  them still, and must not arm them again (snapshotCronUntil `ignore`). Bounded. */
+  private _cronDeletedIds = new Set<string>()
+  /** The jobs the last daemon snapshot that names jobs (cronJobs) holds, with their ends, less the
+   *  ones this runner saw deleted: a CronDelete of one job leaves the others armed. */
+  private _cronSnapshotJobs = new Map<string, number>()
+  /** Until when the session's cron jobs can fire, whoever saw them (0: none). */
+  private _cronEnd(now: number): number {
+    let end = this._cronArmedUntil
+    for (const until of this._cronJobIds.values()) if (until > end) end = until
+    for (const until of this._cronSnapshotJobs.values()) if (until > end) end = until
+    for (const facts of this._cronToolUseIds.values()) { const until = cronJobUntil(facts, now); if (until > end) end = until }
+    return end
+  }
   /** Public getter for the health monitor — extend idle timeout while armed. */
-  get cronArmed(): boolean { return this._cronArmed }
+  get cronArmed(): boolean { const now = Date.now(); return now < this._cronEnd(now) }
+  /** No arm, but not known to have none yet: an attach whose daemon snapshot has not come. */
+  get cronUnknown(): boolean { return !this.cronArmed && Date.now() < this._cronUnknownUntil }
+  /** Whether the CLI runs on this machine, whose local time its cron expressions are read in. */
+  private get cronRunsHere(): boolean { return !this._host || this._host === '__local__' }
+  /** Arm until `until` (epoch ms), never shortening an arm already held. */
+  private _armCron(until: number): void { if (until > this._cronArmedUntil) this._cronArmedUntil = until }
   /** The recurring /loop jobs this runner saw created, by job id (the CronCreate tool_use id until
-   *  its result names the job), with when. Unlike `_cronArmed` (over-reports on purpose, for the
+   *  its result names the job), with when. Unlike `_cronArmedUntil` (over-reports on purpose, for the
    *  reap) this is what the task's status reads: a one-shot cron ends at its fire with no
    *  CronDelete, and the CLI ends a recurring one after 7 days, neither of which the stream shows. */
   private _loopJobs = new Map<string, number>()
-  private static readonly LOOP_EXPIRY_MS = 7 * 24 * 3600_000
   private _loopActive(nowMs = Date.now()): boolean {
-    for (const at of this._loopJobs.values()) if (nowMs - at < ClaudeCodeSession.LOOP_EXPIRY_MS) return true
+    for (const at of this._loopJobs.values()) if (nowMs - at < CRON_JOB_LIFETIME_MS) return true
     return false
   }
-  /** One-way arm from a daemon snapshot push ({cronActive:true}). The daemon's
-   *  full-file fold sees a CronCreate that walnut's tail-window attach fold
-   *  missed; dis-arm stays with the live CronDelete handler only. */
-  setCronArmedFromSnapshot(): void { this._cronArmed = true }
+  /** The cron arm a daemon snapshot carries (any source: a push, the 30 s pull, a reconnect's pull;
+   *  session-snapshot-apply.ts applySnapshot). The daemon's full-file fold sees a CronCreate that
+   *  walnut's tail-window attach fold missed, and says until when each job can fire (cronJobs, else
+   *  cronUntil; an older daemon says only cronActive, armed for one lifetime from now: daemon-fold.ts
+   *  snapshotCronUntil). Jobs this runner saw deleted do not count. A snapshot that names its jobs
+   *  replaces the jobs the last one named (a job created since is in _cronJobIds); the arm that names
+   *  no job is one-way, and its dis-arm stays with the live CronDelete handler. Ends the unknown
+   *  window of an attach. */
+  setCronArmedFromSnapshot(snapshot: Pick<SessionSnapshot, 'cronActive' | 'cronUntil' | 'cronJobs'>): void {
+    const now = Date.now()
+    const jobs = snapshot.cronJobs && typeof snapshot.cronJobs === 'object' ? Object.entries(snapshot.cronJobs) : []
+    if (jobs.length > 0) {
+      // A daemon that names its jobs: its full fold is the job set (one a later live create added is
+      // in _cronJobIds), each job until its own end, so a CronDelete takes out only its job.
+      this._cronSnapshotJobs.clear()
+      for (const [id, end] of jobs) {
+        if (!this._cronDeletedIds.has(id) && typeof end === 'number' && end > now) this._cronSnapshotJobs.set(id, end)
+      }
+    } else {
+      // No job named: an older daemon (cronActive / cronUntil), a durable job on disk, or none left.
+      this._cronSnapshotJobs.clear()
+      this._armCron(snapshotCronUntil(snapshot, now, this._cronDeletedIds))
+    }
+    this._cronUnknownUntil = 0
+  }
 
   /** Fire time (epoch ms) of the latest confirmed ScheduleWakeup — the harness
    *  will re-invoke the CLI then, so while this is in the future the session is
@@ -4823,6 +4882,9 @@ export class ClaudeCodeSession {
     // JSONL contains ZERO result/session_state/task_* events on real data (they
     // are stdout stream-json, captured only into the daemon stream file), and
     // canonical recovery can fail entirely — the stream evidence must still apply.
+    // Whether a cron is armed is known only once the daemon's full fold answers (the first
+    // snapshot applied, setCronArmedFromSnapshot), whatever the tail fold below shows.
+    session._cronUnknownUntil = Date.now() + ClaudeCodeSession.CRON_UNKNOWN_AFTER_ATTACH_MS
     if (typeof streamEvidence !== 'string') {
       const fold = streamEvidence.fold
       // Restored on its own: an automatic turn running at restart must keep the reported failure as its verdict.
@@ -4879,11 +4941,16 @@ export class ClaudeCodeSession {
       // timeout (_maybeClearTeamActive) remains the safety net against a stuck
       // true — a fold that ends on TeamCreate can only ever over-report.
       if (fold.teamActive) session._teamActive = true
-      // cronActive: re-arm the idle-kill protection across a walnut restart.
-      // Window-scoped best-effort (a create in an earlier turn is outside the
-      // tail window); the daemon's own full-file fold guards its reaper
-      // independently, so a miss here only exposes the health-monitor path.
-      if (fold.cronActive) session._cronArmed = true
+      // cronActive: re-arm the idle-kill protection across a walnut restart, for the lifetime
+      // left to the window's last create (one past it can no longer fire). Window-scoped
+      // best-effort (a create in an earlier turn is outside the tail window): what it misses
+      // comes from the daemon's full fold with the first snapshot, and until then the session
+      // is held as unknown (set below for every attach).
+      if (fold.cronActive) {
+        const job = fold.cronJob ?? {}
+        const cronFireAt = session.cronRunsHere ? cronOneShotFireMs(job.cron, job.createdAt ?? 0) || null : null
+        session._armCron(cronJobUntil({ ...job, cronFireAt }, Date.now()))
+      }
       // If the fold shows non-backgrounded bg work still in flight, the turn is
       // genuinely live — mirror the canonical-recovery branch's running upgrade.
       if (session.hasActiveBackgroundWork() && session._processStatus !== 'running') {
@@ -8284,8 +8351,10 @@ export class ClaudeCodeSession {
         }
         if (sys.subtype === 'walnut_fold_carry') {
           const ids = Array.isArray(sys.cron_ids) ? sys.cron_ids.filter((x): x is string => typeof x === 'string' && x.length > 0) : []
-          for (const id of ids) this._cronJobIds.add(id)
-          if (ids.length > 0) this._cronArmed = true
+          const ends = sys.cron_until && typeof sys.cron_until === 'object' ? sys.cron_until as Record<string, unknown> : {}
+          const now = Date.now()
+          // Each job until its carried end; an older daemon's carry names none: one lifetime from now.
+          for (const id of ids) this._cronJobIds.set(id, cronEndOf(ends[id], now))
           if (typeof sys.wakeup_at === 'number' && sys.wakeup_at > this._wakeupAt) this._wakeupAt = sys.wakeup_at
           break
         }
@@ -9435,19 +9504,38 @@ export class ClaudeCodeSession {
             // the safe direction — a validation-rejected create merely
             // extends the idle threshold, never blocks a kill forever.
             if (block.name === 'CronCreate' && block.id) {
-              this._cronToolUseIds.add(block.id)
-              this._cronArmed = true
-              if ((block.input as Record<string, unknown> | undefined)?.recurring !== false) this._loopJobs.set(block.id, Date.now())
+              // Created when its line says (a replayed old create is no live loop), else now. Armed
+              // from here (the result may still reject it) until the end its kind gives; its result
+              // then names the job, whether it recurs and its next fire.
+              const createdAt = lineTimeMs(event) || Date.now()
+              const input = block.input as Record<string, unknown> | undefined
+              const recurring = input?.recurring
+              // A one-shot's fire from its expression, read in local time: only for a CLI on this
+              // machine (another host's zone may differ; its daemon reads it there).
+              const cronFireAt = this.cronRunsHere ? cronOneShotFireMs(input?.cron, createdAt) || null : null
+              this._cronToolUseIds.set(block.id, { createdAt, recurring: typeof recurring === 'boolean' ? recurring : null, cronFireAt })
+              if (recurring !== false) this._loopJobs.set(block.id, createdAt)
               log.session.info('cron created — extending idle-kill protection', {
                 sessionId: this.claudeSessionId, taskId: this.taskId, toolUseId: block.id,
               })
             }
             if (block.name === 'CronDelete') {
               const cronJobId = (block.input as Record<string, unknown>)?.id
-              if (typeof cronJobId === 'string') { this._cronJobIds.delete(cronJobId); this._loopJobs.delete(cronJobId) }
-              if (this._cronJobIds.size === 0 && this._cronToolUseIds.size === 0) {
+              if (typeof cronJobId === 'string') {
+                this._cronJobIds.delete(cronJobId)
+                this._cronSnapshotJobs.delete(cronJobId)
+                this._loopJobs.delete(cronJobId)
+                if (this._cronDeletedIds.size >= 256) {
+                  const oldest = this._cronDeletedIds.values().next().value
+                  if (oldest !== undefined) this._cronDeletedIds.delete(oldest)
+                }
+                this._cronDeletedIds.add(cronJobId)
+              }
+              // The arm that names no job goes with the last job this runner knows of; a job a
+              // snapshot named stays until its own end or its own delete.
+              if (this._cronJobIds.size === 0 && this._cronToolUseIds.size === 0 && this._cronSnapshotJobs.size === 0) {
                 this._loopJobs.clear()
-                this._cronArmed = false
+                this._cronArmedUntil = 0
                 log.session.info('last cron deleted — resuming normal idle-kill thresholds', {
                   sessionId: this.claudeSessionId, taskId: this.taskId,
                 })
@@ -9701,7 +9789,8 @@ export class ClaudeCodeSession {
             // Resolve a pending CronCreate: adopt the CLI's job id (what
             // CronDelete takes) on success; on an error result drop the
             // optimistic arm so a rejected create doesn't extend thresholds.
-            if (block.tool_use_id && this._cronToolUseIds.has(block.tool_use_id)) {
+            const createFacts = block.tool_use_id ? this._cronToolUseIds.get(block.tool_use_id) : undefined
+            if (block.tool_use_id && createFacts) {
               this._cronToolUseIds.delete(block.tool_use_id)
               const isErr = (block as { is_error?: boolean }).is_error === true
               const loopAt = this._loopJobs.get(block.tool_use_id)
@@ -9710,10 +9799,13 @@ export class ClaudeCodeSession {
                 const tur = (msg as unknown as { tool_use_result?: { id?: unknown } }).tool_use_result
                 // Fall back to the tool_use id so a shape change never drops an armed cron.
                 const jobId = typeof tur?.id === 'string' ? tur.id : block.tool_use_id
-                this._cronJobIds.add(jobId)
-                if (loopAt !== undefined) this._loopJobs.set(jobId, loopAt)
-              } else if (this._cronJobIds.size === 0 && this._cronToolUseIds.size === 0) {
-                this._cronArmed = false
+                // The result says whether it recurs and when it fires next; the create said the rest.
+                const facts = cronJobFactsOf(msg)
+                const recurring = facts.recurring ?? createFacts.recurring
+                this._cronJobIds.set(jobId, cronJobUntil({ createdAt: facts.createdAt ?? createFacts.createdAt, recurring, nextFireAt: facts.nextFireAt, cronFireAt: createFacts.cronFireAt }, Date.now()))
+                if (loopAt !== undefined && recurring !== false) this._loopJobs.set(jobId, loopAt)
+              } else if (this._cronJobIds.size === 0 && this._cronToolUseIds.size === 0 && this._cronSnapshotJobs.size === 0) {
+                this._cronArmedUntil = 0
               }
             }
             let resultContent: string
@@ -13212,6 +13304,10 @@ export class SessionRunner {
   private sessions = new Map<string, ClaudeCodeSession>()
   /** One native constructor and stream owner per session across every attach entry. */
   private nativeAttachPromises = new Map<string, Promise<ClaudeCodeSession | undefined>>()
+  /** Daemon snapshots' cron arms that came for a sid before its runner session was registered (a pull
+   *  or push during the attach), with when: the attach applies the newest when it registers the
+   *  session (attachNativeRecord), so its unknown window ends then and the arm is not lost. Bounded. */
+  private earlySnapshotCron = new Map<string, { at: number; snapshot: Pick<SessionSnapshot, 'cronActive' | 'cronUntil' | 'cronJobs'> }>()
   /** A wrapper-less cancellation backup write per sid, for attachNativeRecord to wait on. */
   private cancelRepairWrites = new Map<string, Promise<void>>()
   /** ACP-backed sessions (any ACP engine), keyed by trackingId (providerSessionId or runtimeId). */
@@ -13500,6 +13596,9 @@ export class SessionRunner {
         return owner
       }
       this.sessions.set(record.taskId || `reconnected-${sid}`, candidate)
+      const early = this.earlySnapshotCron.get(sid)
+      this.earlySnapshotCron.delete(sid)
+      if (early && Date.now() - early.at < ClaudeCodeSession.CRON_UNKNOWN_AFTER_ATTACH_MS) candidate.setCronArmedFromSnapshot(early.snapshot)
       return candidate
     })
     this.nativeAttachPromises.set(sid, pending)
@@ -14522,6 +14621,30 @@ export class SessionRunner {
   isCronArmed(claudeSessionId: string): boolean {
     const session = this.findSessionByClaudeId(claudeSessionId)
     return session?.cronArmed ?? false
+  }
+
+  /** Whether the session's cron state is not known yet: attached, and no daemon snapshot applied
+   *  since (bounded, ClaudeCodeSession.CRON_UNKNOWN_AFTER_ATTACH_MS). The health monitor gives such
+   *  a session no short idle exit, so a restart never reaps a live loop the attach fold missed. */
+  isCronUnknown(claudeSessionId: string): boolean {
+    const session = this.findSessionByClaudeId(claudeSessionId)
+    return session?.cronUnknown ?? false
+  }
+
+  /** A daemon snapshot's cron arm (session-snapshot-apply.ts applySnapshotCron), for the runner
+   *  session of its sid. One not registered yet (its attach still runs) gets it when it is. */
+  applySnapshotCron(claudeSessionId: string, snapshot: Pick<SessionSnapshot, 'cronActive' | 'cronUntil' | 'cronJobs'>): void {
+    const session = this.findSessionByClaudeId(claudeSessionId)
+    if (session) { session.setCronArmedFromSnapshot(snapshot); return }
+    this.earlySnapshotCron.delete(claudeSessionId)
+    if (this.earlySnapshotCron.size >= 256) {
+      const oldest = this.earlySnapshotCron.keys().next().value
+      if (oldest !== undefined) this.earlySnapshotCron.delete(oldest)
+    }
+    this.earlySnapshotCron.set(claudeSessionId, {
+      at: Date.now(),
+      snapshot: { cronActive: snapshot.cronActive, cronUntil: snapshot.cronUntil, cronJobs: snapshot.cronJobs },
+    })
   }
 
   /** The session's own work that runs on after its turn (see ClaudeCodeSession.outlivingWork).

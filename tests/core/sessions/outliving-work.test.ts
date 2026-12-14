@@ -53,6 +53,8 @@ const NOT_OUTLIVING: Record<string, string> = {
   exitCode: 'how the process ended',
   streamEpoch: 'the stream file identity',
   rewrittenFrom: 'a stream compaction marker',
+  cronUntil: 'the expiry of the cronActive arm (the loop source is cronActive)',
+  cronJobs: 'each live cron job\'s end, behind cronUntil (the loop source is cronActive)',
 }
 
 describe('every SessionSnapshot field is classified', () => {
@@ -197,7 +199,6 @@ const RAW_READERS: Record<string, string> = {
   'src/providers/daemon-idle-scan.ts': 'the daemon\'s keep-alive verdict (deriveSessionProtection) and the idle scan read the fold\'s signals',
   'src/providers/daemon-session-snapshot.ts': 'the daemon\'s snapshot: the fold\'s cronActive, armed too by the crons on disk',
   'src/providers/stream-fold-core.ts': 'the daemon stream fold',
-  'src/providers/remote-session-manager.ts': 'arms the runner from a daemon snapshot',
   'src/core/session-reconcile.ts': 'the server-side fold of a stream tail',
   'src/core/session-snapshot-apply.ts': 'projects a snapshot to the process status and settles turns',
   'src/core/sessions/restart-loss.ts': 'what a restart interrupted, from the fold at death',

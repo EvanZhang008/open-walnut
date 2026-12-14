@@ -129,6 +129,9 @@ export interface SessionData<W = unknown> {
   streamEpoch?: string | null
   // foldState.v of the last fold checkpoint written for this session.
   foldCheckpointV?: number
+  // The fold changed with no new byte since that checkpoint (settleCronAges dated a cron job): the
+  // next checkpoint is written even though v did not move.
+  foldCheckpointDirty?: boolean
   /** The epoch of the file a stream compaction replaced with this one (stream-compact-core.ts). */
   rewrittenFrom?: string | null
   // Turn-error auto-retry (see daemon-core decideTurnRetry). Streak bookkeeping

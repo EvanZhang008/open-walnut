@@ -148,14 +148,18 @@ export function createDaemonSessionFold(deps: DaemonSessionFoldDeps) {
 
   /** Checkpoint where this session's fold stands. `force` skips the growth
    *  threshold (shutdown, death) and skips an unchanged fold only while its
-   *  checkpoint is still on disk (something else may have deleted it). */
+   *  checkpoint is still on disk (something else may have deleted it). A fold
+   *  marked dirty (changed with no new byte: a cron job dated at first sight) is
+   *  written at the next call whatever its growth. */
   function checkpointSessionFold(session: SessionData, force: boolean): void {
     const v = session.foldState.v
     const last = session.foldCheckpointV ?? 0
-    if (v <= last && (!force || fs.existsSync(foldCheckpoint.pathFor(session.jsonlPath)))) return
-    if (!force && v - last < FOLD_CHECKPOINT_EVERY_BYTES) return
+    const dirty = session.foldCheckpointDirty === true
+    if (!dirty && v <= last && (!force || fs.existsSync(foldCheckpoint.pathFor(session.jsonlPath)))) return
+    if (!dirty && !force && v - last < FOLD_CHECKPOINT_EVERY_BYTES) return
     if (foldCheckpoint.write(session.jsonlPath, session.foldState, session.taskState, streamEpochOf(session))) {
       session.foldCheckpointV = v
+      session.foldCheckpointDirty = false
     }
   }
 

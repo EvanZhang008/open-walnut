@@ -44,6 +44,8 @@ export interface StreamFoldDeps<F extends { v: number }, T> {
   path: typeof import('node:path')
   foldLine: (state: F, line: string, v: number) => F
   initialFoldState: (v: number) => F
+  /** daemon-fold.ts liveCronJobs: the jobs that can still fire, each with until when. */
+  liveCronJobs: (cronIds: Record<string, number> | undefined, nowMs: number) => Record<string, number>
   emptyTaskState: () => T
   applyTaskEvent: (task: T, parsed: Record<string, unknown>, v: number, now: number) => unknown
   checkpoint: StreamFoldCheckpoint<F, T>
@@ -83,7 +85,7 @@ export interface StreamFoldOptions {
 /** The fold fields that outlive a process (daemon-fold.ts FoldState). */
 interface SpanningFold {
   v: number
-  cronIds?: Record<string, 1>
+  cronIds?: Record<string, number>
   wakeupAt?: number
 }
 
@@ -228,16 +230,20 @@ export function createStreamFold<F extends SpanningFold, T>(deps: StreamFoldDeps
 
   /**
    * The line a fresh file starts with, so its fold knows what the old one had
-   * armed: the cron jobs and a wakeup still to fire. Null when nothing is armed.
+   * armed: the cron jobs that can still fire, with until when each can
+   * (`cron_until`; one of unknown end is dated now, so a rotation never restarts
+   * its lifetime), and a wakeup still to fire. Null when nothing is armed.
    * No uuid and no session_id: history readers and the session's init handling
    * pass it by.
    */
   function carryLine(fold: F | null | undefined): string | null {
     if (!fold) return null
-    const cronIds = fold.cronIds ? Object.keys(fold.cronIds) : []
-    const wakeupAt = typeof fold.wakeupAt === 'number' && fold.wakeupAt > deps.now() ? fold.wakeupAt : 0
+    const now = deps.now()
+    const cronUntil = deps.liveCronJobs(fold.cronIds, now)
+    const cronIds = Object.keys(cronUntil)
+    const wakeupAt = typeof fold.wakeupAt === 'number' && fold.wakeupAt > now ? fold.wakeupAt : 0
     if (cronIds.length === 0 && wakeupAt === 0) return null
-    return JSON.stringify({ type: 'system', subtype: 'walnut_fold_carry', cron_ids: cronIds, ...(wakeupAt ? { wakeup_at: wakeupAt } : {}) })
+    return JSON.stringify({ type: 'system', subtype: 'walnut_fold_carry', cron_ids: cronIds, ...(cronIds.length ? { cron_until: cronUntil } : {}), ...(wakeupAt ? { wakeup_at: wakeupAt } : {}) })
   }
 
   /**

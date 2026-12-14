@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import crypto from 'node:crypto'
-import { foldLine, initialFoldState, type FoldState } from '../../src/providers/daemon-fold.js'
+import { foldLine, initialFoldState, liveCronJobs, type FoldState } from '../../src/providers/daemon-fold.js'
 import { createFoldCheckpoint } from '../../src/providers/fold-checkpoint-core.js'
 import { createStreamFold } from '../../src/providers/stream-fold-core.js'
 import { firstInOrder } from '../../src/providers/fs-find-core.js'
@@ -33,7 +33,7 @@ function make(opts: { chunkBytes?: number; progressBytes?: number; rotateBytes?:
   const checkpoint = createFoldCheckpoint({ fs, createHash: crypto.createHash, pid: 1, minBytes: opts.minCheckpoint ?? 1 })
   const logs: Array<{ msg: string; meta: Record<string, unknown> }> = []
   const sf = createStreamFold<FoldState, Task>({
-    fs, path, foldLine, initialFoldState, emptyTaskState: emptyTask, applyTaskEvent: applyTask,
+    fs, path, foldLine, initialFoldState, liveCronJobs, emptyTaskState: emptyTask, applyTaskEvent: applyTask,
     checkpoint, maxLineBytes: opts.maxLineBytes ?? 1024 * 1024, now: Date.now,
     log: (_l, msg, meta) => logs.push({ msg, meta }),
     chunkBytes: opts.chunkBytes, progressBytes: opts.progressBytes, rotateBytes: opts.rotateBytes,
@@ -239,14 +239,24 @@ describe('stream-fold-core', () => {
       const { sf, logs } = make({ rotateBytes: 1000 })
       const plain = initialFoldState(0)
       const wakeupAt = Date.now() + 60_000
-      const armed = { ...plain, cronIds: { 'job-1': 1 as const, 'job-2': 1 as const }, wakeupAt }
+      // job-1 of unknown end (an older daemon's fold), job-2 past its end, job-3 ending in a day.
+      const DAY = 24 * 3600_000
+      const dayAhead = Date.now() + DAY
+      const armed = { ...plain, cronIds: { 'job-1': 1, 'job-2': Date.now() - 1000, 'job-3': dayAhead }, wakeupAt }
       expect(await sf.rotateReason(file, 's3', [projects()], armed)).toEqual({ size: 2000 })
+      const before = Date.now()
       expect(sf.rotate(file, [], armed)).toBe(true)
+      const after = Date.now()
       const text = fs.readFileSync(file, 'utf8')
       expect(text.split('\n').filter(Boolean)).toHaveLength(1)
-      // The fold of the fresh file knows what the old one had armed.
+      // The fold of the fresh file knows what the old one had armed that can still fire, with each
+      // job's end: one of unknown end is dated at the rotation (8 days: 7 and a day for its final
+      // fire), so a later rotation never restarts its lifetime.
       const folded = text.split('\n').filter(Boolean).reduce((st, line, i) => foldLine(st, line, i + 1), initialFoldState(0))
-      expect(folded.cronIds).toEqual({ 'job-1': 1, 'job-2': 1 })
+      expect(Object.keys(folded.cronIds).sort()).toEqual(['job-1', 'job-3'])
+      expect(folded.cronIds['job-3']).toBe(dayAhead)
+      expect(folded.cronIds['job-1']).toBeGreaterThanOrEqual(before + 8 * DAY)
+      expect(folded.cronIds['job-1']).toBeLessThanOrEqual(after + 8 * DAY)
       expect(folded.wakeupAt).toBe(wakeupAt)
       expect(logs.some((l) => l.msg === 'stream rotation carried armed work')).toBe(true)
       // A wakeup in the past is not carried; nothing armed leaves the file empty.
@@ -275,9 +285,10 @@ describe('stream-fold-core', () => {
       expect(fields.size).toBeGreaterThan(10)
       for (const f of fields) expect(CARRIED.includes(f) || f in LEFT_BEHIND, `classify FoldState.${f}`).toBe(true)
       const { sf } = make()
-      const line = sf.carryLine({ ...initialFoldState(0), cronIds: { a: 1 }, wakeupAt: Date.now() + 1000 })!
+      const end = Date.now() + 3600_000
+      const line = sf.carryLine({ ...initialFoldState(0), cronIds: { a: end }, wakeupAt: Date.now() + 1000 })!
       const back = foldLine(initialFoldState(0), line, 1)
-      for (const f of CARRIED) expect(back[f as keyof FoldState]).toEqual({ ...initialFoldState(0), cronIds: { a: 1 }, wakeupAt: JSON.parse(line).wakeup_at }[f as keyof FoldState])
+      for (const f of CARRIED) expect(back[f as keyof FoldState]).toEqual({ ...initialFoldState(0), cronIds: { a: end }, wakeupAt: JSON.parse(line).wakeup_at }[f as keyof FoldState])
     })
   })
 })

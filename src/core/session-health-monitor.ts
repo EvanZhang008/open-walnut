@@ -1308,7 +1308,7 @@ export class SessionHealthMonitor {
     const { getRegisteredSessionManager } = await import('../providers/session-manager.js')
 
     // Import sessionRunner for team-active + cron-armed + background-work + permission checks (lazy, cached by Node module system)
-    let runner: { isTeamActive(id: string): boolean; isCronArmed?(id: string): boolean; isBackgroundWorkActive?(id: string): boolean | Promise<boolean>; hasWorkOutlivingTurn?(id: string): boolean; outlivingWorkOf?(id: string): readonly string[]; hasPendingPermission?(id: string): boolean } | undefined
+    let runner: { isTeamActive(id: string): boolean; isCronArmed?(id: string): boolean; isCronUnknown?(id: string): boolean; isBackgroundWorkActive?(id: string): boolean | Promise<boolean>; hasWorkOutlivingTurn?(id: string): boolean; outlivingWorkOf?(id: string): readonly string[]; hasPendingPermission?(id: string): boolean } | undefined
     try {
       const { sessionRunner } = await import('../providers/claude-code-session.js')
       runner = sessionRunner
@@ -1349,7 +1349,12 @@ export class SessionHealthMonitor {
       // case to protect against here. Extended, not
       // disabled: the CLI auto-expires recurring crons after 7 days, so a
       // session idle beyond that has a dead scheduler and is safe to reclaim.
+      // The arm counts only while a job can still fire (daemon-fold.ts CRON_JOB_LIFETIME_MS from its
+      // create). Right after an attach, before the daemon's first snapshot says, a cron is not known
+      // either way: no short exit then (bounded, ClaudeCodeSession.CRON_UNKNOWN_AFTER_ATTACH_MS), so a
+      // deploy never reaps a live loop the attach fold missed (2026-12-14).
       const cronArmed = runner?.isCronArmed?.(session.claudeSessionId) ?? false
+      const cronUnknown = !cronArmed && (runner?.isCronUnknown?.(session.claudeSessionId) ?? false)
       if (cronArmed) {
         idleTimeoutMs = Math.max(idleTimeoutMs, CRON_ARMED_IDLE_TIMEOUT_MS)
         raised = { reason: 'cron' }
@@ -1388,7 +1393,9 @@ export class SessionHealthMonitor {
       // reaped both VPs at 15 minutes).
       // On every host (live-sessions.ts); memory pressure shortens it only here, whose pressure it is.
       if (!cronArmed && !outlivingWork && shortMs < idleTimeoutMs) {
-        if (!turnOver) {
+        if (cronUnknown) {
+          raised = { reason: 'cron-unknown' }
+        } else if (!turnOver) {
           raised = { reason: 'turn-running' }
         } else {
           // A task this tick could not read counts as an org node: never stopped early on a guess.
@@ -1401,7 +1408,7 @@ export class SessionHealthMonitor {
       }
       // Still in a login session macOS ended (its daemon was replaced): stopped soon
       // after its turn, so the next message resumes it in the current session.
-      if (!isRemote && !cronArmed && !outlivingWork && turnOver && isEndedSessionCli(session)) {
+      if (!isRemote && !cronArmed && !cronUnknown && !outlivingWork && turnOver && isEndedSessionCli(session)) {
         idleTimeoutMs = Math.min(idleTimeoutMs, ENDED_SESSION_IDLE_TIMEOUT_MS)
         dueMs = Math.min(dueMs, ENDED_SESSION_IDLE_TIMEOUT_MS)
       }
@@ -2046,14 +2053,23 @@ export class SessionHealthMonitor {
 
       // Eligibility first, then oldest-pull-first ordering. Stable within equal
       // timestamps (Array.sort is stable), so a never-pulled batch keeps list
-      // order and the rotation is deterministic.
-      const live = sessions
-        .filter((s) => {
-          if (s.process_status !== 'running' && s.process_status !== 'idle') return false
-          if (!pullable(s)) return false
-          return now - (this.snapshotPullAt.get(s.claudeSessionId) ?? 0) >= PULL_MIN_GAP_MS
-        })
-        .sort(byPullAge(this.snapshotPullAt))
+      // order and the rotation is deterministic. Ahead of all: a session whose cron
+      // state is not known since its attach (no snapshot applied yet). Its idle exit
+      // waits for this pull, so it never waits behind sessions already answered.
+      let isCronUnknown: (sid: string) => boolean = () => false
+      try {
+        const { sessionRunner } = await import('../providers/claude-code-session.js')
+        isCronUnknown = (sid) => sessionRunner?.isCronUnknown?.(sid) ?? false
+      } catch { /* no runner: oldest-pull-first alone */ }
+      const pullAge = byPullAge(this.snapshotPullAt)
+      const eligible = sessions.filter((s) => {
+        if (s.process_status !== 'running' && s.process_status !== 'idle') return false
+        if (!pullable(s)) return false
+        return now - (this.snapshotPullAt.get(s.claudeSessionId) ?? 0) >= PULL_MIN_GAP_MS
+      })
+      const unknownCron = new Set(eligible.filter((s) => isCronUnknown(s.claudeSessionId)).map((s) => s.claudeSessionId))
+      const live = eligible.sort((a, b) =>
+        Number(unknownCron.has(b.claudeSessionId)) - Number(unknownCron.has(a.claudeSessionId)) || pullAge(a, b))
 
       let abandoned = false
       // A host whose probes are timing out (an open stall, sessions/host-probe-stalls.ts)

@@ -159,6 +159,8 @@ export interface LiveRunnerView {
   isInTurn?(claudeSessionId: string): boolean | null;
   hasWorkOutlivingTurn?(claudeSessionId: string): boolean;
   isCronArmed?(claudeSessionId: string): boolean;
+  /** Attached, and the daemon's first snapshot not applied yet: whether a cron is armed is not known (bounded). */
+  isCronUnknown?(claudeSessionId: string): boolean;
   hasPendingPermission?(claudeSessionId: string): boolean;
   isTeamActive?(claudeSessionId: string): boolean;
 }
@@ -176,7 +178,8 @@ export function mustStay(
   const inTurn = runner?.isInTurn?.(sid) ?? null;
   if (inTurn === true || (inTurn === null && s.process_status === 'running')) return 'turn';
   if (runner?.hasWorkOutlivingTurn?.(sid)) return 'own-work';
-  if (runner?.isCronArmed?.(sid)) return 'loop';
+  // A cron not known yet (right after an attach) stays too: a restart must not end a live loop.
+  if (runner?.isCronArmed?.(sid) || runner?.isCronUnknown?.(sid)) return 'loop';
   if (runner?.hasPendingPermission?.(sid)) return 'prompt';
   if (runner?.isTeamActive?.(sid)) return 'team';
   if (userHere) return 'user-here';

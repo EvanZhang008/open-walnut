@@ -259,6 +259,17 @@ export async function captureSnapshotReadGuard(sessionId: string): Promise<(curr
     && live?.turnGen === turn
 }
 
+/** The snapshot's cron arm to the runner session of its sid, kept for it when its attach has not registered it yet (SessionRunner.applySnapshotCron). Never throws. */
+export async function applySnapshotCron(sessionId: string, snapshot: SessionSnapshot): Promise<void> {
+  if (!snapshot || typeof snapshot !== 'object') return
+  try {
+    const { sessionRunner } = await import('../providers/claude-code-session.js')
+    sessionRunner.applySnapshotCron(sessionId, snapshot)
+  } catch (err) {
+    log.session.debug('applySnapshot: cron arm not applied', { sessionId, error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
 export async function applySnapshot(
   sessionId: string,
   snapshot: SessionSnapshot,
@@ -266,6 +277,12 @@ export async function applySnapshot(
   canRecoverConnection?: (current: Readonly<SessionRecord>) => boolean,
   opts?: { afterDrainGrace?: boolean },
 ): Promise<ApplyOutcome> {
+  // The cron arm first, whatever the status mode and whatever is excluded below: the daemon's
+  // full-file fold is the cron authority (walnut's attach fold reads only the stream's tail), and
+  // a push comes only when something changed, so every snapshot that arrives (a push, the 30 s
+  // pull, a reconnect's pull) carries it to the runner. 2026-12-14: only pushes did, so after a
+  // restart a session's live loop went unseen until its next change, and the idle reap ended it.
+  await applySnapshotCron(sessionId, snapshot)
   // Stream offsets cannot order every state change; see docs/decision/task-session-status.md.
   const mode = getSnapshotStatusMode()
   if (mode === 'off') return { outcome: 'disabled' }

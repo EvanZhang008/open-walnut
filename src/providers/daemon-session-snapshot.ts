@@ -11,7 +11,7 @@
  * The code is the runtime's as it was; deps carry the runtime's own names.
  */
 import fs from 'node:fs'
-import { foldLine, assembleSnapshot, snapshotDiffers, type SessionSnapshot } from './daemon-fold.js'
+import { foldLine, assembleSnapshot, settleCronAges, snapshotDiffers, streamBirthMs, type SessionSnapshot } from './daemon-fold.js'
 import type { SessionData, TaskState } from './daemon-session-types.js'
 import type { DaemonLog } from './daemon-module-deps.js'
 
@@ -147,7 +147,20 @@ export function createDaemonSessionSnapshot<W extends { readyState: number }>(de
   // flips to 'dead'.
   function assembleSessionSnapshot(session: SessionData<W>): SessionSnapshot {
     const ctrl = session.pendingCtrl
+    // Cron jobs are judged at this clock: one of unknown end (an older daemon's fold) is dated
+    // now and kept dated in the fold, so its lifetime runs from here (daemon-fold.ts settleCronAges).
+    // The fold changed with no new byte, so its checkpoint is marked stale: a checkpoint keyed on v
+    // alone would skip the write, and the next start would date the job again.
+    // A job an older daemon's carry line names with no end is dated from the stream file's birth,
+    // the same at every start (a small stream has no checkpoint to keep a first-sight date).
+    const nowMs = Date.now()
+    const settled = settleCronAges(session.foldState, nowMs, streamBirthMs(streamEpochOf(session)))
+    if (settled !== session.foldState) {
+      session.foldState = settled
+      session.foldCheckpointDirty = true
+    }
     const snap = assembleSnapshot({
+      nowMs,
       rewrittenFrom: session.rewrittenFrom,
       foldState: session.foldState,
       pendingCtrl: ctrl

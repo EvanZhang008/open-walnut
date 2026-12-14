@@ -12,7 +12,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { foldLine, initialFoldState, type FoldState } from './daemon-fold.js'
+import { foldLine, initialFoldState, liveCronJobs, type FoldState } from './daemon-fold.js'
 import { createStreamCompact } from './stream-compact-core.js'
 import { eachInBatches } from './daemon-core.js'
 import { createStreamFold } from './stream-fold-core.js'
@@ -72,7 +72,7 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
   // a fresh file instead of reading it. The env override is TEST-ONLY.
   const streamRotateEnv = parseInt(daemonEnv.WALNUT_STREAM_ROTATE_BYTES || '', 10)
   const streamFold = createStreamFold<FoldState, TaskState>({
-    fs, path, foldLine, initialFoldState, emptyTaskState, applyTaskEvent,
+    fs, path, foldLine, initialFoldState, liveCronJobs, emptyTaskState, applyTaskEvent,
     checkpoint: foldCheckpoint, maxLineBytes: TAILER_CARRY_MAX, now: Date.now,
     log: (level, msg, meta) => logMsg(level, msg, meta),
     rotateBytes: Number.isFinite(streamRotateEnv) ? streamRotateEnv : undefined,

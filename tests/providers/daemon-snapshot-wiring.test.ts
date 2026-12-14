@@ -44,7 +44,7 @@ import { WebSocket } from 'ws'
 import ts from 'typescript'
 import { testBun } from '../helpers/bun-runtime.js'
 import { createDaemonCore } from '../../src/providers/daemon-core.js'
-import { foldLine, initialFoldState, assembleSnapshot, snapshotDiffers, type SessionSnapshot } from '../../src/providers/daemon-fold.js'
+import { foldLine, initialFoldState, assembleSnapshot, settleCronAges, snapshotDiffers, streamBirthMs, type SessionSnapshot } from '../../src/providers/daemon-fold.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 import { timeOnProcess } from '../helpers/wall-clock-cures.js'
@@ -995,20 +995,22 @@ describe('C1 snapshot push plumbing (daemon source, stubbed deps)', () => {
     const sendEvent = (_ws: FakeWs, ev: string, payload: Record<string, unknown>) => { frames.push({ ev, payload }) }
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
     const factory = new Function(
-      'fs', 'sessions', 'subscriberEvent', 'assembleSnapshot', 'snapshotDiffers', 'SNAPSHOT_COALESCE_MS',
+      'fs', 'sessions', 'subscriberEvent', 'assembleSnapshot', 'settleCronAges', 'streamBirthMs', 'snapshotDiffers', 'SNAPSHOT_COALESCE_MS',
       `${block}\nreturn { pushSnapshot, emitSnapshot };`,
     ) as (
       f: typeof fs,
       s: Map<string, Record<string, unknown>>,
       se: (ws: FakeWs, sid: string, ev: string, payload: Record<string, unknown>) => void,
       as: typeof assembleSnapshot,
+      sc: typeof settleCronAges,
+      sb: typeof streamBirthMs,
       sd: typeof snapshotDiffers,
       ms: number,
     ) => { pushSnapshot: (sid: string, immediate: boolean) => void }
     const coalesceMs = parseInt(coalesce![0].match(/\d+/)![0], 10)
     expect(coalesceMs).toBe(50)
     // The push goes through subscriberEvent (behind a subscriber's catch-up replay); with no replay it sends now.
-    const api = factory(fs, sessions, (ws, _sid, ev, payload) => sendEvent(ws, ev, payload), assembleSnapshot, snapshotDiffers, coalesceMs)
+    const api = factory(fs, sessions, (ws, _sid, ev, payload) => sendEvent(ws, ev, payload), assembleSnapshot, settleCronAges, streamBirthMs, snapshotDiffers, coalesceMs)
     return { pushSnapshot: api.pushSnapshot, sessions, frames }
   }
 

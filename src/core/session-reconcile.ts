@@ -58,7 +58,7 @@
  */
 
 import { judgeOf } from './sessions/judge-of.js'
-import { foldLine, initialFoldState } from '../providers/daemon-fold.js'
+import { cronJobFactsOf, foldLine, initialFoldState, lineTimeMs, type CronJobFacts } from '../providers/daemon-fold.js'
 import { resumesEndedCall } from '../providers/bg-task-resume.js'
 import { mayTouchCalls, OpenCallFold, type OpenCall } from '../providers/person-line-wait.js'
 import os from 'node:os'
@@ -124,6 +124,11 @@ export interface SessionTailFold {
    *  cron idle-kill protection on attach. Does NOT gate turn settle: a /loop
    *  session goes legitimately idle between fires. */
   cronActive?: boolean
+  /** What the window says of its last CronCreate's job: its line's time, and, once its result is
+   *  in the window, whether it recurs and its next fire. The runner arms the cron until the job's
+   *  end (daemon-fold.ts cronJobUntil): a recurring create older than a lifetime, or a one-shot
+   *  past its fire, can no longer fire. */
+  cronJob?: CronJobFacts & { toolUseId?: string; cron?: string }
   /** Latest confirmed ScheduleWakeup fire time in the window (epoch ms).
    *  Matched unpaired on `tool_use_result.scheduledFor` — unique to the tool.
    *  While in the future the session is deliberately mid-job (user decision
@@ -421,6 +426,14 @@ function foldTailLine(s: TailFoldState, line: string, i: number): void {
     if (tur && typeof tur.scheduledFor === 'number' && tur.scheduledFor > 0) {
       fold.wakeupAt = tur.scheduledFor
     }
+    // The last CronCreate's result: whether its job recurs and when it fires next.
+    const job = fold.cronJob
+    const content = (parsed.message as { content?: unknown } | undefined)?.content
+    if (job?.toolUseId && tur && Array.isArray(content)
+      && content.some((b) => b && typeof b === 'object' && (b as { tool_use_id?: string }).tool_use_id === job.toolUseId)) {
+      const facts = cronJobFactsOf(parsed)
+      fold.cronJob = { ...job, recurring: facts.recurring ?? job.recurring, nextFireAt: facts.nextFireAt ?? job.nextFireAt }
+    }
   }
 
   if (type === 'system') {
@@ -546,7 +559,17 @@ function foldTailLine(s: TailFoldState, line: string, i: number): void {
         // full-file fold — the daemon owns that; here any delete after the
         // last create un-arms, which errs toward re-killable = the
         // direction that merely restores the old behavior).
-        else if (name === 'CronCreate') fold.cronActive = true
+        else if (name === 'CronCreate') {
+          fold.cronActive = true
+          const input = (b as { input?: { recurring?: unknown; cron?: unknown } }).input
+          fold.cronJob = {
+            toolUseId: (b as { id?: string }).id,
+            createdAt: lineTimeMs(parsed) || null,
+            recurring: typeof input?.recurring === 'boolean' ? input.recurring : null,
+            // Read into a fire time by the attach, which knows whether the CLI runs on this machine.
+            ...(typeof input?.cron === 'string' ? { cron: input.cron } : {}),
+          }
+        }
         else if (name === 'CronDelete') fold.cronActive = false
       }
     }

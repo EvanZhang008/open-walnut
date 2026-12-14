@@ -10,7 +10,7 @@ vi.mock('../../src/providers/claude-code-session.js', () => ({
 }))
 
 import ts from 'typescript'
-import { initialFoldState, foldLine, assembleSnapshot, snapshotDiffers, type SessionSnapshot } from '../../src/providers/daemon-fold.js'
+import { initialFoldState, foldLine, assembleSnapshot, settleCronAges, snapshotDiffers, streamBirthMs, type SessionSnapshot } from '../../src/providers/daemon-fold.js'
 import { applySnapshot, setSnapshotModeForTests, _resetSnapshotApplyForTests, _resetSnapshotGateForTests } from '../../src/core/session-snapshot-apply.js'
 import { createSessionRecord, getSessionByClaudeId, _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js'
 import { closeDb } from '../../src/core/session-db.js'
@@ -66,10 +66,10 @@ async function harness() {
   }
   foldAvailable()
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  const api = new Function('fs', 'sessions', 'core', 'sendEvent', 'assembleSnapshot', 'snapshotDiffers', 'SNAPSHOT_COALESCE_MS', 'sendOk', 'sendError', 'subscriberEvent',
+  const api = new Function('fs', 'sessions', 'core', 'sendEvent', 'assembleSnapshot', 'settleCronAges', 'streamBirthMs', 'snapshotDiffers', 'SNAPSHOT_COALESCE_MS', 'sendOk', 'sendError', 'subscriberEvent',
     `${daemonCode}\nreturn { cmdAppendUserMarker, pushSnapshot };`)(
     fs, ctx.sessions, core, (_ws: unknown, _ev: string, data: { snapshot: SessionSnapshot }) => frames.push(data.snapshot),
-    assembleSnapshot, snapshotDiffers, 50,
+    assembleSnapshot, settleCronAges, streamBirthMs, snapshotDiffers, 50,
     (_ws: unknown, _id: string, result: { ok: boolean }) => expect(result.ok).toBe(true),
     (_ws: unknown, _id: string, error: string) => { throw new Error(error) },
     (_ws: unknown, _sid: string, _ev: string, data: { snapshot: SessionSnapshot }) => frames.push(data.snapshot),

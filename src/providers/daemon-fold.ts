@@ -10,14 +10,18 @@
  * the rules here without changing them there first.
  *
  * SELF-CONTAINED CONSTRAINTS (kept from when the functions were injected as text
- * into the daemon's source twin; a guard test still pins them):
- * - ZERO imports. ZERO module-scope values captured by the exported functions,
- *   so each survives a `new Function('return ' + fn.toString())()` round-trip.
- * - All helpers are declared INSIDE the function bodies (avoids bundler
+ * into the daemon's source twin):
+ * - ZERO imports.
+ * - Helpers one function alone uses are declared INSIDE its body (avoids bundler
  *   `__name`/`__publicField` helper injection); types are local interfaces
  *   (erased at compile time).
  * - Exception: foldLines is a TEST-ONLY convenience and deliberately calls the
  *   sibling exports; it is not part of the daemon.
+ * - The module is bundled into the daemon by import now, so the snapshot helpers
+ *   (assembleSnapshot, settledTurnEnd, isWakeupArmed) and foldLine share module-scope
+ *   helpers (bgInFlight, the cron lifetime helpers and lineTimeMs). Zero imports still
+ *   holds. The checkpoint format ratchet hashes the helpers foldLine reads with it
+ *   (tests/providers/fold-checkpoint-core.test.ts).
  */
 
 export interface SessionSnapshot {
@@ -45,8 +49,18 @@ export interface SessionSnapshot {
    *  `durable:true` job also persists to {cwd}/.claude/scheduled_tasks.json and
    *  is directory-scoped, so it can outlive this session (see the INVARIANT
    *  block in daemon-core.ts — Walnut now denies durable creates). The disk
-   *  side is a separate signal the fold cannot see: hasDiskCronInterest. */
+   *  side is a separate signal the fold cannot see: hasDiskCronInterest.
+   *  Only jobs that can still fire count (cronLiveUntil): a recurring job for
+   *  CRON_JOB_LIFETIME_MS after its CronCreate, a one-shot until its fire (cronJobUntil). */
   cronActive: boolean
+  /** Epoch ms when the last live cron job's lifetime ends (cronLiveUntil), null when none is
+   *  live. A server reads this as the arm's expiry (snapshotCronUntil); absent from an older
+   *  daemon, whose server then reads cronActive alone. */
+  cronUntil?: number | null
+  /** The live cron jobs by id, each with until when it can fire: a server leaves out the ones it
+   *  saw deleted since (a snapshot assembled before the fold met the CronDelete). Absent from an
+   *  older daemon. */
+  cronJobs?: Record<string, number> | null
   /** Epoch-ms fire time of the last CONFIRMED ScheduleWakeup (the harness's
    *  "Next wakeup scheduled for …" tool_result carries tool_use_result
    *  .scheduledFor). While this is in the future the model is deliberately
@@ -103,7 +117,12 @@ export interface FoldState {
    *  (a live sync subagent is legitimately absent from every level payload). */
   seenInLevel: Record<string, 1>
   teamActive: boolean
-  /** Live cron job ids: CronCreate confirmed by a non-error tool_result adds
+  /** Cron job ids, each with the epoch ms until which it can fire (cronJobUntil:
+   *  from the confirming line's `timestamp` and the result's recurring and
+   *  nextFireAt). Values below CRON_KNOWN_AGE_MIN_MS are marks of a job whose end
+   *  is unknown (the `1` an older daemon wrote for every job included):
+   *  settleCronAges dates them when the daemon first sees them. CronCreate
+   *  confirmed by a non-error tool_result adds
    *  (keyed by the job id from tool_use_result, or the tool_use id when that
    *  is missing), CronDelete removes. UNLIKE bgTasks/teamActive this is NOT
    *  reset by a real user anchor — cron jobs deliberately span turns (that is
@@ -113,13 +132,16 @@ export interface FoldState {
    *  cron dies with the CLI process — but note `--resume` revives it from
    *  history, so a kill is never a reliable stop; only CronDelete is).
    *  Over-report is the safe
-   *  direction (mirrors teamActive) — a CLI-side 7-day auto-expiry the fold
-   *  cannot observe is backstopped by the reapers' extended-not-disabled
-   *  threshold. */
-  cronIds: Record<string, 1>
+   *  direction (mirrors teamActive). The CLI ends a recurring job 7 days after
+   *  its creation and a one-shot at its fire, neither of which the stream shows:
+   *  readers count a job only until its end (cronLiveUntil). 2026-12-14: a session whose last CronCreate was 3.5 months
+   *  old was held as a running /loop for good. */
+  cronIds: Record<string, number>
   /** CronCreate tool_use ids awaiting their tool_result (error results must
-   *  not arm cronIds — a validation-rejected create schedules nothing). */
-  pendingCronCreates: Record<string, 1>
+   *  not arm cronIds — a validation-rejected create schedules nothing), each with the
+   *  fire time its cron expression names when that is one fixed time (cronOneShotFireMs),
+   *  else 1 (what an older daemon stored for every create). */
+  pendingCronCreates: Record<string, number>
   /** Latest confirmed ScheduleWakeup fire time (epoch ms; 0 = none). Matched
    *  UNPAIRED on the tool_result shape (`tool_use_result.scheduledFor` is
    *  unique to ScheduleWakeup) so a rebuilt/windowed fold that lost the
@@ -274,7 +296,8 @@ export function foldLine(state: FoldState, rawLine: string, lineEndV: number, pa
           if (!b || typeof b !== 'object') continue
           const blk = b as { type?: string; tool_use_id?: string; is_error?: boolean }
           if (blk.type !== 'tool_result' || !blk.tool_use_id) continue
-          if (!state.pendingCronCreates[blk.tool_use_id]) continue
+          const pendingFire = state.pendingCronCreates[blk.tool_use_id]
+          if (!pendingFire) continue
           next.pendingCronCreates = { ...next.pendingCronCreates }
           delete next.pendingCronCreates[blk.tool_use_id]
           if (blk.is_error !== true) {
@@ -284,7 +307,9 @@ export function foldLine(state: FoldState, rawLine: string, lineEndV: number, pa
             const tur = parsed.tool_use_result as { id?: unknown } | undefined
             const jobId = tur && typeof tur.id === 'string' ? tur.id : blk.tool_use_id
             next.cronIds = { ...next.cronIds }
-            next.cronIds[jobId] = 1
+            // Until when it can fire, from this line's time and the result's recurring and
+            // nextFireAt; a mark when those leave it unknown (dated at first sight).
+            next.cronIds[jobId] = cronJobMark({ ...cronJobFactsOf(parsed), cronFireAt: pendingFire >= CRON_KNOWN_AGE_MIN_MS ? pendingFire : null })
           }
         }
       }
@@ -332,13 +357,20 @@ export function foldLine(state: FoldState, rawLine: string, lineEndV: number, pa
       // A rotated stream file starts with the cron jobs and the wakeup its old
       // file had armed (stream-fold-core.ts rotate): the resumed CLI revives them
       // from its transcript and writes no line of its own about them.
+      // `cron_until` names until when each job can fire; a carry an older daemon wrote has none, and
+      // such a job is dated from this file's birth (the rotation: its create came before it).
       const ids = Array.isArray(parsed.cron_ids) ? parsed.cron_ids : []
+      const at = parsed.cron_until && typeof parsed.cron_until === 'object' ? parsed.cron_until as { [id: string]: unknown } : {}
       if (ids.length > 0) {
         next.cronIds = { ...next.cronIds }
-        for (const id of ids) if (typeof id === 'string' && id) next.cronIds[id] = 1
+        for (const id of ids) {
+          if (typeof id !== 'string' || !id) continue
+          const until = at[id]
+          next.cronIds[id] = typeof until === 'number' && until >= CRON_KNOWN_AGE_MIN_MS ? until : CRON_CARRIED_UNDATED
+        }
       }
-      const at = parsed.wakeup_at
-      if (typeof at === 'number' && at > next.wakeupAt) next.wakeupAt = at
+      const wakeAt = parsed.wakeup_at
+      if (typeof wakeAt === 'number' && wakeAt > next.wakeupAt) next.wakeupAt = wakeAt
       return next
     }
     // walnutTurn: the daemon spawned this process to run a line it writes into its
@@ -491,11 +523,13 @@ export function foldLine(state: FoldState, rawLine: string, lineEndV: number, pa
         else if (name === 'TeamDelete') next.teamActive = false
         else if (name === 'CronCreate') {
           // Arm on the tool_result confirmation (user-line branch above), not
-          // here — the create can still be validation-rejected.
+          // here — the create can still be validation-rejected. Kept with the fire time its
+          // expression names (this host's local time), for a one-shot whose result has none.
           const id = (b as { id?: string }).id
           if (id) {
+            const input = (b as { input?: { cron?: unknown } }).input
             next.pendingCronCreates = { ...next.pendingCronCreates }
-            next.pendingCronCreates[id] = 1
+            next.pendingCronCreates[id] = cronOneShotFireMs(input ? input.cron : undefined, lineTimeMs(parsed)) || 1
           }
         } else if (name === 'CronDelete') {
           // Optimistic removal on tool_use (before the result echo): the only
@@ -566,7 +600,7 @@ export function settledTurnEnd(s: FoldState, o: { fromOffset: number; pendingCtr
   if (s.turnActive || !s.lastResult || s.lastResult.isError || s.lastResult.endOffset <= o.fromOffset) return false
   if (o.pendingCtrl || s.teamActive || s.settledCommandFailure) return false
   for (const id of Object.keys(s.bgTasks)) if (bgInFlight(s.bgTasks[id]!)) return false
-  if (Object.keys(s.cronIds).length > 0 || Object.keys(s.pendingCronCreates).length > 0) return false
+  if (cronLiveUntil(s.cronIds, o.nowMs) > 0 || Object.keys(s.pendingCronCreates).length > 0) return false
   // A death found late (`lastWriteMs`: the CLI's last write to its stream or stderr) is judged at
   // that write, not at the reap: the wakeup is pending when it was due after it. A wakeup that
   // fired wrote its turn's lines, so its time lies before the last write (wakeupAt is never
@@ -595,8 +629,13 @@ export function assembleSnapshot(input: {
   /** Optional so pre-epoch call sites (and replayed cached inputs) stay valid. */
   streamEpoch?: string | null
   rewrittenFrom?: string | null
+  /** The clock the cron jobs' lifetimes are judged at (the daemon passes its own; absent: now). */
+  nowMs?: number
 }): SessionSnapshot {
   const s = input.foldState
+  const cronJobs = liveCronJobs(s.cronIds, input.nowMs ?? Date.now(), streamBirthMs(input.streamEpoch))
+  let cronUntil = 0
+  for (const end of Object.values(cronJobs)) if (end > cronUntil) cronUntil = end
   let gating = 0
   for (const id of Object.keys(s.bgTasks)) if (bgInFlight(s.bgTasks[id]) && !s.bgTasks[id].isBackgrounded) gating++
   const detached = detachedBgIdsOf(s).length
@@ -615,7 +654,9 @@ export function assembleSnapshot(input: {
     gatingBgCount: gating,
     detachedBgCount: detached,
     teamActive: s.teamActive,
-    cronActive: Object.keys(s.cronIds).length > 0,
+    cronActive: cronUntil > 0,
+    cronUntil: cronUntil > 0 ? cronUntil : null,
+    cronJobs: cronUntil > 0 ? cronJobs : null,
     wakeupAt: s.wakeupAt > 0 ? s.wakeupAt : null,
     lastResult: s.lastResult ? { ...s.lastResult } : null,
     pid: input.pid,
@@ -638,6 +679,7 @@ export function snapshotDiffers(a: SessionSnapshot, b: SessionSnapshot): boolean
     || (a.detachedBgCount ?? 0) !== (b.detachedBgCount ?? 0)
     || a.teamActive !== b.teamActive
     || a.cronActive !== b.cronActive
+    || (a.cronUntil ?? null) !== (b.cronUntil ?? null)
     || (a.wakeupAt ?? null) !== (b.wakeupAt ?? null)
     || a.pid !== b.pid || a.exitCode !== b.exitCode
     || (a.streamEpoch ?? null) !== (b.streamEpoch ?? null)) return true
@@ -648,6 +690,191 @@ export function snapshotDiffers(a: SessionSnapshot, b: SessionSnapshot): boolean
   if (!!ar !== !!br) return true
   if (ar && br && (ar.isError !== br.isError || ar.numTurns !== br.numTurns || ar.endOffset !== br.endOffset)) return true
   return false
+}
+
+/**
+ * How long the CLI keeps a recurring cron job: it ends the job at its first fire on or after
+ * createdAt + this, and a `--resume` revives a recurring job only while now - createdAt is below it,
+ * with the job's original createdAt (Claude Code 2.1.322's own scheduler). A one-shot is kept until
+ * its fire, with no such cap (cronJobUntil below). The CLI reads the value from a remote setting
+ * (recurringMaxAgeMs, 0 to 30 days, 0 = never) that defaults to 7 days; the CLI keeps no local copy
+ * Walnut could read (its cached feature values in ~/.claude.json hold the cron switches only, checked
+ * 2026-12-14), so this is the default. The one copy of the rule: the daemon's fold and snapshot, its
+ * reap, and the server's runner all read it through the helpers below.
+ */
+export const CRON_JOB_LIFETIME_MS = 7 * 24 * 3600_000
+/** Past createdAt + CRON_JOB_LIFETIME_MS a recurring job still fires once more, at its first fire time
+ *  on or after it: one day covers every schedule that fires at least daily (hourly, daily loops). A
+ *  rarer schedule's last fire may come later than this: a reap after it costs that one fire. */
+export const CRON_FINAL_FIRE_GRACE_MS = 24 * 3600_000
+/** A one-shot is live until its fire time (the CronCreate result's nextFireAt) and this much after:
+ *  the fire opens a turn, which the reaps see on their own. */
+export const CRON_ONE_SHOT_GRACE_MS = 10 * 60_000
+
+/** A time below this (2001) is no time: the cron values below it are the marks just after. */
+const CRON_KNOWN_AGE_MIN_MS = 1_000_000_000_000
+/** The fold's mark for a job whose end is unknown: the value an older daemon wrote for every job.
+ *  Dated at first sight to one recurring lifetime from then (settleCronAges). Any value below
+ *  CRON_KNOWN_AGE_MIN_MS reads as this mark. */
+const CRON_AGE_UNKNOWN = 1
+/** The fold's mark for a job a carry line names with no end (an older daemon rotated the stream): it
+ *  was created before the rotation, so it ends at the latest one recurring lifetime after the stream
+ *  file's birth, a date that is the same at every start of the daemon (a small stream has no
+ *  checkpoint, so its fold, and the date of a job dated at first sight, starts over each time).
+ *  Without a birth time: dated at first sight, like CRON_AGE_UNKNOWN. */
+const CRON_CARRIED_UNDATED = 3
+
+/** The stream file's birth (epoch ms) from its epoch (`dev:ino:birthtimeMs`), 0 when unknown. */
+export function streamBirthMs(epoch: string | null | undefined): number {
+  if (typeof epoch !== 'string') return 0
+  return timeMsOf(Number(epoch.slice(epoch.lastIndexOf(':') + 1)))
+}
+
+/** An epoch-ms time from a number or an ISO string, 0 when it is none. */
+function timeMsOf(t: unknown): number {
+  const ms = typeof t === 'string' ? Date.parse(t) : typeof t === 'number' ? t : NaN
+  return Number.isFinite(ms) && ms >= CRON_KNOWN_AGE_MIN_MS ? ms : 0
+}
+
+/** The epoch ms of a stream line's `timestamp` (the CLI stamps its user and assistant lines), 0 when it has none. */
+export function lineTimeMs(parsed: unknown): number {
+  return timeMsOf(parsed && typeof parsed === 'object' ? (parsed as { timestamp?: unknown }).timestamp : undefined)
+}
+
+/** What a CronCreate says of its job: when it was created (its line), whether it recurs and when it
+ *  fires next (its result: {id, humanSchedule, recurring, durable?, nextFireAt?}), and the fire its
+ *  input's cron expression names when that is one fixed time (cronOneShotFireMs; for a one-shot whose
+ *  result gives no nextFireAt). Absent = unknown. */
+export interface CronJobFacts { createdAt?: number | null; recurring?: boolean | null; nextFireAt?: unknown; cronFireAt?: number | null }
+
+/**
+ * The fire time (epoch ms) a one-shot's cron expression names, read in this machine's time zone: the
+ * first match on or after `createdMs` less a minute. The CLI writes a one-shot ("in 5 minutes", "at
+ * 9 tomorrow") as a 5-field expression with minute, hour, day of month and month fixed, read in the
+ * local time of the machine it runs on, so only that machine may call this (the daemon there, the
+ * server for its own local sessions). 0 when the expression is not that shape (a field that is not
+ * one number, a date that does not exist, a weekday that does not match within a year).
+ */
+export function cronOneShotFireMs(cron: unknown, createdMs: number): number {
+  if (typeof cron !== 'string' || !(createdMs >= CRON_KNOWN_AGE_MIN_MS)) return 0
+  const f = cron.trim().split(/\s+/)
+  if (f.length !== 5 || !f.slice(0, 4).every((x) => /^\d{1,2}$/.test(x))) return 0
+  const [min, hour, dom, mon] = f.slice(0, 4).map(Number)
+  if (min > 59 || hour > 23 || dom < 1 || dom > 31 || mon < 1 || mon > 12) return 0
+  const dow = f[4]
+  if (dow !== '*' && dow !== '?' && !/^[0-7]$/.test(dow)) return 0
+  const year = new Date(createdMs).getFullYear()
+  for (const y of [year, year + 1]) {
+    const d = new Date(y, mon - 1, dom, hour, min, 0, 0)
+    if (d.getMonth() !== mon - 1 || d.getDate() !== dom) continue
+    if (/^[0-7]$/.test(dow) && d.getDay() !== Number(dow) % 7) continue
+    if (d.getTime() >= createdMs - 60_000) return d.getTime()
+  }
+  return 0
+}
+
+/** The facts a CronCreate's confirming line gives, `createdAt` from its timestamp. */
+export function cronJobFactsOf(parsed: unknown): CronJobFacts {
+  const tur = parsed && typeof parsed === 'object' ? (parsed as { tool_use_result?: { recurring?: unknown; nextFireAt?: unknown } }).tool_use_result : undefined
+  return {
+    createdAt: lineTimeMs(parsed) || null,
+    recurring: tur && typeof tur.recurring === 'boolean' ? tur.recurring : null,
+    nextFireAt: tur ? tur.nextFireAt : undefined,
+  }
+}
+
+/**
+ * Until when (epoch ms) a job can still fire, judged at `nowMs`. A one-shot: its fire time (the
+ * result's nextFireAt, else the one its expression names) and a grace, else the recurring bound. A
+ * recurring job: CRON_JOB_LIFETIME_MS from its creation and the final fire's grace. Unknown whether it
+ * recurs: the recurring rule, or its nextFireAt if that is later. A creation that is unknown counts as
+ * `nowMs` (first sight).
+ */
+export function cronJobUntil(job: CronJobFacts, nowMs: number): number {
+  const created = timeMsOf(job.createdAt) || nowMs
+  const fire = timeMsOf(job.nextFireAt)
+  const recurring = created + CRON_JOB_LIFETIME_MS + CRON_FINAL_FIRE_GRACE_MS
+  if (job.recurring === false) {
+    const oneShotFire = fire || timeMsOf(job.cronFireAt)
+    return oneShotFire ? oneShotFire + CRON_ONE_SHOT_GRACE_MS : recurring
+  }
+  return job.recurring !== true && fire && fire + CRON_ONE_SHOT_GRACE_MS > recurring ? fire + CRON_ONE_SHOT_GRACE_MS : recurring
+}
+
+/** What the fold stores for a job (no clock: it is pure): its end when the facts name it, else a mark
+ *  settleCronAges dates at first sight. */
+export function cronJobMark(job: CronJobFacts): number {
+  if (timeMsOf(job.createdAt) || (job.recurring === false && (timeMsOf(job.nextFireAt) || timeMsOf(job.cronFireAt)))) return cronJobUntil(job, 0)
+  return CRON_AGE_UNKNOWN
+}
+
+/** A stored or carried value (an end, or a mark) as an end, a mark read at `nowMs` (first sight). */
+export function cronEndOf(v: unknown, nowMs: number): number {
+  return cronStoredUntil(typeof v === 'number' ? v : CRON_AGE_UNKNOWN, nowMs, 0)
+}
+
+/** A stored value as an end at `nowMs`; `bornMs` is the stream file's birth (0: unknown). */
+function cronStoredUntil(v: number, nowMs: number, bornMs: number): number {
+  if (v >= CRON_KNOWN_AGE_MIN_MS) return v
+  const from = v === CRON_CARRIED_UNDATED && bornMs > 0 && bornMs <= nowMs ? bornMs : nowMs
+  return from + CRON_JOB_LIFETIME_MS + CRON_FINAL_FIRE_GRACE_MS
+}
+
+/** The cron jobs that can still fire at `nowMs`, each with until when (a mark: dated `nowMs`, or a
+ *  carried one from `bornMs`, the stream file's birth, when known). */
+export function liveCronJobs(cronIds: Record<string, number> | null | undefined, nowMs: number, bornMs = 0): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const id of Object.keys(cronIds ?? {})) {
+    const until = cronStoredUntil(cronIds![id], nowMs, bornMs)
+    if (until > nowMs) out[id] = until
+  }
+  return out
+}
+
+/** When the last cron job that can still fire at `nowMs` stops (epoch ms); 0 when none can. */
+export function cronLiveUntil(cronIds: Record<string, number> | null | undefined, nowMs: number, bornMs = 0): number {
+  let until = 0
+  for (const end of Object.values(liveCronJobs(cronIds, nowMs, bornMs))) if (end > until) until = end
+  return until
+}
+
+/**
+ * The fold with its cron jobs settled at `nowMs`: a job of unknown end (an older daemon's fold, a
+ * create line with no timestamp) is dated from `nowMs`, so it ends one lifetime after this daemon
+ * first saw it (never at once, never for good), one an older daemon's carry line names from
+ * `bornMs`, the stream file's birth, when known; a job past its end is dropped. The daemon calls it
+ * where it assembles a snapshot (daemon-session-snapshot.ts) and marks the checkpoint stale when it
+ * changed anything, so the date survives a restart. The same object when nothing changed.
+ */
+export function settleCronAges(state: FoldState, nowMs: number, bornMs = 0): FoldState {
+  const ids = Object.keys(state.cronIds)
+  if (ids.length === 0) return state
+  const live = liveCronJobs(state.cronIds, nowMs, bornMs)
+  const liveIds = Object.keys(live)
+  if (liveIds.length === ids.length && liveIds.every((id) => state.cronIds[id] === live[id])) return state
+  return { ...state, cronIds: live }
+}
+
+/**
+ * Until when a server holds a session's cron arm after this snapshot (epoch ms; 0: no arm). A daemon
+ * that sends cronJobs names each job's end: the ones `ignore` holds (deleted since, as the runner saw
+ * live) do not count, so a snapshot assembled before the fold met a CronDelete re-arms nothing. One
+ * that sends only cronUntil names the end. A snapshot that says cronActive with neither is an older
+ * daemon's or a durable job on disk: armed for one lifetime from `nowMs`, renewed by every later
+ * snapshot that still says so.
+ */
+export function snapshotCronUntil(
+  snap: Pick<SessionSnapshot, 'cronActive' | 'cronUntil' | 'cronJobs'> | null | undefined, nowMs: number, ignore?: { has(id: string): boolean },
+): number {
+  if (!snap) return 0
+  const jobs = snap.cronJobs && typeof snap.cronJobs === 'object' ? snap.cronJobs : null
+  if (jobs && Object.keys(jobs).length > 0) {
+    let until = 0
+    for (const [id, end] of Object.entries(jobs)) if (!ignore?.has(id) && typeof end === 'number' && end > nowMs && end > until) until = end
+    return until
+  }
+  if (typeof snap.cronUntil === 'number' && snap.cronUntil > nowMs) return snap.cronUntil
+  return snap.cronActive === true ? cronJobUntil({}, nowMs) : 0
 }
 
 /** Grace past the scheduled fire time before an armed wakeup reads as

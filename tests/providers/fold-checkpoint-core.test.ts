@@ -277,6 +277,15 @@ describe('fold checkpoint', () => {
     const logic = [
       body(fold, 'export function initialFoldState'),
       body(fold, 'export function foldLine'),
+      // What foldLine reads from module scope: the end of a confirmed cron job.
+      body(fold, 'function timeMsOf'),
+      body(fold, 'export function lineTimeMs'),
+      body(fold, 'export function cronJobFactsOf'),
+      body(fold, 'export function cronJobUntil'),
+      body(fold, 'export function cronJobMark'),
+      body(fold, 'export function cronOneShotFireMs'),
+      ...['CRON_JOB_LIFETIME_MS', 'CRON_FINAL_FIRE_GRACE_MS', 'CRON_ONE_SHOT_GRACE_MS', 'CRON_KNOWN_AGE_MIN_MS', 'CRON_AGE_UNKNOWN']
+        .map((name) => strip(fold.match(new RegExp(`const ${name} = .*`))![0])),
       body(daemon, 'function applyTaskEvent'),
       body(daemon, 'function emptyTaskState'),
       body(daemon, 'function runningTaskCount'),
@@ -302,7 +311,14 @@ describe('fold checkpoint', () => {
     // 2026-11-21: foldLine takes an optional parseLine, the line's JSON as its tailer parsed it once
     // (session-tailer.ts parseOnce: JSON.parse of the same text, its throw kept). foldLine only reads
     // the parsed line, so every stream folds to the same state, and the format stays.
-    expect({ format: FOLD_CHECKPOINT_FORMAT, logicHash }).toEqual({ format: 8, logicHash: '8aa6058e4de73087' })
+    // 2026-12-14: foldLine stores each confirmed cron job's end (cronIds values were all 1), from its
+    // line's timestamp and the result's recurring and nextFireAt (for a one-shot with none, the fire its
+    // create's cron expression names, kept on pendingCronCreates in place of 1), and reads a carry
+    // line's cron_until. A checkpoint folded before it holds 1 for every job and pending create,
+    // which the new logic reads as a job of unknown age and dates when the daemon first sees it
+    // (settleCronAges): a format 8 checkpoint loads as it is, and the format stays, so an upgrade does
+    // not fold every live stream from byte 0 again.
+    expect({ format: FOLD_CHECKPOINT_FORMAT, logicHash }).toEqual({ format: 8, logicHash: '1640549011522ed7' })
 
     // The factory's own FORMAT is the one written.
     fs.writeFileSync(jsonl, content(20))
