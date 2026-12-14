@@ -42,6 +42,10 @@ import { treeShapeRowsRead } from '../../src/core/task-tree-index.js'
 import { ownIndexRowsRead } from '../../src/core/org/thread-subject-pairs.js'
 import { nodeViewStats } from '../../src/core/org/node-view.js'
 import { setSqliteCallObserver } from '../../src/lib/sqlite.js'
+import { exchangesWorkedOut } from '../../src/core/org/thread-view.js'
+import { answerReplacedWorked } from '../../src/core/org/thread-answer-replaced.js'
+import { viewerMapsBuilt } from '../../src/core/org/thread-popup.js'
+import { replyCardRead } from '../../src/core/org/reads-nothing.js'
 
 let server: Server
 let port: number
@@ -94,7 +98,12 @@ function threadsOf(node: string, n: number, linked: readonly string[]): OrgThrea
     const closed = k >= n / 4 && k % 4 !== 0
     return {
       id: `th-${node}-${k}`, title: `Grove work ${k}`, state,
-      messages: [{ id: `tm-${node}-${k}`, at: iso(-(k % 20) * DAY), text: `About grove work ${k}`, via: 'chat' }],
+      // An answered one has the node's answer under his message, and his follow-up on some: the
+      // readings a list asks of every answered thread (its exchanges, whether an answer was corrected).
+      messages: [
+        { id: `tm-${node}-${k}`, at: iso(-(k % 20) * DAY), text: `About grove work ${k}`, via: 'chat', ...(state === 'answered' || state === 'working' ? { answer: { text: `Grove work ${k} is under way.`, at: iso(-(k % 20) * DAY + 60_000), part: true } } : {}) },
+        ...(state === 'answered' && k % 3 === 0 ? [{ id: `tm-${node}-${k}-f`, at: iso(-(k % 20) * DAY + 120_000), text: `And the east rows for ${k}?`, via: 'follow-up', answer: { text: `East rows done for ${k}.`, at: iso(-(k % 20) * DAY + 180_000), part: true } }] : []),
+      ],
       tasks: [linked[k % linked.length]!, linked[(k * 7) % linked.length]!],
       ...(state === 'needs' ? { ask: ASKS[k % ASKS.length] } : {}),
       ...(state === 'answered' ? { reply: `Done: grove work ${k}.` } : {}),
@@ -115,6 +124,7 @@ async function workOf(node: string, before?: () => Promise<void>) {
   await settleUserStatusSync()
   const c0 = { ...counts }
   const r0 = { shape: treeShapeRowsRead(), own: ownIndexRowsRead(), checked: nodeViewStats().rowsChecked }
+  const w0 = { exchanges: exchangesWorkedOut(), verdicts: answerReplacedWorked(), viewerMaps: viewerMapsBuilt() }
   // Every SQLite call on this thread while the read runs (the server's own ledger is set aside for it).
   let sqlite = 0
   const bySource = new Map<string, number>()
@@ -127,6 +137,11 @@ async function workOf(node: string, before?: () => Promise<void>) {
     walks: counts.walks - c0.walks,
     rows: treeShapeRowsRead() - r0.shape + ownIndexRowsRead() - r0.own + nodeViewStats().rowsChecked - r0.checked,
     sqlite,
+    // The per-thread readings worked out (not kept) and the walks of every holder of threads.
+    exchanges: exchangesWorkedOut() - w0.exchanges,
+    verdicts: answerReplacedWorked() - w0.verdicts,
+    viewerMaps: viewerMapsBuilt() - w0.viewerMaps,
+    listed: read.json.threads?.length ?? 0,
     sqliteTop: [...bySource].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${n} ${k.slice(0, 60)}`),
   }
 }
@@ -149,7 +164,7 @@ beforeAll(async () => {
   ids.related = 'g0-12'
   server = await startServer({ port: 0, dev: true })
   port = (server.address() as { port: number }).port
-  const res = await fetch(`http://127.0.0.1:${port}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_pop_up: true, threads_one_card: true } }) })
+  const res = await fetch(`http://127.0.0.1:${port}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_pop_up: true, threads_one_card: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_said: true } }) })
   expect(res.status).toBe(200)
   // The boot's status passes over the board, before anything is counted.
   await settleUserStatusSync()
@@ -177,6 +192,26 @@ describe('the Threads route on a real-size board', () => {
       await workOf(node)
       for (let i = 0; i < 3; i++) expect((await workOf(node, writeFar)).views, `${node}, unrelated write ${i}`).toBe(0)
       expect((await workOf(node)).views, `${node}, nothing changed`).toBe(0)
+    }
+  }, 300_000)
+
+  it('a read works each thread out at most once, and a read of what did not change works none out', async () => {
+    // His reply as the card is in force, so every list asks each thread's unread replies (unreadReplies).
+    expect(replyCardRead(), 'threads_reply_is_card in force').toBe(true)
+    for (const node of [ids.main, ids.leads[0]!]) {
+      await workOf(node)
+      const unchanged = await workOf(node)
+      const unrelated = await workOf(node, writeFar)
+      const related = await workOf(node, writeRelated)
+      console.log('[threads-read-work] readings', node, JSON.stringify(Object.fromEntries(Object.entries({ unchanged, unrelated, related }).map(([k, w]) => [k, { exchanges: w.exchanges, verdicts: w.verdicts, viewerMaps: w.viewerMaps, listed: w.listed }]))))
+      for (const [k, w] of [['nothing changed', unchanged], ['an unrelated write', unrelated]] as const) {
+        expect(w.exchanges, `${node}, ${k}: exchanges worked out`).toBe(0)
+        expect(w.verdicts, `${node}, ${k}: corrections judged`).toBe(0)
+      }
+      expect(unchanged.viewerMaps, `${node}, nothing changed: holders walked`).toBe(0)
+      // A write gives a new task list: its holders are walked once, by the first read on it.
+      expect(unrelated.viewerMaps, `${node}, an unrelated write: holders walked`).toBeLessThanOrEqual(1)
+      expect(related.exchanges, `${node}, a related write: exchanges worked out, at most one per thread listed`).toBeLessThanOrEqual(related.listed)
     }
   }, 300_000)
 
