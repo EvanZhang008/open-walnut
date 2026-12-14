@@ -73,6 +73,19 @@ describe('a session says which reply the readback check held', () => {
     expect(held).toEqual([{ sessionId: SID, msgId: MSG }])
   })
 
+  // Review 2026-12-14: another check that took the reply out first (dropSentBack) left the reply before it as
+  // the turn's last, and the note then named that one.
+  it('names the turn\'s newest reply although another check sent it back first; with no reply this turn, none', () => {
+    const { session, held } = start('task-held-3')
+    feed(session, feedback(`${HELD_NOTE}Walnut readback: your reply gives a cause.`))
+    expect(held).toEqual([])
+    reply(session, 'msg_bdrk_step0001', 'The fence posts are in.')
+    reply(session, MSG, 'The gate fails because the hinge is rusted.')
+    session.dropSentBack([MSG])
+    feed(session, feedback(`${HELD_NOTE}Walnut readback: your reply gives a cause.`))
+    expect(held).toEqual([{ sessionId: SID, msgId: MSG }])
+  })
+
   it('another hook\'s hold, a note with no hold of the check, and a line that is not the CLI\'s own say nothing', () => {
     const { session, held } = start('task-held-2')
     reply(session, MSG, 'The gate fails because the hinge is rusted.')

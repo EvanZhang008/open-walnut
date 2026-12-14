@@ -95,6 +95,12 @@ export async function emitSessionEventSse(sid: string, name: string, d: Record<s
       holdOf(sid).sentBack(Array.isArray(d.msgIds) ? d.msgIds : [])
       return
     }
+    case 'session:reply-held': {
+      // The readback check's hold, where it comes as the session said it (a replica's stream of a host's
+      // session): words of that reply still held, and late ones, stay out.
+      if (typeof d.msgId === 'string' && d.msgId) holdOf(sid).sentBack([d.msgId])
+      return
+    }
     case 'session:thinking-delta': {
       if (d.parentToolUseId) return
       emitSse(key, 'thinking', { delta: d.delta ?? '' })

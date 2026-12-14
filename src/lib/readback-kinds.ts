@@ -19,7 +19,12 @@ export const GIT = `${W}git( +-[Cc] +[^ ;&|]+| +--[a-z-]+(=[^ ;&|]+)?)*`
 /** aws's options before its service (`aws --profile p --region r ec2 ...`). */
 export const AWS = `${W}aws( +--[a-z-]+( +[^ ;&|-][^ ;&|]*)?)*`
 /** A program, optionally run with a script (`python3 tool.py`), then its subcommand. */
-export const PROG = '(^|[;&|(] *|&& *)[A-Za-z0-9_./~$"-]+( +[^ ;&|]+[.](py|js|mjs|cjs|ts|sh|rb|pl))?'
+const PROG_WORDS = '[A-Za-z0-9_./~$"-]+( +[^ ;&|]+[.](py|js|mjs|cjs|ts|sh|rb|pl))?'
+export const PROG = `(^|[;&|(] *|&& *)${PROG_WORDS}`
+
+/** A verb that sends a message or acts on one, and a program run with it. */
+const MSG_VERB = '(post|send|delete|react|reply|comment|merge|approve)'
+const MSG = `${PROG} +${MSG_VERB}`
 
 const alt = (xs: readonly string[]): string => `(${xs.join('|')})`
 
@@ -142,9 +147,12 @@ export const OUTWARD_KINDS: readonly OutwardKind[] = [
       // Any tool's upload, publish or deploy (cdk deploy, cargo publish, twine upload) and a chat or review tool's post;
       // never `release`, which most build tools use for a local build.
       `${PROG} +(upload|publish|deploy|submit|push|land)${E}`,
-      // A message verb posts something to somewhere: with nothing after it (`python3 count.py reply | head`) the word
-      // is the script's own argument, a row filter, and nothing left this machine.
-      `${PROG} +(post|send|delete|react|reply|comment|merge|approve) +[^ ;&|>)]`,
+      // A message verb with no argument whose output goes on into a pipe (`python3 count.py reply | head`, with
+      // `2>/dev/null` before the pipe too) is the script's own argument, a row filter: nothing left this machine.
+      // With an argument, as the command's last word, or fed by a pipe (its text comes on stdin), it is a post.
+      `${MSG}( +2>(&1|[^ ;&|]+))? *($|[;&)>]|[|][|])`,
+      `${MSG} +([^ ;&|>)2]|2[^>])`,
+      `[^|][|] *${PROG_WORDS} +${MSG_VERB}${E}`,
       `${W}(tools +)?call +["]?(post|send|create|update|delete|add|upload|publish|edit|reply|remove|merge|submit|approve|comment)_[a-z0-9_]+`,
     ]),
     readback: alt([
@@ -592,9 +600,10 @@ export const REPLY_AGAIN_MIN_BYTES = 20
  * A reply the check holds at a turn end is shown in no chat (lib/hidden-from-chat.ts SENT_BACK_FOR_READBACK), so the
  * reply after it is all the person reads. When the held one had at least this many bytes beside Walnut's tags and
  * spaces and the next is less than half as long, the next is asked once to be written whole: a short "I read it back,
- * it is as I said" would leave him without the answer.
+ * it is as I said" would leave them without the answer (review 2026-12-14: a 300-byte reply with a price, held for
+ * the number, then "Checked, it is right."). Below it a reply is a line or two, and a short rewrite is whole.
  */
-export const HELD_REPLY_MIN_BYTES = 600
+export const HELD_REPLY_MIN_BYTES = 80
 /**
  * With nothing read, a reply written again settles a cause that was sent back when it gives no cause of its own and
  * either is a whole reply (this many bytes beside Walnut's tags and spaces), or takes the cause back in words, or says

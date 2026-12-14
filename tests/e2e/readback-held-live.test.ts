@@ -36,7 +36,7 @@ function streamReply(text: string, msgId: string): void {
   }
 }
 /** What the session says when the check's note follows a reply in its stream. */
-const held = (msgId?: string) => bus.emit(EventNames.SESSION_REPLY_HELD, { sessionId: SID, ...(msgId ? { msgId } : {}) }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
+const held = (msgId: string) => bus.emit(EventNames.SESSION_REPLY_HELD, { sessionId: SID, msgId }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
 const bufferText = () => JSON.stringify(sessionStreamBuffer.getSnapshot(SID).blocks)
 
 beforeAll(async () => {
@@ -73,18 +73,25 @@ describe('a reply the readback check held leaves the live chat', () => {
     expect(bufferText()).not.toContain('late tail')
   })
 
-  it('a hold that names no reply takes the last one; one that names a reply no longer last takes nothing', async () => {
-    streamReply(HELD, 'msg_held_2')
-    held()
-    await vi.waitFor(() => expect(sentBack.length).toBe(1))
-    expect(bufferText()).not.toContain('hinge is rusted')
-    sentBack.length = 0
+  // Review 2026-12-14: two turn-end checks held the same reply (the reply-language rewrite's Stop route took it
+  // out first), and the hold that came second took the reply before it, which the person should read.
+  it('a reply another check took out already, or one no longer last, takes nothing more and tells no chat', async () => {
+    const { takeHeldReplyLive } = await import('../../src/core/sessions/reply-sent-back.js')
+    streamReply('The fence posts are in.', 'msg_before')
+    streamReply(HELD, 'msg_both')
+    expect(sessionStreamBuffer.dropSentBackReply(SID, 'msg_both')).toEqual({ msgIds: ['msg_both'], dropped: 1 })
+    expect(await takeHeldReplyLive(SID, 'msg_both')).toEqual({ msgIds: [], dropped: 0 })
+    held('msg_both')
     streamReply(HELD, 'msg_old')
     streamReply(REWRITE, 'msg_next')
+    expect(await takeHeldReplyLive(SID, 'msg_old')).toEqual({ msgIds: [], dropped: 0 })
     held('msg_old')
-    await vi.waitFor(() => expect(sentBack.length).toBe(1))
-    expect((sentBack[0]!.data as { msgIds: string[] }).msgIds).toEqual([])
+    // The server took both events (a later one of this session went through after them).
+    streamReply(' Done.', 'msg_next')
+    await vi.waitFor(() => expect(bufferText()).toContain('Done.'))
+    expect(bufferText()).toContain('The fence posts are in.')
     expect(bufferText()).toContain('not known yet')
+    expect(sentBack).toEqual([])
   })
 
   it('the saved history a reload reads holds the rewrite and no row of the held reply', () => {

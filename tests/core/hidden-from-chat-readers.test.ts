@@ -85,6 +85,9 @@ describe('a note for the model alone is in no chat', () => {
     const stopped = parseSessionMessages(lines.join('\n'))
     expect(stopped.map((r) => r.text)).toEqual(['How did the deploy go?', held, 'Second question', 'Second answer'])
     expect(stopped.every((r) => !r.sentBack)).toBe(true)
+    // A replica's reader keeps it the same way, in its place (review 2026-12-14: it was dropped for good).
+    const stoppedPhone = transcriptFromJsonl('s1', lines.join('\n')) as { messages: Array<{ text: string }> }
+    expect(stoppedPhone.messages.map((m) => m.text)).toEqual(['How did the deploy go?', held, 'Second question', 'Second answer'])
     // The phone of a replica drops only the held message's rows, never a reply before it.
     const two = transcript(replyLanguageStopReason('Talk to the user in Chinese.')).split('\n')
     two.splice(1, 0, JSON.stringify({ type: 'assistant', uuid: 'a0', parentUuid: 'u1', timestamp: '2026-11-30T10:00:00.500Z', message: { id: 'msg_a0', role: 'assistant', content: [{ type: 'text', text: 'An earlier answer.' }] } }))

@@ -881,6 +881,16 @@ export interface SessionReplySentBackEvent {
   msgIds: string[];
 }
 
+/**
+ * The readback check held the reply a turn ended on (providers/readback-guard-hook.ts): its note came down
+ * the session's stream right after that reply. The server takes the reply out of the live chat
+ * (core/sessions/reply-sent-back.ts). `msgId`: the held reply's message.
+ */
+export interface SessionReplyHeldEvent {
+  sessionId: string;
+  msgId: string;
+}
+
 /** The turn-complete self-report wrote a new recap tip (overview and/or recap)
  *  onto the session record. Fires minutes after the turn, so an open panel
  *  needs it: nothing else refetches the record then. Only the fields that
@@ -1644,7 +1654,7 @@ export interface EventPayloadMap {
   'session:retry-over': SessionRetryOverEvent;
   'session:reply-sent-back': SessionReplySentBackEvent;
   /** The reply `msgId` (the turn's last main-lane text when the session knows it) was held by a hook on the session's host. */
-  'session:reply-held': { sessionId: string; msgId?: string };
+  'session:reply-held': SessionReplyHeldEvent;
   'session:cron-fired': SessionCronFiredEvent;
   'session:will-reap': SessionWillReapEvent;
 

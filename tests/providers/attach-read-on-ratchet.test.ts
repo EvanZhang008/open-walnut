@@ -116,6 +116,7 @@ const STATE_NOW: Record<string, string> = {
   [EventNames.SESSION_PERMISSION_RESOLVED]: 'an answer the user or a rule gave now',
   [EventNames.SESSION_MESSAGES_DELIVERED]: 'once per row (takeUntold); the started marks are gated by the history-line check',
   [EventNames.SESSION_USER_LINE]: 'never for a line drawn before: the started mark that emits it checks the history line',
+  [EventNames.SESSION_REPLY_HELD]: 'never for a line read again: its emit is gated by the history-line check (a hold of a reply drawn before took it out then)',
 }
 const NOT_IN_LINES: Record<string, string> = {
   [EventNames.SESSION_SEND]: 'a send', [EventNames.SESSION_MESSAGE_QUEUED]: 'a send', [EventNames.SESSION_QUEUED_CANCELLED]: 'a cancel',

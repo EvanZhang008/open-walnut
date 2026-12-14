@@ -6345,9 +6345,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // The readback check held the reply the turn ended on (its note came down the session's stream):
       // it leaves the buffer and every open chat, as a reply sent back for its language does.
       const { sessionId, msgId } = eventData<'session:reply-held'>(event)
-      if (sessionId) {
-        const { sendReplyBackLive } = await import('../core/sessions/reply-sent-back.js')
-        await sendReplyBackLive(sessionId, msgId, 'readback')
+      if (sessionId && msgId) {
+        const { takeHeldReplyLive } = await import('../core/sessions/reply-sent-back.js')
+        await takeHeldReplyLive(sessionId, msgId)
       }
     } else if (event.name === 'session:user-line') {
       const { sessionId, uuid, rowIds } = eventData<'session:user-line'>(event)

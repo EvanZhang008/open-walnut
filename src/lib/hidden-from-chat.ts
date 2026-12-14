@@ -35,9 +35,7 @@ export const SENT_BACK_FOR_LANGUAGE = "in the language the user's Reply language
 
 /** Whether a CLI-injected line is a hidden note that sent the reply before it back for its language. */
 export function sentBackForLanguage(content: unknown): boolean {
-  if (!hiddenFromChat(content)) return false
-  const text = typeof content === 'string' ? content : JSON.stringify(content)
-  return text.includes(SENT_BACK_FOR_LANGUAGE)
+  return sentBackWith(content, SENT_BACK_FOR_LANGUAGE)
 }
 
 /**
@@ -49,9 +47,7 @@ export const SENT_BACK_FOR_THREADS = 'turn was started by Walnut\'s thread remin
 
 /** Whether a CLI-injected line is a hidden note that sent the reply before it back for its threads. */
 export function sentBackForThreads(content: unknown): boolean {
-  if (!hiddenFromChat(content)) return false
-  const text = typeof content === 'string' ? content : JSON.stringify(content)
-  return text.includes(SENT_BACK_FOR_THREADS)
+  return sentBackWith(content, SENT_BACK_FOR_THREADS)
 }
 
 /**
@@ -65,9 +61,7 @@ export const SENT_BACK_FOR_READBACK = "was held by Walnut's readback check"
 
 /** Whether a CLI-injected line is a hidden note of the readback check that sent the reply before it back. */
 export function sentBackForReadback(content: unknown): boolean {
-  if (!hiddenFromChat(content)) return false
-  const text = typeof content === 'string' ? content : JSON.stringify(content)
-  return text.includes(SENT_BACK_FOR_READBACK)
+  return sentBackWith(content, SENT_BACK_FOR_READBACK)
 }
 
 /**
@@ -77,6 +71,13 @@ export function sentBackForReadback(content: unknown): boolean {
  */
 export function sentBackReply(content: unknown): boolean {
   return sentBackForLanguage(content) || sentBackForThreads(content) || sentBackForReadback(content)
+}
+
+/** Whether a CLI-injected line is a hidden note that carries `words`. */
+function sentBackWith(content: unknown, words: string): boolean {
+  if (!hiddenFromChat(content)) return false
+  const text = typeof content === 'string' ? content : JSON.stringify(content)
+  return text.includes(words)
 }
 
 const HIDDEN_LINE = new RegExp(`^\\s*Stop hook feedback:\\s*(?:-\\s*)?${HIDDEN_FROM_CHAT_MARK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)

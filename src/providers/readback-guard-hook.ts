@@ -64,10 +64,10 @@ const str = (s: string): string => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\
 /**
  * What every hold at a turn end opens with: the mark that keeps the note out of every chat, and the words by which
  * every chat reader drops the reply before it (lib/hidden-from-chat.ts). 2026-12-14: the held draft stayed in the
- * person's chat, so he read the unchecked reply and then the rewrite. A refusal of a report op carries none: the
+ * person's chat, who read the unchecked reply and then the rewrite. A refusal of a report op carries none: the
  * call was not made, and nothing of it is in a chat.
  */
-export const HELD_NOTE = `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${SENT_BACK_FOR_READBACK}, so the user does not see it: he reads only the reply you write next. Write that one whole: everything the held reply told him that still holds, with its thread card lines, and no word about the held reply or this note. `
+export const HELD_NOTE = `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${SENT_BACK_FOR_READBACK}, so the user does not see it: they read only the reply you write next. Write that one whole: everything the held reply told them that still holds, with its thread card lines, and no word about the held reply or this note. `
 
 /** The Walnut ops whose words reach someone: the refusal site and no source read. */
 export const REPORT_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).sort()
@@ -522,7 +522,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   # cause back in words, or says next to a word for the cause that it is not known: a thread line with a short note
   # about something else settles nothing. A report op: until a source was read since, and each call that still gives the cause.
   if (a) {
-    if (site == "s") { r = prose; gsub(/<\/?(walnut-[a-z-]+|task-ref)[^>]*>/, " ", r); gsub(/[ \t\r\n]+/, "", r); i = length(r) >= AGAINMIN && (RH[site] || (m == "" && (length(r) >= WHOLEMIN || TB || prose ~ TOOKRE || unknownsaid(prose)))) }
+    if (site == "s") { r = plen(prose); i = r >= AGAINMIN && (RH[site] || (m == "" && (r >= WHOLEMIN || TB || prose ~ TOOKRE || unknownsaid(prose)))) }
     else i = RH[site] || m == ""
     if (i || HC[site] >= HOLDMAX) { if (site == "s" || RH[site] || !i) { print "g\t" site >> F; HS[site] = 1 } }
     else {
@@ -612,11 +612,11 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     # Even right after another hook's hold: what is held once (each write, a cause per turn) is in the state,
     # and the turn that hold went on is still the one the person's message started.
     if (LE && s ~ /"stop_hook_active"[ \t]*:[ \t]*true/) goon()
-    STX = dec(cut(rawval(s, "last_assistant_message"), Q, Q, 1)); SLEN = plen(STX)
+    STX = rawval(s, "last_assistant_message"); SLEN = plen(dec(STX)); STX = dec(cut(STX, Q, Q, 1))
     r = claim("s", STX, "Your reply", "answer from what you read")
     # A reply held here is shown in no chat (HELDNOTE), so the next one is all the person reads: one less than half
     # as long as a held reply of some length is asked once to be written whole.
-    if (r == "" && HL >= HELDMIN && !HLA && SLEN * 2 < HL) { HLA = 1; r = "Walnut readback: this reply is less than half as long as the reply held before it, which the person never saw. If it leaves out anything that reply told him and that still holds, write your reply again, whole. If it is whole as it is, write it again as it is: this one is not shown either. Asked once." }
+    if (r == "" && HL >= HELDMIN && !HLA && SLEN * 2 < HL) { HLA = 1; r = "Walnut readback: this reply is less than half as long as the reply held before it. The person never saw that reply, so a correction of it or a pointer to it tells them nothing: write your reply again, whole, with everything that reply told them that still holds, and what is not checked said as not checked. If this reply already is all of that, write it again as it is. Asked once." }
     if (r != "") { print "l\t" (SLEN > HL ? SLEN : HL) "\t" HLA >> F; printf "{\"decision\":\"block\",\"reason\":\"%s\"}\n", jesc(HELDNOTE r); exit 0 }
     compact(); exit 0
   }

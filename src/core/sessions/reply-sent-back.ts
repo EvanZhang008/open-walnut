@@ -38,3 +38,26 @@ export async function sendReplyBackLive(sessionId: string, expected?: string, so
     return { msgIds: [], dropped: 0 }
   }
 }
+
+/**
+ * The readback check held the reply `msgId` (the session read the check's note in its stream and named the
+ * reply, `session:reply-held`): it leaves the live chat as a reply sent back for its language does. A reply
+ * another check took out already (both held the same turn end), or one that is not the last any more, takes
+ * nothing and tells no chat: it fails toward showing. Never throws.
+ */
+export async function takeHeldReplyLive(sessionId: string, msgId: string): Promise<{ msgIds: string[]; dropped: number }> {
+  try {
+    const { sessionStreamBuffer } = await import('../../web/session-stream-buffer.js')
+    if (sessionStreamBuffer.isSentBack(sessionId, msgId)) return { msgIds: [], dropped: 0 }
+    const out = sessionStreamBuffer.dropSentBackReply(sessionId, msgId)
+    if (out.dropped === 0) {
+      log.session.warn('held reply: no live reply to take out of the chat', { sessionId, source: 'readback', expected: msgId })
+      return out
+    }
+    bus.emit(EventNames.SESSION_REPLY_SENT_BACK, { sessionId, msgIds: out.msgIds }, ['web-ui'], { source: 'readback', urgency: 'urgent' })
+    return out
+  } catch (err) {
+    log.session.warn('held reply: it could not leave the live chat', { sessionId, source: 'readback', error: err instanceof Error ? err.message : String(err) })
+    return { msgIds: [], dropped: 0 }
+  }
+}

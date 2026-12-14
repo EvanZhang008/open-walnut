@@ -1041,6 +1041,12 @@ export class ClaudeCodeSession {
    * leaves the card where the drain would (2026-12-04 review: no visible difference).
    */
   private _turnTexts = new Map<string, string>()
+  /**
+   * The message of the main lane's newest words this turn: the reply a turn-end hold is about. Kept apart from
+   * _turnTexts, which a reply another check sent back leaves (dropSentBack): the readback check's note then named
+   * the reply before it, which the person should still read (2026-12-14 review).
+   */
+  private _lastReplyId: string | undefined
   /** Dedup set for streaming text/tool events — prevents replay duplicates.
    *  Key format: `{message.id}:tool_use:{block.id}` or length-based text keys.
    *  Cleared on send()/writeMessage(). */
@@ -2168,6 +2174,7 @@ export class ClaudeCodeSession {
       // (person-line-wait.ts observeCallLine), as does a result read here.
       if (source !== 'state-running' || this._turnResultEmitted) this._personLineWait.turnReset()
       this._turnTexts.clear()
+      this._lastReplyId = undefined
       this._turnOpenLine = this._pendingOpenLine
       this._pendingOpenLine = undefined
       this._turnSeq++
@@ -2242,6 +2249,7 @@ export class ClaudeCodeSession {
   /** Emit one text delta of this session, and keep a main-lane one for this turn's messages (_turnTexts). */
   private _emitTextDelta(data: Omit<SessionTextDeltaEvent, 'sessionId' | 'taskId'>): void {
     noteTurnReply(this._turnTexts, data)
+    if (!data.parentToolUseId && data.replayed !== true && data.delta && typeof data.msgId === 'string' && data.msgId) this._lastReplyId = data.msgId
     bus.emit(EventNames.SESSION_TEXT_DELTA, {
       sessionId: this.claudeSessionId,
       taskId: this.taskId,
@@ -2309,6 +2317,7 @@ export class ClaudeCodeSession {
     }, ['*'], { source: 'session-runner' })
     // The hooks took this turn's messages with this end (takeReplies): the next end's are new.
     this._turnTexts.clear()
+    this._lastReplyId = undefined
     return said()
   }
 
@@ -3627,6 +3636,7 @@ export class ClaudeCodeSession {
     this._turnAnsweredBy = null
     this.fullText = ''
     this._turnTexts.clear()
+    this._lastReplyId = undefined
     this._emittedAssistantText = false  // Fresh process — nothing streamed yet
     this._failedLocalCommandThisTurn = false
     this._settledCommandFailure = false
@@ -9592,10 +9602,10 @@ export class ClaudeCodeSession {
         // its note in the stream, right after the reply it sent back, is the first this process hears of
         // it. That reply leaves the live chat now, as every history read leaves it out
         // (lib/hidden-from-chat.ts sentBackForReadback; the server takes it out: web/server.ts).
-        if ((msg as unknown as { isSynthetic?: unknown }).isSynthetic === true && this.claudeSessionId
+        // A turn whose reply has no message id names none: nothing is taken out (it fails toward showing).
+        if ((msg as unknown as { isSynthetic?: unknown }).isSynthetic === true && this.claudeSessionId && this._lastReplyId
             && !this._isHistoryLine() && sentBackForReadback(msg.message?.content)) {
-          const held = [...this._turnTexts.keys()].at(-1)
-          bus.emit(EventNames.SESSION_REPLY_HELD, { sessionId: this.claudeSessionId, ...(held ? { msgId: held } : {}) },
+          bus.emit(EventNames.SESSION_REPLY_HELD, { sessionId: this.claudeSessionId, msgId: this._lastReplyId },
             ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
         }
         // Skip synthetic walnut-injected user events (content is a plain string).

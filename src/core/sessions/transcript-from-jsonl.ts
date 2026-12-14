@@ -219,6 +219,16 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
   // The API message of the assistant's last line, and each message's text row (a reply-language note drops it).
   let lastReply: ReplyMessage | undefined
   const textRow = new Map<ReplyMessage, TranscriptRow>()
+  /**
+   * The reply a hidden note sent back, out of the rows until its rewrite comes. A message that comes first (the
+   * turn was stopped, or broke) puts it back where it was: it is what the turn told the person, never lost
+   * (history-parse.ts keeps it the same way; review 2026-12-14: here it was dropped for good).
+   */
+  let sentBack: { row: TranscriptRow; at: number } | undefined
+  const unsend = (): void => {
+    if (sentBack) messages.splice(Math.min(sentBack.at, messages.length), 0, sentBack.row)
+    sentBack = undefined
+  }
   const stampTurnStart = () => {
     if (hiddenTurnStart < 0 || messages.length <= hiddenTurnStart) return
     messages[hiddenTurnStart].opensTurn = true
@@ -256,6 +266,7 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
     if (parsed.type === 'assistant') {
       const cliError = cliErrorRowText(parsed as Parameters<typeof cliErrorRowText>[0])
       if (cliError) {
+        unsend()
         messages.push({ role: 'assistant', text: clip(cliError), timestamp: times.of(i), cliError: true })
         continue
       }
@@ -274,11 +285,12 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
           const block = b as { type?: string; text?: string }
           return block.type === 'text' && typeof block.text === 'string' ? [block.text] : []
         }) : []
-      // A note that sent the reply before it back (its language, its threads): that reply is no row (the primary's parse says the same).
+      // A note that sent the reply before it back (its language, its threads, a claim nothing read backs): that
+      // reply is no row (the primary's parse says the same), unless its turn ended with no rewrite (unsend).
       if (sentBackReply(body) && lastReply) {
         const said = textRow.get(lastReply)
         const at = said ? messages.indexOf(said) : -1
-        if (at >= 0) messages.splice(at, 1)
+        if (said && at >= 0) { messages.splice(at, 1); sentBack = { row: said, at } }
         lastReply = undefined
       }
       for (const text of texts) {
@@ -320,11 +332,11 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
           // A line drained from several sends: each send is its own row with its own author.
           for (const words of queued.splice(run[0], run[1] - run[0] + 1)) {
             const send = words.trim()
-            if (send && !isInterruptMarker(send)) messages.push(userRow(send, times.of(i), drainedSendIsAgent(parsed.origin, send)))
+            if (send && !isInterruptMarker(send)) { unsend(); messages.push(userRow(send, times.of(i), drainedSendIsAgent(parsed.origin, send))) }
           }
         } else {
           if (!marker) takeQueued(queued, text)
-          if (shown && !isInterruptMarker(shown)) messages.push(withMessageId(userRow(shown, times.of(i), nonHumanOrigin(parsed.origin)), parsed))
+          if (shown && !isInterruptMarker(shown)) { unsend(); messages.push(withMessageId(userRow(shown, times.of(i), nonHumanOrigin(parsed.origin)), parsed)) }
         }
       } else if (Array.isArray(content)) {
         // A line of blocks drained from several sends carries one text block per send; the line's
@@ -334,7 +346,7 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
           const b = block as { type?: string; text?: string }
           const text = b.type === 'text' ? b.text?.trim() : undefined
           const agent = drained ? drainedSendIsAgent(parsed.origin, text ?? '') : nonHumanOrigin(parsed.origin)
-          if (text && !isInterruptMarker(text)) messages.push(withMessageId(userRow(text, times.of(i), agent), parsed))
+          if (text && !isInterruptMarker(text)) { unsend(); messages.push(withMessageId(userRow(text, times.of(i), agent), parsed)) }
         }
       }
     } else if (type === 'assistant') {
@@ -348,6 +360,8 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
       if (reply?.text) {
         const said: TranscriptRow = { role: 'assistant', text: clip(reply.text), timestamp: times.of(i), ...(reply.about ? { about: reply.about, aboutTagged: true as const } : {}) }
         textRow.set(message, said)
+        // The rewrite of a reply sent back: that one stays out.
+        sentBack = undefined
         messages.push(said)
       }
       // This line's tool calls, below the message's words when one line holds both, as the primary

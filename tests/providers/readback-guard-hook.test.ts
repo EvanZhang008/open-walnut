@@ -108,6 +108,17 @@ function heldIsHidden(reason: string | undefined): void {
   expect(hiddenFromChat(feedback(reason)) && sentBackForReadback(feedback(reason)) && sentBackReply(feedback(reason)), reason).toBe(true)
 }
 
+/**
+ * The cause hold lets this reply go. As the held reply is shown in no chat (2026-12-14), a reply less than half as
+ * long as it is first asked, once, to be whole; then it goes as it is.
+ */
+function settles(s: { stop: (text: string, opts?: { active?: boolean }) => { reason?: string } | null }, text: string): void {
+  const r = s.stop(text, { active: true })
+  if (!r) return
+  expect(r.reason, text).toMatch(/less than half as long as the reply held before it/)
+  expect(s.stop(text, { active: true }), text).toBeNull()
+}
+
 /** Per kind: commands it writes with, and a command that reads each one back. */
 const EXAMPLES: Record<string, { writes: string[]; readback: string }> = {
   code_review: { writes: ['gh pr create --fill', 'cd repo && gh pr merge 12 --squash', 'git push origin HEAD:refs/for/main'], readback: 'gh pr view 12 --json state' },
@@ -117,7 +128,7 @@ const EXAMPLES: Record<string, { writes: string[]; readback: string }> = {
   deploy: { writes: ['kubectl apply -f k.yaml', 'terraform apply -auto-approve', 'aws --region us-west-2 ec2 create-tags --resources i-1', 'bash scripts/deploy-committed.sh', 'aws lambda invoke --function-name f out.json'], readback: 'kubectl get pods -n x' },
   http_write: { writes: ['curl -sS -X POST https://api.example.com/v1/items -d @x.json', 'curl --json \'{"a":1}\' https://api.example.com/v1/items'], readback: 'curl -sS https://api.example.com/v1/items/7' },
   outward: { writes: ['python3 /x/scripts/reviews.py --update -i PkgA', 'cdk deploy MyStack', 'twine upload dist/*', 'cargo publish', 'python3 ~/skills/chat/q.py post "#chan" "hello"', 'mytool publish', '"$CLI" tools call post_message \'{"channel":"#c"}\'',
-    'python3 ~/skills/chat/q.py reply "#chan" 1712.5 "ok"', 'python3 q.py post < body.txt'], readback: 'python3 ~/skills/chat/q.py thread "#chan" 1712.5' },
+    'python3 ~/skills/chat/q.py reply "#chan" 1712.5 "ok"', 'python3 q.py post < body.txt', 'cat note.txt | chatcli send', 'mytool approve && echo ok', 'chatcli reply 2026-12 "ok" | tail -1', 'chatcli send 2>&1', 'echo hi | chatcli send | tail -1'], readback: 'python3 ~/skills/chat/q.py thread "#chan" 1712.5' },
 }
 
 /** Commands that write nothing outside this machine. */
@@ -127,8 +138,7 @@ const LOCAL: string[] = [
   'curl -sS http://host.docker.internal:8402/v1/messages -d @req.json', 'npm publish --dry-run', 'cat > notes.md <<\'EOF\'\ngit push origin main\nnpm publish\nEOF',
   'python3 - <<EOF\nimport x\nx.update_state()\nEOF', 'cd ws && build-tool release > /tmp/b.log 2>&1', 'walnut tools call task_send \'{"to":"t","text":"x"}\'',
   // 2026-12-14: a local script that counts rows, given a message verb as the kind of row to count.
-  'cd /w/ev && python3 by.py peer-note | sed -n \'12,40p\' | cut -c1-160; python3 by.py reply | cut -c1-160', 'python3 count.py send', '(python3 count.py reply) > /w/out.txt',
-  'python3 by.py comment; ls', 'mytool approve && echo ok',
+  'cd /w/ev && python3 by.py peer-note | sed -n \'12,40p\' | cut -c1-160; python3 by.py reply | cut -c1-160', 'python3 by.py reply 2>/dev/null | head -5', 'python3 by.py comment 2>&1 | cut -c1-80', 'python3 count.py send |wc -l',
 ]
 
 describe('readback check: what writes outside, and what reads it back (class guard)', () => {
@@ -776,13 +786,13 @@ describe('readback check: a cause told with nothing read stays on the turn until
     s.ask('why can it not connect?')
     expect(s.stop(ZH_1211)?.decision).toBe('block')
     expect(s.stop(ZH_1211_HEDGE, { active: true })?.reason).toMatch(/Held 2 of 3/)
-    expect(s.stop(ZH_1211_BACK, { active: true })).toBeNull()
+    settles(s, ZH_1211_BACK)
     // Settled: the turn is not asked again.
     expect(s.stop(CARD_LINE, { active: true })).toBeNull()
     const t = session()
     t.ask('why can it not connect?')
     expect(t.stop(ZH_1211)?.decision).toBe('block')
-    expect(t.stop('The cause is not known yet: I have not checked it. The stability task looks into it.', { active: true })).toBeNull()
+    settles(t, 'The cause is not known yet: I have not checked it. The stability task looks into it.')
   })
 
   it('a read after the hold is kept through a thread line: the reply written again from it goes (2026-12-12 review)', () => {
@@ -825,7 +835,9 @@ describe('readback check: a cause told with nothing read stays on the turn until
   it('is let go after CAUSE_HOLD_MAX times: a hook never holds a turn for good', () => {
     const s = session()
     s.ask('why can it not connect?')
-    for (let i = 1; i <= CAUSE_HOLD_MAX; i++) expect(s.stop(i === 1 ? ZH_1211 : CARD_LINE, { active: i > 1 })?.decision).toBe('block')
+    for (let i = 1; i <= CAUSE_HOLD_MAX; i++) expect(s.stop(i === 1 ? ZH_1211 : CARD_LINE, { active: i > 1 })?.reason).toMatch(i === 1 ? /gives a cause/ : new RegExp(`Held ${i} of ${CAUSE_HOLD_MAX}`))
+    // The held replies are in no chat, so a thread line is all the person would read: asked once to be whole, then let go.
+    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/less than half as long as the reply held before it.*Asked once\./)
     expect(s.stop(CARD_LINE, { active: true })).toBeNull()
     expect(s.stop(CARD_LINE, { active: true })).toBeNull()
   })
@@ -1059,7 +1071,7 @@ describe('readback check: a cause told with nothing read stays on the turn until
       const u = session()
       u.ask('why?')
       expect(u.stop(ZH_1211)?.decision).toBe('block')
-      expect(u.stop(back, { active: true }), back).toBeNull()
+      settles(u, back)
     }
     // The natural take-back in two sentences settles it ("I just said it is because the server there did not start. That
     // sentence I did not check, the cause is not known yet"), in English too; the same cause again with a label, or a
@@ -1069,7 +1081,7 @@ describe('readback check: a cause told with nothing read stays on the turn until
       const u = session()
       u.ask('why?')
       expect(u.stop(ZH_1211)?.decision).toBe('block')
-      expect(u.stop(back, { active: true }), back).toBeNull()
+      settles(u, back)
     }
     for (const still of ['\u5b83\u73b0\u5728\u8fde\u4e0d\u4e0a\uff0c\u662f\u56e0\u4e3a\u4e0a\u9762\u7684\u670d\u52a1\u6ca1\u542f\u52a8\uff08\u672a\u9a8c\u8bc1\uff09\u3002', `${CARD_LINE} \u53e6\u5916\u7aef\u53e3\u53f7\u6211\u4e0d\u77e5\u9053\u3002`, `${CARD_LINE} Also, the config file was not found on that host.`]) {
       const u = session()
@@ -1097,7 +1109,7 @@ describe('readback check: a cause told with nothing read stays on the turn until
       const u = session()
       u.ask('why?')
       expect(u.stop('It fails because the server did not start.')?.decision).toBe('block')
-      expect(u.stop(back, { active: true }), back).toBeNull()
+      settles(u, back)
     }
     // Earlier words repeated with a guess after them are told again, not taken back.
     for (const again of ['As I said, it fails because the server did not start. I assume you want the fix next.', 'Like I said before, the root cause is the expired token. I guess that settles it.']) {
@@ -1153,7 +1165,7 @@ describe('readback check: a reply it holds is shown in no chat, so the next one 
     s.post('Read', { file_path: '/tmp/open-walnut/app.log' })
     // The draft is hidden: a one-line correction would be all he reads.
     const short = s.stop('Correction: the cause is not checked yet.', { active: true })
-    expect(short?.reason).toMatch(/less than half as long as the reply held before it.*Asked once\./)
+    expect(short?.reason).toMatch(/less than half as long as the reply held before it\. The person never saw that reply.*Asked once\./)
     expect(s.stop('Correction: the cause is not checked yet.', { active: true })).toBeNull()
     // Written whole, it is never asked.
     const t = session()
@@ -1161,6 +1173,18 @@ describe('readback check: a reply it holds is shown in no chat, so the next one 
     expect(t.stop(LONG)?.decision).toBe('block')
     t.post('Read', { file_path: '/tmp/open-walnut/app.log' })
     expect(t.stop(WHOLE, { active: true })).toBeNull()
+  })
+
+  // Review 2026-12-14: with the ask only past 600 bytes, a held reply of a few lines lost its answer.
+  it('a held reply of a few lines counts too: the price it told is not left out by "checked, it is right"', () => {
+    const PRICE = 'The hosted plan is forty-five dollars a month, billed yearly, with the backup add-on and the audit log included; the self-run one needs a second machine.'
+    expect(PRICE.length).toBeLessThan(300)
+    const s = session()
+    s.ask('which plan?')
+    expect(s.stop(PRICE)?.reason).toMatch(/gives a number/)
+    s.post('WebFetch', { url: 'https://example.com/pricing' })
+    expect(s.stop('Checked, it is right.', { active: true })?.reason).toMatch(/less than half as long/)
+    expect(s.stop(`I read the pricing page. ${PRICE}`, { active: true })).toBeNull()
   })
 
   it('a short held reply needs no such ask, tags and spaces are no length, and the next turn starts clean', () => {
