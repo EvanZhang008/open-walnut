@@ -148,7 +148,7 @@ export const SessionPinnedToc = memo(function SessionPinnedToc({
           {canGoBack && (
             <button
               type="button"
-              className="session-toc-back"
+              className="jump-back-row session-toc-back"
               onClick={(e) => { e.stopPropagation(); onBack(); setOpen(false); }}
             >
               <span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Back to where I was

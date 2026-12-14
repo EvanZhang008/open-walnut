@@ -26945,20 +26945,28 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
 .session-toc-row:hover .session-toc-unpin { opacity: 1; }
 .session-toc-unpin:hover { background: var(--bg-hover); color: var(--fg); }
 
-.session-toc-back {
-  display: block;
+/* "Back to where I was", the last row of the pinned outline and of the question map
+   (SessionPinnedToc.tsx, ThreadMap.tsx): one row, drawn as those lists draw their own rows (the
+   whole width, the hover fill) under a hairline, with the back chevron before its words. Its words
+   are the action, so it is not tinted (standard, menus). */
+.jump-back-row {
+  display: flex;
+  align-items: center;
+  flex: none;
   width: 100%;
-  margin-top: 2px;
+  margin: 2px 0 0;
   padding: 5px 6px;
   border: none;
   border-top: 1px solid var(--border);
   background: none;
-  color: var(--accent-text);
-  cursor: pointer;
-  text-align: left;
+  color: var(--fg-secondary);
+  font: inherit;
   font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
 }
-.session-toc-back:hover { background: var(--bg-hover); }
+.jump-back-row:hover { background: var(--bg-hover); color: var(--fg); }
+.jump-back-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* A pinned PASSAGE reads lighter than a pinned message in both the rail and the
    panel — same place in the outline, visibly a smaller mark. */

@@ -470,9 +470,9 @@ function MapList(p: ListProps) {
         />
       </div>
       {p.canGoBack && (
-        <button type="button" className="thread-map-back" data-map-stop={STOP_BACK} {...entryOf(STOP_BACK)} tabIndex={tabIndexOf(STOP_BACK)}
+        <button type="button" className="jump-back-row thread-map-back" data-map-stop={STOP_BACK} {...entryOf(STOP_BACK)} tabIndex={tabIndexOf(STOP_BACK)}
           onFocus={() => setCursor(STOP_BACK)} onClick={(e) => { p.onDone?.(byKeyboard(e)); p.onBack(); }}>
-          Back to where I was
+          <span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Back to where I was
         </button>
       )}
     </div>
