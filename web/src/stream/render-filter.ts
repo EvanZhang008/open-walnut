@@ -33,7 +33,7 @@ import { GROUPABLE_STREAM_TOOLS } from '@/stream/group-blocks';
 import type { SessionHistoryMessage } from '@/types/session';
 import { computeAbsorbedIndices, buildIdOnlyEvidence, type DeltaEvidence } from '@/cache/promote-blocks';
 import { sentBackBlockIndices } from '@/stream/sent-back';
-import { splitInternalLines } from '@/utils/turn-end-marker';
+import { replyAsRead } from '../../../src/core/sessions/reply-as-read';
 import { memoByText } from '../../../src/lib/bounded-cache';
 
 /** ID-ONLY evidence over the full history. Blocks change every animation frame
@@ -192,9 +192,11 @@ export function withNeverRead(hidden: Set<number>, blocks: readonly StreamingBlo
 }
 
 const squash = (t: string) => t.replace(/\s+/g, ' ').trim();
-/** A live reply's text as the history parse stores it, squashed. Remembered by text: the filter asks
- *  it of a persisted tail on every render, and a tail only changes when it grows. */
-const storedText = memoByText((content) => squash(splitInternalLines(content).text), 64, 400_000);
+/** A live reply's text as the history parse stores it, squashed: Walnut's lines and the about line off
+ *  (core/sessions/reply-as-read.ts, the one function every producer of a row's text is held to).
+ *  Remembered by text: the filter asks it of a persisted tail on every render, and a tail only changes
+ *  when it grows. */
+const storedText = memoByText((content) => squash(replyAsRead(content).text), 64, 400_000);
 
 function tailHasPersistedTwin(block: StreamingBlock, messages: readonly SessionHistoryMessage[], ev: DeltaEvidence): boolean {
   // A call that has returned no longer changes: once its saved twin has its
@@ -216,10 +218,10 @@ function tailHasPersistedTwin(block: StreamingBlock, messages: readonly SessionH
   const content = block.content ?? '';
   const mine = squash(content);
   if (!mine) return false;
-  // A reply's text as the history parse stores it (src/core/history-parse.ts, the same split): its
-  // card lines and Walnut's other lines are taken out of the row's `text`. Compared raw only, a live
-  // reply holding a card line never matched its saved row, and while the turn's result was held back
-  // for a background agent it drew a second time under its card for minutes (2026-12-14).
+  // A reply's text as the history parse stores it (src/core/history-parse.ts): its card lines, Walnut's
+  // other lines and its `<walnut-about>` line are taken out of the row's `text`. Compared raw only, a
+  // live reply holding a card line never matched its saved row, and while the turn's result was held
+  // back for a background agent it drew a second time under its card for minutes (2026-12-14).
   const stored = block.type === 'text' ? storedText(content) : mine;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];

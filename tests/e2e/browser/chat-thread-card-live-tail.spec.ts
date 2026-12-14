@@ -3,10 +3,12 @@
  * (2026-12-14, a reply of this shape: the card, then the same words again as plain text below it). The
  * turn's result was held back while a background agent ran (settled `withheld-result`), so the chat
  * stayed streaming for minutes with the reply as the stream's live tail. History already held the
- * reply, its card lines taken out of `text` (src/core/history-parse.ts splitInternalLines), and the tail
+ * reply, its card lines and its about line taken out of `text` (src/core/history-parse.ts), and the tail
  * is hidden only when it reads as that row's text (web/src/stream/render-filter.ts tailHasPersistedTwin):
  * the live text still held the lines, so the two never matched and the live copy drew a second time.
- * The live tail and its twin are now compared as the parser stores the text (the same split).
+ * The live tail and its twin are now compared as the parser stores the text (core/sessions/reply-as-read.ts);
+ * the saved row here is the real parser's, from a reply that ends with an about line as Main's and the leads'
+ * do (review r1: a split-only compare missed that line).
  *
  * Also: the same reply while history does not hold it yet draws as a card too (the stream reply row,
  * card mode), and after his next message it is still drawn once. chat_hidden_parts on and off.
@@ -23,7 +25,7 @@ import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 import { CARD_TAG_NAME } from '../../../src/lib/card-tag'
-import { splitInternalLines } from '../../../src/lib/internal-lines'
+import { parseSessionMessages } from '../../../src/core/history-parse'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -38,13 +40,25 @@ const BEDS = 'th-00000000ef01'
 const SEEDS = 'th-00000000ef03'
 const tag = (attrs: string) => `<${CARD_TAG_NAME} ${attrs}/>`
 const BODY = 'LT_BODY The tomato beds are dug and edged:\n\n- two beds, 3 m each\n- the plan is in `garden/beds.md`'
-const REPLY = [BODY, '', tag(`thread="${BEDS}" state="answered" title="Tomato beds"`)].join('\n')
-const SPLIT = splitInternalLines(REPLY)
+// As Main and every lead write a reply: the card line, then the about line it ends with (MESSAGE_ABOUT_LINE).
+const REPLY = [BODY, '', tag(`thread="${BEDS}" state="answered" title="Tomato beds"`), '<walnut-about tasks="garden-beds-01"/>'].join('\n')
+/** The reply's row as the real history parser stores it, from the transcript line the CLI writes. */
+function parsedRow(reply: string, msgId: string): { text: string; hidden?: string } {
+  const base = { sessionId: 'lt-session', cwd: '/garden', isSidechain: false, timestamp: at(28) }
+  const jsonl = [
+    { ...base, type: 'user', uuid: 'u-1', parentUuid: null, message: { role: 'user', content: 'are the beds dug?' } },
+    { ...base, type: 'assistant', uuid: 'a-1', parentUuid: 'u-1', message: { id: msgId, role: 'assistant', model: 'mock-model', content: [{ type: 'text', text: reply }], stop_reason: 'end_turn' } },
+  ].map((l) => JSON.stringify(l)).join('\n')
+  const row = parseSessionMessages(jsonl).find((m) => m.role === 'assistant')
+  if (!row || row.text.includes('<walnut-')) throw new Error('the parse kept no reply row, or kept a Walnut line in its text')
+  return row
+}
+const PARSED = parsedRow(REPLY, 'lt-1')
 const ASK = { role: 'user', text: `LT_ASK are the beds dug? ${STAMP}`, timestamp: at(30), msgId: 'lt-u1' }
 /** The launch of a background agent, as history holds it (its result says it runs on). */
 const LAUNCH = { role: 'assistant', text: '', timestamp: at(29), msgId: 'lt-a0', tools: [{ name: 'Agent', toolUseId: 'toolu_lt_bg', input: { description: 'Water the seedlings', prompt: 'go', run_in_background: true }, result: 'Async agent launched in the background.' }], unsettled: true }
-/** The reply as the history parser stores it: the card lines in `hidden`. */
-const SAVED = { role: 'assistant', text: SPLIT.text, ...(SPLIT.hidden ? { hidden: SPLIT.hidden } : {}), timestamp: at(28), msgId: 'lt-1' }
+/** The reply as the history parser stores it: the card lines in `hidden`, the about line off its text. */
+const SAVED = { role: 'assistant', text: PARSED.text, ...(PARSED.hidden ? { hidden: PARSED.hidden } : {}), timestamp: at(28), msgId: 'lt-1' }
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)

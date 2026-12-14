@@ -2,27 +2,28 @@
  * A live reply and its saved row are compared as the history parser stores the text (2026-12-14: a
  * reply with a thread card line drew twice, its card and the same words as plain text below it, for
  * as long as the turn's result was held back for a background agent). The saved row's `text` has
- * Walnut's lines taken out (src/core/history-parse.ts, lib/internal-lines.ts splitInternalLines);
- * the live tail still held them, so the live tail's twin check (web/src/stream/render-filter.ts
+ * Walnut's lines and its `<walnut-about>` line taken out (src/core/history-parse.ts: splitInternalLines,
+ * then markMessageAbout); the live tail still held them, so the live tail's twin check (web/src/stream/render-filter.ts
  * tailHasPersistedTwin) never matched and the stream kept its copy on screen.
  *
  * Each kind of line the parse takes out is run through the REAL parser and the real filter: a new kind
- * the parse hides that the filter's compare misses fails here. The filter's split is the parser's own
- * function (never a copy).
+ * the parse hides that the filter's compare misses fails here. The filter reads the live text with
+ * core/sessions/reply-as-read.ts replyAsRead, the one function tests/core/sessions/reply-as-read-parity.test.ts
+ * holds to the parser; the saved row here is never built by it. Review r1 (2026-12-14): the about line
+ * Main and every lead end each reply with was missed by a split-only compare.
  */
 import { describe, it, expect } from 'vitest'
 import { computeHiddenBlocks } from '@/stream/render-filter'
-import { splitInternalLines as webSplit } from '@/utils/turn-end-marker'
 import type { StreamingBlock } from '@/stream/stream-reducer'
 import type { SessionHistoryMessage } from '@/types/session'
 import { parseSessionMessages } from '../../../src/core/history-parse'
-import { splitInternalLines } from '../../../src/lib/internal-lines'
 import { CARD_TAG_NAME } from '../../../src/lib/card-tag'
 
 const BEDS = 'th-00000000ef01'
 const SEEDS = 'th-00000000ef03'
 const BODY = 'The tomato beds are dug and edged:\n\n- two beds, 3 m each\n- the plan is in `garden/beds.md`'
 const card = (attrs: string) => `<${CARD_TAG_NAME} ${attrs}/>`
+const ABOUT = '<walnut-about tasks="garden-beds-01,garden-lead-02"/>'
 
 /** Each kind of line the history parse takes out of a reply's text, after the reply's own words. */
 const KINDS: Record<string, string> = {
@@ -32,6 +33,11 @@ const KINDS: Record<string, string> = {
   'a status report at the end': `${BODY}\n\nFOR_USER_STATE: working\nFOR_USER_NOW: watering the beds`,
   'a version tag': `[v16908844] ${BODY}`,
   'a thread status block at the end': `${BODY}\n\n${BEDS}: answered · beds dug\n${SEEDS}: answered · seeds ordered`,
+  // Main and every lead end each reply with an about line (session-context.ts MESSAGE_ABOUT_LINE), the
+  // chats that carry card lines; the parse takes it off the row's text too (markMessageAbout).
+  'an about line alone': `${BODY}\n\n${ABOUT}`,
+  'a card line, then the about line': `${BODY}\n\n${card(`thread="${BEDS}" state="answered" title="Tomato beds"`)}\n${ABOUT}`,
+  'the about line, then a card line': `${BODY}\n\n${ABOUT}\n${card(`thread="${BEDS}" state="answered" title="Tomato beds"`)}`,
 }
 
 /** The reply as the history parse stores it: one user line and the assistant's message, parsed. */
@@ -50,10 +56,6 @@ const launch: StreamingBlock = { type: 'tool_call', toolUseId: 'toolu_bg', name:
 const live = (content: string, msgId: string): StreamingBlock => ({ type: 'text', content, msgId })
 
 describe('a live reply tail and its saved row compare as the parser stores the text', () => {
-  it('the filter splits with the parser\'s own function, never a copy', () => {
-    expect(webSplit).toBe(splitInternalLines)
-  })
-
   for (const [kind, reply] of Object.entries(KINDS)) {
     it(`${kind}: the parse takes it out, and the streaming tail is hidden behind its saved row`, () => {
       const row = savedRow(reply, 'msg_lt_1')

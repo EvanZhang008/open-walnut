@@ -26,9 +26,8 @@
 import { readAboutTag, stripAboutTag } from '../core/org/message-about.js';
 import { stripCardTags } from './card-tag.js';
 import { FENCE, INDENTED_CODE, stripInternalLines } from './internal-lines.js';
-// The web client reads the hidden lines of a reply through this module (@open-walnut/turn-end-marker), and
-// splits a live reply as the history parse stores it (web/src/stream/render-filter.ts).
-export { hiddenLinesOf, replyPartsOf, splitInternalLines, type ReplyPart } from './internal-lines.js';
+// The web client reads the hidden lines of a reply through this module (@open-walnut/turn-end-marker).
+export { hiddenLinesOf, replyPartsOf, type ReplyPart } from './internal-lines.js';
 
 export const NO_ACTION_TAG = '<walnut-turn status="agent-ack"/>';
 /**
