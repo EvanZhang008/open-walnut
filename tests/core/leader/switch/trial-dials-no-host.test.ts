@@ -424,7 +424,7 @@ const PROGRAM_FROM_ELSEWHERE: Record<string, { n: number; why: string; ssh?: tru
   'src/core/diagnostics/local-probes.ts': { n: 1, why: 'the login shell, claude, node: this machine\'s readiness' },
   'src/core/companion-build/box-smoke.ts': { n: 1, why: 'this runtime (bun)' },
   'src/core/aws-credential-process.ts': { n: 1, why: 'the credential command the user set for a model provider, on this machine (a trial makes no model call)' },
-  'src/core/stall-recorder-system.ts': { n: 1, why: '`vm_stat` or `top`' },
+  'src/core/stall-recorder-system.ts': { n: 1, why: '`vm_stat`, `top` or `ps`: the stall recorder\'s one runner (execText), this machine\'s memory and processes' },
   'src/core/tailscale-install.ts': { n: 1, why: '`brew`' },
   'src/core/time-tracking/outside-collector.ts': { n: 1, why: 'the compiled activity helper' },
   'src/core/expose/supervisor.ts': { n: 1, why: 'the tunnel command of config or a plugin (the expose runtime is off in a trial: boot policy expose-runtime)' },

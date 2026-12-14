@@ -23,10 +23,15 @@ let lastFootprintAt = 0;
 
 const monoMs = (): number => Number(process.hrtime.bigint()) / 1e6;
 
-function execText(cmd: string, args: string[], timeoutMs: number): Promise<string | null> {
+/**
+ * The output of a program of this machine (`vm_stat`, `top`, `ps`), started off the loop with its
+ * own timeout; null when it fails, is late or cannot start. The recorder's one way to run a program
+ * (stall-recorder-top.ts uses it too).
+ */
+export function execText(cmd: string, args: string[], timeoutMs: number, opts: { env?: NodeJS.ProcessEnv; maxBuffer?: number } = {}): Promise<string | null> {
   return new Promise((resolve) => {
     try {
-      execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 1 << 20 }, (err, stdout) => resolve(err ? null : String(stdout)));
+      execFile(cmd, args, { timeout: timeoutMs, maxBuffer: opts.maxBuffer ?? 1 << 20, ...(opts.env ? { env: opts.env } : {}) }, (err, stdout) => resolve(err ? null : String(stdout)));
     } catch { resolve(null); }
   });
 }

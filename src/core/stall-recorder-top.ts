@@ -24,7 +24,7 @@
  * it is clearly a script file.
  */
 
-import { execFile } from '../lib/spawn-off-thread.js';
+import { execText } from './stall-recorder-system.js';
 
 export const TOP_COUNT = 8;
 export const TOP_MIN_GAP_MS = 10_000;
@@ -218,13 +218,8 @@ export const LINUX_TOP = { cmd: 'top', args: ['-b', '-n', '2', '-d', '0.5', '-w'
 export interface TopRaw { ps: string | null; top?: string | null }
 export type TopRunner = (deadlineMs: number) => Promise<TopRaw | null>;
 
-function execText(cmd: string, args: string[], deadlineMs: number, env: NodeJS.ProcessEnv): Promise<string | null> {
-  return new Promise((resolve) => {
-    try {
-      execFile(cmd, args, { timeout: deadlineMs, maxBuffer: 8 << 20, env }, (err, stdout) => resolve(err ? null : String(stdout)));
-    } catch { resolve(null); }
-  });
-}
+/** ps prints every process of the machine: kilobytes a row with a browser's flags, before COLUMNS cuts them. */
+const MAX_OUTPUT = 8 << 20;
 
 /** ps (and top on Linux) at once, started off the loop, each with its own timeout. */
 const runChildren: TopRunner = async (deadlineMs) => {
@@ -235,9 +230,9 @@ const runChildren: TopRunner = async (deadlineMs) => {
   // gets no HOME, so a user's toprc cannot change its columns.
   const env = { ...process.env, COLUMNS: '512', LC_ALL: 'C' };
   const [psText, topText] = await Promise.all([
-    execText(ps.cmd, ps.args, deadlineMs, env),
+    execText(ps.cmd, ps.args, deadlineMs, { env, maxBuffer: MAX_OUTPUT }),
     process.platform === 'linux'
-      ? execText(LINUX_TOP.cmd, LINUX_TOP.args, deadlineMs, { ...env, HOME: '/nonexistent', XDG_CONFIG_HOME: '/nonexistent' })
+      ? execText(LINUX_TOP.cmd, LINUX_TOP.args, deadlineMs, { env: { ...env, HOME: '/nonexistent', XDG_CONFIG_HOME: '/nonexistent' }, maxBuffer: MAX_OUTPUT })
       : Promise.resolve(null),
   ]);
   return { ps: psText, top: topText };
