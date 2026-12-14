@@ -43,6 +43,7 @@ import fsp from 'node:fs/promises'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { pidExited, pollLsofOnce, type LsofTally } from '../helpers/lsof-poll.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..')
 const LEADER_ID = '0f1e2d3c4b5a69788796a5b4c3d2e1f0'
@@ -103,22 +104,20 @@ function openPaths(pid: number): string[] {
 }
 
 /** What lsof saw over a boot: how often it ran, what failed, what it found under the shared dirs. */
-interface LsofWatch { runs: number; errors: string[]; held: string[]; stop: () => Promise<void> }
+interface LsofWatch extends LsofTally { stop: () => Promise<void> }
 
-/** Polls lsof on the child and its direct children (its local daemon among them) until stopped. */
+/**
+ * Polls lsof on the child and its direct children (its local daemon among them) until stopped. A
+ * child that exited between the listing and its lsof holds nothing and is skipped; a live one whose
+ * lsof fails is an error (tests/helpers/lsof-poll.ts).
+ */
 function watchLsof(rootPid: number): LsofWatch {
-  const w: LsofWatch = { runs: 0, errors: [], held: [], stop: async () => {} }
+  const w: LsofWatch = { runs: 0, gone: 0, errors: [], held: [], stop: async () => {} }
+  const deps = { list: (root: number) => [root, ...directChildren(root)], openPaths, exited: pidExited }
   let on = true
   const loop = (async () => {
     while (on) {
-      for (const pid of [rootPid, ...directChildren(rootPid)]) {
-        try {
-          w.held.push(...openPaths(pid).filter(underSharedRunDir))
-          w.runs++
-        } catch (err) {
-          w.errors.push(`${pid}: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`)
-        }
-      }
+      pollLsofOnce(rootPid, deps, underSharedRunDir, w)
       await sleep(200)
     }
   })()
