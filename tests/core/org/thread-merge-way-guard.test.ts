@@ -187,6 +187,19 @@ describe('every ordered pair of shapes: one way merges, or what the refusals nam
     })
   }
 
+  it('the try of the other way refuses his question as the merge does', () => {
+    setEachQuestion(true)
+    const q = SHAPES.own_question('th-e0e0e0e0', 5)
+    const n = SHAPES.stays('th-e1e1e1e1', 10)
+    const file = fileOf(q, n)
+    const up = tryMerge(file, q.id, n.id)
+    expect(up.ok ? null : up.why).toBe('own_question')
+    const down = tryMerge(file, n.id, q.id)
+    expect(down.ok).toBe(false)
+    // The needs card stays, and the way under it is not named: his question waits for its answer first.
+    if (!down.ok) { expect(down.why).toBe('stays'); expect(down.message).toContain('his own question'); expect(namedCalls(down.message)).toEqual([]) }
+  })
+
   it('the reported pair: the task\'s own question and a needs card asking it merge one way, carrying both', () => {
     const q = STAYS_TOO['the task\'s own question']!('th-c0c0c0c0', 5)
     const n = SHAPES.stays('th-d0d0d0d0', 10)

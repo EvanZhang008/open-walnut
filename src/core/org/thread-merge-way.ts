@@ -20,7 +20,7 @@
  */
 import { sameOwnDecision, type DecisionWords } from '../ask-decision.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
-import { namedVerdict, writerTask } from './thread-supersede.js';
+import { namedVerdict, writerTask } from './thread-named-verdict.js';
 
 /**
  * Every reason a merge is refused, one registry (tests/core/org/thread-merge-way-guard.test.ts

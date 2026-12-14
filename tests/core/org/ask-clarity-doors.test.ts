@@ -307,6 +307,7 @@ describe('class guard: every door that hands agent words to the user as an ask r
       'core/user-status.ts': 'the status he reads, derived from the cards above',
       'core/user-status-sync.ts': 'the status he reads, derived from the cards above',
       'core/action-needed.ts': 'the status he reads, derived from an action item',
+      'core/org/thread-merge-way.ts': 'a merge carries a needs already read at its own door onto the card that stays',
     }
     const writers = all.filter(({ s }) => s.split('\n').some((l) => /\bstate: 'needs'(?: as const)?[,}]/.test(l) && !/^\s*(?:\/\/|\*)/.test(l))).map((a) => a.f).sort()
     expect(writers, 'a new writer of a needs state: read its card at the door its author uses, and name it here').toEqual(Object.keys(NEEDS_WRITERS).sort())
