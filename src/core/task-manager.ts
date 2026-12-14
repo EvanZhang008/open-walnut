@@ -44,7 +44,8 @@ import {
   type TaskQuerySort,
 } from './task-query.js';
 import { registry } from './integration-registry.js';
-import { dbGeneration, getDb, inCopyApply, rowToTask, taskToFullRow, taskToRow, TASK_COLUMNS, transaction as dbTransaction, TASK_DB_PATH } from './task-db.js';
+import { _resetRowRepairsForTesting, dbGeneration, getDb, inCopyApply, repairOwedRows, rowRepairsLeft, openOffLoop, openOffLoopArmed, truncateWalBeforeOpen, rowToTask, taskToFullRow, taskToRow, TASK_COLUMNS, transaction as dbTransaction, TASK_DB_PATH } from './task-db.js';
+import { readOffThread } from '../lib/sqlite-read-worker.js';
 import { runMigrationIfNeeded } from './task-db-migration.js';
 import { runSessionMigrationIfNeeded } from './session-db-migration.js';
 import { areaMarked, assertTaskHistoryRowReadable, assertTaskHistoryWrite, sessionDbHandle, taskHistoryWriteNeedsCheck } from './router/history-write.js';
@@ -370,10 +371,22 @@ let bootLoadJoinInLockMs = 5_000;
 const BOOT_LOAD_OFF_LOOP = process.env.WALNUT_TASK_BOOT_LOAD_OFF_LOOP !== '0';
 
 /**
- * A server's start (server.ts, before anything there reads tasks): the store's first full load,
- * whoever asks for it first, reads its rows on a worker thread. 2026-12-13: the one `SELECT * FROM
- * tasks` of a host's start held the loop 4,309 ms (8,853 rows, its file cold), and the first to ask
- * was not the prewarm before listen but a boot step 1,800 lines earlier.
+ * A server's start (server.ts startServer's first step, before anything there reads tasks): the
+ * store's open work over the whole file leaves the loop (task-db.ts openOffLoop: the row repairs'
+ * scans and the WAL's truncation on workers, at the first open only) and its first full load is
+ * armed (armTaskStoreBootLoad). WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0 turns both off, as before.
+ */
+export function enterTaskStoreServerMode(): void {
+  if (!BOOT_LOAD_OFF_LOOP) return;
+  openOffLoop();
+  armTaskStoreBootLoad();
+}
+
+/**
+ * The store's next full load, whoever asks for it first, reads its rows on a worker thread (the boot
+ * load; enterTaskStoreServerMode, prewarmTaskStore). 2026-12-13: the one `SELECT * FROM tasks` of a
+ * host's start held the loop 4,309 ms (8,853 rows, its file cold), and the first to ask was not the
+ * prewarm before listen but a boot step 1,800 lines earlier.
  */
 export function armTaskStoreBootLoad(): void {
   if (BOOT_LOAD_OFF_LOOP && STORE_CACHE_ENABLED) bootLoadArmed = true;
@@ -401,7 +414,7 @@ function joinBootLoad(): Promise<void> | null {
   // Loaded already (an earlier full load, or a prewarm armed on a full cache): nothing left to arm for.
   if (storeViewCurrent()) { bootLoadArmed = false; return null; }
   // Inside a write section the file lock is held: no worker load starts there, the section loads in
-  // place, as before (a writer reaches the lock before the init when it never awaited it).
+  // place, as before.
   if (writeLockDepth > 0) return null;
   bootLoadArmed = false;
   if (taskStoreCache !== null) {
@@ -496,8 +509,10 @@ async function loadOffThread(): Promise<void> {
       }
       continue;
     }
+    const appliedAt = performance.now();
     applyLoadedStore(db, decoded, 'off thread');
-    log.task.info('task store loaded off the loop thread', { tasks: rows.length, readMs, decodeMs: Date.now() - startedAt - readMs, attempt });
+    const applyMs = Math.round(performance.now() - appliedAt);
+    log.task.info('task store loaded off the loop thread', { tasks: rows.length, readMs, decodeMs: Date.now() - startedAt - readMs - applyMs, applyMs, attempt });
     return;
   }
 }
@@ -673,6 +688,11 @@ export function _rowShadowForTesting(): { rows: number } | null {
 }
 
 /** Reset internal flags for test isolation (call in beforeEach). */
+/** Tests: the store's init has ended. */
+export function _initializedForTesting(): boolean {
+  return initialized;
+}
+
 export function _resetForTesting(): void {
   initialized = false;
   taskStoreCache = null;
@@ -683,9 +703,13 @@ export function _resetForTesting(): void {
   rowShadowDataVersion = null;
   pendingRowShadow = null;
   writeLockDepth = 0;
+  initInFlight = null;
+  writersWaitingForInit = 0;
+  initQueue = Promise.resolve();
   bootLoad = null;
   bootLoadArmed = false;
   bootLoadJoinInLockMs = 5_000;
+  _resetRowRepairsForTesting();
   sessionHistoryReady = false;
   sessionHistoryError = undefined;
   // Statements are bound to a connection the caller is about to replace.
@@ -711,10 +735,35 @@ function historySessionDb(): ReturnType<typeof sessionDbHandle> {
 // is 0 or 1 in practice; it exists so a helper reachable BOTH from inside a
 // locked section and from a bare call can avoid self-deadlocking (the file lock
 // is not re-entrant — a nested acquire waits out the full 10s timeout and
-// throws). See withWriteLockIfFree.
+// throws).
 let writeLockDepth = 0;
 
+/**
+ * Run `fn` under the write lock, after the store's init: a section never starts before it, so the
+ * init (whose own steps take the lock) never waits behind one, and a writer that comes first
+ * waits for the init like a reader.
+ */
 function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
+  // In call order: while any writer still waits for the init's promise, a later one queues behind it
+  // there, never ahead of it on the lock (the init sets `initialized` a few ticks before its waiters run).
+  if (initialized && writersWaitingForInit === 0) return withWriteLockNow(fn);
+  writersWaitingForInit += 1;
+  // `placed` settles once this writer has its place on the lock (withWriteLockNow takes it at once),
+  // so the next one takes the place after it; the section itself runs in the chain.
+  const placed = initQueue.then(() => ensureInit()).then(
+    () => { writersWaitingForInit -= 1; return { section: withWriteLockNow(fn) }; },
+    (err: unknown) => { writersWaitingForInit -= 1; throw err; },
+  );
+  // The queue goes on after a failure (each writer gets its own).
+  initQueue = placed.then(() => undefined, () => undefined);
+  return placed.then((p) => p.section);
+}
+/** Writers that asked before the init ended and have not taken their place on the lock yet. */
+let writersWaitingForInit = 0;
+/** Their order: each takes its place on the lock after the one before it. */
+let initQueue: Promise<unknown> = Promise.resolve();
+
+function withWriteLockNow<T>(fn: () => Promise<T>): Promise<T> {
   const prev = writeLock;
   let resolve: () => void;
   writeLock = new Promise<void>((r) => { resolve = r; });
@@ -780,44 +829,82 @@ function totalChanges(): number {
   }
 }
 
+/** The store's init while it runs: every caller shares it (one truncation, one scan, one rewrite, one seed look). */
+let initInFlight: Promise<void> | null = null;
+
 /**
- * Run `fn` under the write lock, or inline when the lock is ALREADY held by the
- * current locked section. For helpers on the init path: `ensureInit()` is awaited
- * by `readStore()`, and readStore runs inside withWriteLock all over this file —
- * so an unconditional withWriteLock there self-deadlocks.
- *
- * `fn` must therefore be correct in both modes: keep its DB work inside a single
- * `dbTransaction` (better-sqlite3 is synchronous, so a transaction can't be
- * interleaved by another in-process writer) and do any awaits BEFORE it.
+ * The store's init, once: whoever asks first starts it, everyone else waits for that one, and a
+ * failure is not kept (the next caller tries again). No write section can hold the lock while it
+ * runs (withWriteLock waits for it first), so the init's own sections never queue behind a caller.
+ * An init that keeps failing fails every write too, each running it again: only before listen, as
+ * the server's prewarm awaits the same init and does not listen without it.
  */
-function withWriteLockIfFree<T>(fn: () => Promise<T>): Promise<T> {
-  return writeLockDepth > 0 ? fn() : withWriteLock(fn);
+function ensureInit(): Promise<void> {
+  if (initialized) return Promise.resolve();
+  initInFlight ??= runInit().finally(() => { initInFlight = null; });
+  return initInFlight;
 }
 
-async function ensureInit(): Promise<void> {
-  if (!initialized) {
-    // A host's task store is a copy (getDb makes its one dir): the rest of the
-    // data tree, the run dir's streams and images, the seeded config.yaml and
-    // MEMORY.md are the full server's (server.ts runs initDirectories at its
-    // boot), never the light host server's on its first copy round.
-    if (!isHostReplica()) await initDirectories();
-    // Open the SQLite handle (creates schema on first touch) and run the
-    // one-shot JSON→SQLite migration if the DB is still empty. Both are
-    // idempotent no-ops on subsequent calls.
-    getDb();
-    // A host replica's task store is a copy of the Mac's, written only by the
-    // follower apply connection (replica/copy-guard.ts): the Mac already ran
-    // these, and here they would write the copy.
-    if (!isHostReplica()) {
-      await runMigrationIfNeeded();
-      // One-shot: memory/projects/<cat>/<proj>/ → <proj>/ (marker-guarded no-op
-      // after the first pass). Lives here because every project-memory reader
-      // goes through a task lookup first.
-      await migrateProjectMemoryDirs();
-      await migrateInboxProjectLocked();
-      await seedProjectsFromConfig();
+/**
+ * One of the init's steps under the write lock. Nothing else holds it then (withWriteLock waits
+ * for the init), and nothing on the init's own path asks for the init again, so it never waits
+ * behind itself. Keep `fn`'s DB work inside one `dbTransaction` and do any awaits before it; the
+ * row repairs take it once per batch (task-db.ts repairOwedRows).
+ */
+function initLocked<T>(fn: () => Promise<T>): Promise<T> {
+  return withWriteLockNow(fn);
+}
+
+async function runInit(): Promise<void> {
+  // A host's task store is a copy (getDb makes its one dir): the rest of the
+  // data tree, the run dir's streams and images, the seeded config.yaml and
+  // MEMORY.md are the full server's (server.ts runs initDirectories at its
+  // boot), never the light host server's on its first copy round.
+  if (!isHostReplica()) await initDirectories();
+  // A server's start: the open's WAL truncation first, on a worker (task-db.ts).
+  await truncateWalBeforeOpen();
+  // Open the SQLite handle (creates schema on first touch) and run the
+  // one-shot JSON→SQLite migration if the DB is still empty. Both are
+  // idempotent no-ops on subsequent calls.
+  getDb();
+  // A host replica's task store is a copy of the Mac's, written only by the
+  // follower apply connection (replica/copy-guard.ts): the Mac already ran
+  // these, and here they would write the copy.
+  if (!isHostReplica()) {
+    await runMigrationIfNeeded();
+    // After the import: rows a legacy tasks.json brought are repaired at this start too.
+    await repairOwedRowsLocked();
+    // One-shot: memory/projects/<cat>/<proj>/ → <proj>/ (marker-guarded no-op
+    // after the first pass). Lives here because every project-memory reader
+    // goes through a task lookup first.
+    await migrateProjectMemoryDirs();
+    await migrateInboxProjectLocked();
+    await seedProjectsFromConfig();
+  }
+  initialized = true;
+}
+
+/**
+ * The row repairs a server's first open left owed (task-db.ts repairOwedRows: NULL timestamps, tags
+ * not in key:value form): their scan on a worker thread, unlocked; the rewrite of the rows it found
+ * in batches, each under the write lock, like the steps below (no other section runs before the
+ * init ends, so no whole-store write runs on a snapshot from before it). Never blocks the start: a failure is logged with what is left, which waits for
+ * the next start (or for a CLI command's open, which repairs in place).
+ */
+async function repairOwedRowsLocked(): Promise<void> {
+  try {
+    const fixed = await repairOwedRows(initLocked);
+    if (fixed && (fixed.timestamps > 0 || fixed.tags > 0)) {
+      invalidateRowShadow();
+      invalidateTaskStoreCache();
     }
-    initialized = true;
+  } catch (err) {
+    // A batch that committed before the failure changed rows the cache may hold.
+    invalidateRowShadow();
+    invalidateTaskStoreCache();
+    log.task.warn('task store row repairs failed; what is left waits for the next start', {
+      error: err instanceof Error ? err.message : String(err), left: rowRepairsLeft(),
+    });
   }
 }
 
@@ -827,7 +914,7 @@ async function ensureInit(): Promise<void> {
  * cannot reinsert a row from a snapshot taken before the move.
  */
 async function migrateInboxProjectLocked(): Promise<void> {
-  await withWriteLockIfFree(async () => {
+  await initLocked(async () => {
     const result = await migrateInboxProject(getDb()!, path.dirname(TASK_DB_PATH));
     if (result.created || result.taskIds.length || result.folderIds.length) {
       invalidateRowShadow();
@@ -850,56 +937,50 @@ async function migrateInboxProjectLocked(): Promise<void> {
  * The Inbox's row is made by migrateInboxProject, local; a plugin reserving its name is
  * never let claim it.
  *
- * Runs under the write lock (or inline when already held — it's on the ensureInit
- * path that writeStore's own callers await). Unlocked, its read-then-INSERT raced
+ * Runs under the write lock (initLocked: no other section runs before the init ends).
+ * Unlocked, its read-then-INSERT raced
  * a concurrent writeStore(), whose registry rewrite is DELETE-then-reinsert from a
  * snapshot: the seeded rows could be wiped, or the seed could re-add a row that
  * snapshot had legitimately dropped.
  */
 async function seedProjectsFromConfig(): Promise<void> {
   const config = await getConfig(); // await BEFORE the lock/transaction
-  return withWriteLockIfFree(async () => {
+  // A server's start: what is missing is found by a look on a worker, unlocked, before any lock (the
+  // tasks' projects are a scan of every row, which on the loop read a cold file's pages for 49 to
+  // 132 ms of a leader's start, 8,853 rows, 2026-12-13, and 4 MB in one call once the store was
+  // read). Nothing missing: no lock, no transaction. Missing: under the lock each name is judged
+  // again by the registry and the project index, never by that scan. The look failed: the seed's
+  // transaction on the loop, as before.
+  let found: ProjectToSeed[] | null = null;
+  if (openOffLoopArmed()) {
+    try {
+      const [projectRows, existingRows] = await readOffThread(getDb()!, [
+        { sql: SEED_PROJECTS_SQL },
+        { sql: 'SELECT name FROM task_projects' },
+      ], { deadlineMs: SEED_LOOK_DEADLINE_MS });
+      const existing = new Set(((existingRows ?? []) as { name: string }[]).map((r) => r.name.trim().toLowerCase()));
+      found = projectsToSeed(config, projectRows as SeedProjectRow[], existing, true);
+      if (found.length === 0) return;
+    } catch (err) {
+      log.task.warn('seedProjectsFromConfig: the look off the loop failed; the seed reads on the loop', { error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return initLocked(async () => {
     const db = getDb()!;
-    const desired: Array<{ name: string; source: TaskSource }> = [];
     let added = 0;
     dbTransaction((handle) => {
       const existingRows = handle.prepare('SELECT name FROM task_projects').all() as { name: string }[];
       const existing = new Set(existingRows.map((r) => r.name.trim().toLowerCase()));
-      const seen = new Set<string>();
-      const addIfNew = (rawName: string, source: TaskSource) => {
-        const name = (rawName ?? '').trim();
-        if (isInboxProject(name)) return; // its row is migrateInboxProject's, and always local
-        // Seeding reads UNVALIDATED names (plugin config + raw task rows), so
-        // without this gate a bad name that reached a task row by any legacy
-        // path gets laundered into the registry on the next boot. Skip, don't
-        // throw — this runs on the ensureInit path and must never block boot.
-        try {
-          assertValidProjectName(name);
-        } catch (err) {
-          log.task.warn('seedProjectsFromConfig: skipping invalid project name', {
-            name, source, err: String(err),
-          });
-          return;
-        }
-        const key = name.toLowerCase();
-        if (seen.has(key) || existing.has(key)) return;
-        seen.add(key);
-        desired.push({ name, source });
-      };
-
-      const plugins = (config.plugins ?? {}) as Record<string, Record<string, unknown>>;
-      for (const [pluginId, cfg] of Object.entries(plugins)) {
-        const reserved = (cfg as Record<string, unknown>).project;
-        if (typeof reserved === 'string' && reserved) addIfNew(reserved, pluginId as TaskSource);
+      let desired: ProjectToSeed[];
+      if (found) {
+        // The look's names, each judged again now: still not in the registry, and (a task's project)
+        // still on a task.
+        const onTask = handle.prepare('SELECT 1 FROM tasks WHERE project = ? LIMIT 1');
+        desired = found.filter((p) => !existing.has(p.name.toLowerCase()) && (p.fromTask === undefined || onTask.get(p.fromTask) !== undefined));
+      } else {
+        const taskRows = handle.prepare(SEED_PROJECTS_SQL).all() as SeedProjectRow[];
+        desired = projectsToSeed(config, taskRows, existing, true);
       }
-
-      const taskRows = handle
-        .prepare("SELECT project, source, COUNT(*) AS n FROM tasks WHERE project IS NOT NULL AND project != '' GROUP BY project, source ORDER BY n DESC")
-        .all() as { project: string; source: string; n: number }[];
-      for (const row of taskRows) {
-        addIfNew(row.project, (row.source as TaskSource) ?? 'local');
-      }
-
       if (desired.length === 0) return;
       const nextOrder = (handle
         .prepare('SELECT COALESCE(MAX(order_index), -1) + 1 AS next FROM task_projects')
@@ -920,6 +1001,54 @@ async function seedProjectsFromConfig(): Promise<void> {
     invalidateTaskStoreCache();
     log.task.info('seeded task_projects', { added });
   });
+}
+
+/** The tasks' projects the seed judges. */
+const SEED_PROJECTS_SQL = "SELECT project, source, COUNT(*) AS n FROM tasks WHERE project IS NOT NULL AND project != '' GROUP BY project, source ORDER BY n DESC";
+type SeedProjectRow = { project: string; source: string; n: number };
+/** The seed's look on a worker is short: the start waits for it (a cold file's scan took 132 ms on the loop). */
+const SEED_LOOK_DEADLINE_MS = 5_000;
+
+/** A registry row the seed adds; `fromTask`: the project as a task stores it (none for a plugin's reservation). */
+type ProjectToSeed = { name: string; source: TaskSource; fromTask?: string };
+
+/** The registry rows the seed would add (seedProjectsFromConfig); `warn`: log the names it skips. */
+function projectsToSeed(config: Awaited<ReturnType<typeof getConfig>>, taskRows: readonly SeedProjectRow[], existing: ReadonlySet<string>, warn: boolean): ProjectToSeed[] {
+  const desired: ProjectToSeed[] = [];
+  const seen = new Set<string>();
+  const addIfNew = (rawName: string, source: TaskSource, fromTask?: string) => {
+    const name = (rawName ?? '').trim();
+    if (isInboxProject(name)) return; // its row is migrateInboxProject's, and always local
+    // Seeding reads UNVALIDATED names (plugin config + raw task rows), so
+    // without this gate a bad name that reached a task row by any legacy
+    // path gets laundered into the registry on the next boot. Skip, don't
+    // throw — this runs on the ensureInit path and must never block boot.
+    try {
+      assertValidProjectName(name);
+    } catch (err) {
+      if (warn) {
+        log.task.warn('seedProjectsFromConfig: skipping invalid project name', {
+          name, source, err: String(err),
+        });
+      }
+      return;
+    }
+    const key = name.toLowerCase();
+    if (seen.has(key) || existing.has(key)) return;
+    seen.add(key);
+    desired.push({ name, source, ...(fromTask !== undefined ? { fromTask } : {}) });
+  };
+
+  const plugins = (config.plugins ?? {}) as Record<string, Record<string, unknown>>;
+  for (const [pluginId, cfg] of Object.entries(plugins)) {
+    const reserved = (cfg as Record<string, unknown>).project;
+    if (typeof reserved === 'string' && reserved) addIfNew(reserved, pluginId as TaskSource);
+  }
+
+  for (const row of taskRows) {
+    addIfNew(row.project, (row.source as TaskSource) ?? 'local', row.project);
+  }
+  return desired;
 }
 
 /** Parse a task_projects.metadata JSON blob. Corrupt JSON degrades to "no
@@ -3958,6 +4087,15 @@ function slimSelectSql(minimal: boolean): string {
  */
 export async function listTaskTitles(opts: { recent?: number } = {}): Promise<string[]> {
   await ensureInit();
+  if (!opts.recent && BOOT_LOAD_OFF_LOOP) {
+    // Every title: the store's when it is current (the boot load fills it), never a scan of every
+    // row beside it (4 MB read on the loop at a leader's start, 8,853 rows, 2026-12-13). In the
+    // store's order, which is the table's (a load reads it in rowid order, an added task goes last).
+    await afterBootLoad();
+    const view = peekStoreView();
+    if (view) return view.tasks.map((t) => t.title ?? '');
+  }
+  // The most recent: a walk of the created_at index, `recent` rows.
   const rows = (opts.recent
     ? getDb()!.prepare('SELECT title FROM tasks ORDER BY created_at DESC LIMIT ?').all(Math.max(1, Math.floor(opts.recent)))
     : getDb()!.prepare('SELECT title FROM tasks').all()) as { title: string | null }[];

@@ -317,21 +317,22 @@ describe('the boot load of the task store, off the loop thread', () => {
     expect((await tm.getTask(ids[1]!)).title).toBe('written after');
   });
 
-  it('a writer that is the first to touch the store loads in place inside its lock, with no worker read', async () => {
+  it('a writer that is the first to touch the store waits for the init, then for the boot load on a worker, before it takes the lock', async () => {
     const ids = await seed(5);
     restart();
     tm.armTaskStoreBootLoad();
 
-    // updateTask takes the write lock before anything inits the store: the init runs inside it.
+    // updateTask asks for the write lock before anything inits the store: it waits for the init
+    // first, then joins the armed load (outside the lock), so nothing loads in place on the loop.
     await tm.updateTask(ids[3]!, { title: 'the first call' });
 
-    expect(between.reads).toBe(0);
-    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 0, inPlaceLoads: 1 });
+    expect(between.reads).toBe(1);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 0 });
     expect((await tm.getTask(ids[3]!)).title).toBe('the first call');
     expect(taskDb.getDb()!.prepare('SELECT title FROM tasks WHERE id = ?').get(ids[3]!)).toEqual({ title: 'the first call' });
     // Disarmed by that load: a later stale cache is no boot load either.
     await tm.listTasks();
-    expect(between.reads).toBe(0);
+    expect(between.reads).toBe(1);
   });
 
   it('a writer that gets inside the file lock while a load is in flight waits its bound, then loads in place, and the load applies nothing over it', async () => {

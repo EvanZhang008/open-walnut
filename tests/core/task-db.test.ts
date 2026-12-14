@@ -914,7 +914,7 @@ async function writeLegacyStore(store: {
 }
 
 describe('task-db migration: idempotency', () => {
-  it('runMigrationIfNeeded is a no-op on a second call (row count stable, no duplicate backup)', async () => {
+  it('runMigrationIfNeeded is a no-op on a second call (no import, no count, no duplicate backup)', async () => {
     // Write a seed tasks.json before anything opens the DB.
     closeDb();
     await writeLegacyStore({
@@ -940,7 +940,8 @@ describe('task-db migration: idempotency', () => {
 
     const second = await runMigrationIfNeeded();
     expect(second.migrated).toBe(false);
-    expect(second.count).toBe(1);
+    // Rows there already: not counted.
+    expect(second.count).toBeUndefined();
 
     // Backup content we injected should still be there (no re-copy).
     expect(fs.readFileSync(backupPath, 'utf-8')).toBe('TOUCHED');

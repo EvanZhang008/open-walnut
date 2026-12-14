@@ -54,11 +54,19 @@ export interface OverBudget {
   maxReadKb?: number;
   /** Test clocks, where the storage clock runs: the most KB one call fetched from storage. */
   maxStorageKb?: number;
+  /**
+   * Test clocks: the database file the calls ran on, as its connection names it. The tally keeps a
+   * row per caller and file there, so a guard can judge every call on one database whatever its
+   * caller (an anonymous callback under a lock is named for the lock's frame).
+   */
+  file?: string;
 }
 
 const tally = new Map<string, OverBudget>();
 /** Bounded: a site per caller, never per argument. */
 const TALLY_MAX = 200;
+/** Test clocks: calls kept from a quarter of the budget that a full tally dropped, since the last take. */
+let dropped = 0;
 let budgetMs = LOOP_SQLITE_BUDGET_MS;
 let readBudget = LOOP_SQLITE_READ_BUDGET_BYTES;
 /** The storage clock's budget, or null when no drive asked for it (a warm drive reads nothing from storage). */
@@ -131,17 +139,17 @@ export function siteKey(site: string | null): string {
 
 /**
  * One outermost SQLite call on this thread ended after `ms` of wall time; `before` is the test
- * clocks' sample at its start (null unless they run). `site` is asked only for a call over the
- * budget (reading a stack costs tens of microseconds).
+ * clocks' sample at its start (null unless they run), `after` the one at its end (taken now when
+ * absent). `site` is asked only for a call over the budget.
  */
-export function noteLoopSqliteCall(what: () => string, ms: number, before: ClockSample | null, site: () => string | null): void {
+export function noteLoopSqliteCall(what: () => string, ms: number, before: ClockSample | null, site: () => string | null, file?: string, after?: ClockSample | null): void {
   let cpuMs: number | undefined;
   let readKb: number | undefined;
   let storageKb: number | undefined;
   /** The call's cost as a share of the budget, on the clock that weighs most. */
   let level: number;
   if (testClocks && before) {
-    const now = sampleTestClocks();
+    const now = after ?? sampleTestClocks();
     // Never more than the call's own wall time: a collection that ran between a sample and the wall
     // clock's read (the samples allocate) is not the call's.
     cpuMs = now ? Math.min(ms, now.cpuMs - before.cpuMs) : 0;
@@ -159,11 +167,17 @@ export function noteLoopSqliteCall(what: () => string, ms: number, before: Clock
     level = ms / budgetMs;
     if (level < 1) return;
   }
-  const key = siteKey(site());
+  const at = siteKey(site());
+  const name = testClocks && file ? file : undefined;
+  const key = name === undefined ? at : `${at}\0${name}`;
   let row = tally.get(key);
   if (!row) {
-    if (tally.size >= TALLY_MAX) return;
-    row = { site: key, what: what(), n: 0, maxMs: 0, ...(testClocks ? { near: 0, noted: 0 } : {}) };
+    if (tally.size >= TALLY_MAX) {
+      // A guard must not pass on a call it never saw (takeLoopSqliteDropped).
+      if (testClocks) dropped += 1;
+      return;
+    }
+    row = { site: at, what: what(), n: 0, maxMs: 0, ...(testClocks ? { near: 0, noted: 0 } : {}), ...(name !== undefined ? { file: name } : {}) };
     tally.set(key, row);
   }
   if (level >= 1) row.n++;
@@ -191,6 +205,13 @@ export function takeLoopSqliteOverBudget(): OverBudget[] {
   return out;
 }
 
+/** Test clocks: how many calls a full tally dropped since the last take (a guard fails on any), and the count emptied. */
+export function takeLoopSqliteDropped(): number {
+  const n = dropped;
+  dropped = 0;
+  return n;
+}
+
 /** Tests: judge by the test clocks (`testClocks`), at `ms` and `readBytes`; null restores the defaults. */
 export function _setLoopSqliteBudgetForTesting(next: { ms?: number; readBytes?: number; testClocks?: boolean } | null): void {
   budgetMs = next?.ms ?? LOOP_SQLITE_BUDGET_MS;
@@ -198,6 +219,7 @@ export function _setLoopSqliteBudgetForTesting(next: { ms?: number; readBytes?: 
   testClocks = next?.testClocks ?? false;
   storageBudget = null;
   tally.clear();
+  dropped = 0;
 }
 
 /** Tests: judge the storage clock too (at `bytes`, by default its budget), or stop (null), for a drive that models a start. */

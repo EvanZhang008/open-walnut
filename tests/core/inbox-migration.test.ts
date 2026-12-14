@@ -11,7 +11,7 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 vi.mock('../../src/constants.js', () => createMockConstants());
 
 import { closeDb, getDb, TASK_DB_PATH } from '../../src/core/task-db.js';
-import { migrateInboxProject } from '../../src/core/inbox-migration.js';
+import { EMPTY, migrateInboxProject } from '../../src/core/inbox-migration.js';
 import { _resetForTesting, getTask, listTasks, getStoreProjects, addTask } from '../../src/core/task-manager.js';
 import { WALNUT_HOME } from '../../src/constants.js';
 
@@ -44,6 +44,29 @@ afterEach(async () => {
 });
 
 describe('migrateInboxProject', () => {
+  it('finds the rows without a project through the project index, never by reading every row', async () => {
+    // A leader's start, 8,853 rows (2026-12-13): `TRIM(project) = ''` alone scanned the table each time.
+    // The statements the migration itself prepares, each read for its plan.
+    const db = getDb()!;
+    const prepared: string[] = [];
+    const watched = new Proxy(db, {
+      get(target, key) {
+        if (key === 'prepare') return (sql: string) => { prepared.push(sql); return target.prepare(sql); };
+        const value = Reflect.get(target, key) as unknown;
+        return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    await migrateInboxProject(watched, dir());
+    const reads = prepared.filter((sql) => /^SELECT id FROM tasks WHERE /.test(sql) && sql.includes(EMPTY));
+
+    expect(reads.length).toBeGreaterThan(0);
+    for (const sql of reads) {
+      const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map((r) => r.detail);
+      expect(plan.join(' | '), sql).toMatch(/USING (COVERING )?INDEX tasks_project/);
+      expect(plan.some((d) => /^SCAN tasks\b(?! USING)/.test(d)), sql).toBe(false);
+    }
+  });
+
   it('files every task and folder left without a project in the Inbox, changing nothing else', async () => {
     oldRow('a-0001', '');
     oldRow('b-0002', null);

@@ -363,17 +363,23 @@ export function installBlockingCallTiming(): void {
   if (installed) return;
   installed = true;
   setSqliteCallObserver({
+    // The loop budget's test clocks are read right next to the call, inside the ledger's own work:
+    // what the ledger does before and after (its samples, a stack read for a call from 20 ms on) is
+    // not the call's.
     begin: (writes): Token => {
       const outer = callDepth === 0;
       callBegins('sqlite');
+      const before = writes ? sampleNow() : null;
       const clocks = outer && loopBudgetTestClocks() ? sampleTestClocks() : null;
-      return { start: performance.now(), before: writes ? sampleNow() : null, outer, clocks };
+      return { start: performance.now(), before, outer, clocks };
     },
-    end: (source, token) => {
-      callEnds();
+    end: (source, token, _writes, file) => {
       const t = token as Token;
+      const ms = performance.now() - t.start;
+      const after = t.clocks ? sampleTestClocks() : null;
+      callEnds();
       noteTimed('sqlite', () => sqlLabel(source), t.start, t.before);
-      if (t.outer) noteLoopSqliteCall(() => sqlLabel(source), performance.now() - t.start, t.clocks, () => callerSite(new Error().stack));
+      if (t.outer) noteLoopSqliteCall(() => sqlLabel(source), ms, t.clocks, () => callerSite(new Error().stack), file, after);
     },
     rows: (source, file, rows) => noteSqliteRows(source, file, rows),
   });

@@ -41,7 +41,13 @@ export interface InboxMigrationResult {
   recordPath?: string;
 }
 
-const EMPTY = `(project IS NULL OR TRIM(project) = '')`;
+/**
+ * No project: NULL, '' or spaces only. Written so the `tasks_project` index answers it (two index
+ * searches, `project = NULL` and `project < '!'`): `TRIM(project) = ''` alone read every row, at each
+ * leader's start (8,853 rows, 2026-12-13). A string of spaces sorts below '!', so the range holds
+ * every row TRIM empties, and the TRIM still decides.
+ */
+export const EMPTY = `(project IS NULL OR (project < '!' AND TRIM(project) = ''))`;
 /** A NULL column whose payload names a project: rowToTask reads that project, so it keeps it. */
 const PAYLOAD_PROJECT = `CASE WHEN project IS NULL AND payload IS NOT NULL AND json_valid(payload)
   AND json_type(payload, '$.project') = 'text' THEN NULLIF(TRIM(json_extract(payload, '$.project')), '') END`;

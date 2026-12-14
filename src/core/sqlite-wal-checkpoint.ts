@@ -66,9 +66,9 @@ let db
 try {
   // create: false: a file removed meanwhile is not made again, empty.
   db = new Database(workerData.file, { readwrite: true, create: false })
-  db.exec('PRAGMA busy_timeout = 0')
+  db.exec('PRAGMA busy_timeout = ' + (workerData.mode === 'TRUNCATE' ? 5000 : 0))
   const t0 = performance.now()
-  const row = db.query('PRAGMA wal_checkpoint(PASSIVE)').get()
+  const row = db.query(workerData.mode === 'TRUNCATE' ? 'PRAGMA wal_checkpoint(TRUNCATE)' : 'PRAGMA wal_checkpoint(PASSIVE)').get()
   parentPort.postMessage({ ok: true, busy: row.busy, log: row.log, checkpointed: row.checkpointed, ms: performance.now() - t0 })
 } catch (error) {
   parentPort.postMessage({ ok: false, message: error && error.message ? error.message : String(error) })
@@ -79,10 +79,13 @@ try {
 
 export interface CheckpointResult { ok: boolean; busy?: number; log?: number; checkpointed?: number; ms?: number; message?: string }
 
-/** One PASSIVE checkpoint of `file` on a worker thread. */
-export function checkpointOffThread(file: string, deadlineMs = CHECKPOINT_DEADLINE_MS): Promise<CheckpointResult> {
+/**
+ * One checkpoint of `file` on a worker thread: PASSIVE, or TRUNCATE (a store's open at a server's
+ * start, task-db.ts truncateWalBeforeOpen: it waits for other connections up to 5 s, as the open did).
+ */
+export function checkpointOffThread(file: string, deadlineMs = CHECKPOINT_DEADLINE_MS, mode: 'PASSIVE' | 'TRUNCATE' = 'PASSIVE'): Promise<CheckpointResult> {
   return new Promise((resolve) => {
-    const worker = sqliteWorker(CHECKPOINT_WORKER, { workerData: { file } })
+    const worker = sqliteWorker(CHECKPOINT_WORKER, { workerData: { file, mode } })
     let settled = false
     const settle = (r: CheckpointResult): void => {
       if (settled) return

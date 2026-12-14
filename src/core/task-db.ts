@@ -11,7 +11,7 @@
  * validation all live in task-manager.ts on top of these helpers.
  */
 
-import Database, { type Database as DatabaseType } from '../lib/sqlite.js';
+import Database, { walCheckpointsOffLoopOn, type Database as DatabaseType } from '../lib/sqlite.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,6 +21,7 @@ import { log } from '../logging/index.js';
 import { guardCopyHandle, openApplyConnection } from '../replica/copy-guard.js';
 import { isHostReplica } from './server-role.js';
 import { reopenIfWiped } from '../lib/sqlite-wiped.js';
+import { readOffThread } from '../lib/sqlite-read-worker.js';
 import type { Task } from './types.js';
 import { migratePhase } from './phase.js';
 import { normalizeTags, tagsAreNormal } from './tag-model.js';
@@ -156,8 +157,92 @@ export function getDb(): DatabaseType | null {
   }
 }
 
+/** A server's start (openOffLoop): its first open leaves the row repairs owed, for repairOwedRows. */
+let openOffLoopOn = false;
+/** The next open is a server start's first: it defers the repairs. A reopen in a running server repairs in place. */
+let deferNextOpen = false;
+let rowRepairsOwed = false;
+/** The rows the deferred repairs still have to rewrite, by repair (null: not scanned yet). */
+let repairsLeft: { timestamps: number | null; tags: number | null } = { timestamps: null, tags: null };
+/** The open's WAL truncation, done on a worker before this process opened the file (truncateWalBeforeOpen). */
+let walTruncatedBeforeOpen: unknown = null;
+/** The checkpoint after a rewrite while it runs (checkpointAfterRewrite). */
+let afterRewrite: Promise<void> | null = null;
+const repairStats = { truncations: 0, scans: 0, rewrites: 0 };
+
+/**
+ * How long the start waits for each of its workers before it goes on without them (listening waits
+ * for the init): the truncation (its own busy wait is 5 s of it), the repairs' scan, their warm-up
+ * read. Each has its way on: a later checkpoint empties the WAL, the repairs wait for the next start, the rewrite
+ * reads its pages on the loop.
+ */
+export const START_WORKER_DEADLINE_MS = 10_000;
+
+/**
+ * A server's start (task-manager.ts enterTaskStoreServerMode, before anything opens this database):
+ * the first open's work over the whole file leaves the loop. The row repairs (timestamps, tags),
+ * whose scans of the whole table held a leader's start on the loop about 1 s (8,853 rows, 35 MB of
+ * text, its file cold, 2026-12-13), are left owed for the init's repairOwedRows, its scan on a
+ * worker; the WAL's truncation (341 ms on the loop after a restart left a WAL behind) runs on a
+ * worker just before the open (truncateWalBeforeOpen). Only an open still to come defers: with the
+ * file already open nothing is armed. A later open in the same server (a reopen after closeDb or a
+ * wiped file) repairs in place, as a CLI command's open does (a hook process opens the raw file,
+ * src/hooks/shared.ts, and repairs nothing).
+ */
+export function openOffLoop(): void {
+  openOffLoopOn = true;
+  if (!db) deferNextOpen = true;
+}
+
+/** A server's start set the open's work off the loop (openOffLoop). */
+export function openOffLoopArmed(): boolean {
+  return openOffLoopOn;
+}
+
+/**
+ * A server's start, before its first open of this file (openOffLoop): the open's
+ * `wal_checkpoint(TRUNCATE)` on a worker's connection, when there is a WAL to empty. Nothing in this
+ * process has the file open yet, so only another process's connection can make it wait (5 s at
+ * most, as at the open). Busy (another connection still reads the WAL's end) counts as done for this
+ * start: what is left waits for the periodic checkpoint or the next start, never a second wait on
+ * the loop. A failed worker, or one past START_WORKER_DEADLINE_MS, counts the same way: its native
+ * checkpoint may still hold the file, and the open's TRUNCATE on the loop would wait for it (up to
+ * 5 s) and then copy what is left in one call; the WAL is emptied by a later checkpoint.
+ */
+export async function truncateWalBeforeOpen(): Promise<void> {
+  if (!openOffLoopOn || !deferNextOpen || db || walTruncatedBeforeOpen || isHostReplica()) return;
+  const wal = fs.statSync(`${TASK_DB_PATH}-wal`, { throwIfNoEntry: false });
+  // No WAL, or an empty one: nothing to move, and the open's own TRUNCATE has no frame to copy.
+  if (!wal || wal.size === 0 || !fs.existsSync(TASK_DB_PATH)) return;
+  repairStats.truncations += 1;
+  let result: Awaited<ReturnType<typeof import('./sqlite-wal-checkpoint.js')['checkpointOffThread']>>;
+  try {
+    const { checkpointOffThread } = await import('./sqlite-wal-checkpoint.js');
+    result = await checkpointOffThread(TASK_DB_PATH, START_WORKER_DEADLINE_MS, 'TRUNCATE');
+  } catch (err) {
+    result = { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+  if (db) return; // opened meanwhile: that open truncated itself
+  walTruncatedBeforeOpen = { ...result, offThread: true };
+  if (!result.ok) {
+    log.task.warn('task-db: WAL checkpoint before open failed off the loop; the open leaves the WAL to a later checkpoint', { error: result.message });
+    return;
+  }
+  if (result.busy) {
+    log.task.warn('task-db: WAL checkpoint before open was busy (another connection still reads the WAL); the rest waits for the next checkpoint', {
+      frames: result.log, checkpointed: result.checkpointed, framesLeft: Math.max(0, (result.log ?? 0) - (result.checkpointed ?? 0)),
+    });
+  }
+}
+
 /** Open and initialize the shared handle (getDb, and a test's reopen after a wipe). */
 function openShared(): DatabaseType {
+  // Both taken at once, whatever happens next: a failed open must not leave a truncation done for
+  // it to a later open, which would skip its own.
+  const truncatedBefore = walTruncatedBeforeOpen;
+  walTruncatedBeforeOpen = null;
+  const deferRepairs = openOffLoopOn && deferNextOpen;
+  deferNextOpen = false;
   fs.mkdirSync(path.dirname(TASK_DB_PATH), { recursive: true });
   const handle = new Database(TASK_DB_PATH);
   try {
@@ -187,16 +272,28 @@ function openShared(): DatabaseType {
     // data fixes on its own rows; here they would change the copy behind its hashes.
     let checkpoint: unknown = null;
     if (!isHostReplica()) {
-      backfillNullTimestamps(handle);
-      normalizeStoredTags(handle);
+      // A server start's first open leaves them to its init, which scans on a worker (repairOwedRows).
+      if (deferRepairs) {
+        rowRepairsOwed = true;
+        repairsLeft = { timestamps: null, tags: null };
+      } else {
+        rowRepairsOwed = false;
+        backfillNullTimestamps(handle);
+        normalizeStoredTags(handle);
+      }
 
       // Truncate the WAL on open. Without this the WAL grows unboundedly
       // between process restarts (observed at 80MB in prod). Returns
-      // { busy, log, checkpointed } per SQLite docs.
-      try {
-        checkpoint = handle.pragma('wal_checkpoint(TRUNCATE)');
-      } catch (err) {
-        log.task.warn('task-db: WAL checkpoint on open failed', { err: String(err) });
+      // { busy, log, checkpointed } per SQLite docs. A server's start did it on
+      // a worker just before (truncateWalBeforeOpen).
+      if (truncatedBefore) {
+        checkpoint = truncatedBefore;
+      } else {
+        try {
+          checkpoint = handle.pragma('wal_checkpoint(TRUNCATE)');
+        } catch (err) {
+          log.task.warn('task-db: WAL checkpoint on open failed', { err: String(err) });
+        }
       }
     }
 
@@ -207,6 +304,8 @@ function openShared(): DatabaseType {
     return handle;
   } catch (err) {
     try { handle.close(); } catch { /* the open failed anyway */ }
+    // The start's first open is still to come: the next one defers as this one would have.
+    if (deferRepairs) { deferNextOpen = true; rowRepairsOwed = false; }
     throw err;
   }
 }
@@ -265,6 +364,29 @@ export function closeDb(): void {
   }
   initAttempted = false;
   initError = null;
+  // The repairs owed are the closed handle's: the next open repairs in place (a reopen in a running server).
+  rowRepairsOwed = false;
+  walTruncatedBeforeOpen = null;
+}
+
+/** Tests: back to repairs at the open, none owed (a server's start set it in an earlier case). */
+export function _resetRowRepairsForTesting(): void {
+  openOffLoopOn = false;
+  deferNextOpen = false;
+  rowRepairsOwed = false;
+  repairsLeft = { timestamps: null, tags: null };
+  walTruncatedBeforeOpen = null;
+  Object.assign(repairStats, { truncations: 0, scans: 0, rewrites: 0 });
+}
+
+/** Tests: the checkpoint after a rewrite has ended (a case's worker must not reach into the next case's file). */
+export async function _rowRepairsSettledForTesting(): Promise<void> {
+  await afterRewrite;
+}
+
+/** Tests: how many WAL truncations on a worker, candidate scans and locked rewrites ran since the last reset. */
+export function _rowRepairStatsForTesting(): Readonly<typeof repairStats> {
+  return { ...repairStats };
 }
 
 /**
@@ -1598,11 +1720,14 @@ function migrateGroupsToFolders(handle: DatabaseType): void {
   }
 }
 
-// ── Timestamp backfill (idempotent, runs on every open) ────────────────────
-// Deliberately NOT a numbered one-time migration: the WHERE clause matches
-// nothing once repaired, so re-running is a single cheap SELECT — and keeping
-// it out of the version chain lets it land independently of concurrent
-// migration work.
+// ── Row repairs (idempotent, at every open, or a server's start) ───────────
+// Deliberately NOT numbered one-time migrations: their WHERE clauses match
+// nothing once repaired, a schema bump would lock the last-known-good build a
+// failed deploy rolls back to out of this database, and a row an older build
+// (or another door) writes later is repaired at the next open all the same.
+// Each finds its rows with a scan of the whole table: in a server that scan
+// runs on a worker (repairOwedRows), and only the rows it names are read again
+// and rewritten on the loop.
 
 /**
  * Decode the base36 millisecond timestamp that generateId() embeds before the
@@ -1619,6 +1744,191 @@ export function timestampFromTaskId(id: string): string | null {
   return new Date(ms).toISOString();
 }
 
+/** Rows whose timestamps the LWW threshold needs repaired (backfillNullTimestamps). */
+const NULL_TIMESTAMPS_WHERE = `created_at IS NULL OR created_at = ''
+             OR updated_at IS NULL OR updated_at = ''
+             OR ((_synced_at IS NULL OR _synced_at = '') AND source != 'local')`;
+/** Rows whose stored tags are not all key:value (normalizeStoredTags). Touches no row already in form. */
+const UNNORMAL_TAGS_WHERE = `tags IS NOT NULL AND json_valid(tags) AND json_type(tags) = 'array'
+            AND EXISTS (SELECT 1 FROM json_each(tasks.tags)
+                         WHERE json_each.type != 'text' OR instr(json_each.value, ':') < 2
+                            OR json_each.value != trim(json_each.value) OR instr(json_each.value, '  ') > 0
+                            OR substr(json_each.value, 1, instr(json_each.value, ':') - 1) GLOB '*[^a-z0-9._-]*'
+                            OR substr(json_each.value, 1, instr(json_each.value, ':') - 1) IN ('created', 'updated'))`;
+
+/**
+ * The rows one transaction of the deferred repairs rewrites, under the lock taken for it alone,
+ * before the loop runs again (repairOwedRows). 2026-12-13, 1,551 rows owed on a store of 8,853
+ * (tests/core/task-store-leader-boot-budget.test.ts): 63 batches in 361 to 766 ms, the longest
+ * lock hold 18 to 32 ms (one hold of 272 to 424 ms over the whole rewrite before); a batch's loop CPU 7.7 to 14.3 ms for the first (the path's first run), at most 4.1 ms
+ * for each after it.
+ */
+export const REPAIR_BATCH_ROWS = 25;
+
+/**
+ * Every column of a task row, its length in bytes: reading it on the worker pulls each record's
+ * overflow pages, which a rewrite on the loop reads again, into the OS cache.
+ */
+const ROW_BYTES = [...EXPLICIT_TASK_COLUMNS, 'payload'].map((c) => `COALESCE(LENGTH(CAST(${c} AS BLOB)), 0)`).join(' + ');
+/**
+ * The indexes the rewrite reads or writes, each read whole on the worker for the same reason: the
+ * id index, which finds each row again (its pages fetched from storage held one batch of 50 rows
+ * 80 KB over, cold, 2026-12-13), and the timestamp indexes, where each new entry lands.
+ */
+const REWRITE_INDEX_WARMUP = [
+  ['sqlite_autoindex_tasks_1', 'id'], ['tasks_updated_at', 'updated_at'], ['tasks_created_at_id', 'created_at, id'],
+  ['tasks_updated_at_id', 'updated_at, id'], ['tasks_phase_updated_at_id', 'phase, updated_at, id'],
+].map(([index, cols]) => ({ sql: `SELECT COUNT(*) AS n FROM (SELECT ${cols} FROM tasks INDEXED BY ${index} ORDER BY ${cols})`, emptyOnError: true }));
+
+/** Run `fn` under the task store's write lock (this process's and the cross-process file lock): task-manager.ts. */
+export type RepairLock = <T>(fn: () => Promise<T>) => Promise<T>;
+
+/**
+ * The row repairs a server's first open left owed (openOffLoop), or null when none are: the rows
+ * each needs, found by one read of a snapshot on a worker thread; only when it found some, a second
+ * read there of those rows' records and of the indexes the rewrite touches, so their pages are in
+ * the OS cache (optional: when it fails the rewrite reads them on the loop). Then each of those
+ * rows is read again by id with its repair's predicate and rewritten as it is now,
+ * REPAIR_BATCH_ROWS to a transaction, each transaction under the write lock taken for it alone,
+ * with a turn of the loop between two. A row repaired or written since the scan (by a hook between
+ * two batches, say) is judged again and left as it is, so batches need no common hold. With
+ * nothing found no lock is taken. Called once per start (task-manager.ts ensureInit runs one init
+ * at a time). Owed until it succeeds: a failure leaves the rest to the next start (rowRepairsLeft).
+ */
+export async function repairOwedRows(lock: RepairLock): Promise<{ timestamps: number; tags: number } | null> {
+  if (!rowRepairsOwed) return null;
+  const handle = getDb();
+  if (!handle) return null;
+  repairStats.scans += 1;
+  const scannedAt = performance.now();
+  const [stampRows, tagRows] = await readOffThread(handle, [
+    { sql: `SELECT id FROM tasks WHERE ${NULL_TIMESTAMPS_WHERE}` },
+    { sql: `SELECT id FROM tasks WHERE ${UNNORMAL_TAGS_WHERE}` },
+  ], { deadlineMs: START_WORKER_DEADLINE_MS });
+  const scanMs = Math.round(performance.now() - scannedAt);
+  const ids = (rows: readonly Record<string, unknown>[] | undefined) => (rows ?? []).map((r) => String(r.id));
+  const found = { timestamps: ids(stampRows), tags: ids(tagRows) };
+  // Repaired meanwhile, by a reopen in place.
+  if (!rowRepairsOwed) return null;
+  repairsLeft = { timestamps: found.timestamps.length, tags: found.tags.length };
+  if (found.timestamps.length === 0 && found.tags.length === 0) {
+    rowRepairsOwed = false;
+    return { timestamps: 0, tags: 0 };
+  }
+  try {
+    await readOffThread(handle, [
+      { sql: `SELECT SUM(${ROW_BYTES}) AS bytes FROM tasks WHERE (${NULL_TIMESTAMPS_WHERE}) OR (${UNNORMAL_TAGS_WHERE})` },
+      ...REWRITE_INDEX_WARMUP,
+    ], { deadlineMs: START_WORKER_DEADLINE_MS });
+  } catch (err) {
+    log.task.warn('task-db: the row repairs\' warm-up read failed off the loop; the rewrite reads its pages on the loop', { error: err instanceof Error ? err.message : String(err) });
+  }
+  repairStats.rewrites += 1;
+  // Its commits never checkpoint on the loop: a commit that crosses wal_autocheckpoint (1,000 pages)
+  // copies the WAL into the file inside it, and the rewrite of 1,551 rows wrote 16 MB of WAL on the
+  // measured store (2026-12-13). The frames move on a worker once it is done, before SQLite's own
+  // checkpoint is back.
+  const paused = handle.walCheckpointPages === null;
+  if (paused) handle.walCheckpointsOffLoop(true);
+  const timing = { batches: 0, longestHoldMs: 0 };
+  const rewriteFrom = performance.now();
+  /** The handle closed (a stop, a wiped file) or the repairs done by a reopen meanwhile: the rewrite stops. */
+  const gone = () => !rowRepairsOwed || db !== handle;
+  /**
+   * One batch under the lock taken for it, its hold timed; a turn of the loop before every batch but
+   * the first. Null once gone, before the lock is asked for (its section would reopen the file, and a
+   * reopen repairs in place, on the loop) and again inside it.
+   */
+  const batch = async <T>(fix: () => T): Promise<T | null> => {
+    if (timing.batches > 0) await new Promise((resolve) => setImmediate(resolve));
+    if (gone()) return null;
+    timing.batches += 1;
+    return lock(async () => {
+      if (gone()) return null;
+      const heldFrom = performance.now();
+      try { return fix(); } finally { timing.longestHoldMs = Math.max(timing.longestHoldMs, performance.now() - heldFrom); }
+    });
+  };
+  const timed = () => ({ scanMs, batches: timing.batches, rewriteMs: Math.round(performance.now() - rewriteFrom), longestHoldMs: Math.round(timing.longestHoldMs) });
+  const stamps = emptyBackfill();
+  const tags = emptyTagRewrite();
+  let stopped = false;
+  try {
+    try {
+      for (let at = 0; at < found.timestamps.length && !stopped; at += REPAIR_BATCH_ROWS) {
+        const slice = found.timestamps.slice(at, at + REPAIR_BATCH_ROWS);
+        const done = await batch(() => backfillTimestampRows(handle, slice));
+        if (done === null) { stopped = true; break; }
+        addBackfill(stamps, done);
+        repairsLeft.timestamps = Math.max(0, found.timestamps.length - at - REPAIR_BATCH_ROWS);
+      }
+    } finally {
+      // What committed is logged, whatever comes after it.
+      if (stamps.rows > 0) log.task.info('task-db: backfilled NULL timestamps (LWW threshold repair)', { ...stamps, ...timed() });
+    }
+    try {
+      for (let at = 0; at < found.tags.length && !stopped; at += REPAIR_BATCH_ROWS) {
+        const slice = found.tags.slice(at, at + REPAIR_BATCH_ROWS);
+        const done = await batch(() => normalizeTagRows(handle, slice));
+        if (done === null) { stopped = true; break; }
+        addTagRewrite(tags, done);
+        repairsLeft.tags = Math.max(0, found.tags.length - at - REPAIR_BATCH_ROWS);
+      }
+    } finally {
+      if (tags.rewritten > 0) log.task.info('task-db: stored tags normalized', { ...tags, ...timed() });
+    }
+    if (stopped) return null;
+    rowRepairsOwed = false;
+    return { timestamps: stamps.rows, tags: tags.rewritten };
+  } finally {
+    if (paused) afterRewrite = checkpointAfterRewrite(handle).finally(() => { afterRewrite = null; });
+  }
+}
+
+/** Checkpoints after the deferred rewrite: tries, and the time between two (another connection may hold the WAL's end). */
+const REWRITE_CHECKPOINT_TRIES = 5;
+const REWRITE_CHECKPOINT_GAP_MS = 1_000;
+
+/**
+ * After the deferred rewrite: its WAL frames into the file on a worker (PASSIVE: it waits for no
+ * reader or writer), again until every frame is in, then SQLite's own checkpoint back. Back too
+ * soon, the next commit on the loop to cross the threshold would copy what is left.
+ * When the server's checkpointer takes the file meanwhile (sqlite-wal-checkpoint.ts), it stays off.
+ */
+async function checkpointAfterRewrite(live: DatabaseType): Promise<void> {
+  try {
+    const { checkpointOffThread } = await import('./sqlite-wal-checkpoint.js');
+    // Until the server's checkpointer has the file, or this handle is closed (a reopen checkpoints its own).
+    for (let tries = 1; tries <= REWRITE_CHECKPOINT_TRIES && !walCheckpointsOffLoopOn() && db === live; tries++) {
+      const result = await checkpointOffThread(TASK_DB_PATH, 60_000, 'PASSIVE');
+      if (!result.ok) {
+        log.task.warn('task-db: the WAL checkpoint after the row repairs failed off the loop; SQLite checkpoints at its next commit', { error: result.message });
+        break;
+      }
+      if ((result.checkpointed ?? 0) >= (result.log ?? 0)) break;
+      await new Promise((resolve) => setTimeout(resolve, REWRITE_CHECKPOINT_GAP_MS));
+    }
+  } catch (err) {
+    log.task.warn('task-db: the WAL checkpoint after the row repairs failed off the loop; SQLite checkpoints at its next commit', { error: String(err) });
+  } finally {
+    if (!walCheckpointsOffLoopOn()) live.walCheckpointsOffLoop(false);
+  }
+}
+
+/** What the deferred repairs left to rewrite, by repair (null: their scan never ran): for a failure's log line. */
+export function rowRepairsLeft(): { owed: boolean; timestamps: number | null; tags: number | null } {
+  return { owed: rowRepairsOwed, ...repairsLeft };
+}
+
+type BackfillSummary = { rows: number; createdFixed: number; updatedFixed: number; syncedFixed: number };
+const emptyBackfill = (): BackfillSummary => ({ rows: 0, createdFixed: 0, updatedFixed: 0, syncedFixed: 0 });
+function addBackfill(into: BackfillSummary, more: BackfillSummary): void {
+  into.rows += more.rows; into.createdFixed += more.createdFixed; into.updatedFixed += more.updatedFixed; into.syncedFixed += more.syncedFixed;
+}
+function logBackfill(summary: BackfillSummary): void {
+  if (summary.rows > 0) log.task.info('task-db: backfilled NULL timestamps (LWW threshold repair)', summary);
+}
+
 /**
  * Backfill NULL timestamps. Bulk sync paths historically inserted rows with
  * NULL created_at/updated_at/_synced_at, which zeroes the reconciler's
@@ -1626,20 +1936,26 @@ export function timestampFromTaskId(id: string): string | null {
  * re-update every cycle forever (2026-08-20: 28 identical `updated 1197`
  * cycles; 1,551 NULL-created_at rows). Seeds created_at from the base36
  * timestamp inside the task id, falling back to updated_at, then now.
+ * At the open (every process but a server's start): one scan and one transaction. The rows fixed.
  */
-function backfillNullTimestamps(handle: DatabaseType): void {
-  const summary = handle.transaction(() => {
-    let createdFixed = 0;
-    let updatedFixed = 0;
-    let syncedFixed = 0;
-    const rows = handle
-      .prepare(
-        `SELECT id, created_at, updated_at, _synced_at, source FROM tasks
-          WHERE created_at IS NULL OR created_at = ''
-             OR updated_at IS NULL OR updated_at = ''
-             OR ((_synced_at IS NULL OR _synced_at = '') AND source != 'local')`,
-      )
-      .all() as Array<{ id: string; created_at: string | null; updated_at: string | null; _synced_at: string | null; source: string | null }>;
+function backfillNullTimestamps(handle: DatabaseType): number {
+  const summary = backfillTimestampRows(handle, null);
+  logBackfill(summary);
+  return summary.rows;
+}
+
+/** One transaction of the timestamp backfill: `ids` each judged again as it is now, or (null) the rows a scan here finds. */
+function backfillTimestampRows(handle: DatabaseType, ids: readonly string[] | null): BackfillSummary {
+  if (ids?.length === 0) return emptyBackfill();
+  // Not a tail call: the frame stays on the stack, so the loop budget's ledger names this caller.
+  const done = handle.transaction(() => {
+    const summary = emptyBackfill();
+    type Row = { id: string; created_at: string | null; updated_at: string | null; _synced_at: string | null; source: string | null };
+    const COLS = 'SELECT id, created_at, updated_at, _synced_at, source FROM tasks';
+    const read = ids ? handle.prepare(`${COLS} WHERE id = ? AND (${NULL_TIMESTAMPS_WHERE})`) : null;
+    const rows = read
+      ? ids!.map((id) => read.get(id) as Row | undefined).filter((r): r is Row => r !== undefined)
+      : handle.prepare(`${COLS} WHERE ${NULL_TIMESTAMPS_WHERE}`).all() as Row[];
     const upd = handle.prepare(
       `UPDATE tasks SET created_at = @created_at, updated_at = @updated_at, _synced_at = @_synced_at WHERE id = @id`,
     );
@@ -1654,17 +1970,28 @@ function backfillNullTimestamps(handle: DatabaseType): void {
       const synced = row.source && row.source !== 'local'
         ? (row._synced_at || updated)
         : row._synced_at;
-      if (!row.created_at) createdFixed++;
-      if (!row.updated_at) updatedFixed++;
-      if (synced !== row._synced_at) syncedFixed++;
+      if (!row.created_at) summary.createdFixed++;
+      if (!row.updated_at) summary.updatedFixed++;
+      if (synced !== row._synced_at) summary.syncedFixed++;
       upd.run({ id: row.id, created_at: created, updated_at: updated, _synced_at: synced ?? null });
     }
-    return { rows: rows.length, createdFixed, updatedFixed, syncedFixed };
+    summary.rows = rows.length;
+    return summary;
   })();
+  return done;
+}
 
-  if (summary.rows > 0) {
-    log.task.info('task-db: backfilled NULL timestamps (LWW threshold repair)', summary);
-  }
+/** A few rewrites by name in the summary line: the rest are counted, not listed. */
+const TAG_REWRITES_LISTED = 10;
+type TagRewriteSummary = { candidates: number; rewritten: number; examples: { id: string; before: unknown[]; after: string[] }[] };
+const emptyTagRewrite = (): TagRewriteSummary => ({ candidates: 0, rewritten: 0, examples: [] });
+function addTagRewrite(into: TagRewriteSummary, more: TagRewriteSummary): void {
+  into.candidates += more.candidates;
+  into.rewritten += more.rewritten;
+  into.examples.push(...more.examples.slice(0, Math.max(0, TAG_REWRITES_LISTED - into.examples.length)));
+}
+function logTagRewrite(summary: TagRewriteSummary): void {
+  if (summary.rewritten > 0) log.task.info('task-db: stored tags normalized', summary);
 }
 
 /**
@@ -1672,34 +1999,39 @@ function backfillNullTimestamps(handle: DatabaseType): void {
  * rows an older build left otherwise, on every open, like the timestamp repair above: a schema
  * bump would lock the last-known-good build a failed deploy rolls back to out of this database.
  * The candidate scan is one SQL pass that touches no row already in form; `updated_at` is left
- * alone (nobody edited the task), and each rewrite is logged.
+ * alone (nobody edited the task), and the rewrites are logged in one line (the first few by id).
+ * At the open (every process but a server's start): one scan and one transaction. The rows rewritten.
  */
-export function normalizeStoredTags(handle: DatabaseType): void {
-  const summary = handle.transaction(() => {
-    const rows = handle
-      .prepare(
-        `SELECT id, tags FROM tasks
-          WHERE tags IS NOT NULL AND json_valid(tags) AND json_type(tags) = 'array'
-            AND EXISTS (SELECT 1 FROM json_each(tasks.tags)
-                         WHERE json_each.type != 'text' OR instr(json_each.value, ':') < 2
-                            OR json_each.value != trim(json_each.value) OR instr(json_each.value, '  ') > 0
-                            OR substr(json_each.value, 1, instr(json_each.value, ':') - 1) GLOB '*[^a-z0-9._-]*'
-                            OR substr(json_each.value, 1, instr(json_each.value, ':') - 1) IN ('created', 'updated'))`,
-      )
-      .all() as Array<{ id: string; tags: string }>;
+export function normalizeStoredTags(handle: DatabaseType): number {
+  const summary = normalizeTagRows(handle, null);
+  logTagRewrite(summary);
+  return summary.rewritten;
+}
+
+/** One transaction of the tag repair: `ids` each judged again as it is now, or (null) the rows a scan here finds. */
+function normalizeTagRows(handle: DatabaseType, ids: readonly string[] | null): TagRewriteSummary {
+  if (ids?.length === 0) return emptyTagRewrite();
+  // Not a tail call (see backfillTimestampRows).
+  const done = handle.transaction(() => {
+    type Row = { id: string; tags: string };
+    const read = ids ? handle.prepare(`SELECT id, tags FROM tasks WHERE id = ? AND (${UNNORMAL_TAGS_WHERE})`) : null;
+    const rows = read
+      ? ids!.map((id) => read.get(id) as Row | undefined).filter((r): r is Row => r !== undefined)
+      : handle.prepare(`SELECT id, tags FROM tasks WHERE ${UNNORMAL_TAGS_WHERE}`).all() as Row[];
     const upd = handle.prepare(`UPDATE tasks SET tags = @tags WHERE id = @id`);
-    let rewritten = 0;
+    const summary = emptyTagRewrite();
+    summary.candidates = rows.length;
     for (const row of rows) {
       const before = JSON.parse(row.tags) as unknown[];
       if (tagsAreNormal(before)) continue;
       const after = normalizeTags(before);
       upd.run({ id: row.id, tags: after.length ? JSON.stringify(after) : null });
-      rewritten++;
-      log.task.info('task-db: tags rewritten as key:value', { id: row.id, before, after });
+      summary.rewritten++;
+      if (summary.examples.length < TAG_REWRITES_LISTED) summary.examples.push({ id: row.id, before, after });
     }
-    return { candidates: rows.length, rewritten };
+    return summary;
   })();
-  if (summary.rewritten > 0) log.task.info('task-db: stored tags normalized', summary);
+  return done;
 }
 
 // ── Dynamic ext-index management ───────────────────────────────────────────

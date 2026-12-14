@@ -6,7 +6,7 @@
  * BASELINE of callers still over the budget. The rules of the verdict are loop-sqlite-budget's.
  */
 import {
-  LOOP_SQLITE_BUDGET_MS, LOOP_SQLITE_READ_BUDGET_BYTES, LOOP_SQLITE_STORAGE_BUDGET_BYTES, takeLoopSqliteOverBudget, type OverBudget,
+  LOOP_SQLITE_BUDGET_MS, LOOP_SQLITE_READ_BUDGET_BYTES, LOOP_SQLITE_STORAGE_BUDGET_BYTES, takeLoopSqliteDropped, takeLoopSqliteOverBudget, type OverBudget,
 } from '../../src/core/sqlite-loop-budget.js'
 
 /** Callers still over the budget: how many of their calls may reach half of it, and why. */
@@ -19,32 +19,48 @@ export interface LoopDriver {
   drive<T>(family: string, fn: () => Promise<T> | T): Promise<T>
   /** What the drives kept, by caller site. */
   seen: Map<string, SeenCall>
+  /** The same by caller site and database file (the site reads "<site> on <file path>"), to judge every call on one database whatever its caller. */
+  seenByFile: Map<string, SeenCall>
+}
+
+function merge(had: SeenCall | undefined, o: OverBudget, site: string, family: string): SeenCall {
+  return had
+    ? {
+      ...had, n: had.n + o.n, near: (had.near ?? 0) + (o.near ?? 0), noted: (had.noted ?? 0) + (o.noted ?? 0),
+      maxMs: Math.max(had.maxMs, o.maxMs), maxCpuMs: Math.max(had.maxCpuMs ?? 0, o.maxCpuMs ?? 0), maxReadKb: Math.max(had.maxReadKb ?? 0, o.maxReadKb ?? 0),
+      ...(had.maxStorageKb !== undefined || o.maxStorageKb !== undefined ? { maxStorageKb: Math.max(had.maxStorageKb ?? 0, o.maxStorageKb ?? 0) } : {}),
+      ...(o.maxMs > had.maxMs ? { what: o.what } : {}),
+    }
+    : { ...o, site, family }
 }
 
 /** `testFile`: a pattern of the test file's name, whose frames stand for the family (a store function's tail call leaves none of its own). */
 export function loopDriver(testFile: RegExp): LoopDriver {
   const seen = new Map<string, SeenCall>()
+  const seenByFile = new Map<string, SeenCall>()
   async function drive<T>(family: string, fn: () => Promise<T> | T): Promise<T> {
     takeLoopSqliteOverBudget()
+    takeLoopSqliteDropped()
+    let ok = false
     try {
-      return await fn()
+      const result = await fn()
+      ok = true
+      return result
     } finally {
+      const lost = takeLoopSqliteDropped()
       for (const o of takeLoopSqliteOverBudget()) {
         // A store function that ends in a tail call (`return db.prepare(...).all()`) leaves no frame of
         // its own (JavaScriptCore runs proper tail calls), so its caller is the test file or this drive: the family names it.
         const site = testFile.test(o.site) || /loop-sqlite-verdict\.ts/.test(o.site) ? family : o.site
-        const had = seen.get(site)
-        seen.set(site, had
-          ? {
-            ...had, n: had.n + o.n, near: (had.near ?? 0) + (o.near ?? 0), noted: (had.noted ?? 0) + (o.noted ?? 0),
-            maxMs: Math.max(had.maxMs, o.maxMs), maxCpuMs: Math.max(had.maxCpuMs ?? 0, o.maxCpuMs ?? 0), maxReadKb: Math.max(had.maxReadKb ?? 0, o.maxReadKb ?? 0),
-            ...(had.maxStorageKb !== undefined || o.maxStorageKb !== undefined ? { maxStorageKb: Math.max(had.maxStorageKb ?? 0, o.maxStorageKb ?? 0) } : {}),
-          }
-          : { ...o, site, family })
+        seen.set(site, merge(seen.get(site), o, site, family))
+        const onFile = `${site} on ${o.file ?? '?'}`
+        seenByFile.set(onFile, merge(seenByFile.get(onFile), o, onFile, family))
       }
+      // After the drain, and only over a result: an error from fn is the one to see.
+      if (ok && lost > 0) throw new Error(`${family}: the loop budget's tally was full and dropped ${lost} call(s) from a quarter of the budget: the verdict would not see them`)
     }
   }
-  return { drive, seen }
+  return { drive, seen, seenByFile }
 }
 
 /** The call's cost as a share of the budget, on its heavier clock, and which clock that is. */
@@ -90,4 +106,45 @@ export function loopVerdict(seen: ReadonlyMap<string, SeenCall>, baseline: LoopB
     nearest ? `the heaviest caller BASELINE does not name: ${line(nearest)}` : 'no caller BASELINE does not name reached a quarter of the budget',
   ].join('\n')
   return { problems, report }
+}
+
+/** A turn of the loop held from HOLD_NOTED_MS on: when it ended (UTC clock time, to read beside the log), how long, its loop CPU. */
+export interface LoopHold { endedAt: string; ms: number; cpuMs: number }
+const HOLD_NOTED_MS = 50
+
+/** The loop thread's CPU time, ms: a clock a loaded runner does not lengthen. */
+const threadCpuMs = (): number => { const u = process.threadCpuUsage(); return (u.user + u.system) / 1000 }
+
+/**
+ * The longest gap between two runs of a 1 ms timer while `fn` runs, on the wall clock (`holdMs`) and
+ * on the loop thread's CPU (`cpuHoldMs`: what the loop spent between two turns, which load elsewhere
+ * on the machine does not move).
+ */
+export async function longestLoopHold<T>(fn: () => Promise<T>): Promise<{ result: T; holdMs: number; cpuHoldMs: number; holds: LoopHold[] }> {
+  let last = performance.now()
+  let lastCpu = threadCpuMs()
+  let holdMs = 0
+  let cpuHoldMs = 0
+  let on = true
+  const holds: LoopHold[] = []
+  const tick = () => {
+    const t = performance.now()
+    const c = threadCpuMs()
+    holdMs = Math.max(holdMs, t - last)
+    cpuHoldMs = Math.max(cpuHoldMs, c - lastCpu)
+    if (t - last >= HOLD_NOTED_MS) holds.push({ endedAt: new Date().toISOString().slice(11, 23), ms: Math.round(t - last), cpuMs: Math.round(c - lastCpu) })
+    last = t
+    lastCpu = c
+    if (on) setTimeout(tick, 1)
+  }
+  setTimeout(tick, 1)
+  let result: T
+  try {
+    result = await fn()
+  } finally {
+    on = false
+  }
+  // The hold that ends with fn's own last step counts too.
+  tick()
+  return { result, holdMs: Math.round(holdMs), cpuHoldMs: Math.round(cpuHoldMs), holds }
 }

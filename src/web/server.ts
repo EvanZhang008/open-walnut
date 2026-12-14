@@ -106,7 +106,7 @@ import { SessionHealthMonitor } from '../core/session-health-monitor.js'
 import { SessionReaper } from '../core/session-reaper.js'
 import { isClaudeCliInstalled } from '../core/claude-cli-detect.js'
 import { subagentRunner } from '../providers/subagent-runner.js'
-import { armTaskStoreBootLoad, getTask, listTasks, prewarmTaskStore } from '../core/task-manager.js'
+import { enterTaskStoreServerMode, getTask, listTasks, prewarmTaskStore } from '../core/task-manager.js'
 import { noteFrozenWriteError } from '../core/task-cache-rows.js'
 import { SyncRetrySchedule } from '../core/sync-retry-schedule.js'
 import { retryUnsyncedCreates, cardedCreatesOf, seedCardedCreates } from '../core/sync-create-retry.js'
@@ -1483,9 +1483,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   resetServerStopping()
   if (httpServer || handedOverServer) throw new Error('Server already running. Call stopServer() first.')
   resetDaemonDialsForBoot()
-  // The task store's first full load, whichever boot step asks first, reads its rows off the loop
-  // thread (task-manager.ts armTaskStoreBootLoad): armed before anything here can read tasks.
-  armTaskStoreBootLoad()
+  // The task store's open work over the whole file and its first full load, whichever boot step asks
+  // first, run off the loop thread (task-manager.ts enterTaskStoreServerMode): set before anything
+  // here can open or read tasks.
+  enterTaskStoreServerMode()
   // A trial start is known from here: no dial from its first line on, whatever the permit answers
   // below (setBootMode closes it again). A switch's trial or commit start (set only by `walnut leader
   // switch`) is always checked: boot.ts refuses it without the permit. The one read of WALNUT_LEADER_TRIAL.

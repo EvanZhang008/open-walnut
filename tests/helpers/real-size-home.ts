@@ -205,6 +205,39 @@ export async function fillTasks(): Promise<void> {
   for (let i = 0; i < tasks.length; i += 500) await tm.addTasksBulk(tasks.slice(i, i + 500) as never)
 }
 
+/**
+ * The task store of a host restart's measurements (2026-12-13): MEASURED_TASK_ROWS tasks holding
+ * MEASURED_TASK_TEXT_CHARS of text, about 3,950 characters a row split as a real row's are (a long
+ * note, a description, a summary, a conversation log on half the rows). The characters written.
+ */
+export const MEASURED_TASK_ROWS = 8_853
+export const MEASURED_TASK_TEXT_CHARS = 35_000_000
+export async function fillMeasuredTaskStore(): Promise<number> {
+  const tm = await import('../../src/core/task-manager.js')
+  const r = rng(11)
+  const per = Math.floor(MEASURED_TASK_TEXT_CHARS / MEASURED_TASK_ROWS)
+  const now = Date.now()
+  let written = 0
+  for (let at = 0; at < MEASURED_TASK_ROWS; at += 500) {
+    const batch = Array.from({ length: Math.min(500, MEASURED_TASK_ROWS - at) }, (_, k) => {
+      const i = at + k
+      const log = i % 2 === 0 ? text(r, Math.floor(per * 0.3)) : undefined
+      const note = text(r, Math.floor(per * (log ? 0.45 : 0.75)))
+      const row = {
+        title: `Task ${i} ${text(r, 40)}`, project: `project-${i % 60}`, status: i % 5 ? 'done' : 'todo', phase: i % 5 ? 'COMPLETE' : 'IN_PROGRESS',
+        priority: 'none', source: 'local', category: '',
+        created_at: new Date(now - (MEASURED_TASK_ROWS - i) * 3_600_000).toISOString(), updated_at: new Date(now - (MEASURED_TASK_ROWS - i) * 3_000_000).toISOString(),
+        note, description: text(r, Math.floor(per * 0.15)), summary: text(r, Math.floor(per * 0.1) - 40),
+        conversation_log: log, session_ids: [`s-${i}`], tags: [],
+      }
+      written += row.title.length + note.length + row.description.length + row.summary.length + (log?.length ?? 0)
+      return row
+    })
+    await tm.addTasksBulk(batch as never)
+  }
+  return written
+}
+
 /** The Threads database: about 200 nodes and 1,600 threads, one lead's node of 400 threads (about 5 MB). */
 export async function fillThreads(): Promise<{ big: string; threadId: string }> {
   const sync = await import('../../src/core/org/threads-sync.js')

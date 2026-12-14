@@ -26,13 +26,9 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-task-boot-lo
 import { _resetBlockingCallsForTesting, installBlockingCallTiming } from '../../src/core/blocking-calls.js'
 import { _setLoopSqliteBudgetForTesting, _setLoopSqliteStorageClockForTesting } from '../../src/core/sqlite-loop-budget.js'
 import { setWalCheckpointsOffLoop } from '../../src/lib/sqlite.js'
-import { loopDriver, loopVerdict } from '../helpers/loop-sqlite-verdict.js'
+import { longestLoopHold, loopDriver, loopVerdict } from '../helpers/loop-sqlite-verdict.js'
 import { _resetServerRoleForTesting } from '../../src/core/server-role.js'
-import { evictFromOsCache, rng, text } from '../helpers/real-size-home.js'
-
-/** The store of the restart that showed it: 8,853 tasks holding 35 MB of text. */
-const ROWS = 8_853
-const TEXT_CHARS = 35_000_000
+import { evictFromOsCache, fillMeasuredTaskStore, MEASURED_TASK_ROWS, MEASURED_TASK_TEXT_CHARS } from '../helpers/real-size-home.js'
 
 /**
  * The most CPU the loop thread may spend between two turns during the load. The in-place load held
@@ -46,29 +42,8 @@ let written = 0
 
 beforeAll(async () => {
   if (process.platform !== 'linux') return
-  const tm = await import('../../src/core/task-manager.js')
-  const r = rng(11)
-  const per = Math.floor(TEXT_CHARS / ROWS)
-  const now = Date.now()
-  for (let at = 0; at < ROWS; at += 500) {
-    const batch = Array.from({ length: Math.min(500, ROWS - at) }, (_, k) => {
-      const i = at + k
-      // About 3,950 characters a row, split as a real row's are: a long note, a description, a summary,
-      // and on half the rows a conversation log.
-      const log = i % 2 === 0 ? text(r, Math.floor(per * 0.3)) : undefined
-      const note = text(r, Math.floor(per * (log ? 0.45 : 0.75)))
-      const row = {
-        title: `Task ${i} ${text(r, 40)}`, project: `project-${i % 60}`, status: i % 5 ? 'done' : 'todo', phase: i % 5 ? 'COMPLETE' : 'IN_PROGRESS',
-        priority: 'none', source: 'local', category: '',
-        created_at: new Date(now - (ROWS - i) * 3_600_000).toISOString(), updated_at: new Date(now - (ROWS - i) * 3_000_000).toISOString(),
-        note, description: text(r, Math.floor(per * 0.15)), summary: text(r, Math.floor(per * 0.1) - 40),
-        conversation_log: log, session_ids: [`s-${i}`], tags: [],
-      }
-      written += row.title.length + note.length + row.description.length + row.summary.length + (log?.length ?? 0)
-      return row
-    })
-    await tm.addTasksBulk(batch as never)
-  }
+  // The store of the restart that showed it: 8,853 tasks holding 35 MB of text.
+  written = await fillMeasuredTaskStore()
   setWalCheckpointsOffLoop(true)
 }, 600_000)
 
@@ -77,41 +52,6 @@ afterAll(() => {
   _setLoopSqliteStorageClockForTesting(null)
   setWalCheckpointsOffLoop(false)
 })
-
-/** The loop thread's CPU time, ms: a clock a loaded runner does not lengthen. */
-const threadCpuMs = (): number => { const u = process.threadCpuUsage(); return (u.user + u.system) / 1000 }
-
-/**
- * The longest gap between two runs of a 1 ms timer while `fn` runs, on the wall clock (`holdMs`) and
- * on the loop thread's CPU (`cpuHoldMs`: what the loop spent between two turns, which load elsewhere
- * on the machine does not move).
- */
-async function longestLoopHold<T>(fn: () => Promise<T>): Promise<{ result: T; holdMs: number; cpuHoldMs: number }> {
-  let last = performance.now()
-  let lastCpu = threadCpuMs()
-  let holdMs = 0
-  let cpuHoldMs = 0
-  let on = true
-  const tick = () => {
-    const t = performance.now()
-    const c = threadCpuMs()
-    holdMs = Math.max(holdMs, t - last)
-    cpuHoldMs = Math.max(cpuHoldMs, c - lastCpu)
-    last = t
-    lastCpu = c
-    if (on) setTimeout(tick, 1)
-  }
-  setTimeout(tick, 1)
-  let result: T
-  try {
-    result = await fn()
-  } finally {
-    on = false
-  }
-  // The hold that ends with fn's own last step counts too.
-  tick()
-  return { result, holdMs: Math.round(holdMs), cpuHoldMs: Math.round(cpuHoldMs) }
-}
 
 /** A restart, then the boot's load with the ledger on, its file cold: the over-budget report, the tasks, the longest hold. */
 async function bootLoad(label: string): Promise<{ tasks: number; holdMs: number; cpuHoldMs: number }> {
@@ -129,7 +69,7 @@ async function bootLoad(label: string): Promise<{ tasks: number; holdMs: number;
     const startedAt = performance.now()
     // As the server: armed at the top of startServer, then the first boot step that reads tasks.
     const { result: tasks, holdMs, cpuHoldMs } = await longestLoopHold(() => drive(label, async () => {
-      tm.armTaskStoreBootLoad()
+      tm.enterTaskStoreServerMode()
       return (await tm.listTasks()).length
     }))
     const offThread = info.mock.calls.find((c) => c[0] === 'task store loaded off the loop thread')?.[1]
@@ -144,8 +84,8 @@ async function bootLoad(label: string): Promise<{ tasks: number; holdMs: number;
 
 describe.skipIf(process.platform !== 'linux')('the task store\'s boot load, on a store of the size that held the loop', () => {
   beforeAll(() => {
-    expect(written).toBeGreaterThan(TEXT_CHARS * 0.97)
-    expect(written).toBeLessThan(TEXT_CHARS * 1.03)
+    expect(written).toBeGreaterThan(MEASURED_TASK_TEXT_CHARS * 0.97)
+    expect(written).toBeLessThan(MEASURED_TASK_TEXT_CHARS * 1.03)
     installBlockingCallTiming()
     _setLoopSqliteBudgetForTesting({ testClocks: true })
   })
@@ -156,7 +96,7 @@ describe.skipIf(process.platform !== 'linux')('the task store\'s boot load, on a
     let cpuHoldMs = 0
     try {
       const run = await bootLoad('replica boot')
-      expect(run.tasks).toBe(ROWS)
+      expect(run.tasks).toBe(MEASURED_TASK_ROWS)
       cpuHoldMs = run.cpuHoldMs
     } finally {
       delete process.env.WALNUT_HOST_SERVER

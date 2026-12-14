@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import Database from '../../src/lib/sqlite.js'
 import { _resetBlockingCallsForTesting, installBlockingCallTiming } from '../../src/core/blocking-calls.js'
-import { _setLoopSqliteBudgetForTesting, _setLoopSqliteStorageClockForTesting, siteKey, takeLoopSqliteOverBudget } from '../../src/core/sqlite-loop-budget.js'
+import { _setLoopSqliteBudgetForTesting, _setLoopSqliteStorageClockForTesting, siteKey, takeLoopSqliteDropped, takeLoopSqliteOverBudget } from '../../src/core/sqlite-loop-budget.js'
 import { evictFromOsCache } from '../helpers/real-size-home.js'
 
 afterEach(() => _resetBlockingCallsForTesting())
@@ -40,6 +40,45 @@ describe('the loop budget of a synchronous SQLite call', () => {
       expect(takeLoopSqliteOverBudget()).toEqual([])
     } finally {
       db.close()
+    }
+  })
+
+  it('test clocks: names the database file of each call, a row per caller and file', () => {
+    installBlockingCallTiming()
+    _setLoopSqliteBudgetForTesting({ ms: 5, testClocks: true })
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-budget-files-'))
+    const a = new Database(path.join(dir, 'tasks.sqlite'))
+    const b = new Database(path.join(dir, 'other.sqlite'))
+    try {
+      countTo(a, 600_000)
+      countTo(b, 600_000)
+      const over = takeLoopSqliteOverBudget()
+      expect(over.map((o) => [o.site, o.file]).sort()).toEqual([
+        ['countTo sqlite-loop-budget.test.ts', path.join(dir, 'other.sqlite')],
+        ['countTo sqlite-loop-budget.test.ts', path.join(dir, 'tasks.sqlite')],
+      ])
+    } finally {
+      a.close()
+      b.close()
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('test clocks: a full tally counts the calls it could not keep, for the verdict to fail on', () => {
+    installBlockingCallTiming()
+    _setLoopSqliteBudgetForTesting({ ms: 0.001, testClocks: true })
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-budget-full-'))
+    try {
+      // A row per caller and file: 210 files from one caller fill the 200 rows.
+      for (let i = 0; i < 210; i++) {
+        const db = new Database(path.join(dir, `f${i}.sqlite`))
+        try { countTo(db, 100_000) } finally { db.close() }
+      }
+      expect(takeLoopSqliteOverBudget().length).toBe(200)
+      expect(takeLoopSqliteDropped()).toBeGreaterThanOrEqual(10)
+      expect(takeLoopSqliteDropped()).toBe(0)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
     }
   })
 

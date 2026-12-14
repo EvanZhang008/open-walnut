@@ -56,18 +56,19 @@ type LegacyTask = Task & { category?: string };
 export interface MigrationResult {
   /** true only on the run that actually copied rows in. Subsequent runs return false. */
   migrated: boolean;
-  /** Number of task rows the function is responsible for on return. On a no-op
-   *  (already migrated / fallback mode / no JSON) this is the row count it
-   *  observed, which may be 0 or the pre-existing row count. */
-  count: number;
+  /** Number of task rows the function is responsible for on return: the rows it
+   *  imported, or 0 when there was nothing to import. Absent when the table already
+   *  held rows: they are not counted (a count reads the whole id index, 88 KB from
+   *  storage and 19 ms on a leader's start, 2026-12-13). */
+  count?: number;
 }
 
 /**
  * Run the one-shot JSON→SQLite migration if needed.
  *
- * Returns `{migrated: false, count: N}` in three cases:
+ * Returns `{migrated: false}` in three cases (`count: 0` in 1 and 3):
  *   1. SQLite handle failed to open — skip, will retry on next startup.
- *   2. `tasks` table already has rows — idempotent no-op.
+ *   2. `tasks` table already has rows — idempotent no-op (no count).
  *   3. tasks.json doesn't exist — fresh install, nothing to import.
  *
  * Returns `{migrated: true, count: N}` after a successful import.
@@ -78,9 +79,9 @@ export async function runMigrationIfNeeded(): Promise<MigrationResult> {
     return { migrated: false, count: 0 };
   }
 
-  const existing = db.prepare('SELECT COUNT(*) AS n FROM tasks').get() as { n: number };
-  if (existing.n > 0) {
-    return { migrated: false, count: existing.n };
+  // Whether the table holds any row: one page, never a count of them.
+  if (db.prepare('SELECT 1 AS one FROM tasks LIMIT 1').get()) {
+    return { migrated: false };
   }
 
   if (!fs.existsSync(TASKS_FILE)) {

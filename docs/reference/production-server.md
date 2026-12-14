@@ -318,9 +318,40 @@ rows are read makes it read again, three times at most; after the third, the war
 `task store boot load: a commit landed under every read` (with each read's time) says the first
 reader loads in place, on the loop, as before. Measured on a host replica's start at the user's size
 (8,853 tasks, 35 MB of text, a 43 MB file, cold): the longest hold of the loop went from 389 ms of
-wall time (245 ms of loop CPU) to 18 ms (17 ms). On a leader the open's timestamp backfill and tag
-repair, the Inbox migration's plan and the projects seed still scan the table on the loop before the
-load (about 1 s cold at that size).
+wall time (245 ms of loop CPU) to 18 ms (17 ms).
+
+**A leader's start does the open's whole-file work off the loop too** (`task-db.ts` `openOffLoop`,
+set with the boot load by `task-manager.ts` `enterTaskStoreServerMode` at the top of `startServer`).
+Only the start's first open defers it; a reopen in a running server (`closeDb` then `getDb`, a
+wiped file) repairs at the open, as before. The row repairs (NULL timestamps, tags not in key:value
+form) find their rows with one read of their ids on a worker in the init, at every start; with
+nothing found no lock is taken and nothing more is read (the measured store below, cold: 0.9 to
+1.2 s, against 1.4 to 1.7 s while the warm-up read ran at every start). Else a second read there pulls those rows'
+records and the indexes the rewrite touches into the OS cache, and only those rows are rewritten,
+each judged again by its repair's predicate, 25 to a transaction, each transaction under the write
+lock (and the cross-process file lock) taken for it alone, with a turn of the loop between two, and
+logged in one line with the batches, the total time and the longest hold. A failed scan or rewrite
+is logged with what is left, which waits for the next start. The start's workers have 10 s each
+(the truncation, the scan, the warm-up) and the seed's look 5 s; each has its fallback (the WAL left to a later checkpoint, the repairs left for the next start, a rewrite that reads its
+pages on the loop, the seed's transaction on the loop). Those bounds assume the cross-process
+file lock is free: each of the rewrite's batches can wait up to 10 s for it, as any writer can. The WAL's `wal_checkpoint(TRUNCATE)` runs on a
+worker's connection just before the open when there is a WAL; when another connection still reads
+the WAL the worker waits its 5 s and answers busy, which counts for this start (a warning with the
+frames left; the periodic checkpoint and the next start move the rest). A failed worker, or one
+past its deadline, counts the same way: the open runs no truncation of its own on the loop. The Inbox migration's plan reads through the
+`tasks_project` index, the JSON migration asks for one row instead of a count, and the projects
+seed first looks on a worker, before any lock and with a 5 s deadline, whether anything is missing
+(nothing missing: no lock, no transaction; missing, or the look failed: the seed's transaction on
+the loop, as before). The init runs once, whoever asks first: a writer waits for it before it
+takes the lock, like a reader, so no section holds the lock while the init's steps take it. Before, on a leader's start at
+that size, cold: the backfill held the loop 0.8 to 1.1 s and the open's truncation of a 1.3 MB WAL
+28 to 341 ms; the rewrite of 1,551 rows owed (the count found on 2026-08-20) was one 295 ms
+transaction (3.2 MB from storage); after, 63 transactions in 361 to 766 ms, the longest hold of
+the lock 18 to 32 ms, and no SQLite call on the task store's file goes over the
+loop budget before listen (`tests/core/task-store-leader-boot-budget.test.ts`, which judges every
+call on that file, whatever its caller). A CLI command still does it all at its open; a hook process
+opens the raw file (`src/hooks/shared.ts`) and repairs nothing; a host replica's copy is left as it
+is. The same switch, `WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0`, puts them back at the open.
 Set `WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0` in the server's environment and restart it to load on the
 loop again (`tests/core/task-store-boot-load-off.test.ts`). A host server gets only the variables
 the leader lists for it (`hostServerEnvOf`, `src/core/host-server/replica-run.ts`); this switch is
