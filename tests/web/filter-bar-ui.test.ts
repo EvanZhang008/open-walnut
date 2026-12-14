@@ -150,7 +150,7 @@ describe('FilterHome: the first page', () => {
     const doc = dom(renderToStaticMarkup(createElement(FilterHome, {
       controller: c, snap: takeHomeSnapshot(c), moreOpen: false, onMoreOpenChange: () => {}, onOpenDim: () => {}, onClear,
     })))
-    const clear = doc.querySelector('.fb-group-title > button.fb-text-btn.fb-group-action')!
+    const clear = doc.querySelector('.fb-group-title > button.btn.btn-link.fb-group-action')!
     expect(clear.textContent).toBe('Clear')
     expect(clear.getAttribute('type')).toBe('button')
     expect(doc.querySelector('.fb-group-title > span')?.textContent).toBe('Filter')
@@ -252,7 +252,7 @@ describe('FilterValuesPage: the second page', () => {
     expect(head.querySelector('.fb-page-title')?.textContent).toBe('Project')
     expect(head.querySelector('.fb-page-reset')).toBeNull()
     const set = page(controller({ state: withState({ projects: ['Garden'] }) }), 'project')
-    expect(set.querySelector('.fb-page-head .fb-text-btn.fb-page-reset')?.textContent).toBe('Reset')
+    expect(set.querySelector('.fb-page-head .btn.btn-link.fb-page-reset')?.textContent).toBe('Reset')
     expect(page(controller(), 'time').querySelector('.fb-page-title')?.textContent).toBe('Time window')
   })
 

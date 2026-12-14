@@ -68,7 +68,7 @@ export function FilterHome({ controller: c, snap, moreOpen, onMoreOpenChange, on
       <div className="fb-group-title wn-menu-heading">
         <span>Filter</span>
         {c.chips.length > 0 && (
-          <button type="button" className="fb-text-btn fb-group-action" onClick={onClear}>
+          <button type="button" className="btn btn-link btn-sm fb-group-action" onClick={onClear}>
             Clear
           </button>
         )}

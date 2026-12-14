@@ -394,7 +394,12 @@ test.describe('Themes, narrow panels and the view item', () => {
     await expect(row(page, 'fb-mia-h2')).toBeVisible({ timeout: 20_000 })
     const measure = async (sels: string[]) => {
       for (const theme of ['light', 'dark']) {
-        await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
+        // A family key's colour moves over 0.12 s (buttons.css): measured once the theme's colours stand.
+        await page.evaluate(async (t) => {
+          document.documentElement.setAttribute('data-theme', t)
+          await new Promise((done) => requestAnimationFrame(() => done(null)))
+          await Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => null)))
+        }, theme)
         for (const sel of sels) expect.soft(await contrastOf(page, sel), `${theme} ${sel}`).toBeGreaterThanOrEqual(4.5)
       }
     }
@@ -404,6 +409,7 @@ test.describe('Themes, narrow panels and the view item', () => {
       '.fb-menu .fb-opt-body[data-filter-value="Garden"] .fb-opt-label',
       '.fb-menu .fb-opt-body[data-filter-value="Home"] .fb-opt-label',
       '.fb-menu .fb-page-title',
+      '.fb-menu .fb-page-reset',
       '.fb-row [data-chip-dim="project"] .fb-chip-val',
       '.fb-row [data-chip-dim="project"] .fb-chip-dim',
     ])

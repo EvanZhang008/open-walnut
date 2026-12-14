@@ -383,7 +383,7 @@ export function FilterBar({ controller: c }: FilterBarProps) {
           )}
         </span>
         {chips.length > 0 && (
-          <button type="button" className="fb-text-btn fb-clear" tabIndex={0} aria-label="Clear all filters" onClick={clear}>
+          <button type="button" className="btn btn-link btn-sm fb-clear" tabIndex={0} aria-label="Clear all filters" onClick={clear}>
             Clear
           </button>
         )}

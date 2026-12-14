@@ -107,7 +107,8 @@
 .fb-view-item:hover { background: var(--bg-hover); }
 /* The tail: count, then Clear, at the top right, outside the chip box. */
 .fb-row-tail { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 24px; margin-left: auto; }
-.fb-clear { height: 24px; }
+/* Clear: the family's link key (buttons.css), as the menu's Clear is; at the place its old text key kept. */
+.fb-clear { margin: 0 6px; }
 /* Inline children, so innerText is just the visible words (no flex-item breaks). */
 .fb-count {
   flex: none;
@@ -124,8 +125,7 @@
 .fb-chip-body:focus-visible,
 .fb-chip-x:focus-visible,
 .fb-chip-plus:focus-visible,
-.fb-view-item:focus-visible,
-.fb-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fb-view-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Overflow list of the chips past two lines (5.4). */
 .fb-overflow-menu {

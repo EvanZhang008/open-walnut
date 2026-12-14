@@ -43,7 +43,7 @@ export function FilterValuesPage({ controller: c, writer: w, dim, options, query
         </button>
         <span className="fb-page-title" data-fit-title="">{dimLabel(dim)}</span>
         {isSet && (
-          <button type="button" className="fb-text-btn fb-page-reset" onClick={() => w.write((s) => resetDim(s, dim), 'menu')}>
+          <button type="button" className="btn btn-link btn-sm fb-page-reset" onClick={() => w.write((s) => resetDim(s, dim), 'menu')}>
             Reset
           </button>
         )}

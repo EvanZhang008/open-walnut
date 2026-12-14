@@ -138,8 +138,8 @@ export function SortRow({ sortBy, choices = SORT_CHOICES, projectSortCount, onSo
       {mixed && pending && (
         <div className="dm-confirm" role="group" aria-label="Replace project orders">
           <span className="dm-confirm-text">{replaceOrdersQuestion(pending, projectSortCount)}</span>
-          <button type="button" className="dm-text-btn" onClick={() => settle(pending, true)}>Replace</button>
-          <button type="button" className="dm-text-btn" onClick={() => settle(pending, false)}>Cancel</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => settle(pending, false)}>Cancel</button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => settle(pending, true)}>Replace</button>
         </div>
       )}
     </div>

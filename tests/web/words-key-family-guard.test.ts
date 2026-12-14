@@ -60,8 +60,8 @@ export function handMadeWordsKeys(sheets: [string, string][], tsx: [string, stri
 const STILL_HAND_MADE: string[] = [
   'agent-search-open-session', 'am-link', 'approval-link', 'approval-what-open', 'apps-back', 'apps-card-add',
   'apps-detail-parent', 'apps-fact-copy', 'ask-object-inline-btn', 'chat-attachments-cancel', 'chat-queue-clear',
-  'dm-text-btn', 'edit-diff-expand', 'engine-settings-status-more', 'error-suggestion-link', 'ext-panel-link',
-  'fb-group-action', 'fr-link', 'launch-source-note-action', 'mail-correct-link', 'mail-invite-link',
+  'edit-diff-expand', 'engine-settings-status-more', 'error-suggestion-link', 'ext-panel-link',
+  'fr-link', 'launch-source-note-action', 'mail-correct-link', 'mail-invite-link',
   'mail-load-older', 'mail-route-link', 'mail-router-link', 'mail-row-strip-jump', 'nfc-cat-showall', 'nfc-cmd-more',
   'nfc-open-session', 'notes-phone-back', 'oc-link', 'org-thread-link', 'passage-comment-card-remove',
   'permission-command-showall', 'permission-note-draft-clear', 'permission-request-input-toggle',
