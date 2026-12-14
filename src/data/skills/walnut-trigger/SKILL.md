@@ -400,8 +400,8 @@ of your own change, which you act on when it ends, is not a wait: the user reads
 the task as Working (2026-11-02, the user: "wait is just actually waiting, if it
 is running it should be in progress"). One that runs in this session (a
 `run_in_background` command, a subagent) needs no trigger and no `wait_until`:
-Claude Code wakes the session when it finishes, so just end the turn with one plain
-sentence on what runs, never the agent-ack line (2026-11-15:
+Claude Code wakes the session when it finishes, so just end the turn: on the agent-ack
+line alone when it brought nothing new, never a sentence that it still runs (2026-11-15:
 a 20-minute trigger on a session's own acceptance run woke it four times for
 nothing). When your own work runs outside this session (CI, a deploy or land
 queue, a test run on another host), arm its trigger with `"watches":"own"` and

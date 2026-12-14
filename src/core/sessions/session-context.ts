@@ -65,7 +65,9 @@
  *      on them; 2026-10-25: the line was put under answers to the user's own
  *      questions, so it is now for agent messages only and never after words;
  *      2026-11-18: sessions ended turns with work still running or undone on it, so a
- *      wait on the session's own job ends in words, OWN_WAIT_TURN_END).
+ *      wait on the session's own job ended in words; 2026-12-14: those words were 118
+ *      overnight "still running" lines, so a wait that brought nothing new ends on the
+ *      line again, work that waits on nothing done first, OWN_WAIT_TURN_END).
  *      A line, not wording: src/lib/turn-end-marker.ts reads only that
  *      exact line. It is text, so Claude Code's thinking-only nudge ("[Your
  *      previous response had no visible output. Please continue and produce a
@@ -1018,7 +1020,9 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
       + 'It is an acknowledgement between agents, never a label on an answer: never in a turn '
       + 'the user started, and never after words of yours; when you have something to say, '
       // 2026-11-18, the org reflection: 40 of 108 overnight ack turns came after work or words
-      // ("the build runs in the background, it wakes me"), one with an hour-limited fix undone.
+      // ("the build runs in the background, it wakes me"), one with an hour-limited fix undone:
+      // work that waits on nothing is done first. 2026-12-14: a wait that brought nothing new
+      // ends on the line, never a "still running" sentence (turn-end-marker.ts OWN_WAIT_TURN_END).
       + 'say it without the line. Nor does it end a turn with work left: do what waits on nothing '
       + 'now; while your own background command or subagent runs, ' + OWN_WAIT_TURN_END + '.\n\n')
     // 2026-11-06, the org reflection: a person's words in a turn full of notices waited behind them.

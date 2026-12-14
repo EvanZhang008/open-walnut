@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineOp } from './registry.js';
 import { withOutcome } from './outcome.js';
-import { OWN_WAIT_TURN_END } from '../lib/turn-end-marker.js';
+import { PERSON_WAIT_TURN_END } from '../lib/turn-end-marker.js';
 import { clipText } from './doc-page.js';
 import { ANSWER_CEILING_CHARS } from './answer.js';
 
@@ -70,7 +70,7 @@ defineOp({
   description:
     'Ask the user to approve one step before it goes on: a notification reaches their Mac and their phone with `what` (one line) '
     + 'and `detail`, and they Approve or Deny with one tap on any device they are signed in on (the web console, the Mac app, the iPhone app). '
-    + 'Returns the approval and a `waitToken`; then call approval_wait with both until it is decided, or ' + OWN_WAIT_TURN_END + '. Once it is '
+    + 'Returns the approval and a `waitToken`; then call approval_wait with both until it is decided, or ' + PERSON_WAIT_TURN_END + '. Once it is '
     + 'approved, denied or expired, Walnut tells your session (a Walnut note that wakes it), so no trigger is needed to watch it. In a shell script use '
     + '`walnut approve "<what>" [--why <sentence>] [--timeout 10m] [--detail <file>]` instead: it waits and exits 0 only on Approve '
     + '(`--request-only` asks and exits 4, then `walnut approve --approval <id>` runs it once approved). The person sees why, the task, its last steps '
@@ -105,7 +105,7 @@ defineOp({
   // host, nonce, its own context) before anything runs, and a cut one reads as "not single-use"
   // (2026-11-23, apr-kCUkpVWwmbBH). Its size is bounded by the detail's own 32,000.
   answer: { kind: 'receipt', whole_for: (args) => args.single_use === true },
-  mapResult: ({ body }) => withOutcome(body as Record<string, unknown>, stateLine(body), 'approval_wait with id and token (waitToken) until status is approved, denied, expired or canceled, or ' + OWN_WAIT_TURN_END + ': Walnut tells this session the answer.'),
+  mapResult: ({ body }) => withOutcome(body as Record<string, unknown>, stateLine(body), 'approval_wait with id and token (waitToken) until status is approved, denied, expired or canceled, or ' + PERSON_WAIT_TURN_END + ': Walnut tells this session the answer.'),
   tags: { readonly: false, remote: 'allow', primaryOnly: true },
 });
 

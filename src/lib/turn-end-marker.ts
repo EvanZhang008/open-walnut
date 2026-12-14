@@ -31,13 +31,32 @@ export { hiddenLinesOf, replyPartsOf, type ReplyPart } from './internal-lines.js
 
 export const NO_ACTION_TAG = '<walnut-turn status="agent-ack"/>';
 /**
- * How a session ends a turn while its own work still runs (a background command, a subagent, an
- * approval or a reply it waits for): words, never the line above. 2026-11-18, the org reflection:
- * 40 of 108 overnight ack turns came after real work or words, as a "waiting on my build" mark,
- * and one task acked twice with an hour-limited fix still undone. Every op or notice that tells a
- * session to end its turn on such a wait uses this (tests/core/sessions/own-wait-turn-end.test.ts).
+ * How a session ends a turn while only its own work runs on (a background command, a subagent, its
+ * own job's watch, a reply Walnut brings back to it) and the turn brought nothing new: the line
+ * above alone, so the turn folds away in every chat, and no "still waiting" sentence.
+ *   - 2026-11-18, the org reflection: 40 of 108 overnight ack turns came after work or words, one
+ *     with an hour-limited fix undone; so the rule said words. "Do what waits on nothing now" stays
+ *     in the ack rule (session-context.ts), and the status pass tells a session whose report claims
+ *     work that nothing wakes (user-status.ts nothingWakesNow).
+ *   - 2026-12-14, the org reflection: those words were 118 overnight lines of "the review subagent
+ *     is still running", 20 in one lead's chat (the user, 12-13, in his words translated: "if you are
+ *     still checking, do not say it: you are just work in progress"). The status report says what runs (FOR_USER_STATE: working, FOR_USER_NOW),
+ *     an ack-only stop sends its lead no notice (subtask-notices.ts ackOnlyStop), and a turn that
+ *     took a person's words is still sent back to answer him (ack-on-person.ts).
+ * Words written mid-turn fold away with the turn: news goes in its LAST message, with no ack line.
+ * Known gap: undone work beside a running subagent, acked, is now hidden too; only the ack rule's
+ * "do what waits on nothing now" asks for it (nothingWakesNow sees a session its subagent wakes).
+ * Every op or notice that tells a session to end its turn on such a wait uses this; a wait on a
+ * person uses PERSON_WAIT_TURN_END (tests/core/sessions/own-wait-turn-end.test.ts).
  */
-export const OWN_WAIT_TURN_END = 'end your turn with one plain sentence on what you wait for, never the agent-ack line';
+export const OWN_WAIT_TURN_END = 'end your turn on the agent-ack line alone when it brought nothing new, never a sentence that you still wait: '
+  + 'your status report says what runs. News (a result, a finding, a changed plan) and the answer to a turn the user started go in words, '
+  + 'as your last message with no ack line after it';
+/**
+ * How a session ends a turn that waits on a PERSON's answer (an approval, a browser or password ask):
+ * one sentence, never the ack line. The ask is the user's own decision, so the chat says what waits on him.
+ */
+export const PERSON_WAIT_TURN_END = 'end your turn with one plain sentence on what you wait for, never the agent-ack line';
 /**
  * How a Walnut check's note asks a session to end a turn that needs nothing said: the ack line
  * alone, so the turn folds away. ONE wording for every note of the family (the needs, letter and

@@ -421,11 +421,12 @@ describe('buildSessionContext (identity note)', () => {
     }
   })
 
-  it('tells worker, lead and Main that a turn waiting on its own work ends in words, never the ack line', async () => {
+  it('tells worker, lead and Main: work that waits on nothing first; a wait that brought nothing new ends on the ack line', async () => {
     // 2026-11-18, the org reflection: 40 of 108 overnight ack turns followed work or words ("the build
     // runs in the background, it wakes me"); one task acked twice with an hour-limited fix undone.
+    // 2026-12-14: the words that replaced them were 118 overnight "still running" lines in his chats.
     const { OWN_WAIT_TURN_END } = await import('../../../src/lib/turn-end-marker')
-    expect(OWN_WAIT_TURN_END).toMatch(/one plain sentence on what you wait for, never the agent-ack line/)
+    expect(OWN_WAIT_TURN_END).toMatch(/^end your turn on the agent-ack line alone when it brought nothing new, never a sentence that you still wait/)
     const { task: main } = await addTask({ title: 'Main', project: 'Ask Walnut', walnut_agent: true, org_role: 'main' })
     const { task: lead } = await addTask({ title: 'Marina VP', project: 'marina', org_role: 'lead' })
     for (const id of [main.id, lead.id, await seedTask('marina')]) {

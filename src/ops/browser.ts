@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { defineOp } from './registry.js';
 import { ANSWER_CEILING_CHARS, ANSWER_SURFACES, printedSize, type AnswerSurface } from './answer.js';
 import { withOutcome } from './outcome.js';
-import { OWN_WAIT_TURN_END } from '../lib/turn-end-marker.js';
+import { PERSON_WAIT_TURN_END } from '../lib/turn-end-marker.js';
 import { noBrowserLine, noBrowserNext, type GoneBrowser } from '../core/browser-control/gone-words.js';
 import { framePageAnswer, framePageFields } from '../core/browser-control/page-frame.js';
 import { endWords } from '../core/browser-control/sign-in-end-words.js';
@@ -50,7 +50,7 @@ function dialogLine(body: Record<string, unknown>): string {
  */
 function holdOn(call: string, body: Record<string, unknown>, how = `with request "${String(body.request ?? '')}" and wait_ms up to 25000`): string {
   if (body.untilBack === true) {
-    return `${call} ${how} a few times. If it still waits, ${OWN_WAIT_TURN_END}: the ask stays open until they answer, Walnut tells this session the answer, and then the same call goes on. Do not ask them in chat as well, and do not ask again.`
+    return `${call} ${how} a few times. If it still waits, ${PERSON_WAIT_TURN_END}: the ask stays open until they answer, Walnut tells this session the answer, and then the same call goes on. Do not ask them in chat as well, and do not ask again.`
   }
   return `${call} ${how} until it goes through${typeof body.waitsMinutes === 'number' ? ` (the ask stays open ${body.waitsMinutes} minutes)` : ''}. Do not ask them in chat as well.`
 }
@@ -73,7 +73,7 @@ function outcomeOf(args: Record<string, unknown>, body: Record<string, unknown>)
         : `press Take over ${body.rung === false ? 'in the Browser view of this task' : 'on Walnut\'s card, or in the Browser view of this task'}`
       const again = `call request_sign_in again with request "${String(body.request ?? '')}" and wait_ms 25000`
       // Their answer is told to this task when no call waits on it (sign-in-ring.ts): no polling of the page meanwhile.
-      const orEnd = `If it still waits after a few calls, ${OWN_WAIT_TURN_END}: the ask stays open, and Walnut tells this task their answer. Do not poll the page meanwhile.`
+      const orEnd = `If it still waits after a few calls, ${PERSON_WAIT_TURN_END}: the ask stays open, and Walnut tells this task their answer. Do not poll the page meanwhile.`
       // The page stopped waiting for their passkey: they say when they are ready, then the step is done again.
       if (body.lapsed === true) {
         return {
