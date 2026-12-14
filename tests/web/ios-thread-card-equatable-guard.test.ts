@@ -113,6 +113,7 @@ describe('a card caches its boxes and entries under every input they read', () =
   /** Mutable statics of a type that are not read for a card's boxes or entries, and why. */
   const NOT_READ: Record<string, string> = {
     'OrgThreadsPerf.counts': 'the DEBUG counters: written, never read by a pass',
+    'OrgThreadsPerf.steps': 'the DEBUG cold-open steps: written, never read by a pass',
     'OrgThreadsStore.nodes': 'the stores by node: the entries pass names the store only in a comment',
   }
 

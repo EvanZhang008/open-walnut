@@ -11,7 +11,8 @@ final class ThreadPushColdOfflineReviewUITests: ThreadPushUITestCase {
 
         // Read the target VP online so its threads and session list are cached on disk.
         try openBarPage("online-cache")
-        XCTAssertTrue(cardTitle(target).exists, "Setup: the target thread was not read online")
+        // The list draws its first cards at once and the rest over the next frames (OrgThreadsFirstDraw).
+        XCTAssertTrue(cardTitle(target).waitForExistence(timeout: 10), "Setup: the target thread was not read online")
         back()
         XCTAssertTrue(el("org.bar.threads").waitForExistence(timeout: 10),
                       "Setup: Back did not reach Growth VP's chat")

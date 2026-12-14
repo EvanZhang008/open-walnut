@@ -29,6 +29,7 @@ const THREADS = 'web/src/components/org/OrgThreads.tsx'
 const IOS_VIEW = 'ios-native/Walnut/Views/Org/OrgThreadsView.swift'
 const IOS_MODEL = 'ios-native/Walnut/Views/Org/OrgThreadModel.swift'
 const IOS_FOCUS = 'ios-native/Walnut/Views/Org/OrgThreadFocus.swift'
+const IOS_FIRST_DRAW = 'ios-native/Walnut/Views/Org/OrgThreadsFirstDraw.swift'
 
 describe('every Threads group has its place: open or folded', () => {
   it('each group is open (Needs you, Done) or folded, once, in the view\'s order', () => {
@@ -90,8 +91,12 @@ describe('every Threads group has its place: open or folded', () => {
     // `finished` (a done thread's own Done, threads_done_group) folds on the phone too: it reads the
     // done kind off the thread (OrgThreadDoneKind.swift) and draws the fold only with the switch on.
     expect(folds![1].split(/,\s*/)).toEqual(FOLDED_GROUPS.map((g) => foldId[g] ?? g))
-    expect(ios).toContain('ForEach(OrgThreadModel.openGroups, id: \\.self)')
-    expect(ios).toContain('ForEach(Fold.allCases, id: \\.self)')
+    // The stack walks the page's one group order, which holds both open groups and every fold.
+    expect(ios).toContain('ForEach(OrgThreadGroupFolds.drawOrder(on: foldsOn), id: \\.self)')
+    const order = /static func drawOrder\(on: Bool\) -> \[String\] \{([\s\S]*?)\n    \}/.exec(read(IOS_FIRST_DRAW))
+    expect(order, 'OrgThreadGroupFolds.drawOrder').not.toBeNull()
+    expect(order![1]).toContain('OrgThreadRevealModel.Fold.allCases.map(\\.rawValue)')
+    expect(order![1]).toMatch(/on \? \[needs, read, watching\] \+ folds \+ \[triage\]/)
     // No row of jump chips over the list either (the web's filter row's twin).
     for (const gone of ['org.threads.jumps', 'org.threads.jump.', 'jumpBar']) expect(ios, gone).not.toContain(gone)
   })

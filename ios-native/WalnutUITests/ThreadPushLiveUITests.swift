@@ -214,7 +214,8 @@ final class ThreadPushLiveUITests: XCTestCase {
     func testAPushForAnotherThreadWhileThreadsIsOpenRevealsIt() throws {
         try openThreadsPageFromTheBar("A")
         let target = ids[9]
-        XCTAssertTrue(card(target).exists, "the far thread is on the page")
+        // The list draws its first cards at once and the rest over the next frames (OrgThreadsFirstDraw).
+        XCTAssertTrue(card(target).waitForExistence(timeout: 10), "the far thread is on the page")
         XCTAssertFalse(inView(cardTitle(target)), "the far thread starts out of view")
         push(target)
         expectRevealed(target, "A-push")
