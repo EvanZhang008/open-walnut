@@ -52,7 +52,7 @@ describe('the row and its floating card (source guard)', () => {
   it('one card element for both forms: the bar\'s compact card and the floating one', () => {
     expect(top.match(/<ThreadItem\b/g)).toHaveLength(1)
     expect(row).not.toMatch(/<ThreadItem\b/)
-    expect(top).toMatch(/card=\{card\(true\)\}/)
+    expect(top).toMatch(/\{card\(true\)\}<\/ul>/)
     expect(top).toMatch(/\{card\(false\)\}/)
   })
 

@@ -175,8 +175,8 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   // Its card that leaves fades over the next one (threads_close_motion): one root for
   // every form of the top, so the card it shows going to its one line fades too.
   useLeaveMotion(rootRef, task.id, 'early');
-  // In the row the asked thread's card floats, as a click on its title does.
-  const focused = useFocusedThread(hidden ? undefined : task.id, list, rootRef, (x) => { cursor.show(x.id); if (row) setPopoverOpen(true); });
+  // In the row an ask only names the thread: Show all's own ask (it opens the Threads view) is taken here too.
+  const focused = useFocusedThread(hidden ? undefined : task.id, list, rootRef, (x) => cursor.show(x.id));
   const tasks = useNamedTasks(t?.tasks);
   // The chat's host brings its own Threads into view (reply-thread-line.tsx): there the card reads whole.
   const host = useContext(ReplyThreadContext);
@@ -228,19 +228,18 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
       {elsewhere.length === 1 ? `Decision on ${elsewhere[0]! + 1} / ${n}` : `${elsewhere.length} decisions on other threads`}<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
     </button>
   );
-  // The card: compact under the bar, whole when it floats from the row (the Threads view's card).
+  // The one card: compact under the bar, whole when it floats from the row (the Threads view's card).
   const card = (whole: boolean) => (
-    <ul className={`org-thread-list ${whole ? 'top-row-float-list' : 'top-thread-list'}`} data-testid={whole ? 'top-thread-float-list' : 'top-thread-list'}>
-      <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
-        name={orgDisplayTitle(task)} now={at} snoozed={false} owner={task} focused={focused === t.id} foldable={false} {...(readWhole ? { onReadWhole: readWhole } : {})}
-        {...(whole ? {} : { compact: { onShowAll: showAll } })} />
-    </ul>
+    <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
+      name={orgDisplayTitle(task)} now={at} snoozed={false} owner={task} focused={focused === t.id} foldable={false} {...(readWhole ? { onReadWhole: readWhole } : {})}
+      {...(whole ? {} : { compact: { onShowAll: showAll } })} />
   );
   if (row) {
     return (
       <div ref={rootRef} className="top-thread is-row" data-testid="top-thread" data-form="row" data-count={n} data-working={working.length} data-thread-id={t.id}>
         <TopThreadRow t={t} pager={pager} counts={n - i - 1 > 0 || working.length > 0 ? counts : null} elsewhere={elsewhereKey || undefined}
-          onShowAll={showAll} open={popoverOpen} onOpen={setPopoverOpen} card={card(true)} />
+          onShowAll={showAll} open={popoverOpen} onOpen={setPopoverOpen}
+          card={<ul className="org-thread-list top-row-float-list" data-testid="top-thread-float-list">{card(true)}</ul>} />
       </div>
     );
   }
@@ -258,7 +257,9 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
         <NoticeClose onClose={() => setHidden(true)} label="Fold it to one line that counts the threads" testId="top-thread-hide" className="top-thread-close" />
       </div>
       {/* One compact card by design: its long words fold here, and only here (thread-card-text.tsx CardTextFolds). */}
-      <CardTextFolds.Provider value>{card(false)}</CardTextFolds.Provider>
+      <CardTextFolds.Provider value>
+      <ul className="org-thread-list top-thread-list" data-testid="top-thread-list">{card(false)}</ul>
+      </CardTextFolds.Provider>
     </div>
   );
 }

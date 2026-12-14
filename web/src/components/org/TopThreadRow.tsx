@@ -45,7 +45,7 @@ export function TopThreadRow({ t, pager, counts, elsewhere, onShowAll, open, onO
     <>
       <div className="top-thread-row" data-testid="top-thread-row" ref={rowRef}>
         <span className="top-row-pager">{pager}</span>
-        <button type="button" ref={titleRef} className="top-row-title" data-testid="top-thread-row-title"
+        <button type="button" ref={titleRef} className="btn btn-ghost btn-sm top-row-title" data-testid="top-thread-row-title"
           aria-expanded={open} aria-haspopup="dialog" {...(open ? { 'aria-controls': floatId } : {})}
           title={t.title} onClick={() => onOpen(!open)}>
           <i className={`top-thread-dot${decidesHere(t) ? ' is-needs' : ''}`} aria-hidden="true" />
@@ -55,7 +55,7 @@ export function TopThreadRow({ t, pager, counts, elsewhere, onShowAll, open, onO
         <span className="top-row-end">
           {elsewhere}
           {counts && <span className="top-row-counts">{counts}</span>}
-          <button type="button" className="top-thread-whole" data-testid="top-thread-whole"
+          <button type="button" className="btn btn-link btn-sm top-row-whole" data-testid="top-thread-whole"
             onClick={() => { onOpen(false); onShowAll(); }} title="Open it whole in the Threads view">Show all</button>
         </span>
       </div>

@@ -22,7 +22,7 @@ vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => false, experimentalOn: () => false }))
 vi.mock('../../web/src/components/org/card-stream-model', async (orig) => ({ ...(await orig<object>()), cardStreamIn: () => true }))
 vi.mock('../../web/src/hooks/useSessionSend', () => ({ useSessionSend: () => ({ send: () => {} }) }))
-vi.mock('../../web/src/utils/view-memory', () => ({ isBoolean: () => true, usePageView: (_p: string, _n: string, init: unknown) => useState(init) }))
+vi.mock('../../web/src/utils/view-memory', () => ({ isBoolean: () => true, usePageView: (_p: string, _n: string, init: unknown) => useState(init), usePageViewOf: (_p: string, _n: string, _id: string, init: unknown) => [...useState(init), () => {}] }))
 vi.mock('../../web/src/components/org/useNamedTasks', () => ({ useNamedTasks: () => [] }))
 vi.mock('../../web/src/components/org/useLeaveMotion', () => ({ useLeaveMotion: () => {} }))
 vi.mock('../../web/src/components/org/thread-focus', () => ({ askThreadFocus: () => {}, setTopThreads: () => {}, useFocusedThread: () => undefined }))

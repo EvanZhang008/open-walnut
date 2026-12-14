@@ -29,6 +29,7 @@ const BASELINE = path.join(__dirname, 'scroll-box-baseline.json');
  * come and go under the reader's wheel.
  */
 const ADDED: Record<string, string> = {
+  'styles/top-thread-row.css :: .top-row-float': 'a popover made per open and closed by Escape, a press outside or its title (TopThreadRow.tsx): it scrolls the one card it floats while it is up, never comes and goes while he scrolls it',
   'styles/globals.css :: .notes-wikilink-disambig-list': 'made per open and rarely scrolled: the "Multiple notes named X" picker lists the few notes that share one name and closes on a pick',
 };
 

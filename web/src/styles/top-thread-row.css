@@ -9,19 +9,16 @@
 }
 .top-row-pager { flex: none; display: inline-flex; align-items: center; gap: 2px; padding-right: 8px; border-right: 1px solid var(--border); }
 /* The title takes the room left and is cut with an ellipsis; its whole words are its tooltip and the card it opens. */
-.top-row-title {
-  all: unset; box-sizing: border-box; cursor: pointer; flex: 1 1 auto; min-width: 48px; max-width: max-content;
-  display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: var(--radius-sm); color: var(--fg); font-weight: 500;
-}
-.top-row-title:hover, .top-row-title[aria-expanded="true"] { background: var(--bg-secondary); }
-.top-row-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Layout only: its look is the shared .btn-ghost (buttons.css); its caret turns while it is open. */
+.top-row-title { flex: 1 1 auto; min-width: 48px; max-width: max-content; justify-content: flex-start; gap: 6px; }
 .top-row-title-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .top-row-title > :is(.top-thread-dot, .wn-menu-caret) { flex: none; }
 /* The counts are metadata: they give way before Show all, cut at their end. */
 .top-row-end { flex: 0 1 auto; min-width: 0; margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
 .top-row-counts { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .top-row-counts > .top-thread-left:first-child { margin-left: 0; }
-.top-row-end > :is(.top-thread-whole, .top-thread-elsewhere) { flex: none; margin-left: 4px; }
+/* Layout only: Show all and the decision key are the shared .btn-link. */
+.top-row-end > .btn { flex: none; margin-left: 4px; }
 
 /* The card it floats over the chat: the top's card, whole, scrolling inside its own box. */
 .top-row-float {

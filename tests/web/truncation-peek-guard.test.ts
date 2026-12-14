@@ -57,6 +57,7 @@ const NOT_A_ROW: Record<string, string> = {
   // Task titles that wrap (`.wn-title`, 2026-11-21) cut nothing and need no entry: the list row's
   // drag copy, the pinned card's drag copy, a Board card's title, the Adopt and Release headings,
   // the Leader flyout's heading.
+  'components/org/TopThreadRow.tsx top-row-title-words': 'the title of the thread above a chat in its cards mode, not a task row: a click floats its card with the whole title, and the key names it whole',
   'components/calendar/CalendarItemPopover.tsx cal-item-title-static': 'the heading of an open popover, not a row; it peeks when hovered itself',
   'components/sessions/SessionBrowserCard.tsx session-browser-tab-label': 'a web page tab of the agent browser, not a task',
 };
