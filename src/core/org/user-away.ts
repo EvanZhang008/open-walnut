@@ -59,6 +59,11 @@ export function startUserAway(): void {
   bus.subscribe(SUBSCRIBER, onBanked, { global: true, interest: [EventNames.TIME_BANKED] });
 }
 
+/** When a person's attention heartbeat last named this session (epoch ms; 0 = none since the start). */
+export function sessionSeenAt(sessionId: string): number {
+  return seen.get(`session:${sessionId}`) ?? 0;
+}
+
 export function stopUserAway(): void {
   bus.unsubscribe(SUBSCRIBER);
   seen.clear();

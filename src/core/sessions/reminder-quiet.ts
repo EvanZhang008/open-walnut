@@ -24,7 +24,9 @@
  *     (WRITE_STILL_FAILS): that line is the one report of it, and it goes through.
  *   - with the experiment on and every row the reminder's, each stop logs ONE info line of what
  *     the check did and why (row ids and the session id, never the reply's text), so a deployed
- *     build shows whether it saw a reminder turn at all; any other stop logs nothing.
+ *     build shows whether it saw a reminder turn at all; any other stop logs nothing. The line also
+ *     says whether a client had that chat open (`watched`, `viewers`: viewersOf): a person watching
+ *     sees the held words stream in and leave, and the lead revisits the live hold by that count.
  * In memory; a restart forgets a hold, at worst one hold more. Leader only.
  */
 import { log } from '../../logging/index.js';
@@ -58,10 +60,34 @@ async function noWords(text: string | undefined): Promise<NotHeld | null> {
   return isAckOnly(text) ? 'ack line only' : null;
 }
 
-/** The one line a reminder turn's stop logs: what the check did and why; ids only, never text. */
-function logStop(sid: string, rows: readonly string[], why: NotHeld | null): void {
+/** A heartbeat this recent counts as a person in that chat ("looking now", brief-refresh.ts LOOKING_MS). */
+const WATCH_MS = 3 * 60_000;
+
+/**
+ * Whether a person's client had this session's chat open as the turn stopped (the held words streamed
+ * there, then left; the lead counts how often). `viewers`: live session streams of it now
+ * (GET /api/v1/sessions/:id/stream, the phone's open session screen; the console reads its chat over
+ * the socket's firehose, which names no session). `watched`: a viewer, or an attention heartbeat
+ * naming the session within WATCH_MS (org/user-away.ts: the console or the phone, in use, tab visible).
+ * Two map reads, only when the line is logged; never throws.
+ */
+async function viewersOf(sid: string): Promise<{ watched: boolean; viewers: number }> {
+  try {
+    const [{ sseConnCount }, { sessionChannelKey }, { sessionSeenAt }] = await Promise.all([
+      import('../../web/sse-channels.js'), import('../../web/session-event-sse.js'), import('../org/user-away.js'),
+    ]);
+    const viewers = sseConnCount(sessionChannelKey(sid));
+    const seenAt = sessionSeenAt(sid);
+    return { watched: viewers > 0 || (seenAt > 0 && Date.now() - seenAt < WATCH_MS), viewers };
+  } catch {
+    return { watched: false, viewers: 0 };
+  }
+}
+
+/** The one line a reminder turn's stop logs: what the check did and why, and who had the chat open; ids, counts and booleans only. */
+async function logStop(sid: string, rows: readonly string[], why: NotHeld | null): Promise<void> {
   log.session.info('threads reminder turn stop', {
-    sessionId: sid, rows, held: !why, why: why ?? 'it ended in words on no thread',
+    sessionId: sid, rows, held: !why, why: why ?? 'it ended in words on no thread', ...(await viewersOf(sid)),
   });
 }
 
@@ -80,18 +106,18 @@ export async function reminderQuietAtStop(callerSid: string | undefined, tail?: 
     const rows = sessionStreamBuffer.turnLineRowIds(sid);
     if (!rows || !rows.every(isReminderRow)) return null;
     const key = [...rows].sort().join(',');
-    if (held.get(sid) === key) { logStop(sid, rows, 'already held'); return null; }
+    if (held.get(sid) === key) { await logStop(sid, rows, 'already held'); return null; }
     const reply = sessionStreamBuffer.lastReplyText(sid);
     const quiet = await noWords(reply);
-    if (quiet) { logStop(sid, rows, quiet); return null; }
+    if (quiet) { await logStop(sid, rows, quiet); return null; }
     if (hasCardLine(reply) || (typeof tail === 'string' && hasCardLine(tail))) {
-      logStop(sid, rows, 'the reply carries a thread line');
+      await logStop(sid, rows, 'the reply carries a thread line');
       return null;
     }
     held.delete(sid);
     held.set(sid, key);
     if (held.size > MAX_HELD) held.delete(held.keys().next().value!);
-    logStop(sid, rows, null);
+    await logStop(sid, rows, null);
     return { reason: REMINDER_QUIET_REASON };
   } catch {
     return null;

@@ -11,7 +11,8 @@
  *   - turn C's shape (a reply carrying thread lines): not held;
  *   - a turn that also took a person's message: not held;
  *   - flag off: nothing is held;
- *   - each stop of a reminder turn logs one line of what the check did (ids, never the reply).
+ *   - each stop of a reminder turn logs one line of what the check did (ids, never the reply), and
+ *     whether a client had that chat open (a live session stream, or a recent attention heartbeat).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -36,6 +37,9 @@ import { sessionStreamBuffer } from '../../src/web/session-stream-buffer.js'
 import { noteSendRow } from '../../src/core/sessions/reminder-rows.js'
 import { notePersonRow } from '../../src/core/sessions/ack-on-person-rows.js'
 import { THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js'
+import { sseConnCount } from '../../src/web/sse-channels.js'
+import { sessionChannelKey } from '../../src/web/session-event-sse.js'
+import { sessionSeenAt } from '../../src/core/org/user-away.js'
 import '../../src/ops/index.js'
 
 const SID = '77777777-5555-6666-7777-000000000001'
@@ -230,6 +234,52 @@ describe('a deployed build shows what the check did', () => {
       await stop()
       endTurn()
       expect(lines()).toEqual([])
+    } finally {
+      info.mockRestore()
+    }
+  })
+
+  it('the line says whether a client had that chat open: a live session stream, then none, then a console heartbeat', async () => {
+    await setConfig({ experimental: { threads_reminder_quiet: true } })
+    const info = vi.spyOn(log.session, 'info')
+    const last = () => info.mock.calls.filter((c) => c[0] === 'threads reminder turn stop').map((c) => c[1] as Record<string, unknown>).at(-1)
+    const key = sessionChannelKey(SID)
+    const heldTurn = async () => {
+      info.mockClear()
+      turn([{ source: THREAD_RECHECK_SOURCE }], WORDS)
+      expect((await stop()).decision).toBe('block')
+      endTurn()
+      return last()
+    }
+    try {
+      // The phone's open session screen: the real stream route, read until its snapshot arrived.
+      const ac = new AbortController()
+      const res = await fetch(`${base}/api/v1/sessions/${SID}/stream`, { signal: ac.signal })
+      expect(res.status).toBe(200)
+      const reader = res.body!.getReader()
+      let got = ''
+      while (!got.includes('event: snapshot')) {
+        const { value, done } = await reader.read()
+        if (done) break
+        got += new TextDecoder().decode(value)
+      }
+      await vi.waitFor(() => expect(sseConnCount(key)).toBe(1))
+      const watched = await heldTurn()
+      expect(watched).toMatchObject({ sessionId: SID, held: true, watched: true })
+      expect(watched!.viewers as number).toBeGreaterThanOrEqual(1)
+      ac.abort()
+      await reader.cancel().catch(() => {})
+      await vi.waitFor(() => expect(sseConnCount(key)).toBe(0))
+      expect(await heldTurn()).toMatchObject({ held: true, watched: false, viewers: 0 })
+      // The console's attention heartbeat on that chat: watched, with no stream open.
+      const beat = await fetch(`${base}/api/time/heartbeats`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ samples: [{ ts: new Date(Date.now() - 5_000).toISOString(), durationMs: 4_000, kind: 'session', sessionId: SID }] }),
+      })
+      expect(beat.status).toBe(204)
+      await vi.waitFor(() => expect(sessionSeenAt(SID)).toBeGreaterThan(0))
+      expect(await heldTurn()).toMatchObject({ held: true, watched: true, viewers: 0 })
+      expect(JSON.stringify(info.mock.calls)).not.toContain(WORDS)
     } finally {
       info.mockRestore()
     }
