@@ -1,7 +1,7 @@
 /**
  * The node that backs a read's own threads (thread-group-fields.ts entryInputsFor) is found through
  * the task list's tree index, and is the one a walk of the list finds, for every kind of task and
- * for a list that changed.
+ * for a list that changed, without reading the list's rows again.
  *
  * 2026-12-14, his data: the walk of the whole board for one id was 7 to 10 ms of a Threads read
  * (the store's frozen rows read one by one), on every read and every threads write.
@@ -35,6 +35,23 @@ describe('the node backing a read\'s own threads', () => {
     }
     expect((await entryInputsFor('t-150')).backing).toBe('t-150')
     expect((await entryInputsFor('lead-1')).backing).toBeUndefined()
+  })
+
+  it('reads no row of a list it was asked about before: no walk of the board per read', async () => {
+    let idReads = 0
+    const counted = (id: string): Task => {
+      const t = { title: `Task ${id}`, project: 'Orchard', phase: 'IN_PROGRESS', status: 'todo', created_at: at, updated_at: at } as Task
+      Object.defineProperty(t, 'id', { get: () => { idReads++; return id }, enumerable: true })
+      return Object.freeze(t)
+    }
+    const board = Object.freeze([row('main', { org_role: 'main', project: '' }), ...Array.from({ length: 2000 }, (_, i) => counted(`w-${i}`))])
+    store.rows = board
+    expect((await entryInputsFor('w-1999')).backing).toBe('w-1999')
+    idReads = 0
+    expect((await entryInputsFor('w-1998')).backing).toBe('w-1998')
+    expect((await entryInputsFor('w-5')).backing).toBe('w-5')
+    // The node's own row is read (backingNode reads its id); a walk would read up to 2,000.
+    expect(idReads, 'task ids read by two more reads of the same list').toBeLessThanOrEqual(4)
   })
 
   it('follows a new list: a task added, one removed, one replaced by a lead', async () => {
