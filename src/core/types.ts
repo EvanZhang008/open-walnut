@@ -4588,3 +4588,6 @@ export interface OutwardLanguageSetting {
   /** Bash commands whose words other people read, as regular expressions (`\\bgh pr (create|comment)\\b`). */
   commands?: string[];
 }
+
+/** SessionRecord.startRefused `kind` of a fresh start whose `start` never reached its host (no CLI ran). */
+export const START_NOT_SENT = 'start_not_sent';

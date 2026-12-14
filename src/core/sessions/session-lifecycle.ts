@@ -21,7 +21,7 @@ import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import { needsContextRecovery } from './context-full.js';
 import type { SessionRecord, SessionMode, SessionOutputMode } from '../types.js';
-import { SESSION_MODE_IDS, SESSION_OUTPUT_MODE_IDS } from '../types.js';
+import { SESSION_MODE_IDS, SESSION_OUTPUT_MODE_IDS, START_NOT_SENT } from '../types.js';
 import type { SessionHistoryMessage } from '../session-history.js';
 import { DEFAULT_ENGINE, engineCaps, isAcpEngine } from '../agents/engine-registry.js';
 import { unavailableHistoryReason } from './history-unavailable.js';
@@ -1374,7 +1374,9 @@ export async function recheckSession(sessionId: string): Promise<RecheckResult> 
   // message: SessionRecord.startRefused) is no substrate death: "send a message to resume it"
   // would contradict the notice saying why it did not start (2026-11-11 review).
   const kind = classifySessionError(record);
-  const infraOf = (r: NonNullable<typeof record>) => classifySessionError(r) === 'infra' && !r.startRefused;
+  // A start that never reached its host (START_NOT_SENT) is an outage all the same: it stays infra.
+  const ranNothingByRefusal = (r: NonNullable<typeof record>) => !!r.startRefused && r.startRefused.kind !== START_NOT_SENT;
+  const infraOf = (r: NonNullable<typeof record>) => classifySessionError(r) === 'infra' && !ranNothingByRefusal(r);
   const base = { sessionId, processStatus: record.process_status, infraClaim: infraOf(record) };
 
   const { isDaemonConnected, getPooledSnapshotConnection } =

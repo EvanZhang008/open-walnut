@@ -217,7 +217,7 @@ import { pureLeaderOfPrompt } from '../core/org/pure-leader.js'
 import type { AutoPermissionDenial, SessionRecord, SessionMode, ProcessStatus, TaskPhase, SessionModelCatalogEntry, SessionEffort, StatusReason, StatusChangedBy, SessionErrorKind, SessionTurnSpeed } from '../core/types.js'
 import {
   SESSION_MODEL_CLI_MAP, modelSupportsEffort, VALID_SESSION_EFFORT_IDS,
-  SESSION_MODE_CLI_MAP, VALID_SESSION_MODE_IDS, sessionModeFromCli, DEFAULT_SESSION_MODE,
+  SESSION_MODE_CLI_MAP, VALID_SESSION_MODE_IDS, sessionModeFromCli, DEFAULT_SESSION_MODE, START_NOT_SENT,
 } from '../core/types.js'
 import { classifyStreamEvent, classifyDelta } from './claude-stream-event-map.js'
 import { accumulateWorkflowProgress, sortedPhases, sortedAgents } from '../core/workflow-progress.js'
@@ -1018,6 +1018,20 @@ export function startProvedNothingStarted(err: unknown, startSent: boolean): boo
   if (err instanceof SessionHeldElsewhereError || isSessionStopSuperseded(err)) return true
   if (err instanceof BudgetPausedError || err instanceof BudgetCheckingError || err instanceof CwdMissingError) return true
   return isFolderGoneReason(err instanceof Error ? err.message : String(err))
+}
+
+/**
+ * A fresh start's failure that proves no CLI ran under its id, so no conversation exists and
+ * its record is marked START_NOT_SENT (SessionRecord.startRefused). Proof, not a guess: a link
+ * that never carried the start, or a refusal its host sends before it spawns anything
+ * (startProvedNothingStarted); never once the spawn was confirmed. Not a missing Claude Code
+ * (keepRefusedSession marks that with its own kind) and not a session another process holds
+ * (that one may well have a conversation).
+ */
+export function freshStartRanNoCli(err: unknown, o: { spawnResolved: boolean; startSent: boolean }): boolean {
+  if (o.spawnResolved) return false
+  if (err instanceof ClaudeRuntimeMissingError || err instanceof SessionHeldElsewhereError) return false
+  return linkFailureKind(err) === 'no-link' || startProvedNothingStarted(err, o.startSent)
 }
 
 /** The runner's read positions in its stream file (ClaudeCodeSession._forgetStreamPositionsPast). */
@@ -3843,6 +3857,12 @@ export class ClaudeCodeSession {
           if (!host || host === '__local__') streams.push(path.join(SESSION_STREAMS_DIR, `${resumeSessionId}.jsonl`))
           ran = await hostReader.streamHeldConversation(streams, 10_000)
         }
+        // Said, so a resume that dies on "No conversation found" after it shows which check could not answer.
+        if (found === undefined && !neverRan) {
+          log.session.info('resume: whether the conversation was written could not be told; keeping --resume', {
+            taskId: this.taskId, sessionId: resumeSessionId, host: host ?? '__local__', cwd: resolvedCwd,
+          })
+        }
         if (found === null && ran !== false && !neverRan) {
           log.session.info('resume: no transcript found, but the session may have run here; keeping --resume', {
             taskId: this.taskId, sessionId: resumeSessionId, host: host ?? '__local__', streamHeldConversation: ran ?? 'unknown',
@@ -4181,11 +4201,28 @@ export class ClaudeCodeSession {
       // nothing restart recovery could fix. The user's install step is the way on.
       const runtimeMissing = err instanceof ClaudeRuntimeMissingError
       const startRecovering = this.offerFailedStart(err, !onSpawnSettled && !folderGone && !runtimeMissing)
+      // A fresh start that never reached its host ran no CLI, so no conversation exists under its
+      // id: the mark makes its next delivery start it under the same id, wherever that delivery
+      // runs (here, or on the host a resume is handed to, which reads this row and may not be able
+      // to prove the transcript absent). 2026-12-14: a start while clouddev was off the host
+      // network was resumed on clouddev and died on "No conversation found" twice.
+      const notSentSid = !isResume && freshStartRanNoCli(err, { spawnResolved, startSent }) ? this.claudeSessionId : null
+      const markNotSent = async (): Promise<void> => {
+        if (!notSentSid) return
+        const { getSessionByClaudeId, updateSessionRecord } = await sessionPort().records.loadTracker()
+        // No record, nothing resumes it: its next start is a fresh one anyway.
+        if (!(await getSessionByClaudeId(notSentSid))) return
+        await updateSessionRecord(notSentSid, { startRefused: { at: new Date().toISOString(), kind: START_NOT_SENT } })
+      }
       // Never written for a start that did not reach its host: the record needs what the
       // next start of this session reads from it (model, prompt, profile).
       if (startRecovering && this.claudeSessionId) {
-        void this.persistSessionRecord(this.claudeSessionId, resolvedCwd).catch((recErr) => log.session.warn('start recovery: persisting the launch settings failed', {
+        void this.persistSessionRecord(this.claudeSessionId, resolvedCwd).then(markNotSent).catch((recErr) => log.session.warn('start recovery: persisting the launch settings failed', {
           sessionId: this.claudeSessionId, error: recErr instanceof Error ? recErr.message : String(recErr),
+        }))
+      } else if (notSentSid) {
+        void markNotSent().catch((recErr) => log.session.warn('start not sent: marking the session as never run failed', {
+          sessionId: notSentSid, error: recErr instanceof Error ? recErr.message : String(recErr),
         }))
       }
       // A missing Claude Code is a setup step, not a Walnut fault: the session's own row and
@@ -5874,13 +5911,18 @@ export class ClaudeCodeSession {
       if (!this._initSeenThisProcess) this._initAnswerCount = this._answerCount
       this._initSeenThisProcess = true
       // A CLI runs this session now: its next resume is a real one (SessionRecord.startRefused).
-      if (this._clearStartRefusedAtInit) {
-        this._clearStartRefusedAtInit = false
-        const sid = this.claudeSessionId
-        if (sid) void sessionPort().records.loadTracker()
-          .then(({ updateSessionRecord }) => updateSessionRecord(sid, { startRefused: undefined }))
-          .catch((err) => log.session.warn('clearing the refused-start mark failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }))
-      }
+      // Any first init clears the mark, not only a start the never-written switch made: a mark
+      // left on a session whose CLI ran would turn a later resume into a --session-id the CLI
+      // refuses ("already in use") on every delivery.
+      const clearKnown = this._clearStartRefusedAtInit
+      this._clearStartRefusedAtInit = false
+      const sid = this.claudeSessionId
+      if (sid) void sessionPort().records.loadTracker()
+        .then(async ({ getSessionByClaudeId, updateSessionRecord }) => {
+          if (!clearKnown && !(await getSessionByClaudeId(sid))?.startRefused) return
+          await updateSessionRecord(sid, { startRefused: undefined })
+        })
+        .catch((err) => log.session.warn('clearing the refused-start mark failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }))
       // Its exit overtook this init: it read its first line, which must not go out again.
       this.withdrawStartDeathOffer()
       // Read, not answered: a CLI that names its lines is held to its answer (line-answer-v1).
