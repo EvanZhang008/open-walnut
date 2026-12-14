@@ -70,6 +70,7 @@ struct ThreadsOnlyView: View {
                 onFocusTaken()
             }
             .task {
+                OrgThreadsPerf.step("pageTask")
                 await store.hydrate()
                 await store.load()
             }

@@ -253,6 +253,7 @@ struct SessionConversationView: View {
             // A task with Threads on reads them as its chat opens, so the sheet opens on them.
             .task(id: threadsKept ? session.taskId : nil) {
                 guard threadsKept, let taskId = session.taskId else { return }
+                OrgThreadsPerf.step("warm")
                 await OrgThreadsStore.forNode(taskId).warm()
             }
             // A sheet he closed hands no thread on to a later Threads only page.

@@ -248,6 +248,7 @@ final class OrgThreadsStore {
     var byIdOnly: Set<String> { Set(foundById.keys).subtracting(listIds) }
 
     private func take(_ entry: OrgThreadsCache.Entry) {
+        OrgThreadsPerf.step("copyTaken")
         readThreads = entry.threads
         redraw()
         listIds = Set(entry.threads.map(\.id))
@@ -258,6 +259,7 @@ final class OrgThreadsStore {
 
     /// The phone's last copy from disk, before the first read answers (a page opened offline).
     func hydrate() async {
+        OrgThreadsPerf.step("hydrate")
         guard threads == nil, let entry = await cache?.load(taskId), threads == nil else { return }
         take(entry)
     }
@@ -306,6 +308,7 @@ final class OrgThreadsStore {
                 read = try await retryUnavailable(gen: gen)
             }
             guard gen == generation else { return }
+            OrgThreadsPerf.step("readAnswered")
             listIds = Set(read.threads.map(\.id))
             readThreads = Self.merged(read.threads, keeping: foundById)
             redraw()

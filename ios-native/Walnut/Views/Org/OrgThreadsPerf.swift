@@ -22,11 +22,29 @@ enum OrgThreadsPerf {
     private static let lock = NSLock()
     #endif
 
+    #if DEBUG
+    /// Where a cold open of the list spends its time: each step at its ms since the process started.
+    nonisolated(unsafe) private static var steps: [String] = []
+    #endif
+
+    /// A step of opening the list (`steps`), when the probe is on.
+    static func step(_ name: String) {
+        #if DEBUG
+        guard on else { return }
+        let ms = Int(Date().timeIntervalSince(LaunchTrace.processStart) * 1000)
+        lock.lock(); defer { lock.unlock() }
+        if steps.count < 40 { steps.append("\(name)@\(ms)") }
+        #endif
+    }
+
     /// One more of `c`.
     @inline(__always) static func count(_ c: Counter) {
         #if DEBUG
         guard on else { return }
         lock.lock(); defer { lock.unlock() }
+        if c == .card, counts[c] == nil, steps.count < 40 {
+            steps.append("firstCard@\(Int(Date().timeIntervalSince(LaunchTrace.processStart) * 1000))")
+        }
         counts[c, default: 0] += 1
         #endif
     }
@@ -89,7 +107,7 @@ enum OrgThreadsPerf {
             hitchMs += ms - expected * 1000
             if ms > 50 { over50 += 1 }
             if ms > 100 { over100 += 1 }
-            if ms > 250 { over250 += 1 }
+            if ms > 250 { over250 += 1; OrgThreadsPerf.step("gap\(Int(ms))ms") }
             worstMs = max(worstMs, ms)
         }
     }
@@ -102,7 +120,8 @@ enum OrgThreadsPerf {
         let t = ["frames=\(f.frames)", "hitches=\(f.hitches)", "hitchMs=\(Int(f.hitchMs))", "over50=\(f.over50)",
                  "over100=\(f.over100)", "over250=\(f.over250)", "worstMs=\(Int(f.worstMs))", "worstSinceTapMs=\(Int(f.worstSinceTapMs))", "skipped=\(f.skipped)",
                  "taps=\(f.taps.map(String.init).joined(separator: ","))", "auto=\(Driver.shared.stats)",
-                 "typed=\(Typer.shared.stats)"]
+                 "typed=\(Typer.shared.stats)",
+                 "steps=\({ lock.lock(); defer { lock.unlock() }; return steps.joined(separator: ",") }())"]
         return (c + t).joined(separator: " ")
     }
 

@@ -42,7 +42,13 @@ final class OrgThreadsCache {
         if let inFlight = reading[taskId] { return await inFlight.value }
         guard !looked.contains(taskId) else { return nil }
         let key = Self.key(taskId)
-        let read = Task { await DiskCache.loadAsync(Entry.self, key: key) }
+        OrgThreadsPerf.step("copyAsked")
+        let read = Task {
+            let entry = await DiskCache.loadAsync(Entry.self, key: key, started: { OrgThreadsPerf.step("copyQueueTurn") },
+                                                  read: { OrgThreadsPerf.step("copyRead\($0)B") })
+            OrgThreadsPerf.step("copyDecoded")
+            return entry
+        }
         reading[taskId] = read
         let entry = await read.value
         reading[taskId] = nil

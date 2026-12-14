@@ -84,6 +84,19 @@ enum DiskCache {
         await Task.detached(priority: .userInitiated) { decode(type, key: key) }.value
     }
 
+    /// `loadAsync` that also says when its turn on the queue came and when the decode ended (a probe's steps).
+    static func loadAsync<T: Decodable>(_ type: T.Type, key: String, started: @escaping @Sendable () -> Void,
+                                        read: @escaping @Sendable (Int) -> Void) async -> T? {
+        await withCheckedContinuation { continuation in
+            ioQueue.async {
+                started()
+                let data = try? Data(contentsOf: url(for: key))
+                read(data?.count ?? -1)
+                continuation.resume(returning: data.flatMap { try? JSONDecoder().decode(type, from: $0) })
+            }
+        }
+    }
+
     /// Off-main read + decode. Use this everywhere a store hydrates.
     static func loadAsync<T: Decodable>(_ type: T.Type, key: String) async -> T? {
         await withCheckedContinuation { continuation in

@@ -61,6 +61,7 @@ final class LaunchGate {
     }
 
     private func activate() {
+        OrgThreadsPerf.step("active")
         hasActivated = true
         guard !pending.isEmpty else { return }
         let work = pending
