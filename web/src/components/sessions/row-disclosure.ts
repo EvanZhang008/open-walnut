@@ -14,6 +14,9 @@
  * Memory only, bounded: a reload starts every disclosure as it was designed to.
  * `tests/web/row-disclosure-ratchet.test.ts` fails on a new open/expanded state
  * in a row component that keeps it in the component alone.
+ *
+ * The store also says when a disclosure opened (`rowsOpened`): the chat brings what
+ * a click opened into view by it, so a row's new control needs no step of its own.
  */
 import { createContext, useCallback, useContext, useEffect, useState, type SyntheticEvent } from 'react';
 
@@ -33,9 +36,27 @@ function scopeStore(scope: string): Map<string, boolean> {
   } else {
     store = new Map();
     scopes.set(scope, store);
-    if (scopes.size > MAX_SCOPES) scopes.delete(scopes.keys().next().value!);
+    if (scopes.size > MAX_SCOPES) {
+      const oldest = scopes.keys().next().value!;
+      scopes.delete(oldest);
+      openedIn.delete(oldest);
+    }
   }
   return store;
+}
+
+/** Rises each time a disclosure goes from shut to open; `openedIn`: what it stood at when one last did in each scope ('': outside any). */
+let opens = 0;
+const openedIn = new Map<string, number>();
+
+/**
+ * A mark that changes whenever a disclosure of `scope` (a session's rows; null: one drawn outside
+ * any) goes from shut to open. A click after which it differs opened something in those rows: the
+ * chat brings that into view (opened-row-reveal.ts), whatever the control clicked is. Per scope:
+ * a disclosure opened elsewhere on the page in the same moment is not this chat's.
+ */
+export function rowsOpened(scope: string | null): number {
+  return openedIn.get(scope ?? '') ?? 0;
 }
 
 function remember(store: Map<string, boolean>, id: string, value: boolean): void {
@@ -55,6 +76,9 @@ export function useRowDisclosure(id: string | undefined, initial: boolean, opts?
    *  so the next row that takes it starts as designed. A row that replaces this one in the same
    *  commit still reads it: it renders before this one's cleanup runs. */
   standIn?: string;
+  /** The state is true while the row is SHUT (`folded`, `collapsed`): going false is what opens
+   *  it. tests/web/row-disclosure-ratchet.test.ts fails on a state named so that does not say it. */
+  trueIs?: 'shut';
 }): [boolean, (next: boolean | ((open: boolean) => boolean)) => void] {
   const scope = useContext(RowDisclosureScope);
   const store = scope ? scopeStore(scope) : null;
@@ -74,14 +98,17 @@ export function useRowDisclosure(id: string | undefined, initial: boolean, opts?
     } else if (store && id) remember(store, id, open);
   }
   const standIn = opts?.standIn;
+  const shut = opts?.trueIs === 'shut';
   useEffect(() => () => { if (store && standIn && id === standIn) store.delete(id); }, [store, id, standIn]);
   const set = useCallback((next: boolean | ((open: boolean) => boolean)) => {
     setOpen((prev) => {
       const value = typeof next === 'function' ? next(prev) : next;
       if (store && id) remember(store, id, value);
+      // Shut to open: the chat shows what opened (rowsOpened).
+      if (value !== prev && value !== shut) openedIn.set(scope ?? '', ++opens);
       return value;
     });
-  }, [store, id]);
+  }, [store, id, scope, shut]);
   return [current, set];
 }
 

@@ -355,7 +355,7 @@ export function PermissionRequestCard({ sessionId, requestId, toolName, input, r
   // Its close folds the waiting card to one line ("Waiting for your answer", then Show); it never answers.
   // The bell's notification center and the toast still hold the request. The agent's questions
   // (AskUserQuestionCard) fold the same way; their own Dismiss is the one that answers.
-  const [folded, setFolded] = useRowDisclosure(`perm-fold-${requestId}`, false);
+  const [folded, setFolded] = useRowDisclosure(`perm-fold-${requestId}`, false, { trueIs: 'shut' });
   const phone = usePhoneLayout();
   const settled = isSettledPermission(status);
   // Phone: the answered card keeps its pending face (buttons off) for 300 ms.

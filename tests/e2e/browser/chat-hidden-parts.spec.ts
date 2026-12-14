@@ -54,15 +54,15 @@ const WRITTEN: Record<string, string> = {
   'hp-2': [OPEN_A, WORDS_2A, END_A, '', OPEN_B, WORDS_2B, END_B].join('\n'),
 };
 
-/** The experiment's switch as this page reads it (`engine`: its "engine's own lines too" setting; unset as shipped; `more`: other experiments for this page); its config writes go nowhere. */
-async function pinExperiment(page: Page, on: boolean, showHiddenLines = true, engine?: boolean, more: Record<string, boolean> = {}) {
+/** The experiment's switch as this page reads it (`engine`: its "engine's own lines too" setting; unset as shipped; `more`: other experiments for this page; `uiMore`: other `ui` settings for it); its config writes go nowhere. */
+async function pinExperiment(page: Page, on: boolean, showHiddenLines = true, engine?: boolean, more: Record<string, boolean> = {}, uiMore: Record<string, unknown> = {}) {
   await pinHiddenLines(page, showHiddenLines);
   await page.route('**/api/config', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const res = await route.fetch();
     const body = await res.json() as { config: { experimental?: Record<string, boolean>; ui?: Record<string, unknown> } };
     body.config.experimental = { ...(body.config.experimental ?? {}), chat_hidden_parts: on, ...more };
-    const ui = { ...(body.config.ui ?? {}) };
+    const ui = { ...(body.config.ui ?? {}), ...uiMore };
     if (engine === undefined) delete ui.hidden_parts_engine; else ui.hidden_parts_engine = engine;
     body.config.ui = ui;
     await route.fulfill({ response: res, json: body });
@@ -598,7 +598,7 @@ const standing = async (hist: ReturnType<Page['locator']>, fold: ReturnType<Page
   let clear = s.top;
   while (clear < s.bottom && !scroller.contains(document.elementFromPoint(x, clear + 1))) clear += 2;
   return {
-    top: r.top, bottom: r.bottom, height: r.height, lineTop: row.querySelector('button')!.getBoundingClientRect().top,
+    top: r.top, bottom: r.bottom, height: r.height, lineTop: (row.querySelector('button') ?? row).getBoundingClientRect().top,
     roomTop: clear, roomBottom: Math.min(composer.top, s.bottom), boxTop: s.top,
     scrollTop: scroller.scrollTop, gap: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
     glass: scroller.matches('.session-panel.is-glass-chat .session-panel-body .session-history'),
@@ -643,6 +643,13 @@ for (const glass of [false, true]) {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
     await page.mouse.wheel(0, -120);
     await expect.poll(async () => (await standing(hist, mid)).gap, { timeout: 5_000 }).toBeGreaterThan(100);
+    // The wheel's own scroll has ended: WebKit eases it over some frames, and a place read on the
+    // way (1345, 1339, 1338 in three runs) is not where the box rests (1336 in each).
+    await expect.poll(async () => {
+      const was = (await standing(hist, mid)).scrollTop;
+      await page.waitForTimeout(200);
+      return (await standing(hist, mid)).scrollTop - was;
+    }, { timeout: 5_000 }).toBe(0);
     const before = await standing(hist, mid);
     await mid.getByRole('button').click();
     await expect(mid.getByTestId('hidden-mark')).toHaveCount(6);
@@ -948,6 +955,102 @@ test('on or off, any row opened at the chat\'s end stands in view: a run of tool
     await expect.poll(async () => inView(await standing(hist, card)), { timeout: 5_000 }).toBe(true);
     expect((await standing(hist, card)).height).toBeGreaterThan(before.height + 40);
   }
+  expect(errors).toEqual([]);
+});
+
+/**
+ * What opens in a chat row with no fold line of its own. The chat learns that something opened from
+ * the store every row disclosure keeps its state in (row-disclosure.ts), never from how its control
+ * is marked up, so each of these stands in view as a fold line does.
+ * 2026-12-08: "Show diff (N lines)" in an Edit card and "Walnut added N" under a message opened
+ * under the box you type in; a details block did too.
+ */
+const diffSide = (tag: string) => Array.from({ length: 60 }, (_l, k) => `const HP_${tag}_${k} = ${k};`).join('\n');
+/** A note of Walnut's own that rides with his words (src/lib/history-walnut-riders.ts): folded behind "Walnut added N" when he turned its notes off. */
+const RIDER = '<walnut-message kind="notification" from="Walnut" outcome="status" note="automated Walnut status notice">\nHP_RIDER_BODY the task moved to review.\n</walnut-message>';
+/** `before`: the fold lines to open first, each by a reader's click (they are fold lines: each stands in view by itself); `hover`: what shows the control (a message's own line shows under the pointer). */
+const OPENS: { name: string; row: Record<string, unknown>; ui?: Record<string, unknown>; before?: string[]; hover?: string; control: string; opened: string; around: string }[] = [
+  {
+    name: 'the long diff of an Edit card ("Show diff")',
+    before: ['.tool-run-row > .tool-run-toggle[aria-expanded="false"]'],
+    row: { role: 'assistant', text: '', timestamp: at(30), msgId: 'hp-open', tools: [{ name: 'Edit', toolUseId: 'tu-hp-edit', input: { file_path: '/tmp/hp-fixture/long.ts', old_string: diffSide('OLD'), new_string: diffSide('NEW') }, result: 'The file /tmp/hp-fixture/long.ts has been updated.' }] },
+    control: '.edit-diff-expand', opened: '.edit-diff-pre', around: '.chat-tool-block',
+  },
+  {
+    name: 'a details block (a note\'s "Envelope details")',
+    row: { role: 'user', text: NOTE, timestamp: at(30), msgId: 'hp-open' },
+    before: ['.tool-run-row > .tool-run-toggle[aria-expanded="false"]', '.op-card-main[aria-expanded="false"]'],
+    control: 'details.provenance-details > summary', opened: 'details.provenance-details[open] .provenance-ids', around: 'details.provenance-details',
+  },
+  {
+    name: 'what Walnut added after his words ("Walnut added 1")',
+    row: { role: 'user', text: `HP_ADDED_WORDS and what came with it?\n\n${RIDER}`, timestamp: at(30), msgId: 'hp-open' },
+    ui: { show_walnut_additions: false },
+    hover: '[data-message-id="hp-open"] .session-msg-user',
+    control: '[data-testid="walnut-added-toggle"]', opened: '[data-testid="session-rider-row"]', around: '[data-message-id="hp-open"]',
+  },
+];
+for (const kind of OPENS) {
+  test(`on or off, what opens with no fold line of its own stands in view at the chat's end: ${kind.name}`, async ({ page }) => {
+    // What this browser last read of "Always show what Walnut added" (useShowWalnutAdditions.ts), so the first draw is the folded one.
+    if (kind.ui?.show_walnut_additions === false) await page.addInitScript(() => { try { localStorage.setItem('walnut:show-walnut-additions', '0'); } catch { /* none */ } });
+    await pinExperiment(page, false, true, undefined, { chat_glass_edges: true }, kind.ui);
+    const { hist, errors } = await openChat(page, [...LONG_ROWS, kind.row]);
+    await expect(hist).toContainText('HP_LAST the last answer.', { timeout: 30_000 });
+    const control = hist.locator(kind.control).last();
+    for (const line of kind.before ?? []) {
+      if (await control.count()) break;
+      const fold = hist.locator(line).last();
+      await fold.waitFor({ timeout: 5_000 }).catch(() => {});
+      if (await fold.count()) await fold.click();
+    }
+    await expect(control).toHaveCount(1, { timeout: 30_000 });
+    const around = hist.locator(kind.around).last();
+    // The reader follows the chat's end (a fold line opened on the way leaves a few px under it), and the control is in view.
+    await page.locator('.scroll-to-bottom-btn.visible').first().click({ timeout: 2_000 }).catch(() => {});
+    await expect.poll(async () => (await standing(hist, around)).gap, { timeout: 15_000 }).toBeLessThanOrEqual(80);
+    await (kind.hover ? hist.locator(kind.hover).last() : around).hover();
+    const closed = await standing(hist, around);
+    // A message's own line shows only under the pointer, and the chat can settle between the
+    // pointer's move and its press: there the keyboard, a reader's way too. Any other control is clicked.
+    if (kind.hover) await control.click({ timeout: 5_000 }).catch(() => control.press('Enter'));
+    else await control.click();
+    const opened = hist.locator(kind.opened).last();
+    await expect(opened).toBeVisible({ timeout: 10_000 });
+    // Whole in the room, above the box you type in; or, taller than the room, from its own line at the room's top.
+    const inView = (g: Awaited<ReturnType<typeof standing>>) => g.lineTop >= g.roomTop - 1 && (g.bottom <= g.roomBottom || g.lineTop - g.roomTop <= 24);
+    await expect.poll(async () => inView(await standing(hist, around)), { timeout: 5_000 }).toBe(true);
+    const what = await standing(hist, opened);
+    expect(Math.min(what.bottom, what.roomBottom) - Math.max(what.top, what.roomTop), 'what opened shows in the room').toBeGreaterThan(Math.min(what.height, 40) - 1);
+    expect((await standing(hist, around)).height).toBeGreaterThan(closed.height + 20);
+    // Nothing pulls the view away afterwards.
+    const at1 = (await standing(hist, around)).scrollTop;
+    await page.waitForTimeout(900);
+    expect((await standing(hist, around)).scrollTop).toBe(at1);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('on or off, a waiting permission card folded to one line and shown again stands in view at the chat\'s end', async ({ page }) => {
+  // 2026-12-14, review: its state is true while it is folded, so "Show" read as a close and the
+  // card opened under the box you type in.
+  await pinExperiment(page, false, true, undefined, { chat_glass_edges: true });
+  const { hist, errors } = await openChat(page, LONG_ROWS);
+  await expect(hist).toContainText('HP_LAST the last answer.', { timeout: 30_000 });
+  const command = Array.from({ length: 8 }, (_l, k) => `echo HP_PERM_STEP_${k}`).join(' && \\\n  ');
+  await injectEvent(page, 'session:permission-request', { sessionId: MOCK_SESSION_ID, requestId: 'hp-perm-1', toolName: 'Bash', input: { command, description: 'HP_PERM runs eight steps' } });
+  const card = hist.locator('[data-request-id="hp-perm-1"]');
+  await expect(card).toHaveCount(1, { timeout: 30_000 });
+  await card.getByTestId('permission-request-close').click();
+  await expect(hist.getByTestId('permission-request-folded')).toHaveCount(1);
+  await page.locator('.scroll-to-bottom-btn.visible').first().click({ timeout: 2_000 }).catch(() => {});
+  await expect.poll(async () => (await standing(hist, card)).gap, { timeout: 15_000 }).toBeLessThanOrEqual(80);
+  const folded = await standing(hist, card);
+  await hist.getByTestId('permission-request-show').click();
+  await expect(hist.getByTestId('permission-request-folded')).toHaveCount(0);
+  const inView = (g: Awaited<ReturnType<typeof standing>>) => g.top >= g.roomTop - 1 && (g.bottom <= g.roomBottom || g.top - g.roomTop <= 24);
+  await expect.poll(async () => inView(await standing(hist, card)), { timeout: 5_000 }).toBe(true);
+  expect((await standing(hist, card)).height).toBeGreaterThan(folded.height + 40);
   expect(errors).toEqual([]);
 });
 

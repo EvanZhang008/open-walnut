@@ -13,7 +13,7 @@
  * `<details>`, unless it is listed below with why it is not a row's disclosure.
  */
 import { describe, expect, it } from 'vitest'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, normalize, relative } from 'node:path'
 
 const WEB = join(__dirname, '../../web/src')
@@ -108,6 +108,29 @@ describe('row disclosures survive a rebuild', () => {
     expect(offenders).toEqual([])
     // A listed state that is gone is a stale entry.
     expect(Object.keys(NOT_ROW_STATE).filter((k) => !seenAllowed.has(k))).toEqual([])
+  })
+
+  it('a state that is true while its row is shut says so, and only such a state does', () => {
+    // The store marks a disclosure that goes from shut to open (rowsOpened): the chat brings what
+    // opened into view by it. `folded` and `collapsed` are true while shut: unmarked, folding one
+    // counted as an opening and showing it again did not (2026-12-14, review: a waiting permission
+    // card folded to one line, then "Show", stayed under the composer).
+    const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (
+      e.isDirectory() ? walk(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []))
+    const wrong: string[] = []
+    let shut = 0
+    for (const f of walk(WEB)) {
+      const src = readFileSync(f, 'utf8')
+      for (const m of src.matchAll(/const \[(\w+),\s*\w*\]\s*=\s*useRowDisclosure\(([^\n]*)/g)) {
+        const named = /fold|collaps|shut|clos|hid/i.test(m[1])
+        const says = /trueIs:\s*'shut'/.test(m[2])
+        if (says) shut++
+        if (named !== says) wrong.push(`${relative(WEB, f)}: ${m[1]} ${named ? "is true while shut: pass { trueIs: 'shut' }" : "says trueIs: 'shut' but is not named as shut"}`)
+      }
+    }
+    expect(wrong).toEqual([])
+    // The scan found the ones it is about.
+    expect(shut).toBeGreaterThanOrEqual(3)
   })
 
   it('every surface that draws session rows gives them their session scope', () => {

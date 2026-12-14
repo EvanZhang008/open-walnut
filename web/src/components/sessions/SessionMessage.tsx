@@ -106,7 +106,7 @@ interface EditDiffViewProps {
 
 function EditDiffView({ filePath, oldString, newString, replaceAll, status, result, onViewFile, toolUseId }: EditDiffViewProps) {
   const runLive = useRunLive();
-  const [collapsed, setCollapsed] = useRowDisclosure(disclosureIds.diff(toolUseId), false);
+  const [collapsed, setCollapsed] = useRowDisclosure(disclosureIds.diff(toolUseId), false, { trueIs: 'shut' });
   const totalLines = oldString.split('\n').length + newString.split('\n').length;
   const isLarge = editDiffIsLarge(oldString, newString);
   const [expanded, setExpanded] = useRowDisclosure(disclosureIds.diffFull(toolUseId), !isLarge);

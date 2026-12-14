@@ -113,7 +113,7 @@ import { chunkByKind, EMPTY_STEP_GROUP, foldsAsOne, leadingStepGroup, settleWord
 import { GROUPABLE_TOOLS, isOutboundSendCall } from '@/stream/tool-merge';
 import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@open-walnut/history-session-envelope';
 import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, openTurnFold, turnFoldKey, wordsFoldKey } from './TurnFolds';
-import { RowDisclosureScope, disclosureIds } from './row-disclosure';
+import { RowDisclosureScope, disclosureIds, rowsOpened } from './row-disclosure';
 import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ChatCardHoldContext, ChatCardTimesContext } from './chat-card-reply';
@@ -2938,9 +2938,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     return watchOpenedRows(el, {
       following: () => isAtBottom.current && isShown(shownSignal) && !selectionActive(),
       nearEndPx: NEAR_BOTTOM_PX,
+      opened: () => rowsOpened(sessionId),
       onReveal: (by) => scrollLog('content', `OPENED-ROW by=${Math.round(by)}`, el),
     });
-  }, [sid8, scrollLog, selectionActive]);
+  }, [sid8, sessionId, scrollLog, selectionActive]);
 
   /** FOLLOW THE NEWEST ROW — the other half of "the way back is geometry".
    *

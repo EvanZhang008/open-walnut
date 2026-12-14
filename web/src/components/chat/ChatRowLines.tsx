@@ -34,7 +34,7 @@ export function TurnInterruptedRow({ id, time, icon }: { id?: string; time?: str
  */
 export function SendFailedNote({ reason, onRetry }: { reason: string; onRetry?: () => void }) {
   // Keyed by its reason (and remounted per reason by ChatMessage): a new reason opens in full again.
-  const [folded, setFolded] = useRowDisclosure(`send-failed:${reason}`, false);
+  const [folded, setFolded] = useRowDisclosure(`send-failed:${reason}`, false, { trueIs: 'shut' });
   return (
     <div className={`chat-send-failed${folded ? ' is-folded' : ''}`} role="alert" data-testid="chat-send-failed" title={folded ? reason : undefined}>
       <span className="chat-send-failed-reason">{folded ? 'Not sent' : `Not sent: ${reason}`}</span>
