@@ -126,7 +126,7 @@ import { newsShows } from './ack-stay';
 import { placedIds } from './ack-stay-draw';
 import { AckStayLabel } from './stay-label';
 import { CardWriteFailure } from './thread-write-failure';
-import { useWentOf } from './thread-went';
+import { moveLineSaid, useWentOf } from './thread-went';
 import { holdStayPlaces, placesIn, type DrawnPlaces } from './stay-places';
 import { staysForMove } from './leave-motion-stay';
 import { ThreadCardId, useLeaveCard, useLeftNow } from './useLeaveCard';
@@ -794,7 +794,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}
       {origin.choices && <ThreadOriginFilter choices={origin.choices} pick={origin.pick} onPick={(p) => { hold.feed?.land(pickBrings(all ?? [], origin.pick, p)); origin.setPick(p); }} />}
       {lifted.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
-      {hold.groups && all !== null && <OrgThreadsByState triage={triageGroup} movesStay={went ? (m) => staysForMove(m.id, m.from, went) : undefined} movesSaid={went ? (m) => went(m.id, m.from) : undefined} watching={watchingList} groups={hold.groups} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
+      {hold.groups && all !== null && <OrgThreadsByState triage={triageGroup} movesStay={went ? (m) => staysForMove(m.id, m.from, went) : undefined} movesSaid={went ? (m) => moveLineSaid(went(m.id, m.from)) : undefined} watching={watchingList} groups={hold.groups} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
       {!groups && all !== null && (
         <OrgThreadsFlat folds={folds} name={name} card={card} feed={hold.feed} watching={watchingList} triage={triageGroup} open={hold.open} hidden={hold.rest?.hidden ?? hidden} snoozed={hold.rest?.snoozed ?? snoozed} closed={hold.rest?.closed ?? closed}
           empty={!open.length && !lifted.length && !triage.length && !pending} waitingHidden={waitingHidden} waitingBelow={waitingBelow} />

@@ -33,6 +33,17 @@ export function wentOf<G extends string = ThreadGroup>(t: OrgThread | undefined,
   return { word: MOVED_WORD, name: label(to), show: () => show(t.id, to) };
 }
 
+/**
+ * What a move note's line (OrgThreadsByState MoveNote) says of `went`: what happened only when the line's own
+ * "Moved to <group>" would not say it (a Snooze, a merge). A close is told as where it went, "Moved to Done"
+ * (main's rule, tests/e2e/browser/thread-node-closes-finished.spec.ts: three closes leave three "Moved to Done"
+ * lines; the stay's copy of a closed card still says "Closed": leave-motion-stay.ts). Pure.
+ */
+export function moveLineSaid(went: Pick<Went, 'word' | 'name'> | null): { word: string; name?: string } | null {
+  if (!went || went.word === CLOSED_WORD || went.word === MOVED_WORD) return null;
+  return { word: went.word, ...(went.name !== undefined ? { name: went.name } : {}) };
+}
+
 /** The group each thread is drawn in, in `groups`: the last that names it. Pure. */
 export function drawnGroupOf<G extends string>(groups: Readonly<Record<G, readonly OrgThread[]>> | null): Map<string, G> {
   const m = new Map<string, G>();
