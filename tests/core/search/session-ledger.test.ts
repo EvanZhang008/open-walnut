@@ -16,14 +16,26 @@ import { mockLocalDaemonReader } from '../../helpers/mock-local-daemon-reader.js
 
 vi.mock('../../../src/constants.js', () => createMockConstants());
 vi.mock('../../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader());
-/** The process manager of host 'remote-b' (connected, with 'ledger-v1'); 'remote-a' is not connected. */
-const hosts = vi.hoisted(() => ({ sent: [] as Array<Record<string, unknown>>, answer: null as null | ((cmd: Record<string, unknown>) => Promise<Record<string, unknown>>) }));
-vi.mock('../../../src/providers/daemon-connection.js', () => ({
-  getConnectedDaemonConnection: (host: string) => host !== 'remote-b' ? null : {
-    hasCapability: (c: string) => c === 'ledger-v1',
-    send: async (cmd: string, params: Record<string, unknown>) => { hosts.sent.push({ cmd, ...params }); return hosts.answer!(params); },
-  },
+/**
+ * The process manager of host 'remote-b' (connected, with 'ledger-v1'); 'remote-a' is not connected.
+ * This machine's own ('__local__') answers `ledger.scan` as the daemon does (localLedgerConnection).
+ */
+const hosts = vi.hoisted(() => ({
+  sent: [] as Array<Record<string, unknown>>,
+  answer: null as null | ((cmd: Record<string, unknown>) => Promise<Record<string, unknown>>),
+  local: null as null | { sent: Array<Record<string, unknown>> },
 }));
+vi.mock('../../../src/providers/daemon-connection.js', async () => {
+  const { localLedgerConnection } = await import('../../helpers/mock-local-ledger-daemon.js');
+  const local = localLedgerConnection();
+  hosts.local = local;
+  return {
+    getConnectedDaemonConnection: (host: string) => host === '__local__' ? local : host !== 'remote-b' ? null : {
+      hasCapability: (c: string) => c === 'ledger-v1',
+      send: async (cmd: string, params: Record<string, unknown>) => { hosts.sent.push({ cmd, ...params }); return hosts.answer!(params); },
+    },
+  };
+});
 
 import { CLAUDE_HOME, WALNUT_HOME } from '../../../src/constants.js';
 import { encodeProjectPath, _resetHistoryCacheForTesting } from '../../../src/core/session-history.js';
@@ -35,6 +47,8 @@ import {
   readSessionLedger, scanLines,
 } from '../../../src/core/search/session-ledger.js';
 import { ledgerStepOfFile } from '../../../src/providers/session-ledger-core.js';
+import { MANIFEST_SUFFIX } from '../../../src/providers/transcript-archive-names.js';
+import { DaemonFileReader } from '../../../src/core/daemon-file-reader.js';
 import { createLedgerWalk } from '../../../src/core/search/session-ledger-walk.js';
 import type { SessionRecord } from '../../../src/core/types.js';
 
@@ -185,6 +199,52 @@ describe('a session past the transcript bounds', () => {
     expect(steps.length).toBe(3);
     expect(steps.at(-1)).toMatchObject({ added: ['at-the-end.ts'], behind: false });
   }, 60_000);
+});
+
+describe('a session archived on this machine', () => {
+  // 2026-12-14: the walk found this machine's sessions through the daemon's fs.stat, which restores,
+  // and brought archived sessions back from remote storage one every 3 seconds (about 4 GB written in
+  // 10 minutes, 24,672 sessions queued). A search read never brings history back.
+  it('answers missing and stays archived: no plain transcript, the manifest kept, no restoring read', async () => {
+    const sid = 'ledger-archived-here';
+    const dir = path.dirname(transcriptOf(sid));
+    await fsp.mkdir(dir, { recursive: true });
+    await fsp.writeFile(path.join(dir, `${sid}${MANIFEST_SUFFIX}`), '{}');
+    await fsp.writeFile(path.join(dir, `${sid}.jsonl.gz`), '');
+    // Each daemon file command restores an archived session: the ledger asks none of them.
+    const reads = (['stat', 'readFileRange', 'readRangeBytes', 'readFile'] as const)
+      .filter((m) => typeof (DaemonFileReader.prototype as unknown as Record<string, unknown>)[m] === 'function')
+      .map((m) => vi.spyOn(DaemonFileReader.prototype as never, m as never));
+    expect(reads.length).toBeGreaterThan(1);
+    hosts.local!.sent.length = 0;
+    expect(await readSessionLedger(row(sid), null)).toEqual({ missing: true });
+    expect(await advanceSessionLedger(index, row(sid))).toBeNull();
+    expect(ledgerCursorOf(index, sid)?.missingAt).toBeGreaterThan(0);
+    expect(hosts.local!.sent[0]).toMatchObject({ cmd: 'ledger.scan', sid, cwd: CWD });
+    expect(fs.existsSync(path.join(dir, `${sid}.jsonl`))).toBe(false);
+    expect(fs.existsSync(path.join(dir, `${sid}${MANIFEST_SUFFIX}`))).toBe(true);
+    for (const spy of reads) { expect(spy).not.toHaveBeenCalled(); spy.mockRestore(); }
+  });
+
+  it('the walk over every session leaves each archived one as it is', async () => {
+    const plain = 'ledger-walk-plain';
+    await write(plain, [tool('Read', { file_path: '/w/walked.ts' }, 1)]);
+    const archived = ['ledger-walk-archived-1', 'ledger-walk-archived-2'];
+    for (const sid of archived) {
+      await fsp.writeFile(path.join(path.dirname(transcriptOf(plain)), `${sid}${MANIFEST_SUFFIX}`), '{}');
+    }
+    const sessions = [plain, ...archived].map((sid) => row(sid));
+    const walk = createLedgerWalk({
+      index: () => index, sessions: async () => sessions, sessionOf: async () => null,
+      indexed: () => true, resync: () => {}, pauseMs: () => 0,
+    });
+    await walk.idle();
+    expect(ledgerNamesOf(index, plain)).toEqual(['walked.ts']);
+    for (const sid of archived) {
+      expect(ledgerCursorOf(index, sid)?.missingAt).toBeGreaterThan(0);
+      expect(fs.existsSync(transcriptOf(sid))).toBe(false);
+    }
+  });
 });
 
 describe('reading lines from a cursor', () => {

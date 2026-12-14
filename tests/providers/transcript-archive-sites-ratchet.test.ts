@@ -93,7 +93,9 @@ const SITES: Record<string, string> = {
 }
 
 const NAME_PATTERN = /endsWith\(['"]\.jsonl['"]\)|\}\.jsonl`|\.jsonl\$\/|'\.jsonl'/
-const HELPER_PATTERN = /canonicalJsonlPath\(|findLocalJsonlPath\(|findSessionJsonlPath\(|resolveJsonlPathHostLocal\(|findSessionPath\(|remoteJsonlPath\(|probeSessionPath\(|findTranscript\(/
+// locateTranscript (session-history.ts): 2026-12-14 the search ledger found transcripts through it
+// (locateSessionTranscript, removed), unlisted here, and its walk restored every archived session it met.
+const HELPER_PATTERN = /canonicalJsonlPath\(|findLocalJsonlPath\(|findSessionJsonlPath\(|resolveJsonlPathHostLocal\(|findSessionPath\(|remoteJsonlPath\(|probeSessionPath\(|findTranscript\(|locateSessionTranscript\(|locateTranscript\(/
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -103,6 +105,40 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   }
   return out
 }
+
+/**
+ * Search reads every session: on each change, in its ledger walk over all of them, and in a whole
+ * rebuild. A read there that restores brings every archived session back plain, from remote storage
+ * too (2026-12-14: the ledger walk found this machine's transcripts through the daemon's fs.stat, 328
+ * sessions in 45 minutes, about 4 GB written in 10 minutes, 24,672 queued). Each search module that
+ * reaches a transcript reader is listed with how it keeps archived sessions as they are.
+ */
+const SEARCH_READERS: Record<string, string> = {
+  // Open member: a sync reads one changed session (restores that one); a whole rebuild (manual, or an
+  // empty index) reads every session and so restores every archived one.
+  'src/core/search/build.ts': 'readSessionHistoryTail (restores): one changed session per sync; a whole rebuild restores every archived session',
+}
+const SEARCH_DIRS = ['src/core/search', 'src/lib/hybrid-search']
+const RESTORING_READERS = /session-history\.js|daemon-file-reader\.js|session-file-reader\.js|locateSessionTranscript\(|readSessionHistory\w*\(/
+
+describe('transcript archive: search never restores an archived session', () => {
+  const files = SEARCH_DIRS.flatMap((d) => sourceFiles(path.join(ROOT, d)))
+    .map((p) => path.relative(ROOT, p).split(path.sep).join('/'))
+  const reaching = files.filter((f) => RESTORING_READERS.test(fs.readFileSync(path.join(ROOT, f), 'utf8')))
+
+  it('a search module that reaches a transcript reader is listed', () => {
+    expect(reaching.filter((f) => !(f in SEARCH_READERS))).toEqual([])
+    expect(Object.keys(SEARCH_READERS).filter((f) => !reaching.includes(f))).toEqual([])
+  })
+
+  it('the ledger reads only through ledger.scan, which finds a transcript without restoring', () => {
+    const ledger = fs.readFileSync(path.join(ROOT, 'src/core/search/session-ledger.ts'), 'utf8')
+    expect(ledger).toMatch(/conn\.send\('ledger\.scan'/)
+    expect(ledger).not.toMatch(RESTORING_READERS)
+    expect(fs.readFileSync(path.join(ROOT, 'src/providers/daemon-changes.ts'), 'utf8'))
+      .toMatch(/resolveJsonlPathHostLocal\(sid, cwd, CLAUDE_CONFIG_HOME, \{ restore: false \}\)/)
+  })
+})
 
 describe('transcript archive: every transcript site is listed', () => {
   const found = sourceFiles(path.join(ROOT, 'src'))

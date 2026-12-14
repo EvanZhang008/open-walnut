@@ -108,7 +108,7 @@ export function createFollowerReads(deps: FollowerReadsDeps) {
   /** The follower reads WP6 adds to the allowlist (both twins add exactly these). */
   const COMMANDS = [
     'fs.ls', 'fs.read', 'fs.stat', 'fs.readRange', 'fs.resolvePath', 'fs.grep',
-    'git.diff', 'git.refs', 'git.fileShow', 'git.fileLog', 'changes.compute', 'changes.file',
+    'git.diff', 'git.refs', 'git.fileShow', 'git.fileLog', 'changes.compute', 'changes.file', 'ledger.scan',
     'replica.list', 'replica.read', 'replica.readMany', 'fs.find',
     'attachments.list', 'attachments.read',
   ]
@@ -403,9 +403,10 @@ export function createFollowerReads(deps: FollowerReadsDeps) {
     }
     if (c === 'replica.list' || c === 'replica.read' || c === 'replica.readMany') return replicaAnswer(home, c, cmd)
     if (c === 'attachments.list' || c === 'attachments.read') return attachmentAnswer(home, c, cmd)
-    if (c === 'changes.compute' || c === 'changes.file') {
-      // The answer is the owned session's own change list (or one file of it):
-      // that Walnut's data wherever the session edited, so no path check.
+    if (c === 'changes.compute' || c === 'changes.file' || c === 'ledger.scan') {
+      // The answer is the owned session's own change list (or one file of it), or the
+      // file names its transcript names (ledger.scan, the search ledger of a host
+      // replica's own sessions): that Walnut's data wherever the session edited, so no path check.
       if (!owns(home, cmd.sid)) return refuse(home, c, cmd.sid)
       if (cmd.cwd !== undefined && !inScope(home, cmd.cwd)) return refuse(home, c, cmd.sid)
       return { pass: true }

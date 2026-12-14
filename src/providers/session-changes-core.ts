@@ -660,6 +660,11 @@ export async function resolveJsonlPathHostLocal(
   if (cwd && isSafeForProjectEncodingCore(cwd)) {
     const p = path.join(claudeHome, 'projects', encodeProjectPathCore(cwd), `${sessionId}.jsonl`);
     try { await fsp.access(p); return p; } catch { /* fall through to scan */ }
+    // Archived in its own folder and not to be restored: no plain file anywhere (the ledger
+    // walk asks this of every archived session; the scan below is one access per folder).
+    if (opts.restore === false) {
+      try { await fsp.access(p.slice(0, -'.jsonl'.length) + MANIFEST_SUFFIX); return null; } catch { /* not archived there */ }
+    }
   }
   // Scan project dirs for <sid>.jsonl (hashed-cwd sessions / unknown cwd).
   const projectsDir = path.join(claudeHome, 'projects');

@@ -256,6 +256,7 @@ describe.skipIf(!BUN)('standalone daemon: a follower reads its own Walnut only',
       { cmd: 'markers.find', sid: SB, ids: ['m-1'] },
       { cmd: 'read-history', sid: SB },
       { cmd: 'changes.compute', sid: SB },
+      { cmd: 'ledger.scan', sid: SB },
       { cmd: 'changes.file', sid: SB, path: path.join(cwdB, 'src', 'secret.txt') },
     ]) expect(notFound(await cmd(follower, c)), JSON.stringify(c)).toBe(true)
     // Its own session: status without the argv a leader may ask for, attach, markers, history.

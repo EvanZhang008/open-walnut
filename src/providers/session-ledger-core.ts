@@ -1,9 +1,9 @@
 /**
  * The file names of a session's transcript, read in bounded steps from a cursor: the part of the
- * search ledger (src/core/search/session-ledger.ts) that runs where the transcript is. The leader
- * reads a session of its own host with it, a host's Walnut server its sessions, and a host's
- * process manager answers `ledger.scan` with it (daemon-changes.ts, 'ledger-v1') for a host that
- * runs none: only the names and the cursor cross the link, never the transcript.
+ * search ledger (src/core/search/session-ledger.ts) that runs where the transcript is: the process
+ * manager of the machine holding it answers `ledger.scan` with it (daemon-changes.ts, 'ledger-v1'),
+ * for every session, the leader's own included. Only the names and the cursor cross the link, never
+ * the transcript, and an archived session is never restored for it (it answers missing).
  *
  * Node built-ins only: the process manager's bundle carries it (scripts/build-daemon.sh).
  */

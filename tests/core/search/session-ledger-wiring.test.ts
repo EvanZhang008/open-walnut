@@ -10,6 +10,12 @@ import { mockLocalDaemonReader } from '../../helpers/mock-local-daemon-reader.js
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-test-ledger-wiring'));
 vi.mock('../../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader());
+// The ledger reads this machine's sessions through its process manager's ledger.scan.
+vi.mock('../../../src/providers/daemon-connection.js', async (orig) => {
+  const { localLedgerConnection } = await import('../../helpers/mock-local-ledger-daemon.js');
+  const local = localLedgerConnection();
+  return { ...(await orig<object>()), getConnectedDaemonConnection: (host: string) => host === '__local__' ? local : null };
+});
 
 import { CLAUDE_HOME, WALNUT_HOME } from '../../../src/constants.js';
 import { EventBus, EventNames } from '../../../src/core/event-bus.js';

@@ -13,10 +13,12 @@
  *
  *   host      readSessionLedger scans [cursor, cursor + STEP_BYTES) where the transcript lives
  *             (src/providers/session-ledger-core.ts) and answers only the names and the new
- *             cursor: the leader for its own sessions, a host's Walnut server for its own
- *             (through viaJudgingHost), and for a host that runs none, its process manager
- *             (`ledger.scan`, capability 'ledger-v1'). A remote session is never scanned from the
- *             leader: its transcript would cross the link.
+ *             cursor: always the process manager of the machine holding the transcript
+ *             (`ledger.scan`, capability 'ledger-v1'), asked by the leader for its own sessions
+ *             and for a host that runs no Walnut server, and by a host's Walnut server for its
+ *             own (through viaJudgingHost). It never restores an archived session (a search
+ *             read must not bring history back): such a session answers missing. A remote
+ *             session is never scanned from the leader: its transcript would cross the link.
  *   leader    advanceSessionLedger keeps the cursor and the names in the index's host meta
  *             (two keys: the small cursor, read by the catch-up walk, and the names), so a
  *             restart or a rebuild of the index keeps what was scanned.
@@ -33,7 +35,7 @@ import { readHostOf, thisHostKey } from '../sessions/session-row-owner.js';
 import { connectedDaemonWith } from '../daemon-capable-connection.js';
 import { log } from '../../logging/index.js';
 import {
-  MAX_NAMES, MIN_STEP_BYTES, STEP_BYTES, ledgerCursorArg, ledgerStep,
+  MAX_NAMES, MIN_STEP_BYTES, STEP_BYTES, ledgerCursorArg,
   type LedgerCursor, type LedgerMissing, type LedgerStep,
 } from '../../providers/session-ledger-core.js';
 
@@ -64,31 +66,29 @@ const SYNC_MISS_HOLD_MS = 10 * 60_000;
  */
 export async function readSessionLedger(row: SessionRecord, from: LedgerCursor | null): Promise<LedgerStep | LedgerMissing | null> {
   let askedHere = false;
-  const step = await viaJudgingHost(row.claudeSessionId, row.host, 'readSessionLedger', [from], () => { askedHere = true; return readSessionLedgerHere(row, from); });
+  const step = await viaJudgingHost(row.claudeSessionId, row.host, 'readSessionLedger', [from], () => { askedHere = true; return readOnHostDaemon(row, readHostOf(row), from); });
   // The host's Walnut server did not answer (away, stale): its process manager may still be connected.
   const host = readHostOf(row);
   if (step === null && !askedHere && host && !thisHostKey()) return readOnHostDaemon(row, host, from);
   return step;
 }
 
-async function readSessionLedgerHere(row: SessionRecord, from: LedgerCursor | null): Promise<LedgerStep | LedgerMissing | null> {
-  const host = readHostOf(row);
-  // A remote session read here would move its whole transcript over the link: its host scans it.
-  if (host && !thisHostKey()) return readOnHostDaemon(row, host, from);
-  const { locateSessionTranscript } = await import('../session-history.js');
-  const loc = await locateSessionTranscript(row.claudeSessionId, row.cwd, row.host);
-  if (!loc) return { missing: true };
-  return ledgerStep(loc.reader, loc.path, loc.size, loc.epoch ?? null, from, stepBytes);
-}
-
 /**
- * One step taken by the process manager of the session's host (a host with no Walnut server of its
- * own, 2026-12-14: every session of such a host was never read). Null: that host is not connected,
- * its process manager predates 'ledger-v1', or the step failed.
+ * Every session, this machine's own included, is stepped by the process manager of the machine that
+ * holds its transcript (`ledger.scan`): it finds the file without restoring an archived session, which
+ * answers missing. 2026-12-14: this machine's own sessions were found through the daemon's `fs.stat`,
+ * which restores, so the walk brought archived sessions back from remote storage one every 3 seconds
+ * (328 in 45 minutes, 24,672 queued) and the server wrote about 4 GB in 10 minutes. A remote session
+ * is never scanned from the leader either: its transcript would cross the link.
+ *
+ * Null: that host is not connected, its process manager predates 'ledger-v1' (a host with no Walnut
+ * server of its own was not read at all before it), or the step failed.
  */
-async function readOnHostDaemon(row: SessionRecord, host: string, from: LedgerCursor | null): Promise<LedgerStep | LedgerMissing | null> {
+async function readOnHostDaemon(row: SessionRecord, readHost: string | undefined, from: LedgerCursor | null): Promise<LedgerStep | LedgerMissing | null> {
+  // Undefined: this machine's own process manager.
+  const host = readHost ?? '__local__';
   if ((hostCoolUntil.get(host) ?? 0) > Date.now()) return null;
-  const conn = await connectedDaemonWith(host, 'ledger-v1');
+  const conn = await connectedDaemonWith(readHost, 'ledger-v1');
   if (!conn) return null;
   const res = await conn.send('ledger.scan', {
     sid: row.claudeSessionId, ...(row.cwd ? { cwd: row.cwd } : {}), ...(from ? { from } : {}),
