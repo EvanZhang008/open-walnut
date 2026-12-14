@@ -11,6 +11,10 @@
  *  3. Only the files listed as a person's may pass a person source to such a call.
  *  4. A raw `enqueueMessage` outside the queue's own file must frame its text.
  *  5. Through the real queue, every source found in the code lands as the right sender.
+ *  6. Every sender a call names is classified: an expression read to its possible values (a literal,
+ *     a constant, both sides of a `?:`, `??` or `||`), or one in PASSED_ON below with its reason. A
+ *     call naming a sender the guard can neither read nor find there fails (2026-12-14: rule 3 read
+ *     only a literal right after `source:`, so `source: human ? 'ui' : 'agent'` passed unseen).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
@@ -26,7 +30,7 @@ import { AREA_DELIVERY_REFUSED, ROUTER_RUNTIME_SOURCE } from '../../../src/core/
 import { transcriptSentBy } from '../../../src/core/sessions/transcript-sent-by.js';
 import { resetCache, sendMessageToSession, getQueue } from '../../../src/core/session-message-queue.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
-import { ROOT, SRC, callSites, walk } from '../../helpers/send-call-sites.js';
+import { ROOT, SRC, callSites, callSitesIn, resolveSource, sourceConstants, walk, type Site } from '../../helpers/send-call-sites.js';
 
 /**
  * Every file that puts a line into a session, with how many calls it makes. A new file or a new
@@ -201,6 +205,12 @@ const SOURCE_SENDER: Record<string, 'person' | 'agent'> = {
   'browser-automation': 'agent',
   // A node's reflection correcting a session it manages (core/org/reflection/pipeline.ts).
   'org-reflection': 'agent',
+  // A task's reply on a thread below (core/org/thread-reply.ts; his own goes as `ui`).
+  agent: 'agent',
+  // Walnut's own notes, named by a constant at their call (rule 6 reads them).
+  'card-check': 'agent', 'choice-recheck': 'agent', 'direction-notice': 'agent', 'folder-gone': 'agent', 'follow-up-answer': 'agent',
+  'health-alarm': 'agent', 'held-notes': 'agent', 'machine-recovered': 'agent', 'org-autostart': 'agent', 'router-delivery': 'agent',
+  'nothing-wakes': 'agent', 'thread-recheck': 'agent', 'title-topic': 'agent', topic: 'agent', 'wait-until': 'agent',
   // The thread check telling a node what it found on its threads (core/org/thread-audit-tell.ts).
   'thread-audit': 'agent',
 };
@@ -214,7 +224,63 @@ const PERSON_SOURCE_FILES = new Set([
   'src/core/human-inbox/letter-ops.ts', 'src/web/routes/task-v1.ts', 'src/web/routes/cloud-chat-fallback.ts',
   'src/core/human-inbox/item-plans.ts', 'src/core/human-inbox/item-execution.ts',
   'src/core/org/thread-follow.ts', 'src/core/org/thread-reply.ts',
+  // A switch's held message sent on once the new engine runs: his own as his (`ui`), else the switch's.
+  'src/core/sessions/engine-switch-resume.ts',
 ]);
+
+/**
+ * Senders the guard cannot read from the text, reviewed: each expression, the files allowed to use
+ * it, and why its sender is right there. `(none) <fn>`: a call that names no sender at all.
+ */
+const FORWARDS = 'passes on the source its own caller named; that caller is classified here';
+const PASSED_ON: Record<string, { files: string[]; why: string }> = {
+  '(none) continueTaskConversation': { files: ['src/web/routes/session-chat.ts'], why: 'the console\'s composer: the callee takes the route\'s person source' },
+  '(none) enqueueMessage': { files: ['src/core/human-inbox/letter-ops.ts', 'src/core/session-message-queue.ts', 'src/core/sessions/handed-holds-back.ts', 'src/core/sessions/handed-holds.ts', 'src/core/sessions/session-send-core.ts', 'src/providers/claude-code-session.ts'], why: 'a raw enqueue names no source: its text is framed first (rule 4)' },
+  '(none) getOrCreateLaneSession': { files: ['src/core/sessions/lane-turn.ts', 'src/web/routes/chat-turn-relay.ts', 'src/web/routes/conversations.ts', 'src/web/routes/personal-ai-v1.ts'], why: 'joins or makes a lane; it sends no first message' },
+  '(none) performMobileLaunch': { files: ['src/core/sessions/mobile-launch.ts', 'src/web/routes/session-launch-v1.ts'], why: 'the launch takes the route\'s source (routeSource: api-agent for a session)' },
+  '(none) performSessionSend': { files: ['src/core/sessions/worker-question.ts', 'src/web/routes/messages-v1.ts'], why: 'the caller session is the sender (callerSid): a peer note' },
+  '(none) quickStartSession': { files: ['src/core/routines/run-start-deps.ts'], why: 'a deferred start keeps the source stored with it' },
+  '(none) sendMessageToSession': { files: ['src/core/session-auto-continue.ts', 'src/core/sessions/auto-recover-env.ts', 'src/core/sessions/context-full-recovery.ts', 'src/core/sessions/endpoint-wait.ts', 'src/core/sessions/idle-compaction.ts', 'src/core/sessions/safeguard-switch.ts', 'src/core/sessions/usage-limit-wait.ts'], why: 'no source is no person\'s (isPersonSource): framed as Walnut\'s' },
+  '(none) startSession': { files: ['src/core/sessions/task-start.ts'], why: 'the start frames its first message itself (frameStartText)' },
+  '`hook:${hook.id}`': { files: ['src/core/hooks/actions.ts'], why: 'a hook of the user\'s: hook:<id> is an agent\'s' },
+  answerSource: { files: ['src/core/sessions/session-send-core.ts'], why: 'an answer goes as the answering task\'s send source' },
+  cliSource: { files: ['src/commands/direct-commands.ts'], why: '`walnut start` typed at a terminal: cli, a person\'s' },
+  'ctx.source': { files: ['src/core/sessions/engine-switch.ts'], why: FORWARDS },
+  'entry.source ?? START_QUEUE_SOURCE': { files: ['src/core/sessions/start-queue.ts'], why: 'a queued start keeps the source it was asked with' },
+  "firstSource === 'ui' ? 'api-v1' : firstSource": { files: ['src/web/routes/quick-input-v1.ts'], why: 'the launcher\'s route source (routeSource), api-agent for a session' },
+  'keptStartSource(params)': { files: ['src/core/sessions/task-start.ts'], why: 'a continued conversation keeps its start\'s source' },
+  'opts.source': { files: ['src/core/boards/board-delivery.ts', 'src/core/session-message-queue.ts', 'src/core/sessions/lane-turn.ts', 'src/core/sessions/session-send-core.ts', 'src/core/sessions/task-session-claim.ts'], why: FORWARDS },
+  "opts?.source ?? 'unknown'": { files: ['src/core/session-message-queue.ts'], why: 'the queue\'s own send: the source its caller named' },
+  'owed.source': { files: ['src/core/sessions/reply-outbox.ts'], why: 'an owed answer sent again with the source it was stored with' },
+  "pending.source ?? 'workspace'": { files: ['src/core/workspaces/manager.ts'], why: 'a workspace launch keeps its start\'s source' },
+  'prepared.source': { files: ['src/core/sessions/engine-switch.ts'], why: FORWARDS },
+  "programSource ?? startRouteSource('api-v1', req)": { files: ['src/web/routes/task-v1.ts'], why: 'task_start: a program\'s own source, else the route\'s (api-agent for a session)' },
+  'req.source': { files: ['src/core/sessions/engine-switch.ts'], why: FORWARDS },
+  source: { files: ['src/core/session-message-queue.ts', 'src/core/sessions/mobile-launch.ts', 'src/core/sessions/quick-start.ts', 'src/core/sessions/session-send-core.ts', 'src/core/task-news.ts', 'src/web/routes/quick-input-v1.ts', 'src/web/routes/session-chat.ts'], why: FORWARDS },
+};
+
+const CONSTS = sourceConstants();
+
+/** Each sender a call names that is neither read to its values nor reviewed in PASSED_ON. */
+function unclassified(sites: readonly Site[]): string[] {
+  const out: string[] = [];
+  for (const s of sites) {
+    for (const e of s.exprs.length ? s.exprs : [`(none) ${s.fn}`]) {
+      if (s.exprs.length && resolveSource(e, CONSTS)) continue;
+      if (!PASSED_ON[e]?.files.includes(s.file)) out.push(`${s.file}:${s.line} ${s.fn} sender ${e}`);
+    }
+  }
+  return out;
+}
+
+/** Each call outside PERSON_SOURCE_FILES that names a person source, read through its expressions too. */
+function personOutsideTheirFiles(sites: readonly Site[]): string[] {
+  return sites.filter((s) => !PERSON_SOURCE_FILES.has(s.file)).flatMap((s) => {
+    const values = [...s.sources, ...s.exprs.flatMap((e) => resolveSource(e, CONSTS) ?? [])];
+    const person = [...new Set(values.filter((x) => PERSON_SOURCES_PINNED.includes(x)))];
+    return person.length ? [`${s.file}:${s.line} source ${person.join('|')}`] : [];
+  });
+}
 
 describe('who counts as a person', () => {
   it('the person sources are exactly the pinned ones', () => {
@@ -242,8 +308,31 @@ describe('every way a line reaches a session', () => {
   });
 
   it('only the files that carry a person\'s words pass a person source', () => {
-    const offenders = sites.filter((s) => s.sources.some((x) => PERSON_SOURCES_PINNED.includes(x)) && !PERSON_SOURCE_FILES.has(s.file));
-    expect(offenders.map((s) => `${s.file}:${s.line} source ${s.sources.join('|')}`)).toEqual([]);
+    expect(personOutsideTheirFiles(sites)).toEqual([]);
+  });
+
+  it('every sender a call names is read to its values or reviewed', () => {
+    expect(unclassified(sites)).toEqual([]);
+    // Every value read is a classified source (rule 5 sends each through the real queue).
+    const read = [...new Set(sites.flatMap((s) => s.exprs.flatMap((e) => resolveSource(e, CONSTS) ?? [])))];
+    expect(read.filter((x) => !(x in SOURCE_SENDER)), 'a source the guard does not know: add it to SOURCE_SENDER').toEqual([]);
+    // A reviewed entry no call uses any more goes.
+    const used = new Set(sites.flatMap((s) => (s.exprs.length ? s.exprs : [`(none) ${s.fn}`]).map((e) => `${e}\u0000${s.file}`)));
+    const stale = Object.entries(PASSED_ON).flatMap(([e, v]) => v.files.filter((f) => !used.has(`${e}\u0000${f}`)).map((f) => `${e} in ${f}`));
+    expect(stale).toEqual([]);
+  });
+
+  it('a planted call is caught: a person source behind a condition, and a sender it cannot read', () => {
+    const planted = callSitesIn('src/core/garden/planted.ts', [
+      "await sendMessageToSession(sid, words, { source: picked ? 'ui' : 'agent', taskId });",
+      'await sendMessageToSession(sid, words, { taskId, source: whoKnows });',
+      "await sendMessageToSession(sid, words, { source: 'walnut-notify' });",
+    ].join('\n'));
+    expect(planted.map((s) => s.exprs)).toEqual([["picked ? 'ui' : 'agent'"], ['whoKnows'], ["'walnut-notify'"]]);
+    // The old reading saw no person source in the first call: only a literal right after `source:`.
+    expect(planted[0]!.sources.some((x) => PERSON_SOURCES_PINNED.includes(x))).toBe(false);
+    expect(personOutsideTheirFiles(planted)).toEqual(['src/core/garden/planted.ts:1 source ui']);
+    expect(unclassified(planted)).toEqual(['src/core/garden/planted.ts:2 sendMessageToSession sender whoKnows']);
   });
 
   it('a raw enqueue outside the queue\'s own send frames its text', () => {
