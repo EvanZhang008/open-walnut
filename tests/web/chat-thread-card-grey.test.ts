@@ -6,19 +6,43 @@
  */
 import { describe, expect, it } from 'vitest'
 import { cardGreyOf, repliedOn } from '../../web/src/components/sessions/chat-thread-card-grey'
+import { sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import { READ_WORD } from '../../web/src/components/sessions/chat-thread-card-model'
+import type { OrgThread } from '../../web/src/api/org-threads'
 
 const none = { replied: false, pressed: false, read: false, acknowledged: false }
 
-describe('repliedOn', () => {
-  it('counts a stored reply, or one on its way the server took', () => {
-    expect(repliedOn([{ undelivered: false }], null)).toBe(true)
+// Invented garden data: a card's row, the answer it drew, and one Follow up filed on its thread after it.
+const NOW = Date.parse('2026-12-12T12:00:00.000Z')
+const at = (min: number) => new Date(NOW - min * 60_000).toISOString()
+const ROW = { at: at(20) }
+const CARD = 'card-compost'
+const ASKED = { id: 'tm-00000000ee11', at: at(21), text: 'Is the compost bin turned?', via: 'chat', answer: { at: ROW.at, text: 'Turned this morning; it is warm in the middle.', part: true } }
+const followUp = (delivery?: Record<string, unknown>) => ({ id: 'tm-00000000ee12', at: at(10), text: 'Add the leaf mould next week.', via: 'follow-up', key: 'send-ee', ...(delivery ? { delivery } : {}) })
+const threadWith = (m: ReturnType<typeof followUp>): OrgThread => ({
+  id: 'th-00000000ee01', title: 'Compost bin', titled: true, state: 'answered', createdAt: at(120), updatedAt: at(1), messages: [ASKED, m],
+}) as unknown as OrgThread
+/** Whether the card greys as replied for the stored Follow up, read as the card reads it (sentRepliesOf). */
+const greys = (m: ReturnType<typeof followUp>) => repliedOn(sentRepliesOf(threadWith(m), ROW, CARD, new Map()), null)
+
+describe('repliedOn: only his own words grey a card', () => {
+  it('his own Follow up on the card greys it, stored or on its way once the server took it', () => {
+    expect(greys(followUp())).toBe(true)
+    expect(greys(followUp({ state: 'pending', at: at(10), by: 'human' }))).toBe(true)
+    expect(greys(followUp({ state: 'delivered', at: at(10) }))).toBe(true)
     expect(repliedOn([], { id: 'tm-1' })).toBe(true)
   })
-  it('never counts words still on their way, nor a reply whose delivery ended for good', () => {
+  it('a message another task or an agent filed on the thread never does (2026-12-14 review), though the card still draws it', () => {
+    for (const by of ['task:t-00000000ee77', 'agent']) {
+      const m = followUp({ state: 'pending', at: at(10), by })
+      expect(sentRepliesOf(threadWith(m), ROW, CARD, new Map()).map((r) => r.m.id)).toEqual(['tm-00000000ee12'])
+      expect(greys(m)).toBe(false)
+    }
+  })
+  it('never counts words still on their way, a refused send, nor a reply whose delivery ended for good', () => {
     expect(repliedOn([], { id: undefined })).toBe(false)
     expect(repliedOn([], null)).toBe(false)
-    expect(repliedOn([{ undelivered: true }], null)).toBe(false)
+    expect(greys(followUp({ state: 'dropped', at: at(10) }))).toBe(false)
   })
 })
 

@@ -23,6 +23,7 @@ import type { PartFoot } from './chat-thread-card-model';
 import { READ_WORD } from './chat-thread-card-model';
 import type { SentReply } from './chat-card-reply-model';
 import { REPLIED_WORD } from '@/components/org/stay-words';
+import { hisOwnMessage } from '../../../../src/core/org/thread-answer-facts';
 
 /**
  * Every kind of card the chat draws for a thread it reads here: each standing of its foot (PartFoot)
@@ -48,9 +49,14 @@ export const REPLIED_SEATS: Record<ChatCardKind, 'foot' | 'line' | 'row'> = {
   light: 'row',
 };
 
-/** His replies from the card count once one is stored and on its way or delivered, or the server took the one on its way (its id). Pure. */
-export function repliedOn(replies: readonly Pick<SentReply, 'undelivered'>[], going: { id?: string | undefined } | null | undefined): boolean {
-  return replies.some((r) => !r.undelivered) || !!going?.id;
+/**
+ * His replies from the card count once one of his own is stored and on its way or delivered, or the
+ * server took the one on its way (its id). His own: the server's one reading (thread-answer-facts.ts
+ * hisOwnMessage), so a message another task or an agent filed on the thread (`delivery.by`), which the
+ * card still draws, never greys it, nor one whose delivery ended for good (2026-12-14 review). Pure.
+ */
+export function repliedOn(replies: readonly Pick<SentReply, 'm'>[], going: { id?: string | undefined } | null | undefined): boolean {
+  return replies.some((r) => hisOwnMessage(r.m)) || !!going?.id;
 }
 
 /**
