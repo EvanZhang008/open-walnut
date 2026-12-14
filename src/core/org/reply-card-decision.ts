@@ -54,8 +54,9 @@ export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[]): { ca
     if (!mergeDoneAlready(file, c)) open.push({ c: merge && merge !== c.merge ? { ...c, merge } : c, i });
   });
   // Each line as the slot rule reads it, by the thread it names now.
-  const now = open.map((x) => ({ thread: threadIdNow(file, x.c.thread), ...(x.c.merge ? { merge: x.c.merge } : {}), ...(x.c.state ? { state: x.c.state } : {}) }));
-  const stateKind = new Set(open.filter((_, k) => slotsAmong(now[k]!, now).includes(`state:${now[k]!.thread}`)));
+  const now = open.map((x) => ({ ...x.c, thread: threadIdNow(file, x.c.thread) }));
+  // A line not of the merge slot alone (a state line, or a merge line that shares its thread's state slot) is of the state kind.
+  const stateKind = new Set(open.filter((x, k) => !x.c.merge || slotsAmong(now[k]!, now).length > 1));
   const kinds = [open.filter((x) => stateKind.has(x)), open.filter((x) => !stateKind.has(x))].map((k) => linesNow(file, k, (x) => x.c.thread, (x, thread) => ({ c: { ...x.c, thread }, i: x.i }), (x) => (x.c.state === 'needs' ? 1 : 0)));
   // Each kind deduped on its own, the lines kept in the order they were written.
   const lines = kinds.flatMap((k) => k.lines).sort((a, b) => a.i - b.i).map((x) => x.c);
@@ -68,7 +69,7 @@ export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[]): { ca
 export function droppedWhy(d: { thread: string; under: string; crossed?: true }): string {
   const named = d.thread === d.under ? `${d.thread} has` : `${d.thread} is under ${d.under} now, which has`;
   return d.crossed
-    ? `${named} a merge line and a decision or close line (or two state lines) in this reply: a merge line stands beside one plain state line (working, waiting, answered) of its thread only; one line per thread, the other was not written`
+    ? `${named} a merge line and a decision or close line (or two state lines) in this turn, and a merge line stands beside one plain state line of its thread only (working, waiting or answered); one line per thread, the other was not written`
     : `${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread`;
 }
 
