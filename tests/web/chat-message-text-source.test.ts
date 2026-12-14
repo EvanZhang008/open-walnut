@@ -21,7 +21,7 @@
  *    `textSource` (or unknown), or brings back the global tool-result renderer or a private
  *    FileViewer. Names are resolved through the file's real imports, so an alias does not hide one.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
@@ -60,7 +60,11 @@ const network = vi.fn(async (_input: unknown) => new Response('{}', { status: 40
 const reads = () => network.mock.calls.map((c) => String(c[0])).filter((u) => /\/api\/(file|files|local-image|sessions)/.test(u))
 const parentClick = vi.fn()
 
-beforeAll(async () => {
+// The document and the chat's modules load while the file is collected, not in a beforeAll: under a
+// loaded host the cold import of ChatMessage's module graph outran the hook's 15 s limit (2026-12-14,
+// two land checks on clouddev, 5-min load 94 to 112: every case skipped on `Hook timed out`). The
+// collect phase has no such limit and nothing here is a step under test.
+{
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
   const g = globalThis as unknown as Record<string, unknown>
   g.window = dom.window
@@ -78,7 +82,7 @@ beforeAll(async () => {
   ;({ OPEN_FILE_EVENT } = await import('../../web/src/utils/open-anywhere'))
   ;({ MemoryRouter } = await import('../../web/node_modules/react-router-dom'))
   dom.window.addEventListener(OPEN_FILE_EVENT, ((e: CustomEvent) => { opened.push(e.detail) }) as EventListener)
-})
+}
 
 beforeEach(() => {
   opened.length = 0
