@@ -101,10 +101,13 @@ export async function armStayLookGuard(page: Page): Promise<void> {
         const r = host.getBoundingClientRect()
         if (r.height <= 0) continue
         let bottom = r.top
+        // A label drawn at his press (stay-label.tsx, the old cards: the owner's decision 2026-12-14) leaves the room of
+        // the keys it stood over kept, hidden, so nothing moves: those keys count as drawn, as when the label stood over them.
+        const atPress = !!host.querySelector(':scope > .thread-ack-stay-label[data-at-press]')
         for (const el of Array.from(host.querySelectorAll('*'))) {
           const er = el.getBoundingClientRect()
           if (er.height <= 0 || er.width <= 0) continue
-          if (getComputedStyle(el).visibility === 'hidden' && !el.querySelector('.thread-ack-stay-label')) continue
+          if (getComputedStyle(el).visibility === 'hidden' && !el.querySelector('.thread-ack-stay-label') && !(atPress && el.matches('button, input, textarea'))) continue
           bottom = Math.max(bottom, er.bottom)
         }
         const pad = parseFloat(getComputedStyle(host).paddingBottom) || 0
