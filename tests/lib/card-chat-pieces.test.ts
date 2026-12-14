@@ -4,8 +4,8 @@
  * shape a reply takes.
  */
 import { describe, expect, it } from 'vitest';
-import { chatCardPieces, chatCards, foldCardPieces, replyMerges, type ChatPiece } from '../../src/lib/card-chat-pieces.js';
-import { CARD_TAG_NAME, cardOpenLine, readCardTags } from '../../src/lib/card-tag.js';
+import { REPLY_READ, chatCardPieces, chatCards, foldCardPieces, replyMerges, type ChatPiece } from '../../src/lib/card-chat-pieces.js';
+import { CARD_SHOW_READ, CARD_TAG_NAME, cardOpenLine, readCardTags } from '../../src/lib/card-tag.js';
 import { stripTurnMarker } from '../../src/lib/turn-end-marker.js';
 import { CARD_STREAM_READ } from '../../src/lib/card-stream.js';
 
@@ -256,6 +256,42 @@ describe('one card per thread a reply stands on', () => {
     folded.forEach((p, i) => expect(p).toBe(pieces[i]));
   });
 
+  // Review onecard r2 M1: a merge part written before its target's part kept the card on the merged thread with the merge
+  // line's tag, so a refused merge (the store files the words on the target's own line) left the target's answer with no
+  // Acknowledge in the chat, and an accepted one read its badge off the merge line.
+  it('a merge part written before its target\'s part: the card stands on the target with the target\'s own line', () => {
+    const raw = ['Moved the note.', merge(B, A), 'Beds are dug.', end(A)].join('\n');
+    expect(cards(chatCardPieces(raw)).map((p) => p.thread)).toEqual([B, A]);
+    expect(drawn(raw)).toEqual([{ kind: 'card', thread: A, text: 'Moved the note.\n\nBeds are dug.', closed: true, joined: [B], tag: { thread: A, state: 'answered', latest: 'Seeds are in' } }]);
+    // Two merged threads before it: the target's card still, with both named as joined, in order.
+    const two = ['Moved the note.', merge(B, A), 'And the list.', merge(OWN, A), 'Beds are dug.', end(A)].join('\n');
+    expect(drawn(two)).toEqual([expect.objectContaining({ kind: 'card', thread: A, joined: [B, OWN], tag: { thread: A, state: 'answered', latest: 'Seeds are in' } })]);
+    // Parts of the merged thread alone: no part of the target, so the card keeps the first part's thread and line.
+    const alone = [cardOpenLine(B), 'Moved the note.', end(B), cardOpenLine(B), 'And the list.', merge(B, A)].join('\n');
+    expect(drawn(alone)).toEqual([expect.objectContaining({ kind: 'card', thread: B, tag: { thread: B, state: 'answered', latest: 'Seeds are in' } })]);
+  });
+
+  // Review onecard r2 leftover (b): the store drops a moved state line's words where the target keeps a line of its own
+  // (core/org/reply-card-merged.ts linesAfterMerges `dropped`), yet the chat drew them inside the target's card.
+  it('a moved state line\'s part meeting the target\'s own line reads as words, as the store files it on no card', () => {
+    const before = ['Paths are swept.', end(B), merge(B, A), 'Beds are dug.', end(A)].join('\n');
+    expect(replyMerges(before)).toEqual(new Map([[B, A]]));
+    expect(drawn(before)).toEqual([{ kind: 'words', text: 'Paths are swept.' }, expect.objectContaining({ kind: 'card', thread: A, text: 'Beds are dug.' })]);
+    const after = ['Beds are dug.', end(A), 'Paths are swept.', end(B), merge(B, A)].join('\n');
+    expect(drawn(after)).toEqual([expect.objectContaining({ kind: 'card', thread: A, text: 'Beds are dug.' }), { kind: 'words', text: 'Paths are swept.' }]);
+    // Two moved lines and no line of the target's own: the first moved is the target's kept line, the second's words drop.
+    const moved = ['Paths are swept.', end(B), merge(B, A), 'Seeds are ordered.', end(OWN), merge(OWN, A)].join('\n');
+    expect(drawn(moved)).toEqual([expect.objectContaining({ kind: 'card', thread: B, text: 'Paths are swept.' }), { kind: 'words', text: 'Seeds are ordered.' }]);
+    // A moved line with no line of the target: it becomes the target's line, its card stays.
+    const only = ['Paths are swept.', end(B), merge(B, A)].join('\n');
+    expect(drawn(only)).toEqual([expect.objectContaining({ kind: 'card', thread: B, text: 'Paths are swept.' })]);
+  });
+
+  // Review onecard r2 minor: REPLY_READ was CARD_SHOW_READ plus `reply` written out with no parity check.
+  it('the whole reply\'s read is CARD_SHOW_READ with every line counting', () => {
+    expect(REPLY_READ).toEqual({ ...CARD_SHOW_READ, reply: true });
+  });
+
   it('two threads with words, apart now: two cards, as before', () => {
     const raw = ['Beds are dug.', end(A), 'Seeds are ordered.', end(B, 'working'), merge(OWN, X)].join('\n');
     expect(cards(drawn(raw)).map((p) => [p.thread, p.text])).toEqual([[A, 'Beds are dug.'], [B, 'Seeds are ordered.']]);
@@ -263,7 +299,8 @@ describe('one card per thread a reply stands on', () => {
 
   it('a part still being written keeps the card it joined open', () => {
     const raw = [cardOpenLine(OWN), 'Seeds go in.', merge(OWN, A), cardOpenLine(A), 'Beds are'].join('\n');
-    expect(chatCards(raw, true)).toEqual({ pieces: [expect.objectContaining({ thread: OWN, text: 'Seeds go in.\n\nBeds are', closed: false })], tail: 0 });
+    // A's own part joined (review onecard r2 M1): the card stands on A, with no line until A's is written.
+    expect(chatCards(raw, true)).toEqual({ pieces: [{ kind: 'card', thread: A, text: 'Seeds go in.\n\nBeds are', closed: false, joined: [OWN] }], tail: 0 });
   });
 
   // Review onecard r1 M2: the streaming mark went to the last piece, not the folded card holding the words still
@@ -271,7 +308,7 @@ describe('one card per thread a reply stands on', () => {
   it('the piece still written is the folded card that holds it, so its half tag never shows', () => {
     const raw = [cardOpenLine(OWN), 'Seeds go in.', merge(OWN, A), cardOpenLine(B), 'Paths are swept.', end(B), cardOpenLine(A), 'Beds are dug.', '<walnut-th'].join('\n');
     const chat = chatCards(raw, true)!;
-    expect(chat.pieces.map((p) => (p.kind === 'card' ? p.thread : 'words'))).toEqual([OWN, B]);
+    expect(chat.pieces.map((p) => (p.kind === 'card' ? p.thread : 'words'))).toEqual([A, B]);
     expect(chat.tail).toBe(0);
     const tail = chat.pieces[chat.tail]!;
     expect(stripTurnMarker(tail.text, true)).toBe('Seeds go in.\n\nBeds are dug.');

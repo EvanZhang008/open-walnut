@@ -204,10 +204,11 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
 type CardPiece = Extract<ChatPiece, { kind: 'card' }>;
 
 /**
- * How the turn's end reads a reply's lines (core/org/card-read-now.ts cardReadNow, with its switches on), written
- * out with no spread (tests/core/org/reply-writers-guard.test.ts).
+ * How the turn's end reads a reply's lines (core/org/card-read-now.ts cardReadNow, with its switches on): CARD_SHOW_READ
+ * with every line counting, written out with no spread (tests/core/org/reply-writers-guard.test.ts) and pinned equal to it
+ * (tests/lib/card-chat-pieces.test.ts).
  */
-const REPLY_READ: Readonly<CardReadOptions> = { reply: true, under: true, said: true, underApart: true, mergeCloses: true, mergeRides: true };
+export const REPLY_READ: Readonly<CardReadOptions> = { reply: true, under: true, said: true, underApart: true, mergeCloses: true, mergeRides: true };
 
 /**
  * The merges the reply's own lines make, merged thread to target: the merge lines the whole reply's read keeps
@@ -241,38 +242,59 @@ export function chatCards(raw: string, streaming = false): ChatCards | null {
  *
  * A later part joins the first card of its thread, and the words written between them go inside the card with it, in
  * the order written, so no word reads after the part it came before (a card of another thread between them stays
- * after the folded card). The card is closed once every part of it is; it keeps the first part's thread and line.
- * A merge line's part meeting a target whose kept line is a close or a decision is not joined, as the turn's end
- * files it on no card (withCarriers `dropped`): it reads as words in place. `tail`: the piece that holds the last
- * piece given, the one still written while the reply streams. A piece nothing joins is given back as it is. Pure,
- * shared with the web client.
+ * after the folded card). The card is closed once every part of it is. It stands on the thread its parts land on once a
+ * part of that thread is among them, with that thread's kept line (review onecard r2 M1: a merge part written first kept
+ * the card on the merged thread, whose box is not at the row when the store refused the merge), the other threads
+ * `joined`; else on the first part's thread and line. What the turn's end files on no card reads as words in place
+ * (linesAfterMerges `dropped`, withCarriers `dropped`): a merge line's part meeting a target whose kept line is a close or
+ * a decision, and a moved state line's part meeting a line the target keeps already.
+ * `tail`: the piece that holds the last piece given, the one still written while the reply streams. A piece nothing
+ * joins is given back as it is. Pure, shared with the web client.
  */
 export function foldCardPieces(pieces: readonly ChatPiece[], merges: ReadonlyMap<string, string>): ChatCards {
   const landsOn = (t: string) => { let at = t; for (let n = 0; n < 8 && merges.has(at); n++) at = merges.get(at)!; return at; };
-  // The line the turn's end keeps for each thread landed on: its own first line that is no merge line.
-  const kept = new Map<string, CardTag | undefined>();
-  for (const p of pieces) if (p.kind === 'card' && !p.tag?.merge && landsOn(p.thread) === p.thread && !kept.has(p.thread)) kept.set(p.thread, p.tag);
-  const takesNoWords = (k: string) => { const t = kept.get(k); return !!t?.state && !plainStateLine(t); };
+  const cardsGiven = pieces.filter((p): p is CardPiece => p.kind === 'card');
+  // A plain state line of a thread merged away: the turn's end moves it to the target (linesAfterMerges).
+  const moves = (p: CardPiece) => !!p.tag && plainStateLine(p.tag) && landsOn(p.thread) !== p.thread;
+  // The line the turn's end keeps for each thread landed on (linesAfterMerges `kept`): its own first part that is no merge
+  // line, else the first moved state line.
+  const own = new Map<string, CardPiece>();
+  for (const p of cardsGiven) if (!p.tag?.merge && landsOn(p.thread) === p.thread && !own.has(p.thread)) own.set(p.thread, p);
+  const kept = new Map(own);
+  for (const p of cardsGiven) if (moves(p) && !kept.has(landsOn(p.thread))) kept.set(landsOn(p.thread), p);
+  // A merge line's words join no close or decision kept on the target (withCarriers `dropped`).
+  const takesNoWords = (k: string) => { const t = kept.get(k)?.tag; return !!t?.state && !plainStateLine(t); };
+  // A moved state line meeting a line the target keeps already (one still written will have one): its words file nowhere.
+  const dropsMoved = (p: CardPiece, k: string) => { const at = kept.get(k); return !!at && at !== p && (!!at.tag || !at.closed); };
+  const onWords = (p: CardPiece, k: string) => k !== p.thread && ((!!p.tag?.merge && takesNoWords(k)) || (moves(p) && dropsMoved(p, k)));
   const out: ChatPiece[] = [];
-  const own = new Set<ChatPiece>();
+  const made = new Set<ChatPiece>();
   let tail: ChatPiece | undefined;
   for (const given of pieces) {
     let p: ChatPiece = given;
     if (p.kind === 'card') {
       const k = landsOn(p.thread);
       const i = out.findIndex((o) => o.kind === 'card' && landsOn(o.thread) === k);
-      if (p.tag?.merge && k !== p.thread && takesNoWords(k)) p = { kind: 'words', text: p.text };
+      if (onWords(p, k)) p = { kind: 'words', text: p.text };
       else if (i >= 0) {
         const first = out[i] as CardPiece;
-        const card: CardPiece = own.has(first) ? first : { ...first };
-        own.add(card);
+        const card: CardPiece = made.has(first) ? first : { ...first };
+        made.add(card);
         // The words written since that card go inside it, in order; a card of another thread stays where it is.
         const between = out.slice(i + 1).filter((o) => o.kind === 'words');
         out.splice(i, out.length - i, card, ...out.slice(i + 1).filter((o) => o.kind !== 'words'));
         card.text = [card.text, ...between.map((w) => w.text), p.text].filter(Boolean).join('\n\n');
         card.closed = card.closed && p.closed;
-        if (!card.tag && p.tag) card.tag = p.tag;
-        if (p.thread !== card.thread && !card.joined?.includes(p.thread)) card.joined = [...(card.joined ?? []), p.thread];
+        const was = card.thread;
+        if (p.thread === k && was !== k) {
+          // The target's own part joins: the card stands on it, with its kept line (none yet while it is written).
+          const line = own.get(k)?.tag ?? p.tag;
+          card.thread = k;
+          if (line) card.tag = line; else delete card.tag;
+        } else if (!card.tag && p.tag && p.thread === was) card.tag = p.tag;
+        // In the order the parts were written: the card's own thread came before every thread it joined.
+        const names = [was, ...(card.joined ?? []), p.thread].filter((t) => t !== card.thread);
+        if (names.length) card.joined = [...new Set(names)]; else delete card.joined;
         tail = card;
         continue;
       }
