@@ -126,6 +126,28 @@ describe('the forms a card line takes', () => {
     expect(third.cards.map((c) => [c.thread, c.state ?? `merge ${c.merge}`])).toEqual([[SEEDS, `merge ${FENCE}`], [BEDS, 'answered']])
   })
 
+  // Review rawcard r1, M1: only a PLAIN state line (working, waiting, answered) lets a merge line of its thread stand
+  // beside it. A decision (needs) beside a merge of its own thread would be merged away under the id the merge removes
+  // and never put to him; a close (done) beside it says two things of the thread. Both are refused in the read itself,
+  // so the Stop check names them back while the turn runs; another thread's line still reads.
+  it.each([
+    ['a decision', `<walnut-card thread="${SEEDS}" state="needs" ask="Wire or wood?" options="Wire (recommended); Wood" kind="user_own" why="He picks the fence"/>`],
+    ['a close', cardTagLine(SEEDS, 'done')],
+  ])('%s line and a merge line of one thread in one message are refused, told at once', (_kind, line) => {
+    const BEDS = 'th-00000000000b'
+    // Alone the line reads, so the refusal below is the merge beside it.
+    expect(readCardTags(`${WORDS}\n\n${line}`, RIDES).errors).toEqual([])
+    for (const order of [[line, `<walnut-card thread="${SEEDS}" merge="${FENCE}"/>`], [`<walnut-card thread="${SEEDS}" merge="${FENCE}"/>`, line]]) {
+      for (const opts of [RIDES, { ...RIDES, mergeCloses: true }, { reply: true }]) {
+        const read = readCardTags(`${WORDS}\n\n${order.join('\n')}\n${cardTagLine(BEDS)}`, opts)
+        expect(read.errors, JSON.stringify(opts)).toEqual([expect.stringMatching(new RegExp(`^2 card lines name ${SEEDS}: one line per thread`))])
+        expect(read.cards.map((c) => c.thread), JSON.stringify(opts)).toEqual([BEDS])
+        expect(read.unread.map((u) => u.thread)).toEqual([SEEDS])
+        expect(read.text).not.toContain('<walnut-card')
+      }
+    }
+  })
+
   // QA r23 item 2: a decision on a thread the same message merges was dropped; the card read For your information.
   // Review r23a r1: read as its two ordinary lines, one unit, the words above it the decision's.
   const NEEDS_MERGE = `<walnut-card thread="${SEEDS}" merge="${FENCE}" state="needs" ask="Wire or wood?" options="Wire (recommended); Wood" kind="user_own" why="He picks the fence" latest="Waits on him" title="Fence kind"/>`

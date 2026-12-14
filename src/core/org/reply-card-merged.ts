@@ -19,12 +19,10 @@ import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { threadIdNow, type ThreadsFile } from './threads-model.js';
 import { lineSlot, mergeDoneAlready } from './reply-card-decision.js';
+import { plainStateLine } from '../../lib/card-merge-line.js';
 
-/** The states of a line that carries the answer (an update line reads as working: lib/card-tag.ts). */
-const PLAIN: ReadonlySet<string> = new Set(['working', 'waiting', 'answered']);
-
-/** A plain state line: no merge, no close, no decision. Pure. */
-export const plainStateLine = (c: Pick<CardTag, 'state' | 'merge'>): boolean => !c.merge && !!c.state && PLAIN.has(c.state);
+// A plain state line (no merge, no close, no decision): the one rule the reader of a reply's lines slots a merge line by too.
+export { plainStateLine };
 
 /** The line has words of its own: the reply's part, or its summary (the card a separate summary). Pure. */
 export const worded = (c: CardTag): boolean => !!replyPartText(c.part) || !!c.summary?.trim();
