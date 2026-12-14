@@ -15,7 +15,7 @@
  *   - at most 4 runs at once per task and 8 per host, a run that only waits (resumable) not
  *     counted for its host (host-exec-slots.ts); a call at a cap waits a little for a
  *     slot (takeSlot) before it is refused, so a burst from parallel agents runs, queued;
- *     a foreground run with a short deadline still finds a place beside runs no call waits on (placeFor);
+ *     a run with a short deadline (foreground or background) still finds a place beside runs no call waits on (placeFor);
  *   - a foreground run ends by 10 minutes (the host kills its process group), a
  *     background one by 2 hours; only the tail of the output comes back (256 KB),
  *     the whole log stays in the task's directory on that host;
@@ -388,9 +388,9 @@ async function refreshRunning(pred: (r: Slot) => boolean, within: number): Promi
  * waits for a slot, at most SLOT_WAIT_MAX_MS and half of what its answer time leaves, asking the
  * hosts now and then which runs still go (a background job nobody read again may have ended).
  * A run that only waits (`waitOnly`, resumable) counts toward its host's waits, not its work (host-exec-slots.ts).
- * A short foreground run (`short`: placeFor) may take one of the places beside a full cap, once a
- * look at the hosts found the cap still full (a background job nobody read may have ended), so a
- * caller's long runs never refuse its short commands.
+ * A short run (`short`: its deadline is at most BESIDE_MAX_MS, foreground or background; placeFor)
+ * may take one of the places beside a full cap, once a look at the hosts found the cap still full (a
+ * background job nobody read may have ended), so long runs never refuse short commands.
  */
 async function takeSlot(caller: Caller, host: string, jobId: string, since: number, waitOnly: boolean, background: boolean, short: boolean, recheck: () => Promise<unknown>): Promise<{ ms: number; place: Place }> {
   const t0 = Date.now()
@@ -410,7 +410,7 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
     // A revoke or the host's hard stop while it waits answers as that at once (403), never as a
     // full host after the whole wait, and asks the host nothing more.
     await recheck()
-    const place = placeFor(owner, host, waitOnly, short && inCall)
+    const place = placeFor(owner, host, waitOnly, short)
     if (typeof place === 'object' && (place.full === null || looked)) {
       running.set(jobId, { taskId: caller.taskId, owner, host, until: Date.now() + DIAL_MS + 2 * REPLY_MARGIN_MS, at: Date.now(), pending: true, waitOnly, inCall, ...besideMarks(place) })
       return { ms: Date.now() - t0, place }
@@ -444,12 +444,12 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
         ...(holders.length > 12 ? { moreHolders: holders.length - 12 } : {}),
       })
       if (full === 'task') {
-        const beside = short && inCall ? besideSaid('task', owner, host) : ''
+        const beside = short && !waitOnly ? besideSaid('task', owner, host) : ''
         const how = holdersSaid(holders, caller.taskId, 8, owner) || ' Wait for one (host_exec_read) or stop one (host_exec_stop), then run it again.'
         throw new HostExecError(`${ownerSaid(caller)} already runs ${MAX_RUNNING_PER_TASK} host_exec commands${beside}, the most it may run at once on all hosts together, ${late}.${how}`, 429, 'busy', data)
       }
       if (full === 'host-waits') throw new HostExecError(`${await hostName(host)} already runs ${MAX_WAITING_PER_HOST} host_exec commands that only wait (resumable), the most it runs at once for all tasks, ${late}.${capRefusalTail(holders, caller.taskId, owner)}`, 429, 'busy', data)
-      const beside = short && inCall ? besideSaid('host', owner, host) : ''
+      const beside = short && !waitOnly ? besideSaid('host', owner, host) : ''
       throw new HostExecError(`${await hostName(host)} already runs ${MAX_RUNNING_PER_HOST} host_exec commands${beside}, the most it runs at once for all tasks, ${late}.${capRefusalTail(holders, caller.taskId, owner)}`, 429, 'busy', data)
     }
     await slotFreed(Math.min(left, SLOT_POLL_MS, Math.max(1, refreshAt - Date.now())))

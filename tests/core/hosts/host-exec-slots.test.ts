@@ -94,7 +94,7 @@ describe('host_exec places', () => {
         running.set(`b${i}`, { taskId: 'ci', owner: 'ci', host: 'big', until: Date.now() + 60_000, at: 0, waitOnly: false, inCall: false, besideTask: true })
       }
       expect(placeFor('ci', 'big', false, true)).toBe('task')
-      expect(besideSaid('task', 'ci', 'big')).toBe(` and ${MAX_CALLS_BESIDE_PER_TASK} short foreground ones beside them`)
+      expect(besideSaid('task', 'ci', 'big')).toBe(` and ${MAX_CALLS_BESIDE_PER_TASK} short ones beside them`)
       // Another caller is untouched, and a run beside a cap takes none of the cap's own places.
       expect(placeFor('other', 'big', false, true)).toEqual(IN)
       running.delete('own0')
@@ -108,7 +108,7 @@ describe('host_exec places', () => {
         running.set(`b${i}`, { taskId: `c${i}`, owner: `c${i}`, host: 'big', until: Date.now() + 60_000, at: 0, waitOnly: false, inCall: true, besideHost: true })
       }
       expect(placeFor('late', 'big', false, true)).toBe('host')
-      expect(besideSaid('host', 'late', 'big')).toBe(` and ${MAX_CALLS_BESIDE_PER_HOST} short foreground ones beside them`)
+      expect(besideSaid('host', 'late', 'big')).toBe(` and ${MAX_CALLS_BESIDE_PER_HOST} short ones beside them`)
       expect(placeFor('late', 'small', false, true)).toEqual(IN)
       // Beside a caller's cap is not beside the host's: it counts in the host's own places, so places
       // beside callers' caps never pile up on one host, and one caller takes at most 2 of the host's.

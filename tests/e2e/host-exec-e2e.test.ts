@@ -470,12 +470,20 @@ describe('host_exec', () => {
     const long = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true', timeout_ms: 300_000 }, SID)
     expect(long).toMatchObject({ status: 429, body: { code: 'busy' } })
     expect(long.body.error).toMatch(/already runs 4 host_exec commands, the most/)
-    const beside = await Promise.all([0, 1].map(() => api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 30' }, SID)))
+    // A short background run (its deadline 2 minutes or less) goes beside as a foreground one does:
+    // the deadline bounds the place, not the call waiting on it (2026-12-14 host.busy{cap=host}).
+    const beside = [
+      await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 30' }, SID),
+      await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 30', background: true, timeout_ms: 60_000 }, SID),
+    ]
     expect(beside.map((r) => [r.status, r.body.running])).toEqual([[200, true], [200, true]])
-    const third = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true' }, SID)
-    expect(third).toMatchObject({ status: 429, body: { code: 'busy' } })
-    expect(third.body.error).toMatch(/already runs 4 host_exec commands and 2 short foreground ones beside them, the most it may run at once on all hosts together/)
-    expect(third.body.running).toHaveLength(6)
+    // Both places beside taken: a third short run waits, then is refused, foreground or background.
+    for (const extra of [{}, { background: true, timeout_ms: 60_000 }]) {
+      const late = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true', ...extra }, SID)
+      expect(late).toMatchObject({ status: 429, body: { code: 'busy' } })
+      expect(late.body.error).toMatch(/already runs 4 host_exec commands and 2 short ones beside them, the most it may run at once on all hosts together/)
+      expect(late.body.running).toHaveLength(6)
+    }
     for (const job of beside) expect((await api('POST', `/api/v1/hosts/macbox/exec/${job.body.jobId}/stop`, undefined, SID)).status).toBe(200)
     // A stop while a call waits: it takes the freed slot and runs.
     const waiting = api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo got-a-slot', background: true }, SID)
@@ -857,6 +865,12 @@ describe('host_exec', () => {
       // A foreground call still runs beside the full host.
       const short = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo beside' }, c.sid)
       expect(short).toMatchObject({ status: 200, body: { exitCode: 0, output: 'beside\n' } })
+      // So does a short background one: 2026-12-14 the land queue's one-second commands, each a
+      // background run with a deadline of a minute, were refused 37 times in an hour by a clouddev
+      // held by test runs of 10 to 37 minutes (host.busy{cap=host,host=clouddev}).
+      const quick = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo bg-beside', background: true, timeout_ms: 60_000 }, c.sid)
+      expect(quick).toMatchObject({ status: 200, body: { running: true } })
+      expect((await api('GET', `/api/v1/hosts/macbox/exec/${quick.body.jobId}?offset=0&wait_ms=10000`, undefined, c.sid)).body).toMatchObject({ running: false, exitCode: 0, output: 'bg-beside\n' })
       // The ids it names are for asking their task: another task neither stops nor reads them.
       const theirs = fill[0].r.body.jobId
       expect(await api('POST', `/api/v1/hosts/macbox/exec/${theirs}/stop`, undefined, c.sid)).toMatchObject({ status: 409, body: { code: 'job_id_taken' } })
