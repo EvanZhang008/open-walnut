@@ -14,7 +14,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
-  isNarration, joinsQuiet, MSG_KIND_ROLE, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, type PlaceRead,
+  isNarration, joinsQuiet, liveStepAfterRow, MSG_KIND_ROLE, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, type PlaceRead,
 } from '../../web/src/components/sessions/fold-rows'
 import { foldStepsPhrase } from '../../web/src/components/sessions/fold-steps'
 
@@ -275,5 +275,72 @@ describe('words answering the person are never folded', () => {
     const actor = read('ios-native/Walnut/Timeline/TimelineLayoutActor.swift')
     expect(actor).toMatch(/lead: fold\.lead\)/)
     expect(actor).toMatch(/TimelineFoldSteps\.workingLead/)
+  })
+})
+
+/**
+ * 2026-12-13, main CI (single-timeline-fault-injection FAULT C): a compaction's
+ * rewritten history landed before the answer's first delta. History draws its rows
+ * above every live block, so the compaction's live notice looked like a step after
+ * the saved answer: the answer folded as "words on the way" into the Working row,
+ * its live copy was hidden as taken in, and it showed nowhere until the turn ended.
+ * A saved row is followed by live work only by the stream's own order.
+ */
+describe('a saved row is followed by live work only by the stream\'s order', () => {
+  type Kind = 'W' | 'C' | 'N' | 'U'
+  const kinds: Kind[] = ['W', 'C', 'N', 'U']
+  function* sequences(n: number): Generator<Kind[]> {
+    if (n === 0) { yield []; return }
+    for (const s of sequences(n - 1)) for (const k of kinds) yield [...s, k]
+  }
+  // W: words of a new message; C: a call of the message before it (Claude Code gives a
+  // message's words and calls one id); N: a runtime notice (a compaction); U: the person's line.
+  const blocksOf = (seq: Kind[]) => {
+    let id = 0
+    return seq.map((k) => k === 'W' ? { type: 'text', msgId: `m${++id}` }
+      : k === 'C' ? { type: 'tool_call', msgId: `m${id}` }
+      : { type: k === 'N' ? 'system' : 'user_line' })
+  }
+
+  it('in every stream of up to six blocks, for every saved row that took in its words', () => {
+    let checked = 0
+    for (let n = 1; n <= 6; n++) {
+      for (const seq of sequences(n)) {
+        const blocks = blocksOf(seq)
+        seq.forEach((k, j) => {
+          if (k !== 'W') return
+          // History took in the words up to this one: what is still live comes after them,
+          // and the notices and lines before them stay live too (they have no saved twin).
+          const liveAt = blocks.flatMap((b, i) => (b.type === 'text' && i <= j ? [] : [i]))
+          const after = liveAt.some((i) => i > j)
+          checked++
+          expect(liveStepAfterRow(blocks[j]!.msgId, blocks, liveAt), `${seq.join(' ')} row ${j}`).toBe(after)
+          // A row split for a question keeps its message's id before the "~".
+          expect(liveStepAfterRow(`${blocks[j]!.msgId}~1`, blocks, liveAt)).toBe(after)
+        })
+      }
+    }
+    expect(checked).toBeGreaterThan(5000)
+  })
+
+  it('a row with no block in this stream came before all of it; no live block, nothing after', () => {
+    expect(liveStepAfterRow('saved-earlier', [{ type: 'system' }], [0])).toBe(true)
+    expect(liveStepAfterRow(undefined, [{ type: 'system' }], [0])).toBe(true)
+    expect(liveStepAfterRow('m1', [{ type: 'text', msgId: 'm1' }], [])).toBe(false)
+    // The FAULT C shape: the compaction's notice, then the answer history already holds.
+    expect(liveStepAfterRow('msg-pc-1', [{ type: 'system' }, { type: 'text', msgId: 'msg-pc-1' }], [0])).toBe(false)
+  })
+
+  it('the timeline asks it for every read of "the live turn goes on after this row"', () => {
+    const answerGoesOn = HISTORY.slice(HISTORY.indexOf('const answerGoesOn = '), HISTORY.indexOf('const askedTurns = '))
+    const beforeEnd = HISTORY.match(/liveBeforeEnd: ([\s\S]*?),\n\s*\}\)\);/)?.[1] ?? ''
+    for (const [name, src] of [['answerGoesOn', answerGoesOn], ['liveBeforeEnd', beforeEnd]] as const) {
+      expect(src, name).toMatch(/liveAfterRow\(/)
+      // Not by the live turn's size alone, nor by whether it has a row at all.
+      expect(src, name).not.toMatch(/members\.length|liveTailStart >= 0/)
+    }
+    expect(HISTORY).toMatch(/const liveAfterRow = \(msgId: string \| undefined\) => liveTailStart >= 0 && liveStepAfterRow\(msgId, blocks, liveAt\);/)
+    // Every live member counts at its own place: a block by its index, a person's line by the block it precedes.
+    expect(HISTORY).toMatch(/const liveAt = \(leadingGroup\?\.members \?\? \[\]\)\.flatMap/)
   })
 })

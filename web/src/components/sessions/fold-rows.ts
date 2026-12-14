@@ -143,6 +143,31 @@ export function placeRead(t: TurnShape | undefined, g: number, f: RowFacts): Pla
 }
 
 /**
+ * Whether the running turn has a live step AFTER saved row `rowMsgId`, by the stream's own order.
+ * History draws its rows above every live block, so a live step only looks later than a saved
+ * row. When the row took in a block of this stream (the same message id: render-filter.ts hides
+ * that block), only a step that came after that block is after the row; a step before it (the
+ * compaction's notice before the answer) is not, and the words are the turn's latest, not words on
+ * the way (2026-12-13: a compaction's history landed before the answer's first delta, and the
+ * answer folded into "Working" with its live copy hidden, so it showed nowhere until the turn
+ * ended). A row with no block in this stream came before all of it. `liveAt`: the block index of
+ * each live step (a person's line: the block it comes before). Pure: tests/web/fold-rows.test.ts.
+ */
+export function liveStepAfterRow(
+  rowMsgId: string | undefined,
+  blocks: ReadonlyArray<{ type: string; msgId?: string }>,
+  liveAt: readonly number[],
+): boolean {
+  if (liveAt.length === 0) return false;
+  // A row split for a question keeps its message id before the "~" (tagged-reply-split.ts).
+  const id = rowMsgId?.split('~')[0];
+  let twin = -1;
+  // Its words only: a call of the same message after them is a live step after the row.
+  if (id) for (let i = blocks.length - 1; i >= 0; i--) if (blocks[i]!.type === 'text' && blocks[i]!.msgId === id) { twin = i; break; }
+  return liveAt.some((at) => at > twin);
+}
+
+/**
  * Words that only narrate the way to an answer ("It is the same deliverable, so I
  * reopen it"): short, no table, heading, code block or list. Before the answer they
  * fold with the steps (2026-11-11, the user: "I only want to know the question I asked

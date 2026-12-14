@@ -212,7 +212,10 @@ test.describe('Single-timeline fault injection', () => {
     }, { timeout: 8000 }).toBe(1);
   });
 
-  test('FAULT C: /compact rewrites history mid-session (count shrinks) — no crash, content correct, no pinned leftovers', async ({ page }) => {
+  // The rewritten history and the answer's first delta race: CI saw both orders, so each
+  // runs on its own. History first left the answer folded as words on the way under the Working row
+  // with its live copy hidden, so it showed nowhere until the turn ended (2026-12-13).
+  for (const historyFirst of [false, true]) test(`FAULT C: /compact rewrites history mid-session (count shrinks) — no crash, content correct, no pinned leftovers${historyFirst ? ' (rewritten history lands before the answer)' : ''}`, async ({ page }) => {
     // Long pre-compact history (10 messages) → compact rewrites to 3.
     const longHistory = Array.from({ length: 10 }, (_, i) => ({
       role: i % 2 === 0 ? 'user' : 'assistant',
@@ -251,10 +254,20 @@ test.describe('Single-timeline fault injection', () => {
 
     // Compact happens server-side; the CLI emits a system event, then the next
     // turn streams and ends. History is now REWRITTEN (10 → 3 messages).
-    compactedNow = true;
+    // historyFirst: the turn start's read gets the rewritten history, the answer in it, before
+    // the answer's first delta. Else the rewrite is read only after the answer streamed.
+    compactedNow = historyFirst;
     await injectEvent(page, 'session:system-event', { sessionId: SESSION_ID, variant: 'compact', message: 'Context compacted' });
+    if (historyFirst) await expect(history).toContainText('Summary of the earlier conversation.');
     await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: 'Post-compact answer content.', msgId: 'msg-pc-1' });
     await expect(history).toContainText('Post-compact answer content.');
+    // And it holds: never drawn for a moment and then folded away under the Working row.
+    let shownFor = 0;
+    await expect.poll(async () => {
+      shownFor = ((await history.textContent()) ?? '').includes('Post-compact answer content.') ? shownFor + 1 : 0;
+      return shownFor;
+    }, { intervals: [200], timeout: 10_000 }).toBeGreaterThanOrEqual(8);
+    compactedNow = true;
     await injectEvent(page, 'session:result', { sessionId: SESSION_ID, result: 'done', isError: false });
     await injectEvent(page, 'session:batch-completed', { sessionId: SESSION_ID, count: 1 });
 

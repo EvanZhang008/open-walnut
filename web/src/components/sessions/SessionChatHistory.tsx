@@ -108,7 +108,7 @@ import { foldGroupOf, foldOpenKeys, foldParts, isFolded } from '@/utils/thread-f
 import { WORKING_LEAD, envelopeSteps, foldStepsPhrase, secondsBetween, walnutCompactLine, workedForLead, type FoldStep } from './fold-steps';
 import { FoldedWordsRow, LiftedStep, needsPerson } from './StepRows';
 import { lookupTaskByRef } from '@/stores/entity-label-store';
-import { countFoldFailures, isNarration, joinsQuiet, MSG_KIND_ROLE, placeRead, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, type FoldFailures, type MsgKind, type RowRole } from './fold-rows';
+import { countFoldFailures, isNarration, joinsQuiet, liveStepAfterRow, MSG_KIND_ROLE, placeRead, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, type FoldFailures, type MsgKind, type RowRole } from './fold-rows';
 import { chunkByKind, EMPTY_STEP_GROUP, foldsAsOne, leadingStepGroup, settleWords, stepGroups, type StepGroup, type StepKind } from './stream-step-groups';
 import { GROUPABLE_TOOLS, isOutboundSendCall } from '@/stream/tool-merge';
 import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@open-walnut/history-session-envelope';
@@ -6169,8 +6169,15 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const sentBeforeLive = timeline.some((x) => x.kind === 'user' && (!firstShownBlock || x.at <= firstShownBlock.index));
   const newInputFirst = sentBeforeLive
     || (firstLiveItem?.kind === 'block' && blocks.slice(0, firstLiveItem.index).some((b) => b.type === 'user_line'));
+  // The live turn's blocks at their place in the stream (a person's line: the block it comes
+  // before), so a saved row is judged against what came after it there, not against all of it.
+  const liveAt = (leadingGroup?.members ?? []).flatMap((k) => {
+    const x = timeline[k];
+    return x?.kind === 'block' ? [x.index] : x?.kind === 'user' ? [x.at] : [];
+  });
+  const liveAfterRow = (msgId: string | undefined) => liveTailStart >= 0 && liveStepAfterRow(msgId, blocks, liveAt);
   const answerGoesOn = (t: TurnShape) => t === newestTurn && liveHere && t.kind === 'answered'
-    && t.answer === lastRowOfTurn(t) && liveTailStart >= 0 && !!firstLiveKind && firstLiveKind !== 'card' && !newInputFirst;
+    && t.answer === lastRowOfTurn(t) && liveAfterRow(messages[t.answer]?.msgId) && !!firstLiveKind && firstLiveKind !== 'card' && !newInputFirst;
   const askedTurns = new Set<TurnShape>();
   visibleHistoryParts.forEach((part, i) => {
     const t = turnOfIndex.get(headOf(part).globalIndex);
@@ -6191,7 +6198,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       personAt: t ? personAt.get(t) : undefined,
       // Only the turn running now has words on the way; a finished turn's last words show.
       liveBeforeEnd: !!t && t === newestTurn && liveHere && !newInputFirst
-        && (g < lastRowOfTurn(t) || (liveTailStart >= 0 && (leadingGroup?.members.length ?? 0) > 0)),
+        && (g < lastRowOfTurn(t) || liveAfterRow(rowsOf(item.part).at(-1)?.msgId)),
     }));
     // A finished turn that came to an error line ends there: that line is what the
     // person has to act on, so it shows under the turn's fold as an answer would.
