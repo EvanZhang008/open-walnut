@@ -798,10 +798,12 @@ for (const width of [1440, 800, 390]) {
       .then(() => page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith('/threads')))
     await card.getByTestId('thread-ack-stay-undo').click()
     await expect(card).not.toHaveAttribute('data-ack-stay', '', { timeout: 10_000 })
-    expect(served.writes()).toBe(2)
     // Its place is held after the Undo (placeAfterUndo), read at once.
     expect((await placeOf(card)).top).toBe(was.top)
     await reread
+    // Counted once the Undo's write went: the grey ends at once, before the write reaches the server (QA 2026-12-14,
+    // undoAtOnce), so a count read at the grey's end raced it (800 px, load 139: 1).
+    expect(served.writes()).toBe(2)
     await page.waitForTimeout(500)
     expect(await card.evaluate((el) => !!(el as HTMLElement & { keptMark?: true }).keptMark), 'the same element, never drawn anew').toBe(true)
     expect((await placeOf(card)).top).toBe(was.top)
