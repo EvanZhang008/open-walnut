@@ -351,7 +351,7 @@ describe('each input: a change of it makes the view again, a change of anything 
   /** One read of the VP's view: whether it was computed, and that it is the fresh one. */
   async function read(): Promise<boolean> {
     // Past the file store's racy window (json-kept.ts): a file written this last 100 ms is parsed again on each read, a new list.
-    await new Promise((x) => setTimeout(x, 150))
+    offset += 150
     const c0 = computed()
     const kept = await nodeThreadsView(ids.vp)
     expect(plain(kept)).toEqual(plain(await fresh(ids.vp, true)))
@@ -403,14 +403,14 @@ describe('each input: a change of it makes the view again, a change of anything 
         const raw = JSON.parse(await fsp.readFile(file, 'utf8'))
         raw.threads.find((t: { id: string }) => t.id === 'th-carry').title = `${TITLES[0]}, pulled`
         await fsp.writeFile(file, JSON.stringify(raw, null, 2) + '\n')
-        await new Promise((x) => setTimeout(x, 150))
+        offset += 150
       },
       async () => {
         const file = path.join(WALNUT_HOME, 'org', 'threads', `${ids.mill}.json`)
         const raw = JSON.parse(await fsp.readFile(file, 'utf8'))
         raw.pulled = flip++
         await fsp.writeFile(file, JSON.stringify(raw, null, 2) + '\n')
-        await new Promise((x) => setTimeout(x, 150))
+        offset += 150
       }],
     ['a switch (threads_pop_up)', async () => setThreadsPopUp(false), async () => setThreadsPopUp(true)],
     ['the clock past the held result\'s 7 days', async () => { offset += 25_000 }, async () => { offset += 1_000 }, 'held'],

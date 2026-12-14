@@ -172,7 +172,8 @@ const CALLERS: Record<string, { role: 'rule' | 'count' | 'list'; why: string }> 
   'src/core/org/thread-view.ts': { role: 'rule', why: 'defines the per-thread rules (shownToHim, listedAbove, listedForHim)' },
   'src/core/org/thread-groups.ts': { role: 'rule', why: 'the groups, and the one count made from them (threadsForHim, threadCounts)' },
   'src/core/org/thread-popup.ts': { role: 'list', why: 'which threads of a task below are sent up to its leaders, and to which (aboveOn, the rule listedAbove reads)' },
-  'src/core/org/thread-subject-pairs.ts': { role: 'list', why: 'which result of a task below is listed on the node whose own thread it answers (shownToHim)' },
+  // thread-subject-pairs.ts asks it through the view's clock (view-clock.ts), which answers it.
+  'src/core/org/view-clock.ts': { role: 'list', why: 'the Threads view\'s one reader of the time: which result of a task below is listed on the node whose own thread it answers (shownToHim, thread-subject-pairs.ts)' },
   'src/core/org/thread-one-id-view.ts': { role: 'list', why: 'which threads handed to a task under one id are still listed on the node that handed them (listedAbove); counts nothing' },
   'src/core/org/thread-ended.ts': { role: 'list', why: 'a pending thread whose tasks ended stays open while a linked task still shows him a thread of its own (shownToHim); counts nothing' },
   'src/core/org/thread-audit-merge.ts': { role: 'list', why: 'Walnut\'s own merge never moves a card he sees under one out of his sight (shownToHim on the two cards of a pair); counts nothing' },

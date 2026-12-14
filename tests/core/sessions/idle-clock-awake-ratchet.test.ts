@@ -99,6 +99,7 @@ const WALL_QUIET_TIMERS: Record<string, number> = {
   'src/core/human-inbox/away-thread.ts': 2,
   'src/core/live-activity.ts': 1,
   'src/core/observability/disk-burst.ts': 1,
+  'src/core/org/node-view.ts': 1,
   'src/core/org/thread-answer-row-cache.ts': 1,
   'src/core/org/thread-audit.ts': 1,
   'src/core/org/thread-complete-close.ts': 1,

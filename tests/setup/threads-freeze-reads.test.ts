@@ -50,7 +50,8 @@ describe('threads reads frozen in every test run', () => {
 
   it('the catch-alls on threads read paths let a frozen write through', () => {
     const calls = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8').split('rethrowFrozenWrite(err)').length - 1
-    expect(calls('src/core/org/threads-store.ts')).toBeGreaterThanOrEqual(1)
+    // nodeView's computation (moved out of threads-store.ts with the shared view, 2026-12-14).
+    expect(calls('src/core/org/node-view-compute.ts')).toBeGreaterThanOrEqual(1)
     expect(calls('src/core/org/thread-report-ask.ts')).toBeGreaterThanOrEqual(1)
     expect(calls('src/core/user-status-sync.ts')).toBeGreaterThanOrEqual(1)
   })
