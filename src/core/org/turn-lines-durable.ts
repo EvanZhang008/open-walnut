@@ -12,7 +12,9 @@
  * folded into the row before it with its lines in order). The host-held rows (host-held-lines.ts)
  * hold his lines only, and the host's stream file is the stream's own (not read here).
  *
- * Read only for such an end, with a deadline (a host read never holds the turn's write). Its rows are
+ * Read only for such an end, with a deadline (a host read never holds the turn's write), once per session
+ * among ends heard together and a few sessions at a time (lateRows), its reply's row taken from the same
+ * rows (lateTurnMessages `replyRow`: the filing reads no second time). Its rows are
  * the transcript's own (review round 1 of Part A, M2: the leader's clock cut a turn whose first
  * message came before the leader heard the turn before it end): this end's row, found by its message
  * ids or its words, and back from it to the row that opens the turn by the history's one turn rule
@@ -120,27 +122,135 @@ export function turnRows(rows: readonly TurnRow[], end: TurnEndKnown): TurnFromT
 }
 
 /**
- * The turn of `sessionId` that ended with `end`, read from its transcript. Null: the read failed or
+ * The row of a late end's reply, read with its turn (lateTurnMessages): the filing's mark names it
+ * (reply-card.ts applyReplyCards) with no read of its own. `worded`: endRowId by the end's message ids
+ * and its words; `unworded`: by its message ids alone (a filing that reads the end with no words).
+ */
+export interface LateReplyRow { worded?: string; unworded?: string; unread?: true }
+
+/**
+ * The row a filing's mark names for a late end with `replyRow`, from what the filing has of the end
+ * (applyReplyCards: its words, its message ids): what endReplyRow answers on the same rows. An end
+ * read with no words and no ids (one settled only: heard again, ended on an error) names none, and
+ * its mark is left to its time. `unread`: the turn's read failed, the filing reads (endReplyRow, late). Pure.
+ */
+export function lateRowFor(replyRow: LateReplyRow, end: { reply?: string; replyIds?: readonly string[] }): string | undefined {
+  if (end.reply?.trim()) return replyRow.worded;
+  return end.replyIds?.length ? replyRow.unworded : undefined;
+}
+
+/**
+ * The turn of `sessionId` that ended with `end`, read from its transcript (lateRows), and its reply's
+ * row for the message ids `rowIds` adds to the turn's own (lateReplyRow). Null: the read failed or
  * timed out, or it holds no message of the turn. Never throws.
  */
-export async function turnFromTranscript(sessionId: string, end: TurnEndKnown): Promise<TurnFromTranscript | null> {
+export async function turnFromTranscript(sessionId: string, end: TurnEndKnown, rowIds: readonly string[] = []): Promise<(TurnFromTranscript & { replyRow: LateReplyRow }) | null> {
   try {
-    const rows = await transcriptRows(sessionId);
+    const rows = await lateRows(sessionId, end.untilMs);
     if (!rows) return null;
     const turn = turnRows(rows, end);
-    return turn.texts.length ? turn : null;
+    if (!turn.texts.length) return null;
+    const ids = [...new Set([...rowIds, ...turn.ids])];
+    return { ...turn, replyRow: lateReplyRow(rows, { ids, ...(end.words?.trim() ? { words: end.words } : {}), untilMs: end.untilMs }) };
   } catch (err) {
     log.task.warn('reply card lines: a late turn\'s messages could not be read', { sessionId, error: err instanceof Error ? err.message : String(err) });
     return null;
   }
 }
 
-/** The session's transcript tail as rows, within `withinMs`; null when the read failed or ran out of time. */
-async function transcriptRows(sessionId: string, withinMs = TURN_READ_MS): Promise<readonly SessionHistoryMessage[] | null> {
-  const { getSessionByClaudeId } = await import('../session-tracker.js');
-  const rec = await getSessionByClaudeId(sessionId).catch(() => null);
-  const { readSessionHistoryTail } = await import('../session-history.js');
-  return withDeadline(readSessionHistoryTail(sessionId, rec?.cwd, rec?.host ?? undefined).catch(() => null), withinMs, () => null);
+/** What endReplyRow answers for a late end on these very rows, with its words and without them (it reads nothing). Pure. */
+function lateReplyRow(rows: readonly TurnRow[], end: { ids: readonly string[]; words?: string; untilMs: number }): LateReplyRow {
+  const byIds = end.ids.length ? endRowId(rows, { ids: end.ids, untilMs: end.untilMs }) : undefined;
+  const worded = end.ids.length || end.words ? endRowId(rows, { ...(end.ids.length ? { ids: end.ids } : {}), ...(end.words ? { words: end.words } : {}), untilMs: end.untilMs }) : undefined;
+  return { ...(worded ? { worded } : {}), ...(byIds ? { unworded: byIds } : {}) };
+}
+
+/** Tests only: what a read reads in the place of the session's transcript tail, and each session's host (null: the transcript). */
+let readForTesting: { read: (sessionId: string) => Promise<readonly SessionHistoryMessage[] | null>; hostOf?: (sessionId: string) => string | undefined } | null = null;
+export function _setTranscriptReadForTesting(read: typeof readForTesting): void { readForTesting = read; lateReadsBySession.clear(); lateLines.clear(); }
+
+/**
+ * The session's transcript tail as rows, within `withinMs`; null when the read failed or ran out of
+ * time. `late`: a late end's read, which waits for a place among its origin's (latePlace) after the
+ * session's record is looked up and before the read and its deadline begin.
+ */
+async function transcriptRows(sessionId: string, withinMs = TURN_READ_MS, late = false): Promise<readonly SessionHistoryMessage[] | null> {
+  const seam = readForTesting;
+  // The record and the modules first, outside the line: a place is taken only for the read itself.
+  let host: string | undefined;
+  let readTail: () => Promise<readonly SessionHistoryMessage[] | null>;
+  if (seam) {
+    host = seam.hostOf?.(sessionId);
+    readTail = () => seam.read(sessionId);
+  } else {
+    const [{ getSessionByClaudeId }, { readSessionHistoryTail }] = await Promise.all([import('../session-tracker.js'), import('../session-history.js')]);
+    const rec = await getSessionByClaudeId(sessionId).catch(() => null);
+    host = rec?.host ?? undefined;
+    readTail = () => readSessionHistoryTail(sessionId, rec?.cwd, host);
+  }
+  const release = late ? await latePlace(host ?? LOCAL_ORIGIN) : undefined;
+  let read: Promise<readonly SessionHistoryMessage[] | null>;
+  try { read = readTail().catch(() => null); } catch { read = Promise.resolve(null); }
+  // The place is held while the read itself runs (its parse is what the line bounds), past its deadline too, but never past twice it.
+  if (release) void withDeadline(read.then(() => undefined), 2 * withinMs, () => undefined).then(release);
+  return withDeadline(read, withinMs, () => null);
+}
+
+/**
+ * Late ends' transcript reads at once from one origin (a host, or this machine). A link that comes
+ * back hands the leader every turn end its hosts made meanwhile in one breath, and each read parses a
+ * tail window of megabytes into rows: 2026-12-14 17:34Z, 14 late ends of 12 sessions, the server grew
+ * 472 MB while one of them ran (tests/core/org/late-end-allocation.test.ts measures the class). One
+ * line per origin: a slow host holds no other host's reads.
+ */
+export const LATE_READS_AT_ONCE = 2;
+const LOCAL_ORIGIN = '__local__';
+
+/** The late read of each session in flight, and when it was asked: it holds every row written before then. */
+const lateReadsBySession = new Map<string, { askedAt: number; rows: Promise<readonly SessionHistoryMessage[] | null> }>();
+/** Each origin's late reads: the places taken, and the reads waiting for one, first asked first. */
+const lateLines = new Map<string, { taken: number; waiting: Array<() => void> }>();
+
+/** A place among `origin`'s LATE_READS_AT_ONCE; answers its release (once). */
+function latePlace(origin: string): Promise<() => void> {
+  let line = lateLines.get(origin);
+  if (!line) lateLines.set(origin, (line = { taken: 0, waiting: [] }));
+  const l = line;
+  return new Promise((resolve) => {
+    const take = () => {
+      l.taken += 1;
+      let given = false;
+      resolve(() => {
+        if (given) return;
+        given = true;
+        l.taken -= 1;
+        const next = l.waiting.shift();
+        if (next) next();
+        else if (l.taken === 0 && lateLines.get(origin) === l) lateLines.delete(origin);
+      });
+    };
+    if (l.taken < LATE_READS_AT_ONCE) take(); else l.waiting.push(take);
+  });
+}
+
+/**
+ * The transcript rows a late end of `sessionId` that ended at `untilMs` is read from. One read per
+ * session: an end joins the session's read in flight when that read was asked after the end (and its
+ * slack) was over, so it holds every row the end's turn wrote; else it reads anew. Per origin at most
+ * LATE_READS_AT_ONCE read at once, the others wait their turn in line, first asked first. A read's
+ * deadline (TURN_READ_MS) counts from when it starts, so a wait in line is never a degraded answer by
+ * itself; its place is given back when the read settles, or at twice its deadline for one that hangs.
+ * Never throws.
+ */
+function lateRows(sessionId: string, untilMs: number): Promise<readonly SessionHistoryMessage[] | null> {
+  const askedAt = Date.now();
+  const inFlight = lateReadsBySession.get(sessionId);
+  if (inFlight && inFlight.askedAt > untilMs + END_SLACK_MS) return inFlight.rows;
+  const rows = transcriptRows(sessionId, TURN_READ_MS, true).catch(() => null);
+  const me = { askedAt, rows };
+  lateReadsBySession.set(sessionId, me);
+  void rows.finally(() => { if (lateReadsBySession.get(sessionId) === me) lateReadsBySession.delete(sessionId); });
+  return rows;
 }
 
 /** The longest a turn end waits for its reply's row (endReplyRow): past it the last streamed message is named, as before the read. */
@@ -166,13 +276,14 @@ export function endRowId(rows: readonly TurnRow[], end: TurnEndKnown): string | 
  * that ended on one showed none of its lines (2026-12-10). An end with no streamed message (a stream
  * read again after a reconnect, a settle no stream reached, a host's end) is found by its words.
  * Read within END_ROW_READ_MS: a read that fails or runs out names the last streamed message, as
- * before; one that finds neither leaves the mark to its time. Never throws.
+ * before; one that finds neither leaves the mark to its time. `late`: a late end's (its turn's read
+ * failed), in its origin's line as that read was (lateRows). Never throws.
  */
-export async function endReplyRow(sessionId: string, end: { replyIds?: readonly string[]; words?: string; untilMs: number }): Promise<string | undefined> {
+export async function endReplyRow(sessionId: string, end: { replyIds?: readonly string[]; words?: string; untilMs: number }, late = false): Promise<string | undefined> {
   const streamed = end.replyIds?.at(-1);
   if (!streamed && !end.words?.trim()) return undefined;
   try {
-    const rows = await transcriptRows(sessionId, END_ROW_READ_MS);
+    const rows = await transcriptRows(sessionId, END_ROW_READ_MS, late);
     if (!rows) return streamed;
     return endRowId(rows, { ...(end.replyIds ? { ids: end.replyIds } : {}), ...(end.words?.trim() ? { words: end.words } : {}), untilMs: end.untilMs });
   } catch {
@@ -185,13 +296,16 @@ export async function endReplyRow(sessionId: string, end: { replyIds?: readonly 
  * branch): the transcript's rows of the turn, which take the place of what streamed (the link was
  * down), with their ids beside the streamed ones; else what streamed. For an end with words, the
  * session is told (`earlierUnread`) when the read failed or is not provably whole. A task that keeps
- * no Threads reads nothing.
+ * no Threads reads nothing. `replyRow`: what endReplyRow would answer for the end on the same rows,
+ * so its filing reads the transcript no second time (a late turn's rows are all written already).
  */
-export async function lateTurnMessages(end: { sessionId: string; task?: Task; result?: string; replies?: readonly string[]; replyIds?: readonly string[] }, sinceMs: number | undefined, untilMs: number): Promise<{ replies?: readonly string[]; replyIds?: readonly string[]; earlierUnread?: true }> {
+export async function lateTurnMessages(end: { sessionId: string; task?: Task; result?: string; replies?: readonly string[]; replyIds?: readonly string[] }, sinceMs: number | undefined, untilMs: number): Promise<{ replies?: readonly string[]; replyIds?: readonly string[]; earlierUnread?: true; replyRow?: LateReplyRow }> {
   const kept = { ...(end.replies ? { replies: end.replies } : {}), ...(end.replyIds ? { replyIds: end.replyIds } : {}) };
   if (!end.result?.trim() || !keepsThreads(end.task)) return kept;
-  const turn = await turnFromTranscript(end.sessionId, { ...(end.replyIds ? { ids: end.replyIds } : {}), words: end.result, ...(sinceMs !== undefined ? { sinceMs } : {}), untilMs });
-  if (!turn) return { ...kept, earlierUnread: true };
+  const turn = await turnFromTranscript(end.sessionId, { ...(end.replyIds ? { ids: end.replyIds } : {}), words: end.result, ...(sinceMs !== undefined ? { sinceMs } : {}), untilMs }, end.replyIds);
+  // Unread: the filing's own read of the reply's row waits in the same line (endReplyRow, late).
+  if (!turn) return { ...kept, earlierUnread: true, replyRow: { unread: true } };
   const replyIds = [...new Set([...(end.replyIds ?? []), ...turn.ids])];
-  return { replies: turn.texts, replyIds, ...(turn.whole ? {} : { earlierUnread: true as const }) };
+  // The reply's row as these rows hold it: the filing's mark names it with no second read (applyReplyCards).
+  return { replies: turn.texts, replyIds, replyRow: turn.replyRow, ...(turn.whole ? {} : { earlierUnread: true as const }) };
 }

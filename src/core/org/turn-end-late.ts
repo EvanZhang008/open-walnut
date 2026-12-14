@@ -155,7 +155,8 @@ const reading = new Map<string, Array<{ endedMs: number; handed: Promise<void> }
  * write in the session's queue, reply-card.ts turnEndedWith) only after each late end of the session
  * that arrived before it and ended no later has been handed to its own: reads run side by side,
  * writes go in the order the ends happened, whichever read finishes first (review round 1 of Part A,
- * M1). A read has its own deadline (turn-lines-durable.ts TURN_READ_MS), so the wait is bounded; an
+ * M1). A read has its own deadline (turn-lines-durable.ts TURN_READ_MS, from when it starts after its wait
+ * among LATE_READS_AT_ONCE), so the wait is bounded; an
  * end heard live reads nothing and never waits here (its order is judged in the queue, endOutrun).
  */
 export async function inEndOrder<T>(sessionId: string, endedMs: number, read: Promise<T>, write: (r: T) => Promise<unknown>): Promise<void> {
