@@ -24,7 +24,7 @@
  * is one a split took out of another thread (review 2026-11-27: the merge would undo his split). The
  * oldest question's thread keeps; it still reads answered and is titled by every question it holds.
  */
-import { eachQuestionNow, ownQuestionOf } from './thread-question.js';
+import { eachQuestionFilingNow, ownQuestionOf } from './thread-question.js';
 import { mergeThreads, ThreadError, THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { heldOpen } from './thread-answer-facts.js';
 import { seenFrom } from './thread-view.js';
@@ -96,7 +96,8 @@ export interface OneReplyMerge { into: string; from: string[] }
  */
 export function mergeOneReply(file: ThreadsFile, at: string, since?: ThreadsFile): { file: ThreadsFile; merged: OneReplyMerge[] } {
   const none = { file, merged: [] as OneReplyMerge[] };
-  if (!eachQuestionNow()) return none;
+  // The filing's switch: with threads_matter_home too, each question is still its own card, so one reply's cards still become one.
+  if (!eachQuestionFilingNow()) return none;
   const groups = new Map<string, SaysReply[]>();
   for (const t of file.threads) {
     const s = saysReply(t);

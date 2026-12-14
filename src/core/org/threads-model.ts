@@ -96,7 +96,7 @@ import { ackHoldsResult, isKnown, lineMay, NO_LINE_REPLY } from './thread-known.
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { MATTER_HOMES, quotedHome, quotedTitle, hasQuote, withoutQuoted, type MatterHome } from './thread-matter-home.js';
 import { matterHomeNow } from './thread-matter-home-switch.js';
-import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
+import { asksQuestion, eachQuestionFilingNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged, type ThreadOpened } from './thread-merged-record.js';
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
@@ -1479,19 +1479,16 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   }
   // His message in a thread Walnut closed by itself opens it again too (thread-settle.ts settledByWalnut).
   const reopened = !!named && (closedByHimJustNow(named, input.at, input.reopenWithin ?? FOLLOW_UP_REOPENS_MS) || settledByWalnut(named));
-  // threads_matter_home (thread-matter-home.ts): his chat message goes to the matter he is on, a
-  // question too (each one its own request there, #n); his quote of the node's words on one open thread first.
-  // The send path's filing alone (it sets joinRecent; 0 turns only the 3-minute rule off).
+  // threads_matter_home (thread-matter-home.ts): his quote of the node's words on one open thread
+  // places his chat message there; every other message is filed as with the switch off (the lead's
+  // option A, 2026-12-13). The send path's filing alone (it sets joinRecent; 0 turns only the 3-minute rule off).
   const homeOn = !input.threadId && input.via === 'chat' && input.joinRecent !== undefined && matterHomeNow();
-  // Once he quotes, the quote alone decides: no thread, two, or a decision waiting on him is no home, and no later rule runs (review r1, M1).
-  const quoting = homeOn && hasQuote(text);
-  const quoted = quoting ? quotedHome(file, text) : undefined;
-  const asks = homeOn && asksQuestion(text);
-  // threads_each_question (thread-question.ts): a question he types in the chat opens its own thread, never joins one.
-  const ownQuestion = !homeOn && !input.threadId && input.via === 'chat' && eachQuestionNow() && asksQuestion(text);
-  const talk = !input.threadId && !ownQuestion && !quoting && input.joinRecent && input.via === 'chat' ? recentConversation(file, input.at, input.joinRecent) : undefined;
-  // threads_matter_home: his question never goes to a card waiting on his decision (M3); his plain answer there keeps today's path, with no home.
-  const lastTalk = talk && asks && waitsOnHisDecision(talk) ? undefined : talk;
+  // A quote that fits no thread, two, or a decision waiting on him places nothing: today's path files it (option A).
+  const quoted = homeOn && hasQuote(text) ? quotedHome(file, text) : undefined;
+  // threads_each_question (thread-question.ts): a question he types in the chat opens its own thread, never joins one;
+  // with the matter home too, unless it quotes one thread's words (it goes there then).
+  const ownQuestion = !quoted && !input.threadId && input.via === 'chat' && eachQuestionFilingNow() && asksQuestion(text);
+  const talk = !input.threadId && !ownQuestion && !quoted && input.joinRecent && input.via === 'chat' ? recentConversation(file, input.at, input.joinRecent) : undefined;
   // A bare reaction ("Done", "ok, thanks") is about the node's newest answer, never a subject of its own
   // (2026-11-23: his "Done" became a third thread of one issue). threads_settle_seen_own: his act on that
   // answer joins too (actOnAnswered: a thanks or a receipt, several phrases in a row, "ok, understood,
@@ -1500,17 +1497,16 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // joins as his act, never as words left for the node to place (QA r33). A card waiting on his decision
   // (needs, an ask, options) or the node's turn (working) keeps the older path: his words answer it or
   // stay his request (review r33 r1, M2).
-  const bare = !named && !ownQuestion && !quoting && !!input.joinRecent && input.via === 'chat';
+  const bare = !named && !ownQuestion && !quoted && !!input.joinRecent && input.via === 'chat';
   const plain = bare && isPlainReaction(text);
   const answeredNewest = bare && (plain || settleSeenOwnNow()) ? latestAnswered(file, input.at) : undefined;
   const actsOnNewest = !!answeredNewest && actOnAnswered(answeredNewest, message);
   const newest = plain || actsOnNewest ? answeredNewest : undefined;
-  const reaction = newest && (!lastTalk || (actsOnNewest && newest === lastTalk)) ? newest : undefined;
-  const recent = reaction ? undefined : lastTalk;
+  const reaction = newest && (!talk || (actsOnNewest && newest === talk)) ? newest : undefined;
+  const recent = reaction ? undefined : talk;
   const home: MatterHome | undefined = quoted ? 'quote' : recent && homeOn && !waitsOnHisDecision(recent) ? 'recent' : undefined;
-  // His new request on the matter's thread, the node's turn: by his quote, and a question by either
-  // rule, so the same question reads the same at 60 s and at 300 s (M3).
-  const request = !!home && (home !== 'recent' || asks);
+  // His new request on the matter's thread, the node's turn: by his quote alone; the three-minute rule keeps today's state rule.
+  const request = home === 'quote';
   // The join mark, with the rule that placed it (threads_matter_home); off, the mark alone as before.
   const joinMark = { joined: 'recent' as const, ...(home ? { home } : {}) };
   const target = named ?? recent ?? reaction ?? quoted;
@@ -1578,17 +1574,15 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       const next: OrgThread = { ...target, messages: [...target.messages, filed], updatedAt: input.at, by: 'human' };
       return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, joined: 'recent', ...(home ? { home } : {}) };
     }
-    // threads_matter_home: his quote of the node's words there, or his question right after his last
-    // message there, is a new request on that matter (thread-matter-home.ts; never a card waiting on
-    // his decision): the node's turn again, as for any word of his on a card. Marked joined, so the
-    // session's line with a title and apart= takes it out when it is another matter (reply-card-apart.ts).
-    // His quote reads what he answered as any word of his on a card does (recordReaction; review
-    // step 2a r2, R3); a question the three-minute rule placed
-    // reads nothing until the subject judge has checked it, as any join by timing.
+    // threads_matter_home: his quote of the node's words there is a new request on that matter
+    // (thread-matter-home.ts; never a card waiting on his decision): the node's turn again, as for any
+    // word of his on a card. Marked joined, so the session's line with a title and apart= takes it out
+    // when it is another matter (reply-card-apart.ts). It reads what he answered as any word of his on
+    // a card does (recordReaction; review step 2a r2, R3).
     if (request && !named) {
       const filed: ThreadMessage = { ...message, ...joinMark };
       const { snoozed: _hs, ...unsnoozed } = target;
-      const back = home === 'recent' || readsNothingOnItsThread(filed) ? unsnoozed : recordReaction(unsnoozed, input.at);
+      const back = readsNothingOnItsThread(filed) ? unsnoozed : recordReaction(unsnoozed, input.at);
       const next: OrgThread = { ...back, messages: [...back.messages, filed], updatedAt: input.at, by: 'human', ...(target.state === 'answered' || target.state === 'pending' ? { state: 'working' as ThreadState } : {}) };
       return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, joined: 'recent', home };
     }

@@ -1,10 +1,11 @@
 /**
  * His chat message goes to the matter he is on (experiment threads_matter_home,
  * src/core/org/thread-matter-home.ts; the lead's decision of 2026-12-11). The filing (threads-model.ts
- * fileMessage): his quote of the node's words on one open thread, his previous message (a question
- * too); never the node's answer he just got (that rule was taken out, 2026-12-13); no own_question
- * refusal (P2); no title from quoted words (P4); the note on his message (thread-capture.ts
- * threadHintText). Off: today's filing.
+ * fileMessage): his quote of the node's words on one open thread; any other message as today, his
+ * question its own thread with threads_each_question on (the lead's option A, 2026-12-13); never the
+ * node's answer he just got (that rule was taken out, 2026-12-13); no own_question refusal (P2); no
+ * title from quoted words (P4); the note on his message (thread-capture.ts threadHintText). Off:
+ * today's filing.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -15,7 +16,8 @@ import {
   emptyThreads, fallbackTitle, fileMessage, mergeThreads, normalizeThreads, SAME_CONVERSATION_MS, splitThreadMessage, updateThread,
   type FileMessageResult, type OrgThread, type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
-import { eachQuestionNow, isQuestionThread, setEachQuestion } from '../../../src/core/org/thread-question.js'
+import { eachQuestionFilingNow, eachQuestionNow, isQuestionThread, setEachQuestion } from '../../../src/core/org/thread-question.js'
+import { mergeOneReply } from '../../../src/core/org/thread-one-reply.js'
 import { matterHomeNow, setMatterHome } from '../../../src/core/org/thread-matter-home-switch.js'
 import { setApartOwnCard } from '../../../src/core/org/reply-card-apart-switch.js'
 import { clearJoin } from '../../../src/core/sessions/status-thread-split.js'
@@ -167,27 +169,69 @@ describe('his words on a home read what he answered (review r2, R3)', () => {
   })
 })
 
-describe('each question steps aside while the matter home is on (review r2, R4)', () => {
-  it('eachQuestionNow reads off, and his question\'s thread is no question thread', () => {
+describe('each question: filed as today, its merge holds step aside (option A, 2026-12-13)', () => {
+  it('the filing reads the switch as set; the merge holds read off, and his question\'s thread is no question thread', () => {
     setEachQuestion(true)
     const t = chat(emptyThreads(TASK), Q1, 0).thread
     expect(eachQuestionNow()).toBe(true)
     expect(isQuestionThread(t)).toBe(true)
     on()
+    expect(eachQuestionFilingNow()).toBe(true)
     expect(eachQuestionNow()).toBe(false)
     expect(isQuestionThread(t)).toBe(false)
   })
+
+  it('two question cards one reply answers still become one card', () => {
+    setEachQuestion(true)
+    on()
+    const a = chat(emptyThreads(TASK), 'when do I sow the leeks?', 0)
+    const b = chat(a.file, 'and how deep do they go?', 20)
+    expect(b.thread.id).not.toBe(a.thread.id)
+    const said = { text: 'March under glass, a finger deep.', at: at(60) }
+    const f = { ...b.file, threads: b.file.threads.map((t) => ({ ...t, state: 'answered' as const, messages: t.messages.map((m) => ({ ...m, answer: said })) })) }
+    const r = mergeOneReply(f, at(61))
+    expect(r.merged).toEqual([{ into: a.thread.id, from: [b.thread.id] }])
+  })
 })
 
-describe('recent: right after his previous message, a question too', () => {
-  it('his question a minute after his last message goes where that one went, with each question on', () => {
+describe('recent: right after his previous message, as today (option A, 2026-12-13)', () => {
+  it('with each question on, his question a minute after his last message opens its own thread, as with the switch off', () => {
+    const run = (): string => {
+      const { f } = garden()
+      const r = chat(f, 'is the hose reel worth oiling?', 1260)
+      return JSON.stringify({ ...r, file: undefined }).replace(/t[hm]-[0-9a-f]{12}/g, 'ID')
+    }
+    setEachQuestion(true)
+    const off = run()
+    on()
+    const { f, t3 } = garden()
+    const r = chat(f, 'is the hose reel worth oiling?', 1260)
+    expect(r.created).toBe(true)
+    expect(r.thread.id).not.toBe(t3)
+    expect(r.home).toBeUndefined()
+    expect(byId(r.file, t3).messages).toHaveLength(1)
+    expect(run()).toBe(off)
+  })
+
+  it('a remark a minute after his last message joins that thread, as today, marked home recent, the card keeping its state', () => {
     const { f, t3 } = garden()
     setEachQuestion(true)
     on()
-    const r = chat(f, 'is the hose reel worth oiling?', 1260)
+    const r = chat(f, 'the reel is green, by the way', 1260)
     expect(r.thread.id).toBe(t3)
     expect(r.home).toBe('recent')
     expect(r.message).toMatchObject({ joined: 'recent', home: 'recent' })
+    expect(r.thread.state).toBe(byId(f, t3).state)
+  })
+
+  it('with each question on, a question quoting one thread\'s words goes to that thread', () => {
+    const { f, t1 } = garden()
+    setEachQuestion(true)
+    on()
+    const r = chat(f, '> Copper tape around the raised bed edges\nis copper tape safe for the cat?', 1230)
+    expect(r.thread.id).toBe(t1)
+    expect(r.home).toBe('quote')
+    expect(r.thread.state).toBe('working')
   })
 })
 
@@ -204,7 +248,7 @@ describe('no home for the node\'s answer he just got (the rule taken out, 2026-1
   })
 })
 
-describe('once he quotes, the quote alone decides (review r1, M1)', () => {
+describe('a quote that places nothing leaves his message to today\'s path (option A, 2026-12-13; was review r1, M1)', () => {
   const QUOTE = '> Copper tape around the raised bed edges\nis copper tape safe for the cat?'
   it('a quote of a card waiting on his decision, right after the node answered another thread: no home, never that other thread', () => {
     const g = garden()
@@ -217,13 +261,15 @@ describe('once he quotes, the quote alone decides (review r1, M1)', () => {
     expect(byId(r.file, g.t3).messages).toHaveLength(1)
   })
 
-  it('a quote that fits no thread, right after his last message: no home, never the three-minute rule', () => {
+  it('a quote that fits no thread, right after his last message: no quote home, the three-minute rule as today', () => {
     const { f, t3 } = garden()
+    const text = '> a passage from a seed catalogue about frost dates\nthat is the same here'
+    const off = chat(f, text, 1230)
     on()
-    const r = chat(f, '> a passage from a seed catalogue about frost dates\nis that true here?', 1230)
-    expect(r.created).toBe(true)
-    expect(r.joined).toBeUndefined()
-    expect(byId(r.file, t3).messages).toHaveLength(1)
+    const r = chat(f, text, 1230)
+    expect(off.thread.id).toBe(t3)
+    expect(r.thread.id).toBe(t3)
+    expect(r.home).toBe('recent')
   })
 
   it('a quote two threads hold, right after an answer: no home', () => {
@@ -252,14 +298,15 @@ describe('the way back out is on too (review r1, M2)', () => {
   })
 })
 
-describe('a decision waiting on him, and a question\'s state (review r1, M3)', () => {
+describe('a decision waiting on him, and a question\'s state (review r1, M3; option A, 2026-12-13)', () => {
   const decide = (f: ThreadsFile, id: string, sec: number): ThreadsFile =>
     updateThread(f, id, { reply: 'Replace the reel or oil it?', state: 'needs', user_kind: 'spending', user_kind_why: 'a new reel costs money from his budget' } as Parameters<typeof updateThread>[2], NODE, at(sec)).file
 
-  it('his question right after his message on a card that turned into a decision opens its own thread; the decision stays', () => {
+  it('with each question on, his question right after his message on a card that turned into a decision opens its own thread; the decision stays', () => {
     const g = garden()
     const f = decide(g.f, g.t3, 1230)
     expect(byId(f, g.t3).state).toBe('needs')
+    setEachQuestion(true)
     on()
     const r = chat(f, 'how much does a new reel cost?', 1260)
     expect(r.created).toBe(true)
@@ -282,15 +329,22 @@ describe('a decision waiting on him, and a question\'s state (review r1, M3)', (
     expect(onRun).toContain('"state":"working"')
   })
 
-  it('his question right after his last message, on a card just answered: his new request, the node\'s turn', () => {
-    const g = garden()
-    const f = answer(g.f, g.t3, OIL, 1230)
-    on()
-    const soon = chat(f, 'which oil is best for it?', 1260)
-    expect(soon.home).toBe('recent')
-    expect(soon.thread.state).toBe('working')
-    // A statement right after his last message stays as the three-minute rule had it: the card keeps its state.
-    expect(chat(f, 'the reel is green, by the way', 1260).thread.state).toBe('answered')
+  it('with each question off, his question right after his last message on a card just answered files as with the switch off, the card keeping its state', () => {
+    const run = (text: string): { home?: string; state: string; json: string } => {
+      const g = garden()
+      const r = chat(answer(g.f, g.t3, OIL, 1230), text, 1260)
+      // The one difference the switch makes here is the mark of the rule that placed it.
+      const json = JSON.stringify({ ...r, file: undefined }).replace(/t[hm]-[0-9a-f]{12}/g, 'ID').replace(/,"home":"recent"/g, '')
+      return { home: r.home, state: r.thread.state, json }
+    }
+    setThreadsRequests(true); setReplyTag(true); setApartOwnCard(true)
+    const off = run('which oil is best for it?')
+    setMatterHome(true)
+    const onRun = run('which oil is best for it?')
+    expect(onRun.home).toBe('recent')
+    expect(onRun.state).toBe('answered')
+    expect(onRun.json).toBe(off.json)
+    expect(run('the reel is green, by the way').state).toBe('answered')
   })
 })
 

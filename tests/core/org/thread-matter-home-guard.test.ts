@@ -22,7 +22,7 @@ function body(): string {
 /** The homes, in the order they are tried, and what the switch does to each. */
 const HOMES: Record<string, string> = {
   named: 'he named the thread (Follow up, letter, card answer): unchanged',
-  recent: 'right after his previous message: a question too (no own question), never a question to a card waiting on his decision; marked home recent',
+  recent: 'right after his previous message: today\'s join (a question only where each question is off), marked home recent',
   reaction: 'a bare reaction or act on the newest answer: unchanged, no home',
   quoted: 'switch only: his quote of the node\'s words (quote)',
 }
@@ -35,7 +35,7 @@ const RETURNS: Array<[snippet: string, does: string]> = [
   ['joined: \'reaction\' };', 'a bare reaction: unchanged'],
   ['message: acted, created: false, duplicate: false };', 'his act on the named card: unchanged'],
   ['joined: \'recent\', ...(home ? { home } : {}) };', 'recent, not his request: home recent with the switch, the card keeps its state'],
-  ['joined: \'recent\', home };', 'his request (a quote, or a question by either rule): switch only, the node\'s turn again'],
+  ['joined: \'recent\', home };', 'his request (a quote): switch only, the node\'s turn again'],
   ['duplicate: false, ...(joined ? { joined } : {}) };', 'the general path (his plain answer to a decision by a recent message): unchanged, no home'],
   ['created: true, duplicate: false };', 'a new thread: titled never by his quote with the switch (quotedTitle, fallbackTitle quoteOff)'],
 ]
@@ -68,7 +68,8 @@ describe('fileMessage: every chat home is listed with what threads_matter_home d
     expect(returns(b)).toHaveLength(3)
   })
 
-  it('the question rule steps aside only with the switch', () => {
-    expect(body()).toContain('const ownQuestion = !homeOn && ')
+  it('the question rule holds with the switch too, a quote of one thread aside (option A, 2026-12-13)', () => {
+    expect(body()).toContain('const ownQuestion = !quoted && ')
+    expect(body()).not.toMatch(/const ownQuestion = [^;]*homeOn/)
   })
 })

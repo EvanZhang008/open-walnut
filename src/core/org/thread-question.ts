@@ -29,9 +29,16 @@ const flag = experimentCache('threads_each_question');
 /** The experiment as last read (user-status-sync.ts and prompt-inputs.ts set it). */
 export const setEachQuestion = flag.set;
 /**
- * The experiment as last read, stepping aside while threads_matter_home is in effect: his question is
- * a request on its matter's thread then, never a thread of its own, so the prompt's rule, the
- * question-thread merge holds and the one-reply merge all go quiet (review step 2a r2, R4).
+ * The experiment as last read, for the filing: his question opens its own thread (threads-model.ts
+ * fileMessage), and two such cards one reply answers become one (thread-one-reply.ts). The same with
+ * threads_matter_home on (the lead's option A, 2026-12-13): a question of his is filed as today.
+ */
+export const eachQuestionFilingNow = flag.now;
+/**
+ * The experiment as last read, for the merge holds: the prompt's each-question rule, the
+ * question-thread offers and status hints (isQuestionThread) and the own_question refusal. These step
+ * aside while threads_matter_home is in effect: a node may merge his question into another thread
+ * before it is answered (P2), and the prompt says the same-subject rule instead.
  */
 export const eachQuestionNow = (): boolean => flag.now() && !matterHomeNow();
 /** The experiment, read from the config now. */
@@ -230,7 +237,7 @@ export function questionAnswered(q: Pick<ThreadMessage, 'id' | 'answer' | 'sid' 
 export function ownQuestionRefusal(
   from: Pick<OrgThread, 'id' | 'opener' | 'createdAt' | 'messages' | 'state'>, into: Pick<OrgThread, 'id' | 'messages'>, by: ThreadWriter, heAsked = false, turn?: ReplyTurn,
 ): string | null {
-  // threads_matter_home steps in through eachQuestionNow: his question is a request on its matter's thread, so no join waits for its answer.
+  // threads_matter_home steps in through eachQuestionNow: a node may merge his question before its answer (P2).
   if (!eachQuestionNow() || by === 'human' || heAsked) return null;
   const q = ownQuestionOf(from);
   if (!q || (!AWAITS_ANSWER.has(from.state) && !heldOpen(from, q)) || questionAnswered(q, turn, from)) return null;

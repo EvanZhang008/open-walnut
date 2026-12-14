@@ -1,20 +1,26 @@
 /**
  * His chat message goes to the matter he is on (experiment `threads_matter_home`; the lead's
  * decision of 2026-12-11, from his words "thread is never just conversation based, it is issue
- * based"). With the switch on, a chat message of his that names no thread is filed on the open
- * thread of the matter he is on, as one more request there (threads_requests numbers it #n), and a
- * new thread is the exception the session marks with one line. Two rules place it:
+ * based"). With the switch on, a chat message of his that names no thread and quotes the node's
+ * words on one open thread is filed there, as one more request (threads_requests numbers it #n);
+ * any other is filed as with the switch off, and the session's one line takes a message that is
+ * another matter out. Two rules place it:
  *
  * 1. `quote`: it quotes the node's words (his `>` block, or a span between matched quote marks, at least
  *    QUOTE_MIN_WIDTH wide) found on exactly one open thread (its summary, its earlier note, the
  *    node's opener, an answer under his messages, or its card's "title: ask" that the web's alert
- *    quote sends). Once he quotes (hasQuote), the quote alone decides: one that fits no thread, two
- *    threads, or a thread waiting on his decision gives no home, and no later rule runs (review
- *    step 2a r1, M1). A chat message is never read as his answer to a decision
- *    (thread-one-matter.ts waitsOnHisDecision).
+ *    quote sends). A quote that fits no thread, two threads, or a thread waiting on his decision
+ *    places nothing, and the message is filed as with the switch off (the lead's option A,
+ *    2026-12-13, which took back review step 2a r1 M1's "no later rule runs": on his data copy that
+ *    stop moved 2 of 1583 messages off today's join). A chat message is never read as his answer to
+ *    a decision (thread-one-matter.ts waitsOnHisDecision).
  * 2. `recent`: sent right after his previous message (threads-model.ts recentConversation, three
- *    minutes), a question too. A question never goes to a thread waiting on his decision that way
- *    (M3); his plain answer there keeps the old path, with no home.
+ *    minutes): today's join, the same message to the same thread as with the switch off, only marked
+ *    with this home. A question takes it only where it would with the switch off: with
+ *    threads_each_question on (production) a question opens its own thread, as it does today (the
+ *    lead's option A, 2026-12-13: on his data copy 34% of the questions this rule placed ended on
+ *    another thread, against 10% of the other messages). His answer to a card waiting on his
+ *    decision keeps the old path, with no home.
  *
  * A third rule, "right after the node's answer on one thread", was built and taken out (the lead's
  * decision of 2026-12-13): on his data copy no window of it (5 minutes to 2 hours) placed his messages
@@ -24,9 +30,11 @@
  * title and apart= takes it out to a card of its own (reply-card-apart.ts), and the status question
  * asks as for any join; only the `recent` home goes to the quick model's subject judge (judgedJoin).
  * `home` says which rule placed it, and goes wherever the join mark goes (threads-model.ts withoutJoin);
- * an unknown `home` a message holds is dropped when it is read (normalizeMessage). A question filed so is always his new request there, the node's
- * turn (M3). Its title rule (P4): a new thread is never named by the words he quoted (withoutQuoted,
- * quotedTitle).
+ * an unknown `home` a message holds is dropped when it is read (normalizeMessage). A message his quote
+ * placed is his new request there, the node's turn; the `recent` home keeps today's state rule. Beside
+ * the filing the switch does two things: a node may merge his question into another thread before
+ * it is answered (P2, thread-question.ts eachQuestionNow steps aside), and a new thread is never
+ * named by the words he quoted (P4, withoutQuoted, quotedTitle).
  *
  * Pure (the switch is read by the caller, thread-matter-home-switch.ts).
  */
