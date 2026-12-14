@@ -10,13 +10,14 @@
  * (the next task had no session), the carry ended holding "still mine" and dropped it; the
  * refusal brought the column back empty.
  */
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { parseHTML } from 'linkedom'
 
 let active: Element | null = null
-let mod: typeof import('../../web/src/pages/useHomeKeyboard')
 
-beforeAll(async () => {
+// The document the module needs, then the module, while the file is collected (no hook limit
+// applies there: before-all-cold-import-ratchet.test.ts).
+{
   const dom = parseHTML('<html><body></body></html>')
   const g = globalThis as Record<string, unknown>
   Object.assign(g, {
@@ -29,8 +30,8 @@ beforeAll(async () => {
   if (!g.navigator) g.navigator = { platform: 'MacIntel', userAgent: 'node' }
   Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => active ?? dom.document.body })
   dom.document.execCommand = () => false
-  mod = await import('../../web/src/pages/useHomeKeyboard')
-})
+}
+const mod = await import('../../web/src/pages/useHomeKeyboard')
 
 /** A column with its composer; the composer's focus() and blur() move `active`, and focus tells the document. */
 function column(id: string): HTMLTextAreaElement {
