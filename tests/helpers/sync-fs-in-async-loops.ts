@@ -89,3 +89,36 @@ export function syncFsInAsyncLoops(text: string, name = 'x.ts'): string[] {
   return hits
 }
 
+
+/**
+ * Every sync fs call in one file's text, loop or not: `fs.<x>Sync(` through a default or namespace
+ * import of node:fs, or a named `<x>Sync` import called. `<line>:<callee>` each. The scanner behind
+ * the per-run and per-session class in tests/core/sync-fs-in-async-loop-ratchet.test.ts.
+ */
+export function syncFsCalls(text: string, name = 'x.ts'): string[] {
+  const sf = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true)
+  const fsNames = new Set<string>()
+  const syncNames = new Set<string>()
+  for (const st of sf.statements) {
+    if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue
+    if (!/^(node:)?fs$/.test(st.moduleSpecifier.text) || !st.importClause) continue
+    const c = st.importClause
+    if (c.name) fsNames.add(c.name.text)
+    if (c.namedBindings && ts.isNamespaceImport(c.namedBindings)) fsNames.add(c.namedBindings.name.text)
+    if (c.namedBindings && ts.isNamedImports(c.namedBindings)) {
+      for (const el of c.namedBindings.elements) if (/Sync$/.test((el.propertyName ?? el.name).text)) syncNames.add(el.name.text)
+    }
+  }
+  const hits: string[] = []
+  const walk = (n: ts.Node): void => {
+    if (ts.isCallExpression(n)) {
+      const e = n.expression
+      const hit = ts.isIdentifier(e) ? syncNames.has(e.text)
+        : ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && fsNames.has(e.expression.text) && /Sync$/.test(e.name.text)
+      if (hit) hits.push(`${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}:${e.getText()}`)
+    }
+    ts.forEachChild(n, walk)
+  }
+  walk(sf)
+  return hits
+}

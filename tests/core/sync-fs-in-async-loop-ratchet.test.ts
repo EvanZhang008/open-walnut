@@ -1,5 +1,6 @@
 /**
- * Ratchet: no sync fs call inside a loop of an async function.
+ * Ratchet: no sync fs call inside a loop of an async function; and none at all in the modules a
+ * host_exec run, its adoption, or a transcript restore runs through on the server's loop.
  *
  * An async function can await; a loop multiplies whatever each turn costs. A sync read there holds
  * the server's event loop once per item, and under memory pressure one small read waits on page-ins
@@ -16,13 +17,25 @@
  *
  * The second block runs the task-dir sweeps and the web-asset mirror's refresh with every fs.*Sync
  * spied on: the fixed files stay at 0.
+ *
+ * The third block is a class of files, not of loops. 2026-12-14, a stall flight record of the
+ * production server: its loop was late by 1,466 ms, off CPU, and 98% of the hold's profile samples
+ * were inside synchronous file calls (openSync 30%, writeFileSync 14%, appendFileSync 14%), none of
+ * them in a loop: one call each, made per command, per run or per session, under the transcript
+ * archive's lock (tryLock < lockWait < restoreSessionNow, 2,625 ms; readFileSync under unlock,
+ * 1,245 ms), a host_exec run's start (writeMarker < ensureTaskDir 263 ms, audit 248 ms,
+ * openRunLog 196 ms) and the orphan adoption (openSync under the audit's read, 268 ms). Every
+ * module of the host_exec daemon side and server side, the transcript archive and the task
+ * directory marker is a member, found by its name (a new one is a member at once and must be
+ * listed); each holds at most its listed count of sync fs calls, with the reason it may; the
+ * cleaned ones hold none.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { syncFsInAsyncLoops } from '../helpers/sync-fs-in-async-loops.js'
+import { syncFsCalls, syncFsInAsyncLoops } from '../helpers/sync-fs-in-async-loops.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 
@@ -225,5 +238,105 @@ describe('the sweeps over many files and a start\'s marker make no sync fs call'
       vi.restoreAllMocks()
       fs.rmSync(tmp, { recursive: true, force: true })
     }
+  })
+})
+
+/**
+ * The per-run and per-session class: a module is a member by its name. Its entry is the most sync
+ * fs calls it may make anywhere (loop or not) and why; 0 for a module that makes none. The count
+ * may only fall. A member with no entry fails, so a new module on these paths is judged when it is
+ * added. What the scan cannot see (none of the members is written so today): node:fs reached by
+ * require or a dynamic import, a sync function taken out of fs by destructuring, or fs.default.
+ */
+const CLASS = [
+  /^src\/providers\/(?:host-exec-[\w-]+|host-script-[\w-]+|detached-[\w-]+|transcript-[\w-]+|task-dir-markers)\.ts$/,
+  /^src\/core\/hosts\/host-exec[\w-]*\.ts$/,
+]
+const CLEAN = 'no sync fs call'
+const PER_RUN: Record<string, { max: number; why: string }> = {
+  // Cleaned 2026-12-14 (the stall record above): the lock, the restore around it, the registry of live CLIs, the archive checks.
+  'src/providers/transcript-archive.ts': { max: 0, why: CLEAN },
+  'src/providers/transcript-offload.ts': { max: 0, why: CLEAN },
+  'src/providers/transcript-remote-retry.ts': { max: 0, why: CLEAN },
+  'src/providers/transcript-archive-names.ts': { max: 0, why: CLEAN },
+  'src/providers/transcript-rewind-core.ts': { max: 0, why: CLEAN },
+  // Cleaned 2026-12-14: a start's marker and a sweep's stamp take turns per directory instead of one sync turn each.
+  'src/providers/task-dir-markers.ts': { max: 0, why: CLEAN },
+  // Cleaned 2026-12-14: the audit, the start (cwd, task dir, Command Line Tools check, log), the output's writes, the recall, the adoption.
+  'src/providers/host-exec-recall.ts': { max: 0, why: CLEAN },
+  'src/providers/host-exec-adopt.ts': { max: 0, why: CLEAN },
+  'src/providers/host-exec-clt.ts': { max: 0, why: CLEAN },
+  'src/providers/host-exec-core.ts': { max: 2, why: 'endForUpdate and endForRollback: a daemon handover\'s note in each run\'s log, written before its stop signal so the log says why it ended; once per run per handover, from the synchronous stop path, never a start, a read or an adoption' },
+  'src/providers/host-exec-line.ts': { max: 17, why: 'the read path (readLogLines, lineStartOf, charsBetween, placeIn: one host_exec_read or wait look, 15 calls) and findBash (2: once per daemon, its answer kept); openRunLog and resolveCwd, the start\'s, are clean' },
+  'src/providers/host-exec-wait.ts': { max: 6, why: 'a wait_for\'s looks at the log (host_exec_read with wait_for), not a start or an adoption: left for its own change' },
+  'src/providers/host-exec-matcher.ts': { max: 2, why: 'runWaitMatcher\'s heartbeat runs in the matcher child process, not the daemon; cpuOfPid reads /proc at once on purpose (the thread pool may be held by a mount that stopped answering, see there)' },
+  'src/providers/host-exec-probe.ts': { max: 1, why: 'the WSL check: one read of /proc/sys/kernel/osrelease per process, its answer kept' },
+  'src/providers/host-script-detached.ts': { max: 12, why: 'a detached plugin script\'s result and output tails (exec.script, a command of its own): left for its own change' },
+  'src/providers/host-script-core.ts': { max: 0, why: CLEAN },
+  'src/providers/host-exec-guards.ts': { max: 0, why: CLEAN },
+  'src/providers/host-exec-watch.ts': { max: 0, why: CLEAN },
+  'src/providers/host-exec-group.ts': { max: 0, why: CLEAN },
+  'src/providers/host-exec-job.ts': { max: 0, why: CLEAN },
+  'src/providers/host-exec-pattern.ts': { max: 0, why: CLEAN },
+  'src/providers/host-exec-run-id.ts': { max: 0, why: CLEAN },
+  'src/providers/host-exec-script.ts': { max: 0, why: CLEAN },
+  'src/providers/detached-run.ts': { max: 0, why: CLEAN },
+  'src/providers/detached-registry.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec-grant.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec-jobs.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec-keep.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec-legacy.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec-prompts.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec-redact.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec-resend.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec-sent-ids.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec-slots.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec-stale-reads.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec-strict.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec-target.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-exec-wait.ts': { max: 0, why: CLEAN },
+}
+
+describe('the modules a host_exec run or a transcript restore runs through make no sync fs call', () => {
+  const members = () => execFileSync('git', ['ls-files', '--', 'src/'], { cwd: ROOT, encoding: 'utf8' }).split('\n')
+    .filter((f) => CLASS.some((re) => re.test(f)) && fs.existsSync(path.join(ROOT, f)))
+
+  it('the scan finds a sync fs call in every shape, and the class holds files it must', () => {
+    const src = [
+      "import fs from 'node:fs'",
+      "import * as nfs from 'fs'",
+      "import { readFileSync as rf, existsSync } from 'node:fs'",
+      "import { promises as fsp, statSync } from 'fs'",
+      'export function a(p: string) { return fs.openSync(p, "wx") }', // 5
+      'export function b(p: string) { return nfs.statSync(p) }', // 6
+      'export function c(p: string) { return rf(p) }', // 7
+      'export const d = (p: string) => existsSync(p)', // 8
+      'export async function e(p: string) { return fs.promises.open(p) }', // async: not one
+      'export function f(p: string) { return fs.open(p, () => {}) }', // a callback form: not one
+      'export async function g(p: string) { return fsp.stat(p) }', // async: not one
+      'export function h(p: string) { return statSync(p) }', // 12
+    ].join('\n')
+    expect(syncFsCalls(src).map((h) => h.split(':')[0])).toEqual(['5', '6', '7', '8', '12'])
+    // A known sync call on a real member: the scan sees it there.
+    expect(syncFsCalls(fs.readFileSync(path.join(ROOT, 'src/providers/host-exec-wait.ts'), 'utf8'))).toContainEqual(expect.stringMatching(/:fs\.statSync$/))
+    const m = members()
+    for (const f of ['src/providers/transcript-archive.ts', 'src/providers/host-exec-core.ts', 'src/providers/host-exec-recall.ts', 'src/providers/host-exec-adopt.ts', 'src/providers/task-dir-markers.ts', 'src/core/hosts/host-exec.ts']) expect(m).toContain(f)
+  })
+
+  it('each member is listed, holds at most its count, and a count above what it holds is lowered', () => {
+    const problems: string[] = []
+    const seen = new Set<string>()
+    for (const f of members()) {
+      seen.add(f)
+      const hits = syncFsCalls(fs.readFileSync(path.join(ROOT, f), 'utf8'), f)
+      const entry = PER_RUN[f]
+      if (!entry) { problems.push(`${f}: a new module on a host_exec or transcript restore path, with ${hits.length} sync fs call(s) (${hits.join(', ')}): list it with 0, or with its count and the reason it may block the server's loop`); continue }
+      if (hits.length > entry.max) problems.push(`${f}: ${hits.length} sync fs calls > ${entry.max} (${hits.join(', ')}): use fs/promises (the server's loop waits on the disk for every sync call)`)
+      if (hits.length < entry.max) problems.push(`${f}: ${hits.length} < ${entry.max}: lower its count (the ratchet only tightens)`)
+      if (entry.max > 0 && entry.why === CLEAN) problems.push(`${f}: a count above 0 needs its reason`)
+    }
+    for (const f of Object.keys(PER_RUN)) if (!seen.has(f)) problems.push(`${f}: listed but gone or no longer a member: remove its entry`)
+    expect(problems, problems.join('\n')).toEqual([])
   })
 })
