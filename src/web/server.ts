@@ -720,9 +720,14 @@ let leaderChannelsStop: Promise<(() => void) | null> | null = null
 let startHeal: Promise<unknown> | null = null
 /** The web-asset mirror's refresh the start began (static-mirror.ts): it goes on after the start. */
 let staticMirrorRefresh: Promise<void> | null = null
-/** Tests: once the start's later steps (its heal chain, the leader side of the session channels, the web-asset mirror's refresh) have settled. */
+/**
+ * Tests: once the start's later steps have settled: its heal chain, the leader side of the session
+ * channels, what that side's start set going without waiting (leader-boot.ts), and the web-asset
+ * mirror's refresh.
+ */
 export async function _startStepsSettledForTesting(): Promise<void> {
   await Promise.allSettled([startHeal, leaderChannelsStop, staticMirrorRefresh])
+  if (leaderChannelsStop) await (await import('../core/session-channel/leader-boot.js'))._leaderStartStepsSettledForTesting()
 }
 let searchCopyHandle: { stop: () => Promise<void> } | null = null
 /** A host replica's leader door (replica/leader-door.ts), null elsewhere. */

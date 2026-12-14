@@ -36,6 +36,13 @@ const REVOKED_RECHECK_MS = 60_000
 let active: LeaderSide | null = null
 let standing: ((hostKey: string) => LeaderStanding) | null = null
 let pushDoors: ((doors: readonly string[]) => Promise<HostDoorsPush>) | null = null
+/** The start's re-arm of the hand-overs left unanswered (host-resume.ts rearmHandOversAtBoot), which the start does not wait for. */
+let rearmAtStart: Promise<unknown> | null = null
+
+/** Tests: once the re-arm this side's start set going has settled (a start's guard judges its reads). */
+export async function _leaderStartStepsSettledForTesting(): Promise<void> {
+  await rearmAtStart
+}
 
 /**
  * This leader's standing toward a host (channel.ts PermitPair) and who holds the write permission:
@@ -365,7 +372,7 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
   // Set here, before any send of this start (its read is off the loop): a runtime-keyed command waits for it.
   void seedHostJudgedRuntimes()
   // Hand-overs this leader had no answer to when it stopped: their lost checks run again (host-handover.ts).
-  void import('../../providers/host-resume.js').then((m) => m.rearmHandOversAtBoot()).catch((err: unknown) => {
+  rearmAtStart = import('../../providers/host-resume.js').then((m) => m.rearmHandOversAtBoot()).catch((err: unknown) => {
     log.session.warn('host hand-over: the unanswered hand-overs were not armed again', { error: err instanceof Error ? err.message : String(err) })
   })
   log.session.info('session channels: the leader side is on (hosts that name session-judge-v1 run their sessions)')

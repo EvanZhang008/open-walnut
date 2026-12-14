@@ -3,8 +3,9 @@
  * tests/core/session-store-boot-budget-host.test.ts), inside one drive of the loop budget's ledger:
  *  - the real startServer, then the store's first full load (the test asks too, in case no boot step
  *    did; a boot step that asked first is joined);
- *  - the start's later steps, awaited: its heal chain and the leader side of the session channels
- *    (server.ts _startStepsSettledForTesting), and the host-judged runtimes' seed they arm (its read);
+ *  - the start's later steps, awaited: its heal chain, the leader side of the session channels and
+ *    the hand-overs' re-arm that side's start does not wait for (server.ts
+ *    _startStepsSettledForTesting), and the host-judged runtimes' seed they arm (its read);
  *  - the health monitor's first tick, the real one (its periodic job's own function, captured from
  *    runPeriodic by the test: `ticks`), which a leader's start schedules 30 s out (`tick`; a host
  *    replica runs none, boot-policy.ts: then none may be scheduled);
