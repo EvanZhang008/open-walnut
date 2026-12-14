@@ -794,8 +794,10 @@ export function registerChatRpc(): void {
         // (lib/reply-language-live.ts): the turn-end check may send it back to be written again.
         const { LiveReplyHold } = await import('../../lib/reply-language-live.js')
         const { primeLiveHoldScript, liveHoldScript } = await import('../../core/reply-language-gate-setting.js')
+        const { threadListHiddenNow } = await import('../../core/sessions/thread-list-switch.js')
         await primeLiveHoldScript()
-        const hold = new LiveReplyHold()
+        // And, with threads_list_hidden on, a reply holding an agent's own thread list.
+        const hold = new LiveReplyHold(threadListHiddenNow)
         // No sessionId in the payload: useChat drops agent:text-delta
         // events that carry one (they'd be a session's, not the chat's).
         const sayText = (delta: string): void => {

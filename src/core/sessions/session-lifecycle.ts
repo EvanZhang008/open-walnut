@@ -1976,7 +1976,7 @@ export async function readSessionRichHistory(sessionId: string, tail?: number): 
       throw new SessionControlError(err instanceof Error ? err.message : String(err), 502);
     }
     const kept = getCachedSessionHistory(sessionId, record.host)
-      ?? (await (await import('../history-disk-cache.js')).readHistoryCache(sessionId))?.messages;
+      ?? (await (await import('../history-disk-cache.js')).readHistoryCache(sessionId, (await import('./thread-list-switch.js')).threadListHiddenNow()))?.messages;
     if (!kept?.length) return { messages: [], total: 0, historyUnavailable: err.message };
     messages = kept;
     sourceAvailable = true;

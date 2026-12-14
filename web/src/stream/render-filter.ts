@@ -197,6 +197,11 @@ const squash = (t: string) => t.replace(/\s+/g, ' ').trim();
  *  Remembered by text: the filter asks it of a persisted tail on every render, and a tail only changes
  *  when it grows. */
 const storedText = memoByText((content) => squash(replyAsRead(content).text), 64, 400_000);
+/** The same read with threads_list_hidden on (review 2026-12-14): the server parses a row with the
+ *  switch as it reads it, so with it on the row lacks the agent's own thread list (or its ids) and the
+ *  live tail, compared only with the view off, never matched it and drew twice. The tail matches
+ *  either view: whichever way the switch stood when the row was parsed, also across a flip. */
+const storedListHidden = memoByText((content) => squash(replyAsRead(content, true).text), 64, 400_000);
 
 function tailHasPersistedTwin(block: StreamingBlock, messages: readonly SessionHistoryMessage[], ev: DeltaEvidence): boolean {
   // A call that has returned no longer changes: once its saved twin has its
@@ -230,7 +235,7 @@ function tailHasPersistedTwin(block: StreamingBlock, messages: readonly SessionH
     // so a later part is the whole string or follows a space.
     const theirs = squash((block.type === 'text' ? m.text : m.thinking) ?? '');
     const twin = (s: string) => !!s && (theirs === s || theirs.endsWith(` ${s}`));
-    return twin(mine) || twin(stored);
+    return twin(mine) || twin(stored) || (block.type === 'text' && content.includes('th-') && twin(storedListHidden(content)));
   }
   return false;
 }

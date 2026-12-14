@@ -29,6 +29,10 @@
  */
 import { ABOUT_TAG_NAME } from '../core/org/message-about.js';
 import { stripCardTags } from './card-tag.js';
+import { ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, LEAD_IN, RULE_LINE, TABLE_OR_QUOTE, THREAD_AFTER_ID,
+  THREAD_HEADING, THREAD_ID, THREAD_ID_SO_FAR, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, WALNUT_TAG_LINE,
+  WALNUT_WRAPPER_LINE, SELF_CLOSING, isWrapperOpen } from './thread-line-patterns.js';
+import { hideListLines, listLineSoFar, type ListView } from './thread-list-lines.js';
 
 /**
  * Where a thread's line goes, named by every text that asks for one or says Walnut writes threads from
@@ -57,41 +61,15 @@ export const STATUS_REPORT_CHANNEL = 'your status report (Walnut asks for it in 
 const STATUS_FIELD_LINE = /^\s{0,3}(?:\*\*)?FOR_USER_[A-Z][A-Z0-9_]*(?:\*\*)?(?:(?:\s+[^\s:\uFF1A]{1,40})?\s*(?:\*\*)?[:\uFF1A]|\s*$)/u;
 /** The version tag a versioned block put before each of its lines until 2026-11-19 (one or several, then a space or the line's end). */
 const VERSION_TAG = /^(\s{0,3})(?:\[v[0-9a-f]{8}\]\s*)*\[v[0-9a-f]{8}\](?:\s+|$)/u;
-/** A line of Walnut's own tags (the turn-end marker, the tasks line): others read them, so kept. */
-const WALNUT_TAG_LINE = /^\s{0,3}<\/?walnut-/u;
 /** A line that carries a field's value on: indented, or an item of a list. */
 const CONTINUATION = /^(?:\s+\S|\s{0,3}(?:[-*+]|[0-9]+[.)])\s)/u;
 /** While a reply streams in, a last line that is so far only the start of a field name. */
 const FIELD_START = /^\s{0,3}(?:\*\*)?F(?:O(?:R(?:_(?:U(?:S(?:E(?:R(?:_[A-Z0-9_]*)?)?)?)?)?)?)?)?$/u;
 const BRIEF_FIELD = /FOR_USER_BRIEF(?![A-Za-z0-9_])/u;
 
-/** A thread's id as Walnut writes it. */
-const THREAD_ID = /th-[0-9a-f]{6,32}/u;
-/** Its state, in the words sessions wrote it (English, and Chinese, escaped). */
-const THREAD_STATE = /^(?:working|waiting|answered|done|needs|pending|new|closed|\u5904\u7406\u4e2d|\u8fdb\u884c\u4e2d|\u7b49\u5f85\u4e2d|\u5df2\u56de\u7b54|\u7b49\u4f60\u51b3\u5b9a|\u7b49\u4f60\u5b9a|\u5df2\u5b8c\u6210|\u5b8c\u6210|\u5df2\u5173\u95ed)(?![a-z])/iu;
-/** A table row or a quote: never a thread's line, whatever it holds (review 2026-11-25). */
-const TABLE_OR_QUOTE = /^\s{0,3}[|>]/u;
-/** Before the id, a thread's line holds at most a list mark, bold, "Thread " and an opening mark. */
-const ID_FIRST = /^\s{0,3}(?:(?:[-*+]|[0-9]+[.)])\s+)?(?:\*\*)?(?:thread\s+|\u7ebf\u7a0b\s*)?[`"]?$/iu;
-/**
- * Or a short title right before the id in brackets ("Garden lights (th-...): working"). No sentence
- * mark or comma in it: words like that before the id are prose ("Merged it into the login thread
- * (th-...), done.", review 2026-11-25), and so is a title the id follows with a comma.
- */
-const TITLE_FIRST = /^\s{0,3}(?:(?:[-*+]|[0-9]+[.)])\s+)?(?:\*\*)?(?:[^\n\u3002\uff01\uff1f\uff1b\uff0c!?;,.]|\.(?!\s)){1,60}[(\uff08]$/u;
-/** After a title-first id: its closing bracket, then a colon. */
-const TITLE_ID_CLOSE = /^[)\uff09][`*]*\s*[:\uff1a]\s*[`*]*\s*/u;
-/** Between the id and its state: closing marks, its title in brackets or quotes, separators. */
-const THREAD_AFTER_ID = /^[`*"\u300d\uff09)\u201d]*\s*(?:(?:"[^"\n]{0,160}"|\u201c[^\u201d\n]{0,160}\u201d|\u300c[^\u300d\n]{0,160}\u300d|\uff08[^\uff09\n]{0,160}\uff09|\([^)\n]{0,160}\))\s*)?[`*]*\s*[:\uff1a|\u00b7\u2014\u2013,\uff0c-]*\s*[`*]*\s*/u;
-/** A line of a tag of Walnut's that names a thread (`<walnut-status thread="th-..." state="working">`). */
-const THREAD_TAG_LINE = /^\s{0,3}<walnut-[a-z0-9-]+(?![A-Za-z0-9_])[^>]*th-[0-9a-f]{6,32}/iu;
-/** A line that is only an opening or closing tag of Walnut's (a wrapper), never a self-closing one. */
-const WALNUT_WRAPPER_LINE = /^\s{0,3}<\/?walnut-[a-z0-9-]+(?![A-Za-z0-9_])[^>]*[^/>]?>\s*$/iu;
-const SELF_CLOSING = /\/>\s*$/u;
 const TAG_NAME = /<(walnut-[a-z0-9-]+)/iu;
 /** While a reply streams in, a last line that is so far a tag of Walnut's still coming in (no ">" yet). */
 const TAG_SO_FAR = /^\s{0,3}<\/?(?:w(?:a(?:l(?:n(?:u(?:t(?:-[^>\n]*)?)?)?)?)?)?)?$/iu;
-const CLOSING_TAG = /^\s*<\//u;
 /**
  * The tags whose starts another layer holds while a reply streams in: turn-end-marker.ts TAGS (it
  * imports this file, so they are written out here; tests/lib/internal-lines.test.ts keeps them
@@ -107,15 +85,7 @@ const tagComing = (line: string) => {
 };
 /** A wrapper tag line of Walnut's (opening or closing, never self-closing). */
 const isWrapper = (line: string) => WALNUT_WRAPPER_LINE.test(line) && !SELF_CLOSING.test(line);
-/** An opening wrapper tag of Walnut's, never its closing one or a self-closing tag. */
-const isWrapperOpen = (line: string) => isWrapper(line) && !CLOSING_TAG.test(line);
-/**
- * The heading sessions put over those lines ("Thread status:", "Open threads:", "Threads:", and the
- * Chinese ones: "each thread's status", "threads that changed this turn").
- */
-const THREAD_HEADING = /^\s{0,3}(?:#{1,4}\s+)?(?:\*\*)?\s*(?:open\s+|\u5404\s*|\u672c\u8f6e[^\s:\uff1a*]{0,6}?)?(?:threads?|\u7ebf\u7a0b)\s*(?:\u7684\s*)?(?:\u72b6\u6001|status(?:es)?|updates?)?\s*(?:\*\*)?\s*[:\uff1a]?\s*(?:\*\*)?\s*$/iu;
-const RULE_LINE = /^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/u;
-/** While a reply streams in, a text that may end with that heading (its lines still to come). */
+/** While a reply streams in, a text that may end with a thread heading (THREAD_HEADING; its lines still to come). */
 const STREAMING_HEADING_END = /(?:threads?|status(?:es)?|updates?|\u7ebf\u7a0b|\u72b6\u6001)[^A-Za-z0-9_]*$/iu;
 /**
  * A list item naming a thread, an optional title in brackets, then a colon, whatever its state words
@@ -132,21 +102,6 @@ const LEADING_SPACE = /^\s*/u;
  * marks after it included.
  */
 const SENTENCE_END = /(?:[\u3002\uff01\uff1f]+|[.!?]+(?=[)"'\u201d\u300d\uff09*_`]*(?:\s|$)))[)"'\u201d\u300d\uff09*_`]*/gu;
-/**
- * A lead-in: the sentence right before a list says it follows (a colon at its end, "as follows",
- * "below", the Chinese ones escaped) or names the threads. The list is then the answer, whatever came
- * before it (review 2026-11-25: "I checked. Here is where they stand:" hid the list he asked for).
- */
-const ENDS_WITH_COLON = /[:\uff1a][*_]*\s*$/u;
-const LEAD_IN = /\u5982\u4e0b|\u4ee5\u4e0b|\u4e0b\u9762|\u4e0b\u5217|as follows|(?<![A-Za-z])below(?![A-Za-z])|the following|\u7ebf\u7a0b|(?<![A-Za-z])threads?(?![A-Za-z])/iu;
-/**
- * Proof a block holds: a URL (to the first CJK character or full-width mark), an absolute path, a
- * letter's id (lt-..., in a letter: link too), a task ref tag, or the target of a relative link or
- * image. A block holding one the reply keeps nowhere else stays (review 2026-11-25: 215 of 541
- * changed replies lost a link or a path with their block).
- */
-const EVIDENCE = /https?:\/\/[^\s<>"'`()\[\]\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]+|(?<![A-Za-z0-9._~/-])~?\/[A-Za-z0-9._@-]+(?:\/[A-Za-z0-9._@-]+)+|(?<![A-Za-z0-9_-])lt-[0-9a-z]{6,}|<task-ref[^>]*>|(?<=\]\()(?![A-Za-z][A-Za-z0-9+.-]*:)[^)\s]+(?=\))/gu;
-const EVIDENCE_TAIL = /[.,;:!?\u3002\uff0c\uff1b\uff1a\uff01\uff1f]+$/u;
 /**
  * A line that waits on him: its state is needs or new, or its words ask him ("waits for your review",
  * "your call", a question; the Chinese ones, escaped: wait for you to decide, review, pick, nod, reply;
@@ -206,10 +161,6 @@ const asksHim = (line: string) => {
   return (state !== null && ASKING_STATE.test(state)) || ASKS_HIM.test(line.replace(EVIDENCE, ' ').replace(NOT_ASKING, ' '));
 };
 
-/** While a reply streams in, the start of a thread's line: a list mark, bold, then its id as far as it has come. */
-const THREAD_ID_SO_FAR = /^\s{0,3}(?:(?:[-*+]|[0-9]+[.)])(?:\s+|$))?\*{0,2}(?:t(?:h(?:-[0-9a-f]{0,31})?)?)?$/u;
-/** While a reply streams in, an id as far as it has come at the line's end ("title (th-3"). */
-const ID_SO_FAR_END = /t(?:h(?:-[0-9a-f]{0,31})?)?$/u;
 /** While a reply streams in, a last line that may still become a thread's line (its id is in, its state not yet). */
 const threadLineSoFar = (line: string) => {
   if (TABLE_OR_QUOTE.test(line)) return false;
@@ -228,7 +179,7 @@ const HEADING_TRAIL = /\s*[:\uff1a]?\**\s*$/u;
 const SPACES = /\s+/gu;
 const RULE_SO_FAR = /^\s{0,3}-{2,}\s*$/u;
 /** While a reply streams in, a last line that is so far the start of one of those headings, or of a rule above them. */
-const headingSoFar = (line: string) => {
+export const headingSoFar = (line: string): boolean => {
   const t = line.replace(HEADING_LEAD, '').replace(HEADING_TRAIL, '').replace(SPACES, ' ').toLowerCase();
   return (t !== '' && HEADINGS.some((h) => h.startsWith(t))) || RULE_SO_FAR.test(line);
 };
@@ -292,16 +243,37 @@ const evidenceIn = (lines: readonly string[]) => lines.flatMap((l) => [...l.matc
  * answer), and when it is the tail of a longer list. Sentences, not lines: a real answer is often one
  * line of several. `streaming`: a last line that is only the start of a field name, a thread's line,
  * its heading or a tag around them is held back, so it never flashes up while it is being written.
+ *
+ * Experiment threads_list_hidden: with `listHidden` on, an agent's own list of thread ids and states
+ * goes too (thread-list-lines.ts holds the rule); off, or not passed, is the rule above byte for byte.
  */
-export function stripInternalLines(text: string, streaming = false): string {
+export function stripInternalLines(text: string, streaming = false, listHidden = false): string {
   // A thread's card line (card-tag.ts) never shows: taken off first, so it is no line of a thread
   // block below, and again after, when a report stood between it and the reply's end.
-  return stripCardTags(stripReportLines(stripCardTags(text, streaming), streaming), streaming);
+  return stripCardTags(stripReportLines(stripCardTags(text, streaming), streaming, listHidden), streaming);
 }
 
+/** The report, the version tags, a trailing thread block and, with the switch on, the list lines (reportView). */
+const stripReportLines = (text: string, streaming: boolean, hideList: boolean): string => reportView(text, streaming, hideList).text;
+
+/**
+ * What the list rule does to a reply with the switch on (thread-list-hide.ts reads it): the text,
+ * the list lines it takes out, whether it is only a list, and the list lines it keeps.
+ */
+export function threadListView(text: string, streaming: boolean): ReportView {
+  return reportView(stripCardTags(text, streaming), streaming, true);
+}
+
+/** What the hide did to a reply (ListView), with the text he reads. */
+export interface ReportView extends ListView { text: string }
+
+
 /** Everything the comment above describes: the report, the version tags, a trailing thread block. */
-function stripReportLines(text: string, streaming: boolean): string {
-  if (!text.includes('FOR_USER_') && !text.includes('[v') && !text.includes('th-') && !(streaming && streamingTailMayHold(text))) return text;
+function reportView(text: string, streaming: boolean, hideList: boolean): ReportView {
+  const as = (t: string): ReportView => ({ text: t, removed: 0, onlyList: false, kept: [] });
+  // With the list hidden, a last line that may still become a list line ("1", "- Thread") waits too.
+  if (!text.includes('FOR_USER_') && !text.includes('[v') && !text.includes('th-') && !(streaming && (streamingTailMayHold(text)
+    || (hideList && listLineSoFar(text.slice(text.lastIndexOf('\n') + 1).replace(/\r$/u, '')))))) return as(text);
   const lines = text.split('\n');
   const bare = (l: string) => l.replace(/\r$/u, '');
   // Which lines are code (a fence or an indented block), and the version tags cut off the rest.
@@ -326,7 +298,7 @@ function stripReportLines(text: string, streaming: boolean): string {
   // and every scan below walks down to `first`, which would read past the start.
   if (first < 0) return '';
   // A text that opens with the report: the answer to Walnut's own question, left whole.
-  if (isField(first)) return out.join('\n') === text ? text : out.join('\n');
+  if (isField(first)) return as(out.join('\n') === text ? text : out.join('\n'));
   const last = out.length - 1;
   // The lines of a tag of Walnut's that names a thread, to its closing tag (one that spans lines).
   const inThreadTag: boolean[] = [];
@@ -452,10 +424,15 @@ function stripReportLines(text: string, streaming: boolean): string {
   // goes with the thread lines it holds. While it streams in, a tag still coming in after them waits
   // until it shows whether it is one.
   const keepTag = (l: string, i: number) => WALNUT_TAG_LINE.test(l) && (!threads || (!inThreadTag[i] && !isWrapper(l) && !(streaming && i === end && tagComing(l))));
-  let kept = start < 0 ? out : [...out.slice(0, start), ...out.slice(start).filter((l, j) => keepTag(bare(l), start + j))];
+  // threads_list_hidden: the list lines of what shows go (hideListLines).
+  const before = start < 0 ? out.length : start;
+  // While it streams in, its last line waits while it may still become a list line (the end is in what shows).
+  const list = hideList ? hideListLines(out.slice(0, before), code, streaming && end >= first && end < before ? end : -1, streaming) : null;
+  const head = list ? list.lines : out.slice(0, before);
+  let kept = start < 0 ? head : [...head, ...out.slice(start).filter((l, j) => keepTag(bare(l), start + j))];
   if (streaming && kept.length > 1 && FIELD_START.test(bare(kept[kept.length - 1])) && kept[kept.length - 1].trim().length >= 4) kept = kept.slice(0, -1);
   const joined = kept.join('\n');
-  return joined === text ? text : joined.replace(TRAILING_SPACE, '');
+  return { text: joined === text ? text : joined.replace(TRAILING_SPACE, ''), removed: list?.removed ?? 0, onlyList: list?.onlyList ?? false, kept: list?.kept ?? [] };
 }
 
 /** A line as two texts are compared: its trailing white space (and a `\r`) does not count. */
@@ -605,8 +582,8 @@ export function replyPartsOf(raw: string, shown: string, isHidden?: (line: strin
  * the text (`hidden`, absent when nothing was): every parse that hides Walnut's lines from a chat row
  * calls this, so a developer's chat can show them folded (tests/lib/hidden-lines.test.ts).
  */
-export function splitInternalLines(text: string): { text: string; hidden?: string } {
-  const shown = stripInternalLines(text);
+export function splitInternalLines(text: string, listHidden = false): { text: string; hidden?: string } {
+  const shown = stripInternalLines(text, false, listHidden);
   if (shown === text) return { text };
   const hidden = hiddenLinesOf(text, shown);
   return hidden ? { text: shown, hidden } : { text: shown };

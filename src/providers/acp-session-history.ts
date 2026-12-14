@@ -4,7 +4,7 @@ import { log } from '../logging/index.js'
 import { DaemonFileReader } from '../core/daemon-file-reader.js'
 import type { SessionHistoryMessage } from '../core/session-history.js'
 import type { SessionRecord } from '../core/types.js'
-import { AcpHistoryFold, projectAcpJournalHistory, shownAcpMessages } from './acp-journal-projector.js'
+import { AcpHistoryFold, foldAcpJournal, projectAcpJournalHistory, shownAcpMessages } from './acp-journal-projector.js'
 import type { JournalRecord } from './acp-worker/protocol.js'
 import { isProductionDaemonDir } from '../lib/daemon-dir.js'
 import { isByteCeilingError } from '../core/byte-ceiling.js'
@@ -12,6 +12,7 @@ import { registerMemoryHolder } from '../core/observability/memory-ledger.js'
 import { viaJudgingHost } from '../core/sessions/host-history-reads.js'
 import { noteTranscriptLinesParsed } from './line-parse-count.js'
 import { readHostOf } from '../core/sessions/session-row-owner.js'
+import { threadListHiddenNow } from '../core/sessions/thread-list-switch.js'
 
 interface JournalReader {
   readFile(filePath: string): Promise<string | null>
@@ -363,7 +364,8 @@ async function readJournalStreaming(
             if (current === entry) foldCache.delete(key)
             return null
           }
-          entry.legacy = { messages: projectAcpJournalHistory(runtimeId, records), size }
+          // Kept as folded: serveEntry shows them per read, with threads_list_hidden as it is then.
+          entry.legacy = { messages: foldAcpJournal(runtimeId, records), size }
         } else {
           log.session.warn('acp history: legacy journal exceeds the materialization bound — legacy-era user prompts omitted', {
             runtimeId, journalPath, size, bound: LEGACY_MATERIALIZE_MAX_BYTES,
@@ -431,7 +433,7 @@ function releaseFullFoldSlot(): void {
 }
 
 function serveEntry(entry: FoldCacheEntry): AcpSessionHistoryState {
-  const messages = entry.legacy ? entry.legacy.messages : shownAcpMessages(entry.fold.messages)
+  const messages = shownAcpMessages(entry.legacy ? entry.legacy.messages : entry.fold.messages, threadListHiddenNow())
   return {
     // DEEP copy, not a slice: the fold keeps mutating its message OBJECTS on
     // later incremental reads (continuation chunks do `text +=` in place), and
@@ -574,14 +576,14 @@ async function readJournalWholeFile(
       windowBytes: ACP_TAIL_WINDOW_BYTES,
     })
     return {
-      messages: projectAcpJournalHistory(runtimeId, parseAcpJournal(tail)),
+      messages: projectAcpJournalHistory(runtimeId, parseAcpJournal(tail), threadListHiddenNow()),
       journalExists: true,
       windowed: true,
     }
   }
   if (content === null) return null
   return {
-    messages: projectAcpJournalHistory(runtimeId, parseAcpJournal(content)),
+    messages: projectAcpJournalHistory(runtimeId, parseAcpJournal(content), threadListHiddenNow()),
     journalExists: true,
   }
 }

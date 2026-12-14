@@ -56,9 +56,12 @@ export function streamFileForParse(main: string): string {
   return out.join('\n')
 }
 
-/** Every row of a stream file's text (streamFileForParse, then the transcript parser). */
-export function hostHistoryMessages(prepared: string): SessionHistoryMessage[] {
-  return parseSessionMessages(prepared)
+/**
+ * Every row of a stream file's text (streamFileForParse, then the transcript parser). `listHidden`:
+ * experiment threads_list_hidden as the caller read it (core/sessions/thread-list-switch.ts).
+ */
+export function hostHistoryMessages(prepared: string, listHidden = false): SessionHistoryMessage[] {
+  return parseSessionMessages(prepared, listHidden ? { threadListHidden: true } : undefined)
 }
 
 export interface HostHistoryQuery {

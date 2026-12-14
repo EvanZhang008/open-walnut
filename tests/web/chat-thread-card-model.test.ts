@@ -180,6 +180,21 @@ describe('which reply rows draw their cards', () => {
     expect(parts.map((p) => p.seq)).toEqual([null, 1])
     for (const p of parts) expect(writtenIsShown(written, stripTurnMarker(stripQuestionTag(p.text)), false), p.text).toBe(false)
   })
+
+  // threads_list_hidden: the row's words lose the agent's own thread list on the page (served raw by an older daemon,
+  // or already hidden by the server); compared with the same switch, the row still draws its cards.
+  it('a row whose words lost the agent\'s thread list: cards, compared with the switch the words were drawn with', () => {
+    const list = 'th-00000000ee02: needs | wire or wood for the trellis | unknown\nth-00000000ee03: answered | title Seed order | seeds ordered | unknown'
+    const written = ['Here is the news.', '', cardOpenLine(T_ID), PART, END, list].join('\n')
+    const served = stripTurnMarker(written)
+    const shownOn = stripTurnMarker(served, false, true)
+    expect(shownOn).not.toContain('th-00000000ee02')
+    expect(writtenIsShown(written, shownOn, false, true)).toBe(true)
+    // Compared the off way, the list it lost reads as other words: the row would fall back to plain words.
+    expect(writtenIsShown(written, shownOn, false)).toBe(false)
+    // Off: today's compare, the list in both.
+    expect(writtenIsShown(written, served, false)).toBe(true)
+  })
 })
 
 describe('a part found by its words when no answer was filed at its row (2026-12-11)', () => {

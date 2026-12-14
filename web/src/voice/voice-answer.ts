@@ -21,7 +21,11 @@ import { log } from '../utils/log';
 import { joinSpoken, type VoiceEvent, type VoiceState } from './conversation-machine';
 import { StreamReader } from './stream-reader';
 import { LiveReplyHold } from '../../../src/lib/reply-language-live';
+import { experimentalOn } from '../hooks/useExperimental';
 import { replyHoldScript } from '../api/reply-language';
+
+/** threads_list_hidden as the page reads it now: a spoken reply holding the agent's thread list waits like a reply in another language. */
+const threadListHiddenNow = () => experimentalOn('threads_list_hidden');
 
 export interface VoiceAnswerHost {
   sessionId(): string;
@@ -95,7 +99,7 @@ export class VoiceAnswer {
   /** The last answer read, so a result announced twice is read once. */
   private lastResult: { text: string; at: number } | null = null;
   /** The words of a reply held while they do not read in the user's language. */
-  private hold = new LiveReplyHold();
+  private hold = new LiveReplyHold(threadListHiddenNow);
 
   constructor(private readonly host: VoiceAnswerHost) {}
 
@@ -126,7 +130,7 @@ export class VoiceAnswer {
   reset(): void {
     this.turn = null;
     this.ending = null;
-    this.hold = new LiveReplyHold();
+    this.hold = new LiveReplyHold(threadListHiddenNow);
     this.chain = Promise.resolve();
   }
 

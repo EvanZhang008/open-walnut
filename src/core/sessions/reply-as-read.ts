@@ -35,8 +35,9 @@ export interface ReplyAsRead {
   about?: string[]
 }
 
-export function replyAsRead(written: string): ReplyAsRead {
-  const reply = splitInternalLines(written.trim())
+/** `listHidden`: experiment threads_list_hidden as the caller read it (thread-list-switch.ts), as the leader's parse takes it. */
+export function replyAsRead(written: string, listHidden = false): ReplyAsRead {
+  const reply = splitInternalLines(written.trim(), listHidden)
   // Read off text the split already took the card lines from (tests/lib/card-tag-readers-guard.test.ts).
   const tag = readAboutTag(reply.text)
   return { text: tag.text.trim(), ...(reply.hidden ? { hidden: reply.hidden } : {}), ...(tag.ids.length ? { about: tag.ids } : {}) }

@@ -1041,6 +1041,13 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'When Walnut reminds an agent that keeps Threads about threads overdue for a reply, and that reminder alone started the turn, a reply that ends in plain words on no thread is sent back once, out of your chat: the agent puts what you must read on its thread and ends with only its acknowledgement line, so the turn folds away. A reply that carries a thread\'s line, or a turn that also took your message, is never held. Also, in your chat, a turn that ended on the acknowledgement line folds away even when one of Walnut\'s own calls was refused, as long as a later call of it on the same thread or task went through; any other failure keeps the turn shown. Off: both stay as before.',
     default: false,
   },
+  {
+    id: 'threads_list_hidden',
+    name: 'An agent\'s own thread list never shows',
+    summary: 'A reply that lists thread ids and states goes back once to drop the list; a list still in it never shows.',
+    description: 'Some agents end a reply with their own list of thread ids and states ("th-...: needs | ..."). With this on, such a reply is sent back to the agent once, out of your chat, to write it again without the list, and the rewrite takes its place. If the rewrite still holds the list, its lines are hidden from your chat and never drawn as a card, even a line that waits on you: what waits on your decision is on that thread\'s own card. Off: a list stays shown when a line of it waits on you, as before.',
+    default: false,
+  },
 ] as const;
 
 /**

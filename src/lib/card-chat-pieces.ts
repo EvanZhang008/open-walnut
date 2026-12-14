@@ -39,6 +39,7 @@ import { openingsAlone } from './card-open-inline.js';
 import { plainStateLine } from './card-merge-line.js';
 import { CARD_STREAM_READ } from './card-stream.js';
 import { stripTurnMarker } from './turn-end-marker.js';
+import { threadListPart } from './thread-list-hide.js';
 
 /** One drawn piece of a reply: words as the chat draws them, or one thread's part in its card. */
 export type ChatPiece =
@@ -85,9 +86,9 @@ interface CardPart { thread: string; ended: boolean; tag?: CardTag }
  * The reply cut into what the chat draws, in order; null when it holds no thread's part (draw it as
  * today). `streaming`: the reply is still being written: a tag that started and has not closed is
  * cut off with what follows (as stripCardTags does), and an opening's words with no end line yet
- * are its card's. Pure.
+ * are its card's. `listHidden`: the threads_list_hidden switch as the caller read it. Pure.
  */
-export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | null {
+export function chatCardPieces(raw: string, streaming = false, listHidden = false): ChatPiece[] | null {
   if (!raw.includes(HEAD)) return null;
   const { lines, spans } = replyLines(raw, streaming);
   if (!spans.length) return null;
@@ -182,8 +183,13 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
   const pieces: ChatPiece[] = [];
   let drawnCard = false;
   for (const p of out) {
-    const text = blankTrimmed(p.lines);
     const part = p.owner ? parts.get(p.owner) : undefined;
+    // threads_list_hidden: a part that is only an agent's own thread list (thread-list-lines.ts) keeps only
+    // the lines the whole reply's hide keeps (its proof, the list he asked for), without ids; none: no card.
+    const words = blankTrimmed(p.lines);
+    const listPart = part?.ended && words ? threadListPart(words, raw, streaming, listHidden) : null;
+    if (listPart === '') continue;
+    const text = listPart ?? words;
     if (!part) {
       if (!text) continue;
       const prev = pieces[pieces.length - 1];
@@ -226,9 +232,12 @@ export function replyMerges(raw: string, streaming = false): ReadonlyMap<string,
 /** A reply as the chat draws it: its pieces, one card per thread, and which piece holds the reply's last words (`tail`). */
 export interface ChatCards { pieces: ChatPiece[]; tail: number }
 
-/** The reply's pieces folded by its own merges (chatCardPieces, replyMerges, foldCardPieces); null: draw it as today. Pure. */
-export function chatCards(raw: string, streaming = false): ChatCards | null {
-  const pieces = chatCardPieces(raw, streaming);
+/**
+ * The reply's pieces folded by its own merges (chatCardPieces, replyMerges, foldCardPieces); null: draw it as today.
+ * `listHidden`: the threads_list_hidden switch; a part that is only the agent's own list is gone before the fold. Pure.
+ */
+export function chatCards(raw: string, streaming = false, listHidden = false): ChatCards | null {
+  const pieces = chatCardPieces(raw, streaming, listHidden);
   return pieces && foldCardPieces(pieces, replyMerges(raw, streaming));
 }
 

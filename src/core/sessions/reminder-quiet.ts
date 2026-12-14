@@ -35,6 +35,7 @@ import { hasCardLine } from '../../lib/card-tag.js';
 import { ACK_LINE_ONLY, WRITE_STILL_FAILS } from '../../lib/turn-end-marker.js';
 import { experimentCache } from '../experimental-cache.js';
 import { isReminderRow } from './reminder-rows.js';
+import { turnOnce } from './turn-once.js';
 
 const flag = experimentCache('threads_reminder_quiet');
 /** The experiment, read from the config now. */
@@ -46,9 +47,8 @@ export const REMINDER_QUIET_REASON = `${HIDDEN_FROM_CHAT_MARK} This ${SENT_BACK_
   + 'a write that was refused names its fix: write it again with that fix. '
   + `Then ${ACK_LINE_ONLY}, or, ${WRITE_STILL_FAILS} (that line goes through). Write no word about this note.`;
 
-/** Sessions held, by the turn's rows (sorted, joined): a turn is held once. Bounded. */
-const MAX_HELD = 2_000;
-const held = new Map<string, string>();
+/** Sessions held, by the turn's rows (sorted, joined): a turn is held once (turn-once.ts). */
+const held = turnOnce();
 
 /** Why a reminder turn's stop was not held, as its log line says it. */
 type NotHeld = 'already held' | 'no reply text' | 'ack line only' | 'the reply carries a thread line';
@@ -106,7 +106,7 @@ export async function reminderQuietAtStop(callerSid: string | undefined, tail?: 
     const rows = sessionStreamBuffer.turnLineRowIds(sid);
     if (!rows || !rows.every(isReminderRow)) return null;
     const key = [...rows].sort().join(',');
-    if (held.get(sid) === key) { await logStop(sid, rows, 'already held'); return null; }
+    if (held.held(sid, key)) { await logStop(sid, rows, 'already held'); return null; }
     const reply = sessionStreamBuffer.lastReplyText(sid);
     const quiet = await noWords(reply);
     if (quiet) { await logStop(sid, rows, quiet); return null; }
@@ -114,9 +114,7 @@ export async function reminderQuietAtStop(callerSid: string | undefined, tail?: 
       await logStop(sid, rows, 'the reply carries a thread line');
       return null;
     }
-    held.delete(sid);
-    held.set(sid, key);
-    if (held.size > MAX_HELD) held.delete(held.keys().next().value!);
+    held.hold(sid, key);
     await logStop(sid, rows, null);
     return { reason: REMINDER_QUIET_REASON };
   } catch {

@@ -19,6 +19,9 @@
  *   quiet    a turn Walnut's thread reminder alone started (experiment threads_reminder_quiet):
  *            its one note asks for the threads' own writes (a call or the line) and then the
  *            agent-ack line alone, so nothing it asks for is words in his chat; held once.
+ *   rewrite  a reply that holds the agent's own thread list (experiment threads_list_hidden): its one
+ *            note is hidden, takes the reply out of every chat, and asks for the same reply again
+ *            without the list, so the rewrite takes its place; held once a turn.
  * The flow on a server is tests/e2e/reply-card-stop-quiet.test.ts.
  */
 import { describe, it, expect } from 'vitest'
@@ -27,12 +30,13 @@ import { CARD_STOP_CALLS, CARD_STOP_LINES, CARD_STOP_NO_HOLD, SAID_NUDGES, cardS
 import { answeredBeforeHimReason, staleSummaryReason } from '../../../src/core/org/thread-summary-stop.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { REMINDER_QUIET_REASON } from '../../../src/core/sessions/reminder-quiet.js'
-import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_THREADS, sentBackReply } from '../../../src/lib/hidden-from-chat.js'
+import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_THREAD_LIST, SENT_BACK_FOR_THREADS, sentBackReply } from '../../../src/lib/hidden-from-chat.js'
+import { THREAD_LIST_REASON } from '../../../src/core/sessions/thread-list-stop.js'
 import { ACK_LINE_ONLY, WRITE_STILL_FAILS } from '../../../src/lib/turn-end-marker.js'
 
 const ROUTE = 'src/web/routes/api-v1.ts'
 
-type Kind = 'answers' | 'off' | 'lines' | 'quiet'
+type Kind = 'answers' | 'off' | 'lines' | 'quiet' | 'rewrite'
 /** Every check the Stop hook runs, in the route's order, with the file that holds its texts. */
 const CHECKS: Record<string, { file: string; kind: Kind }> = {
   unansweredAtStop: { file: 'src/core/sessions/unanswered-at-stop.ts', kind: 'answers' },
@@ -45,6 +49,8 @@ const CHECKS: Record<string, { file: string; kind: Kind }> = {
   ackOnPersonAtStop: { file: 'src/core/sessions/ack-on-person.ts', kind: 'answers' },
   // A turn the threads reminder alone started that ends in words on no thread (2026-12-13).
   reminderQuietAtStop: { file: 'src/core/sessions/reminder-quiet.ts', kind: 'quiet' },
+  // A reply that holds the agent's own list of thread ids and states (2026-12-14).
+  threadListAtStop: { file: 'src/core/sessions/thread-list-stop.ts', kind: 'rewrite' },
 }
 
 /** A write on a thread, as an op or one of its arguments. */
@@ -226,8 +232,25 @@ describe('the threads reminder\'s hold asks for no words in his chat, once a tur
     const branch = stopBranch()
     const again = branch.slice(branch.indexOf("if (req.query.again === 'true') {"), branch.indexOf('const { checksWithin }'))
     expect(again).not.toMatch(/reminderQuietAtStop|quiet/)
-    expect(branch).toMatch(/if \(\(language \|\| quiet\) && sid\) await sendReplyBackLive\(/)
-    // One hidden note leads: the reminder's when it holds (the reply leaves every chat, so no translation of it is asked), else the language one.
-    expect(branch).toMatch(/const hidden = quiet\?\.reason \?\? language\?\.reason\n/)
+    expect(branch).toMatch(/if \(\(language \|\| quiet \|\| list\) && sid\) await sendReplyBackLive\(/)
+    // One hidden note leads: the reminder's when it holds (the reply leaves every chat, so no translation of it is asked), then the thread list's, else the language one.
+    expect(branch).toMatch(/const hidden = quiet\?\.reason \?\? list\?\.reason \?\? language\?\.reason\n/)
+  })
+})
+
+describe('the thread list\'s hold asks for the reply again without the list, once a turn', () => {
+  it('its one note is hidden from every chat, takes the reply before it out, and names no thread write', () => {
+    expect(THREAD_LIST_REASON.startsWith(HIDDEN_FROM_CHAT_MARK)).toBe(true)
+    expect(THREAD_LIST_REASON).toContain(SENT_BACK_FOR_THREAD_LIST)
+    expect(sentBackReply(`Stop hook feedback:\n${THREAD_LIST_REASON}`)).toBe(true)
+    expect(codeOf(CHECKS.threadListAtStop.file)).not.toMatch(THREAD_WRITE)
+    expect(THREAD_LIST_REASON).toMatch(/Write the reply again whole/)
+    expect(THREAD_LIST_REASON).toMatch(/Write no word about this note\.$/)
+  })
+
+  it('a stop that follows a hold (again) never runs it', () => {
+    const branch = stopBranch()
+    const again = branch.slice(branch.indexOf("if (req.query.again === 'true') {"), branch.indexOf('const { checksWithin }'))
+    expect(again).not.toMatch(/threadListAtStop|list/)
   })
 })

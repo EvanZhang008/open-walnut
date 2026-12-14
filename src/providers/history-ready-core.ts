@@ -122,6 +122,9 @@ export interface ReadyViewRequest {
   budgetMs?: number;
   /** The asking server's legacy-hint cutoff (legacy-hint-lines.ts): a parse option, never a global. */
   legacyHintCutoffMs?: number;
+  /** The asking server's experiment threads_list_hidden (core/sessions/thread-list-switch.ts): a parse
+   *  option, never a global. Absent: off, today's view (an older server never sends it). */
+  threadListHidden?: boolean;
   /** A person waits on this one: it goes before background builds. */
   interactive?: boolean;
   /** One subagent of the session instead of the session itself (READY_SUBAGENT_V1). */
@@ -183,6 +186,7 @@ export interface ReadyJob {
   turns: number;
   rows: number;
   legacyHintCutoffMs?: number;
+  threadListHidden?: boolean;
   stageBytes: number[];
   /** A subagent's view: any rows read (an agent's tail can be all tool steps), echoed back. */
   agentId?: string;
@@ -260,11 +264,13 @@ export async function locateTranscriptReadOnly(
 export function readyViewKey(
   located: { path: string; size: number; mtimeMs: number },
   cuts: readonly RewindProbeCut[] | undefined,
-  opts: { turns: number; rows: number; legacyHintCutoffMs?: number },
+  opts: { turns: number; rows: number; legacyHintCutoffMs?: number; threadListHidden?: boolean },
 ): string {
   return [
     located.path, located.size, Math.floor(located.mtimeMs), rewindCutsKey(cuts),
     HISTORY_CACHE_SCHEMA, HISTORY_PARSER_VERSION, opts.legacyHintCutoffMs ?? '', opts.turns, opts.rows,
+    // threads_list_hidden on only: a key with it off is today's, so a view kept from before still answers.
+    ...(opts.threadListHidden ? ['lh'] : []),
   ].join('|');
 }
 
@@ -409,6 +415,7 @@ export async function buildReadyView(job: ReadyJob, onProgress?: (answer: ReadyA
   const parseOpts: ParseSessionMessagesOptions = {
     ...(chainFilter ? { chainFilter } : {}),
     ...(job.legacyHintCutoffMs !== undefined ? { legacyHintCutoffMs: job.legacyHintCutoffMs } : {}),
+    ...(job.threadListHidden ? { threadListHidden: true } : {}),
   };
   let archivedTail: { bytes: Buffer; start: number; size: number } | null = null;
   if (job.archived) {
@@ -766,6 +773,7 @@ export function createHistoryReady(deps: HistoryReadyDeps): HistoryReady {
       key: build.key, path: found.path, archived: found.archived, size: found.size, mtimeMs: found.mtimeMs,
       cutsKey: rewindCutsKey(req.cuts), ...(req.cuts && req.cuts.length > 0 ? { cuts: req.cuts } : {}), turns, rows,
       ...(req.legacyHintCutoffMs !== undefined ? { legacyHintCutoffMs: req.legacyHintCutoffMs } : {}),
+      ...(req.threadListHidden ? { threadListHidden: true } : {}),
       stageBytes: stages,
       ...(req.agentId ? { agentId: req.agentId } : {}),
     }, (answer) => { build.best = answer; });
@@ -810,7 +818,7 @@ export function createHistoryReady(deps: HistoryReadyDeps): HistoryReady {
 
   /** The view of one located file, as it is now: the memo, a shared build, or a new one. */
   async function serveFound(req: ReadyViewRequest, found: Located, turns: number, rows: number, deadline: number): Promise<ReadyViewAnswer> {
-    const key = readyViewKey(found, req.cuts, { turns, rows, legacyHintCutoffMs: req.legacyHintCutoffMs });
+    const key = readyViewKey(found, req.cuts, { turns, rows, legacyHintCutoffMs: req.legacyHintCutoffMs, threadListHidden: req.threadListHidden });
     if (req.have && req.have === key) return { status: 'unchanged', key };
     const hit = memo.get(key);
     if (hit) return hit;
@@ -856,7 +864,7 @@ export function createHistoryReady(deps: HistoryReadyDeps): HistoryReady {
       if (where === 'late' || (where && 'timedOut' in where)) break;
       const found = where && 'path' in where ? await observe(where) : null;
       out[item.sessionId] = found
-        ? readyViewKey(found, item.cuts, { turns: turnsOf(item.turns), rows: rowsOf(item.rows), legacyHintCutoffMs: item.legacyHintCutoffMs })
+        ? readyViewKey(found, item.cuts, { turns: turnsOf(item.turns), rows: rowsOf(item.rows), legacyHintCutoffMs: item.legacyHintCutoffMs, threadListHidden: item.threadListHidden })
         : null;
     }
     return out;
@@ -894,6 +902,8 @@ export function readyRequestFromWire(cmd: Record<string, unknown>, claudeHome: s
     ...(typeof cmd.have === 'string' ? { have: cmd.have } : {}),
     ...(num(cmd.budgetMs) !== undefined ? { budgetMs: num(cmd.budgetMs) } : {}),
     ...(num(cmd.legacyHintCutoffMs) !== undefined ? { legacyHintCutoffMs: num(cmd.legacyHintCutoffMs) } : {}),
+    // Only a boolean true turns it on: an older server's command (no field) keeps today's view.
+    ...(cmd.threadListHidden === true ? { threadListHidden: true } : {}),
     ...(cmd.interactive === true ? { interactive: true } : {}),
     ...(typeof cmd.agentId === 'string' ? { agentId: cmd.agentId } : {}),
   };

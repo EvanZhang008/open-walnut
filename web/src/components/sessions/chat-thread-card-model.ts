@@ -42,14 +42,16 @@ export interface PartAnswer { box: string; ack: { id: string; at: string } | nul
 const HEAD_CHARS = 80;
 const flat = (text: string) => text.replace(/\s+/gu, ' ').trim();
 const head = (text: string) => flat(text).slice(0, HEAD_CHARS);
-/** A box's words as the card draws a part's: Walnut's own lines taken out (its question tag, its markers). */
-const drawn = (text: string) => flat(stripTurnMarker(stripQuestionTag(text), false));
+/** A box's words as the card draws a part's: Walnut's own lines taken out (its question tag, its markers), with the row's switch. */
+const drawn = (text: string, listHidden: boolean) => flat(stripTurnMarker(stripQuestionTag(text), false, listHidden));
 
 /**
  * The reply row a part is in: its time, whether it is still written, and `turnAt`, the time the row's
  * entry for this thread says its turn filed it at (ReplyThread.turnAt; absent: the row's own time only).
+ * `listHidden`: the threads_list_hidden switch the part's words were drawn with, so a box's words are
+ * read the same way (absent: off).
  */
-export interface PartRow { at: string; streaming: boolean; turnAt?: string | undefined }
+export interface PartRow { at: string; streaming: boolean; turnAt?: string | undefined; listHidden?: boolean | undefined }
 
 /**
  * Which kinds of box a reply's part can be found in by its words (partAnswerOf), `true`, or why it can
@@ -71,10 +73,10 @@ function filedAt(b: CardBox): number {
 }
 
 /** The boxes of `t`'s card, open and behind Earlier, each with whether it is open. */
-function foundBoxesOf(t: OrgThread, shared: ReadonlySet<string>, now: number): Found[] {
+function foundBoxesOf(t: OrgThread, shared: ReadonlySet<string>, now: number, listHidden: boolean): Found[] {
   const card = cardView(t, shared, { reply: true });
   const boxes = boxesOfCard(t, card, shared, false, now);
-  const found = (b: CardBox, open: boolean): Found => ({ b, open, text: PART_BOX_KINDS[b.kind] === true && b.text ? drawn(b.text) : '' });
+  const found = (b: CardBox, open: boolean): Found => ({ b, open, text: PART_BOX_KINDS[b.kind] === true && b.text ? drawn(b.text, listHidden) : '' });
   return [...boxes.open.map((b) => found(b, true)), ...boxes.earlier.map((b) => found(b, false))];
 }
 
@@ -273,7 +275,7 @@ function ackRead(t: OrgThread, ackId: string, at: number): boolean {
 /** Where the part `words` of `row` stands on `t`'s card (PartStanding). Pure. */
 export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: number, row: PartRow, part: { words: string; closed: boolean }): PartStanding {
   if (!row.at || row.streaming || !part.closed) return { answer: null, foot: null };
-  const all = foundBoxesOf(t, shared, now);
+  const all = foundBoxesOf(t, shared, now, !!row.listHidden);
   const hit = hitOf(all, row, part.words);
   if (hit) {
     // Holding words for him with no Acknowledge of their own (threads_holding_ack not in force) are read
@@ -333,9 +335,10 @@ export const chatPresses = {
  * The reply as written draws its cards only where it is the row's words with Walnut's lines taken out
  * (its tags, markers and question tag): a reply cut per question (tagged-reply-split.ts) shows one part
  * of it in each row, and a row whose path was rewritten for a remote host shows other words; either is
- * drawn as today, never twice (2026-12-11 review; the lining-up replyPartsOf does). Pure.
+ * drawn as today, never twice (2026-12-11 review; the lining-up replyPartsOf does). `listHidden`: the
+ * threads_list_hidden switch the row's words were drawn with, so a list the row hid is no difference. Pure.
  */
-export function writtenIsShown(written: string, shown: string, streaming: boolean): boolean {
+export function writtenIsShown(written: string, shown: string, streaming: boolean, listHidden = false): boolean {
   const flat = (s: string) => s.replace(/\s+/gu, ' ').trim();
-  return flat(stripTurnMarker(stripQuestionTag(written), streaming)) === flat(shown);
+  return flat(stripTurnMarker(stripQuestionTag(written), streaming, listHidden)) === flat(shown);
 }

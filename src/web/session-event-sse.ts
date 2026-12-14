@@ -17,6 +17,7 @@
 import { emitSse } from './sse-channels.js'
 import { LiveReplyHold, offLanguageStepIndices } from '../lib/reply-language-live.js'
 import { liveHoldScript } from '../core/reply-language-gate-setting.js'
+import { threadListHiddenNow } from '../core/sessions/thread-list-switch.js'
 import { translatedStep, translateSteps } from '../core/sessions/step-translate.js'
 
 export function sessionChannelKey(sessionId: string): string {
@@ -30,7 +31,8 @@ const holds = new Map<string, LiveReplyHold>()
 function holdOf(sid: string): LiveReplyHold {
   let h = holds.get(sid)
   if (h) { holds.delete(sid); holds.set(sid, h); return h }
-  h = new LiveReplyHold()
+  // threads_list_hidden: a reply holding an agent's own thread list is held too (reply-language-live.ts).
+  h = new LiveReplyHold(threadListHiddenNow)
   holds.set(sid, h)
   if (holds.size > MAX_HELD) holds.delete(holds.keys().next().value as string)
   return h
@@ -43,7 +45,7 @@ function holdOf(sid: string): LiveReplyHold {
  */
 export function withoutHeldWords<T extends { blocks: Array<{ type: string; content?: string; msgId?: string; parentToolUseId?: string }>; isStreaming: boolean }>(sid: string, snapshot: T): T {
   const script = liveHoldScript()
-  if (!script) return snapshot
+  if (!script && !threadListHiddenNow()) return snapshot
   // Progress lines in another language (a tool followed them) are no row of the phone's either.
   const steps = offLanguageStepIndices(snapshot.blocks, script)
   if (steps.length) snapshot = { ...snapshot, blocks: snapshot.blocks.filter((_, i) => !steps.includes(i)) }

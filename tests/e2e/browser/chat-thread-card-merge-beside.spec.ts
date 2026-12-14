@@ -6,7 +6,11 @@
  * thread's card, with chat_hidden_parts on and off: no card tag shows as text, and no hidden mark is drawn in place of a card.
  * The agent's own list (a line of it waits on him, so lib/internal-lines.ts keeps it as words) is the merge line's part:
  * it is drawn inside the thread's one card, never as plain words beside it, and never as a second card of the thread
- * (the lead, 2026-12-14: in one reply one thread draws ONE card).
+ * (the lead, 2026-12-14: in one reply one thread draws ONE card). With threads_list_hidden on (the lead, 2026-12-14)
+ * the list never shows, a line of it waiting on him too: the merge line's part is only the list, so the reply draws
+ * one card and no raw thread id. The rows are served with the list still in their words (as an older daemon parses
+ * them, or a row cached while the switch was off): the page hides it itself, and a flip of the switch with the page
+ * open draws the reply again the new way.
  *
  * QA's shape (2026-12-14, a real Claude Code session in a lead's chat): thread Y's answered line, Y's merge line into
  * X, the lead's tasks line, then one more merge line taking the message's own thread into X. The chat drew two cards
@@ -45,9 +49,9 @@ const LIST = [
   `${BEDS}: answered | title Tomato beds | beds dug | unknown`,
 ].join('\n')
 const REPLY = [BODY, '', tag(`thread="${BEDS}" state="answered" title="Tomato beds"`), LIST, tag(`thread="${BEDS}" merge="${SEEDS}"`)].join('\n')
-const ROWS = [
+const rowsWith = (shown: string) => [
   { role: 'user', text: `MB_ASK are the beds dug? ${STAMP}`, timestamp: at(30), msgId: 'mb-u1' },
-  { role: 'assistant', text: stripCardTags(REPLY), timestamp: at(29), msgId: 'mb-1' },
+  { role: 'assistant', text: shown, timestamp: at(29), msgId: 'mb-1' },
 ]
 // QA's shape: Y answered, Y merged into X, the tasks line, the message's own thread merged into X.
 const WATERING = 'th-00000000ee11'
@@ -61,6 +65,8 @@ const QA_ROWS = [
   { role: 'user', text: `QA_ASK which pot for the seedlings? ${STAMP}`, timestamp: at(10), msgId: 'qa-u1' },
   { role: 'assistant', text: stripTurnMarker(QA_REPLY), timestamp: QA_AT, msgId: 'qa-1' },
 ]
+/** The row's words with the agent's list still in them: the server hid nothing (an older daemon, a row cached while off). */
+const ROWS = rowsWith(stripCardTags(REPLY))
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -86,6 +92,17 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
+/** The chat's rows and raw read mocked for `rows`, the reply as written being REPLY. */
+async function mockRows(page: import('@playwright/test').Page, rows: typeof ROWS): Promise<void> {
+  await mockSession(page, rows, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+  await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('raw') !== '1') return route.fallback()
+    const messages = rows.map((r) => (r.msgId === 'mb-1' ? { ...r, rawText: REPLY } : r))
+    await route.fulfill({ json: { messages, cursor: rows.length, delta: false } })
+  })
+}
+
 const reply = (hist: Locator, words: string) => hist.locator('.session-msg', { hasText: words })
 /** What a reply's content holds, in order: words blocks, cards (by thread) and hidden marks. */
 const sequence = (row: Locator) => row.locator('.session-msg-content').evaluate((el) => Array.from(el.children).flatMap((c) => {
@@ -100,13 +117,7 @@ for (const hidden of [true, false]) {
     await pinPageFlags(page, hidden ? [...FLAGS, 'chat_hidden_parts'] : FLAGS, hidden ? ['top_thread'] : ['top_thread', 'chat_hidden_parts'])
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
-    await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
-    await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
-      const url = new URL(route.request().url())
-      if (url.searchParams.get('raw') !== '1') return route.fallback()
-      const messages = ROWS.map((r) => (r.msgId === 'mb-1' ? { ...r, rawText: REPLY } : r))
-      await route.fulfill({ json: { messages, cursor: ROWS.length, delta: false } })
-    })
+    await mockRows(page, ROWS)
     const hist = await open(page)
     await waitForWs(page)
     await expect(hist).toContainText('MB_BODY', { timeout: 60_000 })
@@ -154,5 +165,62 @@ test('QA\'s shape: an answer, its merge and one more merge into the same thread 
   await expect(row.getByTestId('chat-thread-card-reply')).toHaveCount(1)
   await expect(row).not.toContainText(`<${CARD_TAG_NAME}`)
   await expect(row).not.toContainText('walnut-about')
+  expect(errors).toEqual([])
+})
+
+// threads_list_hidden (src/lib/thread-list-lines.ts, src/core/sessions/thread-list-stop.ts; the lead, 2026-12-14): the
+// agent's own list, a line of it waiting on him too, never shows: the merge line's part is only the list, so it draws
+// no card, and no line with a raw thread id is in the row. The rows are served RAW (the list in their words): the page
+// hides it by itself.
+
+/** The reply drawn with the list hidden: the body's card alone, no thread id and no `th-` line anywhere in the row. */
+async function expectListHidden(row: Locator): Promise<void> {
+  const first = row.locator(`[data-testid="chat-thread-card"][data-thread-id="${BEDS}"]`).first()
+  await expect(first).toBeVisible({ timeout: 30_000 })
+  await expect(first.getByTestId('chat-thread-card-words')).toContainText('The tomato beds are dug and edged')
+  await expect(row.getByTestId('chat-thread-card')).toHaveCount(1)
+  await expect.poll(async () => (await sequence(row)).filter((p) => p !== 'hidden')).toEqual([`card:${BEDS}`])
+  for (const id of [BEDS, TRELLIS, SEEDS]) await expect(row).not.toContainText(id)
+  await expect(row).not.toContainText('th-')
+  await expect(row).not.toContainText(`<${CARD_TAG_NAME}`)
+}
+
+for (const hidden of [true, false]) {
+  test(`threads_list_hidden on, chat_hidden_parts ${hidden ? 'on' : 'off'}: the raw list served, one card, no line of the agent's thread list`, async ({ page }) => {
+    const flags = [...FLAGS, 'threads_list_hidden']
+    await pinPageFlags(page, hidden ? [...flags, 'chat_hidden_parts'] : flags, hidden ? ['top_thread'] : ['top_thread', 'chat_hidden_parts'])
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    await mockRows(page, ROWS)
+    const hist = await open(page)
+    await waitForWs(page)
+    await expect(hist).toContainText('MB_BODY', { timeout: 60_000 })
+    await pickCards(page, page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`))
+    await expectListHidden(reply(hist, 'MB_BODY'))
+    expect(errors).toEqual([])
+  })
+}
+
+test('threads_list_hidden flipped with the page open: on hides the list, off draws it as today, on hides it again', async ({ page }) => {
+  const pinned = await pinPageFlags(page, [...FLAGS, 'threads_list_hidden'], ['top_thread', 'chat_hidden_parts'])
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await mockRows(page, ROWS)
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('MB_BODY', { timeout: 60_000 })
+  await pickCards(page, page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`))
+  const row = reply(hist, 'MB_BODY')
+  await expectListHidden(row)
+
+  // Off: today's view comes back (main's one card per thread): the list drawn inside the thread's one card.
+  await pinned.set({ threads_list_hidden: false })
+  await expect(row.getByTestId('chat-thread-card').first().getByTestId('chat-thread-card-words')).toContainText(`${TRELLIS}: needs`, { timeout: 30_000 })
+  await expect(row.getByTestId('chat-thread-card')).toHaveCount(1)
+  await expect.poll(() => sequence(row)).toEqual([`card:${BEDS}`])
+
+  // On again: hidden again, with no reload.
+  await pinned.set({ threads_list_hidden: true })
+  await expectListHidden(row)
   expect(errors).toEqual([])
 })

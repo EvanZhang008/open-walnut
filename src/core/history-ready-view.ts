@@ -27,6 +27,7 @@ import { log } from '../logging/index.js';
 import type { SessionRecord } from './types.js';
 import { HISTORY_CACHE_SCHEMA, rewindCutsKey, type SessionHistoryMessage } from './history-parse.js';
 import { legacyHintCutoff } from './sessions/legacy-hint-lines.js';
+import { threadListHiddenNow } from './sessions/thread-list-switch.js';
 import { beginHistoryViewRead, firstPaintShape, historyViewGeneration, olderThanKept, readHistoryViewMeta, saveHistoryView, type HistoryViewRead } from './history-view-snapshot.js';
 import { HISTORY_PARSER_VERSION } from './history-parser-version.js';
 import { HISTORY_OPEN_SCREEN_ROWS } from './history-open-preview.js';
@@ -128,13 +129,15 @@ export async function readyKeysBatch(
   timeoutMs = 30_000,
 ): Promise<Record<string, string | null> | null> {
   const cutoff = legacyHintCutoff();
+  // Sent only when on, as fetchReadyView sends it: both ask about one view (readyViewKey).
+  const listHidden = threadListHiddenNow() ? { threadListHidden: true } : {};
   try {
     const res = await conn.send('history.readyKeys', {
       items: batch.map((r) => ({
         sid: r.claudeSessionId,
         ...(r.cwd ? { cwd: r.cwd } : {}),
         ...(r.inPlaceRewinds?.length ? { cuts: r.inPlaceRewinds.map(wireCut) } : {}),
-        turns: readyViewTurns(r), rows: READY_VIEW_ROWS, legacyHintCutoffMs: cutoff,
+        turns: readyViewTurns(r), rows: READY_VIEW_ROWS, legacyHintCutoffMs: cutoff, ...listHidden,
       })),
     }, timeoutMs);
     if (!res.ok || !res.keys || typeof res.keys !== 'object') return null;
@@ -274,6 +277,9 @@ export async function fetchReadyView(
       rows: opts.interactive ? HISTORY_OPEN_SCREEN_ROWS : READY_VIEW_ROWS,
       budgetMs,
       legacyHintCutoffMs: legacyHintCutoff(),
+      // threads_list_hidden, only when on (an off command is today's). A daemon older than the field
+      // ignores it and answers rows parsed off, which is today's view; the web hides the list again anyway.
+      ...(threadListHiddenNow() ? { threadListHidden: true } : {}),
       ...(opts.have ? { have: opts.have } : {}),
       ...(opts.interactive ? { interactive: true } : {}),
     }, budgetMs + 20_000);

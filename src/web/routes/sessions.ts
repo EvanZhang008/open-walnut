@@ -51,6 +51,7 @@ import type { HistoryWindowStart, SessionHistoryMessage } from '../../core/sessi
 import { MAX_SESSION_IMAGES, processAndSaveImages, buildSessionImageContext } from './images.js'
 import { sessionRunner } from '../../providers/claude-code-session.js'
 import { readAcpSessionHistoryState } from '../../providers/acp-session-history.js'
+import { threadListHiddenNow } from '../../core/sessions/thread-list-switch.js'
 import type { ImagePayload } from './images.js'
 import { quickStartSession, QuickStartError } from '../../core/sessions/quick-start.js'
 import { quickStartBodyFromProject } from '../../core/workspaces/project-source.js'
@@ -1723,7 +1724,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       if (record?.host) {
         // Serve disk cache for instant display (Phase 1) while Phase 2 does SSH
         const { readHistoryCache } = await import('../../core/history-disk-cache.js')
-        const diskCached = await readHistoryCache(sessionId)
+        const diskCached = await readHistoryCache(sessionId, threadListHiddenNow())
         if (diskCached && diskCached.messages.length > 0) {
           const cachedSlice = screen(sliceHistory(await diskRowsShown(diskCached.messages, record, sessionId)))
           res.json({
@@ -2084,7 +2085,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         }
         // Disk cache fallback (survives app restarts)
         const { readHistoryCache } = await import('../../core/history-disk-cache.js')
-        const diskCached = await readHistoryCache(sessionId)
+        const diskCached = await readHistoryCache(sessionId, threadListHiddenNow())
         if (diskCached && diskCached.messages.length > 0) {
           log.web.info('serving disk-cached history (live read threw)', {
             sessionId, host: record?.host, messages: diskCached.messages.length, cachedAt: diskCached.cachedAt,
@@ -2152,7 +2153,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     if (messages.length === 0 && record && !historySourceAvailable && req.query.since === undefined
         && !record.forkedFromSessionId) {
       const { readHistoryCache } = await import('../../core/history-disk-cache.js')
-      const diskCached = await readHistoryCache(sessionId)
+      const diskCached = await readHistoryCache(sessionId, threadListHiddenNow())
       if (diskCached && diskCached.messages.length > 0) {
         log.web.info('serving disk-cached history (live read returned empty)', {
           sessionId, host: record.host, messages: diskCached.messages.length, cachedAt: diskCached.cachedAt,
@@ -2245,7 +2246,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     if (messages.length === 0 && record?.forkedFromSessionId && !historySourceAvailable
         && !forkLoadFailed && req.query.since === undefined) {
       const { readHistoryCache } = await import('../../core/history-disk-cache.js')
-      const diskCached = await readHistoryCache(sessionId)
+      const diskCached = await readHistoryCache(sessionId, threadListHiddenNow())
       if (diskCached && diskCached.messages.length > 0) {
         res.json({
           messages: await diskRowsShown(diskCached.messages, record, sessionId),

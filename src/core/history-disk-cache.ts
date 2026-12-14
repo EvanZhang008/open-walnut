@@ -185,6 +185,9 @@ export function writeHistoryCache(
   size?: number,
   /** The incremental read state of this parse (PersistedHistoryInc), when it has one. */
   inc?: PersistedHistoryInc,
+  /** The parse was made with experiment threads_list_hidden on (sessions/thread-list-switch.ts): part
+   *  of the entry's key, so a read with the other value misses it (readHistoryCache). */
+  listHidden = false,
 ): void {
   if (messages.length === 0) return;
   const queued = pendingWrites.get(sessionId);
@@ -194,11 +197,12 @@ export function writeHistoryCache(
     queued.size = size;
     queued.finishedAgentIds = finishedAgentIds;
     queued.inc = inc;
+    queued.listHidden = listHidden;
     return;
   }
   const timer = setTimeout(() => flushWrite(sessionId), WRITE_COALESCE_MS);
   timer.unref?.();
-  pendingWrites.set(sessionId, { messages, mtimeMs, size, finishedAgentIds, inc, timer });
+  pendingWrites.set(sessionId, { messages, mtimeMs, size, finishedAgentIds, inc, listHidden, timer });
 }
 
 /**
@@ -216,6 +220,7 @@ interface PendingWrite {
   size: number | undefined;
   finishedAgentIds: readonly string[] | undefined;
   inc: PersistedHistoryInc | undefined;
+  listHidden: boolean;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -237,6 +242,9 @@ function flushWrite(sessionId: string): void {
     // explicitly or a post-restart disk-cache hit silently drops it.
     ...(entry.finishedAgentIds && entry.finishedAgentIds.length > 0 ? { finishedAgentIds: [...entry.finishedAgentIds] } : {}),
     ...(entry.inc && entry.mtimeMs !== undefined ? { inc: entry.inc } : {}),
+    // Only when on: an entry written with it off is byte for byte today's. An older Walnut ignores it
+    // (no schema bump); its reads with the switch unknown are off, as its parse is.
+    ...(entry.listHidden ? { listHidden: true } : {}),
   });
   const write = () => ensureDir().then(() => fsp.writeFile(cachePath(sessionId), payload, 'utf-8'))
   write()
@@ -282,10 +290,16 @@ export async function deleteHistoryCache(sessionId: string): Promise<void> {
  * entry was written by a different shape of this code (see HISTORY_CACHE_SCHEMA) —
  * every caller already treats null as "no cache" and re-parses.
  */
-export async function readHistoryCache(sessionId: string): Promise<{ messages: SessionHistoryMessage[]; cachedAt: string; mtimeMs?: number; size?: number; finishedAgentIds?: string[]; inc?: PersistedHistoryInc } | null> {
+export async function readHistoryCache(
+  sessionId: string,
+  /** threads_list_hidden as the reader parses (sessions/thread-list-switch.ts): an entry parsed with the
+   *  other value answers null, and the caller parses again. */
+  listHidden = false,
+): Promise<{ messages: SessionHistoryMessage[]; cachedAt: string; mtimeMs?: number; size?: number; finishedAgentIds?: string[]; inc?: PersistedHistoryInc } | null> {
   // A write still in its coalescing window is the newest entry there is.
   const queued = pendingWrites.get(sessionId);
   if (queued) {
+    if (queued.listHidden !== listHidden) return null;
     return {
       messages: queued.messages,
       cachedAt: new Date().toISOString(),
@@ -306,6 +320,7 @@ export async function readHistoryCache(sessionId: string): Promise<{ messages: S
       });
       return null;
     }
+    if ((parsed.listHidden === true) !== listHidden) return null;
     if (Array.isArray(parsed.messages) && parsed.messages.length > 0) {
       return {
         messages: parsed.messages,

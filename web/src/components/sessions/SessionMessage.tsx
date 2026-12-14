@@ -64,6 +64,7 @@ import { isLaterReplyPart } from '@/utils/tagged-reply-split';
 import { useShowWalnutAdditions } from '@/hooks/useShowWalnutAdditions';
 import { showHintTagsAsTyped } from '@/utils/hint-display';
 import { hiddenLinesOf, replyPartsOf, stripTurnMarker } from '@/utils/turn-end-marker';
+import { useExperimental } from '@/hooks/useExperimental';
 import { FiledThreadLine, HiddenCardLines, HiddenMarks } from './hidden-card-lines';
 import type { AsideItem } from './hidden-asides-model';
 import { useWrittenReply } from './written-replies';
@@ -1435,8 +1436,11 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   const rawText = useSelectionFrozenWith(contentRef, arrivingText);
   // A reply's `[Q<n>]` tag names its question (question-tag.ts); the label above
   // the turn shows the number, so the line itself never renders. Nor does the
-  // "no action needed" marker line (turn-end-marker.ts): it is for the timeline.
-  const text = role === 'assistant' ? stripTurnMarker(stripQuestionTag(rawText ?? '')) : rawText;
+  // "no action needed" marker line (turn-end-marker.ts): it is for the timeline. With threads_list_hidden
+  // on, neither does the agent's own thread list: a row served with it (cached, or parsed by an older
+  // daemon) loses it here too.
+  const listHidden = useExperimental('threads_list_hidden');
+  const text = role === 'assistant' ? stripTurnMarker(stripQuestionTag(rawText ?? ''), false, listHidden) : rawText;
   // What Walnut hid from the reply, folded under it for a developer (ui.show_hidden_lines): the
   // lines the server's parse took out (message.hidden), then those this view takes out of the text.
   const showHidden = useShowHiddenLines();
@@ -1609,10 +1613,10 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   const hiddenParts = useMemo(() => {
     if (!knownHidden || laterPart) return null;
     const raw = written ?? rawText ?? bodyText ?? '';
-    const taken = hiddenLinesOf(raw, stripTurnMarker(stripQuestionTag(raw))).split('\n').map((l) => l.trim()).filter(Boolean);
+    const taken = hiddenLinesOf(raw, stripTurnMarker(stripQuestionTag(raw), false, listHidden)).split('\n').map((l) => l.trim()).filter(Boolean);
     const hidden = new Set([...knownHidden, ...taken]);
     return replyPartsOf(raw, bodyText ?? '', (line) => hidden.has(line.trim()));
-  }, [knownHidden, laterPart, written, rawText, bodyText]);
+  }, [knownHidden, laterPart, written, rawText, bodyText, listHidden]);
   // Drawn in place only where the reply is plain words (the branch below that draws RichMarkdown):
   // blank shown runs are not drawn; the first shown run keeps the reply's scope.
   const plainReply = !isUser && !!bodyText && !searchAnswer && !useSegments;

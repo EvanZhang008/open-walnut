@@ -173,9 +173,10 @@ const UNSTAMPED_HEAD = 'unstamped+'
 /**
  * Every row of the window, oldest first (transcriptFromJsonl keeps the newest TRANSCRIPT_TAIL_ROWS).
  * `cut`: the window starts past the file's start, so the lines before its first stamped line give
- * no row (RowTimes); a caller that parses a whole file leaves it out.
+ * no row (RowTimes); a caller that parses a whole file leaves it out. `listHidden`: experiment
+ * threads_list_hidden as the caller read it (thread-list-switch.ts); absent: off.
  */
-export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {}): TranscriptRow[] {
+export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean; listHidden?: boolean } = {}): TranscriptRow[] {
   const lines: Array<Record<string, unknown>> = []
   for (const line of main.split('\n')) {
     if (!line.trim()) continue
@@ -356,7 +357,7 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
       // The reply as a person reads it, as the primary's parse gives it (reply-as-read.ts), read off the
       // message's joined text at its first line of words. One of nothing but Walnut's lines gives no
       // row, and takes no time of the window (RowTimes).
-      const reply = message.textAt === i ? replyAsRead(writtenTextOf(message)) : undefined
+      const reply = message.textAt === i ? replyAsRead(writtenTextOf(message), o.listHidden === true) : undefined
       if (reply?.text) {
         const said: TranscriptRow = { role: 'assistant', text: clip(reply.text), timestamp: times.of(i), ...(reply.about ? { about: reply.about, aboutTagged: true as const } : {}) }
         textRow.set(message, said)

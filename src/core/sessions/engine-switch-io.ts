@@ -29,9 +29,10 @@ export async function writeTaskTranscript(
   const ordered = [...rows].sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? ''));
   // Read side by side: the user waits on the switch, and each read is its own host round trip.
   const { readHistoryCache } = await import('../history-disk-cache.js');
+  const { threadListHiddenNow } = await import('./thread-list-switch.js');
   const cachedOnly = (r: SessionRecord) => opts?.cachedFrom !== undefined && normalizeHost(r.host) === normalizeHost(opts.cachedFrom);
   const histories = await Promise.all(ordered.map((r) => (cachedOnly(r)
-    ? readHistoryCache(r.claudeSessionId).then((c) => ({ messages: c?.messages ?? [] }))
+    ? readHistoryCache(r.claudeSessionId, threadListHiddenNow()).then((c) => ({ messages: c?.messages ?? [] }))
     : readProviderSessionHistory(r.claudeSessionId, r, r.host, true)).catch(() => ({ messages: [] }))));
   const parts: string[] = [];
   for (const [i, r] of ordered.entries()) {

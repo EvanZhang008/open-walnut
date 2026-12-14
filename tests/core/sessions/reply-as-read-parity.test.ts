@@ -458,7 +458,7 @@ describe('the class: a transcript row built from a model\'s text goes through th
   it('each listed producer calls a function that takes Walnut\'s lines out, and so does the history parse the leader\'s builder reads', () => {
     for (const f of Object.keys(REPLY_ROW_PRODUCERS)) expect(code(f).some((l) => THROUGH.test(l)), f).toBe(true)
     const parse = code('src/core/history-parse.ts')
-    expect(parse.some((l) => /const reply = msg\.role === 'assistant' \? splitInternalLines\(text\) : null/.test(l))).toBe(true)
+    expect(parse.some((l) => /const reply = msg\.role === 'assistant' \? splitInternalLines\(text, opts\?\.threadListHidden === true\) : null/.test(l))).toBe(true)
     expect(parse.some((l) => /^markMessageAbout\(result, resultParentIds\)/.test(l))).toBe(true)
     // The leader's builder writes a text row only from such a row: its role and text are the row's own.
     const builder = code('src/core/session-projection.ts')
@@ -477,7 +477,7 @@ describe('the class: a transcript row built from a model\'s text goes through th
     expect(rows).toHaveLength(allowed.length)
     // And `reply` is what the one function read off the API message's joined text, nothing else:
     // the text blocks are joined before Walnut's lines are looked for, as the leader joins them.
-    expect(code('src/core/sessions/transcript-from-jsonl.ts').filter((l) => /\breply = /.test(l))).toEqual(['const reply = message.textAt === i ? replyAsRead(writtenTextOf(message)) : undefined'])
+    expect(code('src/core/sessions/transcript-from-jsonl.ts').filter((l) => /\breply = /.test(l))).toEqual(['const reply = message.textAt === i ? replyAsRead(writtenTextOf(message), o.listHidden === true) : undefined'])
     expect(code('src/core/sessions/transcript-from-jsonl.ts').filter((l) => /\breplyAsRead\(/.test(l))).toHaveLength(1)
     // The join is the leader's: a newline between the text blocks, then a trim.
     expect(code('src/core/history-parse.ts').some((l) => l === 'let text = textParts.join(\'\\n\').trim();')).toBe(true)

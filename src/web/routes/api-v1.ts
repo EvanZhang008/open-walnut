@@ -3875,6 +3875,10 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
       // And, with threads_reminder_quiet on, a turn Walnut's thread reminder alone started that ends in
       // words on no thread goes back once; its reply leaves every chat (sessions/reminder-quiet.ts).
       const { reminderQuietAtStop } = await import('../../core/sessions/reminder-quiet.js')
+      // And, with threads_list_hidden on, a reply that holds the agent's own list of thread ids and states
+      // goes back once to drop it; its reply leaves every chat and the rewrite takes its place
+      // (sessions/thread-list-stop.ts).
+      const { threadListAtStop } = await import('../../core/sessions/thread-list-stop.js')
       // The reply the checks judge, as the stream has it now: a late answer takes nothing newer.
       const candidate = await heldReplyCandidate(sid)
       // A stop that follows a hold (`again`, the hook's stop_hook_active): this check alone, so no
@@ -3891,7 +3895,7 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
       // Each within its deadline: a check still running then holds nothing this stop, so the hook gets
       // an answer before its own timeout loses all of them (core/sessions/hook-checks-within.ts).
       const { checksWithin } = await import('../../core/sessions/hook-checks-within.js')
-      const { values: { requests, asks, owed, summaries, cards, language, ack, quiet } } = await checksWithin('open items at stop', {
+      const { values: { requests, asks, owed, summaries, cards, language, ack, quiet, list } } = await checksWithin('open items at stop', {
         requests: () => unansweredAtStop(sid),
         asks: () => askUnansweredAtStop(sid, { asked: req.query.asked, answered: req.query.answered }),
         owed: () => owedAtStop(sid),
@@ -3901,11 +3905,15 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
         language: () => replyLanguageAtStop(sid, req.query.reply_lang),
         ack: () => ackOnPersonAtStop(sid),
         quiet: () => reminderQuietAtStop(sid, req.query.last_lines),
+        list: () => threadListAtStop(sid),
       }, STOP_CHECKS_MS)
-      if ((language || quiet) && sid) await sendReplyBackLive(sid, candidate, quiet ? 'reminder-quiet' : 'reply-language-stop')
+      if ((language || quiet || list) && sid) await sendReplyBackLive(sid, candidate, quiet ? 'reminder-quiet' : list ? 'thread-list-stop' : 'reply-language-stop')
       // The hidden note goes first: its mark keeps the whole line out of every chat. The reminder's
       // hold takes the reply out and asks for the ack line, so a translation of it is not asked too.
-      const hidden = quiet?.reason ?? language?.reason
+      // The thread list's hold asks for the reply again whole, in his language; its turn counts as held
+      // only when its note is the one sent (thread-list-stop.ts).
+      const hidden = quiet?.reason ?? list?.reason ?? language?.reason
+      if (list && !quiet) list.hold()
       const reason = [hidden, ack?.reason, requests?.reason, asks?.reason, owed?.reason, summaries?.reason, cards?.reason].filter(Boolean).join('\n\n')
       const threads = [...(summaries?.threads ?? []), ...(cards?.reason ? cards.threads : [])]
       res.json({ stop: reason ? {

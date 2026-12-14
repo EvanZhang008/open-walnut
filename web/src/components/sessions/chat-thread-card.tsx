@@ -37,6 +37,7 @@ import type { ChatPiece } from '../../../../src/lib/card-chat-pieces';
 import type { OrgThread } from '@/api/org-threads';
 import { RichMarkdown } from '@/components/chat/RichBlocks';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { useExperimental } from '@/hooks/useExperimental';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
@@ -96,12 +97,13 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const at = where.thread;
   const t: OrgThread | undefined = !at.node && !at.gone ? threads?.find((x) => x.id === at.id) : undefined;
   const shared = useMemo(() => sharedAnswers(threads ?? []), [threads]);
-  const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming), [piece.text, streaming]);
+  const listHidden = useExperimental('threads_list_hidden');
+  const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming, listHidden), [piece.text, streaming, listHidden]);
   // The row's entry for this thread, by its id now or as the part named it: when its turn filed the part.
   const turnAt = rowThreads?.find((e) => e.id === at.id || e.id === piece.thread)?.turnAt;
   const standing = useMemo(
-    () => (t ? partStandingOf(t, shared, now, { at: rowAt, streaming: rowStreaming, turnAt }, { words, closed: piece.closed }) : null),
-    [t, shared, now, rowAt, rowStreaming, turnAt, words, piece.closed],
+    () => (t ? partStandingOf(t, shared, now, { at: rowAt, streaming: rowStreaming, turnAt, listHidden }, { words, closed: piece.closed }) : null),
+    [t, shared, now, rowAt, rowStreaming, turnAt, listHidden, words, piece.closed],
   );
   const answer = standing?.answer ?? null;
   const key = pressKey(piece.thread, rowAt);

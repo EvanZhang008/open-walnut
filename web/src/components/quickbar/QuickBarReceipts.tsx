@@ -8,6 +8,7 @@ import { CORNER_ORDER, CornerSlot } from '@/components/common/corner-stack';
 import { NoticeCard, type NoticeTone } from '@/components/common/NoticeCard';
 import { AgentText } from '@/components/common/AgentText';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
+import { useExperimental } from '@/hooks/useExperimental';
 import { mayHaveGoneOut, staysUntilDismissed, type Receipt } from './useQuickReceipts';
 
 interface ReceiptsProps {
@@ -54,6 +55,7 @@ export function receiptTone(r: Pick<Receipt, 'state'>): NoticeTone {
 }
 
 export function QuickBarReceipts({ receipts, floating, onOpenChat, onPutBack, onResend, onToggle, onDismiss, onPin }: ReceiptsProps) {
+  const listHidden = useExperimental('threads_list_hidden');
   if (receipts.length === 0) return null;
   const list = (
     <div className="qb-receipts" aria-live="polite">
@@ -61,7 +63,7 @@ export function QuickBarReceipts({ receipts, floating, onOpenChat, onPutBack, on
       {[...receipts].reverse().map((r) => {
         // The reply as the chat shows it: Walnut's own lines left out, and while it streams a last line
         // that is only the start of one (a card line half written) held back (turn-end-marker.ts).
-        const reply = r.reply ? stripTurnMarker(r.reply, r.state === 'thinking') : '';
+        const reply = r.reply ? stripTurnMarker(r.reply, r.state === 'thinking', listHidden) : '';
         const line = reply ? firstLine(reply) : '';
         return (
           <NoticeCard

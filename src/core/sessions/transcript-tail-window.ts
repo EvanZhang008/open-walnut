@@ -67,11 +67,12 @@ export interface TailRead {
  * The rows of one tail window as the daemon sent it, parsed off the event loop's critical path: the
  * text is split and parsed after a yield, so a 2 MB window (about 6 ms) never runs in the same
  * tick as the request that asked for it. `cut` absent: a daemon from before the field (windowCut).
+ * `listHidden`: experiment threads_list_hidden as the caller read it (thread-list-switch.ts).
  */
-export async function parseTailRead(main: string, cut: boolean | undefined, tailBytes: number): Promise<TailRead> {
+export async function parseTailRead(main: string, cut: boolean | undefined, tailBytes: number, listHidden = false): Promise<TailRead> {
   await new Promise<void>((resolve) => setImmediate(resolve))
   const isCut = windowCut(main, cut, tailBytes)
-  return { rows: transcriptRowsFromJsonl(main, { cut: isCut }), cut: isCut }
+  return { rows: transcriptRowsFromJsonl(main, { cut: isCut, ...(listHidden ? { listHidden: true } : {}) }), cut: isCut }
 }
 
 /**
@@ -104,16 +105,16 @@ export interface TailReply { main?: unknown; cut?: unknown }
  * `readStatus` reads the process manager's `status` of the session (a file's size); it asks the
  * session nothing (the name `askStatus` is a side question's: status-ask-echo-guard.test.ts).
  */
-export async function tailReadOf(reply: TailReply, tailBytes: number, readStatus?: () => Promise<Record<string, unknown>>): Promise<TailRead | null> {
+export async function tailReadOf(reply: TailReply, tailBytes: number, readStatus?: () => Promise<Record<string, unknown>>, listHidden = false): Promise<TailRead | null> {
   const main = typeof reply.main === 'string' ? reply.main : ''
   const said = typeof reply.cut === 'boolean' ? reply.cut : undefined
   if (main === '') return said === true ? { rows: [], cut: true } : null
-  if (said !== undefined || !readStatus || windowCut(main, undefined, tailBytes)) return parseTailRead(main, said, tailBytes)
+  if (said !== undefined || !readStatus || windowCut(main, undefined, tailBytes)) return parseTailRead(main, said, tailBytes, listHidden)
   let status: Record<string, unknown> | null = null
   try { status = await readStatus() } catch { /* no word */ }
   // `mtime` is there only when the file could be read (its size is 0 otherwise).
   const sized = status?.ok === true && status.exists === true && typeof status.mtime === 'string' && typeof status.size === 'number'
-  return parseTailRead(main, sized ? (status!.size as number) > tailBytes : true, tailBytes)
+  return parseTailRead(main, sized ? (status!.size as number) > tailBytes : true, tailBytes, listHidden)
 }
 
 export interface TailPage {

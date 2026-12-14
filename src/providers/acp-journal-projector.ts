@@ -692,14 +692,20 @@ function interruptedDetail(text: string, thinking?: string): string {
   return thinking ? `${text}\n\n${thinking}` : text
 }
 
-/** Fold a complete journal into the existing session history DTO. */
+/** Fold a complete journal into the existing session history DTO. `listHidden`: as shownAcpMessages. */
 export function projectAcpJournalHistory(
   runtimeId: string,
   records: JournalRecord[],
+  listHidden = false,
 ): SessionHistoryMessage[] {
+  return shownAcpMessages(foldAcpJournal(runtimeId, records), listHidden)
+}
+
+/** A complete journal's rows as folded, before shownAcpMessages (a cache keeps these, and shows them per read). */
+export function foldAcpJournal(runtimeId: string, records: JournalRecord[]): SessionHistoryMessage[] {
   const fold = new AcpHistoryFold(runtimeId)
   for (const record of recoverLegacyUserPrompts(records)) fold.push(record)
-  return shownAcpMessages(fold.messages)
+  return fold.messages
 }
 
 /**
@@ -707,12 +713,13 @@ export function projectAcpJournalHistory(
  * without Walnut's own lines (a thread card line, a status report, an old version tag), and without
  * its about line, whose tasks are the row's `about` (until 2026-12-12 the line stayed in the row's
  * text, the one producer of a phone transcript row that kept it). The turn's fallback `about`
- * (core/org/message-about.ts) is not derived for an ACP engine.
+ * (core/org/message-about.ts) is not derived for an ACP engine. `listHidden`: experiment
+ * threads_list_hidden as the caller read it (core/sessions/thread-list-switch.ts), as the parse takes it.
  */
-export function shownAcpMessages(messages: SessionHistoryMessage[]): SessionHistoryMessage[] {
+export function shownAcpMessages(messages: SessionHistoryMessage[], listHidden = false): SessionHistoryMessage[] {
   return messages.map((m) => {
     if (m.role !== 'assistant' || !m.text) return m
-    const reply = splitInternalLines(m.text)
+    const reply = splitInternalLines(m.text, listHidden)
     // Read off text the split already took the card lines from; a reply without the line keeps its text.
     const tag = readAboutTag(reply.text)
     const text = tag.text

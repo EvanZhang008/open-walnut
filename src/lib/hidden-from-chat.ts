@@ -65,12 +65,24 @@ export function sentBackForReadback(content: unknown): boolean {
 }
 
 /**
+ * Words every note of the thread list's hold carries (core/sessions/thread-list-stop.ts, experiment
+ * threads_list_hidden): the reply before such a note held the agent's own list of thread ids and
+ * states, and the user reads only the rewrite after it.
+ */
+export const SENT_BACK_FOR_THREAD_LIST = 'was sent back for its own list of threads'
+
+/** Whether a CLI-injected line is a hidden note that sent the reply before it back for its thread list. */
+export function sentBackForThreadList(content: unknown): boolean {
+  return sentBackWith(content, SENT_BACK_FOR_THREAD_LIST)
+}
+
+/**
  * Whether a CLI-injected line is a hidden note that took the reply before it out of every chat: for
- * its language, for its threads, or for a claim nothing read backs. The one question every chat
- * reader asks (history-parse.ts, transcript-from-jsonl.ts, history-window-sent-back.ts).
+ * its language, for its threads, for its own thread list, or for a claim nothing read backs. The one question
+ * every chat reader asks (history-parse.ts, transcript-from-jsonl.ts, history-window-sent-back.ts).
  */
 export function sentBackReply(content: unknown): boolean {
-  return sentBackForLanguage(content) || sentBackForThreads(content) || sentBackForReadback(content)
+  return sentBackForLanguage(content) || sentBackForThreads(content) || sentBackForThreadList(content) || sentBackForReadback(content)
 }
 
 /** Whether a CLI-injected line is a hidden note that carries `words`. */

@@ -116,14 +116,15 @@ export function readTurnMarker(text: string | undefined): TurnMarker {
 /**
  * The text as the screen shows it: the marker line never prints. While a message
  * is still streaming, a last line that is so far only the START of the marker is
- * held back too, so the tag never flashes up character by character.
+ * held back too, so the tag never flashes up character by character. `listHidden`: the
+ * threads_list_hidden switch as the caller read it (internal-lines.ts stripInternalLines).
  */
-export function stripTurnMarker(text: string, streaming = false): string {
+export function stripTurnMarker(text: string, streaming = false, listHidden = false): string {
   // Walnut's own lines (the status report, an old version tag) never print (internal-lines.ts),
   // and go first, as in the history parse: the tasks line of an Org chat (message-about.ts) is
   // read among the last lines, which a report after it would push out. The tasks line goes
   // next: it may follow the marker.
-  text = stripAboutTag(stripInternalLines(text, streaming), streaming);
+  text = stripAboutTag(stripInternalLines(text, streaming, listHidden), streaming);
   const read = readTurnMarker(text);
   if (read.noAction) return read.text;
   if (!streaming) return text;

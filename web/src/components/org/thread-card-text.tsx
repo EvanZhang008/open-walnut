@@ -14,6 +14,7 @@ import { TextFold } from '@/components/common/TextFold';
 import { AgentText } from '@/components/common/AgentText';
 import { MessageAbout, rowAbout } from '@/components/sessions/message-about';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
+import { useExperimental } from '@/hooks/useExperimental';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
 import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
@@ -66,7 +67,8 @@ export function Answer({ text, about, at, by, known, now, testId = 'org-thread-a
   /** Who wrote these words (./thread-text-source.ts); unknownSource when Walnut did not record it. */
   source: AgentTextSource;
 }) {
-  const body = useMemo(() => stripTurnMarker(stripQuestionTag(text)), [text]);
+  const listHidden = useExperimental('threads_list_hidden');
+  const body = useMemo(() => stripTurnMarker(stripQuestionTag(text), false, listHidden), [text, listHidden]);
   const ids = useMemo(() => rowAbout(about, text), [about, text]);
   // Its own opener: the session record is read on a click, never on mount; a lookup still in
   // flight is dropped when the source changes or the block unmounts (useAgentFileOpener).

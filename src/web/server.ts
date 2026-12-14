@@ -3008,6 +3008,13 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     }
   }
 
+  // ── An agent's own thread list never shows (src/core/sessions/thread-list-switch.ts): every history parse
+  // takes the switch as an argument, read here at boot and again on each config change, a replica's copy included.
+  await import('../core/sessions/thread-list-switch.js').then((m) => m.followThreadListHidden((fn) => {
+    bus.subscribe('thread-list-hidden-follow', fn, { global: true, interest: [EventNames.CONFIG_CHANGED] })
+    if (isHostReplica()) void import('../core/replication/kinds/config.js').then((c) => c.onConfigCopyChanged(fn)).catch(() => {})
+  })).catch((err: unknown) => log.web.warn('thread list switch: not read at boot', { error: String(err) }))
+
   // ── The one status the user sees per task (src/core/user-status-sync.ts).
   if (bootPolicy('user-status')) {
     const { startUserStatusSync } = await import('../core/user-status-sync.js')
@@ -6862,8 +6869,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
 
       const { sessionId, taskId, result: rawResult, isError, totalCost, costDelta, duration, turnGen, usage: turnUsage, model: turnModel, speed: turnSpeed, processDied } = eventData<'session:result'>(event)
       // The reply as a person reads it: Walnut's own lines (a status report, an old version tag) left out.
-      const { stripInternalLines } = await import('../lib/internal-lines.js')
-      const result = typeof rawResult === 'string' ? stripInternalLines(rawResult) : rawResult
+      const [{ stripInternalLines }, { threadListHiddenNow }] = await Promise.all([import('../lib/internal-lines.js'), import('../core/sessions/thread-list-switch.js')])
+      const result = typeof rawResult === 'string' ? stripInternalLines(rawResult, false, threadListHiddenNow()) : rawResult
       log.web.info('session result received', { sessionId, taskId, resultLength: result?.length ?? 0, ...(event.late ? { late: true } : {}) })
       // A result heard late (a host's fact read back long after it happened): no notice, and no phase move behind a newer end (core/sessions/late-result.ts).
       const steps = await (await import('../core/sessions/late-result.js')).lateResultSteps(event, sessionId)

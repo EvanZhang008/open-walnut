@@ -49,6 +49,7 @@ import { ownString } from '../lib/own-string.js';
 import { jsonlLineCheckOf, jsonlLineMatches } from '../lib/jsonl-line-check.js';
 import { ReadMarks } from './history-read-marks.js';
 import { keptHostHistoryOf, keptHostHistoryState, shareHistoryBudget, shedKeptHostHistory, viaJudgingHost } from './sessions/host-history-reads.js';
+import { threadListHiddenNow } from './sessions/thread-list-switch.js';
 
 // The parser itself (parseSessionMessages and the row types) lives in history-parse.ts, pure, so
 // the session daemon can bundle it; this module re-exports all of it and gives it the logger.
@@ -104,6 +105,9 @@ interface ParsedHistoryCacheEntry {
    *  silently dropped on every incremental round. Full parses overwrite;
    *  incremental reads union cached ∪ tail. */
   orphanFinishedIds?: string[];
+  /** Parsed with experiment threads_list_hidden on (listOpts). Its key says so too (cacheKey), and
+   *  its incremental growth parses the tail the same way, so two values are never joined. */
+  listHidden?: true;
 }
 
 /**
@@ -235,10 +239,13 @@ async function getInPlaceRewinds(sessionId: string): Promise<InPlaceRewindCut[] 
  * mtime-validated cache would happily keep serving the abandoned turns.
  */
 export async function invalidateSessionHistoryCaches(sessionId: string, host?: string): Promise<void> {
-  cacheDelete(cacheKey(sessionId));
-  if (host) cacheDelete(cacheKey(sessionId, host));
-  dropTailWindows(`${cacheKey(sessionId)}|`);
-  if (host) dropTailWindows(`${cacheKey(sessionId, host)}|`);
+  // Both values of threads_list_hidden: the entry of the value not on now is just as stale.
+  for (const on of [false, true]) {
+    cacheDelete(cacheKey(sessionId, undefined, on));
+    if (host) cacheDelete(cacheKey(sessionId, host, on));
+    dropTailWindows(`${cacheKey(sessionId, undefined, on)}|`);
+    if (host) dropTailWindows(`${cacheKey(sessionId, host, on)}|`);
+  }
   // The over-ceiling dead-set memo's key holds the cuts too, so a new cut already
   // misses it; dropped anyway, so its memory and its disk copy do not outlive them.
   dropDeadSets(sessionId);
@@ -410,18 +417,30 @@ export function markHistoryRows(messages: object, meta: HistoryRowsMeta | undefi
 }
 
 
-/** Compose cache key so local and remote entries for the same sessionId don't collide. */
-function cacheKey(sessionId: string, host?: string): string {
-  return host ? `${sessionId}@${host}` : sessionId;
+/**
+ * The parse options with experiment threads_list_hidden as a read took it (sessions/thread-list-switch.ts):
+ * every parse here passes it, and every cache of a parse here keys on the value its parse read, so a
+ * flip parses again and off answers today's rows. Off adds nothing (today's options, as they were).
+ */
+function listOpts(on: boolean, opts?: ParseSessionMessagesOptions): ParseSessionMessagesOptions | undefined {
+  return on ? { ...opts, threadListHidden: true } : opts;
 }
 
-function cacheGet(sessionId: string, host?: string): ParsedHistoryCacheEntry | undefined {
-  return parsedHistoryCache.get(cacheKey(sessionId, host));
+/**
+ * Compose cache key so local and remote entries for the same sessionId don't collide, and a parse
+ * with threads_list_hidden on (`on`, default: the switch now) never answers one with it off.
+ */
+function cacheKey(sessionId: string, host?: string, on = threadListHiddenNow()): string {
+  return `${host ? `${sessionId}@${host}` : sessionId}${on ? '#lh' : ''}`;
+}
+
+function cacheGet(sessionId: string, host?: string, on = threadListHiddenNow()): ParsedHistoryCacheEntry | undefined {
+  return parsedHistoryCache.get(cacheKey(sessionId, host, on));
 }
 
 /** The entry without counting as a read: race re-checks and diagnostics, which a real read follows. */
-function cachePeek(sessionId: string, host?: string): ParsedHistoryCacheEntry | undefined {
-  return parsedHistoryCache.peek(cacheKey(sessionId, host));
+function cachePeek(sessionId: string, host?: string, on = threadListHiddenNow()): ParsedHistoryCacheEntry | undefined {
+  return parsedHistoryCache.peek(cacheKey(sessionId, host, on));
 }
 
 /**
@@ -432,8 +451,12 @@ function cachePeek(sessionId: string, host?: string): ParsedHistoryCacheEntry | 
  */
 export function getCachedSessionHistory(sessionId: string, host?: string, o: { confirmed?: boolean } = {}): SessionHistoryMessage[] | undefined {
   // A host-judged session is never parsed here: its copy is the last whole history its host answered
-  // (`confirmed`: in this run, not a copy loaded back from disk).
-  return cacheGet(sessionId, host)?.messages ?? (host ? keptHostHistoryOf(sessionId, o) : undefined);
+  // (`confirmed`: in this run, not a copy loaded back from disk). Right after a flip of
+  // threads_list_hidden, the parse read the other way still beats none (review r3; the web hides the
+  // list itself).
+  const on = threadListHiddenNow();
+  return cacheGet(sessionId, host, on)?.messages ?? (host ? keptHostHistoryOf(sessionId, o) : undefined)
+    ?? cacheGet(sessionId, host, !on)?.messages;
 }
 
 function cacheDelete(key: string): void {
@@ -554,7 +577,8 @@ export function historyCacheStats(): { entries: number; chars: number; stats: ty
 }
 
 function cacheSet(sessionId: string, entry: ParsedHistoryCacheEntry, host?: string): void {
-  const key = cacheKey(sessionId, host);
+  // Keyed by the value its parse read, never the switch now: a flip during the read keeps it apart.
+  const key = cacheKey(sessionId, host, entry.listHidden === true);
   parsedHistoryCache.set(key, entry, entry.approxChars);
   // Evict LRU until BOTH bounds hold. The just-inserted entry is exempt (it may
   // alone exceed the budget — see MAX_HISTORY_CACHE_CHARS comment).
@@ -593,7 +617,7 @@ async function readSingleSubagentHistoryHere(
     : await readSingleSubagentContent(sessionId, agentId, cwd, host, jsonl);
   if (!content) return [];
   try {
-    return parseSessionMessages(content);
+    return parseSessionMessages(content, listOpts(threadListHiddenNow()));
   } catch (err) {
     log.session.debug('failed to parse single subagent JSONL', {
       sessionId, agentId,
@@ -655,14 +679,14 @@ async function reconstructWorkflowProgressHere(
  *
  * Returns a Map<agentId, SessionHistoryMessage[]> with parsed child messages.
  */
-async function readSubagentMessages(sessionId: string, cwd?: string, host?: string): Promise<Map<string, SessionHistoryMessage[]>> {
+async function readSubagentMessages(sessionId: string, cwd: string | undefined, host: string | undefined, listHidden: boolean): Promise<Map<string, SessionHistoryMessage[]>> {
   const result = new Map<string, SessionHistoryMessage[]>();
 
   const rawContents = await readSubagentContents(sessionId, cwd, host);
   for (const [agentId, content] of rawContents) {
     try {
       // Rows that go under a tool carry no asides: the filter at the edge reads top-level rows only.
-      const messages = withoutRowAsides(parseSessionMessages(content));
+      const messages = withoutRowAsides(parseSessionMessages(content, listOpts(listHidden)));
       if (messages.length > 0) {
         result.set(agentId, messages);
       }
@@ -779,8 +803,10 @@ async function tryIncrementalHistoryRead(
     // Tail overgrown: roll it in memory, never with a read of the whole file
     // (2026-11-03: that read was 4 of the 5 left for a 28 MB transcript a day).
     let rolledOrphans: Set<string> | undefined;
+    // The tail parses as the prefix it joins did (threads_list_hidden), whatever the switch is now.
+    const listHidden = cached.listHidden === true;
     if (incrementalTailRolls(inc, newTailText)) {
-      const rolled = await rollIncrementalTail(sessionId, inc, newTailText);
+      const rolled = await rollIncrementalTail(sessionId, inc, newTailText, listHidden);
       if (!rolled) { cached.inc = undefined; return null; }
       inc = rolled.inc;
       cached.inc = rolled.inc;
@@ -800,9 +826,9 @@ async function tryIncrementalHistoryRead(
     const tailNow = rolledOrphans ? inc.tailText : newTailText;
     const tailWithPartial = partialTail ? tailNow + partialTail : tailNow;
     const merged = await mergeSyntheticUserEvents(sessionId, tailWithPartial);
-    const tailMessages = parseSessionMessages(merged, {
+    const tailMessages = parseSessionMessages(merged, listOpts(listHidden, {
       chainFilter: { deadUuids: inc.deadUuids, queueDeadKeys: inc.queueDeadKeys },
-    });
+    }));
     // One join for the two parts: the tail's card lines reach a reply in the prefix, one turn-reply mark.
     const messages = joinParsedRows(inc.prefixMessages, tailMessages);
     // A turn begun in the prefix gives its asker to the tail's replies (grouped rows: all top level).
@@ -865,10 +891,11 @@ async function tryIncrementalHistoryRead(
     if (cached.windowed && inc.window) markWindowedRead(messages, { byte: inc.window.startByte, ...(inc.window.epoch !== undefined ? { epoch: inc.window.epoch } : {}) });
     // A full parse landed while this window grew (the cold read's warm-up): it stays,
     // or the session would live on in the window regime and never warm up again.
-    const now = cachePeek(sessionId, host);
+    const now = cachePeek(sessionId, host, listHidden);
     if (cached.windowed && now && now !== cached && !now.windowed) return messages;
     cacheSet(sessionId, {
       mtimeMs: newMtimeMs, ...(newSize !== undefined ? { size: newSize } : {}), messages, approxChars, inc,
+      ...(listHidden ? { listHidden: true as const } : {}),
       ...(cached.windowed ? { windowed: true } : {}),
       ...(cached.overCeiling ? { overCeiling: true } : {}),
       ...(orphanUnion.size > 0 ? { orphanFinishedIds: [...orphanUnion] } : {}),
@@ -881,7 +908,7 @@ async function tryIncrementalHistoryRead(
       // The state as of THIS read, taken now: the next read advances the same object.
       const incForDisk = incrementalStateForDisk(inc);
       import('./history-disk-cache.js').then(({ writeHistoryCache }) => {
-        writeHistoryCache(sessionId, messages, newMtimeMs, [...orphanUnion], newSize, incForDisk);
+        writeHistoryCache(sessionId, messages, newMtimeMs, [...orphanUnion], newSize, incForDisk, listHidden);
       }).catch(() => {});
     }
     return messages;
@@ -905,12 +932,14 @@ async function rollIncrementalTail(
   sessionId: string,
   inc: HistoryIncrementalState,
   tailText: string,
+  /** threads_list_hidden as the state's prefix was parsed (listOpts). */
+  listHidden = false,
 ): Promise<{ inc: HistoryIncrementalState; orphanIds: Set<string> } | undefined> {
   const content = await mergeSyntheticUserEvents(sessionId, tailText);
-  const tailParse = parseSessionMessages(content, { chainFilter: { deadUuids: inc.deadUuids, queueDeadKeys: inc.queueDeadKeys } });
+  const tailParse = parseSessionMessages(content, listOpts(listHidden, { chainFilter: { deadUuids: inc.deadUuids, queueDeadKeys: inc.queueDeadKeys } }));
   chainFilterMarks.set(tailParse, { deadUuids: inc.deadUuids, queueDeadKeys: inc.queueDeadKeys, droppedCount: inc.deadUuids?.size ?? 0 });
   const why: { reason?: string } = {};
-  const st = await seedIncrementalStateAt(sessionId, inc.tailStartByte, content, tailText.length, tailParse, inc.filePath, why);
+  const st = await seedIncrementalStateAt(sessionId, inc.tailStartByte, content, tailText.length, tailParse, inc.filePath, why, false, listHidden);
   if (!st) {
     log.session.debug('incremental tail roll found no boundary — full read', { sessionId, reason: why.reason });
     return undefined;
@@ -948,8 +977,10 @@ async function seedIncrementalStateAt(
   why?: { reason?: string },
   /** `content` is a window: it starts at the window's first line (parseHistoryWindow). */
   window = false,
+  /** threads_list_hidden as `messages` was parsed (listOpts). */
+  listHidden = false,
 ): Promise<HistoryIncrementalState | undefined> {
-  const st = await seedIncrementalState(sessionId, { content, source: 'local', canonicalChars, resolvedRemotePath: filePath }, messages, filePath, why, window);
+  const st = await seedIncrementalState(sessionId, { content, source: 'local', canonicalChars, resolvedRemotePath: filePath }, messages, filePath, why, window, listHidden);
   return st && {
     ...st,
     tailStartByte: base + st.tailStartByte,
@@ -973,6 +1004,8 @@ async function seedIncrementalState(
   why?: { reason?: string },
   /** The content starts at a window's first line: its prefix segment parses as the window did. */
   startsMidFile = false,
+  /** threads_list_hidden as `fullMessages` was parsed: the segments parse the same (listOpts). */
+  listHidden = false,
 ): Promise<HistoryIncrementalState | undefined> {
   const skip = (reason: string): undefined => { if (why) why.reason = reason; return undefined; };
   const filePath = result.resolvedRemotePath ?? statPath;
@@ -1005,7 +1038,7 @@ async function seedIncrementalState(
   const mark = getChainFilterMark(fullMessages);
   const deadUuids = mark?.deadUuids ?? null;
   const queueDeadKeys = mark?.queueDeadKeys ?? NO_QUEUE_DEAD_KEYS;
-  const segFilter: ParseSessionMessagesOptions = { chainFilter: { deadUuids, queueDeadKeys } };
+  const segFilter: ParseSessionMessagesOptions = listOpts(listHidden, { chainFilter: { deadUuids, queueDeadKeys } })!;
   const syntheticSuffix = result.canonicalChars !== undefined
     ? result.content.slice(result.canonicalChars)
     : '';
@@ -1313,7 +1346,9 @@ export async function parseHistoryWindowText(
   parseOpts?: ParseSessionMessagesOptions,
   start?: HistoryWindowStart,
 ): Promise<SessionHistoryMessage[]> {
-  return (await parseHistoryWindowParts(sessionId, windowText, parseOpts, start)).messages;
+  // Absent in the options: threads_list_hidden as the switch is now (listOpts).
+  const opts = parseOpts?.threadListHidden !== undefined ? parseOpts : listOpts(threadListHiddenNow(), parseOpts);
+  return (await parseHistoryWindowParts(sessionId, windowText, opts, start)).messages;
 }
 
 /** parseHistoryWindowText, with the injected lines it merged after the window's own (what a state seed parses again). */
@@ -1398,6 +1433,8 @@ interface HistoryWindowRead {
   how: 'held' | 'grown' | 'fresh';
   /** Bytes this read moved (over the link, for a host's transcript). */
   movedBytes: number;
+  /** Parsed with threads_list_hidden on (listOpts): what keeps it and seeds from it reads the same. */
+  listHidden: boolean;
 }
 
 /** The stat a caller already took of the transcript, so the window read does not take another. */
@@ -1416,9 +1453,11 @@ async function readHistoryWindow(
   cwd: string | undefined,
   host: string | undefined,
   maxTailBytes: number,
-  opts: { parseOpts?: ParseSessionMessagesOptions; keep?: boolean; known?: KnownTranscriptStat; rethrow?: boolean } = {},
+  /** `listHidden`: threads_list_hidden as the read took it (default: the switch now). */
+  opts: { parseOpts?: ParseSessionMessagesOptions; keep?: boolean; known?: KnownTranscriptStat; rethrow?: boolean; listHidden?: boolean } = {},
 ): Promise<HistoryWindowRead | null> {
   const daemonHost = host ?? '__local__';
+  const listHidden = opts.listHidden ?? opts.parseOpts?.threadListHidden ?? threadListHiddenNow();
   try {
     const { DaemonFileReader } = await import('./daemon-file-reader.js');
     const reader = new DaemonFileReader(daemonHost);
@@ -1433,10 +1472,11 @@ async function readHistoryWindow(
     const window = Math.min(maxTailBytes, DaemonFileReader.maxReadBytes());
     // Read as BYTES (the reader joins a read of the same window already in flight): the
     // window's first byte is kept as a file offset, which a decoded string cannot give.
-    const key = opts.parseOpts ? null : `${cacheKey(sessionId, host)}|${window}`;
+    // The switch is in the key (cacheKey): a window kept with it on never answers it off.
+    const key = opts.parseOpts ? null : `${cacheKey(sessionId, host, listHidden)}|${window}`;
     const at = { mtimeMs: st.mtimeMs, size: st.size, ...(st.epoch !== undefined ? { epoch: st.epoch } : {}) };
     const read = await readTailWindowRead(key, reader, statPath, at, window,
-      (text, startByte) => parseHistoryWindowParts(sessionId, text, opts.parseOpts,
+      (text, startByte) => parseHistoryWindowParts(sessionId, text, listOpts(listHidden, opts.parseOpts),
         { byte: startByte, ...(st.epoch !== undefined ? { epoch: st.epoch } : {}) }),
       // A host's windows are kept on disk too, so a restart does not move them over its link again.
       { keep: opts.keep !== false, persist: !!host && host !== '__local__' });
@@ -1444,7 +1484,7 @@ async function readHistoryWindow(
     return {
       messages: read.value.messages, synthetic: read.value.synthetic, text: read.text, endsWithLine: read.endsWithLine,
       startByte: read.startByte, path: statPath,
-      ...(st.epoch !== undefined ? { epoch: st.epoch } : {}), how: read.how, movedBytes: read.movedBytes,
+      ...(st.epoch !== undefined ? { epoch: st.epoch } : {}), how: read.how, movedBytes: read.movedBytes, listHidden,
     };
   } catch (err) {
     if (opts.rethrow) throw err;
@@ -1480,7 +1520,7 @@ async function seedWindowIncrementalState(sessionId: string, win: HistoryWindowR
   const text = win.text();
   if (!text) return undefined;
   // The text as parsed (the injected lines it merged after it): never kept beside the window.
-  const st = await seedIncrementalStateAt(sessionId, win.startByte, text + win.synthetic, text.length, win.messages, win.path, undefined, win.startByte > 0);
+  const st = await seedIncrementalStateAt(sessionId, win.startByte, text + win.synthetic, text.length, win.messages, win.path, undefined, win.startByte > 0, win.listHidden);
   if (!st) return undefined;
   // A window read never filters rewinds (a session with in-place rewinds skips it).
   st.cutsKey = rewindCutsKey(undefined);
@@ -1518,7 +1558,7 @@ async function cacheWindowRead(
   // filter it was read with): one recorded while the window was read may leave the
   // rewound-away branch in it, and a rewind does not change the stat, so nothing is kept.
   if (rewindCutsKey(await getInPlaceRewinds(sessionId)) !== (extra.windowCutsKey ?? '')) return;
-  const current = cacheGet(sessionId, host);
+  const current = cacheGet(sessionId, host, read.listHidden);
   if (current && isFresh(current, mtimeMs, statSize) && !(current.windowed && current.approxChars < windowBytes)) {
     // The same tail already kept by a tail-bounded caller: it now answers every caller.
     if (extra.overCeiling && current.windowed && !current.overCeiling) current.overCeiling = true;
@@ -1526,11 +1566,12 @@ async function cacheWindowRead(
   }
   const inc = extra.windowCutsKey ? undefined : await seedWindowIncrementalState(sessionId, read, windowBytes);
   // The seed gave the loop back between its parses: a fresher entry may have landed meanwhile.
-  const landed = cachePeek(sessionId, host);
+  const landed = cachePeek(sessionId, host, read.listHidden);
   if (landed && landed !== current && (landed.mtimeMs > mtimeMs || (landed.mtimeMs === mtimeMs && !landed.windowed))) return;
   const orphans = getOrphanFinishedAgentIds(read.messages);
   cacheSet(sessionId, {
     mtimeMs, size: statSize, messages: read.messages, windowed: true, ...extra,
+    ...(read.listHidden ? { listHidden: true as const } : {}),
     approxChars: inc ? Math.max(windowBytes, inc.parsedBytes - read.startByte) : windowBytes,
     ...(inc ? { inc } : {}),
     ...(orphans?.size ? { orphanFinishedIds: [...orphans] } : {}),
@@ -1654,9 +1695,12 @@ async function readSessionHistoryRangeHere(
   // The same bytes of the same file incarnation parse the same: kept (history-window-parsed.ts).
   const { keepParsedWindow, keptParsedWindow, parsedWindowKey } = await import('./history-window-parsed.js');
   // Only a window read complete (its text kept): a last line still being written may grow.
-  const parsedKey = file === undefined || !isKeptJsonlLineWindow(file, start, stop) ? undefined : parsedWindowKey(file, start, stop, borrowed ? [...injected, borrowed.lines] : injected);
+  // threads_list_hidden is part of the parse's key (listOpts): a flip parses the window again.
+  const listHidden = threadListHiddenNow();
+  const parsedKey = file === undefined || !isKeptJsonlLineWindow(file, start, stop) ? undefined
+    : parsedWindowKey(listHidden ? `${file}\u0000lh` : file, start, stop, borrowed ? [...injected, borrowed.lines] : injected);
   const hit = parsedKey === undefined ? undefined : keptParsedWindow(parsedKey);
-  const parsed = hit ?? parseSessionMessageLines(parseLines, start > 0 ? { startsMidFile: true } : undefined);
+  const parsed = hit ?? parseSessionMessageLines(parseLines, listOpts(listHidden, start > 0 ? { startsMidFile: true } : undefined));
   const messages = borrowed && !hit ? (await import('./history-window-sent-back.js')).withoutBorrowedRows(parsed, borrowed.ids) : parsed;
   if (!hit && parsedKey !== undefined) keepParsedWindow(parsedKey, messages, chars);
   try {
@@ -1774,6 +1818,8 @@ async function readSessionHistoryTailHere(
   opts?: { poll?: boolean; windowOnly?: boolean },
 ): Promise<SessionHistoryMessage[] | null> {
   const daemonHost = host ?? '__local__';
+  // threads_list_hidden as this read takes it: the cached parse and the window it reads agree.
+  const listHidden = threadListHiddenNow();
   {
     try {
       const { DaemonFileReader } = await import('./daemon-file-reader.js');
@@ -1783,7 +1829,7 @@ async function readSessionHistoryTailHere(
         // Serve from the shared cache when fresh — same data, zero I/O. Not when the answer crosses a
         // link (windowOnly): its whole parse would be the whole history in the tail's place, which is no
         // delta of the window last sent; the kept window below is the one answer such a caller gets.
-        const cached = opts?.windowOnly ? undefined : cacheGet(sessionId, host);
+        const cached = opts?.windowOnly ? undefined : cacheGet(sessionId, host, listHidden);
         if (cached && isFresh(cached, st.mtimeMs, st.size)
             && (!cached.windowed || cached.approxChars >= Math.min(maxTailBytes, DaemonFileReader.maxReadBytes()))
             && (cached.windowCutsKey === undefined || cached.windowCutsKey === rewindCutsKey(await getInPlaceRewinds(sessionId)))) return cached.messages;
@@ -1797,7 +1843,7 @@ async function readSessionHistoryTailHere(
           // transcript moves nothing, a grown one about what was added. A one-off
           // reader reads through a kept window but keeps no new one.
           // A failed read throws to the full read below, never answers an empty history.
-          return (await readHistoryWindow(sessionId, cwd, host, maxTailBytes, { known: st, keep: opts?.poll === true, rethrow: true }))?.messages ?? null;
+          return (await readHistoryWindow(sessionId, cwd, host, maxTailBytes, { known: st, keep: opts?.poll === true, rethrow: true, listHidden }))?.messages ?? null;
         }
       }
     } catch (err) {
@@ -1871,7 +1917,9 @@ export function readSessionHistory(sessionId: string, cwd?: string, host?: strin
 
 /** readSessionHistory here, one read per key at a time. */
 function readSessionHistoryShared(sessionId: string, cwd?: string, host?: string, outputFile?: string, options?: ReadHistoryOptions): Promise<SessionHistoryMessage[]> {
-  const key = `${sessionId}@${host ?? '__local__'}|${options?.skipSubagents ? 's' : ''}|w${options?.maxColdReadBytes ?? ''}`;
+  // threads_list_hidden decides the rows too: a read with it on never joins one with it off.
+  const listHidden = threadListHiddenNow();
+  const key = `${sessionId}@${host ?? '__local__'}|${options?.skipSubagents ? 's' : ''}|w${options?.maxColdReadBytes ?? ''}${listHidden ? '|lh' : ''}`;
   const existing = historyInflightByKey.get(key);
   if (existing) {
     historyInflightMarks.get(existing)?.joined();
@@ -1879,7 +1927,7 @@ function readSessionHistoryShared(sessionId: string, cwd?: string, host?: string
   }
 
   const marks = new ReadMarks();
-  const run = readSessionHistoryInner(sessionId, cwd, host, outputFile, options, marks);
+  const run = readSessionHistoryInner(sessionId, cwd, host, outputFile, options, marks, listHidden);
   historyInflightMarks.set(run, marks);
   historyInflightByKey.set(key, run);
   void run.finally(() => {
@@ -1888,7 +1936,9 @@ function readSessionHistoryShared(sessionId: string, cwd?: string, host?: string
   return run;
 }
 
-async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: string, outputFile?: string, options?: ReadHistoryOptions, marks = new ReadMarks()): Promise<SessionHistoryMessage[]> {
+/** `listHidden`: threads_list_hidden as this read took it; every parse and cache of it uses this one value. */
+async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: string, outputFile?: string, options?: ReadHistoryOptions, marks = new ReadMarks(), listHidden = threadListHiddenNow()): Promise<SessionHistoryMessage[]> {
+  const lh = listHidden ? { listHidden: true as const } : {};
   let messages: SessionHistoryMessage[] | null = null;
   // Did we PROVE the transcript source exists (successful stat / reader returned
   // content)? Independent of how many messages the parse produced — see
@@ -1936,7 +1986,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
           // The stat SUCCEEDED — the transcript file exists on disk, whatever the
           // parse yields. Every return below this point inherits that fact.
           sourceFound = true;
-          const cached = cacheGet(sessionId, host);
+          const cached = cacheGet(sessionId, host, listHidden);
           if (cached && isFresh(cached, mtimeMs, statSize)) {
             // A windowed entry answers only the callers windowedEntryServes names; the
             // rest fall through to the real full read below, which overwrites it.
@@ -1959,7 +2009,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
               let disk: Awaited<ReturnType<typeof import('./history-disk-cache.js').readHistoryCache>> | undefined;
               try {
                 const { readHistoryCache } = await import('./history-disk-cache.js');
-                disk = await readHistoryCache(sessionId);
+                disk = await readHistoryCache(sessionId, listHidden);
               } finally {
                 marks.diskCache = disk ? 'found' : 'none';
                 marks.mark('diskCache');
@@ -1976,7 +2026,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
                 // Seed the in-memory cache. The incremental state the entry kept
                 // rides along unread: the next mtime change resumes from it.
                 cacheSet(sessionId, {
-                  mtimeMs, size: statResult.size, messages: disk.messages,
+                  mtimeMs, size: statResult.size, messages: disk.messages, ...lh,
                   approxChars: statResult.size,
                   ...(disk.inc ? { diskInc: disk.inc } : {}),
                   ...(disk.finishedAgentIds?.length ? { orphanFinishedIds: disk.finishedAgentIds } : {}),
@@ -1991,7 +2041,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
                 try {
                   resumed = await resumeFromKept(sessionId, host, {
                     mtimeMs: disk.mtimeMs, ...(disk.size !== undefined ? { size: disk.size } : {}),
-                    messages: disk.messages, approxChars: disk.inc.parsedBytes, diskInc: disk.inc,
+                    messages: disk.messages, approxChars: disk.inc.parsedBytes, diskInc: disk.inc, ...lh,
                     ...(disk.finishedAgentIds?.length ? { orphanFinishedIds: disk.finishedAgentIds } : {}),
                   }, statResult, reader, options);
                 } finally { marks.mark('resume'); }
@@ -2077,10 +2127,10 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
     marks.mark('windowStart');
     // Why no cached state answered this read (a window read again is the cost the
     // window's incremental state exists to save): what the cache held for the session.
-    const before = cachePeek(sessionId, host);
+    const before = cachePeek(sessionId, host, listHidden);
     const prior = !before ? 'none' : !before.windowed ? 'full' : !before.inc ? 'window-no-state' : 'window-state-unused';
     const read = await readHistoryWindow(sessionId, cwd, host, options.maxColdReadBytes, {
-      known: knownStat, keep: keepsTailWindow(host, options.maxColdReadBytes),
+      known: knownStat, keep: keepsTailWindow(host, options.maxColdReadBytes), listHidden,
     });
     const win = read?.messages;
     const windowReadMs = Date.now() - windowAt;
@@ -2174,7 +2224,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
     // source of the server's uncollected garbage (heap snapshot, 2026-11-21).
     const read = await readHistoryWindow(sessionId, cwd, host, OVER_CEILING_TAIL_BYTES, {
       ...(tailParseOpts ? { parseOpts: tailParseOpts } : {}), ...(fileSize === statSize ? { known: knownStat } : {}),
-      keep: keepsTailWindow(host, OVER_CEILING_TAIL_BYTES),
+      keep: keepsTailWindow(host, OVER_CEILING_TAIL_BYTES), listHidden,
     });
     if (read) {
       // Keyed by the stat this read began from; a read refused without one is not kept.
@@ -2239,10 +2289,10 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
       // computeRewindDeadSet itself stays log-free so it can run in the daemon
       // bundle. Named degrade, serve-all.)
       // A whole transcript, up to the read ceiling: its lines are parsed in slices (history-parse.ts).
-      messages = await parseSessionMessagesYielding(result.content, {
+      messages = await parseSessionMessagesYielding(result.content, listOpts(listHidden, {
         chainFilter: 'auto',
         ...(rewindCuts ? { rewindCuts } : {}),
-      });
+      }));
       const chainMark = getChainFilterMark(messages);
       if (chainMark && chainMark.droppedCount > 0) {
         log.session.info('history rewind filter', {
@@ -2299,7 +2349,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
   if (!options?.skipSubagents) {
     const hasTaskTools = messages.some(m => m.tools?.some(t => t.name === 'Task' && t.agentId));
     if (hasTaskTools) {
-      const subagentMap = await readSubagentMessages(sessionId, cwd, host);
+      const subagentMap = await readSubagentMessages(sessionId, cwd, host, listHidden);
       attachSubagentMessages(messages, subagentMap);
     }
   }
@@ -2357,7 +2407,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
     // Only canonical daemon reads qualify — stream/outputFile fallbacks have no
     // stable byte-offset mapping to the canonical file.
     const inc = (result && (result.source === 'local' || result.source === 'remote'))
-      ? await seedIncrementalState(sessionId, result, messages, statPath)
+      ? await seedIncrementalState(sessionId, result, messages, statPath, undefined, false, listHidden)
       : undefined;
     if (inc) inc.cutsKey = rewindCutsKey(rewindCuts);
     seeded = inc;
@@ -2369,11 +2419,11 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
     // mark) — charge it to the byte budget: ~40 chars per uuid.
     const deadSetChars = (getChainFilterMark(messages)?.deadUuids?.size ?? 0) * 40;
     // The seed gave the loop back between its parses: a full parse of a newer file may have landed.
-    const landed = cachePeek(sessionId, host);
+    const landed = cachePeek(sessionId, host, listHidden);
     const newer = !!landed && !landed.windowed && (landed.mtimeMs > mtimeMs
       || (landed.mtimeMs === mtimeMs && landed.size !== undefined && statSize !== undefined && landed.size > statSize));
     if (!newer) cacheSet(sessionId, {
-      mtimeMs, ...(statSize !== undefined ? { size: statSize } : {}), messages, approxChars: sourceChars + deadSetChars,
+      mtimeMs, ...(statSize !== undefined ? { size: statSize } : {}), messages, approxChars: sourceChars + deadSetChars, ...lh,
       ...(inc ? { inc } : {}),
       ...(orphanIds && orphanIds.size > 0 ? { orphanFinishedIds: [...orphanIds] } : {}),
     }, host);
@@ -2389,7 +2439,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
     const orphanForDisk = getOrphanFinishedAgentIds(messages);
     const incForDisk = seeded ? incrementalStateForDisk(seeded) : undefined;
     import('./history-disk-cache.js').then(({ writeHistoryCache }) => {
-      writeHistoryCache(sessionId, messages, mtimeMs, orphanForDisk ? [...orphanForDisk] : undefined, statSize, incForDisk);
+      writeHistoryCache(sessionId, messages, mtimeMs, orphanForDisk ? [...orphanForDisk] : undefined, statSize, incForDisk, listHidden);
     }).catch(() => {});
   }
 

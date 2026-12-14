@@ -583,10 +583,13 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   'ledger-v1',
   'rewind-probe-v1',
   // 'history-ready-v1' (history-ready-core.ts): `history.readyView {sid, cwd?, cuts?, turns?,
-  // rows?, have?, budgetMs?, legacyHintCutoffMs?, interactive?}` parses the newest part of a
+  // rows?, have?, budgetMs?, legacyHintCutoffMs?, threadListHidden?, interactive?}` parses the newest part of a
   // session's transcript on this host with the server's own parser (src/core/history-parse.ts)
   // and answers the rows of its first paint, gzipped (`rowsGz`), or `unchanged` / `pending` /
   // `none`; `history.readyKeys {items}` answers each session's current view key from a stat.
+  // `threadListHidden: true` (the server's experiment threads_list_hidden) is a parse option and
+  // part of the view key; a daemon older than it ignores the field and answers rows parsed off,
+  // which is the view as before (the web hides the list again in any case), so no new capability.
   // Read-only (an archived transcript is read through gunzip, never restored). Trusted socket
   // only. Optional: without it the
   // history route's first paint uses its 128 KiB preview, as before.

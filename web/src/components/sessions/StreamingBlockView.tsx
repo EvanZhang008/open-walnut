@@ -17,6 +17,7 @@ import { stripTurnMarker } from '@/utils/turn-end-marker';
 import { memoByText } from '../../../../src/lib/bounded-cache';
 import type { StreamingBlock } from '@/hooks/useSessionStream';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
+import { experimentalOn, useExperimental } from '@/hooks/useExperimental';
 import { useSessionTextRender } from '@/hooks/useAgentFileOpener';
 import { disclosureIds } from './row-disclosure';
 import { SessionThinking, PlanCard, CollapsedPlanWrite, GenericToolCall, SystemLineCollapsible, ReplyImageStrip } from './SessionMessage';
@@ -76,16 +77,20 @@ function StreamingTextBlock({ content, msgId, sessionCwd, sessionHost, sessionId
 
 /** A streaming text block's prose: the reply tag (`[Q<n>]`, question-tag.ts)
  *  files the turn and is not prose, and neither is the turn-end marker,
- *  half-written or whole (turn-end-marker.ts). */
-export function streamReplyText(content: string): string {
-  return replyTextOf(content);
+ *  half-written or whole (turn-end-marker.ts), nor, with threads_list_hidden on, the
+ *  agent's own thread list. `listHidden`: the switch as the caller read it; absent, as the
+ *  page holds it now. */
+export function streamReplyText(content: string, listHidden?: boolean): string {
+  return ((listHidden ?? experimentalOn('threads_list_hidden')) ? replyTextListHidden : replyTextOf)(content);
 }
 
 // Remembered by text: a chat asks it of every live block on every frame of a stream, about
 // three seconds a minute of a busy Org page on the user's Mac (2026-12-10); only the block
 // that grew is a new text. Small: each frame of a growing block leaves its last text behind,
-// read never again, and the least recently read go first.
+// read never again, and the least recently read go first. One per value of the switch, so a
+// flip never reads a text kept under the other.
 const replyTextOf = memoByText((content) => stripTurnMarker(stripQuestionTag(content), true), 400, 400_000);
+const replyTextListHidden = memoByText((content) => stripTurnMarker(stripQuestionTag(content), true, true), 400, 400_000);
 
 /**
  * A streaming reply as the history message its persisted twin will be, so a
@@ -96,10 +101,12 @@ const replyTextOf = memoByText((content) => stripTurnMarker(stripQuestionTag(con
  * grows); its time is when the reply first showed, until the twin's own.
  */
 export function useStreamReplyRows(): (block: Extract<StreamingBlock, { type: 'text' }>, msgId: string) => SessionHistoryMessage {
-  const rows = useRef(new WeakMap<StreamingBlock, SessionHistoryMessage>());
+  // A flip of threads_list_hidden makes every block's row again, with its words read the new way.
+  const listHidden = useExperimental('threads_list_hidden');
+  const rows = useMemo(() => new WeakMap<StreamingBlock, SessionHistoryMessage>(), [listHidden]);
   const seenAt = useRef(new Map<string, string>());
   return useCallback((block, msgId) => {
-    let row = rows.current.get(block);
+    let row = rows.get(block);
     if (!row) {
       let seen = seenAt.current.get(msgId);
       if (!seen) {
@@ -107,13 +114,13 @@ export function useStreamReplyRows(): (block: Extract<StreamingBlock, { type: 't
         seenAt.current.set(msgId, seen);
         if (seenAt.current.size > 200) seenAt.current.delete(seenAt.current.keys().next().value!);
       }
-      const text = streamReplyText(block.content);
+      const text = streamReplyText(block.content, listHidden);
       // What the view takes out stays beside the words, for a chat that draws it in place (written-replies.tsx).
       row = { role: 'assistant', text, msgId, timestamp: seen, rawText: block.content };
-      rows.current.set(block, row);
+      rows.set(block, row);
     }
     return row;
-  }, []);
+  }, [rows, listHidden]);
 }
 
 /**
@@ -131,7 +138,8 @@ export function StreamingReplyMeta({ block, alwaysVisible }: { block: Extract<St
   // The persisted row shows its own timestamp; a reply arriving now reads the
   // same age ("just now") from the moment it first rendered.
   const [seenAt] = useState(() => new Date().toISOString());
-  const text = streamReplyText(block.content);
+  const listHidden = useExperimental('threads_list_hidden');
+  const text = streamReplyText(block.content, listHidden);
   if (phone || !text.trim()) return null;
   return <MessageMetaRow msgId={block.msgId} role="assistant" text={text} timestamp={seenAt} alwaysVisible={alwaysVisible} />;
 }
@@ -140,8 +148,10 @@ export function StreamingReplyMeta({ block, alwaysVisible }: { block: Extract<St
 
 /** Render a single streaming block */
 export const StreamingBlockView = memo(function StreamingBlockView({ block, sessionId, sessionCwd, sessionHost, live, onSessionClick, onFileOpen }: { block: StreamingBlock; sessionId: string; sessionCwd?: string; sessionHost?: string; live?: boolean; onSessionClick?: (sessionId: string) => void; onFileOpen?: (path: string, line?: number) => void }) {
+  // Read here, so a flip of the switch draws a live block's words again.
+  const listHidden = useExperimental('threads_list_hidden');
   if (block.type === 'text') {
-    const content = streamReplyText(block.content);
+    const content = streamReplyText(block.content, listHidden);
     if (!content.trim()) return null;
     return <StreamingTextBlock content={content} msgId={block.msgId} sessionCwd={sessionCwd} sessionHost={sessionHost} sessionId={sessionId} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />;
   }

@@ -314,3 +314,42 @@ describe('one card per thread a reply stands on', () => {
     expect(stripTurnMarker(tail.text, true)).toBe('Seeds go in.\n\nBeds are dug.');
   });
 });
+
+// threads_list_hidden beside the fold (src/lib/thread-list-hide.ts threadListPart, foldCardPieces): on, a part that is
+// only the agent's own thread list is gone before the fold, so it joins no card and leaves no empty one; off, main's fold
+// draws the list inside the thread's one card, unchanged by the switch's argument.
+describe('chatCards with threads_list_hidden: the list-only part and the fold', () => {
+  const BEDS = 'th-00000000ee01';
+  const SEEDS = 'th-00000000ee03';
+  const OWN = 'th-00000000ee04';
+  const LIST = `th-00000000ee02: needs | wire or wood | unknown\n${SEEDS}: answered | title Seed order | seeds ordered | unknown`;
+  const tag = (attrs: string) => `<${CARD_TAG_NAME} ${attrs}/>`;
+  const merge = (from: string, to: string) => tag(`thread="${from}" merge="${to}"`);
+  const BODY = 'The tomato beds are dug.';
+  const drawn = (raw: string, listHidden: boolean) => chatCards(raw, false, listHidden)?.pieces ?? null;
+  const cards = (pieces: ChatPiece[] | null) => (pieces ?? []).filter((p) => p.kind === 'card');
+
+  it('the list as the merge line\'s part: on, one card with the body alone; off, one card holding the list (main\'s fold)', () => {
+    const raw = [BODY, '', tag(`thread="${BEDS}" state="answered" title="Tomato beds"`), LIST, merge(BEDS, SEEDS)].join('\n');
+    const on = drawn(raw, true)!;
+    expect(on).toEqual([expect.objectContaining({ kind: 'card', thread: BEDS, text: BODY, closed: true })]);
+    expect(on.some((p) => p.text.includes('th-'))).toBe(false);
+    const off = drawn(raw, false)!;
+    expect(chatCards(raw)).toEqual(chatCards(raw, false, false));
+    expect(off).toHaveLength(1);
+    expect(off[0]).toMatchObject({ kind: 'card', thread: BEDS, closed: true });
+    expect(off[0]!.text).toBe(`${BODY}\n\n${LIST}`);
+  });
+
+  it('a list-only part of another thread merged into the card\'s: on, nothing joins (no `joined`); off, it folds in', () => {
+    const raw = [cardOpenLine(BEDS), BODY, tag(`thread="${BEDS}" state="answered"`), cardOpenLine(OWN), LIST, merge(OWN, BEDS)].join('\n');
+    expect(drawn(raw, true)).toEqual([{ kind: 'card', thread: BEDS, text: BODY, closed: true, tag: { thread: BEDS, state: 'answered' } }]);
+    expect(drawn(raw, false)).toEqual([expect.objectContaining({ kind: 'card', thread: BEDS, text: `${BODY}\n\n${LIST}`, joined: [OWN] })]);
+  });
+
+  it('a reply whose only card part is the list: on, no card at all (drawn as today), never an empty one', () => {
+    const raw = ['Plain words first.', '', cardOpenLine(OWN), LIST, merge(OWN, BEDS)].join('\n');
+    expect(chatCards(raw, false, true)).toBeNull();
+    expect(cards(drawn(raw, false))).toHaveLength(1);
+  });
+});

@@ -467,6 +467,31 @@ describe('the parse inputs', () => {
     expect(keeps.status === 'ready' && keys[sid] === keeps.key).toBe(true);
   });
 
+  it("takes the asking server's threads_list_hidden for that parse, into the key; a command without it parses off", async () => {
+    // Invented garden data: a reply that ends in an agent's own thread list.
+    const sid = 'ready-list-hidden';
+    const list = 'The beds are dug.\n\nth-00000000aa01: needs | wire or wood for the trellis | unknown\nth-00000000aa02: answered | seeds ordered | unknown';
+    const p = await writePlain(sid, transcript().user('u1', 'How is the garden?').assistant('a1', list));
+    const ready = make();
+    const off = await ready.readyView({ sessionId: sid, cwd: CWD, claudeHome });
+    const on = await ready.readyView({ sessionId: sid, cwd: CWD, claudeHome, threadListHidden: true });
+    expect(texts(off).at(-1)).toContain('th-00000000aa01');
+    expect(texts(on).at(-1)).toBe('The beds are dug.');
+    expect(on.status === 'ready' && off.status === 'ready' && on.key !== off.key).toBe(true);
+    // Off, the key is today's: no field for the switch.
+    const st = fs.statSync(p);
+    expect(off.status === 'ready' && off.key).toBe(readyViewKey({ path: p, size: st.size, mtimeMs: st.mtimeMs }, undefined, { turns: 10, rows: 400 }));
+    const keys = await ready.readyKeys([{ sessionId: sid, cwd: CWD, threadListHidden: true }], claudeHome);
+    expect(on.status === 'ready' && keys[sid] === on.key).toBe(true);
+    // The wire: only a boolean true turns it on; an older server's command (no field) keeps today's view.
+    expect(readyRequestFromWire({ sid, threadListHidden: true }, claudeHome).threadListHidden).toBe(true);
+    expect('threadListHidden' in readyRequestFromWire({ sid }, claudeHome)).toBe(false);
+    expect('threadListHidden' in readyRequestFromWire({ sid, threadListHidden: 'yes' }, claudeHome)).toBe(false);
+    const older = await ready.readyView(readyRequestFromWire({ sid, cwd: CWD }, claudeHome));
+    expect(older.status === 'ready' && off.status === 'ready' && older.key === off.key).toBe(true);
+    expect(texts(older)).toEqual(texts(off));
+  });
+
   it('a parse never reads more than PARSE_MAX_LINES lines', async () => {
     const sid = 'ready-many-lines';
     const t = transcript().user('u0', 'the very first message');

@@ -8,6 +8,7 @@ import { quickAsk, startAskTask } from '@/api/quick';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { AgentText } from '@/components/common/AgentText';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
+import { useExperimental } from '@/hooks/useExperimental';
 import { EmptyState } from '@/components/common/EmptyState';
 
 /** What one quick question or the chat a task starts with may hold (MAX_TEXT_CHARS, quick-input-v1.ts). */
@@ -61,6 +62,7 @@ export function askTranscript(turns: readonly AskTurn[]): string {
 
 export function QuickBarAsk({ turns, onTask }: { turns: readonly AskTurn[]; onTask: (taskId: string) => void }) {
   const [making, setMaking] = useState<'idle' | 'making' | string>('idle');
+  const listHidden = useExperimental('threads_list_hidden');
   const endRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'nearest' }); }, [turns]);
 
@@ -86,7 +88,7 @@ export function QuickBarAsk({ turns, onTask }: { turns: readonly AskTurn[]; onTa
             <div className="qb-ask-q">{t.question}</div>
             {t.failed
               ? <div className="qb-ask-a qb-ask-failed" role="status">{t.failed}</div>
-              : t.answer ? <AgentText text={stripTurnMarker(t.answer, !t.done)} className="qb-ask-a" unknownSource compact /> : <div className="qb-ask-a">{t.done ? '' : 'Thinking…'}</div>}
+              : t.answer ? <AgentText text={stripTurnMarker(t.answer, !t.done, listHidden)} className="qb-ask-a" unknownSource compact /> : <div className="qb-ask-a">{t.done ? '' : 'Thinking…'}</div>}
           </div>
         ))}
         <div ref={endRef} />

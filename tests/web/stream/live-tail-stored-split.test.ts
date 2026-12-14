@@ -41,13 +41,13 @@ const KINDS: Record<string, string> = {
 }
 
 /** The reply as the history parse stores it: one user line and the assistant's message, parsed. */
-function savedRow(reply: string, msgId: string): SessionHistoryMessage {
+function savedRow(reply: string, msgId: string, listHidden = false): SessionHistoryMessage {
   const base = { sessionId: 'lt-session', cwd: '/garden', isSidechain: false, timestamp: '2026-12-14T01:27:13.000Z' }
   const jsonl = [
     { ...base, type: 'user', uuid: 'u-1', parentUuid: null, message: { role: 'user', content: 'are the beds dug?' } },
     { ...base, type: 'assistant', uuid: 'a-1', parentUuid: 'u-1', message: { id: msgId, role: 'assistant', model: 'mock-model', content: [{ type: 'text', text: reply }], stop_reason: 'end_turn' } },
   ].map((l) => JSON.stringify(l)).join('\n')
-  const row = parseSessionMessages(jsonl).find((m) => m.role === 'assistant')
+  const row = parseSessionMessages(jsonl, listHidden ? { threadListHidden: true } : undefined).find((m) => m.role === 'assistant')
   if (!row) throw new Error('the parse kept no reply row')
   return row
 }
@@ -64,6 +64,22 @@ describe('a live reply tail and its saved row compare as the parser stores the t
       expect(row.text).toContain('The tomato beds are dug and edged')
       // The turn still runs (its result held back for the background agent): the reply is the live tail.
       const hidden = computeHiddenBlocks({ blocks: [launch, live(reply, 'msg_lt_1')], messages: [row], watermark: 0, isStreaming: true })
+      expect(hidden.has(1)).toBe(true)
+    })
+  }
+
+  // threads_list_hidden on (review 2026-12-14): the server parses the row with the switch, so the row
+  // lacks the agent's own thread list, or keeps a list he asked for without its ids.
+  const LISTED: Record<string, string> = {
+    'a thread list between the words, switch on': `${BODY}\n\n- th-00000000ef02: needs | wire or wood | unknown\n- ${SEEDS}: answered | seeds ordered | unknown\n\nNext I water them.`,
+    'a list he asked for, kept without ids, switch on': `Here is where your threads stand.\n\n- th-00000000ef02: needs | wire or wood | unknown\n- ${SEEDS}: working | seeds | unknown`,
+  }
+  for (const [kind, reply] of Object.entries(LISTED)) {
+    it(`${kind}: the streaming tail is hidden behind its saved row`, () => {
+      const row = savedRow(reply, 'msg_lt_5', true)
+      expect(row.text).not.toBe(reply)
+      expect(row.text).not.toMatch(/th-[0-9a-f]/)
+      const hidden = computeHiddenBlocks({ blocks: [launch, live(reply, 'msg_lt_5')], messages: [row], watermark: 0, isStreaming: true })
       expect(hidden.has(1)).toBe(true)
     })
   }

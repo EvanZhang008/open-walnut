@@ -357,6 +357,10 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/history-session-envelope.ts',
   'src/lib/history-turn-window.ts',
   'src/lib/internal-lines.ts',
+  // The patterns of a thread's line and the thread list hide (experiment threads_list_hidden), moved out
+  // of internal-lines.ts (it imports both).
+  'src/lib/thread-line-patterns.ts',
+  'src/lib/thread-list-lines.ts',
   // Thread card lines of a reply, taken off with the other hidden lines (internal-lines.ts imports it).
   'src/lib/card-tag.ts',
   // A reply of only card lines, which history draws no row for (history-parse.ts imports it).

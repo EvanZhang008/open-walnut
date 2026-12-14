@@ -1,0 +1,234 @@
+/**
+ * Experiment threads_list_hidden (core/sessions/thread-list-stop.ts; the lead, 2026-12-14): he never
+ * sees an agent's own list of thread ids and states, whether or not it obeys. This is the rule the strip
+ * of Walnut's lines (internal-lines.ts stripInternalLines) runs on what a reply shows when the switch is
+ * on. `listHidden` is a parse argument: the caller reads the switch and passes it, and a cache of the
+ * result keys on it (the legacyHintCutoffMs precedent, history-parse.ts); no reader of these modules
+ * holds it. Off, or not passed, is the strip's rule byte for byte.
+ *
+ * On, a list LINE goes (isThreadListLine: a thread's id first, its state, then fields after a `|`),
+ * wherever it stands outside code, with a heading right over a run of them and the blank lines
+ * around it folded into one. A sentence that names a thread is prose and stays, a single
+ * `th-...: answered, <words>` too. Never into nothing, never proof: a list line holding a URL or path
+ * the reply keeps nowhere else stays without its id, and when taking the lines out would leave no
+ * words of the reply's own (he asked for the list: nothing else, or only a lead-in ending in a colon),
+ * every list line stays without its id and its trailing `| unknown`.
+ *
+ * Pure and shared with the web client; the patterns it shares with the strip are thread-line-patterns.ts,
+ * and the readers that need the strip's own view of a reply (the Stop check, a card's part) are
+ * thread-list-hide.ts.
+ */
+import { CLOSING_TAG, ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, isWrapperOpen, LEAD_IN, LIST_ID_SO_FAR, RULE_LINE, TABLE_OR_QUOTE,
+  THREAD_AFTER_ID, THREAD_HEADING, THREAD_ID, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, WALNUT_TAG_LINE } from './thread-line-patterns.js';
+
+/**
+ * A line of an agent's own thread list: a thread's id first (or a short title, the id in brackets and
+ * a colon), its state, then fields after a `|` or a `\u00b7`. Never inside inline code. Pure.
+ */
+export function isThreadListLine(line: string): boolean {
+  const after = afterIdOf(line);
+  if (after === null) return false;
+  const state = THREAD_STATE.exec(after);
+  return state !== null && LIST_FIELDS.test(after.slice(state[0].length));
+}
+/** The words after a list line's id (its title and separators off); null for no such line. */
+function afterIdOf(line: string): string | null {
+  const m = THREAD_ID.exec(line);
+  if (!m || TABLE_OR_QUOTE.test(line) || THREAD_TAG_LINE.test(line)) return null;
+  const before = line.slice(0, m.index);
+  const rest = line.slice(m.index + m[0].length);
+  // An id inside inline code that runs on past it is code: the format written as an example.
+  if ((before.split('`').length - 1) % 2 === 1 && rest.indexOf('`') > 0) return null;
+  if (ID_FIRST.test(before)) return rest.slice(THREAD_AFTER_ID.exec(rest)?.[0].length ?? 0);
+  const close = TITLE_FIRST.test(before) ? TITLE_ID_CLOSE.exec(rest) : null;
+  return close ? rest.slice(close[0].length) : null;
+}
+const LIST_FIELDS = /^\s*[|\u00b7]/u;
+const LIST_MARK = /^\s{0,3}(?:(?:[-*+]|[0-9]+[.)])\s+)?/u;
+const UNKNOWN_FIELDS = /(?:\s*[|\u00b7]\s*unknown)+\s*$/iu;
+const TITLE_OPEN = /\s*[(\uff08]$/u;
+/**
+ * A list line as he may read it: its list mark (and a title written before the id), then its state and
+ * fields, without the id or a trailing `| unknown`.
+ */
+export function withoutId(line: string): string {
+  const m = THREAD_ID.exec(line)!;
+  const before = line.slice(0, m.index);
+  const rest = line.slice(m.index + m[0].length);
+  if (!ID_FIRST.test(before)) {
+    const close = TITLE_ID_CLOSE.exec(rest)!;
+    return `${before.replace(TITLE_OPEN, '')}: ${rest.slice(close[0].length).replace(UNKNOWN_FIELDS, '')}`;
+  }
+  return LIST_MARK.exec(line)![0] + rest.slice(THREAD_AFTER_ID.exec(rest)?.[0].length ?? 0).replace(UNKNOWN_FIELDS, '');
+}
+
+/** THREAD_STATE's words, lowercase, for a state still coming in. */
+const STATE_WORDS = ['working', 'waiting', 'answered', 'done', 'needs', 'pending', 'new', 'closed', '\u5904\u7406\u4e2d',
+  '\u8fdb\u884c\u4e2d', '\u7b49\u5f85\u4e2d', '\u5df2\u56de\u7b54', '\u7b49\u4f60\u51b3\u5b9a', '\u7b49\u4f60\u5b9a',
+  '\u5df2\u5b8c\u6210', '\u5b8c\u6210', '\u5df2\u5173\u95ed'];
+/** After the id while it streams in: closing marks, then a title in brackets or quotes not closed yet. */
+const AFTER_ID_SO_FAR = /^[`*"\u300d\uff09)\u201d]*\s*["\u201c\u300c\uff08(][^"\u201d\u300d\uff09)\n]{0,160}$/u;
+/** After a title-first id while it streams in: its closing bracket and a colon, as far as they came. */
+const TITLE_CLOSE_SO_FAR = /^(?:[)\uff09][`*]*\s*[:\uff1a]?\s*[`*]*\s*)?$/u;
+/**
+ * While a reply streams in, a last line that may still become a list line: a list mark alone, an id as
+ * far as it has come, or an id with its state and no field after it yet. It waits until it shows
+ * whether it is one (the lead, 2026-12-14: no raw id may flash). Pure.
+ */
+export function listLineSoFar(line: string): boolean {
+  return waitsFrom(line) >= 0;
+}
+/** A list item's mark: a title-first line without one may be prose, so only its id waits. */
+const MARKED = /^\s{0,3}(?:[-*+]|[0-9]+[.)])\s/u;
+/**
+ * Where a last line that may still become a list line starts to wait: 0 for the whole line, the id's
+ * start for a title-first line with no list mark (review r3: a sentence ending `(` was taken back while
+ * its id came in), -1 for a line that shows.
+ */
+function waitsFrom(line: string): number {
+  if (TABLE_OR_QUOTE.test(line) || THREAD_TAG_LINE.test(line)) return -1;
+  const titleAt = (at: number) => (MARKED.test(line) ? 0 : at);
+  const m = THREAD_ID.exec(line);
+  if (!m) {
+    const end = ID_SO_FAR_END.exec(line);
+    if (end && TITLE_FIRST.test(line.slice(0, end.index))) return titleAt(end.index);
+    return line.trim() !== '' && LIST_ID_SO_FAR.test(line) ? 0 : -1;
+  }
+  const before = line.slice(0, m.index);
+  const rest = line.slice(m.index + m[0].length);
+  let after: string;
+  let from = 0;
+  if (ID_FIRST.test(before)) {
+    if (AFTER_ID_SO_FAR.test(rest)) return 0;
+    after = rest.slice(THREAD_AFTER_ID.exec(rest)?.[0].length ?? 0);
+  } else {
+    if (!TITLE_FIRST.test(before)) return -1;
+    from = titleAt(m.index);
+    if (TITLE_CLOSE_SO_FAR.test(rest)) return from;
+    const close = TITLE_ID_CLOSE.exec(rest);
+    if (!close) return -1;
+    after = rest.slice(close[0].length);
+  }
+  const t = after.trimEnd().toLowerCase();
+  if (!t || STATE_WORDS.some((w) => w.startsWith(t))) return from;
+  const state = THREAD_STATE.exec(after);
+  return state !== null && !after.slice(state[0].length).trim() ? from : -1;
+}
+
+/**
+ * A lead-in over a list he asked for, colon or not (the lead, 2026-12-14): today's (LEAD_IN, a colon at
+ * its end) and the ways replies say one ("Sure, here they are", "Here is where they stand.").
+ */
+const LIST_LEAD_IN = /(?<![A-Za-z])(?:here(?:'s|\u2019s| is| are)|here (?:they|it|that|those|these) (?:are|is)|where (?:they|things|each|it|everything) stands?)(?![A-Za-z])/iu;
+/** An old question tag on a line of its own (web/src/utils/question-tag.ts TAG_HEAD): no words of the reply's. */
+const QUESTION_TAG_LINE = /^\s*(?:\*\*|__)?\[Q\s?\d{1,5}\](?:\*\*|__)?[ \t]*:?[ \t]*$/u;
+const isLeadIn = (line: string) => QUESTION_TAG_LINE.test(line)
+  || (!THREAD_HEADING.test(line) && (ENDS_WITH_COLON.test(line) || LEAD_IN.test(line) || LIST_LEAD_IN.test(line)));
+/**
+ * Proof in a list line, relative paths too (`src/lib/x.ts:42`, `./notes/plan.md`): a path with a slash
+ * whose last part has an extension, or one that starts with `./` or `../`. Only the list hide reads it;
+ * today's rule keeps EVIDENCE as it is.
+ */
+const LIST_EVIDENCE = new RegExp(`${EVIDENCE.source}|(?<![A-Za-z0-9._~/:@-])(?:\\.\\.?\\/[A-Za-z0-9._@-]+(?:\\/[A-Za-z0-9._@-]+)*|[A-Za-z0-9_@-][A-Za-z0-9._@-]*(?:\\/[A-Za-z0-9._@-]+)*\\/[A-Za-z0-9_@-]+\\.[A-Za-z0-9]{1,10}(?![A-Za-z0-9]))`, 'gu');
+const listEvidenceIn = (line: string) => [...line.matchAll(LIST_EVIDENCE)].map((m) => m[0].replace(EVIDENCE_TAIL, ''));
+
+/**
+ * What the hide did to a reply: list lines taken out, whether it was only a list, and the list lines
+ * it kept (shown without their ids), as written.
+ */
+export interface ListView { removed: number; onlyList: boolean; kept: string[] }
+
+/**
+ * With the switch on, the list lines of the lines a reply shows (`code`: which are code, by index;
+ * `holdAt`: while it streams in, the index of its last line, which waits while it may still become a
+ * list line; -1 for none; `streaming`: it streams in). The rule is at the top of this file.
+ */
+export function hideListLines(all: readonly string[], code: readonly boolean[], holdAt: number, streaming = false): ListView & { lines: string[] } {
+  const b = (l: string) => l.replace(/\r$/u, '');
+  const from = holdAt >= 0 && holdAt < all.length && !code[holdAt] ? waitsFrom(b(all[holdAt])) : -1;
+  const head = from < 0 ? all : from === 0 ? all.slice(0, holdAt) : [...all.slice(0, holdAt), all[holdAt].slice(0, from)];
+  const list = head.map((l, i) => !code[i] && isThreadListLine(b(l)));
+  if (!list.some(Boolean)) return { lines: [...head], removed: 0, onlyList: false, kept: [] };
+  const next = (i: number) => { let j = i + 1; while (j < head.length && !head[j].trim()) j++; return j; };
+  const headingOver = (i: number) => !code[i] && THREAD_HEADING.test(b(head[i])) && list[next(i)] === true;
+  const onlyList = head.every((l, i) => list[i] || !l.trim() || headingOver(i));
+  // Words of the reply's own: a line that is no list line, heading, rule, tag of Walnut's or lead-in.
+  const own = head.some((l, i) => {
+    const line = b(l);
+    if (list[i] || !line.trim()) return false;
+    if (code[i]) return true;
+    return !THREAD_HEADING.test(line) && !RULE_LINE.test(line) && !WALNUT_TAG_LINE.test(line) && !isLeadIn(line);
+  });
+  // A run of list lines a lead-in introduces (the nearest line above it, past blank lines, a heading
+  // over it, a rule and tags of Walnut's) is a list he asked for: it stays, without its ids.
+  const passOver = (j: number) => list[j] || !head[j].trim() || headingOver(j) || (!code[j] && (RULE_LINE.test(b(head[j])) || WALNUT_TAG_LINE.test(b(head[j]))));
+  const introduced = head.map((_l, i) => {
+    if (!list[i]) return false;
+    let j = i - 1;
+    while (j >= 0 && passOver(j)) j--;
+    return j >= 0 && !code[j] && isLeadIn(b(head[j]));
+  });
+  if (!own) {
+    // While it streams in, a list no lead-in introduces may still get words of the reply's own after it,
+    // and then it goes (review r3: it showed without ids, then vanished once the prose came): it waits,
+    // with the heading over it.
+    let wait = streaming ? list.findIndex((l, i) => l && !introduced[i]) : -1;
+    if (wait >= 0) {
+      while (wait > 0 && (!head[wait - 1].trim() || headingOver(wait - 1))) wait--;
+      return { lines: head.slice(0, wait), removed: 0, onlyList, kept: [] };
+    }
+    return { lines: head.map((l, i) => (list[i] ? withoutId(l) : l)), removed: 0, onlyList, kept: head.filter((_l, i) => list[i]).map(b) };
+  }
+  // Proof a list line holds that no other line keeps: that line stays, without its id.
+  const elsewhere = head.filter((_l, i) => !list[i]).join('\n');
+  const keep = head.map((l, i) => list[i] && (introduced[i] || listEvidenceIn(b(l)).some((e) => !elsewhere.includes(e))));
+  const gone = (i: number) => list[i] && !keep[i];
+  // A heading goes when the run of list lines under it goes whole.
+  const headingGoes = (i: number) => {
+    if (!headingOver(i)) return false;
+    for (let j = next(i); j < head.length && (list[j] || !head[j].trim()); j++) if (keep[j]) return false;
+    return true;
+  };
+  const lines: string[] = [];
+  const at: number[] = [];
+  let removed = 0;
+  let gap = false;
+  head.forEach((l, i) => {
+    if (gone(i) || headingGoes(i)) { if (gone(i)) removed++; gap = true; return; }
+    const blank = !l.trim();
+    // The blank lines around what went fold into one, and none is left at the start.
+    if (blank && gap && (!lines.length || !lines[lines.length - 1].trim())) return;
+    if (!blank) gap = false;
+    lines.push(keep[i] ? withoutId(l) : l);
+    at.push(i);
+  });
+  return { lines: withoutEmptiedWrappers(lines, at, gone), removed, onlyList, kept: head.filter((_l, i) => keep[i]).map(b) };
+}
+
+const tagName = (line: string) => /^\s{0,3}<\/?(walnut-[a-z0-9-]+)/iu.exec(line)?.[1].toLowerCase();
+/**
+ * `lines` (each from line `at[k]` of the reply) without a wrapper tag pair of Walnut's the hide left
+ * with nothing between it, and a blank line after it that the fold no longer needs (review r3: an
+ * empty `<walnut-turn-status>` pair stayed, which a phone printing raw tags shows). A pair that held
+ * nothing before the hide stays.
+ */
+function withoutEmptiedWrappers(lines: string[], at: number[], gone: (i: number) => boolean): string[] {
+  for (let k = 0; k < lines.length; k++) {
+    const line = lines[k].replace(/\r$/u, '');
+    if (!isWrapperOpen(line)) continue;
+    let m = k + 1;
+    while (m < lines.length && !lines[m].trim()) m++;
+    const close = m < lines.length ? lines[m].replace(/\r$/u, '') : '';
+    if (!CLOSING_TAG.test(close) || tagName(close) !== tagName(line)) continue;
+    let emptied = false;
+    for (let i = at[k] + 1; i < at[m] && !emptied; i++) emptied = gone(i);
+    if (!emptied) continue;
+    const blankAround = (k === 0 || !lines[k - 1].trim()) && m + 1 < lines.length && !lines[m + 1].trim();
+    const n = m - k + 1 + (blankAround ? 1 : 0);
+    lines.splice(k, n);
+    at.splice(k, n);
+    // An outer pair may be left empty now: it is looked at again.
+    k = Math.max(-1, k - 2);
+  }
+  return lines;
+}

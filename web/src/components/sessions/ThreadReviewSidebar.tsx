@@ -137,13 +137,13 @@ export function answerExcerpt(text: string): string {
 }
 
 /** The answers streaming now replace their entry's answer: only those entries
- *  change, nothing rescans the messages. */
-export function withLiveAnswers(entries: ReviewEntry[], live: ReadonlyMap<string, string>): ReviewEntry[] {
+ *  change, nothing rescans the messages. `listHidden`: the threads_list_hidden switch as the caller read it. */
+export function withLiveAnswers(entries: ReviewEntry[], live: ReadonlyMap<string, string>, listHidden = false): ReviewEntry[] {
   if (live.size === 0) return entries;
   return entries.map((e) => {
     const text = live.get(e.key);
     // Streaming: Walnut's own lines out, a last line that is only the start of one held back.
-    return text === undefined ? e : { ...e, answer: answerExcerpt(stripTurnMarker(text, true)) };
+    return text === undefined ? e : { ...e, answer: answerExcerpt(stripTurnMarker(text, true, listHidden)) };
   });
 }
 
