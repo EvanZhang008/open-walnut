@@ -67,7 +67,7 @@ async function closeOne(task: Task, byId: ReadonlyMap<string, Task>, all: readon
   const read = await store.readThreads(task.id);
   if (!completeCloseFile(read, task, { now, tasks: byId, max }).closed.length) return [];
   // A decision asked in a task, the node's own ask: what his view adds, read before the lock as the settle passes do.
-  const extras = await (await import('./thread-settle-run.js')).extrasOf(task.id, read.threads, { byId, all });
+  const extras = await (await import('./thread-settle-run.js')).extrasOf(task.id);
   const opts = { now, tasks: byId, extras, max };
   if (!completeCloseFile(read, task, opts).closed.length) return [];
   const closed = await store.writeThreadsFor(task.id, (cur) => {

@@ -18,6 +18,8 @@
  * The Mac derives (boot-policy row 'user-status'); a replica reads the rows it copies, so
  * while the Mac is away the stored statuses stay as it left them until it is back.
  */
+import { eventLoopP99Ms } from './event-loop-monitor.js';
+import { switchesMoved } from './switch-epoch.js';
 import { experimentalEnabled } from './experimental.js';
 import { workerStatus } from './worker-status.js';
 import { currentLastWords } from './sessions/last-words.js';
@@ -277,30 +279,21 @@ function ownerThreadsChanged(taskId: string, lane: (id: string) => void = mark):
 }
 
 function threadsChanged(taskId?: string): void {
-  // Its join too: a read of an unchanged node is the same rows (readThreads shares one value), so
-  // `rows ===` no longer tells that a task it points at changed (2026-11-25).
-  if (taskId) { nodeThreads.delete(taskId); joined.delete(taskId); threadsGen.set(taskId, (threadsGen.get(taskId) ?? 0) + 1); }
-  else { nodeThreads.clear(); joined.clear(); threadsGenAll++; }
+  // Its join is the node's shared view (org/node-view.ts), which checks what it read itself.
+  if (taskId) { nodeThreads.delete(taskId); threadsGen.set(taskId, (threadsGen.get(taskId) ?? 0) + 1); }
+  else { nodeThreads.clear(); threadsGenAll++; }
 }
 
-/** Per org node: its Threads joined with the task asks they point at (withTaskAsks), kept while
- *  the same rows point at tasks that read the same (askPointerSignature) and for at most
- *  JOINED_ASKS_MS, the time his word to one of those tasks may take to count (the join reads the
- *  session records; the minute sweep re-joined them as often before). */
-type NodeView = Awaited<ReturnType<typeof import('./org/threads-store.js').nodeView<NodeThreadRows[number]>>>;
-const joined = new Map<string, { rows: NodeThreadRows; sig: string; at: number; out: NodeView }>();
-const JOINED_ASKS_MS = 60_000;
-
-async function joinedAsks(nodeId: string, rows: NodeThreadRows, all: readonly Task[], now: number, carry: boolean): Promise<NodeView> {
-  const [{ nodeView }, { askPointerSignature }] = await Promise.all([import('./org/threads-store.js'), import('./org/thread-task-ask.js')]);
-  const sig = askPointerSignature(rows, all as never, { carry });
-  // No thread waits on him: nothing to join.
-  if (!sig) { joined.delete(nodeId); return { threads: rows, carried: [] }; }
-  const hit = joined.get(nodeId);
-  if (hit && hit.rows === rows && hit.sig === sig && now - hit.at < JOINED_ASKS_MS) return hit.out;
-  const out = await nodeView(nodeId, rows, all);
-  joined.set(nodeId, { rows, sig, at: now, out });
-  return out;
+/**
+ * Per org node: its Threads joined with the task asks they point at, his word to those tasks and the
+ * results below: the node's shared view (org/node-view.ts), kept while every input it read holds,
+ * the same view the Threads route reads. (Before 2026-12-14 a copy of its own here, checked by a
+ * signature that walked the whole board for every node of every pass, and kept a minute.)
+ */
+type NodeView = import('./org/node-view.js').NodeThreadsView;
+async function joinedAsks(nodeId: string): Promise<NodeView> {
+  const { nodeThreadsView } = await import('./org/node-view.js');
+  return nodeThreadsView(nodeId);
 }
 
 /** A node's Threads as kept (nodeThreads), read when none is kept; null when unreadable. */
@@ -359,7 +352,7 @@ async function readNodeThreads(tasks: readonly Task[], everything?: readonly Tas
       // The tasks as they are now: one read a pass, shared by every node.
       all ??= await (await import('./task-manager.js')).taskStoreSnapshot();
       const popUp = popUpNow();
-      const view = await joinedAsks(t.id, threads, all, now, popUp);
+      const view = await joinedAsks(t.id);
       // threads_one_id: the threads it handed to tasks count here as those tasks' cards (org/thread-one-id.ts).
       const handed = oneIdNow() ? await handedRows(t.id, threads, { all, index: await (handedBy ??= handedIndex({ all })) }) : null;
       if (!popUp && !handed?.holders.length) return threadCounts(view.threads, now);
@@ -1636,12 +1629,24 @@ async function derivePass(
   return changed;
 }
 
+/**
+ * While the loop is full (the event-loop monitor's p99 over its last 5 s window at least
+ * LOOP_FULL_P99_MS), the ordinary lane rests after a pass as long as that pass ran, at most
+ * ORDINARY_REST_MAX_MS, before the next: its passes ran back to back on a loaded Mac, each one's
+ * own writes marking the next (2026-12-14, 57 passes over 1 s in four minutes). The fast lane (a
+ * hand's change) keeps its own rest; the minute sweep still runs every SWEEP_MS.
+ */
+const LOOP_FULL_P99_MS = 250;
+const ORDINARY_REST_MAX_MS = 10_000;
+let ordinaryRestUntil = 0;
+const loopFull = (): boolean => (eventLoopP99Ms() ?? 0) >= LOOP_FULL_P99_MS;
+
 function schedule(): void {
   if (!live || timer) return;
   timer = setTimeout(() => {
     timer = null;
     void runPass();
-  }, DEBOUNCE_MS);
+  }, Math.max(DEBOUNCE_MS, ordinaryRestUntil - Date.now()));
   timer.unref?.();
 }
 
@@ -1651,10 +1656,15 @@ async function runPass(): Promise<void> {
   all = false;
   dirty = new Set();
   if (ids && !ids.size) return;
+  const began = Date.now();
   running = syncUserStatuses(ids)
     .then((n) => { if (n) log.task.debug('user-status: statuses updated', { changed: n, scope: ids ? ids.size : 'all' }); })
     .catch((err) => log.task.warn('user-status: pass failed', { error: errText(err) }))
-    .finally(() => { running = null; });
+    .finally(() => {
+      running = null;
+      const now = Date.now();
+      ordinaryRestUntil = loopFull() ? now + Math.min(now - began, ORDINARY_REST_MAX_MS) : 0;
+    });
   await running;
 }
 
@@ -1904,6 +1914,8 @@ async function experimentSwitched(): Promise<boolean> {
   // Rule 3 of the settled close reads only his words on or about the card (org/thread-settle.ts reactedOnCard, org/settle-seen-switch.ts).
   (await import('./org/settle-seen-switch.js')).setSettleSeenOwn(experimentalEnabled(flags, 'threads_settle_seen_own'));
   if (briefOffMoved || (threadsMoved && briefOff)) dropSlow('choices');
+  // Every switch above is read now: a view kept over the earlier values (org/node-view.ts) is made again.
+  switchesMoved();
   return moved || threadsMoved || popMoved || lettersMoved || oneCardMoved || briefOffMoved || oneIdMoved || askThreadsMoved;
 }
 
@@ -2093,6 +2105,5 @@ export function stopUserStatusSync(): void {
   threadOwners.clear();
   dropSlow();
   threadsChanged();
-  joined.clear();
   threadsReadAllAt = Date.now();
 }

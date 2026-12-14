@@ -31,10 +31,10 @@ async function tasksNow(): Promise<TasksNow> {
  * a task, the node's own ask on a thread. Read before the lock, as every reader of his list reads it,
  * so a close by Walnut asks the same facts he sees (thread-settle.ts waitsOnHim; thread-complete-close-run.ts too).
  */
-export async function extrasOf(taskId: string, threads: readonly OrgThread[], tasks: TasksNow): Promise<ReadonlyMap<string, ThreadExtras>> {
-  const { nodeView } = await import('./threads-store.js');
+export async function extrasOf(taskId: string): Promise<ReadonlyMap<string, ThreadExtras>> {
+  const { nodeThreadsView } = await import('./node-view.js');
   const out = new Map<string, ThreadExtras>();
-  for (const t of (await nodeView(taskId, threads, tasks.all, { carry: false })).threads) {
+  for (const t of (await nodeThreadsView(taskId, { carry: false })).threads) {
     if (t.askedIn || t.heldAsk) out.set(t.id, { ...(t.askedIn ? { askedIn: t.askedIn } : {}), ...(t.heldAsk ? { heldAsk: t.heldAsk } : {}) });
   }
   return out;
@@ -63,7 +63,7 @@ export async function settleNode(taskId: string, why: SettleWhy, except?: Readon
     await settleSeenOwnOn();
     const opts = (): SettleOpts & { except?: ReadonlySet<string> } => ({ now: now ?? Date.now(), tasks: known.byId, extras, replyIsCard, ...(except ? { except } : {}), ...(upTo ? { upTo } : {}) });
     if (!settleFile(read, opts()).closed.length) return [];
-    extras = await extrasOf(taskId, read.threads, known);
+    extras = await extrasOf(taskId);
     if (!settleFile(read, opts()).closed.length) return [];
     const closed = await store.writeThreadsFor(taskId, (cur) => {
       const r = settleFile(cur, opts());
@@ -164,7 +164,7 @@ export async function closeDoneDays(taskId: string, file: ThreadsFile, now: numb
   try {
     if (!(await settleOn()) || !doneDayFile(file, { now }).closed.length) return [];
     const tasks = await tasksNow();
-    const opts = { now, tasks: tasks.byId, extras: await extrasOf(taskId, file.threads, tasks) };
+    const opts = { now, tasks: tasks.byId, extras: await extrasOf(taskId) };
     if (!doneDayFile(file, opts).closed.length) return [];
     const store = await import('./threads-store.js');
     const closed = await store.writeThreadsFor(taskId, (cur) => {

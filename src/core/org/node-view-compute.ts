@@ -1,0 +1,224 @@
+/**
+ * The Threads view of a node, computed (the shared view, node-view.ts, keeps it): each thread in
+ * needs whose decision a task already asks carries that task (`askedIn`, thread-task-ask.ts), the
+ * node's own ask reads on the thread that holds it (`heldAsk`, thread-report-ask.ts), and with
+ * threads_pop_up the results of tasks below on the subjects of the node's own threads, which those
+ * threads wait behind (`carried`, thread-subject-pairs.ts). Every reader of what waits on him reads
+ * this one view, so they agree. A store Walnut cannot read leaves the threads as they are: a miss
+ * shows an ask twice, never hides one.
+ *
+ * Besides the view, a computation says what it read (ViewInputs), so node-view.ts can tell whether
+ * the view still holds later. Every input, and where it is kept:
+ *   the node's threads          the list given (the shared view gives readThreads' own shared list)
+ *   switches                    threadsPopUpNow and the ones the predicates below read: switch-epoch.ts
+ *   the clock                   only through `clock` (view-clock.ts): `facts`
+ *   the node's task row         `node` (taskByIdIn on the list, or none)
+ *   the tasks around the node   `around` (treeAround with allOpen: its rows, whole, in order)
+ *   other nodes' threads        `own`: the list read for each task a result may be linked to
+ *   his word to those tasks     `personAt`: SessionRecord humanInputAt / chatInputAt of `quiet`
+ * No other task row and no other store is read. A read that failed (a session read, another node's
+ * threads) or threw sets `keep` false: such a view is never kept.
+ * Only node-view.ts calls computeNodeView (tests/core/org/node-view-callers-ratchet.test.ts).
+ */
+import type { SessionRecord, Task } from '../types.js';
+import { rethrowFrozenWrite } from './frozen-read.js';
+import type { OrgThread } from './threads-model.js';
+import { askPointerView, pointerTaskIds } from './thread-task-ask.js';
+import { ownThreadTaskIds } from './thread-subject-pairs.js';
+import { withHeldAsk } from './thread-report-ask.js';
+import { threadsPopUpNow } from './thread-popup-rules.js';
+import { clockAt, recordingClock, type ClockFact, type ViewClock } from './view-clock.js';
+import type { ThreadAskedIn, ThreadHeldAsk } from './thread-view.js';
+
+/**
+ * `carry: false`: a reader of the node's needs alone (the push, the threads below, owed waits) skips
+ * the results below, which only ever hold threads that do not ask him (thread-subject-pairs.ts): no
+ * read of the linked tasks' Threads for it. Every reader of what he sees in the node's list keeps it.
+ */
+export interface NodeViewOpts { carry?: boolean }
+
+/** A result of a task below that answers the subject of one of the node's own threads (thread-subject-pairs.ts carriedResults). */
+export interface CarriedBelow { thread: OrgThread; task: Task; carries: string }
+
+export interface NodeViewOf<T extends OrgThread> { threads: Array<T & { askedIn?: ThreadAskedIn; heldAsk?: ThreadHeldAsk }>; carried: CarriedBelow[] }
+
+/** What one computation read (see the file's comment). */
+export interface ViewInputs {
+  keep: boolean;
+  facts: ClockFact[];
+  /** The list the rows were read on; null: no task was read. */
+  all: readonly Task[] | null;
+  /** The node's row on `all` (null: none), when it was looked up. */
+  node?: Task | null;
+  /** The rows treeAround gave, when it was read. */
+  around?: readonly Task[];
+  own: Array<{ id: string; threads: readonly OrgThread[] }>;
+  personAt?: { tasks: readonly Task[]; at: ReadonlyMap<string, string> };
+}
+
+let computations = 0;
+/** How many views were computed so far (the shared view's guard tests and the bench count them). */
+export function nodeViewComputations(): number { return computations; }
+
+/**
+ * The view, computed now, and what it read. `tasks`: the list to read rows on (the store's
+ * snapshot when none). `clock`: the one reader of the time; a recording one when none is given.
+ */
+export async function computeNodeView<T extends OrgThread>(taskId: string, threads: readonly T[], tasks: readonly Task[] | undefined, opts: NodeViewOpts = {}, given?: ViewClock): Promise<{ view: NodeViewOf<T>; inputs: ViewInputs }> {
+  computations++;
+  const rec = given ? { clock: given, facts: [] as ClockFact[] } : recordingClock(Date.now());
+  const clock = rec.clock;
+  const inputs: ViewInputs = { keep: true, facts: rec.facts, all: null, own: [] };
+  const done = (view: NodeViewOf<T>) => ({ view, inputs });
+  const plain = (list: readonly T[]): NodeViewOf<T> => ({ threads: [...list], carried: [] });
+  const carry = opts.carry !== false && threadsPopUpNow() && threads.some((t) => !t.closed && t.state !== 'needs' && !!t.tasks?.some((id) => id !== taskId));
+  // A result a linked task's own thread may hold (thread-subject-pairs.ts) is read like a needs thread.
+  const results = threads.some((t) => clock.held(t)) || carry;
+  const needs = threads.some((t) => !t.closed && t.state === 'needs') || results;
+  if (!needs && !threads.some((t) => t.reportAsk && !t.closed)) return done(plain(threads));
+  try {
+    // The store's own rows, read only: a copy of every task per threads read was garbage the size of the board.
+    const all = tasks ?? await (await import('../task-manager.js')).taskStoreSnapshot();
+    inputs.all = all;
+    const { treeAround, taskByIdIn } = await import('../same-ask-tree.js');
+    const node = taskByIdIn(all, taskId);
+    inputs.node = node ?? null;
+    if (!node) return done(plain(threads));
+    // The task's own ask reads on the thread that holds it (thread-report-ask.ts); a stored needs
+    // thread is never one of those, so the pointers below read the same threads either way.
+    if (!needs) return done({ threads: withHeldAsk(node, threads, clock), carried: [] });
+    // Completed tasks can still hold an answered decision: membership counts every task open
+    // (allOpen); the rows are the real ones, so a completion never revives the thread's old ask.
+    const around = treeAround(taskId, all, { allOpen: true }).map((row) => row.task);
+    inputs.around = around;
+    // His own word to a task that stopped asking is the evidence it was settled there: one read of
+    // the session records for those tasks only.
+    const ids = pointerTaskIds(threads);
+    const quiet = around.filter((t) => ids.has(t.id) && t.user_status?.state !== 'needs');
+    const personAt = quiet.length ? await personWroteAt(quiet) : { at: new Map<string, string>(), ok: true };
+    if (quiet.length) inputs.personAt = { tasks: quiet, at: personAt.at };
+    if (!personAt.ok) inputs.keep = false;
+    // The Threads of the few tasks a result here is linked to (and of one under them that asks now).
+    const own = new Map<string, readonly OrgThread[]>();
+    if (results) {
+      for (const id of ownThreadTaskIds(node, threads, around, clock, carry)) {
+        const read = await threadsForPointers(id);
+        if (!read.ok) inputs.keep = false;
+        own.set(id, read.threads);
+        inputs.own.push({ id, threads: read.threads });
+      }
+    }
+    const view = askPointerView(node, threads, around, { clock, personAt: (id) => personAt.at.get(id), threadsOf: (id) => own.get(id), carry });
+    const byId = new Map(around.map((t) => [t.id, t] as const));
+    const carried = view.carried.flatMap((c) => {
+      const task = byId.get(c.task.id);
+      return task ? [{ thread: c.thread as OrgThread, task, carries: c.carries }] : [];
+    });
+    return done({ threads: withHeldAsk(node, view.threads, clock), carried });
+  } catch (err) {
+    rethrowFrozenWrite(err);
+    inputs.keep = false;
+    return done(plain(threads));
+  }
+}
+
+/**
+ * The view of exactly these threads, computed now and kept nowhere: for a test or a reader of a
+ * list that is no node's stored threads. Every reader of a node's own Threads reads the shared
+ * view instead (node-view.ts nodeThreadsView).
+ */
+export async function nodeView<T extends OrgThread>(taskId: string, threads: readonly T[], tasks?: readonly Task[], opts: NodeViewOpts = {}): Promise<NodeViewOf<T>> {
+  return (await computeNodeView(taskId, threads, tasks, opts, clockAt(Date.now()))).view;
+}
+
+/** nodeView's threads alone. */
+export async function withTaskAsks<T extends OrgThread>(taskId: string, threads: readonly T[], tasks?: readonly Task[], opts: NodeViewOpts = {}): Promise<NodeViewOf<T>['threads']> {
+  return (await nodeView(taskId, threads, tasks, opts)).threads;
+}
+
+/**
+ * Another task's threads, for a pointer of this node. Kept two seconds, and dropped by every write
+ * of that task's threads here (threads-store.ts mutateThreads, forgetPointerThreads): one page load
+ * reads the same few files for every node it lists (the Board's thread states read up to 300
+ * nodes). A failed read is kept nowhere and says so (`ok` false).
+ */
+const POINTER_THREADS_MS = 2_000;
+const pointerThreads = new Map<string, { at: number; threads: readonly OrgThread[] }>();
+const NO_THREADS: readonly OrgThread[] = Object.freeze([]);
+export async function threadsForPointers(taskId: string): Promise<{ threads: readonly OrgThread[]; ok: boolean }> {
+  const now = Date.now();
+  const hit = pointerThreads.get(taskId);
+  if (hit && now - hit.at < POINTER_THREADS_MS) return { threads: hit.threads, ok: true };
+  const { readThreads } = await import('./threads-store.js');
+  const read = await readThreads(taskId).catch(() => null);
+  if (!read) return { threads: NO_THREADS, ok: false };
+  if (pointerThreads.size > 500) pointerThreads.clear();
+  pointerThreads.set(taskId, { at: now, threads: read.threads });
+  return { threads: read.threads, ok: true };
+}
+
+/** Its threads are about to change: no pointer of another node reads the copy kept of them. */
+export function forgetPointerThreads(taskId: string): void {
+  pointerThreads.delete(taskId);
+}
+
+/**
+ * The sessions a person wrote to (SessionRecord.humanInputAt, chatInputAt), by task and by session
+ * id: one pass over the session store per generation of it, shared by every node's view. The
+ * generation moves every few seconds on the leader, and a kept view whose quiet tasks it names is
+ * checked again then (node-view.ts): a pass over all of the store's sessions per node and check was
+ * about 195 of them for one read of Main (2026-12-14). Null when no generation tells (a host
+ * replica's rows), or the store moved while it was read: personWroteAt reads the store itself.
+ */
+interface WroteIndex { gen: number; byTask: Map<string, Array<Readonly<SessionRecord>>>; bySid: Map<string, Readonly<SessionRecord>> }
+let wroteIndex: WroteIndex | null = null;
+let wroteIndexBuilds = 0;
+/** Tests and the bench: passes over the session store made for personWroteAt so far. */
+export function personIndexBuilds(): number { return wroteIndexBuilds; }
+
+async function wroteIndexNow(): Promise<WroteIndex | null> {
+  const st = await import('../session-tracker.js');
+  const gen = await st.sessionStoreGenerationNow();
+  if (gen === null) return null;
+  if (wroteIndex?.gen === gen) return wroteIndex;
+  const view = await st.sessionStoreView();
+  if (st.sessionStoreGeneration() !== gen) return null;
+  wroteIndexBuilds++;
+  const byTask = new Map<string, Array<Readonly<SessionRecord>>>();
+  const bySid = new Map<string, Readonly<SessionRecord>>();
+  for (const rec of view) {
+    if (!rec.humanInputAt && !rec.chatInputAt) continue;
+    bySid.set(rec.claudeSessionId, rec);
+    if (rec.taskId) (byTask.get(rec.taskId) ?? byTask.set(rec.taskId, []).get(rec.taskId)!).push(rec);
+  }
+  return (wroteIndex = { gen, byTask, bySid });
+}
+
+/** When a person last wrote to each task's sessions (SessionRecord.humanInputAt, chatInputAt); `ok` false on a failed read. */
+export async function personWroteAt(tasks: readonly Task[]): Promise<{ at: Map<string, string>; ok: boolean }> {
+  const out = new Map<string, string>();
+  try {
+    const ids = new Set(tasks.map((t) => t.id));
+    const bySid = new Map<string, string>();
+    for (const t of tasks) for (const sid of [t.session_id, ...(t.session_ids ?? [])]) if (sid) bySid.set(sid, t.id);
+    const index = await wroteIndexNow();
+    let recs: Iterable<Readonly<SessionRecord>>;
+    if (index) {
+      const linked = new Set<Readonly<SessionRecord>>();
+      for (const id of ids) for (const rec of index.byTask.get(id) ?? []) linked.add(rec);
+      for (const sid of bySid.keys()) { const rec = index.bySid.get(sid); if (rec) linked.add(rec); }
+      recs = linked;
+    } else {
+      const { listSessionsForTasks } = await import('../session-tracker.js');
+      recs = await listSessionsForTasks(ids, new Set(bySid.keys()));
+    }
+    for (const rec of recs) {
+      const id = rec.taskId && ids.has(rec.taskId) ? rec.taskId : bySid.get(rec.claudeSessionId);
+      for (const at of [rec.humanInputAt, rec.chatInputAt]) if (id && at && at > (out.get(id) ?? '')) out.set(id, at);
+    }
+    return { at: out, ok: true };
+  } catch {
+    // No evidence read: the thread keeps its own ask.
+    return { at: out, ok: false };
+  }
+}

@@ -266,14 +266,14 @@ registerMemoryHolder({
 });
 
 /** The threads below as its Threads list them for him: those that wait on him, and the results its own threads carry (the route's read). */
-async function belowOf(nodeId: string, own: readonly OrgThread[], now: number): Promise<ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>> {
+async function belowOf(nodeId: string, now: number): Promise<ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>> {
   const hit = belowCache.get(nodeId);
   if (hit && now - hit.at < BELOW_TTL_MS) return hit.rows;
   const popup = await import('./thread-popup.js');
   let rows: Awaited<ReturnType<typeof popup.poppedThreadsFor>> = [];
   if (await popup.threadsPopUpOn()) {
     const popped = await popup.poppedThreadsFor(nodeId);
-    const view = await (await import('./threads-store.js')).nodeView(nodeId, own);
+    const view = await (await import('./node-view.js')).nodeThreadsView(nodeId);
     rows = view.carried.length ? [...popped, ...await popup.carriedRows(view.carried, popped)] : popped;
   }
   dropStaleBelow(now);
@@ -292,7 +292,7 @@ export async function threadsHeldFor(task: Pick<Task, 'id' | 'org_role' | 'threa
     if (!task || !keepsThreads(task) || task.phase === 'COMPLETE') return null;
     const { readThreads } = await import('./threads-store.js');
     const threads = (await readThreads(task.id)).threads;
-    const s = heldStateOf(task.id, threads, await belowOf(task.id, threads, now), now, nodeClosesNow());
+    const s = heldStateOf(task.id, threads, await belowOf(task.id, now), now, nodeClosesNow());
     return s.own.length || s.below.length ? s : null;
   } catch {
     return null;

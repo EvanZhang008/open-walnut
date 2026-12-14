@@ -41,6 +41,7 @@
  * the same question offering the same choices), never by shared words alone. A teammate's fold
  * reads the id (thread-held-decision.ts).
  */
+import type { ViewClock } from './view-clock.js';
 import type { AskOption, StatusReport, UserStatus } from '../user-status.js';
 import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
@@ -408,7 +409,9 @@ function withoutPlace(t: OrgThread): OrgThread {
  * shows no ask then), the card keeps the decision its task's report still asks (held-through-box.ts).
  * With threads_one_card off (one-card.ts) every thread reads as stored: the places are kept, unread.
  */
-export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undefined, threads: readonly T[]): Array<T & { heldAsk?: ThreadHeldAsk }> {
+export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undefined, threads: readonly T[], clock?: ViewClock): Array<T & { heldAsk?: ThreadHeldAsk }> {
+  // His snooze reads the time: through the view's clock when it has one (view-clock.ts).
+  const snoozed = (t: T) => (clock ? clock.snoozed(t) : snoozedNow(t));
   // threads_one_card, or ask_threads (ask-threads.ts): either one reads the held ask.
   const on = (oneCardNow() || askThreadsNow()) && placesAskOnThread(task);
   const ask = on ? taskAskNow(task) : null;
@@ -418,7 +421,7 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
     const reported = on && threads.some((t) => !!t.reportAsk) ? reportAskOf(task?.status_report) : null;
     if (!reported) return [...threads];
     return threads.map((t) => {
-      if (!openNotWaiting(t) || snoozedNow(t) || !t.reportAsk || repliedSinceAsk(t, askedSince(task, t, reported))) return t;
+      if (!openNotWaiting(t) || snoozed(t) || !t.reportAsk || repliedSinceAsk(t, askedSince(task, t, reported))) return t;
       const kept = askHeldThroughBox(task, t, reported);
       return kept ? heldOn(t, kept) : t;
     });
@@ -427,7 +430,7 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
   const placedId = placedAskId(task!, ask, reportAskOf(task?.status_report)) ?? ask.id;
   return threads.map((t) => {
     // Put aside by him (its Snoozed section), it reads as stored: the task's own ask still shows where it lives.
-    if (!openNotWaiting(t) || t.reportAsk?.id !== placedId || snoozedNow(t)) return t;
+    if (!openNotWaiting(t) || t.reportAsk?.id !== placedId || snoozed(t)) return t;
     if (repliedSinceAsk(t, task?.user_status?.at ?? t.reportAsk?.at)) return t;
     return heldOn(t, ask);
   });

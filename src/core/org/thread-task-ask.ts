@@ -36,11 +36,12 @@
  */
 import type { Task } from '../types.js';
 import { sameTaskArea, type AreaScoped } from '../router/same-area.js';
-import { answerFor, answersOf, askWords, FOLDABLE_SOURCES, sameAskReworded, sameAskText, withdrawnAtOf } from '../same-ask.js';
+import { answersOf, askWords, FOLDABLE_SOURCES, sameAskReworded, sameAskText, withdrawnAtOf } from '../same-ask.js';
 import { memoryOf, statusDecision } from '../ask-decision.js';
 import { threadAskText, type ThreadAskedIn } from './thread-view.js';
 import type { OrgThread, ThreadAskOwner } from './threads-model.js';
-import { asksOnThread, heldCandidate, subjectPairs, type CarriedResult } from './thread-subject-pairs.js';
+import { askTasksById, asksOnThread, heldCandidate, subjectPairs, type CarriedResult } from './thread-subject-pairs.js';
+import { clockAt, type ViewClock } from './view-clock.js';
 import { matchIdRef } from '../../lib/id-ref.js';
 
 export type AskTask = Pick<Task, 'id' | 'title' | 'phase' | 'status' | 'user_status' | 'router_area_id'>
@@ -53,6 +54,8 @@ export type OwnThread = Pick<OrgThread, 'id' | 'title' | 'state' | 'messages'> &
  *  (SessionRecord.humanInputAt / chatInputAt, read in one batch by threads-store.ts withTaskAsks). */
 export interface AskPointerFacts {
   nowMs?: number;
+  /** Every read of the time, in place of `nowMs` (view-clock.ts): what the shared view keeps to check a kept view later. */
+  clock?: ViewClock;
   personAt?: (taskId: string) => string | null | undefined;
   /** A task's own Threads, closed ones too (threads-store.ts withTaskAsks reads them for ownThreadTaskIds). */
   threadsOf?: (taskId: string) => readonly OwnThread[] | undefined;
@@ -126,7 +129,7 @@ function askBehindPrompt(task: AskTask): { id?: string; ask: string } | null {
  */
 function settledThere(task: AskTask, ask: string, decision: string | undefined, since: string | undefined, facts: AskPointerFacts): boolean {
   if (task.user_status?.state === 'needs') return false;
-  const answer = answerFor(answersOf(task), ask, facts.nowMs ?? Date.now(), decision ? { id: decision } : null);
+  const answer = (facts.clock ?? clockAt(facts.nowMs ?? Date.now())).answer(answersOf(task), ask, decision ? { id: decision } : null);
   const back = answer ? withdrawnAtOf(task.asks_withdrawn, ask) : null;
   if (answer && (!back || back < answer.at)) return true;
   const person = facts.personAt?.(task.id);
@@ -198,7 +201,7 @@ export function withAskPointers<T extends OrgThread>(node: AreaScoped, threads: 
 
 /** withAskPointers, with the results of tasks below listed above the node (thread-subject-pairs.ts carriedResults, `carry` only). Pure. */
 export function askPointerView<T extends OrgThread>(node: AreaScoped, threads: readonly T[], tasks: readonly AskTask[], facts: AskPointerFacts = {}): { threads: Array<T & { askedIn?: ThreadAskedIn }>; carried: CarriedResult[] } {
-  const byId = new Map(tasks.map((x) => [x.id, x] as const));
+  const byId = askTasksById(tasks);
   const { held, carried } = subjectPairs(node, threads, byId, facts);
   const out = threads.map((t) => {
     const p = threadAskedIn(t, node, byId, facts) ?? held.get(t.id);

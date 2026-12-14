@@ -127,7 +127,7 @@ export async function handedRows(viewerId: string, ownThreads: readonly OrgThrea
       found.add(id);
       if (copy) healLeftover(viewerId, holder.task, copy);
     }
-    const read = await store.withTaskAsks(holder.task.id, holder.threads, all as Task[], { carry: false });
+    const read = (await (await import('./node-view.js')).nodeThreadsView(holder.task.id, { carry: false })).threads;
     const shared = sharedAnswers(read);
     // An unread answer lists it here only when he typed his reply here (listedAbove's viewer: review F5a).
     const listed = read.filter((t) => ids.has(t.id) && listedAbove({ ...t, carries: t.id }, shared, now, viewerId));

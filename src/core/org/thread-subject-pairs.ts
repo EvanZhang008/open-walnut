@@ -24,11 +24,14 @@
  * reverted" would have hidden the margins). Pure.
  */
 import { sameTaskArea, type AreaScoped } from '../router/same-area.js';
-import { shownToHim, threadReactionAt, type ThreadAskedIn } from './thread-view.js';
+import { threadReactionAt, type ThreadAskedIn } from './thread-view.js';
 import { hisLastAt } from './thread-reply-standing.js';
 import type { OrgThread } from './threads-model.js';
 import { candidatesIn, sharedPlaces, subjectIndex, type SubjectIndex } from './thread-same-subject.js';
 import type { AskPointerFacts, AskTask, OwnThread } from './thread-task-ask.js';
+import { clockAt, type ViewClock } from './view-clock.js';
+
+export { heldCandidate } from './view-clock.js';
 
 /** Up the parent chain this far: a subtask's subtask under a linked task (subtasks go 3 levels deep). */
 const BELOW_DEPTH = 4;
@@ -36,49 +39,85 @@ const BELOW_DEPTH = 4;
 /** The task's status says a thread of its own waits on him now (user-status.ts taskThreadNeeds). */
 export const asksOnThread = (t: AskTask): boolean => t.phase !== 'COMPLETE' && t.status !== 'done' && t.user_status?.state === 'needs' && t.user_status.source === 'thread';
 
-/** A result a task's own thread may hold: open, waiting to be read, linked to tasks, written in the last week. */
-const RESULT_RECENT_MS = 7 * 24 * 3_600_000;
-export const heldCandidate = (t: Pick<OrgThread, 'closed' | 'state' | 'tasks' | 'updatedAt'>, now: number): boolean =>
-  !t.closed && t.state === 'answered' && !!t.tasks?.length && now - Date.parse(t.updatedAt) <= RESULT_RECENT_MS;
 
 /** A thread of the node a carried result may answer: open, not asking him itself, linked to tasks. */
 const carryCandidate = (t: Pick<OrgThread, 'closed' | 'state' | 'tasks'>): boolean => !t.closed && t.state !== 'needs' && !!t.tasks?.length;
 
 /**
- * The tasks whose own Threads may hold this thread: the ones it lists, and a task under one of them
- * whose status says a thread of its own waits on him (a subtask asking for the work its lead's
- * thread names; no file is read for the rest). In the node's area, never the node. Pure.
+ * For each task id a thread may name: the tasks whose own Threads may hold that thread, in the
+ * order of `byId`: the task itself, and each task under it (BELOW_DEPTH up its parent chain, every
+ * link in `byId`) whose status says a thread of its own waits on him (a subtask asking for the work
+ * its lead's thread names; no file is read for the rest). In the node's area, never the node.
+ * Built once per `byId` and node row: one pass over the tasks around the node, where a walk of all of
+ * them for every linked thread, twice a read, was a tenth of the server's samples (2026-12-14).
  */
-function ownThreadTasks(t: Pick<OrgThread, 'tasks'>, node: AreaScoped, byId: ReadonlyMap<string, AskTask>): AskTask[] {
-  const named = new Set((t.tasks ?? []).filter((id) => id !== node.id));
-  if (!named.size) return [];
-  const out: AskTask[] = [];
+interface OwnIndex { at: Map<string, number>; under: Map<string, AskTask[]> }
+const ownIndexes = new WeakMap<ReadonlyMap<string, AskTask>, WeakMap<AreaScoped, OwnIndex>>();
+let ownIndexRows = 0;
+/** Tests and the bench: task rows read to build these indexes so far (the work a read pays). */
+export function ownIndexRowsRead(): number { return ownIndexRows; }
+
+function ownIndexOf(node: AreaScoped, byId: ReadonlyMap<string, AskTask>): OwnIndex {
+  let perNode = ownIndexes.get(byId);
+  if (!perNode) ownIndexes.set(byId, perNode = new WeakMap());
+  const hit = perNode.get(node);
+  if (hit) return hit;
+  const at = new Map<string, number>();
+  const under = new Map<string, AskTask[]>();
+  const add = (key: string, task: AskTask) => (under.get(key) ?? under.set(key, []).get(key)!).push(task);
+  let i = 0;
   for (const task of byId.values()) {
+    ownIndexRows++;
     if (task.id === node.id || !sameTaskArea(node, task)) continue;
-    if (named.has(task.id)) { out.push(task); continue; }
+    at.set(task.id, i++);
+    add(task.id, task);
     if (!asksOnThread(task)) continue;
     let up = task.parent_task_id ? byId.get(task.parent_task_id) : undefined;
-    for (let i = 0; up && i < BELOW_DEPTH; i++) {
-      if (named.has(up.id)) { out.push(task); break; }
+    for (let d = 0; up && d < BELOW_DEPTH; d++) {
+      if (up.id !== task.id) add(up.id, task);
       up = up.parent_task_id ? byId.get(up.parent_task_id) : undefined;
     }
   }
-  return out;
+  const index = { at, under };
+  perNode.set(node, index);
+  return index;
+}
+
+/** The tasks whose own Threads may hold this thread (ownIndexOf), in the order of `byId`. Pure. */
+function ownThreadTasks(t: Pick<OrgThread, 'tasks'>, node: AreaScoped, byId: ReadonlyMap<string, AskTask>): AskTask[] {
+  const named = new Set((t.tasks ?? []).filter((id) => id !== node.id));
+  if (!named.size) return [];
+  const { at, under } = ownIndexOf(node, byId);
+  const out = new Set<AskTask>();
+  for (const id of named) for (const task of under.get(id) ?? []) out.add(task);
+  return [...out].sort((a, b) => at.get(a.id)! - at.get(b.id)!);
+}
+
+/** One id map per task list, so every read of the same list shares one OwnIndex (ownThreadTaskIds, askPointerView). */
+const byIdOf = new WeakMap<readonly AskTask[], { length: number; byId: Map<string, AskTask> }>();
+export function askTasksById(tasks: readonly AskTask[]): ReadonlyMap<string, AskTask> {
+  const hit = byIdOf.get(tasks);
+  // A list grown in place (a test's push) is indexed again.
+  if (hit && hit.length === tasks.length) return hit.byId;
+  const byId = new Map(tasks.map((x) => [x.id, x] as const));
+  byIdOf.set(tasks, { length: tasks.length, byId });
+  return byId;
 }
 
 /** Files read for one node's pairs at most: the tasks of its newest threads first. */
 const OWN_THREAD_TASKS_MAX = 40;
 
 /** The node's threads whose linked tasks are read: its results, and with `carry` every open one that is not asking. */
-const pairedThreads = <T extends Pick<OrgThread, 'closed' | 'state' | 'tasks' | 'updatedAt'>>(threads: readonly T[], now: number, carry: boolean): T[] =>
-  threads.filter((t) => heldCandidate(t, now) || (carry && carryCandidate(t)));
+const pairedThreads = <T extends Pick<OrgThread, 'closed' | 'state' | 'tasks' | 'updatedAt'>>(threads: readonly T[], clock: ViewClock, carry: boolean): T[] =>
+  threads.filter((t) => clock.held(t) || (carry && carryCandidate(t)));
 
 /** The tasks whose Threads subjectPairs reads for these threads (ownThreadTasks of each paired thread), newest first. Pure. */
-export function ownThreadTaskIds(node: AreaScoped, threads: readonly Pick<OrgThread, 'closed' | 'state' | 'tasks' | 'updatedAt'>[], tasks: readonly AskTask[], now: number = Date.now(), carry = false): Set<string> {
+export function ownThreadTaskIds(node: AreaScoped, threads: readonly Pick<OrgThread, 'closed' | 'state' | 'tasks' | 'updatedAt'>[], tasks: readonly AskTask[], now: number | ViewClock = Date.now(), carry = false): Set<string> {
   const ids = new Set<string>();
-  const paired = pairedThreads(threads, now, carry).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const clock = typeof now === 'number' ? clockAt(now) : now;
+  const paired = pairedThreads(threads, clock, carry).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   if (!paired.length) return ids;
-  const byId = new Map(tasks.map((x) => [x.id, x] as const));
+  const byId = askTasksById(tasks);
   for (const t of paired) {
     for (const task of ownThreadTasks(t, node, byId)) if (ids.size < OWN_THREAD_TASKS_MAX) ids.add(task.id);
   }
@@ -110,7 +149,7 @@ const readThere = (x: OwnThread): boolean => !!x.reply?.trim() && seenThereAt(x)
  * A card he sees stays, beside the result (review 2: an overdue card's unanswered question was hidden
  * behind a result of the same task on another subject, and its reminder stopped).
  */
-const waitsBehind = (t: OrgThread, after: string, now: number): boolean => !shownToHim(t, undefined, now) && hisLastAt(t) < after;
+const waitsBehind = (t: OrgThread, after: string, clock: ViewClock): boolean => !clock.shown(t) && hisLastAt(t) < after;
 
 /** A result is paired on this many shared telling words with the task's thread, standing in this many places of its title. */
 const RESULT_SHARED = 3;
@@ -138,9 +177,10 @@ const rankOf = (p: ThreadAskedIn): number => (p.result && !p.answered ? RANK.car
 export function subjectPairs<T extends OrgThread>(node: AreaScoped, threads: readonly T[], byId: ReadonlyMap<string, AskTask>, facts: AskPointerFacts): { held: Map<string, ThreadAskedIn>; carried: CarriedResult[] } {
   const held = new Map<string, ThreadAskedIn>();
   const carried: CarriedResult[] = [];
-  const now = facts.nowMs ?? Date.now();
+  // Every read of the time goes through the clock (view-clock.ts), so a kept view can be checked at another time.
+  const clock = facts.clock ?? clockAt(facts.nowMs ?? Date.now());
   const carry = !!facts.carry;
-  if (!facts.threadsOf || !pairedThreads(threads, now, carry).length) return { held, carried };
+  if (!facts.threadsOf || !pairedThreads(threads, clock, carry).length) return { held, carried };
   const hold = (id: string, p: ThreadAskedIn): void => {
     const was = held.get(id);
     if (!was || rankOf(p) > rankOf(was)) held.set(id, p);
@@ -148,7 +188,7 @@ export function subjectPairs<T extends OrgThread>(node: AreaScoped, threads: rea
   // Per task a paired thread names: every open thread of the node linked to it. The nearest of them
   // is the task's subject, whatever its state.
   const byTask = new Map<string, { task: AskTask; mine: Map<string, T> }>();
-  for (const t of pairedThreads(threads, now, carry)) {
+  for (const t of pairedThreads(threads, clock, carry)) {
     for (const task of ownThreadTasks(t, node, byId)) {
       const row = byTask.get(task.id) ?? { task, mine: new Map<string, T>() };
       row.mine.set(t.id, t);
@@ -159,16 +199,17 @@ export function subjectPairs<T extends OrgThread>(node: AreaScoped, threads: rea
     if (t.closed) continue;
     for (const id of t.tasks ?? []) byTask.get(id)?.mine.set(t.id, t);
   }
-  const index = subjectIndex([{ task: { id: node.id, title: '' }, threads }], now);
+  // The index keeps what the clock calls recent; it reads no time of its own (`now` unused with `keep`).
+  const index = subjectIndex([{ task: { id: node.id, title: '' }, threads }], Number.NaN, { keep: (t) => clock.recent(t) });
   for (const { task, mine } of byTask.values()) {
     // Only his words newer than a result linked to this task can hold one: older threads are not scored.
-    const oldest = [...mine.values()].filter((t) => heldCandidate(t, now)).map(lastWrittenAt).sort()[0];
+    const oldest = [...mine.values()].filter((t) => clock.held(t)).map(lastWrittenAt).sort()[0];
     const open = task.phase !== 'COMPLETE' && task.status !== 'done';
     for (const x of facts.threadsOf(task.id) ?? []) {
       if (x.movedTo) continue;
       const asking = open && !x.closed && x.state === 'needs';
       // A result for him there outranks his answer there: it is news since.
-      const result = carry && !x.closed && x.state === 'answered' && shownToHim(x, undefined, now);
+      const result = carry && !x.closed && x.state === 'answered' && clock.shown(x);
       const answered = !asking && !result && oldest !== undefined && answeredThere(x) && hisLastAt(x) > oldest;
       const read = !asking && !answered && !result && carry && readThere(x);
       if (!asking && !answered && !result && !read) continue;
@@ -177,7 +218,7 @@ export function subjectPairs<T extends OrgThread>(node: AreaScoped, threads: rea
       const p: ThreadAskedIn = { task: task.id, title: task.title, ask: x.title, via: 'thread', thread: x.id };
       if (asking || answered) {
         // A result written before the task asked is not about its ask: it was in his view then and stays there.
-        if (!heldCandidate(t, now) || !x.needsAt || lastWrittenAt(t) < x.needsAt) continue;
+        if (!clock.held(t) || !x.needsAt || lastWrittenAt(t) < x.needsAt) continue;
         if (asking) hold(t.id, p);
         else if (hisLastAt(x) > lastWrittenAt(t)) hold(t.id, { ...p, answered: true });
         continue;
@@ -187,8 +228,8 @@ export function subjectPairs<T extends OrgThread>(node: AreaScoped, threads: rea
       if (!carryCandidate(t)) continue;
       if (result) {
         carried.push({ thread: x, task, carries: t.id });
-        if (waitsBehind(t, lastWrittenAt(x), now)) hold(t.id, { ...p, result: true });
-      } else if (seenThereAt(x) > lastWrittenAt(t) && waitsBehind(t, seenThereAt(x), now)) {
+        if (waitsBehind(t, lastWrittenAt(x), clock)) hold(t.id, { ...p, result: true });
+      } else if (seenThereAt(x) > lastWrittenAt(t) && waitsBehind(t, seenThereAt(x), clock)) {
         hold(t.id, { ...p, result: true, answered: true });
       }
     }

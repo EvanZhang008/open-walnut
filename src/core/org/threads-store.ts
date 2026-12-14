@@ -51,11 +51,10 @@ import { cardView, sharedAnswers } from './thread-view.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
 import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
-import { freezeReadForTests, rethrowFrozenWrite } from './frozen-read.js';
-import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, pointerTaskIds } from './thread-task-ask.js';
-import { heldCandidate, ownThreadTaskIds } from './thread-subject-pairs.js';
-import type { ThreadAskedIn, ThreadHeldAsk } from './thread-view.js';
-import { askPlaceOf, placeOnThreads, withHeldAsk, type TaskAsk } from './thread-report-ask.js';
+import { freezeReadForTests } from './frozen-read.js';
+import { askOwnerKept, askOwnerOf, askOwnerTask } from './thread-task-ask.js';
+import { forgetPointerThreads } from './node-view-compute.js';
+import { askPlaceOf, placeOnThreads, type TaskAsk } from './thread-report-ask.js';
 import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { replyTagNow } from './reply-card-switch.js';
@@ -164,103 +163,11 @@ async function readStoredThreads(taskId: string): Promise<ThreadsFile> {
 }
 
 /**
- * The node's threads as he reads them: each in needs whose decision a task already asks carries
- * that task (`askedIn`, thread-task-ask.ts). Every reader of what waits on him goes through this
- * (the route, the status counts, the recheck, the push), so they agree. A store Walnut cannot read
- * leaves the threads as they are: a miss shows an ask twice, never hides one.
+ * The Threads view of a node (askedIn, heldAsk, carried) is computed in node-view-compute.ts and
+ * shared through node-view.ts nodeThreadsView; the uncached functions stay exported here for the
+ * tests and the readers of a list that is no node's stored threads.
  */
-export async function withTaskAsks<T extends OrgThread>(taskId: string, threads: readonly T[], tasks?: readonly import('../types.js').Task[], opts: NodeViewOpts = {}): Promise<Array<T & { askedIn?: ThreadAskedIn; heldAsk?: ThreadHeldAsk }>> {
-  return (await nodeView(taskId, threads, tasks, opts)).threads;
-}
-
-/**
- * `carry: false`: a reader of the node's needs alone (the push, the threads below, owed waits) skips
- * the results below, which only ever hold threads that do not ask him (thread-subject-pairs.ts): no
- * read of the linked tasks' Threads for it. Every reader of what he sees in the node's list keeps it.
- */
-export interface NodeViewOpts { carry?: boolean }
-
-/** A result of a task below that answers the subject of one of the node's own threads (thread-subject-pairs.ts carriedResults). */
-export interface CarriedBelow { thread: OrgThread; task: import('../types.js').Task; carries: string }
-
-/**
- * withTaskAsks, and with threads_pop_up the results of tasks below on the subjects of the node's own
- * threads, which those threads wait behind (thread-subject-pairs.ts): the route and the status counts
- * list them above the node (thread-popup.ts carriedRows).
- */
-export async function nodeView<T extends OrgThread>(taskId: string, threads: readonly T[], tasks?: readonly import('../types.js').Task[], opts: NodeViewOpts = {}): Promise<{ threads: Array<T & { askedIn?: ThreadAskedIn; heldAsk?: ThreadHeldAsk }>; carried: CarriedBelow[] }> {
-  const now = Date.now();
-  const plain = (list: readonly T[]) => ({ threads: [...list] as Array<T & { askedIn?: ThreadAskedIn; heldAsk?: ThreadHeldAsk }>, carried: [] as CarriedBelow[] });
-  const carry = opts.carry !== false && threadsPopUpNow() && threads.some((t) => !t.closed && t.state !== 'needs' && !!t.tasks?.some((id) => id !== taskId));
-  // A result a linked task's own thread may hold (thread-subject-pairs.ts) is read like a needs thread.
-  const results = threads.some((t) => heldCandidate(t, now)) || carry;
-  const needs = threads.some((t) => !t.closed && t.state === 'needs') || results;
-  if (!needs && !threads.some((t) => t.reportAsk && !t.closed)) return plain(threads);
-  try {
-    // The store's own rows, read only: a copy of every task per threads read was garbage the size of the board.
-    const all = tasks ?? await (await import('../task-manager.js')).taskStoreSnapshot();
-    // Past `needs` the tree read indexes the list anyway: find the node through it. Before, a scan builds nothing.
-    const { treeAround, taskByIdIn } = needs ? await import('../same-ask-tree.js') : { treeAround: undefined, taskByIdIn: undefined };
-    const node = taskByIdIn ? taskByIdIn(all, taskId) : all.find((t) => t.id === taskId);
-    if (!node) return plain(threads);
-    // The task's own ask reads on the thread that holds it (thread-report-ask.ts); a stored needs
-    // thread is never one of those, so the pointers below read the same threads either way.
-    if (!needs || !treeAround) return { threads: withHeldAsk(node, threads), carried: [] };
-    // Completed tasks can still hold an answered decision: membership counts every task open
-    // (allOpen); the rows are the real ones, so a completion never revives the thread's old ask.
-    const around = treeAround(taskId, all, { allOpen: true }).map((row) => row.task);
-    // His own word to a task that stopped asking is the evidence it was settled there: one read of
-    // the session records for those tasks only.
-    const ids = pointerTaskIds(threads);
-    const quiet = around.filter((t) => ids.has(t.id) && t.user_status?.state !== 'needs');
-    const personAt = quiet.length ? await personWroteAt(quiet) : new Map<string, string>();
-    // The Threads of the few tasks a result here is linked to (and of one under them that asks now).
-    const own = new Map<string, readonly OrgThread[]>();
-    if (results) for (const id of ownThreadTaskIds(node, threads, around, now, carry)) own.set(id, await threadsForPointers(id));
-    const view = askPointerView(node, threads, around, { nowMs: now, personAt: (id) => personAt.get(id), threadsOf: (id) => own.get(id), carry });
-    const byId = new Map(around.map((t) => [t.id, t] as const));
-    const carried = view.carried.flatMap((c) => {
-      const task = byId.get(c.task.id);
-      return task ? [{ thread: c.thread as OrgThread, task, carries: c.carries }] : [];
-    });
-    return { threads: withHeldAsk(node, view.threads), carried };
-  } catch (err) {
-    rethrowFrozenWrite(err);
-    return plain(threads);
-  }
-}
-
-/**
- * Another task's threads, for a pointer of this node (withTaskAsks). Kept two seconds, and dropped
- * by every write of that task's threads here (mutateThreads): one page load reads the same few
- * files for every node it lists (the Board's thread states read up to 300 nodes). None on a failed read.
- */
-const POINTER_THREADS_MS = 2_000;
-const pointerThreads = new Map<string, { at: number; threads: readonly OrgThread[] }>();
-async function threadsForPointers(taskId: string): Promise<readonly OrgThread[]> {
-  const now = Date.now();
-  const hit = pointerThreads.get(taskId);
-  if (hit && now - hit.at < POINTER_THREADS_MS) return hit.threads;
-  const threads = (await readThreads(taskId).catch(() => null))?.threads ?? [];
-  if (pointerThreads.size > 500) pointerThreads.clear();
-  pointerThreads.set(taskId, { at: now, threads });
-  return threads;
-}
-
-/** When a person last wrote to each task's sessions (SessionRecord.humanInputAt, chatInputAt); none on a failed read. */
-async function personWroteAt(tasks: readonly import('../types.js').Task[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  try {
-    const { listSessionsForTasks } = await import('../session-tracker.js');
-    const bySid = new Map<string, string>();
-    for (const t of tasks) for (const sid of [t.session_id, ...(t.session_ids ?? [])]) if (sid) bySid.set(sid, t.id);
-    for (const rec of await listSessionsForTasks(new Set(tasks.map((t) => t.id)), new Set(bySid.keys()))) {
-      const id = rec.taskId && tasks.some((t) => t.id === rec.taskId) ? rec.taskId : bySid.get(rec.claudeSessionId);
-      for (const at of [rec.humanInputAt, rec.chatInputAt]) if (id && at && at > (out.get(id) ?? '')) out.set(id, at);
-    }
-  } catch { /* no evidence read: the thread keeps its own ask */ }
-  return out;
-}
+export { nodeView, withTaskAsks, type CarriedBelow, type NodeViewOpts } from './node-view-compute.js';
 
 /** Every node that has a threads file (the follow rule reads them all: thread-follow.ts). */
 export async function listThreadNodes(): Promise<string[]> {
@@ -327,7 +234,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const reqAt = new Date().toISOString();
   const keptMarks = requests ? numberMarksNow(taskId) : null;
   // Its threads are about to change: no pointer of another node reads the copy kept of them.
-  pointerThreads.delete(taskId);
+  forgetPointerThreads(taskId);
   let out: R | undefined;
   let entered: OrgThread[] = [];
   // threads_feed_stable: the read's group inputs, so the stamp and every read agree (thread-entered.ts).
@@ -439,8 +346,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     const threads = entered;
     // A push must never fail or slow the write that triggered it. A thread whose decision a task
     // already asks him buzzes nothing: that task's ask is the one he answers (thread-task-ask.ts).
-    void withTaskAsks(taskId, threads, undefined, { carry: false })
-      .then(async (read) => {
+    // The node's shared view as written now (node-view.ts): a thread in needs reads its pointer by itself and its tasks.
+    void import('./node-view.js').then((m) => m.nodeThreadsView(taskId, { carry: false }))
+      .then(async ({ threads: read }) => {
         // A thread holding a decision letter buzzes nothing either: the letter's own push did (letter-thread-model.ts).
         const own = threads.filter((t) => !read.find((r) => r.id === t.id)?.askedIn && !liveLetter(t));
         if (own.length) await (await import('../push/thread-push.js')).onThreadsEnteredNeeds(taskId, own);

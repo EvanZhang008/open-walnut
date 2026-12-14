@@ -8,6 +8,8 @@
  * Every place that files, reads, reminds or answers a node's threads asks this one function, never
  * org_role itself (tests/core/org/keeps-threads-ratchet.test.ts fails on a new raw check).
  */
+import { switchesMoved } from '../switch-epoch.js';
+
 /** The two fields that decide it (a Task, or the prompt builder's slice of one). */
 export type ThreadKeeper = { org_role?: string; threads_on?: boolean; threads_only?: boolean };
 
@@ -19,11 +21,11 @@ export type ThreadKeeper = { org_role?: string; threads_on?: boolean; threads_on
 let everyTask = false;
 /** Whether the status sync has read the switch yet: before that a task's Threads rules may only look off. */
 let everyTaskRead = false;
-export function setThreadsForEveryTask(on: boolean): void { everyTask = on; everyTaskRead = true; }
+export function setThreadsForEveryTask(on: boolean): void { if (on !== everyTask) switchesMoved(); everyTask = on; everyTaskRead = true; }
 export function threadsForEveryTask(): boolean { return everyTask; }
 export function threadsForEveryTaskRead(): boolean { return everyTaskRead; }
 /** Tests: as in a server whose status sync has not read the switch yet. */
-export function _resetThreadsForEveryTaskForTesting(): void { everyTask = false; everyTaskRead = false; }
+export function _resetThreadsForEveryTaskForTesting(): void { if (everyTask) switchesMoved(); everyTask = false; everyTaskRead = false; }
 
 /**
  * The experiment threads_modes (2026-11-30, the user: "thread only mode ... don't track the normal
@@ -34,7 +36,7 @@ export function _resetThreadsForEveryTaskForTesting(): void { everyTask = false;
  * threads still pop up past it to Main and Needs you, thread-popup.ts): only its own threads stop.
  */
 let threadsModes = false;
-export function setThreadsModes(on: boolean): void { threadsModes = on; }
+export function setThreadsModes(on: boolean): void { if (on !== threadsModes) switchesMoved(); threadsModes = on; }
 export function threadsModesOn(): boolean { return threadsModes; }
 
 export function keepsThreads(task: ThreadKeeper | null | undefined, forEveryTask = everyTask, modes = threadsModes): boolean {
@@ -74,7 +76,7 @@ export function hearsAway(task: ThreadKeeper | null | undefined, forEveryTask = 
  * org/ask-threads.ts reads it fresh for a route).
  */
 let askThreads = false;
-export function setAskThreads(on: boolean): void { askThreads = on; }
+export function setAskThreads(on: boolean): void { if (on !== askThreads) switchesMoved(); askThreads = on; }
 export function askThreadsNow(): boolean { return askThreads; }
 
 /**

@@ -5,20 +5,23 @@
  */
 import crypto from 'node:crypto';
 import { experimentalEnabled } from '../experimental.js';
+import { switchesMoved } from '../switch-epoch.js';
 import { isDecisionId, mintAskId, sameOwnDecision } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 
 let popUp = false;
 /** The experiment as last read (user-status-sync.ts sets it on every config change). */
-export function setThreadsPopUp(on: boolean): void { popUp = on; }
+export function setThreadsPopUp(on: boolean): void { putPopUp(on); }
+/** Every move of the switch moves the switch epoch (switch-epoch.ts). */
+function putPopUp(on: boolean): void { if (on !== popUp) { popUp = on; switchesMoved(); } }
 export function threadsPopUpNow(): boolean { return popUp; }
 
 /** The experiment, read from the config now (a route right after Settings changed it agrees); the store's own checks read the value it leaves. */
 export async function threadsPopUpOn(): Promise<boolean> {
   try {
     const { getConfig } = await import('../config-manager.js');
-    popUp = experimentalEnabled((await getConfig()).experimental, 'threads_pop_up');
+    putPopUp(experimentalEnabled((await getConfig()).experimental, 'threads_pop_up'));
   } catch { /* the last value read stands */ }
   return popUp;
 }

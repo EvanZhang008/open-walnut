@@ -16,6 +16,7 @@
  * (`experimental_on.threads_held_read_by_him`, thread-answer-facts.ts heldReadMoment): written once, in
  * the same write, the first time the switch is read in force with none recorded, and never taken off.
  */
+import { switchesMoved } from '../switch-epoch.js';
 import { experimentCache } from '../experimental-cache.js';
 import { replyIsCardNow, replyIsCardOn } from './reply-is-card-switch.js';
 import { HELD_READ_BY_HIM_KEY, heldReadMoment, setHeldReadRecorded, setHoldingAckRead } from './thread-answer-facts.js';
@@ -62,7 +63,9 @@ export function heldReadWrite(since: string | undefined, recorded: unknown): str
 
 /** The recorded moment of HELD_READ_BY_HIM_KEY, as the config last read says (a value that is no time reads as none). */
 export function setHeldReadFrom(recorded: unknown): void {
-  heldRecorded = heldReadMoment(recorded, undefined);
+  const next = heldReadMoment(recorded, undefined);
+  if (next !== heldRecorded) switchesMoved();
+  heldRecorded = next;
 }
 setHeldReadRecorded(() => heldRecorded);
 
@@ -90,7 +93,9 @@ export function clientMomentRefusal(sent: unknown, now: number = Date.now()): st
 export function setHoldingAck(on: boolean, boxed: boolean, moment?: string): void {
   flag.set(on);
   boxes.set(boxed);
-  since = holdingAckNow() ? moment : undefined;
+  const next = holdingAckNow() ? moment : undefined;
+  if (next !== since) switchesMoved();
+  since = next;
 }
 
 /** The moment the switch came on, while it is in force (thread-answer-facts.ts holdingAckRead). */

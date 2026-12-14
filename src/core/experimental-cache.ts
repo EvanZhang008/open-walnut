@@ -13,6 +13,7 @@
  * follows; in a bundle with no config-manager that load fails and on() keeps the last value read.
  */
 import { experimentalEnabled, type ExperimentalFeatureId } from './experimental.js';
+import { switchesMoved } from './switch-epoch.js';
 
 type ExperimentalConfig = Parameters<typeof experimentalEnabled>[0];
 let readConfig: (() => Promise<{ experimental?: ExperimentalConfig }>) | null = null;
@@ -44,15 +45,17 @@ export interface ExperimentCache {
 export function experimentCache(id: ExperimentalFeatureId): ExperimentCache {
   let value = false;
   let read = false;
+  // Every change of the value moves the switch epoch (switch-epoch.ts): a view kept over it is read again.
+  const put = (v: boolean) => { if (v !== value) { value = v; switchesMoved(); } };
   return {
     now: () => value,
-    set: (v) => { value = v; read = true; },
+    set: (v) => { put(v); read = true; },
     known: () => read,
-    forget: () => { value = false; read = false; },
+    forget: () => { put(false); read = false; },
     on: async () => {
       const read = readConfig ?? loadConfigManager;
       try {
-        value = experimentalEnabled((await read()).experimental, id);
+        put(experimentalEnabled((await read()).experimental, id));
       } catch { /* the last value read stands */ }
       return value;
     },

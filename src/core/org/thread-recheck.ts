@@ -276,7 +276,7 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
       await settleRun.closeDoneDays(node.id, file, nowMs);
       // A card holding only his act with no reply, an hour on, settles on this same pass (QA r33).
       await settleRun.settleActsWaitedOut(node.id, file, nowMs);
-      const threads = await store.withTaskAsks(node.id, file.threads, all);
+      const threads = (await (await import('./node-view.js')).nodeThreadsView(node.id)).threads;
       let due = threadsDueRecheck(threads, nowMs, all);
       if (!due.length) continue;
       const { getSessionsForTask } = await import('../session-tracker.js');

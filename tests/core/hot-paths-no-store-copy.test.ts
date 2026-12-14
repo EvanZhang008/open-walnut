@@ -15,8 +15,10 @@ const SRC = path.resolve(__dirname, '../../src/core/host-slice.ts')
  *  (2026-11-24: about 480 copies of the whole board in ten minutes after a restart). */
 const HOT_FUNCTIONS: Record<string, string[]> = {
   'src/core/user-status-sync.ts': ['readPass'],
-  // Every threads read of a node (routes, the Board's thread states, the status pass).
-  'src/core/org/threads-store.ts': ['withTaskAsks'],
+  // Every threads read of a node (routes, the Board's thread states, the status pass): the view's
+  // computation, and the shared view that keeps it.
+  'src/core/org/node-view-compute.ts': ['computeNodeView', 'withTaskAsks'],
+  'src/core/org/node-view.ts': ['nodeThreadsView', 'holds'],
   // GET /api/leader-hosts reads the confirm's and the result's session rows on every poll of every window.
   'src/core/leader/switch/switch-plan-read.ts': ['sessionRows'],
 }

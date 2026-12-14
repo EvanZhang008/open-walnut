@@ -175,7 +175,8 @@ export interface ThreadWait { node: string; id: string; text: string }
 export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>, all: readonly Task[] | undefined, saysWaits: boolean): Promise<ThreadWait[]> {
   const out: ThreadWait[] = [];
   try {
-    const { threadTaskIds, readThreads, withTaskAsks } = await import('../org/threads-store.js');
+    const { threadTaskIds, readThreads } = await import('../org/threads-store.js');
+    const { nodeThreadsView } = await import('../org/node-view.js');
     const { threadAskText } = await import('../org/thread-task-ask.js');
     const byId = new Map((all ?? []).map((t) => [t.id, t] as const));
     const chain = await leadChain(task, async (id) => byId.get(id) ?? null);
@@ -189,7 +190,9 @@ export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>,
       const file = await readThreads(node).catch(() => null);
       const mine = (file?.threads ?? []).filter((t) => threadNamesTask(t, task.id, { node, chain, saysWaits }));
       if (!mine.length) continue;
-      const shown = await withTaskAsks(node, mine, all, { carry: false });
+      // His view of the node (its shared view): a thread in needs reads its pointer by itself and its tasks.
+      const ids = new Set(mine.map((t) => t.id));
+      const shown = (await nodeThreadsView(node, { carry: false })).threads.filter((t) => ids.has(t.id));
       for (const t of shown) if (!t.closed && t.state === 'needs' && !t.askedIn) out.push({ node, id: t.id, text: threadItemText(t, threadAskText) });
     }
   } catch { /* unread: nothing */ }

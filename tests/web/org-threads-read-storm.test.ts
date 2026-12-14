@@ -109,7 +109,7 @@ describe('a node is never read twice at once', () => {
     for (let i = 0; i < 4; i++) {
       await emit('org-threads:changed', { taskId: NODE })
       await emit('_ws:reconnected', {})
-      await emit('task:updated', { task: { id: 'team-task-1' } })
+      await emit('task:updated', { task: { id: 'team-task-1', title: `step ${i}` } })
       await tick(OWNER_READ_GAP_MS)
     }
     await act(async () => { surfaces[0].heard('th-a1b2c3', undefined, 'go on') })
@@ -177,7 +177,7 @@ describe('a node is never read twice at once', () => {
     await tick(0)
     api.calls = 0
     for (let t = 0; t < 60_000; t += 100) {
-      await emit('task:updated', { task: { id: 'team-task-1' } })
+      await emit('task:updated', { task: { id: 'team-task-1', updated_at: new Date(Date.UTC(2026, 11, 14) + t).toISOString() } })
       await tick(100)
     }
     expect(api.calls).toBeLessThanOrEqual(60_000 / OWNER_READ_GAP_MS + 1)
@@ -185,7 +185,7 @@ describe('a node is never read twice at once', () => {
     // A task no thread lists starts no read (the busy stream's last read has gone first).
     await tick(OWNER_READ_GAP_MS * 2)
     api.calls = 0
-    for (let i = 0; i < 20; i++) await emit('task:updated', { task: { id: 'someone-else' } })
+    for (let i = 0; i < 20; i++) await emit('task:updated', { task: { id: 'someone-else', title: `step ${i}` } })
     await tick(OWNER_READ_GAP_MS * 2)
     expect(api.calls).toBe(0)
   })

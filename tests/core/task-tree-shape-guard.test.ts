@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
-import { TREE_SHAPE_FIELDS, tasksByIdOf, tasksByParentOf, treeAround, treeShapeBuilds } from '../../src/core/task-tree-index.js'
+import { TREE_SHAPE_FIELDS, tasksByIdOf, tasksByParentOf, treeAround, treeShapeBuilds, _forgetTreeShapesForTesting } from '../../src/core/task-tree-index.js'
 import type { Task } from '../../src/core/types.js'
 
 const t = (id: string, over: Partial<Task> = {}): Task => ({
@@ -158,6 +158,8 @@ describe('a change of a tree field builds the tree again', () => {
   for (const field of TREE_SHAPE_FIELDS) {
     for (const how of ['a copied row', 'the row edited in place'] as const) {
       it(`${field}, on ${how}: the trees are a cold build's`, () => {
+        // Only this board's shape kept: an earlier test's list of the changed shape would hold it.
+        _forgetTreeShapesForTesting()
         const rows = board()
         const was = trees(rows)
         const builds = treeShapeBuilds()

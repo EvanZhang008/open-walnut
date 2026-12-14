@@ -149,6 +149,15 @@ function invalidateSessionStoreCache(): void {
 /** Moves on every change of the cached snapshot: a memo key over sessionRowsForReplica's rows. */
 let sessionStoreGen = 0;
 export function sessionStoreGeneration(): number { return sessionStoreGen; }
+/**
+ * The generation as of now: a commit of another connection (an on-stop hook) is taken in first, so
+ * an equal answer means the same session rows as at the earlier answer. Null when no generation
+ * tells (rows beyond the store are installed, a host replica's): read the rows.
+ */
+export async function sessionStoreGenerationNow(): Promise<number | null> {
+  await loadStoreRows();
+  return extraInstalled() ? null : sessionStoreGen;
+}
 
 // ── Write-through: a row write patches the cache instead of dropping it ──
 //

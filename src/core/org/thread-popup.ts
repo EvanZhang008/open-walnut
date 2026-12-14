@@ -80,8 +80,8 @@ export function ownersBelow(viewerId: string, all: readonly Task[], places: OrgP
 }
 
 /** The tasks that keep Threads whose threads `viewerId` reads, the completed ones too (readForAbove picks which are read). Pure. */
-function keepersBelow(viewerId: string, all: readonly Task[], places: OrgPlaces | null, among?: ReadonlySet<string>): Task[] {
-  const byId = new Map(all.map((t) => [t.id, t] as const));
+function keepersBelow(viewerId: string, all: readonly Task[], places: OrgPlaces | null, among?: ReadonlySet<string>, known?: ReadonlyMap<string, Task>): Task[] {
+  const byId = known ?? new Map(all.map((t) => [t.id, t] as const));
   const pool = among ? [...among].map((id) => byId.get(id)).filter((t): t is Task => !!t) : all;
   return pool.filter((t) => t.id !== viewerId && keepsThreads(t) && viewersOf(t, byId, places).has(viewerId));
 }
@@ -101,10 +101,23 @@ export async function threadTreeOf(taskId: string, among?: ReadonlySet<string>):
   return [...above, ...ownersBelow(taskId, c.all, c.places, among).filter((t) => !seen.has(t.id))];
 }
 
-async function context(all?: readonly Task[]): Promise<{ all: readonly Task[]; byId: Map<string, Task>; places: OrgPlaces | null }> {
+/**
+ * The board's ids and org places, built once per task list (the store hands out one list per
+ * version, read only): every Threads read of a node lists the threads below it through here, and
+ * each built both for the whole board again (2026-12-14).
+ */
+const contexts = new WeakMap<readonly Task[], { org: boolean; length: number; byId: Map<string, Task>; places: OrgPlaces | null }>();
+async function context(all?: readonly Task[]): Promise<{ all: readonly Task[]; byId: ReadonlyMap<string, Task>; places: OrgPlaces | null }> {
   const tasks = all ?? await (await import('./org-store.js')).orgTaskView();
   const { isOrgEnabled } = await import('./org-enabled.js');
-  return { all: tasks, byId: new Map(tasks.map((t) => [t.id, t] as const)), places: (await isOrgEnabled()) ? orgPlaces(tasks) : null };
+  const org = await isOrgEnabled();
+  let c = contexts.get(tasks);
+  // A list grown in place (a test's push) is read again.
+  if (!c || c.org !== org || c.length !== tasks.length) {
+    c = { org, length: tasks.length, byId: new Map(tasks.map((t) => [t.id, t] as const)), places: org ? orgPlaces(tasks) : null };
+    contexts.set(tasks, c);
+  }
+  return { all: tasks, byId: c.byId, places: c.places };
 }
 
 /** The tasks that read `ownerId`'s threads above it (a change of them changes their lists and counts). */
@@ -186,7 +199,7 @@ export async function poppedIndex(opts: { all?: readonly Task[]; onlyViewer?: st
   const held = new Set(await store.threadTaskIds());
   const now = opts.now ?? Date.now();
   const owners = (opts.onlyViewer
-    ? keepersBelow(opts.onlyViewer, c.all, c.places, held)
+    ? keepersBelow(opts.onlyViewer, c.all, c.places, held, c.byId)
     : [...held].map((id) => c.byId.get(id)).filter((t): t is Task => !!t && keepsThreads(t))).filter((t) => readForAbove(t, now));
   pruneDone(c.byId, now);
   const byViewer = new Map<string, PoppedThread[]>();
@@ -199,7 +212,7 @@ export async function poppedIndex(opts: { all?: readonly Task[]; onlyViewer?: st
     const file = files[i];
     if (!file || !file.threads.some((t) => mayListAbove(t, reasons))) continue;
     // A completed task's reason (an unread answer) reads no ask of it: its threads as stored.
-    const read = reasons ? file.threads : await store.withTaskAsks(owner.id, file.threads, c.all as Task[], { carry: false });
+    const read = reasons ? file.threads : (await (await import('./node-view.js')).nodeThreadsView(owner.id, { carry: false })).threads;
     const shared = sharedAnswers(read);
     const listed = read.flatMap((t) => { const on = aboveOn(t, shared, now, reasons); return on ? [{ t, on }] : []; });
     if (!listed.length) continue;
@@ -283,7 +296,7 @@ export async function findThreadOwner(viewerId: string, threadId: string): Promi
   const tried = new Set<string>();
   // The owners poppedIndex lists (readForAbove), so a press on a completed task's card listed here finds it.
   const now = Date.now();
-  for (const owner of keepersBelow(viewerId, c.all, c.places, holders).filter((t) => readForAbove(t, now))) {
+  for (const owner of keepersBelow(viewerId, c.all, c.places, holders, c.byId).filter((t) => readForAbove(t, now))) {
     tried.add(owner.id);
     // A completed owner's file that fails to read is skipped, as the list skips it (ownerFile); an open one's fails as before.
     const file = await store.readThreads(owner.id).catch((err: unknown) => { if (openTask(owner)) throw err; return null; });

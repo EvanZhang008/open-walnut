@@ -56,6 +56,10 @@ interface NodeThreads {
   /** The node-wide timer of a read for a listed task that changed, and when the last one started. */
   ownerTimer?: ReturnType<typeof setTimeout>;
   ownerReadAt: number;
+  /** When the last read of the node ended (Date.now(), 0 none) and how long it took: the next read for a listed task waits on both. */
+  readEndedAt: number; readTookMs: number;
+  /** In the page's one order of events (eventOrder): the last read's start, and the first listed task's change no read has started since (0 none). */
+  readStartOrder: number; ownerAskOrder: number;
   /** The last read that counted failed: every surface says so until one succeeds, whatever started it. */
   failed: boolean;
   /** Surfaces showing the node now: a node nobody shows is not read for a listed task's change. */
@@ -83,7 +87,7 @@ const subscribeLeft = (fn: () => void) => { leftListeners.add(fn); return () => 
 const notifyLeft = () => { for (const fn of [...leftListeners]) fn(); };
 function nodeOf(taskId: string): NodeThreads {
   let n = nodes.get(taskId);
-  if (!n) { n = { read: null, pending: new Map(), drawn: null, seq: 0, settledAt: 0, counted: false, catchUp: 0, ownerReadAt: 0, failed: false, surfaces: 0, left: new Map(), failures: new Map(), leftTimers: new Map(), queuedSeq: 0, readSeen: null, flightSeen: null }; nodes.set(taskId, n); }
+  if (!n) { n = { read: null, pending: new Map(), drawn: null, seq: 0, settledAt: 0, counted: false, catchUp: 0, ownerReadAt: 0, readEndedAt: 0, readTookMs: 0, readStartOrder: 0, ownerAskOrder: 0, failed: false, surfaces: 0, left: new Map(), failures: new Map(), leftTimers: new Map(), queuedSeq: 0, readSeen: null, flightSeen: null }; nodes.set(taskId, n); }
   return n;
 }
 /**
@@ -193,6 +197,22 @@ const DROPS_IN_FLIGHT: ReadonlySet<string> = new Set(['write', 'failed', 'split'
 export const OWNER_READ_GAP_MS = 5_000;
 /** The first read after a listed task changed waits this long, so a burst of changes is one read. */
 const OWNER_READ_DELAY_MS = 150;
+/**
+ * A slow server is read less often for a listed task's change: besides at most one such read per
+ * OWNER_READ_GAP_MS from its start, the next waits OWNER_READ_SLOW_FACTOR times as long as the last
+ * read of the node took, from its END (2026-12-14, a loaded Mac: each read took 1 to 2 s and every
+ * tab still started one every 5 s, however long the last took). A fast server keeps today's times. A read of the node's own change
+ * (org-threads:changed), a write, a reconnect or a snooze's end still reads at once.
+ */
+const OWNER_READ_SLOW_FACTOR = 2;
+/** The gap before the next read for a listed task's change, from now (ownerReadSoon). Pure. */
+export function ownerReadWait(n: Pick<NodeThreads, 'ownerReadAt' | 'readEndedAt' | 'readTookMs'>, now: number): number {
+  const fromStart = n.ownerReadAt + OWNER_READ_GAP_MS;
+  const fromEnd = n.readEndedAt + OWNER_READ_SLOW_FACTOR * n.readTookMs;
+  return Math.max(OWNER_READ_DELAY_MS, fromStart - now, fromEnd - now);
+}
+/** Which came first of a read's start and a change heard (the clock's millisecond cannot tell). */
+let eventOrder = 0;
 
 /**
  * Read a node's threads. True when the list is drawn, false when the read failed, 'stale' when a
@@ -224,6 +244,8 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
   const landed = threadsWorkBegin();
   const catchUp = [...whys].some((w) => CATCH_UP_READS.has(w));
   const startedAt = pageNow();
+  const began = Date.now();
+  node.readStartOrder = ++eventOrder;
   const p: Promise<boolean | 'stale'> = fetchOrgThreads(taskId).then((next) => {
     // A later read of this node wins: an answer that comes back late is dropped.
     if (mine !== node.seq) return 'stale';
@@ -255,6 +277,8 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     return false;
   }).finally(() => {
     landed();
+    node.readEndedAt = Date.now();
+    node.readTookMs = node.readEndedAt - began;
     if (node.inFlight !== p) return;
     node.inFlight = undefined;
     const next = node.trailing;
@@ -272,20 +296,50 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
   return p;
 }
 
-/** A task the node's threads list changed: one read for the whole node (every surface), at most every OWNER_READ_GAP_MS. */
+/**
+ * Each listed task as a node's surfaces last heard of it, by node then task: an update that is the
+ * same task again starts no read (its first one does). One node's surfaces hear one event: the
+ * first marks it, so the rest are the same, and the node's one read is already asked for.
+ */
+const heardTasks = new Map<string, Map<string, string>>();
+function heardSame(nodeId: string, id: string, task: unknown): boolean {
+  let byTask = heardTasks.get(nodeId);
+  if (!byTask) heardTasks.set(nodeId, byTask = new Map());
+  const text = JSON.stringify(task);
+  if (byTask.get(id) === text) return true;
+  byTask.delete(id);
+  byTask.set(id, text);
+  if (byTask.size > 200) byTask.delete(byTask.keys().next().value as string);
+  return false;
+}
+
+/** A task the node's threads list changed: one read for the whole node (every surface), at most every OWNER_READ_GAP_MS, and with a slow server less often (ownerReadWait). */
 function ownerReadSoon(taskId: string): void {
   // A resting page reads a node's threads once, when shown (2026-12-12: the Mac app's hidden Org
   // page read two nodes' threads about every second for an hour).
   if (pageRests()) { runWhenVisible(`org-threads:owner:${taskId}`, () => ownerReadSoon(taskId)); return; }
   const node = nodeOf(taskId);
+  node.ownerAskOrder ||= ++eventOrder;
   if (node.ownerTimer) return;
-  const wait = Math.max(OWNER_READ_DELAY_MS, node.ownerReadAt + OWNER_READ_GAP_MS - Date.now());
   node.ownerTimer = setTimeout(() => {
     node.ownerTimer = undefined;
     if (nodes.get(taskId) !== node || node.surfaces === 0) return;
+    // A read that started after the change (its own, a write's, a reconnect's) already shows it.
+    if (node.readStartOrder > node.ownerAskOrder) { node.ownerAskOrder = 0; return; }
+    // A read of the node still on its way began before it: asked again once that one ended, the gap from its end.
+    const out = node.inFlight;
+    if (out) { void out.finally(() => { if (nodes.get(taskId) === node) armOwnerRead(taskId, node); }); return; }
     node.ownerReadAt = Date.now();
+    node.ownerAskOrder = 0;
     void readNode(taskId, 'owner-changed');
-  }, wait);
+  }, ownerReadWait(node, Date.now()));
+}
+
+/** ownerReadSoon's timer again for the change still unread, unless a read since covered it. */
+function armOwnerRead(taskId: string, node: NodeThreads): void {
+  if (!node.ownerAskOrder) return;
+  if (node.readStartOrder > node.ownerAskOrder) { node.ownerAskOrder = 0; return; }
+  ownerReadSoon(taskId);
 }
 
 /** When the read of a node drawn now left the page (page clock, '' none), and whether the last read failed, as one key (card-live-hold.ts); null: no such node. */
@@ -328,7 +382,7 @@ export function useOrgThreadsShown(taskId: string | undefined): number {
 /** Test seam: forget every node (a module store outlives a test's page). */
 export function resetOrgThreadsForTest(): void {
   for (const n of nodes.values()) { if (n.ownerTimer) clearTimeout(n.ownerTimer); for (const t of n.leftTimers.values()) clearTimeout(t); }
-  nodes.clear(); listeners.clear(); leftListeners.clear();
+  nodes.clear(); listeners.clear(); leftListeners.clear(); heardTasks.clear();
 }
 
 /**
@@ -378,16 +432,18 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     if (!enabled || !taskId || d?.taskId !== taskId || !d.queued) return;
     heardQueued(taskId, d.queued);
   });
-  const ownerChanged = (data: unknown) => {
+  const ownerChanged = (data: unknown, kind: 'updated' | 'other' = 'other') => {
     if (!enabled) return;
     const d = data as { task?: { id?: string }; taskId?: string } | null;
     const id = d?.task?.id ?? d?.taskId;
+    // The same task as this node last heard of it (an event again, a write that changed nothing): no read.
+    if (kind === 'updated' && taskId && id && d?.task && heardSame(taskId, id, d.task)) return;
     // The node's own status too, when a thread holds its ask (core/org/thread-report-ask.ts): it reads needs only while the task asks it.
     // A read refused while its task's Threads were off (threads_modes) is tried again once the task changes (turned back on).
     if (taskId && id === taskId && nodes.get(taskId)?.failed) { ownerReadSoon(taskId); return; }
     if (taskId && id && threads?.some((t) => t.askOwner?.task === id || t.tasks?.includes(id) || (id === taskId && !!(t.reportAsk || t.heldAsk)))) ownerReadSoon(taskId);
   };
-  useEvent('task:updated', ownerChanged);
+  useEvent('task:updated', (data) => ownerChanged(data, 'updated'));
   useEvent('task:completed', ownerChanged);
   useEvent('task:deleted', ownerChanged);
   useEvent('_ws:reconnected', () => { if (enabled) void load('reconnect'); });

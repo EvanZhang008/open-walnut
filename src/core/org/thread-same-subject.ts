@@ -101,7 +101,7 @@ export interface SubjectIndexOptions {
   textOf?: (t: OrgThread) => string;
 }
 
-const openAndRecent = (t: OrgThread, now: number): boolean => !t.closed && now - Date.parse(t.updatedAt) <= RECENT_MS;
+export const openAndRecent = (t: OrgThread, now: number): boolean => !t.closed && now - Date.parse(t.updatedAt) <= RECENT_MS;
 
 /** The index sameSubjectCandidates reads, built once (a node comparing many titles with its own threads). Pure. */
 export function subjectIndex(tree: readonly TreeThreads[], now: number, opts: SubjectIndexOptions = {}): SubjectIndex {

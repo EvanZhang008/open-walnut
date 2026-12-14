@@ -98,10 +98,25 @@ type Relation = TreeAsk['relation'];
 /** A list's teammates read: positions in the list it is asked on (any list of the same shape). */
 type Teammates = (task: Task, rows: readonly Task[]) => number[];
 
+/**
+ * What a shape is checked by: every tree field but phase and status, which the tree reads only as
+ * whether a task is open (taskIsOpen), so a task moving between two open phases (a turn starting or
+ * ending, the commonest write) keeps the shape.
+ */
+const SIG_FIELDS = TREE_SHAPE_FIELDS.filter((f) => f !== 'phase' && f !== 'status');
+const sigValue = (t: Task, f: number): unknown => (f === SIG_FIELDS.length ? taskIsOpen(t) : t[SIG_FIELDS[f]!]);
+const SIG_WIDTH = SIG_FIELDS.length + 1;
+
 /** The tree of one shape, by position in the list; holds no row but its leads (teamKeysOf's `leads`). */
 interface TreeShape {
-  /** sig[f][i]: TREE_SHAPE_FIELDS[f] of row i when built (an array value copied), the next list is checked against it. */
+  /** sig[f][i]: SIG_FIELDS[f] of row i when built (an array value copied), and last whether it is open; the next list is checked against it. */
   sig: unknown[][];
+  /**
+   * The last list found to hold this shape. A frozen row of the store (task-cache-rows.ts: a changed
+   * task is a new object) that is the same object at the same place holds its fields, so the check
+   * of a new list reads only the rows that changed, never every field of the board.
+   */
+  checked?: readonly Task[];
   pos: Map<string, number>;
   childrenOf?: Map<string, number[]>;
   teammates: Map<boolean, Teammates>;
@@ -124,13 +139,20 @@ interface TreeIndex {
  * (thread-popup.ts poppedIndex, user-status-sync.ts), and each read rebuilt it all (2026-11-24).
  */
 const treeIndexes = new WeakMap<readonly Task[], { size: number; index: TreeIndex }>();
-/** The shape the last new list had: the next new list keeps it when its rows hold the same shape. */
-let lastShape: TreeShape | null = null;
+/**
+ * The shapes the last new lists had, newest first: the next new list keeps one when its rows hold
+ * it. A few, not one: the store's own list and a list filtered from it (org-store.ts orgTaskView
+ * leaves test-run tasks out) take turns, and with one kept each turn built the whole tree again.
+ */
+let lastShapes: TreeShape[] = [];
+const SHAPES_KEPT = 3;
 
 function treeIndexOf(everything: readonly Task[]): TreeIndex {
   const hit = treeIndexes.get(everything);
   if (hit && hit.size === everything.length) return hit.index;
-  const shape = lastShape && shapeHolds(lastShape, everything) ? lastShape : (lastShape = shapeOf(everything));
+  let shape = lastShapes.find((s) => shapeHolds(s, everything));
+  if (!shape) shape = shapeOf(everything);
+  lastShapes = [shape, ...lastShapes.filter((s) => s !== shape)].slice(0, SHAPES_KEPT);
   const index: TreeIndex = { shape, around: new Map() };
   treeIndexes.set(everything, { size: everything.length, index });
   return index;
@@ -147,40 +169,62 @@ function writableShape(index: TreeIndex, rows: readonly Task[]): TreeShape {
   return index.shape;
 }
 
+/** Tests: forget the kept shapes, so the next list builds its own (a test of one board's shape). */
+export function _forgetTreeShapesForTesting(): void { lastShapes = []; }
+
 let shapeBuilds = 0;
+let shapeRowsRead = 0;
 /** How many shapes were built so far (the guard test and the bench read it). */
 export function treeShapeBuilds(): number { return shapeBuilds; }
+/** How many rows the shape checks and builds read so far (the bench and the read-work guard). */
+export function treeShapeRowsRead(): number { return shapeRowsRead; }
 
 function shapeOf(rows: readonly Task[]): TreeShape {
   shapeBuilds++;
-  const sig: unknown[][] = TREE_SHAPE_FIELDS.map(() => new Array(rows.length));
+  shapeRowsRead += rows.length;
+  const sig: unknown[][] = Array.from({ length: SIG_WIDTH }, () => new Array(rows.length));
   const pos = new Map<string, number>();
   for (let i = 0; i < rows.length; i++) {
     const t = rows[i]!;
-    for (let f = 0; f < TREE_SHAPE_FIELDS.length; f++) {
-      const v = t[TREE_SHAPE_FIELDS[f]!];
-      // A copy: the store edits its rows in place, so the row's own array could change under us.
+    for (let f = 0; f < SIG_WIDTH; f++) {
+      const v = sigValue(t, f);
+      // A copy: a row that is not the store's frozen one may be edited in place, its array with it.
       sig[f]![i] = Array.isArray(v) ? [...v] : v;
     }
     pos.set(t.id, i);
   }
-  return { sig, pos, teammates: new Map(), around: new Map() };
+  return { sig, pos, teammates: new Map(), around: new Map(), checked: rows };
 }
 
 /** The rows have the shape's ids in its order, and every tree field as it was. Reads only, no garbage. */
 function shapeHolds(shape: TreeShape, rows: readonly Task[]): boolean {
   if (shape.sig[0]!.length !== rows.length) return false;
+  const before = shape.checked && shape.checked.length === rows.length ? shape.checked : null;
   for (let i = 0; i < rows.length; i++) {
     const t = rows[i]!;
-    for (let f = 0; f < TREE_SHAPE_FIELDS.length; f++) {
-      const now: unknown = t[TREE_SHAPE_FIELDS[f]!];
+    // The same frozen row it was checked as: its fields are those (see `checked`).
+    if (before && before[i] === t && Object.isFrozen(t) && (!t.org_leads || Object.isFrozen(t.org_leads))) continue;
+    shapeRowsRead++;
+    for (let f = 0; f < SIG_WIDTH; f++) {
+      const now: unknown = sigValue(t, f);
       const was = shape.sig[f]![i];
       if (now === was) continue;
       if (!Array.isArray(now) || !Array.isArray(was) || now.length !== was.length) return false;
       for (let k = 0; k < now.length; k++) if (now[k] !== was[k]) return false;
     }
   }
+  shape.checked = rows;
   return true;
+}
+
+/**
+ * Whether two lists have one tree shape: the same ids in the same places, every tree field the
+ * same (each list's rows checked against it when it was indexed). Every tree read of one list is
+ * then the other's, place for place, so where the two hold the same row objects they hold the same
+ * answers (node-view.ts: a kept view's rows around its node).
+ */
+export function sameTreeShape(a: readonly Task[], b: readonly Task[]): boolean {
+  return a.length === b.length && treeIndexOf(a).shape === treeIndexOf(b).shape;
 }
 
 /** The list's own rows by id, through the shape's positions: no map of its own. */

@@ -66,7 +66,8 @@ import { movedAway, replyUnread, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE
 import { mergedAway, mergedWords } from '../../core/org/thread-merged-record.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
 import { threadsForEveryTask } from '../../core/org/keeps-threads.js'
-import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, type AckSkipped, splitThread, withTaskAsks } from '../../core/org/threads-store.js'
+import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, type AckSkipped, splitThread } from '../../core/org/threads-store.js'
+import { nodeThreadsView } from '../../core/org/node-view.js'
 import { opTurn, writtenByTurn } from '../../core/org/turn-wrote.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
 import { answerReplacedInRequests } from '../../core/org/thread-answer-replaced.js'
@@ -323,7 +324,8 @@ orgThreadsV1Router.get('/thread-states', route(async (req, res) => {
     const file = await readThreads(id).catch(() => null)
     if (!file?.threads.length) continue
     // A result below it carries stands in its own thread's place (thread-subject-pairs.ts): the card reads it as to read.
-    const view = await nodeView(id, file.threads, tasks)
+    // The node's shared view (core/org/node-view.ts): computed once per state of what it reads, for every reader.
+    const view = await nodeThreadsView(id)
     const got = threadStateOf([...view.threads, ...view.carried.map((c) => c.thread)], now, working, backingNode(tasks.find((x) => x.id === id)))
     if (got) states[id] = got
   }
@@ -343,7 +345,9 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const file = askOnly ? { ...f, threads: askThreadsServed(task, f.threads, true) } : f
   // `awaits` on each thread he acknowledged (core/org/thread-ack.ts): what holds it, for its card.
   // threads_pop_up: the results of tasks below on the subjects of its own threads come with it (nodeView `carried`).
-  const view = await nodeView(task.id, sortedThreads(file.threads))
+  // The node's shared view (core/org/node-view.ts); a task that keeps no Threads reads only the threads
+  // opened for its questions, a list that is no node's stored one, computed for this read.
+  const view = askOnly ? await nodeView(task.id, sortedThreads(file.threads)) : await nodeThreadsView(task.id)
   const all = await withKnownAwaits(view.threads)
   const shared = sharedAnswers(all)
   const now = Date.now()
@@ -577,7 +581,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   // A task that keeps no Threads of its own is served a thread opened for its question, and no other.
   if (askOnly && !(await readThreads(task.id)).threads.some((t) => t.id === raw && isAskThread(t))) keeperOnly(task)
   if (isLineThreadId(raw)) {
-    const line = ownLineThreads(task, await withTaskAsks(task.id, (await readThreads(task.id)).threads)).find((t) => t.id === raw)
+    const line = ownLineThreads(task, (await nodeThreadsView(task.id)).threads).find((t) => t.id === raw)
     if (!line) throw new RouteError(404, 'no_thread', `No line ${raw} on this task now.`)
     res.json({ task_id: task.id, thread: { ...line, shown: true } })
     return
@@ -588,7 +592,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   // its record here, or the pointer a merge on another task of the tree left (thread-tree-merge.ts).
   const record = (await readThreads(task.id)).threads.find((t) => t.id === raw && mergedAway(t))
   const mergedFrom = record?.mergedInto ? { merged_from: { id: raw, into: record.mergedInto, words: mergedWords(record) } } : {}
-  const view = await nodeView(task.id, (await readThreads(task.id)).threads)
+  const view = await nodeThreadsView(task.id)
   const all = await withKnownAwaits(view.threads)
   const thread = all.find((t) => t.id === id)
   if (!thread || movedAway(thread)) {
@@ -807,7 +811,9 @@ async function titleKeptFor(taskId: string, id: string, title: string, by: Threa
 
 /** One thread just written, as the reads return it (with `askedIn` and `awaits`), so a client's copy stays the same. */
 async function projected(taskId: string, thread: OrgThread): Promise<OrgThread> {
-  return (await withKnownAwaits(await withTaskAsks(taskId, [thread])))[0] ?? thread
+  // As the node's list reads it (its shared view), so the client's copy is the list's.
+  const read = (await nodeThreadsView(taskId)).threads.find((t) => t.id === thread.id)
+  return (await withKnownAwaits([read ?? thread]))[0] ?? thread
 }
 
 orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) => {
@@ -896,7 +902,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     await noteNodeHandOff(task.id, by, was, patch, thread)
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch) })
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
-    const carries = (await nodeView(task.id, (await readThreads(task.id)).threads)).carried.find((c) => c.thread.id === id)?.carries ?? (there.handed ? id : undefined)
+    const carries = (await nodeThreadsView(task.id)).carried.find((c) => c.thread.id === id)?.carries ?? (there.handed ? id : undefined)
     res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...await cardRead(there.node, thread), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}) })
     return
   }
