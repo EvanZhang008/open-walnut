@@ -102,6 +102,11 @@ try {
   let pageCrashed = false;
   page.on('pageerror', (e) => { pageErrors.push(String(e).slice(0, 300)); firstErrorAt ||= Date.now(); });
   page.on('crash', () => { pageCrashed = true; });
+  // The live check loads production with the user's data and never writes it: a write the app
+  // makes on its own (its window size into the user's UI settings) is answered here and never
+  // reaches the server (2026-12-14: a live check's page sent PUT /api/ui-prefs to production).
+  // Its socket stays open (the app's own log lines and stream subscriptions, no user data).
+  await page.route('**/api/**', (route) => (route.request().method() === 'GET' ? route.continue() : route.fulfill({ status: 204 })));
 
   const started = Date.now();
   try {
@@ -159,7 +164,12 @@ try {
       for (const e of pageErrors.slice(0, 3)) console.warn('  pageerror:', e);
     }
     verdict = 0;
-    if (await page.locator('.main-page').count()) {
+    const hasMainPage = (await page.locator('.main-page').count()) > 0;
+    // The first page is a live client of the server under check (its socket, its polls): it goes
+    // before the scroll check opens its own, so a slow server never carries two at once (2026-12-14:
+    // it stayed open for the whole 171 s scroll check of a deploy at load 100, still polling).
+    await page.close().catch(() => {});
+    if (hasMainPage) {
       const scroll = await checkSessionScroll(browser, url, timeoutMs, strict);
       console.log(scroll.message);
       verdict = scroll.code;

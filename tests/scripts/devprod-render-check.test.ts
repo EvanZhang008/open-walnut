@@ -88,15 +88,27 @@ const PAGES: Record<string, string> = {
   '/boot-crash': `<!doctype html><html><body><div id="root"></div><script>console.error('[boot] the app failed to load', { error: 'x' })</script></body></html>`,
   // A harmless rejection on a busy boot, then the shell mounts 5 s later.
   '/late-after-rejection': `<!doctype html><html><body><div id="root"></div><script>Promise.reject(new Error('aborted fetch')); setTimeout(() => { document.getElementById('root').innerHTML = '<nav>Walnut</nav>' }, 5000)</script></body></html>`,
+  // A mounted app that writes on its own (its UI settings) and keeps polling the server while open.
+  '/writes': shell(`<nav>Walnut</nav><script>
+    fetch('/api/ui-prefs', { method: 'PUT', body: '{}', keepalive: true }); fetch('/api/tasks', { method: 'POST', body: '{}' }); navigator.sendBeacon('/api/logs', '{}');
+    setInterval(() => fetch('/api/poll'), 150);
+  </script>`),
+  // The same live client on a page with a session panel: the scroll check opens its own page after it.
+  '/live-session': sessionPage(false).replace('<script>', "<script>if (!new URLSearchParams(location.search).get('s1')) setInterval(() => fetch('/api/poll'), 150);"),
   '/warned': `<!doctype html><html><body><div id="root"><nav>ok</nav></div><script>setTimeout(() => { throw new Error('late') }, 10)</script></body></html>`,
 };
 
 let server: Server;
 let base = '';
+/** Every request the page server got: method, path, whether it carried s1, and when. */
+const hits: { method: string; path: string; s1: boolean; at: number }[] = [];
 
 beforeAll(async () => {
   server = createServer((req, res) => {
-    const html = PAGES[new URL(req.url ?? '/', 'http://localhost').pathname];
+    const u = new URL(req.url ?? '/', 'http://localhost');
+    hits.push({ method: req.method ?? 'GET', path: u.pathname, s1: u.searchParams.has('s1'), at: Date.now() });
+    if (u.pathname.startsWith('/api/')) { res.setHeader('content-type', 'application/json'); res.end('{}'); return; }
+    const html = PAGES[u.pathname];
     if (!html) { res.statusCode = 404; res.end('nope'); return; }
     res.setHeader('content-type', 'text/html; charset=utf-8');
     res.end(html);
@@ -265,6 +277,29 @@ describe.skipIf(!hasChromium)('devprod-render-check.mjs verdicts', () => {
     expect(lax.code).toBe(0);
     const strict = await run(`${base}/warned`, ['--strict']);
     expect(strict.code).toBe(1);
+  });
+
+  // 2026-12-14: the live check, run against production with the user's data, sent PUT /api/ui-prefs.
+  it('the check never writes to the server it checks: a page\'s own PUT and POST never arrive', async () => {
+    const from = hits.length;
+    const r = await run(`${base}/writes`);
+    expect(r.code).toBe(0);
+    const mine = hits.slice(from);
+    expect(mine.some((h) => h.path === '/api/poll')).toBe(true);
+    expect(mine.filter((h) => h.method !== 'GET')).toEqual([]);
+  });
+
+  // 2026-12-14: the first page stayed open, polling a slow production, for the whole 171 s scroll check.
+  it('the first page is closed before the scroll check opens its own', async () => {
+    const from = hits.length;
+    const r = await run(`${base}/live-session`);
+    expect(r.out).toContain('session scroll OK');
+    expect(r.code).toBe(0);
+    const mine = hits.slice(from);
+    const scrollLoad = mine.find((h) => h.s1 && h.path === '/live-session');
+    expect(scrollLoad).toBeDefined();
+    const pollsAfter = mine.filter((h) => h.path === '/api/poll' && h.at > (scrollLoad?.at ?? 0));
+    expect(pollsAfter).toEqual([]);
   });
 
   it('2: an unreachable URL is UNDETERMINED, never a crash verdict', async () => {
