@@ -59,7 +59,7 @@ export interface RpSiteOptions {
   holdAutoChallenge?: boolean
 }
 
-const PAGE = (rpId: string) => `<!doctype html><html><head><meta charset="utf-8"><title>Passkey test shop</title>
+const PAGE = (rpId: string, first: string) => `<!doctype html><html><head><meta charset="utf-8"><title>Passkey test shop</title>
 <style>body{font:16px -apple-system,system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 20px;color:#222}
 button{font:inherit;padding:8px 14px;margin:4px 6px 4px 0;border-radius:8px;border:1px solid #888;background:#fff;cursor:pointer}
 button.primary{background:#2f6f9f;color:#fff;border-color:#2f6f9f}input{font:inherit;padding:7px 10px;border:1px solid #aaa;border-radius:8px;width:260px}
@@ -81,16 +81,18 @@ document.getElementById('register').onclick = async () => {
     status(r.ok ? 'Passkey created for ' + r.userName + '. The site checked it.' : 'The site refused it: ' + r.error, r.ok ? 'ok' : 'bad')
   } catch (e) { status(e.name + ': ' + e.message, 'bad') }
 }
+// ?first: the sign-in challenge came with the page, so an ?auto page asks in this script, its first, with nothing awaited before.
+const FIRST = ${first}
 document.getElementById('signin').onclick = async (how) => {
   try {
-    const o = await post(how === 'auto' ? '/auth/options?auto=1' : '/auth/options')
+    const o = (how === 'auto' && FIRST) || await post(how === 'auto' ? '/auth/options?auto=1' : '/auth/options')
     const cred = await navigator.credentials.get({ publicKey: { ...o, challenge: fromB64u(o.challenge) } })
     const r = await post('/auth/verify', { id: cred.id, isPkc: cred instanceof PublicKeyCredential, clientDataJSON: b64u(cred.response.clientDataJSON), authenticatorData: b64u(cred.response.authenticatorData), signature: b64u(cred.response.signature), userHandle: cred.response.userHandle ? b64u(cred.response.userHandle) : null })
     status(r.ok ? 'Signed in as ' + r.userName + ' with a passkey. The site checked the signature.' : 'The site refused it: ' + r.error, r.ok ? 'ok' : 'bad')
   } catch (e) { status(e.name + ': ' + e.message, 'bad') }
 }
 document.getElementById('signout').onclick = async () => { await post('/signout'); status('Signed out.') }
-// ?auto: the page asks for the passkey as it loads (once its challenge is here), as a sign-in's passkey step does on many sites.
+// ?auto: the page asks for the passkey as it loads (once its challenge is here; with ?first at once), as a sign-in's passkey step does on many sites.
 if (new URLSearchParams(location.search).has('auto')) document.getElementById('signin').onclick('auto')
 </script></body></html>`
 
@@ -133,7 +135,15 @@ export async function startRpSite(rpId: string, opts: RpSiteOptions = {}): Promi
     const u = new URL(req.url ?? '/', 'http://x')
     const json = (v: unknown) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)) }
     try {
-      if (req.method === 'GET' && u.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(PAGE(rpId)); return }
+      if (req.method === 'GET' && u.pathname === '/') {
+        // `?first`: the page carries its sign-in challenge, as a site that renders it into the page does: nothing is held for it.
+        let first = 'null'
+        if (u.searchParams.has('first')) {
+          authChallenge = b64u(crypto.randomBytes(32))
+          first = JSON.stringify({ challenge: authChallenge, rpId, userVerification: 'required', allowCredentials: [], timeout: 120000 })
+        }
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(PAGE(rpId, first)); return
+      }
       const b = req.method === 'POST' ? await body(req) : {}
       if (u.pathname === '/reg/options') {
         regChallenge = b64u(crypto.randomBytes(32))

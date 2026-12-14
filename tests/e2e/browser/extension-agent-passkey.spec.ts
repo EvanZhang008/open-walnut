@@ -27,6 +27,13 @@
  * the challenge arrives. The other half, a page that asked first, is the late record's own tests:
  * tests/core/browser-control/extension-agent-passkey.test.ts and sign-in-late.test.ts. This spec
  * does not bet on which of the two a busy machine gives (2026-12-14: main was red on it).
+ *
+ * That race is a site's FIRST load in a tab only. Once the watch was in a page of the site in an
+ * agent's tab, the tab keeps a note of it, and the next page of that site there (a reload, a move
+ * within the site) has the hold before its own scripts (page-open-early.ts). So the redo of the
+ * lapsed step is not gated: its page carries its challenge (`first`) and asks in its first script,
+ * the earliest a page can, and must still be held. A tab the person opened themselves on the same
+ * site has no note and is checked to be exactly as the browser made it.
  */
 import { expect, test, chromium, type BrowserContext, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
@@ -37,6 +44,7 @@ import path from 'node:path'
 import { bunRuntime } from '../../helpers/bun-runtime'
 import { holdApprovalsLock } from './approvals-lock'
 import { loadHome, seedColumns } from './draft-helpers'
+import { WATCH_NOTE } from '../../../packages/browser-extension/src/agent-passkey-page'
 import { startRpSite, type RpSite } from './passkey-rp-site'
 import { startProofVideo } from './proof-video'
 
@@ -389,6 +397,37 @@ test('what needs no person is left to the browser: the passive offer on page loa
   expect((await act(page, { action: 'snapshot', tab: agentTab })).body.hand_off).toBeUndefined()
 })
 
+test('a tab the person opened themselves on the same site is as the browser made it: no hold, no note, the browser\'s own functions', async ({ page }) => {
+  test.setTimeout(120_000)
+  // The agent's own tab on this site is watched, and has the tab's note for the early hold.
+  expect((await act(page, { action: 'snapshot', tab: agentTab })).status).toBe(200)
+  await expect.poll(async () => Number(await tabPage().evaluate((note) => sessionStorage.getItem(note), WATCH_NOTE)), { timeout: 20_000, message: 'the agent\'s tab has its note for the site' }).toBeGreaterThan(0)
+  // The person's own tab on the same site: the early script runs there too (it is in every page) and finds no note.
+  const own = await ctx.newPage()
+  await own.goto(site.url())
+  const read = () => own.evaluate((note) => {
+    const w = window as unknown as Record<symbol, unknown>
+    const cc = navigator.credentials
+    const print = (f: unknown) => Function.prototype.toString.call(f)
+    return {
+      // A wrapped function prints with no name; the browser's own prints its name.
+      get: print(cc.get), create: print(cc.create),
+      onCredentials: Object.getOwnPropertyNames(cc),
+      watch: [w[Symbol.for('walnut.passkey-watch')], w[Symbol.for('walnut.passkey-live')], w[Symbol.for('walnut.passkey-top')], w[Symbol.for('walnut.passkey-unheard')]].map((v) => typeof v),
+      note: sessionStorage.getItem(note),
+    }
+  }, WATCH_NOTE)
+  const untouched = {
+    get: 'function get() { [native code] }', create: 'function create() { [native code] }',
+    onCredentials: [], watch: ['undefined', 'undefined', 'undefined', 'undefined'], note: null,
+  }
+  expect(await read()).toEqual(untouched)
+  // And after a reload of that tab, with the agent's tab still on the site.
+  await own.reload()
+  expect(await read()).toEqual(untouched)
+  await own.close()
+})
+
 test('a page that asks for its passkey by itself as it loads, once its challenge is there, is held from the agent\'s open on: the person is asked with no step of the agent\'s in the page', async ({ page }) => {
   test.setTimeout(180_000)
   await page.setViewportSize({ width: 1280, height: 860 })
@@ -577,9 +616,11 @@ test('the page stopped waiting before the person came: the card says so, their A
   // The agent does the step again; the tab goes to them the moment the page asks, with no second card.
   const before = authLog().length
   await proof.caption('The agent loads the verify page again')
-  const again = await act(page, { action: 'navigate', tab, url: `${site.url()}?auto=1&verify=1&again=1` })
+  // Not held by the site this time: the page carries its challenge (`first`) and asks in its first
+  // script, the earliest a page can. The tab is the agent's and the site was watched in it, so the
+  // hold is there before that script (the tab's note, page-open-early.ts): nothing is left to a race.
+  const again = await act(page, { action: 'navigate', tab, url: `${site.url()}?auto=1&verify=1&again=1&first=1` })
   expect(again.status, JSON.stringify(again.body)).toBeLessThan(500)
-  await autoPageAsks(verify(), 'again=1')
   await expect(status(verify())).toHaveText(`Signed in as ${userName} with a passkey. The site checked the signature.`, { timeout: 30_000 })
   expect(await frontOf(tab)).toEqual({ active: true, focused: true })
   expect(authLog().length).toBe(before + 1)
