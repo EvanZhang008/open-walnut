@@ -28,6 +28,7 @@ import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
 import { lastTurnEnd } from '../../src/core/sessions/turn-ends.js'
 import { statusQuestionPending } from '../../src/core/sessions/status-question.js'
+import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
 import { cliAnswers, cliTakes, filedUnder, flow, followupTurnEnds, nextRunnerTurn, of, questionAfter, resultEnds, say, setTag, snapshotSettles, startFlow, stopFlow, streamMessage } from '../helpers/reply-card-flow.js'
 
@@ -63,6 +64,8 @@ describe('a turn end\'s words are read once, by the words', () => {
     await cliAnswers(rows)
     await snapshotSettles()
     await vi.waitFor(async () => { expect(descriptionOf(await thread(bin))).toBe(OLDER) }, { timeout: 10_000, interval: 200 })
+    // The description is the end's first write, the answer under his message its next: read once the end's writes are over.
+    expect(await cardsWritten(SID)).toBe(true)
     expect((await thread(bin)).messages[0].answer?.text).toBe(OLDER)
     // The host's result: the turn's last message, its own text.
     await questionAfter(await resultEnds([], `${FULLER}\n\n<walnut-card thread="${bin}" state="answered"/>`))
@@ -98,6 +101,7 @@ describe('a turn end\'s words are read once, by the words', () => {
     const reply = `${ROOF}\n\n<walnut-card thread="${roof}" state="answered"/>`
     await followupTurnEnds(NOTICE, reply, { as: 'followup', withheld: true })
     await vi.waitFor(async () => { expect(descriptionOf(await thread(roof))).toBe(ROOF) }, { timeout: 10_000, interval: 200 })
+    expect(await cardsWritten(SID)).toBe(true)
     expect((await thread(roof)).messages[0].answer?.text).toBe(ROOF)
     // Lines only: no turn end recorded, no status question armed.
     expect(lastTurnEnd(SID)).toBe(endedBefore)
