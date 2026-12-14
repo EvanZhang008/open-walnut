@@ -32,7 +32,7 @@ import { stripCardTags } from './card-tag.js';
 import { ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, LEAD_IN, RULE_LINE, TABLE_OR_QUOTE, THREAD_AFTER_ID,
   THREAD_HEADING, THREAD_ID, THREAD_ID_SO_FAR, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, WALNUT_TAG_LINE,
   WALNUT_WRAPPER_LINE, SELF_CLOSING, isWrapperOpen } from './thread-line-patterns.js';
-import { hideListLines, listLineSoFar, type ListView } from './thread-list-lines.js';
+import { hideListLines, isThreadListLine, listLineSoFar, type ListView } from './thread-list-lines.js';
 
 /**
  * Where a thread's line goes, named by every text that asks for one or says Walnut writes threads from
@@ -156,16 +156,32 @@ function threadStateOf(line: string): string | null {
 }
 
 /**
- * The forms of a line the strip below takes out of a reply with a thread block (stripReportLines):
- * a thread's line (its id and state, or a tag of Walnut's naming a thread), a list item naming a
- * thread, a wrapper tag line around them (`<walnut-turn-status>`, a tag a session made up), the
- * heading over them and a rule above it. One list, read by the chat that draws hidden lines in place
- * (web hidden-card-lines-model.ts hiddenRuns, experiment chat_hidden_parts), which folds every form
- * into one closed line and never draws one bare (2026-12-14: a run of them read as broken rendering).
- * A card line is card-tag.ts's own (hasCardLine). tests/web/hidden-thread-lines-guard.test.ts fails
- * when the strip tests a line with a pattern that is neither here nor listed there with its reason.
+ * What the thread list rule cuts off the start of a list line it keeps without its id
+ * (thread-list-lines.ts withoutId: `th-...: ` before the state): a hidden piece of its own, right
+ * before the line it was cut from (replySteps). Only the id, with what may stand before and after it.
+ */
+const isCutThreadId = (line: string) => {
+  const m = THREAD_ID.exec(line);
+  if (!m || TABLE_OR_QUOTE.test(line) || !ID_FIRST.test(line.slice(0, m.index))) return false;
+  const rest = line.slice(m.index + m[0].length);
+  return (THREAD_AFTER_ID.exec(rest)?.[0].length ?? 0) === rest.length;
+};
+
+/**
+ * The forms of a line the strip below takes out of a reply as a thread's line (reportView): a thread's
+ * line (its id and state, or a tag of Walnut's naming a thread), a list item naming a thread, a wrapper
+ * tag line around them (`<walnut-turn-status>`, a tag a session made up), the heading over them and a
+ * rule above it; and, with experiment threads_list_hidden on, a line of an agent's own thread list
+ * (thread-list-lines.ts isThreadListLine) and the id it cuts off a list line it keeps. One list, read
+ * by the chat that draws hidden lines in place (web hidden-card-lines-model.ts hiddenRuns, experiment
+ * chat_hidden_parts), which folds every form into one closed line and never draws one bare
+ * (2026-12-14: a run of them read as broken rendering). A card line is card-tag.ts's own
+ * (hasCardLine). tests/web/hidden-thread-lines-guard.test.ts fails when the strip or the list rule
+ * tests a line with a pattern that is neither here nor listed there with its reason.
  */
 export const THREAD_LINE_FORMS = {
+  list: isThreadListLine,
+  id: isCutThreadId,
   status: isThreadStatusLine,
   item: (line: string) => THREAD_ITEM.test(line),
   wrapper: (line: string) => isWrapper(line),

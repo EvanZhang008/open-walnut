@@ -417,4 +417,20 @@ describe('a thread block the keep rules leave in a reply is served as lines, its
     const text = [WORDS, '', '```', ...wrapped([PATH_LINE]), '```'].join('\n')
     expect(splitInternalLines(text).text).toBe(text)
   })
+  // With threads_list_hidden on too: the list rule keeps a list line with proof the words lack (or every
+  // line of a reply that is only the list) without its id, and what it keeps holds the tag's pair open,
+  // so the tag would stay with it. The served text drops it all the same.
+  const PATH_NO_ID = 'done | the seed list is saved to /srv/garden/seeds.txt | known'
+  const PLAIN_NO_ID = 'done | the hedge is cut | known'
+  it.each([
+    ['a kept block with a path', [WORDS, '', ...wrapped([PATH_LINE, PLAIN_LINE])].join('\n'), [WORDS, '', PATH_NO_ID].join('\n')],
+    ['a reply that is only a block', wrapped([PLAIN_LINE, PATH_LINE]).join('\n'), [PLAIN_NO_ID, PATH_NO_ID].join('\n')],
+  ])('with the thread list hidden too, %s: served with no tag of Walnut\'s, one line per line', (_label, text, served) => {
+    expect(splitInternalLines(text, true).text).toBe(served)
+    expect(stripTurnMarker(text, false, true)).toBe(served)
+    // The shared strip's default keeps the tag, as the list rule alone leaves it (main's behaviour).
+    const keep = stripInternalLines(text, false, { listHidden: true }).split('\n')
+    expect(keep.filter((l) => !/^<\/?walnut-turn-status>$/u.test(l))).toEqual(served.split('\n'))
+    expect(keep.filter((l) => /^<\/?walnut-turn-status>$/u.test(l))).toHaveLength(2)
+  })
 })
