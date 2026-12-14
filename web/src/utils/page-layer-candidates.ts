@@ -14,6 +14,8 @@
  * Every computed style read here is one the page already resolved; one pass over the page.
  */
 
+import { pressServed } from './press-served';
+
 const SCROLLS = new Set(['auto', 'scroll', 'overlay']);
 const TOP = 4;
 
@@ -108,12 +110,15 @@ export function readLayerCandidates(doc: Document = document, win: Window = wind
 /**
  * The same pass for the periodic sample, in chunks with a yield between them: a page of 14,500
  * elements took 128 ms of WebKit's time in one go (2026-11-30), long enough to hold a keystroke.
- * An element taken out meanwhile is still read; its numbers are only a sample.
+ * Each chunk waits for a press being served (press-served.ts): one run between a page switch's
+ * commit and its first frame laid the whole new page out there. An element taken out meanwhile is
+ * still read; its numbers are only a sample.
  */
 export async function collectLayerCandidates(doc: Document = document, win: Window = window): Promise<LayerCandidates> {
   const t = newTally();
   const all = Array.from(doc.body?.querySelectorAll('*') ?? []);
   for (let i = 0; i < all.length; i += CHUNK) {
+    await pressServed('layer census');
     const started = now(win);
     for (const el of all.slice(i, i + CHUNK)) tallyOne(el, win, t);
     const spent = now(win) - started;

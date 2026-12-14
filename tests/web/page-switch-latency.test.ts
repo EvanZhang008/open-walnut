@@ -1,6 +1,6 @@
 /** The page-switch budget names the top-level page a path shows (web/src/utils/page-switch-latency.ts). */
 import { describe, expect, it } from 'vitest';
-import { joinSwitch, pageOf, switchStart } from '../../web/src/utils/page-switch-latency';
+import { joinSwitch, movePending, pageOf, switchStart } from '../../web/src/utils/page-switch-latency';
 
 describe('pageOf', () => {
   it('reads the top-level page of a path', () => {
@@ -60,5 +60,16 @@ describe('joinSwitch', () => {
     // Home to Org at 1,000, still loading when he clicked Notes at 1,800 (or Home again).
     expect(joinSwitch({ from: '', at: 1_000 }, { at: 1_800, pressed: true }, 'org', 'notes')).toEqual({ from: 'org', at: 1_800, measure: true, left: true })
     expect(joinSwitch({ from: '', at: 1_000 }, { at: 1_800, pressed: true }, 'org', '')).toEqual({ from: 'org', at: 1_800, measure: true, left: true })
+  })
+})
+
+describe('movePending', () => {
+  it('a move is pending from the press that made it until its page commits, for as long as moves are kept', () => {
+    // Org clicked at 1,000 on Home: not committed yet; committed (Org shown): no longer.
+    expect(movePending([{ at: 1_000, to: 'org' }], '', 1_100)).toBe(true)
+    expect(movePending([{ at: 1_000, to: 'org' }], 'org', 1_100)).toBe(false)
+    // One not made yet, and one older than the measure keeps.
+    expect(movePending([{ at: 2_000, to: 'org' }], '', 1_100)).toBe(false)
+    expect(movePending([{ at: 1_000, to: 'org' }], '', 12_000)).toBe(false)
   })
 })

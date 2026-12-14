@@ -42,6 +42,13 @@ show inline after the open ones, other completed hits that show the query fold i
   A slide starts at the click, ahead of the layout it follows (`createLeadSlide`): a transform
   created after a 150 ms layout reaches the screen with most of its way behind it, and jumps.
   Ratchet: `tests/web/layout-animation-guard.test.ts`.
+- **Background work that reads layout waits while a press is being served** (`utils/press-served.ts`:
+  from a press to the frame that draws what it did, and from a page switch's commit to its drawn
+  frame). A timer, a chunked pass or a frame step that reads a box between a commit and its frame
+  lays the whole new page out there (2026-12-14, WebKit Org > Home). List a new pass in
+  `BACKGROUND_PASSES` and wait with `whenPressServed` or `pressServed`. Ratchet:
+  `tests/web/background-pass-waits-ratchet.test.ts`; the class's guard is the page switch's count,
+  `tests/e2e/browser/home-to-org-commit-reads.spec.ts`.
 - **Motion has one set of timings and one way per kind of thing** (`styles/motion.css`): every
   menu, popover, hover card, tooltip and dialog opens through the overlay family (fade and grow,
   `overlay-family.css`) and closes through `utils/overlay-exit.ts` (a fading copy in its place),

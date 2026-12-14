@@ -22,6 +22,7 @@ import { initTypingIntegrity } from './utils/typing-integrity';
 import { initComposerCaretKeep } from './utils/composer-caret-keep';
 import { log } from './utils/log';
 import { initPageVitals } from './utils/page-vitals';
+import { installPressServed } from './utils/press-served';
 import { keepBootTimings, reportBootLoad } from './utils/boot-load-report';
 import { initMainThreadTracer, startPhase, endPhase, tracePhase } from './utils/main-thread-tracer';
 import { setLatePrefsHost } from './utils/ui-prefs-sync';
@@ -298,6 +299,9 @@ function bootApp(start: BootStart): void {
   // Copy and Wrap on every rendered code block (utils/code-block-actions.ts), and
   // the saved wrap preference on <html> before the first message paints.
   installCodeBlockActions();
+  // A press is being served until the page drew what it did: background passes that read layout
+  // wait for it (utils/press-served.ts).
+  installPressServed();
   installTruncationPeek();
   installGlassCapability();
 

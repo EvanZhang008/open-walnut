@@ -23,7 +23,8 @@
  * Positive controls check the count sees a write followed by a read in each place, so a hook an
  * engine no longer offers cannot pass as no reads.
  *
- * Each read is named by what was read and the element (its tag, first two classes and test id),
+ * Each read is named by what was read and the element (its tag, first two classes and test id; no
+ * state class, is-* or has-*, and no form of its first class, as session-panel-unread),
  * which a minified build keeps; the log adds the file and function that read, from the stack (an
  * unminified build, PW_BUNDLE_DIR, keeps those). The page is the production build: React's
  * development build runs every effect twice as it mounts, and its second run starts from nothing
@@ -86,7 +87,7 @@ const READERS: Record<Switch, Allowed> = {
       'scrollTop div.session-history': { at: 'SessionChatHistory.tsx' },
       // A tab strip brings its picked tab into view as it mounts; that scroll cannot move into an
       // observer's delivery (WebKit puts a scroll written there back).
-      'scrollWidth div.wn-tabs.wn-tabs-flush': { at: 'strip-edges.ts' },
+      'scrollWidth div.wn-tabs.org-top-tabs': { at: 'strip-edges.ts' },
       // Each chat's open measurement checks its panel is in sight as it mounts (observeSessionOpen):
       // its visibility, then its box. Read in the frame instead, its record changed
       // (tests/web/session-open-latency.test.ts, "an offscreen panel revealed later").
@@ -245,8 +246,8 @@ export function defineCommitReadsTest({ rounds = ROUNDS }: { rounds?: number } =
     expect(await page.evaluate(() => (window as unknown as { __commitReadsError?: string }).__commitReadsError ?? ''), 'the count installed').toBe('')
     expect(await page.evaluate(() => (window as unknown as { __commitReadsMissing: string[] }).__commitReadsMissing), 'every read the count hooks is there to hook').toEqual([])
     expect(await page.evaluate(() => (window as unknown as { __commitReadsSelfTest: () => string[] }).__commitReadsSelfTest()),
-      'a write then two box reads: the first; two style reads and a box read: the first and the box read; a visibility check and a box read: both; a computed size and a box read: the size; a computed padding and a box read: both; an animation then a box read: the box read')
-      .toEqual(['offsetWidth', 'getComputedStyle', 'offsetWidth', 'checkVisibility', 'offsetWidth', 'getComputedStyle', 'getComputedStyle', 'offsetWidth', 'offsetWidth'].map((r) => `${r} div.commit-reads-box`))
+      'a write then two box reads: the first; two style reads and a box read: the first and the box read; a visibility check and a box read: both; a computed size and a box read: the size; a computed padding and a box read: both; an animation then a box read: the box read; a form of its class set and a box read: the box read, named by its base class')
+      .toEqual(['offsetWidth', 'getComputedStyle', 'offsetWidth', 'checkVisibility', 'offsetWidth', 'getComputedStyle', 'getComputedStyle', 'offsetWidth', 'offsetWidth', 'offsetWidth'].map((r) => `${r} div.commit-reads-box`))
     expect(await page.evaluate(() => (window as unknown as { __commitReadsSelfTestLate: () => Promise<string[]> }).__commitReadsSelfTestLate()),
       'to the paint: a frame callback\'s read, an observer\'s, a microtask\'s right after the observer, and not a later task\'s')
       .toEqual(['frame offsetWidth', 'observer offsetHeight', 'late offsetWidth'])
@@ -285,7 +286,7 @@ export function defineCommitReadsTest({ rounds = ROUNDS }: { rounds?: number } =
     const count = async (sw: Switch, round: number, press: () => Promise<void>, drawn: string) => {
       await page.evaluate((sel) => { (window as unknown as { __counted: Promise<Counted> }).__counted = (window as unknown as { __commitReads: (s: string) => Promise<Counted> }).__commitReads(sel) }, drawn)
       await press()
-      const { forced, all, paint, dirtyAtPaint, frameHadWork, neverDrawn } = await page.evaluate(() => (window as unknown as { __counted: Promise<Counted> }).__counted)
+      const { forced, all, paint, dirtyAtPaint, frameHadWork, neverDrawn, pressAt, commitAt, drawnAt } = await page.evaluate(() => (window as unknown as { __counted: Promise<Counted> }).__counted)
       expect(neverDrawn, `${sw} round ${round}: the new page's messages never showed within 30 s of the press (nothing is counted)`).toBeFalsy()
       const here = new Map<string, number>()
       for (const r of forced) { here.set(r.reader, (here.get(r.reader) ?? 0) + 1); if (!seen.has(`${sw} ${r.reader}`)) seen.set(`${sw} ${r.reader}`, r) }
@@ -317,9 +318,13 @@ export function defineCommitReadsTest({ rounds = ROUNDS }: { rounds?: number } =
         if (!PAINT_READERS[sw][k]?.engines.includes(browserName as 'chromium' | 'webkit')) overPaint.push(`${sw} round ${round} ${k}: not on PAINT_READERS for ${browserName}`)
       }
       if (dirtyAtPaint) overPaint.push(`${sw} round ${round}: the page held a change as the frame painted (laid out once more)`)
-      // The time inside them on the page's clock (WebKit's ticks in whole ms): for the log only.
+      // The time inside them on the page's clock (WebKit's ticks in whole ms), and from the press to
+      // the commit and to the drawn frame (press-served.ts PRESS_HOLD_MAX_MS bounds each of a
+      // switch's two holds: the press's to its commit, the commit's to its drawn frame): the log's.
       const ms = Math.round(paint.reduce((n, r) => n + (r.ms ?? 0), 0))
-      console.log(`PAINT-READS ${browserName} ${sw} round ${round}: ${paint.length} forced to the paint (${ms} ms), ${paint.filter((r) => paintPhaseOf(r) !== 'task').length} in frames and observers${dirtyAtPaint ? ', and the paint laid it out again' : ''}${frameHadWork ? '' : ', the frame\'s own layout had nothing left'} ${JSON.stringify(Object.fromEntries(herePaint))}`)
+      const commitMs = pressAt !== undefined && commitAt ? Math.round(commitAt - pressAt) : -1
+      const drawnMs = pressAt !== undefined && drawnAt ? Math.round(drawnAt - pressAt) : -1
+      console.log(`PAINT-READS ${browserName} ${sw} round ${round}: ${paint.length} forced to the paint (${ms} ms), committed ${commitMs} and drawn ${drawnMs} ms after the press, ${paint.filter((r) => paintPhaseOf(r) !== 'task').length} in frames and observers${dirtyAtPaint ? ', and the paint laid it out again' : ''}${frameHadWork ? '' : ', the frame\'s own layout had nothing left'} ${JSON.stringify(Object.fromEntries(herePaint))}`)
     }
     for (let round = 0; round < rounds; round++) {
       await count('home>org', round, () => org.click(), ORG_DRAWN)

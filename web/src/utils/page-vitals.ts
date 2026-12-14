@@ -15,6 +15,7 @@
  */
 import { log } from './log';
 import { collectLayerCandidates } from './page-layer-candidates';
+import { pressServed } from './press-served';
 import { installCanvasCensus, readCanvasCensus } from './canvas-census';
 import { installFrameCensus, readFrameCensus } from './frame-census';
 
@@ -127,6 +128,8 @@ export function initPageVitals(): void {
   installCanvasCensus();
   installFrameCensus();
   const sample = async () => {
+    // Its reads wait for a press being served (press-served.ts), as each chunk of the pass below does.
+    await pressServed('layer census');
     // Hidden too: a hidden WKWebView holds every frame callback asked for meanwhile, so what a
     // hidden page keeps is read while it is hidden (2026-11-30: 2.5 GB of JS memory over three
     // hidden hours, with no sample to say what held it).

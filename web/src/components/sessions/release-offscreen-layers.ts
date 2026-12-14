@@ -24,6 +24,8 @@
  * or change while nothing streams (rows off the view, above and below), and 0.4 s after the width
  * stops changing (every row off the view, above and below, wherever the reader is).
  * Rows go out in batches, each for one frame; a scroll while a batch is out puts it back at once.
+ * While a press is being served (utils/press-served.ts) no batch goes out, and the reader's place
+ * after one comes back is held by the next step, in its turn.
  * Cost, measured: 10 to 19 ms to measure and mark 16 rows, 6 to 19 ms to put them back.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
@@ -33,6 +35,7 @@ import { isTimelineRow, selectionInside } from './timeline-rows';
 import { KEPT_ATTR } from '@/utils/kept-element';
 import { holdsWheelScrolled, watchWheelScrolls } from '@/utils/wheel-scrolled';
 import { experimentalOn, useExperimental } from '@/hooks/useExperimental';
+import { pressOrSwitchHeld, pressServing, whenPressServed } from '@/utils/press-served';
 
 /** The row's own height while its content is out. */
 const RELEASE_HEIGHT_VAR = '--layer-release-h';
@@ -166,7 +169,9 @@ const rowsOut = new WeakMap<HTMLElement, () => void>();
  * box's rows and scroll it: a row that is out keeps the height it went out with, whatever was drawn
  * into it since, and takes its real height a frame later, after the place was put back without it
  * (late-draw-hold.ts, 2026-12-12: hidden lines drawn into rows that were out moved the line read by
- * 64 and 128 px, one WebKit run in seven).
+ * 64 and 128 px, one WebKit run in seven). A place a pass still owes (its rows came back while a
+ * press was served) outlives this: such a caller measures from after the rows came back, so what the
+ * owed hold puts back is not in its own.
  */
 export function endLayerRelease(box: HTMLElement): void {
   rowsOut.get(box)?.();
@@ -179,8 +184,9 @@ export function layerReleaseOut(box: HTMLElement): boolean {
 export type PassEnd = (left: readonly HTMLElement[]) => void;
 
 /**
- * Takes the content of `rows` out of the layout, `batch` rows at a time, one frame each, and puts
- * it back, holding the reader's place; `taken` hears each batch as it goes out. A row that came
+ * Takes the content of `rows` out of the layout, `batch` rows at a time, one frame each (a batch due
+ * while a press is being served waits for it), and puts it back, holding the reader's place (while
+ * a press is being served, at the next step); `taken` hears each batch as it goes out. A row that came
  * within the margin of the view, or that the reader now holds (keepsRowAsIs), is left as it is.
  * A scroll while a batch is out (the reader, or a follow of the live end) puts it back at once
  * without touching the scroll, and ends the pass; so does cancel(). `ended` hears the rows it left.
@@ -197,13 +203,15 @@ export function releaseRows(
   let frame = 0;
   let done = false;
   let restore: (() => void) | null = null;
-  // Only the frame it was planned for puts the reader's place back: after anyone else scrolled,
+  // The reader's place after a batch came back while a press was being served: held by the next
+  // step, in its turn, unless anyone scrolled the box first.
+  let placeOwed: (() => void) | null = null;
+  // Puts the batch out back; what holds the reader's place since it went out. Only the frame it was
+  // planned for, or the next step with no scroll since, holds it: after anyone else scrolled,
   // writing it would undo their scroll.
-  const putBack = (holdingPlace: boolean) => {
-    if (held.length === 0) return;
-    // A kept box (experiment stable_chat_scrollers) whose rows left with their history is the next
-    // session's now: its place is not this pass's to put back. Any other box is as before.
-    const rowsHere = !box.hasAttribute(KEPT_ATTR) || held.some((row) => row.isConnected && box.contains(row));
+  const putBack = (): (() => void) | null => {
+    if (held.length === 0) return null;
+    const rowsBack = held;
     for (const row of held) {
       noteLayerReleaseWrite(row);
       row.removeAttribute(RELEASE_ATTR);
@@ -211,8 +219,11 @@ export function releaseRows(
     }
     held = [];
     rowsOut.delete(box);
-    if (holdingPlace && rowsHere) restore?.();
+    const place = restore;
     restore = null;
+    // A kept box (experiment stable_chat_scrollers) whose rows left with their history is the next
+    // session's now: its place is not this pass's to put back. Any other box is as before.
+    return place && (() => { if (!box.hasAttribute(KEPT_ATTR) || rowsBack.some((row) => row.isConnected && box.contains(row))) place(); });
   };
   const finish = (holdingPlace: boolean) => {
     if (done) return;
@@ -220,13 +231,43 @@ export function releaseRows(
     frames.cancel(frame);
     // The batch out now went out, so it counts as done; the rows after it were never taken.
     const left = rows.slice(next);
-    putBack(holdingPlace);
+    // A place still owed: its batch is back already, so nothing is out.
+    const place = putBack() ?? placeOwed;
+    placeOwed = null;
+    if (holdingPlace) place?.();
     box.removeEventListener('scroll', onScroll);
     ended(left);
   };
-  function onScroll() { if (held.length > 0) finish(false); }
-  const step = () => {
+  function onScroll() { placeOwed = null; if (held.length > 0) finish(false); }
+  // A step reads the rows' boxes to take a batch out, or to hold a place owed: one due while a press
+  // is being served waits for it and runs in its turn (press-served.ts).
+  const waitKey = {};
+  const served = (then: () => void): boolean => {
+    if (!pressServing()) return true;
+    whenPressServed('layer release', waitKey, () => { if (!done) then(); });
+    return false;
+  };
+  // A batch out comes back in its own frame, whatever holds: one kept out past a press stayed out as
+  // the page pressed for showed (home-hidden-keeps-place.spec.ts, Home shown again). Holding the
+  // reader's place reads every box, so while a press is being served the next step holds it.
+  const back = () => {
     if (done) return;
+    const place = putBack();
+    if (place && pressServing()) placeOwed = place;
+    else place?.();
+    frame = frames.request(step);
+  };
+  const step = () => {
+    if (done || !served(step)) return;
+    // The place owed, then the next batch a frame later, as after `back`: the scroll event of the
+    // place's write comes first, with no batch out for it to end.
+    if (placeOwed) {
+      const owed = placeOwed;
+      placeOwed = null;
+      owed();
+      frame = frames.request(step);
+      return;
+    }
     const chunk = rows.slice(next, next + batch);
     next += chunk.length;
     if (chunk.length === 0) { finish(true); return; }
@@ -246,13 +287,13 @@ export function releaseRows(
     rowsOut.set(box, () => finish(false));
     taken(out);
     // One frame drawn without their content takes their layers down; the next puts it back.
-    frame = frames.request(() => {
-      frame = frames.request(() => { putBack(true); frame = frames.request(step); });
-    });
+    frame = frames.request(() => { frame = frames.request(back); });
   };
   box.addEventListener('scroll', onScroll, { passive: true });
   step();
-  return { cancel: () => finish(true), get running() { return !done; } };
+  // A cancel while a press or a switch holds (a reply starting, the history going in a switch's
+  // commit) puts the rows back without holding the place: holding it reads every box (holdPlace).
+  return { cancel: () => finish(!pressOrSwitchHeld()), get running() { return !done; } };
 }
 
 /** Which rows a pass takes: see the header. 'settled' takes each row once. */
@@ -299,11 +340,16 @@ export function useReleaseOffscreenLayers(
     if (containerRef.current !== shownBox) setShownBox(containerRef.current);
   });
   const run = useRef<(kind: PassKind) => void>(() => {});
+  /** One wait for a press per kind of pass asked. */
+  const pressKeys = useRef<Record<PassKind, object>>({ settled: {}, drawn: {}, resized: {} });
   run.current = (asked) => {
     const box = containerRef.current;
     if (!box || !isMacDesktopWebKit()) return;
     // Hidden: nothing is drawn now; the rows' own changes wait for the window to show again.
     if (document.hidden) { if (asked === 'drawn') drawnOwed.current = true; return; }
+    // Its plan reads every row's box: a press being served first (press-served.ts).
+    // A reply that started meanwhile has the 'settled' pass after it, as when its timer is cleared.
+    if (pressServing()) { whenPressServed('layer release', pressKeys.current[asked], () => { if (!streaming.current) run.current(asked); }); return; }
     const kind: PassKind = resized.current ? 'resized' : asked;
     // One pass at a time: a pass already running covers a 'settled' ask, a 'drawn' one runs after
     // it; a width change starts over, every row again.

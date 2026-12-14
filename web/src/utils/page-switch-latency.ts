@@ -151,8 +151,24 @@ export function joinSwitch(waiting: Waiting | null, start: { at: number; pressed
   return { from, at: start.at, measure: true, left: true };
 }
 
-/** The last switch measured: its start, its page before, and its measure. */
-let last: (Waiting & { measure: UntilMeasure }) | null = null;
+/** The last switch measured: its start, its page before, its commit and its measure. */
+let last: (Waiting & { committed: number; measure: UntilMeasure }) | null = null;
+
+/** A move of the address to another page than the one shown, not committed yet (kept MOVE_KEPT_MS). */
+export function movePending(pending: readonly Move[], shown: string | null, now: number): boolean {
+  return pending.some((m) => m.to !== shown && m.at <= now && now - m.at <= MOVE_KEPT_MS);
+}
+
+/** A switch's move not committed yet, now (press-served.ts holds the press that made it on). */
+export function switchMoving(now = performance.now()): boolean {
+  return movePending(moves, shownPage, now);
+}
+
+/** When the last switch was committed, while its page is not drawn yet; else null
+ *  (press-served.ts holds background passes from that commit until the page is drawn). */
+export function switchCommittedAt(): number | null {
+  return last?.measure.waiting() ? last.committed : null;
+}
 
 /** Called once by App with the router's pathname: a move to another top-level page is measured. */
 export function usePageSwitchLatency(pathname: string): void {
@@ -183,6 +199,6 @@ export function usePageSwitchLatency(pathname: string): void {
       // of one of its chats would hold a look over all of it every frame).
       ...(page === '' ? {} : { filled: filledFor(page) }),
     });
-    last = { from: plan.from, at: plan.at, measure };
+    last = { from: plan.from, at: plan.at, committed: now, measure };
   }, [page]);
 }

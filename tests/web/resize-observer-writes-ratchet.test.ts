@@ -26,8 +26,9 @@
  * one that confirms it in its own observer's first delivery).
  */
 import { describe, expect, it } from 'vitest'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { balanced, code, definition, files, topLevelArgs, withSameFileCalls } from './helpers/source-reading'
 
 const ROOT = join(__dirname, '../..')
 const WEB = join(ROOT, 'web/src')
@@ -60,11 +61,6 @@ const KEPT_CONFIRMED_ELSEWHERE: Record<string, string> = {
   'web/src/components/chat/ComposerControlsBar.tsx': 'the controls row: its observer\'s first delivery says whether the kept fit stands at the width it is drawn at',
 }
 
-/** A file's code without its comments (roughly: a `//` after a quote or a colon is kept). */
-function code(src: string): string {
-  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
-}
-
 /** Mentions of a kept start's two steps other than the calls this ratchet reads (`.takeKeptStart()`,
  *  `.checkKept(`), or a type's key naming one: a destructured or renamed step is a call it cannot see. */
 function hiddenKeptSteps(src: string): string[] {
@@ -82,81 +78,6 @@ function hiddenKeptSteps(src: string): string[] {
 }
 
 const WRITE = /\.style\.cssText\s*=|Object\.assign\(\s*[\w.]+\.style|\.style\[[^\]]+\]\s*=(?!=)|\.(hidden|className)\s*=(?!=)|\.style\.(?!getPropertyValue)[a-zA-Z]+\s*=(?!=)|\.style\.(setProperty|removeProperty)\(|\.dataset\.[a-zA-Z]+\s*=(?!=)|delete\s+[\w.]+\.dataset\.|classList\.(add|remove|toggle)\(|\.(setAttribute|removeAttribute|toggleAttribute)\(|\.textContent\s*=(?!=)|\.innerHTML\s*=(?!=)|flushSync\(/
-
-function files(dir: string, out: string[] = []): string[] {
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name)
-    if (statSync(p).isDirectory()) files(p, out)
-    else if (/\.(ts|tsx)$/.test(name) && !/\.d\.ts$/.test(name)) out.push(p)
-  }
-  return out
-}
-
-/** The text from `start` to the bracket that closes the one at `open` (skipping strings and comments roughly). */
-function balanced(src: string, open: number): string {
-  const pairs: Record<string, string> = { '(': ')', '{': '}', '[': ']' }
-  const stack: string[] = []
-  for (let i = open; i < src.length; i++) {
-    const c = src[i]
-    if (c === '"' || c === "'" || c === '`') {
-      const q = c
-      for (i++; i < src.length && src[i] !== q; i++) if (src[i] === '\\') i++
-      continue
-    }
-    if (c === '/' && src[i + 1] === '/') { while (i < src.length && src[i] !== '\n') i++; continue }
-    if (c === '/' && src[i + 1] === '*') { i = src.indexOf('*/', i + 2); if (i < 0) break; i++; continue }
-    if (pairs[c]) stack.push(pairs[c])
-    else if (c === stack[stack.length - 1]) { stack.pop(); if (!stack.length) return src.slice(open, i + 1) }
-  }
-  return src.slice(open)
-}
-
-/** The nearest match of `re` before `before` (a hook's own `apply`, not another hook's), else the first. */
-function nearest(re: RegExp, src: string, before: number): RegExpExecArray | null {
-  const g = new RegExp(re.source, 'g')
-  let best: RegExpExecArray | null = null
-  let first: RegExpExecArray | null = null
-  let m: RegExpExecArray | null
-  while ((m = g.exec(src))) {
-    first ??= m
-    if (m.index < before) best = m
-  }
-  return best ?? first
-}
-
-/** The source of the function a callback names, defined in the same file (the one nearest before `before`). */
-function definition(src: string, name: string, before = src.length): string | null {
-  const decl = nearest(new RegExp(`function\\s+${name}\\s*\\(`), src, before)
-  const bound = nearest(new RegExp(`(?:const|let|var)\\s+${name}\\s*(?::[^=]+)?=\\s*(?:async\\s+)?`), src, before)
-  // Of the two kinds of definition, the one nearest before the observer; else the earlier one.
-  const rank = (m: RegExpExecArray | null) => (m ? (m.index < before ? m.index : -1 - (src.length - m.index)) : -Infinity)
-  if (decl && rank(decl) > rank(bound)) {
-    const params = balanced(src, decl.index + decl[0].length - 1)
-    const open = src.indexOf('{', decl.index + decl[0].length - 1 + params.length)
-    return open < 0 ? null : src.slice(decl.index, open) + balanced(src, open)
-  }
-  const m = bound
-  if (!m) return null
-  let at = m.index + m[0].length
-  if (src[at] === '(') {
-    // An arrow's parameters, then its body; or a call (`frameLater(apply)`, `useCallback(...)`).
-    const params = balanced(src, at)
-    const arrow = /^\s*(?::[^=]*?)?=>\s*/.exec(src.slice(at + params.length))
-    if (!arrow) return src.slice(m.index, at) + params
-    at += params.length + arrow[0].length
-  } else {
-    const ident = /^[A-Za-z_$][\w$.]*\s*/.exec(src.slice(at))
-    if (!ident) return null
-    at += ident[0].length
-    const arrow = /^=>\s*/.exec(src.slice(at))
-    if (arrow) at += arrow[0].length
-    else if (src[at] === '(') return src.slice(m.index, at) + balanced(src, at)
-    else return null
-  }
-  if (src[at] === '{' || src[at] === '(') return src.slice(m.index, at) + balanced(src, at)
-  const stop = src.indexOf('\n', at)
-  return src.slice(m.index, stop < 0 ? undefined : stop)
-}
 
 /** Whether a same-file function waits a frame before running what it is given (plugin-bounds' `frame`). */
 function defersLocally(src: string, name: string, before: number): boolean {
@@ -182,20 +103,7 @@ function undeferred(src: string, body: string, before: number): string {
 }
 
 /** The callback's own text, with the same-file functions it calls by name, two calls deep, each without its deferred parts. */
-function withCalls(src: string, body: string, before: number, depth = 2): string {
-  const own = undeferred(src, body, before)
-  if (depth === 0) return own
-  let out = own
-  const seen = new Set<string>()
-  for (const m of own.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)) {
-    const name = m[1]
-    if (seen.has(name) || /^(if|for|while|switch|return|function|catch|typeof|new)$/.test(name)) continue
-    seen.add(name)
-    const def = definition(src, name, before)
-    if (def && !own.includes(def)) out += '\n' + withCalls(src, def, before, depth - 1)
-  }
-  return out
-}
+const withCalls = (src: string, body: string, before: number): string => withSameFileCalls(src, body, before, 2, (b) => undeferred(src, b, before))
 
 /** How many of the observers in `src` write layout inside their callback. */
 function writersIn(src: string): number {
@@ -219,28 +127,6 @@ function writingCallbacks(): Record<string, number> {
     if (n) found[relative(ROOT, file)] = n
   }
   return found
-}
-
-/** The arguments of a call, split at its top-level commas (`args` without its parentheses). */
-function topLevelArgs(args: string): string[] {
-  const out: string[] = []
-  let depth = 0
-  let from = 0
-  for (let i = 0; i < args.length; i++) {
-    const c = args[i]
-    if (c === '"' || c === "'" || c === '`') {
-      for (i++; i < args.length && args[i] !== c; i++) if (args[i] === '\\') i++
-      continue
-    }
-    if (c === '/' && args[i + 1] === '/') { while (i < args.length && args[i] !== '\n') i++; continue }
-    if (c === '/' && args[i + 1] === '*') { i = args.indexOf('*/', i + 2); if (i < 0) break; i++; continue }
-    if ('([{'.includes(c)) depth++
-    else if (')]}'.includes(c)) depth--
-    else if (c === ',' && depth === 0) { out.push(args.slice(from, i)); from = i + 1 }
-  }
-  const last = args.slice(from)
-  if (last.trim()) out.push(last)
-  return out
 }
 
 /**

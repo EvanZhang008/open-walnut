@@ -39,14 +39,15 @@ import type { Page } from '@playwright/test'
  */
 export interface Read { reader: string; where: string; phase: string; stack: string; ms?: number; at?: number }
 /**
- * `pressAt`: the press on the page's clock. `spans`: every hooked read's start and end in the window
+ * `pressAt`: the press on the page's clock; `commitAt`: the first React commit after it that put the
+ * new page's drawn part in (0: none seen); `drawnAt`: the drawn frame's first observer delivery. `spans`: every hooked read's start and end in the window
  * (to tell a trace's layouts made in a read from the frame's own). `frameGaps`: per frame from the
  * press to the drawn one, the time from its last frame callback (and the microtasks right after it)
  * to its first observer delivery, less the hooked reads in between: the frame's own style and layout.
  */
 export interface Counted {
   forced: Read[]; all: number; paint: Read[]; dirtyAtPaint: boolean; frameHadWork: boolean; neverDrawn?: boolean
-  pressAt?: number; spans?: Array<[number, number]>; frameGaps?: number[]
+  pressAt?: number; commitAt?: number; drawnAt?: number; spans?: Array<[number, number]>; frameGaps?: number[]
 }
 
 /** A read's phase as the to-paint count names it: a frame's, an observer's, a late microtask's, or a task's. */
@@ -55,7 +56,7 @@ export const paintPhaseOf = (r: Read): string => (r.phase === 'frame' || r.phase
 export async function instrument(page: Page): Promise<void> {
   await page.addInitScript(() => { try {
     type R = { reader: string; where: string; phase: string; stack: string; ms?: number; at?: number }
-    type C = { forced: R[]; all: number; paint: R[]; dirtyAtPaint: boolean; frameHadWork: boolean; neverDrawn?: boolean; pressAt?: number; spans?: Array<[number, number]>; frameGaps?: number[] }
+    type C = { forced: R[]; all: number; paint: R[]; dirtyAtPaint: boolean; frameHadWork: boolean; neverDrawn?: boolean; pressAt?: number; commitAt?: number; drawnAt?: number; spans?: Array<[number, number]>; frameGaps?: number[] }
     const w = window as unknown as Record<string, unknown>
     let on = false
     let forced: R[] = []
@@ -74,6 +75,8 @@ export async function instrument(page: Page): Promise<void> {
     let dirtyAtPaint = false
     let frameHadWork = false
     let pressAt = 0
+    let drawnAt = 0
+    let commitAt = 0
     let spans: Array<[number, number]> = []
     let frameGaps: number[] = []
     // The end of the frame's last callback so far, and of the microtasks right after it.
@@ -113,14 +116,16 @@ export async function instrument(page: Page): Promise<void> {
     }
     // The element read, by its tag, first classes and test id: names a reader the same way in a
     // minified build (the one CI serves) as in any other.
-    // State classes (is-*, has-*) are left out: one set late would rename a known reader.
+    // State classes (is-*, has-*) and the forms of its first class (`session-panel-unread` of
+    // `session-panel`) are left out: one set late (a task turned unread) would rename a known reader.
     const nameOf = (el: unknown): string => {
       if (el instanceof Range) { const n = el.commonAncestorContainer; return `range in ${nameOf(n.nodeType === 1 ? n : n.parentElement)}` }
       if (el instanceof Document) return 'document'
       if (el === window) return 'window'
       const e = el as Element | null
       if (!e || !e.tagName) return '?'
-      const c = typeof e.className === 'string' ? e.className.split(' ').filter((k) => k && !/^(is|has)-/.test(k)).slice(0, 2).join('.') : ''
+      const classes = typeof e.className === 'string' ? e.className.split(' ').filter((k) => k && !/^(is|has)-/.test(k)) : []
+      const c = classes.filter((k, i) => i === 0 || !k.startsWith(`${classes[0]}-`)).slice(0, 2).join('.')
       const id = e.getAttribute?.('data-testid')
       return `${e.tagName.toLowerCase()}${c ? '.' + c : ''}${id ? `[${id}]` : ''}`
     }
@@ -245,7 +250,7 @@ export async function instrument(page: Page): Promise<void> {
       toPaint = false
       const done = stop; stop = null
       try { console.timeStamp('commit-reads-end') } catch { /* an engine without it */ }
-      done({ forced, all, paint, dirtyAtPaint, frameHadWork, pressAt, spans, frameGaps })
+      done({ forced, all, paint, dirtyAtPaint, frameHadWork, pressAt, commitAt, drawnAt, spans, frameGaps })
     }
     // A frame's callbacks and its observers: the frame's own reads.
     const raf = window.requestAnimationFrame.bind(window)
@@ -302,6 +307,7 @@ export async function instrument(page: Page): Promise<void> {
       inner = false
       if (drawn) {
         on = false
+        drawnAt = performance.now()
         frameHadWork = hadWork
         dirtyAtPaint = false
         observerTurn = true
@@ -325,6 +331,8 @@ export async function instrument(page: Page): Promise<void> {
     hook.onCommitFiberRoot = (...a: unknown[]) => {
       prior?.(...a)
       if (!on) return
+      // The switch's commit: the first after the press that put the new page's drawn part in.
+      if (!commitAt && shownSel && document.querySelector(shownSel)) commitAt = performance.now()
       for (const r of run) if (r.phase === 'task') r.phase = 'commit'
       afterCommit = true
       queueMicrotask(() => { afterCommit = false })
@@ -360,6 +368,9 @@ export async function instrument(page: Page): Promise<void> {
       void window.getComputedStyle(b).paddingTop
       void b.offsetWidth
       b.animate([{ opacity: 0 }, { opacity: 1 }], 10)
+      void b.offsetWidth
+      // Named by its base class: a form of it, or a state, set on it renames nothing.
+      b.className = 'commit-reads-box commit-reads-box-wide is-shown'
       void b.offsetWidth
       const counted = run.map((r) => r.reader)
       on = was.on; forced = was.forced; run = was.run; all = was.all
@@ -412,6 +423,7 @@ export async function instrument(page: Page): Promise<void> {
         document.removeEventListener('pointerdown', press, true)
         changes.takeRecords(); clean(); on = true; toPaint = true
         pressAt = performance.now()
+        commitAt = 0
         try { console.timeStamp('commit-reads-press') } catch { /* an engine without it */ }
         raf(tick)
       }

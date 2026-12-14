@@ -20,6 +20,7 @@ import {
 } from '../../web/src/components/sessions/release-offscreen-layers';
 import { insideLayerRelease, isLayerReleaseStyleWrite } from '../../web/src/utils/layer-release-mark';
 import { resetWheelScrollsForTest, watchWheelScrolls } from '../../web/src/utils/wheel-scrolled';
+import { pressed, pressServing, resetPressServedForTests } from '../../web/src/utils/press-served';
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimental: () => true, useExperimentalFlags: () => ({}), experimentalOn: () => true }));
 import { isBoxPaintMutation } from '../../web/src/utils/page-find';
@@ -304,6 +305,21 @@ describe('releaseRows', () => {
     expect(state.scrolls).toBe(0);
   });
 
+  it('a cancel while a press is served puts the batch back without reading the place (holding it reads every box)', () => {
+    const { box, rows } = history(Array(20).fill(600), 6000);
+    const f = frameClock();
+    const pass = releaseRows(box, [rows[0]!, rows[1]!], () => false, undefined, f.clock, 8);
+    expect(marked(rows)).toEqual([0, 1]);
+    let reads = 0;
+    for (const el of [box, ...rows]) { const rect = el.getBoundingClientRect; el.getBoundingClientRect = () => { reads++; return rect(); }; }
+    try {
+      pressed();
+      pass.cancel();
+      expect(marked(rows), 'put back').toEqual([]);
+      expect(reads, 'no box read while the press is served').toBe(0);
+    } finally { resetPressServedForTests(); }
+  });
+
   it('writes no place into a box whose rows left with their history (a kept box the next session took)', () => {
     // Experiment stable_chat_scrollers: the scroll box outlives a switch; the old session's pass
     // puts its rows back after they left, and the box's scroll is the new session's.
@@ -340,6 +356,7 @@ describe('useReleaseOffscreenLayers', () => {
   afterEach(async () => {
     await act(async () => { root?.unmount(); });
     root = undefined;
+    resetPressServedForTests();
     vi.useRealTimers();
   });
   const runFrames = (n: number, rows: HTMLElement[], seen: Set<number>) => {
@@ -366,6 +383,137 @@ describe('useReleaseOffscreenLayers', () => {
     const seen = new Set<number>(marked(rows));
     runFrames(40, rows, seen);
     expect([...seen].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect(marked(rows)).toEqual([]);
+  });
+
+  // A batch kept out past a press stayed out as the page pressed for showed: Home shown again from
+  // Org, its chat's rows still out (2026-12-14, WebKit, home-hidden-keeps-place.spec.ts).
+  it('a batch out comes back in its own frame while a press is served, reading nothing; the reader\'s place is held by the next step, in its turn', async () => {
+    const { box, rows, state } = history(Array(20).fill(600), 6000);
+    const f = frameClock();
+    releaseRows(box, [rows[0]!, rows[1]!], () => false, undefined, f.clock, 8);
+    expect(marked(rows)).toEqual([0, 1]);
+    // A row above the reader's comes back 24 px taller (a table gaining its scrollbar).
+    const anchor = rows[10]!;
+    const at = anchor.getBoundingClientRect;
+    anchor.getBoundingClientRect = () => { const r = at(); return marked(rows).length ? r : ({ ...r, top: r.top + 24, bottom: r.bottom + 24 }) as DOMRect; };
+    let readsInPress = 0;
+    for (const el of [box, ...rows]) { const rect = el.getBoundingClientRect; el.getBoundingClientRect = () => { if (pressServing()) readsInPress++; return rect(); }; }
+    pressed();
+    f.frame(); // the frame drawn without them
+    f.frame(); // its own frame
+    expect(marked(rows), 'back in its own frame').toEqual([]);
+    expect(readsInPress, 'no box read while the press is served').toBe(0);
+    expect(state.scrolls, 'the place waits for the press').toBe(0);
+    f.frame(); // the next step, due while the press is served: it waits for its turn
+    expect(state.scrolls).toBe(0);
+    // The frame drawn after the press, and the task after its paint: served, the place held.
+    await act(async () => { runFrames(1, rows, new Set()); await vi.advanceTimersByTimeAsync(1); });
+    expect(pressServing()).toBe(false);
+    expect(state.scrollTop, 'the reader\'s row where it was').toBe(6024);
+    expect(readsInPress).toBe(0);
+  });
+
+  it('a place owed to the next step is dropped once anyone scrolls the box first', async () => {
+    const { box, rows, state } = history(Array(20).fill(600), 6000);
+    const f = frameClock();
+    releaseRows(box, [rows[0]!], () => false, undefined, f.clock, 8);
+    const anchor = rows[10]!;
+    const at = anchor.getBoundingClientRect;
+    anchor.getBoundingClientRect = () => { const r = at(); return marked(rows).length ? r : ({ ...r, top: r.top + 24, bottom: r.bottom + 24 }) as DOMRect; };
+    pressed();
+    f.frame(); f.frame();
+    expect(marked(rows)).toEqual([]);
+    // The reader scrolls before the press was served: his scroll stands.
+    state.scrollTop = 5000;
+    box.dispatchEvent(new window.Event('scroll'));
+    f.frame();
+    await act(async () => { runFrames(1, rows, new Set()); await vi.advanceTimersByTimeAsync(1); });
+    expect(pressServing()).toBe(false);
+    expect(state.scrollTop).toBe(5000);
+  });
+
+  it('after a place owed is held, the next batch goes out a frame later: the scroll event of that hold ends nothing', async () => {
+    const { box, rows, state } = history(Array(20).fill(600), 6000);
+    const f = frameClock();
+    const pass = releaseRows(box, rows.slice(0, 4), () => false, undefined, f.clock, 2);
+    expect(marked(rows)).toEqual([0, 1]);
+    const anchor = rows[10]!;
+    const at = anchor.getBoundingClientRect;
+    anchor.getBoundingClientRect = () => { const r = at(); return marked(rows).length || state.scrollTop > 6000 ? r : ({ ...r, top: r.top + 24, bottom: r.bottom + 24 }) as DOMRect; };
+    pressed();
+    f.frame(); f.frame(); // back, its place owed
+    f.frame(); // the next step waits for the press
+    await act(async () => { runFrames(1, rows, new Set()); await vi.advanceTimersByTimeAsync(1); });
+    expect(state.scrollTop, 'the place held').toBe(6024);
+    expect(marked(rows), 'no batch out in the same turn').toEqual([]);
+    // The scroll event of that write, at the next frame, before its callbacks.
+    box.dispatchEvent(new window.Event('scroll'));
+    f.frame();
+    expect(marked(rows), 'the next batch').toEqual([2, 3]);
+    expect(pass.running).toBe(true);
+  });
+
+  it('a place owed outlives endLayerRelease: its callers measure from after the rows came back', async () => {
+    const { box, rows, state } = history(Array(20).fill(600), 6000);
+    const f = frameClock();
+    releaseRows(box, [rows[0]!], () => false, undefined, f.clock, 8);
+    const anchor = rows[10]!;
+    const at = anchor.getBoundingClientRect;
+    anchor.getBoundingClientRect = () => { const r = at(); return marked(rows).length || state.scrollTop > 6000 ? r : ({ ...r, top: r.top + 24, bottom: r.bottom + 24 }) as DOMRect; };
+    pressed();
+    f.frame(); f.frame();
+    expect(marked(rows)).toEqual([]);
+    // A late draw's hold (late-draw-hold.ts) ends the pass's hold on the box before it measures; its
+    // place is read after the rows came back, so it writes nothing for the 24 px.
+    endLayerRelease(box);
+    f.frame();
+    await act(async () => { runFrames(1, rows, new Set()); await vi.advanceTimersByTimeAsync(1); });
+    expect(pressServing()).toBe(false);
+    expect(state.scrollTop, 'the owed place still held').toBe(6024);
+  });
+
+  it('a pass due while a press is served plans once the page drew what the press did', async () => {
+    const { box, rows } = history(Array(20).fill(600), 6000);
+    let readsInPress = 0;
+    const rect = box.getBoundingClientRect;
+    box.getBoundingClientRect = () => { if (pressServing()) readsInPress++; return rect(); };
+    const atBottom = { current: false };
+    function Probe() { useReleaseOffscreenLayers({ current: box }, false, atBottom); return null; }
+    root = createRoot(document.createElement('div'));
+    await act(async () => { root!.render(createElement(Probe)); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1499); });
+    pressed();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(readsInPress, 'its plan waits: no row read').toBe(0);
+    expect(marked(rows)).toEqual([]);
+    // The frame drawn after the press, and the task after its paint: served.
+    await act(async () => { runFrames(1, rows, new Set()); await vi.advanceTimersByTimeAsync(1); });
+    expect(pressServing()).toBe(false);
+    const seen = new Set<number>(marked(rows));
+    runFrames(40, rows, seen);
+    expect([...seen].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect(readsInPress).toBe(0);
+  });
+
+  it('a pass that waited for a press plans nothing once a reply started meanwhile (the settled pass after it does)', async () => {
+    const { box, rows } = history(Array(20).fill(600), 6000);
+    let reads = 0;
+    const rect = box.getBoundingClientRect;
+    box.getBoundingClientRect = () => { reads++; return rect(); };
+    const atBottom = { current: false };
+    function Probe({ streaming }: { streaming: boolean }) { useReleaseOffscreenLayers({ current: box }, streaming, atBottom); return null; }
+    root = createRoot(document.createElement('div'));
+    await act(async () => { root!.render(createElement(Probe, { streaming: false })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1499); });
+    pressed();
+    // Its pass comes due while the press is served: it waits.
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await act(async () => { root!.render(createElement(Probe, { streaming: true })); });
+    await act(async () => { runFrames(1, rows, new Set()); await vi.advanceTimersByTimeAsync(1); });
+    expect(pressServing()).toBe(false);
+    runFrames(40, rows, new Set());
+    expect(reads, 'no plan read the rows').toBe(0);
     expect(marked(rows)).toEqual([]);
   });
 
