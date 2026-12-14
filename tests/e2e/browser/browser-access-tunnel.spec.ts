@@ -223,12 +223,17 @@ test.describe('Open from a browser', () => {
     // (Only Walnut's /ws: the dev page server's own hot-reload socket is not Walnut's.)
     const walnutSockets = () => sockets.filter((ws) => new URL(ws.url).pathname === '/ws')
     await expect.poll(() => walnutSockets().some((ws) => ws.answered), { timeout: 30_000 }).toBe(true)
+    // A built console names the entry bundle it runs (web/src/utils/running-bundle.ts), read here
+    // off the page's own script tag; the dev server serves no hashed entry, so it names none.
+    const bundle = await phone.evaluate(() => /assets\/index-([A-Za-z0-9_-]+)\.js/.exec(Array.from(document.scripts, (s) => s.src).join(' '))?.[1] ?? null)
+    if (process.env.PW_BUILT_SPA === '1') expect(bundle).toBeTruthy()
+    else expect(bundle).toBeNull()
     for (const ws of walnutSockets()) {
       const query = new URL(ws.url).searchParams
       // The lean signature is public protocol negotiation, never a sign-in credential; `automated`
       // says a browser under automation drives this window (web/src/api/ws.ts), so its sends are
-      // framed as an agent's, never the person's.
-      expect([...query.entries()]).toEqual([['lean', LEAN_SIGNATURE], ['automated', 'webdriver']])
+      // framed as an agent's, never the person's; `bundle` is a public build id.
+      expect([...query.entries()]).toEqual([['lean', LEAN_SIGNATURE], ['automated', 'webdriver'], ...(bundle ? [['bundle', bundle]] : [])])
       expect(ws.url).not.toContain('token=')
       const token = await phone.evaluate(() => localStorage.getItem('walnut.deviceToken'))
       expect(token).toBeTruthy()

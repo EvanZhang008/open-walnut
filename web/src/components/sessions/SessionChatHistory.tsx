@@ -200,6 +200,7 @@ import { publishRecallRows } from '@/components/chat/prompt-recall';
 import { Tab, TabList } from '@/components/controls';
 import { KeptBox, useKeptChain, useKeptChatScrollers } from '@/components/common/KeptBox';
 import { HISTORY_CHAIN, type KeptHistory } from './kept-chat';
+import { TEST_HOOKS } from '@/utils/test-hooks';
 
 /** A merged tool run's member rows, for the find bar: a member's words are
  *  not drawn while the run is shut, and the bar opens it to land on them. */
@@ -800,9 +801,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   countRender('SessionChatHistory');
   // And by session (`SessionChatHistory@<id>`): a spec can tell Home's chats from the Org node's.
   countRenderOf('SessionChatHistory', sessionId);
-  // Dev-only render counter per session: lets a browser test prove a hot
-  // interaction (the pointer over a question mark) never re-renders this tree.
-  if (import.meta.env.DEV && typeof window !== 'undefined') {
+  // Render counter per session (a test hook, utils/test-hooks.ts): lets a browser test prove a
+  // hot interaction (the pointer over a question mark) never re-renders this tree.
+  if (TEST_HOOKS && typeof window !== 'undefined') {
     const w = window as unknown as { __walnutHistoryRenders?: Record<string, number> };
     const counts = (w.__walnutHistoryRenders ??= {});
     counts[sessionId] = (counts[sessionId] ?? 0) + 1;

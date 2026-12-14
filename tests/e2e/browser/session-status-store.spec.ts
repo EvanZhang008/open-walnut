@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import type { PageModuleWindow } from './page-modules'
 import { discoverBrowserFixture, installBrowserAudit } from './codex-test-audit'
 import { openChatOnLoad, openDraftOnCwd } from './draft-helpers'
 import { revealInTasksTable } from './tasks-table-helpers'
@@ -79,8 +80,7 @@ async function storeStatus(page: Page, id: string): Promise<{
   revision: number | null
 }> {
   return page.evaluate(async (providerId) => {
-    const modulePath = '/src/stores/session-status-store.ts'
-    const module = await import(/* @vite-ignore */ modulePath)
+    const module = await (window as unknown as PageModuleWindow).__walnutPageModules['/src/stores/session-status-store.ts']()
     const snapshot = module.sessionStatusStore.getStatus(providerId)
     return {
       sessionId: snapshot?.sessionId ?? null,
@@ -98,8 +98,7 @@ async function startStatusHydration(page: Page, id: string): Promise<void> {
     }
     result.__statusHydrationDone = false
     delete result.__statusHydrationError
-    const modulePath = '/src/api/sessions.ts'
-    void import(/* @vite-ignore */ modulePath)
+    void (window as unknown as PageModuleWindow).__walnutPageModules['/src/api/sessions.ts']()
       .then((module) => module.hydrateSessionStatuses([providerId]))
       .then(() => { result.__statusHydrationDone = true })
       .catch((error) => {

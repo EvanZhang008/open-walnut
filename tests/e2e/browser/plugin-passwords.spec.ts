@@ -7,6 +7,8 @@
  * Fake data only. Run on the Mac app's engine: PW_WEBKIT=1 bun x playwright test plugin-passwords --project webkit
  */
 import { expect, test, type Page } from '@playwright/test'
+import type { PageModuleWindow } from './page-modules'
+import { servesThisTree } from './test-spa'
 import { VAULT_MASTER, vaultSession } from './vault-session-helper'
 import { holdVaultLock } from './vault-lock'
 
@@ -19,7 +21,7 @@ const TOKEN_KEY = 'walnut.vault.session'
 
 async function save(page: Page, title: string, password: string): Promise<unknown> {
   return page.evaluate(async ({ title, password }) => {
-    const mod = await import('/src/plugins/plugin-passwords.ts' as string)
+    const mod = await (window as unknown as PageModuleWindow).__walnutPageModules['/src/plugins/plugin-passwords.ts']()
     return mod.createWebPasswords('spec-plugin', 'Spec Plugin').save({ title, password })
   }, { title, password })
 }
@@ -37,8 +39,9 @@ test('a plugin keeps a typed secret in Passwords through the window\'s own unloc
   }
   const item = async (id: string) => (await (await request.get(`${base}/api/v1/vault/items/${id}`, { headers })).json()).item
 
-  // This tree's dev server must be the one serving (a fixture server of another checkout would not have the module).
-  expect((await request.get(`${base}/src/plugins/plugin-passwords.ts`)).status()).toBe(200)
+  // This tree's front end must be the one served (a fixture server of another checkout would not have the module).
+  const served = await servesThisTree(request, base, { module: '/src/plugins/plugin-passwords.ts' })
+  expect(served.ok, served.why).toBe(true)
   await page.goto('/')
   await page.waitForLoadState('domcontentloaded')
 
@@ -87,7 +90,7 @@ test('a plugin keeps a typed secret in Passwords through the window\'s own unloc
 })
 
 const call = (page: Page, method: 'state' | 'unlock') => page.evaluate(async (method) => {
-  const mod = await import('/src/plugins/plugin-passwords.ts' as string)
+  const mod = await (window as unknown as PageModuleWindow).__walnutPageModules['/src/plugins/plugin-passwords.ts']()
   const api = mod.createWebPasswords('spec-plugin', 'Spec Plugin')
   const w = window as unknown as { __pwUnlock?: Promise<boolean> }
   if (method === 'state') return api.state()

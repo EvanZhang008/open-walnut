@@ -61,10 +61,11 @@ import { rememberLocation } from '@/utils/last-location'
 import { useSettingsGutter } from '@/components/settings/useSettingsGutter'
 import { keepTiledProps } from '@/utils/webkit-layer-tiling'
 import { PhoneLayerScope } from '@/hooks/phone-layer-scope'
+import { TEST_HOOKS } from '@/utils/test-hooks'
 
 const SKELETON_DELAY_MS = 150
 
-// Dev-only: make one core section throw (the Playwright fixture runs Vite dev).
+// Test hook (utils/test-hooks.ts): make one core section throw.
 // The fake plugin panel and App hooks live in plugins/dev-test-hooks.
 declare global {
   interface Window {
@@ -73,7 +74,7 @@ declare global {
 }
 
 function CrashProbe({ sectionId }: { sectionId: string }) {
-  if (import.meta.env.DEV && typeof window !== 'undefined' && window.__walnutSettingsCrash === sectionId) {
+  if (TEST_HOOKS && typeof window !== 'undefined' && window.__walnutSettingsCrash === sectionId) {
     throw new Error(`Injected crash in ${sectionId}`)
   }
   return null

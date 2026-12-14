@@ -1,6 +1,11 @@
 import './utils/trace-dispatchers';
 import { initDemoGeneration, installDemoGenerationFetch, isDemoOrigin } from './utils/demo-generation';
 import { holdDevLoad } from './utils/dev-load-hold-script';
+import { TEST_HOOKS } from './utils/test-hooks';
+import { PAGE_MODULES } from './test-hooks/page-modules';
+
+// The browser specs' way to the app's own modules (test-hooks/page-modules.ts), before anything runs.
+if (TEST_HOOKS) window.__walnutPageModules = PAGE_MODULES;
 
 // main is imported below once the Demo check answers, after `load`; in the dev server a module
 // script of main itself (the address the import resolves to, so one module) keeps `load` waiting

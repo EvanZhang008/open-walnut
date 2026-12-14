@@ -59,10 +59,9 @@ test('a chat opened while every shared connection is busy reads its first screen
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible({ timeout: 30_000 })
-  // A string, so the import reaches the browser as written: the app's own module instance (the
-  // fixture serves the SPA through Vite in dev mode).
+  // The app's own module instance (page-modules.ts).
   const stats = await page.evaluate(`(async () => {
-    const client = await import('/src/api/client.ts')
+    const client = await window.__walnutPageModules['/src/api/client.ts']()
     for (let i = 0; i < 40; i++) client.apiGet('/api/held-read/' + i).catch(() => undefined)
     return { ...client.getFetchQueueStats(), shared: client.SHARED_FETCH_SLOTS }
   })()`) as { inFlight: number; queued: number; shared: number }
@@ -76,7 +75,7 @@ test('a chat opened while every shared connection is busy reads its first screen
   expect(firstScreenAt, 'the first-screen read went out').toBeGreaterThan(0)
   expect(firstScreenAt, 'the first-screen read went out after the open').toBeGreaterThanOrEqual(openedAt)
   // Still waiting behind the slow reads as the rows show: only what MAY_WAIT names.
-  const waiting = await page.evaluate(`(async () => (await import('/src/api/client.ts')).queuedFetchLabels())()`) as string[]
+  const waiting = await page.evaluate(`(async () => (await window.__walnutPageModules['/src/api/client.ts']()).queuedFetchLabels())()`) as string[]
   const firstScreenWaiting = waiting.filter((label) => label.includes(SID) && !MAY_WAIT.some(([pattern]) => pattern.test(label)))
   expect(firstScreenWaiting, `reads of this chat waiting in the shared queue as its rows show (all of this chat's: ${JSON.stringify(waiting.filter((l) => l.includes(SID)))})`).toEqual([])
 })

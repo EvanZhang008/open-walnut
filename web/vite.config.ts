@@ -9,14 +9,21 @@ import { CANVAS_REUSE_EDITS } from './excalidraw-canvas-reuse';
 import { bundleTrim } from './bundle-trim';
 import { ensureBuildHeap } from './build-heap';
 import { bootPreload } from './boot-preload';
+import { testInputs } from './test-inputs';
 
 // Before anything is read: a build on a small default heap reruns itself with room (see the module).
 ensureBuildHeap();
 
+// The build the browser specs run on (tests/e2e/browser/test-spa.ts) carries their hooks and
+// records what it read (test-inputs.ts); the build users get carries neither (web/src/utils/test-hooks.ts).
+const testHooks = process.env.WALNUT_TEST_HOOKS === '1';
+const testInputsRoot = process.env.WALNUT_TEST_INPUTS_ROOT;
+
 export default defineConfig({
+  define: { __WALNUT_TEST_HOOKS__: JSON.stringify(testHooks) },
   // bundleTrim: code of bundled packages Walnut never reaches stays out of the build (see the module).
   // bootPreload: index.html asks for the console's chunks at once, not one import after another.
-  plugins: [bundleTrim(), excalidrawEdits([...LIST_WRAP_EDITS, ...CANVAS_REUSE_EDITS]), react(), pdfAssets(), excalidrawAssets(), bootPreload()],
+  plugins: [bundleTrim(), excalidrawEdits([...LIST_WRAP_EDITS, ...CANVAS_REUSE_EDITS]), react(), pdfAssets(), excalidrawAssets(), bootPreload(), ...(testHooks && testInputsRoot ? [testInputs(testInputsRoot)] : [])],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),

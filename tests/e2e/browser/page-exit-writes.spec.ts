@@ -59,13 +59,12 @@ test('a visit batch still waiting for a connection when the page reloads reaches
   await loadHome(page)
   // A key of this run alone, so no other page's visits (the test above, a reloaded page) count.
   const key = `page:exitq${Date.now().toString(36)}`
-  // A string, so the import reaches the browser as written: the app's own module instances
-  // (the fixture serves the SPA through Vite in dev mode).
+  // The app's own module instances (page-modules.ts).
   const { inFlight, shared } = await page.evaluate(`(async () => {
-    const client = await import('/src/api/client.ts')
+    const client = await window.__walnutPageModules['/src/api/client.ts']()
     for (let i = 0; i < 2; i++) client.apiGet('/api/held-read/low' + i, undefined, { priority: 'low' }).catch(() => undefined)
     for (let i = 0; i < 40; i++) client.apiGet('/api/held-read/' + i).catch(() => undefined)
-    const visits = await import('/src/api/page-visits.ts')
+    const visits = await window.__walnutPageModules['/src/api/page-visits.ts']()
     visits.recordVisit(${JSON.stringify(key)})
     return { inFlight: client.getFetchQueueStats().inFlight, shared: client.SHARED_FETCH_SLOTS }
   })()`) as { inFlight: number; shared: number }
@@ -74,7 +73,7 @@ test('a visit batch still waiting for a connection when the page reloads reaches
   // The batch's timer fired and the batch waits in the low lane behind the held reads: proven,
   // so the reload below tests the queued write and not the exit edge's own flush. The held
   // routes take no real browser connection; this pins the client's own queue.
-  await expect.poll(() => page.evaluate(`import('/src/api/client.ts').then((c) => c.queuedFetchLabels())`), { timeout: 15_000 }).toContain('POST /api/page-visits')
+  await expect.poll(() => page.evaluate(`window.__walnutPageModules['/src/api/client.ts']().then((c) => c.queuedFetchLabels())`), { timeout: 15_000 }).toContain('POST /api/page-visits')
   expect(await visitCount(request, key)).toBe(0)
   await page.reload()
   await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })

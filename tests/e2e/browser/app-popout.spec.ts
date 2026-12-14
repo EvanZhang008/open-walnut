@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { moduleUrl } from './test-spa'
 import { openHome } from './home-navigation-helpers'
 
 /**
@@ -104,9 +105,10 @@ test('Notes opens alone in a window of its own; a second open brings that window
   // screen (tests/web/popout-loads-one-screen.test.ts names the cause).
   expect(await popup.evaluate(() => (window as Window & { __bootFrame?: { logo: boolean } }).__bootFrame?.logo)).toBe(false)
   const scripts = await fetchedScripts(popup)
-  expect(scripts).toContain('/src/pages/NotesPage.tsx')
+  // By the address each screen's code comes from: the module on the dev server, its chunk in a build.
+  expect(scripts).toContain(moduleUrl('/src/pages/NotesPage.tsx'))
   for (const other of ['/src/pages/DashboardPage.tsx', '/src/pages/SettingsPage.tsx', '/src/pages/RoutinesPage.tsx', '/src/apps/mail/MailApp.tsx']) {
-    expect(scripts, `the Notes window fetched ${other}`).not.toContain(other)
+    expect(scripts, `the Notes window fetched ${other}`).not.toContain(moduleUrl(other))
   }
 
   // The console stayed where it was.

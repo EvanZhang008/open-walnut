@@ -17,6 +17,7 @@
  */
 import fs from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
+import { servesThisTree } from './test-spa'
 
 const SHOTS = process.env.UI_PREFS_LATE_SHOT_DIR ?? '/tmp/ui-prefs-late-read'
 const CHAT_KEY = 'open-walnut-home-chat-visible'
@@ -76,9 +77,10 @@ test('a slow first read: the page renders at once, then takes the saved layout, 
 
   // A fixture server left on :3457 by another checkout is reused as it is and serves that
   // tree's web code (playwright.config.ts reuseExistingServer): say so instead of failing later.
-  const own = await page.request.get('/src/utils/ui-prefs-retry.ts')
-  // (An SPA fallback answers 200 with HTML for a path it lacks: the module's own text is the proof.)
-  expect(own.ok() && (await own.text()).includes('settledRefusal'), `the fixture server on :${process.env.PW_TEST_PORT ?? 3457} serves a checkout without this change (scripts/pw-cleanup.sh status)`).toBe(true)
+  // (On the dev server an SPA fallback answers 200 with HTML for a path it lacks: the module's own
+  // text is the proof; a build proves it by its stamp and its inputs, test-spa.ts.)
+  const own = await servesThisTree(page.request, '', { module: '/src/utils/ui-prefs-retry.ts', marker: 'settledRefusal' })
+  expect(own.ok, `the fixture server on :${process.env.PW_TEST_PORT ?? 3457} serves a checkout without this change: ${own.why}`).toBe(true)
 
   await page.goto('/')
   // Rendered on the defaults before any answer: the chat spot is open.

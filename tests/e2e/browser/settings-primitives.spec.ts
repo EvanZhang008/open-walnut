@@ -1,8 +1,8 @@
 /**
  * Settings primitives in a real browser (run in Chromium AND WebKit: the Mac app
- * is a WKWebView). The page is /settings on the fixture's Vite dev server; on
- * top of it a harness mounts the REAL primitive modules (same React instance
- * Vite serves the app with) inside a SettingsPaneProvider, so the Saved timing,
+ * is a WKWebView). The page is /settings on the fixture's build; on top of it a
+ * harness mounts the REAL primitive modules (the page's own, and its React
+ * instance: page-modules.ts) inside a SettingsPaneProvider, so the Saved timing,
  * optimistic revert, commit-on-unmount, sticky compact bar, container wrapping,
  * hairlines, colours, focus rings and reduced motion are measured on the
  * shipped code rather than on a copy.
@@ -16,24 +16,23 @@ import { pausePageClock } from './page-clock'
 test.setTimeout(120_000)
 
 const HARNESS = String.raw`
-// The same React the page runs: the dep URLs it loaded. A hash read from a source file can
-// be older than the one the page uses, when Vite optimized its deps again after it.
-const loaded = (file) => performance.getEntriesByType('resource').map((e) => new URL(e.name).pathname + new URL(e.name).search)
-  .find((u) => u.startsWith('/node_modules/.vite/deps/' + file + '?v='))
-const reactUrl = loaded('react.js'), clientUrl = loaded('react-dom_client.js')
-if (!reactUrl || !clientUrl) { window.__harnessError = 'not a Vite dev server'; throw new Error('not vite') }
-const React = (await import(reactUrl)).default
-const { createRoot } = (await import(clientUrl)).default
-const ctx = await import('/src/components/settings/settings-pane-context.tsx')
-const sec = await import('/src/components/settings/SettingsSection.tsx')
-const { ToggleSwitch } = await import('/src/components/settings/inputs/ToggleSwitch.tsx')
-const { NumberInput } = await import('/src/components/settings/inputs/NumberInput.tsx')
-const { SegmentedControl } = await import('/src/components/settings/inputs/SegmentedControl.tsx')
-const { SettingsCheckbox } = await import('/src/components/settings/inputs/SettingsCheckbox.tsx')
-const { SettingsButton } = await import('/src/components/settings/inputs/SettingsButton.tsx')
-const { InlineConfirmButton } = await import('/src/components/settings/inputs/InlineConfirmButton.tsx')
-const { useOptimisticSetting } = await import('/src/components/settings/inputs/useOptimisticSetting.ts')
-const { useCommitField } = await import('/src/components/settings/inputs/useCommitField.ts')
+// The page's own modules (page-modules.ts): the same React, and the REAL primitives.
+const mods = window.__walnutPageModules
+if (!mods) { window.__harnessError = 'no page modules: not a build with the test hooks'; throw new Error('no page modules') }
+const reactNs = await mods['react']()
+const React = reactNs.default ?? reactNs
+const clientNs = await mods['react-dom/client']()
+const { createRoot } = clientNs.default ?? clientNs
+const ctx = await mods['/src/components/settings/settings-pane-context.tsx']()
+const sec = await mods['/src/components/settings/SettingsSection.tsx']()
+const { ToggleSwitch } = await mods['/src/components/settings/inputs/ToggleSwitch.tsx']()
+const { NumberInput } = await mods['/src/components/settings/inputs/NumberInput.tsx']()
+const { SegmentedControl } = await mods['/src/components/settings/inputs/SegmentedControl.tsx']()
+const { SettingsCheckbox } = await mods['/src/components/settings/inputs/SettingsCheckbox.tsx']()
+const { SettingsButton } = await mods['/src/components/settings/inputs/SettingsButton.tsx']()
+const { InlineConfirmButton } = await mods['/src/components/settings/inputs/InlineConfirmButton.tsx']()
+const { useOptimisticSetting } = await mods['/src/components/settings/inputs/useOptimisticSetting.ts']()
+const { useCommitField } = await mods['/src/components/settings/inputs/useCommitField.ts']()
 const h = React.createElement
 const { useState } = React
 

@@ -14,6 +14,7 @@ import './tests/e2e/browser/pw-webkit-paint.js'
 import { sideConfigSpecs } from './tests/e2e/browser/side-config-specs.js'
 import { ENGINE_SETUP_CALL, HOST_FIXTURE_CALL, SIGN_IN_CALL, specsCalling } from './tests/e2e/browser/one-at-a-time-specs.js'
 import { returningVisitorStorage } from './tests/e2e/browser/pw-storage.js'
+import { prepareTestSpa } from './tests/e2e/browser/test-spa.js'
 import { bunCommand } from './tests/helpers/bun-runtime.js'
 
 const testPort = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -22,9 +23,12 @@ const workers = perRunWorkers()
 // One fixture server per worker slot, from testPort up (pw-fixture-servers.ts); in a worker,
 // testPort is already its own slot's.
 const serverPorts = fixtureServerPorts(workers)
-// With more than one slot the slots share one Vite (tests/e2e/browser/fixture-front.ts) on their
-// ports, and each slot's backend listens after them. A built SPA has no Vite: each slot's server
-// serves it on its own port.
+// The specs run on a build of this tree's front end, which each slot's server serves on its own
+// port as the product does (tests/e2e/browser/test-spa.ts: built here, once, before any fixture
+// server starts; reused while its inputs are unchanged). PW_DEV_SPA=1 runs them on the Vite dev
+// server instead: with more than one slot the slots share one Vite (tests/e2e/browser/fixture-front.ts)
+// on their ports, and each slot's backend listens after them.
+prepareTestSpa()
 const builtSpa = process.env.PW_BUILT_SPA === '1'
 const oneFront = serverPorts.length > 1 && !builtSpa
 const backendPorts = oneFront ? serverPorts.map((_, slot) => apiPort(serverPorts[0]!, serverPorts.length, slot)) : []
@@ -99,7 +103,8 @@ export default defineConfig({
   // A CI runner has 4 cores and runs 4 workers: one cold load of the dev mode fixture
   // (about 1,700 module requests) took 12 to 14 s there, so a test that loads the app
   // twice ran out of 30 s with nothing wrong (2026-11-01: about 9 of 21 failures of one
-  // shard). Assertions keep their own timeouts; this is only the test's ceiling.
+  // shard; the specs run on a build since 2026-12-14, test-spa.ts). Assertions keep their own
+  // timeouts; this is only the test's ceiling.
   timeout: process.env.CI ? 60_000 : 30_000,
   // The assertions' own window scales the same way: on the runner a save round trip, a drop or
   // a reload takes several times as long as on the machines the specs were written on, and 30 of

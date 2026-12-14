@@ -242,7 +242,7 @@ test('Save as a new note never overwrites a note made again while the text was h
 
 /** The app's own reload check (stale-assets.ts hasUnsavedWork), run in the page's module instance. */
 const reloadWouldLoseWork = (page: Page) => page.evaluate(`(async () => {
-  const stale = await import('/src/utils/stale-assets.ts')
+  const stale = await window.__walnutPageModules['/src/utils/stale-assets.ts']()
   return stale.hasUnsavedWork()
 })()`) as Promise<boolean>
 

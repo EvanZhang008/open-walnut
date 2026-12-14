@@ -24,10 +24,10 @@ export function activate(walnut) {
 const web = `
 export async function activate(walnut) {
   const { React, ReactDOM } = globalThis.__WALNUT_PLUGIN_HOST__;
-  const { ConfirmDialog } = await import(new URL('/src/components/common/ConfirmDialog.tsx', window.location.origin).href);
-  const { Lightbox } = await import(new URL('/src/components/common/Lightbox.tsx', window.location.origin).href);
-  const { useModalOverlay } = await import(new URL('/src/hooks/useModalOverlay.ts', window.location.origin).href);
-  const { usePhoneOverlay } = await import(new URL('/src/hooks/usePhoneOverlayHistory.ts', window.location.origin).href);
+  const { ConfirmDialog } = await window.__walnutPageModules['/src/components/common/ConfirmDialog.tsx']();
+  const { Lightbox } = await window.__walnutPageModules['/src/components/common/Lightbox.tsx']();
+  const { useModalOverlay } = await window.__walnutPageModules['/src/hooks/useModalOverlay.ts']();
+  const { usePhoneOverlay } = await window.__walnutPageModules['/src/hooks/usePhoneOverlayHistory.ts']();
   const h = React.createElement;
   function ChildPortal({close}) {
     const ref = React.useRef(null);

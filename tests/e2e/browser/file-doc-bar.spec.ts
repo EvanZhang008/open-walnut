@@ -21,6 +21,7 @@
  *     offers both ways out: keep mine (it lands on disk) or use the disk version.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import type { PageModuleWindow } from './page-modules'
 import { mkdir } from 'node:fs/promises'
 import { goToSessionFolder, isolateUiPrefs } from './todo-panel-helpers'
 import { docBarSettled, pressBarTool as pressTool, type BarTool } from './doc-bar-helpers'
@@ -1269,7 +1270,7 @@ test('a write receipt for a file left behind cannot erase a newer draft put mean
   // lands while it decides. Real IndexedDB, the receipt's transaction held open
   // at its end while the newer draft is put.
   const result = await page.evaluate(async () => {
-    const drafts = await import('/src/utils/file-drafts.ts')
+    const drafts = await (window as unknown as PageModuleWindow).__walnutPageModules['/src/utils/file-drafts.ts']()
     const path = `/repo/receipt-race-${Date.now()}.txt`
     await drafts.saveFileDraft(null, path, { text: 'ONE-alpha', baseHash: 'old' })
     let seen!: () => void

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import { test, expect, type Page, type Response } from '@playwright/test'
+import type { PageModuleWindow } from './page-modules'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
@@ -72,7 +73,7 @@ test('first-level pin choices switch tiers, unpin, undo and keep custom names in
     expect(await storedTier()).toBe('focus')
     const listAnswered = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks' && response.request().method() === 'GET')
     await page.evaluate(async () => {
-      const { wsClient } = await import('/src/api/ws.ts')
+      const { wsClient } = await (window as unknown as PageModuleWindow).__walnutPageModules['/src/api/ws.ts']()
       await wsClient.resync('pull')
     })
     const listResponse = await listAnswered

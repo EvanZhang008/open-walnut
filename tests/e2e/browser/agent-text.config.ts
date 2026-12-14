@@ -1,5 +1,7 @@
 // First: one fixture server for this one-worker run (pw-one-fixture-server.ts).
 import './pw-one-fixture-server.js'
+// Then: its specs run on the production build, before the suite's config would make its own test build.
+import './agent-text-built-spa.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { defineConfig } from '@playwright/test'
@@ -16,8 +18,6 @@ void CHROMIUM_SILENT
 
 const root = path.resolve(import.meta.dirname, '../../..')
 process.env.PW_AGENT_TEXT_ENTRIES = '1'
-process.env.PW_BUILT_SPA = '1'
-process.env.WALNUT_WEB_STATIC_DIR = path.join(root, 'dist/web/static')
 
 // The main config leaves every side config's specs out (side-config-specs.ts), and the projects it hands
 // down carry that list: this config's own specs come off it, or none would run here.
