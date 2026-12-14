@@ -203,26 +203,6 @@
   font-size: var(--font-size-sm);
 }
 
-.settings-container .settings-nav-clear-search {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent-text);
-  font: inherit;
-  font-size: var(--font-size-md);
-  cursor: pointer;
-}
-
-.settings-container .settings-nav-clear-search:hover {
-  text-decoration: underline;
-}
-
-.settings-container .settings-nav-clear-search:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: var(--radius-full);
-}
-
 /* ── Pane column: its own scroller; the page never scrolls ── */
 .settings-container .settings-pane.settings-content {
   --settings-pane-pad-x: 40px;

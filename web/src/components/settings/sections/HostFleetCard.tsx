@@ -50,7 +50,7 @@ function useDetails(host: string, onDetails?: (host: string) => void): [boolean,
 
 function DetailsToggle({ open, onToggle, label }: { open: boolean; onToggle: () => void; label: string }) {
   return (
-    <button type="button" className="hf-link" aria-expanded={open} onClick={onToggle} data-testid="hf-dash-details-toggle" aria-label={`${open ? 'Hide' : 'Show'} details of ${label}`}>
+    <button type="button" className="btn btn-link btn-sm" aria-expanded={open} onClick={onToggle} data-testid="hf-dash-details-toggle" aria-label={`${open ? 'Hide' : 'Show'} details of ${label}`}>
       {open ? 'Hide details' : 'Details'}
     </button>
   );

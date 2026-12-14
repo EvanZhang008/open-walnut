@@ -394,7 +394,7 @@ export function MailRuleEditor(props: MailRuleEditorProps) {
                 <p className="mail-rule-hint" data-warn={hint.warn ? 'true' : undefined} data-testid="mail-rule-field-hint">
                   {hint.text}
                   {hint.fix && (
-                    <button type="button" className="mail-rule-hint-fix" data-testid="mail-rule-hint-fix"
+                    <button type="button" className="btn btn-link btn-link-inline mail-rule-hint-fix" data-testid="mail-rule-hint-fix"
                       onClick={() => setRow(row.key, { value: hint.fix!.pattern })}>{hint.fix.label}</button>
                   )}
                 </p>

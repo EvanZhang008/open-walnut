@@ -50,8 +50,11 @@ function routedPages(): string[] {
   return [...new Set([...apps, ...own])]
 }
 
-/** What the walk reads: every page the router draws, and the Settings panes the audit found. */
-const PAGES = [...routedPages(), '/settings#usage', '/settings#hooks']
+/**
+ * What the walk reads: every page the router draws, and the Settings panes the audit found (the
+ * Calendar pane on 2026-12-13: its "Show all" and "Hide all" were words drawn by hand, 49x17).
+ */
+const PAGES = [...routedPages(), '/settings#usage', '/settings#hooks', '/settings#calendar']
 
 /**
  * Settings panes whose icon keys a pane rule drew 44 px tall (2026-12-13), each with a key it must

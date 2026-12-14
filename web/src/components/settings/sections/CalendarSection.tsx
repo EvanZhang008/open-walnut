@@ -394,11 +394,11 @@ export function CalendarAccounts({ heading, machineRowAbove = false }: {
                 headingTrailing={
                   <span className="settings-addons-inline">
                     {/* A bulk action that would change nothing is disabled (F31). */}
-                    <button type="button" className="settings-addons-link" onClick={() => bulk(account, ids, false)}
+                    <button type="button" className="btn btn-link" onClick={() => bulk(account, ids, false)}
                       disabled={ids.every((id) => !hidden.has(id))}>
                       Show all
                     </button>
-                    <button type="button" className="settings-addons-link" onClick={() => bulk(account, ids, true)}
+                    <button type="button" className="btn btn-link" onClick={() => bulk(account, ids, true)}
                       disabled={ids.every((id) => hidden.has(id))}>
                       Hide all
                     </button>

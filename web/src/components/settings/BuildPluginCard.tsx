@@ -76,7 +76,7 @@ export function BuildPluginCard({ showGuideLink = true, showManual = true }: {
       {showGuideLink && (
         <>
           , or read the{' '}
-          <button type="button" className="settings-addons-link" data-testid="build-plugin-guide" onClick={() => navigate('/plugins/new')}>
+          <button type="button" className="btn btn-link btn-link-inline" data-testid="build-plugin-guide" onClick={() => navigate('/plugins/new')}>
             step-by-step guide
           </button>
         </>

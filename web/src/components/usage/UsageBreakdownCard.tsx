@@ -144,7 +144,7 @@ export function UsageBreakdownCard({ report, days, loading, onPick }: {
           </tbody>
         </table>
         {hidden > 0 && (
-          <button type="button" className="usage-bd-more" onClick={() => setOpen(true)} data-testid="usage-breakdown-more" {...META_LINE}>
+          <button type="button" className="btn btn-link btn-sm usage-bd-more" onClick={() => setOpen(true)} data-testid="usage-breakdown-more" {...META_LINE}>
             {`${hidden} more · ${money(data.rows.slice(VISIBLE_ROWS).reduce((n, r) => n + r.line.costUsd, 0))}`}
           </button>
         )}

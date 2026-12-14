@@ -84,7 +84,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
   return (
     <button
       type="button"
-      className="plugin-provenance-copy"
+      className="btn btn-link btn-sm"
       onClick={(e) => {
         // The textarea trick moves focus to the textarea and then to <body>; put it back
         // on the button so the next Tab continues inside the dialog (N2-9).

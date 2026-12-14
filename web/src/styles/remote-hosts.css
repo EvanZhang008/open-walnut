@@ -218,14 +218,15 @@ html body .wn-context-menu.rh-add-menu {
 
 /* ── 700 px with a mouse: a row's buttons stay 28 px (2026-11-05 review: every row button grew
    to a 44 px box and the rows read heavy), and so do the Overview's (Refresh, a card's Set up, a
-   Not connected row's Connect). A finger (a coarse pointer) keeps its 44 px. ── */
+   Not connected row's Connect). A finger (a coarse pointer) keeps its 44 px. A link key has no
+   box to size: it is left out, in `:where()` so each rule weighs what it did. ── */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   /* The phone layout's query (phone-media-query-ratchet), then a mouse inside it. */
   @media (pointer: fine) {
-    .app-shell-navigation .settings-layout[data-phone-settings] .settings-pane .rh-host-row .btn,
-    .app-shell-navigation .settings-layout[data-phone-settings] .settings-pane .hf-dash .btn,
-    .app-shell-navigation .settings-layout[data-phone-settings] .settings-pane .rh-details-head .btn,
-    .app-shell-navigation .settings-layout[data-phone-settings] #remote-hosts .settings-pane-header .btn { min-height: 28px; }
+    .app-shell-navigation .settings-layout[data-phone-settings] .settings-pane .rh-host-row .btn:where(:not(.btn-link)),
+    .app-shell-navigation .settings-layout[data-phone-settings] .settings-pane .hf-dash .btn:where(:not(.btn-link)),
+    .app-shell-navigation .settings-layout[data-phone-settings] .settings-pane .rh-details-head .btn:where(:not(.btn-link)),
+    .app-shell-navigation .settings-layout[data-phone-settings] #remote-hosts .settings-pane-header .btn:where(:not(.btn-link)) { min-height: 28px; }
   }
 }
 
@@ -301,16 +302,6 @@ html body .wn-context-menu.rh-add-menu {
 .settings-fold[data-testid='remote-hosts-more'] > .settings-fold-body > .settings-group-block:last-child { margin-bottom: 8px; }
 
 /* ── A way back written into a row's line ("Show it there again") ── */
-.rh-inline-link {
-  appearance: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: var(--accent-text);
-  cursor: pointer;
-}
-.rh-inline-link:hover { text-decoration: underline; }
-.rh-inline-link:focus-visible,
-.rh-inline-link[data-landed='true'] { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-full); }
+/* "Show it there again" is the family's link key in a sentence (buttons.css); the ring it wears
+   when a jump lands on it is drawn here, as on the other landing places of this pane. */
+.rh-show-again-btn[data-landed='true'] { outline: 2px solid var(--accent); outline-offset: 2px; }

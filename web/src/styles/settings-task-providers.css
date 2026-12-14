@@ -131,25 +131,6 @@
 }
 
 /* ── AI rule: the user's words, in the reading face ── */
-.tp-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent-text);
-  font: inherit;
-  cursor: pointer;
-}
-
-.tp-link:hover {
-  text-decoration: underline;
-}
-
-.tp-link:focus-visible {
-  outline: none;
-  border-radius: var(--radius-xs); /* shape: the focus ring of a text link */
-  box-shadow: var(--settings-focus-ring);
-}
-
 .tp-ai-rule-text {
   box-sizing: border-box;
   width: 100%;

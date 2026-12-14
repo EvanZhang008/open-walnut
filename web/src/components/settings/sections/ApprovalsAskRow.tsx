@@ -131,7 +131,7 @@ function UnaskedList({ off }: { off: boolean }) {
           </ul>
         )}
       {groups.length > FIRST && (
-        <button type="button" className="approvals-unasked-more" data-testid="settings-approvals-unasked-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+        <button type="button" className="btn btn-link approvals-unasked-more" data-testid="settings-approvals-unasked-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
           {all ? 'Show fewer' : `Show ${groups.length - FIRST} more`}
         </button>
       )}

@@ -186,7 +186,7 @@ function ProviderCard({ provider: p, tint, save }: {
                   Your own rule.{' '}
                   <button
                     type="button"
-                    className="tp-link"
+                    className="btn btn-link btn-link-inline"
                     data-testid={id('ai-rule-reset')}
                     onClick={() => {
                       ruleMic.current?.clear()

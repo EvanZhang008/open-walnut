@@ -297,7 +297,7 @@ export function useLinkedHostRow({ alias, name, enabled, saved, card, now, boot,
     lines.push(
       <Line key="hidden" tone="note" testId="rh-banner-hidden">
         Hidden from notifications.{' '}
-        <button type="button" className="rh-inline-link rh-show-again-btn" data-testid="rh-show-again" onClick={() => restoreHost(alias)}>Show it there again</button>
+        <button type="button" className="btn btn-link btn-link-inline rh-show-again-btn" data-testid="rh-show-again" onClick={() => restoreHost(alias)}>Show it there again</button>
       </Line>,
     );
   }

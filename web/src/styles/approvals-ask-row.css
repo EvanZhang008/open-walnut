@@ -28,8 +28,5 @@
   font-variant-numeric: tabular-nums;
 }
 .approvals-unasked-count { color: var(--fg-muted); }
-.approvals-unasked-more {
-  margin-top: 6px; padding: 0; border: 0; background: none; cursor: pointer;
-  font-size: var(--font-size-md); color: var(--accent-text);
-}
-.approvals-unasked-more:hover { text-decoration: underline; }
+/* "Show N more": the family's link key (buttons.css); only its place is set here. */
+.approvals-unasked-more { margin-top: 6px; }

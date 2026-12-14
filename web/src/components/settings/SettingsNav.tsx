@@ -435,7 +435,7 @@ export function SettingsNav({ model, activePane, onOpenPane }: SettingsNavProps)
         {filtering && (
           <p className="settings-nav-empty settings-nav-empty-apps" data-testid="settings-filter-apps-hint">
             A plugin&apos;s settings and sign-in are on its page in{' '}
-            <button type="button" className="settings-nav-clear-search" data-testid="settings-filter-open-apps" onClick={() => navigate(APPS_PATH)}>Apps</button>.
+            <button type="button" className="btn btn-link btn-link-inline" data-testid="settings-filter-open-apps" onClick={() => navigate(APPS_PATH)}>Apps</button>.
           </p>
         )}
       </div>

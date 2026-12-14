@@ -231,20 +231,6 @@
   color: var(--fg-muted);
 }
 
-.plugin-provenance-copy {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent-text);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
-.plugin-provenance-copy:hover {
-  text-decoration: underline;
-}
-
 .plugin-provenance-foot {
   margin-top: 8px;
   padding-top: 8px;
