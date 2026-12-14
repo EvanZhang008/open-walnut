@@ -47,21 +47,69 @@ export const CREDENTIAL_KINDS = {
 export const HOLD_MS = 4 * 60_000
 
 /**
+ * The tab's own note, in its session storage for the site, that the watch was in a page of that
+ * site in this tab: a tab's session storage is the tab's alone and stays through a reload and a
+ * move between the site's pages. The early script (page-open-early.ts, before the page's own
+ * scripts) reads it, so the next page of that site in an agent's tab holds a passkey request from
+ * its first moment, with no race against the watch that comes in after the load began. It is taken
+ * out as it is read and written again by the watch when that lands, so a tab no watch comes to
+ * (the person's own from then on, or a copy of the tab) has it for one page at most.
+ */
+export const WATCH_NOTE = 'walnut.agent-passkey-watch'
+
+/**
  * Runs in the page's world. `until`: until when the tab is an agent's (0: let go, or the person has it).
  * `lateMs`: the watch is in, put in after the page's own scripts had begun, this long after the
  * document's first bytes arrived, when it could first run a script (said once, as it goes in; the
  * time the request itself took is left out: real use, 2026-12-10, read 0.8 to 1.5 s with it in): a request the page made before that went to the
  * browser unheard, and nothing else can tell (agent-passkey.ts tells Walnut, which keeps the record).
+ *
+ * `note`: the name of the tab's note (WATCH_NOTE), written by the watch in the top frame.
+ * `early`: called by the early script, before the page's own scripts, in every page of the
+ * person's browser: with no fresh note in the top frame it only reads the note and does nothing
+ * else (no function is replaced, nothing is added to the page). With one, the same hold goes in
+ * for EARLY_MS: a request waits for the relay, which the watch brings right after (it asks again
+ * as the relay arrives), and goes to the browser untouched when none comes within ACK_MS.
  */
-export function inPage(until: number): boolean | { lateMs: number } {
+export function inPage(until: number, note?: string, early?: boolean): boolean | { lateMs: number } {
   const mark = Symbol.for('walnut.passkey-watch')
   const live = Symbol.for('walnut.passkey-live')
+  const again = Symbol.for('walnut.passkey-top')
+  const unheard = Symbol.for('walnut.passkey-unheard')
   const w = window as unknown as Record<symbol, unknown>
-  if (w[mark]) { w[live] = until; return true }
+  /** A note older than this is not followed: the tab has been someone else's or idle since. */
+  const NOTE_MS = 30 * 60_000
+  /** How long the early hold stands by itself: the watch, which makes it the tab's, lands well within it. */
+  const EARLY_MS = 3000
+  let top = false
+  try { top = window.top === window } catch { /* a frame that may not read its top is not the top */ }
+  if (early) {
+    if (!top || !note || w[mark]) return false
+    let at = 0
+    try { at = Number(sessionStorage.getItem(note)) } catch { return false }
+    if (!at) return false
+    try { sessionStorage.removeItem(note) } catch { return false }
+    if (!(Date.now() - at < NOTE_MS)) return false
+    until = Date.now() + EARLY_MS
+  } else if (top && note) {
+    try { if (until > Date.now()) sessionStorage.setItem(note, String(Date.now())); else sessionStorage.removeItem(note) } catch { /* a page with no storage of its own has no note */ }
+  }
+  const howLate = () => {
+    let first = 0
+    try { first = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.responseStart ?? 0 } catch { /* an old page clock: counted from the navigation's start */ }
+    return { lateMs: Math.max(0, Math.round(performance.now() - first)) }
+  }
+  if (w[mark]) {
+    w[live] = until
+    // The early hold was here and a request it took heard no relay in time: that one went to the browser unheld.
+    if (w[unheard] === true && until > 0) { w[unheard] = false; return howLate() }
+    return true
+  }
   const cc = navigator.credentials as (CredentialsContainer & Record<string, unknown>) | undefined
   if (!cc || typeof cc.get !== 'function' || typeof cc.create !== 'function') return false
   Object.defineProperty(w, mark, { value: true })
   Object.defineProperty(w, live, { value: until, writable: true })
+  Object.defineProperty(w, unheard, { value: false, writable: true })
   const isLive = () => Date.now() <= Number(w[live] ?? 0)
   const doc = document
   /** No word from the relay this soon: the extension is gone (reloaded, removed), the browser decides. */
@@ -78,18 +126,21 @@ export function inPage(until: number): boolean | { lateMs: number } {
       resolve(taken)
     }
     const onAbort = () => done(false)
+    const say = () => doc.dispatchEvent(new CustomEvent('walnut-agent-passkey', { detail: JSON.stringify({ id, op }) }))
     const onState = (e: Event) => {
-      let d: { id?: string; all?: boolean; go?: boolean; taken?: boolean; hold?: boolean; ms?: number } = {}
+      let d: { id?: string; all?: boolean; go?: boolean; taken?: boolean; hold?: boolean; ms?: number; relay?: boolean } = {}
       try { d = JSON.parse(String((e as CustomEvent).detail)) } catch { return }
+      // The relay is here only now (the early hold took this request before it): asked again, so it hears.
+      if (d.relay) { say(); return }
       if (d.id !== id && !d.all) return
       if (d.go) { done(d.taken === true); return }
       // Heard, then held: each word says how long from now.
       if (d.hold) { clearTimeout(ack); clearTimeout(held); held = setTimeout(() => done(false), Math.max(0, Number(d.ms) || 0)) }
     }
-    const ack = setTimeout(() => done(false), ACK_MS)
+    const ack = setTimeout(() => { w[unheard] = true; done(false) }, ACK_MS)
     doc.addEventListener('walnut-agent-passkey-state', onState)
     signal?.addEventListener('abort', onAbort)
-    doc.dispatchEvent(new CustomEvent('walnut-agent-passkey', { detail: JSON.stringify({ id, op }) }))
+    say()
   })
   /** The tab just came up for the person: the browser takes the request once the page has the focus (at most a second). */
   const inFront = () => new Promise<void>((resolve) => {
@@ -98,37 +149,46 @@ export function inPage(until: number): boolean | { lateMs: number } {
     const t = setTimeout(go, 1000)
     window.addEventListener('focus', go)
   })
-  for (const name of ['get', 'create'] as const) {
-    // Where the page finds it: on navigator.credentials itself when something put it there, else on its prototype.
-    const home = Object.prototype.hasOwnProperty.call(cc, name) ? cc : Object.getPrototypeOf(cc) as Record<string, unknown>
-    const d = Object.getOwnPropertyDescriptor(home, name)
-    if (!d || typeof d.value !== 'function') continue
-    const own = d.value as (...a: unknown[]) => Promise<unknown>
-    // Printed by its own toString (`fn.toString()`, `String(fn)`, in a template) it reads as the
-    // browser's function does; any other function printed through it prints as itself. What is
-    // left: Function.prototype.toString.call(fn) prints a Proxy, native code with no name.
-    const printed = Function.prototype.toString.call(own)
-    const print: typeof Function.prototype.toString = new Proxy(Function.prototype.toString, {
-      apply: (target, self, args) => (self === wrapped ? printed : Reflect.apply(target, self, args)),
-    })
-    const wrapped: (...a: unknown[]) => Promise<unknown> = new Proxy(own, {
-      get(target, key, self) { return key === 'toString' ? print : Reflect.get(target, key, self) },
-      apply(target, self, args) {
-        const o = args[0] as { publicKey?: unknown; mediation?: unknown; signal?: AbortSignal } | undefined
-        const pk = o && typeof o === 'object' ? o.publicKey : undefined
-        if (!isLive() || !pk || typeof pk !== 'object' || o?.mediation === 'conditional' || o?.mediation === 'silent' || o?.signal?.aborted) return Reflect.apply(target, self, args)
-        return ask(name, o?.signal)
-          .then((taken) => (taken ? inFront() : undefined))
-          .then(() => Reflect.apply(target, self, args))
-      },
-    })
-    try { Object.defineProperty(home, name, { ...d, value: wrapped }) } catch { /* a page that froze it keeps the browser's own */ }
+  /** The wrapper the page reaches now, by name: one put under another later (below) leaves the request to the one on top. */
+  const onTop: Record<string, unknown> = {}
+  /**
+   * Wraps what the page finds now. Again (`walnut.passkey-top`) when another script of the
+   * extension put its own function there after this one: Walnut's passkeys (passkey-page.ts) are
+   * asked after the person has the tab, as when the watch comes in after them.
+   */
+  const wrap = () => {
+    for (const name of ['get', 'create'] as const) {
+      // Where the page finds it: on navigator.credentials itself when something put it there, else on its prototype.
+      const home = Object.prototype.hasOwnProperty.call(cc, name) ? cc : Object.getPrototypeOf(cc) as Record<string, unknown>
+      const d = Object.getOwnPropertyDescriptor(home, name)
+      if (!d || typeof d.value !== 'function' || d.value === onTop[name]) continue
+      const own = d.value as (...a: unknown[]) => Promise<unknown>
+      // Printed by its own toString (`fn.toString()`, `String(fn)`, in a template) it reads as the
+      // browser's function does; any other function printed through it prints as itself. What is
+      // left: Function.prototype.toString.call(fn) prints a Proxy, native code with no name.
+      const printed = Function.prototype.toString.call(own)
+      const print: typeof Function.prototype.toString = new Proxy(Function.prototype.toString, {
+        apply: (target, self, args) => (self === wrapped ? printed : Reflect.apply(target, self, args)),
+      })
+      const wrapped: (...a: unknown[]) => Promise<unknown> = new Proxy(own, {
+        get(target, key, self) { return key === 'toString' ? print : Reflect.get(target, key, self) },
+        apply(target, self, args) {
+          const o = args[0] as { publicKey?: unknown; mediation?: unknown; signal?: AbortSignal } | undefined
+          const pk = o && typeof o === 'object' ? o.publicKey : undefined
+          if (wrapped !== onTop[name] || !isLive() || !pk || typeof pk !== 'object' || o?.mediation === 'conditional' || o?.mediation === 'silent' || o?.signal?.aborted) return Reflect.apply(target, self, args)
+          return ask(name, o?.signal)
+            .then((taken) => (taken ? inFront() : undefined))
+            .then(() => Reflect.apply(target, self, args))
+        },
+      })
+      try { Object.defineProperty(home, name, { ...d, value: wrapped }); onTop[name] = wrapped } catch { /* a page that froze it keeps the browser's own */ }
+    }
   }
+  wrap()
+  Object.defineProperty(w, again, { value: wrap })
   const late = doc.readyState === 'interactive' || doc.readyState === 'complete' || (doc.scripts ? doc.scripts.length > 0 : false)
   if (!late) return true
-  let first = 0
-  try { first = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.responseStart ?? 0 } catch { /* an old page clock: counted from the navigation's start */ }
-  return { lateMs: Math.max(0, Math.round(performance.now() - first)) }
+  return howLate()
 }
 
 /** Runs in the extension's own world in the page: the page's ask to the background, and its answer back. */
@@ -156,6 +216,8 @@ export function inBridge(): boolean {
     }, () => tell({ id, go: true }))
   }
   document.addEventListener('walnut-agent-passkey', onAsk)
+  // A request the early hold took before this relay was here (inPage, `early`) is asked again now.
+  tell({ relay: true })
   rt.onMessage.addListener((m) => {
     // The person took the tab over, or came to it themselves (agent-takeover.ts): every request held here goes to the browser now.
     if ((m as { type?: string } | undefined)?.type === 'agent-passkey-go') tell({ all: true, go: true, taken: true })

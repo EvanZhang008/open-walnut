@@ -304,6 +304,27 @@ extension's Settings, reached from the key's popover in the side panel or the to
   frame inside the page that asks (frames that load later get the watch at the agent's next
   step), and a page missed just after the extension restarted. The watch is not put into every
   page of the browser ahead of time: that would change how passkeys work in the person's own tabs.
+- **A reload or a move within a site in an agent's tab is held from the page's first moment.** The
+  race above is a site's first load in a tab only. When the watch lands in the top frame of an
+  agent's tab it leaves the tab a note for that site (`WATCH_NOTE`, in the tab's session storage,
+  which is the tab's alone and stays through a reload). The extension's early script
+  (`page-open-early.ts`, Chrome, in every page before the page's own scripts) reads that note: a
+  fresh one (under 30 minutes) puts the same hold in at once, a request the page makes in its very
+  first script waits for the relay and is asked again as the relay arrives, and the watch takes
+  the hold over as it lands (no late record: nothing was missed). This is the path that matters
+  most: your passkey step ran out, you said you are at your computer, and the agent loads the
+  page again while you wait. The note is taken out as it is read and written again only by the
+  watch, and it goes when the tab is let go or you take it. With no note, which is every page of
+  your own, the early script reads the note and does nothing else: no function is replaced and
+  nothing is added to the page (`tests/core/browser-control/extension-passkey-early.test.ts`, and
+  the spec opens a tab of the person's own on the same site and reads it as the browser made it).
+  A note with no watch after it (a tab you took and kept, a copy of an agent's tab, a page that
+  wrote the note itself) costs one page at most: a passkey request made in its first 3 seconds
+  waits up to 1.5 s for the relay, then goes to the browser untouched. A request the early hold
+  took that no relay heard is said as late when the watch lands. Walnut's own passkey script
+  (`passkey-page.ts`, when "Save and use passkeys" is on) goes under the hold whichever of the
+  two is in the page first. Still a race, and still recorded: a site's first load in a tab, and a
+  frame inside the page.
 - **A wait crosses a Walnut restart.** A deploy restarts Walnut many times a day, so every ask that
   waits on you (a sign-in, a trusted upload, a step that buys, sends or deletes, a new site, a new
   sign-in on a site you have open, a saved login's fill) is kept in `WALNUT_HOME/kept-asks/`

@@ -209,7 +209,8 @@ describe('the relay', () => {
       await tick()
       // A page can fire the ask itself, with any name in it: none is passed on.
       expect(sent).toEqual([{ type: 'agent-passkey', id: 'a1', op: 'get' }])
-      expect(told).toEqual([{ id: 'a1', hold: true, ms: 10_000 }, { id: 'a1', hold: true, ms: 1234 }])
+      // As it goes in it says it is here: a request the early hold took before it is asked again (extension-passkey-early.test.ts).
+      expect(told).toEqual([{ relay: true }, { id: 'a1', hold: true, ms: 10_000 }, { id: 'a1', hold: true, ms: 1234 }])
       answer = { ok: true }
       doc.dispatchEvent(new CustomEvent('walnut-agent-passkey', { detail: JSON.stringify({ id: 'a2', op: 'create' }) }))
       await tick()

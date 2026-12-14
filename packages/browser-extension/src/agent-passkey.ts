@@ -7,7 +7,7 @@
  */
 import { more } from './agent-api'
 import { ext } from './ext'
-import { inBridge, inPage } from './agent-passkey-page'
+import { WATCH_NOTE, inBridge, inPage } from './agent-passkey-page'
 import { call } from './walnut-api'
 
 /** While the tab is an agent's: until a take-over or the agent lets it go. */
@@ -34,7 +34,12 @@ async function tellLate(tabId: number, from: WatchFrom | undefined, ms: number):
   await call('POST', '/browser/passkey-watch', { tab: tabId, late: true, at: from?.at ?? 'step', ms, ...(from ? { owner: from.owner } : {}), ...(url ? { url } : {}) }, { noSession: true, quiet: true, timeoutMs: 5000 })
 }
 
-/** The tab's pages (every frame) ask the extension before a passkey request, from now until they load again. */
+/**
+ * The tab's pages (every frame) ask the extension before a passkey request, from now until they
+ * load again. The top frame also gets the tab's note (WATCH_NOTE): the next page of this site in
+ * this tab holds from before its own scripts (page-open-early.ts), and this watch then takes that
+ * hold over.
+ */
 export async function watchPasskeys(tabId: number, from?: WatchFrom): Promise<boolean> {
   const s = more.scripting
   if (!s) return false
@@ -46,7 +51,7 @@ export async function watchPasskeys(tabId: number, from?: WatchFrom): Promise<bo
       // The relay first: a page's request never asks before it can be heard.
       const relay = await s.executeScript({ target: { tabId, allFrames: true }, func: inBridge, injectImmediately: true }).then((rs) => rs.some((r) => r.frameId === 0 && r.result === true), () => false)
       if (!relay) return false
-      const top = await s.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: inPage, args: [AGENTS_TAB] as [number], injectImmediately: true }).then((rs) => rs.find((r) => r.frameId === 0)?.result, () => false)
+      const top = await s.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: inPage, args: [AGENTS_TAB, WATCH_NOTE] as [number, string], injectImmediately: true }).then((rs) => rs.find((r) => r.frameId === 0)?.result, () => false)
       const late = typeof top === 'object' && top !== null ? Number((top as { lateMs?: unknown }).lateMs) : undefined
       // Told for a load or an open. Before a step, only for a document that began while the tab
       // was watched already (the watch of its load missed it): a page that was there before the
@@ -65,8 +70,13 @@ export async function passkeysOff(tabId: number): Promise<void> {
   watching.delete(tabId)
   let timer: ReturnType<typeof setTimeout> | undefined
   const told = more.scripting?.executeScript({
-    target: { tabId, allFrames: true }, world: 'MAIN', args: [0] as [number],
-    func: (u: number) => { const w = window as unknown as Record<symbol, unknown>; if (w[Symbol.for('walnut.passkey-watch')]) w[Symbol.for('walnut.passkey-live')] = u },
+    target: { tabId, allFrames: true }, world: 'MAIN', args: [0, WATCH_NOTE] as [number, string],
+    func: (u: number, note: string) => {
+      const w = window as unknown as Record<symbol, unknown>
+      if (w[Symbol.for('walnut.passkey-watch')]) w[Symbol.for('walnut.passkey-live')] = u
+      // The tab's note for the early hold goes with the watch: the next page of this site here is the person's.
+      try { if (window.top === window) sessionStorage.removeItem(note) } catch { /* a page with no storage of its own has no note */ }
+    },
   }).catch(() => undefined)
   // A page held by a dialog or a busy script never holds a take-over or a release.
   await Promise.race([told, new Promise((r) => { timer = setTimeout(r, PATCH_MS) })]).finally(() => clearTimeout(timer))

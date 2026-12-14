@@ -8,7 +8,15 @@
  * Nothing else is touched: in the person's own pages no hook is ever set, and no function of the
  * page is replaced (a wrapped window.open on every page reads as changed to a site's bot check,
  * from another frame's Function.prototype.toString: review 2026-11-20).
+ *
+ * A passkey request in an agent's tab (agent-passkey-page.ts): the watch goes in after a page began
+ * loading, so a page that asks for its passkey the instant it loads could ask first. The watch
+ * leaves the tab a note for the site (WATCH_NOTE, the tab's session storage); here, in the top
+ * frame, a fresh note puts the same hold in before the page's scripts, and the watch takes it over
+ * as it lands. With no note (every page of the person's own) the note is read and nothing else
+ * happens: tests/core/browser-control/extension-passkey-early.test.ts.
  */
+import { WATCH_NOTE, inPage } from './agent-passkey-page'
 const EVENTS = Symbol.for('walnut.page-events')
 const w = window as unknown as Window & Record<symbol, unknown>
 /** This window's hook, else a same-site parent's. */
@@ -22,3 +30,5 @@ const hookOf = (s: symbol): ((e: Event) => void) | undefined => {
   return undefined
 }
 for (const type of ['click', 'auxclick', 'submit']) w.addEventListener(type, (e) => { hookOf(EVENTS)?.(e) }, true)
+// Never the page's trouble: a page whose storage or credentials throw is left as it is.
+try { inPage(0, WATCH_NOTE, true) } catch { /* left alone */ }

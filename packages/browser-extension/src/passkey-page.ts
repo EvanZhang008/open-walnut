@@ -146,6 +146,11 @@ if (cc && !w[MARK] && window.top === window && typeof cc.create === 'function' &
   try {
     Object.defineProperty(cc, 'create', { value: create, configurable: true, writable: true })
     Object.defineProperty(cc, 'get', { value: get, configurable: true, writable: true })
+    // An agent's tab whose passkey hold was in this page first (page-open-early.ts): the hold goes
+    // on top again, as it is when the watch comes in after this script (agent-passkey-page.ts), so
+    // the person has the tab before Walnut's window asks them.
+    const top = (window as unknown as Record<symbol, unknown>)[Symbol.for('walnut.passkey-top')]
+    if (typeof top === 'function') (top as () => void)()
   } catch { /* a page that froze navigator.credentials keeps the browser's own */ }
 }
 
