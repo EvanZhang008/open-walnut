@@ -192,7 +192,10 @@ test.describe('Open from a browser', () => {
     await phone.getByTestId('unpaired-code-submit').click()
     // The page reloads with its new token: no notice, the board answers.
     await expect(notice).toBeHidden({ timeout: 30_000 })
-    await expect.poll(() => phone.evaluate(() => localStorage.getItem('walnut.deviceToken')), { timeout: 15_000 }).toMatch(/.{20,}/)
+    // A right code reloads the page with the new token: a read that lands mid-reload ("execution
+    // context was destroyed") counts as not yet, and the poll asks again (as the #pair case does).
+    await expect.poll(() => phone.evaluate(() => localStorage.getItem('walnut.deviceToken')).catch(() => null), { timeout: 15_000 }).toMatch(/.{20,}/)
+    await phone.waitForLoadState('domcontentloaded')
     const tasks = await phone.evaluate(async () => {
       const res = await fetch('/api/tasks', { headers: { authorization: `Bearer ${localStorage.getItem('walnut.deviceToken')}` } })
       return res.status
@@ -247,6 +250,21 @@ test.describe('Open from a browser', () => {
     // sign-in as its own (another code's sign-in leaves the shown link alone). Later tests
     // reuse it as the used-up link.
     link = before
+    // The line saying the sign-in worked shows for 15 s from the server's word (SIGNED_IN_NOTE_MS,
+    // BrowserAccessGroup.tsx). Record each one it shows from here, so the check below reads what
+    // the page said, however long the steps between take (2026-12-13, clouddev: shown 1.7 s after
+    // the open, read 14.8 s after it showed, and gone on a slower run).
+    await page.evaluate(() => {
+      const w = window as unknown as { __signedInNotes: string[] }
+      w.__signedInNotes = []
+      let shown = false
+      new MutationObserver(() => {
+        const note = document.querySelector('[data-testid="browser-access-signed-in-note"]')
+        if (!!note === shown) return
+        shown = !!note
+        if (note) w.__signedInNotes.push(note.textContent ?? '')
+      }).observe(document.body, { childList: true, subtree: true, characterData: true })
+    })
     const phone = await tunnelPage(browser)
     await phone.goto(link)
     // A right code reloads the page with the new token, so a read can land mid-reload
@@ -263,7 +281,8 @@ test.describe('Open from a browser', () => {
     expect(after.startsWith(`${tunnelUrl}/#pair=`)).toBe(true)
     expect(after).toMatch(/#pair=[2-9A-Z]{4}-[2-9A-Z]{4}$/)
     // And the computer says the sign-in worked, so the swapped link is no surprise.
-    await expect(page.getByTestId('browser-access-signed-in-note')).toContainText('A browser just signed in with the link; it now shows under Browsers signed in to this Walnut at the end of this page.')
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __signedInNotes: string[] }).__signedInNotes), { timeout: 15_000 })
+      .toContainEqual(expect.stringContaining('A browser just signed in with the link; it now shows under Browsers signed in to this Walnut at the end of this page.'))
     // And it does: the tunnel's tab lists its signed-in browsers under its own settings.
     await expect(page.locator('#devices-browser').getByTestId('devices-browsers-group')).toContainText('Browsers signed in to this Walnut')
     await phone.context().close()
