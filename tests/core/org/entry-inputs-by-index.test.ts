@@ -1,0 +1,48 @@
+/**
+ * The node that backs a read's own threads (thread-group-fields.ts entryInputsFor) is found through
+ * the task list's tree index, and is the one a walk of the list finds, for every kind of task and
+ * for a list that changed.
+ *
+ * 2026-12-14, his data: the walk of the whole board for one id was 7 to 10 ms of a Threads read
+ * (the store's frozen rows read one by one), on every read and every threads write.
+ *
+ * What's real: thread-group-fields.ts, thread-at-work.ts, task-tree-index.ts. Mocked: the task
+ * store's snapshot (a frozen list handed in) and the switch (on).
+ */
+import { describe, expect, it, vi } from 'vitest'
+import type { Task } from '../../../src/core/types.js'
+
+const store = vi.hoisted(() => ({ rows: [] as readonly Task[] }))
+vi.mock('../../../src/core/task-manager.js', () => ({ taskStoreSnapshot: async () => store.rows }))
+vi.mock('../../../src/core/org/thread-at-work-switch.js', () => ({ atWorkSwitchOn: async () => true, setAtWorkSwitch: () => {} }))
+
+import { entryInputsFor } from '../../../src/core/org/thread-group-fields.js'
+import { backingNode } from '../../../src/core/org/thread-at-work.js'
+
+const at = '2026-12-01T00:00:00.000Z'
+const row = (id: string, extra: Partial<Task> = {}): Task => Object.freeze({ id, title: `Task ${id}`, project: 'Orchard', phase: 'IN_PROGRESS', status: 'todo', created_at: at, updated_at: at, ...extra } as Task)
+
+describe('the node backing a read\'s own threads', () => {
+  it('is the one a walk of the list finds: a task, a lead, Main, a completed task, an id not on the list', async () => {
+    const board = [
+      row('main', { org_role: 'main', project: '' }),
+      row('lead-1', { org_role: 'lead', parent_task_id: 'main' }),
+      ...Array.from({ length: 300 }, (_, i) => row(`t-${i}`, { parent_task_id: i % 3 ? 'lead-1' : undefined, ...(i % 7 ? {} : { phase: 'COMPLETE', status: 'done' }) } as Partial<Task>)),
+    ]
+    store.rows = Object.freeze(board)
+    for (const id of ['main', 'lead-1', 't-0', 't-7', 't-150', 't-299', 'not-on-the-list']) {
+      expect((await entryInputsFor(id)).backing, id).toBe(backingNode(board.find((t) => t.id === id)))
+    }
+    expect((await entryInputsFor('t-150')).backing).toBe('t-150')
+    expect((await entryInputsFor('lead-1')).backing).toBeUndefined()
+  })
+
+  it('follows a new list: a task added, one removed, one replaced by a lead', async () => {
+    const first = Object.freeze([row('main', { org_role: 'main', project: '' }), row('a'), row('b')])
+    store.rows = first
+    expect((await entryInputsFor('b')).backing).toBe('b')
+    const next = Object.freeze([first[0]!, row('b', { org_role: 'lead' }), row('c')])
+    store.rows = next
+    for (const id of ['a', 'b', 'c']) expect((await entryInputsFor(id)).backing, id).toBe(backingNode(next.find((t) => t.id === id)))
+  })
+})

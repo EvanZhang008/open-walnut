@@ -42,7 +42,7 @@ import { treeShapeRowsRead } from '../../src/core/task-tree-index.js'
 import { ownIndexRowsRead } from '../../src/core/org/thread-subject-pairs.js'
 import { nodeViewStats } from '../../src/core/org/node-view.js'
 import { setSqliteCallObserver } from '../../src/lib/sqlite.js'
-import { exchangesWorkedOut } from '../../src/core/org/thread-view.js'
+import { cardHostsWorkedOut, exchangesWorkedOut } from '../../src/core/org/thread-view.js'
 import { answerReplacedWorked } from '../../src/core/org/thread-answer-replaced.js'
 import { viewerMapsBuilt } from '../../src/core/org/thread-popup.js'
 import { replyCardRead } from '../../src/core/org/reads-nothing.js'
@@ -124,7 +124,7 @@ async function workOf(node: string, before?: () => Promise<void>) {
   await settleUserStatusSync()
   const c0 = { ...counts }
   const r0 = { shape: treeShapeRowsRead(), own: ownIndexRowsRead(), checked: nodeViewStats().rowsChecked }
-  const w0 = { exchanges: exchangesWorkedOut(), verdicts: answerReplacedWorked(), viewerMaps: viewerMapsBuilt() }
+  const w0 = { exchanges: exchangesWorkedOut(), verdicts: answerReplacedWorked(), viewerMaps: viewerMapsBuilt(), hosts: cardHostsWorkedOut() }
   // Every SQLite call on this thread while the read runs (the server's own ledger is set aside for it).
   let sqlite = 0
   const bySource = new Map<string, number>()
@@ -141,6 +141,7 @@ async function workOf(node: string, before?: () => Promise<void>) {
     exchanges: exchangesWorkedOut() - w0.exchanges,
     verdicts: answerReplacedWorked() - w0.verdicts,
     viewerMaps: viewerMapsBuilt() - w0.viewerMaps,
+    hosts: cardHostsWorkedOut() - w0.hosts,
     listed: read.json.threads?.length ?? 0,
     sqliteTop: [...bySource].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${n} ${k.slice(0, 60)}`),
   }
@@ -203,17 +204,41 @@ describe('the Threads route on a real-size board', () => {
       const unchanged = await workOf(node)
       const unrelated = await workOf(node, writeFar)
       const related = await workOf(node, writeRelated)
-      console.log('[threads-read-work] readings', node, JSON.stringify(Object.fromEntries(Object.entries({ unchanged, unrelated, related }).map(([k, w]) => [k, { exchanges: w.exchanges, verdicts: w.verdicts, viewerMaps: w.viewerMaps, listed: w.listed }]))))
+      console.log('[threads-read-work] readings', node, JSON.stringify(Object.fromEntries(Object.entries({ unchanged, unrelated, related }).map(([k, w]) => [k, { exchanges: w.exchanges, verdicts: w.verdicts, hosts: w.hosts, viewerMaps: w.viewerMaps, listed: w.listed }]))))
       for (const [k, w] of [['nothing changed', unchanged], ['an unrelated write', unrelated]] as const) {
         expect(w.exchanges, `${node}, ${k}: exchanges worked out`).toBe(0)
         expect(w.verdicts, `${node}, ${k}: corrections judged`).toBe(0)
+        expect(w.hosts, `${node}, ${k}: summary hosts worked out`).toBe(0)
       }
       expect(unchanged.viewerMaps, `${node}, nothing changed: holders walked`).toBe(0)
       // A write gives a new task list: its holders are walked once, by the first read on it.
       expect(unrelated.viewerMaps, `${node}, an unrelated write: holders walked`).toBeLessThanOrEqual(1)
       expect(related.exchanges, `${node}, a related write: exchanges worked out, at most one per thread listed`).toBeLessThanOrEqual(related.listed)
+      expect(related.hosts, `${node}, a related write: summary hosts worked out, at most one per thread listed`).toBeLessThanOrEqual(related.listed)
     }
   }, 300_000)
+
+  // threads_one_card: a client reads `one_card` off each thread (org/one-card.ts). It was set by a
+  // copy of every row made (6 ms of Main's read on his data); now each row is made with it, the last
+  // field as before, so the bytes a client reads (the phone, a page not reloaded) are the same. Only
+  // what a client's read draws (drawnSummary: the summary's earlier note in its own field) comes
+  // after it, as it did.
+  const DRAWN_AFTER = new Set(['replyEarlier', 'replyKey', 'seenNote'])
+  it('each listed row carries one_card, once, as its last field', async () => {
+    for (const q of ['', '?lines=1', '?answer_max=400&lines=1']) {
+      const res = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/${ids.main}/threads${q}`)
+      const text = await res.text()
+      const threads = (JSON.parse(text) as { threads: Array<Record<string, unknown>> }).threads
+      expect(threads.length, `${q}: rows listed`).toBeGreaterThan(10)
+      for (const t of threads) {
+        const keys = Object.keys(t)
+        expect(keys.slice(keys.indexOf('one_card') + 1).filter((k) => !DRAWN_AFTER.has(k)), `${q}: ${String(t.id)}: fields after one_card`).toEqual([])
+        expect(keys.filter((k) => k === 'one_card'), `${q}: ${String(t.id)}`).toHaveLength(1)
+        expect(t.one_card).toBe(true)
+      }
+      expect(text.match(/"one_card":true/g)?.length, `${q}: in the bytes, one per row`).toBe(threads.length)
+    }
+  }, 120_000)
 
   // Measured on this board (2026-12-14, the shared view): Main's read with nothing changed 0 views,
   // 0 tree walks, 0 rows; after an unrelated write 0 views, 0 walks and 17,788 rows (one pass over

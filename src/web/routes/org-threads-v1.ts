@@ -71,9 +71,9 @@ import { nodeThreadsView } from '../../core/org/node-view.js'
 import { opTurn, writtenByTurn } from '../../core/org/turn-wrote.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
 import { answerReplacedInRequests } from '../../core/org/thread-answer-replaced.js'
-import { cardMessages, cardView, exchangesOf, holdReplaced, inViewMemo, listedForHim, newViewMemo, sharedAnswers, shownToHim, viewMemo } from '../../core/org/thread-view.js'
+import { cardHost, cardView, holdReplaced, inViewMemo, listedForHim, newViewMemo, sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
 import { withResultSince } from '../../core/org/still-waits.js'
-import { drawnSummary, mayHaveHost, summaryHost, type Described } from '../../core/org/thread-reply-view.js'
+import { drawnSummary, type Described } from '../../core/org/thread-reply-view.js'
 import { replyIsCardNow } from '../../core/org/reply-is-card-switch.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { threadGroupFields } from '../../core/org/thread-group-fields.js'
@@ -405,6 +405,11 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const queued = cardStreamNow() ? await queuedOnThreads(threads, queuedSessionsOf(task, cardsRead)) : undefined
   // A list the pages were not told (it moved with no queue fact) is told to them all, in order.
   if (cardStreamNow()) queuedServed(task.id, queued)
+  // The phone reads the one-card switch off each thread (org/one-card.ts): its buttons, no
+  // Acknowledge while it waits on him, and To read. Additive; absent means off. Set on each row as it
+  // is made, the last field, as a copy of every row made it (2026-12-14, his data: 6 ms of a read).
+  const { oneCardOn } = await import('../../core/org/one-card.js')
+  const oneCardField = await oneCardOn() ? { one_card: true as const } : {}
   const out = inViewMemo(vm, () => [
     ...threads.map((t) => ({
       ...(parents?.has(t.id) ? { parent: parents.get(t.id) } : {}),
@@ -417,21 +422,18 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
       ...fieldsOf(t),
       ...(cardsRead ? { cards_read: cardsRead } : {}),
       ...(queued?.has(t.id) ? { queued: queued.get(t.id) } : {}),
+      ...oneCardField,
     })),
     // `lines=1`: a task's own lines, each a thread of its own (org/line-threads.ts), after the
     // stored ones and outside `limit`. Only a client that renders them asks (an older one would
     // offer a stored thread's buttons on them); counted where they already are (its status and
     // Action needed), never in shown_count.
     // threads_pop_up: what waits on him below this node, the owner's own records, outside `limit`.
-    ...below.map((t) => ({ ...withResultSince((answerMax === undefined ? t : withoutWhole(t)), t), ...replyOfField(t), shown: true, counted: forHim.has(t), ...fieldsOf(t, true) })),
-    ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all, feed)).map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true })),
+    ...below.map((t) => ({ ...withResultSince((answerMax === undefined ? t : withoutWhole(t)), t), ...replyOfField(t), shown: true, counted: forHim.has(t), ...fieldsOf(t, true), ...oneCardField })),
+    ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all, feed)).map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true, ...oneCardField })),
   ])
   // Answers still missing are read from the node's chat meanwhile; a kept one says so (org-threads:changed).
   void resolveThreadAnswers(task.id)
-  // The phone reads the one-card switch off each thread (org/one-card.ts): its buttons, no
-  // Acknowledge while it waits on him, and To read. Additive; absent means off.
-  const { oneCardOn } = await import('../../core/org/one-card.js')
-  const oneCard = await oneCardOn()
   // threads_below + `below=all`: every other open thread of its tasks below, as summary rows, for its
   // "below" filter (core/org/thread-below-list.ts). Additive, outside `limit`, never counted; absent
   // otherwise. Only where a reply on such a row reaches its owner (threads_pop_up).
@@ -439,7 +441,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
     ? await belowThreads(task.id, new Set([...mine, ...below].map((t) => t.id)), { answerable: true })
     : null
   res.json({
-    task_id: task.id, title: task.title, threads: oneCard ? out.map((t) => ({ ...t, one_card: true })) : out,
+    task_id: task.id, title: task.title, threads: out,
     closed_count: file.threads.filter((t) => !!t.closed).length,
     shown_count: inViewMemo(vm, () => threadCounts([...mine, ...below], now)).shown,
     ...(belowAll ? { below_threads: belowAll.rows, ...(belowAll.more ? { below_more: belowAll.more } : {}) } : {}),
@@ -548,18 +550,8 @@ async function settledFirst(taskIds: readonly string[]): Promise<void> {
   await withDeadline(all, SETTLE_READ_MS, () => { late = true; return false })
 }
 
-/** The exchange of `t` whose answer its summary is (thread-reply-view.ts summaryHost), over the messages its card shows. */
-function hostOf(t: OrgThread) {
-  // Once per thread in a read (thread-view.ts inViewMemo): the cut read asks it twice.
-  const memo = viewMemo()
-  const hit = memo?.host.get(t)
-  if (hit !== undefined) return hit ?? undefined
-  // The card's messages are the thread's own, as a rule: then its exchanges are the ones this read worked out already.
-  const shown = mayHaveHost(t) ? cardMessages(t) : undefined
-  const host = shown ? summaryHost(t, exchangesOf(shown === t.messages ? t : { ...t, messages: shown }), new Set(), true) : undefined
-  memo?.host.set(t, (host ?? null) as never)
-  return host
-}
+/** The exchange of `t` whose answer its summary is, over the messages its card shows (thread-view.ts cardHost). */
+const hostOf = (t: OrgThread) => cardHost(t)
 
 /**
  * `reply_of` (additive, 2026-12-05): the id of his first message of the exchange whose answer the

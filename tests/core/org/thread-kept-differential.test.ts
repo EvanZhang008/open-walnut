@@ -5,7 +5,9 @@
  *
  * 2026-12-14, Main's Threads read on his data: 253 of 257 exchangesOf asks a read worked the thread
  * out again (unreadReplies handed it a new object each time) and 860 asks a read judged the same
- * corrected answers again, about 40 ms of a 120 ms read, on threads that had not changed.
+ * corrected answers again, about 40 ms of a 120 ms read, on threads that had not changed; and the
+ * summary's host (thread-view.ts cardHost, the route's `reply_of`) was worked out for every thread
+ * on every read, 5 ms more.
  *
  *   1. A seeded random run: threads replaced by new objects (a message, an answer or holding words, his read, his
  *      Acknowledge, a close, a join waiting on its check), every switch handed in to the files these
@@ -17,7 +19,7 @@
  * Nothing is mocked; the threads are made-up garden work (tests/helpers/said-replaced-shapes.ts).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { exchangesOf, exchangesWorkedOut, inViewMemo, newViewMemo, unreadReplies, JOIN_CHECK_MS, type ViewThread } from '../../../src/core/org/thread-view'
+import { cardHost, cardHostsWorkedOut, exchangesOf, exchangesWorkedOut, inViewMemo, newViewMemo, unreadReplies, JOIN_CHECK_MS, type ViewThread } from '../../../src/core/org/thread-view'
 import { answerReplacedInRequests, answerReplacedWorked, setAnswerReplacedRead } from '../../../src/core/org/thread-answer-replaced'
 import { setActMarkRead, setHeldReadRecorded, setHoldingAckRead } from '../../../src/core/org/thread-answer-facts'
 import { setChoiceReadsRead, setReadsNothingRead } from '../../../src/core/org/reads-nothing'
@@ -61,9 +63,10 @@ function rng(seed: number) {
 
 const SHAPES = [corrected, saidAgain, revert, twoForOne, twoForOneTwice].map((f) => get(f()))
 
-/** What a list read asks of a thread: its exchanges, its unread replies, each answer's correction. */
+/** What a list read asks of a thread: its exchanges, its unread replies, each answer's correction, its summary's host. */
 function reading(t: OrgThread, now: number) {
   return {
+    host: cardHost(t as unknown as ViewThread, now) ?? null,
     exchanges: exchangesOf(t as unknown as ViewThread),
     unread: unreadReplies(t as unknown as ViewThread, {}, now),
     onCard: unreadReplies(t as unknown as ViewThread, { onCard: true }, now),
@@ -104,6 +107,7 @@ describe('readings kept per thread object', () => {
       let threads: OrgThread[] = [...SHAPES]
       let sec = 100
       let now = T0 + sec * 1000
+      let hosts = 0
       for (let step = 0; step < 200; step++) {
         const what = r()
         if (what < 0.35) {
@@ -118,8 +122,11 @@ describe('readings kept per thread object', () => {
         else if (what < 0.75) now += Math.floor(r() * 2 * JOIN_CHECK_MS)
         sec += 7
         now = Math.max(now, T0 + sec * 1000)
-        expect(readAll(threads, now, true), `step ${step}`).toEqual(readAll(threads, now, false))
+        const kept = readAll(threads, now, true)
+        expect(kept, `step ${step}`).toEqual(readAll(threads, now, false))
+        hosts += kept.filter((x) => x.host).length
       }
+      expect(hosts, 'reads that found a summary\'s host').toBeGreaterThan(0)
       Object.assign(sw, { card: true, said: true, holding: undefined, heldRead: undefined, actMark: false, choice: false })
     })
   }
@@ -127,7 +134,7 @@ describe('readings kept per thread object', () => {
   it('a read of unchanged threads works nothing out again; each input of the reading does', () => {
     let threads = SHAPES.map((t) => ({ ...t }))
     const now = T0 + 3600_000
-    const work = () => exchangesWorkedOut() + answerReplacedWorked()
+    const work = () => exchangesWorkedOut() + answerReplacedWorked() + cardHostsWorkedOut()
     readAll(threads, now, true)
     const again = (label: string, expectWork: boolean, change?: () => void) => {
       change?.()

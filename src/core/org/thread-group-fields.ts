@@ -17,6 +17,7 @@ import { atWorkSwitchOn } from './thread-at-work-switch.js';
 import { threadGroupWhy, type GroupedThread, type ThreadGroup } from './thread-groups.js';
 import type { EntryInputs } from './thread-entered.js';
 import { threadWhy } from './thread-group-why.js';
+import { taskByIdIn } from '../task-tree-index.js';
 
 /** `stands`: drawn for him for a reply he has not read (threads_reply_is_card), the group whose word its card reads (thread-groups.ts GroupWhy). */
 export interface ThreadGroupFields { group: ThreadGroup; atWork?: true; stands?: ThreadGroup; why: string; unread?: string[]; unreadTotal?: number }
@@ -55,7 +56,8 @@ export async function entryInputsFor(taskId: string): Promise<EntryInputs> {
   try {
     if (!(await atWorkSwitchOn())) return {};
     const { rows, working } = await workingNow();
-    return { working, backing: backingNode(rows.find((t) => t.id === taskId)) };
+    // By the list's tree index, not a walk of the board (2026-12-14, his data: 7 to 10 ms a Threads read).
+    return { working, backing: backingNode(taskByIdIn(rows, taskId)) };
   } catch {
     return {};
   }
