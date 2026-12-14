@@ -244,7 +244,17 @@ function openShared(): DatabaseType {
   const deferRepairs = openOffLoopOn && deferNextOpen;
   deferNextOpen = false;
   fs.mkdirSync(path.dirname(TASK_DB_PATH), { recursive: true });
-  const handle = new Database(TASK_DB_PATH);
+  // Every transaction on this connection begins IMMEDIATE (the write lock taken at BEGIN). A deferred
+  // one that reads and then writes takes that lock at its first write, where SQLite does not wait
+  // (busy_timeout is not asked once a transaction is open): it is refused at once ("database is
+  // locked") when another connection holds the lock for a moment, as a checkpoint on a worker thread
+  // does (sqlite-wal-checkpoint.ts), or another process's write. At BEGIN it waits, up to
+  // busy_timeout. Measured 2026-12-14, one connection reading then writing while three threads
+  // checkpointed: deferred, 218 of 196,120 refused (PASSIVE) and 336,060 of 407,600 (TRUNCATE);
+  // immediate, none. Guard: tests/core/task-store-immediate-transactions.test.ts.
+  // Not on a host replica: its shared handle is read only (query_only, replica/copy-guard.ts), where
+  // BEGIN IMMEDIATE is refused; the copy's writer is the apply connection (transaction()).
+  const handle = new Database(TASK_DB_PATH, { immediateTransactions: !isHostReplica() });
   try {
     const schemaVersion = handle.pragma('user_version', { simple: true }) as number;
     // Reject newer data before any pragma/schema write; see docs/decision/task-session-status.md.
@@ -392,9 +402,9 @@ export function _rowRepairStatsForTesting(): Readonly<typeof repairStats> {
 /**
  * Run `fn` inside a single SQLite transaction.
  *
- * Uses `better-sqlite3`'s `db.transaction()` wrapper which implicitly begins
- * an IMMEDIATE transaction, runs the function synchronously, and commits on
- * return (rolls back on throw). This is the pattern used in usage/tracker.ts.
+ * Begun IMMEDIATE, as every transaction that may write the store (openDb: why; a host replica's
+ * read-only shared handle keeps the deferred kind), run synchronously, committed on return and
+ * rolled back on a throw.
  *
  * NOTE: `fn` must be synchronous. `better-sqlite3` is synchronous by design;
  * mixing awaits inside a transaction causes silent commit-before-completion.
@@ -407,7 +417,9 @@ export function transaction<T>(fn: (db: DatabaseType) => T): T {
   }
   const handle = inCopyApply() ? copyApplyHandle() : shared;
   const tx = handle.transaction(fn);
-  return tx(handle);
+  // The copy's apply connection (a host replica's one writer) is opened elsewhere
+  // (src/replica/copy-guard.ts), so its kind is named here; the shared handle has its own (openDb).
+  return inCopyApply() ? tx.immediate(handle) : tx(handle);
 }
 
 // ── (De)serialization ──────────────────────────────────────────────────────

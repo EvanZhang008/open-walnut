@@ -1511,7 +1511,8 @@ async function writeStore(store: TaskStore): Promise<void> {
   let judged = false;
 
   dbTransaction((handle) => {
-    // A first read fixes this transaction's snapshot, which the shadow's data_version is judged at.
+    // A first read fixes this transaction's snapshot where it began deferred (a host replica's shared
+    // handle; elsewhere BEGIN IMMEDIATE fixed it), which the shadow's data_version is judged at.
     handle.prepare('SELECT 1 FROM tasks LIMIT 1').get();
     const committed = inCopyApply() ? null : rowShadowIfCurrent(handle);
     // The judgement made before the transaction holds: it was made against this very shadow.

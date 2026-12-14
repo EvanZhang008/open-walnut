@@ -127,6 +127,31 @@ describe('sqlite on bun', () => {
     else expect(sqliteLibrary()).toBe(process.env.WALNUT_SQLITE_LIBRARY || builtSqliteLibrary())
   })
 
+  it('immediateTransactions: a plain transaction holds the write lock from its BEGIN; without it, from its first write', () => {
+    const file = path.join(dir, 'w.db')
+    const setup = new Database(file)
+    setup.pragma('journal_mode = WAL')
+    setup.exec('CREATE TABLE w (x)')
+    setup.close()
+    const other = new Database(file, { timeout: 0 })
+    const write = () => other.prepare('INSERT INTO w VALUES (1)').run()
+    for (const immediate of [true, false]) {
+      const conn = new Database(file, { immediateTransactions: immediate })
+      try {
+        // Inside a transaction that has only read: another connection's write is refused, or goes through.
+        const reads = conn.transaction((): boolean => {
+          conn.prepare('SELECT COUNT(*) FROM w').get()
+          try { write(); return false } catch (err) { expect(String(err)).toMatch(/database is locked/); return true }
+        })
+        expect(reads(), `immediateTransactions ${immediate}`).toBe(immediate)
+        // The kind asked for by name wins either way.
+        expect(reads.deferred()).toBe(false)
+        expect(reads.immediate()).toBe(true)
+      } finally { conn.close() }
+    }
+    other.close()
+  })
+
   it('a transaction commits, rolls back on a throw, nests, and has its modes', () => {
     const add = db.transaction((x: number) => { db.prepare('INSERT INTO u VALUES (?)').run(x) })
     add(1)

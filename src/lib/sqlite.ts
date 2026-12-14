@@ -90,6 +90,13 @@ export interface Options {
   /** Busy timeout in ms (default 5000, as better-sqlite3). */
   timeout?: number
   verbose?: (message?: unknown, ...more: unknown[]) => void
+  /**
+   * Every transaction of this connection begins IMMEDIATE unless it asks for another kind
+   * (`.deferred`, `.exclusive`): for a store whose transactions read and then write while other
+   * connections (a worker thread's checkpoint, another process) take the write lock for moments.
+   * A deferred one is refused at once there; an immediate one waits at BEGIN, up to the busy timeout.
+   */
+  immediateTransactions?: boolean
 }
 
 export interface PragmaOptions {
@@ -768,10 +775,13 @@ class SqliteDatabase {
    * asked to checkpoint at (wal_autocheckpoint), which SQLite itself is told 0. Null: SQLite's own.
    */
   private walPages: number | null = null
+  /** Options.immediateTransactions. */
+  private readonly immediateTransactions: boolean
 
   constructor(filename = ':memory:', options: Options = {}) {
     const bun = bunSqlite()
     this.name = filename
+    this.immediateTransactions = options.immediateTransactions === true
     this.memory = filename === ':memory:' || filename === ''
     this.readonly = options.readonly === true
     const flags: Record<string, boolean> = { strict: true }
@@ -901,7 +911,7 @@ class SqliteDatabase {
     // The whole transaction, BEGIN to COMMIT (a commit can run a WAL checkpoint), as one call.
     const each = (run: (...args: Parameters<F>) => ReturnType<F>) =>
       (...args: Parameters<F>): ReturnType<F> => timed('transaction', true, this.name, () => run(...args))
-    return Object.assign(each(tx), {
+    return Object.assign(each(this.immediateTransactions ? tx.immediate : tx), {
       deferred: each(tx.deferred),
       immediate: each(tx.immediate),
       exclusive: each(tx.exclusive),
