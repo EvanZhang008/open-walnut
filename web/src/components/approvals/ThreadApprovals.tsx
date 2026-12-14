@@ -13,6 +13,7 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AckStayContext, useStayClear } from '@/components/org/useAckStay';
 import { StayLabel } from '@/components/org/stay-label';
+import { STAY_GREYED } from '@/utils/stay-live';
 import { approvalBox, approvalsAnswered, approvalsGreyed, cardGreyed, choseWordOf, pressFinal } from '@/components/org/ack-stay';
 import { APPROVED_WORD, DENIED_WORD } from '@/components/org/stay-words';
 import type { OrgThreadsState } from '@/components/org/useOrgThreads';
@@ -187,7 +188,7 @@ function HeldApproval({ t, d, own, errors }: { t: OrgThread; d: Drawn; own: bool
   if (!own) return <div className="approval-thread-box" data-testid="thread-approval" data-approval-id={d.a.id} data-approval-held={d.a.id}>{body}</div>;
   const word = m.stays.get(t.id)?.answered?.get(d.a.id) ?? APPROVED_WORD;
   return (
-    <div className="approval-thread-box" data-testid="thread-approval" data-approval-id={d.a.id} data-approval-held={d.a.id} data-ack-stay-box="" data-ack-until={String(m.deadline)}>
+    <div className="approval-thread-box" data-testid="thread-approval" data-approval-id={d.a.id} data-approval-held={d.a.id} {...STAY_GREYED} data-ack-until={String(m.deadline)}>
       <ApprovalStayLabelContext.Provider value={<StayLabel on scope={scope} place="end" word={word} clear={clear} final={pressFinal(m, t.id, approvalBox(d.a.id))} />}>{body}</ApprovalStayLabelContext.Provider>
     </div>
   );

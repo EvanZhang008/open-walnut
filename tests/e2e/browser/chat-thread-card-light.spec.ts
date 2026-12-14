@@ -10,6 +10,8 @@
  *  - Tomato bed (d): an answered part: a full card with its Acknowledge.
  *  - Mulch (e): a bare working part whose box he read, as the store records it: light, with no greyed
  *    label and no Acknowledge.
+ *  Every light card is greyed (it asks nothing of him: a card's colour says only whether he has looked
+ *  at it, 2026-12-14, chat-thread-card-grey.ts), with no label: its status word says the work goes on.
  *  - Leaf pile (f): a bare working part of about 115 characters, just under the bare-hold length: light,
  *    its words wrapping whole inside the frame.
  *
@@ -188,7 +190,8 @@ test('bare working and waiting parts are one light row with no Acknowledge; a lo
     await expect(rowOf(card).getByTestId('chat-thread-card-title')).toBeVisible()
     await expect(card.getByTestId('chat-thread-card-ack')).toHaveCount(0)
     await expect(card.getByTestId('thread-ack-stay-label')).toHaveCount(0)
-    await expect(card).not.toHaveAttribute('data-ack-stay-box', '')
+    // Greyed: it asks nothing of him (chat-thread-card-grey.ts), its status word says the work goes on.
+    await expect(card).toHaveAttribute('data-ack-stay-box', '')
     await expect(card.locator('.chat-thread-card-foot')).toHaveCount(0)
     await expect(rowOf(card).getByTestId('chat-thread-card-reply')).toHaveText(REPLY_WORDS)
     // One row high: under 1.6 times the title's line height.
@@ -224,10 +227,10 @@ test('bare working and waiting parts are one light row with no Acknowledge; a lo
   await expect(hedge.getByTestId('chat-thread-card-words').locator('p')).toHaveCount(2)
   await expect(hedge.locator('.chat-thread-card-foot')).toBeVisible()
   await expect(tomato.getByTestId('chat-thread-card-ack')).toBeVisible()
-  // His read of the mulch box, as the store records it: no greyed label, no grey, no Acknowledge.
+  // His read of the mulch box, as the store records it: greyed as every light card, no label, no Acknowledge.
   await expect(mulch).toHaveAttribute('data-foot', 'read')
   await expect(mulch.getByTestId('thread-ack-stay-label')).toHaveCount(0)
-  await expect(mulch).not.toHaveAttribute('data-ack-stay-box', '')
+  await expect(mulch).toHaveAttribute('data-ack-stay-box', '')
   await expect(mulch.getByTestId('chat-thread-card-ack')).toHaveCount(0)
   // The long bare words: whole, inside the frame.
   await expect(cardOf(hist, T.leaf).getByTestId('chat-thread-card-words')).toHaveText(LEAF)

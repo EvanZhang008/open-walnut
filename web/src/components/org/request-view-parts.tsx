@@ -10,6 +10,7 @@ import type { OnFollowUp } from './thread-follow-up-send';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { StayLabel } from './stay-label';
+import { STAY_GREYED } from '@/utils/stay-live';
 import { ACK_WORD, SNOOZED_WORD } from './stay-words';
 import { ackSeenOf, namesOf, pagePressOf, patchBoxes, type LegacyEntry, type ReplyCard, type RequestEntry } from './request-view-model';
 import type { FiledRecord, RequestStay, StayRecord } from './useRequestStay';
@@ -174,7 +175,7 @@ export const KIND_LABEL: Record<ThreadReply['kind'], string> = { working: 'Worki
 
 /** A card's attributes: its name and kind, and while it stays after his press, the greyed look every greyed box takes (thread-ack-stay.css). */
 export function cardData(c: ReplyCard, word: string | undefined, until: number | null): Record<`data-${string}`, string | undefined> {
-  return { 'data-name': c.name, 'data-kind': c.kind, ...(word ? { 'data-ack-stay': '', 'data-ack-stay-box': '', ...(until ? { 'data-ack-until': String(until) } : {}) } : {}) };
+  return { 'data-name': c.name, 'data-kind': c.kind, ...(word ? { 'data-ack-stay': '', ...STAY_GREYED, ...(until ? { 'data-ack-until': String(until) } : {}) } : {}) };
 }
 
 /** What a greyed card says where its keys were, with its Undo when the press can be taken back: the one label of a greyed card (stay-label.tsx StayLabel). */

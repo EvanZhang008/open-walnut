@@ -49,7 +49,7 @@ export function LatestLink({ threadId, onOpen, quiet }: { threadId: string; onOp
   return <button type="button" className={`btn btn-link btn-link-inline${quiet ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-line-link" onClick={onLatest} {...STAY_LIVE}>{LATEST_WORDS}</button>;
 }
 
-export function FootLine({ look, state, threadId, onOpen, children }: {
+export function FootLine({ look, state, threadId, onOpen, stay, children }: {
   look: Extract<FootLook, { kind: 'line' }>;
   /** The thread's state word as the card's head says it (the `kept` line). */
   state: string | null;
@@ -57,6 +57,8 @@ export function FootLine({ look, state, threadId, onOpen, children }: {
   threadId: string;
   /** The title's own action: open the thread. */
   onOpen: () => void;
+  /** The greyed card's label (his Reply greyed it: chat-thread-card-grey.ts), before the keys; the line's words and link stay. */
+  stay?: ReactNode;
   /** The keys right of the line (the card's Reply). */
   children?: ReactNode;
 }) {
@@ -75,7 +77,17 @@ export function FootLine({ look, state, threadId, onOpen, children }: {
           </>
         )}
       </span>
+      {stay && <StaySeat>{stay}</StaySeat>}
       {children && <span className="org-thread-box-end">{children}</span>}
     </div>
   );
+}
+
+/**
+ * Where a greyed card's label stands in the flow of a row that has no Acknowledge's room to stand over
+ * (a quiet foot line, the light card's row: chat-thread-card-grey.ts REPLIED_SEATS): one key tall, so
+ * the row keeps its height (chat-thread-card.css .chat-thread-card-stay).
+ */
+export function StaySeat({ children }: { children: ReactNode }) {
+  return <span className="chat-thread-card-stay" data-testid="chat-thread-card-stay">{children}</span>;
 }

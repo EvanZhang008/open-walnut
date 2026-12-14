@@ -76,3 +76,8 @@
   .chat-thread-card-light-end { order: 1; }
   .chat-thread-card-light-words { order: 2; flex-basis: 100%; }
 }
+/* A card his Reply greyed (components/sessions/chat-thread-card-grey.ts) where no Acknowledge's room is
+   kept for its label to stand over (a quiet foot line, the light card's row): the label stands in the
+   row's flow, one key tall, so the row keeps its height; the line's words and the keys stay beside it. */
+.chat-thread-card-stay { display: inline-flex; flex: none; align-items: center; }
+.chat-thread-card[data-ack-stay-box] .chat-thread-card-stay > .thread-ack-stay-label { position: static; transform: none; }

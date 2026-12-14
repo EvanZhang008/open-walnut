@@ -21,7 +21,14 @@
  * (chat-thread-card-model.ts PART_FOOTS, 2026-12-12): its words, and where newer words or the thread are.
  *
  * A finished part that only says the work goes on is a light card (lightPartOf), from the part's own
- * end line on: the same frame, its content one compact row (chat-thread-card-light.tsx), no Acknowledge.
+ * end line on: the same frame, its content one compact row (chat-thread-card-light.tsx), no Acknowledge,
+ * greyed (chat-thread-card-grey.ts: the card's colour says only whether he has looked at it, and it asks
+ * nothing of him); its status word says the work goes on.
+ *
+ * His Reply greys every kind of card in place (2026-12-14; chat-thread-card-grey.ts cardGreyOf): the
+ * stay's look and the Threads list's word for a card his typed reply greyed ("Replied"), its Acknowledge
+ * gone with its room kept, the Reply key still live for a second Reply, from the moment the server took
+ * his words, read from the stored thread after that (the same after a reload).
  *
  * The head reads the thread's store, never the reply's end line, so a reply still written shows the
  * frame from its opening line on, and a full card's end line changes nothing above its words
@@ -53,11 +60,13 @@ import { filedPress } from '@/components/org/useAckStay';
 import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone } from '@/components/org/thread-write-failure';
-import { AWAY_FOOTS, PART_FOOTS, READ_WORD, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
+import { AWAY_FOOTS, PART_FOOTS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
 import { CHAT_CARD_ROWS, FootLine } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
 import { useCardReply } from './chat-card-reply';
+import { cardGreyOf } from './chat-thread-card-grey';
+import { STAY_GREYED } from '@/utils/stay-live';
 import '@/styles/thread-reply-entries.css';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
@@ -110,13 +119,9 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const marks = useSyncExternalStore(chatPresses.subscribe, () => chatPresses.get(key));
   const press = marks?.press;
   const failed = marks?.failed;
-  // Read by the store (his press here or in the Threads list, or read another way): greyed as after his press, after a reload too.
-  const storeRead = standing?.foot === 'read';
-  // A light card asks nothing of him: never greyed, never an Acknowledge, whatever its standing. Light
-  // from its own end line on, on a thread the chat reads here (one moved or gone keeps its away foot).
+  // A light card asks nothing of him: never an Acknowledge, whatever its standing, and greyed. Light from its own
+  // end line on, on a thread the chat reads here (one moved or gone keeps its away foot).
   const light = !!t && lightPartOf(piece, words);
-  const greyed = !light && (!!press || storeRead);
-  const word = press || standing?.how === 'acknowledged' ? undefined : READ_WORD;
   const ack = answer?.ack ?? null;
   const title = t?.title || where.title || piece.tag?.title || UNKNOWN_TITLE;
   const merged = at.id !== piece.thread && !at.gone;
@@ -156,27 +161,33 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   }, [t, key, state, host?.chat]);
 
   const elsewhere = elsewhereWord(at);
-  // Nothing to press and nothing read: the standing's quiet line (PART_FOOTS), unless his press is on it.
-  const look = standing?.foot ? PART_FOOTS[standing.foot] : null;
-  // A thread the chat does not read here (moved, no longer kept): where it went, as a quiet line too.
-  const away = !t && threads ? awayFootOf({ at: rowAt, streaming: rowStreaming }, { closed: piece.closed }, at) : null;
-  const line = away ? AWAY_FOOTS[away] : look?.kind === 'line' && !greyed && !failed ? look : null;
   // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
   const target = useMemo(() => (t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null) : null), [t, standing?.foot, shared, now, answer?.box]);
   const reply = useCardReply({ t, threads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key, partThread: piece.thread });
+  // Greyed in place (chat-thread-card-grey.ts): his Reply on any kind of card, his press here, or a read
+  // the store records (his press here or in the Threads list, or read another way), after a reload too.
+  const grey = cardGreyOf(light ? 'light' : t ? standing?.foot ?? null : null, { replied: reply.replied, pressed: !!press, read: standing?.foot === 'read', acknowledged: standing?.how === 'acknowledged' });
+  const greyed = !!grey;
+  // His Undo takes back his Acknowledge only; a card his Reply greyed has none (a sent reply stays sent).
+  const stay = <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(grey?.word ? { word: grey.word } : {})} {...(press?.undoAt && !grey?.replied ? { undo: () => void onUndo() } : {})} />;
+  // Nothing to press and nothing read: the standing's quiet line (PART_FOOTS), unless the grey's label stands in the foot.
+  const look = standing?.foot ? PART_FOOTS[standing.foot] : null;
+  // A thread the chat does not read here (moved, no longer kept): where it went, as a quiet line too.
+  const away = !t && threads ? awayFootOf({ at: rowAt, streaming: rowStreaming }, { closed: piece.closed }, at) : null;
+  const line = away ? AWAY_FOOTS[away] : look?.kind === 'line' && grey?.seat !== 'foot' && !failed ? look : null;
   const latest = light && look?.kind === 'line' && look.link === 'latest' ? { threadId: at.id, onOpen: () => open(at) } : null;
   // data-sends-into (reader-place.ts SENDS_INTO_ATTR): Enter in its Reply field holds the card's top, his words drawn under it.
   // One head row on every card, kept through the end line's arrival: a light card's row is this head with its words and keys after the title.
   return (
     <section className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={standing?.foot ?? away ?? ''}
-      data-sends-into="" {...(light ? { 'data-light': 'true' } : {})} {...(greyed ? { 'data-ack-stay-box': '' } : {})}>
+      data-sends-into="" {...(light ? { 'data-light': 'true' } : {})} {...(greyed ? STAY_GREYED : {})}>
       <div className="chat-thread-card-head" data-testid={light ? 'chat-thread-card-light-row' : 'chat-thread-card-head'}>
         {badge ? <ThreadState badge={badge} threadId={t!.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>}
         <span className="chat-thread-card-title">
           <button type="button" className={`btn btn-link btn-link-inline${light ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-title" data-stay-live="" disabled={!host || !!at.gone}
             title={at.gone ? 'This thread is no longer kept' : 'Open this thread'} onClick={(e) => { e.stopPropagation(); open(at); }}>{title}</button>
         </span>
-        {light && <LightRowTail words={words} latest={latest} replyKey={reply.key} />}
+        {light && <LightRowTail words={words} latest={latest} replyKey={reply.key} stay={grey?.seat === 'row' && grey.labelled ? stay : null} />}
       </div>
       {light ? <>{reply.sent}{reply.row}</> : <>
         {merged && <p className="org-thread-follows" data-testid="chat-thread-card-merged">Merged into this thread</p>}
@@ -186,19 +197,19 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
         </div>
         {reply.sent}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
-        {(ack || greyed || failed || (!line && reply.key)) && (
+        {(ack || grey?.seat === 'foot' || failed || (!line && reply.key)) && (
           <div className="org-thread-entry-meta chat-thread-card-foot">
             <span className="org-thread-box-end">
               {/* A write of his here that did not go, and why, beside the key he pressed (thread-write-failure.tsx). */}
               <CardWriteFailure failure={failed} box={failed?.box} />
-              <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(word ? { word } : {})} {...(press?.undoAt ? { undo: () => void onUndo() } : {})} />
-              {(ack || greyed) && <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
+              {grey?.seat === 'foot' && stay}
+              {(ack || grey?.seat === 'foot') && <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
             </span>
             {/* Beside the keys' slot, never in it: the greyed label stands over that slot's end (thread-ack-stay.css), and would cover the key. */}
             {reply.key}
           </div>
         )}
-        {line && <FootLine look={line} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id}>{reply.key}</FootLine>}
+        {line && <FootLine look={line} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id} stay={grey?.seat === 'line' ? stay : null}>{reply.key}</FootLine>}
         {reply.row}
         </>}
     </section>

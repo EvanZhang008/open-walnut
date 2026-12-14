@@ -9,6 +9,10 @@
  * open with his words and its "Not sent" line. At a 420 px column the key and the field stay whole
  * inside the card. A Reply on a card he acknowledged long before (its thread closed) is filed by the
  * server as a thread that follows it: the card stays closed and greyed, and his words still sit under it.
+ * His Reply greys the card in place once the server took it (2026-12-14, chat-thread-card-grey.ts): the
+ * list's word, its Acknowledge gone, its top where it was, a second Reply from the greyed card sent as
+ * the first; the answer is a new card at full strength and the old one stays greyed; a refused send
+ * greys nothing. Stills at 1280 px: before the Reply, greyed after it, after the answer, the refused send.
  *
  * The chat's rows are mocked (mock-session-harness.ts) over a real lead task whose threads file is
  * written before its first read; the lead's own session runs on the stand-in CLI
@@ -27,6 +31,7 @@ import { sayDirective } from './card-stream-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { THREAD_BOX_CAP } from '../../../src/core/org/box-ref'
 import { REPLY_WORDS, WAITING_WORDS } from '../../../web/src/components/sessions/chat-card-reply-model'
+import { REPLIED_WORD } from '../../../web/src/components/org/stay-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -63,7 +68,7 @@ const ROWS = [
 // the answer's end at [[gate]] until the spec opens the gate, so the wait is seen for as long as needed.
 const GATES = gateFiles(STAMP, 'card-reply')
 /** The drip Reply's gate: opened by the last test, once every other walk has run. */
-const held = { gate: '', seed: '' }
+const held = { gate: '', seed: '', second: '' }
 const ANSWER_LINES = ['<walnut-card open="{thread}"/>', 'CR_ANSWER The drip line can wait [[gate]] until Saturday.', '<walnut-card thread="{thread}" state="answered" latest="Drip line"/>']
 
 test.describe.configure({ mode: 'serial' })
@@ -109,14 +114,14 @@ test.beforeEach(async ({ page }) => {
 })
 
 /** `rows`: the chat's rows (a spec may push more later: the history read serves them). `shows`: words of the chat's first screen. */
-async function openChat(page: Page, rows: Array<Record<string, unknown>> = ROWS, shows = 'CR_ASK') {
+async function openChat(page: Page, rows: Array<Record<string, unknown>> = ROWS, shows = 'CR_ASK', written: Record<string, string> = {}) {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await mockSession(page, rows, 'idle', undefined, { taskId: lead.task, project: PROJECT })
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     const url = new URL(route.request().url())
     if (url.searchParams.get('raw') !== '1') return route.fallback()
-    const messages = rows.map((r) => ({ ...r, ...(r.msgId === 'cr-1' ? { rawText: WRITTEN } : r.msgId === 'cr-2' ? { rawText: TALL_WRITTEN(cardOpenLine(T.tall), END(T.tall)) } : {}) }))
+    const messages = rows.map((r) => ({ ...r, ...(r.msgId === 'cr-1' ? { rawText: WRITTEN } : r.msgId === 'cr-2' ? { rawText: TALL_WRITTEN(cardOpenLine(T.tall), END(T.tall)) } : typeof r.msgId === 'string' && written[r.msgId] ? { rawText: written[r.msgId] } : {}) }))
     await route.fulfill({ json: { messages, cursor: rows.length, delta: false } })
   })
   const hist = await open(page)
@@ -210,11 +215,16 @@ test('a send the server does not take keeps the field open with his words and sa
   await expect(drip.getByTestId('org-thread-follow-failed')).toBeVisible({ timeout: 15_000 })
   await expect(fieldOf(drip)).toHaveValue('CR_FAIL is the hose long enough?')
   await expect(drip.getByTestId('chat-thread-card-sent')).toHaveCount(0)
+  // A send that did not go greys nothing: the card is live, its Acknowledge his to press.
+  await expect(drip).not.toHaveAttribute('data-ack-stay-box', '')
+  await expect(drip.getByTestId('chat-thread-card-ack')).toBeVisible()
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await shot(page, drip, 'replied-refused-1280')
   expect(errors).toEqual([])
 })
 
-test('Reply: a key first; Enter files his words on the thread, reading nothing; the wait shows, after a reload too', async ({ page, request }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
+test('Reply: a key first; Enter files his words on the thread, reading nothing; the card greys in place; the wait shows, after a reload too; a second Reply goes', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
   const { hist, errors } = await openChat(page)
   const drip = cardOf(hist, T.drip)
   await expect(drip).toHaveAttribute('data-foot', 'ack', { timeout: 30_000 })
@@ -223,6 +233,7 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   // Nothing else until he presses it.
   await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0)
   await shot(page, drip, 'reply-key-ack')
+  await shot(page, drip, 'replied-before-1280')
   // Opening the row never moves the card's top (read as his press lands), the chat at its live end,
   // through the 1.5 s after the click in which the chat's follow of its end would act.
   await expect.poll(() => toLiveEnd(hist), { timeout: 10_000 }).toBeLessThanOrEqual(2)
@@ -250,7 +261,16 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   await expect(fieldOf(drip)).toHaveValue('CR_LINE\n')
   const gate = held.gate = await GATES.make('drip')
   await fieldOf(drip).fill(`${sayDirective(ANSWER_LINES, gate)} CR_REPLY`)
+  await expect(drip).not.toHaveAttribute('data-ack-stay-box', '')
+  const topBefore = await settledTop(drip)
   await fieldOf(drip).press('Enter')
+  // The server took it (the wait line, drawn only then): within a second the whole card is greyed in
+  // place with the list's word, its Acknowledge gone, its top where it was.
+  await expect(drip.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS, { timeout: 20_000 })
+  await expect(drip).toHaveAttribute('data-ack-stay-box', '', { timeout: 1_000 })
+  await expect(drip.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
+  await expect(drip.getByTestId('chat-thread-card-ack')).toBeHidden()
+  expect(Math.abs((await settledTop(drip)) - topBefore)).toBeLessThanOrEqual(1)
   await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0, { timeout: 20_000 })
   await expect(key).toBeFocused()
   // Filed on the thread, naming the card's box, reading nothing: his Acknowledge is still there.
@@ -267,12 +287,26 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   await expect(drip).toHaveAttribute('data-foot', 'ack')
   expect((await stored(request, T.drip))?.entriesRead?.description).toBeUndefined()
   await shot(page, drip, 'reply-sent')
+  await shot(page, drip, 'replied-greyed-1280')
   // After a reload: the same, read from the stored thread.
   await page.reload()
   await expect(hist).toContainText('CR_DRIP', { timeout: 60_000 })
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY', { timeout: 30_000 })
   // Still waiting while the session holds its answer (its gate holds a minute at most).
   if (!(await dripAnswered(request))) await expect(sent.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
+  // Greyed after the reload too, from the stored thread alone.
+  await expect(drip).toHaveAttribute('data-ack-stay-box', '')
+  await expect(drip.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
+  // A second Reply from the greyed card: its key is live and the words go as the first did.
+  await key.click()
+  await expect(fieldOf(drip)).toBeFocused()
+  // Its answer held at a gate of its own too, opened by the last walk with the first one's.
+  held.second = await GATES.make('second')
+  await fieldOf(drip).fill(`${sayDirective(ANSWER_LINES, held.second)} CR_SECOND and the hose?`)
+  await fieldOf(drip).press('Enter')
+  await expect(sent.getByTestId('org-thread-bubble').filter({ hasText: 'CR_SECOND' })).toHaveCount(1, { timeout: 20_000 })
+  await expect.poll(async () => (await stored(request, T.drip))?.messages.some((m) => m.text.includes('CR_SECOND')) ?? false, { timeout: 20_000 }).toBe(true)
+  await expect(drip).toHaveAttribute('data-ack-stay-box', '')
   expect(errors).toEqual([])
 })
 
@@ -575,14 +609,36 @@ for (const where of ['mid-history', 'live end', 'bottom edge', 'tall card'] as c
 }
 
 // Last, so a session that never answers costs no other walk its verdict (serial mode skips what follows a failure).
-test('the answer to his Reply arrives: the wait line goes, his words stay', async ({ page, request }) => {
-  expect(held.gate, 'the 1440 walk sent the drip Reply').not.toBe('')
+test('the answer to his Reply arrives: the wait line goes, his words stay, the card stays greyed; the answer is a new card at full strength', async ({ page, request }) => {
+  expect(held.gate, 'the 1280 walk sent the drip Reply').not.toBe('')
   GATES.open(held.gate)
   if (held.seed) GATES.open(held.seed)
+  if (held.second) GATES.open(held.second)
   await expect.poll(() => dripAnswered(request), { timeout: 180_000, intervals: [500, 1000, 2000] }).toBe(true)
-  const { hist, errors } = await openChat(page)
-  const sent = cardOf(hist, T.drip).getByTestId('chat-thread-card-sent')
-  await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY', { timeout: 30_000 })
+  // The second Reply from the greyed card is answered too: then nothing under the card waits.
+  if (held.second) await expect.poll(async () => !!(await stored(request, T.drip))?.messages.find((m) => m.text.includes('CR_SECOND'))?.answer, { timeout: 180_000, intervals: [500, 1000, 2000] }).toBe(true)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  // The session's answer as the chat holds it: a reply row of the drip thread at the answer's time.
+  const reply = (await stored(request, T.drip))!.messages.find((m) => m.text.includes('CR_REPLY'))!
+  const answer = reply.answer as { text: string; at?: string }
+  const answerAt = answer.at ?? new Date().toISOString()
+  const rows: Array<Record<string, unknown>> = [...ROWS,
+    { role: 'user', text: reply.text, timestamp: new Date(Date.parse(answerAt) - 2_000).toISOString(), msgId: 'cr-ans-u' },
+    { role: 'assistant', text: answer.text, hidden: `${cardOpenLine(T.drip)}\n${END(T.drip)}`, timestamp: answerAt, msgId: 'cr-ans' }]
+  const { hist, errors } = await openChat(page, rows, 'CR_ASK', { 'cr-ans': [cardOpenLine(T.drip), answer.text, END(T.drip)].join('\n') })
+  const cards = hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${T.drip}"]`)
+  const first = cards.first()
+  const sent = first.getByTestId('chat-thread-card-sent')
+  await expect(sent.getByTestId('org-thread-bubble').first()).toContainText('CR_REPLY', { timeout: 30_000 })
   await expect(sent.getByTestId('chat-thread-card-waits')).toHaveCount(0, { timeout: 30_000 })
+  // The card he replied on stays greyed; the answer is the thread's new card, at full strength.
+  await expect(first).toHaveAttribute('data-ack-stay-box', '')
+  await expect(first.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
+  await expect(cards).toHaveCount(2, { timeout: 30_000 })
+  const last = cards.last()
+  await expect(last).toHaveAttribute('data-foot', /.+/, { timeout: 30_000 })
+  await expect(last).not.toHaveAttribute('data-ack-stay-box', '')
+  await shot(page, first, 'replied-after-answer-old-1280')
+  await shot(page, last, 'replied-after-answer-new-1280')
   expect(errors).toEqual([])
 })

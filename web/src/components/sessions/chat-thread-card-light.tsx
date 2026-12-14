@@ -17,15 +17,17 @@
  * line (the title opens the thread, where its words are).
  */
 import type { ReactNode } from 'react';
-import { LatestLink } from './chat-thread-card-foot';
+import { LatestLink, StaySeat } from './chat-thread-card-foot';
 
-export function LightRowTail({ words, latest, replyKey }: {
+export function LightRowTail({ words, latest, replyKey, stay }: {
   /** The part's words, Walnut's own lines out. */
   words: string;
   /** Newer words of the thread exist: the thread it is now, and the title's own action for no later card here. */
   latest: { threadId: string; onOpen: () => void } | null;
   /** The card's Reply key (chat-card-reply.tsx), or null. */
   replyKey: ReactNode;
+  /** The greyed card's label once his Reply greyed it (chat-thread-card-grey.ts), before the keys. */
+  stay?: ReactNode;
 }) {
   const said = words.replace(/\s+/gu, ' ').trim();
   return (
@@ -33,6 +35,7 @@ export function LightRowTail({ words, latest, replyKey }: {
       {said && <span className="org-thread-entry-by chat-thread-card-light-words" data-testid="chat-thread-card-words">{said}</span>}
       {/* The keys' seat, there from the end line on, empty while the reply still streams. */}
       <span className="org-thread-box-end chat-thread-card-light-end">
+        {stay && <StaySeat>{stay}</StaySeat>}
         {latest && <LatestLink threadId={latest.threadId} onOpen={latest.onOpen} quiet />}
         {replyKey}
       </span>

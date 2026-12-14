@@ -13,7 +13,7 @@ import type { StayClear } from './ack-stay-release';
 import { typedOf } from './stay-sent';
 import { nodeCloseWords } from './node-close-stay';
 import type { Writers } from './closed-reason';
-import { STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '@/utils/stay-live';
+import { STAY_GREYED, STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '@/utils/stay-live';
 import { jumpTo } from '@/hooks/scroll-jump';
 
 /**
@@ -22,7 +22,7 @@ import { jumpTo } from '@/hooks/scroll-jump';
  * where its Acknowledge was. Nothing for any other box, nor for a box of a card greyed whole, but the
  * box whose Acknowledge greyed it (cardLabelBox): the card's label, with the card's Undo, stands there.
  */
-export function useBoxStay(threadId: string, ackId: string | undefined, at?: string): { attrs: { 'data-ack-stay-box'?: ''; 'data-ack-until'?: string }; label: ReactNode; on: boolean } {
+export function useBoxStay(threadId: string, ackId: string | undefined, at?: string): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; on: boolean } {
   const m = useContext(AckStayContext);
   const on = boxGreyed(m, threadId, ackId, at);
   // Read by his Follow up from its own field, not its Acknowledge: it says so.
@@ -34,7 +34,7 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
     return { attrs: {}, label: <StayLabel on scope={CARD_ROWS} place="end" clear={null} {...(card ? { undo: () => undo!(threadId) } : {})} />, on: false };
   }
   return {
-    attrs: on ? { 'data-ack-stay-box': '', 'data-ack-until': String(m.deadline) } : {},
+    attrs: on ? { ...STAY_GREYED, 'data-ack-until': String(m.deadline) } : {},
     // No Clear all at a box's foot: at the side rail's narrowest it covered the box's time and spilled
     // past the box (2026-12-11 still, tests/e2e/browser/thread-ack-clear-fit.spec.ts); a card greyed
     // whole offers it, the one greyed by this box's Acknowledge in its tools row (CardStayTools).

@@ -19,4 +19,11 @@ export const STAY_LIVE = { 'data-stay-live': '' } as const;
 /** A part inside live words that writes or changes the card: quiet on a greyed card all the same. */
 export const STAY_QUIET = { 'data-stay-quiet': '' } as const;
 export const STAY_LIVE_SELECTOR = '[data-stay-live]';
+/**
+ * The greyed look of a card or box greyed in place (styles/thread-ack-stay.css [data-ack-stay-box]):
+ * the one definition every greyed box spreads (the Threads list's boxes and approvals, the new Threads
+ * screen's cards, the chat's thread cards), so the list and the chat cannot drift apart
+ * (tests/web/chat-card-greyed-guard.test.ts).
+ */
+export const STAY_GREYED = { 'data-ack-stay-box': '' } as const;
 export const STAY_QUIET_SELECTOR = '[data-stay-quiet]';

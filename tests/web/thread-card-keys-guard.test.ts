@@ -76,7 +76,8 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         // A card inside a chat reply (threads_chat_cards): the key of the one box the store filed at that reply
         // row's time (chat-thread-card-model.ts partAnswerOf: none while the row is written, on a part still open
         // or on an answer he did not see whole), sending exactly that box's `ack` (onAck returns without one).
-        if (file.endsWith('chat-thread-card.tsx') && /\{\(ack \|\| greyed\) && <button[^>]*data-testid="chat-thread-card-ack" onClick=\{\(\) => void onAck\(\)\}/.test(line)) return
+        // On a card greyed in its foot (chat-thread-card-grey.ts) it stays only as the hidden room the label stands over.
+        if (file.endsWith('chat-thread-card.tsx') && /\{\(ack \|\| grey\?\.seat === 'foot'\) && <button[^>]*data-testid="chat-thread-card-ack" onClick=\{\(\) => void onAck\(\)\}/.test(line)) return
         // A reply card's own key on the new Threads screen (threads_request_view): a request has a status of its own,
         // so it is gated by the reply's rule (thread-card-actions.ts replyAcks), never the thread's state.
         if (file.endsWith('request-view-cards.tsx') && /\{replyAck && <button/.test(line)) return

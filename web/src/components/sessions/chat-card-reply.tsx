@@ -9,7 +9,9 @@
  * SentReplies, read from the stored threads, so the same after a reload and in a second window), drawn
  * between the card's words and its foot, as a conversation reads: the foot stays the card's last line.
  *
- * On a greyed card it stays live ([data-stay-live], stay-label.tsx): a greyed card stays greyed.
+ * On a greyed card it stays live ([data-stay-live], stay-label.tsx): a greyed card stays greyed, and
+ * a second Reply from it is sent as the first. `replied`: his words from this card count (repliedOn),
+ * which greys the card (chat-thread-card-grey.ts).
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { OrgThread } from '@/api/org-threads';
@@ -18,14 +20,15 @@ import { jumpTo } from '@/hooks/scroll-jump';
 import { Bubble } from '@/components/org/thread-bubble';
 import { deliveryNote } from '@/components/org/ThreadSentWords';
 import { SENDING_WORD } from '@/components/org/stay-words-sent';
-import { REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, nextCardAtOf, pendingBubbleOf, pendingShown, sentRepliesOf, type ChatCardReplyFieldProps, type ReplyTarget } from './chat-card-reply-model';
+import { REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, nextCardAtOf, pendingBubbleOf, pendingShown, sentRepliesOf, type ChatCardReplyFieldProps, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
+import { repliedOn } from './chat-thread-card-grey';
 
 /** Each thread's card rows in the chat, oldest first (cardTimesOf), given by the chat history: a card's Reply span ends at its thread's next card. */
 export const ChatCardTimesContext = createContext<ReadonlyMap<string, readonly number[]> | null>(null);
 /** The chat history's hold on following its end while he acts on a card (SessionChatHistory holdAtCard): the row opens under the card and never moves it. */
 export const ChatCardHoldContext = createContext<(() => () => void) | null>(null);
 
-/** The card's Reply: its key (for the foot), his words sent from it (`sent`, above the foot) and the row while open (`row`, under the foot). */
+/** The card's Reply: its key (for the foot), his words sent from it (`sent`, above the foot), the row while open (`row`, under the foot) and whether his words from it count (`replied`). */
 export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, box, cardKey, partThread }: {
   /** The thread the card is of now (undefined: one the chat cannot read here, no Reply). */
   t: OrgThread | undefined; chat: string | undefined;
@@ -46,6 +49,7 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   const holdAtCard = useContext(ChatCardHoldContext);
   const nextAt = useMemo(() => nextCardAtOf(times, t ? [t.id, partThread] : [partThread], rowAt), [times, t?.id, partThread, rowAt]);
   const [replying, setReplying] = useState(false);
+  const { replies, going } = useSentReplies(t, threads, { at: rowAt, turnAt, box, nextAt }, cardKey);
   const keyRef = useRef<HTMLButtonElement>(null);
   // The hold's release (holdAtCard): given back once the closed row is gone (the next frame), so a chat
   // still near its end follows it again.
@@ -73,24 +77,30 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
       if (row) jumpTo(row, { block: 'nearest' });
     }));
   }, [holdAtCard]);
-  if (!t || !chat || !field || !target) return { key: null, sent: null, row: null };
+  // No Reply here: none of his words drawn, and none grey the card (it greys only where they show).
+  if (!t || !chat || !field || !target) return { key: null, sent: null, row: null, replied: false };
+  const sent = <SentReplies t={t} replies={replies} going={going} cardKey={cardKey} />;
   const Field = field;
   const key = (
     <button ref={keyRef} type="button" className="btn btn-sm chat-thread-card-reply-key" data-testid="chat-thread-card-reply" data-stay-live=""
       aria-expanded={replying} onClick={(e) => { e.stopPropagation(); if (replying) close(); else onOpen(); }}>{REPLY_WORDS}</button>
   );
-  const sent = <SentReplies t={t} threads={threads} rowAt={rowAt} turnAt={turnAt} box={box} nextAt={nextAt} cardKey={cardKey} />;
   const row = replying ? <Field t={t} chat={chat} target={target} rowAt={rowAt} cardKey={cardKey} onClose={onClose} /> : null;
-  return { key, sent, row };
+  return { key, sent, row, replied: repliedOn(replies, going) };
+}
+
+/** His words sent from the card `cardKey`, read from the stored threads, and the one on its way until they hold it. */
+function useSentReplies(t: OrgThread | undefined, threads: readonly OrgThread[] | null | undefined, row: { at: string; turnAt: string | undefined; box: string | null; nextAt: string | undefined }, cardKey: string): { replies: SentReply[]; going: PendingReply | null } {
+  const sends = useSyncExternalStore(chatReplies.subscribe, chatReplies.all);
+  const { at, turnAt, box, nextAt } = row;
+  const replies = useMemo(() => (t ? sentRepliesOf(t, { at, turnAt, box, nextAt }, cardKey, sends, threads ?? undefined) : []), [t, threads, at, turnAt, box, nextAt, cardKey, sends]);
+  // His words on their way from this card, until the stored thread holds them (chatReplies.sending).
+  const p = useSyncExternalStore(chatReplies.subscribe, () => chatReplies.pendingAll().get(cardKey));
+  return { replies, going: pendingShown(p, replies) ? p : null };
 }
 
 /** His words sent from this card, each in the list's own bubble, and the grey line while the last waits. */
-function SentReplies({ t, threads, rowAt, turnAt, box, nextAt, cardKey }: { t: OrgThread; threads: readonly OrgThread[] | null | undefined; rowAt: string; turnAt: string | undefined; box: string | null; nextAt: string | undefined; cardKey: string }) {
-  const sends = useSyncExternalStore(chatReplies.subscribe, chatReplies.all);
-  const replies = useMemo(() => sentRepliesOf(t, { at: rowAt, turnAt, box, nextAt }, cardKey, sends, threads ?? undefined), [t, threads, rowAt, turnAt, box, nextAt, cardKey, sends]);
-  // His words on their way from this card, until the stored thread holds them (chatReplies.sending).
-  const p = useSyncExternalStore(chatReplies.subscribe, () => chatReplies.pendingAll().get(cardKey));
-  const going = pendingShown(p, replies) ? p : null;
+function SentReplies({ t, replies, going, cardKey }: { t: OrgThread; replies: readonly SentReply[]; going: PendingReply | null; cardKey: string }) {
   const goingMessage = useMemo(() => pendingBubbleOf(going, cardKey), [going, cardKey]);
   if (!replies.length && !going) return null;
   const last = replies[replies.length - 1];
