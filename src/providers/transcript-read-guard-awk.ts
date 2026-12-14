@@ -74,11 +74,11 @@ function refkind(w,   k, rest, s, pre, f, suf, full, kind, best, t, last, c0, lp
       rest = suf; pre = pre f
       if (substr(f, 1, 1) !~ /[$'"]/ && c0 !~ /[\/:'"]/ && !(RELHOME && (c0 == "" || c0 ~ /[ \t=(]/))) continue
       # The raw-line pass only adds what the word pass cannot see: a path in code, after a quote.
-      if (RAWPASS && substr(f, 1, 1) !~ /['"]/ && c0 !~ /['"]/) continue
+      if (RAWPASS && ((substr(f, 1, 1) !~ /['"]/ && c0 !~ /['"]/) || !(STHOME[k] || STJOIN[k]))) continue
       # An engine's store counts under a home only: a fake one in a temp folder is the made-up data asked for.
       # In code, a path built on a base ('.claude/projects' after join(tmp, ...)) counts only on a home.
       if ((STJOIN[k] || (STHOME[k] && c0 ~ /['"]/)) && !homebase(lp)) continue
-      if (STHOME[k] && c0 == "/" && lp !~ /['"][ \t]*\/$/ && lp !~ /(^|[ \t'"=(:,])(~|[$][{]?HOME[}]?|\/root|\/(home|Users|local\/home)\/[^\/ ]+)\/([.]local\/share\/)?[^\/ ]*$/) continue
+      if (STHOME[k] && c0 == "/" && !athome(lp) && lp !~ /['"][ \t]*\/$/ && lp !~ /(^|[ \t'"=(:,])(~|[$][{]?HOME[}]?|\/root|\/(home|Users|local\/home)\/[^\/ ]+)\/([.]local\/share\/)?[^\/ ]*$/) continue
       if (match(suf, /[ \t'",)+;:|&<>]/)) suf = substr(suf, 1, RSTART - 1)
       if (!STPFX[k] && suf != "" && substr(suf, 1, 1) != "/") continue
       full = f suf; t = strip(full); last = t; sub(/.*\//, "", last)
@@ -92,12 +92,19 @@ function refkind(w,   k, rest, s, pre, f, suf, full, kind, best, t, last, c0, lp
       else if (strip(suf) != "" && last ~ /^[$]/) kind = "file"
       else if (strip(suf) != "" && last ~ /[.](jsonl|json|ndjson|txt|md|log|html|meta|win)$/) kind = "file"
       else kind = "dir"
-      if (kind == "file" && last ~ /[.]jsonl$/ && !(full in NAMED)) { NAMED[full] = 1; NNAMED++; if (FIRSTNAMED == "") FIRSTNAMED = full }
+      if (COUNTNAMED && kind == "file" && last ~ /[.]jsonl$/ && !(full in NAMED)) { NAMED[full] = 1; NNAMED++; if (FIRSTNAMED == "") FIRSTNAMED = full }
       if (rank(kind) > rank(best) || best == "") best = kind
       if (rank(kind) == 2 && FIRSTBULK == "") FIRSTBULK = w
     }
   }
   return best
+}
+# The text before a match ends with this machine's real home, ~user/ or a ../ path (where it leads is unknown).
+function athome(lp,   h) {
+  if (lp ~ /(^|[ \t'"=(:,])~[A-Za-z0-9_.-]*\/([.]local\/share\/)?$/ || lp ~ /(^|[ \t'"=(:,\/])[.][.]\/$/) return 1
+  if (HOME == "" || HOME == "/") return 0
+  for (h = HOME "/"; h != ""; h = (h == HOME "/" ? HOME "/.local/share/" : "")) if (length(lp) >= length(h) && substr(lp, length(lp) - length(h) + 1) == h) return 1
+  return 0
 }
 # The text before a quoted path part ends with a home as its base: join(home, ..., Path.home() / ..., HOME + ...
 function homebase(lp) {
@@ -169,9 +176,14 @@ function split_text(txt,   nl, li, line, n, i, c, q, d, cont, bt, btdq, subdq, p
       if (c == "#" && !have) break
       # An array: F=(a b c) is one word.
       if (c == "(" && have && substr(cur, length(cur)) == "=") { d = index(substr(line, i), ")"); if (d == 0) d = n - i + 1; cur = cur substr(line, i, d); i += d - 1; continue }
-      if (c == "<" && substr(line, i, 2) == "<<" && substr(line, i, 3) != "<<<" && line ~ /(^|[ \t;&|(])(git|gh)[ \t]|>[ \t]*[^ \t]+[.](md|markdown|txt|json|html?)([ \t;&|]|$)/) {
-        t = substr(line, i + 2); sub(/^-/, "", t); sub(/^[ \t]+/, "", t); sub(/[ \t;&|<>()].*$/, "", t); gsub(/['"\\]/, "", t)
-        if (t != "") hd = t
+      # A quoted delimiter (<<'EOF') keeps the body as text: skipped when it only feeds git or a
+      # document. An unquoted one runs its $(...) and backticks, so its body is judged like any line.
+      if (c == "<" && substr(line, i, 2) == "<<" && substr(line, i, 3) != "<<<") {
+        t = substr(line, i + 2); sub(/^-/, "", t); sub(/^[ \t]+/, "", t)
+        if (t ~ /^['"]/ && (cname(W[1]) == "git" || cname(W[1]) == "gh" || ((cname(W[1]) == "cat" || cname(W[1]) == "tee") && substr(line, i) ~ /^[^|;&]*[ \t>][^ \t|;&]+[.](md|markdown|txt|json|html?)([ \t;&|]|$)/ || substr(line, 1, i - 1) ~ /[ \t>][^ \t|;&]+[.](md|markdown|txt|json|html?)[ \t]*$/))) {
+          sub(/[ \t;&|<>()].*$/, "", t); gsub(/['"\\]/, "", t)
+          if (t != "") hd = t
+        }
       }
       if (c == " " || c == "\t" || c == "<" || c == ">") { endword(); continue }
       if (c == "&" && (substr(line, i - 1, 1) == ">" || substr(line, i - 1, 1) == "<" || substr(line, i + 1, 1) == ">")) continue
@@ -265,7 +277,7 @@ function setcwd(d,   rel) {
   rel = d != "" && d !~ /^[\/~$]/
   if (rel && inside) return
   if (rel && inanc == 2 && d ~ STORE_TAIL) { inside = 1; inanc = 0; RELHOME = 0; return }
-  inside = rank(refkind(d)) == 2; inanc = inside ? 0 : ancestor(d); RELHOME = d != "" && strip(expand_home(d)) == HOME
+  inside = rank(refkind(d)) == 2; inanc = inside ? 0 : ancestor(d); RELHOME = inanc == 1
 }
 function judge(txt, cwd,   s, j, w, name, val, ci, c, pat, nb, bw, k, loops, total, rec, a, n, t, ci2, c2) {
   split_text(txt); setcwd(cwd)
@@ -296,11 +308,12 @@ function judge(txt, cwd,   s, j, w, name, val, ci, c, pat, nb, bw, k, loops, tot
     # xargs grep ...: the command xargs runs reads its words.
     ci2 = ci; c2 = c; if (c in LOOP) for (j = ci + 1; j <= SN[s]; j++) if (SW[s, j] !~ /^-/ && SW[s, j] !~ /^[0-9]+$/) { ci2 = j; c2 = cname(SW[s, j]); break }
     patmark(s, ci2, c2); pat = 0; nb = 0; bw = ""
+    COUNTNAMED = (c in READER) || (c2 in READER)
     for (j = ci; j <= SN[s]; j++) {
       if (j in PAT) continue
       if (rank(refkind(SW[s, j])) == 2) { nb++; if (bw == "") bw = SW[s, j] }
     }
-    total += nb; rec = recursive(s, ci, c)
+    COUNTNAMED = 0; total += nb; rec = recursive(s, ci, c)
     if (nb) { SB[ST[s]]++; if (SBW[ST[s]] == "") SBW[ST[s]] = bw }
     if ((FEDARGS[s] && (c in READER)) || (PIPED[s] && (c in READER) && !(c in NAMEFILTER))) if (SF[ST[s]] == "") SF[ST[s]] = c
     if (c == "cd" || c == "pushd") { setcwd(SW[s, ci + 1]); continue }
@@ -338,7 +351,8 @@ BEGIN {
   if (tool == "Bash" || tool == "Monitor") { judge(jstr(ti, "command", LIM), CWD); if (NNAMED > 3) hit("naming " NNAMED " transcripts one by one, such as", FIRSTNAMED) }
   else if (tool ~ /^mcp__walnut__host_exec/) {
     # Another host: its home is not this one, and its folder is the call's own.
-    HOME = "/nonexistent-home"; judge(jstr(ti, "command", LIM), strip(jstr(ti, "cwd")))
+    HOME = "/nonexistent-home"; d = strip(jstr(ti, "cwd")); if (d == "") d = "~"
+    judge(jstr(ti, "command", LIM), d)
     if (NNAMED > 3) hit("naming " NNAMED " transcripts one by one, such as", FIRSTNAMED)
     if (FOUND != "") FOUND = FOUND " (on host " jstr(ti, "host") ")"
   }
@@ -352,11 +366,15 @@ BEGIN {
       if (FOUND != "") FOUND = FOUND " (in the script " f ")"
     }
   }
-  else if (tool == "Read") { p = jstr(ti, "file_path"); RELHOME = CWD == HOME; if (refkind(p) == "whole") hit("Read of", p) }
+  else if (tool ~ /^mcp__walnut__host_copy$/) { p = jstr(ti, "from"); if (rank(refkind(p)) == 2) hit("host_copy of", p) }
+  else if (tool == "NotebookEdit") { txt = jstr(ti, "new_source", LIM); if (txt ~ ALLRE) judge(txt, CWD); if (FOUND != "") FOUND = FOUND " (in the notebook " jstr(ti, "notebook_path") ")" }
+  else if (tool == "Read") { p = jstr(ti, "file_path"); RELHOME = ancestor(CWD) == 1; if (refkind(p) == "whole") hit("Read of", p) }
   else if (tool == "Grep") {
-    p = jstr(ti, "path"); if (p == "") p = CWD; RELHOME = CWD == HOME; g = jstr(ti, "glob") jstr(ti, "type")
+    p = jstr(ti, "path"); if (p == "") p = CWD; RELHOME = ancestor(CWD) == 1; g = jstr(ti, "glob"); ty = jstr(ti, "type")
     if (rank(refkind(p)) == 2) hit("Grep over", p)
-    else if (ancestor(p) && (g == "" || g ~ /jsonl|json[*]|^[*][*]?(\/[*])?$/)) hit("Grep over", p)
+    # A glob or type narrows it only when it cannot take a transcript (a .jsonl file).
+    # A glob under a named folder (skills/**) keeps out of the stores unless the folder is one.
+    else if (ancestor(p) && ((g == "" && ty == "") || ty ~ /json/ || (g ~ /jsonl|js[*]|j[*]|[.][*]|[*]$/ && !(g ~ /^[^*?\/{[][^\/]*\// && g !~ STORE_TAIL)))) hit("Grep over", p)
   }
   if (FOUND == "") exit 0
   if (length(FOUNDP) > 160) FOUNDP = substr(FOUNDP, 1, 160) "..."

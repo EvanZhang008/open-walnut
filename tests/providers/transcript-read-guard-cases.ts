@@ -102,6 +102,12 @@ export const BASH_CASES: Array<[string, boolean, string?]> = [
   [`cat ${P}/-a/memory/../../*/*.jsonl`, true],
   [`grep -E foo ${P}/*/*.jsonl`, true],
   [`grep -rn --exclude-dir=projects foo ~/.open-walnut`, true],
+  // Review round 2: an unquoted heredoc runs its $(...); a body fed to a shell is commands; other homes.
+  [`cat > corpus.json <<EOF\n$(cat ${P}/*/*.jsonl)\nEOF`, true],
+  [`git status && sh <<'EOF'\ncat ${P}/*/*.jsonl\nEOF`, true],
+  [`git commit -F - <<EOF\n$(cat ${P}/*/*.jsonl)\nEOF`, true],
+  [`cat ../../.claude/projects/*/*.jsonl`, true],
+  [`cat ~u2/.claude/projects/*/*.jsonl`, true],
 
   // Allowed: one named file.
   [`cat ${ONE}`, false],
@@ -144,6 +150,10 @@ export const BASH_CASES: Array<[string, boolean, string?]> = [
   [`ls ${P}/*/*.jsonl | wc -l`, false],
   [`find ${P} -name '*.jsonl' | sort | tail -3`, false],
   [`cat ~/.open-walnut/sessions.json | jq length`, false],
+  [`git commit -m "see ${P}/a/1.jsonl ${P}/a/2.jsonl ${P}/a/3.jsonl ${P}/a/4.jsonl"`, false],
+  [`git grep -l 'open-walnut/streams' | xargs sed -i 's#~/.open-walnut/streams#STREAMS_DIR#g'`, false],
+  [`cat > notes.md <<'EOF'\nRun cat ~/.claude/projects/*/*.jsonl never.\nEOF`, false],
+  [`cat > corpus.json <<'EOF'\n$(cat ${P}/*/*.jsonl)\nEOF`, false],
 
   // Allowed: recursive reads elsewhere, or with the store left out.
   [`grep -rn foo ~/.claude/skills`, false],

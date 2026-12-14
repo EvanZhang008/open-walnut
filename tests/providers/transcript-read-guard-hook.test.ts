@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { growth } from '../helpers/wall-clock-cures.js'
 import { TRANSCRIPT_READ_GUARD_COMMAND, TRANSCRIPT_READ_GUARD_MATCHER, transcriptReadGuardHooks } from '../../src/providers/transcript-read-guard-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 import * as CASES from './transcript-read-guard-cases.js'
@@ -57,14 +58,11 @@ describe('transcript read guard: Bash', () => {
     expect(bash('cat .claude/projects/*/*.jsonl', REPO)).toBe('')
   })
 
-  it('stays linear on a long text: a 90 KB script naming a store is judged in well under the hook timeout', () => {
-    // 2026-12-14: scanning the text as one string and a regex per store took 6 to 7 s under gawk.
-    const body = Array.from({ length: 2000 }, (_, i) => `x${i} = compute(${i}, "/tmp/data/${i}.json")`).join('\n')
-    const command = `python3 - <<'EOF'\nimport os\nroot = os.path.expanduser('${P}')\n${body}\nfor d in os.listdir(root): pass\nEOF`
-    expect(command.length).toBeGreaterThan(80_000)
-    const t0 = Date.now()
-    expect(bash(command)).not.toBe('')
-    expect(Date.now() - t0).toBeLessThan(3000)
+  it('stays linear on a long text: ten times the script costs about ten times one, never a rescan', async () => {
+    // 2026-12-14: scanning the text as one string and a regex per store took 6 to 7 s under gawk for 90 KB.
+    const input = (n: number) => `python3 - <<'EOF'\nimport os\nroot = os.path.expanduser('${P}')\n${Array.from({ length: n }, (_, i) => `x${i} = compute(${i}, "/tmp/data/${i}.json")`).join('\n')}\nfor d in os.listdir(root): pass\nEOF`
+    expect(bash(input(400))).not.toBe('')
+    expect(await growth(input, (text) => bash(text), 400)).toBeLessThan(3)
   })
 
   it('tells the agent what to do instead', () => {
@@ -113,7 +111,24 @@ describe('transcript read guard: Grep, Read, Write, Edit', () => {
     expect(run('Write', { file_path: `${loose}/notes.md`, content: script })).toBe('')
     expect(run('Write', { file_path: `${loose}/one.py`, content: oneFile })).toBe('')
   })
+  it("counts this machine's real home, wherever it is", () => {
+    const r = spawnSync('/bin/sh', ['-c', TRANSCRIPT_READ_GUARD_COMMAND], {
+      input: JSON.stringify({ cwd: '/srv/u/app', tool_name: 'Bash', tool_input: { command: 'cat /srv/u/.claude/projects/*/*.jsonl' } }),
+      encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: '/srv/u' },
+    })
+    expect(r.stdout).toContain('"deny"')
+  })
+  it('refuses host_copy of a whole store and judges a notebook cell like a script', () => {
+    expect(run('mcp__walnut__host_copy', { from: `${HOME}/.claude/history.jsonl`, to_host: 'olddev', to: '/tmp/x' })).not.toBe('')
+    expect(run('mcp__walnut__host_copy', { from: `${HOME}/.open-walnut/sessions.sqlite`, to_host: 'olddev', to: '/tmp/x' })).not.toBe('')
+    expect(run('mcp__walnut__host_copy', { from: `${HOME}/work/app/build.zip`, to_host: 'olddev', to: '/tmp/x' })).toBe('')
+    expect(run('NotebookEdit', { notebook_path: '/home/u/task/n.ipynb', new_source: script })).not.toBe('')
+  })
   it('judges a command for another host (host_exec) and a Monitor command the same way', () => {
+    // No cwd: host_exec runs in that host's home, so home-relative paths name its stores.
+    expect(run('mcp__walnut__host_exec', { host: 'olddev', command: 'cat .claude/projects/*/*.jsonl' })).not.toBe('')
+    expect(run('mcp__walnut__host_exec', { host: 'olddev', command: 'grep -rn token .' })).not.toBe('')
+    expect(run('mcp__walnut__host_exec', { host: 'olddev', command: 'grep -rn token .', cwd: '/home/u2' })).not.toBe('')
     expect(run('mcp__walnut__host_exec', { host: 'olddev', command: 'cat ~/.claude/projects/*/*.jsonl' })).toContain('on host olddev')
     expect(run('mcp__walnut__host_exec_pinned', { host: 'olddev', command: 'grep -rn x .', cwd: '~/.claude' })).not.toBe('')
     expect(run('mcp__walnut__host_exec', { host: 'olddev', command: 'git status', cwd: '~/work/app' })).toBe('')
@@ -124,6 +139,9 @@ describe('transcript read guard: Grep, Read, Write, Edit', () => {
   it('lets a Grep narrowed by glob search a folder above a store, and judges a Grep with no path by its folder', () => {
     expect(run('Grep', { pattern: 'hook', path: `${HOME}/.claude`, glob: 'skills/**' })).toBe('')
     expect(run('Grep', { pattern: 'hook', path: `${HOME}/.claude`, glob: '*.jsonl' })).not.toBe('')
+    expect(run('Grep', { pattern: 'hook', path: `${HOME}/.claude`, glob: '*.js*' })).not.toBe('')
+    expect(run('Grep', { pattern: 'hook', path: `${HOME}/.claude`, type: 'json' })).not.toBe('')
+    expect(run('Grep', { pattern: 'hook', path: `${HOME}/.claude`, glob: '*.json' })).toBe('')
     expect(run('Grep', { pattern: 'token' }, `${HOME}/.claude`)).not.toBe('')
     expect(run('Grep', { pattern: 'token' }, REPO)).toBe('')
   })
@@ -143,13 +161,48 @@ describe('transcript read guard: Grep, Read, Write, Edit', () => {
   })
 })
 
+// Every awk this machine has: the hook runs whichever one a host has (mawk, gawk, BSD awk, busybox).
+const AWKS = ['/usr/bin/mawk', '/usr/bin/gawk', '/usr/bin/original-awk', '/usr/bin/nawk', '/bin/busybox', '/usr/bin/busybox']
+  .filter((a) => fs.existsSync(a) && fs.realpathSync(a) !== '')
+  .filter((a, i, all) => all.findIndex((b) => fs.realpathSync(b) === fs.realpathSync(a)) === i)
+
 describe('transcript read guard: the program itself', () => {
-  // The hook fails open: an awk that cannot parse the program allows everything, silently.
-  it('parses without an error in this awk', () => {
-    const program = TRANSCRIPT_GUARD_AWK
-    const r = spawnSync('awk', [program], { input: '{"tool_name":"Bash","tool_input":{"command":"ls"}}', encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME } })
-    expect(r.stderr).toBe('')
-    expect(r.status).toBe(0)
+  it('parses and refuses in every awk here', () => {
+    expect(AWKS.length).toBeGreaterThan(0)
+    for (const awk of AWKS) {
+      const args = awk.endsWith('busybox') ? ['awk', TRANSCRIPT_GUARD_AWK] : [TRANSCRIPT_GUARD_AWK]
+      const r = spawnSync(awk, args, { input: JSON.stringify({ cwd: REPO, tool_name: 'Bash', tool_input: { command: `cat ${P}/*/*.jsonl` } }), encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME } })
+      expect(r.stderr, awk).toBe('')
+      expect(r.status, awk).toBe(0)
+      expect(r.stdout, awk).toMatch(/^Walnut refused this: /)
+    }
+  })
+
+  it('judges every case the same in every awk here', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-guard-awk-'))
+    try {
+      for (const awk of AWKS) {
+        const bin = path.join(tmp, path.basename(awk)); fs.mkdirSync(bin)
+        fs.writeFileSync(path.join(bin, 'awk'), awk.endsWith('busybox') ? `#!/bin/sh\nexec ${awk} awk "$@"\n` : `#!/bin/sh\nexec ${awk} "$@"\n`, { mode: 0o755 })
+        for (const [command, refused, cwd] of BASH_CASES) {
+          const stdin = JSON.stringify({ cwd: cwd ?? REPO, tool_name: 'Bash', tool_input: { command } })
+          const r = spawnSync('/bin/sh', ['-c', TRANSCRIPT_READ_GUARD_COMMAND], { input: stdin, encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME } })
+          expect(r.stdout.includes('"deny"'), `${awk}: ${command}`).toBe(refused)
+        }
+      }
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
+  })
+
+  it('refuses, never lets through, a call naming a store when awk fails', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-guard-broken-'))
+    try {
+      fs.writeFileSync(path.join(tmp, 'awk'), '#!/bin/sh\necho "syntax error" >&2; exit 2\n', { mode: 0o755 })
+      const call = (command: string) => spawnSync('/bin/sh', ['-c', TRANSCRIPT_READ_GUARD_COMMAND], {
+        input: JSON.stringify({ cwd: REPO, tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { PATH: `${tmp}:/usr/bin:/bin`, HOME },
+      }).stdout
+      expect(call(`cat ${P}/-a/0b7e2c51.jsonl`)).toContain('could not judge the call (awk exit 2)')
+      expect(call('git status')).toBe('')
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
   })
 })
 
@@ -159,7 +212,7 @@ describe('transcript read guard: wiring', () => {
       const pre = (sessionSettingsHooks({}, { subagent })?.PreToolUse ?? []) as Array<{ matcher: string; hooks: Array<{ command: string }> }>
       const mine = pre.find((g) => g.hooks.some((h) => h.command === TRANSCRIPT_READ_GUARD_COMMAND))
       expect(mine?.matcher).toBe(TRANSCRIPT_READ_GUARD_MATCHER)
-      for (const tool of ['Bash', 'Monitor', 'Grep', 'Read', 'Write', 'Edit', 'mcp__walnut__host_exec', 'mcp__walnut__host_exec_pinned']) expect(new RegExp(`^(${mine?.matcher})$`).test(tool), tool).toBe(true)
+      for (const tool of ['Bash', 'Monitor', 'Grep', 'Read', 'Write', 'Edit', 'NotebookEdit', 'mcp__walnut__host_exec', 'mcp__walnut__host_exec_pinned', 'mcp__walnut__host_copy']) expect(new RegExp(`^(${mine?.matcher})$`).test(tool), tool).toBe(true)
     }
   })
   it('WALNUT_TRANSCRIPT_READ_GUARD=0 leaves it out', () => {
