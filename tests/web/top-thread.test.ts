@@ -363,8 +363,10 @@ describe('the top also says how many threads are being worked on', () => {
     for (const f of ['web/src/components/org/TopThread.tsx', 'web/src/components/actions/SessionActionStrip.tsx']) {
       expect(fs.readFileSync(f, 'utf8'), f).not.toMatch(/\} (?:more )?working`/)
     }
-    // The bar's dot stands only between "N more" and the working count, never after the pager alone.
-    expect(top).toMatch(/n - i - 1 > 0 && <span className="top-thread-sep"/)
+    // The bar's dot stands only between "N more" and the working count, never after the pager alone
+    // (TopLeft, the bar's and the row's one count; `left` is n - i - 1).
+    expect(top).toMatch(/<TopLeft left=\{n - i - 1\}/)
+    expect(top).toMatch(/left > 0 && <span className="top-thread-sep"/)
     // Open goes to the Threads view: it is no disclosure.
     expect(top).toContain("action === 'Show' ? { 'aria-expanded': false } : {}")
   })
