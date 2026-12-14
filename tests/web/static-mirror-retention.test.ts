@@ -89,9 +89,9 @@ describe('bundleIdInHtml', () => {
 });
 
 describe('refreshStaticMirror', () => {
-  it('mirrors the first build and serves it as a fallthrough root', () => {
+  it('mirrors the first build and serves it as a fallthrough root', async () => {
     writeBuild('BUILD1', 'grammar-go-AAA.js');
-    const r = refreshStaticMirror({ staticDir, mirrorDir });
+    const r = await refreshStaticMirror({ staticDir, mirrorDir });
     expect(r.ready).toBe(true);
     expect(r.copied).toBe(true);
     expect(r.generations).toBe(1);
@@ -100,23 +100,23 @@ describe('refreshStaticMirror', () => {
     expect(servable('grammar-go-AAA.js')).toBe(true);
   });
 
-  it('is a no-op when the build has not changed', () => {
+  it('is a no-op when the build has not changed', async () => {
     writeBuild('BUILD1', 'grammar-go-AAA.js');
-    refreshStaticMirror({ staticDir, mirrorDir });
-    const again = refreshStaticMirror({ staticDir, mirrorDir });
+    await refreshStaticMirror({ staticDir, mirrorDir });
+    const again = await refreshStaticMirror({ staticDir, mirrorDir });
     expect(again.copied).toBe(false);
     expect(again.generations).toBe(1);
     expect(again.ready).toBe(true);
   });
 
-  it('KEEPS the previous build\'s chunks after a deploy — the reported bug', () => {
+  it('KEEPS the previous build\'s chunks after a deploy — the reported bug', async () => {
     writeBuild('BUILD1', 'grammar-go-AAA.js');
-    refreshStaticMirror({ staticDir, mirrorDir });
+    await refreshStaticMirror({ staticDir, mirrorDir });
     // A deploy: new hashes, and the primary no longer has the old chunk at all.
     writeBuild('BUILD2', 'grammar-go-BBB.js');
     expect(fs.existsSync(path.join(staticDir, 'assets', 'grammar-go-AAA.js'))).toBe(false);
 
-    const r = refreshStaticMirror({ staticDir, mirrorDir });
+    const r = await refreshStaticMirror({ staticDir, mirrorDir });
 
     expect(r.generations).toBe(2);
     // The still-open window's grammar chunk is fetchable, so its click works…
@@ -127,53 +127,53 @@ describe('refreshStaticMirror', () => {
     expect(servable('grammar-go-BBB.js')).toBe(true);
   });
 
-  it('serves the current build first even when both builds landed in the same millisecond', () => {
+  it('serves the current build first even when both builds landed in the same millisecond', async () => {
     const at = 1_790_000_000_000;
     writeBuild('BUILD1', 'grammar-go-AAA.js');
-    refreshStaticMirror({ staticDir, mirrorDir, now: () => at });
+    await refreshStaticMirror({ staticDir, mirrorDir, now: () => at });
     writeBuild('BUILD2', 'grammar-go-BBB.js');
-    const r = refreshStaticMirror({ staticDir, mirrorDir, now: () => at });
+    const r = await refreshStaticMirror({ staticDir, mirrorDir, now: () => at });
     expect(r.generations).toBe(2);
     expect(fs.readFileSync(path.join(r.indexRoot!, 'index.html'), 'utf-8')).toBe(indexFor('BUILD2'));
     expect(servable('grammar-go-AAA.js')).toBe(true);
   });
 
-  it('serves the current build first after the clock stepped back between deploys', () => {
+  it('serves the current build first after the clock stepped back between deploys', async () => {
     const at = 1_790_000_000_000;
     writeBuild('BUILD1', 'grammar-go-AAA.js');
-    refreshStaticMirror({ staticDir, mirrorDir, now: () => at });
+    await refreshStaticMirror({ staticDir, mirrorDir, now: () => at });
     writeBuild('BUILD2', 'grammar-go-BBB.js');
-    const r = refreshStaticMirror({ staticDir, mirrorDir, now: () => at - 60_000 });
+    const r = await refreshStaticMirror({ staticDir, mirrorDir, now: () => at - 60_000 });
     expect(fs.readFileSync(path.join(r.indexRoot!, 'index.html'), 'utf-8')).toBe(indexFor('BUILD2'));
     expect(r.roots).toHaveLength(2);
   });
 
-  it('does NOT evict a build merely for having been live a long time', () => {
+  it('does NOT evict a build merely for having been live a long time', async () => {
     // The mtime-clock trap: BUILD1 went live four days ago and is replaced now.
     // A window opened ten minutes ago is running it, so this is exactly when its
     // chunks must survive — a copy-time clock would delete them in this call.
     writeBuild('BUILD1', 'grammar-go-AAA.js');
-    refreshStaticMirror({ staticDir, mirrorDir });
+    await refreshStaticMirror({ staticDir, mirrorDir });
     ageGeneration('BUILD1', 96 * HOUR);
     writeBuild('BUILD2', 'grammar-go-BBB.js');
 
-    const r = refreshStaticMirror({ staticDir, mirrorDir, retentionMs: 72 * HOUR });
+    const r = await refreshStaticMirror({ staticDir, mirrorDir, retentionMs: 72 * HOUR });
 
     expect(r.evicted).toBe(0);
     expect(servable('grammar-go-AAA.js'), 'the build a window is running was just deleted').toBe(true);
     expect(r.generations).toBe(2);
   });
 
-  it('evicts by age once the floor of recent builds is satisfied', () => {
+  it('evicts by age once the floor of recent builds is satisfied', async () => {
     for (const [hash, chunk] of [['B1', 'c1.js'], ['B2', 'c2.js'], ['B3', 'c3.js']] as const) {
       writeBuild(hash, chunk);
-      refreshStaticMirror({ staticDir, mirrorDir });
+      await refreshStaticMirror({ staticDir, mirrorDir });
     }
     ageGeneration('B1', 96 * HOUR);
     ageGeneration('B2', 80 * HOUR);
     writeBuild('B4', 'c4.js');
 
-    const r = refreshStaticMirror({ staticDir, mirrorDir, retentionMs: 72 * HOUR });
+    const r = await refreshStaticMirror({ staticDir, mirrorDir, retentionMs: 72 * HOUR });
 
     // B1 and B2 are past retention and are not the newest two, so they go.
     expect(servable('c1.js')).toBe(false);
@@ -184,28 +184,28 @@ describe('refreshStaticMirror', () => {
     expect(r.evicted).toBe(2);
   });
 
-  it('never evicts below the floor, however old everything is', () => {
+  it('never evicts below the floor, however old everything is', async () => {
     writeBuild('B1', 'c1.js');
-    refreshStaticMirror({ staticDir, mirrorDir });
+    await refreshStaticMirror({ staticDir, mirrorDir });
     ageGeneration('B1', 1000 * HOUR);
     writeBuild('B2', 'c2.js');
-    refreshStaticMirror({ staticDir, mirrorDir });
+    await refreshStaticMirror({ staticDir, mirrorDir });
     ageGeneration('B2', 999 * HOUR);
 
-    const r = refreshStaticMirror({ staticDir, mirrorDir, retentionMs: 1 });
+    const r = await refreshStaticMirror({ staticDir, mirrorDir, retentionMs: 1 });
 
     expect(r.generations).toBe(MIN_GENERATIONS);
     expect(servable('c1.js')).toBe(true);
     expect(servable('c2.js')).toBe(true);
   });
 
-  it('caps the number of generations, oldest first', () => {
+  it('caps the number of generations, oldest first', async () => {
     for (let i = 1; i <= 5; i++) {
       writeBuild(`B${i}`, `c${i}.js`);
-      refreshStaticMirror({ staticDir, mirrorDir });
+      await refreshStaticMirror({ staticDir, mirrorDir });
       ageGeneration(`B${i}`, (10 - i) * HOUR); // B1 oldest … B5 newest
     }
-    const r = refreshStaticMirror({ staticDir, mirrorDir, maxGenerations: 3 });
+    const r = await refreshStaticMirror({ staticDir, mirrorDir, maxGenerations: 3 });
 
     expect(r.generations).toBe(3);
     expect(servable('c1.js')).toBe(false);
@@ -213,29 +213,69 @@ describe('refreshStaticMirror', () => {
     expect(servable('c5.js')).toBe(true);
   });
 
-  it('trims by size, keeping the newest builds', () => {
+  it('names to requests only whole generations: the new one once it is renamed in, an evicted one dropped before it goes', async () => {
+    for (let i = 1; i <= 4; i++) {
+      writeBuild(`B${i}`, `c${i}.js`);
+      await refreshStaticMirror({ staticDir, mirrorDir });
+      ageGeneration(`B${i}`, (10 - i) * HOUR);
+    }
+    writeBuild('B5', 'c5.js');
+    // Each set named, with every file of each root as it stood at that moment.
+    const seen: Array<Array<[string, string[]]>> = [];
+    // What gens/ held at each naming: an evicted build is dropped before it is moved away.
+    const onDisk: Array<Record<string, string[]>> = [];
+    const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })
+      .flatMap((e) => e.isDirectory() ? files(path.join(dir, e.name)).map((f) => `${e.name}/${f}`) : [e.name]).sort();
+    const r = await refreshStaticMirror({
+      staticDir, mirrorDir, maxGenerations: 3,
+      onRoots: (roots) => { seen.push(roots.map((root) => [path.basename(root), files(root)])); onDisk.push(Object.fromEntries(gens().map((g) => [g, files(path.join(mirrorDir, 'gens', g))]))); },
+    });
+
+    const whole = (id: string) => ['assets/c' + id.slice(1) + '.js', `assets/index-${id}.js`, 'index.html'].sort();
+    for (const set of seen) for (const [id, have] of set) expect(have, `${id} named while not whole`).toEqual(whole(id));
+    // First the builds already there (B5 not yet), then with B5 first, then without B1, then without B2.
+    expect(seen.map((set) => set.map(([id]) => id))).toEqual([
+      ['B4', 'B3', 'B2', 'B1'],
+      ['B5', 'B4', 'B3', 'B2', 'B1'],
+      ['B5', 'B4', 'B3', 'B2'],
+      ['B5', 'B4', 'B3'],
+    ]);
+    // Each dropped build was still whole under its own name when the set without it was named.
+    expect(onDisk[2]!.B1, 'B1 was moved before the set without it was named').toEqual(whole('B1'));
+    expect(onDisk[3]!.B2, 'B2 was moved before the set without it was named').toEqual(whole('B2'));
+    expect(Object.keys(onDisk[3]!)).not.toContain('B1');
+    expect(r.roots.map((root) => path.basename(root))).toEqual(['B5', 'B4', 'B3']);
+    expect(gens()).toEqual(['B3', 'B4', 'B5']);
+  });
+
+  it('trims by size, keeping the newest builds', async () => {
     const kb = 'x'.repeat(4096);
     for (let i = 1; i <= 4; i++) {
       writeBuild(`B${i}`, `c${i}.js`, kb);
-      refreshStaticMirror({ staticDir, mirrorDir });
+      await refreshStaticMirror({ staticDir, mirrorDir });
       ageGeneration(`B${i}`, (10 - i) * HOUR);
     }
     // Room for roughly one previous generation beyond the newest.
-    const r = refreshStaticMirror({ staticDir, mirrorDir, maxPreviousBytes: 6000 });
+    const r = await refreshStaticMirror({ staticDir, mirrorDir, maxPreviousBytes: 6000 });
 
     expect(r.previousBytes).toBeLessThanOrEqual(6000);
     expect(servable('c1.js')).toBe(false);
     expect(servable('c4.js'), 'the current build is never a size victim').toBe(true);
+    // The walk's sum is exact: every byte of every kept generation but the newest, each file once.
+    const bytes = (dir: string): number => fs.readdirSync(dir, { withFileTypes: true })
+      .reduce((n, e) => n + (e.isDirectory() ? bytes(path.join(dir, e.name)) : fs.statSync(path.join(dir, e.name)).size), 0);
+    expect(r.previousBytes).toBe(r.roots.slice(1).reduce((n, root) => n + bytes(root), 0));
+    expect(r.previousBytes).toBeGreaterThan(4096);
   });
 
   // ── The deletion-safety half ──
 
-  it('leaves everything alone when the primary is gone entirely', () => {
+  it('leaves everything alone when the primary is gone entirely', async () => {
     writeBuild('BUILD1', 'grammar-go-AAA.js');
-    refreshStaticMirror({ staticDir, mirrorDir });
+    await refreshStaticMirror({ staticDir, mirrorDir });
     fs.rmSync(path.join(tmp, 'stage'), { recursive: true, force: true });
 
-    const r = refreshStaticMirror({ staticDir, mirrorDir });
+    const r = await refreshStaticMirror({ staticDir, mirrorDir });
 
     expect(r.copied).toBe(false);
     expect(r.warnings.length).toBeGreaterThan(0);
@@ -246,16 +286,16 @@ describe('refreshStaticMirror', () => {
     expect(fs.existsSync(path.join(r.indexRoot!, 'index.html'))).toBe(true);
   });
 
-  it('survives a PARTIALLY swept primary — dir still lists, files gone', () => {
+  it('survives a PARTIALLY swept primary — dir still lists, files gone', async () => {
     // What /var/folders cleaning actually does: it removes files, so the stage
     // directory is still readable and reports an almost-empty build. Nothing may
     // be deleted on the strength of that.
     writeBuild('BUILD1', 'grammar-go-AAA.js');
-    refreshStaticMirror({ staticDir, mirrorDir });
+    await refreshStaticMirror({ staticDir, mirrorDir });
     fs.rmSync(path.join(staticDir, 'index.html'));
     fs.rmSync(path.join(staticDir, 'assets', 'grammar-go-AAA.js'));
 
-    const r = refreshStaticMirror({ staticDir, mirrorDir });
+    const r = await refreshStaticMirror({ staticDir, mirrorDir });
 
     expect(r.evicted).toBe(0);
     expect(r.ready, 'the mirror must still be able to serve the app').toBe(true);
@@ -264,13 +304,13 @@ describe('refreshStaticMirror', () => {
     expect(r.roots.length).toBeGreaterThan(0);
   });
 
-  it('survives a primary whose index.html is there but whose entry chunk is not', () => {
+  it('survives a primary whose index.html is there but whose entry chunk is not', async () => {
     writeBuild('BUILD1', 'grammar-go-AAA.js');
-    refreshStaticMirror({ staticDir, mirrorDir });
+    await refreshStaticMirror({ staticDir, mirrorDir });
     writeBuild('BUILD2', 'grammar-go-BBB.js');
     fs.rmSync(path.join(staticDir, 'assets', 'index-BUILD2.js'));
 
-    const r = refreshStaticMirror({ staticDir, mirrorDir });
+    const r = await refreshStaticMirror({ staticDir, mirrorDir });
 
     // A stage that cannot serve its own entry bundle is not a build: it must not
     // be adopted as a generation, and must not authorize evicting a real one.
@@ -279,14 +319,14 @@ describe('refreshStaticMirror', () => {
     expect(r.evicted).toBe(0);
   });
 
-  it('replaces a half-written generation instead of adopting or trusting it', () => {
+  it('replaces a half-written generation instead of adopting or trusting it', async () => {
     writeBuild('BUILD1', 'grammar-go-AAA.js');
     // A killed deploy leaves a directory with an index and no entry chunk.
     const broken = path.join(mirrorDir, 'gens', 'BUILD1');
     fs.mkdirSync(path.join(broken, 'assets'), { recursive: true });
     fs.writeFileSync(path.join(broken, 'index.html'), indexFor('BUILD1'));
 
-    const r = refreshStaticMirror({ staticDir, mirrorDir });
+    const r = await refreshStaticMirror({ staticDir, mirrorDir });
 
     expect(r.copied, 'a partial generation must be re-copied, not adopted').toBe(true);
     expect(r.ready).toBe(true);
@@ -294,7 +334,7 @@ describe('refreshStaticMirror', () => {
     expect(servable('grammar-go-AAA.js')).toBe(true);
   });
 
-  it('adopts the older single-build layout instead of orphaning it', () => {
+  it('adopts the older single-build layout instead of orphaning it', async () => {
     // What earlier versions wrote: one build at the mirror's top level. After
     // 2026-09-02 that copy may be the only one on the machine.
     fs.mkdirSync(path.join(mirrorDir, 'assets'), { recursive: true });
@@ -303,7 +343,7 @@ describe('refreshStaticMirror', () => {
     fs.writeFileSync(path.join(mirrorDir, 'assets', 'legacy-chunk.js'), 'chunk\n');
     writeBuild('BUILD1', 'grammar-go-AAA.js');
 
-    const r = refreshStaticMirror({ staticDir, mirrorDir });
+    const r = await refreshStaticMirror({ staticDir, mirrorDir });
 
     expect(servable('legacy-chunk.js'), 'the pre-upgrade copy was thrown away').toBe(true);
     expect(servable('grammar-go-AAA.js')).toBe(true);
@@ -312,8 +352,8 @@ describe('refreshStaticMirror', () => {
     expect(fs.existsSync(path.join(mirrorDir, 'index.html'))).toBe(false);
   });
 
-  it('never throws, whatever the paths are', () => {
-    const r = refreshStaticMirror({
+  it('never throws, whatever the paths are', async () => {
+    const r = await refreshStaticMirror({
       staticDir: path.join(tmp, 'does-not-exist'),
       mirrorDir: path.join(tmp, 'also-not-there'),
     });

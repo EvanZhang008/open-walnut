@@ -71,9 +71,10 @@ const MOUNTED_NOT_A_CAPABILITY: Record<string, string> = {
   "express.json({ limit: '15mb' })": 'the JSON body parser',
   "(await import('../core/companion-forward.js')).companionUnkeptKindReads": "the companion's reads of a copy it does not keep, forwarded to the Mac",
   'staticFrom(staticDir)': 'the web app bundle',
-  'staticFrom(root)': 'the mirrored older bundles',
   fileRawRefererRedirect: 'a redirect for files a page links to',
-  '(req, res, next) => {': 'the web app fallback: index.html for a GET outside /api',
+  // Two mounts start so: the mirrored older bundles (each mirror root tried in turn), and the
+  // web app fallback (index.html for a GET outside /api).
+  '(req, res, next) => {': 'the mirrored older bundles, and the web app fallback',
   errorHandler: 'the error handler',
 }
 

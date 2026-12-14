@@ -714,9 +714,11 @@ let leaderLoopHandle: { stop: () => void } | null = null
 let leaderChannelsStop: Promise<(() => void) | null> | null = null
 /** The start's steps that run after it returned and read the stores (the stale-prompt heal's chain). */
 let startHeal: Promise<unknown> | null = null
-/** Tests: once the start's later steps (its heal chain, the leader side of the session channels) have settled. */
+/** The web-asset mirror's refresh the start began (static-mirror.ts): it goes on after the start. */
+let staticMirrorRefresh: Promise<void> | null = null
+/** Tests: once the start's later steps (its heal chain, the leader side of the session channels, the web-asset mirror's refresh) have settled. */
 export async function _startStepsSettledForTesting(): Promise<void> {
-  await Promise.allSettled([startHeal, leaderChannelsStop])
+  await Promise.allSettled([startHeal, leaderChannelsStop, staticMirrorRefresh])
 }
 let searchCopyHandle: { stop: () => Promise<void> } | null = null
 /** A host replica's leader door (replica/leader-door.ts), null elsewhere. */
@@ -3847,18 +3849,39 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // instead of 404ing into a page reload under the user's click (2026-09-03).
     const mirrorDir = process.env.WALNUT_WEB_STATIC_MIRROR
       || path.join(WALNUT_HOME, 'cache', 'web-static')
-    const mirror = refreshStaticMirror({ staticDir, mirrorDir })
-    for (const warning of mirror.warnings) {
-      log.web.warn('could not refresh the web-asset mirror', { mirrorDir, error: warning })
-    }
-    if (mirror.copied || mirror.evicted > 0) {
-      log.web.info('web-asset mirror refreshed', {
-        mirrorDir, copied: mirror.copied, generations: mirror.generations,
-        previousMB: Math.round(mirror.previousBytes / 1048576), evicted: mirror.evicted,
-      })
-    }
-    const mirrorReady = mirror.ready
-    const mirrorIndexRoot = mirror.indexRoot
+    //
+    // The refresh (a copy of the build, a size walk of every generation, the eviction) runs off the
+    // loop and goes on after the start (2026-12-14: synchronous, it held the clouddev host server's
+    // loop 1,853 ms in its start; a leader runs it at every start too). The start waits only for
+    // the first listing of the generations already whole. A request is served from the set
+    // `onRoots` last named, taken once when it falls through the primary: a generation is named
+    // only once its copy is renamed in, and is dropped before it is moved away and deleted
+    // (static-mirror.ts), so a request finds a whole build or none of it.
+    let mirrorRoots: string[] = []
+    let rootsListed = (): void => {}
+    const firstListing = new Promise<void>((resolve) => { rootsListed = resolve })
+    const mirrorHandlers = new Map<string, express.RequestHandler>()
+    const refresh = refreshStaticMirror({
+      staticDir, mirrorDir,
+      onRoots: (roots) => {
+        mirrorRoots = roots
+        for (const root of [...mirrorHandlers.keys()]) if (!roots.includes(root)) mirrorHandlers.delete(root)
+        rootsListed()
+      },
+    })
+    staticMirrorRefresh = refresh.then((mirror) => {
+      for (const warning of mirror.warnings) {
+        log.web.warn('could not refresh the web-asset mirror', { mirrorDir, error: warning })
+      }
+      if (mirror.copied || mirror.evicted > 0) {
+        log.web.info('web-asset mirror refreshed', {
+          mirrorDir, copied: mirror.copied, generations: mirror.generations,
+          previousMB: Math.round(mirror.previousBytes / 1048576), evicted: mirror.evicted,
+        })
+      }
+    })
+    await Promise.race([firstListing, refresh])
+    const mirrorReady = () => mirrorRoots.length > 0
 
     // Hashed assets are cached for a year, everything else revalidates
     // (static-asset-path.ts). Each root judges a path relative to itself.
@@ -3869,7 +3892,19 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // Fallthrough roots, newest build first, consulted only for what the primary
     // could not answer: zero cost while the stage is intact, and the app stays up
     // when it is not.
-    for (const root of mirror.roots) app.use(staticFrom(root))
+    app.use((req, res, next) => {
+      const roots = mirrorRoots
+      let i = 0
+      const tryNext = (err?: unknown): void => {
+        if (err) { next(err); return }
+        const root = roots[i++]
+        if (!root) { next(); return }
+        let serve = mirrorHandlers.get(root)
+        if (!serve) { serve = staticFrom(root); if (mirrorRoots.includes(root)) mirrorHandlers.set(root, serve) }
+        serve(req, res, tryNext)
+      }
+      tryNext()
+    })
     // A previewed HTML document's root-absolute references (`/tmp/report/x.webm`)
     // are filesystem paths, not site paths: what no static root claimed goes back
     // onto the file-raw route before the index.html fallback can answer it.
@@ -3907,7 +3942,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // the 48h debris sweep (2026-10-04, raised by the cloud companion's deploy).
     const WEB_ASSETS_RECOVERY_KEY = 'web-assets'
     if (!staticRootOkAtBoot) {
-      log.web.error('web assets are NOT servable at startup', { staticDir, mirrorReady, recoveryKey: WEB_ASSETS_RECOVERY_KEY })
+      log.web.error('web assets are NOT servable at startup', { staticDir, mirrorReady: mirrorReady(), recoveryKey: WEB_ASSETS_RECOVERY_KEY })
     } else {
       void publishRecovery([WEB_ASSETS_RECOVERY_KEY])
     }
@@ -3925,7 +3960,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           log.web.warn('web assets vanished from under the running server; the mirror is serving this build', { staticDir, mirrorDir, bundle })
         } else {
           log.web.error('web assets VANISHED from under the running server', {
-            staticDir, mirrorReady, mirrorCovers: event.mirrorCovers, missingForMs: event.missingForMs,
+            staticDir, mirrorReady: mirrorReady(), mirrorCovers: event.mirrorCovers, missingForMs: event.missingForMs,
             recoveryKey: WEB_ASSETS_RECOVERY_KEY,
           })
         }
@@ -3938,7 +3973,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       staticRootWatch.tick()
     }, 60_000)
     staticRootTimer.unref()
-    setStaticRootReporter(() => ({ staticDir, ok: staticRootWatch.ok(), mirrorDir, mirrorReady, bundle }))
+    setStaticRootReporter(() => ({ staticDir, ok: staticRootWatch.ok(), mirrorDir, mirrorReady: mirrorReady(), bundle }))
     // SPA fallback: serve index.html for non-API routes
     app.use((req, res, next) => {
       if (req.method !== 'GET' || req.path.startsWith('/api/')) return next()
@@ -3955,6 +3990,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       const shell = { headers: { 'Cache-Control': 'no-cache' } }
       res.sendFile('index.html', { root: staticDir, ...shell }, (err) => {
         if (!err) return
+        const mirrorIndexRoot = mirrorRoots[0]
         if (mirrorIndexRoot) { res.sendFile('index.html', { root: mirrorIndexRoot, ...shell }, () => { /* nothing left to try */ }); return }
         next(err)
       })
@@ -8740,6 +8776,13 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     .catch((err: unknown) => { log.web.warn('in-process daemon stop failed', { error: err instanceof Error ? err.message : String(err) }) })
   // The solo send ledger's last writes: an awaited step like the rest, so never above, where the stop's first steps (the dial gate) run before any await.
   await shutdownStep('solo send ledger', async () => (await import('../core/leader/switch/boot.js')).closeSoloSendLedgers(), { budgetMs: 3_500 })
+  // The web-asset mirror's refresh the start began goes on after it (static-mirror.ts). A stop that ends the
+  // process leaves it: the steps share 5 s before the bail (shutdown-steps.ts), which the copy could use up
+  // ahead of the user's data below, and a refresh cut short is safe (no generation is named before its
+  // rename, and the next one sweeps what it left). A stop in the process waits for it (in a test, nothing
+  // of this server writes the mirror after its stop), as the next start's refresh would anyway.
+  if (!opts.endsProcess) await shutdownStep('web-asset mirror refresh', () => staticMirrorRefresh ?? Promise.resolve(), { budgetMs: 5_000 })
+  staticMirrorRefresh = null
   // A person's message a send filed under Threads after it answered (core/org/thread-filings.ts): written before the stop.
   await shutdownStep('thread filings', async () => (await import('../core/org/thread-filings.js')).allFilingsSettled(), { budgetMs: 2_000 })
   // While every socket still stands: each feature node gets a 1012 close and the connection

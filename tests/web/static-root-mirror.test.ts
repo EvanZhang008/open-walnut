@@ -57,6 +57,9 @@ beforeAll(async () => {
   const { startServer } = await import('../../src/web/server.js');
   server = await startServer({ port: 0, dev: false }) as typeof server;
   port = server.address().port;
+  // The mirror's refresh goes on after the start (static-mirror.ts): its copy of this build lands first.
+  const { _startStepsSettledForTesting } = await import('../../src/web/server.js');
+  await _startStepsSettledForTesting();
 }, 120_000);
 
 afterAll(async () => {

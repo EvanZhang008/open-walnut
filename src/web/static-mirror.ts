@@ -19,7 +19,7 @@
  * ── Why a directory per build, and not one overlaid tree ──
  *
  * Overlaying every build into a single `assets/` and pruning by file mtime looks
- * simpler and is subtly unfixable. `cpSync` stamps a file with the time it was
+ * simpler and is subtly unfixable. A copy stamps a file with the time it was
  * COPIED (when its build went live), so pruning on that clock deletes a build's
  * chunks in the very refresh that makes them previous, whenever the build was
  * live longer than the retention window — the bug would be unfixed for any repo
@@ -103,6 +103,14 @@ export interface MirrorRefreshOptions {
   retentionMs?: number
   maxGenerations?: number
   maxPreviousBytes?: number
+  /**
+   * The generations a request may be served from, newest first, each time that set changes: first
+   * the ones already whole; then, after the copy is renamed in and the size of every generation is
+   * read (the eviction's listing), the set with the current build; and without each evicted one
+   * before it is moved away. Only whole generations are ever named. Until the current build is
+   * named, requests (and the SPA fallback) are served from the generations named before it.
+   */
+  onRoots?: (roots: string[]) => void
 }
 
 interface Generation {
@@ -113,11 +121,63 @@ interface Generation {
 }
 
 /**
+ * File calls in flight at once, over the whole tree: the copy and the size walk each make one list
+ * of the tree's files first, then work through it with this many at a time. The file pool's threads
+ * stay busy for the whole copy; what this bounds is the queue another file call of the start waits
+ * behind (at most this many small calls), not how many of the pool's threads the copy uses.
+ */
+const IN_FLIGHT = 8
+
+/** `each` over `items`, at most IN_FLIGHT at once. */
+async function inPool<T>(items: readonly T[], each: (item: T) => Promise<unknown>): Promise<void> {
+  let next = 0
+  const worker = async (): Promise<void> => { while (next < items.length) await each(items[next++]!) }
+  await Promise.all(Array.from({ length: Math.min(IN_FLIGHT, items.length) }, worker))
+}
+
+/** A tree under `root`: its directories (parents first) and its files and links, as paths relative to it. */
+interface Tree { dirs: string[]; files: string[]; links: string[] }
+
+async function listTree(root: string): Promise<Tree> {
+  const tree: Tree = { dirs: [], files: [], links: [] }
+  // One directory read at a time: a build has about 20.
+  const walk = async (rel: string): Promise<void> => {
+    const entries = await fs.promises.readdir(path.join(root, rel), { withFileTypes: true })
+    for (const e of entries) {
+      const at = rel ? path.join(rel, e.name) : e.name
+      if (e.isDirectory()) { tree.dirs.push(at); await walk(at) } else if (e.isSymbolicLink()) tree.links.push(at); else tree.files.push(at)
+    }
+  }
+  await walk('')
+  return tree
+}
+
+/**
  * Bring the mirror up to the current build, then evict old generations. Never
  * throws: every failure mode degrades to "the mirror is whatever it already
  * was", which is the whole point of having one.
+ *
+ * Every file call is a fs.promises call, so the server's loop thread only starts them and reads
+ * their answers: 2026-12-14, the clouddev host server's start held its loop 1,853 ms in this
+ * module's copy, size walk and eviction when they were synchronous (a build of 875 files, 40 MB,
+ * and six generations). tests/web/static-mirror-start-loop.test.ts holds it.
  */
-export function refreshStaticMirror(opts: MirrorRefreshOptions): MirrorRefreshResult {
+export function refreshStaticMirror(opts: MirrorRefreshOptions): Promise<MirrorRefreshResult> {
+  // One refresh of a mirror at a time in this process: a server stopped and started again in one
+  // process (tests, a leader switch) must not copy into or sweep the staging of the one before.
+  const key = path.resolve(opts.mirrorDir)
+  const run = (refreshing.get(key) ?? Promise.resolve()).then(() => refreshNow(opts))
+  const tail = run.then(() => {}, () => {})
+  refreshing.set(key, tail)
+  void tail.then(() => { if (refreshing.get(key) === tail) refreshing.delete(key) })
+  return run
+}
+
+/** Each mirror's last refresh in this process, by its resolved directory. */
+const refreshing = new Map<string, Promise<void>>()
+let stagingSeq = 0
+
+async function refreshNow(opts: MirrorRefreshOptions): Promise<MirrorRefreshResult> {
   const { staticDir, mirrorDir } = opts
   const now = (opts.now ?? Date.now)()
   const retentionMs = opts.retentionMs ?? RETENTION_MS
@@ -127,8 +187,9 @@ export function refreshStaticMirror(opts: MirrorRefreshOptions): MirrorRefreshRe
     roots: [], indexRoot: null, ready: false, copied: false,
     generations: 0, previousBytes: 0, evicted: 0, warnings: [],
   }
+  const publish = (gens: Generation[]) => { opts.onRoots?.(gens.map((g) => g.dir)) }
 
-  try { adoptLegacyLayout(mirrorDir) } catch (err) {
+  try { await adoptLegacyLayout(mirrorDir) } catch (err) {
     result.warnings.push(`adopt-legacy: ${err instanceof Error ? err.message : String(err)}`)
   }
 
@@ -136,33 +197,43 @@ export function refreshStaticMirror(opts: MirrorRefreshOptions): MirrorRefreshRe
   // first is deliberate: when the primary is already gone this throws and the
   // existing generations are left exactly as they are.
   let currentId: string | null = null
+  let primaryError: unknown = null
   try {
-    const id = bundleIdInHtml(fs.readFileSync(path.join(staticDir, 'index.html'), 'utf-8'))
+    const id = bundleIdInHtml(await fs.promises.readFile(path.join(staticDir, 'index.html'), 'utf-8'))
     if (!id) throw new Error('index.html names no entry bundle')
     currentId = id
-    const dest = path.join(mirrorDir, GENS_DIR, id)
-    if (!isUsableGeneration(dest)) {
+  } catch (err) { primaryError = err }
+
+  // What a request may be served from while the copy runs: the generations already whole.
+  try { publish(await listGenerations(mirrorDir, currentId, false)) } catch { /* nothing listed yet */ }
+  // The start waits for that listing alone, and goes on in this turn: the copy starts in a later one.
+  await new Promise<void>((resolve) => setImmediate(resolve))
+
+  try {
+    if (primaryError) throw primaryError
+    const dest = path.join(mirrorDir, GENS_DIR, currentId!)
+    if (!(await isUsableGeneration(dest))) {
       // A half-written directory from a killed deploy must not be adopted as a
       // generation, and must not block this one: replace it wholesale.
-      fs.rmSync(dest, { recursive: true, force: true })
-      fs.mkdirSync(path.dirname(dest), { recursive: true })
-      const staging = `${dest}.partial-${process.pid}`
-      fs.rmSync(staging, { recursive: true, force: true })
-      fs.cpSync(staticDir, staging, { recursive: true })
-      // Publish by rename, so a concurrent server never sees a partial tree
-      // under the real name.
-      fs.renameSync(staging, dest)
+      await fs.promises.rm(dest, { recursive: true, force: true })
+      await fs.promises.mkdir(path.dirname(dest), { recursive: true })
+      const staging = `${dest}.partial-${process.pid}-${++stagingSeq}`
+      await fs.promises.rm(staging, { recursive: true, force: true })
+      await copyTree(staticDir, staging)
+      // Publish by rename, so neither this server's requests nor another
+      // process ever see a partial tree under the real name.
+      await fs.promises.rename(staging, dest)
       result.copied = true
     }
     // Landing time is the generation's own clock; refresh it so a build that is
     // still current does not age out under a long-running server.
-    try { const t = new Date(now); fs.utimesSync(dest, t, t) } catch { /* best effort */ }
+    try { const t = new Date(now); await fs.promises.utimes(dest, t, t) } catch { /* best effort */ }
   } catch (err) {
     result.warnings.push(`copy: ${err instanceof Error ? err.message : String(err)}`)
   }
 
   try {
-    const kept = evictGenerations({ mirrorDir, now, retentionMs, maxGenerations, maxPreviousBytes, currentId })
+    const kept = await evictGenerations({ mirrorDir, now, retentionMs, maxGenerations, maxPreviousBytes, currentId, publish })
     result.evicted = kept.evicted
     result.roots = kept.generations.map((g) => g.dir)
     result.generations = kept.generations.length
@@ -178,21 +249,39 @@ export function refreshStaticMirror(opts: MirrorRefreshOptions): MirrorRefreshRe
 
 /** Whether the mirror holds a usable copy of build `id` (an entry hash). */
 export function mirrorHoldsBuild(mirrorDir: string, id: string | null): boolean {
-  return !!id && isUsableGeneration(path.join(mirrorDir, GENS_DIR, id))
+  if (!id) return false
+  // Two small reads, asked once a minute by the static root watch (server.ts).
+  const dir = path.join(mirrorDir, GENS_DIR, id)
+  try {
+    const named = bundleIdInHtml(fs.readFileSync(path.join(dir, 'index.html'), 'utf-8'))
+    if (!named) return false
+    return fs.statSync(path.join(dir, 'assets', `index-${named}.js`)).isFile()
+  } catch {
+    return false
+  }
 }
 
 /**
  * A generation is usable only if it has the index.html AND the entry chunk that
  * index names. Anything less is a partial copy, not a build.
  */
-function isUsableGeneration(dir: string): boolean {
+async function isUsableGeneration(dir: string): Promise<boolean> {
   try {
-    const id = bundleIdInHtml(fs.readFileSync(path.join(dir, 'index.html'), 'utf-8'))
+    const id = bundleIdInHtml(await fs.promises.readFile(path.join(dir, 'index.html'), 'utf-8'))
     if (!id) return false
-    return fs.statSync(path.join(dir, 'assets', `index-${id}.js`)).isFile()
+    return (await fs.promises.stat(path.join(dir, 'assets', `index-${id}.js`))).isFile()
   } catch {
     return false
   }
+}
+
+/** The tree at `from`, copied to `to`: directories, files and symbolic links. */
+async function copyTree(from: string, to: string): Promise<void> {
+  const tree = await listTree(from)
+  await fs.promises.mkdir(to, { recursive: true })
+  for (const d of tree.dirs) await fs.promises.mkdir(path.join(to, d), { recursive: true })
+  await inPool(tree.files, (f) => fs.promises.copyFile(path.join(from, f), path.join(to, f)))
+  await inPool(tree.links, async (l) => fs.promises.symlink(await fs.promises.readlink(path.join(from, l)), path.join(to, l)))
 }
 
 /**
@@ -201,25 +290,28 @@ function isUsableGeneration(dir: string): boolean {
  * upgrade keeps whatever that copy holds instead of orphaning it — it is a real
  * build, and after 2026-09-02 it may be the only copy on the machine.
  */
-function adoptLegacyLayout(mirrorDir: string): void {
+async function adoptLegacyLayout(mirrorDir: string): Promise<void> {
   const legacyIndex = path.join(mirrorDir, 'index.html')
-  if (!fs.existsSync(legacyIndex)) return
-  const id = bundleIdInHtml(fs.readFileSync(legacyIndex, 'utf-8'))
+  let html: string
+  try { html = await fs.promises.readFile(legacyIndex, 'utf-8') } catch { return }
+  const id = bundleIdInHtml(html)
   const dest = path.join(mirrorDir, GENS_DIR, id ? `legacy-${id}` : 'legacy')
-  if (fs.existsSync(dest)) {
+  const names = (await fs.promises.readdir(mirrorDir)).filter((name) => name !== GENS_DIR)
+  if (await exists(dest)) {
     // Already adopted (or a name clash): the top-level copy is redundant.
-    for (const name of fs.readdirSync(mirrorDir)) {
-      if (name === GENS_DIR) continue
-      fs.rmSync(path.join(mirrorDir, name), { recursive: true, force: true })
-    }
+    for (const name of names) await fs.promises.rm(path.join(mirrorDir, name), { recursive: true, force: true })
     return
   }
-  fs.mkdirSync(dest, { recursive: true })
-  for (const name of fs.readdirSync(mirrorDir)) {
-    if (name === GENS_DIR) continue
-    fs.renameSync(path.join(mirrorDir, name), path.join(dest, name))
-  }
+  await fs.promises.mkdir(dest, { recursive: true })
+  for (const name of names) await fs.promises.rename(path.join(mirrorDir, name), path.join(dest, name))
 }
+
+async function exists(p: string): Promise<boolean> {
+  try { await fs.promises.stat(p); return true } catch { return false }
+}
+
+/** A directory name in gens/ that is no generation: a copy being made, or one being deleted. */
+const isWorkDir = (name: string) => name.includes('.partial-') || name.includes('.evicting-')
 
 /**
  * Every usable generation: the primary's current build first, then newest landing
@@ -227,35 +319,35 @@ function adoptLegacyLayout(mirrorDir: string): void {
  * millisecond tie, and a clock stepped back between deploys stamps the new build
  * older than the one it replaced, so a new load would get the old index.html.
  */
-function listGenerations(mirrorDir: string, currentId: string | null): Generation[] {
+async function listGenerations(mirrorDir: string, currentId: string | null, withBytes: boolean): Promise<Generation[]> {
   const gensDir = path.join(mirrorDir, GENS_DIR)
   let names: string[]
-  try { names = fs.readdirSync(gensDir) } catch { return [] }
+  try { names = await fs.promises.readdir(gensDir) } catch { return [] }
   const gens: Generation[] = []
   for (const id of names) {
     const dir = path.join(gensDir, id)
-    if (id.includes('.partial-')) continue
+    if (isWorkDir(id)) continue
     let landedAt: number
     try {
-      const st = fs.statSync(dir)
+      const st = await fs.promises.stat(dir)
       if (!st.isDirectory()) continue
       landedAt = st.mtimeMs
     } catch { continue }
-    if (!isUsableGeneration(dir)) continue
-    gens.push({ id, dir, landedAt, bytes: dirBytes(dir) })
+    if (!(await isUsableGeneration(dir))) continue
+    gens.push({ id, dir, landedAt, bytes: withBytes ? await dirBytes(dir) : 0 })
   }
   return gens.sort((a, b) => Number(b.id === currentId) - Number(a.id === currentId) || b.landedAt - a.landedAt)
 }
 
-function dirBytes(dir: string): number {
+async function dirBytes(dir: string): Promise<number> {
+  let tree: Tree
+  try { tree = await listTree(dir) } catch { return 0 }
   let total = 0
-  let entries: fs.Dirent[]
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return 0 }
-  for (const e of entries) {
-    const p = path.join(dir, e.name)
-    if (e.isDirectory()) { total += dirBytes(p); continue }
-    try { total += fs.statSync(p).size } catch { /* raced away */ }
-  }
+  await inPool([...tree.files, ...tree.links], async (f) => {
+    let size = 0
+    try { size = (await fs.promises.stat(path.join(dir, f))).size } catch { /* raced away */ }
+    total += size
+  })
   return total
 }
 
@@ -263,21 +355,26 @@ function dirBytes(dir: string): number {
  * Evict oldest-first until count, age and size all fit — but never below
  * MIN_GENERATIONS, whatever their age. Nothing here reads the primary, so a
  * swept or half-copied stage can never authorize a deletion.
+ *
+ * A victim leaves the servable set first, then its directory is renamed out of the way in one
+ * step and only then deleted: a request finds the whole generation or none of it, never some of
+ * its files (a file already open keeps reading after the rename and the unlink).
  */
-function evictGenerations(args: {
+async function evictGenerations(args: {
   mirrorDir: string; now: number; retentionMs: number; maxGenerations: number; maxPreviousBytes: number
-  currentId: string | null
-}): { generations: Generation[]; evicted: number } {
-  // Sweep any staging dir a killed deploy left behind, so it cannot accumulate.
+  currentId: string | null; publish: (gens: Generation[]) => void
+}): Promise<{ generations: Generation[]; evicted: number }> {
+  // Sweep any staging or deleting dir a killed server left behind, so it cannot accumulate.
   const gensDir = path.join(args.mirrorDir, GENS_DIR)
   try {
-    for (const name of fs.readdirSync(gensDir)) {
-      if (!name.includes('.partial-')) continue
-      fs.rmSync(path.join(gensDir, name), { recursive: true, force: true })
+    for (const name of await fs.promises.readdir(gensDir)) {
+      if (!isWorkDir(name)) continue
+      await fs.promises.rm(path.join(gensDir, name), { recursive: true, force: true })
     }
   } catch { /* nothing to sweep */ }
 
-  const gens = listGenerations(args.mirrorDir, args.currentId)
+  const gens = await listGenerations(args.mirrorDir, args.currentId, true)
+  args.publish(gens)
   let evicted = 0
   // The count cap can never push below the floor, however it was configured.
   const maxCount = Math.max(args.maxGenerations, MIN_GENERATIONS)
@@ -290,7 +387,13 @@ function evictGenerations(args: {
   while (gens.length > maxCount || (gens.length > MIN_GENERATIONS && (tooOld() || tooBig()))) {
     const victim = gens.pop()
     if (!victim) break
-    try { fs.rmSync(victim.dir, { recursive: true, force: true }); evicted++ } catch { /* best effort */ }
+    args.publish(gens)
+    try {
+      const away = `${victim.dir}.evicting-${process.pid}-${++stagingSeq}`
+      await fs.promises.rename(victim.dir, away)
+      evicted++
+      await fs.promises.rm(away, { recursive: true, force: true })
+    } catch { /* best effort */ }
   }
   return { generations: gens, evicted }
 }

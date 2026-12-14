@@ -51,7 +51,7 @@ beforeAll(async () => {
 
   // Build 1 goes live, and the window that is about to go stale loads it.
   writeBuild('OLDBUILD', OLD_GRAMMAR, OLD_GRAMMAR_BYTES);
-  refreshStaticMirror({ staticDir, mirrorDir });
+  await refreshStaticMirror({ staticDir, mirrorDir });
   // A deploy: new hashes, old assets gone from the primary entirely.
   writeBuild('NEWBUILD', NEW_GRAMMAR, 'export const goGrammar = "v2"\n');
   expect(fs.existsSync(path.join(staticDir, 'assets', OLD_GRAMMAR))).toBe(false);
@@ -61,6 +61,9 @@ beforeAll(async () => {
   const { startServer } = await import('../../src/web/server.js');
   server = await startServer({ port: 0, dev: false }) as typeof server;
   port = server.address().port;
+  // The mirror's refresh goes on after the start (static-mirror.ts): the copy of NEWBUILD lands before the cases.
+  const { _startStepsSettledForTesting } = await import('../../src/web/server.js');
+  await _startStepsSettledForTesting();
 }, 120_000);
 
 afterAll(async () => {

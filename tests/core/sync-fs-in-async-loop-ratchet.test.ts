@@ -14,7 +14,8 @@
  * file below. A NEW one fails: use fs/promises (and Promise.all in batches for many small calls).
  * Fixed one? Lower or delete its number so the ratchet only tightens.
  *
- * The second block runs the task-dir sweeps with every fs.*Sync spied on: the fixed file stays at 0.
+ * The second block runs the task-dir sweeps and the web-asset mirror's refresh with every fs.*Sync
+ * spied on: the fixed files stay at 0.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import fs from 'node:fs'
@@ -123,7 +124,7 @@ describe('sync fs inside a loop of an async function', () => {
   })
 })
 
-describe('the task-dir sweeps make no sync fs call', () => {
+describe('the sweeps over many files make no sync fs call', () => {
   const SYNC = Object.keys(fs).filter((k) => /Sync$/.test(k) && typeof (fs as unknown as Record<string, unknown>)[k] === 'function') as Array<keyof typeof fs>
   afterEach(() => { vi.restoreAllMocks() })
 
@@ -179,6 +180,52 @@ describe('the task-dir sweeps make no sync fs call', () => {
       const kept = await core.pruneTaskBuilds(root, ['task-2'], { git: fakeGit, idleBefore: Date.now() - 60_000, busy: busyTrue })
       expect(kept.pruned.flatMap((p) => p.builds)).toEqual([])
       expect(fs.existsSync(path.join(root, 'task-2', 'app', 'node_modules', 'again'))).toBe(true)
+    } finally {
+      vi.restoreAllMocks()
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  // 2026-12-14: synchronous, the mirror's copy, size walk and eviction held a host server's start
+  // 1,853 ms (src/web/static-mirror.ts; tests/web/static-mirror-start-loop.test.ts holds the start).
+  it('the web-asset mirror\'s refresh (copy in, size walk, eviction) reads the disk off the loop', async () => {
+    const { refreshStaticMirror } = await import('../../src/web/static-mirror.js')
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-fs-ratchet-mirror-'))
+    try {
+      const staticDir = path.join(tmp, 'static')
+      const mirrorDir = path.join(tmp, 'mirror')
+      const writeBuild = (dir: string, id: string) => {
+        fs.mkdirSync(path.join(dir, 'assets', 'sub'), { recursive: true })
+        fs.writeFileSync(path.join(dir, 'index.html'), `<script type="module" src="/assets/index-${id}.js"></script>`)
+        fs.writeFileSync(path.join(dir, 'assets', `index-${id}.js`), id)
+        fs.writeFileSync(path.join(dir, 'assets', 'sub', 'chunk.js'), id)
+      }
+      for (let g = 0; g < 6; g++) {
+        const dir = path.join(mirrorDir, 'gens', `OLD${g}`)
+        writeBuild(dir, `OLD${g}`)
+        const t = new Date(Date.now() - (10 - g) * 3_600_000)
+        fs.utimesSync(dir, t, t)
+      }
+      // A killed copy's staging directory, and the older single-build layout, to sweep and adopt.
+      fs.mkdirSync(path.join(mirrorDir, 'gens', 'X.partial-1'), { recursive: true })
+      writeBuild(mirrorDir, 'LEGACY')
+      writeBuild(staticDir, 'NEW')
+      const calls: string[] = []
+      for (const k of SYNC) {
+        const orig = (fs as unknown as Record<string, (...a: unknown[]) => unknown>)[k as string]
+        // Only the refresh touches the build's and the mirror's paths while it runs (the fixture is
+        // written before; the runtime's own existsSync of the temp directory itself is not one).
+        vi.spyOn(fs, k as never).mockImplementation(function (this: unknown, ...a: unknown[]) {
+          if (typeof a[0] === 'string' && a[0].startsWith(tmp + path.sep)) calls.push(`${String(k)}(${JSON.stringify(a[0].slice(tmp.length))})`)
+          return orig.apply(this, a)
+        } as never)
+      }
+      const r = await refreshStaticMirror({ staticDir, mirrorDir })
+      vi.restoreAllMocks()
+      expect(r.copied).toBe(true)
+      expect(r.evicted).toBe(2)
+      expect(fs.readdirSync(path.join(mirrorDir, 'gens')).sort()).toEqual(['NEW', 'OLD2', 'OLD3', 'OLD4', 'OLD5', 'legacy-LEGACY'])
+      expect(calls, 'a sync fs call in the mirror\'s refresh holds the server loop for the whole tree').toEqual([])
     } finally {
       vi.restoreAllMocks()
       fs.rmSync(tmp, { recursive: true, force: true })

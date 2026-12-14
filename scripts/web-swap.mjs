@@ -180,7 +180,7 @@ async function main() {
   if (now.mirrorDir) {
     try {
       const { refreshStaticMirror } = await import('../src/web/static-mirror.ts')
-      const r = refreshStaticMirror({ staticDir: now.staticDir, mirrorDir: now.mirrorDir })
+      const r = await refreshStaticMirror({ staticDir: now.staticDir, mirrorDir: now.mirrorDir })
       for (const w of r.warnings ?? []) console.error(`static mirror: ${w}`)
     } catch (err) {
       console.error(`Could not add the build to the static mirror (${err?.message ?? err}); its chunks go with this stage.`)
