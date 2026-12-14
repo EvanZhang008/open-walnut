@@ -87,7 +87,7 @@ describe('transcript read guard: Grep, Read, Write, Edit', () => {
   const repo = path.join(tmpRoot, 'repo'); fs.mkdirSync(path.join(repo, 'src'), { recursive: true })
   fs.writeFileSync(path.join(repo, 'src', 'scan.ts'), '// tracked\n')
   for (const args of [['init', '-q'], ['add', 'src/scan.ts'], ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'x']]) {
-    expect(spawnSync('git', args, { cwd: repo, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: tmpRoot, GIT_CONFIG_NOSYSTEM: '1' } }).status).toBe(0)
+    expect(spawnSync('git', args, { cwd: repo, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: tmpRoot, GIT_CONFIG_NOSYSTEM: '1' } }).status).toBe(0)
   }
   const loose = path.join(tmpRoot, 'task-dir'); fs.mkdirSync(loose)
   afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }))
@@ -114,7 +114,7 @@ describe('transcript read guard: Grep, Read, Write, Edit', () => {
   it("counts this machine's real home, wherever it is", () => {
     const r = spawnSync('/bin/sh', ['-c', TRANSCRIPT_READ_GUARD_COMMAND], {
       input: JSON.stringify({ cwd: '/srv/u/app', tool_name: 'Bash', tool_input: { command: 'cat /srv/u/.claude/projects/*/*.jsonl' } }),
-      encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: '/srv/u' },
+      encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/srv/u' },
     })
     expect(r.stdout).toContain('"deny"')
   })
@@ -171,7 +171,7 @@ describe('transcript read guard: the program itself', () => {
     expect(AWKS.length).toBeGreaterThan(0)
     for (const awk of AWKS) {
       const args = awk.endsWith('busybox') ? ['awk', TRANSCRIPT_GUARD_AWK] : [TRANSCRIPT_GUARD_AWK]
-      const r = spawnSync(awk, args, { input: JSON.stringify({ cwd: REPO, tool_name: 'Bash', tool_input: { command: `cat ${P}/*/*.jsonl` } }), encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME } })
+      const r = spawnSync(awk, args, { input: JSON.stringify({ cwd: REPO, tool_name: 'Bash', tool_input: { command: `cat ${P}/*/*.jsonl` } }), encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME } })
       expect(r.stderr, awk).toBe('')
       expect(r.status, awk).toBe(0)
       expect(r.stdout, awk).toMatch(/^Walnut refused this: /)
@@ -186,7 +186,7 @@ describe('transcript read guard: the program itself', () => {
         fs.writeFileSync(path.join(bin, 'awk'), awk.endsWith('busybox') ? `#!/bin/sh\nexec ${awk} awk "$@"\n` : `#!/bin/sh\nexec ${awk} "$@"\n`, { mode: 0o755 })
         for (const [command, refused, cwd] of BASH_CASES) {
           const stdin = JSON.stringify({ cwd: cwd ?? REPO, tool_name: 'Bash', tool_input: { command } })
-          const r = spawnSync('/bin/sh', ['-c', TRANSCRIPT_READ_GUARD_COMMAND], { input: stdin, encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME } })
+          const r = spawnSync('/bin/sh', ['-c', TRANSCRIPT_READ_GUARD_COMMAND], { input: stdin, encoding: 'utf8', env: { PATH: guardedPath([bin], '/usr/bin:/bin'), HOME } })
           expect(r.stdout.includes('"deny"'), `${awk}: ${command}`).toBe(refused)
         }
       }
@@ -198,7 +198,7 @@ describe('transcript read guard: the program itself', () => {
     try {
       fs.writeFileSync(path.join(tmp, 'awk'), '#!/bin/sh\necho "syntax error" >&2; exit 2\n', { mode: 0o755 })
       const call = (command: string) => spawnSync('/bin/sh', ['-c', TRANSCRIPT_READ_GUARD_COMMAND], {
-        input: JSON.stringify({ cwd: REPO, tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { PATH: `${tmp}:/usr/bin:/bin`, HOME },
+        input: JSON.stringify({ cwd: REPO, tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { PATH: guardedPath([tmp], '/usr/bin:/bin'), HOME },
       }).stdout
       expect(call(`cat ${P}/-a/0b7e2c51.jsonl`)).toContain('could not judge the call (awk exit 2)')
       expect(call('git status')).toBe('')
