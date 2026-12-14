@@ -33,7 +33,8 @@
  * within the site) has the hold before its own scripts (page-open-early.ts). So the redo of the
  * lapsed step is not gated: its page carries its challenge (`first`) and asks in its first script,
  * the earliest a page can, and must still be held. A tab the person opened themselves on the same
- * site has no note and is checked to be exactly as the browser made it.
+ * site has no note and is checked to be exactly as the browser made it (against the same page in
+ * a browser with no extension: its listeners and the window's keys).
  *
  * Walnut Passwords' own passkeys ("Save and use passkeys", on in the product, off for the cases
  * above) put a second wrapper into every page at its start (passkey-page.ts). The last two cases
@@ -114,6 +115,26 @@ const hand = (page: Page) => card(page).getByTestId('session-browser-hand')
 
 /** The agent's tab as a Playwright page (its address is the site's). */
 const tabPage = (): Page => ctx.pages().filter((p) => p.url().startsWith(site.url())).at(-1)!
+
+/**
+ * What a page's own scripts can find of what was put into the page before them: every listener on
+ * the window, the document, navigator and navigator.credentials (as the console's
+ * getEventListeners names them in the page's world), and every key of the window.
+ */
+async function asMade(p: Page): Promise<{ window: string[]; document: string[]; navigator: string[]; credentials: string[]; keys: string[] }> {
+  const cdp = await p.context().newCDPSession(p)
+  try {
+    const r = await cdp.send('Runtime.evaluate', { includeCommandLineAPI: true, returnByValue: true, expression: `(() => {
+      const on = (t) => Object.entries(getEventListeners(t)).flatMap(([type, ls]) => ls.map((l) => type + (l.useCapture ? ' (capture)' : ''))).sort()
+      return {
+        window: on(window), document: on(document), navigator: on(navigator), credentials: on(navigator.credentials),
+        keys: Reflect.ownKeys(window).map((k) => (typeof k === 'symbol' ? 'Symbol(' + String(k.description) + ')' : k)).sort(),
+      }
+    })()` })
+    if (r.exceptionDetails) throw new Error(`asMade: ${r.exceptionDetails.text}`)
+    return r.result.value
+  } finally { await cdp.detach().catch(() => undefined) }
+}
 
 /** Whether `tab` is in front of its window, and that window is the focused one (the person's view). */
 async function frontOf(tab: number): Promise<{ active: boolean; focused: boolean }> {
@@ -410,11 +431,11 @@ test('what needs no person is left to the browser: the passive offer on page loa
   expect((await act(page, { action: 'snapshot', tab: agentTab })).body.hand_off).toBeUndefined()
 })
 
-test('a tab the person opened themselves on the same site is as the browser made it: no hold, no note, the browser\'s own functions', async ({ page }) => {
+test('a tab the person opened themselves on the same site is as the browser made it: no hold, no note, the browser\'s own functions, no listener and no key added', async ({ page }) => {
   test.setTimeout(120_000)
   // The agent's own tab on this site is watched, and has the tab's note for the early hold.
   expect((await act(page, { action: 'snapshot', tab: agentTab })).status).toBe(200)
-  await expect.poll(async () => Number(await tabPage().evaluate((note) => sessionStorage.getItem(note), WATCH_NOTE)), { timeout: 20_000, message: 'the agent\'s tab has its note for the site' }).toBeGreaterThan(0)
+  await expect.poll(async () => Number(await tabPage().evaluate((note) => sessionStorage.getItem(note), WATCH_NOTE)), { timeout: 20_000, message: 'the agent\'s tab has its note for the origin' }).toBeGreaterThan(0)
   // The person's own tab on the same site: the early script runs there too (it is in every page) and finds no note.
   const own = await ctx.newPage()
   await own.goto(site.url())
@@ -426,18 +447,39 @@ test('a tab the person opened themselves on the same site is as the browser made
       // A wrapped function prints with no name; the browser's own prints its name.
       get: print(cc.get), create: print(cc.create),
       onCredentials: Object.getOwnPropertyNames(cc),
-      watch: [w[Symbol.for('walnut.passkey-watch')], w[Symbol.for('walnut.passkey-live')], w[Symbol.for('walnut.passkey-top')], w[Symbol.for('walnut.passkey-unheard')]].map((v) => typeof v),
+      watch: [w[Symbol.for('walnut.passkey-watch')], w[Symbol.for('walnut.passkey-live')], w[Symbol.for('walnut.passkey-top')], w[Symbol.for('walnut.passkey-unheard')], w[Symbol.for('walnut.passkey-early')]].map((v) => typeof v),
       note: sessionStorage.getItem(note),
     }
   }, WATCH_NOTE)
   const untouched = {
     get: 'function get() { [native code] }', create: 'function create() { [native code] }',
-    onCredentials: [], watch: ['undefined', 'undefined', 'undefined', 'undefined'], note: null,
+    onCredentials: [], watch: ['undefined', 'undefined', 'undefined', 'undefined', 'undefined'], note: null,
   }
   expect(await read()).toEqual(untouched)
+  // The same page in a browser with no extension at all: what the browser and the site make by themselves.
+  const plain = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-plain-')), {
+    channel: 'chromium', headless: true, viewport: { width: 1100, height: 760 }, args: ['--host-resolver-rules=MAP *.localhost 127.0.0.1'],
+  })
+  let made: Awaited<ReturnType<typeof asMade>>
+  try {
+    const bare = await plain.newPage()
+    await bare.goto(site.url())
+    made = await asMade(bare)
+  } finally { await plain.close() }
+  // The person's own tab differs from it by the early script's three click and submit listeners on
+  // the window (there before this hold, page-open-early.ts) and by nothing else: no listener on
+  // the document, navigator or navigator.credentials, and not one key on the window.
+  const EARLY = ['auxclick (capture)', 'click (capture)', 'submit (capture)']
+  const theirs = { ...made, window: [...made.window, ...EARLY].sort() }
+  expect(await asMade(own)).toEqual(theirs)
+  // The agent's tab is where the hold's marks are (so the reading above would show them).
+  const agents = await tabPage().evaluate(() => Reflect.ownKeys(window).filter((k) => typeof k === 'symbol').map((k) => String((k as symbol).description)))
+  expect(agents).toEqual(expect.arrayContaining(['walnut.passkey-watch', 'walnut.passkey-live', 'walnut.passkey-top', 'walnut.passkey-unheard', 'walnut.passkey-early']))
+  expect(made.keys.filter((k) => /walnut|passkey-step/i.test(k))).toEqual([])
   // And after a reload of that tab, with the agent's tab still on the site.
   await own.reload()
   expect(await read()).toEqual(untouched)
+  expect(await asMade(own)).toEqual(theirs)
   await own.close()
 })
 
@@ -918,7 +960,7 @@ test('with Walnut\'s own passkeys on, a tab the person opened themselves has Wal
   try {
     // The agent's own tab on this site is watched, and has the tab's note for the early hold.
     expect((await act(page, { action: 'snapshot', tab: agentTab })).status).toBe(200)
-    await expect.poll(async () => Number(await tabPage().evaluate((note) => sessionStorage.getItem(note), WATCH_NOTE)), { timeout: 20_000, message: 'the agent\'s tab has its note for the site' }).toBeGreaterThan(0)
+    await expect.poll(async () => Number(await tabPage().evaluate((note) => sessionStorage.getItem(note), WATCH_NOTE)), { timeout: 20_000, message: 'the agent\'s tab has its note for the origin' }).toBeGreaterThan(0)
     // The person's own tab on the same site: Walnut's wrapper is there (the setting is theirs), and
     // of the agent's hold nothing: no note, no watch, none of its marks.
     const own = await ctx.newPage()
@@ -927,11 +969,11 @@ test('with Walnut\'s own passkeys on, a tab the person opened themselves has Wal
       const w = window as unknown as Record<symbol, unknown>
       return {
         walnut: w[Symbol.for('walnut.passkeys')] === true,
-        hold: [w[Symbol.for('walnut.passkey-watch')], w[Symbol.for('walnut.passkey-live')], w[Symbol.for('walnut.passkey-top')], w[Symbol.for('walnut.passkey-unheard')]].map((v) => typeof v),
+        hold: [w[Symbol.for('walnut.passkey-watch')], w[Symbol.for('walnut.passkey-live')], w[Symbol.for('walnut.passkey-top')], w[Symbol.for('walnut.passkey-unheard')], w[Symbol.for('walnut.passkey-early')]].map((v) => typeof v),
         note: sessionStorage.getItem(note),
       }
     }, WATCH_NOTE)
-    const theirs = { walnut: true, hold: ['undefined', 'undefined', 'undefined', 'undefined'], note: null }
+    const theirs = { walnut: true, hold: ['undefined', 'undefined', 'undefined', 'undefined', 'undefined'], note: null }
     expect(await read()).toEqual(theirs)
     // And after a reload of that tab, with the agent's tab still on the site.
     await own.reload()
