@@ -223,9 +223,10 @@ test.describe('Open from a browser', () => {
     // (Only Walnut's /ws: the dev page server's own hot-reload socket is not Walnut's.)
     const walnutSockets = () => sockets.filter((ws) => new URL(ws.url).pathname === '/ws')
     await expect.poll(() => walnutSockets().some((ws) => ws.answered), { timeout: 30_000 }).toBe(true)
-    // A built console names the entry bundle it runs (web/src/utils/running-bundle.ts), read here
-    // off the page's own script tag; the dev server serves no hashed entry, so it names none.
-    const bundle = await phone.evaluate(() => /assets\/index-([A-Za-z0-9_-]+)\.js/.exec(Array.from(document.scripts, (s) => s.src).join(' '))?.[1] ?? null)
+    // A built console names the entry bundle it runs (web/src/utils/running-bundle.ts): the one in
+    // the page the server sends (src/web/static-mirror.ts bundleIdInHtml); the dev server's page
+    // has no hashed entry, so it names none.
+    const bundle = await phone.evaluate(async () => /assets\/index-([A-Za-z0-9_-]+)\.js/.exec(await (await fetch('/')).text())?.[1] ?? null)
     if (process.env.PW_BUILT_SPA === '1') expect(bundle).toBeTruthy()
     else expect(bundle).toBeNull()
     for (const ws of walnutSockets()) {

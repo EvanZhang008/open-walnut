@@ -140,7 +140,6 @@ window.__harnessReady = true
 // reason instead of a blind 30 s timeout (2026-11-01: every test here timed out that way in
 // CI on five runs; the reason was a React import Vite answered 504 Outdated Optimize Dep).
 const MOUNT = `try {\n${HARNESS}${HARNESS_2}\n} catch (e) { window.__harnessError ??= 'mount: ' + String(e && e.message || e) }`
-const NOT_VITE = 'not a Vite dev server'
 
 type HarnessWindow = { __harnessReady?: boolean; __harnessError?: string }
 
@@ -152,7 +151,6 @@ async function mountHarness(page: Page, opts: { reducedMotion?: boolean } = {}) 
   await page.waitForFunction(() => (window as unknown as HarnessWindow).__harnessReady
     || (window as unknown as HarnessWindow).__harnessError, null, { timeout: 30_000 })
   const err = await page.evaluate(() => (window as unknown as HarnessWindow).__harnessError)
-  test.skip(err === NOT_VITE, `harness needs the Vite dev fixture: ${err}`)
   expect(err, 'the settings harness did not mount').toBeUndefined()
   await expect(page.getByTestId('harness-pane')).toBeVisible()
 }

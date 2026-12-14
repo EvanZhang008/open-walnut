@@ -11,12 +11,15 @@
  *   - the web code gates something on `import.meta.env.DEV` outside the dev server's own
  *     mechanics (a test hook so gated is missing from the build the specs run on: use TEST_HOOKS,
  *     web/src/utils/test-hooks.ts);
+ *   - the web code sets a test hook global that scripts/test-hook-markers.mjs does not name (the
+ *     release check would not see it ship);
  *   - dev-spa-specs.ts lists a file while no project runs it on the dev server.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { spaMode } from '../e2e/browser/test-spa'
+import { prepareTestSpa, spaMode } from '../e2e/browser/test-spa'
+import { TEST_HOOK_MARKERS } from '../../scripts/test-hook-markers.mjs'
 import { DEV_SPA_SPECS } from '../e2e/browser/dev-spa-specs'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
@@ -43,6 +46,11 @@ export function devServerReaches(text: string): number[] {
     /\bimport\(\s*\/\*\s*@vite-ignore\s*\*\/\s*\w+\s*\)/,
     // a fetch of a source module or a Vite address
     /\b(?:request|fetch)\b[^\n]*\(\s*[`'"](?:\$\{[^}]*\})?\/(?:src|@vite|@fs|@id|node_modules\/\.vite)\//,
+    // a page sent to one, a script added from one, or a request to one waited for or routed, by its
+    // address (a predicate that also knows the build's address, as phone-head.spec.ts has, is fine)
+    /\b(?:goto|addScriptTag|route|waitForResponse|waitForRequest)\(\s*(?:\{\s*url:\s*)?['"`](?:\*\*|\$\{[^}]*\})?\/(?:src|@vite|@fs|@id)\//,
+    // an address put together from a base and one
+    /\+\s*['"`]\/(?:src|@vite|@fs|@id)\//,
     // the dev server's pre-bundled dependencies
     /['"`]\/node_modules\/\.vite\/deps\//,
   ]
@@ -56,7 +64,23 @@ export function devServerReaches(text: string): number[] {
 
 const PAGE_MODULES_FILE = path.join(ROOT, 'web/src/test-hooks/page-modules.ts')
 const offered = (): Set<string> => new Set([...fs.readFileSync(PAGE_MODULES_FILE, 'utf8').matchAll(/^\s*'([^']+)':\s*\(\)\s*=>\s*import\(/gm)].map((m) => m[1]!))
-const asked = (text: string): string[] => [...text.matchAll(/__walnutPageModules!?\s*\[\s*['"]([^'"]+)['"]\s*\]/g)].map((m) => m[1]!)
+/**
+ * The modules a file asks the page for: by the registry's name (`__walnutPageModules['x']`, `?.['x']`),
+ * and, in a file that reaches the registry, every key it calls on a name held for it
+ * (`const mods = window.__walnutPageModules; mods['x']()`).
+ */
+export const asked = (text: string): string[] => {
+  const keys = [...text.matchAll(/__walnutPageModules[!?.]*\s*\[\s*['"`]([^'"`]+)['"`]\s*\]/g)].map((m) => m[1]!)
+  if (text.includes('__walnutPageModules')) {
+    for (const m of text.matchAll(/\b\w+[!?.]*\s*\[\s*['"`]([^'"`$]+)['"`]\s*\]\s*\(/g)) keys.push(m[1]!)
+  }
+  return [...new Set(keys)]
+}
+
+/** Whether code reads which mode Vite runs in: a hook gated on it is missing from the build the specs run on. */
+export const readsMode = (text: string): boolean =>
+  /import\.meta\.env(?:\.(?:DEV|PROD|MODE)\b|\??\.?\[\s*['"`](?:DEV|PROD|MODE)['"`]\s*\])/.test(text)
+  || /\{[^}]*\b(?:DEV|PROD|MODE)\b[^}]*\}\s*=\s*import\.meta\.env\b/.test(text)
 
 /** Files of web/src that may read import.meta.env.DEV: the dev server's own mechanics, each with why. */
 const DEV_GATES: Record<string, string> = {
@@ -72,9 +96,35 @@ describe('the browser specs run on a build of this tree', () => {
     expect(spaMode({ PW_BUILT_SPA: '0' })).toBe('built')
     expect(spaMode({ PW_DEV_SPA: '1' })).toBe('dev')
     const config = fs.readFileSync(path.join(ROOT, 'playwright.config.ts'), 'utf8')
-    // The build is prepared before the fixture servers' mode is read from the environment.
-    expect(config.indexOf('prepareTestSpa()')).toBeGreaterThan(0)
-    expect(config.indexOf('prepareTestSpa()')).toBeLessThan(config.indexOf("const builtSpa = process.env.PW_BUILT_SPA === '1'"))
+    // The build is prepared once the run holds the machine's gate, and before the config is made.
+    expect(config.indexOf('engageGate(')).toBeGreaterThan(0)
+    expect(config.indexOf('prepareTestSpa()')).toBeGreaterThan(config.indexOf('engageGate('))
+    expect(config.indexOf('prepareTestSpa()')).toBeLessThan(config.indexOf('export default defineConfig('))
+  })
+
+  it('only the runner of a `playwright test` builds; a caller\'s own build and the dev server are kept', () => {
+    const run = ['node', 'playwright', 'test']
+    // Each of these returns before any build: nothing set, nothing built.
+    for (const [argv, env] of [
+      [run, { TEST_WORKER_INDEX: '0' }],
+      [run, { VITEST: 'true' }],
+      [['node', 'playwright', 'test', '--list'], {}],
+      [['node', 'playwright', 'test', '--list=json'], {}],
+      [['node', 'playwright', 'test', '--help'], {}],
+      [['node', 'playwright', 'test', '-h'], {}],
+      [['node', 'playwright', 'show-report'], {}],
+    ] as Array<[string[], NodeJS.ProcessEnv]>) {
+      const e = { ...env }
+      prepareTestSpa(argv, e)
+      expect(e.PW_BUILT_SPA, argv.join(' ')).toBeUndefined()
+      expect(e.WALNUT_WEB_STATIC_DIR, argv.join(' ')).toBeUndefined()
+    }
+    const own = { PW_BUILT_SPA: '1', WALNUT_WEB_STATIC_DIR: '/x/static', PW_DEV_SPA: '1' }
+    prepareTestSpa(run, own)
+    expect(own).toEqual({ PW_BUILT_SPA: '1', WALNUT_WEB_STATIC_DIR: '/x/static', PW_DEV_SPA: '1' })
+    const dev: NodeJS.ProcessEnv = { PW_DEV_SPA: '1', PW_BUILT_SPA: '1' }
+    prepareTestSpa(run, dev)
+    expect(dev).toEqual({ PW_DEV_SPA: '1' })
   })
 
   it('no browser test file outside dev-spa-specs.ts reaches what only the dev server has', () => {
@@ -98,7 +148,7 @@ describe('the browser specs run on a build of this tree', () => {
     expect(missing).toEqual([])
   })
 
-  it('the web code gates on import.meta.env.DEV only for the dev server\'s own mechanics', () => {
+  it('the web code gates on the dev server\'s mode (import.meta.env DEV, PROD or MODE) only for its own mechanics', () => {
     const found: string[] = []
     const walk = (dir: string) => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -106,7 +156,7 @@ describe('the browser specs run on a build of this tree', () => {
         if (entry.isDirectory()) walk(p)
         else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
           const rel = path.relative(ROOT, p)
-          if (/import\.meta\.env\.DEV\b/.test(fs.readFileSync(p, 'utf8')) && !(rel in DEV_GATES)) found.push(rel)
+          if (readsMode(fs.readFileSync(p, 'utf8')) && !(rel in DEV_GATES)) found.push(rel)
         }
       }
     }
@@ -115,7 +165,24 @@ describe('the browser specs run on a build of this tree', () => {
     for (const file of Object.keys(DEV_GATES)) expect(fs.existsSync(path.join(ROOT, file)), file).toBe(true)
   })
 
-  it('dev-spa-specs.ts names no file while no project runs one on the dev server', () => {
+  it('every global a TEST_HOOKS module sets is one the release check looks for', () => {
+    const found: string[] = []
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, entry.name)
+        if (entry.isDirectory()) walk(p)
+        else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
+          const text = fs.readFileSync(p, 'utf8')
+          if (!/\bTEST_HOOKS\b/.test(text) || p.endsWith(path.join('utils', 'test-hooks.ts'))) continue
+          for (const m of text.matchAll(/\b__walnut[A-Za-z]+\b/g)) if (!TEST_HOOK_MARKERS.includes(m[0])) found.push(`${path.relative(ROOT, p)}: ${m[0]}`)
+        }
+      }
+    }
+    walk(path.join(ROOT, 'web/src'))
+    expect(found, 'name it in scripts/test-hook-markers.mjs').toEqual([])
+  })
+
+  it('dev-spa-specs.ts lists no file: no project runs one on the dev server', () => {
     // A listed spec would run on the build with every other one and meet none of what it needs.
     expect(Object.keys(DEV_SPA_SPECS)).toEqual([])
   })
@@ -129,16 +196,29 @@ describe('the browser specs run on a build of this tree', () => {
       "  const own = await page.request.get('/src/utils/ui-prefs-retry.ts')",
       "  .find((u) => u.startsWith('/node_modules/.vite/deps/' + file + '?v='))",
       "const mod = await import('/src/plugins/plugin-passwords.ts' as string)",
+      "  const res = await request.get('/@vite/client')",
+      "  await page.goto('/src/main.tsx')",
+      "  await page.addScriptTag({ url: '/@vite/client', type: 'module' })",
+      "  const res = await page.request.get(base + '/src/api/ws.ts')",
     ].join('\n')
-    expect(devServerReaches(old)).toEqual([1, 2, 3, 4, 5, 6, 7])
+    expect(devServerReaches(old)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
     const now = [
       "    const client = await window.__walnutPageModules['/src/api/client.ts']()",
       "  expect(scripts).toContain(moduleUrl('/src/pages/NotesPage.tsx'))",
       "  const pane = diff.locator('.session-diff-filepane[data-file-path$=\"/src/app.ts\"]')",
       "  // import('/src/api/client.ts') reached only the dev server",
       "  await page.goto('/')",
+      "  expect(await page.locator('script[src*=\"/@vite/client\"]').count()).toBe(0)",
+      "  await page.route((url) => url.pathname.endsWith('/src/main.tsx') || /^\\/assets\\/index-[\\w-]+\\.js$/.test(url.pathname), hold)",
     ].join('\n')
     expect(devServerReaches(now)).toEqual([])
     expect(asked("await window.__walnutPageModules['/src/api/ws.ts']() ; (w as X).__walnutPageModules!['react']()")).toEqual(['/src/api/ws.ts', 'react'])
+    expect(asked("const mods = window.__walnutPageModules\nconst ns = await mods['react-dom/client']()\nawait mods?.['/src/nope.ts']()")).toEqual(['react-dom/client', '/src/nope.ts'])
+    // A key the registry does not offer is reported.
+    expect(asked("await window.__walnutPageModules['/src/nope.ts']()").filter((k) => !offered().has(k))).toEqual(['/src/nope.ts'])
+    expect(readsMode("if (import.meta.env.PROD) x()\n")).toBe(true)
+    expect(readsMode("const { DEV } = import.meta.env\n")).toBe(true)
+    expect(readsMode("if (import.meta.env['MODE'] === 'x') y()\n")).toBe(true)
+    expect(readsMode("if (TEST_HOOKS) x()\n")).toBe(false)
   })
 })

@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { CLI_FAST_PRAGMA } from './build-cli-fast.mjs';
 import { createHash } from 'node:crypto';
 import { DUPLICATE_FILE_BYTES, packageContentProblems } from './package-contents.mjs';
+import { testHookFiles } from './test-hook-markers.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -114,6 +115,15 @@ const serverMtime = statSync(join(root, 'dist/web/server.js')).mtimeMs;
 const spaMtime = statSync(join(root, 'dist/web/static/index.html')).mtimeMs;
 if (serverMtime - spaMtime > 60 * 60 * 1000) {
   console.warn('check-publish: WARNING — dist/web/static is >1h older than the server bundle; SPA may be stale.');
+}
+
+// The front end users get carries none of the browser specs' test hooks (web/src/utils/test-hooks.ts):
+// a build made with WALNUT_TEST_HOOKS=1 names them.
+const hooked = testHookFiles(join(root, 'dist/web/static'));
+if (hooked.length) {
+  console.error('check-publish: dist/web/static is a build with the browser specs\' test hooks; rebuild it without WALNUT_TEST_HOOKS:\n'
+    + hooked.slice(0, 10).map((h) => `  - ${h.file.slice(root.length + 1)}: ${h.hooks.join(', ')}`).join('\n'));
+  process.exit(1);
 }
 
 // Tarball audit: the daemon mach-o binaries (~280MB) must never ship; the

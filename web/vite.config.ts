@@ -18,6 +18,11 @@ ensureBuildHeap();
 // records what it read (test-inputs.ts); the build users get carries neither (web/src/utils/test-hooks.ts).
 const testHooks = process.env.WALNUT_TEST_HOOKS === '1';
 const testInputsRoot = process.env.WALNUT_TEST_INPUTS_ROOT;
+// Only that build turns the hooks on: a WALNUT_TEST_HOOKS=1 left in a shell that builds a release
+// stops here instead of shipping them (scripts/check-publish.mjs checks the release's files too).
+if (testHooks && !testInputsRoot) {
+  throw new Error('WALNUT_TEST_HOOKS=1 is for the browser specs\' build alone (tests/e2e/browser/test-spa.ts), which also sets WALNUT_TEST_INPUTS_ROOT');
+}
 
 export default defineConfig({
   define: { __WALNUT_TEST_HOOKS__: JSON.stringify(testHooks) },

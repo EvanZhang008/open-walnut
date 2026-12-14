@@ -14,7 +14,7 @@ import './tests/e2e/browser/pw-webkit-paint.js'
 import { sideConfigSpecs } from './tests/e2e/browser/side-config-specs.js'
 import { ENGINE_SETUP_CALL, HOST_FIXTURE_CALL, SIGN_IN_CALL, specsCalling } from './tests/e2e/browser/one-at-a-time-specs.js'
 import { returningVisitorStorage } from './tests/e2e/browser/pw-storage.js'
-import { prepareTestSpa } from './tests/e2e/browser/test-spa.js'
+import { prepareTestSpa, spaMode } from './tests/e2e/browser/test-spa.js'
 import { bunCommand } from './tests/helpers/bun-runtime.js'
 
 const testPort = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -24,12 +24,11 @@ const workers = perRunWorkers()
 // testPort is already its own slot's.
 const serverPorts = fixtureServerPorts(workers)
 // The specs run on a build of this tree's front end, which each slot's server serves on its own
-// port as the product does (tests/e2e/browser/test-spa.ts: built here, once, before any fixture
+// port as the product does (tests/e2e/browser/test-spa.ts: built below, once, before any fixture
 // server starts; reused while its inputs are unchanged). PW_DEV_SPA=1 runs them on the Vite dev
 // server instead: with more than one slot the slots share one Vite (tests/e2e/browser/fixture-front.ts)
 // on their ports, and each slot's backend listens after them.
-prepareTestSpa()
-const builtSpa = process.env.PW_BUILT_SPA === '1'
+const builtSpa = spaMode() === 'built' || (process.env.PW_BUILT_SPA === '1' && !!process.env.WALNUT_WEB_STATIC_DIR)
 const oneFront = serverPorts.length > 1 && !builtSpa
 const backendPorts = oneFront ? serverPorts.map((_, slot) => apiPort(serverPorts[0]!, serverPorts.length, slot)) : []
 
@@ -38,6 +37,9 @@ const backendPorts = oneFront ? serverPorts.map((_, slot) => apiPort(serverPorts
 // to queue behind a concurrent run and to reap an orphaned fixture server before
 // `reuseExistingServer` silently attaches to it. See tests/e2e/browser/pw-gate.ts.
 engageGate(serverPorts[0]!, [...serverPorts.slice(1), ...backendPorts])
+// The build runs once this run holds the gate: a build is a minute or two of a busy CPU and a
+// few GB, which the gate keeps one run at a time.
+prepareTestSpa()
 
 // Specs that change something the fixture server has only one of race each other when
 // two workers run them at once (tests/e2e/browser/one-at-a-time-specs.ts): the specs that

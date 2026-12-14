@@ -13,8 +13,10 @@
  * The runner builds it once, at config load (playwright.config.ts), before any fixture server
  * starts; a build of the same inputs is kept (node_modules/.cache/walnut-test-spa), so a run whose
  * web code did not change starts at once. What a build read is recorded beside it (every module
- * Rollup loaded, and the config, page and lock files), with each file's hash: the build is reused
- * only while every one of them is unchanged.
+ * Rollup loaded and every file a module pulled in, and the config, page, lock and patch files),
+ * with each file's hash: the build is reused only while every one of them is unchanged. A build
+ * during which one of them changed is not kept. Each checkout keeps its own builds, so clones
+ * that share one node_modules never serve each other's.
  *
  * PW_DEV_SPA=1 runs on the Vite dev server instead (fixture-front.ts, fixture-warm.ts), for a
  * person who wants hot reload while writing a spec. Specs that must run there are listed in
@@ -26,22 +28,31 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { bunRuntime } from '../../helpers/bun-runtime.js'
+import { TEST_HOOK_MARKERS, testHookFiles } from '../../../scripts/test-hook-markers.mjs'
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const WEB = path.join(REPO_ROOT, 'web')
-const CACHE = path.join(REPO_ROOT, 'node_modules', '.cache', 'walnut-test-spa')
+const CACHE = path.join(REPO_ROOT, 'node_modules', '.cache', 'walnut-test-spa',
+  crypto.createHash('sha1').update(REPO_ROOT).digest('hex').slice(0, 12))
 /** Written into each build: which tree it is of (fetched by a spec as /walnut-test-build.json). */
 export const BUILD_STAMP = 'walnut-test-build.json'
 /** Written beside each build's files by web/test-inputs.ts: every module the build read, and which chunk holds which. */
 export const BUILD_INPUTS = '.walnut-test-inputs.json'
 export const BUILD_CHUNKS = '.walnut-test-chunks.json'
 const KEEP = 3
+/** A build that reads fewer of web/src's modules than this did not record what it read. */
+const MIN_MODULES = 200
+const BUILD_TIMEOUT_MS = 15 * 60_000
 
-/** Files a build depends on besides the modules it loaded: the config, the page, the locks. */
+/**
+ * Files a build depends on besides the ones it read itself: the config, the page, the locks and
+ * the patches of both package roots (what node_modules holds), web's env files and its public/.
+ */
 function configFiles(): string[] {
-  const top = fs.readdirSync(WEB).filter((n) => /\.(ts|mts|js|mjs|json|html)$/.test(n)).map((n) => path.join(WEB, n))
+  const top = fs.readdirSync(WEB).filter((n) => /\.(ts|mts|js|mjs|json|html|lock|lockb)$/.test(n) || /^\.env/.test(n)).map((n) => path.join(WEB, n))
   const locks = ['package.json', 'bun.lock', 'bun.lockb'].map((n) => path.join(REPO_ROOT, n))
-  return [...top, ...locks, ...walk(path.join(WEB, 'public'))].filter((f) => fs.existsSync(f))
+  return [...top, ...locks, ...walk(path.join(WEB, 'public')), ...walk(path.join(WEB, 'patches')), ...walk(path.join(REPO_ROOT, 'patches'))]
+    .filter((f) => fs.existsSync(f))
 }
 
 function walk(dir: string): string[] {
@@ -59,6 +70,17 @@ const hashOf = (file: string): string | null => {
   try { return crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex') } catch { return null }
 }
 
+/** A file's mtime, or null once another run removed it (they share the cache). */
+const mtimeOf = (file: string): number | null => {
+  try { return fs.statSync(file).mtimeMs } catch { return null }
+}
+
+const byNewest = (dirs: string[]): string[] => dirs
+  .map((dir) => ({ dir, at: mtimeOf(dir) }))
+  .filter((d): d is { dir: string; at: number } => d.at !== null)
+  .sort((a, b) => b.at - a.at)
+  .map((d) => d.dir)
+
 export type BuildInputs = Record<string, string | null>
 
 /** Whether every file a build read still has the content it had. */
@@ -73,9 +95,8 @@ function readInputs(dir: string): BuildInputs | null {
 /** The newest kept build whose inputs are all unchanged, if any. */
 export function currentBuild(): string | null {
   if (!fs.existsSync(CACHE)) return null
-  const dirs = fs.readdirSync(CACHE).filter((n) => /^b-\d+-\d+$/.test(n)).map((n) => path.join(CACHE, n))
-    .filter((d) => fs.existsSync(path.join(d, 'index.html')))
-    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
+  const dirs = byNewest(fs.readdirSync(CACHE).filter((n) => /^b-\d+-\d+$/.test(n)).map((n) => path.join(CACHE, n))
+    .filter((d) => fs.existsSync(path.join(d, 'index.html'))))
   for (const dir of dirs) {
     const inputs = readInputs(dir)
     if (inputs && inputsCurrent(inputs)) return dir
@@ -83,8 +104,18 @@ export function currentBuild(): string | null {
   return null
 }
 
+/**
+ * The environment a build runs in: the product's mode, whatever the caller's shell says (an
+ * exported NODE_ENV or VITE_* would change what is built without changing any file it read).
+ */
+function buildEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {}
+  for (const [k, v] of Object.entries(env)) if (!k.startsWith('VITE_')) out[k] = v
+  return { ...out, NODE_ENV: 'production', WALNUT_TEST_HOOKS: '1', WALNUT_TEST_INPUTS_ROOT: REPO_ROOT }
+}
+
 /** Builds the front end of this tree with the test hooks into a new kept build; its directory. */
-function build(): string {
+function build(attempt = 1): string {
   fs.mkdirSync(CACHE, { recursive: true })
   const name = `b-${Date.now()}-${process.pid}`
   const tmp = path.join(CACHE, `.${name}`)
@@ -92,17 +123,39 @@ function build(): string {
   console.log('[test-spa] building the front end of this tree for the browser specs (web/, about 1 to 2 minutes)')
   const run = spawnSync(bunRuntime(), ['x', 'vite', 'build', '--outDir', tmp, '--emptyOutDir', '--logLevel', 'warn'], {
     cwd: WEB,
-    env: { ...process.env, WALNUT_TEST_HOOKS: '1', WALNUT_TEST_INPUTS_ROOT: REPO_ROOT },
+    env: buildEnv(process.env),
     stdio: ['ignore', 'inherit', 'inherit'],
+    timeout: BUILD_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
   })
   if (run.status !== 0 || !fs.existsSync(path.join(tmp, 'index.html'))) {
     fs.rmSync(tmp, { recursive: true, force: true })
-    throw new Error(`[test-spa] the front end build failed (exit ${run.status ?? run.signal}): cd web && WALNUT_TEST_HOOKS=1 bun x vite build`)
+    throw new Error(`[test-spa] the front end build failed (exit ${run.status ?? run.signal}${run.error ? `, ${run.error.message}` : ''}): cd web && WALNUT_TEST_HOOKS=1 WALNUT_TEST_INPUTS_ROOT=$PWD/.. bun x vite build`)
   }
   const modules = readInputs(tmp)
-  if (!modules) throw new Error(`[test-spa] the build wrote no ${BUILD_INPUTS}: web/vite.config.ts records it when WALNUT_TEST_HOOKS=1`)
-  const inputs: BuildInputs = { ...modules }
+  const fail = (why: string): never => {
+    fs.rmSync(tmp, { recursive: true, force: true })
+    throw new Error(`[test-spa] ${why}`)
+  }
+  if (!modules) fail(`the build wrote no ${BUILD_INPUTS}: web/vite.config.ts records it when WALNUT_TEST_HOOKS=1`)
+  const read = Object.keys(modules!).filter((f) => f.startsWith(`web${path.sep}src${path.sep}`)).length
+  if (read < MIN_MODULES) fail(`the build recorded ${read} of web/src's files as read (at least ${MIN_MODULES} expected): web/test-inputs.ts did not see its modules`)
+  // The hooks the specs use are in it: a hook renamed without scripts/test-hook-markers.mjs would
+  // let a release with hooks pass check-publish.mjs.
+  const named = new Set(testHookFiles(tmp).flatMap((f: { hooks: string[] }) => f.hooks))
+  const unnamed = TEST_HOOK_MARKERS.filter((m: string) => !named.has(m))
+  if (unnamed.length) fail(`the build with the test hooks names none of ${unnamed.join(', ')}: update scripts/test-hook-markers.mjs`)
+  const inputs: BuildInputs = { ...modules! }
   for (const file of configFiles()) inputs[path.relative(REPO_ROOT, file)] = hashOf(file)
+  // A file saved while the build ran is recorded as it is now, but the build may hold what it was:
+  // such a build is never kept (another run would take it for current). Built again once.
+  const changed = Object.keys(inputs).filter((f) => (mtimeOf(path.resolve(REPO_ROOT, f)) ?? 0) >= started)
+  if (changed.length) {
+    fs.rmSync(tmp, { recursive: true, force: true })
+    if (attempt >= 2) throw new Error(`[test-spa] ${changed.length} of the front end's files changed while it was built, twice (${changed.slice(0, 3).join(', ')}): run again once the edits stop`)
+    console.log(`[test-spa] ${changed.slice(0, 3).join(', ')} changed while the front end was built: building it again`)
+    return build(attempt + 1)
+  }
   fs.writeFileSync(path.join(tmp, BUILD_INPUTS), JSON.stringify(inputs))
   fs.writeFileSync(path.join(tmp, BUILD_STAMP), JSON.stringify({ root: REPO_ROOT, build: name }))
   const dir = path.join(CACHE, name)
@@ -115,10 +168,11 @@ function build(): string {
 /** Keeps the newest KEEP builds; a half-written one older than an hour goes too. */
 function prune(keep: string): void {
   const all = fs.readdirSync(CACHE).map((n) => path.join(CACHE, n))
-  const done = all.filter((d) => /\/b-\d+-\d+$/.test(d)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
+  const done = byNewest(all.filter((d) => /\/b-\d+-\d+$/.test(d)))
   for (const old of done.slice(KEEP)) if (old !== keep) fs.rmSync(old, { recursive: true, force: true })
   for (const half of all.filter((d) => /\/\.b-\d+-\d+$/.test(d))) {
-    if (Date.now() - fs.statSync(half).mtimeMs > 3_600_000) fs.rmSync(half, { recursive: true, force: true })
+    const at = mtimeOf(half)
+    if (at !== null && Date.now() - at > 3_600_000) fs.rmSync(half, { recursive: true, force: true })
   }
 }
 
@@ -134,11 +188,12 @@ export const spaMode = (env: NodeJS.ProcessEnv = process.env): SpaMode => (env.P
  * keeps it.
  */
 export function prepareTestSpa(argv: string[] = process.argv, env: NodeJS.ProcessEnv = process.env): void {
-  if (spaMode(env) === 'dev') { delete env.PW_BUILT_SPA; return }
   if (env.PW_BUILT_SPA === '1' && env.WALNUT_WEB_STATIC_DIR) return
-  // Only the runner of a `playwright test` builds: not its workers, a `--list`, or a vitest file
-  // that reads the config (browser-spec-ratchets).
-  if (env.TEST_WORKER_INDEX !== undefined || env.VITEST || !argv.includes('test') || argv.includes('--list')) return
+  if (spaMode(env) === 'dev') { delete env.PW_BUILT_SPA; return }
+  // Only the runner of a `playwright test` builds: not its workers, a `--list` or `--help`, or a
+  // vitest file that reads the config (browser-spec-ratchets).
+  const asks = (flag: string) => argv.some((a) => a === flag || a.startsWith(`${flag}=`))
+  if (env.TEST_WORKER_INDEX !== undefined || env.VITEST || !argv.includes('test') || asks('--list') || asks('--help') || argv.includes('-h')) return
   const kept = currentBuild()
   // A reused build is the newest again, so pruning keeps it.
   if (kept) fs.utimesSync(kept, new Date(), new Date())
@@ -186,12 +241,17 @@ export async function servesThisTree(
     return { ok, why: ok ? '' : `the dev server at ${base} does not serve this tree's ${dev.module}` }
   }
   const res = await request.get(`${base}/${BUILD_STAMP}`)
-  const stamp = res.ok() ? JSON.parse(await res.text()) as { root?: string; build?: string } : {}
+  let stamp: { root?: string; build?: string } = {}
+  // A server that is not on a build of ours answers its page (200, HTML) for that address.
+  try { if (res.ok()) stamp = JSON.parse(await res.text()) } catch { stamp = {} }
   const dir = servedBuildDir()
   if (stamp.root !== REPO_ROOT || !dir || stamp.build !== path.basename(dir)) {
     return { ok: false, why: `the fixture server at ${base} serves a build of ${stamp.root ?? 'another tree'} (${stamp.build ?? 'no stamp'}), not this run's (scripts/pw-cleanup.sh status)` }
   }
   const inputs = readInputs(dir)
-  if (!inputs || !inputsCurrent(inputs)) return { ok: false, why: `the build at ${dir} is older than this tree's code` }
+  // The module the spec is about is in it, as the dev check asks for it by name.
+  const own = path.join('web', ...dev.module.split('/').filter(Boolean))
+  if (!inputs || !(own in inputs)) return { ok: false, why: `the build at ${dir} holds no ${own}` }
+  if (!inputsCurrent(inputs)) return { ok: false, why: `the build at ${dir} is older than this tree's code: a file it read changed after the run started` }
   return { ok: true, why: '' }
 }
