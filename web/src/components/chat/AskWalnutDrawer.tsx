@@ -29,7 +29,9 @@
 
 import { forwardRef, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
-import { holdOrder, matchesAskQuery, nextHeldOrder, type HeldOrder, askProjectDisplay, } from '@open-walnut/ask-list';
+import {
+  holdOrder, matchesAskQuery, matchesShownAsk, nextHeldOrder, nextShownTitles, type HeldOrder, type ShownTitles, askProjectDisplay,
+} from '@open-walnut/ask-list';
 import { isPhoneLayout } from '@/hooks/usePhoneLayout';
 import { ICON_PLUS, ICON_SEARCH, ICON_SLIDERS, ICON_CLOSE, ICON_LOCATE, ICON_ORG_CHART } from '@/components/common/Icons';
 import { MenuCaret } from '@/components/controls';
@@ -227,9 +229,18 @@ export function AskWalnutDrawer({
     [rows, held],
   );
 
+  // The search matches every title a row has had in this open, not only the
+  // one it reads now: the person types the words they saw, and a rename while
+  // they type (the launched ask taking its stored title, the auto-title) must
+  // not take the row they are aiming at out of the list (it may then read a
+  // title the query is not in, until the next open). Advanced during render
+  // like the held order above.
+  const shownTitlesRef = useRef<ShownTitles | null>(null);
+  shownTitlesRef.current = nextShownTitles(shownTitlesRef.current, { open, rows });
+  const shownTitles = shownTitlesRef.current;
   const visible = useMemo(
-    () => (query.trim() ? ordered.filter((r) => matchesAskQuery(r.title, query)) : ordered),
-    [ordered, query],
+    () => (query.trim() ? ordered.filter((r) => matchesShownAsk(r, query, shownTitles)) : ordered),
+    [ordered, query, shownTitles],
   );
 
   if (!open) return null;

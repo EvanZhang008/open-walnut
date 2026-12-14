@@ -332,3 +332,37 @@ export function printedStamp(held: HeldList | undefined, row: HeldRowView): Prin
   const at = held.stamps.get(row.id);
   return at ? { kind: 'time', at } : { kind: 'new' };
 }
+
+/** Every title each row has had while the drawer is open, oldest first. */
+export type ShownTitles = ReadonlyMap<string, readonly string[]>;
+
+/**
+ * Advance the titles the open drawer's rows have had by one render. A row's
+ * title can change while the person types it into the search: the ask just
+ * launched reads its question until the store carries the task, then the
+ * stored title ("Quick question" for the placeholder), and the auto-title
+ * renames it after its first turn. Matched on the current title alone, the
+ * row the person was typing toward left the list under them. Kept per open,
+ * like the held order: closed, nothing. Returns `prev` itself when no title
+ * is new, so a memo keyed on it holds.
+ */
+export function nextShownTitles(
+  prev: ShownTitles | null,
+  view: { open: boolean; rows: readonly { id: string; title: string }[] },
+): ShownTitles | null {
+  if (!view.open) return null;
+  let next: Map<string, readonly string[]> | null = null;
+  for (const r of view.rows) {
+    const had = (next ?? prev)?.get(r.id);
+    if (had?.includes(r.title)) continue;
+    next ??= new Map(prev ?? []);
+    next.set(r.id, [...(had ?? []), r.title]);
+  }
+  return next ?? prev ?? new Map();
+}
+
+/** The open drawer's search: a row matches on its title now or on any title it
+ *  has had in this open (`nextShownTitles`). */
+export function matchesShownAsk(row: { id: string; title: string }, query: string, shown: ShownTitles | null): boolean {
+  return matchesAskQuery(row.title, query) || (shown?.get(row.id)?.some((t) => matchesAskQuery(t, query)) ?? false);
+}

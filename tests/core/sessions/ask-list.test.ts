@@ -7,8 +7,8 @@
  *   brand-new ask, title drift, an old ask continued today, an edit that is not
  *   activity, search, 60+ asks, mixed-script titles, ties, broken stamps, the
  *   held order and printed stamps while the drawer is open (one snapshot per
- *   agent), and the two parity pins against the
- *   board's own session-id and circle rules.
+ *   agent), the search matching every title a row had while open, and the two
+ *   parity pins against the board's own session-id and circle rules.
  *
  * All data is invented. Non-ASCII titles are written as \u escapes (test data
  * only): U+7814 U+7A76 reads "research", U+90E8 U+7F72 reads "deploy".
@@ -17,7 +17,7 @@ import { describe, it, expect } from 'vitest'
 import {
   ASK_WALNUT_PROJECT, GENERAL_AGENT_ID,
   askActivityAt, askProjectDisplay, askProjectFor, askSessionId, askState, askTitle, buildAskList,
-  compareAsks, holdOrder, isAskOf, matchesAskQuery, nextHeldOrder, printedStamp, selectAsks, toAskRow,
+  compareAsks, holdOrder, isAskOf, matchesAskQuery, matchesShownAsk, nextHeldOrder, nextShownTitles, printedStamp, selectAsks, toAskRow,
   type AskTaskLike, type HeldOrder, type HeldRowView, type PrintedStamp,
 } from '../../../src/core/sessions/ask-list.js'
 import { resolveTaskSessionId, taskCircleClass } from '../../../web/src/utils/session-status.js'
@@ -399,6 +399,26 @@ describe('nextHeldOrder + printedStamp: what the open drawer shows', () => {
     rows[0] = { id: 'b', activityAt: at(0) }
     expect(held?.byAgent.get('general')?.ids).toEqual(['a', 'b'])
     expect(held?.byAgent.get('general')?.stamps.get('b')).toBe(at(2))
+  })
+})
+
+describe('nextShownTitles + matchesShownAsk: the search keeps a row renamed while it is typed', () => {
+  it('every title a row had in this open matches; a render with nothing new keeps the same object', () => {
+    let shown = nextShownTitles(null, { open: true, rows: [{ id: 'a', title: 'ask a draft words' }, { id: 'b', title: 'Weekly plan' }] })
+    const same = nextShownTitles(shown, { open: true, rows: [{ id: 'a', title: 'ask a draft words' }, { id: 'b', title: 'Weekly plan' }] })
+    expect(same).toBe(shown)
+    shown = nextShownTitles(shown, { open: true, rows: [{ id: 'a', title: 'Quick question' }, { id: 'b', title: 'Weekly plan' }] })
+    expect(shown?.get('a')).toEqual(['ask a draft words', 'Quick question'])
+    expect(matchesShownAsk({ id: 'a', title: 'Quick question' }, 'draft words', shown)).toBe(true)
+    expect(matchesShownAsk({ id: 'b', title: 'Weekly plan' }, 'draft words', shown)).toBe(false)
+    // The plain rule alone loses it: this is the old behaviour the drawer had.
+    expect(matchesAskQuery('Quick question', 'draft words')).toBe(false)
+  })
+
+  it('closed: nothing is kept', () => {
+    const shown = nextShownTitles(null, { open: true, rows: [{ id: 'a', title: 'old words' }] })
+    expect(nextShownTitles(shown, { open: false, rows: [{ id: 'a', title: 'old words' }] })).toBeNull()
+    expect(matchesShownAsk({ id: 'a', title: 'new words' }, 'old', null)).toBe(false)
   })
 })
 
