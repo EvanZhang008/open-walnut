@@ -16,6 +16,7 @@
  * every block the page inserts.
  */
 import { copyTextRobust } from './clipboard';
+import { afterLayout } from './after-layout';
 
 const COPIED_MS = 1600;
 const KEY_ATTR = 'data-md-code-key';
@@ -98,14 +99,21 @@ function markFit(frame: Element): void { markFits([frame]); }
  * decides the same.
  */
 function markFits(frames: Iterable<Element>): void {
-  const blocks: { frame: Element; pre: HTMLElement | null; ours: string }[] = [];
+  const blocks: FitBlock[] = [];
   for (const frame of frames) {
     const pre = frame.querySelector('pre');
-    const ours = pre?.style.paddingRight ?? '';
-    if (pre && ours) pre.style.paddingRight = '';
-    blocks.push({ frame, pre, ours });
+    if (pre?.style.paddingRight) pre.style.paddingRight = '';
+    blocks.push({ frame, pre });
   }
-  const read = blocks.map(({ frame, pre }) => {
+  writeFits(blocks, readFits(blocks));
+}
+
+interface FitBlock { frame: Element; pre: HTMLElement | null }
+interface BlockFit { short: boolean; fits: boolean; want: string }
+
+/** Each block's fit, read with none of our padding trim in place (markFits puts it back): no write. */
+function readFits(blocks: FitBlock[]): BlockFit[] {
+  return blocks.map(({ frame, pre }) => {
     const short = isShort(frame);
     if (!pre || frame.hasAttribute(WRAP_ATTR)) return { short, fits: true, want: '' };
     // The stylesheet's padding, read once, before any of ours; the width it
@@ -119,6 +127,10 @@ function markFits(frames: Iterable<Element>): void {
     const fits = over <= Math.max(1, pad / 2);
     return { short, fits, want: fits && over > 0 ? `${Math.max(0, Math.floor(pad - over - 1))}px` : '' };
   });
+}
+
+/** The header and keyboard state each block's fit asks for. */
+function writeFits(blocks: FitBlock[], read: BlockFit[]): void {
   blocks.forEach(({ frame, pre }, i) => {
     const { short, fits, want } = read[i];
     if (frame.hasAttribute(SHORT_ATTR) !== short) frame.toggleAttribute(SHORT_ATTR, short);
@@ -250,13 +262,19 @@ function describeCopy(frame: Element): void {
 /** Give each block among `nodes` (and inside them) its own Wrap state, and
  *  have it measured.
  *
- *  A new block is measured here, as it arrives (the mutation observer runs
- *  before the page's next layout and paint), so it never shows a Wrap it then
- *  hides. Never from the size observer's first report: what the measure writes
+ *  A new block is measured once the frame that draws it has laid the page out,
+ *  before that frame paints (after-layout.ts), so it never shows a Wrap it then
+ *  hides. Not as it arrives: the mutation observer runs right after the commit
+ *  that drew it, and its read laid out the whole page that commit drew before
+ *  the frame did (2026-12-12, WebKit, every Home > Org: the chats' code blocks).
+ *  Never from the size observer's first report: what the measure writes
  *  can resize the block itself (hiding Wrap narrows the person's bubble when
  *  the header is its widest part), a size that observer would have to report
- *  again in the same frame, the "ResizeObserver loop" error (2026-11-30). */
+ *  again in the same frame, the "ResizeObserver loop" error (2026-11-30). The
+ *  delivery after-layout.ts reads in is of <html>, the shallowest box: the
+ *  blocks its writes resize are deeper and are reported in the same frame. */
 function adoptBlocks(nodes: Iterable<Node>): void {
+  dropGone();
   const fresh: Element[] = [];
   for (const n of nodes) {
     if (!(n instanceof Element)) continue;
@@ -271,15 +289,72 @@ function adoptBlocks(nodes: Iterable<Node>): void {
       }
       describeCopy(f);
       const pre = f.querySelector(':scope > pre');
-      // Added and removed again in the same batch: nothing to measure.
-      // Added and removed again in the same batch: nothing to measure.
-      if (pre && !basePad.has(pre) && f.isConnected) fresh.push(f);
-      fitObserver?.observe(f);
-      if (pre) fitObserver?.observe(pre, { box: 'border-box' });
+      // Added and removed again in the same batch: nothing to measure. A block never measured is read
+      // at the stylesheet's padding: a trim of ours a copy carries (a closing overlay's fading copy,
+      // overlay-exit.ts) is put back here, a write with no read, so the read after the layout puts
+      // back nothing.
+      if (pre && !basePad.has(pre) && f.isConnected) {
+        const style = (pre as HTMLElement).style;
+        if (style?.paddingRight) style.paddingRight = '';
+        fresh.push(f);
+      }
+      if (!f.isConnected) continue;
+      observeFit(f);
+      if (pre) observeFit(pre, { box: 'border-box' });
     }
   }
-  // One layout for the whole batch.
-  if (fresh.length > 0) markFits(fresh);
+  if (fresh.length > 0) measureAfterLayout(fresh);
+}
+
+/** Blocks (and their <pre>) observed and not delivered yet: WebKit's observer keeps each one alive
+ *  until its first delivery, which a hidden window never makes, so one taken out of the page meanwhile
+ *  is unobserved (dropGone). */
+const unseen = new Set<Element>();
+
+function observeFit(el: Element, options?: ResizeObserverOptions): void {
+  if (!fitObserver) return;
+  fitObserver.observe(el, options);
+  unseen.add(el);
+}
+
+/** Lets go of the blocks no longer in the page that wait for a measure or a first delivery. */
+function dropGone(): void {
+  for (const f of toMeasure) if (!f.isConnected) toMeasure.delete(f);
+  for (const el of unseen) {
+    if (el.isConnected) continue;
+    fitObserver?.unobserve(el);
+    unseen.delete(el);
+  }
+}
+
+/** Blocks drawn and not measured yet: one set and one after-layout ask for all of them. */
+const toMeasure = new Set<Element>();
+let measureAsked = false;
+
+/** Tests only: how many blocks wait for their first measure. */
+export function __blocksToMeasure(): number {
+  return toMeasure.size;
+}
+
+/**
+ * One measure for every block drawn since the last, after the frame's layout: read there, written
+ * after every read of that delivery. A window that draws no frames (hidden, minimized, covered: the
+ * Mac app's WebKit stops them) asks nothing more while it streams, and holds only the blocks still in
+ * the page: one a later batch took away (a streaming delta's old copy) is dropped as the next batch
+ * comes (dropGone).
+ */
+function measureAfterLayout(fresh: Element[]): void {
+  for (const f of fresh) toMeasure.add(f);
+  if (measureAsked) return;
+  measureAsked = true;
+  afterLayout(() => {
+    measureAsked = false;
+    const live: FitBlock[] = [...toMeasure]
+      .filter((f) => f.isConnected && !basePad.has(f.querySelector(':scope > pre') as Element))
+      .map((frame) => ({ frame, pre: frame.querySelector('pre') }));
+    toMeasure.clear();
+    return live.length > 0 ? { live, fits: readFits(live) } : undefined;
+  }, ({ live, fits }) => writeFits(live, fits));
 }
 
 /** The code as shown: no trailing newline, so a pasted shell command waits
@@ -538,6 +613,7 @@ export function installCodeBlockActions(): () => void {
   fitObserver = typeof ResizeObserver === 'function'
     ? new ResizeObserver((entries) => {
       for (const e of entries) {
+        unseen.delete(e.target);
         if (!e.target.isConnected) {
           fitObserver?.unobserve(e.target); // removed (a streaming delta's old copy)
         } else if (e.target.tagName === 'PRE') {
@@ -639,8 +715,13 @@ export function installCodeBlockActions(): () => void {
   };
   const observer = new MutationObserver((records) => {
     const added: Node[] = [];
-    for (const r of records) for (const n of r.addedNodes) added.push(n);
+    let removed = false;
+    for (const r of records) {
+      for (const n of r.addedNodes) added.push(n);
+      if (r.removedNodes.length > 0) removed = true;
+    }
     if (added.length > 0) adoptBlocks(added);
+    else if (removed) dropGone();
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener('click', onClick, true);
@@ -670,6 +751,8 @@ export function installCodeBlockActions(): () => void {
     observer.disconnect();
     fitObserver?.disconnect();
     fitObserver = null;
+    toMeasure.clear();
+    unseen.clear();
     document.removeEventListener('click', onClick, true);
   };
 }

@@ -118,9 +118,9 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     let held: LineAnchor | null = null;
     /** The box followed the end at the last read (before any resize since). */
     let following = isAtBottom.current;
-    /** scrollTop at the last read: another writer since (a jump to the end made in the
-     *  same commit that resized the box) makes the anchor stale. */
-    let topAtRead = el.scrollTop;
+    /** scrollTop at the last read (NaN until the first, in the next frame): another writer since (a
+     *  jump to the end made in the same commit that resized the box) makes the anchor stale. */
+    let topAtRead = NaN;
     /** The anchor read at a width the box has left since, and where this hook last left the box:
      *  put back when the box is that wide again (see the header). */
     let origin: { w: number; a: LineAnchor; at: number } | null = null;
@@ -128,8 +128,18 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
      *  revert takes it there, and the box found there was moved by nobody else. */
     let revertTo = NaN;
     const reverted = (top: number) => Math.abs(top - revertTo) <= 1;
-    let w = el.clientWidth;
-    let h = el.clientHeight;
+    // The box's size and scroll as it is drawn: read by the first read (readSoon below, a callback
+    // of the next frame) or by the observer's first delivery, whichever comes first, not here: this
+    // effect can run before the frame (a switch's commit), and these reads laid out the whole page the
+    // commit drew (2026-12-13: an Org page visited again). A frame callback runs before that frame's
+    // layout, so a read there lays out what the page still holds (counted to the paint,
+    // tests/e2e/browser/home-to-org-commit-reads.ts). A box drawn hidden reads 0 there, as here.
+    let w = -1;
+    let h = -1;
+    const drawnAs = () => {
+      if (w < 0) { w = el.clientWidth; h = el.clientHeight; }
+      if (Number.isNaN(topAtRead)) topAtRead = el.scrollTop;
+    };
     let readRaf = 0;
     let chaseRaf = 0;
     let chasing = false;
@@ -155,6 +165,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     };
     const read = () => {
       readRaf = 0;
+      drawnAs();
       // A change of size not seen yet: its ResizeObserver callback judges this frame (see the header).
       if (el.clientWidth !== w || el.clientHeight !== h) return;
       originStands();
@@ -234,6 +245,10 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     const ro = new ResizeObserver(() => {
       const nw = el.clientWidth;
       const nh = el.clientHeight;
+      // Its first size and place, should this come before the frame's read (a later resize
+      // compares the scroll with the place it was drawn at, never with none).
+      if (w < 0) { w = nw; h = nh; }
+      if (Number.isNaN(topAtRead)) topAtRead = el.scrollTop;
       if (nw === 0 || nh === 0) return; // hidden: keep the anchor for when it shows again
       if (nw === w && nh === h) return;
       // Rows WebKit's layer release has out keep the height they had in the old size: they come
@@ -297,6 +312,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     // A picture loading moves the rows under it with no mutation (load does not bubble: capture).
     el.addEventListener('load', readSoon, true);
     for (const t of INPUTS) el.addEventListener(t, onInput, { passive: true });
+    // Not read yet: NaN stays NaN, and the read takes the scroll this hold left.
     door.current = (by) => { if (origin) origin.at += by; topAtRead += by; };
     readSoon();
     // Shown again: the anchor is read again (a read while away was skipped).

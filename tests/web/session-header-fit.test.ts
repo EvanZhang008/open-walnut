@@ -156,10 +156,11 @@ describe('fitToolRow', () => {
     const panel = fs.readFileSync(new URL('../../web/src/components/sessions/SessionPanel.tsx', import.meta.url), 'utf8');
     const row = fs.readFileSync(new URL('../../web/src/components/sessions/SessionHeaderMore.tsx', import.meta.url), 'utf8');
     expect(panel).not.toContain('useToolRowFit(');
-    expect(panel).toContain('<SessionHeaderToolRow rowRef={toolRowRef}>');
+    expect(panel).toContain('<SessionHeaderToolRow rowRef={toolRowRef} sessionId={sessionId} place={fitPlace}>');
+    expect(panel).toContain('const fitPlace = inset ? `${viewPlace}:inset` : viewPlace;');
     expect(panel).toContain('controls={planComposerControls}');
     expect(panel).not.toContain('controls={composerControls()}');
-    expect(row).toContain('const fit = useToolRowFit(rowRef)');
+    expect(row).toContain('const fit = useToolRowFit(rowRef, sessionId, place)');
     expect(row).toContain('className="session-meta-row-2"');
   });
 

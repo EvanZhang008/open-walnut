@@ -308,6 +308,8 @@ export interface UsePanelThreadsArgs {
   serverMeta?: SessionThreadMeta[];
   pins: SessionPinnedMessage[];
   panelRef: RefObject<HTMLElement | null>;
+  /** The panel's place (useThreadStack): what its width tier is kept under, with the session. */
+  place: string | undefined;
   /** An anchor needs the engine to persist the uuid we pre-assign (not ACP). */
   canAsk: boolean;
   send: Dispatch;
@@ -445,7 +447,7 @@ export function usePanelThreads(args: UsePanelThreadsArgs): PanelThreads {
   const answeredAtOf = useCallback((key: string) => answeredAtRef.current.get(key), []);
 
   const stack = useThreadStack({
-    sessionId, tree, anchors: store.anchors, hiddenKeys, metaIndex: meta.index, panelRef: args.panelRef,
+    sessionId, tree, anchors: store.anchors, hiddenKeys, metaIndex: meta.index, panelRef: args.panelRef, place: args.place,
     stackView: viewMode === 'stack', composer: args.composer, toast, focusComposer: args.focusComposer,
     historyComplete, keepPending, answeredAtOf,
     ...(args.escapeProbe ? { escapeProbe: args.escapeProbe } : {}),

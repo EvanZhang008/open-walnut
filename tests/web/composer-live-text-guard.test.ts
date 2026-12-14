@@ -20,7 +20,7 @@ const RENDER_READS: Record<string, string> = {
   'const [value, setValue] = useState(initialDraft.body);': 'the state itself',
   'const valueRef = useRef(value);': 'the mirror itself, read only through liveText',
   'valueRef.current = value;': 'the mirror that liveText falls back to when no box is mounted',
-  '}, [value, fitForText]);': 'the fit effect is keyed on it; it reads the box itself',
+  '}, [value, fitForText, draftKey, boxKeeper]);': 'the fit effect is keyed on it; it reads the box itself',
   'onValueChangeRef.current?.(composeRefs(value, tableRef.current));': 'reports the rendered text upward, read-only',
   '}, [value]);': 'that mirror effect is keyed on it',
   'value,': 'the pill layer draws the rendered text',

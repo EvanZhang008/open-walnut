@@ -132,9 +132,13 @@ describe('textarea width changes', () => {
       const ta = h.textarea()
       const own = observers.find((observer) => observer.target === ta)!
       expect(own).toBeDefined()
-      let width = 240
+      let width = 260
       Object.defineProperty(ta, 'clientWidth', { configurable: true, get: () => width })
       Object.defineProperty(ta, 'scrollHeight', { configurable: true, get: () => 64 })
+      // Its first delivery: the width it is drawn at (read there, not as it mounts), nothing to fit.
+      own.callback()
+      expect(frames.size).toBe(0)
+      width = 240
       ta.style.height = '40px'
       own.callback()
       expect(ta.style.height).toBe('40px')
@@ -177,13 +181,18 @@ describe('textarea width refitting', () => {
     const h = harness()
     await h.render({ draftKey: 'draft:session:s-resize' })
     const ta = h.textarea()
-    let width = 300
+    let width = 260
     Object.defineProperty(ta, 'clientWidth', { get: () => width, configurable: true })
     Object.defineProperty(ta, 'scrollHeight', { get: () => width < 200 ? 80 : 40, configurable: true })
     const index = observers.findIndex(observer => observer.observe.mock.calls.some(call => call[0] === ta))
     expect(index).toBeGreaterThanOrEqual(0)
     const observer = observers[index]
     const resize = callbacks[index]
+    // Its first delivery: the width it is drawn at (read there, not as it mounts), nothing to fit.
+    const asked = frames.length
+    resize()
+    expect(frames).toHaveLength(asked)
+    width = 300
     const initial = ta.style.height
     resize()
     expect(ta.style.height).toBe(initial)

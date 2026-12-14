@@ -20,8 +20,29 @@ type ModeOf = FitMode | (() => FitMode);
  * The computed max-height of a textarea in pixels. Falls back to 200 because getComputedStyle
  * returns "none" when max-height is unset, which makes parseFloat return NaN.
  */
-function maxHeightOf(el: HTMLTextAreaElement): number {
+export function maxHeightOf(el: HTMLTextAreaElement): number {
   return parseFloat(getComputedStyle(el).maxHeight) || 200;
+}
+
+/** A box drawn again at the height it was left at, as it was left (its height and overflow written,
+ *  the width it was fitted at). */
+export interface KeptBox { height: string; overflowY: string; width: number }
+/** The same box once the frame has laid it out. */
+export interface BoxNow { width: number; scrollHeight: number; clientHeight: number; max: number }
+
+/**
+ * What a box drawn again at its kept height needs (null: it stands). At another width, what a width
+ * change asks: a full fit if wider, only taller if narrower. Left at its max height and scrolling, it
+ * stands while that is still its max: a draft longer than the max always scrolls, and asked for a
+ * fit on every visit. Taller than its max now (cut by it), a full fit: else it came back too tall
+ * once the max grew again, and a fit that only grows never shrinks it. Cut short, only taller.
+ */
+export function keptBoxFit(kept: KeptBox, now: BoxNow): FitMode | null {
+  if (Math.abs(now.width - kept.width) >= 0.5) return now.width < kept.width ? 'grow' : 'fit';
+  const height = parseFloat(kept.height);
+  if (kept.overflowY === 'auto') return Math.abs(height - now.max) < 0.5 ? null : 'fit';
+  if (height > now.max + 0.5) return 'fit';
+  return now.scrollHeight > now.clientHeight + 1 ? 'grow' : null;
 }
 
 function setHeight(el: HTMLTextAreaElement, scrollHeight: number, max: number): void {
@@ -95,14 +116,26 @@ export function dropFitNextFrame(el: HTMLTextAreaElement): void {
   frame = 0;
 }
 
+/** A fit asked for this box has not run yet: its height is not the one for its width and text. */
+export function fitAsked(el: HTMLTextAreaElement): boolean {
+  return afterCommit.has(el) || nextFrame.has(el);
+}
+
 /**
  * `measure` runs after the boxes asked in this commit are fitted, with every other one asked here
  * (all their reads, then the writes they return). An element that holds a box (a panel's composer,
  * whose height pads the transcript) is read with the box's new height in the same frame. Nothing
- * waits when no box was asked.
+ * waits when no box was asked, nor, given `within`, when none of them is inside it (a question's
+ * answer box in another panel moves nothing here).
  */
-export function afterCommitFits(measure: () => (() => void) | void): void {
-  if (afterCommit.size > 0) afterFits.push(measure);
+export function afterCommitFits(measure: () => (() => void) | void, within?: Node): void {
+  if (afterCommit.size === 0) return;
+  if (within) {
+    let inside = false;
+    for (const box of afterCommit.keys()) if (within.contains(box)) { inside = true; break; }
+    if (!inside) return;
+  }
+  afterFits.push(measure);
 }
 
 function modeOf(asks: Asks): FitMode {

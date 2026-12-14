@@ -315,6 +315,82 @@ describe('chat open measurement', () => {
   });
 });
 
+// A panel that mounts out of sight and shows later logs one open record, with where it was as it
+// mounted and when it was first seen (observeSessionOpen reads that at the mount). Case by case, without
+// the page loads of session-open-instant.spec.ts, whose offscreen reload checks the first case. Moving
+// the mount's read to the frame (2026-12-13) changed three of these records: a page hidden at the mount
+// left the chat unseen, or seen late, and a panel in the window by its first frame read as never out.
+describe('an offscreen panel revealed later', () => {
+  const record = () => vi.mocked(log.info).mock.calls.filter(c => c[0] === 'session-open').map(c => c[2] as Record<string, unknown>);
+
+  it('out of the window at the mount and in its first frame, shown by a resize: one record, seen when shown', () => {
+    const h = harness(); h.offscreen(true);
+    stops.push(observeSessionOpen(h.panel, 'metric-reveal-resize', () => 'claude'));
+    h.show(); h.paint(100);
+    expect(record(), 'nothing while out of the window').toEqual([]);
+    h.offscreen(false); h.window.dispatchEvent(new Event('resize')); h.paint(5000); h.paint(5016);
+    expect(record()).toEqual([expect.objectContaining({
+      outcome: 'content', ms: 5016, outsideViewportAtAttach: true, viewportSeen: true, viewportEnteredMs: 5000, hiddenDuringOpen: false,
+    })]);
+  });
+
+  it('mounted while the page is hidden, its content there: seen in the first frame once the page shows', () => {
+    const h = harness();
+    h.document.visibilityState = 'hidden';
+    stops.push(observeSessionOpen(h.panel, 'metric-reveal-hidden-mount', () => 'claude'));
+    h.show();
+    // No frames while hidden; the page shows, and its first frame draws the chat.
+    h.document.visibilityState = 'visible'; h.document.dispatchEvent(new Event('visibilitychange'));
+    h.paint(16); h.paint(32);
+    expect(record()).toEqual([expect.objectContaining({
+      outcome: 'content', ms: 32, outsideViewportAtAttach: true, viewportSeen: true, viewportEnteredMs: 16,
+    })]);
+  });
+
+  it('mounted while the page is hidden, its content later: seen in the first frame once the page shows', () => {
+    const h = harness();
+    h.document.visibilityState = 'hidden';
+    stops.push(observeSessionOpen(h.panel, 'metric-reveal-hidden-later', () => 'claude'));
+    h.document.visibilityState = 'visible'; h.document.dispatchEvent(new Event('visibilitychange'));
+    h.paint(16);
+    h.show(); h.paint(100); h.paint(116);
+    expect(record()).toEqual([expect.objectContaining({
+      outcome: 'content', ms: 116, outsideViewportAtAttach: true, viewportSeen: true, viewportEnteredMs: 16,
+    })]);
+  });
+
+  it('shown while the page is hidden: one record once the page shows, as a hidden open', () => {
+    const h = harness(); h.offscreen(true);
+    stops.push(observeSessionOpen(h.panel, 'metric-reveal-while-hidden', () => 'claude'));
+    h.show(); h.paint(16);
+    h.document.visibilityState = 'hidden'; h.document.dispatchEvent(new Event('visibilitychange'));
+    h.offscreen(false); h.window.dispatchEvent(new Event('resize'));
+    // No frames while hidden.
+    h.document.visibilityState = 'visible'; h.document.dispatchEvent(new Event('visibilitychange'));
+    h.paint(5000); h.paint(5016);
+    expect(record()).toEqual([expect.objectContaining({
+      outcome: 'content', ms: 5016, outsideViewportAtAttach: true, viewportSeen: true, viewportEnteredMs: 5000, hiddenDuringOpen: true,
+    })]);
+  });
+
+  it('never shown: a not-visible timeout, never a slow open', async () => {
+    const h = harness(); h.offscreen(true);
+    stops.push(observeSessionOpen(h.panel, 'metric-reveal-never', () => 'claude'));
+    h.show(); h.paint(100);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(record()).toEqual([expect.objectContaining({ outcome: 'not-visible', outsideViewportAtAttach: true, viewportSeen: false })]);
+  });
+
+  it('out of the window at the mount, in it by its first frame: one record, seen in that frame', () => {
+    const h = harness(); h.offscreen(true);
+    stops.push(observeSessionOpen(h.panel, 'metric-reveal-before-frame', () => 'claude'));
+    h.offscreen(false); h.show(); h.paint(100); h.paint(116);
+    expect(record()).toEqual([expect.objectContaining({
+      outcome: 'content', ms: 116, outsideViewportAtAttach: true, viewportSeen: true, viewportEnteredMs: 100,
+    })]);
+  });
+});
+
 describe('chat open: click to current', () => {
   it('logs a current row after first content, with the click-to-current time and what the full read kept', () => {
     const h = harness();

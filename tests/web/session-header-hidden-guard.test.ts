@@ -1,8 +1,8 @@
 /**
  * Every item of a session's tool row says on its own element whether the fit sent it to "..."
- * (`data-hidden`, which CSS reads: session-header-fit.css). The fit's first decision reaches the
- * row only through React (useSessionHeaderFit.ts paints the DOM on later observer passes alone),
- * so an item drawn without `data-hidden` stayed on the row while "..." listed it too
+ * (`data-hidden`, which CSS reads: session-header-fit.css). React draws the fit's decision on every
+ * render (useSessionHeaderFit.ts paints the DOM only as it decides), so an item drawn without
+ * `data-hidden` stayed on the row while "..." listed it too
  * (2026-11-24: a 200 px column showed Locate on the row and in the menu).
  *
  * This reads every .tsx file under web/src and fails when a JSX element carries

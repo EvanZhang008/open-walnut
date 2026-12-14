@@ -15,6 +15,15 @@
  * does not follow imports or functions passed in as arguments, and it counts writers per file, so a
  * listed writer swapped for a new one in the same file passes:
  * tests/e2e/browser/resize-observer-loop.webkit.spec.ts checks the pages themselves.
+ *
+ * web/src/utils/after-layout.ts runs, in its observer's delivery of <html>, the reads its callers
+ * ask for and then the writes they hand it. Its reads are read here as a callback's are, and none may
+ * write; a caller that hands a write is listed in AFTER_LAYOUT_WRITES with why. <html> is the
+ * shallowest box, delivered in a frame's first pass, so every box those writes move is deeper and is
+ * delivered in the same frame; a case below keeps that observer on <html> and nothing else. A kept
+ * value's confirm step (kept-fit.ts checkKept) asks it for its caller: those calls are read the same
+ * way, and every row that starts from a kept value confirms it there (KEPT_CONFIRMED_ELSEWHERE: the
+ * one that confirms it in its own observer's first delivery).
  */
 import { describe, expect, it } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -34,6 +43,42 @@ const SELF_ONLY: Record<string, { count: number; why: string }> = {
   'web/src/components/org/thread-focus.ts': { count: 1, why: 'a scroll margin and a scroll into view, no size' },
   'web/src/hooks/useSheetInHost.ts': { count: 1, why: 'variables on the sheet, an absolutely placed box inside the observed host' },
   'web/src/components/sessions/useSessionHeaderFit.ts': { count: 1, why: 'paints at once only when the row itself resized (its items, deeper, are delivered in the same pass); an item that resized waits a frame' },
+}
+
+/** Files that hand after-layout.ts a write (afterLayout(read, write)), with how many and what it moves. */
+const AFTER_LAYOUT_WRITES: Record<string, { count: number; why: string }> = {
+  'web/src/hooks/useHeightVar.ts': { count: 1, why: 'a panel\'s height variable on its host, confirmed from the height kept for it: the transcript it pads is inside the host' },
+  'web/src/utils/code-block-actions.ts': { count: 1, why: 'a new code block\'s fit: its own attributes, its pre\'s padding and tab stop, inside the message that holds it' },
+  'web/src/components/sessions/useSessionHeaderFit.ts': { count: 1, why: 'a tool row drawn from its kept fit: the forms of its own items, inside the session header' },
+  'web/src/hooks/usePanelWidthTier.ts': { count: 1, why: 'a panel\'s width tier confirmed from the one kept for it: React state, drawn after the paint, no box' },
+  'web/src/components/common/kept-fit.ts': { count: 1, why: 'checkKept passes on its caller\'s read and write, each judged at that caller\'s own checkKept call' },
+}
+
+/** Rows that start from a kept value (takeKeptStart) and confirm it outside checkKept, with how: each
+ *  confirms it in its observer's first delivery, after the frame's layout (standsAt). */
+const KEPT_CONFIRMED_ELSEWHERE: Record<string, string> = {
+  'web/src/components/chat/ComposerControlsBar.tsx': 'the controls row: its observer\'s first delivery says whether the kept fit stands at the width it is drawn at',
+}
+
+/** A file's code without its comments (roughly: a `//` after a quote or a colon is kept). */
+function code(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
+}
+
+/** Mentions of a kept start's two steps other than the calls this ratchet reads (`.takeKeptStart()`,
+ *  `.checkKept(`), or a type's key naming one: a destructured or renamed step is a call it cannot see. */
+function hiddenKeptSteps(src: string): string[] {
+  const body = code(src)
+  const out: string[] = []
+  for (const m of body.matchAll(/\b(takeKeptStart|checkKept)\b/g)) {
+    const at = m.index!
+    const before = body[at - 1]
+    const after = body.slice(at + m[0].length)
+    if (before === "'" && after.startsWith("'")) continue
+    if (before === '.' && (m[1] === 'takeKeptStart' ? /^\(\)/.test(after) : /^\s*(?:<[^>]*>\s*)?\(/.test(after))) continue
+    out.push(body.slice(Math.max(0, at - 20), at + m[0].length + 10).trim())
+  }
+  return out
 }
 
 const WRITE = /\.style\.cssText\s*=|Object\.assign\(\s*[\w.]+\.style|\.style\[[^\]]+\]\s*=(?!=)|\.(hidden|className)\s*=(?!=)|\.style\.(?!getPropertyValue)[a-zA-Z]+\s*=(?!=)|\.style\.(setProperty|removeProperty)\(|\.dataset\.[a-zA-Z]+\s*=(?!=)|delete\s+[\w.]+\.dataset\.|classList\.(add|remove|toggle)\(|\.(setAttribute|removeAttribute|toggleAttribute)\(|\.textContent\s*=(?!=)|\.innerHTML\s*=(?!=)|flushSync\(/
@@ -175,6 +220,126 @@ function writingCallbacks(): Record<string, number> {
   }
   return found
 }
+
+/** The arguments of a call, split at its top-level commas (`args` without its parentheses). */
+function topLevelArgs(args: string): string[] {
+  const out: string[] = []
+  let depth = 0
+  let from = 0
+  for (let i = 0; i < args.length; i++) {
+    const c = args[i]
+    if (c === '"' || c === "'" || c === '`') {
+      for (i++; i < args.length && args[i] !== c; i++) if (args[i] === '\\') i++
+      continue
+    }
+    if (c === '/' && args[i + 1] === '/') { while (i < args.length && args[i] !== '\n') i++; continue }
+    if (c === '/' && args[i + 1] === '*') { i = args.indexOf('*/', i + 2); if (i < 0) break; i++; continue }
+    if ('([{'.includes(c)) depth++
+    else if (')]}'.includes(c)) depth--
+    else if (c === ',' && depth === 0) { out.push(args.slice(from, i)); from = i + 1 }
+  }
+  const last = args.slice(from)
+  if (last.trim()) out.push(last)
+  return out
+}
+
+/**
+ * Each afterLayout(read, write) call in `src`, and each kept value's confirm step that asks it
+ * (`.checkKept(read, write)`): whether its read writes (with the same-file functions it calls), and
+ * whether it hands a write. A read it cannot see (a function from another file, a method) is judged as
+ * one that writes: hand it as an inline function, or define it in the same file.
+ */
+function afterLayoutCalls(src: string): Array<{ readWrites: boolean; hands: boolean }> {
+  const out: Array<{ readWrites: boolean; hands: boolean }> = []
+  const re = /(?:(?<![\w$.])afterLayout|\.checkKept)\s*(?:<[^>]*>\s*)?\(/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(src))) {
+    const at = m.index
+    const args = topLevelArgs(balanced(src, at + m[0].length - 1).slice(1, -1))
+    if (args.length === 0) continue
+    const read = args[0]!.trim()
+    const named = /^[A-Za-z_$][\w$.]*$/.test(read)
+    const body = named ? (read.includes('.') ? null : definition(src, read, at)) : read
+    out.push({ readWrites: body === null || WRITE.test(withCalls(src, body, at)), hands: args.length > 1 })
+  }
+  return out
+}
+
+describe('after-layout.ts is a read phase: its reads write nothing, and who hands it a write is listed', () => {
+  const reads: string[] = []
+  const hands: Record<string, number> = {}
+  for (const file of files(WEB)) {
+    const rel = relative(ROOT, file)
+    if (rel === 'web/src/utils/after-layout.ts') continue
+    for (const call of afterLayoutCalls(readFileSync(file, 'utf8'))) {
+      if (call.readWrites) reads.push(rel)
+      if (call.hands) hands[rel] = (hands[rel] ?? 0) + 1
+    }
+  }
+
+  it('its observer watches <html> and nothing else', () => {
+    const src = readFileSync(join(WEB, 'utils/after-layout.ts'), 'utf8')
+    const observed = [...src.matchAll(/\.observe\(([^)]*)\)/g)].map((m) => m[1].trim())
+    expect(observed).toEqual(['html'])
+    expect(src).toMatch(/const html = document\.documentElement;/)
+    expect(src.match(/new ResizeObserver\(/g)?.length).toBe(1)
+  })
+
+  it('no read it is asked for writes', () => {
+    expect(reads, 'hand the write to afterLayout as its second argument (it runs after every read of the delivery), and list the file in AFTER_LAYOUT_WRITES with why').toEqual([])
+  })
+
+  it('each caller that hands it a write is listed, and the list holds no entry the code no longer needs', () => {
+    const listed = Object.fromEntries(Object.entries(AFTER_LAYOUT_WRITES).map(([file, { count }]) => [file, count]))
+    expect(hands, 'a write handed to after-layout.ts moves boxes before the paint: list it in AFTER_LAYOUT_WRITES with what it moves').toEqual(listed)
+  })
+
+  it('reads the calls it judges', () => {
+    expect(afterLayoutCalls("afterLayout(() => { el.style.height = '1px' })")).toEqual([{ readWrites: true, hands: false }])
+    expect(afterLayoutCalls("afterLayout(() => el.clientWidth, (w) => { el.style.width = `${w}px` })")).toEqual([{ readWrites: false, hands: true }])
+    expect(afterLayoutCalls("const fit = (b) => { b.toggleAttribute('data-fits', true) }\nconst read = () => fit(box)\nafterLayout(read)")).toEqual([{ readWrites: true, hands: false }])
+    expect(afterLayoutCalls("afterLayout(() => (live ? sizeOf({ a: 1, b: 2 }) : undefined), write)")).toEqual([{ readWrites: false, hands: true }])
+    expect(afterLayoutCalls("afterLayout(() => { requestAnimationFrame(() => { el.hidden = true }) })")).toEqual([{ readWrites: false, hands: false }])
+    // A typed call, and reads it cannot see: judged as writing.
+    expect(afterLayoutCalls("afterLayout<number>(() => { el.style.height = '1px'; return 1 })")).toEqual([{ readWrites: true, hands: false }])
+    expect(afterLayoutCalls("import { readIt } from './other'\nafterLayout(readIt)")).toEqual([{ readWrites: true, hands: false }])
+    expect(afterLayoutCalls("afterLayout(fitter.read, fitter.write)")).toEqual([{ readWrites: true, hands: true }])
+    // A kept value's confirm step, read as an afterLayout call.
+    expect(afterLayoutCalls("const stop = kept.checkKept(() => el.clientWidth, (w) => setTier(w))")).toEqual([{ readWrites: false, hands: true }])
+    expect(afterLayoutCalls("kept.handle.checkKept(() => { el.dataset.form = 'short' })")).toEqual([{ readWrites: true, hands: false }])
+    // Its own definition in an interface is not a call.
+    expect(afterLayoutCalls("  checkKept<T>(read: () => T | undefined): () => void;")).toEqual([])
+  })
+
+  it('every row that starts from a kept value confirms it through checkKept, or is listed with how it does', () => {
+    const sources = files(WEB).map((f) => [relative(ROOT, f), readFileSync(f, 'utf8')] as const)
+      .filter(([rel]) => rel !== 'web/src/components/common/kept-fit.ts')
+    const takers = sources.filter(([, src]) => /\.takeKeptStart\(\)/.test(code(src)))
+    const unconfirmed = takers.filter(([, src]) => !/\.checkKept\s*(?:<[^>]*>\s*)?\(/.test(code(src))).map(([rel]) => rel)
+    expect(unconfirmed.sort(), 'confirm a kept start with checkKept (kept-fit.ts), the one step every kept row takes').toEqual(Object.keys(KEPT_CONFIRMED_ELSEWHERE).sort())
+    const notAsListed = Object.keys(KEPT_CONFIRMED_ELSEWHERE).filter((rel) => {
+      const src = sources.find(([r]) => r === rel)?.[1]
+      return !src || !/\.standsAt\(/.test(code(src))
+    })
+    expect(notAsListed, 'a row listed as confirming its kept start elsewhere does it with standsAt').toEqual([])
+    const hidden = sources.map(([rel, src]) => [rel, hiddenKeptSteps(src)] as const).filter(([, h]) => h.length > 0)
+    expect(hidden, 'call takeKeptStart and checkKept on the handle (handle.checkKept(...)), never destructured or renamed: this ratchet reads only those calls').toEqual([])
+  })
+
+  it('sees a kept start\'s steps however they are reached', () => {
+    expect(hiddenKeptSteps('if (kept.takeKeptStart()) stop = kept.checkKept(() => el.clientWidth, at)')).toEqual([])
+    expect(hiddenKeptSteps("type K = Pick<KeptFitHandle<unknown>, 'checkKept'>\nk.handle.checkKept<number>(read)")).toEqual([])
+    expect(hiddenKeptSteps('// kept-fit.ts checkKept, once the frame has laid it out\n/* takeKeptStart */')).toEqual([])
+    expect(hiddenKeptSteps('const { takeKeptStart, checkKept } = useKeptFit(key)').length).toBe(2)
+    expect(hiddenKeptSteps('const confirm = keeper.checkKept\nconfirm(read, write)').length).toBe(1)
+    expect(hiddenKeptSteps('if (keeper.takeKeptStart) go()').length).toBe(1)
+  })
+
+  it('is called by its own name: no file imports it under another', () => {
+    const aliased = files(WEB).filter((f) => /\bafterLayout\s+as\s+[A-Za-z_$]/.test(readFileSync(f, 'utf8'))).map((f) => relative(ROOT, f))
+    expect(aliased, 'import afterLayout by its name, so this ratchet reads its calls').toEqual([])
+  })
+})
 
 describe('ResizeObserver callbacks that write layout wait a frame', () => {
   const found = writingCallbacks()

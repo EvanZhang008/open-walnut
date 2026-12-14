@@ -21,7 +21,7 @@ import { ROOT_THREAD_KEY, fileOfParent, findSamePassageThread, type ThreadTree }
 import { fallbackTitle } from '@/utils/thread-meta';
 import {
   DRAFT_ROW_LABEL, composerDraftKey, escapeDecision, isPendingKey, pageLeave, pendingPageKey, planNavigation,
-  stackPathOf, widthTier, type PageLanding,
+  stackPathOf, type PageLanding,
 } from '@/utils/thread-stack-state';
 import { readDraft, writeDraft as writeStoredDraft } from '@/utils/drafts';
 import {
@@ -32,9 +32,8 @@ import { onDraftSettled, subscribeDraft } from '@/utils/drafts';
 import { nextSamePassageKeys } from '@/utils/thread-same-passage';
 import { VIEWED_PREFIX, readViewed, writeViewed } from '@/utils/thread-viewed-store';
 import { log } from '@/utils/log';
+import { usePanelWidthTier } from '@/hooks/usePanelWidthTier';
 
-/** The widths `panelWidth` is compared against (the drawer toggle's narrow form, 560). */
-const PANEL_WIDTH_TIERS = [560, 600, 720] as const;
 
 export const HEAD_GONE_TEXT = 'This question is no longer in the transcript.';
 
@@ -52,6 +51,9 @@ export interface UseThreadStackArgs {
   hiddenKeys: ReadonlySet<string>;
   metaIndex: ThreadMetaIndex;
   panelRef: RefObject<HTMLElement | null>;
+  /** The panel's place (its route, a column, an inset): its width tier is kept per place. Required:
+   *  a caller that leaves it out shares one kept tier between every place the session is drawn in. */
+  place: string | undefined;
   /** Tree Mode is chosen (not Conversation Mode). The stack is live when
    *  this holds AND the session has questions (or a pending page). */
   stackView: boolean;
@@ -679,29 +681,9 @@ export function useThreadStack(args: UseThreadStackArgs): ThreadStackHandle {
   // viewedTick re-derives the map identity so unread consumers re-render.
   const lastViewedAt = useMemo(() => new Map(lastViewed.current), [viewedTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The panel's width TIER (its readers only compare against these), observed
-  // only while the session has questions: a resize of a session without them
-  // never re-renders the panel, and one with them only when a tier is crossed.
-  const [panelWidth, setPanelWidth] = useState(0);
-  // The tier last set: the observer's first callback reads the width the effect just read, and a
-  // set of the same value right after an update draws the whole panel again (React skips its
-  // same-value check while the last update is still on the fiber), one empty draw on every open.
-  const tierSet = useRef(0);
+  // The panel's width TIER, kept for a panel drawn again (usePanelWidthTier.ts).
   const hasQuestions = tree.threads.length > 1 || !!state.pending || drafts.size > 0;
-  useEffect(() => {
-    const el = args.panelRef.current;
-    if (!hasQuestions || !el || typeof ResizeObserver === 'undefined') return;
-    const read = () => {
-      const tier = widthTier(el.getBoundingClientRect().width, PANEL_WIDTH_TIERS);
-      if (tier === tierSet.current) return;
-      tierSet.current = tier;
-      setPanelWidth(tier);
-    };
-    read();
-    const ro = new ResizeObserver(read);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [args.panelRef, hasQuestions]);
+  const panelWidth = usePanelWidthTier(args.panelRef, args.sessionId, hasQuestions, args.place);
 
   return { api, bridge, drawer, promotePending, settlePending, lastViewedAt, markViewed, markHeadViewed, enabled, active, panelWidth };
 }

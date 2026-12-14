@@ -5,9 +5,10 @@
  * a parent, a class a sibling's rule keys on, a property on <html>) makes the browser re-check the
  * page inside the same delivery, and WebKit then raises "ResizeObserver loop completed with
  * undelivered notifications" (2026-11-23: 43 in a day in the Mac app from one composer;
- * 2026-12-01: three more as Home folded away for an app page). The first measure, in the effect
- * that sets the observer up, stays synchronous; only the observer's own calls wait a frame, and
- * several in one frame run once. tests/web/resize-observer-writes-ratchet.test.ts keeps every
+ * 2026-12-01: three more as Home folded away for an app page). The first measure is not this one's:
+ * it runs in the effect that sets the observer up, or after that frame's layout for one drawn again
+ * from what it kept (after-layout.ts); only the observer's own calls wait a frame, and several in
+ * one frame run once. tests/web/resize-observer-writes-ratchet.test.ts keeps every
  * callback that writes layout on this (or its own requestAnimationFrame).
  */
 export interface FrameLater {

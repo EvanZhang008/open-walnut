@@ -43,6 +43,22 @@ describe('a fitted row drawn again', () => {
     expect(keptFit('k7')).toBeUndefined()
   })
 
+  it('makes room for a kind among its own: one kept by every composer that leaves never pushes out the rest', () => {
+    __resetKeptFits()
+    const rows = Array.from({ length: 20 }, (_, i) => keptFitKey('header-tools', `s${i}`, 'org'))
+    for (const [i, k] of rows.entries()) keepFit(k, row(i))
+    const boxes = Array.from({ length: 200 }, (_, i) => keptFitKey('composer-box', `draft:session:${i}`))
+    for (const [i, k] of boxes.entries()) keepFit(k, row(i))
+    expect(rows.every((k) => keptFit(k)), 'every other kind stays').toBe(true)
+    expect(boxes.filter((k) => keptFit(k)), 'its own newest 48').toEqual(boxes.slice(-48))
+    keepFit(boxes[160], row(160))
+    keepFit(keptFitKey('composer-box', 'draft:session:new'), row(0))
+    expect(keptFit(boxes[160]), 'one kept again is its newest').toBeDefined()
+    expect(keptFit(boxes[152]), 'the oldest of its kind left').toBeUndefined()
+    expect(keptFit(boxes[153])).toBeDefined()
+    expect(rows.every((k) => keptFit(k))).toBe(true)
+  })
+
 })
 
 // A page under linkedom: boxes `width` wide, frames run only when the test says, observers deliver when it says.
@@ -68,12 +84,42 @@ class HeldResizeObserver {
 
 /** Each observer's first delivery, after the frame's layout. */
 const deliver = () => { for (const o of [...observers]) o.cb(o.els.map((target) => ({ target })) as unknown as ResizeObserverEntry[], o as unknown as ResizeObserver) }
+/** A frame, then the delivery of <html> (after-layout.ts), where a kept value's confirm step runs. */
+const afterLayoutFrame = () => {
+  for (const f of frames.splice(0)) f()
+  for (const o of [...observers]) {
+    if (!o.els.includes(doc.documentElement)) continue
+    o.els = o.els.filter((e) => e !== doc.documentElement)
+    o.cb([{ target: doc.documentElement }] as unknown as ResizeObserverEntry[], o as unknown as ResizeObserver)
+  }
+}
+/** The window's pixel ratio changing to `to`: the change each query for the ratio it had hears
+ *  (kept-fit.ts asks one for the ratio the window has). */
+let ratioListeners: Array<() => void> = []
+const ratioQueries: string[] = []
+const ratioChange = (to: number) => {
+  (window as unknown as { devicePixelRatio: number }).devicePixelRatio = to
+  const heard = ratioListeners; ratioListeners = []; for (const cb of heard) cb()
+}
+/** The window resized to `width` wide (the same width: its height alone changed). */
+const resizeTo = (width: number) => {
+  (window as unknown as { innerWidth: number }).innerWidth = width
+  window.dispatchEvent(new window.Event('resize'))
+}
 
 beforeAll(() => {
   const { window, document } = parseHTML('<!doctype html><html><body></body></html>')
   for (const k of GLOBALS) saved[k] = g[k]
   const w = window as unknown as Record<string, unknown>
-  w.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
+  w.innerWidth = 1280
+  w.devicePixelRatio = 1
+  w.matchMedia = (query: string) => {
+    if (query.includes('resolution')) ratioQueries.push(query)
+    return {
+      matches: false, removeEventListener() {}, addListener() {}, removeListener() {},
+      addEventListener(type: string, cb: () => void) { if (type === 'change') ratioListeners.push(cb) },
+    }
+  }
   w.getComputedStyle = () => ({ display: 'flex', flexDirection: 'row', flexWrap: 'nowrap', columnGap: '4px', paddingLeft: '0', paddingRight: '0', position: 'static' })
   w.requestAnimationFrame = (cb: () => void) => { frames.push(cb); return frames.length }
   w.cancelAnimationFrame = () => {}
@@ -278,6 +324,67 @@ describe('useKeptFit', () => {
     await act(async () => { r.render(createElement(Probe, { k: 'c' })) })
     h.keep('s', make)
     expect(keptFit(fullKey('c')), 'the same state under a new key is kept again').toBeDefined()
+    await act(async () => { r.unmount() })
+    at.remove()
+  })
+
+  it('a fit kept before the window changed is not used: a change of its width or pixel ratio, not of its height alone', async () => {
+    __resetKeptFits()
+    keepFit(fullKey('a'), { shape: { n: 1 }, drawnAs: '', width: 50 })
+    expect(keptFit(fullKey('a'))).toBeDefined()
+    resizeTo(1280)
+    expect(keptFit(fullKey('a')), 'only its height changed (a phone\'s toolbar, docked devtools): a kept fit is one of width').toBeDefined()
+    resizeTo(1000)
+    expect(keptFit(fullKey('a')), 'fullscreen, a window dragged wider: decided for another window').toBeUndefined()
+    const at = doc.createElement('div')
+    doc.body.appendChild(at)
+    const r = createRoot(at)
+    await act(async () => { r.render(createElement(Probe, { k: 'a' })) })
+    const h = handles.at(-1)!
+    expect(h.was, 'a row drawn again after it starts as a first draw does').toBeUndefined()
+    expect(h.takeKeptStart()).toBe(false)
+    let made = 0
+    const make = () => { made++; return { shape: { n: made }, drawnAs: '', width: 40 } }
+    h.keep('s', make)
+    expect(keptFit(fullKey('a')), 'kept again in this window: used').toBeDefined()
+    resizeTo(1200)
+    h.keep('s', make)
+    expect(made, 'the same state is kept again after the window changed').toBe(2)
+    expect(keptFit(fullKey('a'))?.shape.n).toBe(2)
+    await act(async () => { r.unmount() })
+    // Zoom or another display: the query for the ratio the window had answers otherwise.
+    ratioChange(2)
+    expect(keptFit(fullKey('a')), 'a pixel ratio change counts as a window change').toBeUndefined()
+    expect(ratioQueries.at(-1), 'asked again for the ratio it has now').toBe('(resolution: 2dppx)')
+    keepFit(fullKey('a'), { shape: { n: 3 }, drawnAs: '', width: 50 })
+    ratioChange(1)
+    expect(keptFit(fullKey('a')), 'and heard the next change too').toBeUndefined()
+    expect(ratioQueries.at(-1)).toBe('(resolution: 1dppx)')
+    at.remove()
+  })
+
+  it('confirms a kept start once the frame has laid the page out, and not once called off', async () => {
+    __resetKeptFits()
+    keepFit(fullKey('a'), { shape: { n: 1 }, drawnAs: '', width: 50 })
+    const at = doc.createElement('div')
+    doc.body.appendChild(at)
+    const r = createRoot(at)
+    await act(async () => { r.render(createElement(Probe, { k: 'a' })) })
+    const h = handles.at(-1)!
+    expect(h.takeKeptStart()).toBe(true)
+    const ops: string[] = []
+    h.checkKept(() => { ops.push('read'); return 7 }, (v) => { ops.push(`write ${v}`) })
+    const stop = h.checkKept(() => { ops.push('stopped read'); return 1 }, () => { ops.push('stopped write') })
+    stop()
+    expect(ops, 'nothing inside the commit').toEqual([])
+    afterLayoutFrame()
+    expect(ops, 'read after the frame\'s layout, then its write; the one called off reads nothing').toEqual(['read', 'write 7'])
+    // Its key moved on between the ask and the frame (another session in the same row): it reads
+    // the page as it is.
+    h.checkKept(() => { ops.push('read asked under a'); return 8 }, (v) => { ops.push(`write ${v}`) })
+    await act(async () => { r.render(createElement(Probe, { k: 'b' })) })
+    afterLayoutFrame()
+    expect(ops.slice(2)).toEqual(['read asked under a', 'write 8'])
     await act(async () => { r.unmount() })
     at.remove()
   })

@@ -14,7 +14,7 @@
  * row's state (the open view, pinned or not) is read from its live attributes.
  * There is no second copy of any handler or label to drift.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
@@ -26,11 +26,14 @@ import { SLOT_ID_PREFIX, TOOL_ITEMS, toolItemSpec, useToolRowFit } from './useSe
 import { HEADER_TOOL_CLASS, TASK_SLOT_SPACER } from './header-record-gate';
 
 // A synchronous fit must not recreate the composer's observers during resize delivery.
-export function SessionHeaderToolRow({ rowRef, children }: {
+// `sessionId` and `place` (the panel's place) key the fit kept for the next time this row is drawn (useToolRowFit).
+export function SessionHeaderToolRow({ rowRef, sessionId, place, children }: {
   rowRef: RefObject<HTMLDivElement | null>;
+  sessionId: string;
+  place: string;
   children: (fit: { hid: (id: string) => 'true' | 'false'; inMore: string[] }) => ReactNode;
 }) {
-  const fit = useToolRowFit(rowRef);
+  const fit = useToolRowFit(rowRef, sessionId, place);
   return <div className="session-meta-row-2" ref={rowRef}>
     {children({ hid: (id) => fit.hidden.has(id) ? 'true' : 'false', inMore: fit.inMore })}
   </div>;
@@ -107,6 +110,11 @@ export function SessionHeaderMoreMenu({ rowRef, ids: folded, spacerIds }: MoreMe
   const [open, setOpen] = useState(false);
   // Changed folded in here and open lights the "···" chip.
   const changed = useItemState(rowRef, 'changed');
+  // A row drawn again from its kept fit renders this chip in its first render, before the row has
+  // a box to read an item's own name from (a pinned fact's title, the App's): named again after it.
+  const [, rename] = useReducer((n: number) => n + 1, 0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the chip mounts
+  useEffect(() => { if (folded.length > 0) rename(); }, []);
   const placement = useMenuPlacement(open, buttonRef, menuRef, {
     align: 'left', preferSide: 'down', minHeight: 100, onAnchorLost: () => setOpen(false),
   });

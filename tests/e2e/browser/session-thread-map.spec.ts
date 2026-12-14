@@ -100,6 +100,64 @@ const rectOf = async (l: Locator): Promise<Rect> => {
   return { left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height }
 }
 
+type RowFrame = { t: number; shown: boolean; inView: boolean; top: number }
+/** Watched after the title first shows: at least 90 rendered frames and more than 1.5 s, so a loaded
+ *  runner that draws fewer frames a second watches as many frames, and a fast display as long. */
+const ROW_FRAMES_AFTER_TITLE = 90
+const ROW_MS_AFTER_TITLE = 1500
+/**
+ * Watches the map's current row frame by frame, set up before the press that moves it: each frame,
+ * after its rendering steps (a message posted from the frame callback runs as the next task), whether
+ * the current row shows `title` and lies inside the map's rows box, and the box's scroll top, for
+ * ROW_FRAMES_AFTER_TITLE rendered frames and ROW_MS_AFTER_TITLE after the title first shows. The
+ * returned call gives the rendered frames from the one the title first shows in to the one from which
+ * the row stays in view with the box's scroll top put (-1: never), and each frame as read (o: out of
+ * view, I: in view, then the scroll top and the ms from the title's frame).
+ */
+async function watchCurrentRow(page: Page, map: Locator, title: string): Promise<() => Promise<{ frames: number; seq: string }>> {
+  const el = await map.elementHandle()
+  await page.evaluate(([m, want, after, afterMs]) => {
+    const w = window as unknown as { __mapRowFrames: Promise<{ frames: RowFrame[]; start: number }> }
+    w.__mapRowFrames = new Promise((resolve) => {
+      const ch = new MessageChannel()
+      const frames: RowFrame[] = []
+      let start = -1
+      let at = 0
+      ch.port1.onmessage = () => {
+        const root = m as Element
+        const box = root.querySelector<HTMLElement>('.thread-map-rows')
+        const cur = root.querySelector<HTMLElement>('.thread-map-row[aria-current="page"]')
+        const shown = !!cur && (cur.textContent ?? '').includes(want as string)
+        let inView = false
+        let top = -1
+        if (shown && box && cur) {
+          const r = cur.getBoundingClientRect()
+          const v = box.getBoundingClientRect()
+          inView = r.top >= v.top - 1 && r.bottom <= v.bottom + 1
+          top = box.scrollTop
+        }
+        frames.push({ t: at, shown, inView, top })
+        if (shown && start < 0) start = frames.length - 1
+        if ((start >= 0 && frames.length - 1 - start >= after && at - frames[start].t > afterMs) || frames.length > 3000) { resolve({ frames, start }); return }
+        requestAnimationFrame(tick)
+      }
+      const tick = (t: number) => { at = t; ch.port2.postMessage(0) }
+      requestAnimationFrame(tick)
+    })
+  }, [el, title, ROW_FRAMES_AFTER_TITLE, ROW_MS_AFTER_TITLE] as const)
+  return async () => {
+    const { frames: f, start } = await page.evaluate(() => (window as unknown as { __mapRowFrames: Promise<{ frames: RowFrame[]; start: number }> }).__mapRowFrames)
+    if (start < 0) return { frames: -1, seq: 'the title never showed' }
+    let settled = -1
+    for (let i = f.length - 1; i >= start; i--) {
+      if (f[i].inView && f[i].top === f[f.length - 1].top) settled = i
+      else break
+    }
+    const seq = f.slice(start, start + 6).map((x) => `${x.inView ? 'I' : 'o'}${x.top}@${Math.round(x.t - f[start].t)}`).join(',')
+    return { frames: settled < 0 ? -1 : settled - start, seq }
+  }
+}
+
 /** The left edge of every visible text-bearing block in the timeline (rows,
  *  tables, code blocks), one read. */
 async function contentLefts(panel: Locator): Promise<number[]> {
@@ -720,14 +778,19 @@ test.describe('Question map', () => {
     await drawer.locator('.thread-drawer-chip', { hasText: 'All' }).click()
     const last = drawer.locator('.thread-tree-row[data-kind="thread"]').last()
     const title = (await last.locator('.thread-tree-title').innerText()).trim()
+    const watch = await watchCurrentRow(page, map, title)
     await last.click()
     await expect(drawer).toBeHidden()
     const current = map.locator('.thread-map-row[aria-current="page"]')
     await expect(current).toContainText(title)
-    const r = await rectOf(current)
-    const view = await rectOf(rows)
-    expect(r.top).toBeGreaterThanOrEqual(view.top - 1)
-    expect(r.bottom).toBeLessThanOrEqual(view.bottom + 1)
+    // The map keeps its current row in view in a frame callback scheduled after the commit that made
+    // it current (ThreadMap.tsx:353-365), and again when the map's height moves: the row shows its
+    // title out of view first, so a read of its box as the title shows can come before the scroll.
+    // Counted in the page instead, frame by frame: the row is in view, to stay, within 2 rendered
+    // frames of the frame its title first shows in.
+    const seen = await watch()
+    expect(seen.frames, `rendered frames from the title showing to the row kept in view (${seen.seq})`).toBeGreaterThanOrEqual(0)
+    expect(seen.frames, `rendered frames from the title showing to the row kept in view (${seen.seq})`).toBeLessThanOrEqual(2)
     await shot(page, 'dense-scrolled-map')
   })
 

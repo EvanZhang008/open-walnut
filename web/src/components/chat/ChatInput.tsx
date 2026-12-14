@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, useMemo, type KeyboardEvent, type DragEvent, type ClipboardEvent, type RefObject, useLayoutEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useMemo, type KeyboardEvent, type DragEvent, type ClipboardEvent, type RefObject, type CSSProperties, useLayoutEffect } from 'react';
 import { RegionErrorBoundary } from '@/components/common/RegionErrorBoundary';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { ICON_AT, ICON_BOOKMARK, ICON_CHAT, ICON_HISTORY, ICON_NOTE, ICON_READ_SPLIT, ICON_SEND, ICON_SKILL, ICON_SLIDERS, ICON_LIGHTNING, ICON_CROSS, ICON_STOP_FULL } from '@/components/common/Icons';
@@ -56,7 +56,9 @@ import { caretOnEdgeLine, noteSentPrompt, recallPrompts, stepRecall, type Recall
 import { composerDrawing, type DrawingPlace } from './drawing-place';
 import { MenuCaret, ToggleSwitch } from '@/components/controls';
 import { SESSION_NOTE_LABEL, SIDE_CHAT_LABEL } from './composer-words';
-import { dropFitNextFrame, fitAfterCommit, fitNextFrame, fitTextarea, growTextarea } from '@/components/common/textarea-fit';
+import { dropFitNextFrame, fitAfterCommit, fitAsked, fitNextFrame, fitTextarea, growTextarea, keptBoxFit, maxHeightOf } from '@/components/common/textarea-fit';
+import { keptFitKey, useKeptFit } from '@/components/common/kept-fit';
+import { afterLayout } from '@/utils/after-layout';
 
 // Picture types, limit, read and paste rule are shared with every answer box (image-attachments.ts).
 
@@ -511,6 +513,19 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // from the input handler and the render). Anything else (a delete, a paste over a
   // selection, a whole new text) fits in full.
   const fittedTextRef = useRef<string | null>(null);
+  // The height the box was left at with its text and width, for the next time this draft's box is
+  // drawn on this page (kept-fit.ts; an Org page visited again draws every composer anew).
+  const boxKeeper = useKeptFit<{ height: string; overflowY: string }>(keptFitKey('composer-box', draftKey));
+  // Drawn again with the text it was left with, the box is made at the height it was left at: set with
+  // the box itself, among the commit's own writes. Written in a layout effect instead, it came between
+  // the reads of the panels around it, and the next panel's scroll read laid the page out once more
+  // (2026-12-13, Chromium, an Org page visited again). The same object every render: React writes it once.
+  const [keptBox] = useState<CSSProperties | undefined>(() => {
+    const was = draftKey ? boxKeeper.was : undefined;
+    return was && was.drawnAs === initialDraft.body ? { height: was.shape.height, overflowY: was.shape.overflowY as CSSProperties['overflowY'] } : undefined;
+  });
+  /** The box's width as its width observer last saw it (0 before it has). */
+  const boxWidthRef = useRef(0);
   // `afterCommit`: fitted with every other box of the commit, before the frame paints (a mount, a
   // text set from outside); a typed key fits its own box at once (textarea-fit.ts).
   const fitForText = useCallback((el: HTMLTextAreaElement, afterCommit = false) => {
@@ -934,8 +949,48 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
+    // Drawn again with the text it was left with: it starts at the height it was left at (keptBox, made
+    // with the box), with no read. Once the frame has laid the page out (kept-fit.ts checkKept), where
+    // reads cost little, its width and room are read (keptBoxFit: at its width with its text whole,
+    // or at its max and scrolling while that is still the max, the height stands; else it is fitted
+    // on the next frame, as a width change is), never inside that delivery, where a box that grows
+    // moves the transcript pinned above it in a frame whose scroll WebKit keeps. Fitted after this
+    // commit, its read laid out the whole page the commit drew (2026-12-12, WebKit: each composer of
+    // the Org page, every visit). A box drawn the first time, or with other text, fits after its
+    // commit as before. Called off before that check (a key typed before the frame, StrictMode's
+    // second run), the box is fitted as one drawn the first time: grown only from its kept height, a
+    // box kept narrower stayed too tall.
+    const was = draftKey ? boxKeeper.was : undefined;
+    if (boxKeeper.takeKeptStart() && was && was.drawnAs === el.value) {
+      fittedTextRef.current = el.value;
+      let checked = false;
+      const stop = boxKeeper.checkKept(() => {
+        checked = true;
+        if (!el.isConnected) return;
+        const now = { width: el.clientWidth, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, max: maxHeightOf(el) };
+        const mode = keptBoxFit({ ...was.shape, width: was.width }, now);
+        if (mode) fitNextFrame(el, mode);
+      });
+      return () => {
+        stop();
+        if (!checked) fittedTextRef.current = null;
+      };
+    }
     fitForText(el, true);
-  }, [value, fitForText]);
+  }, [value, fitForText, draftKey, boxKeeper]);
+  // Kept as it goes: the height and overflow its last fit wrote, read off its own style, and the width
+  // its observer last saw (no layout). A box never measured (no width), fitted with no room, or with a
+  // fit still to run (its height is not yet the one for that width) keeps nothing.
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    return () => {
+      const height = el?.style.height ?? '';
+      const width = boxWidthRef.current;
+      if (!el || !draftKeyRef.current || !height.endsWith('px') || !(parseFloat(height) > 0) || !(width > 0) || fitAsked(el)) return;
+      const shape = { height, overflowY: el.style.overflowY };
+      boxKeeper.keep(`${height}\u0001${shape.overflowY}\u0001${width}\u0001${el.value}`, () => ({ shape, drawnAs: el.value, width }));
+    };
+  }, [boxKeeper]);
 
   // Report the composed text upward (read-only mirror — see onValueChange). ONE
   // effect on `value` instead of calls inside the handlers: the value also changes
@@ -953,13 +1008,19 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    let lastWidth = el.clientWidth;
+    // The width it is drawn at is read once the frame has laid the page out (after-layout.ts), or
+    // by the observer's first delivery if that comes first, not here: this effect can run before the
+    // frame, and its read laid out the whole page the commit drew (2026-12-12, WebKit). -1: not read yet.
+    let live = true;
+    let lastWidth = -1;
     // Fitted on the next frame, never inside the observer's callback: the new height
     // there would leave the observer's notifications undelivered (a page error in WebKit).
     // That frame fits every box whose width moved together (a column opening narrows them all).
     // Narrower is judged against the width of the last fit, not the last observed one: a
     // wider-then-narrower run inside one frame that ends wider must still shrink.
-    let fittedWidth = lastWidth;
+    let fittedWidth = -1;
+    const drawnAt = (width: number) => { lastWidth = width; fittedWidth = width; boxWidthRef.current = width; };
+    afterLayout(() => { if (live && lastWidth < 0) drawnAt(el.clientWidth); });
     const modeNow = (): 'fit' | 'grow' => {
       const now = el.clientWidth;
       const mode = now < fittedWidth ? 'grow' : 'fit';
@@ -968,14 +1029,16 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     };
     const ro = new ResizeObserver(() => {
       const width = el.clientWidth;
+      if (lastWidth < 0) { drawnAt(width); return; }
       if (width === lastWidth) return;
       lastWidth = width;
+      boxWidthRef.current = width;
       fitNextFrame(el, modeNow);
     });
     ro.observe(el);
     // Only this observer's own ask goes with it: the commit's fit of the text stays, as StrictMode
     // runs this cleanup on a box that stays (a box that left the page is skipped at the fit).
-    return () => { ro.disconnect(); dropFitNextFrame(el); };
+    return () => { live = false; ro.disconnect(); dropFitNextFrame(el); };
   }, []);
 
   // Ref mirror for palette state — guarantees handleKeyDown always reads latest values
@@ -2290,6 +2353,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
             data-draft-key={draftKey}
             {...(inputTestId ? { 'data-testid': inputTestId } : {})}
             defaultValue={initialDraft.body}
+            style={keptBox}
             onChange={(e) => handleChange(e.target.value)}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}

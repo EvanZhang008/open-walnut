@@ -28,6 +28,7 @@
  */
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, type MutableRefObject, type RefObject } from 'react';
 import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
+import { afterLayout } from '@/utils/after-layout';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { applyPlace, flushPlaces, getPlace, placeDrift, readPlace, setPlace, type ReadingPlace } from './reading-place';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
@@ -372,9 +373,13 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     return whileShown(shownSignal, () => {
       let inputAt = -Infinity;
       let inputWidth = -1;
-      /** The way his own run moves (1 down, -1 up), 0 when none goes on; the box's last scrollTop. */
+      /** The way his own run moves (1 down, -1 up), 0 when none goes on; the box's last scrollTop
+       *  (null until read). Read once the frame has laid the page out (after-layout.ts), not as the
+       *  page is shown: this runs before the frame on a switch, and its read laid out the whole page
+       *  the switch drew (2026-12-13: one forced layout per Home > Org switch). */
       let runDir = 0;
-      let lastTop = el.scrollTop;
+      let lastTop: number | null = null;
+      afterLayout(() => { if (lastTop === null) lastTop = el.scrollTop; });
       let boxInputAt = -Infinity;
       // His input: a wheel or a finger on the box, a press or a key anywhere (a
       // jump he clicks moves the box too: the outline, a pin, the find bar), except
@@ -400,8 +405,9 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
         // the box and the text rewraps) is no place of his, even right after a click.
         // A fling's momentum goes on from his own scroll, the same way (MOMENTUM_MAX_MS).
         const t = performance.now();
-        const dir = Math.sign(el.scrollTop - lastTop);
-        lastTop = el.scrollTop;
+        const top = el.scrollTop;
+        const dir = lastTop === null ? 0 : Math.sign(top - lastTop);
+        lastTop = top;
         const his = (t - inputAt < INPUT_SCROLL_MS && inputAt > shownAt.current)
           || (runDir !== 0 && dir === runDir && t - boxInputAt < MOMENTUM_MAX_MS && boxInputAt > shownAt.current);
         if (!his || el.clientWidth !== inputWidth) {

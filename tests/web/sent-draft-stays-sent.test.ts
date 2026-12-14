@@ -1063,7 +1063,7 @@ describe('a failed send that its Retry sent never comes back as the draft', () =
     const keyA = composerDraftKey(sid, page.pageKey, tree)
     const keyB = composerDraftKey(sid, edited.pageKey, tree)
     const args = {
-      sessionId: sid, tree, anchors: [], hiddenKeys: new Set<string>(), metaIndex: new Map(), panelRef: { current: null },
+      sessionId: sid, tree, anchors: [], hiddenKeys: new Set<string>(), metaIndex: new Map(), panelRef: { current: null }, place: undefined,
       stackView: true, composer: { focused: () => false, text: () => '' }, toast: { show() {}, dismiss() {} }, focusComposer() {},
     }
     const el = doc.createElement('div')

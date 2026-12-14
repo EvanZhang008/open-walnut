@@ -7,10 +7,16 @@
  * Natural widths are remembered per item and per form (full / short), measured
  * whenever that form is on screen, so the decision never reads the current
  * state: the composer controls row's rule against flicker.
+ *
+ * A row drawn again (an Org page visited again) starts from the fit it was left in
+ * (kept-fit.ts, the store the composer's controls row uses), so it is not measured inside
+ * the commit that draws it: that read laid the whole new page out before the frame's own
+ * layout (2026-12-12, WebKit, the Org page's three panels: about 80 ms of each repeat visit).
  */
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { fitToolRow, type ToolItemKind, type ToolRowItem } from './session-header-fit';
 import { frameLater } from '@/utils/frame-later';
+import { keptFitKey, useKeptFit, type KeptFitHandle } from '@/components/common/kept-fit';
 
 /** Mirrors `.session-meta-row-2-chips { gap }`, `.session-panel-window-controls { gap }`, `.session-meta-row-2 { gap }`. */
 const CHIP_GAP = 6;
@@ -96,6 +102,40 @@ export function toolItemSpec(id: string, el?: HTMLElement | null): { kind: ToolI
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
+/** A tool row's fit as kept for the next time the row is drawn (kept-fit.ts): copies. */
+interface KeptToolRow {
+  hidden: string[];
+  short: string[];
+  inMore: string[];
+  widths: Array<[string, number]>;
+  shortWidths: Array<[string, number]>;
+}
+
+/**
+ * The row's items as its fit depends on them, read without layout: what each item is (its id, its
+ * name, its class, how many children it has) and the words of the items the fit hid, whose widths
+ * cannot be read again while they are hidden. A shown item is measured again in the row's first
+ * delivery, where its width costs nothing to read. Not the markup: the fit's own attributes
+ * (`data-hidden`, `data-header-form`) are no part of it, and an id React makes per mount would never match.
+ */
+function rowAsDrawn(row: HTMLElement, hidden: ReadonlySet<string>): string {
+  let items = '';
+  for (const el of row.querySelectorAll<HTMLElement>('[data-header-id]')) {
+    const id = el.dataset.headerId ?? '';
+    items += `${id}\u0001${el.dataset.headerName ?? ''}\u0001${el.className}\u0001${el.childElementCount}\u0001${hidden.has(id) ? el.textContent ?? '' : ''}\u0000`;
+  }
+  return items;
+}
+const keptStateOf = (fit: ToolRowState | KeptToolRow, width: number, drawnAs: string) =>
+  `${drawnAs}|${width}|${[...fit.hidden].join(',')}|${[...fit.short].join(',')}|${fit.inMore.join(',')}`;
+
+/** How a row is drawn again from a kept fit (useObserved): whether it starts from it, and the step
+ *  that confirms it (kept-fit.ts). */
+interface KeptStart {
+  start(row: HTMLElement): boolean;
+  handle: Pick<KeptFitHandle<unknown>, 'checkKept'>;
+}
+
 /**
  * The tool row (`.session-meta-row-2`): which `[data-header-id]` items stay and
  * which go to the row's "..." menu. Pass the row's ref; the hook
@@ -104,11 +144,19 @@ const sameList = (a: string[], b: string[]) => a.length === b.length && a.every(
  * simply is not there. One that waits for the session record is there from the
  * first frame, disabled; one kept as a spacer (`data-header-spacer`) is an item
  * like the control it stands in for, so the row folds exactly as before.
+ *
+ * `sessionId` and `place` (the panel's place: its route, a column, an inset) key the fit kept for
+ * the next time this row is drawn on this page (kept-fit.ts); without a session, nothing is kept.
  */
-export function useToolRowFit(rowRef: RefObject<HTMLElement | null>): ToolRowState {
-  const widths = useRef(new Map<string, number>());
-  const shortWidths = useRef(new Map<string, number>());
-  const [state, setState] = useState<ToolRowState>(NO_TOOL_FIT);
+export function useToolRowFit(rowRef: RefObject<HTMLElement | null>, sessionId?: string, place?: string): ToolRowState {
+  const keeper: KeptFitHandle<KeptToolRow> = useKeptFit<KeptToolRow>(keptFitKey('header-tools', sessionId, place));
+  const was = sessionId ? keeper.was : undefined;
+  // Made once: a kept fit's maps are copied as the row mounts, never on a later draw.
+  const [widths] = useState(() => ({ current: new Map<string, number>(was?.shape.widths) }));
+  const [shortWidths] = useState(() => ({ current: new Map<string, number>(was?.shape.shortWidths) }));
+  const [state, setState] = useState<ToolRowState>(() => (was
+    ? { hidden: new Set(was.shape.hidden), short: new Set(was.shape.short), inMore: [...was.shape.inMore] }
+    : NO_TOOL_FIT));
   const current = useRef(state);
   current.current = state;
 
@@ -117,6 +165,8 @@ export function useToolRowFit(rowRef: RefObject<HTMLElement | null>): ToolRowSta
     const row = rowRef.current;
     if (!row) return null;
     const items: ToolRowItem[] = [];
+    // A width the fit only guessed (an item hidden before it was ever read): the fit is not kept.
+    let guessed = false;
     for (const el of row.querySelectorAll<HTMLElement>('[data-header-id]')) {
       const id = el.dataset.headerId!;
       // A wrapper whose component rendered nothing (Fork with no fork draft, or no task) is not an item.
@@ -136,6 +186,7 @@ export function useToolRowFit(rowRef: RefObject<HTMLElement | null>): ToolRowSta
           }
         }
       }
+      if (!widths.current.has(id) || (labels.length > 0 && !shortWidths.current.has(id))) guessed = true;
       items.push({
         id, kind: spec.kind, priority: spec.priority, width: widths.current.get(id),
         ...(spec.lastResort != null ? { lastResort: spec.lastResort } : {}),
@@ -153,9 +204,21 @@ export function useToolRowFit(rowRef: RefObject<HTMLElement | null>): ToolRowSta
     });
     const hidden = [...fit.inMore, ...fit.dropped];
     const prev = current.current;
-    if (sameList([...prev.hidden], hidden) && sameList(prev.inMore, fit.inMore) && sameList([...prev.short], fit.short)) return null;
-    return { hidden: new Set(hidden), short: new Set(fit.short), inMore: fit.inMore };
-  }, [rowRef]);
+    const held = sameList([...prev.hidden], hidden) && sameList(prev.inMore, fit.inMore) && sameList([...prev.short], fit.short);
+    const next = held ? prev : { hidden: new Set(hidden), short: new Set(fit.short), inMore: fit.inMore };
+    // Every fit a measure decides is applied (and painted), so it is what the row shows from here:
+    // kept as it is decided, with copies of the widths it read.
+    if (sessionId && !guessed) {
+      const drawnAs = rowAsDrawn(row, next.hidden);
+      keeper.keep(keptStateOf(next, rowWidth, drawnAs), () => ({
+        // Array.from, not a spread: a spread into this field is the shape the Apps guard reads as a write
+        // of an App's hidden list (tests/web/app-activity.test.ts), and this list is the row's own.
+        shape: { hidden: Array.from(next.hidden), short: [...next.short], inMore: [...next.inMore], widths: [...widths.current], shortWidths: [...shortWidths.current] },
+        drawnAs, width: rowWidth,
+      }));
+    }
+    return held ? null : next;
+  }, [rowRef, keeper, sessionId, widths, shortWidths]);
 
   const apply = useCallback((next: ToolRowState) => {
     current.current = next;
@@ -174,7 +237,33 @@ export function useToolRowFit(rowRef: RefObject<HTMLElement | null>): ToolRowSta
     }
   }, [rowRef]);
 
-  useObserved(rowRef, measure, apply, paint, '[data-header-id]');
+  // Drawn again with the items its kept fit was decided for: it starts from that fit (its forms
+  // painted on, the rest rendered from it), not measured in this commit. It is measured once the frame
+  // has laid the page out (after-layout.ts), where the reads cost nothing: a count, a time or an icon
+  // that moved while the row was away, or another width, is fitted before the frame paints. Drawn with
+  // other items, it starts afresh as a first draw does: every item shown and measured. The kept start
+  // is taken (or let go) at the first mount effect either way: a later run measures.
+  const [kept] = useState<KeptStart>(() => ({
+    handle: keeper,
+    start: (row) => {
+      if (!was) return false;
+      const taken = keeper.takeKeptStart();
+      if (taken && rowAsDrawn(row, new Set(was.shape.hidden)) === was.drawnAs) {
+        // Kept again: the newest in the store, so a row drawn again and again is not the first to leave it.
+        keeper.keep(keptStateOf(was.shape, was.width, was.drawnAs), () => was);
+        paint(current.current);
+        return true;
+      }
+      // Rendered from the kept fit already: drawn as a first draw is, and the measure decides from there.
+      apply(NO_TOOL_FIT);
+      widths.current.clear();
+      shortWidths.current.clear();
+      paint(NO_TOOL_FIT);
+      return false;
+    },
+  }));
+
+  useObserved(rowRef, measure, apply, paint, '[data-header-id]', undefined, kept);
   return state;
 }
 
@@ -199,13 +288,36 @@ function useObserved<T>(
   paint: (next: T) => void,
   itemSelector: string,
   alsoWatch?: (el: HTMLElement) => HTMLElement[],
+  kept?: KeptStart,
 ) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    // In a layout effect the update renders before paint by itself.
-    const first = measure();
-    if (first !== null) apply(first);
+    // A row drawn again from its kept fit is not measured here, inside the commit: it is read once the
+    // frame has laid the page out (kept-fit.ts checkKept), where its reads cost nothing, and a fit
+    // that moved while it was away (a count, a time, another width) is painted in that delivery's
+    // write step, before the paint: the items it changes sit deeper than <html> and are delivered in
+    // the same frame.
+    let keptPending = kept?.start(el) ?? false;
+    /** That read: still due (null), made with the row drawn (true), or made with no box to measure. */
+    let keptRead: boolean | null = null;
+    let stopConfirm = () => {};
+    if (keptPending && kept) {
+      stopConfirm = kept.handle.checkKept(() => {
+        const next = measure();
+        keptRead = el.getBoundingClientRect().width > 0;
+        return next ?? undefined;
+      }, (next) => { paint(next); apply(next); });
+    } else {
+      // In a layout effect the update renders before paint by itself. Painted on as well: only a
+      // paint draws an item's short form (React renders `data-hidden`, not `data-header-form`), so a
+      // fit decided as the row mounts drew its short forms only once a resize changed the fit.
+      const first = measure();
+      if (first !== null) {
+        paint(first);
+        apply(first);
+      }
+    }
     if (typeof ResizeObserver === 'undefined') return;
     // The observers run after layout and before paint; the new fit is painted onto the items in
     // that same frame, so a column that narrows or widens (a draft opening or closing beside it)
@@ -224,6 +336,14 @@ function useObserved<T>(
     // the three loops' frames): then the fit waits a frame (frame-later.ts).
     const later = frameLater(fit);
     const ro = new ResizeObserver((entries) => {
+      // A kept start's first delivery: the read above measured this layout already (its observer is
+      // older, so it is delivered first in the same pass), or measures it once its frame comes (the
+      // commit ran inside a frame callback or another observer). A row it found with no box (a hidden
+      // column) is fitted here, as it is drawn.
+      if (keptPending) {
+        keptPending = false;
+        if (keptRead !== false) return;
+      }
       if (entries.every((e) => e.target === el)) fit();
       else later();
     });
@@ -239,6 +359,6 @@ function useObserved<T>(
     const root = watched.find((w) => w.contains(el)) ?? el;
     const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => { observeItems(); fit(); });
     mo?.observe(root, { childList: true, subtree: true, characterData: true });
-    return () => { ro.disconnect(); later.cancel(); mo?.disconnect(); };
-  }, [ref, measure, apply, paint, itemSelector, alsoWatch]);
+    return () => { stopConfirm(); ro.disconnect(); later.cancel(); mo?.disconnect(); };
+  }, [ref, measure, apply, paint, itemSelector, alsoWatch, kept]);
 }

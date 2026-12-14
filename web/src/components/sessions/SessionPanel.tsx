@@ -743,7 +743,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const sheetOnPhone = usePhoneLayout();
   const sheetInHost = fullscreenInPage && !sheetOnPhone;
   useSheetInHost(panelRef, sheetInHost);
-  const glassHeaderRef = useHeightVar(panelRef, '--sp-header-h');
+  // Where this panel's fits are kept for the next time it is drawn (kept-fit.ts): its session on
+  // this place, an inset its own; the page is added by the store.
+  const fitPlace = inset ? `${viewPlace}:inset` : viewPlace;
+  const keptAs = `${sessionId}:${fitPlace}`;
+  const glassHeaderRef = useHeightVar(panelRef, '--sp-header-h', undefined, true, keptAs);
   // Experiment chat_glass_edges: the chat scrolls on behind glass chrome at both ends. Never on a
   // phone layer, whose composer stays in flow above its keyboard, and only in an engine with
   // ::-webkit-scrollbar (TRACK_MARGINS).
@@ -1268,7 +1272,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // composer's text and focus feed the stack's Esc rule and its draft flush.
   const composerTextRef = useRef('');
   const composerWrapRef = useRef<HTMLDivElement>(null);
-  useHeightVar(panelRef, '--sp-composer-h', composerWrapRef, glassChat);
+  useHeightVar(panelRef, '--sp-composer-h', composerWrapRef, glassChat, keptAs);
   const composerControlsRef = useRef<ComposerControlsBarHandle>(null);
   const planComposerControlsRef = useRef<ComposerControlsBarHandle>(null);
   const composerProbe = useMemo(() => ({
@@ -1339,6 +1343,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     serverMeta: session?.threadMeta,
     pins: pinsApi.pins,
     panelRef,
+    place: fitPlace,
     // An anchor is only meaningful where the engine persists the uuid we
     // pre-assign for the user line (the stream-json contract); ACP does not.
     canAsk: !!sessionId && !engineUi.isAcp,
@@ -3503,7 +3508,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
               next to the title. Open-in-VS-Code lives in the kebab only. */}
           {/* ROW 1 — tool chips + time on the left, window controls pinned right.
               Session id / SSH host / Open-in-VS-Code all live in the ⋮ kebab. */}
-          <SessionHeaderToolRow rowRef={toolRowRef}>{({ hid, inMore }) => <>
+          <SessionHeaderToolRow rowRef={toolRowRef} sessionId={sessionId} place={fitPlace}>{({ hid, inMore }) => <>
             <div className="session-meta-row-2-chips">
             <span className="session-header-item" data-header-id="fork" data-hidden={hid('fork')}>
               <SessionForkButton
