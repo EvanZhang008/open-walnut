@@ -191,7 +191,8 @@ describe.skipIf(!BUN)('cli argv files: standalone daemon (bun)', () => {
       expect(fs.statSync(f).mode & 0o777).toBe(0o600)
     }
     expect(fs.statSync(argvDir).mode & 0o777).toBe(0o700)
-    expect(fs.statSync(settingsFile).size).toBeLessThan(8 * 1024)
+    // The long hook programs are filed on their own (inline they take over 100 KB): the settings keep only short ones and the references.
+    expect(fs.statSync(settingsFile).size).toBeLessThan(16 * 1024)
     expect(asInline(settingsFile, argvDir)).toEqual(JSON.parse(SETTINGS))
     expect(fs.readFileSync(promptFile, 'utf8')).toBe(PROMPT)
     expect(fs.readFileSync(mcpFile, 'utf8')).toBe(MCP)

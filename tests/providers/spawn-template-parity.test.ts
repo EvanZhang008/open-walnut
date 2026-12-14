@@ -33,6 +33,7 @@ import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
 import { createHostStart } from '../../src/providers/host-start-core.js'
 import { buildHostSpawnTemplate, buildRoutineSpawnTemplate, hostEffortRules } from '../../src/providers/spawn-template.js'
 import { HOOK_PACK_MIN_CHARS, compactHookArgs, hookArgsFor, packHookArgs, packedHookCommand } from '../../src/providers/hook-files.js'
+import { TRANSCRIPT_READ_GUARD_MATCHER } from '../../src/providers/transcript-read-guard-hook.js'
 import type { SpawnTemplate } from '../../src/providers/host-start-core.js'
 import { createCliArgvFiles } from '../../src/providers/cli-argv-files-core.js'
 import crypto from 'node:crypto'
@@ -162,6 +163,8 @@ describe('a filled template equals what claude-code-session.ts builds', () => {
           ...(c.env.WALNUT_LINK_NOTE === '0' ? [] : ['AskUserQuestion']), ...(c.env.WALNUT_REPLY_LANGUAGE_GATE === '0' ? [] : ['AskUserQuestion']),
           // The readback check (readback-guard-hook.ts) on the ops whose words reach someone.
           ...(c.env.WALNUT_READBACK_GUARD === '0' ? [] : ['Bash|mcp__walnut__.*']),
+          // The transcript read guard (transcript-read-guard-hook.ts) on every tool that can read or copy a file.
+          ...(c.env.WALNUT_TRANSCRIPT_READ_GUARD === '0' ? [] : [TRANSCRIPT_READ_GUARD_MATCHER]),
         ])
         expect(settings.hooks?.PostToolUse?.map((g) => g.matcher)).toEqual([
           ...(c.env.WALNUT_TMP_WRITE_NOTE === '0' ? [] : ['Write|Bash']), ...(c.env.WALNUT_CLONE_IDENTITY === '0' ? [] : ['Bash']),
@@ -275,8 +278,10 @@ describe('the hooks of a template, for either kind of daemon (hook-files.ts)', (
   // the next hooks; 2026-12-04 the readback check (readback-guard-hook.ts, its program in one command)
   // took 9 KB of it, and 30% stayed. 2026-12-12 the check's cause hold (what a cause of the session's own is, in two
   // languages: src/lib/readback-kinds.ts) took 5 KB more, to 90 KB: a quarter of the room stays, 33 KB under the
-  // string's limit and 41 KB under the 128 KB Linux allows one argv string.
-  const PACKED_MAX = ROOM * 0.75
+  // string's limit and 41 KB under the 128 KB Linux allows one argv string. 2026-12-14 the transcript read
+  // guard (transcript-read-guard-hook.ts, its awk program in one command) took 11 KB packed, to 100 KB: a tenth
+  // of the room stays for the next hooks, and the packed string stays 17 KB under the room and 25 KB under Linux's.
+  const PACKED_MAX = ROOM * 0.9
   type Hooks = Record<string, Array<{ hooks: Array<{ command: string }> }>>
   const commands = (settings: string) => Object.values(JSON.parse(settings).hooks as Hooks).flatMap((groups) => groups.flatMap((g) => g.hooks.map((h) => h.command)))
   const template = () => buildHostSpawnTemplate({ home: HOME, hostKey: 'marina', cwd: dir, env: {}, now: 1 })
