@@ -272,7 +272,7 @@ function invalidateTaskStoreCache(): void {
 /** Store-shape counters for tests and the daily loop check (`scripts/walnut-logs.sh loop`). */
 /** `copiedRows`: task rows copied out by listTasks and the whole-store clone. */
 /** `inPlaceLoads`/`offThreadLoads`: full loads read on the loop thread / on a worker (the boot load). */
-const storeStats = { storedShadows: 0, fullScans: 0, inPlaceLoads: 0, offThreadLoads: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0, sampledRows: 0, visitedRows: 0 };
+const storeStats = { storedShadows: 0, fullScans: 0, inPlaceLoads: 0, offThreadLoads: 0, initsInsideSection: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0, sampledRows: 0, visitedRows: 0 };
 export function _storeStatsForTesting(): Readonly<typeof storeStats> { return { ...storeStats }; }
 /** Forget the cached snapshot (the next reader scans), leaving init and the connection alone. */
 export function _dropTaskStoreCacheForTesting(): void { invalidateTaskStoreCache(); }
@@ -769,6 +769,11 @@ export function _initializedForTesting(): boolean {
   return initialized;
 }
 
+/** Tests: `fn` as a write section's body, as a writer runs one (after the init, under the write lock). */
+export function _writeSectionForTesting<T>(fn: () => Promise<T>): Promise<T> {
+  return withWriteLock(fn);
+}
+
 /** Reset internal flags for test isolation (call in beforeEach). */
 export function _resetForTesting(): void {
   initialized = false;
@@ -805,6 +810,17 @@ let writeLock: Promise<void> = Promise.resolve();
 let sessionHistoryReady = false;
 let sessionHistoryError: unknown;
 const taskReplicaApply = new AsyncLocalStorage<true>();
+/**
+ * The write section whose body the caller runs in (withWriteLockNow), through its awaits: how the
+ * store's init knows it was asked for from inside a section, where its own locked steps would wait
+ * for the lock that section holds (ensureInit, initLocked). `open` until that body ends: work the
+ * body started and did not await runs on after it with the same store value, outside the lock.
+ */
+const writeSection = new AsyncLocalStorage<{ open: boolean; init: Promise<void> | null }>();
+/** The caller is a write section's body, still running: it holds the write lock. */
+function inWriteSection(): boolean {
+  return writeSection.getStore()?.open === true;
+}
 
 function historySessionDb(): ReturnType<typeof sessionDbHandle> {
   if (sessionHistoryError) throw new OrgError('router_history_unreadable', 503,
@@ -872,7 +888,8 @@ function withWriteLockNow<T>(fn: () => Promise<T>): Promise<T> {
       seededAtStart = taskStoreCacheSeeded;
       changesAtStart = totalChanges();
       writeLockDepth += 1;
-      try { return await fn(); } catch (error) {
+      const section = { open: true, init: null };
+      try { return await writeSection.run(section, fn); } catch (error) {
         noteFrozenWriteError(error, 'task write lock');
         // A rejected whole-store mutation may have changed a shared value before its first SQL write,
         // so the cache goes, a frozen-write error too: that error proves only that one write hit a
@@ -881,7 +898,7 @@ function withWriteLockNow<T>(fn: () => Promise<T>): Promise<T> {
         // before it. The cost: the next read reloads every task (374 to 440 ms on the user's 8.9k).
         invalidateTaskStoreCache();
         throw error;
-      } finally { writeLockDepth -= 1; }
+      } finally { section.open = false; writeLockDepth -= 1; }
     }))
     .finally(() => {
       // The next section waits on this resolve, so nothing before it may skip it:
@@ -914,24 +931,45 @@ let initInFlight: Promise<void> | null = null;
 
 /**
  * The store's init, once: whoever asks first starts it, everyone else waits for that one, and a
- * failure is not kept (the next caller tries again). No write section can hold the lock while it
- * runs (withWriteLock waits for it first), so the init's own sections never queue behind a caller.
+ * failure is not kept (the next caller tries again). No write section starts before it ended
+ * (withWriteLock waits for it first), so the init's own sections never queue behind a caller.
  * An init that keeps failing fails every write too, each running it again: only before listen, as
  * the server's prewarm awaits the same init and does not listen without it.
+ *
+ * Asked from inside a write section, the store not initialized: a section that took its place on
+ * the lock before the store was reset (_resetForTesting under a write still in flight) runs after
+ * the reset, and its body's first read asks here. The shared init's locked steps wait for the lock
+ * that section holds, so waiting for the shared init there waits for itself, and every later reader
+ * and writer behind it (2026-12-14: 46 tests of one file timed out behind one such section). The
+ * section runs the init itself instead, once for the section, its locked steps under the lock it
+ * already holds (initLocked). The shared init may run beside it: its locked steps wait for the lock
+ * and judge again under it, but the unlocked ones (the legacy JSON import, the memory dir move) are
+ * not made to run twice at once, which only a reset under a write can cause, never a server.
  */
 function ensureInit(): Promise<void> {
   if (initialized) return Promise.resolve();
+  const section = writeSection.getStore();
+  if (section?.open) {
+    // One a section: its body's reads side by side share it, so its locked steps never run two at once.
+    if (!section.init) {
+      storeStats.initsInsideSection += 1;
+      section.init = runInit().finally(() => { section.init = null; });
+    }
+    return section.init;
+  }
   initInFlight ??= runInit().finally(() => { initInFlight = null; });
   return initInFlight;
 }
 
 /**
- * One of the init's steps under the write lock. Nothing else holds it then (withWriteLock waits
- * for the init), and nothing on the init's own path asks for the init again, so it never waits
- * behind itself. Keep `fn`'s DB work inside one `dbTransaction` and do any awaits before it; the
+ * One of the init's steps under the write lock. No section starts before the init ended
+ * (withWriteLock waits for it), and nothing on the init's own path asks for the init again, so it
+ * never waits behind itself; a section that was placed before a reset runs the init itself. Keep `fn`'s DB work inside one `dbTransaction` and do any awaits before it; the
  * row repairs take it once per batch (task-db.ts repairOwedRows).
  */
 function initLocked<T>(fn: () => Promise<T>): Promise<T> {
+  // An init run by a write section's own body (ensureInit): that section holds the lock.
+  if (inWriteSection()) return fn();
   return withWriteLockNow(fn);
 }
 
