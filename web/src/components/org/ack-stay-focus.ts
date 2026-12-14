@@ -95,21 +95,29 @@ const OWN_LABEL = ['[data-testid="thread-ack-stay-undo"], [data-testid="thread-s
 export function focusOwnLabel(card: HTMLElement): void {
   if (typeof requestAnimationFrame === 'undefined') return;
   let frames = 0;
+  let placed = false;
   const tick = () => {
     const a = document.activeElement;
-    if (a && a !== document.body && !card.contains(a)) return;
+    const lost = !a || a === document.body;
     const label = OWN_LABEL.map((q) => card.querySelector<HTMLElement>(q)).find((el) => !!el);
-    if (!label) { if (++frames < 10 && card.isConnected) requestAnimationFrame(tick); return; }
-    if (a === label) return;
-    if (!label.matches('button')) {
-      if (!label.hasAttribute('tabindex')) label.setAttribute('tabindex', '-1');
-      if (!label.getAttribute('role')) label.setAttribute('role', 'status');
-      label.setAttribute('aria-label', (label.textContent ?? '').trim());
+    // His own move of the focus ends it (elsewhere, or off the label once placed); so does the end of the frames it is kept for.
+    if ((!lost && a !== label && (placed || !card.contains(a))) || ++frames > OWN_LABEL_FRAMES || !card.isConnected) return;
+    if (label && a !== label) {
+      if (!label.matches('button')) {
+        if (!label.hasAttribute('tabindex')) label.setAttribute('tabindex', '-1');
+        if (!label.getAttribute('role')) label.setAttribute('role', 'status');
+        label.setAttribute('aria-label', (label.textContent ?? '').trim());
+      }
+      label.focus({ preventScroll: true });
+      placed = true;
     }
-    label.focus({ preventScroll: true });
+    // Kept a few frames: a label drawn anew at his press (stay-label.tsx: a new element in the card's root) drops the focus to the page.
+    requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
 }
+/** How many frames the focus is kept on the card's own label (a label drawn at his press comes a frame or two after the stay). */
+const OWN_LABEL_FRAMES = 20;
 
 /**
  * The focus after his Undo on a list that makes the card live at once (useAckStay `liveUndo`): the key he
