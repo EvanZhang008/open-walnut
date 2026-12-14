@@ -15,6 +15,7 @@ import { useEvent } from '@/hooks/useWebSocket';
 import { seedDraftComposer, waitUntilPrefix, WAIT_UNTIL_EVENT } from '@/utils/wait-until';
 import { CONTENT_NEW_TASK_EVENT, type ContentNewTaskDetail } from '@/utils/content-actions';
 import { TasksHeldWhileAway, useStoreTask, useTasksContext, useTasksRefreshing } from '@/contexts/TasksContext';
+import { FirstListAfterPaint } from '@/components/tasks/FirstListAfterPaint';
 import { useNotifications } from '@/contexts/notifications';
 import { useFavorites } from '@/hooks/useFavorites';
 import { useFocusBarContext } from '@/contexts/FocusBarContext';
@@ -1356,12 +1357,12 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     };
   }, []);
 
-  // Persist & restore todo panel scroll position (once after initial load)
+  // Persist & restore todo panel scroll position (once after initial load), run by the panel's
+  // FirstListAfterPaint after the commit that hands it its loaded list.
   const restoredScrollRef = useRef(false);
-  useEffect(() => {
-    if (loading) return;
+  const keepTodoScroll = useLeanCallback((): (() => void) | undefined => {
     const el = document.querySelector('#home-task-navigation .home-navigation-scroll') as HTMLElement | null;
-    if (!el) return;
+    if (!el) return undefined;
     // Restore saved scroll position (once)
     if (!restoredScrollRef.current) {
       restoredScrollRef.current = true;
@@ -1381,7 +1382,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     };
     el.addEventListener('scroll', onScroll, { passive: true, capture: true });
     return () => { el.removeEventListener('scroll', onScroll, true); clearTimeout(timer); };
-  }, [loading]);
+  }, []);
 
   // Session columns ref — lets handlers peek at current state synchronously
   // (e.g. to decide whether a new-session request should toast instead of commit).
@@ -3844,8 +3845,10 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
         style={todoShown ? { width: todoWidth } : undefined}
       >
         <FocusBanner />
-        {/* Its list held while Home is away (TasksHeldWhileAway: why only the list). */}
-        <TasksHeldWhileAway list={{ tasks: focusTasks, loading, loadError: tasksError, taskGroups, hiddenGroups, folderMeta }}>{(held) => (
+        {/* Collapsed, its first list comes after the first screen (FirstListAfterPaint); its list held
+            while Home is away (TasksHeldWhileAway: why only the list). */}
+        <FirstListAfterPaint list={{ tasks: focusTasks, loading, loadError: tasksError, taskGroups, hiddenGroups, folderMeta }} shown={todoShown} onDrawn={keepTodoScroll}>{(first) => (
+        <TasksHeldWhileAway list={first}>{(held) => (
         <TodoPanel
           tasks={held.tasks}
           loading={held.loading}
@@ -3908,7 +3911,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
           onOpenLauncherForTier={handleOpenLauncherForTier}
           onOpenSearchSession={handleOpenSearchSession}
           banner={tasksBanner}
-        />)}</TasksHeldWhileAway>
+        />)}</TasksHeldWhileAway>)}</FirstListAfterPaint>
         {/* The todo-anchored launcher popover (Session | Task tabs) is GONE — the
             toolbar "+" now grows a draft session column in the sessions strip
             instead of dropping a popover here. The chat-anchored instances of

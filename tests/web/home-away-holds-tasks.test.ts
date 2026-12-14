@@ -189,7 +189,8 @@ describe('only the task list is held, never the page', () => {
   const page = fs.readFileSync(path.join(WEB, 'pages/MainPage.tsx'), 'utf8')
   it('MainPage hands TodoPanel every list prop through the hold, and reads its own list live', () => {
     expect(page.match(/<TasksHeldWhileAway\b/g)?.length, 'one hold in Home').toBe(1)
-    const site = /<TasksHeldWhileAway list=\{\{ tasks: focusTasks, loading, loadError: tasksError, taskGroups, hiddenGroups, folderMeta \}\}>\{\(held\) => \(\s*<TodoPanel\b([\s\S]*?)\/>\)\}<\/TasksHeldWhileAway>/.exec(page)
+    // The live list, through the collapsed panel's first-screen wait (FirstListAfterPaint), into the hold.
+    const site = /<FirstListAfterPaint list=\{\{ tasks: focusTasks, loading, loadError: tasksError, taskGroups, hiddenGroups, folderMeta \}\} shown=\{todoShown\} onDrawn=\{keepTodoScroll\}>\{\(first\) => \(\s*<TasksHeldWhileAway list=\{first\}>\{\(held\) => \(\s*<TodoPanel\b([\s\S]*?)\/>\)\}<\/TasksHeldWhileAway>\)\}<\/FirstListAfterPaint>/.exec(page)
     expect(site, 'the TodoPanel prop site under the hold').toBeTruthy()
     for (const prop of ['tasks', 'loading', 'loadError', 'taskGroups', 'hiddenGroups', 'folderMeta']) {
       expect(site![1], `TodoPanel's ${prop}`).toMatch(new RegExp(`\\n\\s+${prop}=\\{held\\.${prop}\\}\\n`))

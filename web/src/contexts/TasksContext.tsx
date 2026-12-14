@@ -9,6 +9,7 @@ import { fetchTasksBulk } from '@/api/tasks';
 import { userStateOf } from '@open-walnut/org-tree';
 import type { UserState } from '@open-walnut/user-status';
 import { startTaskPillStatus } from '@/utils/task-pill-status';
+import { afterPaintOrSoon } from '@/utils/after-paint';
 
 /** The shape exposed by TasksContext — mirrors useTasks() return. */
 export interface TasksContextValue {
@@ -320,7 +321,7 @@ export function TasksHeldWhileAway({ list, children }: { list: HeldList; childre
     const moved = (shown: boolean) => {
       const at = ++turn;
       if (!shown) { setAway(true); return; }
-      afterPaint(() => { if (at === turn) startTransition(() => setAway(false)); });
+      afterPaintOrSoon(() => { if (at === turn) startTransition(() => setAway(false)); });
     };
     // Mounted in the commit that shows the page, its setter ran first: catch up either way (review r1).
     if (!signal.shown) setAway(true);
@@ -343,15 +344,6 @@ export function TasksHeldWhileAway({ list, children }: { list: HeldList; childre
       </TasksRefreshingContext.Provider>
     </TasksContext.Provider>
   );
-}
-
-/** `fn` once the frame being drawn has painted (a timer from the next frame), else after a moment. */
-function afterPaint(fn: () => void): void {
-  let done = false;
-  const once = () => { if (!done) { done = true; fn(); } };
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { setTimeout(once, 0); });
-  // A page in a background tab draws no frame: the list still comes.
-  setTimeout(once, 250);
 }
 
 /**
