@@ -16,7 +16,7 @@ vi.mock('../../../src/core/notifications/store.js', () => ({
 }))
 
 import { RECOVER_AFTER_SWEEPS, daemonUpdateWaitHealthSettled, _resetDaemonUpdateWaitHealthForTesting, daemonUpdateWaitItem, daemonUpdateWaitKey, forgetDaemonUpdateWaits, noteDaemonUpdateWait } from '../../../src/core/hosts/daemon-update-wait-health.js'
-import { BEHIND_HEALTH_MS, LONG_POSTPONE_MS, LONG_SKIP_MS, WAIT_CLOCKS, endUpdateWait, noteUpdateWait, type DaemonUpdateWait, type DaemonUpdateWaitKind } from '../../../src/providers/daemon-update-wait.js'
+import { BEHIND_HEALTH_MS, LONG_POSTPONE_MS, LONG_SKIP_MS, WAIT_CLOCKS, WAIT_HEALTH, endUpdateWait, noteUpdateWait, type DaemonUpdateWait, type DaemonUpdateWaitKind } from '../../../src/providers/daemon-update-wait.js'
 import { audienceOf } from '../../../src/core/notifications/audience.js'
 import { setAcpUpgradeHoldFileForTest } from '../../../src/providers/acp-upgrade-hold.js'
 
@@ -38,6 +38,32 @@ describe('Walnut Health for an update that waits long', () => {
     expect(item.title).toBe('The Walnut server on Dev box still waits for its update')
     expect(item.body).toMatch(/^The Walnut update on Dev box waits \(since (Nov 24, )?9:00 AM\): service\.handover: active ACP workers or relay requests must finish first\. /)
     expect(audienceOf(item as never)).toBe('health')
+  })
+
+  // 2026-12-14: a sleeping laptop's dark-wake links (daemon-update-wait.ts DARK_WAKE_LINK_MS). Every
+  // kind Health carries, a new one too: none is raised while the link may be a dark wake's.
+  it('no wait kind is raised while the host may be napping, an item up is held; a day behind still is raised', async () => {
+    const kinds = (Object.keys(WAIT_HEALTH) as DaemonUpdateWaitKind[]).filter((k) => WAIT_HEALTH[k] !== null)
+    expect(kinds.length).toBeGreaterThan(0)
+    for (const kind of kinds) {
+      const w: DaemonUpdateWait = { kind, why: 'waiting: an update was tried 385 s ago', since: T, expected: 'build-new' }
+      noteDaemonUpdateWait(`nap-${kind}`, w, T + WAIT_HEALTH[kind]! + 60_000, { napping: true })
+      // The same wait on an awake link is raised: the gate is what holds it.
+      noteDaemonUpdateWait(`awake-${kind}`, w, T + WAIT_HEALTH[kind]! + 60_000)
+    }
+    await vi.waitFor(() => expect(raised).toHaveLength(kinds.length), { timeout: 10_000 })
+    await settle()
+    expect(raised.map((r) => r.host).sort()).toEqual(kinds.map((k) => `awake-${k}`).sort())
+    raised.length = 0
+    const behind: DaemonUpdateWait = { kind: 'cooldown', why: 'waiting', since: T, behindSince: T, expected: 'build-new' }
+    noteDaemonUpdateWait('nap-behind', behind, T + BEHIND_HEALTH_MS + 60_000, { napping: true })
+    await vi.waitFor(() => expect(raised).toHaveLength(1), { timeout: 10_000 })
+    // An item up is held, never recovered, while napping (no raise and recover each time the lid shuts).
+    recovered.length = 0
+    const awake = `awake-${kinds[0]}`
+    for (let i = 0; i < RECOVER_AFTER_SWEEPS + 2; i++) noteDaemonUpdateWait(awake, { kind: kinds[0], why: 'waiting', since: T, expected: 'build-new' }, T + WAIT_HEALTH[kinds[0]]! + (2 + i) * 60_000, { napping: true })
+    await settle()
+    expect(recovered).toEqual([])
   })
 
   it('a long wait is raised once over many sweeps, and recovers when the update lands', async () => {

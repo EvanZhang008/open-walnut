@@ -5,10 +5,11 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { raised, recovered, conn, hosts } = vi.hoisted(() => ({
+const { raised, recovered, conn, hosts, profile } = vi.hoisted(() => ({
+  profile: { kind: 'dev-box' as string, alwaysOn: null as boolean | null },
   raised: [] as Array<Record<string, unknown>>,
   recovered: [] as string[][],
-  conn: { wait: null as Record<string, unknown> | null, connected: true, phase: null as string | null, error: null as string | null },
+  conn: { wait: null as Record<string, unknown> | null, connected: true, phase: null as string | null, error: null as string | null, connectedAt: null as number | null },
   hosts: { list: { devbox: { hostname: 'devbox.example.test', label: 'Dev box' } } as Record<string, unknown> },
 }))
 vi.mock('../../../src/core/notifications/store.js', () => ({
@@ -18,13 +19,18 @@ vi.mock('../../../src/core/notifications/store.js', () => ({
 vi.mock('../../../src/core/server-role.js', () => ({ isFollower: () => false }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ hosts: hosts.list }) }))
 vi.mock('../../../src/providers/daemon-connection.js', () => ({
-  getDaemonConnectState: (host: string) => ({ host, connected: conn.connected, phase: conn.phase ?? (conn.connected ? 'connected' : 'reconnecting'), phaseElapsedMs: 0, connectElapsedMs: 0, ...(conn.error ? { error: conn.error } : {}), ...(conn.wait ? { daemonUpdateWait: conn.wait } : {}) }),
+  getDaemonConnectState: (host: string) => ({ host, connected: conn.connected, phase: conn.phase ?? (conn.connected ? 'connected' : 'reconnecting'), phaseElapsedMs: 0, connectElapsedMs: 0, ...(conn.error ? { error: conn.error } : {}), ...(conn.wait ? { daemonUpdateWait: conn.wait } : {}), ...(conn.connectedAt ? { connectedAt: conn.connectedAt } : {}) }),
 }))
+// The machine's kind, as its profile says (only the kind is read here).
+vi.mock('../../../src/core/hosts/host-profile.js', async (orig) => ({ ...await orig<Record<string, unknown>>(), readHostProfile: async () => ({ kind: profile.kind }) }))
+// Whether it is kept on, as its capabilities say; the fleet cache stays empty (no last week to read).
+vi.mock('../../../src/core/hosts/capability-reader.js', () => ({ readHostCapabilities: async () => ({ alwaysOn: profile.alwaysOn }) }))
+vi.mock('../../../src/core/hosts/fleet-cache.js', async (orig) => ({ ...await orig<Record<string, unknown>>(), fleetCacheEntry: () => null }))
 
 import { hostDownEvidence, reportHostDownGauges, stopHostDownWatch } from '../../../src/core/hosts/host-down-gauge.js'
 import { setGaugeSink } from '../../../src/core/health-monitor/gauges.js'
 import { _resetDaemonUpdateWaitHealthForTesting, daemonUpdateWaitHealthSettled, daemonUpdateWaitKey } from '../../../src/core/hosts/daemon-update-wait-health.js'
-import { LONG_POSTPONE_MS, endUpdateWait } from '../../../src/providers/daemon-update-wait.js'
+import { BEHIND_HEALTH_MS, DARK_WAKE_HOLD_WHY, DARK_WAKE_LINK_MS, LONG_POSTPONE_MS, endUpdateWait } from '../../../src/providers/daemon-update-wait.js'
 
 /** Every Health write the sweeps started has ended. */
 const settle = daemonUpdateWaitHealthSettled
@@ -36,6 +42,9 @@ beforeEach(() => {
   conn.connected = true
   conn.phase = null
   conn.error = null
+  conn.connectedAt = null
+  profile.kind = 'dev-box'
+  profile.alwaysOn = null
   stopHostDownWatch()
   hosts.list = { devbox: { hostname: 'devbox.example.test', label: 'Dev box' } }
   _resetDaemonUpdateWaitHealthForTesting()
@@ -73,6 +82,69 @@ describe('the host sweep and an update that waits', () => {
     await vi.waitFor(() => expect(recovered).toEqual([[daemonUpdateWaitKey('devbox')]]), { timeout: 10_000 })
     await settle()
     expect(recovered).toHaveLength(1)
+  })
+
+  // 2026-12-14 (Walnut Health "Background errors keep happening"): a home laptop slept on battery
+  // with a dark wake every 10 to 17 min (pmset "DarkWake from Deep Idle ... 2 secs"); each wake's link
+  // lived 30 to 90 s and cut the update's upload, and its wait was raised though nothing was wrong.
+  it('a long wait on a young link to a sleeping laptop is no news; a dev box on as young a link raises it', async () => {
+    conn.wait = { kind: 'cooldown', why: 'an update was tried 385 s ago', since: Date.now() - LONG_POSTPONE_MS - 60_000, expected: 'build-new' }
+    profile.kind = 'laptop'
+    conn.connectedAt = Date.now() - 60_000
+    for (let i = 0; i < 3; i++) await reportHostDownGauges()
+    await settle()
+    expect(raised).toEqual([])
+    // A dev box on as young a link: its link has no dark wake, so the wait is raised.
+    profile.kind = 'dev-box'
+    await reportHostDownGauges()
+    await vi.waitFor(() => expect(raised).toHaveLength(1), { timeout: 10_000 })
+    // A dark-wake link says nothing new: the item up stays up, neither recovered nor raised again.
+    profile.kind = 'laptop'
+    recovered.length = 0
+    for (let i = 0; i < 5; i++) await reportHostDownGauges()
+    await settle()
+    expect(recovered).toEqual([])
+    expect(raised).toHaveLength(1)
+    // Awake (its link outlived any dark wake): still the one item, not a second.
+    conn.connectedAt = Date.now() - DARK_WAKE_LINK_MS - 1_000
+    await reportHostDownGauges()
+    await settle()
+    expect(raised).toHaveLength(1)
+  })
+
+  it('a laptop kept always on gets no dark-wake grace: its long wait on a young link is raised', async () => {
+    profile.kind = 'laptop'
+    profile.alwaysOn = true
+    conn.connectedAt = Date.now() - 60_000
+    conn.wait = { kind: 'cooldown', why: 'an update was tried 385 s ago', since: Date.now() - LONG_POSTPONE_MS - 60_000, expected: 'build-new' }
+    await reportHostDownGauges()
+    await vi.waitFor(() => expect(raised).toHaveLength(1), { timeout: 10_000 })
+  })
+
+  it('a laptop just past the bound whose wait is still the dark-wake hold is not raised (the morning after a night asleep)', async () => {
+    profile.kind = 'laptop'
+    conn.connectedAt = Date.now() - DARK_WAKE_LINK_MS - 2_000
+    conn.wait = { kind: 'postponed', why: `waiting: ${DARK_WAKE_HOLD_WHY}`, since: Date.now() - LONG_POSTPONE_MS - 60_000, expected: 'build-new' }
+    for (let i = 0; i < 3; i++) await reportHostDownGauges()
+    await settle()
+    expect(raised).toEqual([])
+  })
+
+  it('a sleeping laptop awake on an old link raises its long wait', async () => {
+    profile.kind = 'laptop'
+    conn.connectedAt = Date.now() - DARK_WAKE_LINK_MS - 1_000
+    conn.wait = { kind: 'cooldown', why: 'an update was tried 385 s ago', since: Date.now() - LONG_POSTPONE_MS - 60_000, expected: 'build-new' }
+    await reportHostDownGauges()
+    await vi.waitFor(() => expect(raised).toHaveLength(1), { timeout: 10_000 })
+  })
+
+  it('a sleeping laptop a day behind is still raised, dark wake or not', async () => {
+    profile.kind = 'laptop'
+    conn.connectedAt = Date.now() - 30_000
+    conn.wait = { kind: 'cooldown', why: 'an update was tried 385 s ago', since: Date.now() - LONG_POSTPONE_MS - 60_000, behindSince: Date.now() - BEHIND_HEALTH_MS - 60_000, expected: 'build-new' }
+    await reportHostDownGauges()
+    await vi.waitFor(() => expect(raised).toHaveLength(1), { timeout: 10_000 })
+    expect(raised[0]).toMatchObject({ title: 'The Walnut server on Dev box has been behind this Walnut\'s build for over a day' })
   })
 
   it('a host removed from the config while its item is up: the next sweep recovers it', async () => {

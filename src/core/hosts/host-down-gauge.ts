@@ -26,6 +26,7 @@ import { log } from '../../logging/index.js'
 import { reportGauge } from '../health-monitor/gauges.js'
 import { hostProblemNeedsYou } from '../notifications/audience.js'
 import { forgetDaemonUpdateWaits, noteDaemonUpdateWait } from './daemon-update-wait-health.js'
+import { DARK_WAKE_HOLD_WHY, linkMayBeDarkWake } from '../../providers/daemon-update-wait.js'
 import type { HostStatus } from './host-status.js'
 import type { HostCapabilities } from './capabilities.js'
 import type { HostKind } from './host-profile.js'
@@ -88,6 +89,15 @@ const LINK_UP_MINUTES = 5
 /** Which profile kinds sleep (a personal computer); the type keeps a new kind from being left out. */
 export const MACHINE_SLEEPS: Readonly<Record<HostKind, boolean>> = {
   laptop: true, 'public-cloud-vm': false, 'private-cloud-vm': false, 'dev-box': false, unknown: false,
+}
+
+/**
+ * `host` is a machine that may be asleep with a dark wake now and then: a personal computer by its
+ * profile's kind that is not known to be kept on (its capabilities, or its last week's uptime). False when unknown.
+ */
+export async function hostMachineSleeps(host: string): Promise<boolean> {
+  const machine = await readMachine(host, undefined, null)
+  return !!machine.kind && MACHINE_SLEEPS[machine.kind as HostKind] === true && machine.alwaysOn !== true
 }
 
 export interface MachineFacts {
@@ -213,7 +223,14 @@ export async function reportHostDownGauges(): Promise<string[]> {
     const status = buildHostStatus(key, def, state)
     // The same sweep tells Walnut Health of an update that has waited long (daemon-update-wait-health.ts);
     // a host away says nothing new about it.
-    if (state.connected) noteDaemonUpdateWait(key, state.daemonUpdateWait ?? null)
+    // A link a dark wake may hold (a young one to a machine that sleeps: daemon-update-wait.ts
+    // DARK_WAKE_LINK_MS) is no awake host: its wait is not news while the lid stays shut.
+    if (state.connected) {
+      const wait = state.daemonUpdateWait ?? null
+      // The hold that waits a dark wake out ends seconds past the bound: a wait still on it is no news either.
+      const napping = !!wait && (linkMayBeDarkWake(state.connectedAt, sweptAt) || wait.why.includes(DARK_WAKE_HOLD_WHY)) && await hostMachineSleeps(key)
+      noteDaemonUpdateWait(key, wait, sweptAt, { napping })
+    }
     if (state.connected) linkedAt.set(key, Date.now())
     // The machine's facts are read only for a host already down (a file read, rare).
     const prev = latest.get(key)

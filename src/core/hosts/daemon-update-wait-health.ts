@@ -57,11 +57,22 @@ function recover(hostKey: string): void {
   void conditions.recover(daemonUpdateWaitKey(hostKey))
 }
 
-/** The host's update wait as it is now (null: none), at each sweep of a connected host. */
-export function noteDaemonUpdateWait(hostKey: string, wait: DaemonUpdateWait | null | undefined, now: number = Date.now()): void {
+/**
+ * The host's update wait as it is now (null: none), at each sweep of a connected host. `napping`: its
+ * link may be one a dark wake holds (a sleeping laptop, daemon-update-wait.ts DARK_WAKE_LINK_MS), so
+ * its wait is no news either way: nothing is raised and an item already up stays as it is; the update
+ * lands once the machine is awake. A day behind is still raised (updateBehindIsLong), napping or not.
+ */
+export function noteDaemonUpdateWait(hostKey: string, wait: DaemonUpdateWait | null | undefined, now: number = Date.now(), opts: { napping?: boolean } = {}): void {
   const was = hosts.get(hostKey)
   if (wait) keepBehindSeen(hostKey, now)
-  const long = !!wait && updateWaitIsLong(wait, now)
+  // Napping says nothing new either way: an item up stays up (no raise and recover each time the lid shuts).
+  if (opts.napping && wait && !updateBehindIsLong(wait, now)) {
+    if (was && was !== 'clear') was.misses = 0
+    return
+  }
+  // Napping and a day behind: said as the day behind, the one thing that is news then.
+  const long = !!wait && !opts.napping && updateWaitIsLong(wait, now)
   const behind = !long && !!wait && updateBehindIsLong(wait, now)
   if (wait && (long || behind)) {
     // A host behind is raised once for as long as it stays behind: each new build it waits for is no new item.

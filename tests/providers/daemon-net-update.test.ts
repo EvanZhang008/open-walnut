@@ -33,6 +33,7 @@ import { permissionRisk } from '../../src/providers/host-exec-guards.js'
 import { log } from '../../src/logging/index.js'
 import { noteHostSignal } from '../../src/providers/daemon-reconnect-cause.js'
 import { NETWORK_SETTLE_WHY, UPDATE_SETTLE_AFTER_SIGNAL_MS } from '../../src/providers/daemon-update-settle.js'
+import { DARK_WAKE_HOLD_WHY, DARK_WAKE_LINK_MS } from '../../src/providers/daemon-update-wait.js'
 
 const OLD = 'walnut-daemon-d1224409d3cf'
 const NEW = 'walnut-daemon-288f4bee1ea6'
@@ -953,6 +954,63 @@ describe('NetDaemonUpdater', () => {
     expect(u.state.phase).toBe('failed')
     expect(failedLines()).toHaveLength(1)
     u.stop()
+  })
+
+  // 2026-12-14 (Walnut Health "Background errors keep happening"): a home laptop slept on battery
+  // and dark-woke every 10 to 17 min; each wake's link lived 30 to 90 s and cut the upload begun 20 s
+  // into it. On a young link to a machine that sleeps, an automatic try waits until the link outlived
+  // any dark wake, so no upload is cut and the cut count keeps its meaning for an awake machine.
+  it('waits out a young link to a sleeping machine before the upload, then goes; a machine that does not sleep goes at once', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const laptop = link({ linkUpSince: Date.now() })
+    const { u, update } = updater({ machineSleeps: async () => true }, laptop)
+    u.schedule(0)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(update).not.toHaveBeenCalled()
+    expect(u.state.phase).toBe('postponed')
+    expect(u.state.message).toBe(`waiting: ${DARK_WAKE_HOLD_WHY}`)
+    // The link outlives any dark wake: the machine is awake, and the try goes by itself.
+    await vi.advanceTimersByTimeAsync(DARK_WAKE_LINK_MS + 10_000)
+    expect(update).toHaveBeenCalledTimes(1)
+    u.stop()
+
+    const devbox = link({ linkUpSince: Date.now() })
+    const other = updater({ machineSleeps: async () => false }, devbox)
+    other.u.schedule(0)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(other.update).toHaveBeenCalledTimes(1)
+    other.u.stop()
+  })
+
+  // The incident as it ran: dark wakes in a row, each link dying within its first minute.
+  it('dark wakes in a row whose links die young start no upload at all, so no cut is counted', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const error = vi.spyOn(log.session, 'error')
+    const laptop = link({ linkUpSince: Date.now() })
+    const { u, update } = updater({ machineSleeps: async () => true }, laptop)
+    for (let wake = 0; wake < LINK_CUTS_BEFORE_FAILURE + 2; wake++) {
+      ;(laptop as { connected: boolean; linkUpSince: number }).connected = true
+      ;(laptop as { linkUpSince: number }).linkUpSince = Date.now()
+      u.schedule(0)
+      await vi.advanceTimersByTimeAsync(60_000)
+      // Back to sleep: the link dies, the next wake comes ~16 min later.
+      ;(laptop as { connected: boolean }).connected = false
+      await vi.advanceTimersByTimeAsync(16 * 60_000)
+    }
+    expect(update).not.toHaveBeenCalled()
+    expect(error.mock.calls.filter(([m]) => String(m).startsWith('DaemonConnection: host network daemon update failed'))).toHaveLength(0)
+    u.stop()
+  })
+
+  it('someone\'s own request goes on a young link to a sleeping machine; a link with no known start is not held', async () => {
+    const asked = updater({ machineSleeps: async () => true }, link({ linkUpSince: Date.now() }))
+    await asked.u.request(5_000)
+    await vi.waitFor(() => expect(asked.update).toHaveBeenCalledTimes(1))
+    asked.u.stop()
+    const unknown = updater({ machineSleeps: async () => true }, link())
+    unknown.u.schedule(0)
+    await vi.waitFor(() => expect(unknown.update).toHaveBeenCalledTimes(1))
+    unknown.u.stop()
   })
 
   // 2026-12-11 (Walnut Health "Background errors keep happening"): a deploy restarted this server

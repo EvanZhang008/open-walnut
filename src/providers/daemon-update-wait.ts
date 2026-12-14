@@ -143,6 +143,24 @@ export const WAIT_HEALTH: Record<DaemonUpdateWaitKind, number | null> = {
  */
 export const BEHIND_HEALTH_MS = 24 * 3600_000
 
+/**
+ * A link this young to a machine that sleeps may be one a dark wake holds: macOS wakes a closed,
+ * sleeping laptop for a few seconds (Power Nap, maintenance) and the link to it dies some tens of
+ * seconds after it sleeps again. 2026-12-14, a home laptop on battery: pmset "DarkWake from
+ * Deep Idle ... 2 secs" every 10 to 17 min, each link up 30 to 90 s; both update uploads were cut
+ * with the link, and the wait reached Walnut Health though nothing was wrong. macOS grants a
+ * maintenance wake 180 s at most; a link past this has a machine that is really awake.
+ */
+export const DARK_WAKE_LINK_MS = 4 * 60_000
+
+/** Why an automatic update waits on such a link (daemon-net-update.ts). */
+export const DARK_WAKE_HOLD_WHY = `the link to this machine, which sleeps, came up less than ${DARK_WAKE_LINK_MS / 60_000} minutes ago and may be a dark wake's, which would cut the upload; the update waits until the link has stayed up that long`
+
+/** The link came up `linkUpAt` (ms epoch; 0 or absent: not known) and is younger than DARK_WAKE_LINK_MS. */
+export function linkMayBeDarkWake(linkUpAt: number | null | undefined, now: number): boolean {
+  return typeof linkUpAt === 'number' && linkUpAt > 0 && now - linkUpAt < DARK_WAKE_LINK_MS
+}
+
 /** The host has been behind this server's build for BEHIND_HEALTH_MS or more. */
 export function updateBehindIsLong(w: Pick<DaemonUpdateWait, 'behindSince'>, now: number): boolean {
   return w.behindSince !== undefined && now - w.behindSince >= BEHIND_HEALTH_MS

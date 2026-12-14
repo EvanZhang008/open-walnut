@@ -1613,6 +1613,9 @@ export class DaemonConnection {
   /** This instance's link was up at least once. */
   get everConnected(): boolean { return this.linkUpAt > 0 }
 
+  /** When the current link came up (ms epoch; 0: never up): a young one may be a dark wake's (daemon-update-wait.ts DARK_WAKE_LINK_MS). */
+  get linkUpSince(): number { return this.linkUpAt }
+
   /**
    * A probe of this connection found no daemon on a host Walnut never reached before, so the
    * connect is putting one there: the host's first connect (markFirstConnect). Kept across a

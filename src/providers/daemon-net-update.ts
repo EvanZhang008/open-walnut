@@ -60,7 +60,7 @@ import { macosOneServiceWanted, serveSlotWhy } from './one-service-targets.js'
 import { claimDaemonUpdate, daemonUpdateHeldBy, noteUpdateRunnerAtWork, peerUpdatingWhy, type ClaimEnd } from './daemon-update-claim.js'
 import { serviceSetWords, setWordsDue, type LinkStanding, type SetAsk } from './service-set-leader.js'
 import { provisionServiceSet, type ProvisionServe, type SetProvision } from './service-set-provision.js'
-import { endUpdateWait, noteUpdateWait, waitKindOf, type DaemonUpdateWait } from './daemon-update-wait.js'
+import { DARK_WAKE_HOLD_WHY, DARK_WAKE_LINK_MS, endUpdateWait, linkMayBeDarkWake, noteUpdateWait, waitKindOf, type DaemonUpdateWait } from './daemon-update-wait.js'
 import { fileBuildGapOf, noteFileBuildSent, onDaemonVersion, updateKeyBuild, updateKeyOf, updateStillDue, type FileBuildDue, type FileBuildGap } from './one-service-file-build.js'
 
 export { localDaemonBinary, netDaemonSource, type NetSourceDeps, type NetUpdateSource } from './daemon-net-update-source.js'
@@ -90,6 +90,8 @@ export interface NetUpdateLink extends NetUpdateConn {
   readonly fileBuildGap?: FileBuildGap | null
   /** The hello's walnut file build (the overdue clock's running build: daemon-update-behind.ts behindClockRunning); absent on an older link. */
   readonly helloFileBuild?: string | null
+  /** When the link came up (ms epoch; 0: never); absent: not known (DARK_WAKE_LINK_MS). */
+  readonly linkUpSince?: number
   hasCapability(cap: string): boolean
 }
 
@@ -137,6 +139,8 @@ export interface NetUpdaterDeps {
   /** The gap between automatic replacements (daemon-update-gap.ts); default from the env. */
   minGapMs?: number
   autofixOff?: () => Promise<string | null>
+  /** The host is a machine that sleeps (a laptop); default: its profile's kind (host-down-gauge.ts hostMachineSleeps). */
+  machineSleeps?: () => Promise<boolean>
   /** The host's target, read with host-target.ts's probe over exec.run (as the SSH path reads it). */
   target?: (run: (command: string, timeoutMs?: number) => Promise<string>) => Promise<HostFileTarget | null>
   source?: (t: HostFileTarget, expected: string, say: (message: string) => void, opts: { walnutFile: boolean }) => Promise<NetUpdateSource | { missing: string }>
@@ -549,6 +553,11 @@ export class NetDaemonUpdater {
       overdue: goesOver, needs: !!facts.capNeeded, modeDue: mode.due, now: (this.d.now ?? Date.now)(),
     })
     if (settleMs > 0) return this.postpone(NETWORK_SETTLE_WHY, settleMs + 5_000)
+    // A young link to a machine that sleeps may be a dark wake's (daemon-update-wait.ts DARK_WAKE_LINK_MS):
+    // the upload would be cut when the machine sleeps again a few seconds on, every wake of a shut lid.
+    // An automatic try waits until the link outlived any dark wake; someone's own request (and its retries) goes now.
+    const youngMs = trigger === 'auto' && !this.gap.asked(expected) ? await this.darkWakeHoldMs() : 0
+    if (youngMs > 0) return this.postpone(DARK_WAKE_HOLD_WHY, youngMs + 5_000)
     const holds = async (): Promise<string | null> => {
       if (!goesOver) return this.d.hold() ?? await this.hostBusy()
       // Overdue: the writes in flight get a moment to end (as on the SSH path), then go over the rest.
@@ -781,6 +790,15 @@ export class NetDaemonUpdater {
     return this.set('skipped', d.why, { skip: d.skip, ...(d.until ? { until: d.until } : {}) })
   }
 
+  /** How long the link must still stay up before an automatic try, when it may be a dark wake's (0: not one). */
+  private async darkWakeHoldMs(): Promise<number> {
+    const upAt = this.d.conn.linkUpSince ?? 0
+    const now = (this.d.now ?? Date.now)()
+    if (!linkMayBeDarkWake(upAt, now)) return 0
+    const sleeps = await (this.d.machineSleeps ?? (() => defaultMachineSleeps(this.d.conn.host)))().catch(() => false)
+    return sleeps ? Math.max(0, upAt + DARK_WAKE_LINK_MS - now) : 0
+  }
+
   private hostBusy(): Promise<string | null> {
     const c = this.d.conn
     return (this.d.busy ?? (async () => await execRunsHold(c, c.host) ?? await acpTurnsHoldOverLink(c, (this.d.now ?? Date.now)())))()
@@ -803,6 +821,10 @@ export class NetDaemonUpdater {
     if (!this.stopped) this.later(delayMs)
     return this.set('postponed', `waiting: ${reason}`)
   }
+}
+
+async function defaultMachineSleeps(host: string): Promise<boolean> {
+  return (await import('../core/hosts/host-down-gauge.js')).hostMachineSleeps(host)
 }
 
 async function defaultFollower(): Promise<boolean> {
