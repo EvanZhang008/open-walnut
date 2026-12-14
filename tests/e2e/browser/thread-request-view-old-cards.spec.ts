@@ -240,6 +240,19 @@ const listViewOf = (view: Locator) => view.evaluate((el) => {
   const v = box.getBoundingClientRect()
   return { top: v.top, bottom: v.top + box.clientHeight, scrollTop: box.scrollTop, max: box.scrollHeight - box.clientHeight }
 })
+/** Every frame from now for `ms`: the most the list's box was scrolled from where it stood (px). */
+const watchScroll = (view: Locator, ms: number) => view.evaluate((el, ms) => {
+  let box: HTMLElement = el.parentElement!
+  while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
+  const at = box.scrollTop
+  const w = window as unknown as { __scrolled?: number }
+  w.__scrolled = 0
+  const end = performance.now() + ms
+  const tick = () => { w.__scrolled = Math.max(w.__scrolled ?? 0, Math.abs(box.scrollTop - at)); if (performance.now() < end) requestAnimationFrame(tick) }
+  requestAnimationFrame(tick)
+}, ms)
+const scrolledOf = (page: Page) => page.evaluate(() => Math.round((window as unknown as { __scrolled: number }).__scrolled))
+
 /** The rows the frame watch reads (card-overlap-watch.ts): the section's cards, fold rows and copies, and the request groups' cards. */
 const LIST_ROWS = '[data-testid="org-request-old"] > ul > li, [data-testid="org-request-thread"]'
 const LIST_SCOPE = '[data-testid="org-rail"] [data-testid="org-requests"][data-view="list"]'
@@ -331,6 +344,9 @@ for (const width of [1440, 800, 390]) {
       await still(page, `${width}-${a.name}-1-before`)
       await a.prep?.(card)
       await watchPlace(page, { card: PRESSED, next: NEXT }, 4_000)
+      // From his press on, the list is never scrolled for the stay (the task owner, 2026-12-14: "no change just
+      // grey out overlay"; QA saw 32 to 39 px on Choose and Reply at 800 px): read every frame for the 4 s.
+      await watchScroll(view, 4_000)
       await a.press(card, page)
       await expect(a.greys?.(card) ?? card, 'greyed in place').toHaveAttribute(a.greys ? 'data-ack-stay-box' : 'data-ack-stay', '', { timeout: 2_000 })
       if (a.writes) await expect.poll(served.writes, { timeout: 10_000 }).toBeGreaterThan(0)
@@ -340,6 +356,27 @@ for (const width of [1440, 800, 390]) {
       const drift = await driftOf(page)
       expect(drift.gone, 'never out of the section').toBe(0)
       expect(drift, 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0 })
+      // The focus after a press that greys the card whole (the task owner, 2026-12-14; QA: on the page after his
+      // Follow up): main's rule, on to the head of the next card he can act on (ack-stay-focus.ts focusOnward),
+      // here only one in his view, else on this card's own label; never the page, never another card's field.
+      if (['option', 'reply', 'follow-up', 'acknowledge'].includes(a.name)) {
+        const at = await page.evaluate((id) => {
+          const el = document.activeElement as HTMLElement | null
+          if (!el || el === document.body) return 'the page'
+          const card = el.closest<HTMLElement>('[data-testid="org-thread"]')
+          if (card?.dataset.threadId === id) return el.closest('[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"]') ? 'own label' : `in the card: ${el.dataset.testid ?? el.tagName}`
+          if (el.matches('[data-testid="org-thread-head"]')) {
+            let box: HTMLElement = el.parentElement!
+            while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
+            const r = el.getBoundingClientRect(); const v = box.getBoundingClientRect()
+            return r.top >= v.top && r.bottom <= v.bottom ? 'a head in view' : 'a head out of view'
+          }
+          return `elsewhere: ${el.dataset.testid ?? el.tagName}`
+        }, PRESSED)
+        expect(['own label', 'a head in view'], `the focus after his ${a.name}: ${at}`).toContain(at)
+      }
+      // The menu's pick of a Snooze or the dialog of an approval is drawn over the list: its own scroll counts too.
+      expect(await scrolledOf(page), 'the list never scrolled by itself (px, every frame for 4 s)').toBe(0)
       await expect(view.locator(`[data-testid="org-request-group"] [data-thread-id="${PRESSED}"]`), 'never drawn in a group meanwhile').toHaveCount(0)
       await expect(card.getByTestId('thread-ack-stay-label')).toBeVisible()
       if (a.says) await expect(card.getByTestId('thread-ack-stay-label'), 'the stay says what he did').toContainText(a.says)
@@ -652,6 +689,52 @@ for (const width of [1440, 800, 390]) {
     await expect(copy, 'the copy still stays').toHaveText(/^Moved to /)
     expect(Math.abs((await listViewOf(view)).scrollTop - his), 'his scroll is kept (px)').toBeLessThanOrEqual(2)
     await still(page, `${width}-moved-out-3-his-scroll`)
+  })
+
+  // QA 2026-12-14 on 8d99802cf: his x scrolled the list 446 to 680 px to bring the Undo (drawn in the card's
+  // answer row) into view, and his Undo then left the card folded to one line (900 px to 50 px). The task
+  // owner's rule: the Undo is drawn where his press was, nothing scrolls; after Undo the card is whole, in place.
+  test(`on, ${width} px: his x greys the card with "Folded" and its Undo where the x was, nothing scrolled; Undo brings it back whole in place`, async ({ page }) => {
+    const served = await serve(page, 'needs')
+    const view = await openLeadThreads(page, width)
+    const card = oldCard(view, PRESSED)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    // A short window, the card's top at the list's top edge: its foot (where the row's label stood) below his view.
+    await page.setViewportSize({ width, height: 520 })
+    await card.evaluate((el) => {
+      let box: HTMLElement = el.parentElement!
+      while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
+      box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 4
+    })
+    await page.waitForTimeout(300)
+    const v = await listViewOf(view)
+    const was = await placeOf(card)
+    const foot = await card.evaluate((el) => el.getBoundingClientRect().bottom)
+    expect(foot, 'the card\'s foot is below his view').toBeGreaterThan(v.bottom)
+    const x = card.getByTestId('org-thread-close').first()
+    const xBox = (await x.boundingBox())!
+    await watchScroll(view, 3_000)
+    await x.click()
+    await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
+    const undo = card.getByTestId('thread-ack-stay-undo')
+    await expect(card.getByTestId('thread-ack-stay-label')).toContainText('Folded')
+    await expect(undo, 'its Undo inside his view').toBeInViewport({ ratio: 1 })
+    // Where the x was: the Undo's box holds the x's middle line, at the card's right.
+    const u = (await undo.boundingBox())!
+    expect(Math.abs((u.y + u.height / 2) - (xBox.y + xBox.height / 2)), 'the Undo on the x\'s line (px)').toBeLessThanOrEqual(u.height / 2)
+    expect(u.x + u.width, 'the Undo at the card\'s right, where the x was').toBeGreaterThan(xBox.x)
+    await page.waitForTimeout(3_200)
+    expect(await scrolledOf(page), 'the list never scrolled (px, every frame for 3 s)').toBe(0)
+    await still(page, `${width}-x-undo-1-stay`)
+    await undo.click()
+    await expect(card).not.toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
+    // Back whole, as before his x, in the same place; never its one line.
+    await page.waitForTimeout(800)
+    await expect(view.getByTestId('org-request-old').locator('[data-testid="org-thread-folded"]'), 'no one line').toHaveCount(0)
+    expect(await placeOf(card), 'whole, in its place').toEqual(was)
+    await expect(card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' })).toBeVisible()
+    await still(page, `${width}-x-undo-2-back`)
+    expect(served.writes(), 'his x and its Undo write nothing').toBe(0)
   })
 
   test(`on, ${width} px: his Undo of a Snooze brings the old card back live, and its x greys it in place for the stay, then folds it to one line there`, async ({ page }) => {

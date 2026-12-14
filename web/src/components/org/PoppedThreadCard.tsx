@@ -52,7 +52,7 @@ import type { FoldPlace } from './thread-fold-default';
 import { latestLine } from './thread-reply-card-model';
 import { useLeaveCard } from './useLeaveCard';
 import { AckStayContext, ackStayAttrs, useCardGreyed, useChoiceHeld, useHoldsPresses } from './useAckStay';
-import { AckStayLabel, CardStayTools } from './stay-label';
+import { AckStayLabel, CardStayTools, FoldStayHead } from './stay-label';
 import { ThreadReplyBody } from './thread-reply-body';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
@@ -183,7 +183,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       <AskCardFrame
         testId="org-thread-popped"
         data={{ 'data-can-answer': t.can_answer_now === false ? 'false' : 'true' }}
-        {...(foldable ? { onClose: fold.fold, closeLabel: THREAD_CLOSE_LABEL, closeTestId: 'org-thread-close' } : {})}
+        {...(foldable ? { onClose: fold.fold, closeLabel: THREAD_CLOSE_LABEL, closeTestId: 'org-thread-close', closeStay: <FoldStayHead threadId={t.id} /> } : {})}
         title={(<>
           <ThreadState badge={badge} threadId={t.id} />
           {/* The task below it came from, by name, which opens it (thread-origin.ts): at the right of

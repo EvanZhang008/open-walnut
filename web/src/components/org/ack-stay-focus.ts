@@ -5,19 +5,26 @@
  */
 import { CARD_ROWS } from './leave-motion-parts';
 import { isLocalWords } from './thread-drawn-now';
+import { viewOf } from './stay-press-place';
 
 /**
  * The focus in the card or box he greys (its Acknowledge is hidden, which would drop the focus to the
  * page) goes on as his eyes do: from a box, to the next Acknowledge of a box still live in the same
  * card (else the one before it); else to the head of the next card he can act on in the list, else
  * the last one before it. Never scrolls. `rows`: what he greys.
+ * The new Threads screen's old cards are a list of their own (OLD_ONWARD): only a card in his view takes
+ * it, else it stays on the greyed card's own label, never the page (the task owner, 2026-12-14: QA saw
+ * the focus on the page after his Follow up there; a field of another card would take keys he typed
+ * for this one). A click that gave no key the focus (WebKit) is read from the card it greys there.
  */
 export function focusOnward(threadId: string, rows: string): void {
   if (typeof document === 'undefined') return;
-  const pressed = document.activeElement?.closest<HTMLElement>(rows);
+  const active = document.activeElement;
+  const lost = !active || active === document.body;
+  const pressed = active?.closest<HTMLElement>(rows) ?? (lost ? document.querySelector<HTMLElement>(`${OLD_LIST} ${CARD_ROWS}[data-thread-id="${threadId}"]:not([data-copy])`) : null);
   const card = pressed?.closest<HTMLElement>(CARD_ROWS);
   if (!pressed || !card || card.dataset.threadId !== threadId) return;
-  focusOnwardFrom(pressed, card, LIST_ONWARD);
+  focusOnwardFrom(pressed, card, card.closest(OLD_LIST) ? OLD_ONWARD : LIST_ONWARD);
 }
 
 /**
@@ -51,8 +58,11 @@ export function clearFocusOf(card: HTMLElement, list: HTMLElement, leaving: Read
 /** A group's head in a Threads list (ThreadGroupHead.tsx): where the focus goes when no card is left to take it. */
 const GROUP_HEAD = '[data-testid="org-thread-group-head"]';
 
-/** Where focusOnwardFrom looks: the keys inside a card, the list around it, its cards and the head each card is entered by. */
-export interface FocusOnward { keys: string; list: string; cards: string; head: string }
+/**
+ * Where focusOnwardFrom looks: the keys inside a card, the list around it, its cards and the head each card
+ * is entered by. `seen`: only a key or head in his view takes it, else `home` (the card he greyed) does.
+ */
+export interface FocusOnward { keys: string; list: string; cards: string; head: string; seen?: boolean; home?: (card: HTMLElement) => void }
 
 /**
  * The focus's way on from `pressed` (a box or a whole card he greyed, inside `card`), the one rule of
@@ -61,14 +71,38 @@ export interface FocusOnward { keys: string; list: string; cards: string; head: 
  * Never to a greyed key (a second Enter would act on what he did not see), never a scroll.
  */
 export function focusOnwardFrom(pressed: HTMLElement, card: HTMLElement, o: FocusOnward): void {
+  const seen = (el: HTMLElement | null | undefined): el is HTMLElement => !!el && (!o.seen || inView(el));
   if (pressed !== card) {
-    const keys = Array.from(card.querySelectorAll<HTMLElement>(o.keys)).filter((k) => !pressed.contains(k) && !k.closest('[data-ack-stay-box]'));
+    const keys = Array.from(card.querySelectorAll<HTMLElement>(o.keys)).filter((k) => !pressed.contains(k) && !k.closest('[data-ack-stay-box]') && seen(k));
     const key = keys.find((k) => pressed.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING) ?? keys.at(-1);
     if (key) { key.focus({ preventScroll: true }); return; }
   }
-  const live = Array.from(card.closest(o.list)?.querySelectorAll<HTMLElement>(o.cards) ?? []).filter((c) => c !== card && !card.contains(c) && !c.hasAttribute('data-ack-stay'));
+  const live = Array.from(card.closest(o.list)?.querySelectorAll<HTMLElement>(o.cards) ?? []).filter((c) => c !== card && !card.contains(c) && !c.hasAttribute('data-ack-stay') && seen(c.querySelector<HTMLElement>(o.head)));
   const next = live.find((c) => card.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ?? live.at(-1);
-  next?.querySelector<HTMLElement>(o.head)?.focus({ preventScroll: true });
+  const head = next?.querySelector<HTMLElement>(o.head);
+  if (head) head.focus({ preventScroll: true }); else o.home?.(card);
+}
+
+/** Wholly inside the window and the box it scrolls in. */
+const inView = (el: HTMLElement): boolean => { const r = el.getBoundingClientRect(); const v = viewOf(el); return r.height > 0 && r.top >= v.top && r.bottom <= v.bottom; };
+
+/**
+ * The focus on the greyed card's own label (its status, or the slot that holds its Undo), once the stay
+ * draws it, while it is still nowhere or in that card (a few frames at most). Never scrolls.
+ */
+function focusOwnLabel(card: HTMLElement): void {
+  if (typeof requestAnimationFrame === 'undefined') return;
+  let frames = 0;
+  const tick = () => {
+    const a = document.activeElement;
+    if (a && a !== document.body && !card.contains(a)) return;
+    const label = card.querySelector<HTMLElement>('[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"]');
+    if (!label) { if (++frames < 10 && card.isConnected) requestAnimationFrame(tick); return; }
+    if (a === label) return;
+    if (!label.hasAttribute('tabindex')) label.setAttribute('tabindex', '-1');
+    label.focus({ preventScroll: true });
+  };
+  requestAnimationFrame(tick);
 }
 
 /** A box's own Acknowledge. */
@@ -76,6 +110,9 @@ const BOX_KEYS = '[data-testid="org-thread-entry-ack"]';
 
 /** Where the focus goes on in a Threads list (focusOnwardFrom). */
 const LIST_ONWARD: FocusOnward = { keys: BOX_KEYS, list: '[data-testid=org-threads]', cards: CARD_ROWS, head: '[data-testid=org-thread-head]' };
+/** The new Threads screen's old cards (request-view-old-cards.tsx): their own list, read in his view only, home the card's own label. */
+const OLD_LIST = '[data-testid=org-request-old]';
+const OLD_ONWARD: FocusOnward = { ...LIST_ONWARD, list: OLD_LIST, seen: true, home: focusOwnLabel };
 
 /** A box's own Follow up field (thread-card-answer.tsx FollowUp with a box). */
 const BOX_FIELDS = '[data-testid="org-thread-box-follow-input"]';

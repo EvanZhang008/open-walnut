@@ -32,6 +32,7 @@ import { OLD_CARDS_LABEL, oldCardTargets, oldCardThreads, oldTargetLabel } from 
 import { useLeaveMotion } from './useLeaveMotion';
 import { useWentOf } from './thread-went';
 import { StayKeysInViewContext } from './stay-label';
+import { notePress } from './stay-press-place';
 
 /** What one old card is drawn with: the node's threads, their shared answers, the stay's state, the clock. */
 export interface OldCardContext { all: readonly OrgThread[]; shared: ReadonlySet<string>; state: OrgThreadsState; now: number }
@@ -123,9 +124,10 @@ export function RequestOldCards({ old, given, tasks, now, card }: {
   return provide(
     <ThreadLayersContext.Provider value={layers}>
       <AtWorkProvider value={working}>
-        {/* A greyed card's Undo stays in his sight, and a press none takes back says so (2026-12-12 UI review r2, blocker 2). */}
+        {/* A greyed card's Undo stays in his sight with no scroll, and a press none takes back says so (2026-12-12 UI review r2, blocker 2; 2026-12-14). */}
         <StayKeysInViewContext.Provider value>
-        <section ref={sectionRef} className="org-request-group is-old" data-testid="org-request-old" data-group="old">
+        {/* His presses, by card: a label its place would draw out of his view is drawn there (stay-press-place.ts). */}
+        <section ref={sectionRef} className="org-request-group is-old" data-testid="org-request-old" data-group="old" onPointerDownCapture={(e) => notePress(e.target)} onKeyDownCapture={(e) => { if (e.key === 'Enter' || e.key === ' ') notePress(e.target); }}>
           <h4 className="org-request-group-head">{OLD_CARDS_LABEL}{threads.length > 0 && <> <span className="org-request-count" data-testid="org-request-old-count">{threads.length} {threads.length === 1 ? 'thread' : 'threads'}</span></>}</h4>
           <ul className="org-thread-list">{threads.map((t) => card(t, { all, shared, state, now }))}</ul>
         </section>

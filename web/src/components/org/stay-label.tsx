@@ -5,7 +5,7 @@
  */
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
 import { ICON_CHECK } from '@/components/common/Icons';
-import { ACK_WORD, CLEAR_ALL_WORD, FOLLOWED_WORD, NO_UNDO_WORDS, REOPEN_WORD, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
+import { ACK_WORD, CLEAR_ALL_WORD, FOLDED_WORD, FOLLOWED_WORD, NO_UNDO_WORDS, REOPEN_WORD, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
 import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, pressFinal, snoozeHeld, undoOf, type AckStays } from './ack-stay';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import { AckReopenContext, AckStayContext, AckUndoContext, useStayClear } from './useAckStay';
@@ -14,7 +14,7 @@ import { typedOf } from './stay-sent';
 import { nodeCloseWords } from './node-close-stay';
 import type { Writers } from './closed-reason';
 import { STAY_GREYED, STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '@/utils/stay-live';
-import { jumpTo } from '@/hooks/scroll-jump';
+import { placeAtPress } from './stay-press-place';
 
 /**
  * A box of a card (an answer with its own Acknowledge) he acknowledged while the card stays for him:
@@ -116,6 +116,8 @@ export function AckStayLabel({ m, threadId, writers }: { m: AckStays; threadId: 
   // Greyed whole by a box's Acknowledge: the card's label stands in that box (useBoxStay), its Clear all in
   // the tools row; held by his typed reply: its label stands in the tools row (CardStayTools), not here.
   if (cardLabelBox(m, threadId) || (cardGreyed(m, threadId) && typedOf(m, threadId))) return null;
+  // Greyed by his x: its label stands where the x was (FoldStayHead), never in the row.
+  if (cardGreyed(m, threadId) && foldHeld(m, threadId)) return null;
   const can = !!undo && (!!undoOf(m, threadId) || snoozeHeld(m, threadId) || foldHeld(m, threadId));
   // His Undo took: said to a screen reader where the label stood, nothing drawn (D4: no word, no key moves).
   if (!cardGreyed(m, threadId) && m.stays.get(threadId)?.undone) return <StayWord className="thread-stay-undone" testId="thread-stay-undone">{UNDONE_WORD}</StayWord>;
@@ -143,11 +145,13 @@ export function DecisionStayLabel({ threadId }: { threadId: string }) {
  * The new Threads screen's greyed reply cards say theirs with it too (request-view-cards.tsx).
  * `clear`: his Clear all of the list's greyed cards (threads_ack_clear), after Undo, on the side away
  * from the row's edge, so Undo keeps its place; every caller passes its list's (null: none drawn).
- * In a list that keeps the stay's keys in sight (StayKeysInViewContext): its Undo is scrolled into his
- * view once as it is drawn, and `final` (a press no Undo takes back: ack-stay-place.ts pressFinal) says
- * so in words where the Undo would be, its status and those words brought into view once the same way.
+ * In a list that keeps the stay's keys in sight (StayKeysInViewContext): `final` (a press no Undo takes
+ * back: ack-stay-place.ts pressFinal) says so in words where the Undo would be, and nothing scrolls the
+ * list for the stay: a label its place draws out of his view is drawn where his press was
+ * (stay-press-place.ts placeAtPress; the task owner, 2026-12-14: "no change just grey out overlay").
+ * `head`: at the card's top right, where his x was (FoldStayHead).
  */
-export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, went = false, clear, final = false }: { on: boolean; scope: string; place: 'start' | 'end' | 'tools'; word?: string; undo?: () => void; reopen?: () => void; went?: boolean; clear: StayClear | null | undefined; final?: boolean }) {
+export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, went = false, clear, final = false }: { on: boolean; scope: string; place: 'start' | 'end' | 'tools' | 'head'; word?: string; undo?: () => void; reopen?: () => void; went?: boolean; clear: StayClear | null | undefined; final?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const inView = useContext(StayKeysInViewContext);
   useLayoutEffect(() => {
@@ -157,20 +161,15 @@ export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, wen
   // A press no Undo takes back says so in words where the Undo would be.
   const noted = inView && final && !undo && !reopen;
   // Once, after the frame that draws it (the list's own keepers ran): a press low on a tall card drew
-  // its Undo above the view at 390 px (2026-12-12 UI review r2, blocker 2). The same rule for a press
-  // with no Undo: its status and "Can't be undone" are brought in whole (2026-12-12, 390 px approval
-  // only: the label sat below the view).
-  const reveal = on && inView && (!!undo || noted);
+  // its Undo above the view at 390 px (2026-12-12 UI review r2, blocker 2). It was scrolled into view;
+  // now nothing scrolls (QA 2026-12-14: his x scrolled the list 446 to 680 px): a label out of his view
+  // is drawn where his press was, which is in view by definition.
+  const atPress = on && inView;
   useLayoutEffect(() => {
-    if (!reveal) return;
-    const id = requestAnimationFrame(() => {
-      const slot = ref.current;
-      const key = slot?.querySelector<HTMLElement>('[data-testid="thread-ack-stay-undo"]') ?? (slot?.querySelector('[data-testid="thread-ack-stay-final"]') ? slot : null);
-      // A jump for him (scroll-jump.ts): the list's keepers are told, and a key in sight scrolls nothing.
-      if (key) jumpTo(key, { block: 'nearest', inline: 'nearest' });
-    });
+    if (!atPress) return;
+    const id = requestAnimationFrame(() => { if (ref.current) placeAtPress(ref.current); });
     return () => cancelAnimationFrame(id);
-  }, [reveal]);
+  }, [atPress]);
   if (!on) return null;
   const note = noted ? <span className="thread-ack-stay-final" data-testid="thread-ack-stay-final">{NO_UNDO_WORDS}</span> : null;
   const keyed = !!(undo || reopen || clear || note);
@@ -182,7 +181,7 @@ export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, wen
     ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-stay-reopen" onClick={reopen}>{REOPEN_WORD}</button>
     : undo ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button> : note;
   const all = clear ? <ClearKey clear={clear} /> : null;
-  return <span ref={ref} className={`thread-ack-stay-label is-slot is-${place}${went ? ' is-went' : ''}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{all}{key}{label}</> : <>{label}{key}{all}</>}</span>;
+  return <span ref={ref} className={`thread-ack-stay-label is-slot is-${place}${went ? ' is-went' : ''}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{all}{key}{label}</> : place === 'head' ? <>{all}{label}{key}</> : <>{label}{key}{all}</>}</span>;
 }
 
 /** His Clear all of the list's greyed cards and boxes: the one key, wherever a stay offers it. */
@@ -212,6 +211,20 @@ export function CardStayTools({ threadId }: { threadId: string }) {
   }
   if (!clear || !cardLabelBox(m, threadId)) return null;
   return <span className="thread-ack-stay-label is-slot is-tools" data-testid="thread-stay-tools"><ClearKey clear={clear} /></span>;
+}
+
+/**
+ * A card greyed by his x (ack-stay-place.ts stayFolded): "Folded" with its Undo and his Clear all at the
+ * card's top right, over the hidden x, so the Undo is where his press was and nothing scrolls the list to
+ * it (the task owner, 2026-12-14: on a tall card the row's label sat 446 to 680 px below his view). Drawn
+ * beside the card's x (AskCardFrame `closeStay`, OrgThreads.tsx ThreadCard). Null for any other card.
+ */
+export function FoldStayHead({ threadId }: { threadId: string }) {
+  const m = useContext(AckStayContext);
+  const clear = useStayClear();
+  const undo = useContext(AckUndoContext);
+  if (!cardGreyed(m, threadId) || !foldHeld(m, threadId)) return null;
+  return <StayLabel on scope={CARD_ROWS} place="head" word={FOLDED_WORD} clear={clear} {...(undo ? { undo: () => undo(threadId) } : {})} />;
 }
 
 /**

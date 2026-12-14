@@ -171,9 +171,9 @@ describe('every scroll write in the Threads list\'s code', () => {
     expect(Object.keys(NO_KEEPER).filter((f) => !files.includes(f)), 'a NO_KEEPER entry with no keeper write left').toEqual([])
   })
 
-  it('the focus by id, a group he opens, a card he sent, a conversation opened at his message, the new screen\'s page opened at its header or a request, a chat card\'s link to its thread\'s latest reply, and a greyed old card\'s Undo brought into his view scroll through jumpTo', () => {
+  it('the focus by id, a group he opens, a card he sent, a conversation opened at his message, the new screen\'s page opened at its header or a request, a chat card\'s link to its thread\'s latest reply scroll through jumpTo; a greyed old card\'s Undo scrolls nothing (2026-12-14: it is drawn where his press was)', () => {
     const jumps = writes().filter((w) => w.jump).map((w) => w.site.split(':')[0])
-    expect(new Set(jumps)).toEqual(new Set(['web/src/components/org/thread-focus.ts', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/sessions/ThreadsOnlyView.tsx', 'web/src/components/sessions/chat-thread-card-foot.tsx', 'web/src/utils/open-at-newest.ts', 'web/src/components/org/OrgRequestView.tsx', 'web/src/components/org/stay-label.tsx']))
+    expect(new Set(jumps)).toEqual(new Set(['web/src/components/org/thread-focus.ts', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/sessions/ThreadsOnlyView.tsx', 'web/src/components/sessions/chat-thread-card-foot.tsx', 'web/src/utils/open-at-newest.ts', 'web/src/components/org/OrgRequestView.tsx']))
   })
 
   it('jumpTo tells the keeper before it scrolls, unless the scroll moves nothing', () => {
