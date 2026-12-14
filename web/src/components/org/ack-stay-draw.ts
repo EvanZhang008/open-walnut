@@ -8,7 +8,7 @@
 import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import type { StayHold } from './thread-moves';
-import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, newerForHim, placeOf, placeOnly, readBase, type AckStays, type Stay } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, undoAnswered, undoAtOnce, undoRefused, undoStay, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The timer goes on for the others, and ends with the last. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
@@ -348,10 +348,10 @@ export const placedIds = (m: AckStays): string[] => [...m.stays].filter(([, s]) 
  * (letPlacesGo; 2026-12-12, the lead: news never moves a card he pressed, and only his own input lets
  * it go, as a card past its turn: turn-groups.ts). Pure.
  */
-export function releaseAtTimer(m: AckStays): { ids: string[]; boxes: Array<[string, string]>; next: AckStays } {
-  const placed = [...m.stays].filter(([, s]) => placeOnly(s));
+export function releaseAtTimer(m: AckStays, keep: (s: Stay) => boolean = placeOnly): { ids: string[]; boxes: Array<[string, string]>; next: AckStays } {
+  const placed = [...m.stays].filter(([, s]) => keep(s));
   if (!placed.length) return releaseAll(m);
-  const rest: AckStays = { ...m, stays: new Map([...m.stays].filter(([, s]) => !placeOnly(s))) };
+  const rest: AckStays = { ...m, stays: new Map([...m.stays].filter(([, s]) => !keep(s))) };
   return { ids: releaseIds(rest), boxes: releaseBoxes(rest), next: { stays: new Map(placed), deadline: null, presses: new Map() } };
 }
 
@@ -392,3 +392,24 @@ export function clearPast(m: AckStays, out: ReadonlySet<string>): { ids: string[
  * it lets go with the rest. Pure.
  */
 export const greyedCount = (m: AckStays): number => [...m.stays.values()].filter((s) => !placeOnly(s)).length;
+
+/** Whose Undo is still out (useAckStay `liveUndo`): kept past the list's timer till the server answers (undoAnswered, undoRefused). */
+export const undoStillOut = (s: Stay): boolean => !!s.undoOut;
+
+/**
+ * His Undo of the press greying `id` (useAckStay undo), from the model he saw (`was`). `press`: the press
+ * the server filed (none, or `snooze`: his Snooze's or an unfiled stay, dropped). `live`: the list makes
+ * the card live at once (useAckStay `liveUndo`, the card's own press): `atOnce` is the model to draw now,
+ * the card live in its place while the write is out (undoAtOnce), else null. `settle`: the model at the
+ * server's answer (`ok` taken). `every`: the card keeps its place after (placeAfterUndo). Pure.
+ */
+export function undoSteps(was: AckStays, id: string, o: { press: FiledPress | undefined; snooze: boolean; live: boolean; every: boolean }): { atOnce: AckStays | null; settle: (m: AckStays, ok: boolean, now: number) => AckStays } {
+  const take = (m: AckStays): AckStays => (o.snooze || !o.press ? dropStay(m, id) : undoStay(m, id, o.press));
+  const undone = (m: AckStays): AckStays => (o.every ? placeAfterUndo(m, take(m), id) : take(m));
+  const first = o.live ? undoAtOnce(was, take(was), id) : null;
+  const atOnce = first?.stays.get(id)?.undoOut ? first : null;
+  return {
+    atOnce,
+    settle: (m, ok, now) => (atOnce ? (ok ? undoAnswered(m, id, now) : undoRefused(m, was, id, now)) : ok ? undone(m) : m),
+  };
+}

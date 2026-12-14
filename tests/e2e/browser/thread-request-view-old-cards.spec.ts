@@ -382,8 +382,9 @@ for (const width of [1440, 800, 390]) {
           const card = el.closest<HTMLElement>('[data-testid="org-thread"]')
           if (card?.dataset.threadId === id) return el.closest('[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"]') ? 'own label' : `in the card: ${el.dataset.testid ?? el.tagName}`
           if (el.matches('[data-testid="org-thread-head"]')) {
+            // The box that really scrolls (the list's own .org-requests sizes to its rows: overflow-x hidden makes its overflowY auto).
             let box: HTMLElement = el.parentElement!
-            while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
+            while (box !== document.body && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement!
             const r = el.getBoundingClientRect(); const v = box.getBoundingClientRect()
             return r.top >= v.top && r.bottom <= v.bottom ? 'a head in view' : 'a head out of view'
           }
@@ -408,8 +409,8 @@ for (const width of [1440, 800, 390]) {
         await expect(labelled.getByTestId('thread-ack-stay-final'), 'its "Can\'t be undone" inside his view').toBeInViewport({ ratio: 1 })
       }
       await expect(labelled.getByTestId('thread-ack-stay-final'), 'one way or the other').toHaveCount(a.undoes ? 0 : 1)
-      // His own scroll of the list moves the label with its card, wherever it was drawn (stay-press-place.ts
-      // followPress: at 390 px the Snooze's Undo is drawn fixed over the card, out of the held field's box).
+      // His own scroll of the list moves the label with its card, wherever it was drawn (stay-label.tsx StayLabel:
+      // a label out of his view is drawn in the card's root at his press, never fixed to the window).
       if (a.undoes) {
         const undo = labelled.getByTestId('thread-ack-stay-undo')
         const onCard = () => undo.evaluate((el) => { const c = el.closest('[data-testid="org-thread"]')!.getBoundingClientRect(); const u = el.getBoundingClientRect(); return { dy: Math.round(u.top - c.top), dx: Math.round(u.left - c.left) } })
@@ -417,6 +418,7 @@ for (const width of [1440, 800, 390]) {
         const list = await listViewOf(view)
         // Up when he can, else down: a list that does not scroll at all leaves nothing to check.
         const by = list.scrollTop >= 40 ? -40 : list.max - list.scrollTop >= 40 ? 40 : 0
+        console.log(`SCROLL-CHECK ${width} ${a.name}: ${by ? `ran, by ${by} px` : 'not run, the list cannot scroll 40 px'}`)
         if (by) {
           const at = await card.boundingBox()
           await page.mouse.move(at!.x + at!.width / 2, Math.max(at!.y, list.top) + 20)
@@ -889,6 +891,8 @@ for (const [width, how] of [[1440, 'snooze'], [800, 'acknowledge']] as const) {
     await expect(card, 'live again while the server has not answered').not.toHaveAttribute('data-ack-stay', '', { timeout: 10_000 })
     await expect.poll(served.writes, { timeout: 10_000 }).toBe(2)
     expect(write.answer, 'the Undo\'s write still out').toBeUndefined()
+    // His Undo key went with the grey: the focus stays on the card's own label, never the page (review ov6 r1 m1).
+    await expect.poll(() => card.evaluate((el) => { const a = document.activeElement; return !!a && a !== document.body && el.contains(a) }), 'the focus in the card after his Undo').toBe(true)
     if (how === 'snooze') await expect(card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' })).not.toHaveAttribute('aria-disabled', 'true')
     else await expect(card.getByTestId('org-thread-ack')).toBeEnabled()
     expect(await placeOf(card), 'whole, in its place, while it is out').toEqual(was)

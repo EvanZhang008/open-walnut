@@ -1,9 +1,11 @@
 /**
- * placeAtPress (web/src/components/org/stay-press-place.ts) on a fake layout, invented garden card: a greyed
- * card's label whose usual place is out of his view is drawn wholly inside the view and the card, by what is
- * drawn, not by sums over its containing block. The two 390 px cases of 2026-12-14: the Undo key's margin drew
- * the label 4 px low past a view edge at a fractional pixel (Chromium, ratio 0.994), and an inline foot whose
- * box is not the containing block the label is placed from drew it past the card's right edge (WebKit, ratio 0).
+ * The old cards' stay label drawn at his press (web/src/components/org/stay-press-place.ts, stay-label.tsx
+ * StayLabel), on a fake layout read through the real clip rule (web/src/utils/clip-ancestors.ts viewOf),
+ * invented garden card. A label whose usual place is out of his view is drawn absolutely in the root of the
+ * card it greys, wholly inside the view and the card, placed by what is drawn. The two 390 px cases of
+ * 2026-12-14: the Undo key's margin drew the label 4 px low past a view edge at a fractional pixel
+ * (Chromium), and the held field's box inside the card cut it (WebKit): in the card's root no box of the
+ * card clips it. The press store keeps a card's press only while its stay lasts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -11,100 +13,97 @@ import { parseHTML } from 'linkedom'
 type Box = { left: number; top: number; width: number; height: number }
 const rectOf = (b: Box) => ({ ...b, x: b.left, y: b.top, right: b.left + b.width, bottom: b.top + b.height, toJSON: () => b }) as unknown as DOMRect
 
+const { outOfView, placeAtPress, stayPresses } = await import('../../web/src/components/org/stay-press-place')
+
 // The box the list scrolls in, as Chromium reads it at 390 px: its bottom at 455.25, its clientHeight rounded to 271.
 const RAIL: Box = { left: 0, top: 184, width: 390, height: 271.25 }
-let rail: HTMLElement
-// The boxes inside the card that clip the label where it stands (the held field's box), none once it is fixed to the window.
-let inner: HTMLElement[] = []
-let label: HTMLElement | null = null
-vi.mock('../../web/src/utils/clip-ancestors', () => ({
-  clippingAncestors: (el: HTMLElement) => (el === label && label.style.position === 'fixed' ? [] : [...(el === label ? inner : []), rail]).map((c) => ({ el: c, x: true, y: true })),
-}))
+const VIEW = { top: RAIL.top, bottom: RAIL.top + RAIL.height, left: 0, right: 390 }
+const inside = (b: DOMRect, v: { top: number; bottom: number; left: number; right: number }) => b.top >= v.top && b.bottom <= v.bottom && b.left >= v.left && b.right <= v.right
 
-const { notePress, placeAtPress } = await import('../../web/src/components/org/stay-press-place')
-
-/** The card, its foot, the label with its Undo, and the key he pressed, each drawn where `layout` says. */
-function draw(layout: { card: Box; key: Box; usual: Box; footBox: Box; footOrigin: { left: number; top: number }; margin: number; field?: Box }) {
-  const { window, document } = parseHTML('<html><body><div id="rail"><li data-testid="org-thread" data-thread-id="th-pot"><div id="over"><span id="foot"><span id="slot"><button id="undo">Undo</button></span></span></div><button id="key">Snooze</button></li></div></body></html>')
-  vi.stubGlobal('window', { innerWidth: 390, innerHeight: 844 })
-  vi.stubGlobal('Element', window.Element)
-  vi.stubGlobal('HTMLElement', window.HTMLElement)
-  vi.stubGlobal('getComputedStyle', () => ({ borderBottomWidth: '0px', borderRightWidth: '0px' }))
+/** The rail, the card (its root positioned), the held field's box (overflow clip), the label with its Undo, and his key. */
+function draw(layout: { card: Box; key: Box; usual: Box; margin: number; field: Box }) {
+  const { window, document } = parseHTML('<html><body><div id="rail"><li id="card" data-testid="org-thread" data-thread-id="th-pot"><div id="over"><span id="usual"></span></div><span id="slot"><button id="undo">Undo</button></span><button id="key">Snooze</button></li></div></body></html>')
   const $ = (id: string) => document.getElementById(id) as unknown as HTMLElement
-  rail = $('rail')
-  label = $('slot')
-  inner = layout.field ? [$('over')] : []
-  const card = document.querySelector('li') as unknown as HTMLElement
-  const slot = $('slot')
-  const foot = $('foot')
+  const [rail, card, over, slot, key, undo] = ['rail', 'card', 'over', 'slot', 'key', 'undo'].map($) as HTMLElement[]
+  const base = { position: 'static', overflowX: 'visible', overflowY: 'visible', transform: 'none', perspective: 'none', filter: 'none', contain: 'none', willChange: 'auto', borderBottomWidth: '0px', borderRightWidth: '0px', paddingLeft: '10px', paddingRight: '10px' }
+  const styleOf = (el: HTMLElement) => ({ ...base, ...(el === rail ? { overflowX: 'hidden', overflowY: 'auto' } : el === over ? { overflowX: 'clip', overflowY: 'clip' } : el === card ? { position: 'relative' } : el === slot ? { position: slot.style.position || 'static' } : {}) })
+  ;(window as unknown as { getComputedStyle: unknown }).getComputedStyle = styleOf
+  vi.stubGlobal('window', { innerWidth: 390, innerHeight: 844, getComputedStyle: styleOf })
+  vi.stubGlobal('getComputedStyle', styleOf)
+  vi.stubGlobal('Element', window.Element)
   const at = (el: HTMLElement, box: () => Box) => Object.defineProperty(el, 'getBoundingClientRect', { value: () => rectOf(box()) })
   at(rail, () => RAIL)
   Object.assign(rail, { clientTop: 0, clientLeft: 0, clientHeight: Math.round(RAIL.height), clientWidth: RAIL.width })
   at(card, () => layout.card)
-  at($('key'), () => layout.key)
-  at(foot, () => layout.footBox)
-  if (layout.field) { const f = layout.field; at($('over'), () => f); Object.assign($('over'), { clientTop: 0, clientLeft: 0, clientHeight: f.height, clientWidth: f.width }) }
-  Object.defineProperty(slot, 'getClientRects', { value: () => [rectOf(layout.usual)] })
-  Object.defineProperty(slot, 'offsetParent', { get: () => foot })
-  // The label: at its usual place until placed, then where its style puts it from the real containing block,
-  // its border box below its margin, as a browser draws it.
-  const drawn = (): Box => slot.style.position === 'fixed' ? { left: parseFloat(slot.style.left), top: parseFloat(slot.style.top), width: layout.usual.width, height: layout.usual.height }
-    : slot.style.position !== 'absolute' ? layout.usual
-    : { left: layout.footOrigin.left + parseFloat(slot.style.left), top: layout.footOrigin.top + parseFloat(slot.style.top) + layout.margin, width: layout.usual.width, height: layout.usual.height }
+  Object.assign(card, { clientTop: 1, clientLeft: 1, clientHeight: layout.card.height - 2, clientWidth: layout.card.width - 2 })
+  at(over, () => layout.field)
+  Object.assign(over, { clientTop: 0, clientLeft: 0, clientHeight: layout.field.height, clientWidth: layout.field.width })
+  at(key, () => layout.key)
+  // The label: at its usual place until drawn at his press, then from the card's padding box where its style puts it, below its key's margin.
+  const drawn = (): Box => slot.style.position !== 'absolute' ? layout.usual
+    : { left: layout.card.left + 1 + parseFloat(slot.style.left), top: layout.card.top + 1 + parseFloat(slot.style.top) + layout.margin, width: layout.usual.width, height: layout.usual.height }
   at(slot, drawn)
-  at($('undo'), () => { const s = drawn(); return { left: s.left + s.width - 60, top: s.top + 4, width: 55, height: s.height - 8 } })
-  return { slot, key: $('key'), undo: $('undo') }
+  Object.defineProperty(slot, 'getClientRects', { value: () => [rectOf(drawn())] })
+  at(undo, () => { const s = drawn(); return { left: s.left + s.width - 60, top: s.top + 4, width: 55, height: s.height - 8 } })
+  const toPress = () => Object.assign(slot.style, { position: 'absolute', top: '0px', left: '0px' })
+  return { card, slot, key, undo, over, toPress }
 }
 
-const inside = (b: DOMRect, v: { top: number; bottom: number; left: number; right: number }) => b.top >= v.top && b.bottom <= v.bottom && b.left >= v.left && b.right <= v.right
-
-describe('placeAtPress: a label out of his view is drawn wholly in it, where his press was', () => {
+describe('placeAtPress: a label out of his view is drawn wholly in it, in its card, where his press was', () => {
   beforeEach(() => vi.unstubAllGlobals())
   afterEach(() => vi.unstubAllGlobals())
 
   it('a key margin and a view edge at a fractional pixel never leave the Undo a fraction out (Chromium 390 px Acknowledge)', () => {
     const card: Box = { left: 16, top: 151.5, width: 358, height: 314 }
-    const { slot, key, undo } = draw({ card, key: { left: 300, top: 420, width: 100, height: 44 }, usual: { left: 27, top: 407.5, width: 252, height: 52 }, footBox: { left: 27, top: 406.5, width: 336, height: 54 }, footOrigin: { left: 27, top: 406.5 }, margin: 4 })
-    notePress(key)
-    placeAtPress(slot)
-    const view = { top: RAIL.top, bottom: RAIL.top + RAIL.height, left: 0, right: 390 }
-    expect(inside(slot.getBoundingClientRect(), view), JSON.stringify(slot.getBoundingClientRect())).toBe(true)
-    expect(inside(undo.getBoundingClientRect(), view)).toBe(true)
-    expect(inside(slot.getBoundingClientRect(), { top: card.top, bottom: card.top + card.height, left: card.left, right: card.left + card.width })).toBe(true)
+    const d = draw({ card, key: { left: 300, top: 420, width: 100, height: 44 }, usual: { left: 27, top: 407.5, width: 252, height: 52 }, margin: 4, field: { left: 0, top: 0, width: 0, height: 0 } })
+    const presses = stayPresses()
+    presses.note(d.key)
+    expect(outOfView(d.slot), 'its usual place ends past the view').toBe(true)
+    d.toPress()
+    placeAtPress(d.slot, d.card, presses.placeOf('th-pot')!)
+    expect(inside(d.slot.getBoundingClientRect(), VIEW), JSON.stringify(d.slot.getBoundingClientRect())).toBe(true)
+    expect(inside(d.undo.getBoundingClientRect(), VIEW)).toBe(true)
+    expect(inside(d.slot.getBoundingClientRect(), { top: card.top, bottom: card.top + card.height, left: card.left, right: card.left + card.width })).toBe(true)
+    expect(outOfView(d.slot)).toBe(false)
   })
 
-  it('a containing block that is not its foot box never draws it past the card (WebKit 390 px Snooze)', () => {
+  it('the held field\'s box inside the card never cuts it: in the card\'s root, at his press, on its card (WebKit 390 px Snooze)', () => {
     const card: Box = { left: 16, top: -153, width: 352, height: 503 }
-    // The foot reads as the label's left and bottom, yet WebKit places the label from the foot's end.
-    const { slot, key, undo } = draw({ card, key: { left: 260, top: 341, width: 80, height: 44 }, usual: { left: 120.86, top: 182, width: 222.14, height: 44 }, footBox: { left: 120.86, top: 226, width: 0, height: 0 }, footOrigin: { left: 343, top: 226 }, margin: 0 })
-    notePress(key)
-    placeAtPress(slot)
-    const view = { top: RAIL.top, bottom: RAIL.top + RAIL.height, left: 0, right: 390 }
-    expect(inside(undo.getBoundingClientRect(), view), JSON.stringify(undo.getBoundingClientRect())).toBe(true)
-    expect(inside(slot.getBoundingClientRect(), { top: view.top, bottom: view.bottom, left: card.left, right: card.left + card.width })).toBe(true)
-    // Where his press was, at the card's foot (his key reached past the card's edge): drawn there, on its card.
-    expect(slot.getBoundingClientRect().bottom).toBeCloseTo(card.top + card.height, 1)
+    // The held field's box: 46 px tall, its top 3 px above the list's view; the label is 44 px and stood in it.
+    const d = draw({ card, key: { left: 260, top: 341, width: 80, height: 44 }, usual: { left: 120.86, top: 182, width: 222.14, height: 44 }, margin: 0, field: { left: 40, top: 181, width: 304, height: 46 } })
+    const presses = stayPresses()
+    presses.note(d.key)
+    expect(outOfView(d.slot)).toBe(true)
+    d.toPress()
+    placeAtPress(d.slot, d.card, presses.placeOf('th-pot')!)
+    expect(inside(d.undo.getBoundingClientRect(), VIEW), JSON.stringify(d.undo.getBoundingClientRect())).toBe(true)
+    expect(inside(d.slot.getBoundingClientRect(), { top: VIEW.top, bottom: VIEW.bottom, left: card.left, right: card.left + card.width })).toBe(true)
+    expect(d.slot.getBoundingClientRect().bottom, 'where his press was, at the card\'s foot').toBeCloseTo(card.top + card.height, 1)
+    expect(d.slot.style.position, 'never fixed to the window').toBe('absolute')
   })
 
-  it('a box inside the card too low to hold it whole lets it out, drawn fixed where his press was and cut by nothing (WebKit 390 px Snooze, the held field)', () => {
-    const card: Box = { left: 16, top: -153, width: 352, height: 503 }
-    // The held field's box: 46 px tall, its top 3 px above the list's view; the label is 44 px.
-    const field: Box = { left: 40, top: 181, width: 304, height: 46 }
-    const { slot, key, undo } = draw({ card, field, key: { left: 260, top: 341, width: 80, height: 44 }, usual: { left: 120.86, top: 182, width: 222.14, height: 44 }, footBox: { left: 120.86, top: 226, width: 0, height: 0 }, footOrigin: { left: 343, top: 226 }, margin: 0 })
-    notePress(key)
-    placeAtPress(slot)
-    const view = { top: RAIL.top, bottom: RAIL.top + RAIL.height, left: 0, right: 390 }
-    expect(slot.style.position).toBe('fixed')
-    expect(inside(undo.getBoundingClientRect(), view), JSON.stringify(undo.getBoundingClientRect())).toBe(true)
-    expect(inside(slot.getBoundingClientRect(), { top: view.top, bottom: view.bottom, left: card.left, right: card.left + card.width })).toBe(true)
-    expect(slot.getBoundingClientRect().bottom, 'where his press was, on its card').toBeCloseTo(card.top + card.height, 1)
+  it('a label in his view stays where its layout drew it', () => {
+    const d = draw({ card: { left: 16, top: 190, width: 358, height: 200 }, key: { left: 300, top: 300, width: 60, height: 44 }, usual: { left: 27, top: 300, width: 200, height: 44 }, margin: 0, field: { left: 0, top: 0, width: 0, height: 0 } })
+    expect(outOfView(d.slot)).toBe(false)
   })
+})
 
-  it('a label in his view is left where its layout drew it', () => {
-    const { slot, key } = draw({ card: { left: 16, top: 190, width: 358, height: 200 }, key: { left: 300, top: 300, width: 60, height: 44 }, usual: { left: 27, top: 300, width: 200, height: 44 }, footBox: { left: 27, top: 300, width: 336, height: 44 }, footOrigin: { left: 27, top: 300 }, margin: 0 })
-    notePress(key)
-    placeAtPress(slot)
-    expect(slot.getAttribute('style'), 'no style set on it').toBeNull()
-    expect(slot.dataset.atPress).toBeUndefined()
+describe('stayPresses: a card\'s press is kept while its stay lasts', () => {
+  it('read where he pressed, let go once the card\'s stay ends, kept for a press whose stay has not begun', () => {
+    const { document } = parseHTML('<html><body><li data-testid="org-thread" data-thread-id="th-a"><div data-entry="e1" data-ack-id="e1"><button id="a">Acknowledge</button></div></li><li data-testid="org-thread" data-thread-id="th-b"><button id="b">Snooze</button></li></body></html>')
+    vi.stubGlobal('Element', (document.defaultView as unknown as { Element: unknown }).Element)
+    const a = document.getElementById('a') as unknown as HTMLElement
+    const b = document.getElementById('b') as unknown as HTMLElement
+    for (const el of [a, b, a.closest('li')!, b.closest('li')!]) Object.defineProperty(el, 'getBoundingClientRect', { value: () => rectOf({ left: 0, top: 0, width: 10, height: 10 }) })
+    const presses = stayPresses()
+    presses.note(a)
+    expect(presses.pressedIn('th-a', '[data-entry][data-ack-id]')?.dataset.entry, 'the box his press was in').toBe('e1')
+    presses.settle(new Set(['th-a']))
+    presses.note(b)
+    // th-a's stay ends; th-b's press has no stay yet (it begins at his click): only th-a's goes.
+    presses.settle(new Set())
+    expect(presses.placeOf('th-a')).toBeUndefined()
+    expect(presses.placeOf('th-b')).toBeDefined()
+    vi.unstubAllGlobals()
   })
 })

@@ -187,11 +187,9 @@
    above leave it out by name, and here it only takes the pointer back from the label that holds it
    (the new Threads screen's held "Acknowledge n replies" row too: its receipt's Undo). */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box], .org-request-foot.is-stayed) .thread-ack-stay-label .thread-ack-stay-key { pointer-events: auto; }
-/* Brought into his view once as it is drawn (stay-label.tsx, the new Threads screen's old cards): whole, a
-   little clear of the box's edge and of a header over it, never cut by a pixel at the edge. */
-.thread-ack-stay-label .thread-ack-stay-key { scroll-margin-block: 12px; }
-/* A press no Undo takes back: its status and its "Can't be undone" are brought in together, the same margin. */
-.thread-ack-stay-label.is-slot:has(> .thread-ack-stay-final) { scroll-margin-block: 12px; }
+/* Drawn at his press (stay-label.tsx StayLabel, the new Threads screen's old cards): absolutely in the card
+   or box it greys, which holds it in its own box (each such root is positioned already; this is its floor). */
+:where(:has(> .thread-ack-stay-label[data-at-press])) { position: relative; }
 /* Where the Undo would be, on a press no Undo takes back (stay-label.tsx StayLabel `final`, the new Threads
    screen's old cards): plain words in the card's grey, no key and no pill, so nothing reads as pressable. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box], .org-request-foot.is-stayed) .thread-ack-stay-label .thread-ack-stay-final {

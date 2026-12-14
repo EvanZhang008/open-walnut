@@ -338,14 +338,16 @@ const CARD_HEAD = '.org-thread-head';
 /** A card's x (it folds the card): the last control a moving focus takes. */
 const CARD_FOLD = '.org-thread-close';
 
+/** `r` drawn, and wholly inside `v` from top to bottom, also once moved up by `dy`: in his view for the focus. */
+export const wholeIn = (r: DOMRect, v: { top: number; bottom: number }, dy = 0): boolean => r.height > 0 && r.top >= v.top && r.bottom <= v.bottom && r.top - dy >= v.top && r.bottom - dy <= v.bottom;
+
 /**
  * The focus a card held as it left goes to the nearest control of another card that is in view now
  * and once the cards below moved up by `shift`, else to a group's head in view.
  */
 export function focusNearest(root: HTMLElement, el: HTMLElement, live: readonly HTMLElement[], br: DOMRect | null, shift: number): void {
-  const top = Math.max(br?.top ?? 0, 0);
-  const bottom = Math.min(br?.bottom ?? window.innerHeight, window.innerHeight);
-  const inView = (r: DOMRect, dy: number) => r.height > 0 && r.top >= top && r.bottom <= bottom && r.top - dy >= top && r.bottom - dy <= bottom;
+  const v = { top: Math.max(br?.top ?? 0, 0), bottom: Math.min(br?.bottom ?? window.innerHeight, window.innerHeight) };
+  const inView = (r: DOMRect, dy: number) => wholeIn(r, v, dy);
   const cards = live.filter((c) => c.getClientRects().length > 0);
   const below = cards.filter((c) => el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING);
   const above = cards.filter((c) => el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_PRECEDING).reverse();

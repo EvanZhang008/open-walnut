@@ -111,3 +111,59 @@ export function clippingAncestors(node: Node | null, opts: ClipAncestorsOptions 
   }
   return out;
 }
+
+/** A box on the page, in window coordinates. */
+export interface Box { left: number; top: number; right: number; bottom: number }
+
+/** No bound on any side: what clips nothing. */
+const OPEN: Box = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+
+/** The window's own box. */
+export const windowBox = (): Box => ({ left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight });
+
+/**
+ * Where a clipping ancestor cuts what it holds: its box inside its borders (a scroll bar too), each edge
+ * read at its fractional place, never past it: clientHeight is rounded, so an edge read from it alone sat
+ * 0.25 px past the real one at 390 px (2026-12-14, the old cards' Undo a fraction out of view). An element
+ * that gives no client sizes (an inline one, a stand-in) cuts at its border box.
+ */
+function clipEdgesOf(el: Element): Box {
+  const r = el.getBoundingClientRect();
+  if (!el.clientWidth && !el.clientHeight) return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  const cs = (el.ownerDocument.defaultView ?? window).getComputedStyle(el);
+  const top = r.top + (el.clientTop || 0);
+  const left = r.left + (el.clientLeft || 0);
+  return {
+    top, left,
+    bottom: Math.min(top + el.clientHeight, r.bottom - (parseFloat(cs.borderBottomWidth) || 0)),
+    right: Math.min(left + el.clientWidth, r.right - (parseFloat(cs.borderRightWidth) || 0)),
+  };
+}
+
+const cut = (a: Box, b: Box): Box => ({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
+
+/**
+ * The part of the page `node` can be seen in, as each box that really clips it (clippingAncestors) leaves
+ * it, innermost first: each box is cut by every one outside it and by `outer` (none given: no bound), on
+ * the axes it clips. A box with no size (display: contents) clips nothing. The one "visible box of this
+ * element" measure: the toolbar over a selection (toolbar-bounds.ts), the live lines of a thread
+ * (thread-live-lines.ts), the old cards' stay label and focus (stay-press-place.ts, ack-stay-focus.ts).
+ */
+export function visibleBoxes(node: Node | null, opts: ClipAncestorsOptions & { outer?: Box } = {}): Box[] {
+  const clips = clippingAncestors(node, opts);
+  const boxes: Box[] = [];
+  let clip = opts.outer ?? OPEN;
+  // Outermost first, so each box is already cut by everything around it.
+  for (let i = clips.length - 1; i >= 0; i--) {
+    const { el, x, y } = clips[i]!;
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) continue;
+    const e = clipEdgesOf(el);
+    clip = cut(clip, { left: x ? e.left : clip.left, right: x ? e.right : clip.right, top: y ? e.top : clip.top, bottom: y ? e.bottom : clip.bottom });
+    boxes.unshift(clip);
+  }
+  return boxes;
+}
+
+/** The part of the window `node` can be seen in: the window cut by every box that clips it (visibleBoxes). */
+export const viewOf = (node: Node | null): Box => visibleBoxes(node, { outer: windowBox() })[0] ?? windowBox();

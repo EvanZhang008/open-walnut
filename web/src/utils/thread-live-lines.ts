@@ -16,7 +16,7 @@
  * bars and sweep in its waiting amber (`WAIT_LINE_CLASS`), for the same reason.
  */
 
-import { clippingAncestors } from './clip-ancestors';
+import { visibleBoxes } from './clip-ancestors';
 
 export interface BoxLike {
   left: number;
@@ -126,18 +126,10 @@ export function textRectsOf(range: Range): DOMRect[] {
  *  it, so it clips the lines by itself, and a line it scrolls out of sight must
  *  stay drawn to come back with the text, not a frame later. */
 export function overflowClipOf(range: Range, within: Element | null): BoxLike | null {
-  const view = range.startContainer.ownerDocument?.defaultView;
-  if (!view) return null;
-  let clip: BoxLike | null = null;
+  if (!range.startContainer.ownerDocument?.defaultView) return null;
   // Only the ancestors that really clip the passage (utils/clip-ancestors.ts): a fixed sheet
   // inside a narrower column is not cut by that column.
-  for (const c of clippingAncestors(range.commonAncestorContainer, { self: true, stop: within })) {
-    const r = c.el.getBoundingClientRect();
-    clip = clip
-      ? { left: Math.max(clip.left, r.left), top: Math.max(clip.top, r.top), right: Math.min(clip.right, r.right), bottom: Math.min(clip.bottom, r.bottom) }
-      : { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-  }
-  return clip;
+  return visibleBoxes(range.commonAncestorContainer, { self: true, stop: within })[0] ?? null;
 }
 
 /** A bar to draw: the scan (default) or the waiting line. */

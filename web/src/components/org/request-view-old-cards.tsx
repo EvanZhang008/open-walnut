@@ -17,7 +17,7 @@
  * request group leaves its greyed copy saying "Moved to <that group>", the name a link to its page; his
  * own stay letting it go leaves nothing where it stood (main b46159a8a1).
  */
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import type { Task } from '@open-walnut/core';
 import { sharedAnswers } from '@open-walnut/thread-view';
@@ -32,7 +32,8 @@ import { OLD_CARDS_LABEL, oldCardTargets, oldCardThreads, oldTargetLabel } from 
 import { useLeaveMotion } from './useLeaveMotion';
 import { useWentOf } from './thread-went';
 import { StayKeysInViewContext } from './stay-label';
-import { notePress } from './stay-press-place';
+import { stayPresses, type StayPresses } from './stay-press-place';
+import { oldCardsOnward } from './ack-stay-focus';
 
 /** What one old card is drawn with: the node's threads, their shared answers, the stay's state, the clock. */
 export interface OldCardContext { all: readonly OrgThread[]; shared: ReadonlySet<string>; state: OrgThreadsState; now: number }
@@ -48,7 +49,7 @@ const NONE_SEEN = (): boolean => false;
  * through, and its key. `shown`: the section is drawn (it has a card, or the copy of its last card that
  * went still plays in it: `linger`); `needs`: one of its cards waits on him, as last drawn with cards.
  */
-export interface OldCards { threads: OrgThread[]; waiting: ReadonlyMap<string, number>; stay: AckStayList; key: string; shown: boolean; needs: boolean; linger: Linger }
+export interface OldCards { threads: OrgThread[]; waiting: ReadonlyMap<string, number>; stay: AckStayList; key: string; shown: boolean; needs: boolean; linger: Linger; presses: StayPresses }
 
 /**
  * The section as its last card goes (2026-12-12 UI review r2, blocker 1: when the last old card moved, the
@@ -74,11 +75,17 @@ export function useOldCards(given: OrgThreadsState, node: string, tasks: readonl
   // holds, so any thread of the node it closed would come into it; the section's cards leave as they did.
   // `folds`: his × on a card greys it in place too, and folds it to its line when the stay ends.
   // `liveUndo`: his Undo of the card's own press ends its grey at once (QA 2026-12-14: grey 2.5 s on a busy host).
+  // `onward`: the focus past what he greyed stays in his view, else on the card's own label (ack-stay-focus.ts oldCardsOnward).
   const key = `${node}|old-cards`;
-  const stay = useAckStay(given, key, { every: true, seen: NONE_SEEN, node, folds: true, liveUndo: true });
+  // His presses on the cards, by card, one store per node: a stay's label drawn at his press reads it (stay-press-place.ts).
+  const presses = useMemo(() => stayPresses(), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onward = useMemo(() => oldCardsOnward(presses), [presses]);
+  const stay = useAckStay(given, key, { every: true, seen: NONE_SEEN, node, folds: true, liveUndo: true, onward });
   const rows = stay.state.threads;
   const waiting = useWaitingApprovals(rows, tasks);
   const held = stay.greyed.stays;
+  // A card's press is let go once its stay ends: a later stay there never reads it.
+  useEffect(() => presses.settle(new Set(held.keys())), [presses, held]);
   // The section's order as last drawn: kept while a card he pressed stays (nothing in it moves meanwhile).
   const order = useRef<readonly string[] | null>(null);
   const threads = useMemo(() => oldCardThreads(rows ?? [], waiting, now, held, held.size ? order.current : null), [rows, waiting, now, held]);
@@ -98,14 +105,14 @@ export function useOldCards(given: OrgThreadsState, node: string, tasks: readonl
     keep: (playing) => setKept(playing && drew.current ? drew.current : false),
     idle: () => setKept((k) => (k ? false : k)),
   };
-  return { threads, waiting, stay, key, shown: threads.length > 0 || !!keep, needs: threads.length ? needs : !!keep && keep.needs, linger };
+  return { threads, waiting, stay, key, shown: threads.length > 0 || !!keep, needs: threads.length ? needs : !!keep && keep.needs, linger, presses };
 }
 
 export function RequestOldCards({ old, given, tasks, now, card }: {
   old: OldCards; given: OrgThreadsState; tasks: readonly Task[]; now: number; card: OldCard;
 }) {
   const at = useContext(OldCardsAtContext);
-  const { threads, stay: { state, provide, greyed } } = old;
+  const { threads, presses, stay: { state, provide, greyed } } = old;
   const sectionRef = useRef<HTMLElement>(null);
   // As the old list (OrgThreads.tsx): a copy that stays only with the stays and the close motion both on.
   const staysOn = useExperimental('threads_ack_stays');
@@ -126,9 +133,9 @@ export function RequestOldCards({ old, given, tasks, now, card }: {
     <ThreadLayersContext.Provider value={layers}>
       <AtWorkProvider value={working}>
         {/* A greyed card's Undo stays in his sight with no scroll, and a press none takes back says so (2026-12-12 UI review r2, blocker 2; 2026-12-14). */}
-        <StayKeysInViewContext.Provider value>
+        <StayKeysInViewContext.Provider value={presses}>
         {/* His presses, by card: a label its place would draw out of his view is drawn there (stay-press-place.ts). */}
-        <section ref={sectionRef} className="org-request-group is-old" data-testid="org-request-old" data-group="old" onPointerDownCapture={(e) => notePress(e.target)} onKeyDownCapture={(e) => { if (e.key === 'Enter' || e.key === ' ') notePress(e.target); }}>
+        <section ref={sectionRef} className="org-request-group is-old" data-testid="org-request-old" data-group="old" onPointerDownCapture={(e) => presses.note(e.target)} onKeyDownCapture={(e) => { if (e.key === 'Enter' || e.key === ' ') presses.note(e.target); }}>
           <h4 className="org-request-group-head">{OLD_CARDS_LABEL}{threads.length > 0 && <> <span className="org-request-count" data-testid="org-request-old-count">{threads.length} {threads.length === 1 ? 'thread' : 'threads'}</span></>}</h4>
           <ul className="org-thread-list">{threads.map((t) => card(t, { all, shared, state, now }))}</ul>
         </section>

@@ -145,7 +145,7 @@ const held = (row: OrgThread, whole: boolean, boxes: ReadonlySet<string>): Stay 
 export function stayAcked(m: AckStays, row: OrgThread, now: number): AckStays {
   const stays = new Map(m.stays);
   const was = stays.get(row.id);
-  stays.set(row.id, !was ? held(row, true, NO_BOXES) : was.whole ? was : was.said ? { ...withoutChoseWord(was), whole: true } : { ...withoutWord(was), row, base: readBase(row), whole: true });
+  stays.set(row.id, !was ? held(row, true, NO_BOXES) : was.whole ? was : was.said ? { ...withoutChoseWord(pressedAgain(was)), whole: true } : { ...withoutWord(pressedAgain(was)), row, base: readBase(row), whole: true });
   const deadline = now + ACK_STAY_MS;
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id), deadline) };
 }
@@ -157,6 +157,8 @@ export function pressWordsWith(was: Stay | undefined, words?: string): { pressWo
   return pressWords.length ? { pressWords } : {};
 }
 
+/** A stay he presses on again: no longer waiting on his Undo's answer (undoRefused leaves it as it is then: review ov6 r1 M1). */
+const pressedAgain = (s: Stay): Stay => { if (!s.undoOut) return s; const { undoOut: _o, ...rest } = s; return rest; };
 const withoutWord = (s: Stay): Stay => { const { word: _w, said: _s, ...rest } = s; return rest; };
 /** `s` after his Acknowledge on a card his choice greyed: his last press says the card ("Acknowledged", counted so: ThreadGroupHead), his filed choice still no news (`said`; 2026-12-10 review m5). */
 const withoutChoseWord = (s: Stay): Stay => { const { word: _w, ...rest } = s; return rest; };
@@ -179,7 +181,7 @@ export function stayChose(m: AckStays, row: OrgThread, now: number, word: string
   }
   // Drawn as at his choice, never as at an earlier box press (2026-12-09 review M2): the boxes he
   // greyed before it, as he saw them, stay greyed; what came on the card since is in `row`.
-  const base: Stay = was ? { ...was, ...held(row, false, was.boxes) } : held(row, false, NO_BOXES);
+  const base: Stay = was ? { ...pressedAgain(was), ...held(row, false, was.boxes) } : held(row, false, NO_BOXES);
   stays.set(row.id, { ...base, boxes: new Set([...base.boxes, DECISION_BOX]), kept: true, word, said: true, ...pressed });
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, [DECISION_BOX]), deadline) };
 }
@@ -292,7 +294,7 @@ export function stayBoxes(m: AckStays, row: OrgThread, ackIds: readonly string[]
   const boxes = new Set([...(was?.boxes ?? []), ...ackIds]);
   const said = followed ? new Set([...(was?.followed ?? []), ...ackIds]) : was?.followed;
   const seen = at ? new Map([...(was?.seen ?? []), ...ackIds.filter((id) => at[id] !== undefined).map((id) => [id, at[id]!] as const)]) : was?.seen;
-  const next: Stay = was ? { ...was, boxes } : held(row, false, boxes);
+  const next: Stay = was ? { ...pressedAgain(was), boxes } : held(row, false, boxes);
   stays.set(row.id, { ...next, ...(said?.size ? { followed: said } : {}), ...(seen?.size ? { seen } : {}) });
   const deadline = now + ACK_STAY_MS;
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, ackIds), deadline) };

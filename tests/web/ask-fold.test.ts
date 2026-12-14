@@ -67,6 +67,15 @@ describe('useAskFold', () => {
     expect((await at('action-item', 'item-1', 'Deploy now?')).folded).toBe(false)
   })
 
+  it('a Show kept from before the fold still opens the card (the stay\'s Undo of his x holds it)', async () => {
+    // Taken from a render before his fold, as useAckStay `unfolds` keeps it, and called after.
+    const before = (await at('org-thread', 't-kale', 'needs||')).show
+    await run((await at('org-thread', 't-kale', 'needs||')).fold)
+    expect((await at('org-thread', 't-kale', 'needs||')).folded).toBe(true)
+    await run(before)
+    expect((await at('org-thread', 't-kale', 'needs||')).folded).toBe(false)
+  })
+
   it('a new ask opens it and drops the fold, so its old words coming back never arrive folded', async () => {
     await run((await at('org-thread', 't1', 'needs||')).fold)
     // It moves to Working: open, and the kept fold is dropped.

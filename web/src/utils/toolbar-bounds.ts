@@ -9,15 +9,11 @@
  * never squeezed onto the text it is about.
  */
 
-import { clippingAncestors } from './clip-ancestors';
+import { visibleBoxes, windowBox, type Box } from './clip-ancestors';
 
-export interface Box { left: number; top: number; right: number; bottom: number }
+export type { Box };
 
 const EDGE = 4;
-
-function cut(a: Box, b: Box): Box {
-  return { left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) };
-}
 
 /**
  * The visible boxes around `el`, innermost first; the last one is the viewport. Only the
@@ -25,23 +21,8 @@ function cut(a: Box, b: Box): Box {
  * `position: fixed` inside its old column, whose overflow no longer cuts it.
  */
 export function clipBoxesOf(el: Element | null): Box[] {
-  const view: Box = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
-  const boxes: Box[] = [];
-  let clip = view;
-  // Outermost first, so each box is already cut by everything around it.
-  const clips = clippingAncestors(el, { self: true });
-  for (let i = clips.length - 1; i >= 0; i--) {
-    const { el: e, x, y } = clips[i]!;
-    const r = e.getBoundingClientRect();
-    if (!r.width && !r.height) continue;
-    clip = cut(clip, {
-      left: x ? r.left : clip.left, right: x ? r.right : clip.right,
-      top: y ? r.top : clip.top, bottom: y ? r.bottom : clip.bottom,
-    });
-    boxes.unshift(clip);
-  }
-  boxes.push(view);
-  return boxes;
+  const view = windowBox();
+  return [...visibleBoxes(el, { self: true, outer: view }), view];
 }
 
 /** The innermost box with room for a toolbar this size. */

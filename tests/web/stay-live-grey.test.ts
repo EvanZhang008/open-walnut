@@ -109,20 +109,20 @@ describe('D4: his Undo', () => {
     expect(drawStays([closed], settled)![0], 'drawn as before his press').toBe(before)
     // The server took the Undo: the row open again is the card's own from then on.
     const open = row({ updatedAt: '2026-12-11T08:42:00.000Z' })
-    const after = settleStays(settleStays(undoAnswered(settled, 'th-bean'), [open], listed, true), [open], listed, true)
+    const after = settleStays(settleStays(undoAnswered(settled, 'th-bean', 1_500), [open], listed, true), [open], listed, true)
     expect(after.stays.get('th-bean')?.ownClose).toBeUndefined()
     expect(drawStays([open], after)![0]).toBe(open)
   })
   it('a refused Undo puts the stay back as it stood before it: greyed, its press still taken, its time kept', () => {
     const greyed = stayAcked(NO_STAYS, row(), 1_000)
     const early = undoAtOnce(greyed, NO_STAYS, 'th-bean')
-    const back = undoRefused(early, greyed, 'th-bean')
+    const back = undoRefused(early, greyed, 'th-bean', 1_500)
     expect(back.stays.get('th-bean')).toBe(greyed.stays.get('th-bean'))
     expect([...back.presses]).toEqual([...greyed.presses])
     expect(back.deadline).toBe(greyed.deadline)
     // Nothing of another card's stay is touched.
     const other = stayAcked(early, row({ id: 'th-leek' }), 2_000)
-    expect(undoRefused(other, greyed, 'th-bean').stays.get('th-leek')).toBe(other.stays.get('th-leek'))
+    expect(undoRefused(other, greyed, 'th-bean', 2_500).stays.get('th-leek')).toBe(other.stays.get('th-leek'))
   })
 })
 

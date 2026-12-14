@@ -9,7 +9,7 @@
  * Pure: the hook (useAckStay.tsx) holds the model and its clock.
  */
 import type { OrgThread } from '@/api/org-threads';
-import { DECISION_BOX, NO_BOXES, readBase, stayChose, type AckStays, type Stay } from './ack-stay';
+import { ACK_STAY_MS, DECISION_BOX, NO_BOXES, localPress, readBase, stayChose, type AckStays, type FiledPress, type Stay } from './ack-stay';
 import { FOLDED_WORD, SNOOZED_WORD } from './stay-words';
 
 /**
@@ -142,24 +142,49 @@ export function undoAtOnce(m: AckStays, after: AckStays, id: string): AckStays {
   return s && placeOnly(s) ? { ...placed, stays: new Map(placed.stays).set(id, { ...s, undoOut: true }) } : placed;
 }
 
-/** The server took his Undo of `id`: the card is drawn from the list's row again, its own from then on. Pure. */
-export function undoAnswered(m: AckStays, id: string): AckStays {
+/**
+ * The server took his Undo of `id`: the card is drawn from the list's row again, its own from then on.
+ * The list's timer ran out while it was out (the timer keeps such a card: useAckStay letGo): it lets go
+ * now (`now`), with the rest it would have gone with. Pure.
+ */
+export function undoAnswered(m: AckStays, id: string, now: number): AckStays {
   const s = m.stays.get(id);
   if (!s?.undoOut) return m;
   const { undoOut: _o, ...rest } = s;
-  return { ...m, stays: new Map(m.stays).set(id, rest) };
+  return { ...m, stays: new Map(m.stays).set(id, rest), deadline: m.deadline ?? now };
 }
 
 /**
  * The server refused his Undo of `id` (undoAtOnce ended the grey): the stay is put back as it stood
- * before the Undo (`was`), its press still taken and its time kept, so the card greys again in its place
- * and the refusal is said there. Pure.
+ * before the Undo (`was`), its press still taken, so the card greys again in its place and the refusal
+ * is said there. Only while that card still waits on that Undo (`undoOut`): a press of his since (the
+ * card was live) or another node shown keeps what it has (review ov6 r1 M1). Its time is kept, or, run
+ * out meanwhile, given again (`now`): he sees the refusal. Pure.
  */
-export function undoRefused(m: AckStays, was: AckStays, id: string): AckStays {
+export function undoRefused(m: AckStays, was: AckStays, id: string, now: number): AckStays {
   const s = was.stays.get(id);
-  if (!s) return m;
+  if (!s || !m.stays.get(id)?.undoOut) return m;
   const presses = new Map(m.presses);
   for (const [k, end] of was.presses) if (k === id || k.startsWith(`${id}\n`)) presses.set(k, end);
-  const deadline = m.deadline === null ? was.deadline : was.deadline === null ? m.deadline : Math.max(m.deadline, was.deadline);
-  return { stays: new Map(m.stays).set(id, s), presses, deadline };
+  const end = Math.max(m.deadline ?? 0, was.deadline ?? 0);
+  return { stays: new Map(m.stays).set(id, s), presses, deadline: end > now ? end : now + ACK_STAY_MS };
+}
+
+/**
+ * The server's record of the press that named `boxes` (none: the card's own), on the row it returned:
+ * its last record, when it names exactly those boxes. Pure.
+ */
+export function filedPress(t: OrgThread | undefined, boxes: readonly string[]): FiledPress | undefined {
+  const r = t?.ackUndo?.at(-1);
+  return r && r.boxes.length === boxes.length && r.boxes.every((b) => boxes.includes(b)) ? { at: r.at, boxes: r.boxes } : undefined;
+}
+
+/**
+ * What the Undo of his press takes back, from the server's answer to it: its record of the press
+ * (`filed`, filedPress), or, for a press on `boxes` it took reading nothing of (`none`: what he saw
+ * there was read already, by his choice, or filed anew since), the page's own (ack-stay.ts localPress),
+ * never another press's record. So every box his press greys has its Undo. Pure.
+ */
+export function pressRecordOf(filed: FiledPress | undefined, boxes: readonly string[] | undefined, none: boolean, now: number): FiledPress | undefined {
+  return boxes?.length && none ? localPress(boxes, now) : filed;
 }

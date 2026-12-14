@@ -7,7 +7,8 @@
  * needed, the Org page's Needs you rows and thread cards, a Board card's prompt. Its look is the top
  * thread's folded line (top-thread.css), so a folded ask reads the same everywhere.
  */
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { keepViewIds, usePageViewOf, viewKey } from '@/utils/view-memory';
 import '@/styles/top-thread.css';
 import './ask-fold.css';
@@ -98,23 +99,17 @@ export function useAskFold(place: string, id: string, signature: string, same: (
   // A new ask drops his Show too.
   const dropOpened = openKept && !openedByHim;
   useEffect(() => { if (dropOpened) clearOpened(); }, [dropOpened, clearOpened]);
-  // What Show reads when it runs, not when it was made: a holder that keeps it past his fold (the stay's
-  // Undo of his x, useAckStay `unfolds`) called a Show made before the fold, which saw no fold to clear
-  // and left the card folded (QA 2026-12-14: the card back from its grey as one line, 900 px to 50 px).
-  const nowRef = useRef({ at, startsFolded, signature });
-  useLayoutEffect(() => { nowRef.current = { at, startsFolded, signature }; });
-  return {
-    folded: foldedByHim || byDefault,
-    byDefault,
-    fold: () => { if (!id || !signature) return; setAt(value); if (byRule && opened !== '') clearOpened(); },
-    show: () => {
-      if (!id) return;
-      const now = nowRef.current;
-      // Only a fold he made is cleared: a card folded by its rule has no pair to clear.
-      if (now.at !== '') clearAt();
-      if (now.startsFolded && now.signature) setOpened(now.signature);
-    },
-  };
+  // Show and fold run this render's values whenever they are called (useLeanCallback): a holder that keeps
+  // Show past his fold (the stay's Undo of his x, useAckStay `unfolds`) called a Show made before the fold,
+  // which saw no fold to clear and left the card folded (QA 2026-12-14: back from its grey as one line, 900 px to 50 px).
+  const fold = useLeanCallback(() => { if (!id || !signature) return; setAt(value); if (byRule && opened !== '') clearOpened(); }, [id, signature, value, byRule, opened, setAt, clearOpened]);
+  const show = useLeanCallback(() => {
+    if (!id) return;
+    // Only a fold he made is cleared: a card folded by its rule has no pair to clear.
+    if (at !== '') clearAt();
+    if (startsFolded && signature) setOpened(signature);
+  }, [id, at, startsFolded, signature, clearAt, setOpened]);
+  return { folded: foldedByHim || byDefault, byDefault, fold, show };
 }
 
 /** `same` for a card of several asks whose signature is their ids, one per line (foldIds). */
