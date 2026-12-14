@@ -311,7 +311,9 @@ export async function changeNodeMemory(taskId: string, change: MemoryChange, opt
       const idOf = (lines: readonly string[]): string => (moveId ?? moveIdOf(lines)).replace(/[^A-Za-z0-9_.:-]/g, '_');
       if (leftOut?.length) {
         const id = idOf(leftOut);
-        const added = await appendLines(taskId, 'left', leftOut, rest.at, id);
+        // A refused answer's lines are dated by the refusal: the file keeps the time of its last write.
+        const leftAt = rest.refused && rest.refused.at > rest.at ? rest.refused.at : rest.at;
+        const added = await appendLines(taskId, 'left', leftOut, leftAt, id);
         log.task.info('agent memory: lines a rewrite left out kept in the memory folder', { taskId, lines: leftOut.length, file: LEFT_OUT_FILE, chars: rest.text.length, moveId: id, ...(added ? {} : { alreadyThere: true }) });
       }
       if (out?.length) {

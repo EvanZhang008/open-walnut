@@ -138,6 +138,9 @@ describe('the MEMORY.md rules', () => {
     // The size it would have had is the writer's own: the line naming left-out.md counts in no size.
     // Nothing written, and none of the answer's lines lost: those the file does not hold go to left-out.md, which the file names.
     expect(refused).toEqual({ memory: { ...cur, text: withPointer('- a'), refused: { at: NOW, chars: AGENT_MEMORY_MAX_CHARS + 1 }, left_out: ['r'.repeat(AGENT_MEMORY_MAX_CHARS + 1)] }, outcome: 'refused' })
+    // An empty file stays empty: it gains no line of Walnut's alone.
+    expect(applyAgentMemoryAnswer(undefined, { mode: 'replace', content: 'r'.repeat(AGENT_MEMORY_MAX_CHARS + 1) }, undefined, NOW).memory)
+      .toMatchObject({ text: '', left_out: ['r'.repeat(AGENT_MEMORY_MAX_CHARS + 1)] })
     // An answer holding only lines the file has leaves the file as it was.
     const same = applyAgentMemoryAnswer({ text: `- a\n${'s'.repeat(AGENT_MEMORY_MAX_CHARS)}`, at: cur.at }, { mode: 'replace', content: `- a\n${'s'.repeat(AGENT_MEMORY_MAX_CHARS)}\n- a` }, cur.at, NOW)
     expect(same.outcome).toBe('refused')
@@ -427,12 +430,15 @@ describe('the MEMORY.md route and the task lists', () => {
     const fresh = '- the acme crew finished the dock on 12-14'
     const answer = `# Garden\n${fresh}\n${'- '.padEnd(AGENT_MEMORY_MAX_CHARS, 'q')}`
     let outcome = ''
-    await changeNodeMemory(lead.id, (current) => { const r = applyAgentMemoryAnswer(current, { mode: 'replace', content: answer }, current?.at, NOW); outcome = r.outcome; return r.memory })
+    const later = '2026-10-28T09:00:00.000Z'
+    await changeNodeMemory(lead.id, (current) => { const r = applyAgentMemoryAnswer(current, { mode: 'replace', content: answer }, current?.at, later); outcome = r.outcome; return r.memory })
     expect(outcome).toBe('refused')
     const after = (await readNodeMemory(lead.id))!
     expect(after.text).toBe(withPointer(old))
-    expect(after.refused).toMatchObject({ at: NOW })
+    // The file keeps the time of its last write (the next rewrite's stale check reads it); the lines go under the refusal's.
+    expect(after).toMatchObject({ at: NOW, refused: { at: later } })
     const kept = await fs.readFile(path.join(notesDirOf(lead.id), LEFT_OUT_FILE), 'utf-8')
+    expect(kept).toContain(`## Left out ${later} (move `)
     expect(kept).toContain(`${fresh}\n${'- '.padEnd(AGENT_MEMORY_MAX_CHARS, 'q')}`)
     expect(kept).not.toContain('# Garden\n- the acme')
     // The next ask says it was not written and where its lines are.

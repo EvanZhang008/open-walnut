@@ -342,15 +342,16 @@ export function applyAgentMemoryAnswer(
     };
   } catch (err) {
     if (!(err instanceof AgentMemoryTooLongError)) throw err;
-    // Nothing was written, so the last writer stays whoever it was. The answer's lines the file does not hold go to
-    // LEFT_OUT_FILE all the same (node-memory.ts appends them before the file): a refused answer loses no line either
-    // (2026-12-14: one lead's 9 refused rewrites in a day each held that turn's news, on no disk but a stream).
+    // None of the answer is written, so the last writer stays whoever it was. Its lines the file does not hold go to
+    // LEFT_OUT_FILE all the same (node-memory.ts appends them, dated by the refusal, before the file), and the file
+    // gains only the line naming it: a refused answer loses no line either (2026-12-14: one lead's 9 refused
+    // rewrites in a day each held that turn's news, on no disk but a stream). An empty file stays empty.
     const text = current?.text ?? '';
     const had = lineSet(text);
     const unheld = ask.content.split('\n').filter((l) => l.trim() && !had.has(l.trim()) && !isPointer(l));
     return {
       memory: {
-        ...current, text: unheld.length ? withWalnutLines(text, [LEFT_OUT_POINTER]) : text, at: current?.at ?? nowIso,
+        ...current, text: unheld.length && text.trim() ? withWalnutLines(text, [LEFT_OUT_POINTER]) : text, at: current?.at ?? nowIso,
         refused: { at: nowIso, chars: err.chars, ...(err.kept ? { kept: err.kept } : {}) }, ...(unheld.length ? { left_out: unheld } : {}),
       },
       outcome: 'refused',
