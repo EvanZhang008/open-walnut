@@ -121,11 +121,17 @@ function build(attempt = 1): string {
   const tmp = path.join(CACHE, `.${name}`)
   const started = Date.now()
   console.log('[test-spa] building the front end of this tree for the browser specs (web/, about 1 to 2 minutes)')
-  const run = spawnSync(bunRuntime(), ['x', 'vite', 'build', '--outDir', tmp, '--emptyOutDir', '--logLevel', 'warn'], {
+  const vite = [bunRuntime(), 'x', 'vite', 'build', '--outDir', tmp, '--emptyOutDir', '--logLevel', 'warn']
+  // Vite may rerun itself in a child with a bigger heap (web/build-heap.ts): on Linux coreutils'
+  // timeout ends the whole process group it starts, so a hung build leaves nothing running.
+  const [cmd, ...args] = process.platform === 'linux'
+    ? ['timeout', '--kill-after=15s', `${Math.round(BUILD_TIMEOUT_MS / 1000)}s`, ...vite]
+    : vite
+  const run = spawnSync(cmd!, args, {
     cwd: WEB,
     env: buildEnv(process.env),
     stdio: ['ignore', 'inherit', 'inherit'],
-    timeout: BUILD_TIMEOUT_MS,
+    timeout: BUILD_TIMEOUT_MS + 30_000,
     killSignal: 'SIGKILL',
   })
   if (run.status !== 0 || !fs.existsSync(path.join(tmp, 'index.html'))) {
@@ -144,12 +150,18 @@ function build(attempt = 1): string {
   // let a release with hooks pass check-publish.mjs.
   const named = new Set(testHookFiles(tmp).flatMap((f: { hooks: string[] }) => f.hooks))
   const unnamed = TEST_HOOK_MARKERS.filter((m: string) => !named.has(m))
-  if (unnamed.length) fail(`the build with the test hooks names none of ${unnamed.join(', ')}: update scripts/test-hook-markers.mjs`)
+  if (unnamed.length) fail(`the build with the test hooks does not name ${unnamed.join(', ')}: update scripts/test-hook-markers.mjs`)
   const inputs: BuildInputs = { ...modules! }
   for (const file of configFiles()) inputs[path.relative(REPO_ROOT, file)] = hashOf(file)
   // A file saved while the build ran is recorded as it is now, but the build may hold what it was:
   // such a build is never kept (another run would take it for current). Built again once.
-  const changed = Object.keys(inputs).filter((f) => (mtimeOf(path.resolve(REPO_ROOT, f)) ?? 0) >= started)
+  // Only a time within the build counts: a file dated ahead of this clock (copied with its times
+  // from another machine) was not saved during it.
+  const ended = Date.now()
+  const changed = Object.keys(inputs).filter((f) => {
+    const at = mtimeOf(path.resolve(REPO_ROOT, f))
+    return at !== null && at >= started && at <= ended
+  })
   if (changed.length) {
     fs.rmSync(tmp, { recursive: true, force: true })
     if (attempt >= 2) throw new Error(`[test-spa] ${changed.length} of the front end's files changed while it was built, twice (${changed.slice(0, 3).join(', ')}): run again once the edits stop`)

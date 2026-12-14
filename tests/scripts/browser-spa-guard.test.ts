@@ -49,8 +49,8 @@ export function devServerReaches(text: string): number[] {
     // a page sent to one, a script added from one, or a request to one waited for or routed, by its
     // address (a predicate that also knows the build's address, as phone-head.spec.ts has, is fine)
     /\b(?:goto|addScriptTag|route|waitForResponse|waitForRequest)\(\s*(?:\{\s*url:\s*)?['"`](?:\*\*|\$\{[^}]*\})?\/(?:src|@vite|@fs|@id)\//,
-    // an address put together from a base and one
-    /\+\s*['"`]\/(?:src|@vite|@fs|@id)\//,
+    // an address put together from a base and one (a file path such as `repoDir + '/src/'` is fine)
+    /\b\w*(?:base|origin|url|host)\w*\s*\+\s*['"`]\/(?:src|@vite|@fs|@id)\//i,
     // the dev server's pre-bundled dependencies
     /['"`]\/node_modules\/\.vite\/deps\//,
   ]
@@ -66,13 +66,13 @@ const PAGE_MODULES_FILE = path.join(ROOT, 'web/src/test-hooks/page-modules.ts')
 const offered = (): Set<string> => new Set([...fs.readFileSync(PAGE_MODULES_FILE, 'utf8').matchAll(/^\s*'([^']+)':\s*\(\)\s*=>\s*import\(/gm)].map((m) => m[1]!))
 /**
  * The modules a file asks the page for: by the registry's name (`__walnutPageModules['x']`, `?.['x']`),
- * and, in a file that reaches the registry, every key it calls on a name held for it
- * (`const mods = window.__walnutPageModules; mods['x']()`).
+ * and by a name the file holds it in (`const mods = window.__walnutPageModules; mods['x']()`).
  */
 export const asked = (text: string): string[] => {
   const keys = [...text.matchAll(/__walnutPageModules[!?.]*\s*\[\s*['"`]([^'"`]+)['"`]\s*\]/g)].map((m) => m[1]!)
-  if (text.includes('__walnutPageModules')) {
-    for (const m of text.matchAll(/\b\w+[!?.]*\s*\[\s*['"`]([^'"`$]+)['"`]\s*\]\s*\(/g)) keys.push(m[1]!)
+  const holders = [...text.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=[^;\n]*__walnutPageModules\b/g)].map((m) => m[1]!)
+  for (const name of holders) {
+    for (const m of text.matchAll(new RegExp(`\\b${name}[!?.]*\\s*\\[\\s*['"\`]([^'"\`$]+)['"\`]\\s*\\]`, 'g'))) keys.push(m[1]!)
   }
   return [...new Set(keys)]
 }
@@ -174,7 +174,7 @@ describe('the browser specs run on a build of this tree', () => {
         else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
           const text = fs.readFileSync(p, 'utf8')
           if (!/\bTEST_HOOKS\b/.test(text) || p.endsWith(path.join('utils', 'test-hooks.ts'))) continue
-          for (const m of text.matchAll(/\b__walnut[A-Za-z]+\b/g)) if (!TEST_HOOK_MARKERS.includes(m[0])) found.push(`${path.relative(ROOT, p)}: ${m[0]}`)
+          for (const m of text.matchAll(/\b__walnut\w+/g)) if (!TEST_HOOK_MARKERS.includes(m[0])) found.push(`${path.relative(ROOT, p)}: ${m[0]}`)
         }
       }
     }
@@ -213,7 +213,8 @@ describe('the browser specs run on a build of this tree', () => {
     ].join('\n')
     expect(devServerReaches(now)).toEqual([])
     expect(asked("await window.__walnutPageModules['/src/api/ws.ts']() ; (w as X).__walnutPageModules!['react']()")).toEqual(['/src/api/ws.ts', 'react'])
-    expect(asked("const mods = window.__walnutPageModules\nconst ns = await mods['react-dom/client']()\nawait mods?.['/src/nope.ts']()")).toEqual(['react-dom/client', '/src/nope.ts'])
+    expect(asked("const mods = window.__walnutPageModules\nconst ns = await mods['react-dom/client']()\nawait mods?.['/src/nope.ts']()\nhandlers['save']()")).toEqual(['react-dom/client', '/src/nope.ts'])
+    expect(devServerReaches("const file = repoDir + '/src/app.ts'")).toEqual([])
     // A key the registry does not offer is reported.
     expect(asked("await window.__walnutPageModules['/src/nope.ts']()").filter((k) => !offered().has(k))).toEqual(['/src/nope.ts'])
     expect(readsMode("if (import.meta.env.PROD) x()\n")).toBe(true)
