@@ -22,7 +22,9 @@ enum InternalLines {
     /// A line of the report: a FOR_USER_ field name (any, "FOR_USER_THREAD t1:" too),
     /// optionally bold, then a colon (a full-width one too), or the bare name alone.
     private static let field = js(#"^\s{0,3}(?:\*\*)?FOR_USER_[A-Z][A-Z0-9_]*(?:\*\*)?(?:(?:\s+[^\s:\x{FF1A}]{1,40})?\s*(?:\*\*)?[:\x{FF1A}]|\s*\z)"#)
-    private static let versionTag = js(#"^(\s{0,3})\[v[0-9a-f]{8}\]\s+"#)
+    /// The version tag a versioned block put before each of its lines until 2026-11-19: one or several,
+    /// then a space or the line's end (a card line taken off first can leave a tag alone; the server's `VERSION_TAG`).
+    private static let versionTag = js(#"^(\s{0,3})(?:\[v[0-9a-f]{8}\]\s*)*\[v[0-9a-f]{8}\](?:\s+|\z)"#)
     private static let walnutTag = js(#"^\s{0,3}</?walnut-"#)
     private static let continuation = js(#"^(?:\s+\S|\s{0,3}(?:[-*+]|[0-9]+[.)])\s)"#)
     /// While a reply streams in, a last line that is so far only the start of a field name.
@@ -218,9 +220,10 @@ enum InternalLines {
         }
         let isField = { (i: Int) -> Bool in !code[i] && test(field, bare(out[i])) }
         let blank = { (i: Int) -> Bool in trimmed(bare(out[i])).isEmpty }
-        let first = out.indices.first { !blank($0) } ?? -1
+        // Nothing but blank lines once the version tags are cut (a reply that was only tags): nothing shows.
+        guard let first = out.indices.first(where: { !blank($0) }) else { return "" }
         // A text that opens with the report: the answer to Walnut's own question, left whole.
-        if first >= 0, isField(first) { return out.joined(separator: "\n") }
+        if isField(first) { return out.joined(separator: "\n") }
         let last = out.count - 1
         // The lines of a tag of Walnut's that names a thread, to its closing tag (one that spans lines).
         var inThreadTag = [Bool](repeating: false, count: out.count)

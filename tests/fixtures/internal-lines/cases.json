@@ -882,5 +882,36 @@
     "text": "a <",
     "streaming": false,
     "shown": "a <"
+  },
+  {
+    "label": "version tags: a tag left alone on its line before a card line",
+    "text": "[v16908844] \n<walnut-card thread=\"th-1a2b3c4d5e6f\" state=\"answered\" latest=\"beds dug\"/>",
+    "shown": ""
+  },
+  {
+    "label": "version tags: a card line, then a tag at the end of the reply",
+    "text": "<walnut-card thread=\"th-1a2b3c4d5e6f\" state=\"answered\" latest=\"beds dug\"/>\n[v16908844]",
+    "shown": ""
+  },
+  {
+    "label": "version tags: two tags in a row before the words",
+    "text": "[v16908844][va1b2c3d4] The beds are dug.",
+    "shown": "The beds are dug."
+  },
+  {
+    "label": "version tags: two tags with a space between before the words",
+    "text": "[v16908844] [va1b2c3d4] The beds are dug.",
+    "shown": "The beds are dug."
+  },
+  {
+    "label": "version tags: only tags and blank lines, streaming",
+    "text": "[v16908844] \n\n[v16908844] ",
+    "streaming": true,
+    "shown": ""
+  },
+  {
+    "label": "version tags: a tag alone, then words on the next line",
+    "text": "[v16908844]\nThe beds are dug.",
+    "shown": "\nThe beds are dug."
   }
 ]
