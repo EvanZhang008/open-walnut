@@ -109,23 +109,12 @@ vi.mock('../../../src/core/session-message-queue.js', async (orig) => {
     },
   }
 })
-// The caller's session as the end notice reaches it (registry.ts tellParent).
-vi.mock('../../../src/core/sessions/session-send-core.js', async (orig) => {
-  const real = await orig<Record<string, unknown>>()
-  return {
-    ...real,
-    // As the message queue does: a row whose id is queued already is that row (a second notice under the same id is lost).
-    deliverToSession: async (target: { claudeSessionId: string }, o: { busText: string; messageId?: string; liveOnly?: unknown }) => {
-      if (!o.messageId || !W.delivered.some((d) => d.messageId === o.messageId)) W.delivered.push({ sid: target.claudeSessionId, text: o.busText, messageId: o.messageId, liveOnly: !!o.liveOnly })
-      return { delivery: 'queued' }
-    },
-  }
-})
 vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({
   terminateSession: async (sid: string) => { W.stops.push(sid); return { status: W.stopUnconfirmed ? 'pending' : 'terminated', sessionId: sid } },
 }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
+import * as sendCore from '../../../src/core/sessions/session-send-core.js'
 import { addTask, getTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { closeDb as closeTaskDb } from '../../../src/core/task-db.js'
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js'
@@ -140,6 +129,18 @@ import { _setSubagentStarterForTest, _setLateStopCheckMsForTest, _setResumeCheck
 import { canonicalCallerSid, _clearCallerAliasesForTest } from '../../../src/core/sessions/acp-caller-sid.js'
 import { grant, revokeGrant, findGrant } from '../../../src/core/hosts/exec-grants.js'
 import { listLeftRuns, noteLeft, sweepLeftRuns } from '../../../src/core/subagents/left-runs.js'
+
+// The caller's session as the end notice reaches it (registry.ts tellParent): a spy on the module's
+// own export, never a module mock. tellParent imports the module on each call, and vitest's mocker
+// keeps one call stack per importing module: of two imports of a mocked module that overlap, the
+// second gets the real module. Two ends told close together then lost the second notice here (it
+// went to the real deliverToSession; 2026-12-14, twice in a 52-file run), and a restart's take-up
+// tells every end in one step. A spy sits on the one real module whatever the timing.
+vi.spyOn(sendCore, 'deliverToSession').mockImplementation(async (target, o) => {
+  // As the message queue does: a row whose id is queued already is that row (a second notice under the same id is lost).
+  if (!o.messageId || !W.delivered.some((d) => d.messageId === o.messageId)) W.delivered.push({ sid: target.claudeSessionId, text: o.busText, messageId: o.messageId, liveOnly: !!o.liveOnly })
+  return { delivery: 'queued' }
+})
 
 const gitconfig = path.join(W.root, 'gitconfig')
 fs.writeFileSync(gitconfig, '[user]\n\tname = Caller\n\temail = caller@example.com\n[init]\n\tdefaultBranch = main\n')
@@ -802,6 +803,30 @@ describe('a Walnut subagent outlives the server', () => {
     stopLightSubagent(SID, run.id, 'the test')
     await lightSubagentSettled(run.id)
     expect(W.stops).toEqual([sid])
+  }, 90_000)
+
+  // The take-up tells every end not told yet in one step (registry.ts takeUp), so both imports of
+  // the module that delivers them overlap: the case that shows whether each notice is recorded
+  // whatever their timing (see the spy on deliverToSession above).
+  it('two ends not told before a restart each reach the caller after it, each under its own id', async () => {
+    // Neither end is told before the restart: the grace outlasts the test.
+    _setTellGraceMsForTest(600_000)
+    await updateSessionRecord(SID, { process_status: 'idle' } as never)
+    const run = await startLightSubagent(SID, { host: 'cloud', prompt: 'First.', background: true })
+    await waitLightSubagent(run, 60_000, 1)
+    const { turn } = sendLightSubagent(SID, run.id, { message: 'Second.' })
+    await waitLightSubagent(run, 60_000, turn)
+    expect(run.answer).toBe('heard: Second.')
+    expect(told(run.id)).toEqual([])
+    await restart()
+    await until(() => told(run.id).length >= 2)
+    expect(told(run.id).map((d) => d.messageId)).toEqual([`sa-end-${run.id}-1`, `sa-end-${run.id}-2`])
+    expect(told(run.id).map((d) => d.sid)).toEqual([SID, SID])
+    expect(told(run.id)[1]!.text).toContain('heard: Second.')
+    // Nothing else went into any session: a notice is never sent as a message.
+    expect(W.sends.map((m) => m.text)).toEqual(['Second.'])
+    stopLightSubagent(SID, run.id, 'the test')
+    await lightSubagentSettled(run.id)
   }, 90_000)
 
   // 2026-11-24: after each deploy, an iOS run's host_exec_read from a subagent on another host was
