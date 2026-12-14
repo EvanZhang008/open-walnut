@@ -129,6 +129,9 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
      *  input lets go of it: the jump's scroll is told by scroll events alone, like a reader's by a
      *  key, and its frames come far apart on a busy page, so no gap between them says whose it is. */
     let jump: { again: () => Element | null } | null = null;
+    /** `pressed` is the block a send draws into, sent from a field in view (`press` with `send`):
+     *  held by its top, in view or not. */
+    let sends = false;
     /** The box's size when the place was read. */
     let w = box.clientWidth;
     let h = box.clientHeight;
@@ -155,7 +158,7 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       if (jump && pressed && !pressed.isConnected) pressed = jump.again();
       w = box.clientWidth;
       h = box.clientHeight;
-      place = h > 0 ? readerPlaceIn(box, pressed) : null;
+      place = h > 0 ? readerPlaceIn(box, pressed, sends) : null;
     };
     /**
      * A jump's target read while the chat was not reading (the jump starts at the chat's end, or
@@ -273,6 +276,7 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       clearTimeout(pressTimer);
       pressed = null;
       jump = null;
+      sends = false;
     };
     /** The middle is the place again, read as the box stands (what is not settled yet goes back first). */
     const toMiddle = () => {
@@ -288,7 +292,10 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
     };
     /** `send`: Enter, which in a field of a block that draws what it sends (sendsInto) holds that
      *  block's top, for as long as the field is there (SEND_HOLD_MS at most: a row left open by a
-     *  refused send gives the middle back): what the send draws lands under that top. */
+     *  refused send gives the middle back): what the send draws lands under that top. A top above
+     *  the view is held too (`sends`), but only for a field in view at the Enter: what a field
+     *  scrolled off above the view sends lands above the view, where that top would move every
+     *  line the reader does see, and the middle is the place as before. */
     const press = (target: EventTarget | null, send = false) => {
       const el = target instanceof Element ? pressable(box, target) : null;
       if (!el) return;
@@ -296,6 +303,9 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       letGo();
       const into = send ? sendsInto(el) : null;
       pressed = into ?? el;
+      const field = el.getBoundingClientRect();
+      const edge = box.getBoundingClientRect();
+      sends = !!into && field.top >= edge.top - 1 && field.top < edge.bottom;
       const until = now() + SEND_HOLD_MS;
       const due = () => { if (into && el.isConnected && pressed === into && now() < until) pressTimer = setTimeout(due, PRESS_MS); else toMiddle(); };
       pressTimer = setTimeout(due, PRESS_MS);

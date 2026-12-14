@@ -151,9 +151,10 @@ export function roomOf(box: HTMLElement, edge: DOMRect = box.getBoundingClientRe
 /**
  * The reader's place in `box`: the lines from the middle of what it shows on (`roomOf`; after a
  * press: `pressed`, with the elements it stands in up to its row), and the first rows in view.
- * Null when nothing is drawn there.
+ * Null when nothing is drawn there. `sends`: `pressed` is the block a send draws into (`sendsInto`),
+ * sent from a field in view: held by its top wherever that top is.
  */
-export function readerPlaceIn(box: HTMLElement, pressed?: Element | null): ReaderPlace | null {
+export function readerPlaceIn(box: HTMLElement, pressed?: Element | null, sends = false): ReaderPlace | null {
   const edge = box.getBoundingClientRect();
   if (edge.height <= 0) return null;
   const lines: Mark[] = [];
@@ -185,7 +186,10 @@ export function readerPlaceIn(box: HTMLElement, pressed?: Element | null): Reade
   // Only while its top is in view: one that starts above the view (a message taller than the box,
   // centred by a jump) would be held by a top nobody sees, and what lands under that top, above
   // the view, would move every line the reader does see.
-  if (pressed && at && at.top >= edge.top - 1 && at.top < edge.bottom) {
+  // Not so the block a send draws into, sent from a field in view (`sends`): what the send draws
+  // lands above that field, in view, and the middle line can stand under it (2026-12-13, the user's long chat: a card
+  // 769 px tall, its top 188 px above the view; his words moved the whole card up by their 140 px).
+  if (pressed && at && (sends || at.top >= edge.top - 1) && at.top < edge.bottom) {
     // The control pressed, then what it stands in, out to its row: what the press opens is drawn
     // under it, so their tops stay where they are when the control itself is drawn again.
     lines.push(isLine(pressed) ? lineMark(box, pressed, at.top - edge.top) : ownMark(pressed, at.top - edge.top));

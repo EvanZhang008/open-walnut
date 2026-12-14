@@ -35,7 +35,7 @@ const SHOTS = process.env.CHAT_CARD_REPLY_SHOTS ?? 'playwright-report/chat-card-
 const made: string[] = []
 const lead = { task: '' }
 let releaseServer: RestoreServerFlags | null = null
-const T = { drip: 'th-00000000ce01', seed: 'th-00000000ce02', fern: 'th-00000000ce03' }
+const T = { drip: 'th-00000000ce01', seed: 'th-00000000ce02', fern: 'th-00000000ce03', tall: 'th-00000000ce04' }
 const FLAGS = ['threads_chat_cards', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays']
 const START = 'snapshot-clean-turn:Started.'
 
@@ -47,6 +47,11 @@ const ASK = `CR_ASK how are the beds? ${STAMP}`
 const DRIP = 'CR_DRIP Watering moved to 6 am, and mulch goes on the two south beds this week.'
 const SEED = 'CR_SEED The seed tray sprouted: twelve of sixteen cells show leaves.'
 const FERN = 'CR_FERN The fern bed is weeded and edged with the old bricks.'
+// A reply far taller than the chat box, in a turn of its own: its card's top is above the view when its Reply key is in it.
+const TALL_ASK = `CR_TALLASK and the tray by the window? ${STAMP}`
+const TALL = `CR_TALL The tray by the window is fine.${' It sits by the south window and is turned each morning.'.repeat(110)}`
+const TALL_AT = at(19.2)
+const TALL_WRITTEN = (open: string, end: string) => [open, TALL, end].join('\n')
 const END = (id: string) => `<walnut-card thread="${id}" state="answered" latest="Garden news"/>`
 const PARTS: Array<[string, string]> = [[T.drip, DRIP], [T.seed, SEED], [T.fern, FERN]]
 const WRITTEN = PARTS.map(([id, words]) => [cardOpenLine(id), words, END(id)].join('\n')).join('\n\n')
@@ -80,6 +85,7 @@ test.beforeAll(async ({ request }) => {
     { ...base(T.drip, 'Drip line'), messages: old('tm-00000000ce11'), reply: DRIP, replyAt: FILED_AT },
     { ...base(T.seed, 'Seed tray'), messages: [{ id: 'tm-00000000ce21', at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, readAt: at(10), answer: { at: REPLY_AT, text: SEED, part: true, sid: MOCK_SESSION_ID } }] },
     // He acknowledged this one a quarter of an hour ago, which closed it: past the minutes in which a Follow up opens a thread again.
+    { ...base(T.tall, 'Window tray'), messages: [{ id: 'tm-00000000ce41', at: at(19.5), text: TALL_ASK, via: 'chat', sid: MOCK_SESSION_ID, readAt: at(10), answer: { at: TALL_AT, text: TALL, part: true, sid: MOCK_SESSION_ID } }] },
     { ...base(T.fern, 'Fern bed'), updatedAt: at(15), by: 'human', closed: { how: 'acked', at: at(15), by: 'human' },
       messages: [{ id: 'tm-00000000ce31', at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, answer: { at: REPLY_AT, text: FERN, part: true, sid: MOCK_SESSION_ID } }] },
   ]
@@ -110,7 +116,7 @@ async function openChat(page: Page, rows: Array<Record<string, unknown>> = ROWS,
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     const url = new URL(route.request().url())
     if (url.searchParams.get('raw') !== '1') return route.fallback()
-    const messages = rows.map((r) => ({ ...r, ...(r.msgId === 'cr-1' ? { rawText: WRITTEN } : {}) }))
+    const messages = rows.map((r) => ({ ...r, ...(r.msgId === 'cr-1' ? { rawText: WRITTEN } : r.msgId === 'cr-2' ? { rawText: TALL_WRITTEN(cardOpenLine(T.tall), END(T.tall)) } : {}) }))
     await route.fulfill({ json: { messages, cursor: rows.length, delta: false } })
   })
   const hist = await open(page)
@@ -515,21 +521,34 @@ async function wheelCardTo(page: Page, hist: Locator, card: Locator, y: number, 
   }
 }
 
+/** A turn after the cards' row whose reply is one card far taller than the chat box. */
+const TALL_ROWS: Array<Record<string, unknown>> = [
+  { role: 'user', text: TALL_ASK, timestamp: at(19.5), msgId: 'cr-u2' },
+  { role: 'assistant', text: TALL, hidden: `${cardOpenLine(T.tall)}\n${END(T.tall)}`, timestamp: TALL_AT, msgId: 'cr-2' },
+]
+
 // 2026-12-13: Enter in a card's Reply row made the field the chat's held place (reader-anchor.ts, the
 // press of Enter), and his words drawn above the field moved the whole card up by their height.
-for (const where of ['mid-history', 'live end', 'bottom edge'] as const) {
+// 'tall card': the same day, in his long chat, a card taller than the chat box (769 px, its top 188 px
+// above the view) still moved up by his words' height (140 px): held by its top only while that top
+// was in view, the chat held its middle line instead, which stood under the field.
+for (const where of ['mid-history', 'live end', 'bottom edge', 'tall card'] as const) {
   test(`a Reply sent from a card: from his Enter until the row closed and after, the card's top does not move (${where})`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await readerAnchorOn(page)
-    const rows: Array<Record<string, unknown>> = [...turns(`CR_BEFORE_${where.replace(' ', '_')}`, 6, 45), ...ROWS, ...(where === 'live end' ? [] : turns(`CR_AFTER_${where.replace(' ', '_')}`, 6, 15))]
+    const rows: Array<Record<string, unknown>> = [...turns(`CR_BEFORE_${where.replace(' ', '_')}`, 6, 45), ...ROWS, ...(where === 'tall card' ? TALL_ROWS : []), ...(where === 'live end' ? [] : turns(`CR_AFTER_${where.replace(' ', '_')}`, 6, 15))]
     const { hist, errors } = await openChat(page, rows, where === 'live end' ? 'CR_FERN' : 'CR_AFTER')
-    const card = cardOf(hist, T.seed)
+    const card = cardOf(hist, where === 'tall card' ? T.tall : T.seed)
     await expect(card.getByTestId('chat-thread-card-reply')).toBeVisible({ timeout: 30_000 })
     if (where === 'live end') await expect.poll(() => toLiveEnd(hist), { timeout: 10_000 }).toBeLessThanOrEqual(2)
     else {
       const box = (await hist.boundingBox())!
       if (where === 'mid-history') await wheelCardTo(page, hist, card, box.y + box.height * 0.35, 'top')
-      else await wheelCardTo(page, hist, card, box.y + box.height - 8, 'bottom')
+      else if (where === 'tall card') {
+        // Its foot above the middle of the box, so the middle line stands under the field.
+        await wheelCardTo(page, hist, card, box.y + box.height * 0.45, 'bottom')
+        expect((await card.boundingBox())!.y, 'the card starts above the view').toBeLessThan(box.y - 100)
+      } else await wheelCardTo(page, hist, card, box.y + box.height - 8, 'bottom')
       expect(await toLiveEnd(hist)).toBeGreaterThan(500)
     }
     await card.getByTestId('chat-thread-card-reply').click()

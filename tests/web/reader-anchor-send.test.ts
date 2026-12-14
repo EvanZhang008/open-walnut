@@ -11,7 +11,7 @@ import { createElement, act, useLayoutEffect } from '../../web/node_modules/reac
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
 import { PRESS_MS, SEND_HOLD_MS, useReaderAnchor } from '../../web/src/components/sessions/reader-anchor';
 import { SENDS_INTO_ATTR, sendsInto } from '../../web/src/components/sessions/reader-place';
-import { installPage, page, sixRows, type Chat } from './reader-anchor-model';
+import { chat, installPage, page, six, sixRows, type Chat } from './reader-anchor-model';
 
 let pressTimers: Array<() => void> = [];
 const realSetTimeout = globalThis.setTimeout;
@@ -87,6 +87,42 @@ describe('a send from a field in a block that draws it', () => {
     pressTimers[1]!();
     await draw(() => { c.above[3] = 170; });
     expect(put).toEqual([[20, 'commit']]);
+  });
+
+  it('a block taller than the view, its top above it: his words drawn above the field still leave it where it stands', async () => {
+    // 2026-12-13, his long chat: the card was 769 px tall, its top 188 px above the view, and the
+    // middle line stood under the field. Held by the middle, his words moved the card up by their
+    // height (140 px; 99 px in the browser walk with a card 1334 px tall).
+    const c = chat([0, 1, 2, 3, 4, 5].map(six), 2000);
+    // Row 3 from -200 to 400 on screen; the field on its fifth line at 200; the middle (400) in row 4.
+    // (The model draws what lands in a row at that row's very top: under the block's top, above the field.)
+    const field = cardWithField(c, true);
+    const { put, draw } = await mount(c);
+    enter(field);
+    await draw(() => { c.above[3] = 120; });
+    expect(put).toEqual([]);
+    expect(c.state.scrollTop).toBe(2000);
+  });
+
+  it('a field scrolled off above the view at the Enter: what it sends lands above the view, and the middle is held as before', async () => {
+    // He typed, wheeled on to the next turn with the field still focused, then pressed Enter: held
+    // by the block's top, every line he sees would move down by his words' height.
+    const c = chat([0, 1, 2, 3, 4, 5].map(six), 2500);
+    // Row 3 from -700 to -100 on screen, its field at -300; the middle (400) in row 4.
+    const field = cardWithField(c, true);
+    const { put, draw } = await mount(c);
+    enter(field);
+    await draw(() => { c.above[3] = 120; });
+    expect(put).toEqual([[120, 'commit']]);
+  });
+
+  it('a field in no such block, in a row whose top is above the view: Enter holds the field', async () => {
+    const c = chat([0, 1, 2, 3, 4, 5].map(six), 2000);
+    const field = cardWithField(c, false);
+    const { put, draw } = await mount(c);
+    enter(field);
+    await draw(() => { c.above[3] = 120; });
+    expect(put).toEqual([[120, 'commit']]);
   });
 
   it('a row left open (a refused send) gives the middle back after SEND_HOLD_MS', async () => {
