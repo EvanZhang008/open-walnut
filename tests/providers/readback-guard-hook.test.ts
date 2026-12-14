@@ -18,8 +18,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
-import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, REPORT_OPS, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
-import { OUTWARD_KINDS, CAUSE_WORDS, CAUSE_HOLD_MAX, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE } from '../../src/lib/readback-kinds.js'
+import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, REPORT_OPS, HELD_NOTE, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
+import { OUTWARD_KINDS, CAUSE_WORDS, CAUSE_HOLD_MAX, HELD_REPLY_MIN_BYTES, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE } from '../../src/lib/readback-kinds.js'
+import { HIDDEN_FROM_CHAT_MARK, hiddenFromChat, sentBackForReadback, sentBackReply } from '../../src/lib/hidden-from-chat.js'
 import { IMAGES_ATTACHED_LINE, FILES_ATTACHED_LINE } from '../../src/lib/attachment-headers.js'
 import { userLineContent } from '../../src/providers/user-line-images-core.js'
 import { USER_TEXT_OPS } from '../../src/lib/user-text-ops.js'
@@ -75,10 +76,18 @@ function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
   const post = (tool_name: string, tool_input: Record<string, unknown>, response: unknown = { stdout: 'ok' }) =>
     call({ hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response: response, tool_use_id: `toolu_${++id}` })?.hookSpecificOutput?.additionalContext as string | undefined
   const bash = (command: string) => post('Bash', { command, description: 'd' })
-  const stop = (text: string, opts: { active?: boolean; ascii?: boolean } = {}) =>
-    call({ hook_event_name: 'Stop', stop_hook_active: !!opts.active, last_assistant_message: text }, opts) as { decision?: string; reason?: string } | null
-  const pre = (tool_name: string, tool_input: Record<string, unknown>) =>
-    call({ hook_event_name: 'PreToolUse', tool_name, tool_input, tool_use_id: `toolu_${++id}` })?.hookSpecificOutput as { permissionDecision?: string; permissionDecisionReason?: string } | undefined
+  // Class guard, on every hold of every test in this file: a reply the check holds is shown in no chat, so its
+  // reason is a hidden note that marks the reply as sent back (`heldIsHidden`); a refused call hides nothing.
+  const stop = (text: string, opts: { active?: boolean; ascii?: boolean } = {}) => {
+    const r = call({ hook_event_name: 'Stop', stop_hook_active: !!opts.active, last_assistant_message: text }, opts) as { decision?: string; reason?: string } | null
+    if (r) heldIsHidden(r.reason)
+    return r
+  }
+  const pre = (tool_name: string, tool_input: Record<string, unknown>) => {
+    const r = call({ hook_event_name: 'PreToolUse', tool_name, tool_input, tool_use_id: `toolu_${++id}` })?.hookSpecificOutput as { permissionDecision?: string; permissionDecisionReason?: string } | undefined
+    expect(r?.permissionDecisionReason ?? '').not.toContain(HIDDEN_FROM_CHAT_MARK)
+    return r
+  }
   /** A message reaches the session (the person's, or a Walnut envelope). */
   const ask = (prompt: string) => call({ hook_event_name: 'UserPromptSubmit', prompt })
   const state = () => {
@@ -91,6 +100,14 @@ function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
   return { post, bash, stop, pre, ask, state, tmp, sid }
 }
 
+/** The line Claude Code writes into the session when a Stop hook holds a reply (read from the CLI's own stream). */
+const feedback = (reason: string | undefined) => `Stop hook feedback:\n${reason ?? ''}`
+function heldIsHidden(reason: string | undefined): void {
+  expect(reason?.startsWith(HELD_NOTE), reason).toBe(true)
+  expect(reason?.slice(HELD_NOTE.length), reason).toMatch(/^Walnut readback: /)
+  expect(hiddenFromChat(feedback(reason)) && sentBackForReadback(feedback(reason)) && sentBackReply(feedback(reason)), reason).toBe(true)
+}
+
 /** Per kind: commands it writes with, and a command that reads each one back. */
 const EXAMPLES: Record<string, { writes: string[]; readback: string }> = {
   code_review: { writes: ['gh pr create --fill', 'cd repo && gh pr merge 12 --squash', 'git push origin HEAD:refs/for/main'], readback: 'gh pr view 12 --json state' },
@@ -99,7 +116,8 @@ const EXAMPLES: Record<string, { writes: string[]; readback: string }> = {
   remote_copy: { writes: ['scp build.tgz box:/srv/', 'rsync -a out/ box:/srv/out/', 'aws s3 cp x.json s3://bucket/x.json', 'aws --profile p s3 sync site s3://b'], readback: 'aws s3 ls s3://bucket/' },
   deploy: { writes: ['kubectl apply -f k.yaml', 'terraform apply -auto-approve', 'aws --region us-west-2 ec2 create-tags --resources i-1', 'bash scripts/deploy-committed.sh', 'aws lambda invoke --function-name f out.json'], readback: 'kubectl get pods -n x' },
   http_write: { writes: ['curl -sS -X POST https://api.example.com/v1/items -d @x.json', 'curl --json \'{"a":1}\' https://api.example.com/v1/items'], readback: 'curl -sS https://api.example.com/v1/items/7' },
-  outward: { writes: ['python3 /x/scripts/reviews.py --update -i PkgA', 'cdk deploy MyStack', 'twine upload dist/*', 'cargo publish', 'python3 ~/skills/chat/q.py post "#chan" "hello"', 'mytool publish', '"$CLI" tools call post_message \'{"channel":"#c"}\''], readback: 'python3 ~/skills/chat/q.py thread "#chan" 1712.5' },
+  outward: { writes: ['python3 /x/scripts/reviews.py --update -i PkgA', 'cdk deploy MyStack', 'twine upload dist/*', 'cargo publish', 'python3 ~/skills/chat/q.py post "#chan" "hello"', 'mytool publish', '"$CLI" tools call post_message \'{"channel":"#c"}\'',
+    'python3 ~/skills/chat/q.py reply "#chan" 1712.5 "ok"', 'python3 q.py post < body.txt'], readback: 'python3 ~/skills/chat/q.py thread "#chan" 1712.5' },
 }
 
 /** Commands that write nothing outside this machine. */
@@ -108,6 +126,9 @@ const LOCAL: string[] = [
   'grep -rn publish src', 'kubectl get pods', 'aws s3 ls s3://b', 'curl -sS https://example.com/x', 'curl -X POST http://localhost:3456/api/tasks -d x',
   'curl -sS http://host.docker.internal:8402/v1/messages -d @req.json', 'npm publish --dry-run', 'cat > notes.md <<\'EOF\'\ngit push origin main\nnpm publish\nEOF',
   'python3 - <<EOF\nimport x\nx.update_state()\nEOF', 'cd ws && build-tool release > /tmp/b.log 2>&1', 'walnut tools call task_send \'{"to":"t","text":"x"}\'',
+  // 2026-12-14: a local script that counts rows, given a message verb as the kind of row to count.
+  'cd /w/ev && python3 by.py peer-note | sed -n \'12,40p\' | cut -c1-160; python3 by.py reply | cut -c1-160', 'python3 count.py send', '(python3 count.py reply) > /w/out.txt',
+  'python3 by.py comment; ls', 'mytool approve && echo ok',
 ]
 
 describe('readback check: what writes outside, and what reads it back (class guard)', () => {
@@ -740,10 +761,10 @@ describe('readback check: a cause told with nothing read stays on the turn until
     // 17:50:34Z, the real session: one thread line. The cause was still his answer; it is asked again.
     const again = s.stop(CARD_LINE, { active: true })
     expect(again?.decision).toBe('block')
-    expect(again?.reason).toMatch(/the words "\u662f\u56e0\u4e3a\u90a3\u4e0a\u9762\u7684 walnut \u670d\u52a1\u6ca1\u6709\u8d77\u6765" of an earlier reply.*Nothing was read at the source since.*Held 2 of 3/)
+    expect(again?.reason).toMatch(/the words "\u662f\u56e0\u4e3a\u90a3\u4e0a\u9762\u7684 walnut \u670d\u52a1\u6ca1\u6709\u8d77\u6765" of an earlier reply.*That reply is not shown to the person.*Nothing was read at the source since.*Held 2 of 3/)
     // A read alone, with only a thread line after it, writes nothing again.
     s.post('mcp__walnut__host_get', { host: 'devbox' }, { host: { daemon: { startedAt: 1797004066572 } } })
-    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/does not write it again.*Held 3 of 3/)
+    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/is not that one written again: write your reply again, whole.*Held 3 of 3/)
     expect(s.stop(ZH_1211_AGAIN, { active: true })).toBeNull()
     // The next turn starts clean.
     s.ask('ok')
@@ -769,7 +790,7 @@ describe('readback check: a cause told with nothing read stays on the turn until
     s.ask('why can it not connect?')
     expect(s.stop(ZH_1211)?.decision).toBe('block')
     s.post('Read', { file_path: '/tmp/open-walnut/app.log' })
-    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/does not write it again.*Held 2 of 3/)
+    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/is not that one written again: write your reply again, whole.*Held 2 of 3/)
     expect(s.stop(ZH_1211_AGAIN, { active: true })).toBeNull()
   })
 
@@ -827,7 +848,7 @@ describe('readback check: a cause told with nothing read stays on the turn until
     s.ask(note('The build is red. Why?'))
     expect(s.stop('The root cause is the expired certificate.')?.reason).toMatch(/gives a cause \("root cause is the expired certificate"\).*since the message that started this turn\. Whoever reads it takes it as checked.*write your reply again, whole/)
     // It stays on the turn like one told to the person: a thread line settles nothing, a read and the reply again do.
-    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/of an earlier reply.*still in front of whoever reads it as your answer.*Held 2 of 3/)
+    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/of an earlier reply.*That reply is not shown to whoever reads this, who reads only the reply you write next.*Held 2 of 3/)
     s.bash('openssl x509 -enddate -noout -in /etc/ssl/site.pem')
     expect(s.stop('I read the certificate: it expired on 12-10, and the build fails at the TLS step. That is the root cause.', { active: true })).toBeNull()
     // A lead that passes a report on, with the reporter named or the cause denied, read nothing either: "the three
@@ -1099,6 +1120,64 @@ describe('readback check: a cause told with nothing read stays on the turn until
     t.ask('why?')
     expect(t.stop('\u6211\u53bb\u67e5\u4e86\u4e00\u4e0b\uff0c\u662f\u56e0\u4e3a\u9501\u6ca1\u6709\u91ca\u653e\u3002')?.decision).toBe('block')
   }, TABLE_TIMEOUT_MS)
+})
+
+describe('readback check: a reply it holds is shown in no chat, so the next one is whole (2026-12-14)', () => {
+  const LONG = `Here is where the release stands. ${'The build finished and the notes are written, part by part, as planned. '.repeat(10)}The root cause is the expired certificate.`
+  const WHOLE = `Here is where the release stands. ${'The build finished and the notes are written, part by part, as planned. '.repeat(10)}Why it failed is not checked yet.`
+
+  it('every kind of hold is a hidden note that marks the reply sent back (the stop helper checks each hold of this file)', () => {
+    const seen: string[] = []
+    const hold = (r: { reason?: string } | null) => { expect(r?.reason).toBeTruthy(); seen.push(r!.reason!.slice(HELD_NOTE.length, HELD_NOTE.length + 60)) }
+    const a = session(); a.bash('git push origin wt/x'); hold(a.stop('Done: it is pushed and published.'))
+    const b = session(); b.ask('why?'); hold(b.stop('The root cause is the expired certificate.')); hold(b.stop(CARD_LINE, { active: true }))
+    const c = session(); hold(c.stop('It is forty-five dollars.')); hold(session().stop('Call the lab at (206) 555-0142 to book.'))
+    const NOTE = '<walnut-message kind="peer-note" from="x">done</walnut-message>'
+    const d = session(); d.ask(NOTE); hold(d.stop('The VP says the experimental flag chat_glass_edges is on now.'))
+    const e = session(); e.ask(NOTE); hold(e.stop('The CI task says main has red tests from c1cd699d; I did not check.'))
+    const f = session(); f.ask(NOTE); hold(f.stop('The vendor says $30 a visit, and about 40% less than last year.'))
+    // Eight holds, each with its own reason behind the one opening.
+    expect(new Set(seen).size).toBe(8)
+    // The program has one place that holds a reply, and it writes the note first.
+    const src = fs.readFileSync(path.join(__dirname, '../../src/providers/readback-guard-hook.ts'), 'utf8')
+    const blocks = src.split('\n').filter((l) => l.includes('\\"decision\\":\\"block\\"'))
+    expect(blocks.length).toBe(1)
+    expect(blocks[0]).toContain('jesc(HELDNOTE r)')
+  })
+
+  it('a reply much shorter than the held one is asked once to be whole; a whole one passes', () => {
+    expect(LONG.length).toBeGreaterThan(HELD_REPLY_MIN_BYTES)
+    const s = session()
+    s.ask('where does the release stand?')
+    expect(s.stop(LONG)?.reason).toMatch(/gives a cause/)
+    s.post('Read', { file_path: '/tmp/open-walnut/app.log' })
+    // The draft is hidden: a one-line correction would be all he reads.
+    const short = s.stop('Correction: the cause is not checked yet.', { active: true })
+    expect(short?.reason).toMatch(/less than half as long as the reply held before it.*Asked once\./)
+    expect(s.stop('Correction: the cause is not checked yet.', { active: true })).toBeNull()
+    // Written whole, it is never asked.
+    const t = session()
+    t.ask('where does the release stand?')
+    expect(t.stop(LONG)?.decision).toBe('block')
+    t.post('Read', { file_path: '/tmp/open-walnut/app.log' })
+    expect(t.stop(WHOLE, { active: true })).toBeNull()
+  })
+
+  it('a short held reply needs no such ask, tags and spaces are no length, and the next turn starts clean', () => {
+    const s = session()
+    s.ask('why?')
+    expect(s.stop('The root cause is the expired certificate.')?.decision).toBe('block')
+    s.post('Read', { file_path: '/tmp/open-walnut/app.log' })
+    expect(s.stop('I read the log: why it failed is not known yet.', { active: true })).toBeNull()
+    // A long held reply, then card lines only: its tags count for nothing.
+    const t = session()
+    t.bash('git push origin wt/x')
+    expect(t.stop(`${LONG.replace('The root cause is the expired certificate.', '')} Done: it is pushed.`)?.reason).toMatch(/wrote outside|not read back|read it back/i)
+    expect(t.stop(`${CARD_LINE}\n${CARD_LINE}\n${CARD_LINE}\n${CARD_LINE}\n${CARD_LINE}\n${CARD_LINE}`, { active: true })?.reason).toMatch(/less than half as long/)
+    // The length of a held reply does not reach the next turn.
+    t.ask('thanks')
+    expect(t.stop('Sure.')).toBeNull()
+  })
 })
 
 describe('readback check: a thing one read checks, passed on or told as done (2026-12-05)', () => {

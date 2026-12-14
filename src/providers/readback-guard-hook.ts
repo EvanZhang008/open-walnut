@@ -47,9 +47,10 @@
 import { createHash } from 'node:crypto'
 import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
 import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
+import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_READBACK } from '../lib/hidden-from-chat.js'
 import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
-  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 
 /** An ERE as an awk regex literal. */
@@ -59,6 +60,14 @@ const names = (xs: readonly string[]): string => `^(${xs.join('|')})$`
 /** A shell single-quoted word. */
 const shQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
 const str = (s: string): string => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`
+
+/**
+ * What every hold at a turn end opens with: the mark that keeps the note out of every chat, and the words by which
+ * every chat reader drops the reply before it (lib/hidden-from-chat.ts). 2026-12-14: the held draft stayed in the
+ * person's chat, so he read the unchecked reply and then the rewrite. A refusal of a report op carries none: the
+ * call was not made, and nothing of it is in a chat.
+ */
+export const HELD_NOTE = `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${SENT_BACK_FOR_READBACK}, so the user does not see it: he reads only the reply you write next. Write that one whole: everything the held reply told him that still holds, with its thread card lines, and no word about the held reply or this note. `
 
 /** The Walnut ops whose words reach someone: the refusal site and no source read. */
 export const REPORT_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).sort()
@@ -191,7 +200,7 @@ function load(   line, f) {
   # RH a source read came after the first time, HS it is settled, HW its words; EHC, ERH, EHS, EHW: before the last turn end.
   # The person's next message ends them and what was asked once for his last one (c s, c p): his answer to it is a new one.
   hzero(); hsave()
-  NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""
+  HL = 0; HLA = 0; NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""
   while ((getline line < F) > 0) {
     BY += length(line) + 1
     split(line, f, "\t")
@@ -199,12 +208,13 @@ function load(   line, f) {
     else if (f[1] == "d") DN[f[2]] = 1
     else if (f[1] == "x") TOLD[f[2], f[3]] = 1
     else if (f[1] == "t") { if (f[2] + 0 > LR) LR = f[2] + 0; RA = 1; RV = 1; RN = 1; hread() }
-    else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; PA = 1; PK = 1; LE = 0; delete CT["s"]; delete CT["p"]; hzero() }
+    else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; PA = 1; PK = 1; LE = 0; HL = 0; HLA = 0; delete CT["s"]; delete CT["p"]; hzero() }
     else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) RN = RV; NA = 1; if (length(NT) < 3000) NT = NT f[3] " " } }
-    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT); delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; hsave(); hzero() }
+    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT); delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
     else if (f[1] == "c") CT[f[2]] = 1
     else if (f[1] == "h") { HC[f[2]] = f[4] + 0; RH[f[2]] = f[5] + 0; HS[f[2]] = f[6] + 0; HW[f[2]] = f[7] }
     else if (f[1] == "g") { HS[f[2]] = 1; EHS[f[2]] = 1 }
+    else if (f[1] == "l") { HL = f[2] + 0; HLA = f[3] + 0 }
     else if (f[1] == "r" && NOW - f[2] < KNOWNSECS) { RTS = RTS f[3] " "; RL[++NR] = line }
   }
   close(F)
@@ -381,6 +391,8 @@ function sentence(t, a, b,   e) {
   SQ = ((e ~ /[?]/ || index(e, QM) > 0) && (SPRE ~ QSTARTRE || (SPOST ~ QENDRE && SPOST !~ QBREAKRE)) && SPRE !~ RHETRE)
   return SPRE substr(t, a, b) SPOST
 }
+# The bytes of a reply beside Walnut's tags and white space.
+function plen(t) { gsub(/<\/?(walnut-[a-z-]+|task-ref)[^>]*>/, " ", t); gsub(/[ \t\r\n]+/, "", t); return length(t) }
 # The last near bytes of t.
 function tail(t, near,   n) { n = length(t) - near + 1; return substr(t, n > 1 ? n : 1) }
 # t without the bytes of a character cut at its end.
@@ -516,7 +528,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
     else {
       HC[site]++; print "h\t" site "\t" NOW "\t" HC[site] "\t" RH[site] "\t0\t" HW[site] >> F
       if (site == "p") return "Walnut readback: " who " still gives a cause (\"" m "\"), and nothing was read at the source since it was refused. Read the source now (log, code, the service's own state) and " again ", or call it again without the cause, or saying only that the cause is not known yet. Refused " HC[site] " of " HOLDMAX "."
-      return "Walnut readback: the words \"" HW[site] "\" of an earlier reply read as a cause nothing backs, and they are still " (PA || !PK ? "on the person's screen" : "in front of whoever reads it") " as your answer. " (RH[site] ? "This reply does not write it again: write your reply again, whole, from what you read since" : "Nothing was read at the source since. Read it now (log, code, the service's own state) and write your reply again, whole, from what you read; or write it again without that cause, saying it was not checked and the cause is not known yet") ". A thread line or a note about something else takes nothing back. Held " HC[site] " of " HOLDMAX "."
+      return "Walnut readback: the words \"" HW[site] "\" of an earlier reply read as a cause nothing backs. That reply is not shown to " (PA || !PK ? "the person" : "whoever reads this") ", who reads only the reply you write next. " (RH[site] ? "This reply is not that one written again: write your reply again, whole, from what you read since" : "Nothing was read at the source since. Read it now (log, code, the service's own state) and write your reply again, whole, from what you read; or write it again, whole, without that cause, saying it was not checked and the cause is not known yet") ". A thread line or a note about something else is no answer. Held " HC[site] " of " HOLDMAX "."
     }
   }
   if (b || (c && m != "")) {
@@ -600,8 +612,12 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     # Even right after another hook's hold: what is held once (each write, a cause per turn) is in the state,
     # and the turn that hold went on is still the one the person's message started.
     if (LE && s ~ /"stop_hook_active"[ \t]*:[ \t]*true/) goon()
-    r = claim("s", dec(cut(rawval(s, "last_assistant_message"), Q, Q, 1)), "Your reply", "answer from what you read")
-    if (r != "") { printf "{\"decision\":\"block\",\"reason\":\"%s\"}\n", jesc(r); exit 0 }
+    STX = dec(cut(rawval(s, "last_assistant_message"), Q, Q, 1)); SLEN = plen(STX)
+    r = claim("s", STX, "Your reply", "answer from what you read")
+    # A reply held here is shown in no chat (HELDNOTE), so the next one is all the person reads: one less than half
+    # as long as a held reply of some length is asked once to be written whole.
+    if (r == "" && HL >= HELDMIN && !HLA && SLEN * 2 < HL) { HLA = 1; r = "Walnut readback: this reply is less than half as long as the reply held before it, which the person never saw. If it leaves out anything that reply told him and that still holds, write your reply again, whole. If it is whole as it is, write it again as it is: this one is not shown either. Asked once." }
+    if (r != "") { print "l\t" (SLEN > HL ? SLEN : HL) "\t" HLA >> F; printf "{\"decision\":\"block\",\"reason\":\"%s\"}\n", jesc(HELDNOTE r); exit 0 }
     compact(); exit 0
   }
   if (ev == "PreToolUse") {
@@ -672,6 +688,8 @@ ${PATTERNS}
   HOLDMAX = ${CAUSE_HOLD_MAX}
   AGAINMIN = ${REPLY_AGAIN_MIN_BYTES}
   WHOLEMIN = ${REPLY_WHOLE_MIN_BYTES}
+  HELDMIN = ${HELD_REPLY_MIN_BYTES}
+  HELDNOTE = ${str(HELD_NOTE)}
   RELAYRE = ${str(RELAY_CLAIM)}
   UNCHECKRE = ${str(NOT_CHECKED)}
   CANTRE = ${str(CANT_CHECK)}

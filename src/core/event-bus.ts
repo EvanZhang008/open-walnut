@@ -111,6 +111,8 @@ export const EventNames = {
   SESSION_RETRY_OVER: 'session:retry-over',
   /** The turn-end reply-language check sent the live turn's reply back (sessions/reply-sent-back.ts): chats drop its text. */
   SESSION_REPLY_SENT_BACK: 'session:reply-sent-back',
+  /** A hook on the session's own host held the reply the turn ended on (the readback check): its note came down the stream. */
+  SESSION_REPLY_HELD: 'session:reply-held',
   SESSION_MODEL_CATALOG: 'session:model-catalog',
   SESSION_PERMISSION_REQUEST: 'session:permission-request',
   SESSION_PERMISSION_RESOLVED: 'session:permission-resolved',

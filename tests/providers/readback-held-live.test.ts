@@ -1,0 +1,86 @@
+/**
+ * A reply the readback check holds leaves the live chat when its note comes down the session's stream.
+ *
+ * The check is a hook on the session's own host: it calls no server, so the first the Walnut server hears
+ * of a hold is the line Claude Code writes after the held reply (a synthetic user line, "Stop hook
+ * feedback:" and the reason). The session says `session:reply-held` then, naming the reply, and the server
+ * takes it out of its stream buffer and every open chat (tests/e2e/readback-held-live.test.ts).
+ * The line shapes are those of a real `claude -p --output-format stream-json` run with a holding Stop hook
+ * (CLI 2.1.322, a made-up one-word prompt). 2026-12-14, Walnut VP for the user: the held first draft stayed
+ * in his chat and he read it before the rewrite.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants())
+
+import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
+import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
+import { HELD_NOTE } from '../../src/providers/readback-guard-hook.js'
+import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
+
+const SID = '94876682-adb2-4c98-88aa-6e42d497901b'
+const MSG = 'msg_bdrk_heldreply0001'
+
+function feed(session: ClaudeCodeSession, line: Record<string, unknown>): void {
+  (session as unknown as { handleStreamLine(line: string): void }).handleStreamLine(JSON.stringify(line))
+}
+
+/** One reply as the CLI streams it: its deltas, then the whole message. */
+function reply(session: ClaudeCodeSession, id: string, text: string): void {
+  const base = { session_id: SID, parent_tool_use_id: null, api_message_id: id }
+  feed(session, { type: 'stream_event', event: { type: 'message_start', message: { id, type: 'message', role: 'assistant', content: [] } }, ...base, uuid: `${id}-a` })
+  feed(session, { type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, ...base, uuid: `${id}-b` })
+  feed(session, { type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }, ...base, uuid: `${id}-c` })
+  feed(session, { type: 'assistant', message: { id, type: 'message', role: 'assistant', content: [{ type: 'text', text }] }, session_id: SID, parent_tool_use_id: null, uuid: `${id}-d` })
+  feed(session, { type: 'stream_event', event: { type: 'message_stop' }, ...base, uuid: `${id}-e` })
+}
+
+/** The line Claude Code writes when a Stop hook holds the reply before it. */
+const feedback = (reason: string, synthetic = true): Record<string, unknown> => ({
+  type: 'user', message: { role: 'user', content: [{ type: 'text', text: `Stop hook feedback:\n${reason}` }] },
+  parent_tool_use_id: null, session_id: SID, uuid: '02771e45-4bad-4a83-b4f0-12dcef193030', timestamp: '2026-12-14T16:11:48.744Z', ...(synthetic ? { isSynthetic: true } : {}),
+})
+
+function start(task: string): { session: ClaudeCodeSession; held: Array<Record<string, unknown>> } {
+  const session = new ClaudeCodeSession(task, 'proj')
+  feed(session, { type: 'system', subtype: 'init', session_id: SID, cwd: '/tmp', model: 'mock-model', tools: [], mcp_servers: [], permissionMode: 'default' })
+  const held: Array<Record<string, unknown>> = []
+  bus.subscribe('main-ai', (event) => { if (event.name === EventNames.SESSION_REPLY_HELD) held.push(event.data as Record<string, unknown>) })
+  return { session, held }
+}
+
+beforeEach(async () => {
+  bus.clear()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+  await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
+})
+
+afterEach(async () => {
+  bus.clear()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
+})
+
+describe('a session says which reply the readback check held', () => {
+  it('the check\'s note after a reply names that reply, once', () => {
+    const { session, held } = start('task-held-1')
+    reply(session, 'msg_bdrk_step0001', 'Looking at the gate first.')
+    reply(session, MSG, 'The gate fails because the hinge is rusted.')
+    expect(held).toEqual([])
+    feed(session, feedback(`${HELD_NOTE}Walnut readback: your reply gives a cause ("because the hinge is rusted"), and nothing was read at the source.`))
+    expect(held).toEqual([{ sessionId: SID, msgId: MSG }])
+  })
+
+  it('another hook\'s hold, a note with no hold of the check, and a line that is not the CLI\'s own say nothing', () => {
+    const { session, held } = start('task-held-2')
+    reply(session, MSG, 'The gate fails because the hinge is rusted.')
+    // The reply-language rewrite is taken out where its check runs (the server's Stop route).
+    feed(session, feedback(replyLanguageStopReason('Talk to the user in Chinese.')))
+    feed(session, feedback('Walnut: before this turn ends, you hold a request that waits for your reply.'))
+    // The same words in a message someone sent (no synthetic flag) are a message.
+    feed(session, feedback(`${HELD_NOTE}Walnut readback: your reply gives a cause.`, false))
+    expect(held).toEqual([])
+  })
+})

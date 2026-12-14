@@ -141,7 +141,10 @@ export const OUTWARD_KINDS: readonly OutwardKind[] = [
       `${W}--(update|upload|publish|submit|post|send)([ =]|$)`,
       // Any tool's upload, publish or deploy (cdk deploy, cargo publish, twine upload) and a chat or review tool's post;
       // never `release`, which most build tools use for a local build.
-      `${PROG} +(upload|publish|deploy|submit|push|post|send|delete|react|reply|comment|merge|approve|land)${E}`,
+      `${PROG} +(upload|publish|deploy|submit|push|land)${E}`,
+      // A message verb posts something to somewhere: with nothing after it (`python3 count.py reply | head`) the word
+      // is the script's own argument, a row filter, and nothing left this machine.
+      `${PROG} +(post|send|delete|react|reply|comment|merge|approve) +[^ ;&|>)]`,
       `${W}(tools +)?call +["]?(post|send|create|update|delete|add|upload|publish|edit|reply|remove|merge|submit|approve|comment)_[a-z0-9_]+`,
     ]),
     readback: alt([
@@ -585,6 +588,13 @@ export const CAUSE_MATCH_MAX = 30
 export const CAUSE_HOLD_MAX = 3
 /** Bytes of a reply beyond its Walnut tags that make it a reply written again, not a card line. */
 export const REPLY_AGAIN_MIN_BYTES = 20
+/**
+ * A reply the check holds at a turn end is shown in no chat (lib/hidden-from-chat.ts SENT_BACK_FOR_READBACK), so the
+ * reply after it is all the person reads. When the held one had at least this many bytes beside Walnut's tags and
+ * spaces and the next is less than half as long, the next is asked once to be written whole: a short "I read it back,
+ * it is as I said" would leave him without the answer.
+ */
+export const HELD_REPLY_MIN_BYTES = 600
 /**
  * With nothing read, a reply written again settles a cause that was sent back when it gives no cause of its own and
  * either is a whole reply (this many bytes beside Walnut's tags and spaces), or takes the cause back in words, or says

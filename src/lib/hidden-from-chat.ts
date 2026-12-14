@@ -55,12 +55,28 @@ export function sentBackForThreads(content: unknown): boolean {
 }
 
 /**
+ * Words every note of the readback check's turn-end hold carries (providers/readback-guard-hook.ts, HELDNOTE):
+ * the reply before such a note told a cause, a number or a finished write with nothing read at its source,
+ * and it is written again, whole, after the read. Walnut VP for the user, 2026-12-14: the held draft stayed
+ * in his chat, so he read the unchecked reply and then the rewrite (38 times in one night over 12 tasks).
+ * The live chat drops it when the note comes down the session's stream (providers/claude-code-session.ts).
+ */
+export const SENT_BACK_FOR_READBACK = "was held by Walnut's readback check"
+
+/** Whether a CLI-injected line is a hidden note of the readback check that sent the reply before it back. */
+export function sentBackForReadback(content: unknown): boolean {
+  if (!hiddenFromChat(content)) return false
+  const text = typeof content === 'string' ? content : JSON.stringify(content)
+  return text.includes(SENT_BACK_FOR_READBACK)
+}
+
+/**
  * Whether a CLI-injected line is a hidden note that took the reply before it out of every chat: for
- * its language, or for its threads. The one question every chat reader asks (history-parse.ts,
- * transcript-from-jsonl.ts, history-window-sent-back.ts).
+ * its language, for its threads, or for a claim nothing read backs. The one question every chat
+ * reader asks (history-parse.ts, transcript-from-jsonl.ts, history-window-sent-back.ts).
  */
 export function sentBackReply(content: unknown): boolean {
-  return sentBackForLanguage(content) || sentBackForThreads(content)
+  return sentBackForLanguage(content) || sentBackForThreads(content) || sentBackForReadback(content)
 }
 
 const HIDDEN_LINE = new RegExp(`^\\s*Stop hook feedback:\\s*(?:-\\s*)?${HIDDEN_FROM_CHAT_MARK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)

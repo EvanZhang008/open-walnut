@@ -52,6 +52,7 @@ import { readUserSettingsEnv, slimChildSettingsArg } from './inline-subagent.js'
 import { isRouterAreaSession, routerAreaProfile, routerLaunchTools } from '../core/router/session-policy.js'
 import { idRefErrorStatus } from '../lib/id-ref.js'
 import { hasCardLine } from '../lib/card-tag.js'
+import { sentBackForReadback } from '../lib/hidden-from-chat.js'
 import { dropSentBackReplies, noteTurnReply } from '../core/session-hooks/derive/session.js'
 import { requestTagOn, requestTagValue, withRequestTagHeaders } from '../core/sessions/request-tag.js'
 import { requestTagProject } from '../core/sessions/request-tag-project.js'
@@ -9587,6 +9588,16 @@ export class ClaudeCodeSession {
 
       case 'user': {
         const msg = event as StreamMessageEvent
+        // A hold of the readback check: its hook runs on the session's own host and calls no server, so
+        // its note in the stream, right after the reply it sent back, is the first this process hears of
+        // it. That reply leaves the live chat now, as every history read leaves it out
+        // (lib/hidden-from-chat.ts sentBackForReadback; the server takes it out: web/server.ts).
+        if ((msg as unknown as { isSynthetic?: unknown }).isSynthetic === true && this.claudeSessionId
+            && !this._isHistoryLine() && sentBackForReadback(msg.message?.content)) {
+          const held = [...this._turnTexts.keys()].at(-1)
+          bus.emit(EventNames.SESSION_REPLY_HELD, { sessionId: this.claudeSessionId, ...(held ? { msgId: held } : {}) },
+            ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
+        }
         // Skip synthetic walnut-injected user events (content is a plain string).
         // Only process Claude Code's canonical user events (content is an array
         // of tool_result blocks). Synthetic events exist in the streams file for

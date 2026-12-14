@@ -58,6 +58,8 @@ export const SESSION_EVENT_CLASS: Readonly<Record<string, ChannelClass>> = {
   'session:turn-settled': 'fact',
   'session:retry-over': 'fact',
   'session:reply-sent-back': 'leader',
+  // A live chat's matter only: after a reconnect the history leaves the held reply out by itself (lib/hidden-from-chat.ts).
+  'session:reply-held': 'flow',
   'session:model-catalog': 'fact',
   'session:permission-request': 'fact',
   'session:permission-resolved': 'fact',

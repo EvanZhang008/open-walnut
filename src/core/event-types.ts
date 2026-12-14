@@ -1643,6 +1643,8 @@ export interface EventPayloadMap {
   'session:turn-settled': SessionTurnSettledEvent;
   'session:retry-over': SessionRetryOverEvent;
   'session:reply-sent-back': SessionReplySentBackEvent;
+  /** The reply `msgId` (the turn's last main-lane text when the session knows it) was held by a hook on the session's host. */
+  'session:reply-held': { sessionId: string; msgId?: string };
   'session:cron-fired': SessionCronFiredEvent;
   'session:will-reap': SessionWillReapEvent;
 

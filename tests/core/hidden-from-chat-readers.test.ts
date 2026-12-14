@@ -19,6 +19,7 @@ import { transcriptFromJsonl } from '../../src/core/sessions/transcript-from-jso
 import { HIDDEN_FROM_CHAT_MARK } from '../../src/lib/hidden-from-chat.js'
 import { withWholeAssistantRawText, withoutAssistantRawText } from '../../src/lib/raw-reply.js'
 import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
+import { HELD_NOTE } from '../../src/providers/readback-guard-hook.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 
@@ -62,14 +63,17 @@ describe('a note for the model alone is in no chat', () => {
   // 2026-12-02, CEO for the user: he sees no line of a reply sent back for its language.
   it('the reply a reply-language note sent back is no reply in any chat; another hook\'s hold keeps it', () => {
     const held = 'It went out at ten and the check passed.'
-    for (const again of [false, true]) {
-      const rows = parseSessionMessages(transcript(replyLanguageStopReason('Talk to the user in Chinese.', again)))
+    // 2026-12-14: the readback check's hold is the same class (a cause or a number with nothing read, a write not read back).
+    const reasons = [replyLanguageStopReason('Talk to the user in Chinese.', false), replyLanguageStopReason('Talk to the user in Chinese.', true),
+      `${HELD_NOTE}Walnut readback: your reply gives a cause ("because the server is down"), and nothing was read at the source.`]
+    for (const reason of reasons) {
+      const rows = parseSessionMessages(transcript(reason))
       const rewrite = rows.at(-1)!
       expect(rewrite.text).toBe('Rewritten reply.')
       expect(rewrite.sentBack).toBe(held)
       expect(rewrite.hidden).toContain(held)
       expect(rows.some((r) => r.text?.includes(held))).toBe(false)
-      const phone = transcriptFromJsonl('s1', transcript(replyLanguageStopReason('Talk to the user in Chinese.', again))) as { messages: Array<{ text: string }> }
+      const phone = transcriptFromJsonl('s1', transcript(reason)) as { messages: Array<{ text: string }> }
       expect(phone.messages.map((m) => m.text)).toContain('Rewritten reply.')
       expect(phone.messages.some((m) => m.text.includes(held))).toBe(false)
     }
@@ -107,6 +111,7 @@ describe('a note for the model alone is in no chat', () => {
 
   it('a replica\'s JSONL reader draws it nowhere', () => {
     expect(cliAddedOf(`Stop hook feedback:\n${replyLanguageStopReason('Talk to the user in Chinese.')}`)).toBeNull()
+    expect(cliAddedOf(`Stop hook feedback:\n${HELD_NOTE}Walnut readback: your reply gives a number.`)).toBeNull()
     expect(cliAddedOf('Stop hook feedback:\nWalnut: you hold a request.')).not.toBeNull()
   })
 })
