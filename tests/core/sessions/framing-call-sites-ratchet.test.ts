@@ -18,7 +18,7 @@ const ROOT = path.resolve(__dirname, '../../..')
 const CALL = /\b(frameAsWalnut|frameForSource|frameStartText|frameStartData)\(/g
 
 const KNOWN: Record<string, { count: number; frames: string }> = {
-  'src/core/sessions/send-frame.ts': { count: 5, frames: 'the framers themselves: one framer handing words to another' },
+  'src/core/sessions/send-frame.ts': { count: 6, frames: 'the framers themselves: one framer handing words to another (a task writer\'s words as its note)' },
   'src/core/session-message-queue.ts': { count: 2, frames: 'a send\'s body before Walnut\'s notes and hints are added to it, and a browser under automation\'s new text' },
   'src/core/sessions/session-send-core.ts': { count: 1, frames: 'a send to a session waiting on a permission: the text this send built' },
   'src/core/sessions/task-start.ts': { count: 3, frames: 'the first message of a start, and its reply trailer on its own' },

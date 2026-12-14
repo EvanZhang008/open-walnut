@@ -193,15 +193,17 @@ async function deliverPending(owner: string): Promise<void> {
   const store = await import('./threads-store.js');
   const at = new Date().toISOString();
   const qm = `${REPLY_ROW_PREFIX}${crypto.randomUUID()}`;
-  // One sender per message: his own replies go as his, an agent's as its own.
-  let human: boolean | undefined;
+  // One writer per message: his own replies go as his, each task's as that task's own (its frame
+  // names one sender); a reply of another writer waits for the next wake, a moment later.
+  let writer: ThreadWriter | undefined;
   const claimed = await store.updateReplyDeliveries(owner, (t, m) => {
     if (m.delivery!.state !== 'pending') return undefined;
     // His own reply goes even when the thread closed meanwhile (the task or he settled it before it
     // went): his words reach the task, which reads them against the closed thread. An agent's goes no more.
     if (t.closed && !personsReply(m)) return { ...m.delivery!, state: 'dropped', at };
-    human ??= personsReply(m);
-    if (personsReply(m) !== human) return undefined;
+    const by: ThreadWriter = personsReply(m) ? 'human' : m.delivery!.by!;
+    writer ??= by;
+    if (by !== writer) return undefined;
     return { ...m.delivery!, state: 'claimed', at, queued: qm };
     // Each claimed reply names this session in the claim's own write, before the send: a short turn's
     // read cannot miss it, and the queued fence keeps one not read yet out of the read mark
@@ -214,7 +216,7 @@ async function deliverPending(owner: string): Promise<void> {
   if (!going.length) { if (!(await store.hasOpenDeliveries(owner))) pendingOwners.delete(owner); return; }
   queuedRows.set(qm, owner);
   try {
-    await sendReplies(session, owner, going, qm, human !== false);
+    await sendReplies(session, owner, going, qm, writer ?? 'human');
   } catch (err) {
     queuedRows.delete(qm);
     await store.updateReplyDeliveries(owner, (_t, m) => (m.delivery?.queued === qm && m.delivery.state === 'claimed' ? backToPending(m.delivery, at) : undefined));
@@ -234,14 +236,15 @@ function wordsOf(m: ThreadMessage, header: (paths: readonly string[]) => string)
  * he wrote them, under the threads hint of the first; several replies each say their thread. A
  * reply to an ask the thread no longer asks gets Walnut's note riding in front, never in his words.
  */
-async function sendReplies(s: SessionRecord, owner: string, going: Array<{ thread: OrgThread; message: ThreadMessage }>, qm: string, human: boolean): Promise<void> {
+async function sendReplies(s: SessionRecord, owner: string, going: Array<{ thread: OrgThread; message: ThreadMessage }>, qm: string, writer: ThreadWriter): Promise<void> {
   // Where this reply's time went, logged when it ends, failed or not (sessions/send-steps.ts).
   const { withSendSteps } = await import('../sessions/send-steps.js');
-  return withSendSteps('thread:reply', (clock) => sendRepliesTimed(s, owner, going, qm, human, clock), () => ({ sessionId: s.claudeSessionId, taskId: owner }), { log: 'task' });
+  return withSendSteps('thread:reply', (clock) => sendRepliesTimed(s, owner, going, qm, writer, clock), () => ({ sessionId: s.claudeSessionId, taskId: owner }), { log: 'task' });
 }
 
-async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ thread: OrgThread; message: ThreadMessage }>, qm: string, human: boolean, clock: import('../../lib/step-clock.js').StepClock): Promise<void> {
+async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ thread: OrgThread; message: ThreadMessage }>, qm: string, writer: ThreadWriter, clock: import('../../lib/step-clock.js').StepClock): Promise<void> {
   const sid = s.claudeSessionId;
+  const human = writer === 'human';
   const { attachmentHeaderBlock } = await import('../../lib/attachment-headers.js');
   const header = (paths: readonly string[]) => attachmentHeaderBlock('images', paths);
   const body = going.length === 1
@@ -255,13 +258,18 @@ async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ 
   const first = going[0];
   const { prepareHintedSend } = await import('../hints/hint-send.js');
   const { sendMessageToSession } = await import('../session-message-queue.js');
+  const { frameAsTaskWriter } = await import('../sessions/send-frame.js');
   clock.mark('words');
   // Already filed (under its key): the capture finds it filed and only names the thread.
   const prepared = await prepareHintedSend(sid, s, body, { sentBy: human ? 'person' : 'agent', threadId: first.thread.id, ...(first.message.key ? { threadKey: first.message.key } : {}), clock });
+  // A task's reply is that task's note, named as its task_send names it (send-frame.ts), its hints
+  // inside the one envelope as the queue's frame holds them; a writer Walnut cannot name (no task
+  // behind it, or the task is gone) is framed as Walnut's by the queue (frameForSource), as before.
+  const enqueue = (human ? null : await frameAsTaskWriter(prepared.enqueueText, writer)) ?? prepared.enqueueText;
   clock.mark('hints');
   await sendMessageToSession(sid, prepared.displayText, {
     // His reply goes into the running turn, as his chat does; a task's reply waits for the turn's end.
-    source: human ? 'ui' : 'agent', taskId: owner, enqueueMessage: prepared.enqueueText, hinted: true, messageId: qm, ...(human ? {} : { afterTurn: true }), clock,
+    source: human ? 'ui' : 'agent', taskId: owner, enqueueMessage: enqueue, hinted: true, messageId: qm, ...(human ? {} : { afterTurn: true }), clock,
   });
   clock.mark('enqueue');
   // Queued: from here it is on its way, whatever the hints' bookkeeping does (never sent twice).

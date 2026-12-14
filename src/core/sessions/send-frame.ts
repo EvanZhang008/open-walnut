@@ -125,6 +125,27 @@ export async function framingCallerOf(record: FramingCaller): Promise<FramingCal
 }
 
 /**
+ * Words a task wrote somewhere other than a send (its reply on a thread, org/thread-reply.ts), framed
+ * as that task's own note, named as its task_send names it: the task's title and its newest session
+ * (frameStartText). `writer` is the thread's `task:<id>`. A writer that names no task (`agent`: a
+ * caller with no task) or a task that no longer exists gives null: the queue then frames the words as
+ * Walnut's (frameForSource), as before.
+ */
+export async function frameAsTaskWriter(text: string, writer: string | undefined): Promise<string | null> {
+  const taskId = writer?.startsWith('task:') ? writer.slice('task:'.length).trim() : '';
+  if (!taskId) return null;
+  const { getTask } = await import('../task-manager.js');
+  const task = await getTask(taskId).catch(() => null);
+  if (!task || task.id !== taskId) return null;
+  const { leadSession } = await import('../org/org-store.js');
+  const session = await leadSession(taskId).catch(() => null);
+  const caller: FramingCaller = {
+    title: task.title?.trim() ?? '', claudeSessionId: session?.claudeSessionId ?? '', taskId, ...(session?.host ? { host: session.host } : {}),
+  };
+  return frameStartText(text, { source: 'agent', caller });
+}
+
+/**
  * The first message of a started task. A person's start (a draft, the phone) goes as typed. A start
  * made from a session (`callerSid` set, whatever the route calls its source) is that task's peer note;
  * any other start from a non-person source is framed as Walnut's. `requestId` is the reply request the
