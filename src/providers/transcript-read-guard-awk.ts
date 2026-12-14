@@ -36,7 +36,7 @@ import { CONVERSATION_STORES, STORE_TAILS } from './conversation-stores.js'
 const STORES_AWK = CONVERSATION_STORES.map((s, i) => {
   const k = i + 1
   return `STRE[${k}] = "${s.re}"; STWHOLE[${k}] = ${s.whole ? 1 : 0}; STPFX[${k}] = ${s.namePrefix ? 1 : 0}; STCP[${k}] = ${s.claudeProjects ? 1 : 0}`
-}).join('\n') + `\nSTN = ${CONVERSATION_STORES.length}`
+}).join('\n') + `\nSTN = ${CONVERSATION_STORES.length}\nALLRE = "${CONVERSATION_STORES.map((s) => s.re).join('|')}"`
 
 const WORDS = (name: string, list: string): string => `n = split("${list}", L, " "); for (i = 1; i <= n; i++) ${name}[L[i]] = 1`
 
@@ -51,6 +51,9 @@ function strip(p) { while (length(p) > 1 && substr(p, length(p)) == "/") p = sub
 function rank(k) { return (k == "whole" || k == "glob" || k == "dir") ? 2 : (k == "file" ? 1 : 0) }
 # The worst a word names: "" (nothing), "skip" (memory notes), "file", or bulk ("dir", "glob", "whole").
 function refkind(w,   k, rest, s, pre, f, suf, full, kind, best, t, last, c0) {
+  # One regex for all stores first: gawk compiles a dynamic regex again whenever the one at a
+  # call site changes, so the per-store loop runs only for the rare word that names a store.
+  if (w !~ ALLRE) return ""
   best = ""
   for (k = 1; k <= STN; k++) {
     rest = w; pre = ""
@@ -91,29 +94,34 @@ function ancestor(w,   t) {
 }
 function endword() { if (have) W[++nw] = cur; cur = ""; have = 0 }
 function endseg(   j) { endword(); if (nw > 0) { NS++; SN[NS] = nw; for (j = 1; j <= nw; j++) SW[NS, j] = W[j] }; nw = 0 }
-function split_text(txt,   n, i, c, q, d) {
-  NS = 0; nw = 0; cur = ""; have = 0; q = ""; n = length(txt)
-  for (i = 1; i <= n; i++) {
-    c = substr(txt, i, 1)
-    if (c == "\n") { endseg(); q = ""; continue }
-    if (q == "'") { if (c == "'") q = ""; else cur = cur c; continue }
-    if (c == "$" && substr(txt, i + 1, 1) == "{") {
-      d = index(substr(txt, i), "}"); if (d == 0) d = n - i + 1
-      cur = cur substr(txt, i, d); have = 1; i += d - 1; continue
+# Line by line: one long text scanned as a whole is quadratic on some awks (substr walks it).
+function split_text(txt,   nl, li, line, n, i, c, q, d, cont) {
+  NS = 0; nw = 0; cur = ""; have = 0; nl = split(txt, TL, "\n")
+  for (li = 1; li <= nl; li++) {
+    line = TL[li]; n = length(line); q = ""; cont = 0
+    for (i = 1; i <= n; i++) {
+      c = substr(line, i, 1)
+      if (q == "'") { if (c == "'") q = ""; else cur = cur c; continue }
+      if (c == "$" && substr(line, i + 1, 1) == "{") {
+        d = index(substr(line, i), "}"); if (d == 0) d = n - i + 1
+        cur = cur substr(line, i, d); have = 1; i += d - 1; continue
+      }
+      if (c == BT || (c == "$" && substr(line, i + 1, 1) == "(")) { endseg(); if (c == "$") i++; continue }
+      if (c == "\\" && i == n) { cont = 1; continue }
+      if (q == "\"") {
+        if (c == "\\") { i++; cur = cur substr(line, i, 1); continue }
+        if (c == "\"") q = ""; else cur = cur c
+        continue
+      }
+      if (c == "'" || c == "\"") { q = c; have = 1; continue }
+      if (c == "\\") { i++; cur = cur substr(line, i, 1); have = 1; continue }
+      if (c == " " || c == "\t" || c == "<" || c == ">") { endword(); continue }
+      if (index(";&|(){}", c)) { endseg(); continue }
+      cur = cur c; have = 1
     }
-    if (c == BT || (c == "$" && substr(txt, i + 1, 1) == "(")) { endseg(); if (c == "$") i++; continue }
-    if (q == "\"") {
-      if (c == "\\" && i < n) { i++; cur = cur substr(txt, i, 1); continue }
-      if (c == "\"") q = ""; else cur = cur c
-      continue
-    }
-    if (c == "'" || c == "\"") { q = c; have = 1; continue }
-    if (c == "\\" && i < n) { i++; c = substr(txt, i, 1); if (c != "\n") { cur = cur c; have = 1 }; continue }
-    if (c == " " || c == "\t" || c == "<" || c == ">") { endword(); continue }
-    if (c ~ /[;&|(){}]/) { endseg(); continue }
-    cur = cur c; have = 1
+    # A backslash at the end of a line continues the command on the next one.
+    if (cont) endword(); else endseg()
   }
-  endseg()
 }
 function cname(w) { sub(/^.*\//, "", w); sub(/^\\/, "", w); if (w ~ /^(python|pypy|perl|ruby|php|node|lua)[0-9.]*$/) sub(/[0-9.]+$/, "", w); return w }
 # The index of the segment's command word: past assignments, prefixes (sudo, env, timeout 5, ...) and their options.
@@ -186,7 +194,7 @@ function judge(txt,   s, j, w, name, val, ci, c, pat, nb, bw, k, inside, inanc, 
     if (j == 1 && w ~ /^(export|local|declare|readonly|typeset)$/) continue
     if (w !~ /^[A-Za-z_][A-Za-z_0-9]*=/) break
     name = w; sub(/=.*/, "", name); val = substr(w, length(name) + 2)
-    if (rank(refkind(val)) == 2) { STN++; STRE[STN] = "[$][{]?" name "[}]?"; STWHOLE[STN] = 0; STPFX[STN] = 0; STCP[STN] = 0 }
+    if (rank(refkind(val)) == 2) { STN++; STRE[STN] = "[$][{]?" name "[}]?"; STWHOLE[STN] = 0; STPFX[STN] = 0; STCP[STN] = 0; ALLRE = ALLRE "|" STRE[STN] }
   }
   total = 0; loops = 0; inside = 0; inanc = 0
   for (s = 1; s <= NS && FOUND == ""; s++) {
@@ -239,7 +247,9 @@ BEGIN {
   else if (tool == "Write" || tool == "Edit") {
     f = jstr($0, "file_path")
     if (f !~ /[.](md|markdown|txt|json|jsonl|csv|tsv|html?|ya?ml|toml|xml|log|svg)$/) {
-      judge(tool == "Write" ? jstr($0, "content") : jstr($0, "new_string"))
+      # A file that names no store is never scanned (every rule for a written file needs one).
+      txt = tool == "Write" ? jstr($0, "content") : jstr($0, "new_string")
+      if (txt ~ ALLRE) judge(txt)
       if (FOUND != "" && ingit(f)) FOUND = ""
       if (FOUND != "") FOUND = FOUND " (in the script " f ")"
     }

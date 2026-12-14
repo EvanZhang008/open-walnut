@@ -32,7 +32,8 @@ export const TRANSCRIPT_READ_GUARD_COMMAND = [
   'case $rest in *projects*|*open-walnut*|*OPEN_WALNUT*|*codex*|*claude*|*CLAUDE*|*\'~\'*|*HOME*|*/home*|*/Users*|*/tmp*|*\' /\'*) ;; *) exit 0 ;; esac',
   // A file written through a heredoc or a Write of a huge file: never parsed (the agent waits on it).
   '[ ${#in} -le 200000 ] || exit 0',
-  `msg=$(printf '%s' "$in" | awk ${shQuoteAwk(TRANSCRIPT_GUARD_AWK)} 2>/dev/null)`,
+  // LC_ALL=C: bytes, not characters, so substr stays cheap on every awk (the patterns are ASCII).
+  `msg=$(printf '%s' "$in" | LC_ALL=C awk ${shQuoteAwk(TRANSCRIPT_GUARD_AWK)} 2>/dev/null)`,
   'case $msg in "Walnut refused"*) ;; *) exit 0 ;; esac',
   'printf \'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\\n\' "$msg"',
   'exit 0',

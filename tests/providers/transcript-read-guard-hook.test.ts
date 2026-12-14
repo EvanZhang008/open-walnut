@@ -56,6 +56,16 @@ describe('transcript read guard: Bash', () => {
     expect(bash('cat .claude/projects/*/*.jsonl', REPO)).toBe('')
   })
 
+  it('stays linear on a long text: a 90 KB script naming a store is judged in well under the hook timeout', () => {
+    // 2026-12-14: scanning the text as one string and a regex per store took 6 to 7 s under gawk.
+    const body = Array.from({ length: 2000 }, (_, i) => `x${i} = compute(${i}, "/tmp/data/${i}.json")`).join('\n')
+    const command = `python3 - <<'EOF'\nimport os\nroot = os.path.expanduser('${P}')\n${body}\nfor d in os.listdir(root): pass\nEOF`
+    expect(command.length).toBeGreaterThan(80_000)
+    const t0 = Date.now()
+    expect(bash(command)).not.toBe('')
+    expect(Date.now() - t0).toBeLessThan(3000)
+  })
+
   it('tells the agent what to do instead', () => {
     const reason = bash(`cat ${P}/*/*.jsonl`)
     expect(reason).toContain('make the data up')
