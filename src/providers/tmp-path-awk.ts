@@ -32,12 +32,12 @@ function jesc(s,   i, c, out) {
 export const JSON_AWK = String.raw`
 # The string field key of the JSON s, unescaped, in linear time: a per-character
 # loop is quadratic on some awks, and a payload can carry a long command. ""
-# when it is missing or its JSON form is over 100,000 characters.
-function jstr(s, key,   raw, parts, n, i, p, c, out) {
+# when it is missing or its JSON form is over lim characters (100,000 when not given).
+function jstr(s, key, lim,   raw, parts, n, i, p, c, out) {
   if (!match(s, "\"" key "\"[ \t]*:[ \t]*\"")) return ""
   s = substr(s, RSTART + RLENGTH)
   match(s, /^([^"\\]|\\.)*/)
-  if (RLENGTH > 100000) return ""
+  if (RLENGTH > (lim ? lim : 100000)) return ""
   raw = substr(s, 1, RLENGTH)
   # Escaped backslashes first, so every backslash left starts an escape.
   gsub(/\\\\/, "\001", raw)

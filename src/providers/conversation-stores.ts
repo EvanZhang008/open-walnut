@@ -1,16 +1,15 @@
 /**
  * The places on a machine that hold the user's conversations: an engine's own transcripts and
- * Walnut's session, stream and thread stores. One list, read by the hook that refuses an agent's
- * bulk read of them (transcript-read-guard-hook.ts); a guard test checks that every Walnut store
- * holding conversation text (src/constants.ts, the thread files) is matched by one of these.
+ * Walnut's session, stream, thread, search and voice stores. One list, read by the hook that
+ * refuses an agent's bulk read of them (transcript-read-guard-hook.ts). A ratchet
+ * (tests/providers/conversation-stores-ratchet.test.ts) checks every entry of Walnut's home
+ * manifest (src/core/home-manifest/) that may hold conversation text against this list.
  *
  * Each `re` is a POSIX ERE (awk) for the store's path inside a word of text. It uses no
  * backslash (`[.]` for a dot, `[$]` for a dollar) so it can ride an awk string literal as it is.
- * A match that starts with a letter or a dot counts only after a `/` (`~/.claude/projects`,
- * `$HOME/.claude/projects`, `/home/u/.claude/projects`), or at the start of a word when the
- * session's working directory is the home directory; one that starts with `$` (a variable such
- * as `$CLAUDE_CONFIG_DIR`) or a quote (a path built in code, `'.claude', 'projects'`) counts
- * anywhere.
+ * A match that starts with a letter or a dot counts only after `/`, `:` (scp host:path) or a quote
+ * (a path built in code), or at the start of a word in the home directory; one that starts with
+ * `$` (a variable) or a quote counts anywhere.
  */
 
 export interface ConversationStore {
@@ -23,31 +22,61 @@ export interface ConversationStore {
   namePrefix?: boolean
   /** Claude Code's projects tree, where `<project>/memory/` holds agent memory notes, not transcripts. */
   claudeProjects?: boolean
+  /**
+   * An engine's own store, which lives under a home: `/tmp/probe/.claude/projects` is not one (a
+   * test's made-up data, which the refusal asks for). Walnut's stores have no such mark: a data
+   * copy under /tmp (an ephemeral server's) holds real conversations.
+   */
+  underHome?: boolean
+  /** A path built in code from parts: counts only when the part before is a home (join(home, ...)), never a temp base. */
+  joined?: boolean
 }
 
-/** Walnut's home (~/.open-walnut, a test or ephemeral copy, $OPEN_WALNUT_HOME) and its log dir (/tmp/open-walnut, ~/.cache/open-walnut). */
-const WALNUT = String.raw`([.]?open-walnut[^/ ]*|[$][{]?OPEN_WALNUT_HOME[}]?)`
+/**
+ * A Walnut home or log dir: ~/.open-walnut, /tmp/open-walnut, ~/.cache/open-walnut, a test or
+ * ephemeral copy (/tmp/open-walnut-eph-1), $OPEN_WALNUT_HOME, and the copy of another machine's
+ * Walnut a host keeps (~/.open-walnut-host/walnuts/<id>/data).
+ */
+const W = String.raw`([.]?open-walnut[^/ ]*|[$][{]?OPEN_WALNUT_HOME[}]?|[.]open-walnut-host/walnuts/[^/ ]+/data)`
 
 export const CONVERSATION_STORES: readonly ConversationStore[] = [
-  { id: 'claude-transcripts', re: String.raw`[.]claude/projects`, claudeProjects: true },
+  // Claude Code.
+  // ~/.claude, and a second config folder beside it (~/.claude-work).
+  { id: 'claude-transcripts', re: String.raw`[.]claude[^/ '\"]*/projects`, claudeProjects: true, underHome: true },
   { id: 'claude-transcripts-config-dir', re: String.raw`[$][{]?CLAUDE_CONFIG_DIR[}]?/projects`, claudeProjects: true },
-  // A path built in code: os.path.join(home, '.claude', 'projects'), Path.home() / '.claude' / 'projects'.
-  { id: 'claude-transcripts-joined', re: String.raw`['\"][.]claude['\"][ \t]*[,/+][ \t]*['\"]/?projects`, claudeProjects: true },
-  { id: 'claude-prompt-history', re: String.raw`[.]claude/history[.]jsonl`, whole: true },
-  { id: 'codex-sessions', re: String.raw`[.]codex/(archived_)?sessions` },
-  { id: 'codex-history', re: String.raw`[.]codex/(history[.]jsonl|session_index[.]jsonl|thread_history[^/ ]*)`, whole: true },
-  { id: 'walnut-streams', re: `${WALNUT}/streams` },
-  { id: 'walnut-turn-snapshots', re: `${WALNUT}/turn-snapshots` },
-  { id: 'walnut-threads', re: `${WALNUT}/org/threads`, namePrefix: true },
-  { id: 'walnut-conversations', re: `${WALNUT}/conversations` },
-  { id: 'walnut-chat-history', re: `${WALNUT}/chat-history`, namePrefix: true },
-  { id: 'walnut-session-memory', re: `${WALNUT}/memory/sessions` },
-  { id: 'walnut-transcript-caches', re: `${WALNUT}/cache/(transcripts|history|projections)` },
-  { id: 'walnut-host-journals', re: `${WALNUT}(/tmp)?/offline-host` },
+  // A path built in code from parts: os.path.join(home, '.claude', 'projects'), Path.home() / '.claude' / 'projects'.
+  { id: 'claude-transcripts-joined', re: String.raw`['\"][.]claude['\"][ \t]*[,/+][ \t]*['\"]/?projects`, claudeProjects: true, joined: true },
+  { id: 'claude-prompt-history', re: String.raw`[.]claude/history[.]jsonl`, whole: true, underHome: true },
+  // Other engines Walnut runs (their CLIs' default stores).
+  { id: 'codex-sessions', re: String.raw`[.]codex/(archived_)?sessions`, underHome: true },
+  { id: 'codex-history', re: String.raw`[.]codex/(history[.]jsonl|session_index[.]jsonl|thread_history[^/ ]*)`, whole: true, underHome: true },
+  { id: 'gemini-chats', re: String.raw`[.]gemini/tmp`, underHome: true },
+  { id: 'goose-sessions', re: String.raw`goose/sessions`, underHome: true },
+  { id: 'opencode-storage', re: String.raw`opencode/(storage|project)`, underHome: true },
+  { id: 'pi-sessions', re: String.raw`[.]pi/agent/sessions`, underHome: true },
+  // Walnut: session streams (the log dir's, the Walnut server's in tmp/, archived ones, the old place).
+  { id: 'walnut-streams', re: `${W}(/tmp|/tasks/archive)?/streams` },
+  { id: 'walnut-streams-legacy', re: String.raw`open-walnut-streams` },
+  { id: 'walnut-turn-snapshots', re: `${W}/turn-snapshots` },
+  // Sessions: sessions.sqlite (whole), sessions/ (projections, transcript tails), memory/sessions; sessions.json (metadata) is one file.
+  { id: 'walnut-sessions', re: `${W}(/memory)?/sessions`, namePrefix: true },
+  { id: 'walnut-threads', re: `${W}/org/threads`, namePrefix: true },
+  { id: 'walnut-thread-search', re: `${W}/cache/thread-search`, namePrefix: true, whole: true },
+  { id: 'walnut-search-index', re: `${W}/(cache/)?search(-replica)?[.]sqlite`, whole: true },
+  { id: 'walnut-conversations', re: `${W}/(conversation|local/ai)`, namePrefix: true },
+  { id: 'walnut-chat-history', re: `${W}/chat-history`, namePrefix: true, whole: true },
+  { id: 'walnut-user-asks', re: `${W}/(user-asks|side-questions)` },
+  // Voice: the user's spoken words, as audio and text (stt-debug and recordings: older places).
+  { id: 'walnut-voice', re: `${W}/(voice-archive|tmp/stt-recordings|tmp/stt-takes|tmp/recordings|recordings|stt-debug)` },
+  { id: 'walnut-history-caches', re: `${W}/cache/(transcripts|history|projections|host-answers)`, namePrefix: true },
+  { id: 'walnut-host-journals', re: `${W}(/tmp)?/offline-host` },
+  // Copies of a whole Walnut's stores: a follower's, a host's, another machine's.
+  { id: 'walnut-replicas', re: `${W}/(cache/replica|tmp/host-replica)` },
+  { id: 'walnut-host-copies', re: String.raw`[.]open-walnut-host` },
 ]
 
 /**
  * The first path component of each store as it reads from inside its parent (`cd ~/.claude`, then
- * `grep -r x projects`): a word starting with one of these, after a cd into a parent, names a store.
+ * `grep -r x projects`): a word starting with one of these, inside a parent, names a store.
  */
-export const STORE_TAILS = String.raw`^([.]/)?(projects|history[.]jsonl|sessions|archived_sessions|streams|turn-snapshots|org/threads|conversations|chat-history|memory/sessions|cache/(transcripts|history|projections)|offline-host|tmp/offline-host)`
+export const STORE_TAILS = String.raw`^([.]/)?(projects|history[.]jsonl|sessions|archived_sessions|streams|tmp/streams|turn-snapshots|org/threads|conversation|chat-history|memory/sessions|cache/(transcripts|history|projections|host-answers|thread-search|replica|search)|search[.]sqlite|user-asks|side-questions|voice-archive|local/ai|offline-host|tmp/(streams|stt-recordings|recordings|offline-host|host-replica)|walnuts)`

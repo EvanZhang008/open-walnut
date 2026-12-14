@@ -15,9 +15,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
-import { TRANSCRIPT_READ_GUARD_COMMAND, transcriptReadGuardHooks } from '../../src/providers/transcript-read-guard-hook.js'
+import { TRANSCRIPT_READ_GUARD_COMMAND, TRANSCRIPT_READ_GUARD_MATCHER, transcriptReadGuardHooks } from '../../src/providers/transcript-read-guard-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 import * as CASES from './transcript-read-guard-cases.js'
+import { TRANSCRIPT_GUARD_AWK } from '../../src/providers/transcript-read-guard-awk.js'
 
 const HOME = '/home/u'
 const REPO = '/home/u/work/app'
@@ -84,7 +85,12 @@ describe('transcript read guard: Bash', () => {
 
 describe('transcript read guard: Grep, Read, Write, Edit', () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-guard-'))
-  const repo = path.join(tmpRoot, 'repo'); fs.mkdirSync(path.join(repo, 'src'), { recursive: true }); fs.mkdirSync(path.join(repo, '.git'))
+  // A real repo with one tracked file: source code git already tracks may name and walk the stores.
+  const repo = path.join(tmpRoot, 'repo'); fs.mkdirSync(path.join(repo, 'src'), { recursive: true })
+  fs.writeFileSync(path.join(repo, 'src', 'scan.ts'), '// tracked\n')
+  for (const args of [['init', '-q'], ['add', 'src/scan.ts'], ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'x']]) {
+    expect(spawnSync('git', args, { cwd: repo, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: tmpRoot, GIT_CONFIG_NOSYSTEM: '1' } }).status).toBe(0)
+  }
   const loose = path.join(tmpRoot, 'task-dir'); fs.mkdirSync(loose)
   afterAll(() => fs.rmSync(tmpRoot, { recursive: true, force: true }))
 
@@ -99,10 +105,27 @@ describe('transcript read guard: Grep, Read, Write, Edit', () => {
     expect(run('Write', { file_path: `${loose}/probe.mjs`, content: jsWalk })).not.toBe('')
     expect(run('Edit', { file_path: `${loose}/probe.sh`, old_string: 'x', new_string: `cat ${P}/*/*.jsonl` })).not.toBe('')
   })
-  it('allows source code in a git work tree, documents, and a script reading one file', () => {
+  it('allows a file git tracks, documents, and a script reading one file; judges a new file in a repo', () => {
     expect(run('Write', { file_path: `${repo}/src/scan.ts`, content: jsWalk })).toBe('')
+    expect(run('Edit', { file_path: `${repo}/src/scan.ts`, old_string: 'x', new_string: jsWalk })).toBe('')
+    expect(run('Write', { file_path: `${repo}/scripts/probe.mjs`, content: jsWalk })).not.toBe('')
+    expect(run('Write', { file_path: `${repo}/src/probe.py`, content: script })).not.toBe('')
     expect(run('Write', { file_path: `${loose}/notes.md`, content: script })).toBe('')
     expect(run('Write', { file_path: `${loose}/one.py`, content: oneFile })).toBe('')
+  })
+  it('judges a command for another host (host_exec) and a Monitor command the same way', () => {
+    expect(run('mcp__walnut__host_exec', { host: 'olddev', command: 'cat ~/.claude/projects/*/*.jsonl' })).toContain('on host olddev')
+    expect(run('mcp__walnut__host_exec_pinned', { host: 'olddev', command: 'grep -rn x .', cwd: '~/.claude' })).not.toBe('')
+    expect(run('mcp__walnut__host_exec', { host: 'olddev', command: 'git status', cwd: '~/work/app' })).toBe('')
+    expect(run('mcp__walnut__host_exec', { host: 'olddev', command: `cat ${HOME}/.claude/projects/-a/0b7e2c51.jsonl` })).toBe('')
+    expect(run('Monitor', { command: 'tail -f ~/.open-walnut/tmp/streams/*.jsonl', description: 'd' })).not.toBe('')
+    expect(run('Monitor', { command: 'tail -f /tmp/my-build.log', description: 'd' })).toBe('')
+  })
+  it('lets a Grep narrowed by glob search a folder above a store, and judges a Grep with no path by its folder', () => {
+    expect(run('Grep', { pattern: 'hook', path: `${HOME}/.claude`, glob: 'skills/**' })).toBe('')
+    expect(run('Grep', { pattern: 'hook', path: `${HOME}/.claude`, glob: '*.jsonl' })).not.toBe('')
+    expect(run('Grep', { pattern: 'token' }, `${HOME}/.claude`)).not.toBe('')
+    expect(run('Grep', { pattern: 'token' }, REPO)).toBe('')
   })
   it('refuses Read of a whole-store file and allows Read of one transcript', () => {
     expect(run('Read', { file_path: `${HOME}/.claude/history.jsonl` })).not.toBe('')
@@ -120,12 +143,23 @@ describe('transcript read guard: Grep, Read, Write, Edit', () => {
   })
 })
 
+describe('transcript read guard: the program itself', () => {
+  // The hook fails open: an awk that cannot parse the program allows everything, silently.
+  it('parses without an error in this awk', () => {
+    const program = TRANSCRIPT_GUARD_AWK
+    const r = spawnSync('awk', [program], { input: '{"tool_name":"Bash","tool_input":{"command":"ls"}}', encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME } })
+    expect(r.stderr).toBe('')
+    expect(r.status).toBe(0)
+  })
+})
+
 describe('transcript read guard: wiring', () => {
-  it('every session and every subagent session gets it, on Bash, Grep, Read, Write and Edit', () => {
+  it('every session and every subagent session gets it, on every tool that reads or runs, here and on other hosts', () => {
     for (const subagent of [false, true]) {
       const pre = (sessionSettingsHooks({}, { subagent })?.PreToolUse ?? []) as Array<{ matcher: string; hooks: Array<{ command: string }> }>
       const mine = pre.find((g) => g.hooks.some((h) => h.command === TRANSCRIPT_READ_GUARD_COMMAND))
-      expect(mine?.matcher).toBe('Bash|Grep|Read|Write|Edit')
+      expect(mine?.matcher).toBe(TRANSCRIPT_READ_GUARD_MATCHER)
+      for (const tool of ['Bash', 'Monitor', 'Grep', 'Read', 'Write', 'Edit', 'mcp__walnut__host_exec', 'mcp__walnut__host_exec_pinned']) expect(new RegExp(`^(${mine?.matcher})$`).test(tool), tool).toBe(true)
     }
   })
   it('WALNUT_TRANSCRIPT_READ_GUARD=0 leaves it out', () => {

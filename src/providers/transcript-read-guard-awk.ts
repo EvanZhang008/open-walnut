@@ -3,44 +3,57 @@
  * It reads the hook's JSON stdin, judges the one tool call, and prints the refusal text, or
  * nothing to allow it.
  *
- * How it reads text (a Bash command, or a script a Write or Edit puts on disk): every line is cut
- * into segments at `; & | ( ) { }`, a backtick and `$(` (quotes respected within a line, a new
- * line always ends one, so a heredoc body or a script's lines are segments too), and each
- * segment into words, quotes removed. A word names a store when a CONVERSATION_STORES pattern
- * matches it; what follows the match says how much it names: one file (`.../abc.jsonl`, allowed),
- * or a folder, a glob or a whole-store file (bulk). The pattern word of grep, rg, ag and ack is
- * text to search for, never a path.
+ * How it reads text (a shell command, or a script a Write or Edit puts on disk): line by line,
+ * each line cut into segments at `| ( ) { }`, a backtick and `$(`, and into statements at `;`,
+ * `&`, `&&`, `||` and the line's end (quotes respected within a line; `#` at a word's start ends
+ * the line), and each segment into words, quotes removed. Variables the text sets (`D=...`,
+ * `F=(...)`, `F=$(...)`, `mapfile F < <(...)`) are put back where they are used. A word names a
+ * store when a CONVERSATION_STORES pattern matches it; what follows the match says how much: one
+ * file (`.../abc.jsonl`, allowed) or a folder, a glob or a whole-store file (bulk). The pattern
+ * word of grep, rg, ag and ack is text to search for, never a path.
  *
  * Bulk, refused:
- *   - a reading command (cat, grep, jq, python, tar, cp, ...) over a bulk word in its segment;
- *   - `find` with -exec over one;
+ *   - a reading command (cat, grep, jq, python, tar, cp, ssh, docker, walnut, ...) over a bulk word
+ *     in its segment; `find` with -exec over one;
+ *   - in a statement that names a bulk word: a reading command fed its arguments by `$(...)` or a
+ *     backtick, or a non-filter reading command fed by a pipe (`ls X/* | python3 x.py`; head, sort,
+ *     grep, wc and the like on names stay allowed);
  *   - any loop (for, while, until, xargs, parallel) or directory walk in code (glob(, os.walk,
  *     readdirSync, rglob, ...) anywhere in a text that names one;
- *   - after `cd` into one, a reading command with a glob or a recursive flag, an interpreter or a loop;
- *   - a recursive read (grep -r, rg, tar, rsync, cp -r, find -exec) over a folder that holds one
- *     (~, ~/.claude, ~/.open-walnut, /tmp, /tmp/open-walnut, /); rg and ag over a home folder only
- *     with --hidden or -u (they skip ~/.claude by themselves); an exclude naming the store lets it by;
- *   - after `cd` into such a folder, a reading command on a store's own name (`projects`) or a
- *     recursive one over `.`;
- *   - a variable the same text sets to a bulk path (`D=~/.claude/projects`) counts as that path;
- *   - Read of a whole-store file, Grep over a folder, glob or whole-store file, or over a parent folder.
- * Allowed: one named file, listing names (ls, find without -exec, du, stat, wc), agent memory
- * notes under ~/.claude/projects/<p>/memory, and a Write or Edit of a file inside a git work tree
- * (source code and its tests name these paths) or of a document (.md, .txt, .json, ...).
+ *   - inside a store (the session's folder or a `cd`): a reading command with a glob or a
+ *     recursive flag, an interpreter or a loop;
+ *   - inside a folder above one (the session's folder or a `cd`: ~, ~/.claude, ~/.open-walnut): a
+ *     reading command on a store's own name (`projects/*`), or a recursive one over `.`;
+ *   - a recursive read (grep -r, rg, tar, rsync, cp -r, find -exec) over a folder that holds a store
+ *     (~, ~/.claude, ~/.open-walnut, /tmp, /tmp/open-walnut, /); rg and ag over a home only with
+ *     --hidden or -u (they skip ~/.claude by themselves); an exclude naming the store lets it by;
+ *   - more than 3 transcripts named one by one in one command;
+ *   - Read of a whole-store file; Grep over a store folder, a glob or a whole-store file, or over a
+ *     folder above one (its own folder when no path is given) unless a glob or type narrows it.
+ * Allowed: one named file, a glob over one session's own subagents, listing names (ls, find without
+ * -exec, du, stat, wc), agent memory notes under ~/.claude/projects/<p>/memory, a Write or Edit of a
+ * file git already tracks (source code and its tests name these paths) or of a document.
  *
- * POSIX awk only (mawk, BSD awk, busybox): no gensub, no intervals, no backslash in a dynamic regex.
+ * POSIX awk only (mawk, BSD awk, busybox): no gensub, no intervals. gawk compiles a dynamic regex
+ * again whenever the one at a call site changes, so one combined regex screens every word first.
  */
 import { JSON_AWK } from './tmp-path-awk.js'
 import { CONVERSATION_STORES, STORE_TAILS } from './conversation-stores.js'
 
 const STORES_AWK = CONVERSATION_STORES.map((s, i) => {
   const k = i + 1
-  return `STRE[${k}] = "${s.re}"; STWHOLE[${k}] = ${s.whole ? 1 : 0}; STPFX[${k}] = ${s.namePrefix ? 1 : 0}; STCP[${k}] = ${s.claudeProjects ? 1 : 0}`
+  return `STRE[${k}] = "${s.re}"; STWHOLE[${k}] = ${s.whole ? 1 : 0}; STPFX[${k}] = ${s.namePrefix ? 1 : 0}; STCP[${k}] = ${s.claudeProjects ? 1 : 0}; STHOME[${k}] = ${s.underHome ? 1 : 0}; STJOIN[${k}] = ${s.joined ? 1 : 0}`
 }).join('\n') + `\nSTN = ${CONVERSATION_STORES.length}\nALLRE = "${CONVERSATION_STORES.map((s) => s.re).join('|')}"`
+
+/** The longest text judged (its JSON form); a longer one passes. The hook command caps its stdin the same. */
+export const JUDGED_MAX_CHARS = 400_000
 
 const WORDS = (name: string, list: string): string => `n = split("${list}", L, " "); for (i = 1; i <= n; i++) ${name}[L[i]] = 1`
 
-const READERS = 'cat tac nl head tail less more bat grep egrep fgrep zgrep rgrep rg ripgrep ag ack jq yq gron awk gawk mawk nawk sed perl ruby php lua python pypy node bun bunx deno tsx ts-node npx uv uvx sh bash zsh dash ksh fish source . sort uniq cut tr paste join comm diff cmp sdiff fold strings xxd od hexdump base64 iconv tar zip 7z gzip gunzip zcat zless bzip2 bzcat xz xzcat zstd cp rsync scp sftp rclone curl wget dd sqlite3 duckdb split csplit vim vi nvim nano emacs code open'
+/** Commands that read the files they are given (or run code that may). */
+const READERS = 'cat tac nl head tail less more bat grep egrep fgrep zgrep rgrep rg ripgrep ag ack jq yq gron awk gawk mawk nawk sed perl ruby php lua python pypy node bun bunx deno tsx ts-node npx uv uvx sh bash zsh dash ksh fish source . sort uniq cut tr paste join comm diff cmp sdiff fold strings xxd od hexdump base64 iconv tar zip 7z gzip gunzip zcat zless bzip2 bzcat xz xzcat zstd cp ln rsync scp sftp ssh rclone curl wget dd sqlite3 duckdb split csplit vim vi nvim nano emacs code open docker podman kubectl walnut'
+/** Readers that, fed names on a pipe, only filter or count the names. */
+const NAME_FILTERS = 'head tail sort uniq cut grep egrep fgrep rg ripgrep ag ack wc nl tr less more column awk gawk mawk nawk sed tee fzf cat'
 const LOOPS = 'for while until xargs parallel foreach'
 const INTERP = 'python pypy node bun bunx deno tsx ts-node npx uv uvx perl ruby php lua sh bash zsh dash ksh fish source .'
 const PREFIXES = 'sudo doas env nice nohup time command exec builtin then do else elif if ! stdbuf ionice caffeinate unbuffer chronic timeout walnut-dev run'
@@ -50,55 +63,89 @@ export const TRANSCRIPT_GUARD_AWK = JSON_AWK + String.raw`
 function strip(p) { while (length(p) > 1 && substr(p, length(p)) == "/") p = substr(p, 1, length(p) - 1); return p }
 function rank(k) { return (k == "whole" || k == "glob" || k == "dir") ? 2 : (k == "file" ? 1 : 0) }
 # The worst a word names: "" (nothing), "skip" (memory notes), "file", or bulk ("dir", "glob", "whole").
-function refkind(w,   k, rest, s, pre, f, suf, full, kind, best, t, last, c0) {
-  # One regex for all stores first: gawk compiles a dynamic regex again whenever the one at a
-  # call site changes, so the per-store loop runs only for the rare word that names a store.
+function refkind(w,   k, rest, s, pre, f, suf, full, kind, best, t, last, c0, lp) {
   if (w !~ ALLRE) return ""
   best = ""
   for (k = 1; k <= STN; k++) {
     rest = w; pre = ""
     while (rest != "" && match(rest, STRE[k])) {
       s = RSTART; f = substr(rest, s, RLENGTH); suf = substr(rest, s + RLENGTH)
-      pre = pre substr(rest, 1, s - 1); c0 = substr(pre, length(pre), 1)
+      pre = pre substr(rest, 1, s - 1); c0 = substr(pre, length(pre), 1); lp = pre
       rest = suf; pre = pre f
-      if (substr(f, 1, 1) !~ /[$'"]/ && c0 != "/" && !(CWD == HOME && (c0 == "" || c0 ~ /[ \t=(:]/))) continue
+      if (substr(f, 1, 1) !~ /[$'"]/ && c0 !~ /[\/:'"]/ && !(RELHOME && (c0 == "" || c0 ~ /[ \t=(]/))) continue
+      # The raw-line pass only adds what the word pass cannot see: a path in code, after a quote.
+      if (RAWPASS && substr(f, 1, 1) !~ /['"]/ && c0 !~ /['"]/) continue
+      # An engine's store counts under a home only: a fake one in a temp folder is the made-up data asked for.
+      # In code, a path built on a base ('.claude/projects' after join(tmp, ...)) counts only on a home.
+      if ((STJOIN[k] || (STHOME[k] && c0 ~ /['"]/)) && !homebase(lp)) continue
+      if (STHOME[k] && c0 == "/" && lp !~ /['"][ \t]*\/$/ && lp !~ /(^|[ \t'"=(:,])(~|[$][{]?HOME[}]?|\/root|\/(home|Users|local\/home)\/[^\/ ]+)\/([.]local\/share\/)?[^\/ ]*$/) continue
       if (match(suf, /[ \t'",)+;:|&<>]/)) suf = substr(suf, 1, RSTART - 1)
       if (!STPFX[k] && suf != "" && substr(suf, 1, 1) != "/") continue
-      full = f suf
-      if (STCP[k] && full ~ /\/memory(\/|$)/) kind = "skip"
+      full = f suf; t = strip(full); last = t; sub(/.*\//, "", last)
+      if (STCP[k] && full ~ /\/memory(\/|$)/ && full !~ /[.][.]/) kind = "skip"
       else if (STWHOLE[k]) kind = "whole"
+      # A glob over one session's own subagents is that one session.
+      else if (full ~ /\/[^\/*?]+\/subagents\/[^\/]*$/ && last ~ /[*?]/ && substr(full, 1, length(full) - length(last)) !~ /[*?[{]/) kind = "file"
       else if (full ~ /[*?[{]/) kind = "glob"
-      else {
-        t = strip(full); last = t; sub(/.*\//, "", last)
-        if (last ~ /[.](sqlite3?|db)(-wal|-shm|-journal)?$/) kind = "whole"
-        else if (strip(suf) != "" && last ~ /^[$]/) kind = "file"
-        else if (strip(suf) != "" && last ~ /[.](jsonl|json|ndjson|txt|md|log|html|meta)$/) kind = "file"
-        else kind = "dir"
-      }
+      else if (full ~ /\/[.][.](\/|$)/) kind = "dir"
+      else if (last ~ /[.](sqlite3?|db)(-wal|-shm|-journal)?$/) kind = "whole"
+      else if (strip(suf) != "" && last ~ /^[$]/) kind = "file"
+      else if (strip(suf) != "" && last ~ /[.](jsonl|json|ndjson|txt|md|log|html|meta|win)$/) kind = "file"
+      else kind = "dir"
+      if (kind == "file" && last ~ /[.]jsonl$/ && !(full in NAMED)) { NAMED[full] = 1; NNAMED++; if (FIRSTNAMED == "") FIRSTNAMED = full }
       if (rank(kind) > rank(best) || best == "") best = kind
       if (rank(kind) == 2 && FIRSTBULK == "") FIRSTBULK = w
     }
   }
   return best
 }
+# The text before a quoted path part ends with a home as its base: join(home, ..., Path.home() / ..., HOME + ...
+function homebase(lp) {
+  sub(/['"]$/, "", lp)
+  return lp ~ /(home[(][)]|homedir[(][)]|HOME[]'"})]*|expanduser[(][^)]*[)]|['"]~['"]?|[Hh]ome)[ \t]*[,\/+][ \t]*['"]?$/
+}
+function expand_home(t) { if (t == "~") t = HOME; else if (substr(t, 1, 2) == "~/") t = HOME substr(t, 2); gsub(/[$][{]HOME[}]|[$]HOME/, HOME, t); return t }
 # 2: a folder above a store that is not a home (/, /tmp, ~/.claude, /tmp/open-walnut); 1: a home; 0: neither.
 function ancestor(w,   t) {
-  t = w; if (t == "") return 0
-  if (t == "~") t = HOME; else if (substr(t, 1, 2) == "~/") t = HOME substr(t, 2)
-  gsub(/[$][{]HOME[}]|[$]HOME/, HOME, t)
-  t = strip(t)
+  t = strip(expand_home(w)); if (t == "") return 0
+  if (t ~ /^[$][{]?(OPEN_WALNUT_HOME|CLAUDE_CONFIG_DIR)[}]?$/) return 2
   if (t == "/" || t == "/tmp" || t == "/private/tmp" || t ~ /^\/(home|Users|local\/home)$/) return 2
-  if (t ~ /\/[.](claude|codex|open-walnut)$/ || t ~ /^(\/private)?\/tmp\/open-walnut[^\/]*$/ || t == HOME "/.cache" || t == HOME "/.cache/open-walnut") return 2
+  if (t ~ /\/[.](claude|codex|open-walnut|open-walnut-host|gemini|pi)$/ || t ~ /^(\/private)?\/tmp\/open-walnut[^\/]*$/ || t ~ /\/[.](cache|local|local\/share)(\/open-walnut)?$/) return 2
   if (t == HOME || t ~ /^\/(home|Users|local\/home)\/[^\/]+$/) return 1
   return 0
 }
+# Text with every variable this text set put back (one pass, so a value naming itself ends).
+function repl(s, from, to,   i, out) {
+  out = ""
+  while ((i = index(s, from)) > 0) { out = out substr(s, 1, i - 1) to; s = substr(s, i + length(from)) }
+  return out s
+}
+function xv(w,   nm, v) {
+  if (index(w, "$") == 0) return w
+  for (nm in VAR) {
+    if (index(w, nm) == 0) continue
+    v = VAR[nm]
+    w = repl(w, "$" "{" nm "[@]}", v); w = repl(w, "$" "{" nm "[*]}", v); w = repl(w, "$" "{" nm "}", v)
+    if (match(w, "[$]" nm "([^A-Za-z0-9_]|$)")) w = repl(w, "$" nm, v)
+  }
+  return w
+}
 function endword() { if (have) W[++nw] = cur; cur = ""; have = 0 }
-function endseg(   j) { endword(); if (nw > 0) { NS++; SN[NS] = nw; for (j = 1; j <= nw; j++) SW[NS, j] = W[j] }; nw = 0 }
+function endseg(how,   j) {
+  endword()
+  if (nw > 0) { NS++; SN[NS] = nw; ST[NS] = NST; PIPED[NS] = NEXTPIPED; FEDARGS[NS] = (how == "sub"); for (j = 1; j <= nw; j++) SW[NS, j] = W[j]; NEXTPIPED = 0 }
+  nw = 0
+  if (how == "pipe") NEXTPIPED = 1
+  if (how == "stmt") { NST++; NEXTPIPED = 0 }
+}
 # Line by line: one long text scanned as a whole is quadratic on some awks (substr walks it).
-function split_text(txt,   nl, li, line, n, i, c, q, d, cont) {
-  NS = 0; nw = 0; cur = ""; have = 0; nl = split(txt, TL, "\n")
+function split_text(txt,   nl, li, line, n, i, c, q, d, cont, bt, btdq, subdq, pd, hd, t) {
+  hd = ""; NS = 0; nw = 0; cur = ""; have = 0; NST = 1; NEXTPIPED = 0; bt = 0; nl = split(txt, TL, "\n")
   for (li = 1; li <= nl; li++) {
-    line = TL[li]; n = length(line); q = ""; cont = 0
+    line = TL[li]
+    # The body of a heredoc that is only text (a commit message, a document): data, never commands.
+    if (hd != "") { t = line; sub(/^\t+/, "", t); if (t == hd) hd = ""; continue }
+    n = length(line); q = ""; cont = 0; btdq = 0; subdq = 0
     for (i = 1; i <= n; i++) {
       c = substr(line, i, 1)
       if (q == "'") { if (c == "'") q = ""; else cur = cur c; continue }
@@ -106,7 +153,11 @@ function split_text(txt,   nl, li, line, n, i, c, q, d, cont) {
         d = index(substr(line, i), "}"); if (d == 0) d = n - i + 1
         cur = cur substr(line, i, d); have = 1; i += d - 1; continue
       }
-      if (c == BT || (c == "$" && substr(line, i + 1, 1) == "(")) { endseg(); if (c == "$") i++; continue }
+      # A substitution runs its text as a command, inside double quotes too ("$(cat x)").
+      if (c == BT) { bt = !bt; if (bt && q == "\"") { q = ""; btdq = 1 } else if (!bt && btdq) { q = "\""; btdq = 0 }; endseg(bt ? "sub" : ""); continue }
+      if (c == "$" && substr(line, i + 1, 1) == "(") { if (q == "\"") { q = ""; subdq = 1; pd = 0 }; endseg("sub"); i++; continue }
+      if (subdq && q == "" && c == "(") pd++
+      if (subdq && q == "" && c == ")") { if (pd-- == 0) { endseg(""); q = "\""; subdq = 0; continue } }
       if (c == "\\" && i == n) { cont = 1; continue }
       if (q == "\"") {
         if (c == "\\") { i++; cur = cur substr(line, i, 1); continue }
@@ -115,12 +166,23 @@ function split_text(txt,   nl, li, line, n, i, c, q, d, cont) {
       }
       if (c == "'" || c == "\"") { q = c; have = 1; continue }
       if (c == "\\") { i++; cur = cur substr(line, i, 1); have = 1; continue }
+      if (c == "#" && !have) break
+      # An array: F=(a b c) is one word.
+      if (c == "(" && have && substr(cur, length(cur)) == "=") { d = index(substr(line, i), ")"); if (d == 0) d = n - i + 1; cur = cur substr(line, i, d); i += d - 1; continue }
+      if (c == "<" && substr(line, i, 2) == "<<" && substr(line, i, 3) != "<<<" && line ~ /(^|[ \t;&|(])(git|gh)[ \t]|>[ \t]*[^ \t]+[.](md|markdown|txt|json|html?)([ \t;&|]|$)/) {
+        t = substr(line, i + 2); sub(/^-/, "", t); sub(/^[ \t]+/, "", t); sub(/[ \t;&|<>()].*$/, "", t); gsub(/['"\\]/, "", t)
+        if (t != "") hd = t
+      }
       if (c == " " || c == "\t" || c == "<" || c == ">") { endword(); continue }
-      if (index(";&|(){}", c)) { endseg(); continue }
+      if (c == "&" && (substr(line, i - 1, 1) == ">" || substr(line, i - 1, 1) == "<" || substr(line, i + 1, 1) == ">")) continue
+      if (c == "|" && substr(line, i + 1, 1) != "|") { endseg("pipe"); continue }
+      if (c == "|" || c == "&") { if (substr(line, i + 1, 1) == c) i++; endseg("stmt"); continue }
+      if (c == ";") { endseg("stmt"); continue }
+      if (index("(){}", c)) { endseg(""); continue }
       cur = cur c; have = 1
     }
     # A backslash at the end of a line continues the command on the next one.
-    if (cont) endword(); else endseg()
+    if (cont) endword(); else endseg("stmt")
   }
 }
 function cname(w) { sub(/^.*\//, "", w); sub(/^\\/, "", w); if (w ~ /^(python|pypy|perl|ruby|php|node|lua)[0-9.]*$/) sub(/[0-9.]+$/, "", w); return w }
@@ -131,23 +193,26 @@ function cmdidx(s,   j, w, b) {
     if (w ~ /^[A-Za-z_][A-Za-z_0-9]*=/) continue
     b = cname(w)
     if (b in PREFIX) continue
-    if (j > 1 && (w ~ /^-/ || (w ~ /^[0-9.]+[smhd]?$/ && cname(SW[s, j - 1]) == "timeout"))) continue
+    if (j > 1 && (w ~ /^-/ || w ~ /^[0-9.]+[smhd]?$/)) continue
     return j
   }
   return 0
 }
-# The index of a grep-like command's pattern word, or 0 when -e or -f gives it.
-function patidx(s, ci, c,   j, w) {
-  if (!(c in GREP)) return 0
+# Marks PAT[j] for the words of a command that are text, never paths: the patterns of grep-likes
+# (-e values, or the first positional), the script of sed and awk, the filter of jq.
+function patmark(s, ci, c,   j, w, given) {
+  delete PAT
+  if (!(c in PATCMD)) return
   for (j = ci + 1; j <= SN[s]; j++) {
     w = SW[s, j]
-    if (w == "--") return j + 1
-    if (w ~ /^(-e|-f|--regexp|--file)/) return 0
-    if (w ~ /^-[ABCmdDgtTMjE]$/ || w ~ /^--(type|glob|iglob|max-count|context|after-context|before-context)$/) { j++; continue }
+    if (w == "-e" || w == "--regexp" || w == "-f" || w == "--file" || w == "--expression") { PAT[j + 1] = 1; given = 1; j++; continue }
+    if (w ~ /^(-e|--regexp=|--expression=)./) { given = 1; continue }
+    if (w == "--") { if (!given) PAT[j + 1] = 1; return }
+    if (w ~ /^-[ABCmdDgtTMj]$/ || w ~ /^--(type|glob|iglob|max-count|context|after-context|before-context|arg|argjson)$/) { j++; continue }
     if (w ~ /^-/) continue
-    return j
+    if (!given) PAT[j] = 1
+    return
   }
-  return 0
 }
 function opt(s, ci, re,   j) { for (j = ci + 1; j <= SN[s]; j++) if (SW[s, j] ~ re) return 1; return 0 }
 function recursive(s, ci, c,   j, w) {
@@ -160,18 +225,23 @@ function recursive(s, ci, c,   j, w) {
   }
   return 0
 }
-function excluded(s, ci) { return opt(s, ci, "(exclude|ignore|^!).*(projects|streams|sessions|open-walnut)") }
+# Only a ~/.claude search can leave its transcripts out (--exclude-dir=projects, -g '!projects'), or
+# name only other files (--include='*.md'); a Walnut home holds too many stores to exclude one by one.
+function excluded(s, ci, w) {
+  if (w !~ /[.]claude\/?$/) return 0
+  if (opt(s, ci, "(exclude|ignore|^!).*projects")) return 1
+  return opt(s, ci, "^--include=") && !opt(s, ci, "^--include=.*(jsonl|json[*]|[*]$)")
+}
 # rg, ag and ack skip hidden folders (~/.claude, ~/.cache) unless told: over a home they read no store.
 function rgsafe(s, ci, c, a) { return a == 1 && (c == "rg" || c == "ripgrep" || c == "ag" || c == "ack") && !opt(s, ci, "^(--hidden|-[A-Za-z]*u|--unrestricted|-[.])$") }
 # The first path argument of a recursive read that is a folder above a store, or "".
 function ancarg(s, ci, c, pat,   j, w, a) {
-  if (excluded(s, ci)) return ""
   for (j = ci + 1; j <= SN[s]; j++) {
-    if (j == pat) continue
+    if (j in PAT) continue
     w = SW[s, j]; if (w ~ /^-/) continue
     a = ancestor(w)
-    if (a == 2) return w
-    if (a == 1 && !rgsafe(s, ci, c, a)) return w
+    if (excluded(s, ci, w)) continue
+    if (a == 2 || (a == 1 && !rgsafe(s, ci, c, a))) return w
   }
   return ""
 }
@@ -179,88 +249,120 @@ function ancarg(s, ci, c, pat,   j, w, a) {
 function onhere(s, ci, c, pat,   j, w, np) {
   np = 0
   for (j = ci + 1; j <= SN[s]; j++) {
-    if (j == pat) continue
+    if (j in PAT) continue
     w = SW[s, j]; if (w ~ /^-/) continue
     np++; if (w ~ "^[./*]+$") return 1
   }
   return np == 0 && (c == "rg" || c == "ripgrep" || c == "ag" || c == "ack")
 }
+# A word naming a store from inside its parent, more than one file of it (a glob or a folder).
+function tailbulk(s, ci,   j, w) {
+  for (j = ci + 1; j <= SN[s]; j++) { w = SW[s, j]; if (w ~ STORE_TAIL && (w ~ /[*?[{]/ || w !~ /[.][A-Za-z0-9]+$/)) return 1 }
+  return 0
+}
 function hit(what, p) { if (FOUND == "") { FOUND = what; FOUNDP = p } }
-function judge(txt,   s, j, w, name, val, ci, c, pat, nb, bw, k, inside, inanc, loops, total, rec, a, n) {
-  split_text(txt)
-  # A variable the text sets to a bulk path counts as that path wherever it is used.
-  for (s = 1; s <= NS; s++) for (j = 1; j <= SN[s]; j++) {
-    w = SW[s, j]
-    if (j == 1 && w ~ /^(export|local|declare|readonly|typeset)$/) continue
-    if (w !~ /^[A-Za-z_][A-Za-z_0-9]*=/) break
-    name = w; sub(/=.*/, "", name); val = substr(w, length(name) + 2)
-    if (rank(refkind(val)) == 2) { STN++; STRE[STN] = "[$][{]?" name "[}]?"; STWHOLE[STN] = 0; STPFX[STN] = 0; STCP[STN] = 0; ALLRE = ALLRE "|" STRE[STN] }
+function setcwd(d,   rel) {
+  rel = d != "" && d !~ /^[\/~$]/
+  if (rel && inside) return
+  if (rel && inanc == 2 && d ~ STORE_TAIL) { inside = 1; inanc = 0; RELHOME = 0; return }
+  inside = rank(refkind(d)) == 2; inanc = inside ? 0 : ancestor(d); RELHOME = d != "" && strip(expand_home(d)) == HOME
+}
+function judge(txt, cwd,   s, j, w, name, val, ci, c, pat, nb, bw, k, loops, total, rec, a, n, t, ci2, c2) {
+  split_text(txt); setcwd(cwd)
+  # Variables: plain and array assignments, F=$(...), and mapfile/readarray fed in a statement that names a bulk path.
+  for (s = 1; s <= NS; s++) {
+    ci = cmdidx(s)
+    if (ci && (cname(SW[s, ci]) == "mapfile" || cname(SW[s, ci]) == "readarray")) {
+      name = SW[s, SN[s]]; FIRSTBULK = ""
+      for (t = 1; t <= NS; t++) if (ST[t] == ST[s]) for (j = 1; j <= SN[t]; j++) if (rank(refkind(SW[t, j])) == 2 && !(name in VAR)) VAR[name] = FIRSTBULK
+      continue
+    }
+    for (j = 1; j <= SN[s]; j++) {
+      w = SW[s, j]
+      if (j == 1 && w ~ /^(export|local|declare|readonly|typeset)$/) continue
+      if (w !~ /^[A-Za-z_][A-Za-z_0-9]*=/) break
+      name = w; sub(/=.*/, "", name); val = substr(w, length(name) + 2)
+      if (val == "" && FEDARGS[s] && j == SN[s]) { FIRSTBULK = ""; for (t = s + 1; t <= NS && ST[t] == ST[s]; t++) for (k = 1; k <= SN[t]; k++) if (rank(refkind(SW[t, k])) == 2) val = FIRSTBULK }
+      sub(/^[(]/, "", val); sub(/[)]$/, "", val)
+      if (val != "") VAR[name] = val
+    }
   }
-  total = 0; loops = 0; inside = 0; inanc = 0
+  for (s = 1; s <= NS; s++) for (j = 1; j <= SN[s]; j++) SW[s, j] = xv(SW[s, j])
+  FIRSTBULK = ""; total = 0; loops = 0
   for (s = 1; s <= NS && FOUND == ""; s++) {
     ci = cmdidx(s); if (!ci) continue
     c = cname(SW[s, ci])
     if (c in LOOP) loops = 1
-    pat = patidx(s, ci, c); nb = 0; bw = ""
+    # xargs grep ...: the command xargs runs reads its words.
+    ci2 = ci; c2 = c; if (c in LOOP) for (j = ci + 1; j <= SN[s]; j++) if (SW[s, j] !~ /^-/ && SW[s, j] !~ /^[0-9]+$/) { ci2 = j; c2 = cname(SW[s, j]); break }
+    patmark(s, ci2, c2); pat = 0; nb = 0; bw = ""
     for (j = ci; j <= SN[s]; j++) {
-      if (j == pat) continue
+      if (j in PAT) continue
       if (rank(refkind(SW[s, j])) == 2) { nb++; if (bw == "") bw = SW[s, j] }
     }
     total += nb; rec = recursive(s, ci, c)
-    if (c == "cd" || c == "pushd") {
-      inside = nb > 0; inanc = inside ? 0 : ancestor(SW[s, ci + 1])
-      continue
-    }
+    if (nb) { SB[ST[s]]++; if (SBW[ST[s]] == "") SBW[ST[s]] = bw }
+    if ((FEDARGS[s] && (c in READER)) || (PIPED[s] && (c in READER) && !(c in NAMEFILTER))) if (SF[ST[s]] == "") SF[ST[s]] = c
+    if (c == "cd" || c == "pushd") { setcwd(SW[s, ci + 1]); continue }
     if (nb && (c in READER)) { hit(c " on", bw); break }
     if (nb && c == "find" && rec) { hit("find -exec on", bw); break }
-    if (inside && ((c in READER) || (c in LOOP) || rec) && (rec || (c in LOOP) || (c in INTERP) || opt(s, ci, "[*?]"))) { hit(c " inside", "a store folder it changed to"); break }
-    if (inanc && ((c in READER) || rec) && (opt(s, ci, STORE_TAIL) || (rec && onhere(s, ci, c, pat) && !rgsafe(s, ci, c, inanc)))) { hit(c " inside", "a folder above a store"); break }
+    if (inside && ((c in READER) || (c in LOOP) || rec) && (rec || (c in LOOP) || (c in INTERP) || opt(s, ci, "[*?]"))) { hit(c " inside", "a store folder"); break }
+    # A store's own name counts inside ~/.claude or ~/.open-walnut, never in a home (~/projects is the user's own folder).
+    if (inanc && ((c in READER) || rec) && ((inanc == 2 && tailbulk(s, ci)) || (rec && onhere(s, ci, c, pat) && !rgsafe(s, ci, c, inanc)))) { hit(c " inside", "a folder above a store"); break }
     if (rec && (a = ancarg(s, ci, c, pat)) != "") { hit(c " over", a); break }
   }
+  for (k = 1; k <= NST && FOUND == ""; k++) if (SB[k] && SF[k] != "") hit(SF[k] " fed the files of", SBW[k])
   # Quotes are gone from words: a path built in code ('.claude', 'projects') shows only in the raw lines.
-  if (FOUND == "" && total == 0) { n = split(txt, LN, "\n"); for (j = 1; j <= n && !total; j++) if (rank(refkind(LN[j])) == 2) total = 1 }
+  if (FOUND == "" && total == 0) { RAWPASS = 1; n = split(txt, LN, "\n"); for (j = 1; j <= n && !total; j++) if (LN[j] !~ /^[ \t]*#/ && rank(refkind(LN[j])) == 2) total = 1; RAWPASS = 0 }
   if (FOUND == "" && total > 0 && loops) hit("a loop over", FIRSTBULK)
   if (FOUND == "" && total > 0 && (txt ~ /(^|[^A-Za-z0-9_])(i?glob|rglob|listdir|scandir|iterdir|readdir|readdirSync|opendir|opendirSync|globSync|walk|walkSync|readdirp)[ \t]*\(/ || txt ~ /Glob[ \t]*\(|Dir[.](glob|each_child|children|entries)|Dir\[/)) hit("code walking", FIRSTBULK)
 }
-# A file inside a git work tree (source code and its tests name these paths as data).
-function ingit(f,   d) {
+# A file git already tracks: source code and its tests name these paths as data. A new file is judged.
+function tracked(f,   d, b) {
   if (index(f, "'") || substr(f, 1, 1) != "/") return 0
-  d = f; sub(/\/[^\/]*$/, "", d)
-  while (d != "") {
-    if (system("test -e '" d "/.git'") == 0) return 1
-    sub(/\/[^\/]*$/, "", d)
-  }
-  return 0
+  d = f; sub(/\/[^\/]*$/, "", d); b = substr(f, length(d) + 2)
+  return system("cd '" d "' 2>/dev/null && git ls-files --error-unmatch -- '" b "' >/dev/null 2>&1") == 0
 }
 BEGIN {
-  RS = "\001"; BT = "\140"
+  RS = "\001"; BT = "\140"; LIM = ${JUDGED_MAX_CHARS}
 ` + [
   STORES_AWK,
-  WORDS('READER', READERS), WORDS('LOOP', LOOPS), WORDS('INTERP', INTERP), WORDS('PREFIX', PREFIXES), WORDS('GREP', GREPS),
+  WORDS('READER', READERS), WORDS('NAMEFILTER', NAME_FILTERS), WORDS('LOOP', LOOPS), WORDS('INTERP', INTERP), WORDS('PREFIX', PREFIXES), WORDS('GREP', GREPS), WORDS('PATCMD', GREPS + ' sed awk gawk mawk nawk jq'),
   `STORE_TAIL = "${STORE_TAILS}"`,
 ].join('\n') + String.raw`
 }
 {
   HOME = strip(ENVIRON["HOME"]); CWD = strip(jstr($0, "cwd"))
   tool = jstr($0, "tool_name")
-  if (tool == "Bash") judge(jstr($0, "command"))
+  ti = $0; if (match(ti, /"tool_input"[ \t]*:/)) ti = substr(ti, RSTART)
+  if (tool == "Bash" || tool == "Monitor") { judge(jstr(ti, "command", LIM), CWD); if (NNAMED > 3) hit("naming " NNAMED " transcripts one by one, such as", FIRSTNAMED) }
+  else if (tool ~ /^mcp__walnut__host_exec/) {
+    # Another host: its home is not this one, and its folder is the call's own.
+    HOME = "/nonexistent-home"; judge(jstr(ti, "command", LIM), strip(jstr(ti, "cwd")))
+    if (NNAMED > 3) hit("naming " NNAMED " transcripts one by one, such as", FIRSTNAMED)
+    if (FOUND != "") FOUND = FOUND " (on host " jstr(ti, "host") ")"
+  }
   else if (tool == "Write" || tool == "Edit") {
-    f = jstr($0, "file_path")
+    f = jstr(ti, "file_path")
     if (f !~ /[.](md|markdown|txt|json|jsonl|csv|tsv|html?|ya?ml|toml|xml|log|svg)$/) {
       # A file that names no store is never scanned (every rule for a written file needs one).
-      txt = tool == "Write" ? jstr($0, "content") : jstr($0, "new_string")
-      if (txt ~ ALLRE) judge(txt)
-      if (FOUND != "" && ingit(f)) FOUND = ""
+      txt = tool == "Write" ? jstr(ti, "content", LIM) : jstr(ti, "new_string", LIM)
+      if (txt ~ ALLRE) judge(txt, CWD)
+      if (FOUND != "" && tracked(f)) FOUND = ""
       if (FOUND != "") FOUND = FOUND " (in the script " f ")"
     }
   }
-  else if (tool == "Read") { p = jstr($0, "file_path"); if (refkind(p) == "whole") hit("Read of", p) }
-  else if (tool == "Grep") { p = jstr($0, "path"); if (rank(refkind(p)) == 2 || ancestor(p) == 2) hit("Grep over", p) }
+  else if (tool == "Read") { p = jstr(ti, "file_path"); RELHOME = CWD == HOME; if (refkind(p) == "whole") hit("Read of", p) }
+  else if (tool == "Grep") {
+    p = jstr(ti, "path"); if (p == "") p = CWD; RELHOME = CWD == HOME; g = jstr(ti, "glob") jstr(ti, "type")
+    if (rank(refkind(p)) == 2) hit("Grep over", p)
+    else if (ancestor(p) && (g == "" || g ~ /jsonl|json[*]|^[*][*]?(\/[*])?$/)) hit("Grep over", p)
+  }
   if (FOUND == "") exit 0
   if (length(FOUNDP) > 160) FOUNDP = substr(FOUNDP, 1, 160) "..."
   printf "%s", jesc("Walnut refused this: " FOUND " " FOUNDP " reads many of the user's conversation records at once. " \
-    "Claude Code's transcripts (~/.claude/projects), Codex's sessions and Walnut's session, stream and thread stores hold the user's private conversations, so an agent never reads them in bulk and never copies them into a file. " \
-    "For a test, probe or comparison, make the data up: write a few fake sessions of your own into a temp directory and point the code at it. " \
+    "Claude Code's and other engines' transcripts (~/.claude/projects, ~/.codex/sessions) and Walnut's session, stream, thread, search and voice stores hold the user's private conversations, so an agent never reads them in bulk and never copies them into a file. " \
+    "For a test, probe or comparison, make the data up: write a few fake sessions of your own into a temp folder (a fake home such as /tmp/<slug>/home/.claude/projects is fine; a Walnut data copy such as an ephemeral server's holds real conversations) and point the code at it. " \
     "To look at one session, read that one file by its full path (memory notes under ~/.claude/projects/*/memory stay open), or ask Walnut (task_history, search). " \
     "To search your own config, name its folder (~/.claude/skills) or add --exclude-dir=projects. " \
     "If the user asked in their own words for this, tell them this guard stopped it.")

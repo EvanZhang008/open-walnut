@@ -24,20 +24,26 @@
  * WALNUT_TRANSCRIPT_READ_GUARD=0 on the server leaves it out of new sessions.
  */
 import { shQuoteAwk } from './tmp-path-awk.js'
-import { TRANSCRIPT_GUARD_AWK } from './transcript-read-guard-awk.js'
+import { JUDGED_MAX_CHARS, TRANSCRIPT_GUARD_AWK } from './transcript-read-guard-awk.js'
 
 export const TRANSCRIPT_READ_GUARD_COMMAND = [
   'in=$(cat 2>/dev/null)',
   'rest=${in#*\\"tool_input\\"}',
-  'case $rest in *projects*|*open-walnut*|*OPEN_WALNUT*|*codex*|*claude*|*CLAUDE*|*\'~\'*|*HOME*|*/home*|*/Users*|*/tmp*|*\' /\'*) ;; *) exit 0 ;; esac',
-  // A file written through a heredoc or a Write of a huge file: never parsed (the agent waits on it).
-  '[ ${#in} -le 200000 ] || exit 0',
+  // The session's own folder counts too (grep -r . inside ~/.claude): its cwd, read without awk.
+  'c=${in#*\\"cwd\\":}; c=${c#"${c%%[!\t ]*}"}; c=${c#\\"}; c=${c%%\\"*}',
+  'case $c in */.claude|*/.claude/*|*/.open-walnut|*/.open-walnut/*|*/tmp/open-walnut*|*/.codex|*/.codex/*|"$HOME"|/tmp|/|/home|/Users) rest="$rest projects" ;; esac',
+  'case $rest in *projects*|*open-walnut*|*OPEN_WALNUT*|*codex*|*claude*|*CLAUDE*|*\'~\'*|*HOME*|*/home*|*/Users*|*/tmp*|*gemini*|*goose*|*opencode*|*.pi/*|*\' /\"\'*|*\' / \'*|*\' /;\'*) ;; *) exit 0 ;; esac',
+  // A huge text (over JUDGED_MAX_CHARS) is never parsed: the agent waits on the hook.
+  `[ \${#in} -le ${JUDGED_MAX_CHARS + 2000} ] || exit 0`,
   // LC_ALL=C: bytes, not characters, so substr stays cheap on every awk (the patterns are ASCII).
   `msg=$(printf '%s' "$in" | LC_ALL=C awk ${shQuoteAwk(TRANSCRIPT_GUARD_AWK)} 2>/dev/null)`,
   'case $msg in "Walnut refused"*) ;; *) exit 0 ;; esac',
   'printf \'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\\n\' "$msg"',
   'exit 0',
 ].join('\n')
+
+/** Every tool that reads files or runs a command, here or on another host (host_exec runs on that host's Walnut server, where no hook runs). */
+export const TRANSCRIPT_READ_GUARD_MATCHER = 'Bash|Monitor|Grep|Read|Write|Edit|mcp__walnut__host_exec|mcp__walnut__host_exec_pinned'
 
 /** Seconds the engine waits for the hook before it gives up on it. */
 const HOOK_TIMEOUT_SECS = 10
@@ -46,7 +52,7 @@ export function transcriptReadGuardHooks(env: NodeJS.ProcessEnv = process.env): 
   if (env.WALNUT_TRANSCRIPT_READ_GUARD === '0') return null
   return {
     PreToolUse: [{
-      matcher: 'Bash|Grep|Read|Write|Edit',
+      matcher: TRANSCRIPT_READ_GUARD_MATCHER,
       hooks: [{ type: 'command', command: TRANSCRIPT_READ_GUARD_COMMAND, timeout: HOOK_TIMEOUT_SECS }],
     }],
   }
