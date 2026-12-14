@@ -14,7 +14,7 @@
  *  3. Org with both side bars: the agenda's sheet lies right of the Scratchpad side bar, which stays
  *     usable beside it; a move to another page ends the full screen;
  *  4. the Scratchpad's Full screen key opens a sheet named Scratchpad over the same area (right of
- *     the rail, which stays usable), whose words reach the side bar's note; Exit full screen closes it,
+ *     Home's side bars, which stay usable, 2026-12-14), whose words reach the side bar's note; Exit full screen closes it,
  *     and so does a move to another page;
  *  4b. on Org the Scratchpad's sheet lies beside its side bar, whose editor takes no typing meanwhile
  *     (two editors on one note lose words); one full screen at a time: the agenda's ends the
@@ -138,7 +138,7 @@ test('Org: the agenda sheet lies beside the Scratchpad side bar, and a page move
   await expect(page.locator('.side-bar-pane.open-walnut-fullscreen')).toHaveCount(0)
 })
 
-test('the Scratchpad opens full screen as the same sheet beside the rail', async ({ page }) => {
+test('the Scratchpad opens full screen as the same sheet beside the side bars', async ({ page }) => {
   await page.goto('/')
   await page.getByTestId('sidebar-toggle-calendar').click()
   await page.getByTestId('sidebar-toggle-scratchpad').click()
@@ -147,14 +147,20 @@ test('the Scratchpad opens full screen as the same sheet beside the rail', async
   // Docked, both side bars at their narrowest default: every key of the agenda's header is on screen.
   await expect(fsKey(page, 'home-companion')).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/docked-both.png` })
+  // With the task panel and both side bars the window has too little room beside them
+  // (FULLSCREEN_AREA_MIN in page-side-bar.ts): the Scratchpad alone leaves the sheet its room.
+  await page.getByTestId('sidebar-toggle-calendar').click()
+  await expect(agendaBar(page, 'home-companion')).toBeHidden()
   await pane.getByRole('button', { name: 'Full screen', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Scratchpad' })
   await expect(sheet).toBeVisible()
   await expect(sheet.locator('.notes-popup-title')).toHaveText('Scratchpad')
   const b = (await sheet.locator('.notes-popup-container').boundingBox())!
-  const rail = await railRight(page)
-  expect(b.x, `the sheet starts right of the rail (${JSON.stringify({ b, rail })})`).toBeGreaterThan(rail)
-  expect(b.width, `most of the window (${JSON.stringify(b)})`).toBeGreaterThan(W * 0.6)
+  // Home's side bars stay beside a full screen sheet, the Scratchpad's own included, as on every
+  // page (2026-12-14, the user: "scratch pad should be there even if it is full screen").
+  const pad = await box(page, 'home-companion-scratchpad-bar')
+  expect(b.x, `the sheet starts right of the Scratchpad side bar (${JSON.stringify({ b, pad })})`).toBeGreaterThanOrEqual(pad.right)
+  expect(b.width, `most of the page area beside it (${JSON.stringify({ b, pad })})`).toBeGreaterThan((W - pad.right) * 0.6)
   expect(b.height, `nearly all its height (${JSON.stringify(b)})`).toBeGreaterThan(H * 0.9)
   const words = `full screen words ${Date.now()}`
   await sheet.locator('.tiptap').click()

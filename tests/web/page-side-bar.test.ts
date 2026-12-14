@@ -8,7 +8,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   SIDE_BAR_WIDTH_DEFAULT, SIDE_BAR_WIDTH_MAX, SIDE_BAR_WIDTH_MIN,
-  isPageSideBarView, sideBarPageOf, sideBarWidth, storedPaneWidth, withPaneWidth, paneWidth, SCRATCHPAD_WIDTH_DEFAULT,
+  SIDE_BAR_COLUMNS, isPageSideBarView, sideBarPageOf, sideBarWidth, storedPaneWidth, withPaneWidth, paneWidth, SCRATCHPAD_WIDTH_DEFAULT,
 } from '../../web/src/components/layout/page-side-bar'
 
 describe('sideBarPageOf', () => {
@@ -134,5 +134,32 @@ describe('the page side bar never lies over the page', () => {
     const css = fs.readFileSync(path.join(dir, 'home-navigation.css'), 'utf8')
     expect(css).toMatch(/\.page-side-bar \{ flex-shrink: 1; min-width: 0; \}/)
     expect(css).toMatch(/\.main-content-row > \.page-side-bar ~ \.app-content-area \{ min-width: min\(420px, 50%\); \}/)
+  })
+})
+
+describe('a full screen sheet lies beside every side bar column', () => {
+  // pageAreaLeft starts the full screen area at the right edge of each column listed in
+  // SIDE_BAR_COLUMNS. Home's own column was missing until 2026-12-14, so a full screen chat on
+  // Home covered the Scratchpad ("scratch pad should be there even if it is full screen").
+  it('lists the testId of every CompanionColumn in the web app', () => {
+    const root = path.join(__dirname, '../../web/src')
+    const found = new Set<string>()
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name)
+        if (entry.isDirectory()) walk(full)
+        else if (/\.tsx$/.test(entry.name)) {
+          const text = fs.readFileSync(full, 'utf8')
+          for (const use of text.matchAll(/<CompanionColumn\b[\s\S]*?\/>/g)) {
+            const id = /testId="([^"]+)"/.exec(use[0])
+            expect(id, `${path.relative(root, full)}: a CompanionColumn with a literal testId`).not.toBeNull()
+            found.add(id![1])
+          }
+        }
+      }
+    }
+    walk(root)
+    expect(found.size).toBeGreaterThanOrEqual(2)
+    expect([...found].sort()).toEqual([...SIDE_BAR_COLUMNS].sort())
   })
 })

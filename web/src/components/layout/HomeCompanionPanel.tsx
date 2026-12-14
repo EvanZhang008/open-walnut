@@ -27,6 +27,9 @@ export function HomeCompanionPanel({ calendarOpen, scratchpadOpen, overlayLeft, 
   // Shown wherever Home is drawn, its redirect paths included (App.tsx sets the flag from
   // isHomePath). Never the pathname: it is held while Home is away (HeldRouteLocation).
   const home = useContext(RouteShownContext) !== false;
+  // The column sits right of the task panel: a drag or a hide of the panel moves it, and a full
+  // screen sheet that lies beside it must follow (page-side-bar.ts, pageAreaLeft).
+  useLayoutEffect(() => { window.dispatchEvent(new Event(SIDE_BAR_LAYOUT_EVENT)); }, [overlayLeft]);
   return (
     <CompanionColumn
       {...rest}

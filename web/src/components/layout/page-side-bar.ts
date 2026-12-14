@@ -15,6 +15,7 @@
  * per page, Home's under the id `home` (its panes' flags stay Home's own).
  */
 import { useCallback } from 'react';
+import { insideAwayHome } from '@/utils/home-away';
 import { shownText, storedView, usePageViewOf, viewKey, writeView } from '@/utils/view-memory';
 
 export interface PageSideBarView {
@@ -46,14 +47,37 @@ export const SIDE_BAR_PAIR_SHARE = 0.3;
 export const SIDE_BAR_LAYOUT_EVENT = 'page-side-bar:layout';
 
 /**
+ * Every column that draws the Agenda and the Scratchpad (each `CompanionColumn`, by its testId): the
+ * side bar beside a page and Home's own column. A full screen sheet lies beside whichever shows, so
+ * it stays usable like the rail (2026-12-14, the user, of a full screen chat over Home's Scratchpad:
+ * "scratch pad should be there even if it is full screen"). tests/web/page-side-bar.test.ts fails on
+ * a CompanionColumn whose testId is missing here.
+ */
+export const SIDE_BAR_COLUMNS = ['page-side-bar', 'home-companion'] as const;
+/** The least room a full screen sheet keeps beside the side bars (its gutters included). */
+export const FULLSCREEN_AREA_MIN = 400;
+const SIDE_BAR_COLUMN_SELECTOR = SIDE_BAR_COLUMNS.map((id) => `[data-testid="${id}"]`).join(', ');
+
+/**
  * Where a full screen sheet's area starts (--fullscreen-left): the shell's page column (`main`,
- * 0 on a phone, whatever its safe-area padding), or the side bar's right edge while it shows, beside
- * the page.
+ * 0 on a phone, whatever its safe-area padding), or the right edge of the last side bar pane on
+ * screen (SIDE_BAR_COLUMNS), beside the page. The Agenda's pane in full screen is the sheet itself
+ * and does not count; the Scratchpad's pane stays beside its sheet, as every pane does. Home's
+ * column while Home is away is not on screen.
  */
 export function pageAreaLeft(main: Element): number {
-  let left = main.getBoundingClientRect().left;
-  const bar = document.querySelector('[data-testid="page-side-bar"]');
-  if (bar && bar.getClientRects().length > 0) left = Math.max(left, bar.getBoundingClientRect().right);
+  const pageLeft = main.getBoundingClientRect().left;
+  let left = pageLeft;
+  for (const bar of document.querySelectorAll(SIDE_BAR_COLUMN_SELECTOR)) {
+    if (bar.getClientRects().length === 0 || insideAwayHome(bar)) continue;
+    for (const pane of bar.querySelectorAll(':scope > .side-bar-pane')) {
+      if (pane.getClientRects().length === 0 || pane.classList.contains('open-walnut-fullscreen')) continue;
+      left = Math.max(left, pane.getBoundingClientRect().right);
+    }
+  }
+  // A narrow window (Home's column lies over the page under 1100px) can leave no room beside the
+  // side bars: the sheet then covers them as before, rather than shrink to a sliver.
+  if (window.innerWidth - left < FULLSCREEN_AREA_MIN) left = pageLeft;
   return Math.max(0, Math.round(left));
 }
 
