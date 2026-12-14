@@ -291,6 +291,38 @@ describe('a status held out is read again only when needed, and at most once per
   })
 })
 
+describe('the read of a held-out status never draws back a write made while it was out', () => {
+  // 2026-12-14 review: the recheck looked for writes still out only as its timer fired. A write
+  // made while its read was out was then deleted with the row's edits, and the answer, read
+  // before that write landed, drew the old value back.
+  it('a row written again while its recheck is out keeps the new value', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      await mount()
+      const until = new Date(Date.now() + 2 * 3_600_000).toISOString()
+      await act(async () => { await latest!.update('d', { start_date: until }) })
+      // The write's echo, held out, and no status pass after it.
+      await act(async () => { events.handlers.get('task:updated')!({ task: row('d', { start_date: until }), fields: ['start_date'] }) })
+      let answer: (rows: unknown) => void = () => {}
+      const fetched = api.fetchTasksByIds as unknown as { mockImplementationOnce: (f: () => Promise<unknown>) => void; mock: { calls: unknown[][] } }
+      fetched.mockImplementationOnce(() => new Promise((r) => { answer = r }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(STATUS_EDIT_WINDOW_MS + 50) })
+      expect(fetched.mock.calls.map((c) => c[0])).toEqual([['d']])
+      // Woken by hand while the read is out.
+      await act(async () => { await latest!.update('d', { start_date: '' }) })
+      expect(d().start_date ?? '').toBe('')
+      // The read's answer: the row from before the new write.
+      const snoozed = { state: 'waiting', kind: 'time', waitingOn: `Snoozed until ${until}`, until, snoozed: { until, ask: ASK } }
+      await act(async () => { answer([row('d', { start_date: until, user_status: snoozed })]) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(d().start_date ?? '').toBe('')
+      expect(d().user_status?.state).toBe('needs')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('a prediction is laid on whenever the row is there', () => {
   it('predictStatus returns early only for a row the list does not hold', () => {
     // An early return when the prediction matches the row on screen is the gap above: the row on

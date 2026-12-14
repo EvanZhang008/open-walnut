@@ -140,6 +140,12 @@ export interface WriteReport {
   onError?: (err: Error) => void;
 }
 
+/** How a row read by ids lands (resyncTasks). */
+interface ResyncOpts {
+  /** Leave a row the page wrote again after the read left as it is, its edits kept. */
+  keepLaterEdits?: boolean;
+}
+
 /** One change's share of a prediction: how to make it again over the status under it. */
 interface PredictionLayer {
   token: number;
@@ -606,7 +612,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   // the echo of every phase or date write held its status out and scheduled a read of its own).
   const recheckDue = useRef(new Map<string, number>());
   const recheckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const resyncRef = useRef<(ids: readonly string[]) => void>(() => {});
+  const resyncRef = useRef<(ids: readonly string[], opts?: ResyncOpts) => void>(() => {});
   const armRechecks = () => {
     if (recheckTimer.current) clearTimeout(recheckTimer.current);
     recheckTimer.current = null;
@@ -630,7 +636,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       recheckDue.current.delete(id);
       ready.push(id);
     }
-    if (ready.length > 0) resyncRef.current(ready);
+    if (ready.length > 0) resyncRef.current(ready, { keepLaterEdits: true });
     armRechecks();
   };
   const recheckWhenEditEnds = (id: string) => {
@@ -1208,15 +1214,21 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   // Shared error handler for optimistic operations: show banner + refetch truth from server
   // Put server truth back for exactly the rows a mutation touched. A row the
   // server no longer has leaves the list; one it has that we lack joins it.
-  const resyncTasks = useCallback((ids: readonly string[]) => {
+  // `keepLaterEdits` (the recheck of a held-out status): a row the page wrote again after the read
+  // left keeps what it has, edits and all. The read may predate that write, and the answer would
+  // draw the old value back over it (2026-12-14 review). A refused write's resync has no such
+  // option: the server's row replaces every edit, the refused one included.
+  const resyncTasks = useCallback((ids: readonly string[], opts?: ResyncOpts) => {
     const wanted = [...new Set(ids)].filter((id) => !id.startsWith('tmp-'));
     if (wanted.length === 0) return;
+    const sentAt = performance.now();
     tasksApi.fetchTasksByIds(wanted)
       .then((answer) => {
+        const later = new Set(opts?.keepLaterEdits ? wanted.filter((id) => (localEdits.current.get(id)?.at ?? -Infinity) > sentAt) : []);
         // A read by ids answers a plugin's own task too; this store never holds one.
-        const rows = answer.filter((t) => !isPluginOnlyTask(t)).map((t) => drawn(t));
+        const rows = answer.filter((t) => !isPluginOnlyTask(t) && !later.has(t.id)).map((t) => drawn(t));
         const byId = new Map(rows.map((t) => [t.id, t]));
-        const asked = new Set(wanted);
+        const asked = new Set(wanted.filter((id) => !later.has(id)));
         // The server's rows now: an optimistic edit the server refused must not come back.
         for (const id of asked) { localEdits.current.delete(id); heldRows.current.delete(id); }
         setTasks((prev) => {
