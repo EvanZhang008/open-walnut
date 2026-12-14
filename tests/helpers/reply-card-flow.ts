@@ -19,7 +19,8 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { settledEndAt } from '../../src/core/sessions/turn-ends.js'
 import { markProcessing, removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { awaitAnswer, awaitLine, takeAnswering, takeLine } from '../../src/providers/line-consumption.js'
 import { parseHinted } from '../../src/core/hints/hint-format.js'
@@ -264,10 +265,23 @@ export const runnerGen = (): number => turnGen + 1
 export function nextRunnerTurn(): void { turnGen += 1 }
 const genOf = (gen: number | null | undefined) => gen === null ? {} : { turnGen: gen ?? runnerGen() }
 
-/** A snapshot sees the session idle while no live runner said so: a settle with no text of its own (`gen` as followupTurnEnds). Answers when it was heard. */
+/**
+ * A snapshot sees the session go idle while no live runner said so: a settle with no text of its own
+ * (`gen` as followupTurnEnds). As the snapshot that ends a turn writes it (session-snapshot-apply.ts:
+ * it says the settle only when it moved the record from running to idle, stamped with its time): the
+ * hooks date this end at that idle (turn-ends.ts settledEndAt). A record left idle since an earlier
+ * turn, or stopped since, dated the end before his message, and the turn's words were filed under
+ * none of his messages (2026-12-14, CI red on tests/e2e/reply-card-turn-end-once.test.ts S2 and MF1;
+ * guard: tests/core/sessions/turn-end-announcers-guard.test.ts). Answers when it was heard.
+ */
 export async function snapshotSettles(opts: { gen?: number | null } = {}): Promise<number> {
-  await updateSessionRecord(flow.sid, { process_status: 'idle' })
+  const by = { status_reason: 'snapshot_projection', status_changed_by: 'snapshot' } as const
+  await updateSessionRecord(flow.sid, { process_status: 'running', last_status_change: new Date().toISOString(), ...by })
+  const idleAt = Date.now()
+  await updateSessionRecord(flow.sid, { process_status: 'idle', last_status_change: new Date(idleAt).toISOString(), ...by })
   const at = Date.now()
+  // The record dates this end at the idle just written, as the hooks will read it.
+  expect(settledEndAt(await getSessionByClaudeId(flow.sid), at)).toBe(idleAt)
   bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: flow.sid, taskId: flow.taskId, source: 'daemon-push', v: seq, ...genOf(opts.gen) }, ['*'], { source: 'snapshot:daemon-push' })
   return at
 }

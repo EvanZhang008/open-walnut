@@ -29,7 +29,6 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-status-line-op', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
-import { bus, EventNames } from '../../src/core/event-bus.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
@@ -39,7 +38,7 @@ import { ridingKeys } from '../../src/core/sessions/status-riding.js'
 import { resetTurnEnds } from '../../src/core/sessions/turn-ends.js'
 import { resetHeldCards } from '../../src/core/org/reply-card.js'
 import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, snapshotSettles, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000d0a75'
 const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Fitting the kitchen shelves.'
@@ -133,7 +132,8 @@ describe('a status answer\'s line never replaces the op\'s summary of its turn',
     const ended = await turnEnds(rows, 'Touched up and dry.')
     // The second hearing of that end, a moment later (session-snapshot-apply.ts tells the hooks again).
     await new Promise((r) => setTimeout(r, 40))
-    bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: SID, taskId: flow.taskId, source: 'daemon-push' }, ['*'], { source: 'snapshot:daemon-push' })
+    // The snapshot's own write first (the record's running, then its idle), as a real one; it names no runner turn.
+    await snapshotSettles({ gen: null })
     const q = await questionAfter(ended)
     expect(refOf(q.prompt)).toBeUndefined()
     expect(await card(id)).toMatchObject({ state: 'working', reply: PICTURE4 })

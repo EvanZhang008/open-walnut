@@ -108,6 +108,40 @@ describe('every announcer of a turn end is named, with where its words come from
   })
 })
 
+/**
+ * A settle dated when the session went idle (an announcer with `datedAtIdle` that reads the turn's
+ * words) is said, in a test on a real server, only by the flow's snapshotSettles, which first writes
+ * the record's running and then its idle, each stamped, as the snapshot that ends a turn does
+ * (session-snapshot-apply.ts: it says the settle only on running to idle). The hooks date that end at
+ * the record's idle (turn-ends.ts settledEndAt). 2026-12-14: the flow said a snapshot's settle over a
+ * record left idle (or stopped) since earlier, the end was dated before his message, and the turn's
+ * words were filed under none of his messages (reply-card-turn-end-once.test.ts S2 and MF1, red on CI).
+ * A new such emit in a test fails here until it goes through snapshotSettles.
+ */
+describe('a test says a settle dated at idle only after a real idle of the record', () => {
+  const FLOW = 'tests/helpers/reply-card-flow.ts'
+  const TESTS = ['tests/e2e', 'tests/helpers'].flatMap((d) => sourceFiles(path.join(ROOT, d)))
+    .map((f) => ({ rel: path.relative(ROOT, f).split(path.sep).join('/'), text: fs.readFileSync(f, 'utf8') }))
+
+  it('each such emit is the flow\'s snapshotSettles', () => {
+    const idle = settleEmits(TESTS).filter((e) => { const a = settleAnnouncer(e.source ?? undefined); return a.datedAtIdle && a.words !== 'none' })
+    expect(idle.map((e) => e.file), 'a test says a settle dated at the record\'s idle: call snapshotSettles (tests/helpers/reply-card-flow.ts), which makes that idle real').toEqual([FLOW])
+  })
+
+  it('snapshotSettles writes running, then idle, each with its time, before it says the settle', () => {
+    const text = TESTS.find((f) => f.rel === FLOW)!.text
+    const start = text.indexOf('export async function snapshotSettles(')
+    expect(start).toBeGreaterThan(0)
+    const body = text.slice(start, text.indexOf('\nexport ', start + 10))
+    const running = body.search(/process_status: 'running'[^}]*last_status_change/)
+    const idle = body.search(/process_status: 'idle'[^}]*last_status_change/)
+    const emit = body.search(new RegExp(SETTLE_EMIT.source))
+    expect(running).toBeGreaterThan(-1)
+    expect(idle).toBeGreaterThan(running)
+    expect(emit).toBeGreaterThan(idle)
+  })
+})
+
 const SID = '5e55104a-0000-4000-8000-00000000e0a1'
 const REPLY = 'The rain barrel is in place.\n\n<walnut-card thread="th-0000000000a1" state="answered"/>'
 
