@@ -10,7 +10,6 @@
  */
 import { useEffect, useState, type ReactNode } from 'react'
 import { useLeanCallback } from '@/hooks/useLeanCallback'
-import { ICON_CHEVRON_LEFT } from '@/components/common/Icons'
 import { useNavigate } from 'react-router-dom'
 import type { Config } from '@open-walnut/core'
 import { useAppCatalog, useAppPagePins } from '@/apps/hooks'
@@ -36,7 +35,7 @@ import { BUNDLED_AVAILABLE_TITLE, STORE_OPTIONAL_TITLE } from '@/components/sett
 import { firstSentence, needsSetupHelp, rowTags } from '@/components/settings/sections/plugin-row-view'
 import { RESTART_PENDING_STATE } from '@/components/settings/plugin-update-types'
 import { plainText } from '@/components/settings/plugin-update-view'
-import { AppBadge, AppGlyph, SidebarSwitch } from './app-bits'
+import { AppBadge, AppGlyph, BackToApps, SidebarSwitch } from './app-bits'
 import { StoreNotices } from './PluginAddFlows'
 import { AppPartsGroup, EntryIcon, entryHoldingPlugin, useBuiltinEntries } from './BuiltinAppsGrid'
 import { PartsSection, SourceSection, VersionSection } from './plugin-detail-sections'
@@ -65,12 +64,7 @@ export function PluginDetail({ store, pluginId, config, onSave, onBack, onOpen, 
   onOpen: (pluginId: string) => void
 }) {
   const row = store.rows.find((entry) => entry.id === pluginId)
-  const back = (
-    <button type="button" className="apps-back" onClick={onBack} data-testid="plugin-detail-back">
-      {ICON_CHEVRON_LEFT}
-      Apps
-    </button>
-  )
+  const back = <BackToApps onBack={onBack} />
   if (!store.registry) {
     return <div className="apps-detail" data-testid="plugin-detail">{back}<SettingsGroup><LoadingState title="Loading plugin…" /></SettingsGroup></div>
   }
@@ -356,7 +350,7 @@ function PluginDetailBody({ store, row, config, onSave, onBack, onOpen, back, fo
         {held ? <EntryIcon entry={held} size={72} /> : <PluginIcon name={row.name} iconUrl={row.iconUrl} tint={tints.get(row.id) ?? 'var(--fg-muted)'} size="xl" />}
         <div className="apps-detail-title">
           {parentId && (
-            <button type="button" className="apps-detail-parent" onClick={() => onOpen(parentId)} data-testid="plugin-detail-parent">
+            <button type="button" className="btn btn-link apps-detail-parent" onClick={() => onOpen(parentId)} data-testid="plugin-detail-parent">
               Part of {store.nameOf(parentId)}
             </button>
           )}

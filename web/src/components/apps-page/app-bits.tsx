@@ -4,6 +4,7 @@
  * App off the Sidebar still shows it here; and the one card grid every section uses.
  */
 import type { HTMLAttributes } from 'react'
+import { ICON_CHEVRON_LEFT } from '@/components/common/Icons'
 import { PuzzleIcon } from '@/apps/icons'
 import type { RegisteredApp } from '@/apps/registry'
 import { PluginBoundary } from '@/components/common/PluginBoundary'
@@ -19,6 +20,15 @@ import { ToggleSwitch } from '@/components/settings/inputs/ToggleSwitch'
  */
 export function AppsGrid({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return <div className={className ? `apps-grid ${className}` : 'apps-grid'} {...rest} />
+}
+
+/** The key above every detail page (a plugin's, a built-in app's) that goes back to the cards: the family's link key. */
+export function BackToApps({ onBack }: { onBack: () => void }) {
+  return (
+    <button type="button" className="btn btn-link apps-back" onClick={onBack} data-testid="plugin-detail-back">
+      <span className="wn-dir-mark is-lead" aria-hidden="true">{ICON_CHEVRON_LEFT}</span>Apps
+    </button>
+  )
 }
 
 /**

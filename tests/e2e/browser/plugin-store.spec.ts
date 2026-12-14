@@ -469,6 +469,12 @@ test('a part has no card: its parent names it, lists it with its switch, and its
   // ── The part's own page: whose part it is, and its settings ──
   await openPartDetail(page, part)
   await expect(page.getByTestId('plugin-detail-parent')).toHaveText('Part of Kappa')
+  // A source fact's Copy is the one Copy key: it says so once the value is on the clipboard.
+  const copyFact = page.getByTestId(`plugin-source-${part}`).locator('.apps-fact-copy').first()
+  await expect(copyFact).toHaveText('Copy')
+  await copyFact.click()
+  await expect(copyFact).toHaveAttribute('data-copied', 'true')
+  await expect(copyFact).toHaveText('Copied')
   await expect(page.getByTestId(`plugin-config-${part}`).locator(`#plugin-${part}-interval_minutes`)).toBeVisible({ timeout: 30_000 })
 
   // Back goes where you came from: the parent's page, then the grid.

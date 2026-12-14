@@ -3,7 +3,6 @@
  * the plugins that are parts of it. Wording lives in plugin-store-model.ts; this file only
  * draws it.
  */
-import { useEffect, useState } from 'react'
 import { SettingsGroup, SettingsRow, SettingsTag } from '@/components/settings/SettingsSection'
 import { SettingsButton } from '@/components/settings/inputs/SettingsButton'
 import { ToggleSwitch } from '@/components/settings/inputs/ToggleSwitch'
@@ -15,7 +14,7 @@ import { PluginCascadeConfirm } from '@/components/settings/sections/PluginDepen
 import { PluginUpdateChip } from '@/components/settings/PluginUpdateChip'
 import { PluginUpdateButton } from '@/components/settings/PluginUpdateButton'
 import { PluginUpdateFeedback } from '@/components/settings/PluginUpdateFeedback'
-import { copyText } from '@/components/settings/PluginProvenanceFlyout'
+import { CopyButton } from '@/components/common/CopyButton'
 import { CLOUD_LINKED_NOTE, plainText, updateButtonMode } from '@/components/settings/plugin-update-view'
 import { RESTART_PENDING_STATE } from '@/components/settings/plugin-update-types'
 import { firstSentence, providerFallbackState } from '@/components/settings/sections/plugin-row-view'
@@ -26,20 +25,6 @@ import { supportsAutoUpdate } from '@/components/settings/plugin-auto-update-vie
 import { usePluginUi } from '@/plugins/hooks'
 import { PluginSettingsPanels } from './PluginSettingsPanels'
 import { isLinkedRow, isRunning, isUpdatableRow, originKind, sourceFacts, updateNote, type PlainNote, type RegistryRow } from './plugin-store-model'
-
-function CopyFact({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const t = setTimeout(() => setCopied(false), 2000)
-    return () => clearTimeout(t)
-  }, [copied])
-  return (
-    <button type="button" className="apps-fact-copy" onClick={() => { copyText(value); setCopied(true) }} aria-label={`Copy ${label.toLowerCase()}`} aria-live="polite">
-      {copied ? 'Copied' : 'Copy'}
-    </button>
-  )
-}
 
 function Note({ note, testId }: { note: PlainNote; testId?: string }) {
   return (
@@ -68,7 +53,7 @@ export function SourceSection({ store, row }: { store: PluginStore; row: Registr
           control={
             <span className="apps-fact-value">
               {fact.mono ? <code title={fact.copy}>{fact.value}</code> : <span>{fact.value}</span>}
-              {fact.copy && <CopyFact value={fact.copy} label={fact.label} />}
+              {fact.copy && <CopyButton text={fact.copy} kind="link" className="apps-fact-copy" aria-label={`Copy ${fact.label.toLowerCase()}`} />}
             </span>
           }
         />

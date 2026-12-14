@@ -11,7 +11,6 @@
  * close it.
  */
 import { useMemo, useSyncExternalStore, type ComponentType } from 'react'
-import { ICON_CHEVRON_LEFT } from '@/components/common/Icons'
 import { useNavigate } from 'react-router-dom'
 import { useSidebarDefault } from '@/apps/hooks'
 import { activePluginKey, appRegistry } from '@/apps/registry'
@@ -25,7 +24,7 @@ import { usePhoneLayout } from '@/hooks/usePhoneLayout'
 import { SettingsButton } from '@/components/settings/inputs/SettingsButton'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsSection'
 import { PART_KIND_LABEL, builtinEntries, partsStatus, type AppPart, type BuiltinEntry, type HeldPlugin } from './builtin-apps'
-import { AppsGrid, SidebarSwitch } from './app-bits'
+import { AppsGrid, BackToApps, SidebarSwitch } from './app-bits'
 import { readsOff, type RegistryRow } from './plugin-store-model'
 import { categoryOf } from './categories'
 import { setSideBarPane, sideBarPageOf } from '@/components/layout/page-side-bar'
@@ -265,12 +264,7 @@ function openSideBarHere(rail: RailItemId): void {
 export function BuiltinDetail({ entryKey, onBack }: { entryKey: string; onBack: () => void }) {
   const navigate = useNavigate()
   const entry = useBuiltinEntries().find((candidate) => candidate.key === entryKey || candidate.parts.some((part) => part.key === entryKey))
-  const back = (
-    <button type="button" className="apps-back" onClick={onBack} data-testid="plugin-detail-back">
-      {ICON_CHEVRON_LEFT}
-      Apps
-    </button>
-  )
+  const back = <BackToApps onBack={onBack} />
   if (!entry) {
     return (
       <div className="apps-detail" data-testid="builtin-detail">
