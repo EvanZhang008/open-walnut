@@ -42,7 +42,21 @@ export interface RpSite {
   url: (host?: string) => string
   creds: Map<string, Cred>
   log: string[]
+  /** With `holdAutoChallenge`: how many `?auto` pages wait for their sign-in challenge now. */
+  heldChallenges: () => number
+  /** With `holdAutoChallenge`: every held challenge is answered, and its page asks for the passkey. */
+  releaseChallenges: () => void
   close: () => Promise<void>
+}
+
+export interface RpSiteOptions {
+  /**
+   * The site keeps the sign-in challenge of an `?auto` page (the one its load asks for) until the
+   * spec releases it, as a site whose server is slow with it would. A spec that needs something
+   * in the page before the page asks for the passkey waits for that, then releases; no clock is
+   * involved. A sign-in the person clicks is never held.
+   */
+  holdAutoChallenge?: boolean
 }
 
 const PAGE = (rpId: string) => `<!doctype html><html><head><meta charset="utf-8"><title>Passkey test shop</title>
@@ -67,23 +81,25 @@ document.getElementById('register').onclick = async () => {
     status(r.ok ? 'Passkey created for ' + r.userName + '. The site checked it.' : 'The site refused it: ' + r.error, r.ok ? 'ok' : 'bad')
   } catch (e) { status(e.name + ': ' + e.message, 'bad') }
 }
-document.getElementById('signin').onclick = async () => {
+document.getElementById('signin').onclick = async (how) => {
   try {
-    const o = await post('/auth/options')
+    const o = await post(how === 'auto' ? '/auth/options?auto=1' : '/auth/options')
     const cred = await navigator.credentials.get({ publicKey: { ...o, challenge: fromB64u(o.challenge) } })
     const r = await post('/auth/verify', { id: cred.id, isPkc: cred instanceof PublicKeyCredential, clientDataJSON: b64u(cred.response.clientDataJSON), authenticatorData: b64u(cred.response.authenticatorData), signature: b64u(cred.response.signature), userHandle: cred.response.userHandle ? b64u(cred.response.userHandle) : null })
     status(r.ok ? 'Signed in as ' + r.userName + ' with a passkey. The site checked the signature.' : 'The site refused it: ' + r.error, r.ok ? 'ok' : 'bad')
   } catch (e) { status(e.name + ': ' + e.message, 'bad') }
 }
 document.getElementById('signout').onclick = async () => { await post('/signout'); status('Signed out.') }
-// ?auto: the page asks for the passkey as it loads, as a sign-in's passkey step does on many sites.
-if (new URLSearchParams(location.search).has('auto')) document.getElementById('signin').onclick()
+// ?auto: the page asks for the passkey as it loads (once its challenge is here), as a sign-in's passkey step does on many sites.
+if (new URLSearchParams(location.search).has('auto')) document.getElementById('signin').onclick('auto')
 </script></body></html>`
 
 /** Start the site. `rpId` is the relying party id (its hosts must be it or under it). */
-export async function startRpSite(rpId: string): Promise<RpSite> {
+export async function startRpSite(rpId: string, opts: RpSiteOptions = {}): Promise<RpSite> {
   const creds = new Map<string, Cred>()
   const log: string[] = []
+  /** The `?auto` pages whose challenge is held (holdAutoChallenge): each answers its page when released. */
+  const held = new Set<() => void>()
   let regChallenge = ''
   let regUser: { id: string; name: string } | null = null
   let authChallenge = ''
@@ -153,8 +169,17 @@ export async function startRpSite(rpId: string): Promise<RpSite> {
         return
       }
       if (u.pathname === '/auth/options') {
-        authChallenge = b64u(crypto.randomBytes(32))
-        json({ challenge: authChallenge, rpId, userVerification: 'required', allowCredentials: [], timeout: 120000 })
+        const answer = () => {
+          authChallenge = b64u(crypto.randomBytes(32))
+          json({ challenge: authChallenge, rpId, userVerification: 'required', allowCredentials: [], timeout: 120000 })
+        }
+        if (opts.holdAutoChallenge && u.searchParams.has('auto')) {
+          held.add(answer)
+          // A page that closed or went elsewhere meanwhile is not waited for.
+          res.on('close', () => { held.delete(answer) })
+          return
+        }
+        answer()
         return
       }
       if (u.pathname === '/auth/verify') {
@@ -185,7 +210,9 @@ export async function startRpSite(rpId: string): Promise<RpSite> {
   return {
     url: (host = rpId) => `http://${host}:${port}/`,
     creds, log,
-    // The browser keeps its connections open: end them too, or close waits for them.
-    close: () => new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections() }),
+    heldChallenges: () => held.size,
+    releaseChallenges: () => { for (const answer of [...held]) { held.delete(answer); answer() } },
+    // The browser keeps its connections open: end them too, or close waits for them (a held challenge's as well).
+    close: () => new Promise<void>((r) => { held.clear(); server.close(() => r()); server.closeAllConnections() }),
   }
 }

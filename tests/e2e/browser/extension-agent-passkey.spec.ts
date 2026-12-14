@@ -17,6 +17,16 @@
  * The person's passkey is played by the browser's virtual authenticator in that tab (no real key,
  * no real Touch ID). The site is pay.localhost (a secure context on http). Every click is real
  * mouse input.
+ *
+ * A page that asks by itself as it loads (`?auto`): the extension puts its passkey watch into an
+ * agent's page as the load begins, and a page can ask before the watch is in, which Walnut cannot
+ * hold and only records (docs/reference/browser-control.md, "A passkey request that was not held
+ * leaves a record"). What Walnut promises is that a request made once the watch is in is held, so
+ * the site keeps the `?auto` page's sign-in challenge until this spec has seen the watch in that
+ * page (`autoPageAsks`), as a site that is slow with its challenge would; the page asks the moment
+ * the challenge arrives. The other half, a page that asked first, is the late record's own tests:
+ * tests/core/browser-control/extension-agent-passkey.test.ts and sign-in-late.test.ts. This spec
+ * does not bet on which of the two a busy machine gives (2026-12-14: main was red on it).
  */
 import { expect, test, chromium, type BrowserContext, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
@@ -119,6 +129,21 @@ const pending = async (page: Page): Promise<Array<{ id: string; what: string; st
   return (b.approvals ?? []).filter((a) => a.what.includes(`the ${RP} tab to use your passkey`))
 }
 const status = (p: Page) => p.locator('#status')
+
+/**
+ * The `?auto` page now at `inUrl` asks for its passkey: the site holds its sign-in challenge until
+ * the extension's passkey watch is in that page (the mark agent-passkey-page.ts leaves in the
+ * page's own world, live for an agent's tab; its relay goes in before it), then gives it, and the
+ * page asks at once. Exactly one page waits: none is left over from an earlier case.
+ */
+async function autoPageAsks(p: Page, inUrl: string): Promise<void> {
+  await expect.poll(async () => p.url().includes(inUrl) && await p.evaluate(() => {
+    const w = window as unknown as Record<symbol, unknown>
+    return w[Symbol.for('walnut.passkey-watch')] === true && Number(w[Symbol.for('walnut.passkey-live')] ?? 0) > Date.now()
+  }).catch(() => false), { timeout: 20_000, message: `the passkey watch is in the agent's page (${inUrl})` }).toBe(true)
+  await expect.poll(() => site.heldChallenges(), { timeout: 20_000, message: 'the page waits for its sign-in challenge' }).toBe(1)
+  site.releaseChallenges()
+}
 /** What the site heard of a sign-in: a passkey it checked, or one it refused. */
 const authLog = () => site.log.filter((l) => /signed in|refused/.test(l))
 
@@ -128,7 +153,7 @@ test.beforeAll(async ({ browser }, info) => {
   fs.mkdirSync(SHOTS, { recursive: true })
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-ext-'))
   execFileSync(bunRuntime(), ['scripts/build-extension.mjs', '--out', dir, '--no-zip'], { stdio: 'pipe' })
-  site = await startRpSite(RP)
+  site = await startRpSite(RP, { holdAutoChallenge: true })
   ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-ext-agent-pk-')), {
     channel: 'chromium',
     headless: true,
@@ -364,7 +389,7 @@ test('what needs no person is left to the browser: the passive offer on page loa
   expect((await act(page, { action: 'snapshot', tab: agentTab })).body.hand_off).toBeUndefined()
 })
 
-test('a page that asks for its passkey as it loads is held from the agent\'s open on: the person is asked before Walnut read the open\'s answer', async ({ page }) => {
+test('a page that asks for its passkey by itself as it loads, once its challenge is there, is held from the agent\'s open on: the person is asked with no step of the agent\'s in the page', async ({ page }) => {
   test.setTimeout(180_000)
   await page.setViewportSize({ width: 1280, height: 860 })
   await page.goto('/')
@@ -375,12 +400,13 @@ test('a page that asks for its passkey as it loads is held from the agent\'s ope
   expect(await pending(page)).toHaveLength(0)
   const before = authLog().length
 
-  // The agent opens the sign-in address itself; its page asks at once, while the open still waits for the load.
+  // The agent opens the sign-in address itself; its page asks by itself, the moment its challenge arrives.
   const opened = await act(page, { action: 'open', url: `${site.url()}?auto=1` })
   expect(opened.status, JSON.stringify(opened.body)).toBe(200)
   const tab = opened.body.tab as number
   expect(tab).not.toBe(agentTab)
   const autoPage = ctx.pages().filter((p) => p.url().includes('auto=1')).at(-1)!
+  await autoPageAsks(autoPage, 'auto=1')
   let off: Record<string, any> | undefined
   await expect.poll(async () => {
     off = (await act(page, { action: 'snapshot', tab })).body.hand_off
@@ -478,11 +504,12 @@ test('the page stopped waiting before the person came: the card says so, their A
   expect(await pending(page)).toHaveLength(0)
   expect(await lateCards(page)).toHaveLength(0)
 
-  // A verify page that asks for the passkey as it loads; the agent opens it in its window behind theirs.
+  // A verify page that asks for the passkey by itself as it loads; the agent opens it in its window behind theirs.
   const opened = await act(page, { action: 'open', url: `${site.url()}?auto=1&verify=1` })
   expect(opened.status, JSON.stringify(opened.body)).toBe(200)
   const tab = opened.body.tab as number
   const verify = (): Page => ctx.pages().filter((p) => p.url().includes('verify=1')).at(-1)!
+  await autoPageAsks(verify(), 'verify=1')
   let off: Record<string, any> | undefined
   await expect.poll(async () => {
     off = (await act(page, { action: 'snapshot', tab })).body.hand_off
@@ -552,6 +579,7 @@ test('the page stopped waiting before the person came: the card says so, their A
   await proof.caption('The agent loads the verify page again')
   const again = await act(page, { action: 'navigate', tab, url: `${site.url()}?auto=1&verify=1&again=1` })
   expect(again.status, JSON.stringify(again.body)).toBeLessThan(500)
+  await autoPageAsks(verify(), 'again=1')
   await expect(status(verify())).toHaveText(`Signed in as ${userName} with a passkey. The site checked the signature.`, { timeout: 30_000 })
   expect(await frontOf(tab)).toEqual({ active: true, focused: true })
   expect(authLog().length).toBe(before + 1)
