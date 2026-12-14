@@ -77,8 +77,8 @@ export function FootLine({ look, state, threadId, onOpen, stay, children }: {
           </>
         )}
       </span>
-      {stay && <StaySeat>{stay}</StaySeat>}
-      {children && <span className="org-thread-box-end">{children}</span>}
+      {/* The label in the keys' own slot, right before them, never alone in the middle of the line. */}
+      {(stay || children) && <span className="org-thread-box-end">{stay && <StaySeat>{stay}</StaySeat>}{children}</span>}
     </div>
   );
 }

@@ -151,10 +151,31 @@ async function openChat(page: Page, cards = true) {
 
 const cardOf = (hist: Locator, id: string) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`).first()
 
-/** A still of one card, brought into view whole (the element's own screenshot). */
+/**
+ * A still of one card: the chat wheeled (his own scroll, so the chat's keeper leaves it there) until the
+ * card's top stands near the chat's top, then the card's box, cut to the chat's.
+ */
 async function shot(target: Locator, name: string): Promise<void> {
   fs.mkdirSync(SHOTS, { recursive: true })
-  await target.screenshot({ path: `${SHOTS}/${name}.png` })
+  const page = target.page()
+  const hist = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"] .session-history`)
+  const view = (await hist.boundingBox())!
+  await hist.hover()
+  for (let i = 0; i < 8; i++) {
+    const off = (await target.boundingBox())!.y - (view.y + 16)
+    if (Math.abs(off) < 4) break
+    await page.mouse.wheel(0, off)
+    // Settled: the same top over two frames.
+    await target.evaluate((el) => new Promise<void>((done) => {
+      let last = Number.NaN
+      const step = () => { const y = el.getBoundingClientRect().top; if (Math.abs(y - last) < 0.5) done(); else { last = y; requestAnimationFrame(() => requestAnimationFrame(step)) } }
+      step()
+    }))
+  }
+  const box = (await target.boundingBox())!
+  const top = Math.max(box.y - 4, view.y)
+  const bottom = Math.min(box.y + box.height + 4, view.y + view.height)
+  await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: Math.max(0, box.x - 4), y: top, width: box.width + 8, height: Math.max(1, bottom - top) } })
 }
 
 /** A colour read as the browser paints it: green leads red and blue (a green tint), or it does not. */
@@ -211,7 +232,7 @@ async function othersLive(hist: Locator): Promise<void> {
 }
 
 test('every kind of card he replied on is greyed with the list\'s word; the working-only cards are grey with no label; after a reload the same', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 2400 })
+  await page.setViewportSize({ width: 1280, height: 900 })
   const { hist, errors } = await openChat(page)
   await repliedGreyed(hist)
   await othersLive(hist)
@@ -233,8 +254,7 @@ test('every kind of card he replied on is greyed with the list\'s word; the work
 })
 
 test('at 390 px every replied card stays greyed with its word and its Reply inside the card', async ({ page }) => {
-  // Tall enough that the whole chat is in view: a still taken by scrolling would be put back by the chat's keeper.
-  await page.setViewportSize({ width: 390, height: 3200 })
+  await page.setViewportSize({ width: 390, height: 844 })
   const { hist, errors, panel } = await openChat(page)
   // The chat column at the phone's width, as a narrow column draws it.
   await panel.evaluate((el) => { const s = (el as HTMLElement).style; s.width = '390px'; s.minWidth = '390px'; s.maxWidth = '390px' })
