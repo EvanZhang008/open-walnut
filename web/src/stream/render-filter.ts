@@ -33,6 +33,8 @@ import { GROUPABLE_STREAM_TOOLS } from '@/stream/group-blocks';
 import type { SessionHistoryMessage } from '@/types/session';
 import { computeAbsorbedIndices, buildIdOnlyEvidence, type DeltaEvidence } from '@/cache/promote-blocks';
 import { sentBackBlockIndices } from '@/stream/sent-back';
+import { splitInternalLines } from '@/utils/turn-end-marker';
+import { memoByText } from '../../../src/lib/bounded-cache';
 
 /** ID-ONLY evidence over the full history. Blocks change every animation frame
  *  while streaming but history only changes per fetch — callers should memoize
@@ -190,6 +192,9 @@ export function withNeverRead(hidden: Set<number>, blocks: readonly StreamingBlo
 }
 
 const squash = (t: string) => t.replace(/\s+/g, ' ').trim();
+/** A live reply's text as the history parse stores it, squashed. Remembered by text: the filter asks
+ *  it of a persisted tail on every render, and a tail only changes when it grows. */
+const storedText = memoByText((content) => squash(splitInternalLines(content).text), 64, 400_000);
 
 function tailHasPersistedTwin(block: StreamingBlock, messages: readonly SessionHistoryMessage[], ev: DeltaEvidence): boolean {
   // A call that has returned no longer changes: once its saved twin has its
@@ -208,15 +213,22 @@ function tailHasPersistedTwin(block: StreamingBlock, messages: readonly SessionH
   if ((block.type !== 'text' && block.type !== 'thinking') || block.parentToolUseId || !block.msgId) return false;
   // Cheap exit on every streaming flush: the usual tail has no persisted row yet.
   if (!(block.type === 'text' ? ev.textMsgIds : ev.thinkingMsgIds).has(block.msgId)) return false;
-  const mine = squash(block.content ?? '');
+  const content = block.content ?? '';
+  const mine = squash(content);
   if (!mine) return false;
+  // A reply's text as the history parse stores it (src/core/history-parse.ts, the same split): its
+  // card lines and Walnut's other lines are taken out of the row's `text`. Compared raw only, a live
+  // reply holding a card line never matched its saved row, and while the turn's result was held back
+  // for a background agent it drew a second time under its card for minutes (2026-12-14).
+  const stored = block.type === 'text' ? storedText(content) : mine;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (m.msgId !== block.msgId || m.role !== 'assistant') continue;
     // History joins a message's text parts with '\n' (a space once squashed),
     // so a later part is the whole string or follows a space.
     const theirs = squash((block.type === 'text' ? m.text : m.thinking) ?? '');
-    return theirs === mine || theirs.endsWith(` ${mine}`);
+    const twin = (s: string) => !!s && (theirs === s || theirs.endsWith(` ${s}`));
+    return twin(mine) || twin(stored);
   }
   return false;
 }
