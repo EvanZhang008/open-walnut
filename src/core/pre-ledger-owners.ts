@@ -80,11 +80,13 @@ try {
   db = new Database(workerData.file, { readonly: true, fileMustExist: true })
   // Single quotes in the worker's JS too: a SQL-shaped text keeps no double quote (sqlite-double-quote-ratchet).
   const rows = db.prepare('SELECT id, ext FROM tasks WHERE ext IS NOT NULL AND ext != \'{}\'').all()
+  // Closed before the answer, on which the parent ends this worker (tests/lib/sqlite-worker-close-before-answer-ratchet.test.ts).
+  db.close(); db = null
   parentPort.postMessage({ ok: true, rows })
 } catch (err) {
-  parentPort.postMessage({ ok: false, error: String(err && err.message || err) })
-} finally {
   try { db && db.close() } catch {}
+  db = null
+  parentPort.postMessage({ ok: false, error: String(err && err.message || err) })
 }
 `;
 

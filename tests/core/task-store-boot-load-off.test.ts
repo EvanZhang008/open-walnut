@@ -84,4 +84,15 @@ describe('with the boot load off the loop thread turned off', () => {
     expect(workerReads.n).toBe(0);
     expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 0, inPlaceLoads: 1 });
   });
+
+  it('a follower\'s start before listen (startTaskStoreLoad) loads in place there, as before: no load is left for a request', async () => {
+    tm.enterTaskStoreServerMode();
+    expect(await tm.startTaskStoreLoad()).toBe(false);
+
+    expect(workerReads.n).toBe(0);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 0, inPlaceLoads: 1 });
+    // The first request reads the loaded store: no load of its own.
+    expect((await tm.listTasks()).length).toBe(6);
+    expect(tm._storeStatsForTesting()).toMatchObject({ fullScans: 1 });
+  });
 });

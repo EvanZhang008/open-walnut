@@ -12,14 +12,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-task-boot-load'));
-const between = vi.hoisted(() => ({ reads: 0, after: null as null | ((attempt: number) => void | Promise<void>), fail: false }));
+const between = vi.hoisted(() => ({ reads: 0, after: null as null | ((attempt: number) => void | Promise<void>), fail: false, failures: 0, failAfterMs: 0, deadlines: [] as number[] }));
 vi.mock('../../src/core/task-store-load.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/core/task-store-load.js')>();
   return {
     ...actual,
     readTaskRowsOffThread: async (...args: Parameters<typeof actual.readTaskRowsOffThread>) => {
       between.reads += 1;
-      if (between.fail) throw new Error('the database read worker exited with code 1');
+      between.deadlines.push(args[1] as number);
+      if (between.failAfterMs > 0) await new Promise((resolve) => setTimeout(resolve, between.failAfterMs));
+      if (between.fail || between.failures-- > 0) throw new Error('the database read worker exited with code 1');
       const rows = await actual.readTaskRowsOffThread(...args);
       await between.after?.(between.reads);
       return rows;
@@ -69,7 +71,7 @@ beforeEach(async () => {
   restart();
   taskDb.getDb()!.prepare('DELETE FROM tasks').run();
   restart();
-  Object.assign(between, { reads: 0, after: null, fail: false });
+  Object.assign(between, { reads: 0, after: null, fail: false, failures: 0, failAfterMs: 0, deadlines: [] });
 });
 
 afterEach(() => {
@@ -161,7 +163,7 @@ describe('the boot load of the task store, off the loop thread', () => {
     expect((await tm.getTask(ids[1]!)).title).toBe('from another process');
   });
 
-  it('a commit under every read: nothing is applied, and the first reader loads in place', async () => {
+  it('a commit under every read of two loads: nothing is applied, and the reader loads in place, saying why', async () => {
     const ids = await seed(10);
     restart();
     between.after = (attempt) => { rawTitle(ids[0]!, `write ${attempt}`); };
@@ -170,18 +172,23 @@ describe('the boot load of the task store, off the loop thread', () => {
 
     expect(await tm.prewarmTaskStore()).toBe(10);
 
-    expect(between.reads).toBe(3);
+    // Two loads of three reads each: the one more armed when the first applied nothing.
+    expect(between.reads).toBe(6);
     const landed = (calls: unknown[][]) => calls.filter((c) => String(c[0]).startsWith('task store boot load: a commit landed'));
-    expect(landed(info.mock.calls)).toHaveLength(2);
-    // The last one is a warn, with how long each read took: the loop is held as before this change.
-    expect(landed(warn.mock.calls)).toHaveLength(1);
+    expect(landed(info.mock.calls)).toHaveLength(4);
+    // The last read of each load is a warn, with how long each read took.
+    expect(landed(warn.mock.calls)).toHaveLength(2);
     expect(landed(warn.mock.calls)[0]![1]).toMatchObject({ readMs: [expect.any(Number), expect.any(Number), expect.any(Number)] });
-    expect((await tm.getTask(ids[0]!)).title).toBe('write 3');
+    expect(warn.mock.calls.map((c) => c[0]).filter((m) => String(m).startsWith('task store boot load applied nothing'))).toEqual([
+      'task store boot load applied nothing; another load off the loop is armed',
+      'task store boot load applied nothing again, or its time is out; the next reader loads in place on the loop',
+    ]);
+    expect((await tm.getTask(ids[0]!)).title).toBe('write 6');
     // The in-place load, only.
     expect(tm._storeStatsForTesting()).toMatchObject({ fullScans: 1, offThreadLoads: 0, inPlaceLoads: 1 });
   });
 
-  it('a read that fails off the thread: a warn, and the first reader loads in place', async () => {
+  it('a read that fails off the thread twice: a warn each time, and the reader loads in place', async () => {
     await seed(10);
     restart();
     between.fail = true;
@@ -189,8 +196,89 @@ describe('the boot load of the task store, off the loop thread', () => {
 
     expect(await tm.prewarmTaskStore()).toBe(10);
 
-    expect(warn.mock.calls.some((c) => String(c[0]).startsWith('task store boot load failed off the loop thread'))).toBe(true);
+    expect(between.reads).toBe(2);
+    expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('task store boot load failed off the loop thread'))).toHaveLength(2);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 0, inPlaceLoads: 1 });
     expect(JSON.parse(JSON.stringify(await tm.listTasks()))).toEqual(await inPlace());
+  });
+
+  it('a read that fails once: the reader waiting for it gets the next load off the loop, never one in place', async () => {
+    await seed(10);
+    restart();
+    tm.enterTaskStoreServerMode();
+    // The first read fails; the one more the load arms reads.
+    between.failures = 1;
+
+    expect((await tm.listTasks()).length).toBe(10);
+
+    expect(between.reads).toBe(2);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 0 });
+  });
+
+  it('an arm while the one more load runs allows no third: two loads, then the reader loads in place', async () => {
+    const ids = await seed(10);
+    restart();
+    tm.enterTaskStoreServerMode();
+    between.after = (attempt) => {
+      rawTitle(ids[0]!, `write ${attempt}`);
+      // A second caller arms during the one more (a prewarm, a start's load).
+      if (attempt === 4) tm.armTaskStoreBootLoad();
+    };
+
+    const warn = vi.spyOn(log.task, 'warn');
+    expect(await tm.listTasks()).toHaveLength(10);
+    // The next reader too: nothing armed is left for it.
+    await tm.getTask(ids[1]!);
+
+    // The one more's end arms nothing, the arm made during it included.
+    expect(warn.mock.calls.map((c) => c[0]).filter((m) => String(m).startsWith('task store boot load applied nothing'))).toEqual([
+      'task store boot load applied nothing; another load off the loop is armed',
+      'task store boot load applied nothing again, or its time is out; the next reader loads in place on the loop',
+    ]);
+    expect(between.reads).toBe(6);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 0, inPlaceLoads: 1 });
+    expect((await tm.getTask(ids[0]!)).title).toBe('write 6');
+  });
+
+  it('a load that applied arms no more, even when a write dropped its cache before the load ended', async () => {
+    await seed(10);
+    restart();
+    const info = vi.spyOn(log.task, 'info').mockImplementation(((msg: string) => {
+      // Right after the apply, before the load's end: a write section that drops the cache.
+      if (msg === 'task store loaded off the loop thread') tm._dropTaskStoreCacheForTesting();
+    }) as never);
+    const warn = vi.spyOn(log.task, 'warn');
+
+    expect(await tm.prewarmTaskStore()).toBe(10);
+    info.mockRestore();
+
+    expect(between.reads).toBe(1);
+    expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('task store boot load applied nothing'))).toEqual([]);
+  });
+
+  it('a load and its one more read within one budget: a read that fails past it arms no more, and each read\'s deadline is what is left', async () => {
+    await seed(10);
+    restart();
+    tm._setBootLoadBudgetMsForTesting(400);
+    // A fast failure: the one more is armed, its read given what is left of the 400 ms.
+    between.failures = 1;
+    expect(await tm.prewarmTaskStore()).toBe(10);
+    expect(between.reads).toBe(2);
+    expect(between.deadlines[0]).toBeLessThanOrEqual(400);
+    expect(between.deadlines[1]).toBeLessThanOrEqual(400);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 0 });
+
+    // A read that fails once the budget is spent (a read at its deadline): no more load, the reader loads in place.
+    restart();
+    tm._setBootLoadBudgetMsForTesting(200);
+    Object.assign(between, { reads: 0, failures: 1, failAfterMs: 300, deadlines: [] });
+    const warn = vi.spyOn(log.task, 'warn');
+    expect(await tm.prewarmTaskStore()).toBe(10);
+    expect(between.reads).toBe(1);
+    expect(warn.mock.calls.map((c) => c[0]).filter((m) => String(m).startsWith('task store boot load applied nothing'))).toEqual([
+      'task store boot load applied nothing again, or its time is out; the next reader loads in place on the loop',
+    ]);
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 0, inPlaceLoads: 1 });
   });
 
   it('an empty store loads empty, and the cache holds it', async () => {
@@ -371,7 +459,9 @@ describe('the boot load of the task store, off the loop thread', () => {
 
     // The writer did not hold the lock for the read: it finished while the read still ran.
     expect(doneDuringTheRead).toBe(true);
-    expect(warn.mock.calls.some((c) => String(c[0]).startsWith('task store boot load: a write section waited its bound'))).toBe(true);
+    // Its bound once: a second wait on the same load would hold the file lock twice as long, as long
+    // as a hook waits for it (a 5 s bound, 10 s).
+    expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('task store boot load: a write section waited its bound'))).toHaveLength(1);
     expect(between.reads).toBe(2);
     expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 1 });
     expect(tasks.find((t) => t.id === ids[2]!)?.title).toBe('written inside the lock');

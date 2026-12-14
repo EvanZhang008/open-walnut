@@ -39,7 +39,7 @@ export interface RegistryRows {
   tiers: { id: string; label: string }[];
 }
 
-/** An off-thread read of the rows that has not answered by then is given up: the first reader loads in place. */
+/** An off-thread read of the rows that has not answered by then is given up (task-manager.ts joinBootLoad arms one more load, then a reader loads in place). */
 export const BOOT_LOAD_DEADLINE_MS = 30_000;
 
 /** Rows per message from the worker: about 2 MB of a heavy store, a few ms for the loop to take. */

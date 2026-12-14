@@ -119,6 +119,20 @@ describe('the one tree at boot', () => {
     expect(fss.existsSync(at('notes/marina/plan.md'))).toBe(true)
     expect(fss.existsSync(at('artifacts/.unified.json'))).toBe(false)
   })
+
+  it('asks for the tasks only when it needs them: a start on the folders never waits for the task store\'s load', async () => {
+    const asked: string[] = []
+    const lazy = { tasks: async () => { asked.push('tasks'); return [task, main] }, projects: async () => { asked.push('projects'); return ['Marina', 'Lagoon'] } }
+
+    expect(await startUnifiedTree({ on: false, leader: true, ...lazy })).toBe('folders')
+    expect(asked).toEqual([])
+
+    // A move into the tree reads them, and its task homes too.
+    expect(await startUnifiedTree({ on: true, leader: true, ...lazy })).toBe('tree')
+    expect(asked).toContain('tasks')
+    expect(asked).toContain('projects')
+    expect(nodeArtifactsDir(task.id)).toBe(at(`artifacts/projects/Marina/memory/${task.id}`))
+  })
 })
 
 describe('what names a note follows the tree (review 2026-11-20)', () => {

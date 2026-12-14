@@ -570,8 +570,10 @@ describe('what it does not start', () => {
     // The wait for BOOT_SETTLED_MS (up to 45 s) and the 60 s window, with the checks before them.
   }, 135_000)
 
-  it('reads the task copy it was given (the prewarm holds 6,500 tasks)', async () => {
-    expect(serverLog()).toMatch(/startup: task store prewarmed before listen[^\n]*"tasks":6500/)
+  it('reads the task copy it was given (the start\'s load holds 6,500 tasks)', async () => {
+    // The load lands after listening, so its line may still be on its way. A load that fell back in
+    // place logs no such line and fails here: this start must load off the loop.
+    await expect.poll(() => serverLog(), { timeout: 30_000 }).toMatch(/task store loaded off the loop thread[^\n]*"tasks":6500/)
   })
 })
 
@@ -632,7 +634,8 @@ describe('a cold boot: no copy at all (no task, session, search or device copy)'
   })
 
   it('the stores came up empty from no file, and /api/v1/instance is the Mac id with no auth.json', async () => {
-    expect(serverLog(cold!)).toMatch(/startup: task store prewarmed before listen[^\n]*"tasks":0/)
+    // Logged after listening (as above): waited for; a load in place would fail it.
+    await expect.poll(() => serverLog(cold!), { timeout: 30_000 }).toMatch(/task store loaded off the loop thread[^\n]*"tasks":0/)
     expect(await get('/api/v1/instance', undefined, cold!.port)).toEqual({ status: 200, body: { instance: LEADER_ID, mode: 'REPLICA' } })
     expect(fs.existsSync(path.join(d.data, 'auth.json'))).toBe(false)
   })

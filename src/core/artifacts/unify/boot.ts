@@ -108,8 +108,16 @@ async function settledLayout(dirs: UnifyDirs): Promise<UnifiedRecord | null> {
   return fs.existsSync(dirs.notes) ? null : record;
 }
 
+/**
+ * The tasks and projects the boot step reads, or how to read them: asked for only when the step needs
+ * them (a move into the tree, or the tree's task homes), so a start on the folders never waits for the
+ * task store's load (server.ts).
+ */
+type Lazy<T> = T | (() => Promise<T>);
+const valueOf = async <T>(v: Lazy<T>): Promise<T> => (typeof v === 'function' ? (v as () => Promise<T>)() : v);
+
 /** The boot step. Answers the layout it left the process on. */
-export async function startUnifiedTree(opts: { on: boolean; leader: boolean; tasks: readonly Task[]; projects: readonly string[] }): Promise<'tree' | 'folders'> {
+export async function startUnifiedTree(opts: { on: boolean; leader: boolean; tasks: Lazy<readonly Task[]>; projects: Lazy<readonly string[]> }): Promise<'tree' | 'folders'> {
   const dirs = dirsNow();
   try {
     // Only the primary moves files; a replica keeps its copy as the primary sends it.
@@ -118,12 +126,13 @@ export async function startUnifiedTree(opts: { on: boolean; leader: boolean; tas
     log.memory.error('one tree: the boot step failed', { error: err instanceof Error ? err.message : String(err) });
   } finally {
     // Whatever happened above, the process runs on the layout the disk holds, with every task's home.
-    applyLayout(await settledLayout(dirs), opts.tasks);
+    const layout = await settledLayout(dirs);
+    applyLayout(layout, layout ? await valueOf(opts.tasks) : []);
   }
   return (await settledLayout(dirs)) ? 'tree' : 'folders';
 }
 
-async function bootStep(dirs: UnifyDirs, opts: { on: boolean; tasks: readonly Task[]; projects: readonly string[] }): Promise<void> {
+async function bootStep(dirs: UnifyDirs, opts: { on: boolean; tasks: Lazy<readonly Task[]>; projects: Lazy<readonly string[]> }): Promise<void> {
   let record = await readUnified(dirs);
   const onFolders = !record;
   // A step a stop cut short is finished first, whichever way it went; one that cannot finish is
@@ -142,7 +151,7 @@ async function bootStep(dirs: UnifyDirs, opts: { on: boolean; tasks: readonly Ta
     log.memory.error(`one tree: the last way back was undone and is not tried again; remove ${path.join(dirs.artifacts, BACK_ABORTED_FILE)} to try again`);
   } else if (opts.on && !record) {
     try {
-      const report = await unifyTree(dirs, { projects: opts.projects, nodes: opts.tasks.map((t) => ({ id: t.id, project: t.project })) }, forwardPlaced(dirs));
+      const report = await unifyTree(dirs, { projects: await valueOf(opts.projects), nodes: (await valueOf(opts.tasks)).map((t) => ({ id: t.id, project: t.project })) }, forwardPlaced(dirs));
       log.memory.info('one tree: notes and artifacts moved in', { ...report });
     } catch (err) {
       log.memory.error('one tree: the move did not run, the notes stay where they were', { error: err instanceof Error ? err.message : String(err) });

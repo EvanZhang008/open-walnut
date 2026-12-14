@@ -80,6 +80,7 @@ export const SLOW_TEST_FILES = [
   'tests/core/session-store-boot-budget-host.test.ts', // ~1 min (load 65): the same for a host replica's store of a busy dev host's size (8,300 sessions, 45 MB of payload)
   'tests/core/task-store-boot-load-budget.test.ts', // ~15s (load 60): builds a task store of 8,853 rows (35 MB of text) and holds a host replica's boot load to the loop budget, its file cold
   'tests/core/task-store-leader-boot-budget.test.ts', // ~70s (load 60): builds a task store of 8,853 rows (35 MB of text) and runs a real startServer on it, its file cold, holding the task store's calls to the loop budget
+  'tests/core/task-store-leader-boot-budget-wal.test.ts', // ~70s (load 60): the same start with a WAL over the checkpoint threshold left behind (1,000 to 4,000 pages)
   'tests/core/leader/permit/model-check.test.ts', // ~6 min: about 1,300 seeded 15-minute schedules of the write permission (op sends, two processes a machine), safe and with each safety part removed
   'tests/core/leader/permit/instance.test.ts', // ~11s: the instance lock between real processes (a crash, SIGSTOP past the stale time)
   'tests/core/leader/permit/net-slow-witness.test.ts', // ~3s: 10-minute simulated leaders with one slow witness, through the real network transport
@@ -211,13 +212,17 @@ const SESSION_START_SOURCES = [
   'src/core/sessions/one-session-per-task.ts', 'src/core/sessions/session-command-gate.ts', 'src/providers/daemon-connection.ts',
   'src/core/replication/kinds/sessions.ts', 'src/lib/sqlite-late-index.ts', 'src/lib/sqlite.ts',
 ] as const
+/** What the leader start guards of the task store run (tests/helpers/leader-boot-guard.ts): a change to one runs both. */
+const TASK_LEADER_START_SOURCES = [
+  'src/core/task-db.ts', 'src/core/task-manager.ts', 'src/lib/sqlite-read-worker.ts', 'src/web/server.ts',
+  'src/core/sqlite-loop-budget.ts', 'src/core/blocking-calls.ts', 'src/core/sqlite-wal-checkpoint.ts',
+  'src/core/task-store-load.ts', 'tests/helpers/leader-boot-guard.ts',
+] as const
 export const SLOW_GUARD_SOURCES: Readonly<Record<string, readonly string[]>> = {
   'tests/core/session-store-boot-budget.test.ts': SESSION_START_SOURCES,
   'tests/core/session-store-boot-budget-host.test.ts': SESSION_START_SOURCES,
-  'tests/core/task-store-leader-boot-budget.test.ts': [
-    'src/core/task-db.ts', 'src/core/task-manager.ts', 'src/lib/sqlite-read-worker.ts', 'src/web/server.ts',
-    'src/core/sqlite-loop-budget.ts', 'src/core/blocking-calls.ts',
-  ],
+  'tests/core/task-store-leader-boot-budget.test.ts': TASK_LEADER_START_SOURCES,
+  'tests/core/task-store-leader-boot-budget-wal.test.ts': TASK_LEADER_START_SOURCES,
 }
 
 /**

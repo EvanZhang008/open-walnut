@@ -106,7 +106,7 @@ import { SessionHealthMonitor } from '../core/session-health-monitor.js'
 import { SessionReaper } from '../core/session-reaper.js'
 import { isClaudeCliInstalled } from '../core/claude-cli-detect.js'
 import { subagentRunner } from '../providers/subagent-runner.js'
-import { enterTaskStoreServerMode, getTask, listTasks, prewarmTaskStore } from '../core/task-manager.js'
+import { enterTaskStoreServerMode, getTask, listTasks, prewarmTaskStore, startTaskStoreLoad } from '../core/task-manager.js'
 import { enterSessionStoreServerMode } from '../core/session-tracker.js'
 import { noteFrozenWriteError } from '../core/task-cache-rows.js'
 import { SyncRetrySchedule } from '../core/sync-retry-schedule.js'
@@ -2154,9 +2154,15 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     const [{ startUnifiedTree }, { experimentalEnabled }, tm, { getConfig }] = await Promise.all([
       import('../core/artifacts/unify/boot.js'), import('../core/experimental.js'), import('../core/task-manager.js'), import('../core/config-manager.js'),
     ])
-    const tasks = await tm.listTasks()
-    const projects = [...new Set([...Object.keys(await tm.getStoreProjects()), ...tasks.map((t) => t.project).filter((p): p is string => !!p)])]
-    await startUnifiedTree({ on: experimentalEnabled((await getConfig()).experimental, 'notes_unified'), leader: role() === 'leader', tasks, projects })
+    // Read only when the step needs them (a move into the tree, or its task homes): a start on the
+    // folders goes on while the task store loads.
+    let tasks: Promise<Task[]> | undefined
+    const tasksNow = () => (tasks ??= tm.listTasks())
+    // A leader reads them here as before (its init and load run at this step, before the modules
+    // started below); only a follower's start goes on while its store loads.
+    if (!isFollower()) await tasksNow()
+    const projects = async () => [...new Set([...Object.keys(await tm.getStoreProjects()), ...(await tasksNow()).map((t) => t.project).filter((p): p is string => !!p)])]
+    await startUnifiedTree({ on: experimentalEnabled((await getConfig()).experimental, 'notes_unified'), leader: role() === 'leader', tasks: tasksNow, projects })
   } catch (err) {
     log.memory.error('one tree: boot step failed, the notes stay where they are', { error: err instanceof Error ? err.message : String(err) })
   }
@@ -3956,18 +3962,23 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api', notFoundHandler)
   app.use(errorHandler)
 
-  // Force task-store initialization and migrations before accepting traffic.
-  // A successful but incomplete response during lazy initialization is worse
-  // than a short connection wait: the SPA can persist the bogus empty state.
-  // Loaded already by the first boot step that read tasks (the boot load, armed at the top); this
-  // loads it again off the loop thread only when another process committed since.
+  // Force task-store initialization and migrations before accepting traffic, and start its load.
+  // A successful but incomplete response during lazy initialization is worse than a short wait:
+  // the SPA can persist the bogus empty state. So the load is not waited for here: a request that
+  // reads tasks joins it and answers once the whole store is in (task-manager.ts, the boot load),
+  // while the rest of the server answers meanwhile. 2026-12-13, a host replica's start: listening
+  // waited 6.4 s for the load on the worker.
   const taskPrewarmStartedAt = Date.now()
   try {
-    const tasks = await prewarmTaskStore()
-    log.web.info('startup: task store prewarmed before listen', {
-      tasks,
-      durationMs: Date.now() - taskPrewarmStartedAt,
-    })
+    // A follower listens while its load runs; a leader waits for it here, as before (found hosts
+    // read every task before listen anyway).
+    if (isFollower()) {
+      const loading = await startTaskStoreLoad()
+      log.web.info('startup: task store ready before listen', { loading, durationMs: Date.now() - taskPrewarmStartedAt })
+    } else {
+      const tasks = await prewarmTaskStore()
+      log.web.info('startup: task store prewarmed before listen', { tasks, durationMs: Date.now() - taskPrewarmStartedAt })
+    }
   } catch (err) {
     log.web.error('task store prewarm failed; refusing to listen', {
       error: err instanceof Error ? err.message : String(err),

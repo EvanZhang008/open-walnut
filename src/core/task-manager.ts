@@ -4,7 +4,7 @@ import path from 'node:path';
 import { hasUnstoredRows, unstoredGeneration, unstoredTasks } from './unstored-rows.js';
 import { cloneOf, freezeCachedTask, pluginTaskCopy, noteFrozenWriteError, sameShallow, STORE_FREEZE_ENABLED, type FrozenTask, type RowFingerprint } from './task-cache-rows.js';
 import { boundRow, frozenReseedTasks, INSERT_COLS, judgeUnchanged, noIdChange, patchShadow, preservesShadowOrder, readDataVersion, rowFingerprint, sameFingerprint, sameIdsAs, shadowFromStoredRows, type PendingRowShadow, type RowShadow } from './task-row-shadow.js';
-import { decodeTaskRows, decodeTaskRowsInSlices, readTaskRowsOffThread, REGISTRY_SQL, type DecodedTaskRows, type RegistryRows } from './task-store-load.js';
+import { BOOT_LOAD_DEADLINE_MS, decodeTaskRows, decodeTaskRowsInSlices, readTaskRowsOffThread, REGISTRY_SQL, type DecodedTaskRows, type RegistryRows } from './task-store-load.js';
 import { INBOX_PROJECT, isInboxProject, projectOrInbox, sameProject } from './inbox-project.js';
 import { migrateInboxProject } from './inbox-migration.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -334,8 +334,10 @@ function shadowFromSnapshot(handle: Parameters<typeof readDataVersion>[0]): RowS
  */
 function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: DecodedTaskRows, how: 'in place' | 'off thread'): TaskStore {
   storeStats.fullScans += 1;
-  // The boot load is the first full load: once one is applied, however, nothing is left armed.
+  // The boot load is the first full load: once one is applied, however, nothing is left armed, and a
+  // later boot load may have its one more again.
   bootLoadArmed = false;
+  bootLoadRetried = false;
   if (how === 'in place') storeStats.inPlaceLoads += 1;
   else storeStats.offThreadLoads += 1;
   // A fresh read is a new snapshot, cached or not (WALNUT_STORE_CACHE=0 reads every time).
@@ -360,14 +362,29 @@ function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: De
 let bootLoad: Promise<void> | null = null;
 /** The next full load on an empty or stale cache goes through the worker (armTaskStoreBootLoad, prewarmTaskStore). */
 let bootLoadArmed = false;
+/**
+ * A boot load whose reads failed or were all stale arms one more (joinBootLoad); after that a reader
+ * loads in place. Set again only by a load that applied (applyLoadedStore), never by an arm: an arm
+ * while the one more runs must not allow a third.
+ */
+let bootLoadRetried = false;
 /** Reads of the rows a write made stale before they were applied, read again this many times in all. */
 const BOOT_LOAD_ATTEMPTS = 3;
+/**
+ * A boot load and the one more it arms read for this long in all, from the first's start: each read's
+ * deadline is what is left of it (at most BOOT_LOAD_DEADLINE_MS), and no more load is armed once it
+ * is out. 90 s, three reads at their deadline, as before the one more: a reader never waits twice
+ * that long for the worker before it loads in place.
+ */
+let bootLoadBudgetMs = BOOT_LOAD_ATTEMPTS * BOOT_LOAD_DEADLINE_MS;
+/** When the reads of the current boot load and its one more must be done by (epoch ms). */
+let bootLoadEndsAt = 0;
 /**
  * A write section (the store's file lock held) that meets a boot load in flight waits this long for
  * it, then loads in place: a hook process gives up on that lock after 10 s (file-lock.ts).
  */
 let bootLoadJoinInLockMs = 5_000;
-/** WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0: the boot loads in place on the loop, as before (an instant revert). */
+/** WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0: the boot loads in place on the loop before listen, as before (an instant revert; startTaskStoreLoad). */
 const BOOT_LOAD_OFF_LOOP = process.env.WALNUT_TASK_BOOT_LOAD_OFF_LOOP !== '0';
 
 /**
@@ -423,9 +440,27 @@ function joinBootLoad(): Promise<void> | null {
     });
     invalidateTaskStoreCache();
   }
-  const run = loadOffThread().catch((err) => {
-    log.task.warn('task store boot load failed off the loop thread; the first reader loads in place', { error: err instanceof Error ? err.message : String(err) });
-  }).finally(() => { if (bootLoad === run) bootLoad = null; });
+  // The first load of a boot starts the budget its one more shares.
+  if (!bootLoadRetried) bootLoadEndsAt = Date.now() + bootLoadBudgetMs;
+  let outcome = 'failed' as BootLoadOutcome;
+  const run = loadOffThread(bootLoadEndsAt).then((o) => { outcome = o; }, (err) => {
+    log.task.warn('task store boot load failed off the loop thread', { error: err instanceof Error ? err.message : String(err) });
+  }).finally(() => {
+    if (bootLoad === run) bootLoad = null;
+    // Decided by what this load did, never by the cache now (a write may have dropped what it applied).
+    if (outcome === 'applied' || outcome === 'skipped') return;
+    // Its reads failed, or a commit landed under each: one more load through the worker, which the
+    // readers waiting for this one join (afterBootLoad), while the budget lasts; then a load in place.
+    if (!bootLoadRetried && Date.now() < bootLoadEndsAt) {
+      bootLoadRetried = true;
+      bootLoadArmed = true;
+      log.task.warn('task store boot load applied nothing; another load off the loop is armed', { outcome });
+    } else {
+      // An arm made while this load ran (a second prewarm or start) starts no third.
+      bootLoadArmed = false;
+      log.task.warn('task store boot load applied nothing again, or its time is out; the next reader loads in place on the loop', { outcome, retried: bootLoadRetried });
+    }
+  });
   bootLoad = run;
   return run;
 }
@@ -447,10 +482,23 @@ export function _setBootLoadJoinInLockMsForTesting(ms: number): void {
   bootLoadJoinInLockMs = ms;
 }
 
-/** Wait for the boot load, when there is one to wait for. */
+/** Tests: the time a boot load and its one more read for in all. */
+export function _setBootLoadBudgetMsForTesting(ms: number): void {
+  bootLoadBudgetMs = ms;
+}
+
+/**
+ * Wait for the boot load, when there is one to wait for, and for the one more it arms when it applied
+ * nothing. Inside a write section once only: that wait is bounded (joinWithin), and a second would
+ * hold the file lock twice the bound, as long as a hook waits for it before it gives up.
+ */
 async function afterBootLoad(): Promise<void> {
-  const running = joinBootLoad();
-  if (running) await running;
+  const first = joinBootLoad();
+  if (!first) return;
+  await first;
+  if (writeLockDepth > 0) return;
+  const next = joinBootLoad();
+  if (next) await next;
 }
 
 /** The store's state when an off-thread read began: its rows are the store's only while every part still holds. */
@@ -471,8 +519,26 @@ function markHolds(mark: StoreMark): boolean {
 }
 
 /**
- * The store loaded before the server listens (server.ts): through the worker when the cache is empty
- * or stale (the boot load, armed here too), else the cache. The number of tasks.
+ * A server's start before it listens (server.ts): the store's init done (its open, migrations and
+ * repairs), and its load started through the worker when the cache is empty or stale, never waited
+ * for here: every reader and writer joins it, so the first request for tasks answers once it is in,
+ * with the whole store. True when a load is in flight. 2026-12-13, a host replica's start: the load
+ * took 6.4 s on the worker and listening waited for it.
+ */
+export async function startTaskStoreLoad(): Promise<boolean> {
+  await ensureInit();
+  // The switch off: loaded in place on the loop before listen, as before.
+  if (!BOOT_LOAD_OFF_LOOP) { await readStoreView(); return false; }
+  armTaskStoreBootLoad();
+  const running = joinBootLoad();
+  // Nothing to load now (the cache is current): nothing is left armed.
+  if (!running) bootLoadArmed = false;
+  return running !== null;
+}
+
+/**
+ * The store loaded, waited for: through the worker when the cache is empty or stale (the boot load,
+ * armed here too), else the cache. The number of tasks.
  */
 export async function prewarmTaskStore(): Promise<number> {
   await ensureInit();
@@ -483,29 +549,39 @@ export async function prewarmTaskStore(): Promise<number> {
 }
 
 /**
- * The rows read on a worker, in parts, decoded on the loop in slices, applied in one step when no
- * commit landed since the read began; else read again, BOOT_LOAD_ATTEMPTS in all. When every attempt
- * was stale nothing is applied and the next reader loads in place, as before.
+ * What a boot load did: applied its rows; found nothing to do (no store open, or a load in place came
+ * first); or applied nothing: every read stale, its reads' time out, or a read failed.
  */
-async function loadOffThread(): Promise<void> {
+type BootLoadOutcome = 'applied' | 'skipped' | 'stale' | 'out of time' | 'failed';
+
+/**
+ * The rows read on a worker, in parts, decoded on the loop in slices, applied in one step when no
+ * commit landed since the read began; else read again, BOOT_LOAD_ATTEMPTS in all, each read by its
+ * deadline within `endsAt`. When every attempt was stale nothing is applied (joinBootLoad then arms
+ * one more load while the budget lasts, then a reader loads in place).
+ */
+async function loadOffThread(endsAt: number): Promise<BootLoadOutcome> {
   const reads: number[] = [];
   for (let attempt = 1; attempt <= BOOT_LOAD_ATTEMPTS; attempt++) {
     const db = getDb();
-    if (!db || taskStoreCache !== null) return;
+    if (!db || taskStoreCache !== null) return 'skipped';
+    const left = endsAt - Date.now();
+    if (left <= 0) return 'out of time';
     const mark = storeMark(db);
     const startedAt = Date.now();
-    const { rows, registry } = await readTaskRowsOffThread(db);
+    const { rows, registry } = await readTaskRowsOffThread(db, Math.min(BOOT_LOAD_DEADLINE_MS, left));
     const readMs = Date.now() - startedAt;
     reads.push(readMs);
     const decoded = { ...(await decodeTaskRowsInSlices(rows, true)), registry };
     // Checked and applied in one step: nothing runs between.
-    if (taskStoreCache !== null) return;
+    if (taskStoreCache !== null) return 'skipped';
     if (!markHolds(mark)) {
       if (attempt < BOOT_LOAD_ATTEMPTS) {
         log.task.info('task store boot load: a commit landed while the rows were read; reading again', { attempt, rows: rows.length, readMs });
       } else {
-        // A stream of commits through the whole load (a host replica taking copies at its start): the first reader loads in place.
-        log.task.warn('task store boot load: a commit landed under every read; the first reader loads in place', { attempts: attempt, rows: rows.length, readMs: reads });
+        // A stream of commits through the whole load (a host replica taking copies at its start): one
+        // more load off the loop is armed, then the first reader loads in place.
+        log.task.warn('task store boot load: a commit landed under every read', { attempts: attempt, rows: rows.length, readMs: reads });
       }
       continue;
     }
@@ -513,8 +589,9 @@ async function loadOffThread(): Promise<void> {
     applyLoadedStore(db, decoded, 'off thread');
     const applyMs = Math.round(performance.now() - appliedAt);
     log.task.info('task store loaded off the loop thread', { tasks: rows.length, readMs, decodeMs: Date.now() - startedAt - readMs - applyMs, applyMs, attempt });
-    return;
+    return 'applied';
   }
+  return 'stale';
 }
 
 /** Adopt the shadow built by a transaction that committed successfully. */
@@ -687,12 +764,12 @@ export function _rowShadowForTesting(): { rows: number } | null {
   return rowShadow ? { rows: rowShadow.fingerprints.size } : null;
 }
 
-/** Reset internal flags for test isolation (call in beforeEach). */
 /** Tests: the store's init has ended. */
 export function _initializedForTesting(): boolean {
   return initialized;
 }
 
+/** Reset internal flags for test isolation (call in beforeEach). */
 export function _resetForTesting(): void {
   initialized = false;
   taskStoreCache = null;
@@ -708,6 +785,9 @@ export function _resetForTesting(): void {
   initQueue = Promise.resolve();
   bootLoad = null;
   bootLoadArmed = false;
+  bootLoadRetried = false;
+  bootLoadEndsAt = 0;
+  bootLoadBudgetMs = BOOT_LOAD_ATTEMPTS * BOOT_LOAD_DEADLINE_MS;
   bootLoadJoinInLockMs = 5_000;
   _resetRowRepairsForTesting();
   sessionHistoryReady = false;

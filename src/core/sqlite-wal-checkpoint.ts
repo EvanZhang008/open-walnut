@@ -69,11 +69,14 @@ try {
   db.exec('PRAGMA busy_timeout = ' + (workerData.mode === 'TRUNCATE' ? 5000 : 0))
   const t0 = performance.now()
   const row = db.query(workerData.mode === 'TRUNCATE' ? 'PRAGMA wal_checkpoint(TRUNCATE)' : 'PRAGMA wal_checkpoint(PASSIVE)').get()
-  parentPort.postMessage({ ok: true, busy: row.busy, log: row.log, checkpointed: row.checkpointed, ms: performance.now() - t0 })
+  const ms = performance.now() - t0
+  // Closed before the answer (as every SQLite worker: tests/lib/sqlite-worker-close-before-answer-ratchet.test.ts).
+  db.close(); db = null
+  parentPort.postMessage({ ok: true, busy: row.busy, log: row.log, checkpointed: row.checkpointed, ms })
 } catch (error) {
-  parentPort.postMessage({ ok: false, message: error && error.message ? error.message : String(error) })
-} finally {
   try { db && db.close() } catch {}
+  db = null
+  parentPort.postMessage({ ok: false, message: error && error.message ? error.message : String(error) })
 }
 `
 

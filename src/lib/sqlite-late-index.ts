@@ -60,11 +60,13 @@ try {
     db.exec(ix.sql)
     done.push(ix.name)
   }
+  // Closed before the answer, on which the parent ends this worker (tests/lib/sqlite-worker-close-before-answer-ratchet.test.ts).
+  db.close(); db = null
   parentPort.postMessage({ ok: true, done })
 } catch (error) {
-  parentPort.postMessage({ ok: false, done, message: error && error.message ? error.message : String(error) })
-} finally {
   try { db && db.close() } catch {}
+  db = null
+  parentPort.postMessage({ ok: false, done, message: error && error.message ? error.message : String(error) })
 }
 `
 
