@@ -66,16 +66,20 @@ function sortedOnce(threads: readonly OrgThread[]): OrgThread[] {
 /**
  * The node's Threads as he reads them: its stored threads (readThreads), open first and newest
  * first, each with what a task's ask or a result below adds (node-view-compute.ts), and the results
- * below it carries. `carry: false` for a reader of its needs alone. Never change what it returns.
+ * below it carries. `carry: false` for a reader of its needs alone; `tasks`, the store's list when
+ * the caller holds it. Never change what it returns.
  */
-export async function nodeThreadsView(taskId: string, opts: NodeViewOpts = {}): Promise<NodeThreadsView> {
+export async function nodeThreadsView(taskId: string, opts: NodeViewOpts & { tasks?: readonly Task[] } = {}): Promise<NodeThreadsView> {
   stats.reads++;
   const [{ readThreads }, { taskStoreSnapshot }, { STORE_FREEZE_ENABLED }] = await Promise.all([
     import('./threads-store.js'), import('../task-manager.js'), import('../task-cache-rows.js'),
   ]);
   const source = (await readThreads(taskId)).threads;
   const threads = sortedOnce(source);
-  const all = await taskStoreSnapshot();
+  // `tasks`: the store's list a caller already holds for every node it reads (the threads above, a
+  // status pass): no store read per node. The view is of the rows it is given, checked as any list.
+  const all = opts.tasks ?? await taskStoreSnapshot();
+  opts = { carry: opts.carry };
   if (!STORE_FREEZE_ENABLED) { stats.computed++; return (await computeNodeView(taskId, threads, all, opts)).view; }
   const key = `${taskId}\u0000${opts.carry === false ? 0 : 1}`;
   const now = Date.now();

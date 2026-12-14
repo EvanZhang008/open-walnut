@@ -291,9 +291,9 @@ function threadsChanged(taskId?: string): void {
  * signature that walked the whole board for every node of every pass, and kept a minute.)
  */
 type NodeView = import('./org/node-view.js').NodeThreadsView;
-async function joinedAsks(nodeId: string): Promise<NodeView> {
+async function joinedAsks(nodeId: string, all: readonly Task[]): Promise<NodeView> {
   const { nodeThreadsView } = await import('./org/node-view.js');
-  return nodeThreadsView(nodeId);
+  return nodeThreadsView(nodeId, { tasks: all });
 }
 
 /** A node's Threads as kept (nodeThreads), read when none is kept; null when unreadable. */
@@ -352,7 +352,7 @@ async function readNodeThreads(tasks: readonly Task[], everything?: readonly Tas
       // The tasks as they are now: one read a pass, shared by every node.
       all ??= await (await import('./task-manager.js')).taskStoreSnapshot();
       const popUp = popUpNow();
-      const view = await joinedAsks(t.id);
+      const view = await joinedAsks(t.id, all);
       // threads_one_id: the threads it handed to tasks count here as those tasks' cards (org/thread-one-id.ts).
       const handed = oneIdNow() ? await handedRows(t.id, threads, { all, index: await (handedBy ??= handedIndex({ all })) }) : null;
       if (!popUp && !handed?.holders.length) return threadCounts(view.threads, now);
