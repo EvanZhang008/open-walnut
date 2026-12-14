@@ -866,6 +866,10 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   // With a merge, user_words are his words asking to combine the threads (mergeThreads), no change of this thread.
   const combineWords = mergeInto ? patch.user_words : undefined
   if (mergeInto) delete patch.user_words
+  // decision "same" rides a merge: the two cards ask him one decision (core/org/thread-merge-way.ts); "new" is refused as the op refuses it.
+  if (mergeInto && patch.decision === 'new') throw new ThreadError('bad_input', 400, 'decision "new" with merge_into: two decisions are not merged, they stay two cards. Leave decision out, or send "same" when the two cards ask him one decision.')
+  const sameDecision = !!mergeInto && patch.decision === 'same'
+  if (sameDecision) delete patch.decision
   // A merge removes this thread: anything else asked of it would be written and then lost.
   if (mergeInto && Object.keys(patch).length) {
     // The same refusal as the op's own check (ops/org-threads.ts), under the same code.
@@ -916,9 +920,9 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     // A target on another task of this task's tree: this thread moves there and is merged there (thread-tree-merge.ts).
     const { mergeAcrossTree } = await import('../../core/org/thread-tree-merge.js')
     const turn = await callerTurn(req, task, by)
-    const across = await mergeAcrossTree({ from: task, threadId: id, intoId: mergeInto, by, ...(turn ? { opts: { replyTurn: turn } } : {}) })
+    const across = await mergeAcrossTree({ from: task, threadId: id, intoId: mergeInto, by, opts: { ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
     if (across) mergedOn = across.on
-    thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}) })
+    thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
   }
   if (!thread && titleKeptNote) thread = (await readThreads(task.id)).threads.find((t) => t.id === id)
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, options, tasks, add_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, watch, watch_at or merge_into.')

@@ -166,6 +166,22 @@ describe('the merge refusals, read from the source', () => {
     for (const r of MERGE_REFUSALS) if (r !== 'same_thread') expect(Object.keys(SHAPES), `no case for the refusal ${r}`).toContain(r)
   })
 
+  // The stated call the refusals name goes through end to end only if every way in carries it to the
+  // store: the op and the PATCH route (behaviour proved through the real route in
+  // tests/e2e/thread-merge-deadlock.test.ts; this guard's pairs run the store merge itself).
+  it('every way in carries decision "same" beside merge_into to the merge as sameDecision', () => {
+    const op = readFileSync(new URL('../../../src/ops/org-threads.ts', import.meta.url), 'utf8')
+    expect(op, 'the op lets decision ride with merge_into').toMatch(/k !== 'merge_into' && k !== 'user_words' && k !== 'decision'/)
+    const routes = readFileSync(new URL('../../../src/web/routes/org-threads-v1.ts', import.meta.url), 'utf8')
+    const start = routes.indexOf("orgThreadsV1Router.patch('/tasks/:id/threads/:thread'")
+    const patch = routes.slice(start, routes.indexOf('\n}))', start))
+    expect(patch.indexOf('delete patch.decision'), 'the route takes decision "same" out before "goes alone"').toBeGreaterThan(0)
+    expect(patch.indexOf('delete patch.decision')).toBeLessThan(patch.indexOf('merge_into goes alone'))
+    const merges = patch.split('\n').filter((l) => /mergeAcrossTree\(\{|await mergeThread\(/.test(l))
+    expect(merges).toHaveLength(2)
+    for (const l of merges) expect(l, `a merge of the route that drops the caller's statement: ${l.trim()}`).toMatch(/sameDecision/)
+  })
+
   it('a card into itself names no call', () => {
     const a = SHAPES.stays('th-a1a1a1a1', 5)
     const r = tryMerge(fileOf(a), a.id, a.id)
