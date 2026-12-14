@@ -36,7 +36,7 @@ test.describe('Home never draws nothing', () => {
     await expectPanelShown(page)
   })
 
-  test('synced prefs that hide every panel still show the task panel, and keep it shown', async ({ page }) => {
+  test('synced prefs that hide every panel still show the task panel, and the flag stays hidden', async ({ page }) => {
     await page.addInitScript(() => { if (!sessionStorage.getItem('pw-fresh')) { sessionStorage.setItem('pw-fresh', '1'); localStorage.clear() } })
     await servePrefs(page, {
       'open-walnut-home-todo-visible': 'false',
@@ -48,16 +48,24 @@ test.describe('Home never draws nothing', () => {
     })
     await page.goto('/')
     await expectPanelShown(page)
-    // The flag says shown again, so it survives a reload and the first column opened from it.
-    await expect.poll(() => page.evaluate(() => localStorage.getItem('open-walnut-home-todo-visible'))).toBe('true')
-    await expect(taskToggle(page)).toHaveAttribute('aria-expanded', 'true')
+    // Drawn because Home is empty, never because the flag changed: hidden stays hidden until the
+    // person opens it (2026-12-14, home-panel-flags.ts TASK_PANEL_ASKS).
+    await expect(taskToggle(page)).toHaveAttribute('aria-expanded', 'false')
+    expect(await page.evaluate(() => localStorage.getItem('open-walnut-home-todo-visible'))).toBe('false')
 
-    // With something else on Home, hiding the panel is honoured; closing that brings it back.
+    // Something else on Home takes its place, with no click on the toggle; closing that draws it again.
     await page.getByTestId('sidebar-toggle-scratchpad').click()
     await expect(page.getByTestId('home-companion-scratchpad')).toBeVisible()
-    await taskToggle(page).click()
     await expect(nav(page)).toHaveAttribute('inert', '')
     await page.getByTestId('sidebar-toggle-scratchpad').click()
+    await expectPanelShown(page)
+    await expect(taskToggle(page)).toHaveAttribute('aria-expanded', 'false')
+
+    // The person opens it: now it stays beside whatever opens.
+    await taskToggle(page).click()
+    await expect(taskToggle(page)).toHaveAttribute('aria-expanded', 'true')
+    await page.getByTestId('sidebar-toggle-scratchpad').click()
+    await expect(page.getByTestId('home-companion-scratchpad')).toBeVisible()
     await expectPanelShown(page)
   })
 })

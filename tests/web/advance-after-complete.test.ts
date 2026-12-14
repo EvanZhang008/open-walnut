@@ -53,6 +53,7 @@ describe('makeAdvance', () => {
       afterStrip: (_ready: () => boolean, fn: () => void) => { fn(); return () => {} },
       focusColumn: vi.fn(() => () => {}),
       focusRow: vi.fn(() => () => {}),
+      rowShown: () => true,
       locateTask: vi.fn(),
       movedSince: () => false,
       noteMove: vi.fn(),
@@ -89,6 +90,21 @@ describe('makeAdvance', () => {
     expect(d.focusRow).not.toHaveBeenCalled()
   })
 
+  // 2026-12-14: a hidden task panel stays hidden, so a next task with no column has no row to go to.
+  it('the list hidden and no column for the next task: no advance, nothing selected out of sight', () => {
+    const d = { ...deps([slot('s-x')], [done(a), b, c]), rowShown: () => false }
+    expect(makeAdvance(d)({ taskId: 'a', sessionId: 's-a', queueBefore: ['a', 'b', 'c'] })).toBeNull()
+    expect(d.locateTask).not.toHaveBeenCalled()
+    expect(d.focusRow).not.toHaveBeenCalled()
+  })
+
+  it('the list hidden, the next task in an open column: that column still takes the caret', () => {
+    const d = { ...deps([slot('s-b')], [done(a), b, c]), rowShown: () => false }
+    const r = makeAdvance(d)({ taskId: 'a', sessionId: 's-a', queueBefore: ['a', 'b', 'c'] })
+    expect(r?.inColumn).toBe(true)
+    expect(d.focusColumn).toHaveBeenCalledWith('s-b')
+  })
+
   it('off in Settings: nothing', () => {
     const d = { ...deps([], [done(a), b]), enabled: () => false }
     expect(makeAdvance(d)({ taskId: 'a', sessionId: 's-a', queueBefore: ['a', 'b'] })).toBeNull()
@@ -123,6 +139,7 @@ describe('a completion has no way to open a column (source guard)', () => {
     expect(literal).not.toMatch(OPENERS)
     expect(literal).toMatch(/focusColumn: focusColumnComposer,/)
     expect(literal).toMatch(/focusRow: focusTaskRow,/)
+    expect(literal).toMatch(/rowShown: \(\) => todoShownRef\.current,/)
     expect(literal).toMatch(/locateTask: \(id\) => locateTaskRef\.current\(id\),/)
   })
 

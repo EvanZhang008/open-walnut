@@ -147,11 +147,11 @@ function localDeclaration(f: (typeof FILES)[number], name: string): string | nul
   return out;
 }
 
-/** Each place a Find on Home is not a task-ref click, with why. */
+/** Each place a Find on Home is not a task-ref click, with why. Each opens a hidden task panel, so each
+ *  is a control the person presses to find a task (tests/web/task-panel-opens-on-ask.test.ts). */
 const LOCATES: Record<string, string> = {
   'components/sessions/SessionPanel.tsx': "the panel's own Locate (kebab): finds its task, a host's onLocateTask first",
   'components/org/OrgSidePanel.tsx': "the Org side panel's Find on Home button and its session's Locate",
-  'components/transfer/TransferDialogHost.tsx': 'after a transfer: shows the task it made, no click on a reference',
   'components/chat/AskObjectDrawer.tsx': "a toast's Find on Home, after an ask became a task",
 };
 /** Where the event itself is spoken: its sender and Home (its listener). A layer closes on TASK_OPEN_EVENT (useYieldsToTaskOpen). */

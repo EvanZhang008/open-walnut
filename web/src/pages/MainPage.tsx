@@ -149,7 +149,7 @@ import { reconcileActiveSession } from '@/stores/active-session';
 import { dragFloorPct, homeRowFloorVars, loadColWeights, saveColWeights, resizeAtBoundary, sessionAreaShownPct, todoPanelAloneWidth, todoPanelBasisPx, todoPanelWidth, usersSessionWidth, type QuickQuestionSlot } from './columnSizing';
 import { HomeEmptyPane } from './HomeEmptyPane';
 import {
-  HOME_CHAT_VISIBLE_DEFAULT, LS_HOME_CHAT_VISIBLE_KEY, autoDraftMayTakeFocus, firstDraftDecisionReady, focusHolderOf, homeChatChosenOpen, homeTaskPanelShown, readAskSlotHasContent, readHomeChatVisible, shouldAutoOpenFirstDraft, writeAskSlotHasContent,
+  HOME_CHAT_VISIBLE_DEFAULT, LS_HOME_CHAT_VISIBLE_KEY, autoDraftMayTakeFocus, firstDraftDecisionReady, focusHolderOf, homeChatChosenOpen, homeTaskPanelShown, readAskSlotHasContent, readHomeChatVisible, revealOpensDetail, shouldAutoOpenFirstDraft, writeAskSlotHasContent, type TaskPanelAsk,
 } from './home-panel-flags';
 import { deriveRepairTarget, type WalnutRepairTarget } from './repair-target';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
@@ -704,14 +704,15 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     chat: chatVisible, columns: sessionColumns.length, triage: triagePanelOpen,
     calendar: calendarVisible, scratchpad: scratchpadVisible, routines: routinesVisible,
   });
-  // An empty Home the user did not ask for (prefs adopted at load, the last other panel closed)
-  // says shown again, so the first column opened from the panel never takes it away. A hide the
-  // user asked for here is kept: the panel stays only until something else opens beside it.
-  const todoHideAskedRef = useRef(false);
-  useEffect(() => {
-    if (todoVisible || !todoShown) { todoHideAskedRef.current = false; return; }
-    if (!phoneLayout && !todoHideAskedRef.current) setTodoVisible(true);
-  }, [todoShown, todoVisible, phoneLayout]);
+  // Drawn on an empty Home, the panel keeps its flag: hidden stays hidden, so the next column
+  // opened takes its place again (home-panel-flags.ts, TASK_PANEL_ASKS).
+  const todoShownRef = useCommittedRef(todoShown);
+  // THE one place the task panel opens besides its own toggle: the person asked for something
+  // that lives in it. A phone always draws the panel, so it never writes the flag its other
+  // windows adopt.
+  const showTaskPanel = useLeanCallback((_ask: TaskPanelAsk) => {
+    if (!phoneLayout) setTodoVisible(true);
+  }, [phoneLayout]);
 
   // ── Draft session columns ("+" → an empty column, zero network) ──
   // The DraftColumn rows are the ONLY home of a draft's cwd/host/project/meta;
@@ -1265,7 +1266,12 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       const task = taskMapRef.current.get(taskId);
       // Nonce bump marks this as a user locate action — TodoPanel only
       // auto-expands collapsed sections for those (never on refresh restore).
-      if (task) { recordTaskOpened(task.id); setFocusScope(scope ?? 'all'); setFocusedTask(task); setFocusNonce((n) => n + 1); }
+      // In a hidden panel only the selection moves: no tab, fold or scroll in a list nobody sees.
+      if (task) {
+        recordTaskOpened(task.id);
+        if (todoShownRef.current) { setFocusScope(scope ?? 'all'); setFocusNonce((n) => n + 1); }
+        setFocusedTask(task);
+      }
       if (sessionId) openSessionOrToast(sessionId);
     };
     const handleDockChat = () => {
@@ -1315,9 +1321,12 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       const draftId = openDraftColumnRef.current();
       if (draftId) seedDraftComposer(draftId, text, draftComposerKey(draftId));
     };
-    const handleToggleTodo = () => {
+    const handleToggleTodo = (e: Event) => {
       if (document.activeElement?.closest('#home-task-navigation')) document.querySelector<HTMLButtonElement>('.app-task-panel-toggle')?.focus();
-      setTodoVisible(prev => { if (prev) todoHideAskedRef.current = true; return !prev; });
+      // The panel's own Hide button says which way (`visible: false`): drawn on an empty Home
+      // with its flag hidden, a plain toggle would turn the flag on. Nothing can say `true` here.
+      const hide = (e as CustomEvent<{ visible?: boolean } | undefined>).detail?.visible === false;
+      setTodoVisible(prev => !hide && !prev);
     };
     const handleToggleRoutines = () => setRoutinesVisible(prev => !prev);
     const handleToggleCalendar = () => setCalendarVisible(prev => !prev);
@@ -1340,7 +1349,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     window.addEventListener('sidebar:toggle-scratchpad', handleToggleScratchpad);
     window.addEventListener('main:open-session', handleOpenSession);
     // A project's settings pane lives in the task panel: show the panel (TodoPanel opens the pane).
-    const offProjectSettings = onOpenProjectSettings(() => setTodoVisible(true));
+    const offProjectSettings = onOpenProjectSettings(() => showTaskPanel('project-settings'));
     return () => {
       offProjectSettings();
       window.removeEventListener('dock:activate-task', handleDockTask);
@@ -1896,14 +1905,14 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
         onAction: () => {
           // The menu lives in the task panel: bring that panel back if it is hidden
           // or covered, and come home if the user wandered off while the toast was up.
-          setTodoVisible(true);
+          showTaskPanel('panel-setting');
           yieldFullscreen('adjust-panels');
           if (window.location.pathname !== '/') navigateRef?.current?.('/');
           revealViewOption('session-panels');
         },
       });
     }
-  }, [notify, navigateRef, setPanelMode]);
+  }, [notify, navigateRef, setPanelMode, showTaskPanel]);
 
   // ── Session column handlers ──
   const [fadingColumns, setFadingColumns] = useState<ReadonlySet<string>>(() => new Set());
@@ -2648,13 +2657,17 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // "focused task went away" effects below.
   const focusedTaskRef = useRef(focusedTask);
   focusedTaskRef.current = focusedTask;
-  const handleFocusTask = useLeanCallback((task: Task, opts?: { openDetail?: boolean; fromOutside?: boolean }) => {
+  const handleFocusTask = useLeanCallback((task: Task, opts?: { openDetail?: boolean; fromOutside?: boolean; quiet?: boolean }) => {
     recordTaskOpened(task.id);
     // Always focus (never toggle off) — unfocusing is done via detail panel close / Esc.
     // Increment nonce so TodoPanel re-scrolls even when the same task is re-clicked.
-    setFocusScope(opts?.fromOutside ? 'locate' : 'all'); // explicit user locate — full behavior incl. tab switch
+    // `quiet` (the panel is hidden): the selection alone, so no tab, fold or scroll moves in a
+    // list nobody sees.
+    if (!opts?.quiet) {
+      setFocusScope(opts?.fromOutside ? 'locate' : 'all'); // explicit user locate — full behavior incl. tab switch
+      setFocusNonce(n => n + 1);
+    }
     setFocusedTask(task);
-    setFocusNonce(n => n + 1);
     setSuppressDetail(opts?.openDetail === false); // Auto-clears on next direct click (opts is undefined → false)
     // THE read event: opening a task marks it read. Deliberately NOT gated on
     // "is this a new focus" — a task can go unread again while it is still the
@@ -2674,9 +2687,20 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     if (!task) return;
     // A locate into a hidden task panel, or under a fullscreen sheet, would select and scroll a
     // row nobody can see.
-    setTodoVisible(true);
+    showTaskPanel('locate');
     yieldFullscreen('locate-task');
     handleFocusTask(task, { openDetail: false, fromOutside: true });
+  }, [handleFocusTask, showTaskPanel]);
+
+  // The list follows a task the page went to without a Locate: a task link, the next task after
+  // a completion, an Undo. The panel stays as the person left it (TASK_PANEL_ASKS): shown, the
+  // row is selected and scrolled to as a locate does; hidden, only the selection moves.
+  const followTaskInList = useLeanCallback((taskId: string) => {
+    const task = taskMapRef.current.get(taskId);
+    if (!task) return;
+    const shown = todoShownRef.current;
+    if (shown) yieldFullscreen('locate-task');
+    handleFocusTask(task, { openDetail: false, fromOutside: true, quiet: !shown });
   }, [handleFocusTask]);
 
   // `locateTaskOnHome` (utils/open-session.ts): a session panel off Home asked to be found. Its task
@@ -2688,7 +2712,9 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // click on its row does. `openDetail` (a "Details" off Home, `openTaskHere(..., { detail: true })`)
   // opens the task's details popup over it too. `detailOnly` (a session menu's Details on Home,
   // handleOpenTaskDetailById): open the details popup and nothing else, no locate, no session.
-  type PendingLocate = { recordOpen?: (id: string) => void; taskId: string; sessionId?: string; openSession?: boolean; openDetail?: boolean; detailOnly?: boolean; until: number; reading?: true };
+  // `locate` (locateTaskOnHome: a Locate or "Find on Home" pressed off Home): the task panel opens
+  // for it. Without it (a task link, openTaskHere) the panel stays as the person left it.
+  type PendingLocate = { recordOpen?: (id: string) => void; taskId: string; sessionId?: string; openSession?: boolean; openDetail?: boolean; detailOnly?: boolean; locate?: boolean; until: number; reading?: true };
   const pendingLocateRef = useRef<PendingLocate | null>(null);
   // A task the list does not carry (finished over a week ago, a plugin's own, an id prefix) opens
   // in its details popup over Home (OutsideTaskDetail): there is no task page to send it to.
@@ -2728,17 +2754,20 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     setChatVisible(true);
     log.info('draft', 'quick chat: a recent chat opened from the draft', { taskId });
   }, []);
-  const revealOnHome = useLeanCallback((task: Task, sessionId?: string, openDetail?: boolean) => {
+  const revealOnHome = useLeanCallback((task: Task, sessionId?: string, openDetail?: boolean, locate?: boolean) => {
     if (sessionId) openTaskSession(task, sessionId);
     // Whatever details popup was open goes (2026-11-13, the user: a task-ref click is "go to taht
     // sesison in home that is it"): the focused task's through the locate below, which suppresses
     // its detail, and one from outside the list here.
     if (!openDetail) setOutsideTask(null);
-    handleLocateTaskById(task.id);
-    // A finished task has no row in the panel's views to show, so with no session to open its
-    // details popup opens instead of a selection nobody can see.
-    if (openDetail || (task.status === 'done' && !sessionId)) setSuppressDetail(false);
-  }, [handleLocateTaskById, openTaskSession]);
+    if (locate) handleLocateTaskById(task.id); else followTaskInList(task.id);
+    // No session to open and no row on screen (a finished task has none in the panel's views; a
+    // hidden panel shows none): the details popup opens instead of a selection nobody can see.
+    if (revealOpensDetail({ openDetail: !!openDetail, hasSession: !!sessionId, done: task.status === 'done', rowOnScreen: !!locate || todoShownRef.current })) {
+      yieldFullscreen('locate-task'); // the popup would open under a full-screen column
+      setSuppressDetail(false);
+    }
+  }, [handleLocateTaskById, followTaskInList, openTaskSession]);
   // The full-screen task detail for a listed task, touching neither the session columns nor the locate.
   const openDetailOf = useLeanCallback((task: Task) => {
     recordTaskOpened(task.id);
@@ -2750,7 +2779,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   const revealPending = useLeanCallback((task: Task, pending: PendingLocate) => {
     pending.recordOpen?.(task.id);
     if (pending.detailOnly) openDetailOf(task);
-    else revealOnHome(task, sessionToOpen(task, pending.sessionId, pending.openSession), pending.openDetail);
+    else revealOnHome(task, sessionToOpen(task, pending.sessionId, pending.openSession), pending.openDetail, pending.locate);
   }, [openDetailOf, revealOnHome]);
   // The list has loaded and does not carry the task: read it. The server resolves an id prefix, so
   // the list may carry it after all; a task seconds old (an ask started from Mail) may still be on
@@ -2775,7 +2804,6 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       // the details popup is for one with no session, or a "Details" asked for by name.
       const sid = pending.detailOnly || pending.openDetail ? undefined : sessionToOpen(full as Task, pending.sessionId, pending.openSession);
       if (sid) { openTaskSession(full as Task, sid); return; }
-      setTodoVisible(true);
       yieldFullscreen('locate-task');
       setOutsideTask(full as Task);
     };
@@ -2790,17 +2818,17 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   revealFetchedRef.current = revealFetched;
   useEffect(() => {
     const handleLocate = (e: Event) => {
-      const { taskId, sessionId, openSession, openDetail } = (e as CustomEvent).detail as { taskId?: string; sessionId?: string; openSession?: boolean; openDetail?: boolean };
+      const { taskId, sessionId, openSession, openDetail, locate } = (e as CustomEvent).detail as { taskId?: string; sessionId?: string; openSession?: boolean; openDetail?: boolean; locate?: boolean };
       if (!taskId) return;
       const task = taskMapRef.current.get(taskId);
       if (task) {
         pendingLocateRef.current = null;
-        revealOnHome(task, sessionToOpen(task, sessionId, openSession), openDetail);
+        revealOnHome(task, sessionToOpen(task, sessionId, openSession), openDetail, locate);
         return;
       }
       // Held while the list loads (a cold deep link: the clock is generous, a phone over the tunnel
       // can take long), then read by id.
-      const pending: PendingLocate = { recordOpen: recentOpenRecorder(), taskId, ...(sessionId ? { sessionId } : {}), ...(openSession ? { openSession } : {}), ...(openDetail ? { openDetail } : {}), until: Date.now() + 60_000 };
+      const pending: PendingLocate = { recordOpen: recentOpenRecorder(), taskId, ...(sessionId ? { sessionId } : {}), ...(openSession ? { openSession } : {}), ...(openDetail ? { openDetail } : {}), ...(locate ? { locate } : {}), until: Date.now() + 60_000 };
       pendingLocateRef.current = pending;
       if (!loadingRef.current) void revealFetched(pending);
     };
@@ -2923,7 +2951,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // Next task that needs the person, after `taskId` was completed: its column takes the caret
   // when it is already on the strip, else its row in the list does. A completion never opens a
   // column (advance-after-complete.ts): the one completed goes, and nothing takes its place.
-  locateTaskRef.current = handleLocateTaskById;
+  locateTaskRef.current = followTaskInList;
   advanceRef.current ??= makeAdvance({
     enabled: nextAfterCompleteNow,
     tasks: () => [...taskMapRef.current.values()],
@@ -2931,6 +2959,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     afterStrip,
     focusColumn: focusColumnComposer,
     focusRow: focusTaskRow,
+    rowShown: () => todoShownRef.current,
     locateTask: (id) => locateTaskRef.current(id),
     movedSince: personMovedSince,
     noteMove: noteKeyboardMove,
@@ -2971,6 +3000,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     if (!task || task.status === 'done' || task.phase === 'COMPLETE') return false;
     const ownColumn = columnOfTask(task, sessionColumnsRef.current);
     if (ownColumn) return completeColumnTask(ownColumn.id, task);
+    // A selection in a hidden list, with no column showing it: nothing the person sees to complete.
+    if (!todoShownRef.current) return false;
     const queueBefore = needsYouQueue([...taskMapRef.current.values()]).map((t) => t.id);
     const before = phaseSnapshot(task);
     setFocusedTask(null);
@@ -2979,7 +3010,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     const advanced = advanceRef.current?.({ taskId: task.id, sessionId: '', queueBefore }) ?? null;
     const takeBack = (withSelection: boolean) => {
       advanced?.cancel();
-      if (withSelection) handleLocateTaskById(task.id);
+      if (withSelection) followTaskInList(task.id);
     };
     const undo = () => {
       const cur = taskMapRef.current.get(task.id);
@@ -3001,7 +3032,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       });
     }
     return true;
-  }, [setPhase, taskUndo, handleLocateTaskById, completeColumnTask]);
+  }, [setPhase, taskUndo, followTaskInList, completeColumnTask]);
 
   followColumnInListRef.current = (columnId) => {
     const task = taskOfSession(taskMapRef.current.values(), columnId);
@@ -3061,21 +3092,20 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // the create back.
   const handleQuickTaskCreate = useLeanCallback(async (input: Parameters<typeof handleCreate>[0]) => {
     const created = await handleCreate(input);
-    // LOCATE the new task: open the todo panel if hidden and select+scroll
-    // to the row. Without this the task lands invisibly ("where did it
-    // go?") — and it also puts the late AI backfill (title cleanup, due
-    // badge) right where the user is already looking.
-    setTodoVisible(true);
+    // Select + scroll to the new row, which also puts the late AI backfill (title cleanup, due
+    // badge) where the user is already looking. A hidden panel stays hidden (TASK_PANEL_ASKS):
+    // the task then lands out of sight, so its toast is shown, with its Undo ("where did it go?").
+    const shown = todoShownRef.current;
     if (!input.pinnedTier) {
       // Pinned creates already locate via handleCreate's dock:activate-task
       // path (scope 'pinned'); calling handleFocusTask here would clobber
       // that scope back to 'all'.
-      handleFocusTask(created, { openDetail: false });
+      handleFocusTask(created, { openDetail: false, quiet: !shown });
       // A create here, not a locate: the panel marks it if the filters hide it (5.11).
-      setFocusScope('created');
+      if (shown) setFocusScope('created');
     }
     taskUndo?.push({
-      key: `create:${created.id}`, result: 'visible', title: 'Task created', body: created.title,
+      key: `create:${created.id}`, result: shown ? 'visible' : 'hidden', title: 'Task created', body: created.title,
       // Through the store, so the row, the dock card and every task-ref pill drop
       // the task in the same frame instead of waiting for the task:deleted echo.
       // Only while it is still the task just made: one that got a session since is kept.

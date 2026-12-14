@@ -94,6 +94,8 @@ const UNDO_HIDDEN = [
   "undo/TaskUndoContext.tsx :: saved.title :: saved.result ?? 'hidden'",
   "undo/TaskUndoContext.tsx :: v.entry.title :: v.entry.result",
   "pages/MainPage.tsx :: 'Task completed' :: hidden",
+  // Saved from a draft while the task panel is hidden: the new task lands out of sight.
+  "pages/MainPage.tsx :: 'Task created' :: shown ? 'visible' : 'hidden'",
   "pages/useColumnCompleteClose.ts :: 'Task completed' :: hidden",
   // Unscheduled or its deadline cleared: the item leaves the calendar grid.
   "components/calendar/calendar-item-actions.ts :: 'Deadline cleared' :: hidden",

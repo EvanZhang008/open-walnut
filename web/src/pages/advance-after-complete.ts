@@ -3,7 +3,9 @@
 // person. It NEVER opens a column: the column the person completed is gone and stays gone, and
 // no other task appears in its place (2026-11-24, the user: "I resolve the pannel 2 task and
 // then there is one more task appear??? ... it shoud be gone"). The next task's own column, when
-// it is already on the strip, takes the caret; otherwise its row in the list does.
+// it is already on the strip, takes the caret; otherwise its row in the list does. With the list
+// hidden and no such column there is nowhere on screen to go: no advance, and the caret goes
+// where a completion with no next task puts it (2026-12-14: a hidden task panel stays hidden).
 //
 // The deps carry no way to open a column on purpose: a completion can only move the caret and
 // the list's selection (tests/web/advance-after-complete.test.ts holds this file to it).
@@ -62,6 +64,8 @@ export interface AdvanceDeps {
   afterStrip: (ready: () => boolean, fn: () => void) => () => void;
   focusColumn: (sessionId: string) => () => void;
   focusRow: (taskId: string) => () => void;
+  /** Whether the list is on screen (a hidden task panel draws no row to go to). */
+  rowShown: () => boolean;
   /** Select the task in the list. */
   locateTask: (taskId: string) => void;
   movedSince: (at: number) => boolean;
@@ -78,6 +82,7 @@ export function makeAdvance(d: AdvanceDeps): (info: AdvanceInfo) => AdvanceResul
     const picked = pickAdvance(queueBefore, taskId, d.tasks(), d.strip(), closing);
     if (!picked) return null;
     const { task, columnId } = picked;
+    if (!columnId && !d.rowShown()) return null;
     if (closing) d.dropPendingFocus();
     if (!quiet) d.noteMove();
     const asked = d.now();

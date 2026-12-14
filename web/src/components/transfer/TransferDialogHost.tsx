@@ -12,7 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import { ApiError } from '@/api/client';
 import { fetchTransferOptions, transferTask, type TransferOptions } from '@/api/transfer';
 import { useNotifications } from '@/contexts/notifications';
-import { locateTaskOnHome, openSessionOnHome } from '@/utils/open-session';
+import { openSessionOnHome, openTaskHere } from '@/utils/open-session';
 import { log } from '@/utils/log';
 import { registerTransferHost, TRANSFER_OPEN_EVENT } from './transfer-events';
 import { buildTransferBody, initialForm, type TransferForm } from './transfer-model';
@@ -102,8 +102,10 @@ export function TransferDialogHost() {
       log.info('transfer', 'done', { taskId, newTaskId: res.taskId, sessionId: res.sessionId, history: res.history });
       setState((cur) => (cur && cur.taskId === taskId ? null : cur));
       // The new task opens: that is the result, so no toast says it (the UI standard's toast rule).
+      // A task open, not a Locate: a hidden task panel stays hidden, and on the Org page the task
+      // opens there, as every task opened on that page does (openTaskHere).
       if (res.sessionId) openSessionOnHome(res.sessionId, navigate);
-      else locateTaskOnHome(res.taskId, navigate);
+      else openTaskHere(res.taskId, navigate);
     }).catch((err) => {
       const message = errorText(err);
       const code = err instanceof ApiError ? (err.body as { code?: string } | undefined)?.code : undefined;

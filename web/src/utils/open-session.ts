@@ -53,7 +53,9 @@ export function openSessionOnHome(
 
 /**
  * Find a task on the HOME page from anywhere: open its session in the columns (when there is one),
- * reveal the task in the task panel, and go home.
+ * reveal the task in the task panel (opening the panel when it is hidden), and go home. Only for a
+ * control the person presses to find a task (a Locate, a "Find on Home"); anything that merely
+ * goes to a task uses `openTaskHere`, which leaves the panel as it is.
  *
  * The default of a session panel's Locate button wherever the panel lives off Home (the Mail and Slack
  * ask drawers, Notes, a plugin's session view). There its button used to do nothing at all, because no
@@ -69,8 +71,10 @@ export function locateTaskOnHome(
   // A pop-out has no Home: the app's own window finds it (a pop-out session's Locate).
   if (window.location && isPopoutPath(window.location.pathname)) { openTaskInApp(taskId); return; }
   window.dispatchEvent(new CustomEvent(TASK_OPEN_EVENT, { detail: { taskId } }));
+  // `locate`: the person pressed a control that finds the task, so a hidden task panel opens
+  // (home-panel-flags.ts TASK_PANEL_ASKS). A task link (openTaskHere) never sends it.
   window.dispatchEvent(new CustomEvent('main:locate-task', {
-    detail: { taskId, ...(opts?.sessionId ? { sessionId: opts.sessionId } : {}) },
+    detail: { taskId, locate: true, ...(opts?.sessionId ? { sessionId: opts.sessionId } : {}) },
   }));
   navigate('/');
 }
@@ -112,7 +116,9 @@ export function onOpenTaskOnPage(handler: (taskId: string, opts?: OpenTaskOption
  * page it was clicked on when that page opens tasks itself (the Org page: beside the node's chat,
  * in its own columns), and on HOME from every other page: its session in a column (the one named,
  * else its own), the task selected in the task panel, every details popup closed. A task with no
- * session is only selected, as a click on its row does.
+ * session is only selected, as a click on its row does. A hidden task panel stays hidden
+ * (2026-12-14, the user: "if I close the side bar it keep closed until I open it"): the selection
+ * follows unseen, and a task with no session opens its details popup instead.
  *
  * 2026-10-26, the user: "Inbox directly jumping to the home page is better"; 2026-11-02, everywhere,
  * and the separate task page is gone; 2026-11-13, "We want to clcik go to taht sesison in home that

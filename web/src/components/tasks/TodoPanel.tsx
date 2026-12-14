@@ -8233,7 +8233,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
           aria-label="Hide task panel"
           title="Hide task panel"
           onClick={() => {
-            window.dispatchEvent(new CustomEvent('sidebar:toggle-todo'));
+            // Says which way: on an empty Home the panel is drawn with its flag already hidden.
+            window.dispatchEvent(new CustomEvent('sidebar:toggle-todo', { detail: { visible: false } }));
             requestAnimationFrame(() => document.querySelector<HTMLElement>('.app-task-panel-toggle')?.focus({ preventScroll: true }));
           }}
         >

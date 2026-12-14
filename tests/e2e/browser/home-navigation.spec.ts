@@ -339,9 +339,12 @@ test('rail, toolbar, menu-only filters, trailing chevrons and responsive layouts
     await expect(navigation(page)).toHaveAttribute('inert', '');
     const mainX = (await page.locator('.main-page').boundingBox())!.x;
     await expect.poll(async () => Math.round((await page.locator('.home-companion').boundingBox())!.x - mainX), `no task panel at ${width}px`).toBe(0);
-    // Closing the last panel beside it brings the task panel back by itself, flag and all.
+    // Closing the last panel beside it draws the task panel again, and the flag stays hidden
+    // (home-panel-flags.ts TASK_PANEL_ASKS): only the person turns it back on.
     await page.locator('.home-companion').locator('[title="Close calendar panel"]').click();
     await expect(navigation(page)).not.toHaveAttribute('inert', '');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   }
   await page.setViewportSize({ width: 390, height: 840 });

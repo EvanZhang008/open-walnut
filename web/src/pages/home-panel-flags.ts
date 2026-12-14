@@ -195,8 +195,35 @@ export interface HomeBesideTasks {
  * (where it is the home screen), and whenever nothing else is open beside it
  * (2026-10-31: a synced "task panel hidden" with the chat and every column closed
  * left a fresh browser, and any window that adopted the prefs, an empty page).
+ * Drawing it there never writes the flag: the next thing opened takes its place again.
  */
 export function homeTaskPanelShown(todoVisible: boolean, phone: boolean, beside: HomeBesideTasks): boolean {
   if (todoVisible || phone) return true;
   return !(beside.chat || beside.columns > 0 || beside.triage || beside.calendar || beside.scratchpad || beside.routines);
+}
+
+
+/**
+ * THE TASK PANEL OPENS ONLY WHEN THE PERSON ASKS. 2026-12-14, the user: "if I close the side
+ * bar it keep closed until I open it, or click the thing like locate task right, other
+ * shouldn't auto open this" (a click on a task link and a completion both opened it). Besides
+ * the panel's own toggle (the rail button, its key, the task search key), these are the asks
+ * that show it, each a control the person presses to see something that lives in the panel:
+ * - `locate`: a session's Locate button, a "Find on Home".
+ * - `project-settings`: a project's settings pane, which is drawn in the panel.
+ * - `panel-setting`: "See your setting" on the panels notice, a menu of the panel.
+ * Anything the page does on its own (a task link opening its session, the next task after a
+ * completion, an Undo, a task just created, the last column closing) leaves the flag alone.
+ * `tests/web/task-panel-opens-on-ask.test.ts` fails on a new writer or a new ask.
+ */
+export const TASK_PANEL_ASKS = ['locate', 'project-settings', 'panel-setting'] as const;
+export type TaskPanelAsk = typeof TASK_PANEL_ASKS[number];
+
+/**
+ * Whether going to a task opens its details popup: when asked for by name, and when nothing
+ * else on screen would show the task (no session to open, and no row: a finished task has
+ * none in the panel's views, a hidden panel draws none).
+ */
+export function revealOpensDetail(t: { openDetail: boolean; hasSession: boolean; done: boolean; rowOnScreen: boolean }): boolean {
+  return t.openDetail || (!t.hasSession && (t.done || !t.rowOnScreen));
 }
