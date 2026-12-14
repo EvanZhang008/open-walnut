@@ -56,7 +56,7 @@ export const END_STEP: Record<SignInEnd, string> = {
 
 /** What the agent hears when the person said they are ready (`device`: where they said so, when the notice names it). */
 export function readyNote(o: { site?: string; device?: string }): string {
-  const said = o.device ? END_SAID.ready(o).replace('ready now,', `ready now (Approve on ${o.device}),`) : END_SAID.ready(o)
+  const said = o.device ? END_SAID.ready(o).replace('ready now,', () => `ready now (Approve on ${o.device}),`) : END_SAID.ready(o)
   return `${said} ${END_STEP.ready}`
 }
 

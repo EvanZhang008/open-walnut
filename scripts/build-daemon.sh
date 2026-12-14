@@ -473,6 +473,7 @@ SOURCES=(
   src/core/browser-control/browser-cli.ts
   src/core/browser-control/gone-words.ts
   src/core/browser-control/page-frame.ts
+  src/core/browser-control/sign-in-end-words.ts
   src/core/op-cards.ts
   src/core/vault/pass-cli.ts
   src/lib/tool-use-id.ts
