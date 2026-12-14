@@ -47,15 +47,24 @@ export const CREDENTIAL_KINDS = {
 export const HOLD_MS = 4 * 60_000
 
 /**
- * The tab's own note, in its session storage for the site, that the watch was in a page of that
- * site in this tab: a tab's session storage is the tab's alone and stays through a reload and a
- * move between the site's pages. The early script (page-open-early.ts, before the page's own
- * scripts) reads it, so the next page of that site in an agent's tab holds a passkey request from
- * its first moment, with no race against the watch that comes in after the load began. It is taken
- * out as it is read and written again by the watch when that lands, so a tab no watch comes to
- * (the person's own from then on, or a copy of the tab) has it for one page at most.
+ * The tab's own note, in its session storage for the origin, that the watch was in a page of that
+ * origin in this tab moments ago: a tab's session storage is the tab's alone and stays through a
+ * reload and a move between the origin's pages. The early script (page-open-early.ts, before the
+ * page's own scripts) reads it, so the next page of that origin in an agent's tab holds a passkey
+ * request from its first moment, with no race against the watch that comes in after the load began.
+ *
+ * It is taken out as it is read and written again by the watch when that lands, and it is followed
+ * for two minutes only (NOTE_MS in `inPage`): the watch writes it again right before every step of
+ * the agent's (agent.ts beforeStep), so a reload or a move the agent makes finds it seconds old.
+ * Another origin's storage cannot be reached to clear it, and a copy of the tab (a duplicate, a
+ * popup that keeps its opener, a restored session) takes the storage with it: there, within those
+ * two minutes, the first page of the origin gets the hold for one page, and a request no watch
+ * takes over goes to the browser untouched after ACK_MS.
+ *
+ * The name says nothing of who wrote it: a site's own script can read its session storage.
+ * Written only where an early script reads it (agent-passkey.ts: the Chrome build).
  */
-export const WATCH_NOTE = 'walnut.agent-passkey-watch'
+export const WATCH_NOTE = 'passkey-step-at'
 
 /**
  * Runs in the page's world. `until`: until when the tab is an agent's (0: let go, or the person has it).
@@ -63,6 +72,9 @@ export const WATCH_NOTE = 'walnut.agent-passkey-watch'
  * document's first bytes arrived, when it could first run a script (said once, as it goes in; the
  * time the request itself took is left out: real use, 2026-12-10, read 0.8 to 1.5 s with it in): a request the page made before that went to the
  * browser unheard, and nothing else can tell (agent-passkey.ts tells Walnut, which keeps the record).
+ * With `unheld`: the hold was in and a request still went to the browser unheld (no relay heard it
+ * in time, or the early hold's own time was over before the watch came); `lateMs` is then when the
+ * page made that request (the last such one), counted the same way.
  *
  * `note`: the name of the tab's note (WATCH_NOTE), written by the watch in the top frame.
  * `early`: called by the early script, before the page's own scripts, in every page of the
@@ -71,38 +83,56 @@ export const WATCH_NOTE = 'walnut.agent-passkey-watch'
  * for EARLY_MS: a request waits for the relay, which the watch brings right after (it asks again
  * as the relay arrives), and goes to the browser untouched when none comes within ACK_MS.
  */
-export function inPage(until: number, note?: string, early?: boolean): boolean | { lateMs: number } {
+export function inPage(until: number, note?: string, early?: boolean): boolean | { lateMs: number; unheld?: true } {
   const mark = Symbol.for('walnut.passkey-watch')
   const live = Symbol.for('walnut.passkey-live')
   const again = Symbol.for('walnut.passkey-top')
   const unheard = Symbol.for('walnut.passkey-unheard')
+  /** The early hold stands by itself: no watch has taken it over yet. */
+  const alone = Symbol.for('walnut.passkey-early')
   const w = window as unknown as Record<symbol, unknown>
-  /** A note older than this is not followed: the tab has been someone else's or idle since. */
-  const NOTE_MS = 30 * 60_000
+  /**
+   * A note older than this is not followed. The watch writes it again right before every step of
+   * the agent's (agent.ts beforeStep), so the agent's own reload finds it seconds old; a tab the
+   * person took, or a copy of the tab, is past it two minutes after the agent's last step.
+   */
+  const NOTE_MS = 2 * 60_000
   /** How long the early hold stands by itself: the watch, which makes it the tab's, lands well within it. */
   const EARLY_MS = 3000
   let top = false
   try { top = window.top === window } catch { /* a frame that may not read its top is not the top */ }
   if (early) {
     if (!top || !note || w[mark]) return false
-    let at = 0
-    try { at = Number(sessionStorage.getItem(note)) } catch { return false }
-    if (!at) return false
+    let written: string | null = null
+    try { written = sessionStorage.getItem(note) } catch { return false }
+    if (written === null) return false
     try { sessionStorage.removeItem(note) } catch { return false }
-    if (!(Date.now() - at < NOTE_MS)) return false
+    // A time to come, or no time at all, is not the watch's note: taken out, and nothing else.
+    const age = Date.now() - Number(written)
+    if (!(age >= 0 && age < NOTE_MS)) return false
     until = Date.now() + EARLY_MS
-  } else if (top && note) {
-    try { if (until > Date.now()) sessionStorage.setItem(note, String(Date.now())); else sessionStorage.removeItem(note) } catch { /* a page with no storage of its own has no note */ }
+  } else if (top && note && until > Date.now()) {
+    try { sessionStorage.setItem(note, String(Date.now())) } catch { /* a page with no storage of its own has no note */ }
   }
-  const howLate = () => {
+  /** Since the document's first bytes arrived. */
+  const sinceFirst = () => {
     let first = 0
     try { first = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.responseStart ?? 0 } catch { /* an old page clock: counted from the navigation's start */ }
-    return { lateMs: Math.max(0, Math.round(performance.now() - first)) }
+    return Math.max(0, Math.round(performance.now() - first))
   }
   if (w[mark]) {
     w[live] = until
-    // The early hold was here and a request it took heard no relay in time: that one went to the browser unheld.
-    if (w[unheard] === true && until > 0) { w[unheard] = false; return howLate() }
+    if (until <= 0) return true
+    // The watch has the hold from here (the early one stood by itself until now).
+    w[alone] = false
+    // On top again: a function another script put on navigator.credentials since the hold went in
+    // (another extension's passkeys, a site's own stand-in) would see the request first and could
+    // answer it in the hidden tab. Nothing happens when the hold is on top already.
+    const onTopAgain = w[again]
+    if (typeof onTopAgain === 'function') (onTopAgain as () => void)()
+    // A request went to the browser unheld while the hold was in: said once, with when the page made it.
+    const missed = w[unheard]
+    if (typeof missed === 'number') { w[unheard] = false; return { lateMs: missed, unheld: true } }
     return true
   }
   const cc = navigator.credentials as (CredentialsContainer & Record<string, unknown>) | undefined
@@ -110,6 +140,7 @@ export function inPage(until: number, note?: string, early?: boolean): boolean |
   Object.defineProperty(w, mark, { value: true })
   Object.defineProperty(w, live, { value: until, writable: true })
   Object.defineProperty(w, unheard, { value: false, writable: true })
+  Object.defineProperty(w, alone, { value: early === true, writable: true })
   const isLive = () => Date.now() <= Number(w[live] ?? 0)
   const doc = document
   /** No word from the relay this soon: the extension is gone (reloaded, removed), the browser decides. */
@@ -118,6 +149,7 @@ export function inPage(until: number, note?: string, early?: boolean): boolean |
   /** Resolves when the browser may be asked; true when the person just took the tab for it. */
   const ask = (op: string, signal: AbortSignal | undefined) => new Promise<boolean>((resolve) => {
     const id = `${Date.now().toString(36)}.${++seq}.${Math.random().toString(36).slice(2)}`
+    const made = sinceFirst()
     let held: ReturnType<typeof setTimeout> | undefined
     const done = (taken: boolean) => {
       doc.removeEventListener('walnut-agent-passkey-state', onState)
@@ -131,13 +163,16 @@ export function inPage(until: number, note?: string, early?: boolean): boolean |
       let d: { id?: string; all?: boolean; go?: boolean; taken?: boolean; hold?: boolean; ms?: number; relay?: boolean } = {}
       try { d = JSON.parse(String((e as CustomEvent).detail)) } catch { return }
       // The relay is here only now (the early hold took this request before it): asked again, so it hears.
+      // (One that an earlier relay heard already is asked again too, after the extension started
+      // anew: Walnut keeps one ask for a tab, sign-in-ring.ts askPerson, so no second card comes.)
       if (d.relay) { say(); return }
       if (d.id !== id && !d.all) return
       if (d.go) { done(d.taken === true); return }
       // Heard, then held: each word says how long from now.
       if (d.hold) { clearTimeout(ack); clearTimeout(held); held = setTimeout(() => done(false), Math.max(0, Number(d.ms) || 0)) }
     }
-    const ack = setTimeout(() => { w[unheard] = true; done(false) }, ACK_MS)
+    // Unheard: this request goes to the browser unheld, and the next watch says so (with when it was made).
+    const ack = setTimeout(() => { w[unheard] = made; done(false) }, ACK_MS)
     doc.addEventListener('walnut-agent-passkey-state', onState)
     signal?.addEventListener('abort', onAbort)
     say()
@@ -152,9 +187,10 @@ export function inPage(until: number, note?: string, early?: boolean): boolean |
   /** The wrapper the page reaches now, by name: one put under another later (below) leaves the request to the one on top. */
   const onTop: Record<string, unknown> = {}
   /**
-   * Wraps what the page finds now. Again (`walnut.passkey-top`) when another script of the
-   * extension put its own function there after this one: Walnut's passkeys (passkey-page.ts) are
-   * asked after the person has the tab, as when the watch comes in after them.
+   * Wraps what the page finds now. Again (`walnut.passkey-top`) when another script put its own
+   * function there after this one: Walnut's passkeys (passkey-page.ts, which calls it as it goes
+   * in, so a request of the page's first script meets the hold first) and, as the watch lands,
+   * whatever else is there by then. The one asked last is asked after the person has the tab.
    */
   const wrap = () => {
     for (const name of ['get', 'create'] as const) {
@@ -175,7 +211,13 @@ export function inPage(until: number, note?: string, early?: boolean): boolean |
         apply(target, self, args) {
           const o = args[0] as { publicKey?: unknown; mediation?: unknown; signal?: AbortSignal } | undefined
           const pk = o && typeof o === 'object' ? o.publicKey : undefined
-          if (wrapped !== onTop[name] || !isLive() || !pk || typeof pk !== 'object' || o?.mediation === 'conditional' || o?.mediation === 'silent' || o?.signal?.aborted) return Reflect.apply(target, self, args)
+          if (wrapped !== onTop[name] || !pk || typeof pk !== 'object' || o?.mediation === 'conditional' || o?.mediation === 'silent' || o?.signal?.aborted) return Reflect.apply(target, self, args)
+          if (!isLive()) {
+            // The early hold's own time is over and no watch took it over: this one goes to the
+            // browser unheld, and the watch says so as it lands.
+            if (w[alone] === true) w[unheard] = sinceFirst()
+            return Reflect.apply(target, self, args)
+          }
           return ask(name, o?.signal)
             .then((taken) => (taken ? inFront() : undefined))
             .then(() => Reflect.apply(target, self, args))
@@ -188,7 +230,23 @@ export function inPage(until: number, note?: string, early?: boolean): boolean |
   Object.defineProperty(w, again, { value: wrap })
   const late = doc.readyState === 'interactive' || doc.readyState === 'complete' || (doc.scripts ? doc.scripts.length > 0 : false)
   if (!late) return true
-  return howLate()
+  return { lateMs: sinceFirst() }
+}
+
+/**
+ * Runs in the page's world when the tab is no agent's now, or the person has it: the hold stands
+ * aside (a page without the watch is left alone), and in the top frame the tab's note goes, so the
+ * next page of this origin here is the person's from its first moment.
+ */
+export function offInPage(note?: string): void {
+  const w = window as unknown as Record<symbol, unknown>
+  if (w[Symbol.for('walnut.passkey-watch')]) {
+    w[Symbol.for('walnut.passkey-live')] = 0
+    // The person's own from here: a request made now is no miss of an early hold.
+    w[Symbol.for('walnut.passkey-early')] = false
+  }
+  if (!note) return
+  try { if (window.top === window) sessionStorage.removeItem(note) } catch { /* a page with no storage of its own has no note */ }
 }
 
 /** Runs in the extension's own world in the page: the page's ask to the background, and its answer back. */

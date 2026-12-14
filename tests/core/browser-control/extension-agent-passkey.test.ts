@@ -161,7 +161,8 @@ describe('a passkey request in an agent\'s tab', () => {
   it('a tab the agent let go, or the person took, is the browser\'s own again', async () => {
     const p = fakePage({ relay: 'hold' })
     inPage(p, () => _inPageForTesting(Date.now() + 60_000))
-    // The release, or the take-over, sets the watch's time to 0 (agent-passkey.ts passkeysOff).
+    // The release, or the take-over, sets the watch's time to 0 (agent-passkey.ts passkeysOff; what it puts
+    // into the page is tested in extension-passkey-early.test.ts).
     inPage(p, () => _inPageForTesting(0))
     await (p.credentials.get as (o: unknown) => Promise<unknown>)(KEY)
     expect(p.asks).toEqual([])
@@ -298,7 +299,7 @@ describe('the watch is where an agent holds a tab', () => {
     let top: unknown = true
     vi.doMock('../../../packages/browser-extension/src/walnut-api', () => ({ call: (_m: string, p: string, body: Record<string, unknown>) => { calls.push({ path: p, body }); return Promise.resolve({}) } }))
     vi.doMock('../../../packages/browser-extension/src/agent-api', () => ({ more: { scripting: { executeScript: (o: { world?: string }) => Promise.resolve([{ frameId: 0, result: o.world === 'MAIN' ? top : true }]) } } }))
-    vi.doMock('../../../packages/browser-extension/src/ext', () => ({ ext: { tabs: { get: () => Promise.resolve({ url: 'https://login.example.test/start' }), sendMessage: () => Promise.resolve() } } }))
+    vi.doMock('../../../packages/browser-extension/src/ext', () => ({ isFirefox: false, ext: { tabs: { get: () => Promise.resolve({ url: 'https://login.example.test/start' }), sendMessage: () => Promise.resolve() } } }))
     // The clock is set by hand: when a page began is compared with since when the tab is watched.
     const began = Date.now()
     const clock = vi.spyOn(Date, 'now').mockReturnValue(began)
@@ -330,6 +331,13 @@ describe('the watch is where an agent holds a tab', () => {
       expect(await watchPasskeys(8)).toBe(true)
       await tick(); await tick()
       expect(calls).toEqual([])
+      // The hold was in and a request still went to the browser unheld: told whenever it happens,
+      // before a step too, with when the page made the request.
+      top = { lateMs: 60_000, unheld: true }
+      expect(await watchPasskeys(7)).toBe(true)
+      await tick(); await tick()
+      expect(calls.map((c) => c.body)).toEqual([{ tab: 7, late: true, at: 'step', ms: 60_000, unheld: true, url: 'https://login.example.test/start' }])
+      calls.length = 0
       // No watch went in (a page the browser does not let in): not late, not watched.
       top = undefined
       expect(await watchPasskeys(7, { at: 'load', owner: 'task:t-1' })).toBe(false)
