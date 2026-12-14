@@ -303,7 +303,7 @@ const SHELL_SITES: ShellSite[] = [
   // The transcript read guard on ACP engines (acp-transcript-guard.ts): codex's own config flags, and the guard program pi's extension runs.
   { file: 'src/providers/acp-transcript-guard.ts', has: "'-c', `hooks.PreToolUse=", side: 'flag' },
   { file: 'src/providers/acp-transcript-guard.ts', has: "'-c', `hooks.state=", side: 'flag' },
-  { file: 'src/providers/acp-transcript-guard.ts', has: "spawn('/bin/sh', ['-c', COMMAND]", side: 'fixed' },
+  { file: 'src/data/pi/transcript-guard-extension.ts', has: "spawn('/bin/sh', ['-c', COMMAND]", side: 'fixed' },
   { file: 'src/providers/daemon-session-start.ts', has: "(userShell, ['-c', shellCmd]", side: 'own', screen: 'hook' },
   { file: 'src/providers/host-exec-line.ts', has: "args: ['-l', '-c', line]", side: 'own', ...HOST_EXEC_JUDGE },
   { file: 'src/providers/host-exec-line.ts', has: "['-l', '-c', hop] : ['-c', hop]", side: 'own', ...HOST_EXEC_JUDGE },

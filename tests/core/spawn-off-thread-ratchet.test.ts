@@ -30,6 +30,7 @@ const EXEMPT: Record<string, string> = {
   'src/providers/spawn-pool-worker.ts': 'the pool\'s thread, as text it runs there',
   'src/workers/': 'separate child processes',
   'src/hooks/': 'run inside the agent CLI\'s process',
+  'src/data/pi/transcript-guard-extension.ts': 'the text of a pi extension, run inside pi\'s own process',
   'src/commands/': 'CLI commands: a process of their own that starts or drives a server',
   'src/binary/selftest.ts': 'the compiled binary\'s self-test, its own process',
   'src/core/companion-build/shim.ts': 'the companion\'s launcher shim, its own process',

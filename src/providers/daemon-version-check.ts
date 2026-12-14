@@ -687,6 +687,7 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/conversation-stores.ts',
   'src/providers/tmp-path-awk.ts',
   'src/providers/hook-files.ts',
+  'src/data/pi/transcript-guard-extension.ts',
 ] as const
 
 /**

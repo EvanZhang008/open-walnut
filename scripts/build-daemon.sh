@@ -495,6 +495,7 @@ SOURCES=(
   src/providers/conversation-stores.ts
   src/providers/tmp-path-awk.ts
   src/providers/hook-files.ts
+  src/data/pi/transcript-guard-extension.ts
 )
 
 # sha256 of daemon source files, per-file path + NUL + content + NUL, then
