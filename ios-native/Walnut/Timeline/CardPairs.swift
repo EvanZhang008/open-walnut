@@ -163,8 +163,14 @@ enum CardPairs {
     }
 
     /// A closed end line read as a card line (the half of the server's `parseCardLine` the live card
-    /// needs): the thread it names, and its state, nil for a merge line, which speaks for none.
-    struct Line: Equatable { let thread: String; let state: String? }
+    /// needs): the thread it names, and its state, nil for a merge line, which speaks for none. A merge
+    /// line says whether it gave state="answered" itself (`saidAnswered`, the server's `said`).
+    struct Line: Equatable {
+        let thread: String
+        let state: String?
+        var merge = false
+        var saidAnswered = false
+    }
     /// One message's card line and its part.
     struct Read { let line: Line; let words: String }
 
@@ -172,16 +178,35 @@ enum CardPairs {
     static func cardLine(_ tag: String) -> Line? { CardLineCheck.read(tag) }
 
     /// One message's pieces of the turn (the server's `turnPiecesOf` over the cards `readCardTags`
-    /// reads): every card line that speaks for its thread with words, but none of a thread two lines
-    /// of the message name ("one line per thread") and none when the message holds more end lines
-    /// than a reply may (`CARD_MAX`, 6). Pure.
+    /// reads): every card line that speaks for its thread with words, but none of a line that shares
+    /// a slot with another line of the message ("one line per thread", `slots`) and none when the
+    /// message holds more end lines than a reply may (`CARD_MAX`, 6). Pure.
     static func pieces(_ read: [Read], ends: Int) -> [CardTurnJoin.Piece] {
         guard ends <= cardMax else { return [] }
-        let times = Dictionary(read.map { ($0.line.thread, 1) }, uniquingKeysWith: +)
-        return read.compactMap { r in
-            guard times[r.line.thread] == 1, let state = r.line.state, !r.words.isEmpty else { return nil }
+        let lines = read.map(\.line)
+        let taken = lines.map { slots($0, among: lines) }
+        let times = Dictionary(taken.joined().map { ($0, 1) }, uniquingKeysWith: +)
+        return zip(read, taken).compactMap { r, slots in
+            guard slots.allSatisfy({ times[$0] == 1 }), let state = r.line.state, !r.words.isEmpty else { return nil }
             return CardTurnJoin.Piece(thread: r.line.thread, words: r.words, held: CardTurnJoin.holdingStates.contains(state))
         }
+    }
+
+    /// The states of a line that carries the answer (the server's `PLAIN`).
+    private static let plainStates: Set<String> = ["working", "waiting", "answered"]
+
+    /// The slots a line takes among the lines of its message, the server's `slotsAmong`
+    /// (`src/lib/card-merge-line.ts`) as the live card reads (no decision a merge line carries): a
+    /// state line its thread's state slot; a merge line its thread's merge slot, and its state slot
+    /// too unless the only other line of its thread is ONE plain state line (working, waiting,
+    /// answered) and the merge line said no state itself. Beside a decision, a close or two state
+    /// lines of its thread it shares that slot, so both are refused. Pure.
+    static func slots(_ line: Line, among: [Line]) -> [String] {
+        let t = line.thread
+        guard line.merge else { return ["state:\(t)"] }
+        let states = among.filter { $0.thread == t && !$0.merge }
+        let plain = states.count + (line.saidAnswered ? 1 : 0) <= 1 && states.allSatisfy { plainStates.contains($0.state ?? "") }
+        return plain ? ["merge:\(t)"] : ["merge:\(t)", "state:\(t)"]
     }
 
     /// The words a thread had when a later message starts it over: its own, else the ones it kept.

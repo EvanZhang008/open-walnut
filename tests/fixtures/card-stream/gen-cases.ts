@@ -90,6 +90,20 @@ const inputs: Array<{ label: string; texts: string[] }> = [
   { label: 'a malformed opening, then a good one', texts: [lines('<walnut-card open="th-xyz"/>', 'Lost words.', cardOpenLine(B), HOSE, end(B))] },
   { label: 'an end line of a thread never opened, inside a pair', texts: [lines(cardOpenLine(A), WORDS, end(B), MORE, end(A))] },
   { label: 'a merge line and a close on his words', texts: [lines(cardOpenLine(A), WORDS, end(A), `<walnut-card thread="${B}" merge="${A}"/>`, `<walnut-card thread="${C}" state="done" words="close it"/>`)] },
+  // The slot rule (src/lib/card-merge-line.ts slotsAmong): a plain merge line beside ONE plain state line of its own
+  // thread takes only its merge slot, so the state line's words stay its card; beside a decision, a close, two state
+  // lines, or saying a state itself, it shares the state slot and both are refused.
+  { label: 'an answered line and a plain merge line of its thread', texts: [lines(cardOpenLine(A), WORDS, end(A), `<walnut-card thread="${A}" merge="${B}"/>`)] },
+  { label: 'a working line and a plain merge line of its thread', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="working" latest="Measuring"/>`, `<walnut-card thread="${A}" merge="${B}"/>`)] },
+  { label: 'a waiting line and a plain merge line of its thread', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="waiting" latest="With the supplier"/>`, `<walnut-card thread="${A}" merge="${B}"/>`)] },
+  { label: 'an update line and a plain merge line of its thread', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="update" latest="Soil ordered"/>`, `<walnut-card thread="${A}" merge="${B}"/>`)] },
+  { label: 'an answered line and a merge line on his words', texts: [lines(cardOpenLine(A), WORDS, end(A), `<walnut-card thread="${A}" merge="${B}" words="put them together"/>`)] },
+  { label: 'an answered line and two merge lines of its thread', texts: [lines(cardOpenLine(A), WORDS, end(A), `<walnut-card thread="${A}" merge="${B}"/>`, `<walnut-card thread="${A}" merge="${C}"/>`)] },
+  { label: 'an answered line and a merge line saying answered', texts: [lines(cardOpenLine(A), WORDS, end(A), `<walnut-card thread="${A}" merge="${B}" state="answered"/>`)] },
+  { label: 'a decision and a merge line of its thread', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="needs" latest="Pick a soil" ask="Which soil" options="Loam; Clay" kind="user_own" why="his own garden"/>`, `<walnut-card thread="${A}" merge="${B}"/>`)] },
+  { label: 'a close and a merge line of its thread', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="done" latest="Bed built"/>`, `<walnut-card thread="${A}" merge="${B}"/>`)] },
+  { label: 'two state lines and a merge line of their thread', texts: [lines(cardOpenLine(A), WORDS, end(A), `<walnut-card thread="${A}" state="working" latest="Measuring"/>`, `<walnut-card thread="${A}" merge="${B}"/>`)] },
+  { label: 'an answered line and a merge line of another thread into it', texts: [lines(cardOpenLine(A), WORDS, end(A), `<walnut-card thread="${B}" merge="${A}"/>`)] },
   { label: 'a tag quoted in a code fence', texts: [lines(cardOpenLine(A), 'Write it so:', '```', cardOpenLine(B), end(B), '```', end(A))] },
   { label: 'a tag quoted in a tilde fence, still open', texts: [lines(cardOpenLine(A), 'Write it so:', '~~~', end(A))] },
   { label: 'a code fence still streaming, a start inside it', texts: [lines(cardOpenLine(A), 'Example:', '```', '<walnut-c')] },

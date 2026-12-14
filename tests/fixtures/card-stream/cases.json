@@ -635,6 +635,149 @@
     ]
   },
   {
+    "label": "an answered line and a plain merge line of its thread",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-1b2c3d4e5f60\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a working line and a plain merge line of its thread",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"working\" latest=\"Measuring\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-1b2c3d4e5f60\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a waiting line and a plain merge line of its thread",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"waiting\" latest=\"With the supplier\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-1b2c3d4e5f60\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "an update line and a plain merge line of its thread",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"update\" latest=\"Soil ordered\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-1b2c3d4e5f60\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "an answered line and a merge line on his words",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-1b2c3d4e5f60\" words=\"put them together\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "an answered line and two merge lines of its thread",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-1b2c3d4e5f60\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-2c3d4e5f6071\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "an answered line and a merge line saying answered",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-1b2c3d4e5f60\" state=\"answered\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a decision and a merge line of its thread",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"needs\" latest=\"Pick a soil\" ask=\"Which soil\" options=\"Loam; Clay\" kind=\"user_own\" why=\"his own garden\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-1b2c3d4e5f60\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a close and a merge line of its thread",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"done\" latest=\"Bed built\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-1b2c3d4e5f60\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "two state lines and a merge line of their thread",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"working\" latest=\"Measuring\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" merge=\"th-1b2c3d4e5f60\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "an answered line and a merge line of another thread into it",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" merge=\"th-0a1b2c3d4e5f\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
     "label": "a tag quoted in a code fence",
     "texts": [
       "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nWrite it so:\n```\n<walnut-card open=\"th-1b2c3d4e5f60\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"answered\" latest=\"Bed depth set\"/>\n```\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"

@@ -53,8 +53,9 @@ enum CardLineCheck {
         guard InternalLines.test(threadID, thread) else { return nil }
         if let merge = got["merge"] {
             guard InternalLines.test(threadID, merge), merge != thread else { return nil }
-            let extra = (got["words"] == nil ? 0 : 1) + (got["state"] == "answered" ? 1 : 0)
-            return got.count > 2 + extra ? nil : CardPairs.Line(thread: thread, state: nil)
+            let answered = got["state"] == "answered"
+            let extra = (got["words"] == nil ? 0 : 1) + (answered ? 1 : 0)
+            return got.count > 2 + extra ? nil : CardPairs.Line(thread: thread, state: nil, merge: true, saidAnswered: answered)
         }
         let said = got["state"] ?? ""
         guard states.contains(said) else { return nil }
