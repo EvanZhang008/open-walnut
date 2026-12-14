@@ -13,7 +13,7 @@
  * data. An older version never reads it, and keeps working on the rows it marked.
  */
 import type { Database as DatabaseType } from '../../lib/sqlite.js'
-import { getDb } from '../session-db.js'
+import { getDb, readSessionRowsOffLoop } from '../session-db.js'
 import { prepared } from '../../lib/sqlite-prepared.js'
 import { oneDaemonNow } from './revoked-hosts.js'
 
@@ -54,10 +54,26 @@ export function handOverMarkStands(sid: string): boolean | null {
   return prepared(handle, 'SELECT 1 FROM session_host_handovers WHERE claude_session_id = ?', 'pluck').get(sid) !== undefined
 }
 
+const ALL_MARKS_SQL = 'SELECT claude_session_id AS sid, host_id AS host, kind, since FROM session_host_handovers ORDER BY since, claude_session_id'
+
+type MarkRow = { sid: string; host: string; kind: string; since: number }
+
+const markOf = (r: MarkRow): HandOverMark => ({ sid: r.sid, host: r.host, kind: r.kind === 'resume' ? 'resume' : 'start', since: Number(r.since) || 0 })
+
 /** Every mark on disk, oldest first; null while no database is open (asked again later). */
 export function handOverMarks(): HandOverMark[] | null {
   const handle = getDb()
   if (!handle) return null
-  const rows = prepared(handle, 'SELECT claude_session_id AS sid, host_id AS host, kind, since FROM session_host_handovers ORDER BY since, claude_session_id').all() as Array<{ sid: string; host: string; kind: string; since: number }>
-  return rows.map((r) => ({ sid: r.sid, host: r.host, kind: r.kind === 'resume' ? 'resume' : 'start', since: Number(r.since) || 0 }))
+  return (prepared(handle, ALL_MARKS_SQL).all() as MarkRow[]).map(markOf)
+}
+
+/**
+ * handOverMarks read on a worker thread (session-db.ts readSessionRowsOffLoop), for a leader's boot:
+ * on the loop that one call fetched 60 KB from a cold file, over the loop budget's 32 KB a call
+ * (tests/core/session-store-boot-budget.test.ts, 2026-12-14). Null while no database is open. A
+ * worker that fails or is late reads them on the loop instead, as handOverMarks does.
+ */
+export async function handOverMarksOffLoop(): Promise<HandOverMark[] | null> {
+  if (!getDb()) return null
+  return (await readSessionRowsOffLoop(ALL_MARKS_SQL) as MarkRow[]).map(markOf)
 }

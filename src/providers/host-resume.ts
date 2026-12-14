@@ -59,7 +59,7 @@ import { claimHostStarted, unclaimHostStarted } from '../core/session-channel/le
 import { anyHostSwitchOn, hostResumesSessions, hostSwitchOnFor } from '../core/session-channel/resume-hosts.js'
 import { isHandedHold } from '../core/sessions/handed-holds.js'
 import { startGoesToHost } from './host-judged-runner.js'
-import { armLostStartCheck, cliOnHost, handOverAnswered, handOverPending, handStartToHost, hostVerdict, rearmHandOvers, startLostHooks, takeStartBack, type LostHooks } from './host-handover.js'
+import { armLostStartCheck, cliOnHost, handOverAnswered, handOverPending, handStartToHost, hostVerdict, loadMarksOffLoop, rearmHandOvers, startLostHooks, takeStartBack, type LostHooks } from './host-handover.js'
 import { linesForHost } from './host-lines.js'
 import { forgetHeldOnHost, noteHeldOnHost } from '../core/org/host-held-lines.js'
 import { startOnHostCatchingUp } from '../core/session-channel/switch-catch-up.js'
@@ -395,6 +395,8 @@ async function resumeNow(sid: string, host: string, r: RunnerRest, o: { attachin
 export async function rearmHandOversAtBoot(runner?: BootRunner): Promise<number> {
   const r = runner ?? (await import('./claude-code-session.js')).sessionRunner
   const { activeLeaderSide } = await import('../core/session-channel/leader-boot.js')
+  // The marks read on a worker (rearmHandOvers reads them on the loop when no look took them yet).
+  await loadMarksOffLoop()
   return rearmHandOvers((m) => {
     if (m.kind === 'start') return startLostHooks(m.sid, m.host, (err) => r.failLostHostStart(m.sid, err))
     claimHostStarted(m.sid)

@@ -34,7 +34,7 @@ import { sessionJudgeInStore, sessionTaskAndEngineInStore } from '../core/sessio
 import { isAcpEngine } from '../core/agents/engine-registry.js'
 import { forgetHostJudged, noteHostJudged } from '../core/sessions/judge-of.js'
 import {
-  clearHandOverMark, handOverMarkStands, handOverMarks, writeHandOverMark, type HandOverKind, type HandOverMark,
+  clearHandOverMark, handOverMarkStands, handOverMarks, handOverMarksOffLoop, writeHandOverMark, type HandOverKind, type HandOverMark,
 } from '../core/session-channel/handover-marks.js'
 import { hostHoldsNone, hostSessionsOff } from '../core/session-channel/host-api.js'
 import { _resetHostSessionsOffForTesting, hostSessionsAnswered, offHoldsNone } from '../core/session-channel/host-sessions-off.js'
@@ -76,16 +76,39 @@ export function hostStartsInFlight(): ReadonlySet<string> {
 /** The unanswered hand-overs, as on disk (loaded once; written through). */
 const marks = new Map<string, HandOverMark>()
 let marksLoaded = false
+/** Bumped by the test reset: a boot's read under way when it ran is not taken. */
+let marksEpoch = 0
+
+function takeMarks(all: readonly HandOverMark[]): void {
+  // Host-judged from the first look: a send of it goes the host-judged way and waits there.
+  for (const m of all) { marks.set(m.sid, m); noteHostJudged(m.sid, m.host) }
+  marksLoaded = true
+}
 
 function loadMarks(): void {
   if (marksLoaded) return
   try {
     const all = handOverMarks()
-    if (!all) return
-    // Host-judged from the first look: a send of it goes the host-judged way and waits there.
-    for (const m of all) { marks.set(m.sid, m); noteHostJudged(m.sid, m.host) }
-    marksLoaded = true
+    if (all) takeMarks(all)
   } catch { /* no database yet: asked again next time */ }
+}
+
+/**
+ * A boot's first look at the marks (rearmHandOversAtBoot, before rearmHandOvers), read on a worker
+ * (handover-marks.ts handOverMarksOffLoop): on the loop that read fetched the table's pages from a
+ * cold file. Its rows are taken unless a look came while the worker read (a send, a hand, an
+ * answer: each loadMarks on the loop first), whose marks are the ones kept. Every write of a mark here
+ * follows such a look (handStartToHost, dropMark), so rows read while none came miss no write of
+ * this process; a mark the channel cleared with its host's row meanwhile (session-tracker.ts
+ * applyHostChannelBatch) goes when that row's noteBorn comes (noteHostStartBorn), or at its lost
+ * check (handOverMarkStands). A worker that fails: loadMarks reads them on the loop.
+ */
+export async function loadMarksOffLoop(): Promise<void> {
+  if (marksLoaded) return
+  const epoch = marksEpoch
+  let all: HandOverMark[] | null
+  try { all = await handOverMarksOffLoop() } catch { return }
+  if (all && !marksLoaded && epoch === marksEpoch) takeMarks(all)
 }
 
 /**
@@ -451,4 +474,5 @@ export function _resetHostHandOverForTesting(opts: { keepDisk?: boolean } = {}):
   if (!opts.keepDisk) for (const sid of marks.keys()) { try { clearHandOverMark(sid) } catch { /* no database */ } }
   marks.clear()
   marksLoaded = false
+  marksEpoch += 1
 }

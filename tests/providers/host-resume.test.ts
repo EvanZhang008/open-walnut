@@ -21,6 +21,24 @@ vi.mock('../../src/providers/daemon-connection.js', async (importOriginal) => ({
   probeDaemonSession: vi.fn(async () => { probe.calls++; if (probe.gate) await probe.gate; return probe.answer }),
 }))
 vi.mock('../../src/providers/cloud-session-link.js', () => ({ CloudSessionLink: vi.fn() }))
+// The marks' reads, in the order they ran: a boot's read on a worker (handOverMarksOffLoop) and a
+// read on the loop (handOverMarks). Both are the real ones; `fails` makes the worker's throw, and
+// `whileRead` runs after the worker read the rows and before it answers.
+const marksReads = vi.hoisted(() => ({ order: [] as string[], fails: false, whileRead: null as (() => void) | null }))
+vi.mock('../../src/core/session-channel/handover-marks.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/session-channel/handover-marks.js')>()
+  return {
+    ...real,
+    handOverMarks: () => { marksReads.order.push('loop'); return real.handOverMarks() },
+    handOverMarksOffLoop: async () => {
+      marksReads.order.push('worker')
+      if (marksReads.fails) throw new Error('no worker in this test')
+      const rows = await real.handOverMarksOffLoop()
+      marksReads.whileRead?.()
+      return rows
+    },
+  }
+})
 // No command link to the host in this file: a dial of it answers at once (outbound-attachments.ts hostLink).
 vi.mock('../../src/core/hosts/link.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -643,6 +661,51 @@ describe('S-B, N1: a start re-armed at boot', () => {
     const failed = vi.fn(async () => {})
     return { failed, runner: { resumeView: () => { throw new Error('no resume here') }, failLostHostStart: failed } }
   }
+
+  it('a boot reads the marks on a worker only: the loop reads none of them', async () => {
+    const { runner } = await restartedWithStart()
+    fakeSide({ unlinked: true })
+    marksReads.order.length = 0
+    expect(await rearmHandOversAtBoot(runner as never)).toBe(1)
+    expect(handOverPending(SEED)).toBe(true)
+    expect(marksReads.order).toEqual(['worker'])
+  })
+
+  it('a look that comes while the worker reads is the one kept: a hand-over answered meanwhile is not armed again', async () => {
+    const { failed, runner } = await restartedWithStart()
+    fakeSide({ unlinked: true })
+    marksReads.order.length = 0
+    // The host's row of it came after the worker read the marks: its rows still name the hand-over.
+    marksReads.whileRead = () => noteHostStartBorn(SEED)
+    try {
+      expect(await rearmHandOversAtBoot(runner as never)).toBe(0)
+    } finally { marksReads.whileRead = null }
+    expect(marksReads.order).toEqual(['worker', 'loop'])
+    expect(handOverPending(SEED)).toBe(false)
+    expect(failed).not.toHaveBeenCalled()
+  })
+
+  it('a boot whose worker read fails still arms the hand-over again, from the loop\'s read', async () => {
+    const { runner } = await restartedWithStart()
+    fakeSide({ unlinked: true })
+    marksReads.order.length = 0
+    marksReads.fails = true
+    try {
+      expect(await rearmHandOversAtBoot(runner as never)).toBe(1)
+    } finally { marksReads.fails = false }
+    expect(marksReads.order).toEqual(['worker', 'loop'])
+    expect(handOverPending(SEED)).toBe(true)
+  })
+
+  it('marks a delivery already looked at before the boot armed them are not read again, on a worker or the loop', async () => {
+    const { runner } = await restartedWithStart()
+    fakeSide({ unlinked: true })
+    // The first look after the restart (any ask about the session): the marks are in memory from here.
+    expect(handOverPending(SEED)).toBe(true)
+    marksReads.order.length = 0
+    expect(await rearmHandOversAtBoot(runner as never)).toBe(1)
+    expect(marksReads.order).toEqual([])
+  })
 
   it('its clock waits for the host\'s first link; then the host says it holds it: the host\'s, never failed', async () => {
     const { failed, runner } = await restartedWithStart()
