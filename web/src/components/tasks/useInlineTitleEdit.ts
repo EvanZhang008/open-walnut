@@ -57,13 +57,20 @@ export function useInlineTitleEdit(
   const shown = titleSpanText(task, false);
 
   // A title changed elsewhere (a WS push) shows while not editing.
+  const edited = useRef(false);
   useEffect(() => {
-    if (!isEditing && titleRef.current) {
-      if (titleRef.current.textContent !== shown) titleRef.current.textContent = shown;
-      // Editing auto-scrolls the overflow:hidden span to keep the caret visible;
-      // a leftover scrollLeft on a nowrap+ellipsis span paints as a BLANK title.
-      titleRef.current.scrollLeft = 0;
-    }
+    if (isEditing) { edited.current = true; return; }
+    if (!titleRef.current) return;
+    if (titleRef.current.textContent !== shown) titleRef.current.textContent = shown;
+    // Editing auto-scrolls the overflow:hidden span to keep the caret visible;
+    // a leftover scrollLeft on a nowrap+ellipsis span paints as a BLANK title. It is put
+    // back as the edit ends, not for every title a push brings: the write lays the whole
+    // page out to clamp it, right after the push's commit (2026-12-14, Home at the user's
+    // page weight: tests/e2e/browser/home-task-push-reads.ts). A scroll left by something
+    // else (the browser's own find, a selection dragged past the end) waits for the next
+    // edit's end; before, the next title a push changed put it back.
+    // tests/web/title-edit-scroll-reset.test.ts.
+    if (edited.current) { edited.current = false; titleRef.current.scrollLeft = 0; }
   }, [shown, isEditing]);
 
   useEffect(() => {

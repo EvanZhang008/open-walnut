@@ -9,9 +9,12 @@
  * `overflow-anchor: none`, so both engines run this one mechanism and never two corrections at once.
  *
  * Held: the row at the top of the view, picked the way the native anchoring picks it (see
- * `pickAnchor`). Corrected on every commit of the owner (before paint), whenever a direct child
- * of the box changes size (a child's own render, a font, an image), and on every scroll before it is
- * picked again (a scroll event comes a frame late: see `onScroll`).
+ * `pickAnchor`). Corrected on every commit of the owner (before paint) that may have moved it (a box
+ * with no `reading`: a commit that changed nothing at or above that row, or between it and the row
+ * after it, with no scroll the page made or still to come, has nothing to correct, and one while it
+ * stands down holds nothing, see `attach`), whenever a direct child of the box changes size (a child's own render, a
+ * font, an image), and on every scroll before it is picked again (a scroll event comes a frame late:
+ * see `onScroll`).
  * Nothing is held at the very top: a person there is looking at the start of the list, and what
  * lands at the start is what they should see. A box whose owner knows the row being read (`reading`:
  * the row under the pointer, the one holding the focus) holds THAT row instead, at the very top too
@@ -27,6 +30,7 @@ import { markProgrammaticScroll, programmaticScrollCount } from '@/utils/program
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 import { jumpHoldOf, jumpInput } from './scroll-jump';
 import { drawn, edgeRoom, followRedrawn, partSeen, pickAnchor, pressedParts, readAnchor, stillInOrder, type Anchor, type PartLook, type RowKey } from './scroll-anchor-rows';
+import { watchRowChanges, watchScrollInput } from './scroll-anchor-changes';
 
 // The row pickers live beside the hook (scroll-anchor-rows.ts); their callers import them from here too.
 export { edgeRoom, firstReaching, firstWhole, followRedrawn, type Anchor, type RowKey } from './scroll-anchor-rows';
@@ -35,6 +39,17 @@ interface Attached {
   box: HTMLElement;
   stop: () => void;
   observeChildren: () => void;
+  /** Whether a commit now has anything to hold since the last keep (see `attach`). */
+  moved: () => boolean;
+  /** A keep ran: what changed before it is held from here. */
+  kept: () => void;
+  /** Something no record shows may have moved the rows (a jump): the next commit keeps. */
+  stir: () => void;
+  /**
+   * A commit while another keeper holds the box (or a drag stands it down), for a box with no
+   * `reading`: nothing is held and nothing read. Returns whether it was one.
+   */
+  quietStandDown: () => boolean;
 }
 
 /**
@@ -289,6 +304,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     const still = !!held && !!place && (kept || (from === 'repick' && place.el !== held.el)) && ((held.read ? readNow(box) !== null : stand) || (kept && copyHeld(held, place)));
     anchor.current = still ? standIn(box, place!.el, !!held!.read, stand) ?? pick(box) : pick(box);
     seen.current = { scrollTop: box.scrollTop, at: performance.now() };
+    if (attached.current?.box === box) attached.current.kept();
   }
   // A row put back while another keeper holds the box (a close moving the rows below another card):
   // no row is held, so the pull is measured from the scroll read last, and put back with room below
@@ -315,6 +331,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     if (!box) return;
     // A child mounted by this commit (the smart group) is watched from now on.
     attached.current?.observeChildren();
+    if (attached.current?.quietStandDown() || attached.current?.moved() === false) return;
     keep(box, 'commit');
   });
 
@@ -333,17 +350,24 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   }), [shownSignal, keep]);
 
   function attach(box: HTMLElement): Attached {
+    // What a commit of the owner keeps for (`moved` below): what changed in the box since the last
+    // keep, and a scroll just made.
+    const changes = readingRef.current ? null : watchRowChanges(box, () => anchor.current ?? null);
+    const scrolled = changes ? watchScrollInput(box) : null;
+    let atKeep: { marks: number; stoodDown: boolean; rows: string } | null = null;
     // A scroll event is dispatched a frame after the scroll, and a commit that moved the rows in
     // between (a child's own render: a Threads move line) would be taken as where the row stands
     // now, its move never put back (2026-11-25: every "Moved to ..." line above the card he read
     // pushed it 38px). So the row is put back first: the person's own scroll since the mark is
     // taken out of the drift (anchorDrift), only what the layout moved is corrected.
     const onScroll = () => {
-      if (away()) { own.current = null; return; }
+      if (away()) { own.current = null; scrolled?.mark(); return; }
       // Not this hook's own correction: the person (or a jump they asked for) scrolled. The mark of
       // its own write is spent by this event either way, so an old one never excuses a later scroll.
       const mine = own.current !== null && Math.abs(box.scrollTop - own.current) < 1;
       own.current = null;
+      // His scroll (or the page's) keeps the commits right after it; this hook's own correction does not.
+      if (!mine) scrolled?.mark();
       // The engine's clamp at the end (a row below got shorter): put back from the mark, as a resize.
       const held = standsDown(box) ? null : anchor.current;
       if (!mine && held && readingRef.current && endClamp(held, box.scrollTop, box.scrollHeight - box.clientHeight, input.current)) return keep(box, 'mark');
@@ -374,6 +398,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     // `reading` holds what the jump brought into view until he acts (stepJump); a jump again to the
     // element held keeps where the pointer rests, as the writer's own watch does (untilHisInput).
     const onJump = (e: Event) => {
+      attached.current?.stir();
       // Away, nothing is held to let go of and no box is read: it is picked afresh on show.
       if (away()) { anchor.current = null; seen.current = null; own.current = null; jumped.current = null; return; }
       endGlides(glides.current);
@@ -438,10 +463,39 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       }
     };
     observeChildren();
+    // A commit of the owner keeps only when something since the last keep may have moved the row held
+    // (scroll-anchor-changes.ts), a scroll the page made, a scroll just made, by wheel, touch or key
+    // or by none (SCROLL_INPUT_MS), a change of the rows, or on the first commit after the box stood
+    // down with nothing picked since (a drag's end; a fold's hold picks afresh as it lets go): its read
+    // laid the whole page out inside the commit. While it stands down, a commit keeps nothing
+    // (quietStandDown). The observer above still holds the rows through
+    // a change of a child's own size (its content box; not its margin or padding, nor a child drawn
+    // with display: contents, as before). A box with `reading` keeps on every commit, as before: the
+    // row it holds moves with his pointer and focus, which no record shows.
     return {
       box,
       observeChildren,
+      moved: () => !changes || !atKeep || !!readingRef.current || stillRef.current || changes.moved() || !!scrolled?.recent()
+        || atKeep.stoodDown || atKeep.rows !== rowsRef.current || atKeep.marks !== programmaticScrollCount(),
+      kept: () => {
+        changes?.kept(anchor.current === null && (seen.current?.scrollTop ?? 1) <= 0);
+        atKeep = { marks: programmaticScrollCount(), stoodDown: standsDown(box), rows: rowsRef.current };
+      },
+      stir: () => changes?.stir(),
+      // Standing down, the keep of such a box held no row (pick: none while it stands down) and read
+      // only the scroll for putBackHeld, which runs on a put back only the Threads close motion sends
+      // (leave-motion.ts), to a box with `reading`: here that scroll goes stale while it stands down.
+      // The keeper that let go has it pick afresh (SCROLL_RELEASED_EVENT); a drag's end has the first
+      // commit after keep.
+      quietStandDown: () => {
+        if (!changes || !atKeep || away() || !standsDown(box)) return false;
+        anchor.current = null;
+        atKeep.stoodDown = true;
+        return true;
+      },
       stop: () => {
+        changes?.stop();
+        scrolled?.stop();
         box.removeEventListener('scroll', onScroll);
         box.removeEventListener(SCROLL_RELEASED_EVENT, pickAgain);
         box.removeEventListener(SCROLL_REPICK_EVENT, pickRead);

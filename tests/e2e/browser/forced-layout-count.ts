@@ -19,10 +19,20 @@
  * animation started, a popover shown or hidden, a style sheet's rules changed. Not seen: an image or
  * a font that loads.
  *
- * Two windows, from a trusted pointerdown:
+ * Two windows, from a trusted pointerdown, or from a push (`__commitReads(sel, 'push', taskId)`: the
+ * WebSocket message that brings the next task:updated of that task, as it is handed to the page):
  * - `forced`: the reads of tasks and commits up to the first ResizeObserver delivery of the frame
  *   that draws the new page (its root has boxes), not those of frame callbacks, scroll events and
- *   observers.
+ *   observers. From a push, the first such delivery after the push's commit: the first React commit
+ *   after which no transition is pending (the push sets its list in a transition, drawn over as many
+ *   frames as its render takes; an unrelated commit before it leaves the transition pending), every
+ *   commit before it counted too (`commits`); a push that commits nothing within 3 s ends with
+ *   `noCommit`. A read in the callback of a timer (setTimeout, setInterval) set before the window,
+ *   or by such a callback, is marked `timer`: a pass of its own that came due in the window. One in
+ *   the window's own work is marked `own`: a task posted to a MessagePort (React's scheduler: a
+ *   render's slices, a transition's passive effects), the push frame's own handler, the microtasks
+ *   right after either (three deep: a `.then`, an observer of what it wrote), and the callback of a
+ *   timer or a frame that such work asked for, in the window, with the microtasks right after it.
  * - `paint`: on to that frame's paint, every phase: the reads of every frame callback, scroll event
  *   and observer from the press to that paint, and those of the microtasks that run right after that
  *   frame's observers (phase `late`). It ends as the next frame starts, or at a task posted from that
@@ -37,17 +47,20 @@ import type { Page } from '@playwright/test'
  * `ms`: how long the read took on the page's clock (its forced update), `at` when it started (a
  * call that runs the page's handlers inside it, focus, is not timed).
  */
-export interface Read { reader: string; where: string; phase: string; stack: string; ms?: number; at?: number }
+export interface Read { reader: string; where: string; phase: string; stack: string; ms?: number; at?: number; timer?: boolean; own?: boolean }
 /**
- * `pressAt`: the press on the page's clock; `commitAt`: the first React commit after it that put the
- * new page's drawn part in (0: none seen); `drawnAt`: the drawn frame's first observer delivery. `spans`: every hooked read's start and end in the window
+ * `pressAt`: the press (or the push) on the page's clock; `commitAt`: the first React commit after it
+ * that put the new page's drawn part in (from a push: its own commit, see above; 0: none seen);
+ * `commits`: the React commits in the forced window; `drawnAt`: the drawn frame's first observer delivery. `spans`: every hooked read's start and end in the window
  * (to tell a trace's layouts made in a read from the frame's own). `frameGaps`: per frame from the
  * press to the drawn one, the time from its last frame callback (and the microtasks right after it)
  * to its first observer delivery, less the hooked reads in between: the frame's own style and layout.
  */
 export interface Counted {
-  forced: Read[]; all: number; paint: Read[]; dirtyAtPaint: boolean; frameHadWork: boolean; neverDrawn?: boolean
-  pressAt?: number; commitAt?: number; drawnAt?: number; spans?: Array<[number, number]>; frameGaps?: number[]
+  forced: Read[]; all: number; paint: Read[]; dirtyAtPaint: boolean; frameHadWork: boolean; neverDrawn?: boolean; noCommit?: boolean
+  commits?: number; pressAt?: number; commitAt?: number; drawnAt?: number; spans?: Array<[number, number]>; frameGaps?: number[]
+  /** A push's window: where it started, a message listener of the page's socket or its onmessage. */
+  armedBy?: string
 }
 
 /** A read's phase as the to-paint count names it: a frame's, an observer's, a late microtask's, or a task's. */
@@ -55,8 +68,8 @@ export const paintPhaseOf = (r: Read): string => (r.phase === 'frame' || r.phase
 
 export async function instrument(page: Page): Promise<void> {
   await page.addInitScript(() => { try {
-    type R = { reader: string; where: string; phase: string; stack: string; ms?: number; at?: number }
-    type C = { forced: R[]; all: number; paint: R[]; dirtyAtPaint: boolean; frameHadWork: boolean; neverDrawn?: boolean; pressAt?: number; commitAt?: number; drawnAt?: number; spans?: Array<[number, number]>; frameGaps?: number[] }
+    type R = { reader: string; where: string; phase: string; stack: string; ms?: number; at?: number; timer?: boolean; own?: boolean }
+    type C = { forced: R[]; all: number; paint: R[]; dirtyAtPaint: boolean; frameHadWork: boolean; neverDrawn?: boolean; noCommit?: boolean; commits?: number; pressAt?: number; commitAt?: number; drawnAt?: number; spans?: Array<[number, number]>; frameGaps?: number[]; armedBy?: string }
     const w = window as unknown as Record<string, unknown>
     let on = false
     let forced: R[] = []
@@ -77,11 +90,41 @@ export async function instrument(page: Page): Promise<void> {
     let pressAt = 0
     let drawnAt = 0
     let commitAt = 0
+    // Counted from a push, not a press; one that committed nothing; the commits in the window.
+    let fromPush = false
+    let noCommit = false
+    let commits = 0
+    let armPush: (() => void) | null = null
+    // The push counted: the task:updated frame of this task (any task's when none is given).
+    let pushTask = ''
+    // Inside the callback of a timer of its own (setTimeout, setInterval: see below).
+    let inTimer = false
+    // After the microtasks right after this one (three deep: a `.then` of a `.then`, an observer of
+    // what one wrote).
+    const afterMicrotasks = (fn: () => void) => { queueMicrotask(() => queueMicrotask(() => queueMicrotask(fn))) }
+    // Inside the window's own work (see the header), and in the microtasks right after it. `gen`
+    // numbers the windows: a timer or a frame asked for in one is no other's.
+    let inOwn = false
+    let ownTail = false
+    let gen = 0
+    const ownNow = () => on && (inOwn || ownTail)
+    const ownRun = <T>(mine: boolean, fn: () => T): T => {
+      if (!mine || inOwn) return fn()
+      inOwn = true
+      try { return fn() } finally {
+        inOwn = false
+        ownTail = true
+        afterMicrotasks(() => { ownTail = false })
+      }
+    }
+    // Asked for now: the window's own work's when it is, as the number of its window.
+    const askedBy = () => (ownNow() ? gen : -1)
+    const stillOwn = (by: number) => by === gen && on
     let spans: Array<[number, number]> = []
     let frameGaps: number[] = []
     // The end of the frame's last callback so far, and of the microtasks right after it.
     let cbEnd = 0
-    const cbDone = () => { cbEnd = performance.now(); queueMicrotask(() => queueMicrotask(() => queueMicrotask(() => { cbEnd = performance.now() }))) }
+    const cbDone = () => { cbEnd = performance.now(); afterMicrotasks(() => { cbEnd = performance.now() }) }
     const probe = document.createElement('div')
     // A change since the page was last laid out (a box read, or a frame): the next box read lays it out.
     let pending = false
@@ -138,7 +181,7 @@ export async function instrument(page: Page): Promise<void> {
       // Right after a commit, a task's read is labelled the commit's (for the log); a read inside a
       // frame's callback or observer stays the frame's even when a commit ran in it.
       const ph = late ? 'late' : phase === 'task' && afterCommit ? 'after-commit' : phase
-      const r: R = { reader: `${what} ${nameOf(el)}`, where: readerOf(stack), phase: ph, stack: frames(stack).slice(1, 8).join(' < '), ms, at }
+      const r: R = { reader: `${what} ${nameOf(el)}`, where: readerOf(stack), phase: ph, stack: frames(stack).slice(1, 8).join(' < '), ms, at, ...(inTimer ? { timer: true } : {}), ...(inOwn || ownTail ? { own: true } : {}) }
       if (isDirty && toPaint) paint.push(r)
       if (!on) return
       if (r.phase === 'frame' || r.phase === 'observer') return
@@ -250,17 +293,53 @@ export async function instrument(page: Page): Promise<void> {
       toPaint = false
       const done = stop; stop = null
       try { console.timeStamp('commit-reads-end') } catch { /* an engine without it */ }
-      done({ forced, all, paint, dirtyAtPaint, frameHadWork, pressAt, commitAt, drawnAt, spans, frameGaps })
+      done({ forced, all, paint, dirtyAtPaint, frameHadWork, noCommit, commits, pressAt, commitAt, drawnAt, spans, frameGaps, armedBy })
     }
-    // A frame's callbacks and its observers: the frame's own reads.
+    // A timer's callback set before the window (or in an earlier one), or by such a callback (a poll
+    // that sets itself again): its reads are marked as a timer's, a pass of its own. One the window's
+    // own work set is that work's (`own`).
+    for (const k of ['setTimeout', 'setInterval'] as const) {
+      const set = window[k].bind(window) as (fn: unknown, ms?: number, ...rest: unknown[]) => number
+      ;(window as unknown as Record<string, unknown>)[k] = (fn: unknown, ms?: number, ...rest: unknown[]) => {
+        const pass = !on || inTimer
+        const by = askedBy()
+        const setIn = gen
+        return set(typeof fn !== 'function' ? fn : function (this: unknown, ...a: unknown[]) {
+          // Set in an earlier window, it came due in this one: a pass of its own too.
+          const was = inTimer; inTimer = pass || setIn !== gen
+          try { return ownRun(stillOwn(by), () => (fn as (...x: unknown[]) => unknown).apply(this, a)) } finally { inTimer = was }
+        }, ms, ...rest)
+      }
+    }
+    // A frame's callbacks and its observers: the frame's own reads; a callback the window's own work
+    // asked for is that work's too.
     const raf = window.requestAnimationFrame.bind(window)
-    window.requestAnimationFrame = (cb: FrameRequestCallback) => raf((t) => { finish(); const was = phase; phase = 'frame'; try { cb(t) } finally { phase = was; cbDone() } })
+    window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+      const by = askedBy()
+      return raf((t) => { finish(); const was = phase; phase = 'frame'; try { ownRun(stillOwn(by), () => cb(t)) } finally { phase = was; cbDone() } })
+    }
     // A scroll event is dispatched in the frame's rendering steps, before its callbacks: its reads are
     // the frame's, as theirs are.
     const wrapped = new WeakMap<object, EventListener>()
+    // A message listener of the page's socket (see the push, below): the push frame's handler.
+    const onFrames = new WeakMap<object, EventListener>()
+    // The page's socket: one of window.WebSocket as it is when asked, the test's mock when one
+    // replaced it (see the push, below), never the native socket under that mock.
+    const socketOfPage = (t: unknown): boolean => typeof window.WebSocket === 'function' && t instanceof window.WebSocket
+    let onSocketMessage: <T>(e: Event, run: () => T, by: string) => T = (_e, run) => run()
+    let armedBy = ''
     const add = EventTarget.prototype.addEventListener
     const remove = EventTarget.prototype.removeEventListener
     EventTarget.prototype.addEventListener = function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | AddEventListenerOptions) {
+      if (type === 'message' && fn && socketOfPage(this)) {
+        let onFrame = onFrames.get(fn)
+        if (!onFrame) {
+          const f = fn
+          onFrame = function (this: unknown, e: Event) { return onSocketMessage(e, () => (typeof f === 'function' ? f.call(this, e) : f.handleEvent(e)), 'listener') } as EventListener
+          onFrames.set(fn, onFrame)
+        }
+        return add.call(this, type, onFrame, opts)
+      }
       if (type !== 'scroll' || !fn) return add.call(this, type, fn, opts)
       let inFrame = wrapped.get(fn)
       if (!inFrame) {
@@ -271,15 +350,15 @@ export async function instrument(page: Page): Promise<void> {
       return add.call(this, type, inFrame, opts)
     }
     EventTarget.prototype.removeEventListener = function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | EventListenerOptions) {
-      return remove.call(this, type, (type === 'scroll' && fn && wrapped.get(fn)) || fn, opts)
+      return remove.call(this, type, (type === 'scroll' && fn && wrapped.get(fn)) || (type === 'message' && fn && socketOfPage(this) && onFrames.get(fn)) || fn, opts)
     }
     // An observer's callback, then the microtasks right after it (a commit it set off): after the last
     // of the drawn frame's, whether the page still holds a change is what the paint has to lay out.
     const turnEnds = () => {
-      queueMicrotask(() => queueMicrotask(() => queueMicrotask(() => {
+      afterMicrotasks(() => {
         observerTurn = false
         if (!on && toPaint) dirtyAtPaint = changed()
-      })))
+      })
     }
     const RO = window.ResizeObserver
     window.ResizeObserver = class extends RO {
@@ -305,7 +384,8 @@ export async function instrument(page: Page): Promise<void> {
       inner = true
       const drawn = !!root && root.getClientRects().length > 0
       inner = false
-      if (drawn) {
+      if (drawn && (!fromPush || commitAt || performance.now() - pressAt > 3_000)) {
+        noCommit = fromPush && !commitAt
         on = false
         drawnAt = performance.now()
         frameHadWork = hadWork
@@ -324,15 +404,22 @@ export async function instrument(page: Page): Promise<void> {
     // (the count is the same without it).
     const hook = (w.__REACT_DEVTOOLS_GLOBAL_HOOK__ as Record<string, unknown> | undefined) ?? {
       supportsFiber: true, isDisabled: false, renderers: new Map(),
-      inject(this: { renderers: Map<number, unknown> }, r: unknown) { const id = this.renderers.size + 1; this.renderers.set(id, r); return id },
+      inject(this: { renderers: Map<number, unknown> }, r: unknown) { const id = this.renderers.size + 1; this.renderers.set(id, r); w.__commitReadsReact = (r as { version?: string }).version ?? ''; return id },
       checkDCE() {}, onCommitFiberUnmount() {}, onPostCommitFiberRoot() {}, onScheduleFiberRoot() {},
     }
     const prior = hook.onCommitFiberRoot as ((...a: unknown[]) => void) | undefined
+    // react-dom 19's TransitionLanes (its production build tests `lanes & 4194048`).
+    const TRANSITION_LANES = 0x3fff00
     hook.onCommitFiberRoot = (...a: unknown[]) => {
       prior?.(...a)
       if (!on) return
-      // The switch's commit: the first after the press that put the new page's drawn part in.
-      if (!commitAt && shownSel && document.querySelector(shownSel)) commitAt = performance.now()
+      commits++
+      // The switch's commit: the first after the press that put the new page's drawn part in. A
+      // push's: the first after which no transition is pending (React 19's transition lanes, the
+      // root's pendingLanes once it committed: the push set its list in one).
+      const root = a[1] as { pendingLanes?: number } | undefined
+      const settled = !fromPush || ((root?.pendingLanes ?? 0) & TRANSITION_LANES) === 0
+      if (!commitAt && settled && shownSel && document.querySelector(shownSel)) commitAt = performance.now()
       for (const r of run) if (r.phase === 'task') r.phase = 'commit'
       afterCommit = true
       queueMicrotask(() => { afterCommit = false })
@@ -411,21 +498,117 @@ export async function instrument(page: Page): Promise<void> {
         ro.observe(b)
       })
     })
-    w.__commitReads = (sel: string) => new Promise<C>((resolve) => {
+    // The positive control of the window's own work (`own`): a task posted to a port, a microtask
+    // right after it, and a timer and a frame it asked for are its own. Not its own: a timer set
+    // before the window, one that timer's callback sets in the window, and one the own work of an
+    // earlier window asked for that comes due in this one (these three a timer's: a pass of its own).
+    // Each writes right before it reads, a read of its own kind; the result once every one has read
+    // (or what read by 5 s).
+    w.__commitReadsSelfTestOwn = () => new Promise<string[]>((resolve) => {
+      const b = box()
+      watch()
+      const was = { on, toPaint, forced, paint, run, all }
+      const read = (px: number, what: () => unknown) => { b.style.width = `${px}px`; void what() }
+      let left = 7
+      let finished = false
+      const done = () => {
+        if (finished) return
+        finished = true
+        clearTimeout(cap)
+        // The task reads reach `forced` a microtask after them.
+        setTimeout(() => {
+          const ours = (r: R) => r.reader.endsWith(' div.commit-reads-box')
+          const got = [...forced.filter(ours), ...paint.filter((r) => ours(r) && r.phase === 'frame')].map((r) => `${r.reader.split(' ')[0]} ${r.own ? 'own' : 'not own'}${r.timer ? ' timer' : ''}`).sort()
+          on = was.on; toPaint = was.toPaint; forced = was.forced; paint = was.paint; run = was.run; all = was.all
+          ch.port1.onmessage = null
+          changes.disconnect()
+          b.remove()
+          resolve(got)
+        }, 0)
+      }
+      const cap = setTimeout(done, 5_000)
+      const counted = (px: number, what: () => unknown) => { read(px, what); if (--left === 0) done() }
+      // An earlier window's own work asks for a timer that comes due in the next window.
+      on = true; gen++
+      ownRun(true, () => setTimeout(() => counted(7, () => b.scrollHeight), 30))
+      on = false
+      setTimeout(() => { counted(8, () => b.offsetLeft); setTimeout(() => counted(9, () => b.offsetTop), 0) }, 10)
+      on = true; toPaint = true; forced = []; paint = []; run = []; all = 0; gen++
+      const ch = new MessageChannel()
+      ch.port1.onmessage = () => {
+        counted(10, () => b.offsetWidth)
+        queueMicrotask(() => counted(11, () => b.offsetHeight))
+        setTimeout(() => counted(12, () => b.clientWidth), 0)
+        window.requestAnimationFrame(() => counted(13, () => b.scrollWidth))
+      }
+      ch.port2.postMessage(0)
+    })
+    // A push: the frame that brings the next task:updated of the task starts a count armed for it,
+    // before the page's own handler of it runs, and that handler is the window's own work. The page's
+    // socket hands each frame to its onmessage or its message listeners. Under the test's socket route
+    // (routeWebSocket, task-list-stub.ts) the page's socket is Playwright's mock, which replaced
+    // window.WebSocket and dispatches each frame to its listeners once the test passed it on: the
+    // native socket under it only hands frames to the test.
+    const pushFrame = (e: Event): boolean => {
+      const data = (e as MessageEvent).data
+      if (!armPush || typeof data !== 'string' || !data.includes('"task:updated"')) return false
+      let task: { id?: string } | undefined
+      try { const m = JSON.parse(data) as { name?: string; data?: { task?: { id?: string } } }; task = m.name === 'task:updated' ? m.data?.task : undefined } catch { /* not ours */ }
+      return !!task && (!pushTask || task.id === pushTask)
+    }
+    onSocketMessage = (e, run, by) => {
+      if (!pushFrame(e)) return run()
+      armPush!()
+      armedBy = by
+      return ownRun(true, run)
+    }
+    const onmessage = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage')
+    if (!onmessage?.set) missing.push('WebSocket.onmessage')
+    else {
+      Object.defineProperty(WebSocket.prototype, 'onmessage', {
+        configurable: true, get: onmessage.get,
+        set(this: WebSocket, fn: ((e: MessageEvent) => unknown) | null) {
+          const page = socketOfPage(this)
+          onmessage.set!.call(this, fn && (page ? function (this: WebSocket, e: MessageEvent) { return onSocketMessage(e, () => fn.call(this, e), 'onmessage') } : fn))
+        },
+      })
+    }
+    // A task posted to a port: React's scheduler runs a render's slices and a transition's passive
+    // effects in such tasks (its MessageChannel), the window's own work.
+    const portMessage = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'onmessage')
+    if (!portMessage?.set) missing.push('MessagePort.onmessage')
+    else {
+      Object.defineProperty(MessagePort.prototype, 'onmessage', {
+        configurable: true, get: portMessage.get,
+        set(this: MessagePort, fn: ((e: MessageEvent) => unknown) | null) {
+          portMessage.set!.call(this, fn && function (this: MessagePort, e: MessageEvent) { return ownRun(true, () => fn.call(this, e)) })
+        },
+      })
+    }
+    w.__commitReads = (sel: string, from: 'press' | 'push' = 'press', taskId = '') => new Promise<C>((resolve) => {
       if (!probe.isConnected) { document.body.appendChild(probe); after.observe(probe) }
       changes.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
       forced = []; all = 0; run = []; paint = []; shownSel = sel; spans = []; frameGaps = []
-      const timer = setTimeout(() => { on = false; toPaint = false; stop = null; changes.disconnect(); resolve({ forced: [], all, paint: [], dirtyAtPaint: false, frameHadWork: false, neverDrawn: true }) }, 30_000)
+      fromPush = from === 'push'; noCommit = false; commits = 0; armedBy = ''
+      const timer = setTimeout(() => { on = false; toPaint = false; stop = null; armPush = null; changes.disconnect(); resolve({ forced: [], all, paint: [], dirtyAtPaint: false, frameHadWork: false, neverDrawn: true }) }, 30_000)
       stop = (c) => { clearTimeout(timer); changes.disconnect(); resolve(c) }
-      // From the press: a trusted pointerdown starts the count, with the page as it was laid out last.
-      const press = (e: PointerEvent) => {
-        if (!e.isTrusted) return
-        document.removeEventListener('pointerdown', press, true)
-        changes.takeRecords(); clean(); on = true; toPaint = true
+      // From the press (a trusted pointerdown) or the push, with the page as it was laid out last.
+      const start = () => {
+        changes.takeRecords(); clean(); on = true; toPaint = true; gen++
         pressAt = performance.now()
         commitAt = 0
         try { console.timeStamp('commit-reads-press') } catch { /* an engine without it */ }
         raf(tick)
+      }
+      if (fromPush) {
+        pushTask = taskId
+        armPush = () => { armPush = null; start() }
+        return
+      }
+      const press = (e: PointerEvent) => {
+        if (!e.isTrusted) return
+        document.removeEventListener('pointerdown', press, true)
+        start()
       }
       document.addEventListener('pointerdown', press, true)
     })

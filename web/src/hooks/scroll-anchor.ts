@@ -191,7 +191,7 @@ export interface ScrollInput { at: number; down: boolean }
 export const SCROLL_INPUT_EVENTS = ['wheel', 'keydown', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'dragend', 'touchstart', 'touchmove'] as const;
 
 /** Keys that move a text field's caret by lines or pages, which can scroll the box around it. */
-const SCROLLING_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
+export const SCROLLING_KEYS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
 
 /**
  * The person's scroll input after one event at `now`. A wheel, a key, a press or a touch scrolls, so

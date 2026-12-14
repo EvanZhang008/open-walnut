@@ -49,6 +49,14 @@ show inline after the open ones, other completed hits that show the query fold i
   `BACKGROUND_PASSES` and wait with `whenPressServed` or `pressServed`. Ratchet:
   `tests/web/background-pass-waits-ratchet.test.ts`; the class's guard is the page switch's count,
   `tests/e2e/browser/home-to-org-commit-reads.spec.ts`.
+- **A commit that leaves a box as it was reads or writes none of its layout.** An effect that runs
+  on every commit and reads a box (a size, a scroll), or writes a scroll, lays the whole page out
+  right after each task:updated push, before the frame does (2026-12-14, the home list's scroll
+  keeper, every push). Read only where the commit can have changed what you hold
+  (`hooks/scroll-anchor-changes.ts`), when a read already made has laid the page out (the filter
+  bar's list scroller), or only when what you correct can be off (a title's scroll after an edit).
+  Guards: `tests/e2e/browser/home-task-push-reads.spec.ts` (PUSH_READERS) and
+  `tests/web/scroll-anchor-quiet-commit.test.ts`.
 - **Motion has one set of timings and one way per kind of thing** (`styles/motion.css`): every
   menu, popover, hover card, tooltip and dialog opens through the overlay family (fade and grow,
   `overlay-family.css`) and closes through `utils/overlay-exit.ts` (a fading copy in its place),

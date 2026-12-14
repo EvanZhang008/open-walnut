@@ -182,19 +182,24 @@ function denseTasks(n: number): Array<Record<string, unknown>> {
 
 /** The page's node count once it stops changing (each chat's window grows a step a frame, slower in
  *  WebKit): the same in four reads, 500 ms apart. */
-async function settledNodes(page: Page): Promise<number> {
+async function settledNodes(page: Page, his: number): Promise<number> {
   let last = -1
   let same = 0
+  // His page's weight first, then settled there: a page starved of frames on a loaded host stops
+  // growing for seconds at a time, and four equal reads then were a page still being drawn. Within
+  // the same two minutes; the caller's check of the weight is the same.
+  const deadline = Date.now() + 120_000
+  await expect.poll(async () => (await census(page)).nodes, { timeout: 120_000, intervals: [500], message: `the node count reaches his (${his})` }).toBeGreaterThanOrEqual(his)
   await expect.poll(async () => {
     const n = (await census(page)).nodes
     same = n === last ? same + 1 : 0
     last = n
     return same
-  }, { timeout: 120_000, intervals: [500], message: 'the node count settles (the same in four reads 500 ms apart)' }).toBeGreaterThanOrEqual(3)
+  }, { timeout: Math.max(5_000, deadline - Date.now()), intervals: [500], message: 'the node count settles (the same in four reads 500 ms apart)' }).toBeGreaterThanOrEqual(3)
   return last
 }
 
-async function idle(page: Page): Promise<void> {
+export async function idle(page: Page): Promise<void> {
   await page.evaluate(() => new Promise<void>((done) => {
     const until = performance.now() + 10_000
     let free = performance.now()
@@ -218,39 +223,7 @@ export function defineCommitReadsTest({ rounds = ROUNDS }: { rounds?: number } =
   test.use({ viewport: { width: 1312, height: 790 } })
   test.setTimeout(600_000)
   test('Home > Org and Org > Home force no layout before their first frame', async ({ page, browserName }) => {
-    const tasks = withOrgWork([...denseTasks(1169), ...heavyOrg()])
-    // The build the user runs (CI builds it first; PW_BUNDLE_DIR serves another, an unminified one to
-    // read its stacks): React's development build draws every effect twice, which defeats a kept start.
-    await serveProductionBundle(page)
-    await isolateUiPrefs(page)
-    await instrument(page)
-    // Every experiment on, as the user's Mac app runs (quiet_rail off: Org stays a rail click).
-    await answerPanelCount(page, '4', { every_experiment: true, quiet_rail: false })
-    const ours = new Set<string>()
-    await page.route('**/api/tasks?*', async (route) => {
-      if (new URL(route.request().url()).pathname !== '/api/tasks') return route.continue()
-      const real = await (await route.fetch()).json() as { tasks: Array<{ id: string }> }
-      const list = [...real.tasks, ...tasks] as Array<{ id: string }>
-      for (const t of list) ours.add(t.id)
-      await route.fulfill({ json: { ...real, tasks: list } })
-    })
-    await keepTaskFramesTo(page, ours)
-    await seedColumns(page, [DENSE_SESSION, ...HEAVY_HOME_SESSIONS])
-    await pinBesideMain(page)
-    await loadHome(page)
-    await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 60_000 })
-    await expect(page.locator(REAL_PANEL)).toHaveCount(4, { timeout: 60_000 })
-    const homeNodes = await settledNodes(page)
-    // As heavy as his (heavy-page.ts USER_PAGE): a lighter page passed on code he found unusable.
-    expect(homeNodes, `Home's nodes (his: ${USER_PAGE.home.nodes})`).toBeGreaterThanOrEqual(USER_PAGE.home.nodes)
-    expect(await page.evaluate(() => (window as unknown as { __commitReadsError?: string }).__commitReadsError ?? ''), 'the count installed').toBe('')
-    expect(await page.evaluate(() => (window as unknown as { __commitReadsMissing: string[] }).__commitReadsMissing), 'every read the count hooks is there to hook').toEqual([])
-    expect(await page.evaluate(() => (window as unknown as { __commitReadsSelfTest: () => string[] }).__commitReadsSelfTest()),
-      'a write then two box reads: the first; two style reads and a box read: the first and the box read; a visibility check and a box read: both; a computed size and a box read: the size; a computed padding and a box read: both; an animation then a box read: the box read; a form of its class set and a box read: the box read, named by its base class')
-      .toEqual(['offsetWidth', 'getComputedStyle', 'offsetWidth', 'checkVisibility', 'offsetWidth', 'getComputedStyle', 'getComputedStyle', 'offsetWidth', 'offsetWidth', 'offsetWidth'].map((r) => `${r} div.commit-reads-box`))
-    expect(await page.evaluate(() => (window as unknown as { __commitReadsSelfTestLate: () => Promise<string[]> }).__commitReadsSelfTestLate()),
-      'to the paint: a frame callback\'s read, an observer\'s, a microtask\'s right after the observer, and not a later task\'s')
-      .toEqual(['frame offsetWidth', 'observer offsetHeight', 'late offsetWidth'])
+    const { homeNodes } = await openHeavyHome(page)
     const home = page.locator('.sidebar-home-group a[href="/"]')
     const org = page.getByTestId('sidebar-org')
     // The first visit: Org's node, its chats' data and its code, as for a person who has been there.
@@ -258,7 +231,7 @@ export function defineCommitReadsTest({ rounds = ROUNDS }: { rounds?: number } =
     await page.getByRole('option', { name: 'CEO' }).click()
     await expect(page.locator(ORG_SHOWN)).toBeVisible({ timeout: 60_000 })
     await expect(page.locator(`${ORG_SHOWN} .session-panel .session-msg`).first()).toBeVisible({ timeout: 60_000 })
-    const orgNodes = await settledNodes(page)
+    const orgNodes = await settledNodes(page, USER_PAGE.org.nodes)
     expect(orgNodes, `Org's nodes, Home hidden behind it (his: ${USER_PAGE.org.nodes})`).toBeGreaterThanOrEqual(USER_PAGE.org.nodes)
     // Org's own share too: a heavier Home must not hide a lighter Org.
     expect(orgNodes - homeNodes, `Org's nodes beyond Home's (his: ${USER_PAGE.org.nodes - USER_PAGE.home.nodes})`)
@@ -353,4 +326,47 @@ export function defineCommitReadsTest({ rounds = ROUNDS }: { rounds?: number } =
     expect(over, 'forced layouts before the first frame beyond READERS: read after the frame\'s layout (after-layout.ts), start from what was kept (kept-fit.ts), or read before the switch writes').toEqual([])
     expect(overPaint, 'layouts to the first frame\'s paint beyond PAINT_READERS: a frame callback\'s, a scroll event\'s, an observer\'s or a late microtask\'s read after a write, or a write left for the paint').toEqual([])
   })
+}
+
+/**
+ * Home as heavy as his (heavy-page.ts USER_PAGE), drawn and settled, with the count installed and its
+ * positive controls checked: Home's node count. `serverFramesOf`: the server's tasks whose frames reach
+ * the page (all of them unless given: a count of a spec's own pushes drops the rest).
+ */
+export async function openHeavyHome(page: Page, { serverFramesOf, framesPassed }: { serverFramesOf?: string[]; framesPassed?: (text: string) => void } = {}): Promise<{ homeNodes: number }> {
+  const tasks = withOrgWork([...denseTasks(1169), ...heavyOrg()])
+  // The build the user runs (CI builds it first; PW_BUNDLE_DIR serves another, an unminified one to
+  // read its stacks): React's development build draws every effect twice, which defeats a kept start.
+  await serveProductionBundle(page)
+  await isolateUiPrefs(page)
+  await instrument(page)
+  // Every experiment on, as the user's Mac app runs (quiet_rail off: Org stays a rail click).
+  await answerPanelCount(page, '4', { every_experiment: true, quiet_rail: false })
+  const ours = new Set<string>()
+  for (const t of tasks) ours.add(t.id as string)
+  for (const id of serverFramesOf ?? []) ours.add(id)
+  await page.route('**/api/tasks?*', async (route) => {
+    if (new URL(route.request().url()).pathname !== '/api/tasks') return route.continue()
+    const real = await (await route.fetch()).json() as { tasks: Array<{ id: string }> }
+    if (!serverFramesOf) for (const t of real.tasks) ours.add(t.id)
+    await route.fulfill({ json: { ...real, tasks: [...real.tasks, ...tasks] } })
+  })
+  await keepTaskFramesTo(page, ours, framesPassed)
+  await seedColumns(page, [DENSE_SESSION, ...HEAVY_HOME_SESSIONS])
+  await pinBesideMain(page)
+  await loadHome(page)
+  await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator(REAL_PANEL)).toHaveCount(4, { timeout: 60_000 })
+  const homeNodes = await settledNodes(page, USER_PAGE.home.nodes)
+  // As heavy as his (heavy-page.ts USER_PAGE): a lighter page passed on code he found unusable.
+  expect(homeNodes, `Home's nodes (his: ${USER_PAGE.home.nodes})`).toBeGreaterThanOrEqual(USER_PAGE.home.nodes)
+  expect(await page.evaluate(() => (window as unknown as { __commitReadsError?: string }).__commitReadsError ?? ''), 'the count installed').toBe('')
+  expect(await page.evaluate(() => (window as unknown as { __commitReadsMissing: string[] }).__commitReadsMissing), 'every read the count hooks is there to hook').toEqual([])
+  expect(await page.evaluate(() => (window as unknown as { __commitReadsSelfTest: () => string[] }).__commitReadsSelfTest()),
+    'a write then two box reads: the first; two style reads and a box read: the first and the box read; a visibility check and a box read: both; a computed size and a box read: the size; a computed padding and a box read: both; an animation then a box read: the box read; a form of its class set and a box read: the box read, named by its base class')
+    .toEqual(['offsetWidth', 'getComputedStyle', 'offsetWidth', 'checkVisibility', 'offsetWidth', 'getComputedStyle', 'getComputedStyle', 'offsetWidth', 'offsetWidth', 'offsetWidth'].map((r) => `${r} div.commit-reads-box`))
+  expect(await page.evaluate(() => (window as unknown as { __commitReadsSelfTestLate: () => Promise<string[]> }).__commitReadsSelfTestLate()),
+    'to the paint: a frame callback\'s read, an observer\'s, a microtask\'s right after the observer, and not a later task\'s')
+    .toEqual(['frame offsetWidth', 'observer offsetHeight', 'late offsetWidth'])
+  return { homeNodes }
 }

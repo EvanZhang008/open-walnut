@@ -193,30 +193,36 @@ export function FilterBar({ controller: c }: FilterBarProps) {
     if (keys.some((k) => !sameLine(k, lead))) setLeadDropped(true);
   });
 
-  const inFlowHeight = useRef(0);
+  // The row's in-flow height at the last commit shown (none before its first), and how much it
+  // changed since (read in the effect below only).
+  const inFlowHeight = useRef<number | null>(null);
 
   // C41: the list's first visible row keeps its screen place whenever the row's
-  // in-flow height changes (the scroll box sits below it). The box is the one that
-  // scrolled the list as of the last commit shown: a parent's inline ref callback is
-  // detached (null) while this layout effect runs and re-attached after it, so it is
-  // read in a passive effect, once every ref is back. It used to be read in the render,
-  // where it made the browser lay the page out mid-render on every draw of the bar
-  // (2026-11-16, task 9bceb9f2: 150 ms of a boot task on a 4x slower CPU). Hidden, the
-  // last box stays: the DOM is not laid out then.
+  // in-flow height changes (the scroll box sits below it). The box that scrolls the list
+  // is looked up only then, in this commit: the read of the row's height has laid the page
+  // out already (or, as the row goes, the correction's own scroll read would), so it costs
+  // nothing more. It used to be read in the render, where it made
+  // the browser lay the page out mid-render on every draw of the bar (2026-11-16, task
+  // 9bceb9f2: 150 ms of a boot task on a 4x slower CPU), then in an effect after every
+  // commit, where it laid the whole page out before the frame did, once for every
+  // task:updated push on Home (2026-12-14, the user's page weight:
+  // tests/e2e/browser/home-task-push-reads.ts). The list's ref is a stable callback
+  // (TodoPanel's setListScrollEl), so it is set here on every commit but the first, which
+  // has no height to change from. Hidden, nothing is measured: a change made meanwhile is
+  // corrected in the commit that shows it.
   // A list at its top stays at its top: there the first row IS the top, and
   // scrolling it by the row's height slid it under the stuck headings (2026-10-04:
   // "N Waiting hidden" revealed a pinned card that the Pinned heading covered).
-  const scrollerRef = useRef<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    if (!routeShown) return;
+  const rowShift = () => {
     const h = !visible ? 0 : c.rowRef.current?.offsetHeight ?? 0;
-    const delta = h - inFlowHeight.current;
+    const delta = inFlowHeight.current === null ? 0 : h - inFlowHeight.current;
     inFlowHeight.current = h;
-    const el = scrollerRef.current;
-    if (el?.isConnected && Math.abs(delta) >= 1 && el.scrollTop > 0) { markProgrammaticScroll(); el.scrollTop += delta; }
-  });
-  useEffect(() => {
-    if (routeShown) scrollerRef.current = listScroller(c.listScrollRef.current) ?? scrollerRef.current;
+    return delta;
+  };
+  useLayoutEffect(() => {
+    const delta = routeShown ? rowShift() : 0;
+    const el = Math.abs(delta) >= 1 ? listScroller(c.listScrollRef.current) : null;
+    if (el && el.scrollTop > 0) { markProgrammaticScroll(); el.scrollTop += delta; }
   });
 
   // Only a pointer removal from the row itself holds the row (the pointer is on
