@@ -29,8 +29,8 @@ const slow = vi.hoisted(() => ({
   ms: 400,
   /** Ticks of the loop's timer so far. */
   ticks: 0,
-  /** Each slow call, and how many times the loop's timer ticked while it was out. */
-  calls: [] as Array<{ call: string; ticks: number }>,
+  /** Each slow call, the file it named, and how many times the loop's timer ticked while it was out. */
+  calls: [] as Array<{ call: string; file: string; ticks: number }>,
   /** The files whose calls the stall record named: the archive lock, the task marker, the audit, a run log. */
   path: (p: unknown): boolean => typeof p === 'string' && /\.walnut-archive\.lock$|\.walnut-task\.json|host-exec-audit\.jsonl$|[\\/]host-exec[\\/][^\\/]+\.log$/.test(p),
 }))
@@ -47,21 +47,21 @@ function slowFs<T extends Record<string, unknown>>(real: T, kind: 'fs' | 'promis
         if (!(slow.on && slow.path(a[0]))) return fn.apply(real, a)
         const at = slow.ticks
         busy(slow.ms)
-        try { return fn.apply(real, a) } finally { slow.calls.push({ call: k, ticks: slow.ticks - at }) }
+        try { return fn.apply(real, a) } finally { slow.calls.push({ call: k, file: String(a[0]), ticks: slow.ticks - at }) }
       }
     } else if (kind === 'fs' && /^(open|readFile|writeFile|appendFile|stat|lstat|unlink|utimes|rename|mkdir|access)$/.test(k)) {
       // Node's callback form: the call goes out 400 ms later.
       out[k] = (...a: unknown[]) => {
         if (!(slow.on && slow.path(a[0]))) return fn.apply(real, a)
         const at = slow.ticks
-        setTimeout(() => { slow.calls.push({ call: k, ticks: slow.ticks - at }); fn.apply(real, a) }, slow.ms)
+        setTimeout(() => { slow.calls.push({ call: k, file: String(a[0]), ticks: slow.ticks - at }); fn.apply(real, a) }, slow.ms)
       }
     } else if (kind === 'promises') {
       out[k] = async (...a: unknown[]) => {
         if (slow.on && slow.path(a[0])) {
           const at = slow.ticks
           await new Promise((r) => setTimeout(r, slow.ms))
-          slow.calls.push({ call: `promises.${k}`, ticks: slow.ticks - at })
+          slow.calls.push({ call: `promises.${k}`, file: String(a[0]), ticks: slow.ticks - at })
         }
         return fn.apply(real, a)
       }
@@ -95,7 +95,7 @@ afterAll(() => {
 })
 
 /** The slow calls `work` made with the slow disk on, each with the loop's ticks while it was out. */
-async function slowCallsOf(work: () => Promise<unknown>): Promise<{ calls: Array<{ call: string; ticks: number }>; held: string[] }> {
+async function slowCallsOf(work: () => Promise<unknown>): Promise<{ calls: Array<{ call: string; file: string; ticks: number }>; held: string[] }> {
   slow.calls = []
   slow.ticks = 0
   const tick = setInterval(() => { slow.ticks++ }, 10)
@@ -106,6 +106,12 @@ async function slowCallsOf(work: () => Promise<unknown>): Promise<{ calls: Array
   }
   const calls = [...slow.calls]
   return { calls, held: calls.filter((c) => c.ticks === 0).map((c) => c.call) }
+}
+
+/** Which of the stall record's files each slow call was on. */
+function kindsOf(calls: Array<{ file: string }>): string[] {
+  const kind = (f: string) => /\.walnut-archive\.lock$/.test(f) ? 'lock' : /\.walnut-task\.json/.test(f) ? 'marker' : /host-exec-audit\.jsonl$/.test(f) ? 'audit' : /[\\/]host-exec[\\/][^\\/]+\.log$/.test(f) ? 'run log' : 'other'
+  return [...new Set(calls.map((c) => kind(c.file)))].sort()
 }
 
 describe('the event loop while the disk is slow', () => {
@@ -122,8 +128,8 @@ describe('the event loop while the disk is slow', () => {
     expect(fs.existsSync(path.join(proj, 's-slow' + MANIFEST_SUFFIX))).toBe(true)
 
     const { calls, held } = await slowCallsOf(() => restoreSession(proj, 's-slow', { why: 'a test' }))
-    // The slow disk was in the way (the lock was taken and released through it).
-    expect(calls.length).toBeGreaterThan(0)
+    // The slow disk was in the way: the lock was taken and released through it.
+    expect(kindsOf(calls)).toContain('lock')
     expect(fs.readFileSync(path.join(proj, 's-slow.jsonl'), 'utf8')).toBe(body)
     expect(fs.existsSync(path.join(proj, '.s-slow.walnut-archive.lock'))).toBe(false)
     expect(held, `calls that held the loop during a restore (of ${calls.map((c) => c.call).join(', ')})`).toEqual([])
@@ -142,7 +148,7 @@ describe('the event loop while the disk is slow', () => {
     const { calls, held } = await slowCallsOf(async () => { reply = await c.run({ jobId: 'hx-loop-free-1', taskId: 'loop-free-task', command: 'echo started', cwd: home }) })
     expect(reply).toMatchObject({ output: 'started\n', exitCode: 0 })
     // The marker, the audit and the run log each went through the slow disk.
-    expect(calls.length).toBeGreaterThanOrEqual(3)
+    expect(kindsOf(calls)).toEqual(expect.arrayContaining(['marker', 'audit', 'run log']))
     expect(held, `calls that held the loop during a run's start (of ${calls.map((c) => c.call).join(', ')})`).toEqual([])
   })
 })

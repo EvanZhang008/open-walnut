@@ -28,7 +28,7 @@ const COMMAND_MAX_CHARS = 64 * 1024
 const ARGV_MAX = 256
 const ARG_MAX_CHARS = 8 * 1024
 
-export type ExecError = { ok: false; code: 'bad_request' | 'cwd_missing' | 'spawn_failed' | 'unknown_job' | 'task_dir_unset' | 'job_exists' | 'may_prompt' | 'busy'; error: string }
+export type ExecError = { ok: false; code: 'bad_request' | 'cwd_missing' | 'spawn_failed' | 'unknown_job' | 'task_dir_unset' | 'job_exists' | 'may_prompt' | 'busy' | 'daemon_going'; error: string }
 
 /**
  * The whole lines of a window into a job's output: a window that starts inside a line
@@ -191,14 +191,14 @@ export function readLogLines(logFile: string, offset: number | null, max: number
  * holds its lines: a wait tests a run's log from its start (2026-11-04 review: the rerun appended
  * to the old log, and its wait matched the previous run's line at once).
  */
-export async function openRunLog(dir: string, id: string, flags: 'w' | 'a' = 'w'): Promise<{ fd: number; logFile: string }> {
+export async function openRunLog(dir: string, id: string): Promise<{ fd: number; logFile: string }> {
   for (let n = 1; ; n += 1) {
     const logFile = path.join(dir, n === 1 ? `${id}.log` : `${id}.${n}.log`)
     try {
       // Made with an exclusive create (a run never takes another's log), off the event loop
-      // (2026-12-14: an open here held the server's loop 196 ms in a host_exec start). `a`: the
-      // descriptor appends (a detached run's, so a note written at its end is never written over).
-      return { fd: await openFd(logFile, flags === 'a' ? 'ax' : 'wx', 0o600), logFile }
+      // (2026-12-14: an open here held the server's loop 196 ms in a host_exec start). It appends,
+      // so output still queued for it never lands on a note written at the run's end.
+      return { fd: await openFd(logFile, 'ax', 0o600), logFile }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || n >= 100) throw err
     }

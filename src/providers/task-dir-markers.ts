@@ -3,6 +3,7 @@
  * last used, and when each sweep last looked. Made and read here; the sweeps (task-dir-core.ts)
  * stamp it. Bundled into the binary daemon and the task-dir-core.cjs sidecar.
  */
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -19,7 +20,9 @@ export interface Marker { taskId: string; home?: string; createdAt?: string; las
  * turn of the loop each; they are off the loop now (2026-12-14: a host_exec start held the
  * server's loop in writeFileSync under writeMarker), so they queue here per directory instead.
  */
-const markerTurns = new Map<string, Promise<unknown>>()
+// One table per process, not per module: a built server loads the in-process daemon as its own
+// bundle, which has its own copy of this module, and both write the same markers.
+const markerTurns = ((globalThis as Record<symbol, unknown>)[Symbol.for('walnut.markerTurns')] ??= new Map<string, Promise<unknown>>()) as Map<string, Promise<unknown>>
 function markerTurn<T>(dir: string, fn: () => Promise<T>): Promise<T> {
   const prev = markerTurns.get(dir) ?? Promise.resolve()
   const next = prev.then(fn, fn)
@@ -31,11 +34,12 @@ function markerTurn<T>(dir: string, fn: () => Promise<T>): Promise<T> {
 
 /**
  * The marker written whole: a temp file renamed over it, so a reader (readMarkerAsync) never sees
- * it empty between the open's truncate and the write.
+ * it empty between the open's truncate and the write. The temp name is this write's own, so two
+ * writers (two processes, or two copies of this module in one) never write one temp file.
  */
 async function writeMarker(dir: string, marker: Marker): Promise<void> {
   const file = path.join(dir, TASK_DIR_MARKER)
-  const tmp = `${file}.${process.pid}.tmp`
+  const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
   try {
     await fsp.writeFile(tmp, JSON.stringify(marker) + '\n', { mode: 0o600 })
     await fsp.rename(tmp, file)

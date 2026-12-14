@@ -242,16 +242,33 @@ describe('the sweeps over many files and a start\'s marker make no sync fs call'
 })
 
 /**
- * The per-run and per-session class: a module is a member by its name. Its entry is the most sync
- * fs calls it may make anywhere (loop or not) and why; 0 for a module that makes none. The count
- * may only fall. A member with no entry fails, so a new module on these paths is judged when it is
- * added. What the scan cannot see (none of the members is written so today): node:fs reached by
- * require or a dynamic import, a sync function taken out of fs by destructuring, or fs.default.
+ * The per-run and per-session class. A module is a member by its name (CLASS), as a module outside
+ * those names that calls into these paths (CALLERS: a session start's or a transfer's ensureTaskDir,
+ * a restore's archive checks), or as a module a member by name imports (a helper it runs, whatever
+ * its name), unless OUTSIDE says why not. Its entry is the most sync fs calls it may make anywhere
+ * (loop or not) and why; 0 for a module that makes none. The count may only fall. A member with
+ * no entry fails, so a new module on these paths (a new helper a member imports too) is judged
+ * when it is added. What the scan cannot see (none of the members is written so today): node:fs
+ * reached by require or a dynamic import, a sync function taken out of fs by destructuring, or
+ * fs.default; and what a CALLER or an imported helper imports in turn, or a member imports dynamically.
  */
 const CLASS = [
   /^src\/providers\/(?:host-exec-[\w-]+|host-script-[\w-]+|detached-[\w-]+|transcript-[\w-]+|task-dir-markers)\.ts$/,
   /^src\/core\/hosts\/host-exec[\w-]*\.ts$/,
 ]
+/** Outside the names, each calls into these paths (ensureTaskDir, restoreSession, isArchivedAt). */
+const CALLERS = [
+  'src/providers/task-dir-core.ts',
+  'src/core/sessions/task-dir-place.ts',
+  'src/core/sessions/adopt-search-session.ts',
+  'src/providers/daemon-acp-sessions.ts',
+  'src/providers/daemon-host-transfer.ts',
+  'src/providers/daemon-session-start.ts',
+]
+/** Imported by a member by name, and no member: why. */
+const OUTSIDE: Record<string, string> = {
+  'src/constants.ts': 'the members take only WALNUT_HOME from it, a value made at its load; its sync calls are in path helpers no member calls',
+}
 const CLEAN = 'no sync fs call'
 const PER_RUN: Record<string, { max: number; why: string }> = {
   // Cleaned 2026-12-14 (the stall record above): the lock, the restore around it, the registry of live CLIs, the archive checks.
@@ -260,6 +277,8 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/providers/transcript-remote-retry.ts': { max: 0, why: CLEAN },
   'src/providers/transcript-archive-names.ts': { max: 0, why: CLEAN },
   'src/providers/transcript-rewind-core.ts': { max: 0, why: CLEAN },
+  'src/providers/transcript-read-guard-awk.ts': { max: 0, why: CLEAN },
+  'src/providers/transcript-read-guard-hook.ts': { max: 0, why: CLEAN },
   // Cleaned 2026-12-14: a start's marker and a sweep's stamp take turns per directory instead of one sync turn each.
   'src/providers/task-dir-markers.ts': { max: 0, why: CLEAN },
   // Cleaned 2026-12-14: the audit, the start (cwd, task dir, Command Line Tools check, log), the output's writes, the recall, the adoption.
@@ -296,11 +315,65 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/core/hosts/host-exec-strict.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec-target.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-exec-wait.ts': { max: 0, why: CLEAN },
+  // CALLERS. Cleaned 2026-12-14: each awaits ensureTaskDir (the marker's read and write) and the archive's checks.
+  'src/providers/task-dir-core.ts': { max: 0, why: CLEAN },
+  'src/core/sessions/task-dir-place.ts': { max: 0, why: CLEAN },
+  'src/core/sessions/adopt-search-session.ts': { max: 0, why: CLEAN },
+  'src/providers/daemon-acp-sessions.ts': { max: 1, why: 'acpStart\'s check for a cancelled first start (existsSync of one small file, once per ACP worker start): left for its own change, the module is busy with other work' },
+  'src/providers/daemon-host-transfer.ts': { max: 4, why: 'readDaemonOwnerStamp: one small file of the daemon\'s own, opened O_NONBLOCK and checked on its fd (a FIFO there never stalls it), once per transfer handover; the upload\'s ensureTaskDir is clean' },
+  'src/providers/daemon-session-start.ts': { max: 17, why: 'a CLI session\'s spawn: the cancelled-start and cwd checks (2), the streams dir (1), and the pipe, output and stderr descriptors handed to the child and closed or removed after it (14), once per session start: left for its own change, the module is busy with other work; its ensureTaskDir is clean' },
+  // Imported by a member by name: helpers a run, an adoption or a restore runs through.
+  'src/core/hosts/door-daemon-link.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/host-answer-margin.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/mac-places.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/repeat-answers.ts': { max: 0, why: CLEAN },
+  'src/core/hosts/work-survives.ts': { max: 0, why: CLEAN },
+  'src/core/own-machine.ts': { max: 0, why: CLEAN },
+  'src/core/server-stopping.ts': { max: 0, why: CLEAN },
+  'src/core/session-channel/leader-links.ts': { max: 0, why: CLEAN },
+  'src/core/transcript-chain-prefilter.ts': { max: 0, why: CLEAN },
+  'src/core/transcript-chain.ts': { max: 0, why: CLEAN },
+  'src/lib/answer-by.ts': { max: 0, why: CLEAN },
+  'src/lib/awake-deadline.ts': { max: 0, why: CLEAN },
+  'src/lib/sleep-ledger.ts': { max: 0, why: CLEAN },
+  'src/lib/task-dir.ts': { max: 0, why: CLEAN },
+  'src/logging/index.ts': { max: 0, why: CLEAN },
+  'src/providers/appended-lines-cache.ts': { max: 0, why: CLEAN },
+  'src/providers/conversation-stores.ts': { max: 0, why: CLEAN },
+  'src/providers/tmp-path-awk.ts': { max: 0, why: CLEAN },
+  'src/providers/daemon-capability-need.ts': { max: 0, why: CLEAN },
+  'src/providers/link-failure.ts': { max: 0, why: CLEAN },
+  'src/providers/own-walnut-first.ts': { max: 0, why: CLEAN },
+  'src/providers/screen-gate.ts': { max: 2, why: 'writeScreenPass (a user\'s own `walnut screen` pass, a command of its own); host-exec.ts takes only the gate\'s check and words' },
+  'src/providers/session-changes-core.ts': { max: 0, why: CLEAN },
+  'src/providers/sound-guard.ts': { max: 0, why: CLEAN },
+  'src/providers/sound-rules.ts': { max: 0, why: CLEAN },
+  'src/utils/format.ts': { max: 0, why: CLEAN },
+  'src/utils/ps-program.ts': { max: 0, why: CLEAN },
+}
+
+/**
+ * The relative modules a file imports at its load, for a value or for its side effects (a
+ * type-only import runs nothing). A dynamic import is not followed: a member loads another
+ * feature that way only when it needs it (host-exec.ts: the config, the inbox, the task store).
+ */
+function importsOf(file: string): string[] {
+  const src = fs.readFileSync(path.join(ROOT, file), 'utf8')
+  const specs = [
+    ...[...src.matchAll(/^\s*(?:import|export)\s+(?!type\s)[^;'"]*?\bfrom\s+'(\.[^']+)'/gm)].map((m) => m[1]),
+    ...[...src.matchAll(/^\s*import\s+'(\.[^']+)'/gm)].map((m) => m[1]),
+  ]
+  return specs.map((s) => path.posix.normalize(path.posix.join(path.posix.dirname(file), s)).replace(/\.js$/, '.ts'))
 }
 
 describe('the modules a host_exec run or a transcript restore runs through make no sync fs call', () => {
-  const members = () => execFileSync('git', ['ls-files', '--', 'src/'], { cwd: ROOT, encoding: 'utf8' }).split('\n')
-    .filter((f) => CLASS.some((re) => re.test(f)) && fs.existsSync(path.join(ROOT, f)))
+  const members = () => {
+    const tracked = execFileSync('git', ['ls-files', '--', 'src/'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter((f) => f && fs.existsSync(path.join(ROOT, f)))
+    const named = tracked.filter((f) => CLASS.some((re) => re.test(f)))
+    const all = new Set([...named, ...CALLERS.filter((f) => tracked.includes(f))])
+    for (const f of named) for (const dep of importsOf(f)) if (tracked.includes(dep) && !Object.hasOwn(OUTSIDE, dep)) all.add(dep)
+    return [...all]
+  }
 
   it('the scan finds a sync fs call in every shape, and the class holds files it must', () => {
     const src = [
@@ -322,6 +395,27 @@ describe('the modules a host_exec run or a transcript restore runs through make 
     expect(syncFsCalls(fs.readFileSync(path.join(ROOT, 'src/providers/host-exec-wait.ts'), 'utf8'))).toContainEqual(expect.stringMatching(/:fs\.statSync$/))
     const m = members()
     for (const f of ['src/providers/transcript-archive.ts', 'src/providers/host-exec-core.ts', 'src/providers/host-exec-recall.ts', 'src/providers/host-exec-adopt.ts', 'src/providers/task-dir-markers.ts', 'src/core/hosts/host-exec.ts']) expect(m).toContain(f)
+    // A caller by name, and a helper by its import (task-dir.ts: the marker's name, imported by task-dir-markers.ts).
+    for (const f of CALLERS) expect(m).toContain(f)
+    expect(importsOf('src/providers/task-dir-markers.ts')).toContain('src/lib/task-dir.ts')
+    expect(m).toContain('src/lib/task-dir.ts')
+    // The import scan: a value import (on one line or several, a re-export, a bare one) counts; a type-only or a dynamic one does not.
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-ratchet-imports-'))
+    try {
+      fs.mkdirSync(path.join(tmp, 'src/providers'), { recursive: true })
+      fs.writeFileSync(path.join(tmp, 'src/providers/x.ts'), [
+        "import { a } from './one.js'",
+        'import {\n  b,\n  c,\n} from \'../lib/two.js\'',
+        "import type { T } from './typed.js'",
+        "export { d } from './three.js'",
+        "const m = await import('./four.js')",
+        "import './side.js'",
+      ].join('\n'))
+      const rel = path.relative(ROOT, path.join(tmp, 'src/providers/x.ts'))
+      expect(importsOf(rel).map((f) => path.relative(path.relative(ROOT, tmp), f))).toEqual(['src/providers/one.ts', 'src/lib/two.ts', 'src/providers/three.ts', 'src/providers/side.ts'])
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
+    // An OUTSIDE entry is still imported by a member (else it goes).
+    for (const f of Object.keys(OUTSIDE)) expect(m.some((x) => importsOf(x).includes(f)), f).toBe(true)
   })
 
   it('each member is listed, holds at most its count, and a count above what it holds is lowered', () => {

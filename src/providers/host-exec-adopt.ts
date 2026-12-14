@@ -28,7 +28,8 @@ export interface AdoptDeps {
   jobs: Map<string, Job>
   /** Runs still starting (or being adopted): reads and stops of them wait. */
   starting: Map<string, Promise<void>>
-  audit: (line: Line) => void
+  /** Resolves once the line is written. */
+  audit: (line: Line) => Promise<void>
   /** `log` is null: an adopted run writes its own log. */
   follow: (job: Job, child: ChildProcess, who: { task: string | null; host: string | null }, endGroup: boolean, line: string, log: null, allowPrompts: boolean) => Promise<void>
   stop: (j: Job, why: StopWhy) => void
@@ -109,7 +110,7 @@ export function createAdopter(d: AdoptDeps) {
       // In the map before it runs (an adoption that never awaits settles inside the call), and it
       // never rejects: the daemon holds every session on the host.
       const p: Promise<void> = Promise.resolve().then(() => adopt(o)).catch((err) => {
-        d.audit({ event: 'adopt-failed', jobId: o.jobId, error: (err as Error)?.message ?? String(err) })
+        void d.audit({ event: 'adopt-failed', jobId: o.jobId, error: (err as Error)?.message ?? String(err) })
       }).finally(() => { if (adopting.get(o.jobId) === p) adopting.delete(o.jobId) })
       adopting.set(o.jobId, p)
     }
@@ -154,7 +155,7 @@ export function createAdopter(d: AdoptDeps) {
         if (nowStart === null) {
           if (d.pidAlive(o.pid)) {
             // Said once in the audit (the reason it is not followed yet), then asked again every look.
-            if (!deferred.has(o.jobId)) { deferred.add(o.jobId); d.audit({ event: 'adopt-deferred', jobId: o.jobId, pid: o.pid, why: 'ps gave no start' }) }
+            if (!deferred.has(o.jobId)) { deferred.add(o.jobId); void d.audit({ event: 'adopt-deferred', jobId: o.jobId, pid: o.pid, why: 'ps gave no start' }) }
             return
           }
           wrapperHere = false
@@ -174,10 +175,12 @@ export function createAdopter(d: AdoptDeps) {
       delete job.daemonEnded
       // Followed but never signalled: its reads say a stop cannot reach it.
       if (wrapperHere && !verified) job.unverified = true
+      // On disk before it counts as adopted here: another daemon starting during a handover reads
+      // this daemon as the run's owner, and never adopts it too.
+      await d.audit({ event: 'adopted', jobId: o.jobId, daemonPid: d.selfPid, ...(job.unverified ? { unverified: true } : {}) })
       d.jobs.set(o.jobId, job)
       deferred.delete(o.jobId)
       fromRegistry = fromRegistry.filter((x) => x.jobId !== o.jobId)
-      d.audit({ event: 'adopted', jobId: o.jobId, daemonPid: d.selfPid, ...(job.unverified ? { unverified: true } : {}) })
       // Its entry names this daemon as the one that follows it now.
       const entry: RegistryEntry = {
         kind: 'host-exec', id: o.jobId, pid: o.pid, pgid: o.pid, lstart: verified ? listed! : '',
@@ -219,7 +222,7 @@ export function createAdopter(d: AdoptDeps) {
       if (!lstart || job.endedAt !== null || regs.get(job.id) !== entry) return
       if (selfStart) entry.ownerStart = selfStart
       // The start a later daemon checks before it adopts or signals this pid (host-exec-recall.ts `listed`).
-      d.audit({ event: 'listed', jobId: job.id, pid: job.pid, lstart })
+      void d.audit({ event: 'listed', jobId: job.id, pid: job.pid, lstart })
       entry.lstart = lstart
       put(entry)
     })

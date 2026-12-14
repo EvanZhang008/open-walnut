@@ -136,10 +136,27 @@ export interface HostExecDeps {
  */
 export const HOST_EXEC_VERSION = 7
 
-/** A run() call not recorded yet: its id, and how a handover counts it (holding, detachedRunning). */
-interface PendingRun { id: string; kind: 'holds' | 'resumable' | 'detached'; settled: Promise<void> }
+/**
+ * A run() call not recorded yet: its id, and how a handover counts it (holding, detachedRunning).
+ * `ended`: an update or a rollback ended the runs of its kind while it was still pending, so it
+ * never spawns (start refuses it, daemon_going), as a run already recorded is stopped.
+ */
+interface PendingRun { id: string; kind: 'holds' | 'resumable' | 'detached'; settled: Promise<void>; ended?: true }
 /** The log a run with pipes has this daemon write: its descriptor, and the writes still under way. */
 interface RunLogWrites { fd: number; written: () => Promise<void> }
+/** Output of a run with pipes queued for its log past this pauses its pipes until the queue drains. */
+const LOG_QUEUE_MAX_BYTES = 1024 * 1024
+const GOING_MESSAGE = 'the Walnut process manager on this host is ending (an update, a rollback or a restart), so nothing ran; run it again once it is back'
+
+/** Resolves once every promise settled, or after `ms`, whichever comes first. */
+function settledWithin(all: Promise<unknown>[], ms: number): Promise<void> {
+  if (!all.length) return Promise.resolve()
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms)
+    t.unref?.()
+    void Promise.allSettled(all).then(() => { clearTimeout(t); resolve() })
+  })
+}
 
 export function createHostExec(deps: HostExecDeps) {
   const now = deps.now ?? Date.now
@@ -267,13 +284,13 @@ export function createHostExec(deps: HostExecDeps) {
     pendingRuns.add(pending)
     const over = () => { if (pendingRuns.delete(pending)) done() }
     try {
-      return await checkedRun(req, line, id, over)
+      return await checkedRun(req, line, id, pending, over)
     } finally {
       over()
     }
   }
 
-  async function checkedRun(req: RunRequest, line: string, id: string, over: () => void): Promise<RunReply | ExecError> {
+  async function checkedRun(req: RunRequest, line: string, id: string, pending: PendingRun, over: () => void): Promise<RunReply | ExecError> {
     const cwd = await resolveCwd(req.cwd, deps.home)
     if (typeof cwd !== 'string') return cwd
     const allowPrompts = req.allowPrompts === true
@@ -302,7 +319,7 @@ export function createHostExec(deps: HostExecDeps) {
     try {
       // One an earlier daemon here ran counts too: a call resent after an update never runs it twice.
       if (await recall.get(id)) return bad(`job ${id} already exists`, 'job_exists')
-      return await start(req, { line, cwd, allowPrompts, taskDir, background, timeoutMs, tailMax, id, recorded })
+      return await start(req, { line, cwd, allowPrompts, taskDir, background, timeoutMs, tailMax, id, recorded, pending })
     } finally {
       recorded()
     }
@@ -317,7 +334,7 @@ export function createHostExec(deps: HostExecDeps) {
   }
 
   /** The rest of run(), its id held: the checks that await, the spawn, and the job's record (`recorded`). */
-  async function start(req: RunRequest, o: { line: string; cwd: string; allowPrompts: boolean; taskDir: string | null; background: boolean; timeoutMs: number; tailMax: number; id: string; recorded: () => void }): Promise<RunReply | ExecError> {
+  async function start(req: RunRequest, o: { line: string; cwd: string; allowPrompts: boolean; taskDir: string | null; background: boolean; timeoutMs: number; tailMax: number; id: string; recorded: () => void; pending: PendingRun }): Promise<RunReply | ExecError> {
     const { line, cwd, allowPrompts, taskDir, background, timeoutMs, tailMax, id } = o
     // Unset, `$WALNUT_TASK_DIR/x` would be `/x`: refuse rather than run it there.
     if (!taskDir && /\bWALNUT_TASK_DIR\b/.test(line)) return bad('this host has no task directory for this task, so WALNUT_TASK_DIR is unset here; nothing ran', 'task_dir_unset')
@@ -336,8 +353,7 @@ export function createHostExec(deps: HostExecDeps) {
     try {
       // The log is there, open, before the spawn: the child writes to it from its first line.
       await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
-      // Appended to when detached, so a note this daemon (or the next) writes at its end is never written over.
-      ;({ fd, logFile } = await openRunLog(dir, id, detach ? 'a' : 'w'))
+      ;({ fd, logFile } = await openRunLog(dir, id))
     } catch (err) {
       return bad(`could not open a log in ${dir}: ${(err as Error).message}`, 'spawn_failed')
     }
@@ -359,8 +375,17 @@ export function createHostExec(deps: HostExecDeps) {
       shell: plan.shell, loginShell: plan.loginShell, taskDir, logFile, ...(job.resumable ? { resumable: true } : {}),
       ...(job.detached ? { detach: true, exitFile: job.detached.exitFile, ...(allowPrompts ? { allowPrompts: true } : {}) } : {}),
     }
+    // Ended while it was pending (endForUpdate, endForRollback): it never spawns. Asked after the
+    // last await before the spawn (the start line's) as well, so no end comes between.
+    if (o.pending.ended) { void closeFd(fd); return bad(GOING_MESSAGE, 'daemon_going') }
     // Written before the run starts: a later daemon finds the run by it.
     await audit(startLine)
+    if (o.pending.ended) {
+      void closeFd(fd)
+      // Its start line is written: its end says nothing ran, as a failed spawn's does.
+      await audit({ event: 'end', jobId: id, ...who, error: GOING_MESSAGE })
+      return bad(GOING_MESSAGE, 'daemon_going')
+    }
 
     let child: ChildProcess
     try {
@@ -390,17 +415,29 @@ export function createHostExec(deps: HostExecDeps) {
       child.once('spawn', closeLog)
       child.once('error', closeLog)
       if (job.pid !== null) {
-        // Awaited: a later daemon adopts the run from the audit by this line.
-        await audit({ event: 'spawned', jobId: id, pid: job.pid, daemonPid: process.pid })
+        // Both asked for in the spawn's own turn (a daemon that dies right after it still leaves the
+        // run's pid in the audit or the registry), then awaited: a later daemon adopts the run by them.
+        const spawned = audit({ event: 'spawned', jobId: id, pid: job.pid, daemonPid: process.pid })
         adopter.track(job, startLine)
+        await spawned
       }
       finished = follow(job, detachedChild({ exitFile: job.detached.exitFile, wrapper: child, signalled: () => job.signalled === true }), who, true, line, null, allowPrompts)
     } else {
       // The output goes to the log in the order it came, off the event loop; the run's end waits for it.
+      // Past LOG_QUEUE_MAX_BYTES queued the pipes pause (the child waits on a full pipe, as it did
+      // when each chunk was written in its own turn) until the queue is written.
       let written: Promise<void> = Promise.resolve()
+      let queued = 0
+      let paused = false
+      const pipes = [child.stdout, child.stderr]
       const onData = (chunk: Buffer) => {
         job.bytes += chunk.length
-        written = written.then(() => writeFd(fd, chunk)).catch(() => { /* a full disk loses the log, not the run */ })
+        queued += chunk.length
+        if (!paused && queued > LOG_QUEUE_MAX_BYTES) { paused = true; for (const p of pipes) p?.pause() }
+        written = written.then(() => writeFd(fd, chunk)).catch(() => { /* a full disk loses the log, not the run */ }).then(() => {
+          queued -= chunk.length
+          if (paused && queued <= LOG_QUEUE_MAX_BYTES / 2) { paused = false; for (const p of pipes) p?.resume() }
+        })
         job.tail.push(chunk)
         job.tailBytes += chunk.length
         // Keep a little over the cap so the cut can fall on a whole character.
@@ -593,6 +630,12 @@ export function createHostExec(deps: HostExecDeps) {
    */
   function endForUpdate(note: string, only?: 'resumable'): number {
     let n = 0
+    // A run of these kinds still pending never spawns (start refuses it); a detached one is the next daemon's.
+    for (const p of pendingRuns) {
+      if (p.ended || p.kind === 'detached' || (only === 'resumable' && p.kind !== 'resumable')) continue
+      p.ended = true
+      n++
+    }
     for (const j of jobs.values()) {
       // Ended, asked to stop, or noted already (a forced update, then the stop): one line per run.
       // A detached run outlives this daemon and the next one follows it (endForRollback ends it).
@@ -615,6 +658,12 @@ export function createHostExec(deps: HostExecDeps) {
    */
   function endForRollback(): number {
     let n = 0
+    // A detached run still pending never spawns: the daemon after this one could not follow it.
+    for (const p of pendingRuns) {
+      if (p.ended || p.kind !== 'detached') continue
+      p.ended = true
+      n++
+    }
     for (const j of jobs.values()) {
       if (j.endedAt !== null || !j.detached || j.endedBy === 'rollback') continue
       j.endedBy = 'rollback'
@@ -697,8 +746,16 @@ export function createHostExec(deps: HostExecDeps) {
       const kinds: DetachedKind[] = ['host-exec', 'host-script', ...(o.acp ? ['acp' as const] : [])]
       return settleAdoption(registryDir, kinds, (cmd, args, opts) => deps.spawn(cmd, args, opts))
     },
-    /** The runs endForUpdate stopped have ended (their reads answered), or `ms` passed: the twins' stopDaemon drains it. */
-    untilEnded: (ms: number) => untilEndedByDaemon(jobs.values(), ms).then(() => audited),
+    /**
+     * Every run still pending has spawned or been refused, and the runs endForUpdate stopped have
+     * ended (their reads answered), or `ms` passed: the twins' stopDaemon drains it.
+     */
+    untilEnded: async (ms: number): Promise<void> => {
+      const by = Date.now() + ms
+      await settledWithin([...pendingRuns].map((p) => p.settled), ms)
+      await untilEndedByDaemon(jobs.values(), Math.max(0, by - Date.now()))
+      await audited
+    },
     /** File looks in flight `minAgeMs` or more (default STUCK_LOOK_MS; 0: any) in the thread pool: node's exit would wait on them. */
     stuck: (minAgeMs?: number) => stuckFileLooks(Date.now(), minAgeMs) > 0,
     /** End the matcher process (the daemon's shutdown, tests). */

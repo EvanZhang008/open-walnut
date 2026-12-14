@@ -188,7 +188,9 @@ async function tryLock(dir: string, sid: string): Promise<Held | null> {
  * second breaking the fresh one the first just made), and a holder could remove a lock taken
  * from it between its token check and its unlink. Another process could always do so; as before.
  */
-const lockTurns = new Map<string, Promise<unknown>>()
+// One table per process, not per module: a built server loads the in-process daemon as its own
+// bundle, which has its own copy of this module, and both take the same locks (one pid for both).
+const lockTurns = ((globalThis as Record<symbol, unknown>)[Symbol.for('walnut.archiveLockTurns')] ??= new Map<string, Promise<unknown>>()) as Map<string, Promise<unknown>>
 function lockTurn<T>(p: string, fn: () => Promise<T>): Promise<T> {
   const next = (lockTurns.get(p) ?? Promise.resolve()).then(fn, fn)
   const settled = next.then(() => {}, () => {})
@@ -206,13 +208,26 @@ async function takeLock(p: string): Promise<Held | null> {
       return { token, path: p }
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+      // Its holder and its age are read through one descriptor, so both are of the same file
+      // (another process may break it and make a fresh one meanwhile).
       let held: { pid?: number; at?: number } = {}
-      try { held = JSON.parse(await fsp.readFile(p, 'utf8')) } catch { /* torn or gone: judge by age */ }
-      let age = 0
-      try { age = Date.now() - (await fsp.stat(p)).mtimeMs } catch { continue }
+      let seen: { ino: number; mtimeMs: number }
+      try {
+        const fh = await fsp.open(p, 'r')
+        try {
+          seen = await fh.stat()
+          try { held = JSON.parse(await fh.readFile('utf8')) } catch { /* torn: judge by age */ }
+        } finally { await fh.close() }
+      } catch { continue }
+      const age = Date.now() - seen.mtimeMs
       // A live holder touches its lock every LOCK_BEAT_MS; one whose pid is gone, or that stopped
       // touching it, is broken. A lock still being written (no pid yet) gets a few seconds.
       if (age < LOCK_STALE_MS && (pidAlive(held.pid) || (held.pid === undefined && age < 5_000))) return null
+      // Still the file judged stale, untouched: else it is looked at again.
+      try {
+        const now = await fsp.lstat(p)
+        if (now.ino !== seen.ino || now.mtimeMs !== seen.mtimeMs) continue
+      } catch { continue }
       try { await fsp.unlink(p) } catch { /* someone else broke it */ }
     }
   }
