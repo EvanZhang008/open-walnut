@@ -44,8 +44,8 @@
 import type { AskOption, StatusReport, UserStatus } from '../user-status.js';
 import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
-import type { OrgThread, ThreadsFile } from './threads-model.js';
-import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
+import type { OrgThread, ThreadReportAsk, ThreadsFile } from './threads-model.js';
+import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, readDeclared, sameOwnDecision, sameTaskDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
 import { ownItemOf } from '../action-needed.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askNotPlaced, askScopeOf, askThreadsServed, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
@@ -124,16 +124,8 @@ export const asksHim = (t: OrgThread): boolean => !t.closed && !t.movedTo && t.s
 /** The decision a thread waits on him for, as the task's own ask is compared with it. */
 const threadWords = (t: OrgThread): DecisionWords => ({ id: t.askId, ask: threadAskText(t), ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}) });
 
-/**
- * A thread and the task's own ask are one decision: by the id both store, else by the one task's
- * words rule (sameOwnDecision). Two ids that differ do not make two decisions here: within one
- * task each place mints its own until they are linked (a line written while the status answer was
- * on its way, reply-card-late-line), and the words rule is the strict one.
- */
-function sameAsThread(t: OrgThread, ask: DecisionWords): boolean {
-  if (isDecisionId(t.askId) && isDecisionId(ask.id) && t.askId.toLowerCase() === ask.id.toLowerCase()) return true;
-  return sameOwnDecision(threadWords(t), ask);
-}
+/** A thread and the task's own ask are one decision (ask-decision.ts sameTaskDecision, the one rule). */
+const sameAsThread = (t: OrgThread, ask: DecisionWords): boolean => sameTaskDecision(threadWords(t), ask);
 
 /** A report's ask as the threads compare it: its decision id, its words, its choices. */
 const reportWords = (r: StatusReport, id: string | undefined): DecisionWords => ({ id, ask: r.ask, ...(r.ask_options?.length ? { options: r.ask_options.map((o) => o.label) } : {}) });
@@ -262,11 +254,10 @@ export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, nam
   const stale = file.threads.some((t) => t.reportAsk && (t.reportAsk.id !== ask?.id || other(t)));
   if (!stale && (!target || held?.id === target)) return file;
   if (!ask) return { ...file, threads: file.threads.map(withoutPlace) };
-  const kept = askPlaceWords(ask);
   return {
     ...file,
     threads: file.threads.map((t) => {
-      if (t.id === target) return held?.id === target ? t : { ...t, reportAsk: { id: ask.id, at, ...(kept ? { ask: kept } : {}) } };
+      if (t.id === target) return held?.id === target ? t : { ...t, reportAsk: askPlaceOf(ask, at) };
       // A thread that holds it and cannot be moved from (no other one takes it) keeps it.
       if (!target && t.reportAsk?.id === ask.id && !other(t)) return t;
       return withoutPlace(t);
@@ -360,8 +351,7 @@ function freeClosedPlace(file: ThreadsFile, id: string): ThreadsFile {
 function ownAskThreadAgain(file: ThreadsFile, ask: TaskAsk, at: string): ThreadsFile | null {
   const own = file.threads.find((t) => t.askThread?.id === ask.id && !t.movedTo);
   if (!own) return null;
-  const words = askPlaceWords(ask);
-  const place = { reportAsk: { id: ask.id, at, ...(words ? { ask: words } : {}) } };
+  const place = { reportAsk: askPlaceOf(ask, at) };
   const { closed: _closed, ...rest } = own;
   // Opened again, it is Walnut's quiet thread again from now (ask-threads.ts askThreadAsOpened).
   const back: OrgThread = own.closed && !closedOnHisWord(own) ? { ...rest, state: 'pending' as const, updatedAt: at, askThread: { ...own.askThread!, at }, ...place } : { ...own, ...place };
@@ -371,6 +361,18 @@ function ownAskThreadAgain(file: ThreadsFile, ask: TaskAsk, at: string): Threads
 /** The question kept on an ask thread's place, as placeAsk keeps it. */
 export function askPlaceWords(ask: TaskAsk): string {
   return ask.ask.replace(/\s+/g, ' ').trim().slice(0, ASK_KEPT_MAX);
+}
+
+/**
+ * The place of `ask` on a thread, for the record: its decision id, when it was put there, its words
+ * and its choices' labels as they were then, so a merge of that thread judges "the same decision" by
+ * the task's own words and choices (thread-merge-way.ts; 2026-12-14, a reworded card with the same
+ * choices was ruled another decision). Every place is written here. Pure.
+ */
+export function askPlaceOf(ask: TaskAsk, at: string): ThreadReportAsk {
+  const words = askPlaceWords(ask);
+  const options = ask.options?.map((o) => o.label).filter((l) => l.trim());
+  return { id: ask.id, at, ...(words ? { ask: words } : {}), ...(options?.length ? { options } : {}) };
 }
 
 /**

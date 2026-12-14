@@ -55,7 +55,7 @@ import { freezeReadForTests, rethrowFrozenWrite } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, pointerTaskIds } from './thread-task-ask.js';
 import { heldCandidate, ownThreadTaskIds } from './thread-subject-pairs.js';
 import type { ThreadAskedIn, ThreadHeldAsk } from './thread-view.js';
-import { askPlaceWords, placeOnThreads, withHeldAsk, type TaskAsk } from './thread-report-ask.js';
+import { askPlaceOf, placeOnThreads, withHeldAsk, type TaskAsk } from './thread-report-ask.js';
 import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { replyTagNow } from './reply-card-switch.js';
@@ -1841,8 +1841,7 @@ export function askThreadsPlaced(taskId: string, file: ThreadsFile, ask: TaskAsk
 function openAskThreadIn(file: ThreadsFile, ask: TaskAsk, taskId: string, at: string): ThreadsFile {
   const r = openThread(file, { title: ask.ask, text: ask.more?.trim() || ask.ask, from: 'task', state: 'pending', quiet_summary: ask.ask }, `task:${taskId}`, at);
   const { reply: _r, replyAt: _a, reply_by: _b, reply_sid: _s, reply_host: _h, ...opened } = r.thread;
-  const words = askPlaceWords(ask);
-  const thread: OrgThread = { ...opened, askThread: { id: ask.id, at }, reportAsk: { id: ask.id, at, ...(words ? { ask: words } : {}) } };
+  const thread: OrgThread = { ...opened, askThread: { id: ask.id, at }, reportAsk: askPlaceOf(ask, at) };
   return { ...r.file, threads: r.file.threads.map((t) => (t.id === r.thread.id ? thread : t)) };
 }
 

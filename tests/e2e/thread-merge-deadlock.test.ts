@@ -5,10 +5,12 @@
  * question", the second into the first because it "carries a needs", and each refusal named the
  * other way. Held here, on a real server with only the Claude CLI faked (src/core/org/thread-merge-way.ts):
  *
- *   1. one decision on both: the merge into the older card goes through, carrying the needs (its
- *      options and its decision id) and the task's own question (its link moves to the card that
- *      stays); the task's Needs you still shows its ask, on that card; the other direction is
- *      refused naming that merge, which goes through;
+ *   1. one decision on both: the merge into the older card goes through, carrying the task's own
+ *      question (its link moves to the card that stays), which the card's needs was in other words;
+ *      the task's Needs you names that card, the only one in needs, under the task's decision id;
+ *      his press on it answers that ask, the task withdrawing it releases the card, a reworded report
+ *      keeps its id there; the other direction is refused naming that merge, which goes through;
+ *      a reworded ask with the same choices and two cards opened at one time merge one way too;
  *   2. two different decisions: refused both ways, each refusal saying they are two decisions and
  *      naming only calls that go through; supersedes between two needs cards goes through.
  *
@@ -31,6 +33,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { getQueue } from '../../src/core/session-message-queue.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 
@@ -122,8 +125,11 @@ describe('the task\'s own question and a needs card about one decision', () => {
       const merged = await call(`/tasks/${id}/threads/${askThread.id}`, 'PATCH', { merge_into: card.id }, SID)
       expect(merged.status, message(merged)).toBe(200)
       const kept = (await readThreads(id)).threads.find((t) => t.id === card.id)!
-      // The needs stays whole: its options and its decision id.
-      expect(kept).toMatchObject({ state: 'needs', askId: card.askId, options: card.options })
+      // One decision: the card holds it as the task's own question (read as needs while the task asks
+      // it, under the task's decision id), never as a second needs with an id of its own.
+      expect(kept.state).not.toBe('needs')
+      expect(kept.askId).toBeUndefined()
+      expect(kept.options).toBeUndefined()
       // The task's own question moved with it: its link is on the card that stays, and nowhere else.
       expect(kept.reportAsk?.id).toBe(askId)
       expect(kept.askThread?.id).toBe(askThread.askThread!.id)
@@ -138,8 +144,139 @@ describe('the task\'s own question and a needs card about one decision', () => {
       expect(askItem(task), JSON.stringify(task.user_status)).toBeTruthy()
       expect((await readThreads(id)).threads.filter((t) => t.reportAsk && !t.closed && !t.movedTo).map((t) => t.id)).toEqual([card.id])
       expect((await readThreads(id)).threads.filter((t) => !t.closed && !t.movedTo)).toHaveLength(1)
+      await shownOnce(id, card.id, askId)
     })
   }
+})
+
+type Listed = OrgThread & { heldAsk?: { id: string; ask: string } }
+async function listed(id: string): Promise<Listed[]> {
+  const res = await fetch(`${base}/api/v1/tasks/${id}/threads`)
+  expect(res.status).toBe(200)
+  return ((await res.json()) as { threads: Listed[] }).threads
+}
+
+/**
+ * The decision shows once: the task's Needs you item points at the card that stays, that card is
+ * the only one in needs, and it carries the task's decision id (the press on it answers that id).
+ */
+async function shownOnce(id: string, cardId: string, askId: string): Promise<Listed> {
+  const item = askItem(await getTask(id))
+  expect(item, 'the task still asks').toBeTruthy()
+  expect(item).toMatchObject({ id: askId, threadId: cardId })
+  const shown = await listed(id)
+  expect(shown.filter((t) => t.state === 'needs' && !t.closed).map((t) => t.id), 'one card waits on him').toEqual([cardId])
+  const card = shown.find((t) => t.id === cardId)!
+  expect(card).toMatchObject({ askId, heldAsk: { id: askId } })
+  return card
+}
+
+/** The task's question and an older card in needs about one decision, merged the one way that goes. */
+async function mergedPair(title: string, sid: string, ask: { ask: string; options: string[] }, card: { id: string; ask: string; options: string[]; minAgo: number }): Promise<{ id: string; card: OrgThread; askId: string }> {
+  const id = await taskWithSession(title, sid)
+  const pair = await pairOf(id, sid, ask, card)
+  const askId = pair.askThread.reportAsk!.id
+  const merged = await call(`/tasks/${id}/threads/${pair.askThread.id}`, 'PATCH', { merge_into: pair.card.id }, sid)
+  expect(merged.status, message(merged)).toBe(200)
+  await derive(id)
+  return { id, card: pair.card, askId }
+}
+
+const BEDS = ['South bed', 'East bed']
+
+describe('after the merge the decision is one, end to end', () => {
+  it('his press on the card\'s option, through the real route, answers the task\'s ask on that card, once', async () => {
+    const SID = 'merge-deadlock-press-1'
+    const { id, card, askId } = await mergedPair('Leek beds', SID,
+      { ask: 'Which bed do the leeks go in: the south bed or the east bed?', options: BEDS },
+      { id: 'th-71a71a71', ask: 'Which bed do the leeks go in, the south bed or the east bed?', options: BEDS, minAgo: 90 })
+    const held = await shownOnce(id, card.id, askId)
+    expect(held.options?.map((o) => o.label)).toEqual(BEDS)
+    // The held card answers through the task's ask item: his words to its session, filed under that card
+    // (web ThreadAskCard -> thread-follow-up-send.ts, POST /api/v1/sessions/:id/messages with threadId).
+    const words = `Answer to "${held.heldAsk!.ask}": South bed`
+    const res = await fetch(`${base}/api/v1/sessions/${SID}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: words, threadId: card.id }) })
+    expect(res.status, await res.clone().text()).toBeLessThan(300)
+    // The task hears it once, and it is filed once, on that card.
+    await vi.waitFor(async () => expect((await readThreads(id)).threads.find((t) => t.id === card.id)!.messages.filter((m) => m.text === words)).toHaveLength(1), { timeout: 5000 })
+    expect((await getQueue(SID)).filter((m) => m.message.includes('South bed'))).toHaveLength(1)
+    expect((await readThreads(id)).threads.filter((t) => t.messages.some((m) => m.text === words)).map((t) => t.id)).toEqual([card.id])
+    await derive(id)
+    // Nothing waits on him any more: not the card, not a second card for the task's ask.
+    const after = await listed(id)
+    expect(after.filter((t) => t.state === 'needs' && !t.closed)).toEqual([])
+    expect(after.find((t) => t.id === card.id)?.heldAsk).toBeUndefined()
+    expect(askItem(await getTask(id))?.threadId).toBeUndefined()
+  })
+
+  it('the task withdrawing its ask releases that same card', async () => {
+    const SID = 'merge-deadlock-withdraw-1'
+    const { id, card, askId } = await mergedPair('Onion beds', SID,
+      { ask: 'Which bed do the onions go in: the south bed or the east bed?', options: BEDS },
+      { id: 'th-71b71b71', ask: 'Which bed do the onions go in, the south bed or the east bed?', options: BEDS, minAgo: 90 })
+    await shownOnce(id, card.id, askId)
+    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'working', now: 'Planting the onions in the south bed, as the plan says.' }, SID)
+    expect(set.status, message(set)).toBe(200)
+    await derive(id)
+    expect(askItem(await getTask(id))).toBeUndefined()
+    const after = await listed(id)
+    expect(after.filter((t) => t.state === 'needs' && !t.closed)).toEqual([])
+    expect(after.find((t) => t.id === card.id)?.heldAsk).toBeUndefined()
+  })
+
+  it('a reworded report keeps its decision id on the same card', async () => {
+    const SID = 'merge-deadlock-reword-1'
+    const { id, card, askId } = await mergedPair('Garlic beds', SID,
+      { ask: 'Which bed does the garlic go in: the south bed or the east bed?', options: BEDS },
+      { id: 'th-71c71c71', ask: 'Which bed does the garlic go in, the south bed or the east bed?', options: BEDS, minAgo: 90 })
+    await shownOnce(id, card.id, askId)
+    const again = 'Where should the garlic be planted, the south bed or the east bed?'
+    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: again, ask_id: askId, ask_more: 'The south bed drains best.', ask_kind: 'single', ask_options: BEDS, user_kind: 'user_own', user_kind_why: 'It is his own garden' }, SID)
+    expect(set.status, message(set)).toBe(200)
+    await derive(id)
+    expect((await getTask(id)).status_report?.ask_id).toBe(askId)
+    const held = await shownOnce(id, card.id, askId)
+    expect(held.heldAsk?.ask).toBe(again)
+  })
+})
+
+describe('the same decision, other words or one time', () => {
+  it('a reworded ask with the same choices merges', async () => {
+    const SID = 'merge-deadlock-reworded-1'
+    const id = await taskWithSession('Pea beds', SID)
+    const { askThread, card } = await pairOf(id, SID,
+      { ask: 'Which bed do the peas go in: the south bed or the east bed?', options: BEDS },
+      { id: 'th-72a72a72', ask: 'Where should the peas be planted, south or east?', options: BEDS, minAgo: 90 })
+    const askId = askThread.reportAsk!.id
+    const merged = await call(`/tasks/${id}/threads/${askThread.id}`, 'PATCH', { merge_into: card.id }, SID)
+    expect(merged.status, message(merged)).toBe(200)
+    await derive(id)
+    await shownOnce(id, card.id, askId)
+  })
+
+  it('two needs cards of one decision opened at one time merge one way, and the refusal names it', async () => {
+    const SID = 'merge-deadlock-tie-1'
+    const id = await taskWithSession('Radish rows', SID)
+    const born = ago(60)
+    const card = (cid: string, ask: string): OrgThread => ({
+      id: cid, title: ask, titled: true, ask, state: 'needs', askId: `ask-${cid.slice(3)}`,
+      options: [{ id: 'o1', label: 'This week' }, { id: 'o2', label: 'Next week' }], needsAt: born,
+      createdAt: born, updatedAt: born, by: `task:${id}`, reply: `${ask} I recommend this week.`, replyAt: born, reply_by: `task:${id}`,
+      opener: { text: 'The radish seed came.', at: born, from: 'node', by: `task:${id}` }, messages: [],
+    } as OrgThread)
+    const a = card('th-72b72b72', 'Sow the radishes this week or next week?')
+    const b = card('th-72c72c72', 'Sow the radishes this week or next week?')
+    await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, a, b] }, out: null }))
+    // Of two opened at one time, the first by id stays: the other way is refused, naming this one.
+    const ab = await call(`/tasks/${id}/threads/${a.id}`, 'PATCH', { merge_into: b.id }, SID)
+    expect(ab.status, message(ab)).toBe(409)
+    expect(message(ab)).toContain(`thread_update {"id":"${b.id}","merge_into":"${a.id}"}`)
+    const ba = await call(`/tasks/${id}/threads/${b.id}`, 'PATCH', { merge_into: a.id }, SID)
+    expect(ba.status, message(ba)).toBe(200)
+    const open = (await readThreads(id)).threads.filter((t) => !t.closed && !t.movedTo)
+    expect(open.map((t) => t.id)).toEqual([a.id])
+    expect(open[0]).toMatchObject({ state: 'needs' })
+  })
 })
 
 describe('two different decisions', () => {
@@ -159,6 +296,10 @@ describe('two different decisions', () => {
       expect(message(r)).not.toMatch(/supersedes/)
       expect(message(r)).toMatch(/task_report_set/)
     }
+    // Not named, and rightly: the real supersedes route cannot take the task's own question off.
+    const sup = await call(`/tasks/${id}/threads/${card.id}`, 'PATCH', { supersedes: [askThread.id] }, SID)
+    expect(sup.status, message(sup)).toBe(409)
+    expect(message(sup)).toMatch(/task's own question/)
   })
 
   it('two needs cards of the node: refused both ways, and the supersedes it names goes through', async () => {

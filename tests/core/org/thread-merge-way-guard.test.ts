@@ -80,6 +80,26 @@ function tryMerge(file: ThreadsFile, from: string, into: string): Tried {
 const waitsNeeds = (t: OrgThread) => t.state === 'needs'
 const asksOwn = (t: OrgThread) => !!t.reportAsk && !!t.askThread
 
+/**
+ * The card that stays carries the moving card's decision, shown once: a needs and the task's own
+ * question about one decision become the task's question on that card (it reads needs while the task
+ * asks it, under the task's decision id), never a second needs stored beside it; any other needs is
+ * carried as it was, with its options.
+ */
+function expectCarried(label: string, kept: OrgThread, from: OrgThread, into: OrgThread): void {
+  const own = [from, into].find(asksOwn)
+  const needs = [from, into].find(waitsNeeds)
+  if (own) expect(kept.reportAsk?.id, `${label}: the task's own question is carried`).toBe(own.reportAsk!.id)
+  if (own && needs) {
+    expect(kept.state, `${label}: no second needs beside the task's own question`).not.toBe('needs')
+    expect(kept.askId, `${label}: one decision id, the task's`).toBeUndefined()
+    expect(kept.options, `${label}: the choices are the task's`).toBeUndefined()
+    return
+  }
+  if (needs) expect(kept.state, `${label}: the needs is carried`).toBe('needs')
+  if (from.options?.length && !into.options?.length) expect(kept.options, `${label}: its options are carried`).toEqual(from.options)
+}
+
 /** The calls a refusal names, as JSON. */
 const namedCalls = (message: string): Array<Record<string, unknown>> =>
   [...message.matchAll(/thread_update (\{[^}]*\})/g)].map((m) => JSON.parse(m[1]!) as Record<string, unknown>)
@@ -152,29 +172,29 @@ describe('the merge refusals, read from the source', () => {
 
 describe('every ordered pair of shapes: one way merges, or what the refusals name goes through', () => {
   const names = Object.keys(ALL)
-  for (const on of [true, false]) {
-    it(`with the switches ${on ? 'on' : 'off'}`, () => {
+  // `sameTime`: both cards opened in the same moment (one status write can open several), so only a stable tie-break decides.
+  for (const on of [true, false]) for (const sameTime of [false, true]) {
+    it(`with the switches ${on ? 'on' : 'off'}${sameTime ? ', both opened at one time' : ''}`, () => {
       let merged = 0
       let apart = 0
       for (const x of names) for (const y of names) {
         setOneMatter(on); setEachQuestion(on); setMergeLossless(on)
-        // The first card is the older.
+        // The first card is the older (or as old).
         const a = ALL[x]!('th-a0a0a0a0', 10)
-        const b = ALL[y]!('th-b0b0b0b0', 5)
-        const label = `${x} + ${y} (switches ${on ? 'on' : 'off'})`
+        const b = ALL[y]!('th-b0b0b0b0', sameTime ? 10 : 5)
+        const label = `${x} + ${y} (switches ${on ? 'on' : 'off'}${sameTime ? ', one time' : ''})`
         const file = fileOf(a, b)
         const ab = tryMerge(file, a.id, b.id)
         const ba = tryMerge(file, b.id, a.id)
         for (const [r, from, into] of [[ab, a, b], [ba, b, a]] as const) {
           if (r.ok) {
             merged += 1
-            // The card that stays carries the moving card's decision: one card, one decision.
-            if (waitsNeeds(from) || waitsNeeds(into)) expect(r.kept.state, `${label}: the needs is carried`).toBe('needs')
-            if (asksOwn(from)) expect(r.kept.reportAsk?.id, `${label}: the task's own question is carried`).toBe(from.reportAsk!.id)
-            if (from.options?.length && !into.options?.length) expect(r.kept.options, `${label}: its options are carried`).toEqual(from.options)
+            expectCarried(label, r.kept, from, into)
             continue
           }
           expect(r.why, `${label}: a refusal without its reason: ${r.message}`).toBeDefined()
+          // Only a way tried with the same rule is ever named: never a bare "merge it the other way".
+          expect(r.message, `${label}: names a way it did not try`).not.toMatch(/other way/)
           // A refusal names a merge only when it goes; any other call it names goes through too.
           expect(makeCall(file, r, from, into), `${label}: ${from.id} into ${into.id} names a call that is refused: ${r.message}`).toBe(true)
         }
@@ -186,6 +206,37 @@ describe('every ordered pair of shapes: one way merges, or what the refusals nam
       expect(apart).toBeGreaterThan(5)
     })
   }
+
+  it('the task\'s own question and a needs card asking it in other words, with the same choices: one decision, one way merges', () => {
+    const BED = { ask: 'Which bed do the beans go in: the south bed or the east bed?', options: ['South bed', 'East bed'] }
+    const q = card('th-c1c1c1c1', 5, { state: 'pending', title: BED.ask, askThread: { id: 'ask-beans1', at: at(5) }, reportAsk: { id: 'ask-beans1', at: at(5), ask: BED.ask, options: BED.options } as OrgThread['reportAsk'] })
+    const reworded = 'Where should the beans be planted, south or east?'
+    const n = card('th-d1d1d1d1', 10, { state: 'needs', title: reworded, ask: reworded, askId: 'ask-d1d1d1d1', options: choices(...BED.options), opener: opener('The bean seedlings are ready.', 10), reply: `${reworded} I recommend the south bed.`, replyAt: at(9), reply_by: BY })
+    const file = fileOf(q, n)
+    const right = tryMerge(file, q.id, n.id)
+    expect(right.ok, right.ok ? '' : right.message).toBe(true)
+    if (right.ok) expectCarried('reworded ask', right.kept, q, n)
+    const wrong = tryMerge(file, n.id, q.id)
+    expect(wrong.ok).toBe(false)
+    if (!wrong.ok) { expect(wrong.why).toBe('stays'); expect(wrong.message).toContain(`thread_update {"id":"${q.id}","merge_into":"${n.id}"}`) }
+    // Other choices are another decision: refused both ways, as two decisions.
+    const other = { ...n, options: choices('Raised bed', 'Pots') }
+    for (const [f, i] of [[q.id, n.id], [n.id, q.id]] as const) {
+      const r = tryMerge(fileOf(q, other), f, i)
+      expect(r.ok ? null : r.why).toBe('two_decisions')
+    }
+  })
+
+  it('two cards asking one decision: the older one stays, and its refusal says so (not its first post)', () => {
+    const older = SHAPES.stays('th-a2a2a2a2', 10)
+    const { opener: _o, ...newer } = SHAPES.stays('th-b2b2b2b2', 5)
+    const r = tryMerge(fileOf(older, newer as OrgThread), older.id, newer.id)
+    expect(r.ok).toBe(false)
+    if (!r.ok) {
+      expect(r.message).toContain('the same decision and is the older card')
+      expect(r.message).not.toContain('your own post')
+    }
+  })
 
   it('the try of the other way refuses his question as the merge does', () => {
     setEachQuestion(true)
@@ -210,7 +261,10 @@ describe('every ordered pair of shapes: one way merges, or what the refusals nam
     const right = tryMerge(file, q.id, n.id)
     expect(right.ok).toBe(true)
     if (right.ok) {
-      expect(right.kept).toMatchObject({ state: 'needs', askId: n.askId, options: n.options, reportAsk: q.reportAsk, askThread: q.askThread })
+      // One decision on one card: the task's own question, under its decision id; no second needs of the card's own beside it.
+      expect(right.kept).toMatchObject({ state: q.state, reportAsk: q.reportAsk, askThread: q.askThread })
+      expect(right.kept.askId).toBeUndefined()
+      expect(right.kept.options).toBeUndefined()
       expect(right.file.threads.filter((t) => !t.closed && t.reportAsk).map((t) => t.id)).toEqual([n.id])
     }
   })

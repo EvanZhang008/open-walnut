@@ -675,6 +675,8 @@ export interface ThreadReportAsk {
   at: string;
   /** The question when it was placed, for the record (the read shows the task's words now). */
   ask?: string;
+  /** Its choices' labels when it was placed, for the record: a merge judges the same decision by them (thread-merge-way.ts). An older build keeps it unread. */
+  options?: string[];
 }
 
 /**
@@ -1069,6 +1071,10 @@ function normalizeThread(t: unknown): OrgThread | null {
   const choice = next.choice !== undefined ? normalizeThreadChoice(next.choice) : undefined;
   if (choice) next.choice = choice; else delete next.choice;
   if (next.reportAsk && !(typeof next.reportAsk === 'object' && isStr(next.reportAsk.id) && next.reportAsk.id && isStr(next.reportAsk.at))) delete next.reportAsk;
+  else if (next.reportAsk?.options !== undefined && !(Array.isArray(next.reportAsk.options) && next.reportAsk.options.every(isStr))) {
+    const { options: _bad, ...place } = next.reportAsk;
+    next.reportAsk = place;
+  }
   if (next.askThread !== undefined && !(next.askThread && typeof next.askThread === 'object' && isStr(next.askThread.id) && next.askThread.id && isStr(next.askThread.at))) delete next.askThread;
   if (next.options !== undefined) { const o = next.state === 'needs' && !next.closed ? storedOptions(next.options) : undefined; if (o) next.options = o; else delete next.options; }
   // A raw opening tag stored before the readers took inline ones reads as none (thread-open-tags.ts);
@@ -2508,7 +2514,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // node opened, or the older of two asking one decision; two decisions never merge (thread-merge-way.ts).
   // The other way is named only once it was tried with this same rule (`trial`: no second try inside it).
   const way = wayRefusal(from, into, () => {
-    if (opts.trial) return 'merge it the other way.';
+    // Never reached by the rule (stayer gives one answer both ways); were it, it names no way.
+    if (opts.trial) return 'neither way goes now.';
     try { mergeThreads(file, intoId, fromId, by, at, { ...opts, trial: true }); return null; } catch (err) { return (err as Error).message; }
   }, { by, node: file.taskId });
   if (way) throw refuse(way.refusal, new ThreadError('bad_input', 409, way.message));

@@ -229,6 +229,18 @@ export function sameOwnDecision(a: DecisionWords, b: DecisionWords): boolean {
   return sameDecisionWords(a.ask, b.ask) && !optionsChanged({ kind: 'single', options: [...oa] }, { ask_kind: 'single', ask_options: ob.map((label, i) => ({ id: `o${i}`, label })) });
 }
 
+/**
+ * Whether two places of ONE task hold one decision: by the decision id both store, else by the one
+ * task's words rule (sameOwnDecision). Two ids that differ do not make two decisions here: within one
+ * task each place mints its own until they are linked (a line written while the status answer was on
+ * its way), and the words rule is the strict one. The one comparison a thread and the task's ask are
+ * judged by (org/thread-report-ask.ts sameAsThread) and two cards a merge weighs (org/thread-merge-way.ts). Pure.
+ */
+export function sameTaskDecision(a: DecisionWords, b: DecisionWords): boolean {
+  if (isDecisionId(a.id) && isDecisionId(b.id) && a.id.toLowerCase() === b.id.toLowerCase()) return true;
+  return sameOwnDecision(a, b);
+}
+
 /** How the user answers: a choice (single or multi) with its options, or freely (yes or no, text). */
 function choiceOf(kind: AskKind | undefined, options: readonly string[] | undefined): { kind: 'free' | 'single' | 'multi'; options: string[] } {
   return kind === 'single' || kind === 'multi' ? { kind, options: [...(options ?? [])] } : { kind: 'free', options: [] };
