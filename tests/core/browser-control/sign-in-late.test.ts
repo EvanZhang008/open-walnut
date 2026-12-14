@@ -778,6 +778,12 @@ describe('a tab that went to the person and was left unfinished', () => {
       // Once a minute for a tab on a site: an agent that goes through many pages there fills no log.
       expect(await post({ tab: TAB, at: 'step' })).toEqual({ ok: true, noted: true, signIn: true, again: true })
       expect(lines()).toHaveLength(1)
+      // A request that did go to the browser unheld while the hold was in: its own line, said as
+      // such with when the page made it, never folded into the "could have" line of that minute.
+      expect(await post({ tab: TAB, at: 'step', ms: 3100, unheld: true })).toEqual({ ok: true, noted: true, signIn: true })
+      expect(lines().at(-1)).toEqual({ device: A.device, owner: 'agent', tab: TAB, site: HOST, at: 'step', signIn: true, ms: 3100, unheld: true })
+      expect(await post({ tab: TAB, at: 'step', ms: 3200, unheld: true })).toEqual({ ok: true, noted: true, signIn: true, again: true })
+      expect(lines()).toHaveLength(2)
       // An address that only holds such a word inside another is no sign-in step.
       h.ownTab(A.device, 46, 'agent', { url: 'https://news.example.test/authors/lessons' })
       expect(await post({ tab: 46, at: 'step' })).toEqual({ ok: true, noted: true, signIn: false })
@@ -792,7 +798,7 @@ describe('a tab that went to the person and was left unfinished', () => {
       h.ownTab(A.device, 49, 'agent', { url: PAGE })
       h.noteTab(A.device, 49, { driving: true })
       expect(await post({ tab: 49, at: 'load' })).toEqual({ ok: true, noted: false })
-      expect(lines()).toHaveLength(3)
+      expect(lines()).toHaveLength(4)
     } finally {
       said.mockRestore()
     }

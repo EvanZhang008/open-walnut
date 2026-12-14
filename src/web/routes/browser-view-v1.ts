@@ -344,7 +344,7 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
     if (!device) return
     void d.run(res, next, async () => {
       const h = await hub()
-      const b = (req.body ?? {}) as { tab?: unknown; late?: unknown; at?: unknown; ms?: unknown; owner?: unknown; url?: unknown }
+      const b = (req.body ?? {}) as { tab?: unknown; late?: unknown; at?: unknown; ms?: unknown; unheld?: unknown; owner?: unknown; url?: unknown }
       const tab = tabOf(b.tab)
       const at = b.at === 'load' || b.at === 'open' || b.at === 'step' ? b.at : undefined
       // As for a passkey above: a tab's first load is heard before the answer of its `open` was read here.
@@ -362,14 +362,18 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
       // `signIn`: the address reads as a sign-in step, where a page may ask for a passkey as it
       // loads (most late pages never ask for one). `ms`: how long the page had been there unwatched, from its first bytes.
       const signIn = SIGN_IN_ADDRESS.test(site) || SIGN_IN_ADDRESS.test(page.pathname)
+      // `unheld`: no "could have": the hold was in the page and a request still went to the browser
+      // unheld (no relay heard it in time, or the early hold's time was over before the watch came);
+      // `ms` is then when the page made that request. Its line is its own: never folded into a "could have" one.
+      const unheld = b.unheld === true
       const now = Date.now()
-      const key = `${device}\n${tab}\n${site}\n${signIn}`
+      const key = `${device}\n${tab}\n${site}\n${signIn}\n${unheld}`
       if (now - (lateNoted.get(key) ?? 0) < LATE_AGAIN_MS) return { ok: true, noted: true, signIn, again: true }
       if (lateNoted.size > 500) for (const [k, t] of lateNoted) if (now - t >= LATE_AGAIN_MS) lateNoted.delete(k)
       lateNoted.set(key, now)
       const ms = typeof b.ms === 'number' && Number.isFinite(b.ms) && b.ms >= 0 ? Math.min(Math.round(b.ms), 86_400_000) : undefined
       log.web.info('browser passkey watch: put in after the page\'s scripts began, a passkey it asked for before that was not held', {
-        device, owner, tab, site, at, signIn, ...(ms !== undefined ? { ms } : {}),
+        device, owner, tab, site, at, signIn, ...(ms !== undefined ? { ms } : {}), ...(unheld ? { unheld: true } : {}),
       })
       return { ok: true, noted: true, signIn }
     })
