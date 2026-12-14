@@ -195,33 +195,30 @@ describe('the newer actions', () => {
     expect(pauses).toEqual([1000, 2000, 3000])
   })
 
-  it('a sign-in ask that ended without the person\'s Done is never printed as "ok": the first words say so, then what happened', async () => {
+  it('a sign-in ask that ended without the person\'s Done is never printed as "ok" and exits 1: the first words say so, then what happened', async () => {
     // 2026-12-14: a tab closed before their Done printed "ok  tab 4", which the agent took for a sign-in.
     // Any ending but done and ready, a new one too, prints this way.
-    for (const signIn of ['gone', 'stopped', 'an-ending-of-tomorrow']) {
-      const p = parseBrowserArgv(['request-sign-in', '--tab', '4'])
+    const run = async (result: Record<string, unknown>, argv = ['request-sign-in', '--tab', '4']) => {
+      const p = parseBrowserArgv(argv)
       if (!p.ok) throw new Error('parse')
       const printed: string[] = []
-      const note = `The sign-in ask is over (${signIn}): what happened and what to do.`
-      const code = await runBrowser(p, {
-        call: async () => ({ ok: true, result: { tab: 4, signIn, note } }),
-        say: () => undefined, out: (t) => printed.push(t), cwd: os.tmpdir(), now: () => 0,
-      })
-      expect(code).toBe(BROWSER_EXIT.ok)
-      const out = printed.join('')
-      expect(out, signIn).toMatch(/^not signed in {2}tab 4\n/)
-      expect(out, signIn).toContain(note)
-      expect(out, signIn).not.toMatch(/^ok\b/m)
+      const code = await runBrowser(p, { call: async () => ({ ok: true, result }), say: () => undefined, out: (t) => printed.push(t), cwd: os.tmpdir(), now: () => 0 })
+      return { code, out: printed.join('') }
     }
-    // Done still reads as done, with the server's words under it.
-    const p = parseBrowserArgv(['request-sign-in', '--tab', '4'])
-    if (!p.ok) throw new Error('parse')
-    const printed: string[] = []
-    await runBrowser(p, {
-      call: async () => ({ ok: true, result: { tab: 4, signIn: 'done', done: true, note: 'The person said they are finished.' } }),
-      say: () => undefined, out: (t) => printed.push(t), cwd: os.tmpdir(), now: () => 0,
-    })
-    expect(printed.join('')).toMatch(/^ok {2}tab 4\nThe person said they are finished\./)
+    for (const signIn of ['gone', 'stopped', 'an_ending_of_tomorrow']) {
+      const next = `The sign-in ask is over (${signIn}): what happened and what to do.`
+      const { code, out } = await run({ tab: 4, signIn, next })
+      expect(code, signIn).toBe(BROWSER_EXIT.refused)
+      expect(out, signIn).toBe(`not signed in  tab 4\n${next}\n`)
+      // --json keeps the answer as it came, and the exit code still says it was not a sign-in.
+      expect((await run({ tab: 4, signIn, next }, ['request-sign-in', '--tab', '4', '--json'])).code, signIn).toBe(BROWSER_EXIT.refused)
+      // An answer with no words of the server's (an older one) still says it in words.
+      const bare = await run({ tab: 4, signIn })
+      expect(bare.out, signIn).toMatch(/^not signed in {2}tab 4\n.*do not start the sign-in again by yourself/i)
+    }
+    // The person's yes reads as it is and exits 0.
+    expect(await run({ tab: 4, signIn: 'done', done: true, next: 'The person said they are finished.' })).toEqual({ code: BROWSER_EXIT.ok, out: 'ok  tab 4\nThe person said they are finished.\n' })
+    expect(await run({ tab: 4, signIn: 'ready', ready: true, next: 'The person said they are ready now.' })).toEqual({ code: BROWSER_EXIT.ok, out: 'ready  tab 4\nThe person said they are ready now.\n' })
   })
 
   it('Walnut away past the deadline ends the wait as a timeout; a first call that finds no Walnut fails at once', async () => {

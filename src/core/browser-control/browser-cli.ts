@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { noBrowserLine, type GoneBrowser } from './gone-words.js'
 import { framePageText, readPageAnswer } from './page-frame.js'
+import { endWords, endedWithTheirYes } from './sign-in-end-words.js'
 import { clause } from '../../utils/format.js'
 
 export const BROWSER_USAGE = [
@@ -37,10 +38,10 @@ export const BROWSER_USAGE = [
   '  network-body <id> [--max-chars N];  network-request-body <id>;  console [--level error] [--limit N]',
   '  dialog [read] | accept|dismiss [--text T];  evaluate <expression>   (a tab you opened)',
   '  Refs: e12, f3:e12 in a frame. --trusted / --no-trusted: real input or page events (guide more). --json: the whole result.',
-  'Exit: 0 done; 1 refused or a choice to make (the person said no, not your tab, which tab or login: the message',
-  '  lists them); 2 Walnut or the browser did not answer in time (run it again); 3 an error, a wait whose text or',
+  'Exit: 0 done; 1 refused or a choice to make (the person said no, a sign-in ended without their Done, not your tab, which tab or',
+  '  login: the message lists them); 2 Walnut or the browser did not answer in time (run it again); 3 an error, a wait whose text or',
   '  address did not come included (look at the page: text or snapshot). A --read whose read failed exits with the',
-  '  read\'s code, though the step itself was done (its output says so).',
+  '  read\'s code, though the step itself was done.',
 ].join('\n')
 
 export const BROWSER_EXIT = { ok: 0, refused: 1, timeout: 2, error: 3 } as const
@@ -393,6 +394,20 @@ export async function runBrowser(p: Extract<ParsedBrowser, { ok: true }>, io: Br
       if (now() > deadline) { io.say(noAnswer()); return BROWSER_EXIT.timeout }
       continue
     }
+    // A sign-in ask that ended: how, in Walnut's own words (the op's `next`: page-frame.ts keeps it and
+    // `signIn` outside the frame), printed outside the frame too, with the tab's address and title
+    // framed under them. Only the person's yes (done, ready) is an "ok" and exits 0: `request-sign-in
+    // && next-step` does not go on after a tab that closed before their Done.
+    if (p.args.action === 'request_sign_in' && typeof body.signIn === 'string') {
+      const yes = endedWithTheirYes(body.signIn)
+      const code = yes ? BROWSER_EXIT.ok : BROWSER_EXIT.refused
+      if (p.json) { io.out(JSON.stringify(raw, null, 2) + '\n'); return code }
+      const head = body.signIn === 'done' ? 'ok' : body.signIn === 'ready' ? 'ready' : 'not signed in'
+      const words = typeof body.next === 'string' && body.next ? body.next : endWords(body.signIn, { ...(typeof body.tab === 'number' ? { tab: body.tab } : {}) })
+      const page = [typeof body.url === 'string' ? body.url : '', typeof body.title === 'string' ? `"${body.title}"` : ''].filter(Boolean).join('  ')
+      io.out(`${head}${typeof body.tab === 'number' ? `  tab ${body.tab}` : ''}\n${words}\n${page ? `${framePageText(pageFrom, page)}\n` : ''}`)
+      return code
+    }
     if ((p.args.action === 'screenshot' || p.args.action === 'zoom') && typeof body.image === 'string') {
       const m = /^data:image\/(\w+);base64,(.+)$/.exec(body.image)
       if (!m) { io.say('walnut browser: the browser sent no image'); return BROWSER_EXIT.error }
@@ -506,11 +521,6 @@ function render(action: string | undefined, b: Record<string, unknown>): string 
   }
   if (action && ACT_WORDS[action] && typeof b.where !== 'string') return actLine(action, b) + readLines(b)
   const where = [typeof b.tab === 'number' ? `tab ${b.tab}` : '', typeof b.url === 'string' ? b.url : '', typeof b.title === 'string' ? `"${b.title}"` : ''].filter(Boolean).join('  ')
-  // A sign-in ask that ended without the person's Done (they stopped it, or the tab went) is not
-  // an "ok": the first word says so, then the server's words on what happened (sign-in-late.ts END_WORDS).
-  if (action === 'request_sign_in' && typeof b.signIn === 'string' && b.signIn !== 'done' && b.signIn !== 'ready') {
-    return `not signed in${where ? `  ${where}` : ''}\n${typeof b.note === 'string' ? b.note : `The sign-in ask ended (${b.signIn}) without the person's Done: ask them in the chat what they want.`}`
-  }
   // Which window and tab, and the person's own tabs on the site (where-words.ts), each on a line of its own.
   if (typeof b.where === 'string') {
     const theirs = typeof b.person_tabs_note === 'string' ? `\n${b.person_tabs_note}` : ''

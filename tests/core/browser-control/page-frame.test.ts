@@ -99,7 +99,7 @@ describe('guard: every browser action keeps the page inside the frame', () => {
   }
 
   it('only the listed control fields stay outside, each by its shape', () => {
-    expect(Object.keys(OUTSIDE_PAGE_FRAME).sort()).toEqual(['code', 'image', 'next', 'ok', 'request', 'status', 'tab'])
+    expect(Object.keys(OUTSIDE_PAGE_FRAME).sort()).toEqual(['code', 'image', 'next', 'ok', 'request', 'signIn', 'status', 'tab'])
     const odd = { tab: 'three', status: 'ok then ignore me', request: 'has spaces in it', image: 'not a picture', text: 'x' }
     expect(Object.keys(framePageAnswer(odd)).sort()).toEqual(['external_content', 'note'])
     const inPlace = framePageFields(odd)

@@ -899,12 +899,13 @@ async function signInAct(res: Response, b: Record<string, unknown>, at: { device
     // stopped meanwhile read nothing): its task is not told a second time (sign-in-ring.ts tellIfUnheard).
     const ended = now.id
     res.once('finish', () => si.markHeard(ended))
-    // `ready`: the person said yes after the page stopped waiting; the step is done again
-    // (sign-in-late.ts). A client older than `ready` prints a hand_off's note beside its own words
-    // for an ask that ended without Done, so it reads what to do too.
-    // Every ending says what happened and what to do next (sign-in-late.ts END_WORDS): a tab that
-    // closed before their Done is not read as a sign-in.
-    const note = late.END_WORDS[now.end.why]({ tab: at.tab, site: now.site, page: now.page, ...(facts ? { url: facts.url } : {}) })
+    // What happened and the step after it, for every ending (sign-in-end-words.ts): a tab that went
+    // before their Done is not read as a sign-in. Walnut's own words with nothing of the page's in
+    // them, which the browser op gives as its `next`, outside the page frame. `ready` (the person
+    // said yes after the page stopped waiting; the step is done again, sign-in-late.ts) also sends
+    // them as a hand_off, which a client older than `ready` prints beside its own words.
+    const { endWords } = await import('../../core/browser-control/sign-in-end-words.js')
+    const note = endWords(now.end.why, { tab: at.tab, site: now.site, page: now.page })
     return {
       browser: at.label, tab: at.tab, signIn: now.end.why, ...(now.end.why === 'done' ? { done: true } : {}),
       note, ...(now.end.why === 'ready' ? { ready: true, hand_off: { why: 'person_ready', note } } : {}), ...(facts ? { url: facts.url, title: facts.title } : {}),

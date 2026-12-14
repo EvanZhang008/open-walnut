@@ -40,6 +40,8 @@ export const OUTSIDE_PAGE_FRAME: Readonly<Record<string, (value: unknown) => boo
   /** An ask's id, sent again with the next call. */
   request: (v) => typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(v),
   tab: (v) => typeof v === 'number' && Number.isInteger(v),
+  /** How a sign-in ask ended (done, ready, stopped, gone): the route's own word, and what the CLI's exit code follows. */
+  signIn: (v) => typeof v === 'string' && WORD.test(v),
   /** Walnut's own next step (browser op outcomeOf): it never quotes the page. */
   next: (v) => typeof v === 'string',
   /** An inline picture, bytes and not words; the CLI saves it as a file. */

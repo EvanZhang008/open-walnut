@@ -275,12 +275,19 @@ extension's Settings, reached from the key's popover in the side panel or the to
   ask whose tab you took is kept 7 days from that moment, not its first hour, so your Done,
   whenever it comes, ends it and wakes the task.
 - **A wait that ends without your Done says so.** A `request_sign_in` call that reads the end of
-  its ask gets a `note` for every ending (`sign-in-late.ts` `END_WORDS`): done, ready, stopped
-  (your Deny or Stop) and gone (the tab closed, left the site that asked or went to another task
-  before your Done). For stopped and gone the CLI prints `not signed in` first, never `ok`, and
-  the gone note says that whether you signed in is not known and that the agent must not start
-  the sign-in again by itself, since a second code would reach you. Every ending also leaves a
-  log row (`browser sign-in ask: ended`, with `why`). (2026-12-14: a tab closed 25 s after the
+  its ask is told how it ended, for every ending (`sign-in-end-words.ts`, the one place for these
+  words): done, ready, stopped (your Deny on the card, or Stop in Walnut's Browser view) and gone
+  (before your Done the tab was closed, taken back with Stop on the page, moved off the site that
+  asked, given to another task, or its browser left Walnut). The words are Walnut's own and the
+  agent acts on them, so they travel outside the page frame: the route sends them as `note`, the
+  browser op gives them as `next` beside `signIn` (both outside the frame, `page-frame.ts`), and
+  the CLI prints them above the framed address and title. Nothing of the page's is in them (no
+  address or title; a site only as a plain host name). For any ending but done and ready the CLI
+  prints `not signed in` first, never `ok`, and exits 1, so `request-sign-in && next-step` stops;
+  the words say that whether you signed in is not known and that the agent must not start the
+  sign-in again by itself, in that tab or a new one, since a second code would reach you. An
+  ending a version does not know is told the same way, never an error. Every ending also leaves
+  a log row (`browser sign-in ask: ended`, with `why`). (2026-12-14: a tab closed 25 s after the
   person took it printed `ok  tab N`; the agent could not tell it from Done and signed in again
   in a new tab.)
 - **A passkey request that was not held leaves a record.** The watch goes into an agent's page as
@@ -605,7 +612,8 @@ says what it waits for. After you disconnect the extension (its popup, Settings,
 browser), `walnut browser status` says so at once and every command fails at once with
 `browser_disconnected` ("the person disconnected this browser from Walnut"); turning agents off
 answers `browser_off`. `walnut browser --help` prints the usage, `walnut browser guide` the
-`walnut-browser` skill as plain markdown. Exit codes: 0 done, 1 refused or a
+`walnut-browser` skill as plain markdown. Exit codes: 0 done, 1 refused, a sign-in ask that
+ended without the person's Done (`not signed in`), or a
 choice to make (`site_denied`, `not_your_tab`, `test_run`, `which_tab`, `person_is_here`, `person_driving`, `window_hidden`, `input_dropped`,
 `trusted_off`, `which_login`, `denied`, `agents_tab_only`; a choice lists its options), 2 no
 answer in time (`browser_timeout`, `outward_expired`, or no approval in 10 minutes: run it again),

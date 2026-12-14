@@ -30,17 +30,13 @@
 import { log } from '../../logging/index.js'
 import type { ApprovalRequester } from '../approvals/types.js'
 import { openAsks, type SignInAsk, type SignInEnd } from './sign-in-ask.js'
+import { END_SAID, END_STEP, READY_MS, readyNote } from './sign-in-end-words.js'
 
 /** How long the extension holds a page's passkey request (packages/browser-extension/src/agent-passkey-page.ts HOLD_MS; a test keeps the two equal). */
 export const PASSKEY_HOLD_MS = 4 * 60_000
 /** The request is let go in the page a moment before Walnut says so. */
 const LAPSE_SLACK_MS = 10_000
-/**
- * How long the person's "ready" holds: the task's next passkey step on that site in that browser
- * goes straight to them. Long enough for a task that was busy when it was told, and for the steps
- * of a sign-in before its passkey.
- */
-export const READY_MS = 10 * 60_000
+export { READY_MS, readyNote }
 
 /**
  * How long the page of each kind of ask waits for the person, or why nothing of Walnut's runs out
@@ -207,35 +203,9 @@ export function lapsedNote(site: string | undefined, a: { rung?: boolean } = { r
     + 'Then do the step that asks for the passkey again (reload the page, or its "Try again"): Walnut brings the tab to them the moment the page asks, with no second card.'
 }
 
-/** What the agent hears when the person said they are ready. */
-export function readyNote(o: { site?: string; device?: string }): string {
-  const on = o.site ? ` on ${o.site}` : ''
-  return `The person said they are ready now${o.device ? ` (Approve on ${o.device})` : ''}, after the page had stopped waiting for their passkey${on}. `
-    + 'Do the step that asks for the passkey again now, in that tab or a new one (reload the page, open it again, or its "Try again"): '
-    + `for the next ${Math.round(READY_MS / 60_000)} minutes Walnut brings that tab to them the moment a page of that site asks, with no second card, and the passkey prompt shows. `
-    + 'Then wait for their Done with request_sign_in on that tab (a new request: the old one is over, do not wait on it again). Do it now, before anything else: they are waiting at their computer.'
-}
-
-/**
- * What a request_sign_in call that reads the ask's end is told, for every way an ask ends: what
- * happened, then the step after it. The route sends it as the answer's `note`, which every client
- * prints, so an ask that ended without the person's Done never reads as a bare "ok" (2026-12-14: a
- * tab closed 25 s after the person took it answered "ok  tab N"; the agent could not tell that
- * from Done and signed in again in a new tab).
- */
-export const END_WORDS: Record<SignInEnd, (a: { tab: number; site?: string; page?: string; url?: string }) => string> = {
-  done: (a) => `The person said they are finished${a.site ? ` on ${a.site}` : ''} and gave tab ${a.tab} back (Done on the tab, or Approve on Walnut's reminder): the tab is yours again${a.url ? `, now at ${a.url}` : ''}. `
-    + 'Take a snapshot to see where the page is now, then go on.',
-  ready: (a) => readyNote({ site: a.site ?? a.page }),
-  stopped: (a) => `The person ended the sign-in ask${a.site ? ` on ${a.site}` : ''} without signing in (Deny on Walnut's card, or Stop on the tab): tab ${a.tab} was not handed back as signed in. `
-    + 'Do not ask again for the same step; tabs says whether the tab is still yours. Ask them in the chat what they want.',
-  gone: (a) => `The sign-in ask${a.site ? ` on ${a.site}` : ''} is over with no answer from the person: before they pressed Done, tab ${a.tab} was closed in the browser, left the site that asked, or went to another task. Whether they signed in is not known. `
-    + 'tabs says whether the tab is still yours (then snapshot to see where it is). Do not start the sign-in again by yourself, since a second code or prompt would reach them: tell them in the chat what you saw and ask what they want.',
-}
-
 /** What the task hears when the person finished a sign-in nobody was waiting on. */
 export function doneNote(a: Pick<SignInAsk, 'id' | 'site' | 'tab'>): string {
-  return `The person said they are finished${a.site ? ` on ${a.site}` : ''} and gave tab ${a.tab} back (Done on the tab, or Approve on Walnut's reminder): the tab is yours again. No call of yours was waiting on that sign-in (request ${a.id}), so Walnut tells you here. Take a snapshot to see where the page is now, then carry on with the step that needed it.`
+  return `${END_SAID.done(a)} No call of yours was waiting on that sign-in (request ${a.id}), so Walnut tells you here. Take a snapshot to see where the page is now, then carry on with the step that needed it.`
 }
 
 /** The session of the task's that can be told (the one that asked, else its live one); none for a closed task. */
@@ -246,7 +216,7 @@ export async function taskSession(requester: ApprovalRequester): Promise<{ sessi
 
 /** What the task hears when the person ended a sign-in ask without signing in, and nobody was waiting on it. */
 export function stoppedNote(a: Pick<SignInAsk, 'id' | 'site' | 'tab'>): string {
-  return `The person ended the sign-in ask${a.site ? ` on ${a.site}` : ''} (tab ${a.tab}) without signing in: Deny on Walnut's card, or Stop. No call of yours was waiting on it (request ${a.id}), so Walnut tells you here. Do not ask again for the same step; ask them in the chat what they want.`
+  return `${END_SAID.stopped(a)} No call of yours was waiting on it (request ${a.id}), so Walnut tells you here. ${END_STEP.stopped}`
 }
 
 /** What the task is told of an ask that ended unread; null for an end that is not told (END_TOLD). */

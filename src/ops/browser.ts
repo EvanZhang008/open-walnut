@@ -5,6 +5,7 @@ import { withOutcome } from './outcome.js';
 import { OWN_WAIT_TURN_END } from '../lib/turn-end-marker.js';
 import { noBrowserLine, noBrowserNext, type GoneBrowser } from '../core/browser-control/gone-words.js';
 import { framePageAnswer, framePageFields } from '../core/browser-control/page-frame.js';
+import { endWords } from '../core/browser-control/sign-in-end-words.js';
 
 /** A whole picture answer's labels for an agent on `surface`: as many as leave half its harness's room for the rest. */
 function labelsThatFit(labels: unknown[], surface: AnswerSurface): { labels: unknown[]; labels_more?: number } {
@@ -193,13 +194,16 @@ function outcomeOf(args: Record<string, unknown>, body: Record<string, unknown>)
       ? { outcome: `Finished: ${(body.finished as { filename?: string }).filename ?? '?'}.`, next: 'Read the file at that path if it is on this machine.' }
       : { outcome: `${(body.downloads as unknown[] | undefined)?.length ?? 0} download(s) of this task.`, next: 'downloads with wait to wait for the next one to finish.' }
     case 'fill_login': return { outcome: `Filled ${((body.fields as string[] | undefined) ?? []).join(' and ') || 'the login'} of "${(body.item as { title?: string } | undefined)?.title ?? ''}"${tab}; you never see the password.`, next: 'click the sign-in button (snapshot for its ref).' }
-    case 'request_sign_in': return body.ready
-      // The person said yes after the page stopped waiting for their passkey (sign-in-late.ts): the step is done again.
-      ? { outcome: String(body.note ?? 'The person said they are ready for the passkey step now.'), next: 'Do the step that asks for the passkey again now (reload or open the page again, or its "Try again"); then request_sign_in on that tab with wait_ms 25000 until it answers done.' }
-      : body.done
-      ? { outcome: `The person signed in and handed tab ${String(body.tab ?? '')} back${body.url ? ` (now at ${String(body.url)})` : ''}.`, next: 'snapshot to see where the page is now, then go on.' }
-      // Stopped by them, or the tab went before their Done: the route's note says which and what to do (sign-in-late.ts END_WORDS).
-      : { outcome: typeof body.note === 'string' ? body.note : `The sign-in ask ended (${String(body.signIn ?? 'ended')}) without the person's Done.`, next: 'Ask the person in chat what they want; do not act in that tab again unless it is still yours (tabs).' }
+    case 'request_sign_in': {
+      // How the ask ended, in Walnut's own words (the route's `note`, sign-in-end-words.ts: nothing of
+      // the page's in it), is the `next`: the outcome line names the page's address and is framed with
+      // it (page-frame.ts), and words an agent must act on never sit in that frame. (2026-12-14: an
+      // ask that ended as the tab went read like Done, and the agent signed in again in a new tab.)
+      const how = typeof body.signIn === 'string' && /^[a-z][a-z0-9_]{0,29}$/.test(body.signIn) ? body.signIn : body.done ? 'done' : body.ready ? 'ready' : 'ended'
+      // (An answer with no note, from a route older than these words: the same words, without the site.)
+      const words = typeof body.note === 'string' && body.note ? body.note : endWords(how === 'ended' ? undefined : how, { ...(typeof body.tab === 'number' ? { tab: body.tab } : {}) })
+      return { outcome: `The sign-in ask ended: ${how}${tab}${body.url ? `, the tab now at ${String(body.url)}` : ''}.`, next: words }
+    }
     case 'fill_code': return { outcome: `Filled the one-time code of "${(body.item as { title?: string } | undefined)?.title ?? ''}"${tab}; you never see the code.`, next: 'click the verify or continue button (snapshot for its ref).' }
     case 'evaluate': return { outcome: `The script ran${tab}${body.cut ? '; its result was cut at 50 KB' : ''}.`, next: 'No further action is required.' }
     case 'close': {
@@ -344,6 +348,10 @@ defineOp({
     const to = surface ?? answer?.surface
     if (to && args.inline === true && Array.isArray(b.labels)) Object.assign(b, labelsThatFit(b.labels, to))
     const { outcome, next } = outcomeOf(args, b)
+    // An ended sign-in ask's words are the `next` now, outside the frame: the answer does not carry them a
+    // second time inside it, where they would read as a page's. (A CLI older than these words prints its
+    // "ok  tab N" line for such an ask until its host updates.)
+    if (args.action === 'request_sign_in' && typeof b.signIn === 'string' && b.status !== 'needs_ok' && next === b.note) delete b.note
     // What the page showed (and the outcome line that quotes it) reaches every caller framed (page-frame.ts):
     // one envelope for an agent, on any surface (MCP, `walnut tools call`), so the answer cap shortens the
     // page's data and never cuts through a frame (2026-11-26 review R3: in place, a cut left a frame open
