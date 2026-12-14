@@ -353,7 +353,7 @@ const UPDATE_INPUT = {
   ask_owner: z.string().max(128).optional().describe('A team task whose Needs you already asks him this decision: the thread reads pending (askedIn) and waits on him again once that task stops asking; "" takes it off'),
   reply: z.string().max(2000).optional().describe('The summary his card shows, latest first: what he must decide, then one or two sentences of background; Markdown ("" clears it)'),
   since_you_wrote: z.string().max(600).optional().describe('Back to needs after he wrote here: one line on what you did about his message (409 returned_ask)'),
-  decision: z.enum(['same', 'new']).optional().describe('On a thread that asked him before, going back to needs after he wrote or getting new options: "same" when it asks that decision again; "new" (another decision) is refused: open that one with thread_create'),
+  decision: z.enum(['same', 'new']).optional().describe('Back to needs after he wrote, or new options, on a thread that asked before: "same" asks it again; "new" is refused (thread_create it). With merge_into, "same": both cards ask him one decision'),
   supersedes: SUPERSEDES_ARG,
   separate_reason: SEPARATE_REASON_ARG,
   options: z.array(OPTION_ARG).max(ASK_OPTIONS_MAX).optional().describe(OPTIONS_WHY),
@@ -401,8 +401,10 @@ defineOp({
     if (patch.state === 'waiting') patch.state = 'pending'
     const given = Object.keys(patch).filter((k) => patch[k] !== undefined)
     // A merge removes this thread: anything else asked of it would be written and then lost.
-    // user_words ride a merge: his words asking to combine the threads.
-    const alone = given.filter((k) => k !== 'merge_into' && k !== 'user_words')
+    // user_words ride a merge: his words asking to combine the threads; decision "same": the two cards
+    // ask him one decision (core/org/thread-merge-way.ts), so a merge refused as two decisions goes.
+    if (typeof patch.merge_into === 'string' && patch.decision === 'new') throw badInput('decision "new" with merge_into: two decisions are not merged, they stay two cards. Leave decision out, or send "same" when the two cards ask him one decision.')
+    const alone = given.filter((k) => k !== 'merge_into' && k !== 'user_words' && k !== 'decision')
     if (typeof patch.merge_into === 'string' && alone.length) {
       const rest = Object.fromEntries(alone.map((k) => [k, patch[k]]))
       throw badInput(`merge_into goes alone: this thread is gone after the merge, so ${Object.keys(rest).join(', ')} would be lost. `

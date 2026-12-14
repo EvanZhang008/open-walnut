@@ -134,7 +134,7 @@ export type ThreadCloseHow = typeof THREAD_CLOSE_HOWS[number];
 /** Where a thread message came from (defined with the row match, thread-row-words.ts, which the web shares). */
 export type { ThreadVia };
 import { validAckUndo, type AckUndo, type AckUndoTarget } from './thread-ack-undo.js';
-import { carriedDecision, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
+import { carriedDecision, shareDecisionId, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
 import { boxAnswersDecision, replyBoxSeen } from './thread-requests-ack.js';
 /** Who made a change: the user, or a task's session. */
 export type ThreadWriter = 'human' | 'agent' | `task:${string}`;
@@ -675,8 +675,6 @@ export interface ThreadReportAsk {
   at: string;
   /** The question when it was placed, for the record (the read shows the task's words now). */
   ask?: string;
-  /** Its choices' labels when it was placed, for the record: a merge judges the same decision by them (thread-merge-way.ts). An older build keeps it unread. */
-  options?: string[];
 }
 
 /**
@@ -1071,10 +1069,6 @@ function normalizeThread(t: unknown): OrgThread | null {
   const choice = next.choice !== undefined ? normalizeThreadChoice(next.choice) : undefined;
   if (choice) next.choice = choice; else delete next.choice;
   if (next.reportAsk && !(typeof next.reportAsk === 'object' && isStr(next.reportAsk.id) && next.reportAsk.id && isStr(next.reportAsk.at))) delete next.reportAsk;
-  else if (next.reportAsk?.options !== undefined && !(Array.isArray(next.reportAsk.options) && next.reportAsk.options.every(isStr))) {
-    const { options: _bad, ...place } = next.reportAsk;
-    next.reportAsk = place;
-  }
   if (next.askThread !== undefined && !(next.askThread && typeof next.askThread === 'object' && isStr(next.askThread.id) && next.askThread.id && isStr(next.askThread.at))) delete next.askThread;
   if (next.options !== undefined) { const o = next.state === 'needs' && !next.closed ? storedOptions(next.options) : undefined; if (o) next.options = o; else delete next.options; }
   // A raw opening tag stored before the readers took inline ones reads as none (thread-open-tags.ts);
@@ -2477,6 +2471,12 @@ export interface MergeOptions {
   carry?: boolean;
   /** A try of the merge the other way, so a refusal names it only when it goes (thread-merge-way.ts): it tries no further way. */
   trial?: boolean;
+  /**
+   * The caller says the two cards ask him ONE decision (thread_update `decision: "same"` with
+   * merge_into): two cards that both wait on him merge only so, or when a decision id agrees, never
+   * on likeness of their words (thread-merge-way.ts).
+   */
+  sameDecision?: boolean;
 }
 
 /**
@@ -2511,13 +2511,15 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   const own = opts.questionMoves === false ? null : ownQuestionRefusal(from, into, by, askedToCombine(file, opts.userWords), opts.replyTurn);
   if (own) throw refuse('own_question', new ThreadError('own_question', 409, own));
   // Which card stays when each holds something to keep: the one waiting on his decision, a card the
-  // node opened, or the older of two asking one decision; two decisions never merge (thread-merge-way.ts).
+  // node opened, or the older of two asking one decision. Two cards that both wait on him are one
+  // decision only by an id they share or the caller's word (`sameDecision`), never by likeness (thread-merge-way.ts).
   // The other way is named only once it was tried with this same rule (`trial`: no second try inside it).
-  const way = wayRefusal(from, into, () => {
+  const stated = !!opts.sameDecision;
+  const way = wayRefusal(from, into, (f, i, sameDecision) => {
     // Never reached by the rule (stayer gives one answer both ways); were it, it names no way.
     if (opts.trial) return 'neither way goes now.';
-    try { mergeThreads(file, intoId, fromId, by, at, { ...opts, trial: true }); return null; } catch (err) { return (err as Error).message; }
-  }, { by, node: file.taskId });
+    try { mergeThreads(file, f, i, by, at, { ...opts, trial: true, sameDecision }); return null; } catch (err) { return (err as Error).message; }
+  }, { by, node: file.taskId, stated });
   if (way) throw refuse(way.refusal, new ThreadError('bad_input', 409, way.message));
   // threads_one_matter: his words never join a thread waiting on his decision (thread-one-matter.ts).
   // It carries the join it refused: with threads_join_later the write that meets it remembers it (thread-join-due.ts).
@@ -2525,7 +2527,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   const apart = waitingOn(from).length ? null : joinRefusal(from, into, by, askedToCombine(file, opts.userWords));
   if (apart) throw refuse('join', carryJoin(new ThreadError('bad_input', 409, apart), { from: fromId, into: intoId, by, ...(opts.replyTurn ? { turn: opts.replyTurn } : {}) }));
   // The decision `from` waits on him for goes onto the card that stays: its needs and the task's own question.
-  into = carriedDecision(into, from);
+  into = carriedDecision(into, from, { certain: stated || shareDecisionId(from, into), stated });
   // The words the kept card carries (thread-merge-carry.ts). A moving card the node opened means both
   // were (refused above otherwise): those always carry, as since 2026-11-23. His words are always kept (messages).
   const hisOwn = by === 'human' || !!opts.userWords;

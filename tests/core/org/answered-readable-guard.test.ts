@@ -375,7 +375,6 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-decision-fold.ts': [2, 'a folded card back in his sight: it holds the words it had when it was folded'],
   'src/core/org/thread-dup-record.ts': [2, 'a duplicate record\'s copy, never a thread'],
   'src/core/org/thread-join-check.ts': [1, 'a joined message takes the state of the thread it joins, which holds its own words'],
-  'src/core/org/thread-merge-way.ts': [1, 'a merged card holding the task\'s ask takes the state the card of that ask stored (its words kept), never a new answered'],
   'src/core/org/thread-merged-record.ts': [2, 'a merged thread\'s record, with no messages, never shown as a card'],
   'src/core/org/thread-one-matter-check.ts': [3, 'the same-matter read\'s input and verdict, never stored'],
   'src/core/org/thread-one-object-join.ts': [1, 'a join patch: always its words (reply), through updateThread'],

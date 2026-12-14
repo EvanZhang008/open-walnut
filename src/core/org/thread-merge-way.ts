@@ -6,18 +6,24 @@
  *
  * The rule:
  *  - The card that waits on his decision stays: its card, its buttons and its decision id are what
- *    he sees. A decision is a card in needs (its words and options, its `askId`), the task's own
- *    question shown on it (`askThread` with `reportAsk`), a decision letter or a Board choice.
- *  - A letter or a Board choice never moves: its card stays. Both wait on him with the SAME decision
- *    (one id, or one ask in other words with the same choices: ask-decision.ts sameTaskDecision, the
- *    rule the task's ask and its threads are judged by everywhere): the older card stays, and of two
- *    opened at one time the first by id, so both directions give one answer.
- *    Neither waits: a card the node opened keeps its first post (his ask goes under it).
- *    The moving card's needs (state, words, options, decision id, owner) and the task's own question
- *    (its `reportAsk` and `askThread` link) go onto the card that stays (carriedDecision). A needs that
- *    is the task's own question in other words is that question: the card holds it as the task's ask
- *    (read as needs while the task asks it, under the task's decision id), never as a second needs.
- *  - Both wait on him with two DIFFERENT decisions: two decisions, never merged, either way.
+ *    he sees. A decision is a card in needs (its `askId`, or the task's ask it names as its owner),
+ *    the task's own question shown on it (`askThread` with `reportAsk`), a decision letter or a Board choice.
+ *  - A merge never removes or hides a decision of his on a guess (2026-12-14 review 2: "Which day
+ *    should the apple trees be pruned?" and "Which day should the hedge be trimmed?", both Monday or
+ *    Tuesday, read as one by their words and one of them was gone). Two cards that both wait on him
+ *    are ONE decision only when that is certain: a decision id agrees, or the caller says so in the
+ *    same call (MergeOptions.sameDecision, thread_update `decision: "same"` with merge_into). Likeness
+ *    of words or choices only picks which sentence a refusal uses (sameTaskDecision), never what goes.
+ *  - One decision: a letter or a Board choice never moves; else the older card stays, and of two opened
+ *    at one time the first by id, so both directions give one answer. Neither waits: a card the node
+ *    opened keeps its first post (his ask goes under it). The moving card's needs and the task's own
+ *    question go onto the card that stays (carriedDecision); a needs that is the task's own question
+ *    (certain, as above) is held once, as the task's ask (heldAsTaskAsk).
+ *  - Not certain: no merge either way. The refusal says each card holds a decision and names both
+ *    ways out: the same merge saying they are one decision (tried first: named only when it goes),
+ *    or two cards (with the `supersedes` write when one ask replaces the other and that write goes).
+ *    Two letters or two Board choices of different ids are two items of his for certain: the caller's
+ *    word does not make them one (a card holds one letter and one choice; the second would be lost).
  *
  * A refusal names a call only once that call was tried with the same rule (mergeThreads `trial`),
  * so a refused pair is never told to merge a way that is refused too. Pure.
@@ -51,36 +57,49 @@ export function waitingOn(t: OrgThread): Waiting[] {
     // The node said its ask is the decision a task asks (thread-task-ask.ts): that decision's id too.
     if (t.askOwner?.decision) out.push({ kind: 'needs', id: t.askOwner.decision });
   }
-  if (askStands(t)) out.push({ kind: 'ask', id: t.reportAsk!.id, words: askWordsOf(t) });
+  if (askStands(t)) out.push({ kind: 'ask', id: t.reportAsk!.id, words: { id: t.reportAsk!.id, ask: t.reportAsk!.ask || t.title } });
   if (t.letter) out.push({ kind: 'letter', id: t.letter.id });
   if (t.choice) out.push({ kind: 'choice', id: t.choice.id });
   return out;
 }
 
-/** The task's own question on `t` as its place keeps it: its decision id, words and choices. */
-const askWordsOf = (t: OrgThread): DecisionWords => ({
-  id: t.reportAsk!.id, ask: t.reportAsk!.ask || t.title, ...(t.reportAsk!.options?.length ? { options: t.reportAsk!.options } : {}),
-});
-
-/** The needs `t` stores, as the task's decisions are compared: its decision id, words and choices. */
+/** The needs `t` stores, as decisions are compared: its decision id, words and choices. */
 const needsWordsOf = (t: OrgThread): DecisionWords => ({
   ...(t.askId ? { id: t.askId } : {}), ask: t.ask || t.title, ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}),
 });
 
-const one = (a: Waiting, b: Waiting): boolean => (!!a.id && a.id === b.id)
-  || (ASKS.has(a.kind) && ASKS.has(b.kind) && !!a.words?.ask && !!b.words?.ask && sameTaskDecision({ ...a.words, id: a.id }, { ...b.words, id: b.id }));
+/** One decision id on both (ids are compared as the decision ids are everywhere, case aside). */
+const sameId = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-/** Both wait on him and no decision of one is one of the other's. Pure. */
-export function twoDecisions(a: OrgThread, b: OrgThread): boolean {
-  const wa = waitingOn(a);
+/** Some decision of `a` is one of `b`'s by its id: certain, no guess. Pure. */
+export function shareDecisionId(a: OrgThread, b: OrgThread): boolean {
   const wb = waitingOn(b);
-  if (!wa.length || !wb.length) return false;
-  if (!wa.some((x) => wb.some((y) => one(x, y)))) return true;
-  // A letter or a Board choice never moves: one on each side, not the same one, are two decisions too.
-  const fixed = (w: Waiting[]) => w.filter((x) => x.kind === 'letter' || x.kind === 'choice');
-  const fa = fixed(wa);
-  const fb = fixed(wb);
-  return fa.length > 0 && fb.length > 0 && !fa.some((x) => fb.some((y) => x.id === y.id));
+  return waitingOn(a).some((x) => wb.some((y) => sameId(x.id, y.id)));
+}
+
+/** A letter or a Board choice on each side, none the same: two items of his for certain. */
+function fixedApart(a: OrgThread, b: OrgThread): boolean {
+  const fixed = (t: OrgThread) => waitingOn(t).filter((x) => x.kind === 'letter' || x.kind === 'choice');
+  const fa = fixed(a);
+  const fb = fixed(b);
+  return fa.length > 0 && fb.length > 0 && !fa.some((x) => fb.some((y) => sameId(x.id, y.id)));
+}
+
+/**
+ * Both wait on him and it is not certain they wait for one decision: no decision id agrees and the
+ * caller did not say so (`stated`), or each holds its own letter or Board choice. Pure.
+ */
+export function twoDecisions(a: OrgThread, b: OrgThread, stated = false): boolean {
+  if (!waitingOn(a).length || !waitingOn(b).length) return false;
+  if (fixedApart(a, b)) return true;
+  return !stated && !shareDecisionId(a, b);
+}
+
+/** The two ask alike by their words and choices (the task's own rule): only picks a refusal's sentence. */
+function alike(a: OrgThread, b: OrgThread): boolean {
+  const asks = (t: OrgThread) => waitingOn(t).filter((x) => ASKS.has(x.kind) && x.words?.ask);
+  const wb = asks(b);
+  return asks(a).some((x) => wb.some((y) => sameTaskDecision(x.words!, y.words!)));
 }
 
 /** What keeps `t` in place, in a refusal's words. */
@@ -117,23 +136,33 @@ export function stayer(a: OrgThread, b: OrgThread): OrgThread | null {
   return null;
 }
 
+/** The merge call of `from` into `into`, saying they are one decision when `stated`. */
+const mergeCall = (from: string, into: string, stated: boolean): string =>
+  `thread_update {"id":"${from}","merge_into":"${into}"${stated ? ',"decision":"same"' : ''}}`;
+
 /** A refusal of the merge of `from` into `into` by what each holds, before the reverse is tried. */
 export interface WayVerdict { refusal: Extract<MergeRefusal, 'two_decisions' | 'stays'>; message: string }
 
+/** How the way rule tries a merge before a refusal names it: null when it goes, else its refusal's words. */
+export type TryMerge = (from: string, into: string, stated: boolean) => string | null;
+
 /**
- * Why `from` may not go into `into` by the way rule, or null. `reverse`: the outcome of the merge the
- * other way, tried with the same rule (null when it goes through, else its refusal's words), asked
- * only when the rule keeps `from` (it is never named when refused). Pure.
+ * Why `from` may not go into `into` by the way rule, or null. `tryWay` makes a merge with the same
+ * rule (a trial, nothing written), asked only for a call a refusal would name (it is never named when
+ * refused). `stated`: the caller said the two ask one decision. Pure.
  */
-export function wayRefusal(from: OrgThread, into: OrgThread, reverse: () => string | null, who: { by: ThreadWriter; node: string }): WayVerdict | null {
-  if (twoDecisions(from, into)) {
-    return { refusal: 'two_decisions', message: twoDecisionsWords(from, into, who) };
+export function wayRefusal(from: OrgThread, into: OrgThread, tryWay: TryMerge, who: { by: ThreadWriter; node: string; stated?: boolean }): WayVerdict | null {
+  const stated = !!who.stated;
+  if (twoDecisions(from, into, stated)) {
+    return { refusal: 'two_decisions', message: twoDecisionsWords(from, into, tryWay, who) };
   }
   if (stayer(from, into) !== from) return null;
   const held = heldWords(from, into);
-  const other = reverse();
+  // The way under `from` says one decision again when only the caller's word made them one.
+  const say = stated && !shareDecisionId(from, into);
+  const other = tryWay(into.id, from.id, say);
   if (other === null) {
-    return { refusal: 'stays', message: `Thread ${from.id} holds ${held}, so it stays and ${into.id} goes under it with everything it holds: thread_update {"id":"${into.id}","merge_into":"${from.id}"}.` };
+    return { refusal: 'stays', message: `Thread ${from.id} holds ${held}, so it stays and ${into.id} goes under it with everything it holds: ${mergeCall(into.id, from.id, say)}.` };
   }
   return { refusal: 'stays', message: `Thread ${from.id} holds ${held}, so it stays, and ${into.id} cannot go under it now either: ${other}` };
 }
@@ -150,22 +179,34 @@ export function supersedeCall(keep: OrgThread, gone: OrgThread, who: { by: Threa
   return `thread_update {"id":"${keep.id}","supersedes":["${gone.id}"]}`;
 }
 
-function twoDecisionsWords(a: OrgThread, b: OrgThread, who: { by: ThreadWriter; node: string }): string {
-  const head = `Threads ${a.id} and ${b.id} wait on him for two different decisions, so they are not merged either way: keep both.`;
+/**
+ * The refusal of two cards that each hold a decision of his: both ways out, each named only when it
+ * goes. Likeness of their words picks the sentence; it never merges them. Two sentences at most.
+ */
+function twoDecisionsWords(a: OrgThread, b: OrgThread, tryWay: TryMerge, who: { by: ThreadWriter; node: string }): string {
   const calls = [supersedeCall(b, a, who), supersedeCall(a, b, who)].filter((c): c is string => !!c);
-  if (calls.length) return `${head} If one ask replaces the other, write the one that stays with supersedes naming the other: ${calls.join(', or ')}.`;
-  // The task's own question leaves only by its report: a report that asks the other decision replaces it.
-  if (askStands(a) || askStands(b)) return `${head} If the other ask replaces the task's own question, report that ask instead (task_report_set).`;
-  return head;
+  const replaces = calls.length ? `, or when one ask replaces the other write the one that stays with supersedes: ${calls.join(', or ')}` : '';
+  if (fixedApart(a, b)) return `Threads ${a.id} and ${b.id} each hold a letter or a choice of his of their own, so they are not merged either way: keep both${replaces}.`;
+  // The way the caller's word would take: under the card that stays as one decision, tried first.
+  const keep = stayer(a, b) ?? older(a, b);
+  const gone = keep === a ? b : a;
+  const refused = tryWay(gone.id, keep.id, true);
+  const same = refused === null ? `say so in the merge: ${mergeCall(gone.id, keep.id, true)}` : `the merge cannot go now either: ${refused}`;
+  if (alike(a, b)) {
+    return `Threads ${a.id} and ${b.id} each hold a decision of his and ask alike, but nothing says they are one (their decision ids differ), so they are not merged on likeness. If they are one decision, ${same}; if two, they stay two cards${replaces}.`;
+  }
+  return `Threads ${a.id} and ${b.id} wait on him for two different decisions, so they are not merged: they stay two cards${replaces}. If they are one decision after all, ${same}.`;
 }
 
 /**
  * The card `into` once `from` goes under it, carrying what `from` waits on him for that `into` does
  * not hold: its needs (state, words, options, decision id, owner, when it entered needs) and the
  * task's own question (its place `reportAsk` and the mark `askThread`), so the decision shows once,
- * on the card that stays. `into` as it is when `from` carries none. Pure.
+ * on the card that stays. `one`: the two are one decision for certain (shareDecisionId, or the
+ * caller's word `stated`): only then is a needs held as the task's ask. `into` as it is when `from`
+ * waits on him for nothing: a needs `into` held already is never touched (review 2). Pure.
  */
-export function carriedDecision(into: OrgThread, from: OrgThread): OrgThread {
+export function carriedDecision(into: OrgThread, from: OrgThread, one: { certain: boolean; stated: boolean }): OrgThread {
   let next = into;
   if (from.state === 'needs' && into.state !== 'needs') {
     next = {
@@ -179,21 +220,29 @@ export function carriedDecision(into: OrgThread, from: OrgThread): OrgThread {
   }
   if (from.reportAsk && !into.reportAsk) next = { ...next, reportAsk: from.reportAsk };
   if (from.askThread && !into.askThread) next = { ...next, askThread: from.askThread };
-  return heldAsTaskAsk(next, into.reportAsk ? into : from);
+  return one.certain && waitingOn(from).length ? heldAsTaskAsk(next, one.stated) : next;
 }
 
 /**
- * A card that now holds a needs and the task's own question about one decision holds it once, as the
- * task's ask (2026-12-14 review: stored in needs, the readers that show the task's ask on its card
+ * A card that now holds a needs and the task's own question as ONE decision for certain (the needs'
+ * id is the task's decision id, or the caller said the two cards are one) holds it once, as the
+ * task's ask (2026-12-14 review 1: stored in needs, the readers that show the task's ask on its card
  * skip it, ask-threads.ts askPlacesOf and thread-report-ask.ts withHeldAsk, so the task's Needs you
  * drew a second card with a second decision id). Its place stays and its needs goes: no options, no
- * decision id and no needs clock of its own; it reads needs, with the task's id, words and choices,
- * while the task asks it, and what `holder` (the card that held the question) stored once it does not.
- * A needs of another decision, or one pointing at another task's ask, stays as it is. Pure.
+ * decision id and no needs clock of its own. A needs pointing at another task's ask stays as it is.
+ *
+ * Stored `working`: the node's own work on that decision. (a) While the task asks, every read shows
+ * it as needs with the task's id, words and buttons (withHeldAsk heldOn reads any open card that is
+ * not stored in needs). (b) Once he answers on it his words move it to working as they move any
+ * card (repliedSinceAsk: it reads as stored, the task's session reads his answer). (c) Once the task
+ * withdraws or changes its ask the place comes off and it reads working: no stale needs and no
+ * buttons of a decision that is over, and no summary shown as a new result (answered would show the
+ * needs' old words as news; pending would put his messages where nobody looks). Pure.
  */
-function heldAsTaskAsk(t: OrgThread, holder: OrgThread): OrgThread {
-  if (t.state !== 'needs' || !t.reportAsk || t.askOwner || t.closed || t.movedTo) return t;
-  if (!sameTaskDecision(needsWordsOf(t), askWordsOf(t))) return t;
+function heldAsTaskAsk(t: OrgThread, stated: boolean): OrgThread {
+  // A letter's or a Board choice's card waits on him for that item: its needs is the item's, kept.
+  if (t.state !== 'needs' || !t.reportAsk || t.askOwner || t.letter || t.choice || t.closed || t.movedTo) return t;
+  if (!stated && !sameId(t.askId, t.reportAsk.id)) return t;
   const { askId: _id, options: _options, needsAt: _at, ...rest } = t;
-  return { ...rest, state: holder.state !== 'needs' ? holder.state : 'working' };
+  return { ...rest, state: 'working' as const };
 }

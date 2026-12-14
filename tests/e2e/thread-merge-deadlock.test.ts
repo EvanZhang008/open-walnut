@@ -5,14 +5,21 @@
  * question", the second into the first because it "carries a needs", and each refusal named the
  * other way. Held here, on a real server with only the Claude CLI faked (src/core/org/thread-merge-way.ts):
  *
- *   1. one decision on both: the merge into the older card goes through, carrying the task's own
- *      question (its link moves to the card that stays), which the card's needs was in other words;
- *      the task's Needs you names that card, the only one in needs, under the task's decision id;
- *      his press on it answers that ask, the task withdrawing it releases the card, a reworded report
- *      keeps its id there; the other direction is refused naming that merge, which goes through;
- *      a reworded ask with the same choices and two cards opened at one time merge one way too;
- *   2. two different decisions: refused both ways, each refusal saying they are two decisions and
- *      naming only calls that go through; supersedes between two needs cards goes through.
+ *   1. the task's question and a needs card with its own decision id: a plain merge is refused both
+ *      ways (each card holds a decision of his, and alike words are no proof), naming the merge that
+ *      says they are one decision; that merge goes into the older card, carrying the task's own
+ *      question (its link moves to the card that stays); the task's Needs you names that card, the
+ *      only one in needs, under the task's decision id; his press on it answers that ask, the task
+ *      withdrawing it releases the card, a reworded report keeps its id there; two cards of one
+ *      decision id opened at one time merge one way;
+ *   2. two different decisions: refused both ways, each refusal naming only calls that go through;
+ *      supersedes between two needs cards goes through; two decisions with the same generic choices
+ *      (review 2: the apple trees and the hedge, Monday or Tuesday) are never fused, both stay shown.
+ *
+ * The merge that says "one decision" is thread_update {merge_into, decision: "same"}. The route
+ * (src/web/routes/org-threads-v1.ts, frozen while another task's work lands) does not carry
+ * `decision` beside merge_into yet, so `statedMerge` calls the store merge that route calls
+ * (threads-store.ts mergeThread) with the same option; swap it for the PATCH once the route does.
  *
  * Invented garden data.
  */
@@ -32,7 +39,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
-import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { mergeThread, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
@@ -63,6 +70,13 @@ async function taskWithSession(title: string, sid: string): Promise<string> {
   return id
 }
 const askItem = (t: Task) => t.user_status?.actions?.find((i) => i.kind === 'ask')
+
+/** The merge saying the two cards ask him one decision (thread_update decision "same"), as the route would make it: see the header. */
+async function statedMerge(id: string, from: string, into: string): Promise<OrgThread> {
+  return await mergeThread(id, from, into, `task:${id}`, { sameDecision: true })
+}
+/** The call a refusal names for the merge that says the two are one decision. */
+const statedCall = (from: string, into: string) => `thread_update {"id":"${from}","merge_into":"${into}","decision":"same"}`
 
 /** The task's own question on the thread Walnut opens for it, then a card in needs (his request, put before him) added beside it. */
 async function pairOf(id: string, sid: string, ask: { ask: string; options: string[] }, card: { id: string; ask: string; options: string[]; minAgo: number; opened?: boolean }): Promise<{ askThread: OrgThread; card: OrgThread }> {
@@ -107,7 +121,7 @@ describe('the task\'s own question and a needs card about one decision', () => {
   // The card his request opened (no first post of the node), and the node's own card (as reported).
   for (const [n, opened, crop] of [[1, false, 'tomatoes'], [2, true, 'peppers']] as const) {
     const SID = `merge-deadlock-same-${n}`
-    it(`one direction goes through and carries both; the refused one names it (${opened ? 'the node\'s card' : 'his request'})`, async () => {
+    it(`a plain merge is refused both ways naming the stated one, which goes and carries both (${opened ? 'the node\'s card' : 'his request'})`, async () => {
       const id = await taskWithSession(`Tomato beds ${n}`, SID)
       // The card in needs is older than the thread Walnut opened for the task's question.
       const { askThread, card } = await pairOf(id, SID,
@@ -117,17 +131,22 @@ describe('the task\'s own question and a needs card about one decision', () => {
       expect(askThread.reportAsk).toBeTruthy()
       const askId = askThread.reportAsk!.id
 
-      // The older card into the newer: refused, naming the merge that goes through.
-      const wrong = await call(`/tasks/${id}/threads/${card.id}`, 'PATCH', { merge_into: askThread.id }, SID)
-      expect(wrong.status, message(wrong)).toBe(409)
-      expect(message(wrong)).toContain(`thread_update {"id":"${askThread.id}","merge_into":"${card.id}"}`)
+      // Each holds a decision of his under its own id: a plain merge is refused both ways, naming the
+      // merge that says they are one decision (into the older card) and that two stay two cards.
+      for (const [from, into] of [[card.id, askThread.id], [askThread.id, card.id]] as const) {
+        const plain = await call(`/tasks/${id}/threads/${from}`, 'PATCH', { merge_into: into }, SID)
+        expect(plain.status, message(plain)).toBe(409)
+        expect(message(plain)).toContain(statedCall(askThread.id, card.id))
+        expect(message(plain)).toMatch(/stay two cards/)
+        expect(message(plain)).not.toMatch(/task_report_set/)
+      }
+      expect((await readThreads(id)).threads.filter((t) => !t.closed && !t.movedTo).map((t) => t.id).sort()).toEqual([askThread.id, card.id].sort())
 
-      const merged = await call(`/tasks/${id}/threads/${askThread.id}`, 'PATCH', { merge_into: card.id }, SID)
-      expect(merged.status, message(merged)).toBe(200)
+      await statedMerge(id, askThread.id, card.id)
       const kept = (await readThreads(id)).threads.find((t) => t.id === card.id)!
       // One decision: the card holds it as the task's own question (read as needs while the task asks
       // it, under the task's decision id), never as a second needs with an id of its own.
-      expect(kept.state).not.toBe('needs')
+      expect(kept.state).toBe('working')
       expect(kept.askId).toBeUndefined()
       expect(kept.options).toBeUndefined()
       // The task's own question moved with it: its link is on the card that stays, and nowhere else.
@@ -171,13 +190,12 @@ async function shownOnce(id: string, cardId: string, askId: string): Promise<Lis
   return card
 }
 
-/** The task's question and an older card in needs about one decision, merged the one way that goes. */
+/** The task's question and an older card in needs about one decision, merged as the caller says it is one. */
 async function mergedPair(title: string, sid: string, ask: { ask: string; options: string[] }, card: { id: string; ask: string; options: string[]; minAgo: number }): Promise<{ id: string; card: OrgThread; askId: string }> {
   const id = await taskWithSession(title, sid)
   const pair = await pairOf(id, sid, ask, card)
   const askId = pair.askThread.reportAsk!.id
-  const merged = await call(`/tasks/${id}/threads/${pair.askThread.id}`, 'PATCH', { merge_into: pair.card.id }, sid)
-  expect(merged.status, message(merged)).toBe(200)
+  await statedMerge(id, pair.askThread.id, pair.card.id)
   await derive(id)
   return { id, card: pair.card, askId }
 }
@@ -202,10 +220,13 @@ describe('after the merge the decision is one, end to end', () => {
     expect((await getQueue(SID)).filter((m) => m.message.includes('South bed'))).toHaveLength(1)
     expect((await readThreads(id)).threads.filter((t) => t.messages.some((m) => m.text === words)).map((t) => t.id)).toEqual([card.id])
     await derive(id)
-    // Nothing waits on him any more: not the card, not a second card for the task's ask.
+    // Nothing waits on him any more: not the card, not a second card for the task's ask, no old buttons, no old words as news.
     const after = await listed(id)
     expect(after.filter((t) => t.state === 'needs' && !t.closed)).toEqual([])
-    expect(after.find((t) => t.id === card.id)?.heldAsk).toBeUndefined()
+    const done = after.find((t) => t.id === card.id)!
+    expect(done.heldAsk).toBeUndefined()
+    expect(done.state).toBe('working')
+    expect(done.options).toBeUndefined()
     expect(askItem(await getTask(id))?.threadId).toBeUndefined()
   })
 
@@ -221,7 +242,12 @@ describe('after the merge the decision is one, end to end', () => {
     expect(askItem(await getTask(id))).toBeUndefined()
     const after = await listed(id)
     expect(after.filter((t) => t.state === 'needs' && !t.closed)).toEqual([])
-    expect(after.find((t) => t.id === card.id)?.heldAsk).toBeUndefined()
+    // It reads as the node's own work: no stale needs, no buttons of a decision that is over, no old summary as a new result.
+    const released = after.find((t) => t.id === card.id)!
+    expect(released.heldAsk).toBeUndefined()
+    expect(released.state).toBe('working')
+    expect(released.options).toBeUndefined()
+    expect(released.askId).toBeUndefined()
   })
 
   it('a reworded report keeps its decision id on the same card', async () => {
@@ -240,26 +266,14 @@ describe('after the merge the decision is one, end to end', () => {
   })
 })
 
-describe('the same decision, other words or one time', () => {
-  it('a reworded ask with the same choices merges', async () => {
-    const SID = 'merge-deadlock-reworded-1'
-    const id = await taskWithSession('Pea beds', SID)
-    const { askThread, card } = await pairOf(id, SID,
-      { ask: 'Which bed do the peas go in: the south bed or the east bed?', options: BEDS },
-      { id: 'th-72a72a72', ask: 'Where should the peas be planted, south or east?', options: BEDS, minAgo: 90 })
-    const askId = askThread.reportAsk!.id
-    const merged = await call(`/tasks/${id}/threads/${askThread.id}`, 'PATCH', { merge_into: card.id }, SID)
-    expect(merged.status, message(merged)).toBe(200)
-    await derive(id)
-    await shownOnce(id, card.id, askId)
-  })
-
+describe('one decision id, two cards opened at one time', () => {
   it('two needs cards of one decision opened at one time merge one way, and the refusal names it', async () => {
     const SID = 'merge-deadlock-tie-1'
     const id = await taskWithSession('Radish rows', SID)
     const born = ago(60)
+    // The second card asks the decision again under its id (a reworded ask keeps its decision id).
     const card = (cid: string, ask: string): OrgThread => ({
-      id: cid, title: ask, titled: true, ask, state: 'needs', askId: `ask-${cid.slice(3)}`,
+      id: cid, title: ask, titled: true, ask, state: 'needs', askId: 'ask-72b72b72',
       options: [{ id: 'o1', label: 'This week' }, { id: 'o2', label: 'Next week' }], needsAt: born,
       createdAt: born, updatedAt: born, by: `task:${id}`, reply: `${ask} I recommend this week.`, replyAt: born, reply_by: `task:${id}`,
       opener: { text: 'The radish seed came.', at: born, from: 'node', by: `task:${id}` }, messages: [],
@@ -280,7 +294,7 @@ describe('the same decision, other words or one time', () => {
 })
 
 describe('two different decisions', () => {
-  it('the task\'s own question and a needs card: refused both ways as two decisions, naming no merge', async () => {
+  it('the task\'s own question and a needs card: refused both ways, naming only the merge saying they are one', async () => {
     const SID = 'merge-deadlock-two-1'
     const id = await taskWithSession('Bean rows', SID)
     const { askThread, card } = await pairOf(id, SID,
@@ -291,10 +305,10 @@ describe('two different decisions', () => {
     for (const r of [into, back]) {
       expect(r.status, message(r)).toBe(409)
       expect(message(r)).toMatch(/two different decisions/)
-      expect(message(r)).not.toMatch(/merge_into/)
+      expect(message(r)).toContain(statedCall(askThread.id, card.id))
       // supersedes cannot take the task's own question off (only its report does): it is not named.
       expect(message(r)).not.toMatch(/supersedes/)
-      expect(message(r)).toMatch(/task_report_set/)
+      expect(message(r)).not.toMatch(/task_report_set/)
     }
     // Not named, and rightly: the real supersedes route cannot take the task's own question off.
     const sup = await call(`/tasks/${id}/threads/${card.id}`, 'PATCH', { supersedes: [askThread.id] }, SID)
@@ -327,5 +341,30 @@ describe('two different decisions', () => {
     expect(done.status, message(done)).toBe(200)
     const gone = (await readThreads(id)).threads.find((t) => t.id === args.supersedes[0])!
     expect(gone.closed || gone.state !== 'needs').toBeTruthy()
+  })
+})
+
+describe('two decisions with the same generic choices (review 2)', () => {
+  it('the apple trees and the hedge, both Monday or Tuesday: refused both ways, both decisions still shown', async () => {
+    const SID = 'merge-deadlock-generic-1'
+    const id = await taskWithSession('Orchard jobs', SID)
+    const DAYS = ['Monday', 'Tuesday']
+    const { askThread, card } = await pairOf(id, SID,
+      { ask: 'Which day should the apple trees be pruned?', options: DAYS },
+      { id: 'th-73a73a73', ask: 'Which day should the hedge be trimmed?', options: DAYS, minAgo: 90, opened: true })
+    const askId = askThread.reportAsk!.id
+    for (const [from, into] of [[askThread.id, card.id], [card.id, askThread.id]] as const) {
+      const r = await call(`/tasks/${id}/threads/${from}`, 'PATCH', { merge_into: into }, SID)
+      expect(r.status, message(r)).toBe(409)
+      expect(message(r)).toMatch(/stay two cards/)
+    }
+    await derive(id)
+    // Both decisions are his to make, each on its own card with its own buttons.
+    expect(askItem(await getTask(id))).toMatchObject({ id: askId, threadId: askThread.id })
+    const shown = await listed(id)
+    expect(shown.filter((t) => t.state === 'needs' && !t.closed).map((t) => t.id).sort()).toEqual([askThread.id, card.id].sort())
+    expect(shown.find((t) => t.id === askThread.id)).toMatchObject({ askId, heldAsk: { id: askId } })
+    expect(shown.find((t) => t.id === card.id)).toMatchObject({ askId: card.askId, ask: 'Which day should the hedge be trimmed?' })
+    expect(shown.find((t) => t.id === card.id)!.options?.map((o) => o.label)).toEqual(DAYS)
   })
 })

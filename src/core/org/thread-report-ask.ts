@@ -363,16 +363,10 @@ export function askPlaceWords(ask: TaskAsk): string {
   return ask.ask.replace(/\s+/g, ' ').trim().slice(0, ASK_KEPT_MAX);
 }
 
-/**
- * The place of `ask` on a thread, for the record: its decision id, when it was put there, its words
- * and its choices' labels as they were then, so a merge of that thread judges "the same decision" by
- * the task's own words and choices (thread-merge-way.ts; 2026-12-14, a reworded card with the same
- * choices was ruled another decision). Every place is written here. Pure.
- */
+/** The place of `ask` on a thread: its decision id, when it was put there, and its words then (for the record). Every place is written here. Pure. */
 export function askPlaceOf(ask: TaskAsk, at: string): ThreadReportAsk {
   const words = askPlaceWords(ask);
-  const options = ask.options?.map((o) => o.label).filter((l) => l.trim());
-  return { id: ask.id, at, ...(words ? { ask: words } : {}), ...(options?.length ? { options } : {}) };
+  return { id: ask.id, at, ...(words ? { ask: words } : {}) };
 }
 
 /**
