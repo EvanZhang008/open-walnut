@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Checkbox } from '@/components/controls';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import {
   TP_DEFAULT_COLUMNS, offerColumns, toggleColumn,
   type ColumnScope, type TpColumnId,
@@ -22,6 +23,8 @@ interface TasksColumnsMenuProps {
  */
 export function TasksColumnsMenu({ columns, scope, onChange }: TasksColumnsMenuProps) {
   const [open, setOpen] = useState(false);
+  // On a phone the menu joins the phone layer, so its link key takes a finger (buttons.css).
+  const phone = usePhoneLayout();
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const placement = useMenuPlacement(open, btnRef, menuRef, { onAnchorLost: () => setOpen(false) });
@@ -53,7 +56,7 @@ export function TasksColumnsMenu({ columns, scope, onChange }: TasksColumnsMenuP
       {open && createPortal(
         <div
           ref={menuRef}
-          className="tp-cols-popover wn-overlay wn-menu"
+          className={`tp-cols-popover wn-menu wn-overlay${phone ? ' is-phone-layer' : ''}`}
           role="menu"
           data-testid="tasks-columns-menu"
           style={menuPlacementStyle(placement)}
@@ -76,14 +79,16 @@ export function TasksColumnsMenu({ columns, scope, onChange }: TasksColumnsMenuP
               <span>{def.label}</span>
             </label>
           ))}
-          <button
-            type="button"
-            className="tp-cols-reset"
-            disabled={isDefault}
-            onClick={() => { onChange([...TP_DEFAULT_COLUMNS]); }}
-          >
-            Reset to default
-          </button>
+          <div className="tp-cols-reset-line">
+            <button
+              type="button"
+              className="btn btn-link btn-sm"
+              disabled={isDefault}
+              onClick={() => { onChange([...TP_DEFAULT_COLUMNS]); }}
+            >
+              Reset to default
+            </button>
+          </div>
         </div>,
         document.body,
       )}

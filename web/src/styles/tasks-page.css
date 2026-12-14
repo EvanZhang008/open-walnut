@@ -391,20 +391,13 @@ html .tp-cols-head.wn-menu-heading {
 }
 .tp-cols-opt:hover { background: var(--bg-hover); }
 .tp-cols-opt.disabled { color: var(--btn-off-text); cursor: not-allowed; }
-.tp-cols-reset {
+/* The menu's last line, under a hairline: Reset to default, the family's link key (buttons.css). */
+.tp-cols-reset-line {
+  display: flex;
   margin: 4px 6px 2px;
-  border: none;
   border-top: 1px solid var(--border);
-  background: none;
   padding: 8px 4px 4px;
-  font-family: inherit;
-  font-size: var(--font-size-sm);
-  color: var(--accent-text);
-  cursor: pointer;
-  text-align: left;
 }
-.tp-cols-reset:hover:not(:disabled) { text-decoration: underline; }
-.tp-cols-reset:disabled { color: var(--btn-off-text); cursor: default; }
 
 /* session cell hosts the shared .task-session-pill — just clip it to the column */
 .tp-cell-session {

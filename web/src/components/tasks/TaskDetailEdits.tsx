@@ -165,10 +165,10 @@ export function TaskDependencies({ task, detail, onChanged, onError }: {
                 : undefined}
             />
           )}
-          <button type="button" className="tdp-link" onClick={() => { setPicking(false); setQuery(''); setResults([]); setLoopHidden(null); }}>Cancel</button>
+          <button type="button" className="btn btn-link tdp-link" onClick={() => { setPicking(false); setQuery(''); setResults([]); setLoopHidden(null); }}>Cancel</button>
         </div>
       ) : (
-        <button type="button" className="tdp-link" data-testid="task-detail-add-dependency" onClick={() => setPicking(true)}>+ Dependency</button>
+        <button type="button" className="btn btn-link tdp-link" data-testid="task-detail-add-dependency" onClick={() => setPicking(true)}>+ Dependency</button>
       )}
       {dependents.length > 0 && (
         <div className="tdp-dependents">

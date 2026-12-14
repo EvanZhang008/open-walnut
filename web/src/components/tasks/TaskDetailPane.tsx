@@ -311,7 +311,7 @@ export function TaskDetailPane({ task, allTasks, onClose, onOpenTriageForTask, o
           )}
 
           {triageTotal > 0 && onOpenTriageForTask && (
-            <button type="button" className="tdp-link" onClick={() => onOpenTriageForTask(task.id)}>
+            <button type="button" className="btn btn-link tdp-link" onClick={() => onOpenTriageForTask(task.id)}>
               Triage history ({triageTotal})<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
             </button>
           )}

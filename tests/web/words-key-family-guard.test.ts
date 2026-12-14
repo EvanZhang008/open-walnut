@@ -69,8 +69,8 @@ const STILL_HAND_MADE: string[] = [
   'project-scripts-add', 'project-scripts-link', 'quote-pin-popover-unpin', 'scd-link', 'session-cost-budget-edit',
   'session-diff-ai-retry', 'session-diff-comment-sendnow', 'session-diff-rendered-lineno',
   'session-msg-retry-btn', 'session-msg-send-now-btn', 'session-notes-action', 'session-toc-back', 'stale-build-pill-action',
-  'task-kebab-walnut-pick', 'tdp-link', 'thread-asked-inline-btn', 'thread-map-back', 'thread-stack-back',
-  'thread-toast-action', 'thread-tree-text-btn', 'top-thread-whole', 'topic-chip-host', 'tp-cols-reset',
+  'task-kebab-walnut-pick', 'thread-asked-inline-btn', 'thread-map-back', 'thread-stack-back',
+  'thread-toast-action', 'thread-tree-text-btn', 'top-thread-whole', 'topic-chip-host',
   'trigger-jobs-link', 'unpaired-notice-text-btn', 'vd-has-filter', 'wf-script-toggle', 'wf-transcript-toggle',
   'wt-crumb',
 ]

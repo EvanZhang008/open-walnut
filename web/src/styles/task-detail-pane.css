@@ -151,17 +151,9 @@
 }
 .tdp .todo-detail-plan-badge { flex: none; }
 
-.tdp-link {
-  align-self: flex-start;
-  padding: 0;
-  font: inherit;
-  font-size: var(--font-size-md);
-  color: var(--accent-text);
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-.tdp-link:hover { text-decoration: underline; }
+/* A words key of the pane (+ Dependency, the picker's Cancel, Triage history): the family's link
+   key (buttons.css); here only its place in the pane's column. */
+.tdp-link { align-self: flex-start; }
 
 /* ── Documents (Note, Description): text, not a card ── */
 
