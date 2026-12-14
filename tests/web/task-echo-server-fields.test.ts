@@ -19,7 +19,7 @@ describe('a swallowed task echo still takes the server-owned fields', () => {
     const sites = SRC.split('\n').filter((l) => /consumeEcho\(`[a-z]+:\$\{task\.id\}`\)/.test(l))
     // create, move, update, phase, complete: the scan still reads the source.
     expect(sites.length).toBeGreaterThanOrEqual(5)
-    const bare = sites.filter((l) => !/takeServerOwned\(task(, statusOlder)?\)/.test(l))
+    const bare = sites.filter((l) => !/takeServerOwned\(task(, fields)?\)/.test(l))
     expect(bare, 'a new swallowed task echo: hand it to takeServerOwned').toEqual([])
   })
 

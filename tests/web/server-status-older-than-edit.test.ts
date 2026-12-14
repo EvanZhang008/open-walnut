@@ -41,35 +41,58 @@ describe('a server status older than the page\'s own write', () => {
   })
 })
 
-/** Event handlers that take a server status with no judgement, and why the page holds no edit there. */
-const UNJUDGED: Record<string, string> = {
-  'task:created': 'a row the page just made: no edit of it was written before the server had it',
-  'task:completed': 'a completed task draws Done, never its derived status',
-}
-
-describe('every server status useTasks takes from a task event is judged', () => {
+describe('every server status useTasks takes from a task event is judged as it is applied', () => {
   const src = fs.readFileSync(path.join(__dirname, '../../web/src/hooks/useTasks.ts'), 'utf8')
+  // The judgement is read inside the state updater, never before it: an update from the server
+  // waits its turn (setTasksFromServer is a transition), and the page's own write made meanwhile
+  // (the Undo) must count. 2026-12-13: judged as the event came, the snooze's status was laid
+  // over the undone row 0.45 s later.
+  const updaterOf = (body: string, opener: RegExp): string => {
+    const m = opener.exec(body)
+    if (!m) return ''
+    let depth = 0
+    for (let i = m.index + m[0].length - 1; i < body.length; i++) {
+      if (body[i] === '(') depth++
+      else if (body[i] === ')') { depth--; if (depth === 0) return body.slice(m.index, i) }
+    }
+    return ''
+  }
+  it('takeServerOwned judges inside its updater', () => {
+    const at = src.indexOf('const takeServerOwned')
+    const body = src.slice(at, src.indexOf('}, []);', at))
+    expect(updaterOf(body, /setTasks\(/)).toContain('statusOlderThanEdit(')
+  })
   const handlers = [...src.matchAll(/useEvent\('(task:[a-z-]+)'/g)].map((m) => ({ name: m[1], at: m.index! }))
   const bodyOf = (i: number) => src.slice(handlers[i].at, i + 1 < handlers.length ? handlers[i + 1].at : src.length)
+  /** Handlers whose own merge takes a server status unjudged, and why the page holds no edit there. */
+  const UNJUDGED: Record<string, string> = {
+    'task:completed': 'a completed task draws Done, never its derived status',
+  }
   it('finds the handlers', () => {
     expect(handlers.map((h) => h.name)).toContain('task:updated')
   })
   for (let i = 0; i < handlers.length; i++) {
     const { name } = handlers[i]
-    it(`${name}: each takeServerOwned passes the judgement, or the handler is listed`, () => {
-      const body = bodyOf(i)
-      const calls = [...body.matchAll(/takeServerOwned\(([^)]*)\)/g)].map((m) => m[1])
-      if (calls.length === 0) return
-      if (UNJUDGED[name]) return
-      expect(body).toContain('statusOlderThanEdit(')
-      for (const args of calls) expect(args, `${name}: takeServerOwned(${args})`).toMatch(/,\s*statusOlder\b/)
+    it(`${name}: its merge of a server row judges inside the updater, or the handler is listed`, () => {
+      const updater = updaterOf(bodyOf(i), /setTasksFromServer\(/)
+      if (!updater.includes('mergeTask(') || UNJUDGED[name]) return
+      expect(updater).toContain('statusOlderThanEdit(')
+    })
+    it(`${name}: its swallowed echo hands the event's fields to takeServerOwned`, () => {
+      const event = /const \{[^}]*\bfields\b[^}]*\} = data/.test(bodyOf(i))
+      for (const m of bodyOf(i).matchAll(/takeServerOwned\(([^)]*)\)/g)) {
+        if (event) expect(m[1]).toBe('task, fields')
+        else expect(m[1]).toMatch(/^task(, fields)?$/)
+      }
     })
   }
-  it('the list holds only handlers that still take a status unjudged', () => {
+  it('the list holds only handlers whose merge still takes a status unjudged', () => {
     for (const name of Object.keys(UNJUDGED)) {
       const i = handlers.findIndex((h) => h.name === name)
       expect(i, `${name} is gone: drop it from the list`).toBeGreaterThanOrEqual(0)
-      expect(bodyOf(i)).toMatch(/takeServerOwned\(task\)/)
+      const updater = updaterOf(bodyOf(i), /setTasksFromServer\(/)
+      expect(updater).toContain('mergeTask(')
+      expect(updater).not.toContain('statusOlderThanEdit(')
     }
   })
 })

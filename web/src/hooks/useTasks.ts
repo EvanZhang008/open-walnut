@@ -973,8 +973,11 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
    * when your Mac is back"); the Mac's events never carry it. Every consumeEcho of a
    * task event calls this (tests/web/task-echo-server-fields.test.ts).
    */
-  const takeServerOwned = useCallback((task: Task, statusOlder = false) => {
+  const takeServerOwned = useCallback((task: Task, fields?: readonly string[]) => {
     setTasks((prev) => {
+      // Judged as the update is applied, not as the event came: a write the page made in between
+      // (an Undo pressed while this waited its turn) makes the status older (statusOlderThanEdit).
+      const statusOlder = statusOlderThanEdit(task, localEdits.current.get(task.id), fields, performance.now());
       const idx = prev.findIndex((t) => t.id === task.id);
       if (idx === -1) return prev;
       const cur = prev[idx] as Task & { replica_sync?: unknown };
@@ -1033,7 +1036,10 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     setTasksFromServer((prev) => {
       const idx = prev.findIndex((t) => t.id === task.id);
       if (idx === -1) return noteEventRow([task, ...prev], task);
-      const merged = mergeTask(prev[idx], task);
+      // Already here: a status older than this page's own write of the row stays out, judged as
+      // the update is applied (statusOlderThanEdit).
+      const statusOlder = statusOlderThanEdit(task, localEdits.current.get(task.id), undefined, performance.now());
+      const merged = mergeTask(prev[idx], statusOlder ? { ...task, user_status: prev[idx].user_status } as Task : task);
       if (tasksShallowEqual(prev[idx], merged)) return noteEventRow(prev, prev[idx]);
       const next = prev.slice();
       next[idx] = merged;
@@ -1049,11 +1055,9 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     if (!task) { log.info('tasks', 'ws task:updated bulk → refetch (debounced)'); scrollLog('drag-trace-ws-updated-bulk-refetch'); scheduleBulkRefetch(); return; }
     // Kept to a plugin's own view (now or since this write): out of the store.
     if (isPluginOnlyTask(task)) { dropPluginOnly(task.id); return; }
-    // A status older than this page's own write of the row stays out (task-list-merge.ts).
-    const statusOlder = statusOlderThanEdit(task, localEdits.current.get(task.id), fields, performance.now());
-    if (consumeEcho(`move:${task.id}`)) { scrollLog('drag-trace-ws-updated-echo-move', { id: task.id.slice(0,12) }); takeServerOwned(task, statusOlder); return; }
-    if (consumeEcho(`update:${task.id}`)) { scrollLog('drag-trace-ws-updated-echo-update', { id: task.id.slice(0,12) }); takeServerOwned(task, statusOlder); return; }
-    if (consumeEcho(`phase:${task.id}`)) { scrollLog('drag-trace-ws-updated-echo-phase', { id: task.id.slice(0,12) }); takeServerOwned(task, statusOlder); return; }
+    if (consumeEcho(`move:${task.id}`)) { scrollLog('drag-trace-ws-updated-echo-move', { id: task.id.slice(0,12) }); takeServerOwned(task, fields); return; }
+    if (consumeEcho(`update:${task.id}`)) { scrollLog('drag-trace-ws-updated-echo-update', { id: task.id.slice(0,12) }); takeServerOwned(task, fields); return; }
+    if (consumeEcho(`phase:${task.id}`)) { scrollLog('drag-trace-ws-updated-echo-phase', { id: task.id.slice(0,12) }); takeServerOwned(task, fields); return; }
     retainServerTask(task.id);
     // An optimistic edit still waiting for its write wins over this echo (localEdits).
     const incoming = heldOverEcho(task, localEdits.current);
@@ -1069,6 +1073,10 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
         scrollLog('drag-trace-ws-updated-UPSERT', { id: task.id.slice(0,12) });
         return noteEventRow([incoming, ...prev], incoming);
       }
+      // A status older than this page's own write of the row stays out (task-list-merge.ts), judged
+      // here, as the update is applied: it waits its turn behind the page's own (a transition), and
+      // an Undo pressed meanwhile made the status of the event older (2026-12-13, keyboard-triage).
+      const statusOlder = statusOlderThanEdit(task, localEdits.current.get(task.id), fields, performance.now());
       const merged = mergeTask(prev[idx], statusOlder ? { ...incoming, user_status: prev[idx].user_status } as Task : incoming);
       if (tasksShallowEqual(prev[idx], merged)) {
         scrollLog('drag-trace-ws-updated-bail-shallowEqual', { id: task.id.slice(0,12) });
