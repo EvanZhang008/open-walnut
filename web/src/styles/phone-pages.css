@@ -309,8 +309,8 @@
     font-size: var(--font-size-sm);
   }
 
-  html body .notification-panel.nfc-panel-wide .notification-group-toggle,
-  html body .notification-panel.nfc-panel-wide .nfc-open-session {
+  /* Open session, a family link key, takes its 44 px from the feed item's rule above. */
+  html body .notification-panel.nfc-panel-wide .notification-group-toggle {
     min-height: 44px;
     padding: 0 8px;
     font-size: var(--font-size-md);

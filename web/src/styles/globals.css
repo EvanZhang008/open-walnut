@@ -25837,19 +25837,11 @@ button.nfc-cat-drill {
 button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
 
 /* The way back from a filtered category ("Show all"), right-aligned in the
-   header row. */
+   header row: the family's small link key (buttons.css), only its place is here. */
 .nfc-cat-showall {
   margin-left: auto;
   flex-shrink: 0;
-  background: none;
-  border: none;
-  padding: 0 2px;
-  cursor: pointer;
-  font-size: var(--font-size-xs);
-  color: var(--accent-text);
 }
-
-.nfc-cat-showall:hover { text-decoration: underline; }
 
 /* In the All list there are no category headers, so an error card names its family on its
    meta line, as plain quiet text: a label, not a status. */
@@ -25907,18 +25899,11 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   /* So does a note being typed: the box and its header stay in view, never scrolled under. */
   .notification-toaster .nfc-perm-toast:has(.permission-note-input) { max-height: calc(100vh - 32px); }
 }
+/* "Show all" under a long command: the family's small link key, only its place is here. */
 .nfc-cmd-more {
   align-self: flex-start;
   margin: 0 0 2px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--accent-text);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
 }
-.nfc-cmd-more:hover:not(:disabled) { text-decoration: underline; }
 
 .nfc-card-cmd.nfc-expanded {
   -webkit-line-clamp: unset;
@@ -25962,20 +25947,9 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
 /* ── "Open session ↗": the click-through both permission surfaces carry ──
    Header-row link, sized to disappear next to the title: the card body stays a
    decision surface, so this is the ONLY navigation affordance on it. Also used in
-   the permission toast header, hence the shared class rather than a card one. */
-.nfc-open-session {
-  flex-shrink: 0;
-  border: none;
-  background: none;
-  padding: 0 2px;
-  font-size: var(--font-size-xs);
-  font-weight: 500;
-  color: var(--accent-text);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.nfc-open-session:hover { text-decoration: underline; }
+   the permission toast header, hence the shared class rather than a card one.
+   The family's small link key (buttons.css); only its place is here. */
+.nfc-open-session { flex-shrink: 0; }
 
 /* ── Card action row ("Ask AI to fix" / "Open fix session") ──
    Sits under the body + Details toggle and above the context chips: it is what

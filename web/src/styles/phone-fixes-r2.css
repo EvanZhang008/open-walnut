@@ -124,13 +124,8 @@
   html body .nfc-perm-toast .permission-note-input { font-size: 16px; }
   html body .nfc-perm-toast .perm-option-detail,
   html body .nfc-perm-toast .perm-option-saved { font-size: var(--font-size-sm); }
-  html body .nfc-perm-toast .nfc-open-session {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    padding: 0 8px;
-    font-size: var(--font-size-md);
-  }
+  /* The family's link key, a finger tall here, clear of a title cut short beside it. */
+  html body .nfc-perm-toast .nfc-open-session { min-height: 44px; margin-left: 8px; }
   html body .nfc-perm-toast .notification-toast-close {
     min-width: 44px;
     min-height: 44px;

@@ -157,7 +157,7 @@ export function PermissionAskDetail({ n, detail, clamp = false }: { n: Notificat
           </code>
           {/* A long command is read whole before a remembering choice: the way to open it is visible. */}
           {!clamp && isLongCommand(detail.command) && (
-            <button type="button" className="nfc-cmd-more" onClick={() => setExpanded((v) => !v)}>{expanded ? 'Show less' : 'Show all'}</button>
+            <button type="button" className="btn btn-link btn-sm nfc-cmd-more" onClick={() => setExpanded((v) => !v)}>{expanded ? 'Show less' : 'Show all'}</button>
           )}
         </>
       )}

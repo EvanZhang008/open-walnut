@@ -196,7 +196,7 @@ const PermissionCard = memo(function PermissionCard({ n, onNavigate, onDismiss }
             {target && (
               <button
                 type="button"
-                className="nfc-open-session"
+                className="btn btn-link btn-sm nfc-open-session"
                 title="Open the session this came from"
                 onClick={(e) => { e.stopPropagation(); onNavigate(target); }}
               >

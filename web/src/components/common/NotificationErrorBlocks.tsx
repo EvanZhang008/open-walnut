@@ -67,7 +67,7 @@ export function NotificationErrorBlocks({ causes, blocks, activeCategory, drilla
             )}
             <span className="nfc-cat-count">{block.count}</span>
             {activeCategory && (
-              <button className="nfc-cat-showall" onClick={onShowAll}>
+              <button type="button" className="btn btn-link btn-sm nfc-cat-showall" onClick={onShowAll}>
                 Show all
               </button>
             )}
