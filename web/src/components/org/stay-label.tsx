@@ -164,12 +164,21 @@ export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, wen
   // its Undo above the view at 390 px (2026-12-12 UI review r2, blocker 2). It was scrolled into view;
   // now nothing scrolls (QA 2026-12-14: his x scrolled the list 446 to 680 px): a label out of his view
   // is drawn where his press was, which is in view by definition.
+  // Read after every draw of it: the label becomes a slot when its Undo or its "Can't be undone" comes, and
+  // the row it stands in may draw again; placeAtPress moves nothing that is in his view already.
+  // Read after every draw of it and of its card while it stays (the answer's "Sent to" line comes after his
+  // send and pushes the row down: QA 800 px reply): placeAtPress moves nothing in his view already.
   const atPress = on && inView;
   useLayoutEffect(() => {
-    if (!atPress) return;
-    const id = requestAnimationFrame(() => { if (ref.current) placeAtPress(ref.current); });
-    return () => cancelAnimationFrame(id);
-  }, [atPress]);
+    const card = atPress ? ref.current?.closest<HTMLElement>(CARD_ROWS) : null;
+    if (!card) return;
+    let id = 0;
+    const read = () => { if (!id) id = requestAnimationFrame(() => { id = 0; if (ref.current) placeAtPress(ref.current); }); };
+    read();
+    const watch = typeof MutationObserver === 'undefined' ? null : new MutationObserver(read);
+    watch?.observe(card, { childList: true, subtree: true, characterData: true });
+    return () => { watch?.disconnect(); if (id) cancelAnimationFrame(id); };
+  });
   if (!on) return null;
   const note = noted ? <span className="thread-ack-stay-final" data-testid="thread-ack-stay-final">{NO_UNDO_WORDS}</span> : null;
   const keyed = !!(undo || reopen || clear || note);

@@ -703,7 +703,8 @@ for (const width of [1440, 800, 390]) {
     await page.setViewportSize({ width, height: 520 })
     await card.evaluate((el) => {
       let box: HTMLElement = el.parentElement!
-      while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
+      // The box that scrolls (the list's own box has auto but only sizes to its rows).
+      while (box !== document.body && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement!
       box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 4
     })
     await page.waitForTimeout(300)

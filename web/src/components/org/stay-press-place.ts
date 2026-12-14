@@ -23,12 +23,17 @@ export function notePress(target: EventTarget | null): void {
 /** His last press on the card `threadId`, as noted (none: no press of his noted there). */
 export const pressPlaceOf = (threadId: string): { dy: number; dx: number } | undefined => places.get(threadId);
 
-/** The part of the window `el` can be seen in: its nearest scrolling box's view, cut by the window. */
+/** The part of the window `el` can be seen in: the window cut by every box around it that clips (one that may scroll, or does not: the list's own box only sizes to its rows). */
 export function viewOf(el: HTMLElement): { top: number; bottom: number } {
-  let box = el.parentElement;
-  while (box && box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
-  const r = box && box !== document.body ? box.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
-  return { top: Math.max(0, r.top), bottom: Math.min(window.innerHeight, r.bottom) };
+  let top = 0;
+  let bottom = window.innerHeight;
+  for (let box = el.parentElement; box && box !== document.body; box = box.parentElement) {
+    if (getComputedStyle(box).overflowY === 'visible') continue;
+    const r = box.getBoundingClientRect();
+    top = Math.max(top, r.top + box.clientTop);
+    bottom = Math.min(bottom, r.top + box.clientTop + box.clientHeight);
+  }
+  return { top, bottom };
 }
 
 /**
