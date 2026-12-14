@@ -79,6 +79,7 @@ import { pruneStallDir, writeWhole } from './stall-recorder-retention.js';
 import { connectInspectorDriver, stallViews, type CpuProfile, type ProfilerDriver } from './stall-recorder-profiler.js';
 import { onMemoryBurst, processMemoryMb } from './observability/memory-ledger.js';
 import { BURST_KEEP_EVERY_MS, BURST_PROFILE_MIN_MB, profileTopFrames } from './stall-recorder-burst.js';
+import { takeTopSample, wantsTopSample, type TopPending } from './stall-recorder-top.js';
 
 export type { CpuProfile, ProfilerDriver } from './stall-recorder-profiler.js';
 export { holdVerdict, profileHoldShare, type HoldContext, type HoldVerdict, type ProfileHold } from './stall-recorder-hold.js';
@@ -194,6 +195,8 @@ const observer: ProbeObserver = {
     const keepNow = report.lateByMs >= opts.profileMinMs ? [report] : clusterToKeep(report);
     if (keepNow.length === 0) return;
     if (opts.systemContext) memContexts.set(report, sampleMemContext().catch(() => null));
+    // Who had the CPU: asked now, as the hold ends, while those processes still run.
+    for (const r of keepNow) if (!topSamples.has(r)) startTopSample(r, r.hold);
     onStalls(keepNow);
   },
 };
@@ -218,6 +221,23 @@ function clusterToKeep(report: StallReport): StallReport[] {
 }
 
 const memContexts = new WeakMap<StallReport, Promise<Record<string, unknown> | null>>();
+/** The top processes by CPU for a starved (or overloaded) stall: stall-recorder-top.ts. */
+const topSamples = new WeakMap<StallReport, TopPending>();
+
+/** The records still waiting on a shared sample: it follows as ONE line naming all of them. */
+const lateFor = new WeakMap<TopPending, string[]>();
+
+function startTopSample(r: StallReport, hold: Record<string, unknown> | undefined): TopPending | undefined {
+  try {
+    // Machine context, like the paging counters: off where the recorder reads none (tests feeding holds).
+    if (!opts.systemContext || !wantsTopSample(hold as Parameters<typeof wantsTopSample>[0])) return undefined;
+    const top = takeTopSample();
+    topSamples.set(r, top);
+    return top;
+  } catch {
+    return undefined;
+  }
+}
 
 // ── Profiler ────────────────────────────────────────────────────────────────
 
@@ -442,9 +462,13 @@ async function emitRecord(
     const profileHold = seen?.get(s) ?? null;
     const profileAfter = after?.get(s) ?? null;
     const hold = finalHold(s, profileHold);
+    const holdStart = new Date(s.wallNow - (s.holdEndMono - s.holdStartMono)).toISOString();
+    // The final verdict can be starved where the hold's first read was not: ask then.
+    const top = topSamples.get(s) ?? startTopSample(s, hold);
+    const topCpu = top?.done ? top.value : null;
     log.web.warn('event-loop stall flight record', {
       lateByMs: s.lateByMs,
-      holdStart: new Date(s.wallNow - (s.holdEndMono - s.holdStartMono)).toISOString(),
+      holdStart,
       suspectSection: s.suspectSection,
       ...(hold ? { hold } : {}),
       ...(profileHold ? { profileHold } : {}),
@@ -453,8 +477,22 @@ async function emitRecord(
       memoryPressure: memoryPressureSnapshot(),
       profile: file,
       ...(reason ? { reason } : {}),
+      ...(topCpu ? { topCpu } : {}),
     });
+    // Not back yet: the record is never held for it; the sample follows as its own line.
+    if (top && !top.done) followTopSample(top, holdStart);
   }
+}
+
+/** A sample not back when its records were written: one line, once it is, for all of them. */
+function followTopSample(top: TopPending, holdStart: string): void {
+  const waiting = lateFor.get(top);
+  if (waiting) { waiting.push(holdStart); return; }
+  const holdStarts = [holdStart];
+  lateFor.set(top, holdStarts);
+  void top.promise.then((v) => {
+    if (v) log.web.warn('event-loop stall top processes', { holdStarts, topCpu: v });
+  }).catch(() => undefined);
 }
 
 function prune(): Promise<void> {

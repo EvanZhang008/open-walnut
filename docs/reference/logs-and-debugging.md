@@ -151,6 +151,8 @@ call; the kernel made that call slow, Walnut made it on the loop (2026-12-09: 6.
 in the trigger tick's state writes, at load 5 to 7 of 14 cores, used to read `starved`). The recorder costs the loop thread 1.7 to
 4.8 ms of CPU a second when idle, 3 to 10.6 ms in a loop of 1 ms timers, 7.7 to 19.6 ms in a loop
 reading a socket (measured 2026-10-07 against no recorder).
+A `starved` record, or one at load1 over the cores, names who had the CPU in `topCpu` (one sample off the loop as the hold ends, 8 s deadline, at most every 10 s, taken at `at`; `src/core/stall-recorder-top.ts`): the top 8 by CPU (`cpu`, `rssMb`, `etime`, `cmd`, `own` self/child/descendant), plus `busyCount` and `busyCpuPct` over 5%.
+`source` is `top` (Linux, current CPU from top's second frame) or `ps` (macOS recent; Linux lifetime, when top fails). `cmd` is the executable's name plus only a script file or `-m` module, never arguments. A sample not back in time follows as one `event-loop stall top processes` line naming its records' `holdStarts`.
 
 The shorter stalls (250 ms and up, no profile) are the `event-loop stall detected (histogram)`
 lines, one per 5 s window (`src/core/event-loop-monitor.ts`). `suspectSection` is the longest-open
