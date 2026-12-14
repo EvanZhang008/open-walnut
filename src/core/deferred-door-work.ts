@@ -17,8 +17,9 @@
  * the next replay, so a stop or a crash between the claim and the end of the run loses nothing;
  * it may run that entry a second time (the replays are close to idempotent: a rename or a moved
  * mark set twice, a delete answered 404, an unsubscribe the ledger's claim refuses). A replay
- * refused again holds it again. A replayer that answers 'keep' (its plugin is not loaded) gives
- * its claim back; kept entries, and entries with a `notBefore` (a failed delete's retry), are
+ * refused again holds it again; an opening whose replay finds that key still running here is not
+ * spent: the run replays once it ends. A replayer that answers 'keep' (its plugin is not loaded)
+ * gives its claim back; kept entries, and entries with a `notBefore` (a failed delete's retry), are
  * tried again every KEEP_RETRY_MS and at each opening.
  *
  * The file is read under its lock with every read error but a missing file thrown, so an I/O
@@ -85,6 +86,12 @@ const replayers = new Map<string, DeferredReplayer>()
 const running = new Set<string>()
 /** Keys held in memory only (the file could not be written), with their time: the file's older entry of one is not run. */
 const memoryHeld = new Map<string, string>()
+/**
+ * Keys a replay found held and due while their run here had not ended (the run held its key again:
+ * a refusal mid-replay, while an opening came). That run replays once it ends; without it the
+ * opening was spent and the entry waited for the next one.
+ */
+const missedWhileRunning = new Set<string>()
 let armedHome: string | null = null
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 let me: DeferredClaim = newIncarnation()
@@ -295,6 +302,7 @@ async function runClaimed(taken: DeferredEntry[], onDisk = true): Promise<number
   const ours = (e: DeferredEntry, t: DeferredEntry) => e.key === t.key && e.claim?.token === me.token && e.at === t.at
   let ran = 0
   let kept = false
+  let missed = false
   for (const entry of taken) {
     try {
       const outcome = await runHeld(entry)
@@ -316,9 +324,11 @@ async function runClaimed(taken: DeferredEntry[], onDisk = true): Promise<number
       }
     } finally {
       running.delete(entry.key)
+      if (missedWhileRunning.delete(entry.key)) missed = true
     }
   }
   if (kept) scheduleRetry()
+  if (missed) void replayDeferredDoorWork()
   return ran
 }
 
@@ -336,12 +346,17 @@ export async function replayDeferredDoorWork(): Promise<number> {
     && (!e.claim || staleClaim(e.claim)) && !(e.notBefore && e.notBefore > now)
     // A newer hold of its key waits in memory (the file could not be written then): that one runs.
     && !((memoryHeld.get(e.key) ?? '') >= e.at)
+  // Held and due, not this run's own claimed entry, but its key runs here now: noted for that run's end.
+  const noteMissed = (e: DeferredEntry) => {
+    if (replayers.has(e.kind) && running.has(e.key) && e.claim?.token !== me.token && !(e.notBefore && e.notBefore > now)) missedWhileRunning.add(e.key)
+  }
   let taken: DeferredEntry[] = []
   let later = false
   try {
     // Most openings hold nothing: read first, so they write nothing (no lock, no file).
     let pre: DeferredEntry[] | null = null
     try { pre = await readDeferredDoorWork() } catch (err) { if (!(err instanceof CorruptFile)) throw err }
+    pre?.forEach(noteMissed)
     if (pre && !pre.some(claimable)) {
       if (pre.some((e) => e.notBefore && e.notBefore > now)) scheduleRetry()
       return 0
@@ -350,7 +365,7 @@ export async function replayDeferredDoorWork(): Promise<number> {
       const claim = claimNow()
       taken = []
       const next = all.map((e) => {
-        if (!claimable(e)) { if (e.notBefore && e.notBefore > now) later = true; return e }
+        if (!claimable(e)) { noteMissed(e); if (e.notBefore && e.notBefore > now) later = true; return e }
         const stamped = { ...e, claim }
         taken.push(stamped)
         // Marked running at the claim itself, under the file's lock: nothing else claims them now.
@@ -379,6 +394,7 @@ export function _resetDeferredDoorWorkForTesting(): void {
   armedHome = null
   running.clear()
   memoryHeld.clear()
+  missedWhileRunning.clear()
   if (retryTimer) clearTimeout(retryTimer)
   retryTimer = null
   me = newIncarnation()

@@ -154,9 +154,39 @@ describe('held at a closed door', () => {
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
     await vi.waitFor(() => expect(unclaimed()).toEqual(['task-sync:mark-moved:ms-todo:t2']))
     // The kept entry's claim is back in the file a moment before its first pass ends; an opening in
-    // that moment leaves it to the slow retry. Open again until the next opening takes it: it still
-    // runs exactly once more (the counts below).
+    // that moment runs it once that pass ends. Open again until an opening takes it: it still runs
+    // exactly once more (the counts below).
     await vi.waitFor(() => { p.doors.notifyOutwardDoorsOpened(); expect(run).toHaveBeenCalledTimes(2) })
+    await vi.waitFor(() => expect(held()).toEqual([]))
+    expect(await p.work.replayDeferredDoorWork()).toBe(0)
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+
+  it('an opening that comes while a run holds its own key again is not spent: the new hold runs once, when that run ends', async () => {
+    // tests/core/remote-id-uniqueness.test.ts E3 met this by timing: a refusal mid-replay held the
+    // delete again (deferSyncForPermit), the doors opened before the refused run ended, and that
+    // opening's replay found the key still running here and ran nothing; no retry was set, so the
+    // delete waited for an opening that never came.
+    const p = await boot(); last = p
+    const open = { now: false }
+    const key = 'task-sync:delete:ms-todo:t9'
+    let calls = 0
+    let duringRun = -1
+    const run = vi.fn(async () => {
+      if (++calls > 1) return
+      open.now = false
+      await p.work.holdDurablyUntilDoorsOpen('task-sync:delete', key, { n: 2 })
+      open.now = true
+      duringRun = await p.work.replayDeferredDoorWork()
+    })
+    p.work.registerDeferredReplay('task-sync:delete', run)
+    guard(p, open)
+    await p.work.holdDurablyUntilDoorsOpen('task-sync:delete', key, { n: 1 })
+    open.now = true
+    p.doors.notifyOutwardDoorsOpened()
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    expect(duringRun).toBe(0)
+    expect(run).toHaveBeenLastCalledWith({ n: 2 })
     await vi.waitFor(() => expect(held()).toEqual([]))
     expect(await p.work.replayDeferredDoorWork()).toBe(0)
     expect(run).toHaveBeenCalledTimes(2)
