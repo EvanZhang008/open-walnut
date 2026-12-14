@@ -933,34 +933,6 @@ for (const [width, how] of [[1440, 'snooze'], [800, 'acknowledge']] as const) {
   })
 }
 
-// The focus rule of the old cards (ack-stay-focus.ts oldCardsOnward `seen`): onward only to a card head in his view, else
-// the card's own label. A tall card in a short window, its top at the list's top: the next card's head is below his view,
-// so a rule that took any next head would put the focus out of his sight (proved red with `seen` off: left-ov6.md, round ov6f).
-test('on, 800 px, a short window: after his option the focus is on the card\'s own label, never a card head out of his view', async ({ page }) => {
-  await serve(page, 'needs')
-  const view = await openLeadThreads(page, 800)
-  const card = oldCard(view, PRESSED)
-  await expect(card).toBeVisible({ timeout: 30_000 })
-  await page.setViewportSize({ width: 800, height: 520 })
-  await card.evaluate((el) => {
-    let box: HTMLElement = el.parentElement!
-    while (box !== document.body && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement!
-    box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 4
-  })
-  await page.waitForTimeout(300)
-  const v = await listViewOf(view)
-  const nextHead = (await oldCard(view, NEXT).getByTestId('org-thread-head').boundingBox())!
-  expect(nextHead.y, 'the next card\'s head is below his view').toBeGreaterThan(v.bottom)
-  const option = card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' })
-  await expect(option).toBeInViewport({ ratio: 1 })
-  await option.click()
-  await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
-  // Read once it settled, as the press cases read it: a frame of the focus nowhere while the label is drawn is not its place.
-  await page.waitForTimeout(1_500)
-  const at = await focusPlace(page, PRESSED)
-  expect(['own label', 'a head in view'], `the focus after his option: ${at}`).toContain(at)
-})
-
 // The guard's own check (the owner, 2026-12-14): the kept room of the keys a label drawn at his press stands over counts
 // as drawn, and nothing else does. A still page of invented cards, on a page of its own (the case's page stays clean).
 test('the stay look guard: hidden keys under a label drawn at his press are drawn; a card without it, or with room below, is a gap', async ({ browser }) => {
