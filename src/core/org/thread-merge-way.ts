@@ -24,11 +24,14 @@
  *    or two cards (with the `supersedes` write when one ask replaces the other and that write goes).
  *    Two letters or two Board choices of different ids are two items of his for certain: the caller's
  *    word does not make them one (a card holds one letter and one choice; the second would be lost).
+ *  - "A decision id agrees" is between ids of one kind and scope (DECISION_ID_KINDS): a Board choice
+ *    is one only with a choice of the same Board and key, never with a letter or a task's decision
+ *    whose text it happens to share.
  *
  * A refusal names a call only once that call was tried with the same rule (mergeThreads `trial`),
  * so a refused pair is never told to merge a way that is refused too. Pure.
  */
-import { sameTaskDecision, type DecisionWords } from '../ask-decision.js';
+import { isDecisionId, sameTaskDecision, type DecisionWords } from '../ask-decision.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { namedVerdict, writerTask } from './thread-named-verdict.js';
 
@@ -42,7 +45,47 @@ export const MERGE_REFUSALS = [
 export type MergeRefusal = typeof MERGE_REFUSALS[number];
 
 type Kind = 'needs' | 'ask' | 'letter' | 'choice';
-interface Waiting { kind: Kind; id?: string; words?: DecisionWords }
+interface Waiting { kind: Kind; key?: DecisionKey; words?: DecisionWords }
+
+/**
+ * Every kind of decision id a card holds (2026-12-14 review 3: compared as plain text, two Board
+ * choices of two Boards with one key read as one decision and the second was gone). An id is one
+ * decision with another only between kinds ID_MATCHES pairs, by their whole key; its guard
+ * (tests/core/org/thread-merge-id-kind-guard.test.ts) reads the kinds decisionKey gives from here.
+ *  - card: the id a card gets each time it enters needs (`askId` `ak-`, thread-popup-rules.ts stampAskIds).
+ *  - decision: a task's decision id (`ask-`, ask-decision.ts mintAskId): the task's own question on the
+ *    card (`reportAsk.id`), the task's ask a needs card names (`askOwner.decision`), or the card's own
+ *    `askId` once a report's id was put on it or one was minted for it (thread-popup-rules.ts).
+ *  - letter: a decision letter's id (`lt-`, human-inbox/store.ts).
+ *  - choice: a Board choice, its key scoped by its Board (`choice` board and id), also as a task's
+ *    decision names it (`choice:<board>/<id>`, ask-decision.ts statusDecision).
+ */
+export const DECISION_ID_KINDS = ['card', 'decision', 'letter', 'choice'] as const;
+export type DecisionIdKind = typeof DECISION_ID_KINDS[number];
+/** The kinds an id of each kind may be one decision with: each only its own (the shape of an id gives its kind). */
+export const ID_MATCHES: Readonly<Record<DecisionIdKind, readonly DecisionIdKind[]>> = {
+  card: ['card'], decision: ['decision'], letter: ['letter'], choice: ['choice'],
+};
+/** A decision id with its kind; a Board choice's value is `<board>/<id>`. */
+export interface DecisionKey { kind: DecisionIdKind; value: string }
+
+/** A task's decision that is a Board choice (ask-decision.ts statusDecision). */
+const CHOICE_DECISION = /^choice:([^/]+)\/(.+)$/;
+
+/** The kind and key of the id `raw` read from the field `from` of a card (`board`: a choice's Board). Pure. */
+export function decisionKey(from: 'askId' | 'owner' | 'report' | 'letter' | 'choice', raw: string | undefined, board?: string): DecisionKey | undefined {
+  if (!raw) return undefined;
+  if (from === 'letter') return { kind: 'letter', value: raw.toLowerCase() };
+  if (from === 'choice') return { kind: 'choice', value: `${board ?? ''}/${raw}` };
+  const choice = CHOICE_DECISION.exec(raw);
+  if (choice) return { kind: 'choice', value: `${choice[1]}/${choice[2]}` };
+  if (from === 'askId' && !isDecisionId(raw)) return { kind: 'card', value: raw.toLowerCase() };
+  return { kind: 'decision', value: raw.toLowerCase() };
+}
+
+/** One decision by its id: kinds that may match, the same key (a Board's choice keys as written). */
+const sameKey = (a: DecisionKey | undefined, b: DecisionKey | undefined): boolean =>
+  !!a && !!b && ID_MATCHES[a.kind].includes(b.kind) && a.value === b.value;
 
 const ASKS: ReadonlySet<Kind> = new Set(['needs', 'ask']);
 
@@ -53,13 +96,13 @@ const askStands = (t: OrgThread): boolean => !!t.askThread && !!t.reportAsk && !
 export function waitingOn(t: OrgThread): Waiting[] {
   const out: Waiting[] = [];
   if (t.state === 'needs') {
-    out.push({ kind: 'needs', ...(t.askId ? { id: t.askId } : {}), words: needsWordsOf(t) });
+    out.push({ kind: 'needs', key: decisionKey('askId', t.askId), words: needsWordsOf(t) });
     // The node said its ask is the decision a task asks (thread-task-ask.ts): that decision's id too.
-    if (t.askOwner?.decision) out.push({ kind: 'needs', id: t.askOwner.decision });
+    if (t.askOwner?.decision) out.push({ kind: 'needs', key: decisionKey('owner', t.askOwner.decision) });
   }
-  if (askStands(t)) out.push({ kind: 'ask', id: t.reportAsk!.id, words: { id: t.reportAsk!.id, ask: t.reportAsk!.ask || t.title } });
-  if (t.letter) out.push({ kind: 'letter', id: t.letter.id });
-  if (t.choice) out.push({ kind: 'choice', id: t.choice.id });
+  if (askStands(t)) out.push({ kind: 'ask', key: decisionKey('report', t.reportAsk!.id), words: { id: t.reportAsk!.id, ask: t.reportAsk!.ask || t.title } });
+  if (t.letter) out.push({ kind: 'letter', key: decisionKey('letter', t.letter.id) });
+  if (t.choice) out.push({ kind: 'choice', key: decisionKey('choice', t.choice.id, t.choice.board) });
   return out;
 }
 
@@ -68,13 +111,10 @@ const needsWordsOf = (t: OrgThread): DecisionWords => ({
   ...(t.askId ? { id: t.askId } : {}), ask: t.ask || t.title, ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}),
 });
 
-/** One decision id on both (ids are compared as the decision ids are everywhere, case aside). */
-const sameId = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && a.toLowerCase() === b.toLowerCase();
-
-/** Some decision of `a` is one of `b`'s by its id: certain, no guess. Pure. */
+/** Some decision of `a` is one of `b`'s by its id, of a kind and scope that may match: certain, no guess. Pure. */
 export function shareDecisionId(a: OrgThread, b: OrgThread): boolean {
   const wb = waitingOn(b);
-  return waitingOn(a).some((x) => wb.some((y) => sameId(x.id, y.id)));
+  return waitingOn(a).some((x) => wb.some((y) => sameKey(x.key, y.key)));
 }
 
 /** A letter or a Board choice on each side, none the same: two items of his for certain. */
@@ -82,7 +122,7 @@ function fixedApart(a: OrgThread, b: OrgThread): boolean {
   const fixed = (t: OrgThread) => waitingOn(t).filter((x) => x.kind === 'letter' || x.kind === 'choice');
   const fa = fixed(a);
   const fb = fixed(b);
-  return fa.length > 0 && fb.length > 0 && !fa.some((x) => fb.some((y) => sameId(x.id, y.id)));
+  return fa.length > 0 && fb.length > 0 && !fa.some((x) => fb.some((y) => sameKey(x.key, y.key)));
 }
 
 /**
@@ -242,7 +282,7 @@ export function carriedDecision(into: OrgThread, from: OrgThread, one: { certain
 function heldAsTaskAsk(t: OrgThread, stated: boolean): OrgThread {
   // A letter's or a Board choice's card waits on him for that item: its needs is the item's, kept.
   if (t.state !== 'needs' || !t.reportAsk || t.askOwner || t.letter || t.choice || t.closed || t.movedTo) return t;
-  if (!stated && !sameId(t.askId, t.reportAsk.id)) return t;
+  if (!stated && !sameKey(decisionKey('askId', t.askId), decisionKey('report', t.reportAsk.id))) return t;
   const { askId: _id, options: _options, needsAt: _at, ...rest } = t;
   return { ...rest, state: 'working' as const };
 }
