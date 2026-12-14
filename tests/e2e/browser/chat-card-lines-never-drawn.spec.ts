@@ -25,6 +25,13 @@ import { splitInternalLines } from '../../../src/lib/internal-lines';
 
 test.describe.configure({ timeout: 120_000 });
 
+/**
+ * Where the pictures go: CARD_LINES_SHOTS, else the task's proof folder (a container's /tmp is gone
+ * when its run ends), else the run's own test-results.
+ */
+const SHOTS = process.env.CARD_LINES_SHOTS
+  ?? (process.env.WALNUT_TASK_DIR ? `${process.env.WALNUT_TASK_DIR}/proof/card-lines` : 'test-results/card-lines-shots');
+
 const at = (n: number) => new Date(Date.UTC(2026, 11, 10, 9, 0, n)).toISOString();
 const BED = 'th-0a1b2c3d4e5f';
 const SHED = 'th-1b2c3d4e5f60';
@@ -97,14 +104,12 @@ for (const showHiddenLines of [false, true]) {
     await expect(hist.getByTestId('hidden-mark')).toHaveCount(0);
     await expect(hist.getByTestId('hidden-lines-fold')).toHaveCount(showHiddenLines ? 1 : 0);
     if (showHiddenLines) await expect(hist.getByTestId('hidden-lines-fold')).toHaveAttribute('data-open', 'false');
-    const shots = process.env.CARD_LINES_SHOTS ?? `${process.env.WALNUT_TASK_DIR ?? '/tmp'}/shots`;
-    await page.screenshot({ path: `${shots}/card-lines-${showHiddenLines ? 'dev' : 'plain'}.png`, clip: (await hist.boundingBox())! }).catch(() => {});
+    await page.screenshot({ path: `${SHOTS}/card-lines-${showHiddenLines ? 'dev' : 'plain'}.png`, clip: (await hist.boundingBox())! }).catch(() => {});
     expect(errors).toEqual([]);
   });
 }
 
 // ── Hidden parts shown (experiment chat_hidden_parts on) ──
-const SHOTS = process.env.CARD_LINES_SHOTS ?? `${process.env.WALNUT_TASK_DIR ?? '/tmp'}/shots`;
 const WRAP = ['<walnut-turn-status>', '</walnut-turn-status>'];
 const S_SEED = `${BED}: waiting | the seed order is placed | known`;
 const S_HEDGE = `${SHED}: waiting | the hedge waits for rain | known`;

@@ -142,7 +142,8 @@ export function hiddenItems(text: string): string[] {
  * lines after it, each a pink line of its own). A thread line is a card tag (whole, refused or still
  * being written: the parser's own hasCardLine says so) or a line of a thread block the strip takes
  * out with it (internal-lines.ts threadLineForm: a thread's status line, a list item naming one, the
- * wrapper tag around them, their heading or a rule); a line indented under one carries it on. Every
+ * wrapper tag around them, their heading or a rule, and with threads_list_hidden on a line of an
+ * agent's own thread list or the id cut off one it keeps); a line indented under one carries it on. Every
  * other item (the tasks line, the turn-end marker, the status report) is a run of marks, as before.
  * Pure.
  */
@@ -167,7 +168,8 @@ export function hiddenRuns(items: readonly string[]): HiddenRun[] {
 
 /** The fold line's count of a run of thread lines (HiddenMarks: "Walnut hid 6 thread lines"): never a tag, an id or a `|`. */
 export const threadLinesCount = (n: number): string => `${n} thread ${n === 1 ? 'line' : 'lines'}`;
-export const THREAD_RUN_ABOUT = 'Lines the agent wrote for Walnut about its threads: a card line opens or sets the card of one of them, a status line says where one stands. Walnut reads them and never shows them in the reply.';
+/** True of every line a run holds (THREAD_LINE_FORMS and card lines): none of them is said to be read by Walnut. */
+export const THREAD_RUN_ABOUT = 'Lines the agent wrote about its threads that Walnut keeps out of the reply: card lines, status lines, and the tags, headings, rules and thread ids around them.';
 
 /** A tag name of Walnut's in raw text (`<walnut-turn`, `</walnut-message`): it never breaks at its hyphen. */
 const TAG_NAME = /<\/?walnut-[a-z0-9-]+/gu;
