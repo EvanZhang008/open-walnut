@@ -20,7 +20,7 @@
 import { useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { AckStayContext, useChoiceHeld } from './useAckStay';
-import { DecisionStayLabel } from './stay-label';
+import { DecisionStayLabel, UndoneWord, undoneLive } from './stay-label';
 import { sentOf } from './stay-sent';
 import { SENT_WORD, SENDING_WORD, picturesWord } from './stay-words-sent';
 import '@/styles/thread-stay-field.css';
@@ -78,7 +78,8 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
 /** The decision's field, or, while the card is held by his choice, what he sent drawn in its box as he left it. */
 export function HeldField({ threadId, field }: { threadId: string; field: ReactNode }) {
   const held = useChoiceHeld(threadId);
-  const sent = sentOf(useContext(AckStayContext), threadId);
+  const m = useContext(AckStayContext);
+  const sent = sentOf(m, threadId);
   const box = useRef<HTMLDivElement>(null);
   const said = useRef<HTMLDivElement>(null);
   // His textarea as it stood at his press: read at the press itself (the send empties it before the stay is drawn).
@@ -91,7 +92,8 @@ export function HeldField({ threadId, field }: { threadId: string; field: ReactN
   useLayoutEffect(() => { if (said.current && place?.scrolled !== undefined) said.current.scrollTop = place.scrolled; }, [place]);
   // One tree held or not (its wrappers laid out as nothing while live: thread-stay-field.css), so the
   // field is never mounted anew at his send: it keeps the height it had at his press (ReplyComposer holdHeight).
-  if (!held) return <div ref={box} className="thread-stay-live" onKeyDownCapture={read} onPointerDownCapture={read} onInputCapture={read}><div className="thread-stay-live">{field}</div></div>;
+  // Live again after his Undo of the whole card: this field's place is where its label stood (held, below), so it says "Undone" (undoneLive).
+  if (!held) return <div ref={box} className="thread-stay-live" onKeyDownCapture={read} onPointerDownCapture={read} onInputCapture={read}><div className="thread-stay-live">{field}</div>{undoneLive(m, threadId) && <UndoneWord />}</div>;
   return (
     <div ref={box} className="thread-stay-field" data-testid="thread-stay-field" data-held="">
       <div className="thread-stay-under" aria-hidden="true" inert>{field}</div>

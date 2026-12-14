@@ -119,9 +119,20 @@ export function AckStayLabel({ m, threadId, writers }: { m: AckStays; threadId: 
   // Greyed by his x: its label stands where the x was (FoldStayHead), never in the row.
   if (cardGreyed(m, threadId) && foldHeld(m, threadId)) return null;
   const can = !!undo && (!!undoOf(m, threadId) || snoozeHeld(m, threadId) || foldHeld(m, threadId));
-  // His Undo took: said to a screen reader where the label stood, nothing drawn (D4: no word, no key moves).
-  if (!cardGreyed(m, threadId) && m.stays.get(threadId)?.undone) return <StayWord className="thread-stay-undone" testId="thread-stay-undone">{UNDONE_WORD}</StayWord>;
+  if (undoneLive(m, threadId)) return <UndoneWord />;
   return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
+}
+
+/** His Undo took the press greying `threadId` whole back and the card is live again (ack-stay-place.ts placeAfterUndo `undone`). Pure. */
+export const undoneLive = (m: AckStays, threadId: string): boolean => !cardGreyed(m, threadId) && !!m.stays.get(threadId)?.undone;
+
+/**
+ * "Undone", where the card's label stood once his Undo took (undoneLive): said to a screen reader, nothing
+ * drawn (D4: no word, no key moves). Every place a card's own label is drawn draws it (AckStayLabel,
+ * DecisionStayLabel, stay-said.tsx HeldField), so the focus his Undo key held stays in that card (ack-stay-focus.ts focusOwnLabel).
+ */
+export function UndoneWord() {
+  return <StayWord className="thread-stay-undone" testId="thread-stay-undone">{UNDONE_WORD}</StayWord>;
 }
 
 /**
@@ -132,6 +143,8 @@ export function DecisionStayLabel({ threadId }: { threadId: string }) {
   const m = useContext(AckStayContext);
   const clear = useStayClear();
   if (cardGreyed(m, threadId)) return <AckStayLabel m={m} threadId={threadId} />;
+  // His Undo of the whole card took: its one label says so, as AckStayLabel does (a decision's card draws no other).
+  if (undoneLive(m, threadId) && !boxGreyed(m, threadId, DECISION_BOX)) return <UndoneWord />;
   const word = choseWordOf(m, threadId, DECISION_BOX);
   return <StayLabel on={boxGreyed(m, threadId, DECISION_BOX)} scope={ENTRY_ROWS} place="start" clear={clear} final={pressFinal(m, threadId, DECISION_BOX)} {...(word ? { word } : {})} />;
 }
