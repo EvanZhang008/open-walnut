@@ -600,8 +600,23 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     const lateMs = Math.round(performance.now() - at);
     if (lateMs >= 1000 && document.visibilityState === 'visible') log.warn('tasks', 'socket task write drawn late', { lateMs });
   }, [allTasks]);
-  const noteLocalEdits = (patches: Record<string, Partial<Task>>, pending = false, befores?: Record<string, Partial<Task>>) => {
+  // Every write says what its rows held before it (`befores`, LocalEdit.before): a status the
+  // server derived for the row from before the write is told apart by it (statusOlderThanEdit).
+  // Guard: tests/web/optimistic-edit-before-guard.test.ts.
+  const noteLocalEdits = (patches: Record<string, Partial<Task>>, pending: boolean, befores: Record<string, Partial<Task>>) => {
     noteEdits(localEdits.current, patches, pending, performance.now(), befores);
+  };
+  /** What each patched row held in the patched fields just before the write, from the list as last
+   *  committed; a row the list does not hold has none. */
+  const beforesOf = (patches: Record<string, Partial<Task>>): Record<string, Partial<Task>> => {
+    const out: Record<string, Partial<Task>> = {};
+    for (const t of tasksNow.current) {
+      const fields = patches[t.id];
+      if (!fields) continue;
+      const row = t as unknown as Record<string, unknown>;
+      out[t.id] = Object.fromEntries(Object.keys(fields).map((k) => [k, row[k]])) as Partial<Task>;
+    }
+    return out;
   };
   // A server status held out as older than the page's own write (statusOlderThanEdit) is not the
   // last word: once the edit's window is over the row is read again, so a status another device or
@@ -1476,7 +1491,8 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     // would correct that, because the move's own echo is eaten by the guard above.
     const current = tasksNow.current.find((t) => t.id === taskId);
     const sameProject = projectGroupKey(current?.project).toLowerCase() === projectGroupKey(project).toLowerCase();
-    noteLocalEdits({ [taskId]: sameProject ? { project } : { project, group_id: undefined } }, true);
+    const movePatch = { [taskId]: sameProject ? { project } : { project, group_id: undefined } };
+    noteLocalEdits(movePatch, true, beforesOf(movePatch));
     let settled = false;
     const settle = () => { if (!settled) { settled = true; settleLocalEdits([taskId]); } };
     let newGroupOrder: string[] = [];
@@ -1765,7 +1781,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   // another writer's bulk event refetched the list mid-rename).
   const patchTasksLocal = useCallback((patches: Record<string, Partial<Task>>, opts?: { pending?: boolean }): (() => void) => {
     const pending = opts?.pending === true;
-    noteLocalEdits(patches, pending);
+    noteLocalEdits(patches, pending, beforesOf(patches));
     const ids = Object.keys(patches);
     let settled = !pending;
     const settle = () => { if (!settled) { settled = true; settleLocalEdits(ids); } };
@@ -1807,7 +1823,8 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     const idSet = new Set(taskIds);
     const moveInto = opts?.moveInto;
     const fields: Partial<Task> = { group_id: groupId, ...(moveInto !== undefined ? { project: moveInto } : {}) };
-    noteLocalEdits(Object.fromEntries(taskIds.map((id) => [id, fields])), true);
+    const groupPatch = Object.fromEntries(taskIds.map((id) => [id, fields]));
+    noteLocalEdits(groupPatch, true, beforesOf(groupPatch));
     setTasks((prev) => prev.map((t) => idSet.has(t.id) ? { ...t, ...fields } : t));
     const send = () => tasksApi.addTasksToGroup(groupId, taskIds, { move: moveInto !== undefined })
       .then((g) => {
@@ -1825,7 +1842,8 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
 
   const ungroupTasksCb = useCallback((taskIds: string[]) => {
     const idSet = new Set(taskIds);
-    noteLocalEdits(Object.fromEntries(taskIds.map((id) => [id, { group_id: undefined }])), true);
+    const ungroupPatch = Object.fromEntries(taskIds.map((id) => [id, { group_id: undefined }]));
+    noteLocalEdits(ungroupPatch, true, beforesOf(ungroupPatch));
     setTasks((prev) => prev.map((t) => idSet.has(t.id) ? { ...t, group_id: undefined } : t));
     // Removing a member can auto-dissolve the whole group (backend prunes groups left
     // with <2 members), which also ungroups the lone survivor — a task NOT in taskIds.
