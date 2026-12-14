@@ -438,11 +438,11 @@ describe('host_exec', () => {
     resetHostExecForTest() // (that job never reached the fake host; free its slot for the next test)
   }, 60_000)
 
-  it('reads and stops a background job; at the cap of four a call waits for a slot, then is refused', async () => {
-    const a = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 30', background: true }, SID)
+  it('reads and stops a background job; at the cap of four a call waits for a slot, then is refused; a foreground call runs beside them', async () => {
+    const a = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 120', background: true }, SID)
     const b = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo one; sleep 0.3; echo two', background: true }, SID)
-    const c = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 30', background: true }, SID)
-    const d = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 30', background: true }, SID)
+    const c = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 120', background: true }, SID)
+    const d = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 120', background: true }, SID)
     expect([a, b, c, d].map((r) => r.body.running)).toEqual([true, true, true, true])
     // b ends with nobody reading it: the waiting call asks the host, finds the room and runs.
     const lists = sent.filter((m) => m.cmd === 'exec.list').length
@@ -450,21 +450,41 @@ describe('host_exec', () => {
     expect(sent.filter((m) => m.cmd === 'exec.list').length).toBeGreaterThan(lists)
     const done = await api('GET', `/api/v1/hosts/macbox/exec/${b.body.jobId}?offset=0&wait_ms=10000`, undefined, SID)
     expect(done.body).toMatchObject({ running: false, exitCode: 0, output: 'one\ntwo\n' })
-    // Four still run: a fifth waits for a slot (a relayed caller: half of what its answer time
-    // leaves), then is refused, saying nothing ran.
-    const e = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 30', background: true }, SID)
+    // Four still run: a fifth background run waits for a slot (a relayed caller: all but about
+    // 6 s of its answer time), then is refused, saying nothing ran.
+    const e = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 120', background: true }, SID)
     expect(e.body.running).toBe(true)
     const t0 = Date.now()
-    const full = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true' }, SID)
+    const full = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true', background: true }, SID)
     expect(full).toMatchObject({ status: 429, body: { code: 'busy' } })
     expect(full.body.error).toMatch(/already runs 4 host_exec commands, the most it may run at once on all hosts together, and no slot came free in time for this call; nothing ran\. Held by: hx-[^ ]+ on macbox \(this task, running \d+ s\);.* To free one: stop one of this task's with host_exec_stop \(or wait for it with host_exec_read\)\./)
     expect(full.body.running.map((h: any) => h.jobId).sort()).toEqual([a, c, d, e].map((r) => r.body.jobId).sort())
     expect(Date.now() - t0).toBeGreaterThan(2_000)
+    // 2026-12-14 host.busy{cap=task,host=clouddev}: a task's four long runs refused its own polls
+    // of their logs 81 times in four hours. Foreground calls run beside them, two at once.
+    const polls = await Promise.all([0, 1].map((i) => api('POST', '/api/v1/hosts/macbox/exec', { command: `echo poll-${i}` }, SID)))
+    expect(polls.map((r) => [r.status, r.body.exitCode, r.body.output])).toEqual([[200, 0, 'poll-0\n'], [200, 0, 'poll-1\n']])
+    // A run beside the cap keeps its place until it ends, after its call answered: with both places
+    // beside taken, a third foreground call waits, then is refused, and says so. A long one (its
+    // deadline over 2 minutes) is never beside: it meets the cap as before.
+    const long = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true', timeout_ms: 300_000 }, SID)
+    expect(long).toMatchObject({ status: 429, body: { code: 'busy' } })
+    expect(long.body.error).toMatch(/already runs 4 host_exec commands, the most/)
+    const beside = await Promise.all([0, 1].map(() => api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 30' }, SID)))
+    expect(beside.map((r) => [r.status, r.body.running])).toEqual([[200, true], [200, true]])
+    const third = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true' }, SID)
+    expect(third).toMatchObject({ status: 429, body: { code: 'busy' } })
+    expect(third.body.error).toMatch(/already runs 4 host_exec commands and 2 short foreground ones beside them, the most it may run at once on all hosts together/)
+    expect(third.body.running).toHaveLength(6)
+    for (const job of beside) expect((await api('POST', `/api/v1/hosts/macbox/exec/${job.body.jobId}/stop`, undefined, SID)).status).toBe(200)
     // A stop while a call waits: it takes the freed slot and runs.
-    const waiting = api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo got-a-slot' }, SID)
+    const waiting = api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo got-a-slot', background: true }, SID)
     await new Promise((r) => setTimeout(r, 500))
     for (const job of [a, c, d, e]) expect((await api('POST', `/api/v1/hosts/macbox/exec/${job.body.jobId}/stop`, undefined, SID)).status).toBe(200)
-    expect(await waiting).toMatchObject({ status: 200, body: { exitCode: 0, output: 'got-a-slot\n' } })
+    const got = await waiting
+    expect(got).toMatchObject({ status: 200 })
+    expect((await api('GET', `/api/v1/hosts/macbox/exec/${got.body.jobId}?offset=0&wait_ms=10000`, undefined, SID)).body).toMatchObject({ running: false, exitCode: 0, output: 'got-a-slot\n' })
+    for (const job of beside) expect((await api('GET', `/api/v1/hosts/macbox/exec/${job.body.jobId}?wait_ms=10000`, undefined, SID)).body.running).toBe(false)
     for (const job of [a, c, d, e]) {
       expect((await api('GET', `/api/v1/hosts/macbox/exec/${job.body.jobId}?wait_ms=10000`, undefined, SID)).body.running).toBe(false)
     }
@@ -810,7 +830,7 @@ describe('host_exec', () => {
       expect(fill.map(({ r }) => r.body.running)).toEqual(Array(8).fill(true))
       wait = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 60', background: true, resumable: true }, c.sid)
       expect(wait).toMatchObject({ status: 200, body: { running: true, resumable: true } })
-      const work = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true' }, c.sid)
+      const work = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true', background: true }, c.sid)
       expect(work).toMatchObject({ status: 429, body: { code: 'busy' } })
       expect(work.body.error).toMatch(/already runs 8 host_exec commands, the most it runs at once for all tasks/)
       // The refusal names the 8 runs that hold the host, whose they are, and the way to free one
@@ -825,7 +845,7 @@ describe('host_exec', () => {
       // about once per 2 s between them, never once per 2 s each.
       const lists = () => sent.filter((m) => m.cmd === 'exec.list' && m.host === 'macbox').length
       const before = lists()
-      const burst = await Promise.all([0, 1, 2, 3].map(() => api('POST', '/api/v1/hosts/macbox/exec', { command: 'true' }, c.sid)))
+      const burst = await Promise.all([0, 1, 2, 3].map(() => api('POST', '/api/v1/hosts/macbox/exec', { command: 'true', background: true }, c.sid)))
       expect(burst.map((r) => r.status)).toEqual([429, 429, 429, 429])
       expect(lists() - before).toBeLessThanOrEqual(3)
       // A background run needs only its start: it waits for a slot as long as its call has time
@@ -834,6 +854,9 @@ describe('host_exec', () => {
       const bg = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true', background: true }, c.sid)
       expect(bg).toMatchObject({ status: 429, body: { code: 'busy' } })
       expect(Date.now() - t1).toBeGreaterThan(5_000)
+      // A foreground call still runs beside the full host.
+      const short = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo beside' }, c.sid)
+      expect(short).toMatchObject({ status: 200, body: { exitCode: 0, output: 'beside\n' } })
       // The ids it names are for asking their task: another task neither stops nor reads them.
       const theirs = fill[0].r.body.jobId
       expect(await api('POST', `/api/v1/hosts/macbox/exec/${theirs}/stop`, undefined, c.sid)).toMatchObject({ status: 409, body: { code: 'job_id_taken' } })
@@ -1482,7 +1505,7 @@ describe('host_exec', () => {
       const r = await waiting
       if (again && !pinnedTo) {
         // An ordinary call runs under whatever grant the task holds now, and counts it there.
-        expect(r).toMatchObject({ status: 200, body: { exitCode: 0 } })
+        expect(r).toMatchObject({ status: 200, body: { jobId } })
         expect(ranJob(jobId)).toBe(true)
         await until(async () => (await grantsOf(task)).some((g) => g.id === again && g.runs === 1), 'the run counted on the new grant')
         return
@@ -1492,15 +1515,16 @@ describe('host_exec', () => {
       expect(ranJob(jobId)).toBe(false)
     }
     // 1. Pinned to its grant.
-    await revokedWhileWaiting({ command: 'echo should-not-run' }, await grantNow(), 'hx-pin-wait-0001')
+    // Each waiting call is a background one: a foreground call would run beside the full cap.
+    await revokedWhileWaiting({ command: 'echo should-not-run', background: true }, await grantNow(), 'hx-pin-wait-0001')
     // 2. Without grant_id: the revoke stands too, and no letter goes out.
     const letters0 = await askLetters()
-    await revokedWhileWaiting({ command: 'echo should-not-run' }, null, 'hx-pin-wait-0002')
+    await revokedWhileWaiting({ command: 'echo should-not-run', background: true }, null, 'hx-pin-wait-0002')
     expect(await askLetters()).toBe(letters0)
     // 3. A new grant came while it waited: a pinned call keeps to the grant it named, never another;
     // an ordinary call runs under the new one.
-    await revokedWhileWaiting({ command: 'echo should-not-run' }, await grantNow(), 'hx-pin-wait-0004', true)
-    await revokedWhileWaiting({ command: 'echo ran' }, null, 'hx-pin-wait-0005', true)
+    await revokedWhileWaiting({ command: 'echo should-not-run', background: true }, await grantNow(), 'hx-pin-wait-0004', true)
+    await revokedWhileWaiting({ command: 'echo ran', background: true }, null, 'hx-pin-wait-0005', true)
     expect(await askLetters()).toBe(letters0)
     // 4. Pinned, the host closed while Walnut dials it: every dial to macbox waits at a gate once
     // the call is past its start, so the close lands before the call's last look.

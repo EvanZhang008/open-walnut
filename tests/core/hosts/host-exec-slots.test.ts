@@ -4,7 +4,7 @@
  * lands and test runs, two only waiting for a land's result, and 47 calls were refused busy.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, capReached, capRefusalTail, countRunning, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, placeOwner, TEST_RUN_PREFIX, TRIGGER_CALLER_SID, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
+import { MAX_CALLS_BESIDE_PER_HOST, MAX_CALLS_BESIDE_PER_TASK, MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, besideSaid, capReached, placeFor, capRefusalTail, countRunning, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, placeOwner, TEST_RUN_PREFIX, TRIGGER_CALLER_SID, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
 
 function take(id: string, taskId: string, host: string, waitOnly: boolean, until = Date.now() + 60_000, owner = taskId): void {
   const slot: Slot = { taskId, owner, host, until, at: 0, waitOnly }
@@ -60,6 +60,89 @@ describe('host_exec places', () => {
     expect(placeOwner({ sid: `${TRIGGER_CALLER_SID}one`, taskId: 'T' })).not.toBe('T')
     // A test of a check gets a new id each time: it shares its task's places, or tests would be places without end.
     expect(placeOwner({ sid: `${TRIGGER_CALLER_SID}${TEST_RUN_PREFIX}0123456789abcdef`, taskId: 'T' })).toBe('T')
+  })
+
+  // 2026-12-14 host.busy{cap=task,host=clouddev}: a task's four long test runs held all its places,
+  // and its own sub-second polls of their logs were refused 81 times in four hours (627 on 12-12).
+  // The class: a caller's foreground command refused because runs no call waits on fill a cap. For
+  // every kind of caller (placeOwner) and every cap a foreground run meets for work, such runs that
+  // fill it leave places beside it; a new caller kind or cap that loses them fails here.
+  describe('a foreground run finds a place beside long runs that fill a cap', () => {
+    const IN = { besideTask: false, besideHost: false, full: null }
+    const callers = [{ sid: 'sess-1', taskId: 'ci' }, { sid: `${TRIGGER_CALLER_SID}relay`, taskId: 'ci' }, { sid: `${TRIGGER_CALLER_SID}${TEST_RUN_PREFIX}0123`, taskId: 'ci' }]
+    const fills: Record<'task' | 'host', (owner: string) => void> = {
+      task: (owner) => { for (let i = 0; i < MAX_RUNNING_PER_TASK; i++) take(`own${i}`, 'ci', i % 2 ? 'big' : 'other', false, undefined, owner) },
+      host: () => { for (let i = 0; i < MAX_RUNNING_PER_HOST; i++) take(`all${i}`, `t${i}`, 'big', false) },
+    }
+    const besideAt = { task: { besideTask: true, besideHost: false, full: 'task' }, host: { besideTask: false, besideHost: true, full: 'host' } }
+    it.each(callers.flatMap((c) => (['task', 'host'] as const).map((cap) => [c.sid, cap, c] as const)))('%s at a full %s cap', (_sid, cap, caller) => {
+      const owner = placeOwner(caller)
+      fills[cap](owner)
+      expect(placeFor(owner, 'big', false, true)).toEqual(besideAt[cap])
+      // Only a short run its call waits on goes beside: a background, long or waiting run still meets the cap.
+      expect(placeFor(owner, 'big', false, false)).toBe(cap)
+      // A wait counts in its caller's cap, and on its host in the waits' own places.
+      expect(placeFor(owner, 'big', true, false)).toEqual(cap === 'task' ? 'task' : IN)
+      expect(capReached(owner, 'big', false)).toBe(cap)
+    })
+
+    it('a caller has MAX_CALLS_BESIDE_PER_TASK places beside its cap, kept until each run ends, then waits like any call', () => {
+      fills.task('ci')
+      for (let i = 0; i < MAX_CALLS_BESIDE_PER_TASK; i++) {
+        expect(placeFor('ci', 'big', false, true)).toEqual(besideAt.task)
+        // Its call answered and the run goes on: the place beside stays taken.
+        running.set(`b${i}`, { taskId: 'ci', owner: 'ci', host: 'big', until: Date.now() + 60_000, at: 0, waitOnly: false, inCall: false, besideTask: true })
+      }
+      expect(placeFor('ci', 'big', false, true)).toBe('task')
+      expect(besideSaid('task', 'ci', 'big')).toBe(` and ${MAX_CALLS_BESIDE_PER_TASK} short foreground ones beside them`)
+      // Another caller is untouched, and a run beside a cap takes none of the cap's own places.
+      expect(placeFor('other', 'big', false, true)).toEqual(IN)
+      running.delete('own0')
+      expect(placeFor('ci', 'big', false, false)).toEqual(IN)
+    })
+
+    it('a host has MAX_CALLS_BESIDE_PER_HOST places beside its cap, every caller\'s together; a caller beside its own cap takes the host\'s own place', () => {
+      fills.host('')
+      for (let i = 0; i < MAX_CALLS_BESIDE_PER_HOST; i++) {
+        expect(placeFor(`c${i}`, 'big', false, true)).toEqual(besideAt.host)
+        running.set(`b${i}`, { taskId: `c${i}`, owner: `c${i}`, host: 'big', until: Date.now() + 60_000, at: 0, waitOnly: false, inCall: true, besideHost: true })
+      }
+      expect(placeFor('late', 'big', false, true)).toBe('host')
+      expect(besideSaid('host', 'late', 'big')).toBe(` and ${MAX_CALLS_BESIDE_PER_HOST} short foreground ones beside them`)
+      expect(placeFor('late', 'small', false, true)).toEqual(IN)
+      // Beside a caller's cap is not beside the host's: it counts in the host's own places, so places
+      // beside callers' caps never pile up on one host, and one caller takes at most 2 of the host's.
+      running.clear()
+      for (let t = 0; t < 8; t++) for (let i = 0; i < MAX_RUNNING_PER_TASK; i++) take(`t${t}-${i}`, `t${t}`, 'elsewhere', false)
+      const placed: string[] = []
+      for (let t = 0; t < 8; t++) for (let i = 0; i < 2; i++) {
+        const p = placeFor(`t${t}`, 'big', false, true)
+        if (typeof p !== 'object') { placed.push(`t${t}:${p}`); continue }
+        placed.push(`t${t}:${p.besideTask ? 'T' : ''}${p.besideHost ? 'H' : ''}`)
+        running.set(`x${t}-${i}`, { taskId: `t${t}`, owner: `t${t}`, host: 'big', until: Date.now() + 60_000, at: 0, waitOnly: false, inCall: false, besideTask: p.besideTask, besideHost: p.besideHost })
+      }
+      // Tasks t0..t3 fill the host's own 8 (beside their own caps); t4 and t5 take the host's 4 places beside; the rest are refused.
+      expect(placed).toEqual([...Array(8).fill(0).map((_, k) => `t${k >> 1}:T`), 't4:TH', 't4:TH', 't5:TH', 't5:TH', 't6:host', 't6:host', 't7:host', 't7:host'])
+      expect(countRunning(onHost('big'))).toBe(MAX_RUNNING_PER_HOST + MAX_CALLS_BESIDE_PER_HOST)
+    })
+
+    it('one caller takes at most MAX_CALLS_BESIDE_PER_TASK of a host\'s places beside it', () => {
+      fills.host('')
+      for (let i = 0; i < MAX_CALLS_BESIDE_PER_TASK; i++) {
+        expect(placeFor('x', 'big', false, true)).toEqual(besideAt.host)
+        running.set(`b${i}`, { taskId: 'x', owner: 'x', host: 'big', until: Date.now() + 60_000, at: 0, waitOnly: false, inCall: false, besideHost: true })
+      }
+      expect(placeFor('x', 'big', false, true)).toBe('host')
+      expect(placeFor('y', 'big', false, true)).toEqual(besideAt.host)
+    })
+
+    it('a cap its own waited-on calls fill refuses beside it: a burst of foreground calls still runs at most the cap at once', () => {
+      for (let i = 0; i < MAX_RUNNING_PER_TASK; i++) running.set(`f${i}`, { taskId: 'ci', owner: 'ci', host: 'big', until: Date.now() + 60_000, at: 0, waitOnly: false, inCall: true })
+      expect(placeFor('ci', 'big', false, true)).toBe('task')
+      // One of those calls answered while its run goes on: a short call goes beside.
+      running.get('f0')!.inCall = false
+      expect(placeFor('ci', 'big', false, true)).toEqual(besideAt.task)
+    })
   })
 
   it('a refusal names a run of the same task under another owner as that one\'s, never as the caller\'s to stop', () => {

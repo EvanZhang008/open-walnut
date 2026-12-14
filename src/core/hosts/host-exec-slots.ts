@@ -22,6 +22,18 @@ export const MAX_RUNNING_PER_HOST = 8
 export const MAX_WAITING_PER_HOST = 32
 
 /**
+ * Places beside a full cap, only for short foreground runs, while some run that fills the cap is one
+ * no call waits on (placeFor): this many per caller and per host, each counted on its own. A run
+ * keeps its place until it ends (BESIDE_MAX_MS at most), so a caller holds at most
+ * MAX_RUNNING_PER_TASK + MAX_CALLS_BESIDE_PER_TASK runs, and a host MAX_RUNNING_PER_HOST +
+ * MAX_CALLS_BESIDE_PER_HOST for work. 2026-12-14: a task's four long test runs held
+ * all of its places, and its 30-second polls of their logs (`grep ALL_DONE ...`, under a second
+ * each) were refused 81 times in four hours (host.busy{cap=task,host=clouddev}); 627 on 12-12.
+ */
+export const MAX_CALLS_BESIDE_PER_TASK = 2
+export const MAX_CALLS_BESIDE_PER_HOST = 4
+
+/**
  * One run's place: who runs it and until when it may run (a background job that is never read
  * again ends by itself). `pending`: a place taken for a run not sent to the host yet. `at`: when it
  * was sent, 0 once the host confirmed it. `waitOnly`: the run only waits (resumable), so it counts
@@ -30,6 +42,14 @@ export const MAX_WAITING_PER_HOST = 32
 export interface Slot {
   /** `owner`: whose per-caller places it takes (placeOwner): its task's id, or `trigger:<id>` for a trigger's check. */
   taskId: string; owner: string; host: string; until: number; at: number; pending?: boolean; waitOnly: boolean
+  /**
+   * A foreground run whose call still waits for its end. Cleared when the call answers while the run
+   * goes on (it then counts like a background run).
+   */
+  inCall?: boolean
+  /** It took a place beside its caller's full cap, or beside its host's (placeFor), and keeps it until it ends. */
+  besideTask?: boolean
+  besideHost?: boolean
   /** When the run started (the host's word once a refresh saw it), for the refusal that names it. */
   startedAt?: number
   /** Its output's size as the last refresh saw it, and since when it has not grown (refreshes only see so much). */
@@ -101,11 +121,60 @@ export const onHost = (host: string, waitOnly = false) => (r: Slot) => r.host ==
 
 export type Cap = 'task' | 'host' | 'host-waits'
 
+/** A cap's own places, apart from the places beside it (MAX_CALLS_BESIDE_PER_TASK). */
+const inTaskCap = (owner: string) => (r: Slot) => r.owner === owner && r.besideTask !== true
+const inHostCap = (host: string, waitOnly: boolean) => (r: Slot) => onHost(host, waitOnly)(r) && r.besideHost !== true
+
 /** Which cap a new run would pass over now: its caller's (placeOwner), its host's for its kind (work or waits), or none. */
 export function capReached(owner: string, host: string, waitOnly: boolean): Cap | null {
-  if (countRunning(ofOwner(owner)) >= MAX_RUNNING_PER_TASK) return 'task'
-  if (countRunning(onHost(host, waitOnly)) >= (waitOnly ? MAX_WAITING_PER_HOST : MAX_RUNNING_PER_HOST)) return waitOnly ? 'host-waits' : 'host'
+  if (countRunning(inTaskCap(owner)) >= MAX_RUNNING_PER_TASK) return 'task'
+  if (countRunning(inHostCap(host, waitOnly)) >= (waitOnly ? MAX_WAITING_PER_HOST : MAX_RUNNING_PER_HOST)) return waitOnly ? 'host-waits' : 'host'
   return null
+}
+
+/** The longest deadline a run beside a cap may have: a foreground run's default, so a place beside frees within it. */
+export const BESIDE_MAX_MS = 2 * 60_000
+
+const besideTaskOf = (owner: string) => (r: Slot) => r.owner === owner && r.besideTask === true
+const besideHostOf = (host: string) => (r: Slot) => onHost(host)(r) && r.besideHost === true
+
+/** Where a run goes at each cap: in it (false), beside it (true). `full`: the cap it is beside, for the look before it goes there. */
+export interface Place { besideTask: boolean; besideHost: boolean; full: Cap | null }
+
+/**
+ * Where a new run goes, or the cap that refuses it. At each cap (its caller's, its host's) on its
+ * own: in the cap while it has room; else, for a short foreground run (`short`: its call waits on
+ * it, and its deadline is at most BESIDE_MAX_MS), beside it while a place there is free and a run in
+ * the cap is one no call waits on (a background run, or a foreground one whose call has answered).
+ * So a caller's long runs never refuse its short commands, and its short calls alone never pass the
+ * cap. A caller takes at most MAX_CALLS_BESIDE_PER_TASK of its host's places beside. A wait
+ * (`waitOnly`), a background run or a long one is never beside.
+ */
+export function placeFor(owner: string, host: string, waitOnly: boolean, short: boolean): Place | Cap {
+  const at = (inCap: (r: Slot) => boolean, besideIt: (r: Slot) => boolean, cap: number, most: number, mine: number): boolean | null => {
+    if (countRunning(inCap) < cap) return false
+    if (!short || waitOnly) return null
+    if (countRunning(besideIt) >= most || mine >= MAX_CALLS_BESIDE_PER_TASK) return null
+    return countRunning((r) => inCap(r) && r.inCall === true) < cap ? true : null
+  }
+  const besideTask = at(inTaskCap(owner), besideTaskOf(owner), MAX_RUNNING_PER_TASK, MAX_CALLS_BESIDE_PER_TASK, 0)
+  if (besideTask === null) return 'task'
+  const besideHost = waitOnly
+    ? (countRunning(inHostCap(host, true)) < MAX_WAITING_PER_HOST ? false : null)
+    : at(inHostCap(host, false), besideHostOf(host), MAX_RUNNING_PER_HOST, MAX_CALLS_BESIDE_PER_HOST, countRunning((r) => besideHostOf(host)(r) && r.owner === owner))
+  if (besideHost === null) return waitOnly ? 'host-waits' : 'host'
+  return { besideTask, besideHost, full: besideTask ? 'task' : besideHost ? 'host' : null }
+}
+
+/** A place's marks on its slot: only the caps it is beside. */
+export const besideMarks = (p: Place) => ({ ...(p.besideTask ? { besideTask: true } : {}), ...(p.besideHost ? { besideHost: true } : {}) })
+
+/** What a refusal of a short foreground run at a full cap adds when the places beside it are taken too. */
+export function besideSaid(cap: 'task' | 'host', owner: string, host: string): string {
+  const [taken, most] = cap === 'task'
+    ? [countRunning(besideTaskOf(owner)), MAX_CALLS_BESIDE_PER_TASK]
+    : [countRunning(besideHostOf(host)), MAX_CALLS_BESIDE_PER_HOST]
+  return taken >= most ? ` and ${most} short foreground ones beside them` : ''
 }
 
 /** The places a refresh at that cap asks the hosts about. */
