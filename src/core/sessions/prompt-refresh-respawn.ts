@@ -358,6 +358,9 @@ export class PromptRefreshRespawn {
       if (moved || onCurrent) this.deps.emitNote(sessionId, rec.taskId, promptRefreshNote(onCurrent ? verdict.debtBytes : 0, moved));
       // Said as it is (2026-12-10: a host's own service, which builds no prompt, logged "on the current
       // prompt" while a VP kept its 11-21 one).
+      // A launch on the current prompt its CLI does not send yet (it keeps the prompt its conversation
+      // recorded until it compacts, cli-prompt-record.ts) leaves the row as it was: the runner's own
+      // line says so ("reinitialize: launches on the current prompt; ...").
       log.session.info(onCurrent ? 'prompt refresh: respawned on the current prompt' : 'prompt refresh: respawned on its stored prompt',
         { sessionId, taskId: rec.taskId, ...base, folder, moved, hooks, ...(prompts ? {} : { promptBuiltHere: false }) });
       return 'respawned';

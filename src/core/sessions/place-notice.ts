@@ -201,7 +201,11 @@ async function recordTold(sessionId: string, noted: PlaceNoted): Promise<void> {
  * Idempotent per boundary (a replayed tail writes the
  * same uuid). Never throws.
  */
-export async function notePlaceCompaction(sessionId: string, boundaryUuid: string, now = Date.now()): Promise<void> {
+export async function notePlaceCompaction(
+  sessionId: string, boundaryUuid: string, now = Date.now(),
+  /** The append prompt of the process that compacted ('' none), or how to read it (an adopted one): cli-prompt-record.ts. */
+  launch?: string | ((record: SessionRecord) => Promise<string | undefined>),
+): Promise<void> {
   try {
     const { getSessionByClaudeId, updateSessionRecordConditionally } = await import('../session-tracker.js');
     const record = await getSessionByClaudeId(sessionId);
@@ -220,7 +224,12 @@ export async function notePlaceCompaction(sessionId: string, boundaryUuid: strin
     const routingHookAnswered = !!routing?.byHookAt && answered(Date.parse(routing.byHookAt));
     // And the message hints it restated (hints/hint-send.ts stateHintsAfterCompaction).
     const { hintStateAtBoundary, writeHintState } = await import('../hints/hint-send.js');
+    // The first request after a compaction renders the prompt of the process that compacted, whatever
+    // its conversation recorded before (cli-prompt-record.ts): from now on the model reads that one.
+    const launchNow = typeof launch === 'function' ? await launch(record).catch(() => undefined) : launch;
+    const renders = launchNow !== undefined && launchNow !== (record.appliedAppendSystemPrompt ?? '') ? launchNow : undefined;
     const recorded = await updateSessionRecordConditionally(sessionId, {
+      ...(renders !== undefined ? { appliedAppendSystemPrompt: renders } : {}),
       lastCompactUuid: boundaryUuid,
       lastCompactAt: new Date(now).toISOString(),
       // The summary drops the rich-output instruction too: back to "never told",
@@ -232,6 +241,9 @@ export async function notePlaceCompaction(sessionId: string, boundaryUuid: strin
       ...(hookAnswered && noted ? { placeNoted: { ...withoutPrior(noted), compactUuid: boundaryUuid } } : {}),
       ...(routingHookAnswered && routing ? { taskRoutingNoted: { ...withoutPrior(routing), compactUuid: boundaryUuid } } : {}),
     }, (cur) => cur.lastCompactUuid !== boundaryUuid, { preserveLastActiveAt: true });
+    if (recorded && renders !== undefined) {
+      log.session.info('compaction: the CLI sends the prompt it was launched on from now on', { sessionId, promptLength: renders.length });
+    }
     // Its own compare-and-set on the hint state, so a send's commit landing in
     // between is never overwritten by the copy read above.
     if (recorded) {

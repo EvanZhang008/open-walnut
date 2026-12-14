@@ -242,6 +242,7 @@ const AUDITED_READERS: Readonly<Record<string, string>> = {
   'src/core/session-prompts.ts': 'the codec helpers: stubs, changes and shapes; reads no record',
   'src/core/session-tracker.ts': 'single-row reads and writers in their transaction; withPromptFields',
   'src/core/sessions/ask-profile-prefix.ts': 'built: the profile buildLaneProfile made',
+  'src/core/sessions/cli-prompt-record.ts': 'single-row: the record its callers read by getSessionByClaudeId (resume, reinitialize, compaction)',
   'src/core/sessions/cloud-chat-lane.ts': 'built: the profile it builds; single-row: getSessionByClaudeId for the seed check',
   'src/core/sessions/instruction-notice.ts': 'single-row (open-items, the writer transaction); withPromptFields (host-slice)',
   'src/core/sessions/instruction-held.ts': 'the record dueFor hands it (instruction-notice.ts: single-row reads; withPromptFields in host-slice)',

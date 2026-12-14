@@ -234,7 +234,9 @@ describe('forkSideThreadSession', () => {
     await forkSideThreadSession(PARENT, 'sth-none')
     expect(started[0]!.appendSystemPromptExact).toBeNull()
     for (let i = 0; i < 20; i++) await Promise.resolve()
-    expect((await getSessionByClaudeId(PARENT))?.appliedAppendSystemPrompt).toBe('')
+    // The parent's row keeps the prompt its CLI sends: a later launch's argv does not change what its
+    // conversation recorded until it compacts (src/core/sessions/cli-prompt-record.ts).
+    expect((await getSessionByClaudeId(PARENT))?.appliedAppendSystemPrompt).toBe('stale')
   })
 
   it('falls back to the record prompt when the daemon has no live argv', async () => {

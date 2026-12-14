@@ -4153,8 +4153,10 @@ export interface SessionRecord {
    */
   pendingResumeSessionAt?: string;
   /**
-   * The exact `--append-system-prompt` text this session's LAST spawn ran with
-   * (walnut gateway + task context, as finally assembled in handleStart). A
+   * The `--append-system-prompt` text this session's CLI sends (walnut gateway + task context, as
+   * finally assembled in handleStart): its first spawn's, and after that the one its conversation
+   * recorded, which a later launch changes only from the next compaction on
+   * (sessions/cli-prompt-record.ts). A
    * side-thread fork re-sends this VERBATIM instead of building fresh context:
    * the system prompt is the first block of the API prefix, so one changed byte
    * there costs the entire parent prompt-cache (measured live 2026-09-01:

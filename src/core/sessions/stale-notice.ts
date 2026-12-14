@@ -8,6 +8,9 @@
  * each at 08:00, when the Mac woke and resumed its sessions); and since such a notice was told on
  * another prompt, the record kept nothing of it, so the next change went out at once, inside the gap.
  *
+ * (Since then Claude Code keeps sending the prompt a conversation recorded until it compacts, so a
+ * resume on a rebuilt prompt sends the old one, and the row keeps that: cli-prompt-record.ts.)
+ *
  * So every line is checked against the prompt of the CLI that takes it, just before it is written:
  * a notice that is not what that CLI must hear now (instruction-notice.ts noticeStillDue) leaves the
  * line, in the queue too (the delivery then records nothing of it), and the next line carries what

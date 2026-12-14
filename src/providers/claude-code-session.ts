@@ -1865,6 +1865,8 @@ export class ClaudeCodeSession {
   /** The append prompt this spawn runs with, stored on the record it creates
    *  (the place notice reads the session's told place from it; see persistSessionRecord). */
   private _spawnAppendPrompt?: string
+  /** This object launched the CLI it runs (not adopted after a restart): `_spawnAppendPrompt` is that process's. */
+  private _launched = false
   /** Source plan session ID (set when this session was created from a plan) */
   fromPlanSessionId?: string
   /** Source session ID when this session was forked from another session */
@@ -1946,6 +1948,15 @@ export class ClaudeCodeSession {
   private get cronRunsHere(): boolean { return !this._host || this._host === '__local__' }
   /** Arm until `until` (epoch ms), never shortening an arm already held. */
   private _armCron(until: number): void { if (until > this._cronArmedUntil) this._cronArmedUntil = until }
+  /**
+   * The append prompt of the CLI this object launched ('' for none), or undefined when it adopted the
+   * one running or the prompt is past the row's cap (sessions/cli-prompt-record.ts).
+   */
+  launchPrompt(): string | undefined {
+    if (!this._launched) return undefined
+    const prompt = this._spawnAppendPrompt ?? ''
+    return Buffer.byteLength(prompt, 'utf8') <= 65536 ? prompt : undefined
+  }
   /** The recurring /loop jobs this runner saw created, by job id (the CronCreate tool_use id until
    *  its result names the job), with when. Unlike `_cronArmedUntil` (over-reports on purpose, for the
    *  reap) this is what the task's status reads: a one-shot cron ends at its fire with no
@@ -3580,6 +3591,7 @@ export class ClaudeCodeSession {
     this._profile = profile
     this._lane = opts?.lane
     this._spawnAppendPrompt = appendSystemPrompt
+    this._launched = true
     // 'replace' → --system-prompt (FULL replacement of the CLI's own prompt).
     // Anything else (append / unset) composes with the caller's append text:
     // profile prompt FIRST, caller's append after, so a profile establishes the
@@ -8777,7 +8789,11 @@ export class ClaudeCodeSession {
             }
             if (firstBoundary && sid && typeof sys.uuid === 'string' && sys.uuid) {
               const boundary = sys.uuid
-              void import('../core/sessions/place-notice.js').then((m) => m.notePlaceCompaction(sid, boundary))
+              // What this process sends from now on: its launch prompt (sessions/cli-prompt-record.ts),
+              // taken now, before a later spawn could change it; an adopted process's from its argv.
+              const launch = this._isHistoryLine() ? undefined : this.launchPrompt()
+                ?? (async (record: SessionRecord) => (await import('../core/sessions/spawn-prefix.js')).launchFromLiveArgs(record))
+              void import('../core/sessions/place-notice.js').then((m) => m.notePlaceCompaction(sid, boundary, Date.now(), launch))
             }
             if (firstBoundary) {
               bus.emit(EventNames.SESSION_SYSTEM_EVENT, {
@@ -17450,8 +17466,11 @@ export class SessionRunner {
   /**
    * The prompt a resume spawn of this session runs on: the stored one it replays, or the
    * current one when its cache expired and the stored one is behind (sessions/prompt-refresh.ts).
-   * The current one is stored BEFORE the spawn, so a line frozen meanwhile compares against what
-   * the new CLI holds and carries no notice of its own prompt. Never throws.
+   * The row keeps the prompt the CLI's model reads (sessions/cli-prompt-record.ts): the launch's
+   * only where the CLI sends it, stored BEFORE the spawn so a line frozen meanwhile compares against
+   * what the new CLI sends. Elsewhere the CLI keeps sending the prompt its conversation recorded
+   * until it compacts; the row takes that one when the transcript names it (one an older build moved
+   * too early), and the launch's prompt reaches the model at its next compaction. Never throws.
    */
   private async resumeSpawnPrompt(sessionId: string, stored: string | undefined): Promise<string | undefined> {
     if (!stored) return this.resumeOwedPrompt(sessionId, stored)
@@ -17459,16 +17478,33 @@ export class SessionRunner {
       const { getSessionByClaudeId, updateSessionRecord } = await sessionPort().records.loadTracker()
       const record = await getSessionByClaudeId(sessionId)
       if (!record || record.appliedAppendSystemPrompt !== stored) return stored
+      const { cliSendsLaunch } = await import('../core/sessions/cli-prompt-record.js')
+      const sent = await cliSendsLaunch(record)
+      let reads = record
+      if (!sent.sendsLaunch && sent.from === 'recorded' && sent.reads !== stored) {
+        await updateSessionRecord(sessionId, { appliedAppendSystemPrompt: sent.reads })
+        reads = { ...record, appliedAppendSystemPrompt: sent.reads }
+        log.session.info('resume: the CLI sends an older prompt than the record held (its conversation recorded it before; it keeps it until it compacts): the record takes that one', {
+          sessionId, storedLength: stored.length, recordedLength: sent.reads?.length ?? 0,
+        })
+      }
       const { freshResumePrompt } = await sessionPort().recovery.loadPromptRefresh()
       // The record's facts: a resume follows the old process's end, so the runner's in-memory
       // facts are that dead process's and may be newer than an edit or a reap the record holds.
       // A respawn of a live CLI decides with the live facts itself (respawnOnCurrentPrompt).
-      const fresh = await freshResumePrompt(record, Date.now(), record.promptCache)
+      // Judged on what the model reads, so the debt is its own.
+      const fresh = await freshResumePrompt(reads, Date.now(), record.promptCache)
       if (!fresh) return stored
-      await updateSessionRecord(sessionId, { appliedAppendSystemPrompt: fresh })
-      log.session.info('resume: runs on the current prompt (the stored one is behind: rebuilding costs less than restating it, or a compaction left a restatement too large)', {
-        sessionId, storedLength: stored.length, promptLength: fresh.length,
-      })
+      if (sent.sendsLaunch) {
+        await updateSessionRecord(sessionId, { appliedAppendSystemPrompt: fresh })
+        log.session.info('resume: runs on the current prompt (the stored one is behind: rebuilding costs less than restating it, or a compaction left a restatement too large)', {
+          sessionId, storedLength: stored.length, promptLength: fresh.length,
+        })
+      } else {
+        log.session.info('resume: launches on the current prompt; its CLI keeps sending the prompt its conversation recorded until it compacts, so the record keeps that one', {
+          sessionId, storedLength: stored.length, promptLength: fresh.length,
+        })
+      }
       return fresh
     } catch (err) {
       log.session.warn('resume: prompt refresh failed, replaying the stored prompt', { sessionId, error: err instanceof Error ? err.message : String(err) })
@@ -17479,7 +17515,8 @@ export class SessionRunner {
   /**
    * A task session whose record holds no prompt, though a start would have given it one (its
    * isolating profile was dropped since: prompt-refresh.ts promptOwedOnResume), resumes on the
-   * current session context, stored before the spawn like a refresh. Never throws.
+   * current session context, stored before the spawn like a refresh where the CLI sends it
+   * (sessions/cli-prompt-record.ts cliSendsLaunch). Never throws.
    */
   private async resumeOwedPrompt(sessionId: string, stored: string | undefined): Promise<string | undefined> {
     try {
@@ -17489,7 +17526,8 @@ export class SessionRunner {
       const { missingResumePrompt } = await sessionPort().recovery.loadPromptRefresh()
       const fresh = await missingResumePrompt(record)
       if (!fresh) return stored
-      await updateSessionRecord(sessionId, { appliedAppendSystemPrompt: fresh })
+      const { cliSendsLaunch } = await import('../core/sessions/cli-prompt-record.js')
+      if ((await cliSendsLaunch(record)).sendsLaunch) await updateSessionRecord(sessionId, { appliedAppendSystemPrompt: fresh })
       log.session.info('resume: builds the Walnut prompt the session had none of (its own-prompt profile is gone)', {
         sessionId, taskId: record.taskId, promptLength: fresh.length,
       })
@@ -17497,6 +17535,17 @@ export class SessionRunner {
     } catch (err) {
       log.session.warn('resume: building the missing prompt failed, resuming without one', { sessionId, error: err instanceof Error ? err.message : String(err) })
       return stored
+    }
+  }
+
+  /** The prompt the CLI of this session's model reads now, as its row keeps it (resumeSpawnPrompt); `fallback` when unread. */
+  private async promptTheCliReads(sessionId: string, fallback: string | undefined): Promise<string | undefined> {
+    try {
+      const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
+      const record = await getSessionByClaudeId(sessionId)
+      return record ? record.appliedAppendSystemPrompt ?? undefined : fallback
+    } catch {
+      return fallback
     }
   }
 
@@ -17785,9 +17834,10 @@ export class SessionRunner {
         && live.getPendingPermissionRequests().length === 0
     }
     let respawned = false
+    let launchedOn: string | undefined
     this.promptRespawns.add(sessionId)
     const operation = this.performNativeReinitialize(sessionId, undefined, {
-      by: 'system', ...(fresh ? { prompt: fresh } : {}),
+      by: 'system', ...(fresh ? { prompt: fresh, launched: (p: string | undefined) => { launchedOn = p } } : {}),
       // The daemon's word too: a line its own same-host delivery wrote is invisible here until the
       // CLI's output comes back. What is left is the round trip from its answer to the stop.
       quietCheck: (t) => t.quietForRespawn(),
@@ -17796,9 +17846,9 @@ export class SessionRunner {
     this.trackReinitialize(sessionId, operation)
     try { await operation } finally { this.promptRespawns.delete(sessionId) }
     if (!respawned) return 'gave-way'
-    // Respawned on the prompt built above, or (its store failed) on the stored one.
+    // Respawned on the prompt built above (its CLI sends it now or from its next compaction), or (its store failed) on the stored one.
     if (!fresh) return 'respawned'
-    return (await getSessionByClaudeId(sessionId))?.appliedAppendSystemPrompt === fresh ? 'respawned' : 'not-due'
+    return launchedOn === fresh ? 'respawned' : 'not-due'
   }
 
   private async performNativeReinitialize(
@@ -17810,6 +17860,8 @@ export class SessionRunner {
       /** Asked right before the stop: false gives way with nothing changed. */
       quietCheck?: (target: ClaudeCodeSession) => Promise<boolean>
       stillWanted?: () => boolean
+      /** With `prompt`: the prompt the respawn launches on (the stored one when the new one could not be stored). */
+      launched?: (prompt: string | undefined) => void
     } = {},
   ): Promise<void> {
     const by = opts.by ?? 'user'
@@ -17895,7 +17947,7 @@ export class SessionRunner {
   private async restartThrough(target: ClaudeCodeSession, record: SessionRecord, sessionId: string, stopFence: string | null,
     cfg: Awaited<ReturnType<typeof import('../core/config-manager.js').getConfig>>, sshTarget: SshTarget | undefined, modeOverride: SessionMode | undefined,
     beforeSend: () => void, onSent: () => void,
-    opts: { by: 'user' | 'system'; prompt?: string; quietCheck?: (target: ClaudeCodeSession) => Promise<boolean>; stillWanted?: () => boolean }): Promise<void> {
+    opts: { by: 'user' | 'system'; prompt?: string; quietCheck?: (target: ClaudeCodeSession) => Promise<boolean>; stillWanted?: () => boolean; launched?: (prompt: string | undefined) => void }): Promise<void> {
     const by = opts.by
     const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
     // The last look before the first destructive step: the batch of a delivery preparing now is not settled here.
@@ -17928,14 +17980,24 @@ export class SessionRunner {
     let resumePrompt: string | undefined
     if (opts.prompt !== undefined) {
       resumePrompt = opts.prompt
-      // Stored before the spawn, as resumeSpawnPrompt does: a line frozen meanwhile compares against it.
+      // Stored before the spawn, as resumeSpawnPrompt does, where the CLI sends it: a line frozen
+      // meanwhile compares against it. Elsewhere its CLI keeps the prompt its conversation recorded
+      // until it compacts (sessions/cli-prompt-record.ts), and the row keeps that one.
       if (opts.prompt !== storedPrompt) {
-        const { updateSessionRecord } = await sessionPort().records.loadTracker()
-        await updateSessionRecord(sessionId, { appliedAppendSystemPrompt: opts.prompt }).catch((err) => {
-          log.session.warn('reinitialize: the new prompt was not stored; respawning on the stored one', { sessionId, error: err instanceof Error ? err.message : String(err) })
-          resumePrompt = storedPrompt
-        })
+        const { cliSendsLaunch } = await import('../core/sessions/cli-prompt-record.js')
+        const now = await getSessionByClaudeId(sessionId).catch(() => null)
+        const sent = now ? await cliSendsLaunch(now, this.findSessionByClaudeId(sessionId)?.promptCache ?? now.promptCache) : { sendsLaunch: true as const }
+        if (sent.sendsLaunch) {
+          const { updateSessionRecord } = await sessionPort().records.loadTracker()
+          await updateSessionRecord(sessionId, { appliedAppendSystemPrompt: opts.prompt }).catch((err) => {
+            log.session.warn('reinitialize: the new prompt was not stored; respawning on the stored one', { sessionId, error: err instanceof Error ? err.message : String(err) })
+            resumePrompt = storedPrompt
+          })
+        } else {
+          log.session.info('reinitialize: launches on the current prompt; its CLI keeps sending the prompt its conversation recorded until it compacts', { sessionId, promptLength: opts.prompt.length })
+        }
       }
+      opts.launched?.(resumePrompt)
     } else {
       resumePrompt = await this.resumeSpawnPrompt(sessionId, storedPrompt)
     }
@@ -19050,8 +19112,10 @@ export class SessionRunner {
           // that confirmation is what silently lost messages. See onSpawnSettled doc.
           const endsBefore = session.processEndCount
           const spawnPrompt = await this.resumeSpawnPrompt(sessionId, resolvedResumePrompt)
-          // Resumed on a rebuilt prompt: a notice looked up against the stored one says what it holds.
-          if (spawnPrompt !== resolvedResumePrompt && await dropStaleNotices(sessionId, msgs, spawnPrompt)) combined = joinQueuedRows(msgs.map((m) => m.message))
+          // The CLI sends another prompt than the row held (a rebuilt one it sends, or the older one its
+          // conversation recorded): a notice looked up against the row's says what it holds, or lacks.
+          const readsPrompt = await this.promptTheCliReads(sessionId, spawnPrompt)
+          if (readsPrompt !== resolvedResumePrompt && await dropStaleNotices(sessionId, msgs, readsPrompt)) combined = joinQueuedRows(msgs.map((m) => m.message))
           const spawnProfile = await this.resumeSpawnProfile(sessionId, resolvedProfile)
           // Last check before the send, with no await between them.
           const claimedFenceMoved = await this.stopFenceMoved(sessionId, stopFence)
@@ -19116,7 +19180,8 @@ export class SessionRunner {
       const settleTarget = targetSession
       const endsBefore = targetSession.processEndCount
       const spawnPrompt = await this.resumeSpawnPrompt(sessionId, resolvedResumePrompt)
-      if (spawnPrompt !== resolvedResumePrompt && await dropStaleNotices(sessionId, msgs, spawnPrompt)) combined = joinQueuedRows(msgs.map((m) => m.message))
+      const readsPrompt = await this.promptTheCliReads(sessionId, spawnPrompt)
+      if (readsPrompt !== resolvedResumePrompt && await dropStaleNotices(sessionId, msgs, readsPrompt)) combined = joinQueuedRows(msgs.map((m) => m.message))
       const spawnProfile = await this.resumeSpawnProfile(sessionId, resolvedProfile)
       // Last check before the send, with no await between them.
       const fenceMoved = await this.stopFenceMoved(sessionId, stopFence)

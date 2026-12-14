@@ -77,6 +77,16 @@ async function startSession(): Promise<{ sid: string; taskId: string; current: s
   return { ...w, current: rec!.appliedAppendSystemPrompt! }
 }
 
+/**
+ * A CLI launched on `prompt` (one spawned weeks ago): its row, and the launch the runner holds for the
+ * live process, which the CLI renders at its compaction (src/core/sessions/cli-prompt-record.ts).
+ */
+async function launchedOn(sid: string, prompt: string): Promise<void> {
+  await updateSessionRecord(sid, { appliedAppendSystemPrompt: prompt })
+  const live = sessionRunner.findSessionByClaudeId(sid) as unknown as { _spawnAppendPrompt?: string } | undefined
+  if (live) live._spawnAppendPrompt = prompt
+}
+
 /** The stored prompt as a session spawned weeks ago has it: the Walnut part cut to its first lines. */
 function aged(current: string): string {
   const join = current.indexOf(TASK_CONTEXT_JOIN)
@@ -111,7 +121,7 @@ describe('a session whose stored prompt is far behind', () => {
     const w = await startSession()
     const old = aged(w.current)
     expect(Buffer.byteLength(w.current) - Buffer.byteLength(old)).toBeGreaterThan(8_192)
-    await updateSessionRecord(w.sid, { appliedAppendSystemPrompt: old })
+    await launchedOn(w.sid, old)
     const startsBefore = starts(w.sid).length
     const before = await task(w.taskId)
 
@@ -138,7 +148,7 @@ describe('a session whose stored prompt is far behind', () => {
 
   it('gives way when the host says the CLI is not quiet (a line its own same-host delivery wrote): the prompt stays, nothing is decided', async () => {
     const w = await startSession()
-    await updateSessionRecord(w.sid, { appliedAppendSystemPrompt: aged(w.current) })
+    await launchedOn(w.sid, aged(w.current))
     const startsBefore = starts(w.sid).length
     daemon.notQuiet = true
     try {
@@ -168,7 +178,7 @@ describe('a session whose stored prompt is far behind', () => {
     const current = first!.appliedAppendSystemPrompt!
     const old = aged(current)
     expect(Buffer.byteLength(current) - Buffer.byteLength(old)).toBeGreaterThan(8_192)
-    await updateSessionRecord(sid, { appliedAppendSystemPrompt: old })
+    await launchedOn(sid, old)
     await sendMessageToSession(sid, '/compact', { source: 'ui', taskId: id })
     await until('compacted', () => getSessionByClaudeId(sid), (r) => !!r?.lastCompactUuid)
     // The turn after it reads a large conversation again: the cost rule alone no longer pays.
@@ -178,8 +188,10 @@ describe('a session whose stored prompt is far behind', () => {
     expect(rec!.promptRefresh, JSON.stringify(rec!.promptRefresh)).toMatchObject({ outcome: 'respawned' })
     expect(rec!.promptRefresh!.rewriteTokens).toBeGreaterThan(100_000)
     await until('respawn start sent', async () => starts(sid).length, (n) => n > startsBefore)
-    expect(Buffer.byteLength((await getSessionByClaudeId(sid))!.appliedAppendSystemPrompt!)).toBeGreaterThan(Buffer.byteLength(old) + 8_192)
-    expect(promptOf(starts(sid).at(-1)!)).toBe((await getSessionByClaudeId(sid))!.appliedAppendSystemPrompt)
+    // Launched on the current prompt. The conversation was asked again after its compaction, so its
+    // CLI keeps the prompt it recorded until it next compacts (cli-prompt-record.ts): the row keeps it too.
+    expect(Buffer.byteLength(promptOf(starts(sid).at(-1)!)!)).toBeGreaterThan(Buffer.byteLength(old) + 8_192)
+    expect((await getSessionByClaudeId(sid))!.appliedAppendSystemPrompt).toBe(old)
   }, 120_000)
 
   it('a worker (no org role) the cost rule alone would leave behind is respawned once on its current prompt, and told nothing after (2026-12-11, the context audit)', async () => {
@@ -187,7 +199,7 @@ describe('a session whose stored prompt is far behind', () => {
     // stored prompt because the cost rule counted on it for one more compaction only.
     const w = await startSession()
     const old = aged(w.current)
-    await updateSessionRecord(w.sid, { appliedAppendSystemPrompt: old })
+    await launchedOn(w.sid, old)
     await sendMessageToSession(w.sid, '/compact', { source: 'ui', taskId: w.taskId })
     await until('compacted', () => getSessionByClaudeId(w.sid), (r) => !!r?.lastCompactUuid)
     // The turn after it reads a large conversation again: the cost rule alone no longer pays.
@@ -198,13 +210,18 @@ describe('a session whose stored prompt is far behind', () => {
     expect(rec!.promptRefresh!.rewriteTokens).toBeGreaterThan(100_000)
     await until('respawn start sent', async () => starts(w.sid).length, (n) => n > startsBefore)
     await untilSessionSettled(w.sid, { timeout: 30_000, statuses: ['idle'], what: 'idle again' })
-    const now = (await getSessionByClaudeId(w.sid))!
-    expect(Buffer.byteLength(now.appliedAppendSystemPrompt!)).toBeGreaterThan(Buffer.byteLength(old) + 8_192)
     const respawn = starts(w.sid).at(-1)!
     expect(respawn.payload.args as string[]).toContain('--resume')
-    expect(promptOf(respawn)).toBe(now.appliedAppendSystemPrompt)
-    // The same session, one respawn; the next message rides it with no restatement and starts nothing.
+    const launch = promptOf(respawn)!
+    expect(Buffer.byteLength(launch)).toBeGreaterThan(Buffer.byteLength(old) + 8_192)
+    // Asked since its compaction, its CLI keeps the prompt it recorded until it next compacts
+    // (cli-prompt-record.ts): the row keeps it, and what it lacks is still told.
+    expect((await getSessionByClaudeId(w.sid))!.appliedAppendSystemPrompt).toBe(old)
     expect(starts(w.sid).length).toBe(startsBefore + 1)
+    // Its next compaction renders the launch prompt: the row takes it, and nothing is told after.
+    await sendMessageToSession(w.sid, '/compact', { source: 'ui', taskId: w.taskId })
+    await until('on the launch prompt', () => getSessionByClaudeId(w.sid), (r) => r?.appliedAppendSystemPrompt === launch)
+    await untilSessionSettled(w.sid, { timeout: 30_000, statuses: ['idle'], what: 'idle after the second compaction' })
     const sendsBefore = sentTexts(w.sid).length
     await sendMessageToSession(w.sid, 'big-context-turn:30000:1h', { source: 'ui', taskId: w.taskId })
     const texts = await until('next line sent', async () => sentTexts(w.sid), (t) => t.length > sendsBefore)
@@ -220,7 +237,7 @@ describe('a session whose stored prompt is far behind', () => {
     const para = walnut.split('\n\n').slice(1).find((p) => p.length > 200 && p.length < 1_500 && !p.startsWith('#'))
     expect(para, 'a short paragraph to take out').toBeTruthy()
     const old = w.current.replace(para!, '').replace(/\n{3,}/g, '\n\n')
-    await updateSessionRecord(w.sid, { appliedAppendSystemPrompt: old })
+    await launchedOn(w.sid, old)
     await sendMessageToSession(w.sid, '/compact', { source: 'ui', taskId: w.taskId })
     await until('compacted', () => getSessionByClaudeId(w.sid), (r) => !!r?.lastCompactUuid)
     const startsBefore = starts(w.sid).length

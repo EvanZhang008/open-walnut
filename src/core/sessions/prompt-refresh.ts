@@ -20,6 +20,10 @@
  * compaction. Right after a compaction the conversation is at its smallest, so that is where the
  * respawn on the current prompt is tried (prompt-refresh-respawn.ts), and a cold resume that
  * comes then takes it too.
+ *
+ * Claude Code sends the prompt a conversation recorded until it compacts, whatever a later launch
+ * passes (cli-prompt-record.ts): a session launched on its current prompt sends it from its next
+ * compaction on, unless nothing was asked since the last one, and its row says which it sends.
  */
 import type { SessionRecord, Task } from '../types.js';
 import { isAcpEngine, resolveEngine } from '../agents/engine-registry.js';

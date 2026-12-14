@@ -88,14 +88,16 @@ describe('readParentSpawnPrefix', () => {
     expect(persist).toHaveBeenCalledWith('c6ce9199-ca8b-4bd2-a111-0b19a9285515', p.appendSystemPrompt)
   })
 
-  it("backfills '' when the live process has no append prompt but the record remembers one", async () => {
+  // The record keeps the prompt the CLI sends, which a later launch does not change until the
+  // conversation compacts (src/core/sessions/cli-prompt-record.ts): the argv never overwrites it.
+  it('keeps the prompt the record holds when the live argv differs', async () => {
     const persist = vi.fn(async () => undefined)
     const noPrompt = LIVE_ARGS.slice(0, LIVE_ARGS.indexOf('--append-system-prompt'))
-    const p = await readParentSpawnPrefix(parent({ appliedAppendSystemPrompt: 'stale from an older spawn' }), {
+    const p = await readParentSpawnPrefix(parent({ appliedAppendSystemPrompt: 'recorded by the conversation' }), {
       readLiveArgs: async () => noPrompt, persist,
     })
     expect(p.appendSystemPrompt).toBeNull()
-    expect(persist).toHaveBeenCalledWith('c6ce9199-ca8b-4bd2-a111-0b19a9285515', '')
+    expect(persist).not.toHaveBeenCalled()
   })
 
   it('does not write when live and record already agree', async () => {
