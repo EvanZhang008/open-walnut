@@ -933,6 +933,66 @@ for (const [width, how] of [[1440, 'snooze'], [800, 'acknowledge']] as const) {
   })
 }
 
+// The focus rule of the old cards (ack-stay-focus.ts oldCardsOnward `seen`): on only to a card head in his view, else the
+// card's own label. The popped cards draw no head (PoppedThreadCard), so the card below the one he presses is an approval
+// thread of the lead's own, drawn by ThreadItem with its head; the list is scrolled so that head is just below his view.
+// A rule that took any next head would put the focus out of his sight (proved red with `seen` off: left-ov6.md, ov6g).
+const BELOW = 'th-0c0000000a4'
+test('on, 800 px: after his choice the focus is on the card\'s own label, never the head of the card below out of his view', async ({ page }) => {
+  // The popped cards of another task below, so the approval names only BELOW (as serve's `approval` kind has it).
+  const other = { owner: { task_id: 'mx9other-0001', title: 'mx9other-0001' } }
+  // Both wait on him, the pressed one changed later: the section draws it first (request-view-old-model.ts oldCardThreads).
+  let pressed: Record<string, unknown> = { ...popped(PRESSED, 'Basil seedlings', 'needs', 2), ...other }
+  const list = () => [pressed, waitsOnApproval(BELOW, 'Chilli seedlings', 6)]
+  await page.route('**/api/v1/approvals**', (route: Route) => (route.request().method() === 'GET' ? route.fulfill({ json: { approvals: [approval()], askMe: true } }) : route.continue()))
+  await page.route(`**/api/v1/tasks/${ids.lead}/threads**`, async (route: Route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (req.method() === 'GET' && url.pathname.endsWith('/threads')) {
+      const res = await route.fetch()
+      const body = await res.json() as { threads?: unknown[] }
+      return route.fulfill({ response: res, json: { ...body, threads: [...(body.threads ?? []), ...list()] } })
+    }
+    const data = req.postDataJSON() as Record<string, unknown> | null
+    // His choice on PRESSED, filed as serve files it.
+    if (req.method() === 'POST' && url.pathname.endsWith('/threads') && data?.thread === PRESSED) {
+      const message = { id: 'tm-0c0his02', at: new Date().toISOString(), text: String(data.text), via: 'chat' }
+      pressed = { ...filedOf(pressed, 'words'), messages: [...(pressed.messages as unknown[]), message] }
+      return route.fulfill({ json: { thread: pressed, message } })
+    }
+    return route.continue()
+  })
+  const view = await openLeadThreads(page, 800)
+  const card = oldCard(view, PRESSED)
+  const below = oldCard(view, BELOW)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(below.getByTestId('thread-approval'), 'the card below holds its approval').toBeVisible({ timeout: 30_000 })
+  await expect(below.getByTestId('org-thread-head'), 'the card below is drawn with a head (ThreadItem)').toHaveCount(1)
+  expect(await card.evaluate((el, id) => !!(el.compareDocumentPosition(document.querySelector(`[data-testid="org-request-old"] [data-testid="org-thread"][data-thread-id="${id}"]`)!) & Node.DOCUMENT_POSITION_FOLLOWING), BELOW), 'the card below comes after the pressed one').toBe(true)
+  // His card's foot at the bottom of the box that really scrolls: its choice in his view, the head below just out of it.
+  await card.evaluate((el) => {
+    let box: HTMLElement = el.parentElement!
+    while (box !== document.body && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement!
+    box.scrollTop += el.getBoundingClientRect().bottom - (box.getBoundingClientRect().top + box.clientHeight) + 2
+  })
+  await framesDrawn(page, 2)
+  const option = card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' })
+  await expect(option).toBeInViewport({ ratio: 1 })
+  const head = await below.getByTestId('org-thread-head').evaluate((el) => {
+    let box: HTMLElement = el.parentElement!
+    while (box !== document.body && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement!
+    return { top: el.getBoundingClientRect().top, bottom: box.getBoundingClientRect().top + box.clientHeight }
+  })
+  expect(head.top, 'the head of the card below is out of his view').toBeGreaterThanOrEqual(head.bottom)
+  await option.click()
+  await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
+  // Read once it settled, as the press cases read it: a frame of the focus nowhere while the label is drawn is not its place.
+  await page.waitForTimeout(1_500)
+  const at = await focusPlace(page, PRESSED)
+  console.log(`FOCUS-PROOF 800 option, an approval card below: ${at}`)
+  expect(['own label', 'a head in view'], `the focus after his choice: ${at}`).toContain(at)
+})
+
 // The guard's own check (the owner, 2026-12-14): the kept room of the keys a label drawn at his press stands over counts
 // as drawn, and nothing else does. A still page of invented cards, on a page of its own (the case's page stays clean).
 test('the stay look guard: hidden keys under a label drawn at his press are drawn; a card without it, or with room below, is a gap', async ({ browser }) => {
