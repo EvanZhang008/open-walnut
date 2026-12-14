@@ -985,6 +985,35 @@ describe('readback check: a cause told with nothing read stays on the turn until
     }
   })
 
+  it('"who caused it is not checked yet" tells no cause; a named cause with "not checked" after it still does (2026-12-13)', () => {
+    // The real reply: "that test is red on trunk too, the same before and after the change. Who caused it is not
+    // checked yet". Also "which commit caused the timeout is not clear yet", "which change caused it is not confirmed
+    // so far", "whose change caused it is not known now", "who caused it: waiting for the owning task", "caused by
+    // this change, or by the test server not reading the history: not known now" and a thread line whose latest
+    // value ends "another cause, being looked into" (both from a replay of real turn ends).
+    for (const text of ['`header-height-var-no-box` \u8fd9\u6761\u6d4b\u8bd5\u5728\u5f53\u524d trunk \u4e0a\u672c\u8eab\u5c31\u662f\u7ea2\u7684\uff0c\u6539\u52a8\u524d\u540e\u4e00\u6837\u3002\u5b83\u662f\u8c01\u5f15\u8d77\u7684\u8fd8\u6ca1\u67e5\u3002', '\u8fd9\u6b21\u8d85\u65f6\u662f\u54ea\u6b21\u63d0\u4ea4\u5f15\u8d77\u7684\u8fd8\u4e0d\u6e05\u695a\u3002', '\u662f\u54ea\u4e2a\u6539\u52a8\u9020\u6210\u7684\u76ee\u524d\u8fd8\u6ca1\u786e\u8ba4\u3002', '\u8c01\u7684\u6539\u52a8\u5f15\u8d77\u7684\u73b0\u5728\u8fd8\u4e0d\u77e5\u9053\u3002', '\u662f\u8c01\u5bfc\u81f4\u7684\uff0c\u7b49\u8d1f\u8d23\u7684\u4efb\u52a1\u56de\u8bdd\u3002', '\u7b2c\u4e8c\u6b21\u91cd\u5f55\u6b63\u5e38\u3002\u662f\u8fd9\u7ec4\u6539\u52a8\u9020\u6210\u7684\uff0c\u8fd8\u662f\u6d4b\u8bd5\u7528\u7684\u4e34\u65f6\u670d\u52a1\u5668\u6ca1\u8bfb\u5230\u5386\u53f2\uff0c\u73b0\u5728\u4e0d\u77e5\u9053\u3002', '\u91cd\u753b\u6b21\u6570\u90a3\u6761\u6d4b\u8bd5\u4ecd\u7136\u5076\u5c14\u7ea2\u3002\n<walnut-card thread="th-72840b9b59aa" state="working" latest="6 \u8fc7 1 \u7ea2\uff0c\u7ea2\u7684\u90a3\u6761\u662f\u53e6\u4e00\u4e2a\u539f\u56e0\u5728\u67e5"/>',
+      'Who caused it is the next thing to look at.', 'I do not know who caused it.']) {
+      for (const prompt of ['why?', '<walnut-message kind="notification">a task changed</walnut-message>']) {
+        const s = session()
+        s.ask(prompt)
+        expect(s.stop(text)?.reason ?? '', text).not.toMatch(/gives a cause/)
+      }
+    }
+    // Held as before: "the timeout is caused by the cache, the rest is not checked yet"; the same as two sentences;
+    // "it failed because nobody read the log"; "it is the cache that caused the faint stutter" (bu ming xian is no
+    // "not known"). And what a review found the first version let through (2026-12-14): a named cause with a hedge
+    // and no comma ("the timeout is caused by the cache, not verified yet", "this is caused by the cache, I have not
+    // verified it"), "not known" as a noun ("caused by the old version: the uncertainty"), "caused by the cache,
+    // still the same" (hai shi with no "not known"), "the cause is in querying the cache", and "who" in a relative
+    // clause.
+    for (const text of ['\u8d85\u65f6\u662f\u7f13\u5b58\u5f15\u8d77\u7684\uff0c\u522b\u7684\u8fd8\u6ca1\u67e5\u3002', '\u8d85\u65f6\u662f\u7f13\u5b58\u5f15\u8d77\u7684\u3002\u8fd8\u6ca1\u67e5\u522b\u7684\u3002', '\u8fd9\u6b21\u5931\u8d25\u662f\u56e0\u4e3a\u6ca1\u770b\u65e5\u5fd7\u3002', '\u662f\u7f13\u5b58\u5f15\u8d77\u7684\u4e0d\u660e\u663e\u5361\u987f\u3002', '\u8d85\u65f6\u662f\u7f13\u5b58\u5f15\u8d77\u7684\u8fd8\u6ca1\u6838\u5b9e\u3002', '\u8fd9\u662f\u7f13\u5b58\u5bfc\u81f4\u7684\u6211\u8fd8\u6ca1\u9a8c\u8bc1\u3002', '\u662f\u65e7\u7248\u672c\u5f15\u8d77\u7684\u4e0d\u786e\u5b9a\u6027\u3002', '\u662f\u7f13\u5b58\u9020\u6210\u7684\uff0c\u8fd8\u662f\u8001\u6837\u5b50\u3002', '\u539f\u56e0\u5728\u67e5\u8be2\u7f13\u5b58\u7684\u65f6\u5019\u8d85\u65f6\u3002',
+      'It was caused by unknown host keys.', 'It was the other agent who caused the outage.', 'The intern who caused it pushed a bad config.']) {
+      const s = session()
+      s.ask('why?')
+      expect(s.stop(text)?.reason ?? '', text).toMatch(/gives a cause/)
+    }
+  })
+
   it('what settles a cause that was sent back, and what does not (2026-12-12 reviews)', () => {
     // The ask or the unknown counts in the cause's own sentence only: a cause in the next one is still told.
     const s = session()
