@@ -325,7 +325,7 @@ describe('4. the phone\'s twins drop the card line the same way', () => {
   it('the phone\'s strip of Walnut\'s lines runs the card strip before and after the report, as the server\'s does', () => {
     const src = read('ios-native/Walnut/Timeline/InternalLines.swift')
     expect(src).toContain('CardTagLines.strip(stripReport(CardTagLines.strip(text, streaming: streaming), streaming: streaming), streaming: streaming)')
-    expect(read('src/lib/internal-lines.ts')).toContain('return stripCardTags(stripReportLines(stripCardTags(text, streaming), streaming, listHidden), streaming);')
+    expect(read('src/lib/internal-lines.ts')).toContain('return stripCardTags(stripReportLines(stripCardTags(text, streaming), streaming, opts), streaming);')
     // The marker's reader takes the card lines off before it looks for the marker, on both sides.
     expect(read('ios-native/Walnut/Timeline/TimelineTurnShape.swift')).toContain('MessageAboutTag.read(CardTagLines.strip(text)).text')
     expect(read('src/lib/turn-end-marker.ts')).toContain('readAboutTag(stripCardTags(text ?? \'\')).text')
@@ -459,9 +459,9 @@ describe('5. a subscriber that reads the turn\'s last words off the turn-end eve
     // The read and the strip are one expression, or the strip is the next thing done to the value read.
     expect(lines('src/core/sessions/thread-title.ts').some((l) => l.includes('answer: stripInternalLines(data.result ?? \'\')'))).toBe(true)
     expect(lines('src/core/sessions/thread-takeaway.ts').filter((l) => /\.result\b/.test(l)).every((l) => l.includes('stripInternalLines(data.result)'))).toBe(true)
-    expect(lines('src/core/push-notification.ts').filter((l) => /\.result\b/.test(l)).every((l) => l.includes('stripInternalLines(data.result, false, threadListHiddenNow())'))).toBe(true)
-    expect(lines('src/web/server.ts').some((l) => l.includes('stripInternalLines(rawResult, false, threadListHiddenNow())'))).toBe(true)
-    expect(lines('src/web/routes/quick-main-follow.ts').some((l) => l.includes('stripInternalLines(text.trim() ? text : result, false, threadListHiddenNow())'))).toBe(true)
+    expect(lines('src/core/push-notification.ts').filter((l) => /\.result\b/.test(l)).every((l) => l.includes('stripInternalLines(data.result, false, { listHidden: threadListHiddenNow() })'))).toBe(true)
+    expect(lines('src/web/server.ts').some((l) => l.includes('stripInternalLines(rawResult, false, { listHidden: threadListHiddenNow() })'))).toBe(true)
+    expect(lines('src/web/routes/quick-main-follow.ts').some((l) => l.includes('stripInternalLines(text.trim() ? text : result, false, { listHidden: threadListHiddenNow() })'))).toBe(true)
     expect(lines('src/core/session-hooks/builtins.ts').some((l) => l.includes('noticeText(lastMessage)'))).toBe(true)
     // Its other reads are the card write's own: the words go to the reader of the lines and nowhere else.
     const reads = lines('src/core/session-hooks/builtins.ts').filter((l) => /\bp\.result\b/.test(l))

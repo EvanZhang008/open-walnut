@@ -128,7 +128,7 @@ export function initPushNotifications(): void {
             await maybePush(
               'Walnut',
               // The reply as a person reads it: no status report lines (internal-lines.ts).
-              data.result ? stripInternalLines(data.result, false, threadListHiddenNow()).slice(0, 150) : 'New response',
+              data.result ? stripInternalLines(data.result, false, { listHidden: threadListHiddenNow() }).slice(0, 150) : 'New response',
               { type: 'session_result', sessionId, agentId: lane.agentId, conversationId: lane.conversationId },
               { taskId: data.taskId }
             )

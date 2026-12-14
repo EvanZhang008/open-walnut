@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { HELD_ELSEWHERE, sentenceCount, stripInternalLines } from '../../src/lib/internal-lines.js'
+import { HELD_ELSEWHERE, sentenceCount, splitInternalLines, stripInternalLines } from '../../src/lib/internal-lines.js'
 import { LEGACY_NO_ACTION_TAG, NO_ACTION_TAG, readTurnMarker, stripTurnMarker } from '../../src/lib/turn-end-marker.js'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
 import { shownAcpMessages } from '../../src/providers/acp-journal-projector.js'
@@ -256,12 +256,20 @@ describe('the shared cases (tests/fixtures/internal-lines/cases.json)', () => {
     expect(marked.map((c) => c.label).sort()).toEqual([...MUST_SHOW].sort())
     for (const c of marked) expect(c.shown, c.label).toBe(c.text)
   })
+  // A block that stays in a tag a session made up: every screen is served it without the tag's own
+  // lines, which ran its lines together (StripOptions keptBlockWrappers, 2026-12-14); every word stays.
+  const WRAPPED = new Set(['must show: a decision of his on a waiting thread, in a made-up tag (escaped)'])
+  const WRAPPER_LINE = /^<\/?walnut-turn-status>$/u
   const finished = SHOWN.filter(([fn]) => !fn.includes('streaming'))
   for (const [fn, show] of finished) {
     it.each(cases.filter((c) => c.mustShow).map((c) => [c.label, c] as const))(`${fn} shows it whole: %s`, (_label, c) => {
-      expect(show(c.text)).toBe(c.text)
+      const drawn = fn !== 'stripInternalLines' && WRAPPED.has(c.label) ? c.text.split('\n').filter((l) => !WRAPPER_LINE.test(l)).join('\n') : c.text
+      expect(show(c.text)).toBe(drawn)
     })
   }
+  it('the made-up tags that go are in the file, around a block that stays', () => {
+    for (const label of WRAPPED) expect(cases.find((c) => c.label === label)?.text.split('\n').filter((l) => WRAPPER_LINE.test(l))).toHaveLength(2)
+  })
 })
 
 describe('no text Walnut gives a session tells it to write the report in a reply', () => {
@@ -369,5 +377,44 @@ describe('no text Walnut gives a session tells it to write the report in a reply
       }
     }
     expect(offenders).toEqual([])
+  })
+})
+
+describe('a thread block the keep rules leave in a reply is served as lines, its made-up tag taken out (2026-12-14)', () => {
+  // Made-up replies: the words, then a status block in a tag a session made up. It stays: it holds a
+  // path the words do not, or it is the whole reply. Kept, its tag started a raw-HTML block in the
+  // markdown step and its lines read as one paragraph.
+  const A = 'th-0a1b2c3d4e5f'
+  const B = 'th-1b2c3d4e5f60'
+  const PATH_LINE = `${A}: done | the seed list is saved to /srv/garden/seeds.txt | known`
+  const PLAIN_LINE = `${B}: done | the hedge is cut | known`
+  const wrapped = (lines: string[], tag = 'walnut-turn-status') => [`<${tag}>`, ...lines, `</${tag}>`]
+  const WORDS = 'The seed list is saved. The hedge is cut.'
+  const replies: Array<[string, string, string]> = [
+    ['a kept block with a path, in a made-up tag', [WORDS, '', ...wrapped([PATH_LINE, PLAIN_LINE])].join('\n'), [WORDS, '', PATH_LINE, PLAIN_LINE].join('\n')],
+    ['a kept block with a path, no tag', [WORDS, '', PATH_LINE, PLAIN_LINE].join('\n'), [WORDS, '', PATH_LINE, PLAIN_LINE].join('\n')],
+    ['a reply that is only a block, in a made-up tag', wrapped([PLAIN_LINE, PATH_LINE]).join('\n'), [PLAIN_LINE, PATH_LINE].join('\n')],
+    ['a reply that is only a block, another tag name', wrapped([PLAIN_LINE, PATH_LINE], 'walnut-status').join('\n'), [PLAIN_LINE, PATH_LINE].join('\n')],
+    ['a reply that is only a block, no tag', [PLAIN_LINE, PATH_LINE].join('\n'), [PLAIN_LINE, PATH_LINE].join('\n')],
+  ]
+  it.each(replies)('%s: served with no tag of Walnut\'s, one status line per line, the tag in the hidden part', (_label, text, served) => {
+    const split = splitInternalLines(text)
+    expect(split.text).toBe(served)
+    expect(split.text).not.toMatch(/<\/?walnut-/u)
+    for (const line of [PATH_LINE, PLAIN_LINE]) expect(split.text.split('\n')).toContain(line)
+    expect(split.hidden ?? '').toBe(text.split('\n').filter((l) => l.startsWith('<')).join('\n'))
+    // The chat's own strip agrees, finished and while it streams.
+    expect(stripTurnMarker(text)).toBe(served)
+  })
+  it('the shared strip both clients run keeps the tag, as the phone does (its default)', () => {
+    expect(stripInternalLines(replies[0][1])).toBe(replies[0][1])
+  })
+  it('a block that goes takes its tag with it, as before', () => {
+    const text = [WORDS, '', ...wrapped([PLAIN_LINE])].join('\n')
+    expect(splitInternalLines(text)).toEqual({ text: WORDS, hidden: wrapped([PLAIN_LINE]).join('\n') })
+  })
+  it('a tag in a code block stays as written', () => {
+    const text = [WORDS, '', '```', ...wrapped([PATH_LINE]), '```'].join('\n')
+    expect(splitInternalLines(text).text).toBe(text)
   })
 })

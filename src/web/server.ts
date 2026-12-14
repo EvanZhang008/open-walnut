@@ -6870,7 +6870,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       const { sessionId, taskId, result: rawResult, isError, totalCost, costDelta, duration, turnGen, usage: turnUsage, model: turnModel, speed: turnSpeed, processDied } = eventData<'session:result'>(event)
       // The reply as a person reads it: Walnut's own lines (a status report, an old version tag) left out.
       const [{ stripInternalLines }, { threadListHiddenNow }] = await Promise.all([import('../lib/internal-lines.js'), import('../core/sessions/thread-list-switch.js')])
-      const result = typeof rawResult === 'string' ? stripInternalLines(rawResult, false, threadListHiddenNow()) : rawResult
+      const result = typeof rawResult === 'string' ? stripInternalLines(rawResult, false, { listHidden: threadListHiddenNow() }) : rawResult
       log.web.info('session result received', { sessionId, taskId, resultLength: result?.length ?? 0, ...(event.late ? { late: true } : {}) })
       // A result heard late (a host's fact read back long after it happened): no notice, and no phase move behind a newer end (core/sessions/late-result.ts).
       const steps = await (await import('../core/sessions/late-result.js')).lateResultSteps(event, sessionId)

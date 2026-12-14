@@ -13,13 +13,15 @@
  * the lines of a cards-only reply joined to the row) is ONE closed fold line where it was written,
  * that opens on a click to the lines as written and stays open over a rerender (2026-12-14: each line
  * stood bare, a pink line of its own). Closed, nothing of a tag, an id or a `|` shows: while it
- * streams, saved, and after a reload.
+ * streams, saved, and after a reload. And a status block the server kept (it holds a path the words
+ * do not) is drawn as lines, its wrapper tag taken out by the server's split.
  *
  * History and the WS are mocked (mock-session-harness.ts).
  */
 import { test, expect, type Page } from '@playwright/test';
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForStream, waitForWs } from './mock-session-harness';
 import { pinHiddenLines, serveRawReplies } from './hidden-lines-helpers';
+import { splitInternalLines } from '../../../src/lib/internal-lines';
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -218,3 +220,38 @@ test('on: a reply streaming a status block, then a cards-only reply: never a bar
   }
   expect(errors).toEqual([]);
 });
+
+for (const hiddenParts of [false, true]) {
+  test(`a status block the server keeps is drawn as lines, its wrapper tag never drawn (hidden parts ${hiddenParts ? 'on' : 'off'})`, async ({ page }) => {
+    // It holds a path the words do not: the keep rule leaves it in the reply; the server's split takes the wrapper out.
+    const S_PATH = `${BED}: done | the seed list is saved to /srv/garden/seeds.txt | known`;
+    const raw = `RF_KEPT the seed list is saved. The hedge is cut.\n\n${[WRAP[0], S_PATH, S_HEDGE, WRAP[1]].join('\n')}`;
+    const served = splitInternalLines(raw);
+    expect(served.text).not.toContain('<walnut-');
+    const rows: unknown[] = [
+      { role: 'user', text: 'RF_ASK where is the seed list?', timestamp: at(0), msgId: 'rf-u1' },
+      { role: 'assistant', text: served.text, timestamp: at(1), msgId: 'rf-kept', ...(served.hidden ? { hidden: served.hidden } : {}) },
+    ];
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await pinSwitches(page, false, hiddenParts);
+    await mockSession(page, rows, 'idle');
+    await serveRawReplies(page, rows, { 'rf-kept': raw });
+    const hist = await open(page);
+    await waitForWs(page);
+    const reply = hist.locator('.session-msg', { hasText: 'RF_KEPT' });
+    await expect(reply).toBeVisible({ timeout: 60_000 });
+    // Each kept line on a line of its own, never run together into one paragraph, and no tag.
+    const words = reply.locator('.markdown-body', { hasText: 'seeds.txt' });
+    await expect(words).toBeVisible();
+    expect(await words.evaluate((el) => (el as HTMLElement).innerText)).toContain(`${S_PATH}\n${S_HEDGE}`);
+    const text = await reply.evaluate((el) => (el as HTMLElement).innerText);
+    expect(text).not.toContain('<walnut-');
+    expect(text).not.toContain('</walnut-');
+    // With hidden parts shown, the wrapper's lines are closed thread lines where they were written.
+    if (hiddenParts) await expect(reply.getByTestId('hidden-thread-run')).toHaveCount(2, { timeout: 30_000 });
+    else await expect(reply.getByTestId('hidden-thread-run')).toHaveCount(0);
+    await reply.screenshot({ path: `${SHOTS}/kept-block-lines-${hiddenParts ? 'hidden-on' : 'plain'}.png` }).catch(() => {});
+    expect(errors).toEqual([]);
+  });
+}

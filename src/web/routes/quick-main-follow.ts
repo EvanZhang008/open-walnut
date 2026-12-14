@@ -159,7 +159,7 @@ export function followMainReply(
         const result = typeof d.result === 'string' ? d.result : ''
         // The streamed words when there were any (the result is only the turn's last message),
         // as a person reads them: no status report lines (internal-lines.ts).
-        const last: FollowLine = { type: 'result', text: stripInternalLines(text.trim() ? text : result, false, threadListHiddenNow()) }
+        const last: FollowLine = { type: 'result', text: stripInternalLines(text.trim() ? text : result, false, { listHidden: threadListHiddenNow() }) }
         if (midTurn) {
           held = { timer: setTimeout(() => finish(last), MID_TURN_NEXT_MS), last }
           held.timer.unref?.()

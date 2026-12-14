@@ -24,11 +24,11 @@ const cases = JSON.parse(fs.readFileSync('tests/fixtures/internal-lines/list-hid
 describe('threads_list_hidden: the shapes of an agent\'s own thread list', () => {
   for (const c of cases) {
     it(`on: ${c.label}`, () => {
-      expect(stripInternalLines(c.text, false, true)).toBe(c.shown)
+      expect(stripInternalLines(c.text, false, { listHidden: true })).toBe(c.shown)
       expect(stripTurnMarker(c.text, false, true)).toBe(c.shown)
     })
     it(`off, today's rule: ${c.label}`, () => {
-      expect(stripInternalLines(c.text, false, false)).toBe(c.off)
+      expect(stripInternalLines(c.text, false, { listHidden: false })).toBe(c.off)
       expect(stripInternalLines(c.text)).toBe(c.off)
     })
   }
@@ -59,7 +59,7 @@ describe('threads_list_hidden: the shapes of an agent\'s own thread list', () =>
 describe('holdsThreadList: what the Stop hook sends back, the hide\'s own rule', () => {
   it('exactly when the hide takes a list line out of what he reads', () => {
     for (const c of cases) {
-      const takesOut = stripInternalLines(c.text, false, true) !== stripInternalLines(c.text, false, false)
+      const takesOut = stripInternalLines(c.text, false, { listHidden: true }) !== stripInternalLines(c.text, false, { listHidden: false })
         && c.shown.split('\n').length < c.off.split('\n').length
       expect(holdsThreadList(c.text), c.label).toBe(takesOut)
     }
@@ -147,13 +147,13 @@ describe('threads_list_hidden: no raw id flashes while a reply streams in (revie
 
   it('a wrapper tag pair the hide leaves empty goes with the list; one empty before stays', () => {
     const text = 'The beds are dug.\n\n<walnut-turn-status>\n- th-1a2b3c4d \u00b7 waiting \u00b7 the trellis wood is on order\n- th-5e6f7a8b \u00b7 waiting \u00b7 pick the seed mix\n</walnut-turn-status>'
-    expect(stripInternalLines(text, false, true)).toBe('The beds are dug.')
+    expect(stripInternalLines(text, false, { listHidden: true })).toBe('The beds are dug.')
     const mid = 'The beds are dug.\n\n<walnut-turn-status>\n- th-1a2b3c4d \u00b7 waiting \u00b7 the trellis wood\n</walnut-turn-status>\n\nNext I water them.'
-    expect(stripInternalLines(mid, false, true)).toBe('The beds are dug.\n\nNext I water them.')
+    expect(stripInternalLines(mid, false, { listHidden: true })).toBe('The beds are dug.\n\nNext I water them.')
     const empty = 'The beds are dug.\n\n<walnut-note>\n</walnut-note>\n\n- th-1a2b3c4d: needs | pick | unknown\n\nNext I water them.'
-    expect(stripInternalLines(empty, false, true)).toBe('The beds are dug.\n\n<walnut-note>\n</walnut-note>\n\nNext I water them.')
+    expect(stripInternalLines(empty, false, { listHidden: true })).toBe('The beds are dug.\n\n<walnut-note>\n</walnut-note>\n\nNext I water them.')
     // Off: today's rule, the pair and its lines as they are.
-    expect(stripInternalLines(mid, false, false)).toBe(stripInternalLines(mid))
+    expect(stripInternalLines(mid, false, { listHidden: false })).toBe(stripInternalLines(mid))
   })
 
   it('a line waits only while it may still become a list line', () => {
@@ -182,7 +182,7 @@ describe('threads_list_hidden: a card part that is only the list keeps its proof
     expect(pieces?.map((p) => (p.kind === 'card' ? `${p.thread}:${p.text}` : 'words'))).toEqual([
       `${A}:The seeds are in, ordered from the shop.`, `${B}:- done | merged https://example.com/pr/1`,
     ])
-    expect(stripInternalLines(reply, false, true)).toContain('https://example.com/pr/1')
+    expect(stripInternalLines(reply, false, { listHidden: true })).toContain('https://example.com/pr/1')
   })
 
   it('a reply that is only list parts: each card keeps its list, without ids', () => {
