@@ -8,6 +8,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
+import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
@@ -27,7 +28,44 @@ const SID = '66666666-5555-6666-7777-000000000014'
 const HELD = 'The gate fails because the hinge is rusted, so the deer get in at night.'
 const REWRITE = 'I read the hinge: it turns freely. Why the gate fails is not known yet.'
 let taskId = ''
+let base = ''
 const sentBack: BusEvent[] = []
+
+interface Frame { event: string; data: Record<string, unknown> }
+
+/** The phone's session stream, read as frames (the app's own SSE read). */
+async function phoneStream(): Promise<{ frames: Frame[]; until: (event: string, seen?: number) => Promise<void>; count: (event: string) => number; close: () => void }> {
+  const controller = new AbortController()
+  const res = await fetch(`${base}/api/v1/sessions/${SID}/stream`, { signal: controller.signal })
+  expect(res.status).toBe(200)
+  const frames: Frame[] = []
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+  let buf = ''
+  void (async () => {
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buf += decoder.decode(value, { stream: true })
+        let sep: number
+        while ((sep = buf.indexOf('\n\n')) !== -1) {
+          const raw = buf.slice(0, sep)
+          buf = buf.slice(sep + 2)
+          const event = /^event: (.*)$/m.exec(raw)?.[1]
+          const data = /^data: (.*)$/m.exec(raw)?.[1]
+          if (event) frames.push({ event, data: data ? JSON.parse(data) as Record<string, unknown> : {} })
+        }
+      }
+    } catch { /* closed */ }
+  })()
+  const count = (event: string) => frames.filter((f) => f.event === event).length
+  /** Waits for one more `event` frame than there were when called. */
+  const until = async (event: string, seen = 0) => {
+    await vi.waitFor(() => expect(count(event), event).toBeGreaterThan(seen), { timeout: 10_000 })
+  }
+  return { frames, until, count, close: () => controller.abort() }
+}
 
 /** The reply streams as the CLI's deltas do: through the server's own fan-out into its buffer. */
 function streamReply(text: string, msgId: string): void {
@@ -41,7 +79,8 @@ const bufferText = () => JSON.stringify(sessionStreamBuffer.getSnapshot(SID).blo
 
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
-  await startServer({ port: 0, dev: true })
+  const server = await startServer({ port: 0, dev: true })
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   taskId = (await addTask({ title: 'Orchard gate', project: 'Garden' })).task.id
   await updateTaskRaw(taskId, { phase: 'IN_PROGRESS', session_id: SID }, { source: 'test' })
   await createSessionRecord(SID, taskId, 'Garden', '/repo/garden', { title: 'Orchard gate' })
@@ -92,6 +131,38 @@ describe('a reply the readback check held leaves the live chat', () => {
     expect(bufferText()).toContain('The fence posts are in.')
     expect(bufferText()).toContain('not known yet')
     expect(sentBack).toEqual([])
+  })
+
+  // The phone cannot take back words it drew: the stream names them in a frame of its own, once, and the
+  // app takes them off its live turn (ios-native SessionConversationStore `reply-sent-back`).
+  it('the phone\'s stream says which words it sent of the held reply, once, and the rewrite follows', async () => {
+    const phone = await phoneStream()
+    try {
+      await phone.until('snapshot')
+      const starts = phone.count('turn-start')
+      bus.emit(EventNames.SESSION_STATUS_CHANGED, { sessionId: SID, process_status: 'running' }, ['*'], { source: 'session-runner' })
+      await phone.until('turn-start', starts)
+      streamReply('Looking at the gate.', 'msg_step_phone')
+      bus.emit(EventNames.SESSION_TOOL_USE, { sessionId: SID, toolName: 'Read', toolUseId: 'tu-gate' }, ['main-ai'], { source: 'session-runner' })
+      await phone.until('tool')
+      streamReply(HELD, 'msg_held_phone')
+      held('msg_held_phone')
+      await phone.until('reply-sent-back')
+      // Said again by another path (the session's own word of the hold): no second frame.
+      held('msg_held_phone')
+      streamReply(' and a late tail', 'msg_held_phone')
+      streamReply(REWRITE, 'msg_rewrite_phone')
+      const ends = phone.count('turn-end')
+      bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, result: REWRITE }, ['*'], { source: 'session-runner' })
+      await phone.until('turn-end', ends)
+      const from = phone.frames.map((f) => f.event).lastIndexOf('turn-start')
+      const turn = phone.frames.slice(from + 1)
+      expect(turn.filter((f) => f.event === 'reply-sent-back').map((f) => f.data)).toEqual([{ text: HELD }])
+      const at = turn.findIndex((f) => f.event === 'reply-sent-back')
+      const words = (fs: Frame[]) => fs.filter((f) => f.event === 'text-delta').map((f) => f.data.delta).join('')
+      expect(words(turn.slice(0, at))).toBe(`Looking at the gate.${HELD}`)
+      expect(words(turn.slice(at))).toBe(REWRITE)
+    } finally { phone.close() }
   })
 
   it('the saved history a reload reads holds the rewrite and no row of the held reply', () => {

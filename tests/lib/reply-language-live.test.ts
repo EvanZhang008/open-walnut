@@ -180,6 +180,30 @@ describe('a reply held while it streams', () => {
   })
 })
 
+describe('the words of a reply sent back that a view already showed', () => {
+  // 2026-12-14: a reply in the user's language shows as it streams; the readback check may still send it back.
+  it('names what was shown of the reply judged now, once, and nothing of another reply', () => {
+    const h = new LiveReplyHold()
+    expect(h.text('m1', 'The gate fails because ', null)).toBe('The gate fails because ')
+    expect(h.text('m1', 'the hinge is rusted.', null)).toBe('the hinge is rusted.')
+    expect(h.shownOfSentBack(['m0'])).toBe('')
+    expect(h.shownOfSentBack(['m1'])).toBe('The gate fails because the hinge is rusted.')
+    h.sentBack(['m1'])
+    expect(h.shownOfSentBack(['m1'])).toBe('')
+    expect(h.text('m1', ' A late word.', null)).toBe('')
+    expect(h.text('m2', 'Not known yet.', null)).toBe('Not known yet.')
+    expect(h.shownOfSentBack(['m1'])).toBe('')
+  })
+
+  it('leaves out the words still held: they never went out', () => {
+    const h = new LiveReplyHold()
+    // English words under a Han script wait, then are held.
+    expect(h.text('m1', 'The fence is up on all four sides and the gate closes properly now.', 'han')).toBe('')
+    expect(h.shownOfSentBack(['m1'])).toBe('')
+    expect(new LiveReplyHold().shownOfSentBack(['m1'])).toBe('')
+  })
+})
+
 describe('a progress line in another language (words a tool call follows)', () => {
   it('reads three words or more with none in his script, or the Stop check\'s rule, as missing', () => {
     expect(stepMissesScript('Running the tests now.', 'han')).toBe(true)

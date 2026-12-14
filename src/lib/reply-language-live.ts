@@ -385,6 +385,17 @@ export class LiveReplyHold {
   }
 
   /**
+   * The words of the reply judged now that this view already showed, when `ids` name it and it was not
+   * sent back before: what a view that drew them takes out again (the phone's `reply-sent-back` frame).
+   * Read before `sentBack`, which remembers the reply, so a second word of the same hold gives ''.
+   */
+  shownOfSentBack(ids: readonly unknown[]): string {
+    const c = this.cur
+    if (!c || !c.id || !ids.includes(c.id) || this.isSentBack(c.id)) return ''
+    return c.text.slice(0, c.text.length - c.pending.length)
+  }
+
+  /**
    * The check sent these replies back: their held words are dropped, a late word of them stays out.
    * With no id named (the server's buffer did not know the reply) or none on this stream's words,
    * the reply held now is the one the check judged: the last words of the turn.

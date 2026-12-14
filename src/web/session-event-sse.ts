@@ -13,6 +13,7 @@
  * written again. Its words go out once they read in his language, once a tool shows it was no
  * final reply, or at the turn's end; a reply sent back (`session:reply-sent-back`) never does, and a
  * phone that attaches part way through gets a snapshot without the words held (withoutHeldWords).
+ * A reply sent back after the phone drew its words is taken back with a frame of its own (takeBack).
  */
 import { emitSse } from './sse-channels.js'
 import { LiveReplyHold, offLanguageStepIndices } from '../lib/reply-language-live.js'
@@ -69,6 +70,20 @@ function release(key: string, sid: string, next = false): void {
   if (words) emitSse(key, 'text-delta', { delta: words })
 }
 
+/**
+ * A turn-end check sent the replies `ids` back: the words of them this stream still holds are dropped
+ * and late ones stay out. Words of the reply the phone already drew (a reply in his language, held for a
+ * cause nothing read backs: providers/readback-guard-hook.ts) go out once more in a `reply-sent-back`
+ * frame, and the app takes them out of its live turn; an app older than the frame ignores it and shows
+ * them until the turn ends and it reads the history, which leaves that reply out. Once per reply.
+ */
+function takeBack(key: string, sid: string, ids: readonly unknown[]): void {
+  const h = holdOf(sid)
+  const shown = h.shownOfSentBack(ids)
+  h.sentBack(ids)
+  if (shown.trim()) emitSse(key, 'reply-sent-back', { text: shown })
+}
+
 /** A tool starts: the words held before it were a progress line, shown unless they read in another language (stepMissesScript). */
 function releaseStep(key: string, sid: string): void {
   const h = holds.get(sid)
@@ -94,13 +109,13 @@ export async function emitSessionEventSse(sid: string, name: string, d: Record<s
       return
     }
     case 'session:reply-sent-back': {
-      holdOf(sid).sentBack(Array.isArray(d.msgIds) ? d.msgIds : [])
+      takeBack(key, sid, Array.isArray(d.msgIds) ? d.msgIds : [])
       return
     }
     case 'session:reply-held': {
       // The readback check's hold, where it comes as the session said it (a replica's stream of a host's
       // session): words of that reply still held, and late ones, stay out.
-      if (typeof d.msgId === 'string' && d.msgId) holdOf(sid).sentBack([d.msgId])
+      if (typeof d.msgId === 'string' && d.msgId) takeBack(key, sid, [d.msgId])
       return
     }
     case 'session:thinking-delta': {

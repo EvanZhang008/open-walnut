@@ -3878,6 +3878,13 @@ primary box the same endpoints serve directly — no bridge involved.
     `text-delta`. `message` is the text of the transcript row the next read
     returns with `cliError: true`, so a client can draw that row at once and let
     the read replace it. An older client ignores the event (on both boxes).
+  - `reply-sent-back { text }` (additive, 2026-12-14) — a turn-end check sent
+    the reply the turn ended on back to be written again (it told a cause or a
+    number nothing read backs) after this stream sent its words. `text` is
+    that reply as the stream's `text-delta` frames said it: a client takes it
+    off the end of its live turn, and the rewrite follows as `text-delta`. An
+    older client ignores the event and shows the reply until `turn-end`, when
+    the transcript it reads leaves that reply out.
   - `bridge-online {}` / `bridge-offline {}` (cloud only) — sent on attach
     (id-less) and whenever the daemon bridge for this session's host comes or
     goes (with an id, into the replay ring). A bridge redial takes about 1.3 s,
