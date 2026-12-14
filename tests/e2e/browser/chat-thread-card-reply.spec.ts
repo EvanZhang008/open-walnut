@@ -234,6 +234,8 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0)
   await shot(page, drip, 'reply-key-ack')
   await shot(page, drip, 'replied-before-1280')
+  // The card's height before his Reply, its row closed: after it, it grows by his words alone.
+  const heightBefore = (await drip.boundingBox())!.height
   // Opening the row never moves the card's top (read as his press lands), the chat at its live end,
   // through the 1.5 s after the click in which the chat's follow of its end would act.
   await expect.poll(() => toLiveEnd(hist), { timeout: 10_000 }).toBeLessThanOrEqual(2)
@@ -284,6 +286,13 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
     const s = el.querySelector('[data-testid="chat-thread-card-sent"]')!.getBoundingClientRect()
     return s.bottom - el.querySelector('.chat-thread-card-foot')!.getBoundingClientRect().top
   }), { timeout: 5_000 }).toBeLessThanOrEqual(1)
+  // Greyed with no jump: the card grew by his words (and their wait line) and the one gap above them,
+  // nothing else; the label stands over the Acknowledge's kept room.
+  await expect.poll(() => drip.evaluate((el, before) => {
+    const s = el.querySelector('[data-testid="chat-thread-card-sent"]')!.getBoundingClientRect().height
+    const gap = parseFloat(getComputedStyle(el).rowGap) || 0
+    return Math.abs(el.getBoundingClientRect().height - before - s - gap)
+  }, heightBefore), { timeout: 5_000 }).toBeLessThanOrEqual(1)
   await expect(drip).toHaveAttribute('data-foot', 'ack')
   expect((await stored(request, T.drip))?.entriesRead?.description).toBeUndefined()
   await shot(page, drip, 'reply-sent')
@@ -638,7 +647,11 @@ test('the answer to his Reply arrives: the wait line goes, his words stay, the c
   const last = cards.last()
   await expect(last).toHaveAttribute('data-foot', /.+/, { timeout: 30_000 })
   await expect(last).not.toHaveAttribute('data-ack-stay-box', '')
-  await shot(page, first, 'replied-after-answer-old-1280')
+  // The answer is news: its Acknowledge is his to press.
+  await expect(last.getByTestId('chat-thread-card-ack')).toBeVisible()
   await shot(page, last, 'replied-after-answer-new-1280')
+  // The old card above the view at the live end: wheeled to the chat's top (his own scroll) for its still.
+  await wheelCardTo(page, hist, first, (await hist.boundingBox())!.y + 16, 'top')
+  await shot(page, first, 'replied-after-answer-old-1280')
   expect(errors).toEqual([])
 })

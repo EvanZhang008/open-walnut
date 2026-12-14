@@ -25,7 +25,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
-import { pickCards } from './chat-cards-mode-helpers'
+import { closeMenus, pickCards, pickMode } from './chat-cards-mode-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { withCssColor } from './css-color'
@@ -250,6 +250,13 @@ test('every kind of card he replied on is greyed with the list\'s word; the work
   await expect(hist).toContainText('CD_HERB', { timeout: 60_000 })
   await repliedGreyed(hist)
   await othersLive(hist)
+  // His Acknowledge on the card he had not replied on greys it as before, with the stay's own word.
+  const thyme = cardOf(hist, T.thyme)
+  await thyme.getByTestId('chat-thread-card-ack').click()
+  await expect(thyme).toHaveAttribute('data-ack-stay-box', '', { timeout: 10_000 })
+  await expect(thyme.getByTestId('thread-ack-stay-label')).toBeVisible()
+  await expect(thyme.getByTestId('thread-ack-stay-label')).not.toHaveText(REPLIED_WORD)
+  await shot(thyme, 'acked-1280-light')
   expect(errors).toEqual([])
 })
 
@@ -274,6 +281,23 @@ test('at 390 px every replied card stays greyed with its word and its Reply insi
   await shot(cardOf(hist, T.herb), 'replied-ack-390-dark')
   await shot(cardOf(hist, T.shed), 'working-390-dark')
   await page.emulateMedia({ colorScheme: 'light' })
+  expect(errors).toEqual([])
+})
+
+test('with the cards mode off (Threads On in the + menu) the chat draws the reply as words: no card, no grey', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const { hist, errors, panel } = await openChat(page)
+  await expect(cardOf(hist, T.herb)).toHaveAttribute('data-ack-stay-box', '', { timeout: 30_000 })
+  await pickMode(page, panel, 'on')
+  await closeMenus(page)
+  await expect(hist.getByTestId('chat-thread-card')).toHaveCount(0, { timeout: 30_000 })
+  const row = hist.locator('.session-msg', { hasText: 'CD_HERB' }).first()
+  await expect(row).toContainText('CD_THYME')
+  await expect(hist.locator('[data-ack-stay-box]')).toHaveCount(0)
+  await shot(row, 'cards-off-1280-light')
+  // The mode is kept per task: back to cards for any later walk.
+  await pickCards(page, panel)
+  await expect(cardOf(hist, T.herb)).toBeVisible({ timeout: 30_000 })
   expect(errors).toEqual([])
 })
 
