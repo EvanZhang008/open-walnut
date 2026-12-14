@@ -125,11 +125,13 @@ export async function framingCallerOf(record: FramingCaller): Promise<FramingCal
 }
 
 /**
- * Words a task wrote somewhere other than a send (its reply on a thread, org/thread-reply.ts), framed
- * as that task's own note, named as its task_send names it: the task's title and its newest session
- * (frameStartText). `writer` is the thread's `task:<id>`. A writer that names no task (`agent`: a
- * caller with no task) or a task that no longer exists gives null: the queue then frames the words as
- * Walnut's (frameForSource), as before.
+ * A task's reply on a thread (org/thread-reply.ts), framed as that task's peer note in your thread:
+ * `from` its title, `from-task` its id, and the thread reply's note (envelope-kit.ts `threadReply`:
+ * answered on that thread, never with task_send). No session id or host: the receiver answers on
+ * the thread, and every reader of the envelope (sentBy, the web's card, the phone's, the cold hold)
+ * needs only the envelope and its `from-task`. `writer` is the thread's `task:<id>`. A writer that
+ * names no task (`agent`: a caller with no task) or a task that no longer exists gives null: the
+ * queue then frames the words as Walnut's (frameForSource), as before.
  */
 export async function frameAsTaskWriter(text: string, writer: string | undefined): Promise<string | null> {
   const taskId = writer?.startsWith('task:') ? writer.slice('task:'.length).trim() : '';
@@ -137,12 +139,10 @@ export async function frameAsTaskWriter(text: string, writer: string | undefined
   const { getTask } = await import('../task-manager.js');
   const task = await getTask(taskId).catch(() => null);
   if (!task || task.id !== taskId) return null;
-  const { leadSession } = await import('../org/org-store.js');
-  const session = await leadSession(taskId).catch(() => null);
-  const caller: FramingCaller = {
-    title: task.title?.trim() ?? '', claudeSessionId: session?.claudeSessionId ?? '', taskId, ...(session?.host ? { host: session.host } : {}),
-  };
-  return frameStartText(text, { source: 'agent', caller });
+  if (!readsAsPerson(text)) return text;
+  // Named as every envelope names a task (peers/sender-name.ts): its title.
+  const { senderTitleOf } = await import('../peers/sender-name.js');
+  return buildPeerWrapper(text, { title: await senderTitleOf({ taskId }), shortId: '', host: '', taskId }, { threadReply: true });
 }
 
 /**

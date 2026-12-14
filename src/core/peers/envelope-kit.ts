@@ -41,6 +41,11 @@ export interface EnvelopeSender {
 export interface EnvelopeMessageOptions {
   /** The sender's one-line TL;DR → `title`. The reader's card shows this line until opened. */
   title?: string;
+  /**
+   * A task's reply filed on the receiver's own thread (org/thread-reply.ts), not a send: its note says
+   * it is answered on that thread, never with task_send (whose answer would go to the wrong place).
+   */
+  threadReply?: true;
 }
 
 /** The parts of a request row the wording reads. */
@@ -175,6 +180,8 @@ export function createEnvelopeKit(): EnvelopeKit {
    *  the org's reflection: Main answered five "X is live" notes with "received". It names the way back,
    *  since there is no request to answer (2026-11-11: a VP could not reach Main about Main's note). */
   const NOTE_SESSION_NO_REPLY = `${NOTE_SESSION}. It asks for no reply: answer it only when it asks you something, with task_send to its from-task and expect_reply=false. What it reports is its own account, not checked by you`;
+  /** A task's reply on the receiver's thread (`threadReply`): its answer belongs on that thread (2026-12-14). */
+  const NOTE_THREAD_REPLY = "that task's reply in your thread, not typed by your user: answer it in that thread";
   /** ANY program the user's account can run reaches this label (including an agent
    *  that cleared its own Walnut env), so it must never name a session. */
   const NOTE_ANONYMOUS = 'from a process on that host that is not one of your user\'s Walnut sessions';
@@ -302,7 +309,7 @@ export function createEnvelopeKit(): EnvelopeKit {
         host: sender.host,
         title,
         request: sender.requestId,
-        note: sender.requestId ? NOTE_SESSION : NOTE_SESSION_NO_REPLY,
+        note: opts?.threadReply ? NOTE_THREAD_REPLY : sender.requestId ? NOTE_SESSION : NOTE_SESSION_NO_REPLY,
       },
       body: originalText,
     });

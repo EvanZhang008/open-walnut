@@ -7,9 +7,9 @@
  *
  * The lead's session replies on the owner's card (an agent caller, `x-walnut-caller-sid`); then he
  * replies on another card from the console. What each owner's line and stored history row say is
- * read back through the real server. A task's reply names the task that wrote it, as its own
- * task_send does (send-frame.ts frameAsTaskWriter); replies of two tasks gathered in one wake go as
- * one message per writer; a writer Walnut cannot name keeps Walnut's frame. Last, the owner's
+ * read back through the real server. A task's reply names the task that wrote it (send-frame.ts
+ * frameAsTaskWriter), its note says it is answered in that thread, and the frame keeps a byte
+ * budget; replies of two tasks gathered in one wake go as one message per writer; a writer Walnut cannot name keeps Walnut's frame. Last, the owner's
  * session is run by another host: the lines handed to that host keep the same frames, and the
  * host's own queueing (handed-holds.ts queueLinesOnHost) keeps them.
  *
@@ -77,10 +77,22 @@ const ask = (taskId: string, title: string) => openNodeThread(taskId, {
 
 /** The one Walnut envelope a line holds around `words`: its `from` and `from-task`. */
 function frameOf(line: string, words: string): { from?: string; fromTask?: string } {
+  const { from, fromTask } = attrsOf(line, words)
+  return { from, fromTask }
+}
+
+/**
+ * At most this many bytes of frame around a task's thread reply whose task title is 40 characters:
+ * text Walnut adds to a message costs every session that reads it (the earlier frame, a task_send's
+ * peer note with its session, host and task_send note, was 463).
+ */
+const THREAD_REPLY_FRAME_BUDGET = 280
+
+function attrsOf(line: string, words: string): { from?: string; fromTask?: string; fromSession?: string; host?: string; note?: string } {
   const env = (parseSessionEnvelopes(line) ?? []).flatMap((x) => (x.kind === 'envelope' && x.envelope.raw.includes(words) ? [x.envelope] : []))
   expect(env).toHaveLength(1)
   const attr = (name: string) => env[0]!.raw.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]
-  return { from: attr('from'), fromTask: attr('from-task') }
+  return { from: attr('from'), fromTask: attr('from-task'), fromSession: attr('from-session'), host: attr('host'), note: attr('note') }
 }
 
 /** Every line the CLI of `sid` was given, written into its live process. */
@@ -145,10 +157,15 @@ describe('a reply on a thread below, as its owner\'s session gets it', () => {
     expect(got.line).toContain('<walnut-message')
     expect(got.sentBy).toBe('agent')
     expect(got.personText).toBeUndefined()
-    // Named as the task that wrote it, as its own task_send is: its title and session, its task id.
-    const frame = frameOf(got.line, words)
-    expect(frame.from, got.line).toBe(`Plan the herb garden [${plan.sid.slice(0, 8)}]`)
+    // Named as the task that wrote it (its title, its task id), with the thread reply's note: answered
+    // in that thread, never with task_send, whose answer would go somewhere else.
+    const frame = attrsOf(got.line, words)
+    expect(frame.from, got.line).toBe('Plan the herb garden')
     expect(frame.fromTask).toBe(plan.taskId)
+    expect(frame.note).toContain('reply in your thread')
+    expect(frame.note).toContain('not typed by your user')
+    expect(frame.note).not.toContain('task_send')
+    expect([frame.fromSession, frame.host]).toEqual([undefined, undefined])
     expect(got.line).not.toContain('Walnut (agent)')
   }, 90_000)
 
@@ -173,7 +190,7 @@ describe('a reply on a thread below, as its owner\'s session gets it', () => {
     expect(gotWeed.line).not.toContain(fromPlan)
     expect([gotPlan.sentBy, gotWeed.sentBy]).toEqual(['agent', 'agent'])
     expect(frameOf(gotPlan.line, fromPlan).fromTask).toBe(plan.taskId)
-    expect(frameOf(gotWeed.line, fromWeed)).toEqual({ from: `Weed the herb bed [${weed.sid.slice(0, 8)}]`, fromTask: weed.taskId })
+    expect(frameOf(gotWeed.line, fromWeed)).toEqual({ from: 'Weed the herb bed', fromTask: weed.taskId })
   }, 90_000)
 
   it('a writer Walnut cannot name keeps Walnut\'s frame, and a row stored with that frame still reads as an agent\'s', async () => {
@@ -183,6 +200,20 @@ describe('a reply on a thread below, as its owner\'s session gets it', () => {
     const old = frameAsWalnut('Thin the seedlings', 'agent')
     expect(old).toContain('from="Walnut (agent)"')
     expect(transcriptSentBy({ role: 'user', text: old })).toBe('agent')
+  })
+
+  it('a task\'s thread reply frame stays inside its byte budget', async () => {
+    const title = 'Turn the compost heap over the bed rows.'
+    expect(title).toHaveLength(40)
+    const writer = (await addTask({ title, project: 'Herbs' })).task.id
+    const words = 'Spread it thin before the rain'
+    const framed = await frameAsTaskWriter(words, `task:${writer}`)
+    expect(framed).toContain(`from="${title}"`)
+    expect(framed).toContain(`from-task="${writer}"`)
+    expect(framed).not.toContain('task_send')
+    const around = Buffer.byteLength(framed!) - Buffer.byteLength(words)
+    expect(around, framed!).toBeLessThanOrEqual(THREAD_REPLY_FRAME_BUDGET)
+    expect(transcriptSentBy({ role: 'user', text: framed! })).toBe('agent')
   })
 
   it('his own reply from the console stays his: a person\'s row, as he typed it', async () => {
@@ -224,7 +255,7 @@ describe('a reply on a thread below, as its owner\'s session gets it', () => {
       const task = await lineOf(taskWords)
       expect(task.line.sentBy).toBe('agent')
       expect(transcriptSentBy({ role: 'user', text: task.line.message })).toBe('agent')
-      expect(frameOf(task.line.message, taskWords)).toEqual({ from: `Plan the herb garden [${plan.sid.slice(0, 8)}]`, fromTask: plan.taskId })
+      expect(frameOf(task.line.message, taskWords)).toEqual({ from: 'Plan the herb garden', fromTask: plan.taskId })
 
       const hisCard = await ask(basil.taskId, 'Dry the basil or freeze it?')
       const hisWords = 'Freeze it in oil'
