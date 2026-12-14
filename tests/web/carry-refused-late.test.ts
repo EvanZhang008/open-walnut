@@ -96,6 +96,38 @@ describe('the carry of a completion keeps what was typed for a refusal that come
     expect(back.value).toBe('')
   })
 
+  it('a chord is the person going elsewhere: what was kept goes, and a later refusal brings nothing', () => {
+    const own = column('b')
+    own.focus()
+    mod.carryTypingToNextBox('b')
+    keys('dropped')
+    const chord = new Event('keydown', { bubbles: true, cancelable: true }) as Event & { key: string }
+    Object.assign(chord, { key: 'k', metaKey: true, ctrlKey: false, altKey: false, isComposing: false })
+    window.dispatchEvent(chord)
+    mod.endCarry(false)
+    document.body.innerHTML = ''
+    const back = column('b')
+    mod.takeBackCarried()
+    back.focus()
+    expect(back.value).toBe('')
+  })
+
+  it('refused during the tick with the caret already elsewhere, nothing is left for a later refusal', () => {
+    const own = column('b')
+    own.focus()
+    mod.carryTypingToNextBox('b')
+    keys('xy')
+    const other = column('c')
+    active = other
+    mod.endCarry(true)
+    expect(own.value).toBe('')
+    document.body.innerHTML = ''
+    const back = column('b')
+    mod.takeBackCarried()
+    back.focus()
+    expect(back.value).toBe('')
+  })
+
   it('refused during the tick, the text goes back at once (as before)', () => {
     const own = column('b')
     own.focus()

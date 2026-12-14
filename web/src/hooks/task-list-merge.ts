@@ -244,16 +244,22 @@ function withEventFields(fetched: Task, eventRow: Task): Task {
 }
 
 /** An optimistic write's fields and when it was made (performance.now clock).
- *  `pending` counts the writes behind it the server has not answered yet;
+ *  `before`: what the row held in those fields just before the page wrote them (when the writer
+ *  knew it). `pending` counts the writes behind it the server has not answered yet;
  *  `settledAt` is when the last of them was answered. */
-export interface LocalEdit { at: number; fields: Partial<Task>; pending?: number; settledAt?: number }
+export interface LocalEdit { at: number; fields: Partial<Task>; before?: Partial<Task>; pending?: number; settledAt?: number }
 
 /** Record optimistic fields (merged into the row's earlier edit), one more write
- *  behind them when `pending`. */
-export function noteLocalEdits(edits: Map<string, LocalEdit>, patches: Record<string, Partial<Task>>, pending: boolean, at: number): void {
+ *  behind them when `pending`; `befores`: each row's values before this write. An earlier edit
+ *  whose writes were all answered longer ago than STATUS_EDIT_WINDOW_MS is over: the new write
+ *  starts afresh, so a phase written long ago never judges the statuses of a later, unrelated
+ *  write (2026-12-14 review). */
+export function noteLocalEdits(edits: Map<string, LocalEdit>, patches: Record<string, Partial<Task>>, pending: boolean, at: number, befores?: Record<string, Partial<Task>>): void {
   for (const [id, fields] of Object.entries(patches)) {
-    const prev = edits.get(id);
-    edits.set(id, { at, fields: { ...prev?.fields, ...fields }, pending: (prev?.pending ?? 0) + (pending ? 1 : 0) });
+    const old = edits.get(id);
+    const prev = old && (old.pending || at - (old.settledAt ?? old.at) < STATUS_EDIT_WINDOW_MS) ? old : undefined;
+    const before = prev?.before || befores?.[id] ? { ...prev?.before, ...befores?.[id] } : undefined;
+    edits.set(id, { at, fields: { ...prev?.fields, ...fields }, ...(before ? { before } : {}), pending: (prev?.pending ?? 0) + (pending ? 1 : 0) });
   }
 }
 
@@ -279,12 +285,17 @@ const sameInput = (a: unknown, b: unknown): boolean =>
  * the server's answer to it: the page keeps the status it draws until one derived after the write
  * comes. Two ways (2026-12-13, a snooze undone at once, Needs you lost the task for 0.6 s on every
  * run of keyboard-triage.spec.ts on a loaded host):
- *   - the row it came with is not the row the page wrote (a status the server derived for the
- *     snooze, arriving after the Undo was written: its start date is still the snoozed one);
+ *   - the row it came with is still the row from before the write: a field the page changed still
+ *     holds the value it had before (a status the server derived for the snooze, arriving after the
+ *     Undo was written: its start date is still the snoozed one). A row that only differs from what
+ *     the page wrote is newer and is taken: the server sets a Waiting clock of its own, another
+ *     device writes the field (2026-12-14 review: a task set to Waiting by hand never took the
+ *     server's Waiting, as its wait_until never matched the page's);
  *   - it is the echo of a field write the page made (`fields`): a write's echo carries the status
  *     stored before the write, and the server's pass after it sends the new one.
  * `edit` is the page's held edit of the row (LocalEdit), judged while its write is out and for
- * STATUS_EDIT_WINDOW_MS after it was answered.
+ * STATUS_EDIT_WINDOW_MS after it was answered. A status held out is not dropped for good: the page
+ * reads the row again when the window ends (useTasks recheckWhenEditEnds).
  */
 export function statusOlderThanEdit(task: Task, edit: LocalEdit | undefined, fields: readonly string[] | undefined, now: number): boolean {
   if (!edit) return false;
@@ -293,7 +304,8 @@ export function statusOlderThanEdit(task: Task, edit: LocalEdit | undefined, fie
   if (held.length === 0) return false;
   const row = task as unknown as Record<string, unknown>;
   const mine = edit.fields as Record<string, unknown>;
-  if (held.some((k) => !sameInput(row[k], mine[k]))) return true;
+  const before = (edit.before ?? {}) as Record<string, unknown>;
+  if (held.some((k) => k in before && !sameInput(before[k], mine[k]) && sameInput(row[k], before[k]))) return true;
   return !!fields && !fields.includes('user_status') && fields.some((f) => held.includes(f));
 }
 

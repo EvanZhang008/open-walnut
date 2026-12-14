@@ -14,7 +14,7 @@ import { log } from '@/utils/log';
 import { registerPageVital } from '@/utils/page-vitals';
 import { scrollLog } from '@/utils/scroll-debug';
 import { fetchWithRetry, isRetryableFetchError } from '@/utils/fetch-retry';
-import { tasksShallowEqual, mergeFetchedTasks, mergeWindowedRefetch, overlayLaterEdits, changedFields, noteLocalEdits as noteEdits, settleLocalEdits as settleEdits, heldOverEcho, statusOlderThanEdit, type LocalEdit } from './task-list-merge';
+import { tasksShallowEqual, mergeFetchedTasks, mergeWindowedRefetch, overlayLaterEdits, changedFields, noteLocalEdits as noteEdits, settleLocalEdits as settleEdits, heldOverEcho, statusOlderThanEdit, STATUS_EDIT_WINDOW_MS, type LocalEdit } from './task-list-merge';
 import { folderRegistryOf, keptRecord, keptSet, sameFolderMeta } from './folder-registry';
 import { normalizeTags } from '../../../src/core/tag-model';
 import { deletedTaskId } from '../../../src/core/task-deleted-id';
@@ -594,9 +594,29 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     const lateMs = Math.round(performance.now() - at);
     if (lateMs >= 1000 && document.visibilityState === 'visible') log.warn('tasks', 'socket task write drawn late', { lateMs });
   }, [allTasks]);
-  const noteLocalEdits = (patches: Record<string, Partial<Task>>, pending = false) => {
-    noteEdits(localEdits.current, patches, pending, performance.now());
+  const noteLocalEdits = (patches: Record<string, Partial<Task>>, pending = false, befores?: Record<string, Partial<Task>>) => {
+    noteEdits(localEdits.current, patches, pending, performance.now(), befores);
   };
+  // A server status held out as older than the page's own write (statusOlderThanEdit) is not the
+  // last word: once the edit's window is over the row is read again, so a status another device or
+  // the server wrote meanwhile, which the window could not tell apart, is drawn after all.
+  const heldOutTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const resyncRef = useRef<(ids: readonly string[]) => void>(() => {});
+  const recheckWhenEditEnds = (id: string) => {
+    const armed = heldOutTimers.current.get(id);
+    if (armed) clearTimeout(armed);
+    const fire = () => {
+      const e = localEdits.current.get(id);
+      if (e && (e.pending || performance.now() - (e.settledAt ?? e.at) < STATUS_EDIT_WINDOW_MS)) {
+        heldOutTimers.current.set(id, setTimeout(fire, STATUS_EDIT_WINDOW_MS));
+        return;
+      }
+      heldOutTimers.current.delete(id);
+      resyncRef.current([id]);
+    };
+    heldOutTimers.current.set(id, setTimeout(fire, STATUS_EDIT_WINDOW_MS));
+  };
+  useEffect(() => () => { for (const t of heldOutTimers.current.values()) clearTimeout(t); }, []);
   const settleLocalEdits = (ids: readonly string[]) => {
     settleEdits(localEdits.current, ids, performance.now());
   };
@@ -655,7 +675,8 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     else heldRows.current.delete(id);
     const fields = next ? changedFields(current, next) : {};
     if (Object.keys(fields).length === 0) return () => {};
-    noteLocalEdits({ [id]: fields }, true);
+    const before = Object.fromEntries(Object.keys(fields).map((k) => [k, (current as unknown as Record<string, unknown>)[k]])) as Partial<Task>;
+    noteLocalEdits({ [id]: fields }, true, { [id]: before });
     let settled = false;
     return () => { if (!settled) { settled = true; settleLocalEdits([id]); } };
   };
@@ -978,6 +999,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       // Judged as the update is applied, not as the event came: a write the page made in between
       // (an Undo pressed while this waited its turn) makes the status older (statusOlderThanEdit).
       const statusOlder = statusOlderThanEdit(task, localEdits.current.get(task.id), fields, performance.now());
+      if (statusOlder) recheckWhenEditEnds(task.id);
       const idx = prev.findIndex((t) => t.id === task.id);
       if (idx === -1) return prev;
       const cur = prev[idx] as Task & { replica_sync?: unknown };
@@ -1039,6 +1061,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       // Already here: a status older than this page's own write of the row stays out, judged as
       // the update is applied (statusOlderThanEdit).
       const statusOlder = statusOlderThanEdit(task, localEdits.current.get(task.id), undefined, performance.now());
+      if (statusOlder) recheckWhenEditEnds(task.id);
       const merged = mergeTask(prev[idx], statusOlder ? { ...task, user_status: prev[idx].user_status } as Task : task);
       if (tasksShallowEqual(prev[idx], merged)) return noteEventRow(prev, prev[idx]);
       const next = prev.slice();
@@ -1079,6 +1102,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       // Not enough alone: React may draw the result worked out as the event came (its eager
       // state), so the page's own write also lays on the status it implies (predictStatus).
       const statusOlder = statusOlderThanEdit(task, localEdits.current.get(task.id), fields, performance.now());
+      if (statusOlder) recheckWhenEditEnds(task.id);
       const merged = mergeTask(prev[idx], statusOlder ? { ...incoming, user_status: prev[idx].user_status } as Task : incoming);
       if (tasksShallowEqual(prev[idx], merged)) {
         scrollLog('drag-trace-ws-updated-bail-shallowEqual', { id: task.id.slice(0,12) });
@@ -1186,6 +1210,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
         refetch();
       });
   }, [refetch]);
+  useEffect(() => { resyncRef.current = resyncTasks; }, [resyncTasks]);
 
   // A failed mutation shows the banner and undoes its optimistic rows. With the
   // touched ids known, only those rows are re-read; without them (or for an
@@ -1266,6 +1291,15 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     // it. 2026-12-13, keyboard-triage: the snooze's status pass came just before its Undo, the Undo
     // predicted nothing as the row on screen still read Needs you, and the snooze's Waiting was
     // drawn over the woken row (own-write-pins-status.test.ts).
+    const pin = () => setTasks((prev) => {
+      const i = prev.findIndex((t) => t.id === id);
+      if (i === -1 || statusKey(prev[i].user_status) === statusKey(predicted)) return prev;
+      const next = prev.slice();
+      next[i] = { ...prev[i], user_status: predicted } as Task;
+      return next;
+    });
+    // Nothing to predict: the status is laid on, and no prediction is made or kept longer.
+    if (statusKey(predicted) === statusKey(from.user_status)) { pin(); return () => {}; }
     if (prior) clearTimeout(prior.timer);
     const layer: PredictionLayer = { token: ++predictionSeq.current, make, live: opts?.live, holds: opts?.holds };
     // Every layer goes and the server's last word is back on the row.
@@ -1299,13 +1333,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       timer: setTimeout(expire, opts?.keepMs ?? PREDICTION_MS),
     };
     predictions.current.set(id, entry);
-    setTasks((prev) => {
-      const i = prev.findIndex((t) => t.id === id);
-      if (i === -1 || statusKey(prev[i].user_status) === statusKey(predicted)) return prev;
-      const next = prev.slice();
-      next[i] = { ...prev[i], user_status: predicted } as Task;
-      return next;
-    });
+    pin();
     return back;
   }, []);
   /** A phase set by hand: every badge reads the phase's state now, not after the server's pass. */

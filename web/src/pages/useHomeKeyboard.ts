@@ -231,7 +231,8 @@ export function carryTypingToNextBox(closingColumnId: string): void {
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) {
-      if (!['Meta', 'Control', 'Alt', 'Shift'].includes(e.key)) stop();
+      // A chord is the person going somewhere else: what was kept goes.
+      if (!['Meta', 'Control', 'Alt', 'Shift'].includes(e.key)) stop(false, true);
       return;
     }
     if (e.isComposing) return;
@@ -251,7 +252,7 @@ export function carryTypingToNextBox(closingColumnId: string): void {
   };
   const timer = setTimeout(() => stop(), CARRY_MS);
   const onPress = () => stop();
-  const stop = (giveBack = false) => {
+  const stop = (giveBack = false, drop = false) => {
     clearTimeout(timer);
     window.removeEventListener('keydown', onKey, true);
     document.removeEventListener('focusin', onFocus, true);
@@ -263,12 +264,16 @@ export function carryTypingToNextBox(closingColumnId: string): void {
     if (back) {
       back.focus({ preventScroll: true });
       put(back);
-    } else if (kept.length && from) {
+    } else if (kept.length && from && !giveBack && !drop) {
       // Typed for the box it came from, and no box took it: a refusal that comes after the
       // column went brings the column back, and the text with it (takeBackCarried). Accepted,
       // nothing puts it anywhere. 2026-12-13: on a loaded host the refusal of a Cmd+Shift+D
       // came 0.7 s after the key, past the close's tick, and "still mine" was lost.
       carried = { box: null, text: kept.join(''), fromColumn: closingColumnId };
+      kept.length = 0;
+    } else {
+      // A chord, or a refusal that found the caret already elsewhere (it is the refusal: none
+      // comes later for it): nothing is kept for later.
       kept.length = 0;
     }
   };
