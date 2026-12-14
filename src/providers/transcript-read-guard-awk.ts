@@ -366,6 +366,12 @@ BEGIN {
       if (FOUND != "") FOUND = FOUND " (in the script " f ")"
     }
   }
+  else if (tool == "apply_patch") {
+    # Codex file edits (acp-transcript-guard.ts): the added lines of the patch are the script it puts on disk.
+    txt = jstr(ti, "command", LIM); gsub(/\n[+]/, "\n", txt); sub(/^[+]/, "", txt)
+    if (txt ~ ALLRE) judge(txt, CWD)
+    if (FOUND != "") FOUND = FOUND " (in a patch)"
+  }
   else if (tool ~ /^mcp__walnut__host_copy$/) { p = jstr(ti, "from"); if (rank(refkind(p)) == 2) hit("host_copy of", p) }
   else if (tool == "NotebookEdit") { txt = jstr(ti, "new_source", LIM); if (txt ~ ALLRE) judge(txt, CWD); if (FOUND != "") FOUND = FOUND " (in the notebook " jstr(ti, "notebook_path") ")" }
   else if (tool == "Read") { p = jstr(ti, "file_path"); RELHOME = ancestor(CWD) == 1; if (refkind(p) == "whole") hit("Read of", p) }

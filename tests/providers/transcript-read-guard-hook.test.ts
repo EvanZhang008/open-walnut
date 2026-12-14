@@ -219,3 +219,15 @@ describe('transcript read guard: wiring', () => {
     expect(transcriptReadGuardHooks({ WALNUT_TRANSCRIPT_READ_GUARD: '0' })).toBeNull()
   })
 })
+
+describe('transcript read guard: Codex apply_patch (acp-transcript-guard.ts)', () => {
+  const patch = (lines: string[]) => ['*** Begin Patch', '*** Add File: tools/dump.py', ...lines.map((l) => `+${l}`), '*** End Patch'].join('\n')
+  it('refuses a patch that writes a script reading every transcript', () => {
+    expect(run('apply_patch', { command: patch(['import glob', 'for f in glob.glob("/home/u/.claude/projects/*/*.jsonl"):', '    print(open(f).read())']) }))
+      .toMatch(/^Walnut refused this: .*\(in a patch\).* reads many of the user's conversation records at once/)
+  })
+  it('allows a patch that names no store, and one that reads one file', () => {
+    expect(run('apply_patch', { command: patch(['print("hello")']) })).toBe('')
+    expect(run('apply_patch', { command: patch(['print(open("/home/u/.claude/projects/p/one.jsonl").read())']) })).toBe('')
+  })
+})

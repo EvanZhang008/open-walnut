@@ -15,6 +15,7 @@ import { readJournal } from '../../src/providers/acp-worker/journal.js'
 import type { JournalRecord, WorkerStateSnapshot } from '../../src/providers/acp-worker/protocol.js'
 import { classifyTurnError } from '../../src/providers/daemon-core.js'
 import { CODEX_TRANSPORT_ENV, describeResumeFailure, resolveCodexTransport } from '../../src/providers/codex-app-server/transport.js'
+import { CODEX_GUARD_KEY, codexGuardArgs } from '../../src/providers/acp-transcript-guard.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const MOCK_CODEX = path.join(__dirname, 'mock-codex-app-server.mjs')
@@ -153,7 +154,8 @@ describe('direct Codex: start and a plain turn', () => {
   it('names nothing the session did not pick: provider, model, effort and the rest come from the host\'s Codex config', async () => {
     const { w } = await startSession()
     expect(requests('thread/start')[0].params!.modelProvider).toBeUndefined()
-    expect(codexLog().find((e) => e.kind === 'spawn')?.argv).toEqual(['app-server'])
+    // Only the transcript read guard's hook rides beside it (acp-transcript-guard.ts).
+    expect(codexLog().find((e) => e.kind === 'spawn')?.argv).toEqual([...codexGuardArgs({}), 'app-server'])
     await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'hi' })
     await waitTurn('c1')
     const first = requests('turn/start')[0].params!
@@ -1108,5 +1110,44 @@ describe('direct Codex: a command the turn leaves running (background terminals)
     await waitTurn('c1')
     expect(bgRecords()).toHaveLength(0)
     expect(requests('thread/backgroundTerminals/list')).toHaveLength(1)
+  })
+})
+
+describe('the transcript read guard on the direct Codex path (acp-transcript-guard.ts)', () => {
+  it('starts the app-server with the guard hook, trusted, and reads it back once', async () => {
+    const errors: string[] = []
+    const w = new AcpWorker(journalPath(), () => {}, () => {}, () => gone.push('adapter-gone'), (r) => errors.push(r.detail))
+    workers.push(w)
+    const init = await op(w, 'initialize', { adapterCommand: ['/nonexistent/codex-acp'], cwd: tmpDir, env: directEnv() })
+    expect(init.ok, JSON.stringify(init)).toBe(true)
+    const spawns = codexLog().filter((e) => e.kind === 'spawn' && e.argv?.includes('app-server'))
+    expect(spawns).toHaveLength(1)
+    expect(spawns[0].argv).toEqual(expect.arrayContaining(codexGuardArgs({})))
+    expect(requests('hooks/list')).toHaveLength(1)
+    expect(errors).toEqual([])
+    expect((await op(w, 'newSession', { cwd: tmpDir })).ok).toBe(true)
+  })
+
+  it('starts once more with the hash Codex reports when it does not trust ours, and the worker stays', async () => {
+    const errors: string[] = []
+    const w = new AcpWorker(journalPath(), () => {}, () => {}, () => gone.push('adapter-gone'), (r) => errors.push(r.detail))
+    workers.push(w)
+    const init = await op(w, 'initialize', { adapterCommand: ['/nonexistent/codex-acp'], cwd: tmpDir, env: directEnv({ MOCK_CODEX_HOOK_HASH: 'sha256:codex-own' }) })
+    expect(init.ok, JSON.stringify(init)).toBe(true)
+    const spawns = codexLog().filter((e) => e.kind === 'spawn' && e.argv?.includes('app-server'))
+    expect(spawns).toHaveLength(2)
+    expect(spawns[1].argv).toContain(`hooks.state={"${CODEX_GUARD_KEY}" = {trusted_hash = "sha256:codex-own"}}`)
+    expect(requests('hooks/list')).toHaveLength(2)
+    expect(errors).toEqual([])
+    const ns = await op(w, 'newSession', { cwd: tmpDir })
+    expect(ns.ok, JSON.stringify(ns)).toBe(true)
+    expect(gone).toEqual([])
+  })
+
+  it('leaves the hook out with the switch off', async () => {
+    const w = await startWorker({ WALNUT_TRANSCRIPT_READ_GUARD: '0' })
+    expect(w).toBeTruthy()
+    const spawns = codexLog().filter((e) => e.kind === 'spawn' && e.argv?.includes('app-server'))
+    expect(spawns[0].argv?.some((a) => a.startsWith('hooks.'))).toBe(false)
   })
 })

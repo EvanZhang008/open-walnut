@@ -45,7 +45,8 @@ import { TurnTextTail, turnEndFailure } from './executor-error.js'
 import { CodexDirectConnection, CodexTurnError, type AcpClientHandler } from '../codex-app-server/connection.js'
 import { AdapterTurnWatch, WalnutTurnStop } from './adapter-turn-watch.js'
 import { childGone, endChild } from '../child-end.js'
-import { CodexLaunchError, prepareCodexLaunch } from '../codex-app-server/launch.js'
+import { CodexLaunchError, prepareCodexLaunch, withCodexGuardHash, type CodexLaunch } from '../codex-app-server/launch.js'
+import { guardedAdapterEnv, transcriptGuardOff } from '../acp-transcript-guard.js'
 import { AppServerRpcError } from '../codex-app-server/rpc.js'
 import { classifyCodexFailure } from '../codex-app-server/errors.js'
 import { CODEX_TRANSPORT_ENV, describeResumeFailure } from '../codex-app-server/transport.js'
@@ -229,7 +230,12 @@ export class AcpWorker {
     if (!cmd) throw <WorkerError>{ kind: 'adapter_spawn_failed', message: 'empty adapterCommand' }
     // Same unset semantics as the daemon's worker spawn: '' deletes. A raw
     // re-merge here resurrected env vars the daemon had already unset.
-    const env = mergeAcpSpawnEnv(process.env, params.env)
+    // The transcript read guard rides pi's command (acp-transcript-guard.ts); a start whose guard
+    // files cannot be written goes on without it, and the daemon's log says so.
+    const env = await guardedAdapterEnv(mergeAcpSpawnEnv(process.env, params.env)).catch((e: unknown) => {
+      this.onProviderError({ op: 'transcript-guard', kind: 'adapter_spawn_failed', detail: `the transcript read guard was left out: ${e instanceof Error ? e.message : String(e)}` })
+      return mergeAcpSpawnEnv(process.env, params.env)
+    })
     const adapter = spawn(cmd, cmdArgs, {
       cwd: params.cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -325,9 +331,44 @@ export class AcpWorker {
       if (e instanceof CodexLaunchError) throw <WorkerError>{ kind: e.kind, message: e.message, walnutWords: true }
       throw e
     }
-    const direct = new CodexDirectConnection(launch, params.cwd, env, this.buildClientHandler() as unknown as AcpClientHandler, {
+    let direct = this.codexConnection(launch, params.cwd, env)
+    try {
+      const initResp = await direct.initialize()
+      // Codex skips a hook it does not trust, saying nothing: read the guard back, and when Codex
+      // wants another hash than ours, start once more with the one it reports.
+      const trust = await direct.transcriptGuardTrust(params.cwd)
+      if (trust.state === 'untrusted' && trust.currentHash) {
+        this.retiredDirect = direct
+        direct.kill()
+        direct = this.codexConnection(withCodexGuardHash(launch, trust.currentHash), params.cwd, env)
+        const again = await direct.initialize()
+        const after = await direct.transcriptGuardTrust(params.cwd)
+        if (after.state !== 'trusted') this.onProviderError({ op: 'transcript-guard', kind: 'adapter_spawn_failed', detail: `Codex does not run the transcript read guard (${after.state === 'untrusted' ? after.status : after.state})` })
+        return this.adoptDirect(direct, again)
+      }
+      if (trust.state !== 'trusted' && !transcriptGuardOff(env)) this.onProviderError({ op: 'transcript-guard', kind: 'adapter_spawn_failed', detail: `Codex does not run the transcript read guard (${trust.state === 'untrusted' ? trust.status : trust.state})` })
+      return this.adoptDirect(direct, initResp)
+    } catch (e) {
+      direct.kill()
+      throw <WorkerError>{ kind: 'adapter_spawn_failed', message: `Codex app-server did not start: ${e instanceof Error ? e.message : String(e)}`, walnutWords: true }
+    }
+  }
+
+  private adoptDirect(direct: CodexDirectConnection, initResp: Record<string, unknown>): Record<string, unknown> {
+    this.direct = direct
+    this.conn = direct as unknown as ClientSideConnection
+    this.initializeResponse = initResp
+    this.capabilities = snapshotAcpCapabilities(initResp)
+    return initResp
+  }
+
+  /** A first app-server ended for a second one with the guard's trust Codex asked for: its exit is not the worker's. */
+  private retiredDirect: CodexDirectConnection | null = null
+
+  private codexConnection(launch: CodexLaunch, cwd: string, env: NodeJS.ProcessEnv): CodexDirectConnection {
+    const conn: CodexDirectConnection = new CodexDirectConnection(launch, cwd, env, this.buildClientHandler() as unknown as AcpClientHandler, {
       // The failed turn was journaled first (its prompt rejected); then this worker goes, and the next send starts a fresh one.
-      onExit: () => this.adapterExited('Codex app-server exited'),
+      onExit: () => { if (conn !== this.retiredDirect) this.adapterExited('Codex app-server exited') },
       onStderr: (bytes) => this.onAdapterStderr(bytes),
       // Journaled as it is told: a turn's leftovers come ahead of that turn's end (connection.ts endTurn).
       onBackgroundWork: (state) => {
@@ -336,17 +377,7 @@ export class AcpWorker {
         this.notifyJournal()
       },
     })
-    try {
-      const initResp = await direct.initialize()
-      this.direct = direct
-      this.conn = direct as unknown as ClientSideConnection
-      this.initializeResponse = initResp
-      this.capabilities = snapshotAcpCapabilities(initResp)
-      return initResp
-    } catch (e) {
-      direct.kill()
-      throw <WorkerError>{ kind: 'adapter_spawn_failed', message: `Codex app-server did not start: ${e instanceof Error ? e.message : String(e)}`, walnutWords: true }
-    }
+    return conn
   }
 
   private initializeResponse: unknown = null

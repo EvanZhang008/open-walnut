@@ -160,9 +160,11 @@ describe.each([
       expect((await op('prompt', { commandId: 'second', walnutMessageId: 'second', text: 'recover' })).ok).toBe(true)
       await expect.poll(() => events()).toContainEqual({ type: 'turn-ended', commandId: 'second', stopReason: 'end_turn' })
       const spawns = (await fs.readFile(path.join(home, 'spawns.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line))
+      // pi starts through the transcript read guard's wrapper (acp-transcript-guard.ts): its extension comes first.
+      const guarded = (args: string[]) => ['-e', expect.stringMatching(/\/pi-guard-[0-9a-f]{16}\.ts$/), ...args]
       expect(spawns).toEqual(prompt === 'crash'
-        ? [['--mode', 'rpc', '--no-themes'], ['--mode', 'rpc', '--no-themes', '--session', path.join(home, 'pi-session.jsonl')]]
-        : [['--mode', 'rpc', '--no-themes']])
+        ? [guarded(['--mode', 'rpc', '--no-themes']), guarded(['--mode', 'rpc', '--no-themes', '--session', path.join(home, 'pi-session.jsonl')])]
+        : [guarded(['--mode', 'rpc', '--no-themes'])])
       expect(await fs.readFile(path.join(home, 'pi-session.jsonl'), 'utf8')).toBe('original-thread')
     } finally {
       await op('shutdown')

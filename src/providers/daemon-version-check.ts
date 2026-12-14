@@ -680,6 +680,13 @@ export const DAEMON_SOURCE_FILES = [
   // A call that needs the leader waits out its restart (leader-stop-notice-v1).
   'src/providers/leader-restart-hold.ts',
   'src/providers/service-log-trim.ts',
+  // The transcript read guard the ACP worker gives Codex and pi (acp-transcript-guard.ts).
+  'src/providers/acp-transcript-guard.ts',
+  'src/providers/transcript-read-guard-hook.ts',
+  'src/providers/transcript-read-guard-awk.ts',
+  'src/providers/conversation-stores.ts',
+  'src/providers/tmp-path-awk.ts',
+  'src/providers/hook-files.ts',
 ] as const
 
 /**

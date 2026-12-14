@@ -380,6 +380,18 @@ async function handle(msg) {
   switch (method) {
     case 'initialize': return send({ id, result: { userAgent: 'mock-codex/0.167.0', codexHome: HOME, platformFamily: 'unix', platformOs: 'linux' } })
     case 'model/list': return send({ id, result: { data: MODELS, nextCursor: null } })
+    // The transcript read guard's hook (acp-transcript-guard.ts) as Codex lists it: trusted when the
+    // hash on the command line is the one this mock "computes" (MOCK_CODEX_HOOK_HASH; any hash without it).
+    case 'hooks/list': {
+      const hooks = []
+      if (argv.some((a) => a.startsWith('hooks.PreToolUse='))) {
+        const given = /trusted_hash = "([^"]+)"/.exec(argv.find((a) => a.startsWith('hooks.state=')) ?? '')?.[1]
+        const want = process.env.MOCK_CODEX_HOOK_HASH || given
+        hooks.push({ key: '/<session-flags>/config.toml:pre_tool_use:0:0', source: 'sessionFlags', eventName: 'preToolUse',
+          trustStatus: !given ? 'untrusted' : given === want ? 'trusted' : 'modified', currentHash: want ?? 'sha256:mock' })
+      }
+      return send({ id, result: { data: [{ cwd: params.cwds?.[0] ?? '', hooks, errors: [], warnings: [] }] } })
+    }
     case 'config/read': return send({ id, result: { config: {
       model_provider: 'mock', mcp_servers: { own_server: { command: 'x' } },
       ...(process.env.MOCK_SANDBOX_WW ? { sandbox_workspace_write: JSON.parse(process.env.MOCK_SANDBOX_WW) } : {}),

@@ -24,6 +24,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { codexGuardTrust, type CodexGuardTrust } from '../acp-transcript-guard.js'
 import type { CodexLaunch } from './launch.js'
 import { AppServerRpc, AppServerRpcError, type AppServerExit } from './rpc.js'
 import { CodexSessionControls, initialAgentMode } from './controls.js'
@@ -180,6 +181,15 @@ export class CodexDirectConnection {
         steering: { supported: true, injectOnly: true },
         walnut: { transport: 'codex-app-server', codexVersion: this.launch.version, gracefulCancel: true },
       },
+    }
+  }
+
+  /** The transcript read guard as Codex shows it for `cwd`: trusted, skipped (with the hash Codex wants) or missing. */
+  async transcriptGuardTrust(cwd: string): Promise<CodexGuardTrust> {
+    try {
+      return codexGuardTrust(await this.rpc.request('hooks/list', { cwds: [cwd] }, INIT_TIMEOUT_MS))
+    } catch {
+      return { state: 'missing' }
     }
   }
 

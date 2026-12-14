@@ -21,6 +21,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { codexProviderStartupArgs, tomlInline } from '../codex-model-probe.js'
 import { CODEX_MODEL_PREFIX_ENV } from '../codex-engine-config.js'
+import { codexGuardArgs } from '../acp-transcript-guard.js'
 
 /**
  * The oldest Codex this client was checked against: the protocol fields it uses
@@ -187,5 +188,16 @@ export async function prepareCodexLaunch(env: NodeJS.ProcessEnv): Promise<CodexL
   }
   const catalogArgs = await modelCatalogArgs(codexPath, startupArgs, threadConfig, env)
   fillPrefixedModel(threadConfig, catalogArgs, env)
-  return { command: codexPath, args: [...startupArgs, ...catalogArgs, 'app-server'], version, threadConfig, shell: false }
+  // The transcript read guard (acp-transcript-guard.ts): a PreToolUse hook every thread of this app-server runs.
+  return { command: codexPath, args: [...startupArgs, ...catalogArgs, ...codexGuardArgs(env), 'app-server'], version, threadConfig, shell: false }
+}
+
+/** The same launch with the guard trusted under the hash Codex reported for it (hooks/list). */
+export function withCodexGuardHash(launch: CodexLaunch, hash: string): CodexLaunch {
+  const [, state] = codexGuardArgs({}, hash).slice(-2)
+  const at = launch.args.findIndex((a) => a.startsWith('hooks.state='))
+  if (at < 0) return launch
+  const args = launch.args.slice()
+  args[at] = state
+  return { ...launch, args }
 }
