@@ -317,12 +317,12 @@ function StoppedAsking({ s, now, inDialog = false }: { s: ApprovalsState; now: n
         : still.length > 0 && (
           <div className="approval-stopped-sub" data-testid="approval-stopped-still">
             {still.length === 1 ? '1 other request still waits for you.' : `${still.length} other requests still wait for you.`}{' '}
-            {!inDialog && <button type="button" className="approval-link" onClick={() => openApproval(still[0]!.id)}>Review</button>}
+            {!inDialog && <button type="button" className="btn btn-link btn-link-inline" onClick={() => openApproval(still[0]!.id)}>Review</button>}
           </div>
         )}
       <div className="approval-stopped-actions">
-        {!st.undone && <button type="button" className="approval-link" data-testid="approval-stopped-undo" title="Turn approvals back on. The one you approved stays approved." onClick={() => { void undoStopAsking(); }}>Ask me again</button>}
-        <button type="button" className="approval-link" data-testid="approval-stopped-settings" onClick={() => { dismissStoppedAsking(); closeApproval(); navigate('/settings#general'); }}>Settings › General</button>
+        {!st.undone && <button type="button" className="btn btn-link" data-testid="approval-stopped-undo" title="Turn approvals back on. The one you approved stays approved." onClick={() => { void undoStopAsking(); }}>Ask me again</button>}
+        <button type="button" className="btn btn-link" data-testid="approval-stopped-settings" onClick={() => { dismissStoppedAsking(); closeApproval(); navigate('/settings#general'); }}>Settings › General</button>
       </div>
     </Frame>
   );
@@ -351,14 +351,14 @@ function NoticeOffer() {
     return (
       <div className="approval-notice-offer" data-testid="approval-notice-offer">
         Notifications are off for Walnut, so approvals do not pop up on this Mac.{' '}
-        <button type="button" className="approval-link" onClick={openNoticeSettings}>Turn them on</button>
+        <button type="button" className="btn btn-link btn-link-inline" onClick={openNoticeSettings}>Turn them on</button>
       </div>
     );
   }
   if (access !== 'ask') return null;
   return (
     <div className="approval-notice-offer" data-testid="approval-notice-offer">
-      <button type="button" className="approval-link" onClick={() => { void askNoticePermission().then(setAccess); }}>
+      <button type="button" className="btn btn-link btn-link-inline" onClick={() => { void askNoticePermission().then(setAccess); }}>
         Notify me on this computer
       </button>{' '}when a script waits for an approval.
     </div>
@@ -410,7 +410,7 @@ function ApprovalDialog({ s, now, id }: { s: ApprovalsState; now: number; id: st
             {list.length > 0 && (
               <div className="approval-dialog-steps">
                 <span>{list.length === 1 ? '1 more waiting' : `${list.length} more waiting`}</span>
-                <button type="button" className="approval-link" data-testid="approval-dialog-next" onClick={() => openApproval(list[0]!.id)}>Next<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span></button>
+                <button type="button" className="btn btn-link btn-sm" data-testid="approval-dialog-next" onClick={() => openApproval(list[0]!.id)}>Next<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span></button>
               </div>
             )}
           </>

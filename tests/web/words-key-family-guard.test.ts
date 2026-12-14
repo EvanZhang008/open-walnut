@@ -58,7 +58,7 @@ export function handMadeWordsKeys(sheets: [string, string][], tsx: [string, stri
  * `btn btn-link btn-link-inline`) and drop its rule.
  */
 const STILL_HAND_MADE: string[] = [
-  'agent-search-open-session', 'am-link', 'approval-link', 'approval-what-open', 'apps-card-add',
+  'agent-search-open-session', 'am-link', 'approval-what-open', 'apps-card-add',
   'ask-object-inline-btn', 'chat-attachments-cancel', 'chat-queue-clear',
   'edit-diff-expand', 'engine-settings-status-more', 'error-suggestion-link', 'ext-panel-link',
   'fr-link', 'launch-source-note-action', 'mail-correct-link', 'mail-invite-link',

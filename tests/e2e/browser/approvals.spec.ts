@@ -419,8 +419,12 @@ test('the stack: a toast and an approval card share the bottom left corner, one 
   await expect(card).toBeHidden()
   await expect(stack.locator('.notification-toast', { hasText: 'corner test notice' })).toBeHidden()
   await expect.poll(() => stackPlace(page)).toBe(BOTTOM_LEFT)
-  const p = (await center.boundingBox())!
-  expect(await stack.evaluate((el) => Math.round(el.getBoundingClientRect().left)), 'right of the open center').toBe(Math.round(p.x + p.width) + 16)
+  // The center slides in (0.2s) and the stack reads its edge on its next look (twice a second,
+  // nothing was clicked here): one read can land mid-slide, so wait for the two to agree.
+  await expect.poll(async () => {
+    const p = (await center.boundingBox())!
+    return (await stack.evaluate((el) => Math.round(el.getBoundingClientRect().left))) - Math.round(p.x + p.width)
+  }, { message: 'right of the open center' }).toBe(16)
   // Its line opens the request over it; Escape closes that top layer alone, then the center.
   await center.getByTestId('approval-summary').click()
   await expect(page.getByTestId('approval-dialog')).toBeVisible()

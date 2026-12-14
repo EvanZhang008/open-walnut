@@ -140,7 +140,6 @@
   font-size: var(--font-size-sm);
   color: var(--fg-muted);
 }
-.approval-dialog-steps .approval-link:disabled { color: var(--btn-off-text); cursor: default; text-decoration: none; }
 
 /* The corner's card, one look on every page: what kind of ask and how many with its time, what
    waits, then who asks and its two buttons. The title opens the rest (the detail) in the dialog. */
@@ -212,15 +211,9 @@
   color: var(--fg-muted);
 }
 
-.approval-link {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--accent-text);
-  font: inherit;
-  cursor: pointer;
-  text-decoration: underline;
-}
+/* The cards' links have no rule here: they are the family's link key (buttons.css),
+   `btn-link-inline` in a sentence (Review, Turn them on), `btn-link` for an action that stands
+   alone (Ask me again; Next, with `btn-sm` in its small row). */
 
 /* The dialog a Needs you row or the system notification opens. */
 
