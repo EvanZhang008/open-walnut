@@ -35,8 +35,10 @@
  */
 import { asksAnswer, personsReply } from './thread-answer-facts.js';
 import { reachedAt, replyStanding, type StandingThread } from './thread-reply-standing.js';
+import { keptReadsSwitch } from './thread-kept.js';
 
 let inForce: () => boolean = () => false;
+keptReadsSwitch(() => inForce());
 
 /** Where the switch is read: the server and the web each hand theirs in. */
 export function setReadsNothingRead(fn: () => boolean): void {

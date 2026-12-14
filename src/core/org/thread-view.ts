@@ -26,6 +26,8 @@ import { answeredSince } from './answered-since.js';
 import { answeredUpTo, asksAnswer, heldBeforeSwitch, heldForHisAct, heldOpen, holdReplaced, holdingAckRead, isInterim, personsReply, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 import { toldWaits } from './still-waits.js';
 import { answerReplacedInRequests } from './thread-answer-replaced.js';
+import { freezeKept, isReadOnlyThread, keptSwitchesKey, markReadOnly } from './thread-kept.js';
+import { switchEpoch } from '../switch-epoch.js';
 export { setAnswerReplacedRead } from './thread-answer-replaced.js';
 import { NO_ANSWER_YET } from './thread-card-words.js';
 import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
@@ -357,9 +359,11 @@ export interface ViewMemo {
   ex: WeakMap<object, ThreadExchange<ViewMessage>[]>; unread: WeakMap<object, boolean>; host: WeakMap<object, ThreadExchange<ViewMessage> | null>;
   /** choiceLeftUnread, by the shared set it was asked with (at most the two a read passes: none, the node's). */
   chose: WeakMap<object, Map<ReadonlySet<string>, boolean>>;
+  /** The thread as his card shows it (cardOnly), one object per thread in a read, so the memo above holds for it too. */
+  card: WeakMap<object, object>;
 }
 let memo: ViewMemo | null = null;
-export const newViewMemo = (): ViewMemo => ({ ex: new WeakMap(), unread: new WeakMap(), host: new WeakMap(), chose: new WeakMap() });
+export const newViewMemo = (): ViewMemo => ({ ex: new WeakMap(), unread: new WeakMap(), host: new WeakMap(), chose: new WeakMap(), card: new WeakMap() });
 /** `fn` with `m` as the memo of the view work it does (synchronous: the memo ends with it). */
 export function inViewMemo<T>(m: ViewMemo, fn: () => T): T {
   const prev = memo;
@@ -373,16 +377,59 @@ export function inOneRead<T>(fn: () => T): T {
 /** The memo in force, for a reader that keeps its own per-thread result in it (the route's summary host). */
 export const viewMemo = (): ViewMemo | null => memo;
 
+/**
+ * exchangesOf's answer per thread object across reads, for a thread handed out read only
+ * (thread-kept.ts), with what every switch it can reach answers: the switch epoch (an experiment's
+ * cache, a hand-kept setter) and each switch handed in to the files it reads (thread-kept.ts
+ * keptReadsSwitch). Pure on the thread but
+ * for them. Every list, count and card of a read asks it of every thread (2026-12-14, Main's Threads
+ * read on his data: 257 asks a read, 253 worked out again, 37 ms of 120).
+ */
+const keptExchanges = new WeakMap<object, { switches: string; out: ThreadExchange<ViewMessage>[] }>();
+let exchangesWorked = 0;
+/** How many times exchangesOf worked a thread's exchanges out (the work-per-read guard). */
+export const exchangesWorkedOut = (): number => exchangesWorked;
+const switchesRead = (): string => `${switchEpoch()}|${keptSwitchesKey()}`;
+
 /** Group the messages by the answer that covers them, in order. Messages after the last answer wait together. */
 export function exchangesOf<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange<M>[] {
   const hit = memo?.ex.get(t);
   if (hit) return hit as ThreadExchange<M>[];
-  const out = exchangesOfNow(t);
+  let out: ThreadExchange<M>[];
+  if (isReadOnlyThread(t)) {
+    const switches = switchesRead();
+    const kept = keptExchanges.get(t);
+    if (kept && kept.switches === switches) out = kept.out as ThreadExchange<M>[];
+    else {
+      out = freezeKept(exchangesOfNow(t));
+      keptExchanges.set(t, { switches, out: out as ThreadExchange<ViewMessage>[] });
+    }
+  } else out = exchangesOfNow(t);
   memo?.ex.set(t, out as ThreadExchange<ViewMessage>[]);
   return out;
 }
 
+/**
+ * `t` with only the messages his card shows (cardMessages): `t` itself when that is all of them, else
+ * one copy per thread in a read, and across reads for a read-only thread while the same messages
+ * are shown, so the readings kept per object hold for it.
+ */
+function cardOnly<M extends ViewMessage, T extends ViewThread<M>>(t: T, now: number): T {
+  const messages = cardMessages(t, now);
+  if (messages === t.messages) return t;
+  const kept = isReadOnlyThread(t);
+  const had = (memo?.card.get(t) ?? (kept ? keptCards.get(t) : undefined)) as T | undefined;
+  if (had && had.messages.length === messages.length && had.messages.every((m, i) => m === messages[i])) return had;
+  const copy = { ...t, messages };
+  memo?.card.set(t, copy);
+  // The cut of a read-only thread is read only too, and the same cut while no join's check is due.
+  if (kept) { markReadOnly(copy); keptCards.set(t, copy); }
+  return copy;
+}
+const keptCards = new WeakMap<object, object>();
+
 function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange<M>[] {
+  exchangesWorked++;
   const out: ThreadExchange<M>[] = [];
   const knownThrough = t.known ? t.messages.findIndex((m) => m.id === t.known!.through) : -1;
   const ackedByHim = t.closed?.by === 'human';
@@ -764,7 +811,7 @@ export function hasUnreadReply(t: ViewThread & { closed?: unknown }, opts: { onC
  */
 export function unreadReplies<M extends ViewMessage>(t: ViewThread<M> & { closed?: unknown }, opts: { onCard?: boolean } = {}, now: number = Date.now()): ThreadExchange<M>[] {
   if (!replyCardRead() || t.closed) return [];
-  return exchangesOf({ ...t, messages: cardMessages(t, now) }).filter((x) => unreadReplyOf(x) && (!opts.onCard || x.messages.some((m) => m.via === 'follow-up' && personsReply(m))));
+  return exchangesOf(cardOnly(t, now)).filter((x) => unreadReplyOf(x) && (!opts.onCard || x.messages.some((m) => m.via === 'follow-up' && personsReply(m))));
 }
 
 /**

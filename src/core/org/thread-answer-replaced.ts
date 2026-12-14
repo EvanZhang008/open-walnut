@@ -33,8 +33,10 @@
  * nothing of the requests layer (thread-requests.ts imports thread-view.ts). Pure but for the reader.
  */
 import { answerMark } from './answer-mark.js';
+import { isReadOnlyThread, keptReadsSwitch } from './thread-kept.js';
 
 let inForce: () => boolean = () => false;
+keptReadsSwitch(() => inForce());
 
 /** Where threads_reply_said is read: the server and the web each hand theirs in. */
 export function setAnswerReplacedRead(fn: () => boolean): void {
@@ -83,11 +85,32 @@ const requestOf = (m: RawSlot): RawReq | undefined => (m.req !== undefined ? m :
 const sameReq = (a: RawReq, b: RawReq): boolean => a.req === b.req && (a.reqNode ?? '') === (b.reqNode ?? '');
 
 /**
+ * Each slot's verdict per thread object, across reads, for a thread handed out read only
+ * (thread-kept.ts): pure on the thread with the switch in force. Every card, count and list asks it
+ * of every answered message on every read (2026-12-14, Main's Threads read on his data: 860 asks a
+ * read, 28 ms of 120, the same answers each time).
+ */
+const verdicts = new WeakMap<object, Map<object, boolean>>();
+let verdictsWorked = 0;
+/** How many verdicts were worked out, not taken from the kept ones (the work-per-read guard). */
+export const answerReplacedWorked = (): number => verdictsWorked;
+
+/**
  * The answer in slot `m` is the reply it was filed as, and the node corrected that reply since (see
  * the file's head). False while threads_reply_said is not in force, and on a thread no reply names.
  */
 export function answerReplacedInRequests(t: { messages?: readonly object[]; opener?: object }, m: object | undefined): boolean {
   if (!inForce()) return false;
+  if (!m || !isReadOnlyThread(t)) return replacedNow(t, m);
+  let byMsg = verdicts.get(t);
+  if (!byMsg) verdicts.set(t, byMsg = new Map());
+  let v = byMsg.get(m);
+  if (v === undefined) byMsg.set(m, v = replacedNow(t, m));
+  return v;
+}
+
+function replacedNow(t: { messages?: readonly object[]; opener?: object }, m: object | undefined): boolean {
+  verdictsWorked++;
   const slot = m as RawSlot | undefined;
   const a = slot?.answer;
   if (!a?.text?.trim() || typeof a.at !== 'string' || slot!.answerFiled !== answerMark(a)) return false;

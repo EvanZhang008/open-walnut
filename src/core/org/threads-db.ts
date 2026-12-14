@@ -122,7 +122,11 @@ export interface JsonMark { hash: string | null; mtime: number | null; size: num
 export interface NodeRow extends JsonMark { dirty: boolean }
 
 export function nodeRow(node: string): NodeRow | undefined {
-  const r = threadsDb().prepare('SELECT json_hash, json_mtime, json_size, dirty FROM thread_nodes WHERE node = ?').get(node) as
+  // Prepared once per handle (statements): every read of a node's threads asks for its row
+  // (threads-sync.ts syncFromJson), about 100 times in one Threads read of a lead with many tasks
+  // below: 8 ms of that read's 11 ms of stored-thread reads, 3.5 ms of it preparing the same
+  // statement again (2026-12-14, his data).
+  const r = statements(threadsDb()).nodeRow.get(node) as
     { json_hash: string | null; json_mtime: number | null; json_size: number | null; dirty: number } | undefined
   return r && { hash: r.json_hash, mtime: r.json_mtime, size: r.json_size, dirty: r.dirty === 1 }
 }
@@ -267,6 +271,7 @@ function prepareStatements(h: DatabaseType) {
       ON CONFLICT(node, thread_id, seq) DO UPDATE SET id = excluded.id, at = excluded.at, body = excluded.body`),
     dropMessagesFrom: h.prepare('DELETE FROM thread_messages WHERE node = ? AND thread_id = ? AND seq >= ?'),
     dropThread: h.prepare('DELETE FROM threads WHERE node = ? AND id = ?'),
+    nodeRow: h.prepare('SELECT json_hash, json_mtime, json_size, dirty FROM thread_nodes WHERE node = ?'),
   }
 }
 

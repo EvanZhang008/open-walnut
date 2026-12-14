@@ -35,6 +35,7 @@
  *  - heldForHisAct: holding words with real words, read only by his own act on their box.
  */
 import { readsAsPlainReaction } from './plain-reaction.js';
+import { keptReadsSwitch } from './thread-kept.js';
 import { ownResult, type ThreadWordsOver } from './thread-words-over.js';
 
 interface WithAnswer { answer?: { interim?: boolean; part?: boolean } }
@@ -243,6 +244,7 @@ export function hasNodeWords(text: string | undefined): boolean {
 interface AnswerWords { text?: string; part?: boolean; interim?: boolean; handedTo?: readonly string[] }
 
 let holdingAckIn: () => string | undefined = () => undefined;
+keptReadsSwitch(() => holdingAckIn());
 /**
  * Where threads_holding_ack is read (in force only with threads_card_boxes and the reply as the
  * card): the moment it was turned on for this install, or undefined while it is not in force. The
@@ -301,6 +303,7 @@ export function heldReadMoment(recorded: unknown, since: string | undefined): st
 }
 
 let heldReadIn: () => string | undefined = () => undefined;
+keptReadsSwitch(() => heldReadIn());
 /**
  * Where the recorded moment of HELD_READ_BY_HIM_KEY is read, undefined while none is recorded: the
  * server's switch sync (holding-ack-switch.ts) and the web (web/src/components/org/holding-ack-switch.ts)
@@ -395,6 +398,7 @@ export function unreadReplyOf(x: { messages: ReadonlyArray<{ via?: string; deliv
 }
 
 let actMarkIn: () => boolean = () => false;
+keptReadsSwitch(() => actMarkIn());
 /**
  * Where threads_settle_seen_own is read for his act's mark: the server's switch (settle-seen-switch.ts)
  * and the web's flags (web/src/components/org/reads-nothing-switch.ts) each hand theirs in, so the card

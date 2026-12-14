@@ -27,6 +27,9 @@ import { orgNodesAbove, orgPlaces, type OrgPlaces } from './thread-follow.js';
 import { orgDisplayTitle } from './org-tree.js';
 import { movedAway, type OrgThread } from './threads-model.js';
 import { aboveOn, DONE_TASK_REASONS, mayListAbove, sharedAnswers, type AboveReasonName } from './thread-view.js';
+import { switchEpoch } from '../switch-epoch.js';
+import { freezeReadForTests } from './frozen-read.js';
+import { isReadOnlyThread, markReadOnly } from './thread-kept.js';
 
 export { setThreadsPopUp, stampAskIds, threadsPopUpNow, threadsPopUpOn } from './thread-popup-rules.js';
 
@@ -80,7 +83,7 @@ export function ownersBelow(viewerId: string, all: readonly Task[], places: OrgP
 }
 
 /** The tasks that keep Threads whose threads `viewerId` reads, the completed ones too (readForAbove picks which are read). Pure. */
-function keepersBelow(viewerId: string, all: readonly Task[], places: OrgPlaces | null, among?: ReadonlySet<string>, known?: ReadonlyMap<string, Task>): Task[] {
+export function keepersBelow(viewerId: string, all: readonly Task[], places: OrgPlaces | null, among?: ReadonlySet<string>, known?: ReadonlyMap<string, Task>): Task[] {
   const byId = known ?? new Map(all.map((t) => [t.id, t] as const));
   const pool = among ? [...among].map((id) => byId.get(id)).filter((t): t is Task => !!t) : all;
   return pool.filter((t) => t.id !== viewerId && keepsThreads(t) && viewersOf(t, byId, places).has(viewerId));
@@ -106,8 +109,13 @@ export async function threadTreeOf(taskId: string, among?: ReadonlySet<string>):
  * version, read only): every Threads read of a node lists the threads below it through here, and
  * each built both for the whole board again (2026-12-14).
  */
-const contexts = new WeakMap<readonly Task[], { org: boolean; length: number; byId: Map<string, Task>; places: OrgPlaces | null }>();
-async function context(all?: readonly Task[]): Promise<{ all: readonly Task[]; byId: ReadonlyMap<string, Task>; places: OrgPlaces | null }> {
+interface Context {
+  org: boolean; length: number; byId: Map<string, Task>; places: OrgPlaces | null;
+  /** keepersByViewer's map, for the threads holders and the switches it was built with. */
+  below?: { held: string; epoch: number; byViewer: ReadonlyMap<string, readonly Task[]> };
+}
+const contexts = new WeakMap<readonly Task[], Context>();
+async function context(all?: readonly Task[]): Promise<{ all: readonly Task[]; byId: ReadonlyMap<string, Task>; places: OrgPlaces | null; kept: Context }> {
   const tasks = all ?? await (await import('./org-store.js')).orgTaskView();
   const { isOrgEnabled } = await import('./org-enabled.js');
   const org = await isOrgEnabled();
@@ -117,7 +125,43 @@ async function context(all?: readonly Task[]): Promise<{ all: readonly Task[]; b
     c = { org, length: tasks.length, byId: new Map(tasks.map((t) => [t.id, t] as const)), places: org ? orgPlaces(tasks) : null };
     contexts.set(tasks, c);
   }
-  return { all: tasks, byId: c.byId, places: c.places };
+  return { all: tasks, byId: c.byId, places: c.places, kept: c };
+}
+
+let viewerMapBuilds = 0;
+/** How many times keepersByViewer walked every holder of threads (the work-per-read guard). */
+export const viewerMapsBuilt = (): number => viewerMapBuilds;
+
+/**
+ * Each viewer's keepersBelow among `held` (the tasks holding threads), in held's order: every holder's
+ * viewers walked once per task list, threads holders and switches (keepsThreads reads two), not once
+ * per read. A Threads read of any node walked every holder of the board to find the ones below it
+ * (2026-12-14, his data: 196 holders, 16,000 project keys, 7 to 9 ms a read, the same for a small
+ * lead as for Main).
+ */
+function keepersByViewer(c: { byId: ReadonlyMap<string, Task>; places: OrgPlaces | null; kept: Context }, held: ReadonlySet<string>): ReadonlyMap<string, readonly Task[]> {
+  const key = [...held].join('\n');
+  const epoch = switchEpoch();
+  const had = c.kept.below;
+  if (had && had.held === key && had.epoch === epoch) return had.byViewer;
+  viewerMapBuilds++;
+  const byViewer = keepersOfEachViewer(held, c.byId, c.places);
+  c.kept.below = { held: key, epoch, byViewer };
+  return byViewer;
+}
+
+/** Every viewer's keepersBelow among `held`, from one walk of the holders. Pure. */
+export function keepersOfEachViewer(held: Iterable<string>, byId: ReadonlyMap<string, Task>, places: OrgPlaces | null): Map<string, Task[]> {
+  const byViewer = new Map<string, Task[]>();
+  for (const id of new Set(held)) {
+    const t = byId.get(id);
+    if (!t || !keepsThreads(t)) continue;
+    for (const v of viewersOf(t, byId, places)) {
+      const list = byViewer.get(v);
+      if (list) list.push(t); else byViewer.set(v, [t]);
+    }
+  }
+  return byViewer;
 }
 
 /** The tasks that read `ownerId`'s threads above it (a change of them changes their lists and counts). */
@@ -199,7 +243,7 @@ export async function poppedIndex(opts: { all?: readonly Task[]; onlyViewer?: st
   const held = new Set(await store.threadTaskIds());
   const now = opts.now ?? Date.now();
   const owners = (opts.onlyViewer
-    ? keepersBelow(opts.onlyViewer, c.all, c.places, held, c.byId)
+    ? [...keepersByViewer(c, held).get(opts.onlyViewer) ?? []]
     : [...held].map((id) => c.byId.get(id)).filter((t): t is Task => !!t && keepsThreads(t))).filter((t) => readForAbove(t, now));
   pruneDone(c.byId, now);
   const byViewer = new Map<string, PoppedThread[]>();
@@ -255,6 +299,16 @@ export async function poppedThreadsFor(viewerId: string, opts: { answerable?: bo
 }
 
 /**
+ * The rows made of each thread, by what each was made of (an owner, its title, answerable, the
+ * reasons): one object per thread and way of listing it while those hold, so the readings kept per
+ * read-only thread (thread-kept.ts) hold for the rows a lead lists of the tasks below it, read after
+ * read. Read only (frozen in a test run). At most ROWS_PER_THREAD per thread: an owner renamed often
+ * leaves no trail.
+ */
+const rows = new WeakMap<OrgThread, Map<string, PoppedThread>>();
+const ROWS_PER_THREAD = 8;
+
+/**
  * One thread of `owner` as a node above it lists it (also a handed thread, thread-one-id.ts).
  * `reasons`: the only ones it may be listed for (a completed task's, DONE_TASK_REASONS), carried on
  * the row (`above`) so every reader of it judges it by them (thread-view.ts aboveReasonsOf). A row
@@ -262,9 +316,24 @@ export async function poppedThreadsFor(viewerId: string, opts: { answerable?: bo
  * that does not read `above` (the phone, an older page) draws no choice to press there.
  */
 export function poppedRow(t: OrgThread, owner: Task, answerable: boolean | undefined, reasons?: readonly AboveReasonName[]): PoppedThread {
+  const title = orgDisplayTitle(owner);
+  // Only a read-only thread's rows are kept (thread-kept.ts): a write's own thread is made into a row afresh.
+  if (!isReadOnlyThread(t)) return rowOf(t, owner, title, answerable, reasons);
+  const key = `${owner.id}\u0000${title}\u0000${answerable}\u0000${reasons ? reasons.join(',') : '-'}`;
+  let made = rows.get(t);
+  const had = made?.get(key);
+  if (had) return had;
+  const row = freezeReadForTests(rowOf(t, owner, title, answerable, reasons));
+  markReadOnly(row);
+  if (!made || made.size >= ROWS_PER_THREAD) rows.set(t, made = new Map());
+  made.set(key, row);
+  return row;
+}
+
+function rowOf(t: OrgThread, owner: Task, title: string, answerable: boolean | undefined, reasons?: readonly AboveReasonName[]): PoppedThread {
   const { options: _choices, ...noChoices } = t;
   return {
-    ...(reasons && !reasons.includes('his') ? noChoices : t), owner: { task_id: owner.id, title: orgDisplayTitle(owner) },
+    ...(reasons && !reasons.includes('his') ? noChoices : t), owner: { task_id: owner.id, title },
     ...(reasons ? { above: [...reasons] } : {}),
     ...(answerable !== undefined ? { can_answer_now: answerable } : {}),
     ...(t.askId ? { ask_id: t.askId } : {}),

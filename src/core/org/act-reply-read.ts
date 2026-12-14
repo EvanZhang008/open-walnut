@@ -59,7 +59,7 @@ export async function readActReplies(taskId: string, upTo: string): Promise<stri
         const now = w ? actWholeReply(t) : null;
         if (!w || !now || now.text !== w.text || now.at !== w.at) return t;
         ids.push(t.id);
-        const last = exchangesOf(t).pop()!.messages.at(-1)!;
+        const last = exchangesOf(t).at(-1)!.messages.at(-1)!;
         return { ...t, messages: t.messages.map((m) => (m.id === last.id && m.answer ? { ...m, answer: { ...m.answer, forAct: true as const } } : m)) };
       });
       return { file: ids.length ? { ...cur, threads } : cur, out: ids, ...(ids.length === 1 ? { changed: { kind: 'updated' as const, threadId: ids[0]! } } : {}) };

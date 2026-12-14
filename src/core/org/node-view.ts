@@ -27,6 +27,7 @@ import { computeNodeView, personWroteAt, threadsForPointers, type NodeViewOf, ty
 import { clockFactsHold } from './view-clock.js';
 import { switchEpoch } from '../switch-epoch.js';
 import { sameTreeShape } from '../task-tree-index.js';
+import { markThreadsReadOnly } from './thread-kept.js';
 
 export type NodeThreadsView = NodeViewOf<OrgThread>;
 
@@ -110,6 +111,8 @@ export async function nodeThreadsView(taskId: string, opts: NodeViewOpts & { tas
     const { view, inputs } = await computeNodeView(taskId, threads, all, opts);
     freezeReadForTests(view);
     if (inputs.keep) {
+      // A kept view is read only: its threads' readings are kept with them (thread-kept.ts).
+      markThreadsReadOnly(view.threads);
       kept.delete(key);
       kept.set(key, { source, epoch, view, inputs, sessionGen, usedAt: Date.now() });
       if (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value as string);

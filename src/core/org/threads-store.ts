@@ -9,6 +9,7 @@
  * Only the leader keeps them: the companion has no copy, so its reads are empty and its writes
  * refused, the way Board writes are.
  */
+import { markThreadsReadOnly, setKeptFreeze } from './thread-kept.js';
 import type { AnswerSkip, TurnOwn } from './thread-answer-write.js';
 import { readBefore } from './reply-turn-read.js';
 import { latestFollowsState } from './thread-latest-write.js';
@@ -103,6 +104,9 @@ export async function threadTaskIds(): Promise<string[]> {
   return (await useThreadsDb()) ? dbThreadNodes() : jsonNodes();
 }
 
+// What thread-kept.ts keeps per read-only thread is frozen in a test run, as the threads are.
+setKeptFreeze(freezeReadForTests);
+
 /**
  * The node's threads, READ ONLY: every reader of a node shares one parsed value until the node
  * changes (a write here, or its file changed outside), in either store (threads-sync.ts sharedView;
@@ -115,7 +119,10 @@ export async function threadTaskIds(): Promise<string[]> {
  */
 export async function readThreads(taskId: string): Promise<ThreadsFile> {
   if (isFollower()) return emptyThreads(taskId);
-  return askThreadsView(await readStoredThreads(taskId));
+  const file = askThreadsView(await readStoredThreads(taskId));
+  // Read only, one object per stored version: a thread's pure readings are kept with it (thread-kept.ts).
+  markThreadsReadOnly(file.threads);
+  return file;
 }
 
 /**
