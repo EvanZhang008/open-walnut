@@ -262,6 +262,22 @@ describe('source ratchet: the tree reads only TREE_SHAPE_FIELDS', () => {
     expect(outside, 'the tree calls a function outside TREE_CODE: add it to TREE_CODE so its reads are checked, or to SAFE_CALLS with why').toEqual([])
   })
 
+  // A shape is checked by every tree field but phase and status, and by whether the task is open
+  // (task-tree-index.ts SIG_FIELDS): a read of phase or status anywhere but taskIsOpen would see a
+  // move between two open phases the shape does not.
+  it('reads phase and status only through taskIsOpen', () => {
+    const where: string[] = []
+    for (const { where: piece, node } of pieces) {
+      const visit = (n: ts.Node, inOpen: boolean) => {
+        const open = inOpen || (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === 'taskIsOpen')
+        if (!open && ts.isPropertyAccessExpression(n) && (n.name.text === 'phase' || n.name.text === 'status')) where.push(`${piece}: .${n.name.text}`)
+        n.forEachChild((c) => visit(c, open))
+      }
+      visit(node, false)
+    }
+    expect(where).toEqual([])
+  })
+
   it('the tree module imports nothing else that could decide the tree', () => {
     const imports: string[] = []
     parse('src/core/task-tree-index.ts').forEachChild((n) => {

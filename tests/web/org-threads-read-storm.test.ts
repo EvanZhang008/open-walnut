@@ -54,7 +54,7 @@ vi.mock('@/hooks/useWebSocket', () => ({
 vi.mock('@/contexts/TasksContext', () => ({ useTaskStoreActions: () => null }))
 vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 
-const { useOrgThreads, resetOrgThreadsForTest, OWNER_READ_GAP_MS } = await import('../../web/src/components/org/useOrgThreads')
+const { useOrgThreads, resetOrgThreadsForTest, OWNER_READ_GAP_MS, ownerReadWait } = await import('../../web/src/components/org/useOrgThreads')
 const { liveAnswers } = await import('../../web/src/components/org/card-live-thread')
 
 const NODE = 'vp-node-1'
@@ -188,6 +188,95 @@ describe('a node is never read twice at once', () => {
     for (let i = 0; i < 20; i++) await emit('task:updated', { task: { id: 'someone-else', title: `step ${i}` } })
     await tick(OWNER_READ_GAP_MS * 2)
     expect(api.calls).toBe(0)
+  })
+
+  it('the same listed task again (an event repeated, a write that changed nothing) starts no read; a change does', async () => {
+    api.auto = () => [thread('one')]
+    await mount()
+    await tick(0)
+    api.calls = 0
+    const same = { task: { id: 'team-task-1', title: 'Ship it', updated_at: '2026-12-14T01:00:00.000Z' } }
+    await emit('task:updated', same)
+    await tick(OWNER_READ_GAP_MS)
+    expect(api.calls).toBe(1)
+    for (let i = 0; i < 10; i++) { await emit('task:updated', { task: { ...same.task } }); await tick(OWNER_READ_GAP_MS) }
+    expect(api.calls).toBe(1)
+    await emit('task:updated', { task: { ...same.task, title: 'Ship it today' } })
+    await tick(OWNER_READ_GAP_MS)
+    expect(api.calls).toBe(2)
+    // A completion is never skipped for looking the same.
+    await emit('task:completed', { task: { ...same.task, title: 'Ship it today' } })
+    await tick(OWNER_READ_GAP_MS)
+    expect(api.calls).toBe(3)
+  })
+
+  it('a slow server is read less often: the next read waits twice as long as the last took, from its end', async () => {
+    await mount()
+    await answer([thread('one')])
+    api.calls = 0
+    let n = 0
+    const change = () => emit('task:updated', { task: { id: 'team-task-1', title: `step ${n++}` } })
+    await change()
+    await tick(150)
+    expect(api.calls).toBe(1)
+    // That read takes 4 s: the next read for a change waits 8 s from its end, not 5 s from its start.
+    await tick(4_000)
+    await answer([thread('slow')])
+    await change()
+    await tick(7_900)
+    expect(api.calls).toBe(1)
+    await tick(200)
+    expect(api.calls).toBe(2)
+    expect(api.maxInFlight).toBe(1)
+  })
+
+  it('a change heard while a read is on its way is read once after it, its wait from that read\'s end; a read started since covers it', async () => {
+    await mount()
+    await answer([thread('one')])
+    api.calls = 0
+    await emit('org-threads:changed', { taskId: NODE })
+    expect(api.calls).toBe(1)
+    await emit('task:updated', { task: { id: 'team-task-1', title: 'changed while out' } })
+    await tick(1_000)
+    // Never two at once: the read for the change waits for the one out (1 s), then twice that from its end.
+    expect(api.calls).toBe(1)
+    await answer([thread('old')])
+    await tick(1_999)
+    expect(api.calls).toBe(1)
+    await tick(2)
+    expect(api.calls).toBe(2)
+    await answer([thread('new')])
+    await tick(OWNER_READ_GAP_MS * 2)
+    expect(api.calls).toBe(2)
+    // A change, then a read for another reason before its timer: that read shows it, no second one.
+    await emit('task:updated', { task: { id: 'team-task-1', title: 'changed again' } })
+    await emit('org-threads:changed', { taskId: NODE })
+    expect(api.calls).toBe(3)
+    await answer([thread('newer')])
+    await tick(OWNER_READ_GAP_MS * 3)
+    expect(api.calls).toBe(3)
+    expect(api.maxInFlight).toBe(1)
+  })
+})
+
+describe('ownerReadWait: when the next read for a listed task\'s change may start', () => {
+  const at = { ownerReadAt: 0, readEndedAt: 0, readTookMs: 0 }
+  it('a node never read waits only the burst delay', () => {
+    expect(ownerReadWait(at, 1_000_000)).toBe(150)
+  })
+  it('a fast server: at most one read per gap, from its start (today\'s promise)', () => {
+    expect(ownerReadWait({ ownerReadAt: 10_000, readEndedAt: 10_050, readTookMs: 50 }, 11_000)).toBe(OWNER_READ_GAP_MS - 1_000)
+    // A fast read for another reason just ended: a change after it is read after the burst delay.
+    expect(ownerReadWait({ ownerReadAt: 0, readEndedAt: 11_000, readTookMs: 40 }, 11_000)).toBe(150)
+  })
+  it('a slow server: twice as long as the last read took, from its end, when that is later than the gap', () => {
+    expect(ownerReadWait({ ownerReadAt: 10_000, readEndedAt: 13_000, readTookMs: 3_000 }, 13_000)).toBe(6_000)
+    expect(ownerReadWait({ ownerReadAt: 10_000, readEndedAt: 11_000, readTookMs: 1_000 }, 11_000)).toBe(OWNER_READ_GAP_MS - 1_000)
+    // The last read was for another reason (a mount, his write): its length counts all the same.
+    expect(ownerReadWait({ ownerReadAt: 0, readEndedAt: 13_000, readTookMs: 3_000 }, 13_000)).toBe(6_000)
+  })
+  it('long after the last read, the burst delay again', () => {
+    expect(ownerReadWait({ ownerReadAt: 10_000, readEndedAt: 13_000, readTookMs: 3_000 }, 100_000)).toBe(150)
   })
 })
 

@@ -1,0 +1,445 @@
+/**
+ * The shared Threads view (src/core/org/node-view.ts nodeThreadsView) is always the view computed
+ * fresh (node-view-compute.ts nodeView): a seeded random run of the writes that can change a view,
+ * and of ones that cannot, and after every step each node's kept view deep-equals a fresh
+ * computation of the same node, with and without the results below (carry).
+ *
+ * The writes: a task below starts or stops asking him, completes or reopens, is renamed, moves in
+ * the tree (into a node's team or out of it); a task
+ * nowhere near is renamed; a node's thread is opened, changes state, closes, reopens, is put aside,
+ * is merged into another; a task's own thread (a result a node's card waits behind) is opened or
+ * changes; his word to a task's session; threads_pop_up, threads_one_card and ask_threads flip; the
+ * clock moves on (past the 7-day and 14-day windows, a snooze's end).
+ *
+ * A view kept past a change of any input it read fails here: each check of node-view.ts holds()
+ * was taken out once, and this test went red each time (the handover lists the runs).
+ *
+ * And the clock: while a view is computed, nothing reads the time but the view's clock
+ * (view-clock.ts), so a kept view's answers can be asked again later. A new read of Date.now or of
+ * `new Date()` in the computation fails the last test here: put it through the clock.
+ */
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-node-view-differential'))
+vi.mock('../../../src/utils/process.js', () => ({ isProcessAlive: () => false, isProcessAliveAsync: async () => false }))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import type { Task } from '../../../src/core/types.js'
+import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { sortedThreads } from '../../../src/core/org/threads-model.js'
+import { addTasksBulk, taskStoreSnapshot, updateTaskRaw } from '../../../src/core/task-manager.js'
+import { nodeView, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { nodeThreadsView, nodeViewStats, _forgetNodeViewsForTesting } from '../../../src/core/org/node-view.js'
+import { computeNodeView } from '../../../src/core/org/node-view-compute.js'
+import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
+import { setOneCard } from '../../../src/core/org/one-card.js'
+import { setAskThreads } from '../../../src/core/org/keeps-threads.js'
+import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
+
+/** mulberry32: the same run from the same seed. */
+function rng(seed: number) {
+  let a = seed >>> 0
+  const next = () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  return { next, int: (n: number) => Math.floor(next() * n), pick: <T,>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)]!, chance: (p: number) => next() < p }
+}
+
+const DAY = 86_400_000
+const ASKS = ['Pick the seed supplier for the east rows?', 'Approve the spring budget for the orchard?', 'Choose the tray size for the seedlings?', 'Sign off the mill roof repair?']
+const TITLES = ['Seed supplier for the east orchard rows', 'Spring budget for the orchard crews', 'Seedling trays for the greenhouse benches', 'Mill roof repair before the rains', 'East rows irrigation pipes replaced', 'Cider press cleaning schedule']
+/** A task's own result on one of those subjects: the same telling words, said done. */
+const resultOn = (title: string) => `${title}: done and live`
+
+// The clock: real time moved on by `offset` (the store's own stamps read the same clock).
+let offset = 0
+const realNow = Date.now
+const now = () => realNow() + offset
+const iso = (ms: number) => new Date(ms).toISOString()
+
+const ids = {
+  main: 'main-node', vp: 'vp-orchard', mill: 'lead-mill',
+  below: ['orchard-a', 'orchard-b', 'orchard-c', 'orchard-d', 'orchard-e', 'orchard-f'],
+  millBelow: ['mill-a', 'mill-b', 'mill-c'],
+  far: ['far-a', 'far-b'],
+}
+/** The nodes compared after every step: Main, two leads, a task with Threads on. */
+const NODES = [ids.main, ids.vp, ids.mill, 'orchard-a']
+const TREE = [...ids.below, ...ids.millBelow]
+let threadSeq = 0
+const sessions = new Map<string, string>()
+
+async function seedBoard(): Promise<void> {
+  const at = iso(now() - 30 * DAY)
+  const row = (id: string, extra: Partial<Task>): Omit<Task, 'id'> & { id: string } => ({ id, title: `Task ${id}`, project: 'Orchard', phase: 'IN_PROGRESS', status: 'todo', created_at: at, updated_at: at, ...extra } as never)
+  await addTasksBulk([
+    row(ids.main, { title: 'Main', org_role: 'main', project: '' }),
+    row(ids.vp, { title: 'Orchard VP', org_role: 'lead', project: 'Orchard', parent_task_id: ids.main }),
+    row(ids.mill, { title: 'Mill lead', org_role: 'lead', project: 'Mill', parent_task_id: ids.main }),
+    row('orchard-a', { parent_task_id: ids.vp, threads_on: true } as never),
+    row('orchard-b', { parent_task_id: ids.vp }),
+    row('orchard-c', { parent_task_id: ids.vp }),
+    row('orchard-d', { parent_task_id: 'orchard-a' }),
+    row('orchard-e', { parent_task_id: 'orchard-a' }),
+    row('orchard-f', {}),
+    ...ids.millBelow.map((id) => row(id, { project: 'Mill', parent_task_id: ids.mill })),
+    ...ids.far.map((id) => row(id, { project: 'Elsewhere' })),
+    // The per-input cases' own tasks under the VP: no random write touches them.
+    ...['scene-b', 'scene-c', 'scene-d', 'scene-e', 'scene-f'].map((id) => row(id, { parent_task_id: ids.vp })),
+    row('scene-far', { project: 'Elsewhere' }),
+  ])
+}
+
+function newThread(r: ReturnType<typeof rng>, node: string): OrgThread {
+  const state = r.pick(['needs', 'needs', 'answered', 'answered', 'working', 'pending'] as const)
+  const linked = TREE.filter(() => r.chance(0.3))
+  const id = `th-${(++threadSeq).toString(16).padStart(6, '0')}`
+  const createdAt = iso(now() - r.int(20) * DAY)
+  const title = r.pick(TITLES)
+  // A stored thread has its opener or one message at least (threads-model.ts normalizeThread).
+  const words = r.chance(0.5)
+    ? { messages: [{ id: `tm-${id.slice(3)}`, at: createdAt, text: `About ${title.toLowerCase()}`, via: 'chat' }] }
+    : { messages: [], opener: { text: `About ${title.toLowerCase()}`, at: createdAt, from: 'node' } }
+  const t: Record<string, unknown> = {
+    id, title, state, ...words,
+    tasks: linked.length ? linked : [r.pick(TREE)],
+    createdAt, updatedAt: iso(now() - r.int(20) * DAY),
+  }
+  if (state === 'needs' || r.chance(0.3)) t.ask = r.pick(ASKS)
+  if (state === 'answered') Object.assign(t, { reply: `Done: ${title.toLowerCase()}.`, reply_by: `task:${node}`, replyAt: t.updatedAt })
+  if (r.chance(0.15)) t.snoozed = { until: iso(now() + (r.int(5) - 1) * DAY), at: iso(now() - DAY), by: 'human' }
+  if (r.chance(0.15)) t.askOwner = { task: r.pick(TREE), ask: r.pick(ASKS), at: iso(now()), by: `task:${node}` }
+  if (r.chance(0.1)) t.reportAsk = { id: `ask-${r.int(4)}`, at: iso(now() - DAY) }
+  return t as unknown as OrgThread
+}
+
+async function setThreads(node: string, edit: (threads: OrgThread[]) => OrgThread[]): Promise<void> {
+  await writeThreadsFor(node, (cur) => ({ file: { ...cur, threads: edit(cur.threads.map((t) => ({ ...t }))) }, out: null }))
+}
+
+/** One random write; its name, for the step's message. */
+async function step(r: ReturnType<typeof rng>): Promise<string> {
+  const k = r.int(16)
+  const task = r.pick(TREE)
+  switch (k) {
+    case 0: case 1: {
+      const ask = r.pick(ASKS)
+      // Its decision's id is the one a thread holding its ask names (reportAsk, thread-report-ask.ts).
+      await updateTaskRaw(task, { user_status: { state: 'needs', source: 'session', ask, decision: { id: `ask-${ASKS.indexOf(ask)}`, key: `ask-${ASKS.indexOf(ask)}` }, at: iso(now()) } } as never)
+      return `${task} asks "${ask}"`
+    }
+    case 2:
+      await updateTaskRaw(task, { user_status: { state: 'working', source: 'session', at: iso(now()) } } as never)
+      return `${task} stops asking`
+    case 3: {
+      const done = r.chance(0.5)
+      await updateTaskRaw(task, (done ? { phase: 'COMPLETE', status: 'done' } : { phase: 'IN_PROGRESS', status: 'todo' }) as never)
+      return `${task} ${done ? 'completes' : 'reopens'}`
+    }
+    case 4:
+      await updateTaskRaw(task, { title: `${r.pick(TITLES)} ${r.int(100)}` } as never)
+      return `${task} renamed`
+    case 5: {
+      const far = r.pick(ids.far)
+      await updateTaskRaw(far, { title: `Far ${r.int(1000)}` } as never)
+      return `${far} (unrelated) renamed`
+    }
+    case 6: {
+      const node = r.pick(NODES)
+      await setThreads(node, (ts) => [...ts, newThread(r, node)])
+      return `thread opened on ${node}`
+    }
+    case 7: {
+      const node = r.pick(NODES)
+      let what = 'nothing'
+      await setThreads(node, (ts) => {
+        if (!ts.length) return ts
+        const t = r.pick(ts) as OrgThread & Record<string, unknown>
+        const how = r.int(6)
+        if (how === 0) { t.state = r.pick(['needs', 'answered', 'working', 'pending'] as const); if (t.state === 'needs') t.ask ??= r.pick(ASKS) }
+        else if (how === 1) t.closed = t.closed ? undefined : { how: 'ack', at: iso(now()), by: 'human' } as never
+        else if (how === 2) t.snoozed = { until: iso(now() + r.int(4) * DAY), at: iso(now()), by: 'human' } as never
+        else if (how === 3) t.tasks = TREE.filter(() => r.chance(0.3))
+        else if (how === 4) t.updatedAt = iso(now())
+        else t.ask = r.pick(ASKS)
+        what = `${t.id} change ${how}`
+        return ts
+      })
+      return `${what} on ${node}`
+    }
+    case 8: {
+      const node = r.pick(NODES)
+      let what = 'no merge'
+      await setThreads(node, (ts) => {
+        if (ts.length < 2) return ts
+        const from = r.pick(ts)
+        const into = r.pick(ts.filter((t) => t !== from))
+        ;(into as OrgThread & { was?: string[] }).was = [...(into.was ?? []), from.id]
+        what = `${from.id} merged into ${into.id}`
+        return ts.filter((t) => t !== from)
+      })
+      return `${what} on ${node}`
+    }
+    case 9: case 10: {
+      // A task's own Threads: the result (or ask) a node's card waits behind, mostly on the subject
+      // of an open node thread that names the task.
+      const named: Array<{ task: string; title: string }> = []
+      for (const node of NODES) for (const t of (await readThreads(node)).threads) if (!t.closed && t.state !== 'needs') for (const id of t.tasks ?? []) if (id !== node) named.push({ task: id, title: t.title })
+      const on = named.length && r.chance(0.8) ? r.pick(named) : { task: r.pick(TREE), title: r.pick(TITLES) }
+      const own = on.task
+      await setThreads(own, (ts) => (ts.length && r.chance(0.4)
+        ? ts.map((t, i) => (i === ts.length - 1 ? { ...t, state: r.pick(['answered', 'needs', 'working'] as const), updatedAt: iso(now()) } : t))
+        : [...ts, (() => { const t = newThread(r, own); return { ...t, title: resultOn(on.title), tasks: [own], state: r.pick(['answered', 'answered', 'needs'] as const), reply: 'It is done and live.', reply_by: `task:${own}`, replyAt: iso(now()), updatedAt: iso(now()) } as OrgThread })()]))
+      return `own thread of ${own}`
+    }
+    case 11: {
+      let sid = sessions.get(task)
+      if (!sid) { sid = `sess-${task}`; sessions.set(task, sid); await createSessionRecord(sid, task, 'Orchard', '/tmp') }
+      await updateSessionRecord(sid, { [r.chance(0.5) ? 'humanInputAt' : 'chatInputAt']: iso(now()) } as never)
+      return `he wrote to ${task}`
+    }
+    case 12: {
+      const which = r.int(3)
+      const on = r.chance(0.6)
+      if (which === 0) setThreadsPopUp(on)
+      else if (which === 1) setOneCard(on)
+      else setAskThreads(on)
+      return `switch ${['threads_pop_up', 'threads_one_card', 'ask_threads'][which]} ${on}`
+    }
+    case 13: {
+      const by = r.pick([3_600_000, DAY, 3 * DAY, 8 * DAY])
+      offset += by
+      return `clock +${by / 3_600_000}h`
+    }
+    case 14: {
+      // A task moves in the tree: into a node's team or out of one (a task far away joins a team).
+      const moved = r.pick([...TREE.filter((id) => id !== 'orchard-a'), ...ids.far])
+      const to = r.pick([ids.vp, ids.mill, 'orchard-a'])
+      await updateTaskRaw(moved, { parent_task_id: to, project: to === ids.mill ? 'Mill' : 'Orchard' } as never)
+      return `${moved} moved under ${to}`
+    }
+    default:
+      return 'nothing'
+  }
+}
+
+type View = Awaited<ReturnType<typeof nodeView>>
+
+async function fresh(node: string, carry: boolean): Promise<View> {
+  return nodeView(node, sortedThreads((await readThreads(node)).threads), undefined, { carry })
+}
+
+/** Plain data: a view as JSON reads it, so frozen and unfrozen copies compare by value. */
+const plain = (v: unknown) => JSON.parse(JSON.stringify(v))
+
+beforeAll(async () => {
+  vi.spyOn(Date, 'now').mockImplementation(now)
+  await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  await seedBoard()
+}, 60_000)
+afterEach(() => { setThreadsPopUp(false); setOneCard(false); setAskThreads(false) })
+afterAll(async () => {
+  vi.restoreAllMocks()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe('the shared view always equals a fresh computation', () => {
+  for (const seed of [1, 7, 2026]) {
+    it(`seed ${seed}: 120 random writes, every node after every step`, async () => {
+      _forgetNodeViewsForTesting()
+      const r = rng(seed)
+      setThreadsPopUp(true); setOneCard(true)
+      for (const node of NODES) await setThreads(node, () => Array.from({ length: 4 }, () => newThread(r, node)))
+      const s0 = nodeViewStats()
+      const seen = { askedIn: 0, heldAsk: 0, carried: 0 }
+      for (let i = 0; i < 120; i++) {
+        const did = await step(r)
+        for (const node of NODES) {
+          for (const carry of [true, false]) {
+            const kept = await nodeThreadsView(node, { carry })
+            const want = await fresh(node, carry)
+            expect(plain(kept), `seed ${seed} step ${i} (${did}): ${node} carry=${carry}`).toEqual(plain(want))
+            seen.askedIn += want.threads.filter((t) => t.askedIn).length
+            seen.heldAsk += want.threads.filter((t) => t.heldAsk).length
+            seen.carried += want.carried.length
+          }
+        }
+      }
+      const s = nodeViewStats()
+      // Not a run of misses: most reads were served kept, after a check of every input.
+      expect(s.hits - s0.hits).toBeGreaterThan(200)
+      expect(s.computed - s0.computed).toBeGreaterThan(50)
+      // And the run reached what the view adds, not only the stored threads.
+      expect(seen.askedIn).toBeGreaterThan(0)
+      expect(seen.carried + seen.heldAsk).toBeGreaterThan(0)
+    }, 240_000)
+  }
+})
+
+/** The file and line of the first frame in src/ of a stack, past the spy itself. */
+function srcFrame(stack: string): string {
+  for (const line of stack.split('\n').slice(1)) {
+    const m = /\/src\/([^\s:()]+\.ts):(\d+)/.exec(line)
+    if (m) return `${m[1]}:${m[2]}`
+  }
+  return 'outside src'
+}
+
+/**
+ * Where the time may be read while the view computes: node-view-compute.ts (to start its clock, and
+ * the pointer reads' own 2 s keep), and inside a read of another node's Threads (readThreads: its
+ * file checks, the letters' language, the I/O log; past an await its stack starts in the file
+ * read), an input the shared view keeps by identity, not by time.
+ */
+const CLOCK_READERS = /^core\/org\/node-view-compute\.ts:|^utils\/json-kept\.ts:|^core\/observability\/json-io\.ts:/
+const IN_THREADS_READ = /at readThreads \(\S*\/src\/core\/org\/threads-store\.ts:/
+const readerOf = (stack: string): string | null => (IN_THREADS_READ.test(stack) ? null : srcFrame(stack))
+
+describe('only the view\'s clock reads the time while a view is computed', () => {
+  it('Date.now and new Date() are read nowhere else in computeNodeView, on every node of a busy run', async () => {
+    _forgetNodeViewsForTesting()
+    const r = rng(99)
+    setThreadsPopUp(true); setOneCard(true)
+    for (const node of NODES) await setThreads(node, () => Array.from({ length: 6 }, () => newThread(r, node)))
+    for (let i = 0; i < 60; i++) await step(r)
+    setThreadsPopUp(true); setOneCard(true)
+    const RealDate = Date
+    const reads: string[] = []
+    let watching = false
+    vi.spyOn(Date, 'now').mockImplementation(() => { const f = watching && readerOf(new Error().stack ?? ''); if (f) reads.push(f); return now() })
+    const Watched = new Proxy(RealDate, {
+      construct(target, args, newTarget) {
+        const f = watching && args.length === 0 && readerOf(new Error().stack ?? '')
+        if (f) reads.push(`new Date() at ${f}`)
+        return Reflect.construct(target, args, newTarget)
+      },
+    })
+    let added = 0
+    try {
+      globalThis.Date = Watched as DateConstructor
+      for (const node of NODES) {
+        for (const carry of [true, false]) {
+          const threads = sortedThreads((await readThreads(node)).threads)
+          const tasks = await taskStoreSnapshot()
+          watching = true
+          const { view } = await computeNodeView(node, threads, tasks, { carry })
+          watching = false
+          added += view.threads.filter((t) => t.askedIn || t.heldAsk).length + view.carried.length
+        }
+      }
+    } finally {
+      watching = false
+      globalThis.Date = RealDate
+      vi.spyOn(Date, 'now').mockImplementation(now)
+    }
+    expect(added, 'the run reached what the view adds').toBeGreaterThan(0)
+    expect([...new Set(reads.filter((f) => !CLOCK_READERS.test(f)))]).toEqual([])
+  }, 240_000)
+})
+
+describe('each input: a change of it makes the view again, a change of anything else keeps it', () => {
+  const m = (id: string, at: string) => [{ id: `tm-${id}`, at, text: `About ${id}`, via: 'chat' }]
+  const computed = () => nodeViewStats().computed
+  const SOON = 20_000
+  /** One read of the VP's view: whether it was computed, and that it is the fresh one. */
+  async function read(): Promise<boolean> {
+    // Past the file store's racy window (json-kept.ts): a file written this last 100 ms is parsed again on each read, a new list.
+    await new Promise((x) => setTimeout(x, 150))
+    const c0 = computed()
+    const kept = await nodeThreadsView(ids.vp)
+    expect(plain(kept)).toEqual(plain(await fresh(ids.vp, true)))
+    return computed() > c0
+  }
+  /** The VP reading every input: a pointer to a task's ask, a result below it carries, a held result near its 7 days, a snooze, a quiet task's ask. */
+  /**
+   * `near`: the one clock boundary placed SOON ahead; every other time is far from its own. Within a
+   * minute: the threads store drops a node's shared list after a minute with no read (a new list
+   * would make the view again for another reason), so the clock's own check is what is tested.
+   */
+  async function scene(near?: 'held' | 'recent' | 'snooze'): Promise<void> {
+    _forgetNodeViewsForTesting()
+    setThreadsPopUp(true); setOneCard(true); setAskThreads(false)
+    const at = iso(now() - 2 * DAY)
+    const heldAt = iso(near === 'held' ? now() - 7 * DAY + SOON : now() - 2 * DAY)
+    const oldAt = iso(near === 'recent' ? now() - 14 * DAY + SOON : now() - 3 * DAY)
+    // He put the result below aside until soon: it is no carried result until then (shownToHim).
+    // Put aside after its answer came (news since would end the snooze, thread-view.ts snoozedNow).
+    const resultSnooze = near === 'snooze' ? { snoozed: { until: iso(now() + SOON), at: iso(now()), by: 'human' }, replyAt: iso(now() - 60_000), updatedAt: iso(now() - 60_000) } : {}
+    await updateTaskRaw('scene-b', { title: 'Task orchard-b', phase: 'IN_PROGRESS', status: 'todo', user_status: { state: 'needs', source: 'session', ask: ASKS[0], at: iso(now() - DAY) } } as never)
+    await updateTaskRaw('scene-c', { title: 'Task orchard-c', phase: 'IN_PROGRESS', status: 'todo', user_status: { state: 'working', source: 'session', at: iso(now() - DAY) } } as never)
+    await updateTaskRaw('scene-e', { title: 'Task orchard-e', phase: 'IN_PROGRESS', status: 'todo', user_status: { state: 'working', source: 'session', at: iso(now() - 3 * DAY) } } as never)
+    await setThreads(ids.vp, () => [
+      { id: 'th-pointer', title: 'Supplier pick', state: 'needs', ask: ASKS[0], tasks: ['scene-b'], messages: m('pointer', at), createdAt: at, updatedAt: at },
+      { id: 'th-carry', title: TITLES[0], state: 'pending', tasks: ['scene-c'], messages: m('carry', at), createdAt: at, updatedAt: at },
+      { id: 'th-held', title: TITLES[3], state: 'answered', reply: 'The roof is repaired.', reply_by: `task:${ids.vp}`, replyAt: heldAt, tasks: ['scene-d'], messages: m('held', at), createdAt: heldAt, updatedAt: heldAt },
+      { id: 'th-old', title: TITLES[4], state: 'working', tasks: ['scene-c'], messages: m('old', oldAt), createdAt: oldAt, updatedAt: oldAt },
+      { id: 'th-snoozed', title: TITLES[2], state: 'needs', ask: ASKS[2], tasks: ['scene-f'], snoozed: { until: iso(now() + 30 * DAY), at, by: 'human' }, messages: m('snoozed', at), createdAt: at, updatedAt: at },
+      { id: 'th-quiet', title: 'Budget sign-off', state: 'needs', ask: ASKS[1], tasks: ['scene-e'], askOwner: { task: 'scene-e', ask: ASKS[1], at, by: `task:${ids.vp}` }, messages: m('quiet', at), createdAt: at, updatedAt: at },
+    ] as never)
+    await setThreads('scene-c', () => [{ id: 'th-result', title: resultOn(TITLES[0]), state: 'answered', reply: 'It is done and live.', reply_by: 'task:scene-c', replyAt: iso(now()), tasks: ['scene-c'], messages: m('result', iso(now() - 60_000)), createdAt: iso(now() - 60_000), updatedAt: iso(now()), ...resultSnooze }] as never)
+    await setThreads('scene-d', () => [])
+    expect(await read(), 'the first read computes').toBe(true)
+    expect(await read(), 'the second is kept').toBe(false)
+    const view = await fresh(ids.vp, true)
+    // The scene reaches what each input feeds.
+    expect(view.threads.find((t) => t.id === 'th-pointer')?.askedIn?.task).toBe('scene-b')
+    expect(view.carried.map((c) => c.thread.id)).toEqual(near === 'snooze' ? [] : ['th-result'])
+  }
+  let flip = 0
+  const cases: Array<[string, () => Promise<unknown>, () => Promise<unknown>, ('held' | 'recent' | 'snooze')?]> = [
+    ['the node\'s threads (a write)',
+      () => setThreads(ids.vp, (ts) => ts.map((t) => (t.id === 'th-carry' ? { ...t, title: `${TITLES[0]} again` } : t))),
+      () => setThreads(ids.mill, (ts) => [...ts.filter((t) => t.id !== 'th-mill-x'), { id: 'th-mill-x', title: `Mill ${flip++}`, state: 'working', tasks: ['mill-a'], messages: m(`mill-${flip}`, iso(now())), createdAt: iso(now()), updatedAt: iso(now()) } as never])],
+    ['the node\'s threads file edited outside (a sync pull)',
+      async () => {
+        const file = path.join(WALNUT_HOME, 'org', 'threads', `${ids.vp}.json`)
+        const raw = JSON.parse(await fsp.readFile(file, 'utf8'))
+        raw.threads.find((t: { id: string }) => t.id === 'th-carry').title = `${TITLES[0]}, pulled`
+        await fsp.writeFile(file, JSON.stringify(raw, null, 2) + '\n')
+        await new Promise((x) => setTimeout(x, 150))
+      },
+      async () => {
+        const file = path.join(WALNUT_HOME, 'org', 'threads', `${ids.mill}.json`)
+        const raw = JSON.parse(await fsp.readFile(file, 'utf8'))
+        raw.pulled = flip++
+        await fsp.writeFile(file, JSON.stringify(raw, null, 2) + '\n')
+        await new Promise((x) => setTimeout(x, 150))
+      }],
+    ['a switch (threads_pop_up)', async () => setThreadsPopUp(false), async () => setThreadsPopUp(true)],
+    ['the clock past the held result\'s 7 days', async () => { offset += 25_000 }, async () => { offset += 1_000 }, 'held'],
+    ['the clock past the subject window\'s 14 days', async () => { offset += 25_000 }, async () => { offset += 1_000 }, 'recent'],
+    ['the clock past a snooze\'s end', async () => { offset += 25_000 }, async () => { offset += 1_000 }, 'snooze'],
+    ['a task row around the node (its ask)',
+      () => updateTaskRaw('scene-b', { user_status: { state: 'needs', source: 'session', ask: ASKS[3], at: iso(now()) } } as never),
+      () => updateTaskRaw('far-a', { title: `Far ${flip++}` } as never)],
+    ['the tasks around the node (a task far away joins its team)',
+      () => updateTaskRaw('scene-far', { parent_task_id: ids.vp, project: 'Orchard' } as never),
+      () => updateTaskRaw('far-a', { title: `Far ${flip++}` } as never)],
+    ['the node\'s own row',
+      () => updateTaskRaw(ids.vp, { title: `Orchard VP ${flip++}` } as never),
+      () => updateTaskRaw('far-b', { title: `Far ${flip++}` } as never)],
+    ['another node\'s threads it read (the carried result)',
+      () => setThreads('scene-c', (ts) => ts.map((t) => ({ ...t, state: 'working', updatedAt: iso(now()) }))),
+      () => setThreads('mill-b', () => [{ id: 'th-mill-b', title: `Mill b ${flip++}`, state: 'working', tasks: ['mill-b'], messages: m('mill-b', iso(now())), createdAt: iso(now()), updatedAt: iso(now()) }] as never)],
+    ['his word to a quiet task the view names',
+      async () => { await createSessionRecord('sess-scene-e', 'scene-e', 'Orchard', '/tmp').catch(() => undefined); await updateSessionRecord('sess-scene-e', { humanInputAt: iso(now()) } as never) },
+      async () => { await createSessionRecord(`sess-far-${flip}`, 'far-a', 'Elsewhere', '/tmp'); await updateSessionRecord(`sess-far-${flip++}`, { humanInputAt: iso(now()) } as never) }],
+  ]
+  for (const [input, change, other, near] of cases) {
+    it(input, async () => {
+      await scene(near)
+      await other()
+      expect(await read(), `${input}: kept over a change of something else`).toBe(false)
+      await change()
+      expect(await read(), `${input}: made again once it changed`).toBe(true)
+      expect(await read(), `${input}: and kept after that`).toBe(false)
+    }, 60_000)
+  }
+})
