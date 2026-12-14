@@ -157,7 +157,8 @@ describe('a remote host that stays down is looked into (host-down-gauge.ts)', as
     const laptop = { kind: 'laptop', alwaysOn: null }
     expect(mayBeAsleep({ kind: 'unreachable' }, laptop)).toBe(true)
     expect(mayBeAsleep({ lastKind: 'timeout' }, { kind: 'laptop', alwaysOn: false })).toBe(true)
-    // A laptop kept always on, a dev box, or a laptop whose daemon broke is still looked into.
+    // A laptop kept always on that has been silent past a sleep cycle, a dev box, or a laptop whose
+    // daemon broke is still looked into.
     expect(mayBeAsleep({ kind: 'unreachable' }, { kind: 'laptop', alwaysOn: true })).toBe(false)
     expect(mayBeAsleep({ kind: 'unreachable' }, { kind: 'private-cloud-vm', alwaysOn: null })).toBe(false)
     expect(mayBeAsleep({ kind: 'daemon' }, laptop)).toBe(false)
@@ -199,6 +200,73 @@ describe('a remote host that stays down is looked into (host-down-gauge.ts)', as
     expect(run((i) => (i >= 20 ? undefined : 1)).state).not.toBe('OK')
     // A real 0 at a period's end (connected) is.
     expect(run((i) => (i >= 20 ? 0 : 1)).state).toBe('OK')
+  })
+
+  it('a laptop kept always on sleeps through Power Nap links without ringing, and rings once it really stopped', async () => {
+    // 2026-12-05 and 12-13: a MacBook kept always on, lid closed on AC, opened a fix task each night.
+    const { mayBeAsleep, wokeFromSleep, watchStart, SLEEP_CYCLE_MS, FIRST_NAP_MS } = await import('../../../src/core/hosts/host-down-gauge.js')
+    const MIN = 60_000
+    const t0 = Date.UTC(2026, 11, 13, 20, 48)
+    // Its links as the Mac's log read them that night, in minutes after the lid closed (start, end).
+    const night: Array<[number, number]> = [[42, 53], [77, 83], [113, 115], [144, 146], [167, 177], [202, 207], [260, 268]]
+    /** The longest run of minutes the gauge reads down. `slept` says what the ledger read at each link. */
+    const replay = (minutes: number, links: Array<[number, number]>, slept: boolean, watchedSince: number | null = null) => {
+      let lastUpAt = t0
+      let woke = false
+      let run = 0
+      let longest = 0
+      for (let m = 0; m <= minutes; m++) {
+        const now = t0 + m * MIN
+        if (links.some(([x, y]) => m >= x && m <= y)) { lastUpAt = now; woke = slept; run = 0; continue }
+        const facts = { kind: 'laptop', alwaysOn: true, lastUpAt, wokeFromSleep: woke, watchedSince }
+        run = mayBeAsleep({ kind: 'unreachable' }, facts, now) ? 0 : run + 1
+        longest = Math.max(longest, run)
+      }
+      return longest
+    }
+    // The alarm rings after 30 minutes down: that night never reaches it.
+    expect(replay(300, night, true)).toBe(0)
+    // A machine that stopped with the lid open (no link after) rings once the first-nap wait passed.
+    expect(replay(FIRST_NAP_MS / MIN + 45, [], false)).toBeGreaterThanOrEqual(30)
+    // One asleep whose Power Nap stopped linking rings once a sleep cycle passed.
+    expect(replay(53 + SLEEP_CYCLE_MS / MIN + 45, [[42, 53]], true)).toBeGreaterThanOrEqual(30)
+    // Awake with a lost link (ledger: unlinked) is never given the long wait.
+    expect(replay(12 + FIRST_NAP_MS / MIN + 45, [[10, 12]], false)).toBeGreaterThanOrEqual(30)
+    // This server's own sleep is not the host's silence: after it wakes, the wait starts again.
+    expect(mayBeAsleep({ kind: 'timeout' }, { kind: 'laptop', alwaysOn: true, lastUpAt: t0, wokeFromSleep: true, watchedSince: t0 + 300 * MIN }, t0 + 310 * MIN)).toBe(true)
+    // A clock that jumped, or no last link known at all, never hides it.
+    expect(mayBeAsleep({ kind: 'timeout' }, { kind: 'laptop', alwaysOn: true, lastUpAt: t0 + 3600 * MIN }, t0)).toBe(false)
+    expect(mayBeAsleep({ kind: 'timeout' }, { kind: 'laptop', alwaysOn: true, lastUpAt: null }, t0)).toBe(false)
+    // The ledger's words, as the fleet stores them (newest outage first), read at the link's start.
+    const at = t0 + 260 * MIN
+    const up = t0 + 268 * MIN
+    expect(wokeFromSleep([{ kind: 'down', to: at - 1 * MIN, minutes: 8 }, { kind: 'down', to: at - 20 * MIN, minutes: 15 }], at, up)).toBe(true)
+    // The minutes of the link coming up after the wake do not hide the sleep before them.
+    expect(wokeFromSleep([{ kind: 'unlinked', to: at, minutes: 2 }, { kind: 'down', to: at - 2 * MIN, minutes: 14 }], at, up)).toBe(true)
+    // Awake with its link lost for long, or a sleep long before, is no sleep now.
+    expect(wokeFromSleep([{ kind: 'unlinked', to: at - 1 * MIN, minutes: 40 }, { kind: 'down', to: at - 45 * MIN }], at, up)).toBe(false)
+    expect(wokeFromSleep([{ kind: 'down', to: at - 90 * MIN, minutes: 15 }], at, up)).toBe(false)
+    expect(wokeFromSleep(undefined, at, up)).toBe(false)
+    // A reading from this morning's wake says nothing of a link lost this afternoon while awake.
+    expect(wokeFromSleep([{ kind: 'down', to: at - 1 * MIN, minutes: 8 }], at, at + 7 * 60 * MIN)).toBe(false)
+    // This server's own watch: a long pause between sweeps (it slept), a boot minutes ago (it was
+    // off), and a deploy restart on a machine up for days (nothing changes).
+    expect(watchStart(null, t0, t0 + 240 * MIN, t0 - 9000 * MIN)).toBe(t0 + 240 * MIN)
+    expect(watchStart(null, t0, t0 + 1 * MIN, t0 - 9000 * MIN)).toBe(null)
+    expect(watchStart(null, null, t0, t0 - 3 * MIN)).toBe(t0 - 3 * MIN)
+    expect(watchStart(null, null, t0, t0 - 9000 * MIN)).toBe(null)
+  })
+
+  it('every kind of machine is sorted into one that sleeps or one that does not', async () => {
+    // A new profile kind (a desktop, say) must say whether it sleeps; the Record type and this test both ask.
+    const { MACHINE_SLEEPS } = await import('../../../src/core/hosts/host-down-gauge.js')
+    const src = readFileSync(join(process.cwd(), 'src/core/hosts/host-profile.ts'), 'utf8')
+    const decl = /export type HostKind =([^;]+);/.exec(src)
+    expect(decl, 'HostKind is declared in src/core/hosts/host-profile.ts').not.toBeNull()
+    const kinds = [...decl![1].matchAll(/'([a-z-]+)'/g)].map((m) => m[1]).sort()
+    expect(kinds.length).toBeGreaterThan(3)
+    expect(Object.keys(MACHINE_SLEEPS).sort()).toEqual(kinds)
+    expect(Object.entries(MACHINE_SLEEPS).filter(([, v]) => v).map(([k]) => k)).toEqual(['laptop'])
   })
 
   it('its alarm dials the host again, then opens one fix task per host', () => {
