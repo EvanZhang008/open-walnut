@@ -274,3 +274,30 @@ export function landingWay(i: Pick<WaysInput, 'listState' | 'cloudError'>, ways:
 export function landingMayReplace(currentHash: string, paneId: string): boolean {
   return currentHash === '' || currentHash === '#' || currentHash === `#${paneId}`;
 }
+
+/**
+ * Whether the landing may move the address now: no press on Phones & Cloud's bar is down, and the
+ * address still names Phones & Cloud itself (landingMayReplace). Both as they are when the move
+ * runs: the effect that moves can be one a render scheduled before the press, run by React only as
+ * the press goes down, and that render's own state still says no press (2026-12-14: the move then
+ * swapped the pane under the press, and the tab pressed never opened).
+ */
+export function landingMayMove(currentHash: string, paneId: string, pressing: boolean): boolean {
+  return !pressing && landingMayReplace(currentHash, paneId);
+}
+
+/**
+ * At a press on Phones & Cloud's own bar: the address to take the landing's move back to, or null
+ * to leave it. A router navigation renders in a transition, so for a moment after the landing
+ * moved, the address names the landed tab while this bar is still the one on screen. A press then
+ * has the pane swapped under it before its release: the landed tab's bar is drawn lower (the
+ * "Your Walnut runs on" line sits above it), the release comes up off the tab it went down on, no
+ * tab opens, and the landing wins over the person's pick (2026-12-14, browser-access-tunnel.spec.ts:
+ * Tunnel pressed, All devices opened). Taken back, the address names Phones & Cloud again, this
+ * bar stays under the press, and its click opens its tab; with no click, the landing moves again
+ * once the press ends. `movedTo`: the tab the landing moved to, null when it has not moved.
+ * Guard: tests/web/phones-cloud-landing-press.test.ts (every order of answer, press and render).
+ */
+export function landingTakeBackAtPress(currentHash: string, movedTo: string | null, paneId: string): string | null {
+  return movedTo !== null && currentHash === `#${movedTo}` ? `#${paneId}` : null;
+}
