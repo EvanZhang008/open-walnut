@@ -19,6 +19,7 @@ import { presetPanelDesign } from './status-section-helpers'
 import { holdPanelCountLock } from './panel-count-lock'
 import { watchColumnFades } from './column-fade-watch'
 import { BOTTOM_LEFT, stackPlace } from './corner-stack-place'
+import { pausePageClock } from './page-clock'
 
 const KEYS = ['a', 'b', 'c', 'd', 'e'] as const
 type Key = (typeof KEYS)[number]
@@ -1314,6 +1315,9 @@ test('Cmd+Z in a box typed in and emptied again is the task undo, as in any empt
 })
 
 test('Cmd+Shift+D pressed again while the strip moves on completes nothing the person has not seen, and leaves the Undo in sight', async ({ page }) => {
+  // The page's clock is the spec's from the first load (it runs on its own until paused below): one
+  // installed later starts performance.now() again from zero, under the stamps the page already holds.
+  await page.clock.install()
   await asMacApp(page)
   await resetTasks(page)
   await setPhases(page, { c: 'NEED_ACTION', b: 'NEED_ACTION' }, ['c', 'b'])
@@ -1321,16 +1325,31 @@ test('Cmd+Shift+D pressed again while the strip moves on completes nothing the p
   await openColumns(page, ['a', 'b', 'c'])
   await page.keyboard.press('Meta+2')
   await expect.poll(() => caretColumn(page)).toBe(SID('b'))
-  await page.keyboard.press('Meta+Shift+D')
-  await page.waitForTimeout(150)
-  await page.keyboard.press('Meta+Shift+D')
-  await page.waitForTimeout(60)
-  await page.keyboard.press('Meta+Shift+D')
-  await expect(col(page, 'b')).toHaveCount(0, { timeout: 15_000 })
-  await expect.poll(() => caretColumn(page), { timeout: 10_000, intervals: [50] }).toBe(SID('c'))
-  // The caret has only just come to C: a press now is still the double tap, not a look at C.
-  await page.keyboard.press('Meta+Shift+D')
-  await page.waitForTimeout(1_000)
+  // From here the page's clock moves only as the spec moves it. The key rests by the PAGE's time
+  // (until the caret has been at the next task SEEN_MS, useHomeKeyboard.ts), and a runner that
+  // looks late spends it: 2026-12-14 on clouddev (load 80 to 90) the caret came to C, the spec saw
+  // it there 0.98 s later and pressed at 1.04 s, a look at C by the page's clock, and C was
+  // completed (2 runs of 2). tests/core/browser-own-clock-wait-guard.test.ts keeps a double tap
+  // from being paced by the runner's own sleeps.
+  await pausePageClock(page)
+  await pressSeen(page, 'Meta+Shift+D')
+  await page.clock.runFor(150)
+  await pressSeen(page, 'Meta+Shift+D')
+  await page.clock.runFor(60)
+  await pressSeen(page, 'Meta+Shift+D')
+  // The caret comes to C (after the close's own tick and the strip's move), the page's clock
+  // moved 50 ms at a time.
+  await expect.poll(async () => {
+    const at = await caretColumn(page)
+    if (at !== SID('c')) await page.clock.runFor(50)
+    return at
+  }, { timeout: 20_000, intervals: [50] }).toBe(SID('c'))
+  // The caret has only just come to C (50 ms ago at most, by the page's clock): a press now is
+  // still the double tap, not a look at C.
+  await pressSeen(page, 'Meta+Shift+D')
+  // Then the page's time runs on, so whatever that press did plays out.
+  await expect.poll(async () => { await page.clock.runFor(100); return col(page, 'b').count() }, { timeout: 15_000 }).toBe(0)
+  await page.clock.runFor(1_000)
   await expect(col(page, 'c')).toHaveCount(1)
   expect(await stripIds(page)).toEqual([SID('a'), SID('c')])
   // The corner shows the completion and its Undo, naming where it went; no hint over it.
@@ -1695,6 +1714,20 @@ async function recordToastTimes(page: Page, title: string, text: string): Promis
       w.__toastTimes.push({ at: Date.now(), on: !!el, ms: bar ? parseFloat(bar.style.animationDuration) : NaN })
     }).observe(document.body, { childList: true, subtree: true })
   }, { title, text })
+}
+/** Press a key and wait until the page itself has run its keydown, before the spec moves its clock. */
+async function pressSeen(page: Page, key: string): Promise<void> {
+  type Counted = Window & { __walnutKeysSeen?: number }
+  const before = await page.evaluate(() => {
+    const w = window as Counted
+    if (w.__walnutKeysSeen === undefined) {
+      w.__walnutKeysSeen = 0
+      window.addEventListener('keydown', () => { w.__walnutKeysSeen = (w.__walnutKeysSeen ?? 0) + 1 }, true)
+    }
+    return w.__walnutKeysSeen
+  })
+  await page.keyboard.press(key)
+  await expect.poll(() => page.evaluate(() => (window as Counted).__walnutKeysSeen ?? 0), { message: 'the page saw the key' }).toBeGreaterThan(before)
 }
 async function toastTimes(page: Page): Promise<Array<{ at: number; on: boolean; ms: number }>> {
   return page.evaluate(() => (window as unknown as { __toastTimes: Array<{ at: number; on: boolean; ms: number }> }).__toastTimes)

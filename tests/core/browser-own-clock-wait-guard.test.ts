@@ -112,3 +112,57 @@ describe('a browser spec never times the product by its own clock', () => {
     expect(Object.keys(ALLOWED).filter((k) => !sites.includes(k)), 'gone: drop it from the list').toEqual([])
   })
 })
+
+/**
+ * The same class with no clock read: a key pressed again after the runner's own sleep times a
+ * product window (a double tap, a rest after a key) by how fast the runner goes. 2026-12-14,
+ * keyboard-triage.spec.ts "Cmd+Shift+D pressed again": its waits of 150 and 60 ms took 0.9 s each
+ * on a loaded host, the caret had been at the next task for 1.04 s by the page's clock when the
+ * last press came, and the page rightly took it as a look and completed the task. A test that
+ * paces presses stands the page's clock (page.clock.install) and moves it itself.
+ */
+function pacedRepeats(src: string): string[] {
+  const tests = [...src.matchAll(/(?:^|\n)\s*test(?:\.\w+)?\(/g)].map((m) => m.index!)
+  const re = /keyboard\.press\(('[^']*'|"[^"]*")\)\s*\n\s*await page\.waitForTimeout\(([^)\n]*)\)\s*\n\s*await page\.keyboard\.press\(\1\)/g
+  const out: string[] = []
+  for (const m of src.matchAll(re)) {
+    const start = Math.max(0, ...tests.filter((t) => t <= m.index!))
+    const next = tests.find((t) => t > m.index!)
+    if (/page\.clock\.install\(/.test(src.slice(start, next ?? src.length))) continue
+    out.push(`${m[1]} after waitForTimeout(${m[2]})`)
+  }
+  return out
+}
+
+describe('a browser spec never paces a repeated key by the runner\'s own sleeps', () => {
+  it('the scan finds the shape that failed, and not one under the page\'s clock', () => {
+    const old = [
+      "test('paced', async ({ page }) => {",
+      "  await page.keyboard.press('Meta+Shift+D')",
+      '  await page.waitForTimeout(150)',
+      "  await page.keyboard.press('Meta+Shift+D')",
+      '})',
+      "test('other keys', async ({ page }) => {",
+      "  await page.keyboard.press('Meta+1')",
+      '  await page.waitForTimeout(150)',
+      "  await page.keyboard.press('Meta+2')",
+      '})',
+      "test('clocked', async ({ page }) => {",
+      '  await page.clock.install()',
+      "  await page.keyboard.press('Escape')",
+      '  await page.waitForTimeout(100)',
+      "  await page.keyboard.press('Escape')",
+      '})',
+    ].join('\n')
+    expect(pacedRepeats(old)).toEqual(["'Meta+Shift+D' after waitForTimeout(150)"])
+  })
+
+  it('no spec has one', () => {
+    const found: string[] = []
+    for (const file of specFiles(DIR)) {
+      const rel = path.relative(REPO, file).split(path.sep).join('/')
+      for (const site of pacedRepeats(fs.readFileSync(file, 'utf8'))) found.push(`${rel}: ${site}`)
+    }
+    expect(found, 'stand the page\'s clock (page.clock.install) and move it with runFor between the presses').toEqual([])
+  })
+})
