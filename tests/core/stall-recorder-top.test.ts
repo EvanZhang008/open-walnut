@@ -160,6 +160,10 @@ describe('command names never carry an argument', () => {
     [`/Applications/Quiet Owl.app/Contents/MacOS/Other ${X}`, 'Quiet'],
     [`${X}=1 owl-tool`, '?'],
     [`postgres: ${X} db [local]`, 'postgres:'],
+    // Walnut's own executable runs scripts too; any other word after it is no script file.
+    [`/private/var/folders/xx/yyyy/T/open-walnut-stage.1.2/dist-bin/walnut-darwin-arm64 tools call ${X} '{"t":"${X}"}'`, 'walnut-darwin-arm64'],
+    [`/opt/walnut/dist-bin/walnut-linux-x64 /${X}/${X}`, 'walnut-linux-x64'],
+    [`walnut --token=${X} /srv/${X}/job.js`, 'walnut job.js'],
     // A line COLUMNS cut: the last word is half a word, no script file.
     [`/usr/bin/node /srv/app/${'a'.repeat(600)}/${X}.js`.slice(0, 480), 'node'],
   ]
@@ -179,6 +183,19 @@ describe('command names never carry an argument', () => {
     expect(s.top).toHaveLength(HOSTILE.length)
     expect(JSON.stringify(s)).not.toContain(X)
     for (const p of s.top) expect(p.cmd).toMatch(SHAPE)
+  })
+
+  // 2026-12-14: a flight record named the server's own embedding worker only "walnut-darwin-arm64".
+  it('names the server\'s own worker by its script, as macOS ps prints it with COLUMNS=512', () => {
+    const stage = '/private/var/folders/xx/yyyy/T/open-walnut-stage.1797245477.22474'
+    const ps = [
+      ' %CPU    RSS     ELAPSED   PID  PPID ARGS',
+      ` 88.0 512000       03:10  5100  ${SELF} ${stage}/dist-bin/walnut-darwin-arm64 ${stage}/runtime/0.6.48-ec63823367f7/dist/lib/hybrid-search/embed-worker.js`,
+    ].join('\n')
+    const s = parsePsTop(ps, SELF)
+    expect(s.top).toEqual([{ cpu: 88, rssMb: 500, etime: '03:10', pid: 5100, cmd: 'walnut-darwin-arm64 embed-worker.js', own: 'child' }])
+    expect(JSON.stringify(s)).not.toContain('open-walnut-stage')
+    expect(JSON.stringify(s)).not.toContain('0.6.48')
   })
 
   it('names bundles, kernel threads and plain interpreters', () => {
