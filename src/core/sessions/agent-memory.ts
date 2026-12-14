@@ -342,8 +342,19 @@ export function applyAgentMemoryAnswer(
     };
   } catch (err) {
     if (!(err instanceof AgentMemoryTooLongError)) throw err;
-    // Nothing was written, so the last writer stays whoever it was.
-    return { memory: { ...current, text: current?.text ?? '', at: current?.at ?? nowIso, refused: { at: nowIso, chars: err.chars, ...(err.kept ? { kept: err.kept } : {}) } }, outcome: 'refused' };
+    // Nothing was written, so the last writer stays whoever it was. The answer's lines the file does not hold go to
+    // LEFT_OUT_FILE all the same (node-memory.ts appends them before the file): a refused answer loses no line either
+    // (2026-12-14: one lead's 9 refused rewrites in a day each held that turn's news, on no disk but a stream).
+    const text = current?.text ?? '';
+    const had = lineSet(text);
+    const unheld = ask.content.split('\n').filter((l) => l.trim() && !had.has(l.trim()) && !isPointer(l));
+    return {
+      memory: {
+        ...current, text: unheld.length ? withWalnutLines(text, [LEFT_OUT_POINTER]) : text, at: current?.at ?? nowIso,
+        refused: { at: nowIso, chars: err.chars, ...(err.kept ? { kept: err.kept } : {}) }, ...(unheld.length ? { left_out: unheld } : {}),
+      },
+      outcome: 'refused',
+    };
   }
 }
 
@@ -372,7 +383,7 @@ export function agentMemoryPrompt(memory: AgentMemory | undefined, taskTitle: st
   const refused = memory?.refused
     ? `\nYour last answer (${memory.refused.chars} characters) was NOT written: ${ROOM.sizeWords(memory.refused.chars - (memory.refused.kept ?? 0), memory.refused.kept ?? 0)}.`
       + (size > AGENT_MEMORY_MAX_CHARS ? ' A replace that leaves the file shorter than now always lands.' : '')
-      + ` A rewrite loses no line: what it leaves out is kept in ${LEFT_OUT_FILE}.`
+      + ` Its lines the file does not hold are kept word for word in ${LEFT_OUT_FILE}, as every line a rewrite leaves out is.`
     : '';
   // Said the turn after a write moved kept lines out (the file names where in its own line from then on), with where a rule among them goes.
   const moved = memory?.moved && memory.moved.at === memory.at ? `\n${movedNote(memory.moved)} A standing rule among them belongs in ORG rules (org_rule_write).` : '';
@@ -404,7 +415,7 @@ function overNote(text: string): string {
     return `\nIt is over the ${AGENT_MEMORY_MAX_CHARS}-character limit (an older Walnut allowed more), so no entry can be added: ${ROOM.sizeWords(own, kept)}. Answer with replace and the whole file rewritten as the overview; a replace shorter than now always lands, so a step toward it counts.`;
   }
   return size > AGENT_MEMORY_SOFT_CHARS
-    ? `\nIt is over ${AGENT_MEMORY_SOFT_CHARS} characters: answer with replace and the whole file rewritten shorter, keeping what is still true (merge entries, drop what is done, move progress out).`
+    ? `\nIt is over ${AGENT_MEMORY_SOFT_CHARS} characters: answer with replace and the whole file rewritten shorter, to about ${AGENT_MEMORY_SOFT_CHARS}, keeping what is still true (merge entries, drop what is done, move progress out).`
     : '';
 }
 
