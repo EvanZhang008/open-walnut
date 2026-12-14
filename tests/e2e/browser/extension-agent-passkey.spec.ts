@@ -34,6 +34,14 @@
  * lapsed step is not gated: its page carries its challenge (`first`) and asks in its first script,
  * the earliest a page can, and must still be held. A tab the person opened themselves on the same
  * site has no note and is checked to be exactly as the browser made it.
+ *
+ * Walnut Passwords' own passkeys ("Save and use passkeys", on in the product, off for the cases
+ * above) put a second wrapper into every page at its start (passkey-page.ts). The last two cases
+ * turn it on, with Passwords unlocked in the extension: in the agent's tab the agent's hold still
+ * sees the request first (the person is asked before Walnut's wrapper hears of it), and after
+ * their yes the request goes through Walnut's wrapper, which keeps no passkey for this site and
+ * leaves it to the browser's own prompt, once; in a tab the person opened themselves only
+ * Walnut's wrapper is there, and their own sign-in asks nobody.
  */
 import { expect, test, chromium, type BrowserContext, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
@@ -45,10 +53,15 @@ import { bunRuntime } from '../../helpers/bun-runtime'
 import { holdApprovalsLock } from './approvals-lock'
 import { loadHome, seedColumns } from './draft-helpers'
 import { WATCH_NOTE } from '../../../packages/browser-extension/src/agent-passkey-page'
+import { ANSWER_EVENT, REQUEST_EVENT } from '../../../packages/browser-extension/src/passkey-wire'
 import { startRpSite, type RpSite } from './passkey-rp-site'
 import { startProofVideo } from './proof-video'
+import { holdVaultLock } from './vault-lock'
+import { VAULT_MASTER, vaultSession } from './vault-session-helper'
 
 test.describe.configure({ mode: 'serial' })
+// The last two cases unlock the fixture's Passwords vault in the extension (the vault lock comes first).
+holdVaultLock('shared', 'file')
 // The site setting (Allow any site) and the approval cards are the whole fixture server's.
 holdApprovalsLock('file')
 
@@ -763,4 +776,179 @@ test('their Approve came from a phone, away from the computer: the tab left ther
   await tabProof.stop('agent-passkey-away-tab')
   await away().close().catch(() => undefined)
   await mine.close()
+})
+
+/** "Save and use passkeys" (Walnut Passwords' own passkeys), as the extension's setting; its two page scripts follow it. */
+async function walnutPasskeys(on: boolean): Promise<void> {
+  await sw().evaluate(async (to: boolean) => {
+    const { settings } = await chrome.storage.local.get('settings')
+    await chrome.storage.local.set({ settings: { ...(settings ?? {}), passkeys: to } })
+  }, on)
+  await expect.poll(() => sw().evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).filter((x) => x.id.startsWith('walnut-passkey')).length), { timeout: 10_000 }).toBe(on ? 2 : 0)
+}
+
+/** Passwords unlocked in the extension, as the person does in its popup: Walnut can then say which passkeys it keeps for a site. */
+async function unlockPasswords(page: Page): Promise<void> {
+  // The fixture's vault set up (or unlocked) first, as every vault spec does.
+  await vaultSession(page, base)
+  const p = await ctx.newPage()
+  await p.goto(`chrome-extension://${extId}/popup.html`)
+  const password = p.getByLabel('Master password')
+  const open = p.getByLabel('Search Walnut')
+  await expect(password.or(open).first()).toBeVisible({ timeout: 30_000 })
+  if (await password.isVisible()) {
+    await password.fill(VAULT_MASTER)
+    await press(p, p.getByTestId('popup-unlock'))
+    await expect(open).toBeVisible({ timeout: 30_000 })
+  }
+  await p.close()
+}
+
+/** Walnut's own passkey window (passkey.html), open now. */
+const walnutWindows = () => ctx.pages().filter((p) => p.url().includes('/passkey.html')).map((p) => p.url())
+
+// Walnut's own wrapper is in the page from its start too (registered for every page while the
+// setting is on), so two wrappers stack in an agent's tab. The agent's hold must stay on top: the
+// person is asked first, and only their yes lets the request on to Walnut's wrapper.
+test('with Walnut\'s own passkeys on, a reload in the agent\'s tab is still held by the agent\'s hold first: the person is asked before Walnut\'s wrapper hears of it, and the browser\'s prompt signs them in once', async ({ page }) => {
+  test.setTimeout(240_000)
+  await page.setViewportSize({ width: 1280, height: 860 })
+  await page.goto('/')
+  await page.waitForLoadState('networkidle')
+  await unlockPasswords(page)
+  await walnutPasskeys(true)
+  // Every Walnut window opened from here on, however briefly.
+  const opened: string[] = []
+  const onPage = (p: Page) => { if (p.url().includes('/passkey.html')) opened.push(p.url()) }
+  ctx.on('page', onPage)
+  try {
+    const mine = await ctx.newPage()
+    await mine.goto('about:blank')
+    await mine.bringToFront()
+    expect(await pending(page)).toHaveLength(0)
+
+    // The agent opens a page of the site in its window behind theirs. Both are in it: Walnut's own
+    // wrapper and the agent's watch, which leaves the tab's note for the site.
+    const first = await act(page, { action: 'open', url: `${site.url()}?stack=1` })
+    expect(first.status, JSON.stringify(first.body)).toBe(200)
+    const tab = first.body.tab as number
+    const stack = (): Page => ctx.pages().filter((p) => p.url().includes('stack=1')).at(-1)!
+    expect((await act(page, { action: 'snapshot', tab })).status).toBe(200)
+    const inPage = () => stack().evaluate((note) => {
+      const w = window as unknown as Record<symbol, unknown>
+      return {
+        walnut: w[Symbol.for('walnut.passkeys')] === true,
+        watch: w[Symbol.for('walnut.passkey-watch')] === true && Number(w[Symbol.for('walnut.passkey-live')] ?? 0) > Date.now(),
+        note: Number(sessionStorage.getItem(note)) > 0,
+      }
+    }, WATCH_NOTE).catch(() => null)
+    await expect.poll(inPage, { timeout: 20_000, message: 'Walnut\'s wrapper, the agent\'s watch and the tab\'s note are in the agent\'s page' }).toEqual({ walnut: true, watch: true, note: true })
+    await personPasskey(stack())
+    // What the next page's two askers say, in the order they say it: the agent's hold to its relay,
+    // Walnut's wrapper to its bridge, and the bridge's answer.
+    await stack().addInitScript(({ asked, answered }) => {
+      const seen: Array<Record<string, unknown>> = [];
+      (window as unknown as Record<string, unknown>).__passkeySeen = seen
+      const read = (e: Event): Record<string, any> => { try { return JSON.parse(String((e as CustomEvent).detail)) } catch { return {} } }
+      document.addEventListener('walnut-agent-passkey', (e) => { seen.push({ who: 'agent', op: read(e).op }) })
+      document.addEventListener(asked, (e) => { seen.push({ who: 'walnut', op: read(e).op }) })
+      document.addEventListener(answered, (e) => { const a = read(e).answer; if (a) seen.push({ who: 'walnut-answer', kind: a.kind, why: a.why }) })
+    }, { asked: REQUEST_EVENT, answered: ANSWER_EVENT })
+    const seen = () => stack().evaluate(() => ((window as unknown as Record<string, unknown>).__passkeySeen ?? []) as Array<Record<string, unknown>>)
+
+    // The agent loads a page of the site that carries its challenge and asks in its first script
+    // (`first`), the earliest a page can: only a hold that is there before the page's scripts takes it.
+    const before = authLog().length
+    const again = await act(page, { action: 'navigate', tab, url: `${site.url()}?auto=1&stack=1&first=1` })
+    expect(again.status, JSON.stringify(again.body)).toBeLessThan(500)
+    let off: Record<string, any> | undefined
+    await expect.poll(async () => {
+      off = (await act(page, { action: 'snapshot', tab })).body.hand_off
+      return off?.why
+    }, { timeout: 20_000 }).toBe('passkey_needs_person')
+    expect(off).toMatchObject({ site: RP, next: 'request_sign_in' })
+    // Held by the agent's hold: the site heard no sign-in, the page shows no error (Walnut's wrapper,
+    // asked in a tab the person is not looking at, would have refused it as not focused), the tab is
+    // not brought up, and the person has their card.
+    expect(authLog().length).toBe(before)
+    await expect(status(stack())).toHaveText('Signed out.')
+    expect(await frontOf(tab)).not.toEqual({ active: true, focused: true })
+    await expect.poll(async () => (await pending(page)).length, { timeout: 20_000 }).toBe(1)
+    expect(await inPage()).toMatchObject({ walnut: true, watch: true })
+    // Only the agent's hold has asked so far; Walnut's wrapper has heard nothing, and no Walnut window opened.
+    const held = await seen()
+    expect(held.filter((e) => e.who === 'agent').length, JSON.stringify(held)).toBeGreaterThan(0)
+    expect(held.filter((e) => e.who !== 'agent'), JSON.stringify(held)).toEqual([])
+    expect(held.every((e) => e.op === 'get'), JSON.stringify(held)).toBe(true)
+    expect(opened).toEqual([])
+    expect(walnutWindows()).toEqual([])
+
+    // Their yes: the tab comes up and the request goes on, through Walnut's wrapper. Walnut keeps no
+    // passkey for this site, so it leaves the request to the browser's own prompt (the test key
+    // stands in for Touch ID), with no window of its own, and the site signs them in.
+    await page.getByTestId('approval-approve').first().click()
+    await expect(status(stack())).toHaveText(`Signed in as ${userName} with a passkey. The site checked the signature.`, { timeout: 30_000 })
+    expect(await frontOf(tab)).toEqual({ active: true, focused: true })
+    const after = await seen()
+    const walnut = after.findIndex((e) => e.who === 'walnut')
+    expect(after.filter((e) => e.who === 'walnut'), JSON.stringify(after)).toEqual([{ who: 'walnut', op: 'get' }])
+    expect(after.filter((e) => e.who === 'walnut-answer'), JSON.stringify(after)).toEqual([{ who: 'walnut-answer', kind: 'leave', why: 'none-here' }])
+    // The agent's hold asked before Walnut's wrapper did, and not again after it.
+    expect(after.slice(0, walnut).every((e) => e.who === 'agent'), JSON.stringify(after)).toBe(true)
+    expect(after.slice(walnut).some((e) => e.who === 'agent'), JSON.stringify(after)).toBe(false)
+    // Answered once: one sign-in at the site, none refused, no second card, no Walnut window at any time.
+    expect(authLog().length).toBe(before + 1)
+    expect(await pending(page)).toHaveLength(0)
+    // The tab is theirs now: they close it themselves.
+    await stack().close()
+    await mine.close()
+    expect(authLog().length).toBe(before + 1)
+    expect(opened).toEqual([])
+    expect(walnutWindows()).toEqual([])
+  } finally {
+    ctx.off('page', onPage)
+    await walnutPasskeys(false)
+  }
+})
+
+test('with Walnut\'s own passkeys on, a tab the person opened themselves has Walnut\'s wrapper and nothing of the agent\'s hold, and their own sign-in there asks nobody', async ({ page }) => {
+  test.setTimeout(180_000)
+  await unlockPasswords(page)
+  await walnutPasskeys(true)
+  try {
+    // The agent's own tab on this site is watched, and has the tab's note for the early hold.
+    expect((await act(page, { action: 'snapshot', tab: agentTab })).status).toBe(200)
+    await expect.poll(async () => Number(await tabPage().evaluate((note) => sessionStorage.getItem(note), WATCH_NOTE)), { timeout: 20_000, message: 'the agent\'s tab has its note for the site' }).toBeGreaterThan(0)
+    // The person's own tab on the same site: Walnut's wrapper is there (the setting is theirs), and
+    // of the agent's hold nothing: no note, no watch, none of its marks.
+    const own = await ctx.newPage()
+    await own.goto(site.url())
+    const read = () => own.evaluate((note) => {
+      const w = window as unknown as Record<symbol, unknown>
+      return {
+        walnut: w[Symbol.for('walnut.passkeys')] === true,
+        hold: [w[Symbol.for('walnut.passkey-watch')], w[Symbol.for('walnut.passkey-live')], w[Symbol.for('walnut.passkey-top')], w[Symbol.for('walnut.passkey-unheard')]].map((v) => typeof v),
+        note: sessionStorage.getItem(note),
+      }
+    }, WATCH_NOTE)
+    const theirs = { walnut: true, hold: ['undefined', 'undefined', 'undefined', 'undefined'], note: null }
+    expect(await read()).toEqual(theirs)
+    // And after a reload of that tab, with the agent's tab still on the site.
+    await own.reload()
+    expect(await read()).toEqual(theirs)
+    // Their own sign-in there is Walnut's wrapper's alone, as before this hold existed: Walnut keeps
+    // no passkey for the site and leaves it to the browser's prompt. Nobody is asked to take a tab over.
+    await own.bringToFront()
+    await personPasskey(own)
+    const before = authLog().length
+    await own.locator('#signin').click()
+    await expect(status(own)).toHaveText(`Signed in as ${userName} with a passkey. The site checked the signature.`, { timeout: 30_000 })
+    expect(authLog().length).toBe(before + 1)
+    expect(await pending(page)).toHaveLength(0)
+    expect(walnutWindows()).toEqual([])
+    expect(await read()).toEqual(theirs)
+    await own.close()
+  } finally {
+    await walnutPasskeys(false)
+  }
 })
