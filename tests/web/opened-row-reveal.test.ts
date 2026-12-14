@@ -171,14 +171,31 @@ describe('a click that opened a row disclosure brings what it opened into the ro
       const around = el;
       around.getBoundingClientRect = () => edges(520 - shift(), 40 + (around.hasAttribute('data-grows') ? state.grown : 0));
     }
-    // The app's own handler sits above the box, as React's root does: it runs after the box's listener.
-    const open = () => { opened(); state.grown = tall; };
+    // The app's own handler is on the box itself, there before the watcher (React listens on the
+    // box when something of the chat is drawn into it through a portal): on the click's way up it
+    // runs first, so the watcher must have heard the click on its way down.
+    const open = () => { opened(); state.grown = tall; if (line.hasAttribute('aria-expanded')) line.setAttribute('aria-expanded', line.getAttribute('aria-expanded') === 'true' ? 'false' : 'true'); };
     const app = () => { if (!late) open(); };
-    document.body.addEventListener('click', app);
+    // The box's click listeners, kept here and run as a browser runs them: those for the way down
+    // first, then those for the way up, each in the order it was added (the test's DOM runs all
+    // of an element's listeners in the order they were added, whatever their phase).
+    const heard: { fn: (e: Event) => void; down: boolean }[] = [];
+    const add = box.addEventListener.bind(box);
+    box.addEventListener = ((type: string, fn: (e: Event) => void, o?: boolean | AddEventListenerOptions) => {
+      if (type === 'click') heard.push({ fn, down: o === true || (typeof o === 'object' && !!o.capture) });
+      else add(type, fn, o);
+    }) as typeof box.addEventListener;
+    box.addEventListener('click', app);
     const stop = watchOpenedRows(box, { following: () => true, nearEndPx: 5000, opened: () => rowsOpened('this-chat'), onReveal: (by) => state.reveals.push(by) });
     const click = async (el: Element) => {
       catching = true;
-      await act(async () => { el.dispatchEvent(new window.Event('click', { bubbles: true })); });
+      await act(async () => {
+        const e = { target: el } as unknown as Event;
+        for (const l of heard.filter((h) => h.down)) l.fn(e);
+        for (const l of heard.filter((h) => !h.down)) l.fn(e);
+        // What stands above the box hears it last (the tests' own steps: a button taken away).
+        document.body.dispatchEvent(new window.Event('click', { bubbles: true }));
+      });
       catching = false;
       // Each wait, then its frame; what opens late does so after the first.
       for (const [i, d] of delays.splice(0).entries()) {
@@ -187,7 +204,7 @@ describe('a click that opened a row disclosure brings what it opened into the ro
         if (late && i === 0) await act(async () => { open(); });
       }
     };
-    return { box, state, line, click, done: () => { stop(); document.body.removeEventListener('click', app); } };
+    return { box, state, line, click, done: () => { stop(); } };
   }
 
   it('the store marks a disclosure that opens, never one that shuts, in its own session only', async () => {
@@ -273,7 +290,6 @@ describe('a click that opened a row disclosure brings what it opened into the ro
     const c = chatWith('<details open><div class="fold" data-grows><button data-line aria-expanded="false">3 lines</button></div></details>', 100, () => setFold(true));
     const block = c.line.closest('details') as HTMLElement;
     block.getBoundingClientRect = () => edges(520 - (c.state.scrollTop - 1000), 2000);
-    document.body.addEventListener('click', () => c.line.setAttribute('aria-expanded', 'true'), { once: true });
     await c.click(c.line);
     expect(c.state.reveals).toEqual([68]);
     c.done();

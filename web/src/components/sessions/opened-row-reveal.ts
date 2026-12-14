@@ -127,8 +127,8 @@ export function watchOpenedRows(el: HTMLElement, opts: { following: () => boolea
       if (el.scrollHeight - el.scrollTop - el.clientHeight > opts.nearEndPx) el.dispatchEvent(new Event(READER_SCROLL_EVENT));
       opts.onReveal?.(by);
     };
-    // This listener runs before the app's own click handler (which sits higher
-    // up the page), so the row opens after it: look once it has drawn, and twice
+    // This listener hears the click on its way down (capture), before any handler
+    // of the app's, so the row opens after it: look once it has drawn, and twice
     // more for a body that lays out late (markdown, a diff). All inside the half
     // second in which a scroll still counts as the reader's own.
     for (const ms of [0, 120, 300]) {
@@ -142,12 +142,17 @@ export function watchOpenedRows(el: HTMLElement, opts: { following: () => boolea
   const moves = ['touchmove', 'keydown', 'pointerdown'] as const;
   el.addEventListener('wheel', onWheel, { passive: true });
   for (const name of moves) el.addEventListener(name, end, { passive: true });
-  el.addEventListener('click', onClick, { passive: true });
+  // On the way down: the app's own click handler does not always sit higher up the page. With
+  // something of the chat drawn through a portal into the box, React listens on the box too, and
+  // a listener here on the way up ran after it: the line read as open already, a close, and
+  // nothing was brought into view (2026-12-14, the user's chat with a thread's card over it:
+  // the last hidden line opened 424 px under the composer and the chat stayed where it was).
+  el.addEventListener('click', onClick, { passive: true, capture: true });
   return () => {
     serial++;
     el.removeEventListener('wheel', onWheel);
     for (const name of moves) el.removeEventListener(name, end);
-    el.removeEventListener('click', onClick);
+    el.removeEventListener('click', onClick, { capture: true });
     timers.forEach(clearTimeout);
     timers.clear();
   };
