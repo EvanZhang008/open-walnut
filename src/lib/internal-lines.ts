@@ -296,7 +296,7 @@ function reportView(text: string, streaming: boolean, hideList: boolean): Report
   const first = out.findIndex((l) => bare(l).trim());
   // Nothing but blank lines once the version tags are cut (a reply that was only a tag): no report to look for,
   // and every scan below walks down to `first`, which would read past the start.
-  if (first < 0) return '';
+  if (first < 0) return as('');
   // A text that opens with the report: the answer to Walnut's own question, left whole.
   if (isField(first)) return as(out.join('\n') === text ? text : out.join('\n'));
   const last = out.length - 1;
