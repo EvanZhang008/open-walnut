@@ -140,25 +140,35 @@ export async function withTaskAsks<T extends OrgThread>(taskId: string, threads:
  * Another task's threads, for a pointer of this node. Kept two seconds, and dropped by every write
  * of that task's threads here (threads-store.ts mutateThreads, forgetPointerThreads): one page load
  * reads the same few files for every node it lists (the Board's thread states read up to 300
- * nodes). A failed read is kept nowhere and says so (`ok` false).
+ * nodes). A failed read is kept nowhere and says so (`ok` false). A read that a write's forget
+ * overtook is not kept either: it may hold the threads from before that write, and a kept view
+ * checked against them would hold over it (review of 2026-12-14, F3).
  */
 const POINTER_THREADS_MS = 2_000;
 const pointerThreads = new Map<string, { at: number; threads: readonly OrgThread[] }>();
+/** How many forgets so far (any node): a read kept only when none came while it ran. */
+let pointerForgets = 0;
 const NO_THREADS: readonly OrgThread[] = Object.freeze([]);
 export async function threadsForPointers(taskId: string): Promise<{ threads: readonly OrgThread[]; ok: boolean }> {
   const now = Date.now();
   const hit = pointerThreads.get(taskId);
   if (hit && now - hit.at < POINTER_THREADS_MS) return { threads: hit.threads, ok: true };
+  const forgets = pointerForgets;
   const { readThreads } = await import('./threads-store.js');
   const read = await readThreads(taskId).catch(() => null);
   if (!read) return { threads: NO_THREADS, ok: false };
   if (pointerThreads.size > 500) pointerThreads.clear();
-  pointerThreads.set(taskId, { at: now, threads: read.threads });
+  if (forgets === pointerForgets) pointerThreads.set(taskId, { at: now, threads: read.threads });
   return { threads: read.threads, ok: true };
 }
 
-/** Its threads are about to change: no pointer of another node reads the copy kept of them. */
+/**
+ * Its threads change: no pointer of another node reads the copy kept of them. Called as a write
+ * begins and again once it is down (threads-store.ts mutateThreads), so neither a read kept before
+ * it nor one that ran across it is read after it.
+ */
 export function forgetPointerThreads(taskId: string): void {
+  pointerForgets++;
   pointerThreads.delete(taskId);
 }
 

@@ -333,6 +333,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       forgetKeptJson(file);
     }
   }
+  // And once they changed: a read while the write ran kept the copy from before it, and a kept view
+  // checked against that copy would hold over the write for as long as it is kept.
+  forgetPointerThreads(taskId);
   if (!marks || marks.moved) noteThreadsWritten(taskId);
   const told = typeof opts.identityTold === 'function' ? opts.identityTold() : opts.identityTold === true;
   if (identity && !told) emit({ taskId, ...identity });
@@ -347,8 +350,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // A push must never fail or slow the write that triggered it. A thread whose decision a task
     // already asks him buzzes nothing: that task's ask is the one he answers (thread-task-ask.ts).
     // The node's shared view as written now (node-view.ts): a thread in needs reads its pointer by itself and its tasks.
-    void import('./node-view.js').then((m) => m.nodeThreadsView(taskId, { carry: false }))
-      .then(async ({ threads: read }) => {
+    // A view that cannot be read asks the push of every thread that entered: a miss buzzes a thread a
+    // task already asks him, never leaves one unbuzzed.
+    void import('./node-view.js').then((m) => m.nodeThreadsView(taskId, { carry: false }).then((v): ReadonlyArray<OrgThread & { askedIn?: unknown }> => v.threads, () => []))
+      .then(async (read) => {
         // A thread holding a decision letter buzzes nothing either: the letter's own push did (letter-thread-model.ts).
         const own = threads.filter((t) => !read.find((r) => r.id === t.id)?.askedIn && !liveLetter(t));
         if (own.length) await (await import('../push/thread-push.js')).onThreadsEnteredNeeds(taskId, own);

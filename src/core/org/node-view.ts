@@ -97,9 +97,10 @@ export async function nodeThreadsView(taskId: string, opts: NodeViewOpts & { tas
   if (running && running.source === source && running.all === all && running.epoch === epoch) {
     stats.joined++;
     const view = await running.p;
-    // Computed at the clock of its start: still the view now when each answer of the clock holds.
+    // Computed from what it read when it started: still the view now when every input holds, as a
+    // kept view's (another node's threads or his word to a task may have moved while it ran).
     const done = kept.get(key);
-    if (done?.view === view && clockFactsHold(done.inputs.facts, Date.now()) && done.epoch === switchEpoch()) return view;
+    if (done?.view === view && await holds(done, taskId, source, all)) return view;
   }
   const p = (async () => {
     // Read before the computation: a session write while it runs leaves the kept view checked again.

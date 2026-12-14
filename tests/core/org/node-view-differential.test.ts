@@ -9,7 +9,9 @@
  * nowhere near is renamed; a node's thread is opened, changes state, closes, reopens, is put aside,
  * is merged into another; a task's own thread (a result a node's card waits behind) is opened or
  * changes; his word to a task's session; threads_pop_up, threads_one_card and ask_threads flip; the
- * clock moves on (past the 7-day and 14-day windows, a snooze's end).
+ * clock moves on (past the 7-day and 14-day windows, a snooze's end); an answer recorded for him on
+ * a task, near its 7-day hold, and taken back; a task added under a node asking him, and deleted;
+ * a task completed or moved by another process's write to the store (the next read reloads it).
  *
  * A view kept past a change of any input it read fails here: each check of node-view.ts holds()
  * was taken out once, and this test went red each time (the handover lists the runs).
@@ -30,7 +32,10 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { sortedThreads } from '../../../src/core/org/threads-model.js'
-import { addTasksBulk, taskStoreSnapshot, updateTaskRaw } from '../../../src/core/task-manager.js'
+import { addTasksBulk, deleteTask, taskStoreSnapshot, updateTaskRaw } from '../../../src/core/task-manager.js'
+import * as taskDb from '../../../src/core/task-db.js'
+import Database from '../../../src/lib/sqlite.js'
+import { askKey } from '../../../src/core/same-ask.js'
 import { nodeView, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { nodeThreadsView, nodeViewStats, _forgetNodeViewsForTesting } from '../../../src/core/org/node-view.js'
 import { computeNodeView } from '../../../src/core/org/node-view-compute.js'
@@ -75,6 +80,16 @@ const NODES = [ids.main, ids.vp, ids.mill, 'orchard-a']
 const TREE = [...ids.below, ...ids.millBelow]
 let threadSeq = 0
 const sessions = new Map<string, string>()
+/** Tasks a step added under a node, asking him; a later step deletes one. */
+const added: string[] = []
+let addedSeq = 0
+/** The answer each task holds for him, for a step that takes it back. */
+const answered = new Map<string, { key: string; ask: string; at: string }>()
+/** A write to the store by another process (a hook, a CLI): its own connection, no cache of ours told. */
+function foreign(sql: string, ...args: string[]): void {
+  const other = new Database(taskDb.TASK_DB_PATH)
+  try { other.prepare(sql).run(...args) } finally { other.close() }
+}
 
 async function seedBoard(): Promise<void> {
   const at = iso(now() - 30 * DAY)
@@ -94,6 +109,8 @@ async function seedBoard(): Promise<void> {
     // The per-input cases' own tasks under the VP: no random write touches them.
     ...['scene-b', 'scene-c', 'scene-d', 'scene-e', 'scene-f'].map((id) => row(id, { parent_task_id: ids.vp })),
     row('scene-far', { project: 'Elsewhere' }),
+    // Far from every node for good: the random run moves far-a and far-b into teams (its step 14).
+    ...['scene-far-a', 'scene-far-b'].map((id) => row(id, { project: 'Elsewhere' })),
   ])
 }
 
@@ -126,7 +143,7 @@ async function setThreads(node: string, edit: (threads: OrgThread[]) => OrgThrea
 
 /** One random write; its name, for the step's message. */
 async function step(r: ReturnType<typeof rng>): Promise<string> {
-  const k = r.int(16)
+  const k = r.int(19)
   const task = r.pick(TREE)
   switch (k) {
     case 0: case 1: {
@@ -225,6 +242,48 @@ async function step(r: ReturnType<typeof rng>): Promise<string> {
       await updateTaskRaw(moved, { parent_task_id: to, project: to === ids.mill ? 'Mill' : 'Orchard' } as never)
       return `${moved} moved under ${to}`
     }
+    case 15: {
+      // An answer for him recorded on a task (a lead answered in his place): fresh, or near its 7-day hold.
+      const ask = r.pick(ASKS)
+      const at = iso(now() - r.pick([0, 6 * DAY, 7 * DAY - 3_600_000]))
+      answered.set(task, { key: askKey(ask), ask, at })
+      await updateTaskRaw(task, { asks_answered: [{ key: askKey(ask), ask, text: 'Go with the first one.', by: ids.vp, byTitle: 'Orchard VP', at }] } as never)
+      return `${task} answered "${ask}" at ${at}`
+    }
+    case 16: {
+      // That answer taken back (sessions/ask-withdraw.ts): the ask is his again.
+      if (!answered.size) return 'no answer to take back'
+      const back = r.pick([...answered.keys()])
+      const a = answered.get(back)!
+      answered.delete(back)
+      await updateTaskRaw(back, { asks_withdrawn: [{ key: a.key, ask: a.ask, text: 'Go with the first one.', answeredBy: ids.vp, answeredByTitle: 'Orchard VP', answeredAt: a.at, by: 'human', byTitle: 'You', at: iso(now()), needsAgain: true, told: 'not' }] } as never)
+      return `${back}'s answer taken back`
+    }
+    case 17: {
+      // A task added under a node, asking him; or one of those deleted.
+      if (added.length && r.chance(0.5)) {
+        const gone = added.splice(r.int(added.length), 1)[0]!
+        await deleteTask(gone)
+        return `${gone} deleted`
+      }
+      const id = `added-${++addedSeq}`
+      const under = r.pick([ids.vp, ids.mill, 'orchard-a'])
+      const at = iso(now())
+      await addTasksBulk([{ id, title: `Task ${id}`, project: under === ids.mill ? 'Mill' : 'Orchard', phase: 'IN_PROGRESS', status: 'todo', created_at: at, updated_at: at, parent_task_id: under, user_status: { state: 'needs', source: 'session', ask: r.pick(ASKS), at } } as never])
+      added.push(id)
+      return `${id} added under ${under}`
+    }
+    case 18: {
+      // Another process writes the store: a task completed or reopened, or moved to another lead.
+      if (r.chance(0.5)) {
+        const done = r.chance(0.5)
+        foreign('UPDATE tasks SET phase = ?, status = ? WHERE id = ?', done ? 'COMPLETE' : 'IN_PROGRESS', done ? 'done' : 'todo', task)
+        return `another process ${done ? 'completes' : 'reopens'} ${task}`
+      }
+      const to = r.pick([ids.vp, ids.mill, 'orchard-a'].filter((id) => id !== task))
+      foreign('UPDATE tasks SET parent_task_id = ? WHERE id = ?', to, task)
+      return `another process moves ${task} under ${to}`
+    }
     default:
       return 'nothing'
   }
@@ -259,13 +318,14 @@ describe('the shared view always equals a fresh computation', () => {
       for (const node of NODES) await setThreads(node, () => Array.from({ length: 4 }, () => newThread(r, node)))
       const s0 = nodeViewStats()
       const seen = { askedIn: 0, heldAsk: 0, carried: 0 }
+      const did: string[] = []
       for (let i = 0; i < 120; i++) {
-        const did = await step(r)
+        did.push(await step(r))
         for (const node of NODES) {
           for (const carry of [true, false]) {
             const kept = await nodeThreadsView(node, { carry })
             const want = await fresh(node, carry)
-            expect(plain(kept), `seed ${seed} step ${i} (${did}): ${node} carry=${carry}`).toEqual(plain(want))
+            expect(plain(kept), `seed ${seed} step ${i} (${did[i]}): ${node} carry=${carry}`).toEqual(plain(want))
             seen.askedIn += want.threads.filter((t) => t.askedIn).length
             seen.heldAsk += want.threads.filter((t) => t.heldAsk).length
             seen.carried += want.carried.length
@@ -279,6 +339,10 @@ describe('the shared view always equals a fresh computation', () => {
       // And the run reached what the view adds, not only the stored threads.
       expect(seen.askedIn).toBeGreaterThan(0)
       expect(seen.carried + seen.heldAsk).toBeGreaterThan(0)
+      // And every kind of write was made at least once.
+      for (const kind of [/ answered "/, /'s answer taken back$/, / deleted$/, / added under /, /^another process /]) {
+        expect(did.some((d) => kind.test(d)), `seed ${seed}: a step ${kind}`).toBe(true)
+      }
     }, 240_000)
   }
 })
@@ -296,9 +360,11 @@ function srcFrame(stack: string): string {
  * Where the time may be read while the view computes: node-view-compute.ts (to start its clock, and
  * the pointer reads' own 2 s keep), and inside a read of another node's Threads (readThreads: its
  * file checks, the letters' language, the I/O log; past an await its stack starts in the file
- * read), an input the shared view keeps by identity, not by time.
+ * read), an input the shared view keeps by identity, not by time. And a log line's own stamp
+ * (logging/logger.ts): it decides nothing, and a line the store logs meanwhile (a reload after
+ * another process wrote it, as the run makes) lands in the window.
  */
-const CLOCK_READERS = /^core\/org\/node-view-compute\.ts:|^utils\/json-kept\.ts:|^core\/observability\/json-io\.ts:/
+const CLOCK_READERS = /^core\/org\/node-view-compute\.ts:|^utils\/json-kept\.ts:|^core\/observability\/json-io\.ts:|^logging\/logger\.ts:/
 const IN_THREADS_READ = /at readThreads \(\S*\/src\/core\/org\/threads-store\.ts:/
 const readerOf = (stack: string): string | null => (IN_THREADS_READ.test(stack) ? null : srcFrame(stack))
 
@@ -418,19 +484,19 @@ describe('each input: a change of it makes the view again, a change of anything 
     ['the clock past a snooze\'s end', async () => { offset += 25_000 }, async () => { offset += 1_000 }, 'snooze'],
     ['a task row around the node (its ask)',
       () => updateTaskRaw('scene-b', { user_status: { state: 'needs', source: 'session', ask: ASKS[3], at: iso(now()) } } as never),
-      () => updateTaskRaw('far-a', { title: `Far ${flip++}` } as never)],
+      () => updateTaskRaw('scene-far-a', { title: `Far ${flip++}` } as never)],
     ['the tasks around the node (a task far away joins its team)',
       () => updateTaskRaw('scene-far', { parent_task_id: ids.vp, project: 'Orchard' } as never),
-      () => updateTaskRaw('far-a', { title: `Far ${flip++}` } as never)],
+      () => updateTaskRaw('scene-far-a', { title: `Far ${flip++}` } as never)],
     ['the node\'s own row',
       () => updateTaskRaw(ids.vp, { title: `Orchard VP ${flip++}` } as never),
-      () => updateTaskRaw('far-b', { title: `Far ${flip++}` } as never)],
+      () => updateTaskRaw('scene-far-b', { title: `Far ${flip++}` } as never)],
     ['another node\'s threads it read (the carried result)',
       () => setThreads('scene-c', (ts) => ts.map((t) => ({ ...t, state: 'working', updatedAt: iso(now()) }))),
       () => setThreads('mill-b', () => [{ id: 'th-mill-b', title: `Mill b ${flip++}`, state: 'working', tasks: ['mill-b'], messages: m('mill-b', iso(now())), createdAt: iso(now()), updatedAt: iso(now()) }] as never)],
     ['his word to a quiet task the view names',
       async () => { await createSessionRecord('sess-scene-e', 'scene-e', 'Orchard', '/tmp').catch(() => undefined); await updateSessionRecord('sess-scene-e', { humanInputAt: iso(now()) } as never) },
-      async () => { await createSessionRecord(`sess-far-${flip}`, 'far-a', 'Elsewhere', '/tmp'); await updateSessionRecord(`sess-far-${flip++}`, { humanInputAt: iso(now()) } as never) }],
+      async () => { await createSessionRecord(`sess-far-${flip}`, 'scene-far-a', 'Elsewhere', '/tmp'); await updateSessionRecord(`sess-far-${flip++}`, { humanInputAt: iso(now()) } as never) }],
   ]
   for (const [input, change, other, near] of cases) {
     it(input, async () => {

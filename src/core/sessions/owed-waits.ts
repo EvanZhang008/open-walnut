@@ -192,7 +192,10 @@ export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>,
       if (!mine.length) continue;
       // His view of the node (its shared view): a thread in needs reads its pointer by itself and its tasks.
       const ids = new Set(mine.map((t) => t.id));
-      const shown = (await nodeThreadsView(node, { carry: false })).threads.filter((t) => ids.has(t.id));
+      // A view that cannot be read leaves this node's threads as stored (a miss shows a wait a task
+      // already asks him, never hides one), and the nodes after it are read as ever.
+      const view = await nodeThreadsView(node, { carry: false }).catch(() => null);
+      const shown: ReadonlyArray<OrgThread & { askedIn?: unknown }> = view ? view.threads.filter((t) => ids.has(t.id)) : mine;
       for (const t of shown) if (!t.closed && t.state === 'needs' && !t.askedIn) out.push({ node, id: t.id, text: threadItemText(t, threadAskText) });
     }
   } catch { /* unread: nothing */ }
