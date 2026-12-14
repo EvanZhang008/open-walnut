@@ -80,7 +80,7 @@ export type { ReplicaDoc, ReplicaImportResult, ReplicaStateRow, ReplicaTagRow, R
 export { tokenize, TOKENIZER_VERSION, DEFAULT_DF_THRESHOLD, MISSING_VEC_SCAN_LIMIT };
 export { cosineInt8, createEmbedder } from './embedder.js';
 export type { RescoreStats } from './embedder.js';
-export { docStampsOfKind } from './db.js';
+export { docStampsOfKind, writeWithoutWaiting } from './db.js';
 export {
   passagesForDoc,
   estimateTokens,

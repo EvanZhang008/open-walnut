@@ -54,6 +54,8 @@ export interface WireDoc {
   updatedAt: number
   hash: string
   idents: string[]
+  /** Exact-only names (the files a session touched); absent from an older primary. */
+  names?: string[]
   /** seq and base64 bytes of each stored vector. */
   vectors: Array<{ s: number; b: string }>
 }
@@ -79,6 +81,7 @@ export function wireDocOf(raw: unknown): WireDoc | null {
   if (typeof d.updatedAt !== 'number' || !Number.isFinite(d.updatedAt)) return null
   if (!str(d.hash, 64) || !/^[0-9a-f]{40}$/.test(d.hash)) return null
   if (!Array.isArray(d.idents) || !d.idents.every((t) => str(t, 4096))) return null
+  if (d.names !== undefined && (!Array.isArray(d.names) || d.names.length > 20_000 || !d.names.every((t) => str(t, 4096)))) return null
   if (!Array.isArray(d.vectors)) return null
   for (const v of d.vectors) {
     if (!v || typeof v !== 'object' || !Number.isInteger(v.s) || v.s < 0 || v.s > 10_000 || !str(v.b, 64 * 1024)) return null

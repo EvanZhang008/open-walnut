@@ -27,7 +27,8 @@
 
 import { createHash } from 'node:crypto';
 import { tokenize } from './tokenizer.js';
-import { FTS_DDL, type SearchDb } from './db.js';
+import { FTS_DDL, NAME_FIELD, type SearchDb } from './db.js';
+import type { Statement } from '../sqlite.js';
 import { createVectorReuse, type PassagesOf } from './vector-reuse.js';
 import {
   createMissingVecWalk, type MissingVecCursor, type MissingVecOptions, type MissingVecPage,
@@ -50,6 +51,9 @@ export interface Doc {
   updatedAt: number;
   /** Exact-match identifiers (ids, ticket numbers, SHAs, URLs). */
   identifiers?: string[];
+  /** Names found only by a query word equal to one, never by a prefix of it (the file names a
+   *  session touched: a prefix scan would let "lanternhub" find every `lanternhub-*.md`). */
+  names?: string[];
 }
 
 export interface UpsertResult {
@@ -137,6 +141,30 @@ export interface Writer {
   ): MissingVecPage;
 }
 
+const nameStmts = new WeakMap<SearchDb, { read: Statement<unknown[]>; add: Statement<unknown[]>; drop: Statement<unknown[]> }>();
+
+/**
+ * Make a doc's name rows (Doc.names) these, by their difference: a session's body changes each turn
+ * and its thousands of names do not, and deleting and inserting them all held the loop each time.
+ * Runs inside the caller's transaction.
+ */
+export function syncNameRows(db: SearchDb, docId: number, names: readonly string[]): void {
+  let s = nameStmts.get(db);
+  if (!s) {
+    s = {
+      read: db.prepare(`SELECT token FROM ident WHERE doc_id = ? AND field = '${NAME_FIELD}'`),
+      add: db.prepare(`INSERT OR IGNORE INTO ident (token, doc_id, field) VALUES (?, ?, '${NAME_FIELD}')`),
+      drop: db.prepare(`DELETE FROM ident WHERE token = ? AND doc_id = ? AND field = '${NAME_FIELD}'`),
+    };
+    nameStmts.set(db, s);
+  }
+  const want = new Set<string>();
+  for (const raw of names) { const t = raw.trim().toLowerCase(); if (t) want.add(t); }
+  const have = new Set((s.read.all(docId) as Array<{ token: string }>).map((r) => r.token));
+  for (const t of have) if (!want.has(t)) s.drop.run(t, docId);
+  for (const t of want) if (!have.has(t)) s.add.run(t, docId);
+}
+
 function contentHash(doc: Doc): string {
   const h = createHash('sha1');
   h.update(doc.title);
@@ -148,6 +176,8 @@ function contentHash(doc: Doc): string {
   h.update(doc.meta ?? '');
   h.update('\u0000');
   h.update((doc.identifiers ?? []).join('\u0001'));
+  // Only when present: a doc without names keeps the hash it had, so adding the field re-feeds nothing.
+  if (doc.names?.length) { h.update('\u0002'); h.update(doc.names.join('\u0001')); }
   return h.digest('hex');
 }
 
@@ -184,7 +214,8 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     `INSERT INTO doc_fts (rowid, title, summary, note, meta, tsub, ssub, nsub, msub)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
-  const deleteIdent = db.prepare(`DELETE FROM ident WHERE doc_id = ?`);
+  // The name rows are rewritten by their difference only (syncNameRows).
+  const deleteIdent = db.prepare(`DELETE FROM ident WHERE doc_id = ? AND field <> '${NAME_FIELD}'`);
   const insertIdent = db.prepare(
     `INSERT OR IGNORE INTO ident (token, doc_id, field) VALUES (?, ?, ?)`,
   );
@@ -235,6 +266,7 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
       const token = raw.trim().toLowerCase();
       if (token) insertIdent.run(token, docId, 'ident');
     }
+    syncNameRows(db, docId, doc.names ?? []);
 
     deleteVec.run(docId);
     deleteTag.run(docId);

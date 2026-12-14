@@ -44,11 +44,13 @@ import { EventNames, type EventBus } from '../event-bus.js';
 import { memoryPressureShedding, onMemoryPressureChange } from '../memory-pressure.js';
 import { registerSampleNote } from '../observability/memory-ledger.js';
 import { taskStoreSnapshot } from '../task-manager.js';
-import { listSessionsForTasks } from '../session-tracker.js';
+import { listSessionsForTasks, sessionStoreView } from '../session-tracker.js';
 import { markdownToDoc, sessionToDoc } from './serializers.js';
 import { semanticLaneDecision, type SemanticLaneDecision } from './semantic-default.js';
 import { ensureComponent, resolveComponent } from '../components/index.js';
 import { iterateAllDocs, readSessionBody, taskDocForIndex } from './build.js';
+import { advanceSessionLedger, dropSessionLedger, ledgerNamesOf, markLedgerPending } from './session-ledger.js';
+import { createLedgerWalk, type LedgerWalk, type WalkSession } from './session-ledger-walk.js';
 import { backfillBatchLogFields, crossedProgressMilestone } from './backfill-log.js';
 import { startThreadIndexing } from './thread-index.js';
 import { lendSharedSearchIndex } from './thread-search-index.js';
@@ -662,6 +664,13 @@ export async function requeueInSlices(ids: readonly string[], requeue: (id: stri
   }
 }
 
+/** The walk that reads every session's whole transcript once for the files it touched (session-ledger.ts). */
+let ledgerWalk: LedgerWalk | null = null;
+/** A sync's ledger step did not reach the transcript's end: the walk takes it on from there. */
+function ledgerBehind(sid: string): void {
+  ledgerWalk?.behind(sid);
+}
+
 async function syncSessions(sessionIds: string[]): Promise<void> {
   const index = getSearchV2Index();
   // The named sessions only and the store's own task rows, both read only: this ran on
@@ -673,17 +682,21 @@ async function syncSessions(sessionIds: string[]): Promise<void> {
     seen.add(session.claudeSessionId);
     const linkedTask = session.taskId ? taskById.get(session.taskId) : undefined;
     const content = await readSessionBody(session);
-    const doc = sessionToDoc({
-      session,
-      task: linkedTask,
-      body: content.body,
-      commitShas: content.commitShas,
-    });
-    if (doc) upsertDoc(index, doc);
-    else index.remove('session', session.claudeSessionId);
+    const input = { session, task: linkedTask, body: content.body, commitShas: content.commitShas };
+    // A session never indexed (a chat lane, junk) is never scanned, and keeps no ledger.
+    if (!sessionToDoc(input)) {
+      index.remove('session', session.claudeSessionId);
+      dropSessionLedger(index, session.claudeSessionId);
+      continue;
+    }
+    // One step of the files it touched over its whole transcript: its body holds only the end.
+    const ledger = await advanceSessionLedger(index, session);
+    if (ledger?.behind) ledgerBehind(session.claudeSessionId);
+    const doc = sessionToDoc({ ...input, fileNames: ledger?.names ?? ledgerNamesOf(index, session.claudeSessionId) });
+    if (doc) { upsertDoc(index, doc); markLedgerPending(index, session.claudeSessionId, false); }
   }
   for (const sessionId of sessionIds) {
-    if (!seen.has(sessionId)) index.remove('session', sessionId);
+    if (!seen.has(sessionId)) { index.remove('session', sessionId); dropSessionLedger(index, sessionId); }
   }
 }
 
@@ -842,7 +855,7 @@ export async function rebuildSearchIndex(): Promise<{ inserted: number }> {
   vectorPass.requireFullPass();
   try {
     const index = getSearchV2Index();
-    const result = await index.rebuildAll(iterateAllDocs({}));
+    const result = await index.rebuildAll(iterateAllDocs({ fileNamesOf: (sid) => ledgerNamesOf(index, sid) }));
     fullBuilds++;
     await requeuePersonWordsTasks();
     log.memory.info('search index manual rebuild complete', { inserted: result.inserted });
@@ -1235,7 +1248,7 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
         if (!builtMeanwhile && (startedEmpty || !index.hasDocs())) {
           log.memory.info('search-v2 backfill starting (empty index)', { startedEmpty });
           const t0 = Date.now();
-          const { inserted } = await index.rebuildAll(iterateAllDocs({}));
+          const { inserted } = await index.rebuildAll(iterateAllDocs({ fileNamesOf: (sid) => ledgerNamesOf(index, sid) }));
           fullBuilds++;
           builtNow = true;
           await requeuePersonWordsTasks();
@@ -1251,6 +1264,19 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
         }
         // The thread index takes every thread now (switch on) or is deleted (off).
         await sweepThreads(true);
+        // Every session's whole transcript once, for the files it touched: its body keeps only the end.
+        if (!stopped && !ledgerWalk) {
+          const walkRow = (s: Readonly<WalkSession>): WalkSession => ({ claudeSessionId: s.claudeSessionId, host: s.host, cwd: s.cwd, lastActiveAt: s.lastActiveAt, startedAt: s.startedAt });
+          ledgerWalk = createLedgerWalk({
+            index: () => getSearchV2Index(),
+            // The fields a read needs, off the store's own rows (no copy of every record).
+            sessions: async () => (await sessionStoreView()).map(walkRow),
+            sessionOf: async (sid) => { const [s] = await listSessionsForTasks(new Set(), new Set([sid])); return s ? walkRow(s) : null; },
+            indexed: (sid) => getSearchV2Index().db.prepare(`SELECT 1 FROM doc WHERE kind = 'session' AND ref = ?`).get(sid) !== undefined,
+            resync: (sid) => sessionQueue.enqueue(sid, 'sync'),
+            pauseMs: () => (memoryPressureShedding() ? 60_000 : 1_000),
+          });
+        }
       } catch (err) {
         backfillState.error = err instanceof Error ? err.message : String(err);
         log.memory.warn('search-v2 backfill/sweep failed', {
@@ -1280,6 +1306,8 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
       unsubscribePressure();
       vectorPass.passAborted(); // a half-walked pass earns no floor
       clearTimeout(backfillTimer);
+      ledgerWalk?.stop();
+      ledgerWalk = null;
       if (vecTimer) clearTimeout(vecTimer);
       if (sweepTimer) clearInterval(sweepTimer);
       clearTaskSearchRequeue(requeue);

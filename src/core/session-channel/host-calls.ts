@@ -56,6 +56,8 @@ export const HOST_CALL_ALLOWLIST = {
     'readSessionHistory', 'readSessionHistoryTail', 'readSessionHistoryTailWindow', 'readSessionHistoryRange',
     'readSessionRowToolResult', 'extractPlanContent', 'readSingleSubagentHistory', 'reconstructWorkflowProgress',
     'readHistoryReachingAnchor', 'readAcpSessionHistoryState', 'readSessionBody', 'readPlanFromSession', 'readActiveContext',
+    // The file names of one stretch of a transcript, for search (search/session-ledger.ts).
+    'readSessionLedger',
     // The wire of those reads, not readers: the next page of a large answer, and a read the leader gave up on.
     'readNextPage', 'cancelRead',
   ],

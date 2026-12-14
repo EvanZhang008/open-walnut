@@ -22,6 +22,7 @@ import { log } from '../../logging/index.js'
  */
 export const ONE_OFF_READS: ReadonlySet<string> = new Set([
   'readSessionHistoryRange', 'readSessionRowToolResult', 'readSingleSubagentHistory', 'readHistoryReachingAnchor', 'readSessionBody',
+  'readSessionLedger',
 ])
 
 /**

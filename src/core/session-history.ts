@@ -1297,6 +1297,23 @@ export async function resolveHistoryWindowPath(
   return (await locateTranscript(reader, sessionId, cwd, daemonHost))?.path;
 }
 
+/**
+ * The session's transcript where this server reads it: its path, size and incarnation, with the
+ * reader that reaches it (a byte range at a time). Reads no line; the search ledger's scan
+ * (search/session-ledger.ts) runs where the transcript is and reads its bytes through it.
+ */
+export async function locateSessionTranscript(
+  sessionId: string,
+  cwd: string | undefined,
+  host: string | undefined,
+): Promise<{ reader: import('./daemon-file-reader.js').DaemonFileReader; path: string; size: number; epoch?: string } | null> {
+  const daemonHost = host ?? '__local__';
+  const { DaemonFileReader } = await import('./daemon-file-reader.js');
+  const reader = new DaemonFileReader(daemonHost);
+  const st = await locateTranscript(reader, sessionId, cwd, daemonHost);
+  return st ? { reader, path: st.path, size: st.size, ...(st.epoch ? { epoch: st.epoch } : {}) } : null;
+}
+
 /** True when the session has recorded in-place rewinds, which no window can filter. */
 export async function hasInPlaceRewinds(sessionId: string): Promise<boolean> {
   return (await getInPlaceRewinds(sessionId)) !== undefined;

@@ -249,6 +249,8 @@ export async function* iterateAllDocs(options: {
   concurrency?: number;
   sessionTailBytes?: number;
   onProgress?: BuildOptions['onProgress'];
+  /** The file names kept for a session (search/session-ledger.ts): a rebuild keeps them. */
+  fileNamesOf?: (sessionId: string) => string[];
 }): AsyncGenerator<Doc> {
   const onProgress = options.onProgress ?? (() => {});
 
@@ -277,6 +279,7 @@ export async function* iterateAllDocs(options: {
         task: linkedTask,
         body: content.body,
         commitShas: (content as { commitShas?: string[] }).commitShas,
+        fileNames: options.fileNamesOf?.(session.claudeSessionId),
       });
     }));
     for (const doc of docs) if (doc) yield doc;
@@ -302,7 +305,8 @@ export async function buildFullSearchIndex(options: BuildOptions): Promise<Build
   const t0 = performance.now();
   const index = createSearchIndex({ dbPath: options.dbPath, logger: options.logger });
   try {
-    const { inserted } = await index.rebuildAll(iterateAllDocs(options));
+    const { ledgerNamesOf } = await import('./session-ledger.js');
+    const { inserted } = await index.rebuildAll(iterateAllDocs({ ...options, fileNamesOf: (sid) => ledgerNamesOf(index, sid) }));
     await refixPersonWords(index);
     return {
       stats: index.stats(),

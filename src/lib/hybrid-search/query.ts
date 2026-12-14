@@ -36,7 +36,7 @@
  */
 
 import { foldWidth, tokenize } from './tokenizer.js';
-import { docCards, type SearchDb } from './db.js';
+import { NAME_FIELD, docCards, type SearchDb } from './db.js';
 import { readFallback, readOffThread, type ReadQuery, type ReadRows } from '../sqlite-read-worker.js';
 import type { LogFn } from './index.js';
 
@@ -159,6 +159,9 @@ const W_IDENT_ID_QUERY = 0.4;
 const IDENT_PREFIX_MIN = 6;
 const IDENT_PREFIX_STRENGTH = 0.7;
 const IDENT_PREFIX_ROW_CAP = 64;
+/** A name (Doc.names) match: as strong as an identifier prefix, from at most this many docs. */
+const NAME_STRENGTH = IDENT_PREFIX_STRENGTH;
+const NAME_ROW_CAP = 64;
 
 /** Identifier-shaped: long-enough and digit-bearing (ids, SHAs, CR numbers),
  *  or very long (pure-hex prefixes). Ordinary words never qualify, so prefix
@@ -1129,16 +1132,25 @@ function searchKeyword(
   /** docId → match strength: 1.0 exact, IDENT_PREFIX_STRENGTH prefix. */
   const identMatch = new Map<number, number>();
   for (const r of db.prepare(
-    `SELECT doc_id FROM ident WHERE token IN (${identTokens.map(() => '?').join(',')})`,
+    `SELECT doc_id FROM ident WHERE token IN (${identTokens.map(() => '?').join(',')}) AND field <> '${NAME_FIELD}'`,
   ).all(...identTokens) as Array<{ doc_id: number }>) {
     identMatch.set(r.doc_id, 1);
+  }
+  // A name (a file a session touched) is no id: the docs written last that name it (by doc id, the
+  // order they were first indexed), at the prefix's strength. `package.json` is a name of thousands of sessions, and every one a candidate held
+  // the loop and outranked the task about the file.
+  const nameStmt = db.prepare(`SELECT doc_id FROM ident WHERE token = ? AND field = '${NAME_FIELD}' ORDER BY doc_id DESC LIMIT ${NAME_ROW_CAP}`);
+  for (const tok of identTokens) {
+    for (const r of nameStmt.all(tok) as Array<{ doc_id: number }>) {
+      if (!identMatch.has(r.doc_id)) identMatch.set(r.doc_id, NAME_STRENGTH);
+    }
   }
   const prefixTokens = identTokens.filter(looksLikeIdentifier);
   for (const tok of prefixTokens) {
     // Range scan rides the ident PK index; the row cap keeps a short common
     // prefix from flooding the candidate set.
     for (const r of db.prepare(
-      `SELECT doc_id FROM ident WHERE token > ? AND token < ? LIMIT ${IDENT_PREFIX_ROW_CAP}`,
+      `SELECT doc_id FROM ident WHERE token > ? AND token < ? AND field <> '${NAME_FIELD}' LIMIT ${IDENT_PREFIX_ROW_CAP}`,
     ).all(tok, `${tok}￿`) as Array<{ doc_id: number }>) {
       if (!identMatch.has(r.doc_id)) identMatch.set(r.doc_id, IDENT_PREFIX_STRENGTH);
     }

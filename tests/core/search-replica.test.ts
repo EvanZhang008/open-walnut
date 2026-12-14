@@ -188,6 +188,18 @@ describe('the companion copy of the search index', () => {
     expect(ops()).toEqual(['status'])
   })
 
+  it('a session\'s file names reach the copy, and find it there by the whole name only', async () => {
+    src.upsert({ kind: 'session', ref: 's-names', title: 'Config work', note: 'edited settings', updatedAt: 6_000, identifiers: ['s-names'], names: ['cedar-golden.local.yaml'] })
+    await drainBackfill(src)
+    await round()
+    const doc = copyDoc('session', 's-names')
+    expect(doc).toBeDefined()
+    expect(copy().db.prepare(`SELECT token, field FROM ident WHERE doc_id = ? ORDER BY token`).all(doc!.id)).toEqual([
+      { token: 'cedar-golden.local.yaml', field: 'name' }, { token: 's-names', field: 'ident' },
+    ])
+    expect(copy().search('cedar-golden.local.yaml').map((h) => h.ref)).toContain('s-names')
+  })
+
   it('a follower that leaves notes out gets none of their docs, and drops the ones it held (4f)', async () => {
     const notePrefix = 'note:~/notes/'
     let keep: SearchKeep | null = null

@@ -74,7 +74,7 @@ function cleanText(text: string, codeBlockLineThreshold: number): string {
 
 /** Tool-input keys that carry a file path across the built-in tool set
  *  (Read/Edit/Write/NotebookEdit use file_path; Glob/Grep use path). */
-const PATH_INPUT_KEYS = ['file_path', 'path', 'notebook_path'] as const;
+export const PATH_INPUT_KEYS = ['file_path', 'path', 'notebook_path'] as const;
 
 /**
  * Compact, de-duplicated, capped tool-name footer for a turn — now WITH the

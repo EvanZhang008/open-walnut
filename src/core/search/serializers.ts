@@ -98,6 +98,9 @@ export interface SessionDocInput {
   body?: string | null;
   /** Commit SHAs extracted from the full history. */
   commitShas?: string[];
+  /** The file names the session touched over its whole transcript (search/session-ledger.ts): its
+   *  body holds only the transcript's end, so these keep an older turn's files findable. */
+  fileNames?: string[];
 }
 
 /** Session → Doc. Returns null for chat-lane sessions (never indexed) and
@@ -134,6 +137,7 @@ export function sessionToDoc(input: SessionDocInput): Doc | null {
     ]),
     updatedAt: toEpochMs(session.lastActiveAt ?? session.startedAt, 0),
     identifiers: [...new Set(identifiers)],
+    ...(input.fileNames?.length ? { names: input.fileNames } : {}),
   };
 }
 

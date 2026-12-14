@@ -156,6 +156,12 @@ const AGENT_ID = /^[A-Za-z0-9_@.-]{1,200}$/
 const sh = () => import('../session-history.js')
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+/** A ledger cursor as the leader sent it, or null (search/session-ledger.ts LedgerCursor). */
+const ledgerCursorArg = (v: unknown): { epoch: string | null; at: number } | null => {
+  const c = v as { epoch?: unknown; at?: unknown } | null
+  return c && typeof c === 'object' && typeof c.at === 'number' && Number.isFinite(c.at) && c.at >= 0
+    ? { epoch: typeof c.epoch === 'string' ? c.epoch : null, at: c.at } : null
+}
 
 /** Each read as the host runs it: on its own row, with the leader's extra arguments. */
 const READS: Record<HostHistoryRead, (row: SessionRecord, extra: unknown[]) => Promise<unknown>> = {
@@ -179,6 +185,7 @@ const READS: Record<HostHistoryRead, (row: SessionRecord, extra: unknown[]) => P
   readAcpSessionHistoryState: async (r, [options]) =>
     (await import('../../providers/acp-session-history.js')).readAcpSessionHistoryState(r, { ...((options as object | undefined) ?? {}), reader: undefined }),
   readSessionBody: async (r, [tailBytes]) => (await import('../search/build.js')).readSessionBody(r, num(tailBytes)),
+  readSessionLedger: async (r, [from]) => (await import('../search/session-ledger.js')).readSessionLedger(r, ledgerCursorArg(from)),
   readPlanFromSession: async (r) => (await import('../../utils/plan-message.js')).readPlanFromSession(r.claudeSessionId),
   readActiveContext: async (r) => (await import('./engine-switch-context.js')).readActiveContext(r),
 }

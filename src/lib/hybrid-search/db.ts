@@ -33,6 +33,10 @@ export type SearchDb = DatabaseType;
 
 export const SCHEMA_VERSION = 1;
 
+/** The `field` of the ident rows of a doc's `names` (writer.ts Doc.names): exact matches only, so the
+ *  identifier prefix scan (query.ts) and a copy's identifier list (replica.ts) leave them out. */
+export const NAME_FIELD = 'name';
+
 /** FTS layout version, independent of the doc table: bumping it re-tokenizes
  *  doc_fts from the stored doc rows (seconds) instead of re-reading every
  *  source (minutes). v2 = per-field sub columns — one flat `sub` column gave

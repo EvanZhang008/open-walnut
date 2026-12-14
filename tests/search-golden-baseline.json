@@ -1,50 +1,50 @@
 {
   "backend": "v2",
-  "generatedAt": "2026-11-19T07:08:41.747Z",
+  "generatedAt": "2026-12-14T07:19:33.462Z",
   "aggregate": {
-    "queries": 98,
-    "passed": 62,
-    "recall10": 0.6235294117647059,
-    "mrr": 0.4966,
+    "queries": 99,
+    "passed": 60,
+    "recall10": 0.5930232558139535,
+    "mrr": 0.4568,
     "top1": 0.6875,
-    "p50LatencyMs": 26,
-    "p90LatencyMs": 69
+    "p50LatencyMs": 41,
+    "p90LatencyMs": 139
   },
   "perQuery": {
     "ident-task-ref": {
       "pass": true,
       "rank": null,
-      "ms": 2
+      "ms": 6
     },
     "ident-cr-number": {
       "pass": true,
       "rank": null,
-      "ms": 0
+      "ms": 2
     },
     "ident-commit-sha-prefix": {
       "pass": true,
       "rank": 1,
-      "ms": 1
+      "ms": 2
     },
     "ident-url": {
       "pass": true,
       "rank": null,
-      "ms": 3
+      "ms": 20
     },
     "camel-kind-reconciler": {
       "pass": true,
       "rank": 1,
-      "ms": 4
+      "ms": 21
     },
     "camel-exact-component": {
       "pass": true,
       "rank": 1,
-      "ms": 3
+      "ms": 8
     },
     "camel-kebab-channel": {
       "pass": true,
       "rank": 1,
-      "ms": 4
+      "ms": 5
     },
     "camel-kebab-exact": {
       "pass": true,
@@ -54,262 +54,262 @@
     "camel-http-subwords": {
       "pass": true,
       "rank": 1,
-      "ms": 2
+      "ms": 6
     },
     "cjk-search-index": {
       "pass": true,
       "rank": 1,
-      "ms": 0
+      "ms": 1
     },
     "cjk-timeout-retry": {
       "pass": true,
       "rank": 2,
-      "ms": 0
+      "ms": 1
     },
     "cjk-phrase-order": {
       "pass": true,
       "rank": 1,
-      "ms": 0
+      "ms": 1
     },
     "cjk-deploy-order": {
       "pass": true,
       "rank": 1,
-      "ms": 0
+      "ms": 1
     },
     "mixed-timeout-retry": {
       "pass": true,
       "rank": 1,
-      "ms": 1
+      "ms": 3
     },
     "mixed-title-partial": {
       "pass": true,
       "rank": 1,
-      "ms": 1
+      "ms": 3
     },
     "para-dropped-events": {
       "pass": true,
       "rank": 1,
-      "ms": 7
+      "ms": 52
     },
     "para-key-rotation": {
       "pass": true,
       "rank": 1,
-      "ms": 4
+      "ms": 16
     },
     "trap-coverage-long-doc": {
       "pass": true,
       "rank": null,
-      "ms": 2
+      "ms": 10
     },
     "trap-recency-tiebreak": {
       "pass": true,
       "rank": null,
-      "ms": 2
+      "ms": 10
     },
     "junk-echo-excluded": {
       "pass": true,
       "rank": null,
-      "ms": 1
+      "ms": 4
     },
     "body-density-outranks-bare-title": {
       "pass": true,
       "rank": 1,
-      "ms": 2
+      "ms": 7
     },
     "body-tail-term-reachable": {
       "pass": true,
       "rank": 1,
-      "ms": 2
+      "ms": 8
     },
     "cjk-long-body": {
       "pass": true,
       "rank": 1,
-      "ms": 0
+      "ms": 1
     },
     "org-name-current": {
       "pass": false,
       "rank": null,
-      "ms": 92
+      "ms": 56
     },
     "org-name-legacy": {
       "pass": false,
       "rank": null,
-      "ms": 68
+      "ms": 84
     },
     "ident-task-id-exact": {
       "pass": true,
       "rank": null,
-      "ms": 96
+      "ms": 87
     },
     "ident-task-id-prefix": {
       "pass": true,
       "rank": 1,
-      "ms": 20
+      "ms": 49
     },
     "ident-commit-sha-full": {
       "pass": false,
       "rank": null,
-      "ms": 184
+      "ms": 371
     },
     "ident-commit-sha-prefix-live": {
       "pass": false,
       "rank": null,
-      "ms": 82
+      "ms": 160
     },
     "ident-cr-number-live": {
       "pass": true,
       "rank": 1,
-      "ms": 46
+      "ms": 29
     },
     "gvr-reconciler-failure": {
       "pass": true,
-      "rank": 2,
-      "ms": 70
+      "rank": 5,
+      "ms": 93
     },
     "camel-component-exact": {
       "pass": false,
       "rank": null,
-      "ms": 28
+      "ms": 27
     },
     "camel-component-subwords": {
       "pass": true,
       "rank": 1,
-      "ms": 37
+      "ms": 85
     },
     "camel-kebab-channel-live": {
       "pass": true,
-      "rank": 3,
-      "ms": 54
+      "rank": 8,
+      "ms": 75
     },
     "camel-kebab-subwords": {
       "pass": false,
       "rank": null,
-      "ms": 30
+      "ms": 88
     },
     "cjk-search-index-fix": {
       "pass": true,
       "rank": 1,
-      "ms": 38
+      "ms": 55
     },
     "cjk-search-quality": {
       "pass": true,
       "rank": 1,
-      "ms": 13
+      "ms": 6
     },
     "cjk-orphan-pods": {
       "pass": true,
       "rank": 1,
-      "ms": 23
+      "ms": 20
     },
     "cjk-calendar-view": {
       "pass": true,
       "rank": 1,
-      "ms": 32
+      "ms": 9
     },
     "mixed-timeout-retry-live": {
       "pass": true,
       "rank": 1,
-      "ms": 50
+      "ms": 54
     },
     "mixed-qmd-quality": {
       "pass": true,
       "rank": 1,
-      "ms": 6
+      "ms": 7
     },
     "mixed-reconciler-timeout": {
       "pass": true,
       "rank": 1,
-      "ms": 13
+      "ms": 17
     },
     "mixed-title-not-indexed": {
       "pass": true,
       "rank": 1,
-      "ms": 30
+      "ms": 88
     },
     "para-duplicate-gvr": {
       "pass": true,
       "rank": 1,
-      "ms": 55
+      "ms": 75
     },
     "para-slack-cron": {
       "pass": false,
       "rank": null,
-      "ms": 69
+      "ms": 162
     },
     "para-client-retry": {
       "pass": true,
       "rank": 5,
-      "ms": 97
+      "ms": 140
     },
     "para-ddb-lambda-timeout": {
       "pass": true,
       "rank": 2,
-      "ms": 45
+      "ms": 80
     },
     "para-stale-pods": {
       "pass": false,
       "rank": null,
-      "ms": 50
+      "ms": 159
     },
     "transcript-bad-record-mac": {
       "pass": false,
       "rank": null,
-      "ms": 61
+      "ms": 83
     },
     "transcript-tcc-calendar": {
       "pass": true,
       "rank": 1,
-      "ms": 45
+      "ms": 64
     },
     "transcript-fifo-wedge": {
       "pass": true,
-      "rank": 1,
-      "ms": 34
+      "rank": 2,
+      "ms": 62
     },
     "junk-burst-echo": {
       "pass": true,
       "rank": null,
-      "ms": 68
+      "ms": 86
     },
     "junk-echo-token": {
       "pass": true,
       "rank": null,
-      "ms": 35
+      "ms": 37
     },
     "hv-go-highlight": {
       "pass": false,
       "rank": null,
-      "ms": 43
+      "ms": 39
     },
     "hv-quarter-call": {
       "pass": true,
       "rank": 7,
-      "ms": 14
+      "ms": 3
     },
     "hv-pin-drag": {
       "pass": false,
       "rank": null,
-      "ms": 25
+      "ms": 12
     },
     "hv-notification-redesign": {
       "pass": false,
       "rank": null,
-      "ms": 19
+      "ms": 20
     },
     "hv-files-viewer": {
       "pass": false,
       "rank": null,
-      "ms": 13
+      "ms": 27
     },
     "hv-session-naming": {
       "pass": false,
       "rank": null,
-      "ms": 24
+      "ms": 26
     },
     "hv-audio-transcribe": {
       "pass": false,
       "rank": null,
-      "ms": 15
+      "ms": 14
     },
     "hv-victoria-trip": {
       "pass": false,
@@ -319,187 +319,192 @@
     "hp-letter-issues": {
       "pass": false,
       "rank": null,
-      "ms": 49
+      "ms": 99
     },
     "hp-tax-2025": {
       "pass": false,
       "rank": null,
-      "ms": 19
+      "ms": 13
     },
     "hp-results-followup": {
-      "pass": true,
-      "rank": 1,
-      "ms": 25
+      "pass": false,
+      "rank": null,
+      "ms": 54
     },
     "hp-walnut-cloud": {
       "pass": true,
       "rank": 2,
-      "ms": 52
+      "ms": 55
     },
     "hp-clouddev-incident": {
       "pass": false,
       "rank": null,
-      "ms": 26
+      "ms": 79
     },
     "hp-brokerage-account": {
-      "pass": true,
-      "rank": 6,
-      "ms": 8
+      "pass": false,
+      "rank": null,
+      "ms": 19
     },
     "hp-issue11-server": {
       "pass": false,
       "rank": null,
-      "ms": 29
+      "ms": 41
     },
     "ht-orgchart-typo": {
       "pass": true,
       "rank": 1,
-      "ms": 24
+      "ms": 42
     },
     "ht-notification-feed": {
       "pass": false,
       "rank": null,
-      "ms": 34
+      "ms": 65
     },
     "ht-insurance-provider": {
       "pass": false,
       "rank": null,
-      "ms": 22
+      "ms": 33
     },
     "ht-project-name-typo": {
       "pass": false,
       "rank": null,
-      "ms": 27
+      "ms": 41
     },
     "ht-sesion-naming": {
       "pass": false,
       "rank": null,
-      "ms": 17
+      "ms": 34
     },
     "hp-agent-not-responding": {
       "pass": false,
       "rank": null,
-      "ms": 48
+      "ms": 154
     },
     "hp-docx-file-feature": {
       "pass": false,
       "rank": null,
-      "ms": 35
+      "ms": 101
     },
     "hp-docx-word-preview": {
       "pass": false,
       "rank": null,
-      "ms": 31
+      "ms": 83
     },
     "hm-docx-office-mixed": {
       "pass": true,
       "rank": 1,
-      "ms": 15
+      "ms": 26
     },
     "hr-question-upload-download": {
-      "pass": true,
+      "pass": false,
       "rank": 1,
-      "ms": 82
+      "ms": 281
     },
     "hr-question-cook-rice": {
       "pass": false,
       "rank": null,
-      "ms": 40
+      "ms": 113
     },
     "hr-typo-notification-feed": {
       "pass": true,
       "rank": 2,
-      "ms": 27
+      "ms": 64
     },
     "hr-typo-split-website-deploy": {
       "pass": false,
       "rank": null,
-      "ms": 50
+      "ms": 139
     },
     "hr-inflect-loose-alarms": {
       "pass": false,
       "rank": null,
-      "ms": 18
+      "ms": 46
     },
     "hr-prefix-floss": {
       "pass": false,
       "rank": null,
-      "ms": 23
+      "ms": 41
     },
     "hr-prefix-rare-last-word": {
       "pass": true,
       "rank": 4,
-      "ms": 40
+      "ms": 92
     },
     "hr-version-separators": {
       "pass": true,
       "rank": 1,
-      "ms": 31
+      "ms": 63
     },
     "hr-version-prefixed": {
       "pass": true,
       "rank": 1,
-      "ms": 32
+      "ms": 104
     },
     "hr-full-width": {
       "pass": true,
       "rank": 1,
-      "ms": 33
+      "ms": 124
     },
     "hr-title-head": {
       "pass": false,
       "rank": null,
-      "ms": 46
+      "ms": 98
     },
     "hr-exact-title": {
       "pass": true,
-      "rank": 3,
-      "ms": 93
+      "rank": 4,
+      "ms": 125
     },
     "hr-compound-kb-sync-cron": {
       "pass": false,
       "rank": null,
-      "ms": 69
+      "ms": 145
     },
     "hr-typo-crowded-neighbours": {
       "pass": true,
       "rank": 10,
-      "ms": 30
+      "ms": 49
     },
     "hv-describes-deliverables": {
       "pass": false,
-      "rank": 10,
-      "ms": 144
+      "rank": null,
+      "ms": 268
     },
     "hr-prefix-first-name": {
       "pass": false,
       "rank": null,
-      "ms": 19
+      "ms": 22
     },
     "hr-prefix-first-three-words": {
       "pass": true,
       "rank": 4,
-      "ms": 25
+      "ms": 32
     },
     "hr-prefix-first-rare-word": {
       "pass": true,
       "rank": 3,
-      "ms": 22
+      "ms": 100
     },
     "pw-own-words-rollback": {
       "pass": true,
-      "rank": 2,
-      "ms": 19
+      "rank": 10,
+      "ms": 49
     },
     "pw-own-words-typo": {
       "pass": true,
-      "rank": 1,
-      "ms": 39
+      "rank": 3,
+      "ms": 17
     },
     "pw-own-words-right-spelling": {
       "pass": false,
       "rank": null,
-      "ms": 20
+      "ms": 27
+    },
+    "transcript-file-written-long-ago": {
+      "pass": true,
+      "rank": 2,
+      "ms": 76
     }
   }
 }

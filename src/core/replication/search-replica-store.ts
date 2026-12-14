@@ -363,7 +363,7 @@ export function searchReplicaPut(body: Record<string, unknown>): Promise<Replica
       if (!d || !at) { skipped++; continue }
       docs.push({
         kind: at.kind, ref: at.ref, title: d.title, summary: d.summary, note: d.note, meta: d.meta,
-        updatedAt: d.updatedAt, hash: d.hash, idents: d.idents, tag: d.h,
+        updatedAt: d.updatedAt, hash: d.hash, idents: d.idents, ...(d.names ? { names: d.names } : {}), tag: d.h,
         vectors: d.vectors.map((v) => ({ seq: v.s, vec: Buffer.from(v.b, 'base64') })),
       })
     }

@@ -20,8 +20,8 @@
  */
 
 import type { Statement } from '../sqlite.js';
-import { docHeadHint, docVecHints, ZERO_VEC_SQL, type SearchDb } from './db.js';
-import { buildFtsColumns } from './writer.js';
+import { NAME_FIELD, docHeadHint, docVecHints, ZERO_VEC_SQL, type SearchDb } from './db.js';
+import { buildFtsColumns, syncNameRows } from './writer.js';
 import type { DocChangeListener } from './writer.js';
 
 /** Vectors of a doc: 'v' complete, 'z' complete but only the zero marker
@@ -47,6 +47,8 @@ export interface ReplicaDoc {
   hash: string;
   /** Exact-identifier tokens as the source stores them (already lowercased). */
   idents: string[];
+  /** Exact-only names (writer.ts Doc.names), lowercased; absent from an older source. */
+  names?: string[];
   /** The source's vectors, by seq; empty when it has none yet. */
   vectors: Array<{ seq: number; vec: Buffer }>;
 }
@@ -99,7 +101,7 @@ export function replicaStatesOf(db: SearchDb, ids: number[]): ReplicaStateRow[] 
 
 type Stmt = Statement<unknown[]>;
 /** Export statements, prepared once per connection: a first copy asks for every doc. */
-const exportStmts = new WeakMap<SearchDb, { doc: Stmt; idents: Stmt; vecs: Stmt }>();
+const exportStmts = new WeakMap<SearchDb, { doc: Stmt; idents: Stmt; names: Stmt; vecs: Stmt }>();
 
 /** The docs a copy asked for, as stored (absent keys are skipped). */
 export function exportReplicaDocs(db: SearchDb, keys: Array<{ kind: string; ref: string }>): ReplicaDoc[] {
@@ -107,12 +109,13 @@ export function exportReplicaDocs(db: SearchDb, keys: Array<{ kind: string; ref:
   if (!stmts) {
     stmts = {
       doc: db.prepare(`SELECT id, kind, ref, title, summary, note, meta, updated_at, hash FROM doc WHERE kind = ? AND ref = ?`),
-      idents: db.prepare(`SELECT token FROM ident WHERE doc_id = ? ORDER BY token`),
+      idents: db.prepare(`SELECT token FROM ident WHERE doc_id = ? AND field <> '${NAME_FIELD}' ORDER BY token`),
+      names: db.prepare(`SELECT token FROM ident WHERE doc_id = ? AND field = '${NAME_FIELD}' ORDER BY token`),
       vecs: db.prepare(`SELECT seq, vec FROM doc_vec WHERE doc_id = ? ORDER BY seq`),
     };
     exportStmts.set(db, stmts);
   }
-  const { doc: selectDoc, idents: selectIdents, vecs: selectVecs } = stmts;
+  const { doc: selectDoc, idents: selectIdents, names: selectNames, vecs: selectVecs } = stmts;
   const out: ReplicaDoc[] = [];
   for (const key of keys) {
     const row = selectDoc.get(key.kind, key.ref) as
@@ -129,6 +132,7 @@ export function exportReplicaDocs(db: SearchDb, keys: Array<{ kind: string; ref:
       updatedAt: row.updated_at,
       hash: row.hash,
       idents: (selectIdents.all(row.id) as Array<{ token: string }>).map((r) => r.token),
+      names: (selectNames.all(row.id) as Array<{ token: string }>).map((r) => r.token),
       vectors: (selectVecs.all(row.id) as Array<{ seq: number; vec: Buffer }>).map((r) => ({ seq: r.seq, vec: r.vec })),
     });
   }
@@ -193,8 +197,8 @@ export function createReplicaWriter(db: SearchDb, onChange: DocChangeListener = 
   const insertFts = db.prepare(
     `INSERT INTO doc_fts (rowid, title, summary, note, meta, tsub, ssub, nsub, msub) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
-  const deleteIdent = db.prepare(`DELETE FROM ident WHERE doc_id = ?`);
-  const insertIdent = db.prepare(`INSERT OR IGNORE INTO ident (token, doc_id, field) VALUES (?, ?, 'ident')`);
+  const deleteIdent = db.prepare(`DELETE FROM ident WHERE doc_id = ? AND field <> '${NAME_FIELD}'`);
+  const insertIdent = db.prepare(`INSERT OR IGNORE INTO ident (token, doc_id, field) VALUES (?, ?, ?)`);
   const hasSeq0 = db.prepare(`SELECT 1 FROM doc_vec WHERE doc_id = ? AND seq = 0`);
   const deleteVec = db.prepare(`DELETE FROM doc_vec WHERE doc_id = ?`);
   const insertVec = db.prepare(`INSERT OR REPLACE INTO doc_vec (doc_id, seq, vec) VALUES (?, ?, ?)`);
@@ -231,7 +235,8 @@ export function createReplicaWriter(db: SearchDb, onChange: DocChangeListener = 
         }
         insertFts.run(docId, ...buildFtsColumns(doc));
         deleteIdent.run(docId);
-        for (const token of doc.idents) if (token) insertIdent.run(token, docId);
+        for (const token of doc.idents) if (token) insertIdent.run(token, docId, 'ident');
+        syncNameRows(db, docId, doc.names ?? []);
       }
       if (replaceVectors) {
         deleteVec.run(docId);

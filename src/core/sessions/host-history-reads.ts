@@ -393,6 +393,8 @@ async function unavailable(sid: string, host: string, key: string, member: HostH
       return undefined
     case 'readSessionBody':
       return { body: null }
+    case 'readSessionLedger':
+      return null
     case 'readPlanFromSession':
       return { error: 'The plan could not be read: its host did not answer.' }
     default: {

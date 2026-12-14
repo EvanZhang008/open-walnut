@@ -32,6 +32,7 @@ const MEMBER_FILES: Record<HostHistoryRead, string> = {
   readHistoryReachingAnchor: 'src/core/history-anchor-reach.ts',
   readAcpSessionHistoryState: 'src/providers/acp-session-history.ts',
   readSessionBody: 'src/core/search/build.ts',
+  readSessionLedger: 'src/core/search/session-ledger.ts',
   readPlanFromSession: 'src/utils/plan-message.ts',
   readActiveContext: 'src/core/sessions/engine-switch-context.ts',
 }
@@ -44,6 +45,7 @@ const NOT_READERS: Record<string, string> = {
   _historyCacheGetForTesting: 'test seam',
   recoverStateFromJsonl: 'no caller in src/ (checked below): only tests read through it',
   readSessionHistoryPaginated: 'composes readSessionHistory, which is routed',
+  locateSessionTranscript: 'stats the file and hands back its reader; parses no line (its one caller, the search ledger, is routed)',
   rewriteHistoryRemoteImages: 'mirrors image files a row names (daemon file reads); parses no transcript line',
 }
 
