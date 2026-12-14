@@ -2517,6 +2517,7 @@ final class SessionConversationStore {
             // cause or a number nothing read backs): the words of it drawn here leave the live turn,
             // as they left the web chat. The rewrite streams after it.
             if let p = try? JSONDecoder().decode(SentBackPayload.self, from: data) {
+                cardStream.feedSentBack(p.text)
                 takeBackLiveText(p.text)
             }
         default:
@@ -2527,8 +2528,10 @@ final class SessionConversationStore {
     private struct SentBackPayload: Codable { let text: String }
 
     /// Take the words of a reply the server sent back out of the live region. `words` is that reply
-    /// as this stream sent it. Only the end of what is drawn is ever taken, and only when it is
-    /// those words (or the live region is a bounded tail of them): anything else is left as drawn.
+    /// as this stream sent it (the server says it once per reply). Only the end of what is drawn is
+    /// ever taken, and only when it is those words, or the live region was cut to a bounded tail
+    /// (`liveTextTruncated`) and is the end of them: anything else is left as drawn, so a short line
+    /// that happens to read as the reply's end stays.
     private func takeBackLiveText(_ words: String) {
         // Words a replay kept back are drawn first: they may be part of the reply.
         endReplayTwin()
@@ -2540,7 +2543,7 @@ final class SessionConversationStore {
         if drawn.hasSuffix(gone) {
             drawn.removeLast(gone.count)
             while let last = drawn.last, last.isWhitespace || last.isNewline { drawn.removeLast() }
-        } else if !drawn.isEmpty, gone.hasSuffix(drawn) {
+        } else if liveTextTruncated, !drawn.isEmpty, gone.hasSuffix(drawn) {
             drawn = ""
         } else {
             return

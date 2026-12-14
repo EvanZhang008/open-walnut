@@ -257,6 +257,90 @@ final class OrgCardStreamTests: XCTestCase {
         XCTAssertEqual(words(&h), [:])
     }
 
+    /// 2026-12-14: a reply a turn-end check sent back leaves the card as it leaves the chat, and the
+    /// rewrite is the card's words (review: the phone's card kept the reply he must not read).
+    func testAReplySentBackLeavesTheCardAndTheRewriteTakesItsPlace() {
+        let draft = "\(open(a))\nThe gate fails because the hinge is rusted."
+        let rewrite = "\(open(a))\nWhy the gate fails is not known yet."
+        // The turn's only words.
+        var f = OrgCardTurnFeed()
+        f.turnStarted()
+        f.delta(draft)
+        XCTAssertEqual(words(&f), [a: "The gate fails because the hinge is rusted."])
+        let rev = f.rev
+        f.tookBack("  \(draft)\n")
+        XCTAssertGreaterThan(f.rev, rev)
+        XCTAssertEqual(words(&f), [:])
+        XCTAssertEqual(f.firstHead, "")
+        f.delta(rewrite)
+        XCTAssertEqual(words(&f), [a: "Why the gate fails is not known yet."])
+        XCTAssertEqual(f.count, 1)
+        XCTAssertEqual(f.firstHead, rewrite)
+
+        // After a tool call and a card of another thread: that card stays, read or not.
+        var g = OrgCardTurnFeed()
+        g.turnStarted()
+        g.delta("\(open(b))\nA 15 m hose.")
+        g.toolStarted()
+        g.delta(draft)
+        XCTAssertEqual(words(&g), [b: "A 15 m hose.", a: "The gate fails because the hinge is rusted."])
+        g.tookBack(draft)
+        XCTAssertEqual(words(&g), [b: "A 15 m hose."])
+        g.delta(rewrite)
+        XCTAssertEqual(words(&g), [b: "A 15 m hose.", a: "Why the gate fails is not known yet."])
+        XCTAssertEqual(g.count, 2)
+
+        // Words before the reply in the same message stay, and end their paragraph.
+        var h = OrgCardTurnFeed()
+        h.turnStarted()
+        h.delta("\(open(b))\nA 15 m hose.\n\n")
+        h.delta(draft)
+        h.tookBack(draft)
+        XCTAssertEqual(words(&h), [b: "A 15 m hose."])
+
+        // Said once more, an empty frame, or after the turn's end: nothing more is taken.
+        h.tookBack("   ")
+        XCTAssertEqual(words(&h), [b: "A 15 m hose."])
+        XCTAssertFalse(h.blind)
+        h.ended()
+        h.tookBack("A 15 m hose.")
+        XCTAssertEqual(words(&h, ended: true), [b: "A 15 m hose."])
+    }
+
+    /// Words that are not the end of the message being written, or a message partly read already,
+    /// cannot be taken out: the turn is read no more, so the reply sent back never shows as a card.
+    func testAReplySentBackThatCannotBeTakenOutLeavesTheTurnUnread() {
+        var f = OrgCardTurnFeed()
+        f.turnStarted()
+        f.delta("\(open(a))\nForty centimetres.")
+        f.tookBack("Other words entirely.")
+        XCTAssertTrue(f.blind)
+        XCTAssertEqual(words(&f), [:])
+        f.delta("\(open(a))\nThe rewrite.")
+        XCTAssertEqual(words(&f), [:])
+        // The next turn is read again.
+        f.ended()
+        f.delta("\(open(b))\nA hose")
+        XCTAssertEqual(words(&f), [b: "A hose"])
+
+        // The message testALongMessageIsCutOnlyWhereTheWordsStayTheSame cuts.
+        let fenced = ["Example:", "```", "first", "", "\(line(b))", "```", "After the fence."].joined(separator: "\n")
+        let long = [
+            "Checking.", "", open(a), "Forty centimetres.", "", "Two parts topsoil.", "", "  - an indented item", "",
+            fenced, "", "<walnut-card thread=\"\(a)\"", "", "  state=\"answered\"/>", "", open(b), "A 15 m hose.\r", "\r",
+            "Reaches the tap.", "", "\u{3000}Wide space first.", "", line(b), "", "Done.",
+        ].joined(separator: "\n")
+        var g = OrgCardTurnFeed()
+        g.foldAt = 1
+        g.turnStarted()
+        g.delta(long)
+        _ = g.cards(ended: false)
+        XCTAssertTrue(g.folded)
+        g.tookBack(long)
+        XCTAssertTrue(g.blind)
+        XCTAssertEqual(words(&g), [:])
+    }
+
     /// Review S1 too: an error ends the turn as a result does.
     func testTheTurnAfterAnErrorIsANewOne() {
         var f = OrgCardTurnFeed()

@@ -78,6 +78,12 @@ final class SessionReplySentBackTests: XCTestCase {
         store.handle(event("reply-sent-back", ["text": "   "], id: 41))
         store.handle(SSEEvent(id: "42", event: "reply-sent-back", data: "{}"))
         XCTAssertEqual(store.liveText, step)
+        // A short line that reads as the reply's end is not that reply: the live turn holds all of it.
+        let other = runningStore("short-tail")
+        say(other, "so the deer get in at night.", from: 10)
+        await settle()
+        other.handle(event("reply-sent-back", ["text": draft], id: 40))
+        XCTAssertEqual(other.liveText, "so the deer get in at night.")
         // The same hold said twice takes its words once.
         say(store, " \(draft)", from: 50)
         await settle()

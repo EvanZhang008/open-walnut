@@ -142,6 +142,32 @@ struct OrgCardTurnFeed {
         rev += 1
     }
 
+    /// A turn-end check sent the turn's last reply back to be written again (the stream's
+    /// `reply-sent-back` frame; `words`: that reply as the stream sent it). Its words leave the message
+    /// being written, as they leave the chat, and the rewrite goes on in that message (the web's card
+    /// reads the turn without the reply: card-stream.ts). When they are not the end of that message, or
+    /// part of it was read already (`folded`), nothing of the turn is read from here on: a card of the
+    /// reply he must not read never shows, and the stored card comes at the turn's end.
+    mutating func tookBack(_ words: String) {
+        let gone = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !gone.isEmpty, !blind, !newTurnNext, let l = last else { return }
+        rev += 1
+        var kept = Substring(l)
+        while let c = kept.last, c.isWhitespace || c.isNewline { kept.removeLast() }
+        guard !folded, kept.hasSuffix(gone) else {
+            blind = true
+            clearTexts()
+            return
+        }
+        kept.removeLast(gone.count)
+        while let c = kept.last, c.isWhitespace || c.isNewline { kept.removeLast() }
+        // Words that stay end their paragraph: the rewrite is a block of its own, as in the chat.
+        last = kept.isEmpty ? "" : String(kept) + "\n\n"
+        open = true
+        foldTriedAt = 0
+        if count == 1 { firstHead = Self.head(String(kept)) }
+    }
+
     /// The turn's result or error.
     mutating func ended() {
         open = false

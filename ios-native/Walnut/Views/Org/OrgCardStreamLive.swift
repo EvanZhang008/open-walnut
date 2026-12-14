@@ -76,6 +76,7 @@ final class OrgCardStreamLive {
     func feedSeed(_ seed: OrgCardTurnFeed.Seed, streaming: Bool) { feed.seeded(seed, streaming: streaming, keep: on); soon() }
     func feedDelta(_ delta: String) { feed.delta(delta, keep: on); soon() }
     func feedTool() { feed.toolStarted() }
+    func feedSentBack(_ words: String) { feed.tookBack(words); soon() }
     func feedTurnEnd() { feed.ended(); soon() }
     func feedStatus(_ s: String) { guard !s.isEmpty else { return }; status = s; soon() }
     /// An error turn writes no card: its words go at once.
