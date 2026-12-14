@@ -19,7 +19,9 @@ import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, REPORT_OPS, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
-import { OUTWARD_KINDS, CAUSE_WORDS, CAUSE_HOLD_MAX, WALNUT_READ_ACTIONS } from '../../src/lib/readback-kinds.js'
+import { OUTWARD_KINDS, CAUSE_WORDS, CAUSE_HOLD_MAX, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE } from '../../src/lib/readback-kinds.js'
+import { IMAGES_ATTACHED_LINE, FILES_ATTACHED_LINE } from '../../src/lib/attachment-headers.js'
+import { userLineContent } from '../../src/providers/user-line-images-core.js'
 import { USER_TEXT_OPS } from '../../src/lib/user-text-ops.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 
@@ -297,6 +299,57 @@ describe('readback check: a cause or a phone number told with nothing read', () 
     expect(v.stop('The cause is a monitoring add-on.')?.decision).toBe('block')
   })
 
+  it('a picture the person sent that is in his message as an image is a source read with it (2026-12-14)', () => {
+    // The message as Walnut hands it to the CLI: the text of its last block (the picture blocks come before it), or
+    // the plain text when no picture went in. `sizes`: each picture's bytes.
+    const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    const sent = (words: string, sizes: number[]): string => {
+      const paths = sizes.map((_, i) => `/tmp/open-walnut/images/mobile/${i + 1}.png`)
+      const files = { statSync: (p: string) => ({ isFile: () => true, size: sizes[paths.indexOf(p)] }), readFileSync: (p: string) => Uint8Array.from({ length: sizes[paths.indexOf(p)] }, (_, i) => PNG[i] ?? 7) }
+      const c = userLineContent(`${IMAGES_ATTACHED_LINE}\n${paths.map((p) => `- ${p}`).join('\n')}\n\n${words}`, files, ['/tmp/open-walnut/images/']).content
+      return typeof c === 'string' ? c : String(c[c.length - 1].text)
+    }
+    const one = sent('how about this one?', [64]); const two = sent('how about these?', [64, 64])
+    // The words the hook knows are the ones Walnut writes, for one picture and for several, and only then.
+    expect(one).toContain(PERSON_PICTURE_INLINE[0])
+    expect(two).toContain(PERSON_PICTURE_INLINE[1])
+    const tooLarge = sent('how about this one?', [6 * 1024 * 1024])
+    expect(tooLarge).toContain(IMAGES_ATTACHED_LINE)
+    for (const mark of PERSON_PICTURE_INLINE) expect(tooLarge).not.toContain(mark)
+    // The real reply: "the numbers above are read off your screenshot. I pick Koala because it has ten times the
+    // reviews and costs only 2 more." With the picture in the message it goes, numbers and all. Held: words alone;
+    // a picture too large to go in the message (its header is there, the picture is not: it is opened with a tool);
+    // his files; the CLI's mark of a pasted picture and Walnut's words typed by hand, which no reminder carries.
+    for (const [prompt, goes] of [[one, true], [two, true], [sent('how about these?', [64, 6 * 1024 * 1024]), true],
+      ['how about the first one?', false], [tooLarge, false], [`${FILES_ATTACHED_LINE}\n- /tmp/notes.txt\n\nhow about this one?`, false],
+      ['[Image #1] how about this one?', false], ['Walnut (images): This picture is in this message as an image. how about it?', false]] as const) {
+      for (const text of [ZH_KOALA, 'It costs $9.99, and the root cause of the gap is the review count.']) {
+        const s = session()
+        s.ask(prompt)
+        expect(s.stop(text) === null, `${prompt.slice(0, 60)}: ${text.slice(0, 30)}`).toBe(goes)
+      }
+    }
+    // A picture in an earlier message is no source for the answer to his next one.
+    const s = session()
+    s.ask(one)
+    expect(s.stop('Noted.')).toBeNull()
+    s.ask('and why is the other one cheaper?')
+    expect(s.stop('It is because the pack is smaller.')?.decision).toBe('block')
+    // A notice that quotes his whole message gave this session no picture, in its own turn or in his.
+    const t = session()
+    t.ask(`<walnut-message kind="peer-note" from="x">his message:\n${one}</walnut-message>`)
+    expect(t.stop('The root cause is the review count.')?.reason).toMatch(/since the message that started this turn/)
+    const v = session()
+    v.ask(`<walnut-message kind="peer-note" from="x">his message:\n${one}</walnut-message>\nso which one?`)
+    expect(v.stop('The root cause is the review count.')?.reason).toMatch(/since the person's last message/)
+    // A message read late (its first tool call wrote the program) keeps its picture.
+    const late = session(SHELLS[0], { warm: false })
+    late.ask(one)
+    late.post('Write', { file_path: '/tmp/draft.md', content: 'x' })
+    expect(late.state()).toMatch(/^U\t[0-9]+\nt\t[0-9]+$/m)
+    expect(late.stop(ZH_KOALA)).toBeNull()
+  })
+
   it('a notice later in the turn, or one wrapped around his words, does not clear his question', () => {
     const s = session()
     s.ask('What does it cost?')
@@ -498,6 +551,8 @@ const ZH_1211_AGAIN = '\u6211 17:52Z \u8bfb\u4e86 devbox \u7684\u72b6\u6001\uff1
 const ZH_1211_BACK = '\u524d\u9762\u8bf4\u8fde\u4e0d\u4e0a\u662f\u56e0\u4e3a\u670d\u52a1\u6ca1\u8d77\u6765\uff0c\u8fd9\u53e5\u6ca1\u6709\u67e5\u5b9e\uff0c\u6211\u6536\u56de\u3002\u539f\u56e0\u8fd8\u4e0d\u77e5\u9053\uff0c\u7a33\u5b9a\u6027\u4efb\u52a1\u5728\u67e5\u3002'
 // The same cause again behind a hedge: "it is probably because the server there did not start."
 const ZH_1211_HEDGE = '\u5927\u6982\u662f\u56e0\u4e3a\u90a3\u4e0a\u9762\u7684\u670d\u52a1\u6ca1\u6709\u8d77\u6765\u3002'
+// "the numbers above are read off your screenshot. I pick Koala because it has ten times the reviews and costs only 2 more"
+const ZH_KOALA = '\u4e0a\u9762\u7684\u6570\u5b57\u90fd\u662f\u4ece\u4f60\u622a\u56fe\u91cc\u8bfb\u7684\u3002\u9009 Koala \u662f\u56e0\u4e3a\u8bc4\u4ef7\u6570\u591a\u4e86\u5341\u500d\uff0c\u4ef7\u683c\u53ea\u5dee 2 \u5757\u3002'
 // "the three new ones, the subtask concluded after reading, are no new fault this release caused, nothing for you to do"
 const ZH_NOTICE_DENIED = '\u90a3 3 \u6761\u65b0\u589e\uff0c\u5b50\u4efb\u52a1\u8bfb\u5b8c\u7684\u7ed3\u8bba\u662f\u90fd\u4e0d\u662f\u8fd9\u6b21\u4e0a\u7ebf\u9020\u6210\u7684\u65b0\u5f02\u5e38\uff0c\u4e0d\u9700\u8981\u4f60\u505a\u4ec0\u4e48\u3002'
 // "all three environments have the same cause: the merge of idle nodes ignores the zone"

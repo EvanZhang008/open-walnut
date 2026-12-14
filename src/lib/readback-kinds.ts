@@ -172,6 +172,19 @@ export const WALNUT_PASS_THROUGH = { command: ['host_exec', 'host_exec_pinned'],
 export const WALNUT_SOURCE_READS = ['host_exec_read', 'host_http', 'browser'] as const
 
 /**
+ * What Walnut writes at the end of a person's message when a picture he sent is in that message as an image (the
+ * start of the reminder of user-line-images-core.ts, for one picture and for several; a test pins both). The
+ * picture is then a source he gave with his question, seen with the message: a cause or a number read off it has
+ * a read (2026-12-14: a reply that compared two prices on his screenshot was held as a cause nothing backs). The
+ * header of attached pictures alone says nothing: a picture too large or of another type is not in the message
+ * and is opened with a tool, as his files are, and that read counts.
+ */
+export const PERSON_PICTURE_INLINE = [
+  '<system-reminder>\nWalnut (images): This picture is in this message as ',
+  '<system-reminder>\nWalnut (images): These pictures are in this message as ',
+] as const
+
+/**
  * Tools that read no source at all: a file write, Claude Code's own bookkeeping, and a report of someone else's
  * (a subagent's answer, a task's). A cause told in a turn of only these read nothing.
  */

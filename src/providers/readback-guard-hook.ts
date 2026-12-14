@@ -49,7 +49,7 @@ import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
 import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
 import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
-  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 
 /** An ERE as an awk regex literal. */
@@ -574,12 +574,14 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
   # A message from the person (not a Walnut notice or another task's note): reads before it are no source for its answer.
   # Walnut's own lines around a note ("Reply when done: ...", the rich output reminder) are not his either.
   if (ev == "UserPromptSubmit") {
-    q = cut(dec(rawval(s, "prompt")), "<system-reminder>", "</system-reminder>")
+    d = dec(rawval(s, "prompt")); q = cut(d, "<system-reminder>", "</system-reminder>")
     p = "\n" cut(q, "<walnut-message", "</walnut-message>")
     gsub(/\n[ \t]*(Reply when done:|\[Rich output mode)[^\n]*/, "\n", p)
     # One read late (WRB_LATE) starts a turn: any before it ended with no Stop that could run.
     L = ENVIRON["WRB_LATE"] == "1"; if (L) print "e\t" NOW >> F
-    if (p ~ /[^ \t\r\n]/) print (L ? "U" : "u") "\t" NOW >> F
+    # (A picture he sent that is in the message as an image, as Walnut's own reminder there says, is a source he
+    # gave: seen with the message, so a read after it. One a notice quotes is none.)
+    if (p ~ /[^ \t\r\n]/) { print (L ? "U" : "u") "\t" NOW >> F; d = cut(d, "<walnut-message", "</walnut-message>"); if (index(d, PICONE) || index(d, PICMANY)) print "t\t" NOW >> F }
     else print (L ? "V" : "v") "\t" NOW "\t" nums(tolower(q)) >> F
     exit 0
   }
@@ -673,6 +675,8 @@ ${PATTERNS}
   STOPW = "^(" WW "|" ${str(MCP_NAME_STOP_WORDS.join('|'))} ")$"
   PASSCMD = ${str(names(WALNUT_PASS_THROUGH.command))}
   PASSMCP = ${str(WALNUT_PASS_THROUGH.mcp)}
+  PICONE = ${str(PERSON_PICTURE_INLINE[0])}
+  PICMANY = ${str(PERSON_PICTURE_INLINE[1])}
   SRCREAD = ${str(names(WALNUT_SOURCE_READS))}
   OPS = ${str(REPORT_OPS.join('|'))}
   WSRC = ${str(names(WALNUT_SOURCE_OPS))}
