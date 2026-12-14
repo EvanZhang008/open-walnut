@@ -36,7 +36,7 @@ interface Kept {
   view: NodeThreadsView;
   inputs: ViewInputs;
   sessionGen: number | null;
-  readAt: number;
+  usedAt: number;
   /** The ids of inputs.around, made at its first check on a new list. */
   aroundIds?: ReadonlySet<string>;
 }
@@ -87,7 +87,7 @@ export async function nodeThreadsView(taskId: string, opts: NodeViewOpts & { tas
   const hit = kept.get(key);
   if (hit && await holds(hit, taskId, source, all)) {
     stats.hits++;
-    hit.readAt = now;
+    hit.usedAt = now;
     kept.delete(key);
     kept.set(key, hit);
     return hit.view;
@@ -110,7 +110,7 @@ export async function nodeThreadsView(taskId: string, opts: NodeViewOpts & { tas
     freezeReadForTests(view);
     if (inputs.keep) {
       kept.delete(key);
-      kept.set(key, { source, epoch, view, inputs, sessionGen, readAt: Date.now() });
+      kept.set(key, { source, epoch, view, inputs, sessionGen, usedAt: Date.now() });
       if (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value as string);
     } else {
       kept.delete(key);
@@ -195,5 +195,5 @@ function sameAnswers(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, stri
 function prune(now: number): void {
   if (now - lastPrune < 60_000) return;
   lastPrune = now;
-  for (const [key, k] of kept) if (now - k.readAt > KEPT_IDLE_MS) kept.delete(key);
+  for (const [key, k] of kept) if (now - k.usedAt > KEPT_IDLE_MS) kept.delete(key);
 }
