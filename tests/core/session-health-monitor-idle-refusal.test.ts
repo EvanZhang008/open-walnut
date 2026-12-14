@@ -106,7 +106,6 @@ import { SessionHealthMonitor, IDLE_REAP_RETRY_BACKOFF_MS, IDLE_REAP_LASTING_BAC
 import { idleStopRefusalLasts } from '../../src/core/sessions/idle-stop-declined.js';
 import { WALNUT_HOME, IDLE_STOP_DECLINED_FILE } from '../../src/constants.js';
 import { log } from '../../src/logging/index.js';
-import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js';
 
 const MIN = 60_000;
 const DEAD_PID = 999999999;
@@ -144,13 +143,9 @@ beforeEach(async () => {
   processAlive = true;
   idleTimeoutMinutes = 60;
   seeded = [];
-  // These tests move Date.now forward by hand: the machine was awake all along, so the sleep
-  // ledger's monotonic clock follows it (idle time is awake time, quietMsOf).
-  __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() });
 });
 
 afterEach(async () => {
-  __resetSleepLedgerForTest(null);
   vi.restoreAllMocks();
   for (const sid of seeded) {
     try { await updateSessionRecord(sid, { archived: true, process_status: 'error', pid: undefined }); } catch { /* torn down */ }

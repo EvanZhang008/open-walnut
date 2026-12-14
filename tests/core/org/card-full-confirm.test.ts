@@ -25,7 +25,6 @@ import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js
 import { emptyThreads, openThread, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
 import { log } from '../../../src/logging/index.js'
-import { __resetSleepLedgerForTest } from '../../../src/lib/sleep-ledger.js'
 import { withAnswerBy } from '../../../src/lib/answer-by.js'
 
 const AT = '2026-12-01T10:00:00.000Z'
@@ -54,7 +53,7 @@ beforeEach(async () => {
 })
 afterEach(() => {
   setAuditReadOverride('whole', null); setAuditReadOverride('confirm', null)
-  clearWholeVerdicts(); clearCardFull(); resetToldRefusals(); vi.restoreAllMocks(); vi.useRealTimers(); __resetSleepLedgerForTest()
+  clearWholeVerdicts(); clearCardFull(); resetToldRefusals(); vi.restoreAllMocks(); vi.useRealTimers()
 })
 afterAll(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
@@ -170,8 +169,6 @@ describe('a card that asks him', () => {
 describe('the read\'s own deadline', () => {
   it('the confirm runs in what is left of the first read\'s cap: with too little left it makes no call and the MISSING stands', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    // The clock's step is the read's time, not a sleep: the sleep ledger reads both clocks from the faked one.
-    __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() })
     setAuditReadOverride('whole', async () => { vi.setSystemTime(Date.now() + WHOLE_CAP_MS - CONFIRM_MIN_MS + 100); return `MISSING: ${GAP}` })
     confirmSays('NOT_NEEDED: awaited reviews')
     const j = await judgeCardWhole({ title: 'Hedge', summary: THIN }, TASK, Date.now(), { rules: FULL_ANSWERED_RULES, confirm: true, ref: 'th-late' })
@@ -201,7 +198,6 @@ describe('the read\'s own deadline', () => {
     // 2026-12-05 (production, 06:03:54Z): a first read of 5.2 s left the confirm 2.8 s of the write's 8 s cap; it gave no
     // answer in time and the gap was told. Here the first read leaves 0.5 s of the cap and the caller's deadline is past.
     vi.useFakeTimers({ toFake: ['Date'] })
-    __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() })
     let finishRead!: () => void
     const readGate = new Promise<void>((r) => { finishRead = r })
     setAuditReadOverride('whole', async () => { await readGate; vi.setSystemTime(Date.now() + WHOLE_CAP_MS - 500); return `MISSING: ${GAP}` })
@@ -245,7 +241,6 @@ describe('the read\'s own deadline', () => {
 
   it('a caller still waiting keeps its deadline: under CONFIRM_MIN_MS left of it, no vote is asked', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() })
     // The first read fits the caller's deadline and takes 1 s of it: 0.5 s is left for the votes after the answer's margin.
     setAuditReadOverride('whole', async () => { vi.setSystemTime(Date.now() + 1_000); return `MISSING: ${GAP}` })
     confirmSays('NEEDED: COUNT_MEMBERS')
@@ -258,7 +253,6 @@ describe('the read\'s own deadline', () => {
 
   it('nobody waiting: the own cap ends votes that never answer, and the gap stays told', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
-    __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() })
     // The first read uses up all but 0.5 s of the write's cap: on that cap the votes would not even start.
     setAuditReadOverride('whole', async () => { vi.setSystemTime(Date.now() + WHOLE_CAP_MS - 500); return `MISSING: ${GAP}` })
     let calls = 0

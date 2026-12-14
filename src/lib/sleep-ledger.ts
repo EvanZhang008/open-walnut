@@ -49,14 +49,27 @@ export interface SleepClocks {
   monoNow(): number
 }
 
-const realClocks: SleepClocks = {
+/** The machine's clocks: what every process of Walnut runs on. */
+export const REAL_SLEEP_CLOCKS: SleepClocks = {
   now: () => Date.now(),
   monoNow: () => Number(process.hrtime.bigint()) / 1e6,
 }
 
+/**
+ * Tests only: when tests/setup/sleep-ledger-date-clock.ts has set this key, the ledger starts on
+ * clocks that both read Date, so a test that moves Date (vi.setSystemTime, a Date.now spy) never reads
+ * the move as the machine asleep. Read once, as this module loads, so a copy loaded after
+ * vi.resetModules starts on them too. A Symbol.for key on globalThis is set only by code running in
+ * this process: no environment variable, file or request reaches it, and nothing under src/ sets it
+ * (tests/setup/sleep-ledger-date-clock.test.ts).
+ */
+const DATE_CLOCKS_KEY = Symbol.for('open-walnut.test.sleepLedgerOnDate')
+const DATE_CLOCKS: SleepClocks = { now: () => Date.now(), monoNow: () => Date.now() }
+const defaultClocks: SleepClocks = (globalThis as { [k: symbol]: unknown })[DATE_CLOCKS_KEY] === true ? DATE_CLOCKS : REAL_SLEEP_CLOCKS
+
 interface Slept { start: number; end: number }
 
-let clocks: SleepClocks = realClocks
+let clocks: SleepClocks = defaultClocks
 /** When this process started, as far as this module can tell: its first look. */
 let bootWall = clocks.now()
 let lastWall = bootWall
@@ -249,9 +262,13 @@ async function writeFileAtomic(file: string, body: string): Promise<void> {
   }
 }
 
-/** Tests: drive the ledger with fake clocks (null puts the real ones back), forget every interval and stop keeping files. */
+/**
+ * Tests: drive the ledger with fake clocks, forget every interval and stop keeping files. null puts
+ * back the clocks it loaded with (the Date ones under the test setup); a test that wants the
+ * machine's clocks passes REAL_SLEEP_CLOCKS.
+ */
 export function __resetSleepLedgerForTest(fake: SleepClocks | null = null): void {
-  clocks = fake ?? realClocks
+  clocks = fake ?? defaultClocks
   bootWall = clocks.now()
   lastWall = bootWall
   lastMono = clocks.monoNow()

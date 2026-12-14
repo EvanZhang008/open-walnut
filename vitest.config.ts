@@ -114,6 +114,8 @@ export default defineConfig({
       'tests/setup/byte-equality.ts', 'tests/setup/outage-repeat-reset.ts', 'tests/setup/quiet-retry-off.ts', 'tests/setup/threads-freeze-reads.ts',
       // A test's starts never depend on this machine's size: see the file.
       'tests/setup/host-slots-pin.ts',
+      // A move of Date never reads as the machine asleep: see the file.
+      'tests/setup/sleep-ledger-date-clock.ts',
       // Each file's time against the quick tier's budget (tests/setup/file-time-budget-rule.ts).
       'tests/setup/file-time-budget.ts', 'tests/setup/load-timeout-scale.ts',
       // No serve of a local witness file outlives a test's cleanup: see the file.

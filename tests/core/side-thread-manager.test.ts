@@ -48,7 +48,6 @@ import { parseHinted, renderHintBlock } from '../../src/core/hints/hint-format.j
 const RICH_ON = renderHintBlock('rich-output', RICH_OUTPUT_MODE_ON_INSTRUCTION)
 const shown = (text: string) => parseHinted(text).text
 import { listSideQuestions } from '../../src/core/side-questions.js'
-import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js'
 import type { SessionStartEvent } from '../../src/core/event-types.js'
 
 const PARENT = '11111111-1111-4111-8111-111111111111'
@@ -73,11 +72,6 @@ function installFakeRunner(): void {
 beforeEach(async () => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-08-31T10:00:00.000Z'))
-  // The sleep ledger on this file's fake clock, its monotonic clock moving with it: a jump of the
-  // system time is awake time here, whatever looked at the ledger before. With the real monotonic
-  // clock a look before the jump (a worker read's deadline, sqlite-read-worker.ts) made the jump read
-  // as an hour asleep, and the idle sweep left its thread alone (2026-12-14, the deep test).
-  __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() })
   bus.clear()
   started = []
   mocks.terminateSession.mockClear()
@@ -101,7 +95,6 @@ beforeEach(async () => {
 
 afterEach(async () => {
   sideThreadManager.stop()
-  __resetSleepLedgerForTest(null)
   bus.clear()
   vi.useRealTimers()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
