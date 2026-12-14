@@ -131,6 +131,35 @@ describe('a merge line never takes the place of a state line for its thread (202
     expect(now.dropped).toEqual([{ thread: OLD, under: SEEDS }])
   })
 
+  // Review rawcard r2, M1 and M2: only one plain state line may stand beside a merge line of its thread, by any id
+  // the thread has (one written before a merge put it under the thread) and across the messages of a turn: a decision
+  // or a close beside the merge is one line per thread, deduped as two lines of one thread always were, and told.
+  const NEEDS = (id: string) => `<walnut-card thread="${id}" state="needs" ask="Wire or wood?" options="Wire (recommended); Wood" kind="user_own" why="He picks the fence" latest="Waits on him"/>`
+  it.each([
+    ['one message', false],
+    ['two messages of a turn', true],
+  ])('%s: a decision or a close by an old id beside a merge of its thread is one line per thread, told', (_name, apart) => {
+    const OLD = 'th-dddddddddddd'
+    const moved = { version: 1, taskId: 'lead-1', threads: [thread(FENCE), thread(SEEDS, { was: [OLD] })] } as never
+    for (const [other, kept, dropped] of [[NEEDS(OLD), 'needs', OLD], [line(OLD, 'done'), `merge ${FENCE}`, OLD], [NEEDS(SEEDS), 'needs', SEEDS]] as const) {
+      // The reader sees two ids (or two messages): both lines are read, so the writer's rule decides.
+      const lines = apart ? [...earlierLines(moved, [cards(`${seedsPart}\n\n${other}`)]), ...cardsNowRead(moved, cards(merge)).cards] : cards(`${seedsPart}\n\n${other}\n${merge}`)
+      if (!apart && other.includes(SEEDS)) continue // one message, one id: the reader refuses both itself (tests/lib/card-tag.test.ts)
+      expect(lines, other).toHaveLength(2)
+      const now = cardsNowRead(moved, lines)
+      expect(now.cards.map((c) => [c.thread, c.state ?? `merge ${c.merge}`]), other).toEqual([[SEEDS, kept]])
+      expect(now.dropped, other).toEqual([{ thread: kept === 'needs' || apart ? SEEDS : dropped, under: SEEDS, crossed: true }])
+    }
+  })
+
+  it('a merge line beside two state lines of its thread by its ids: the three are one line per thread', () => {
+    const OLD = 'th-dddddddddddd'
+    const moved = { version: 1, taskId: 'lead-1', threads: [thread(FENCE), thread(SEEDS, { was: [OLD] })] } as never
+    const now = cardsNowRead(moved, cards(`${seedsPart}\n\n${line(OLD)}\n${line(SEEDS, 'working')}\n${merge}`))
+    expect(now.cards).toHaveLength(1)
+    expect(now.dropped.map((d) => d.crossed)).toEqual([true, true])
+  })
+
   it('a merge line takes no words from the turn: its thread\'s state line holds them', () => {
     on()
     const out = partsFromTurn([...cards(`${seedsPart}\n\n${line(SEEDS)}`), ...cards(merge)], [`${seedsPart}\n\n${line(SEEDS)}`, merge])

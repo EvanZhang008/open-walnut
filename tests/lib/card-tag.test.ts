@@ -101,7 +101,7 @@ describe('the forms a card line takes', () => {
 
   // 2026-12-14, a real reply: its body, the thread's answered line (title, no latest), a few lines of the agent's own,
   // then a merge line for the same thread. Both were refused as two lines of one thread, the answer filed nowhere. A
-  // merge line takes its own slot (card-merge-line.ts slotsOf): the merge goes on and the state line's words file under
+  // merge line takes its own slot (card-merge-line.ts slotsAmong): the merge goes on and the state line's words file under
   // the thread it joins (the writer's turn rule, reply-card-merged.ts). Another thread's line beside them still reads.
   it('an answered line and a merge line of one thread in one message are both read; a conflicting line is dropped alone', () => {
     const BEDS = 'th-00000000000b'
@@ -119,11 +119,11 @@ describe('the forms a card line takes', () => {
     }
     // Either order, with no reply option too (the tail rule): both lines read.
     expect(readCardTags(`${WORDS}\n\n<walnut-card thread="${SEEDS}" merge="${FENCE}"/>\n${cardTagLine(SEEDS)}`).errors).toEqual([])
-    // A third line of the thread that takes a slot again (a second state line) is refused with the other state line;
-    // the merge and another thread's line still read.
+    // A third line of the thread that takes a slot again (a second state line) is refused with the other state line and
+    // the merge (review rawcard r2, m1); another thread's line still reads.
     const third = readCardTags(`${shape}\n${cardTagLine(SEEDS, 'working')}\n${cardTagLine(BEDS)}`, RIDES)
-    expect(third.errors).toEqual([expect.stringMatching(new RegExp(`^2 card lines name ${SEEDS}: one line per thread`))])
-    expect(third.cards.map((c) => [c.thread, c.state ?? `merge ${c.merge}`])).toEqual([[SEEDS, `merge ${FENCE}`], [BEDS, 'answered']])
+    expect(third.errors).toEqual([expect.stringMatching(new RegExp(`^3 card lines name ${SEEDS}: one line per thread`))])
+    expect(third.cards.map((c) => [c.thread, c.state ?? `merge ${c.merge}`])).toEqual([[BEDS, 'answered']])
   })
 
   // Review rawcard r1, M1: only a PLAIN state line (working, waiting, answered) lets a merge line of its thread stand
@@ -146,6 +146,23 @@ describe('the forms a card line takes', () => {
         expect(read.text).not.toContain('<walnut-card')
       }
     }
+  })
+
+  // Review rawcard r2, m1 and m2: a merge line stands beside ONE plain state line of its thread only. Beside two (their
+  // slot refused) it is refused with them, never read alone under a thread the session is told to write again; a merge
+  // line that says state="answered" itself is that thread's state line, so beside a working line all are refused.
+  it.each([
+    ['beside two plain state lines', `<walnut-card thread="${SEEDS}" merge="${FENCE}"/>\n${cardTagLine(SEEDS)}\n${cardTagLine(SEEDS, 'working')}`, 3],
+    ['saying answered, beside a working line', `<walnut-card thread="${SEEDS}" merge="${FENCE}" state="answered"/>\n${cardTagLine(SEEDS, 'working')}`, 2],
+  ])('a merge line %s is refused with them, told once', (_name, lines, n) => {
+    const BEDS = 'th-00000000000b'
+    for (const opts of [RIDES, { ...RIDES, mergeCloses: true }]) {
+      const read = readCardTags(`${WORDS}\n\n${lines}\n${cardTagLine(BEDS)}`, opts)
+      expect(read.errors, JSON.stringify(opts)).toEqual([expect.stringMatching(new RegExp(`^${n} card lines name ${SEEDS}: one line per thread`))])
+      expect(read.cards.map((c) => c.thread), JSON.stringify(opts)).toEqual([BEDS])
+    }
+    // A merge line saying answered alone, or beside its own plain line with no state of its own: read.
+    expect(readCardTags(`${WORDS}\n\n<walnut-card thread="${SEEDS}" merge="${FENCE}" state="answered"/>`, RIDES).errors).toEqual([])
   })
 
   // QA r23 item 2: a decision on a thread the same message merges was dropped; the card read For your information.

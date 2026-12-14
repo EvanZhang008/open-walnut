@@ -21,9 +21,6 @@ import { threadIdNow, type ThreadsFile } from './threads-model.js';
 import { lineSlot, mergeDoneAlready } from './reply-card-decision.js';
 import { plainStateLine } from '../../lib/card-merge-line.js';
 
-// A plain state line (no merge, no close, no decision): the one rule the reader of a reply's lines slots a merge line by too.
-export { plainStateLine };
-
 /** The line has words of its own: the reply's part, or its summary (the card a separate summary). Pure. */
 export const worded = (c: CardTag): boolean => !!replyPartText(c.part) || !!c.summary?.trim();
 

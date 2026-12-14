@@ -130,25 +130,36 @@ const PLAIN: ReadonlySet<string> = new Set(['working', 'waiting', 'answered']);
 /** A plain state line: no merge, no close, no decision. Pure. */
 export const plainStateLine = (c: Pick<CardTag, 'state' | 'merge'>): boolean => !c.merge && !!c.state && PLAIN.has(c.state);
 
+/** A line as the slot rule reads it: the thread it names (by the caller's naming: as written, or as the threads are now), its merge and state, whether it carries a decision (one unit with it) and the state a merge line said. */
+export interface SlotLine extends Pick<CardTag, 'thread' | 'merge' | 'state'> { unit?: boolean; said?: MergeSaid }
+
 /**
- * The slots a line takes in one message: a merge line the thread's merge slot, every other line its state slot. A merge
- * line moves its thread and says nothing of it, so beside a plain state line of that thread (working, waiting,
- * answered: plainStateLine) it is no second line of the thread: the merge goes on and the state line's words file under
- * the thread it joined, as when the two stand in two messages of one turn (core/org/reply-card-decision.ts lineSlot;
- * 2026-12-14, a real reply wrote its answered line, then the merge line: both were refused, the answer filed nowhere).
- * Beside a decision (needs) or a close (done) of its thread it shares the state slot, so both are refused and told at
- * once, as before: merged, the decision would keep the id the merge removed and never be put to him, and a close of a
- * thread that moves says two things of it (review rawcard r1, M1). A decision merge line is one unit with the decision
- * it carries: it takes both slots, so beside that thread's own line, or another merge line of it, it is refused as
- * before. Pure.
+ * The one rule for which slots a line takes among the lines it stands with (one message, or a turn's messages joined),
+ * every reader asks it: the reply's reader by the ids as written (slotsOf here), the writer by the threads as they are
+ * now (core/org/reply-card-decision.ts cardsNowRead, for one message and for the turn's join). A merge line takes its
+ * thread's merge slot, every other line its state slot. A merge line moves its thread and says nothing of it, so beside
+ * ONE plain state line of that thread (working, waiting, answered: plainStateLine) it is no second line of the thread:
+ * the merge goes on and the state line's words file under the thread it joined (2026-12-14, a real reply wrote its
+ * answered line, then the merge line: both were refused, the answer filed nowhere). Beside a decision (needs) or a close
+ * (done) of its thread, or beside two state lines of it, it shares the state slot: merged, a decision would keep the id
+ * the merge removed and never be put to him, a close of a thread that moves says two things of it (review rawcard r1,
+ * M1), and a state slot refused takes the merge with it (r2, m1). A merge line that said a state itself (state="answered"
+ * on it) counts as that thread's state line (r2, m2). A decision merge line is one unit with the decision it carries: it
+ * takes both slots. Pure.
  */
-const slotsOf = (read: readonly TailLine[], e: TailLine): string[] => {
-  const t = e.card.thread;
-  if (!e.card.merge) return [`state:${t}`];
-  if (e.units.length) return [`merge:${t}`, `state:${t}`];
-  const plainBeside = read.every((o) => o.card.thread !== t || !!o.card.merge || plainStateLine(o.card));
-  return plainBeside ? [`merge:${t}`] : [`merge:${t}`, `state:${t}`];
-};
+export function slotsAmong(c: SlotLine, beside: readonly SlotLine[]): string[] {
+  const t = c.thread;
+  if (!c.merge) return [`state:${t}`];
+  if (c.unit) return [`merge:${t}`, `state:${t}`];
+  const states = beside.filter((o) => o.thread === t && !o.merge);
+  const plain = states.length + (c.said ? 1 : 0) <= 1 && states.every((o) => plainStateLine(o));
+  return plain ? [`merge:${t}`] : [`merge:${t}`, `state:${t}`];
+}
+
+const asSlot = (e: TailLine): SlotLine => ({ thread: e.card.thread, ...(e.card.merge ? { merge: e.card.merge } : {}), ...(e.card.state ? { state: e.card.state } : {}), unit: e.units.length > 0, ...(e.said ? { said: e.said } : {}) });
+
+/** The slots a line of one message takes, by the ids as written (slotsAmong). Pure. */
+const slotsOf = (read: readonly TailLine[], e: TailLine): string[] => slotsAmong(asSlot(e), read.map(asSlot));
 
 const timesOf = (read: readonly TailLine[]) => {
   const times = new Map<string, number>();

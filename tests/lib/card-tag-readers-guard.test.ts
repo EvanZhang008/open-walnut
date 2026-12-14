@@ -115,6 +115,7 @@ const NOT_A_READER: Record<string, string> = {
   'card-merge-line.ts addTailLines': 'adds a tag\'s lines read to the reader\'s list',
   'card-merge-line.ts setParts': 'gives the lines read the parts readCardTags cut',
   'card-merge-line.ts onePerThread': 'says which lines read are kept',
+  'card-merge-line.ts slotsAmong': 'says which slots a line read takes among its lines (the one slot rule): no text for a screen',
   'card-merge-line.ts namedTwice': 'says why a thread two lines name was not read',
   'card-said-places.ts saidPlaces': 'reads one tag\'s continues and replaces',
   'card-tag.ts partRanges': 'says which line numbers each tag\'s own words hold (the rule partsOf reads): no text for a screen',

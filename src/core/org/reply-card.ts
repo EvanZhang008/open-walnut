@@ -34,7 +34,7 @@ import { readCardTurn, turnJoinsRow, turnPairsRow, turnReplyTexts, withTurnParts
 import { unpairedOf } from './turn-unpaired.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
-import { applyCloseCard, applyNeedsCard, ASK_UP, cardsNow, cardsNowRead, closeKey, closesNow, lineSlot, needsKey, notOpenReason, sameAskNewWords, upAlready, turnLinesNow } from './reply-card-decision.js';
+import { applyCloseCard, applyNeedsCard, ASK_UP, cardsNow, cardsNowRead, closeKey, closesNow, droppedWhy, lineSlot, needsKey, notOpenReason, sameAskNewWords, upAlready, turnLinesNow } from './reply-card-decision.js';
 import type { StatusReport } from '../user-status.js';
 import {
   applyThreadLines, asksThreads, PROGRESS_MAX, staleAskTitle, wroteSinceAnswer,
@@ -257,7 +257,9 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const earlier = joined(earlierLines(nowFile, blocks)).filter((c) => !last.has(lineSlot(c)));
     if (earlier.length) log.task.info('reply card lines: read from every message of the turn', { taskId: task.id, sessionId, messages: blocks.length + 1, threads: earlier.map((c) => c.thread) });
     const spoken = new Set([...last, ...earlier.map(lineSlot)]);
-    cards = [...cardsNow(nowFile, mine.cards).filter((c) => !spoken.has(lineSlot(c))), ...earlier, ...said];
+    // The one slot rule over the turn's join too (cardsNowRead): a merge line in one message beside a decision or a close of its thread in another is one line per thread, told (review rawcard r2, M2).
+    const turnNow = cardsNowRead(nowFile, [...cardsNow(nowFile, mine.cards).filter((c) => !spoken.has(lineSlot(c))), ...earlier, ...said]);
+    cards = turnNow.cards;
     // A worded merge line done before the turn's end (cardsNowRead leaves it out): its words still land (reply-card-merged.ts withDoneMerges).
     cards = (await import('./reply-card-merged.js')).withDoneMerges(nowFile, cards, reads, refuse);
     // threads_reply_is_card: a card with no words of its own takes the words the turn gave its thread, from the turn's messages its end hook carries (reply-card-earlier.ts).
@@ -278,7 +280,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
       if (moved && replyIsCardNow()) await keepReadMark(sessionId, moved);
     }
     // Two lines of the reply named one thread, one of them by an id merged into it: one was written.
-    refuse(...saidNow.dropped.map((d) => refusal.unread(`${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread`, d.thread)));
+    refuse(...[...saidNow.dropped, ...turnNow.dropped].map((d) => refusal.unread(droppedWhy(d), d.thread)));
     // The turn's own chat messages: an answer the Threads read filed from one of them is this turn's (thread-answer-write.ts earlierTurnAnswer).
     const own: TurnOwn = { ids: input.replyIds ?? [], texts: [...(input.replies ?? []), ...(input.reply ? [input.reply] : [])] };
     // reply_turn_threads: the threads these lines wrote are linked to the turn's reply (turn-wrote.ts), at the turn's end.

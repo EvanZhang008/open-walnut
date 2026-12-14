@@ -24,7 +24,7 @@ import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { CARD_TAG_NAME } from '../../src/lib/card-tag.js'
 import { chatCardPieces } from '../../src/lib/card-chat-pieces.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakes, filedUnder, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0d31'
 const FLAGS = { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_reply_said: true }
@@ -80,5 +80,25 @@ describe('a merge line beside an answered line of the same thread, in one messag
     expect(pieces?.[0]).toMatchObject({ kind: 'card', thread: beds })
     expect(pieces?.[0]?.text).toContain('The tomato beds are dug and edged')
     for (const p of pieces ?? []) expect(p.text).not.toContain(`<${CARD_TAG_NAME}`)
+  }, 90_000)
+
+  // Review rawcard r2, M2: the rule holds across the messages of one turn. A decision on a thread in one message and a
+  // merge line of that thread in the last are one line per thread (reply-card-decision.ts cardsNowRead over the turn's
+  // join): the decision stays on its thread for him, the merge is not written and is told, never a merge that takes the
+  // decision's thread away so the decision is put nowhere.
+  it('a decision line in one message and a merge line of its thread in the last: the decision stays, the merge is not written', async () => {
+    await say('Separately: should the bean poles be wire or wood?')
+    const rows = await cliTakes()
+    const poles = filedUnder(rows[0])
+    expect(poles).not.toBe(seeds)
+    const first = `Wire lasts longer, wood looks better.\n\n<${CARD_TAG_NAME} thread="${poles}" state="needs" ask="Wire or wood for the bean poles?" options="Wire (recommended); Wood" kind="user_own" why="He picks the look" latest="Waits on him"/>`
+    const last = `<${CARD_TAG_NAME} thread="${poles}" merge="${seeds}"/>`
+    await streamMessage(first, rows)
+    await stopHook(first)
+    await streamMessage(last)
+    await questionAfter(await resultEnds(rows, last))
+    await vi.waitFor(async () => { expect((await thread(poles))?.state).toBe('needs') }, { timeout: 10_000, interval: 200 })
+    expect((await thread(poles))!.closed).toBeFalsy()
+    expect((await thread(seeds))!.messages.some((m) => m.mergedFrom === poles)).toBe(false)
   }, 90_000)
 })

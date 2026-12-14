@@ -34,7 +34,8 @@
  * that undoes it. Each join writes one log row FOLLOW_UP_JOINED_LOG (node, thread, into, door).
  */
 import { log } from '../../logging/index.js';
-import { plainStateLine, worded } from './reply-card-merged.js';
+import { plainStateLine } from '../../lib/card-merge-line.js';
+import { worded } from './reply-card-merged.js';
 import { followUpJoinsFlag, threadsLayersOn } from './thread-layers-switch.js';
 import { waitsOnHisDecision } from './thread-one-matter.js';
 import { apartOf, joinCandidates } from './thread-for-now.js';

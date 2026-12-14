@@ -24,6 +24,7 @@ import { closedByHim, opensForLine } from './thread-closed-by.js';
 import { noteLineWrote, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { replyPartText } from './reply-part.js';
+import { slotsAmong } from '../../lib/card-merge-line.js';
 import { saidLinesNow } from './reply-said.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 
@@ -35,22 +36,40 @@ const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
  * where the subject lives. A merge whose two ends are one thread now, through such an id, is done
  * already: left out. One line per thread still: where two name one thread now, a decision stays
  * before a state line, then the one that wrote the thread's own id, then the last (`dropped` names
- * the others). One line per thread of each kind (lineSlot), so a merge line never takes the place of a
- * state line, nor a state line of a merge: for the lines of one message as for those joined from
- * several messages of a turn (2026-12-14: one message's answered line and merge line for one thread
- * were both refused; lib/card-merge-line.ts slotsOf reads them as two slots). Both readers of a
- * reply's card lines (the check before the turn ends, the write after it) go through this. Pure.
+ * the others, `crossed` when a merge line and another kind of line of one thread met). A merge line
+ * takes the state line's place too where the one slot rule says (lib/card-merge-line.ts slotsAmong,
+ * asked here by the threads as they are now, so an id a merge put under the thread counts as the
+ * thread: review rawcard r2, M1): beside a decision or a close of its thread, or two state lines,
+ * the two are one line per thread, deduped and told as two lines of one thread always were; beside
+ * one plain state line each keeps its own kind (lineSlot), so a merge line never takes the place of
+ * that state line, nor it of the merge. The same for the lines of one message as for those joined
+ * from several messages of a turn (reply-card.ts runs the join through this too: r2, M2). Both
+ * readers of a reply's card lines (the check before the turn ends, the write after it) go through
+ * this. Pure.
  */
-export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[]): { cards: CardTag[]; dropped: Array<{ thread: string; under: string }> } {
+export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[]): { cards: CardTag[]; dropped: Array<{ thread: string; under: string; crossed?: true }> } {
   const open: Array<{ c: CardTag; i: number }> = [];
   cards.forEach((c, i) => {
     const merge = c.merge ? threadIdNow(file, c.merge) : undefined;
     if (!mergeDoneAlready(file, c)) open.push({ c: merge && merge !== c.merge ? { ...c, merge } : c, i });
   });
-  const kinds = [open.filter((x) => !x.c.merge), open.filter((x) => x.c.merge)].map((k) => linesNow(file, k, (x) => x.c.thread, (x, thread) => ({ c: { ...x.c, thread }, i: x.i }), (x) => (x.c.state === 'needs' ? 1 : 0)));
+  // Each line as the slot rule reads it, by the thread it names now.
+  const now = open.map((x) => ({ thread: threadIdNow(file, x.c.thread), ...(x.c.merge ? { merge: x.c.merge } : {}), ...(x.c.state ? { state: x.c.state } : {}) }));
+  const stateKind = new Set(open.filter((_, k) => slotsAmong(now[k]!, now).includes(`state:${now[k]!.thread}`)));
+  const kinds = [open.filter((x) => stateKind.has(x)), open.filter((x) => !stateKind.has(x))].map((k) => linesNow(file, k, (x) => x.c.thread, (x, thread) => ({ c: { ...x.c, thread }, i: x.i }), (x) => (x.c.state === 'needs' ? 1 : 0)));
   // Each kind deduped on its own, the lines kept in the order they were written.
   const lines = kinds.flatMap((k) => k.lines).sort((a, b) => a.i - b.i).map((x) => x.c);
-  return { cards: lines, dropped: kinds.flatMap((k) => k.dropped).map((d) => ({ thread: d.line.c.thread, under: d.under })) };
+  const mergeOn = new Set(kinds[0]!.lines.filter((x) => x.c.merge).map((x) => x.c.thread));
+  const dropped = kinds.flatMap((k) => k.dropped).map((d) => ({ thread: d.line.c.thread, under: d.under, ...(d.line.c.merge || mergeOn.has(d.under) ? { crossed: true as const } : {}) }));
+  return { cards: lines, dropped };
+}
+
+/** What the session is told of a line cardsNowRead dropped. Pure. */
+export function droppedWhy(d: { thread: string; under: string; crossed?: true }): string {
+  const named = d.thread === d.under ? `${d.thread} has` : `${d.thread} is under ${d.under} now, which has`;
+  return d.crossed
+    ? `${named} a merge line and a decision or close line (or two state lines) in this reply: a merge line stands beside one plain state line (working, waiting, answered) of its thread only; one line per thread, the other was not written`
+    : `${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread`;
 }
 
 /**
@@ -67,7 +86,8 @@ export function mergeDoneAlready(file: ThreadsFile, c: Pick<CardTag, 'thread' | 
  * latest, no words: lib/card-tag.ts reads a state on every other line), so where two messages of a turn
  * name one thread the newer line takes the place only of an older one of its own kind. A merge-only last
  * message never drops the earlier message's answered line for that thread (2026-12-10: the answer was
- * stored nowhere). Pure.
+ * stored nowhere). Whether a merge line may stand beside the other kind at all is the one slot rule's
+ * (lib/card-merge-line.ts slotsAmong), asked over the whole join by cardsNowRead (reply-card.ts). Pure.
  */
 export const lineSlot = (c: Pick<CardTag, 'thread' | 'merge'>): string => `${c.merge ? 'merge' : 'state'}:${c.thread}`;
 
