@@ -127,11 +127,9 @@ export async function replyLanguageAtStop(callerSid: string | undefined, raw: un
     if (before >= STOP_MAX_HOLDS) return null
     const { counts, read } = await countsToJudge(sid, raw, gate.script)
     const miss = !!counts && replyMissesScript(counts, gate.script)
-    // The wording trial's measure (reply-language-context.ts replyLanguageArm): every first judgement of a turn.
+    // Every first judgement of a turn, the denominator of the send-back rate (the wording trial of 2026-12-13 read it).
     if (counts && !opts.again) {
-      const { replyLanguageArm } = await import('./reply-language-context.js')
-      const taskId = caller.record.taskId ?? null
-      log.session.info('reply language: turn judged', { taskId, arm: replyLanguageArm(taskId), miss, han: counts.han, latin: counts.latin })
+      log.session.info('reply language: turn judged', { taskId: caller.record.taskId ?? null, miss, han: counts.han, latin: counts.latin })
     }
     if (!miss || !counts) { holds.delete(sid); return null }
     for (const [k, h] of holds) if (now - h.at >= STREAK_MS) holds.delete(k)

@@ -83,36 +83,22 @@ export function currentReplyLanguage(): string | null {
  * cleared setting ("gone"), and a block skips the notice's 3-hour gap. A plain line was told only
  * when new, so a cleared or restored setting never reached it.
  */
-export function replyLanguageLine(text: string | null, arm: ReplyLanguageArm = 'A'): string {
+export function replyLanguageLine(text: string | null): string {
   if (!text?.trim()) return ''
-  // B's version hashes its sentence too (8 hex digits, as instruction-diff.ts reads a block's head): a
-  // running session of a B task hears the new wording as a changed block, and a reworded sentence again.
-  const version = `v${createHash('sha1').update(arm === 'B' ? `${text}\n${ARM_B_SENTENCE}` : text).digest('hex').slice(0, 8)}`
+  const version = `v${createHash('sha1').update(text).digest('hex').slice(0, 8)}`
   // 2026-12-02: 79% of progress lines were in English though this named them; it now says when they are written.
   return versionedBlock(`Reply language, the user's setting (${version}): it covers every line the user reads, from the first word of `
-    + 'the turn: the short line before each tool call too, and what you send to other tasks (task_send, org_send, a reply): the user reads those chats too.'
-    + (arm === 'B' ? ` ${ARM_B_SENTENCE}` : ''),
+    + 'the turn: the short line before each tool call too, and what you send to other tasks (task_send, org_send, a reply): the user reads those chats too.',
   version, text.split('\n').map((l) => l.trim()).join('\n'))
 }
 
-/**
- * The trial of 2026-12-13 (Walnut VP, after several nodes wrote replies in English for days and the
- * turn-end check sent them back): of 305 replies sent back on 12-11 and 12-12, 247 of the 253 with
- * thinking had thought in English, and a turn that thought in English came out in English 4 times as
- * often as one that did not (13% against 3%, 1,700 turns). An offline replay could not reproduce them
- * (the harness's own prompt and tools are not in a transcript), so the wording is tried on real use:
- * half the tasks, by their id, get one more sentence, and every judged turn logs its arm
- * ("reply language: turn judged"). The arm that sends back fewer replies stays for every task.
+/*
+ * Tried and dropped, 2026-12-13/14 (Walnut VP: replies written in English first, then sent back by the
+ * turn-end check): 247 of 253 sent-back turns with thinking had thought in English, so half the tasks
+ * by id got one more sentence here ("Write it in that language even when what you read ... or your own
+ * thinking is in another; think in it too."). Over 24 h of real use both halves missed 5.7% of judged
+ * turns (72 of 1,254 without it, 52 of 906 with it): the sentence changed nothing, so it is not said.
  */
-export type ReplyLanguageArm = 'A' | 'B'
-export const ARM_B_SENTENCE = 'Write it in that language even when what you read (tool results, notes, web pages, other tasks\' replies) '
-  + 'or your own thinking is in another; think in it too.'
-
-/** The arm of a task's sessions: half the tasks by the first hex digit of their id's sha1. No task: A. */
-export function replyLanguageArm(taskId: string | null | undefined): ReplyLanguageArm {
-  if (!taskId) return 'A'
-  return parseInt(createHash('sha1').update(taskId).digest('hex')[0]!, 16) % 2 === 1 ? 'B' : 'A'
-}
 
 /** The last Approvals switch read, for the sync prompt builders (true until one is read: ask). */
 export function currentApprovalsAsk(): boolean {
