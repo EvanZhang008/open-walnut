@@ -537,7 +537,10 @@ export function permitCountsSends(): boolean {
   return checker !== null && sender !== null
 }
 
-const onceListeners = new Map<string, () => void>()
+/** A held work's run: a promise when it is async (a replay), so the backoff can wait for it. */
+type DoorsOpenedFn = () => void | PromiseLike<unknown>
+
+const onceListeners = new Map<string, DoorsOpenedFn>()
 
 /**
  * Run `fn` once, the next time the doors open (this machine got the permission): work a refusal
@@ -546,7 +549,7 @@ const onceListeners = new Map<string, () => void>()
  * subscription per `key`: a second call with the same key replaces the first, so a refusal
  * repeated every minute subscribes once. Never called while no permit guards.
  */
-export function onceOutwardDoorsOpened(key: string, fn: () => void): void {
+export function onceOutwardDoorsOpened(key: string, fn: DoorsOpenedFn): void {
   onceListeners.set(key, fn)
   armReplicaRetry(key, fn)
 }
@@ -565,7 +568,7 @@ const replicaRetryAttempts = new Map<string, number>()
  * longer wait; passing, it leaves nothing armed. A real opening runs it at once and starts the waits over. The
  * leader's own permit runs no timer (its runtime notifies).
  */
-function armReplicaRetry(key: string, fn: () => void): void {
+function armReplicaRetry(key: string, fn: DoorsOpenedFn): void {
   if (!replicaSendPathInstalled()) return
   const old = replicaRetryTimers.get(key)
   if (old) clearTimeout(old)
@@ -576,9 +579,13 @@ function armReplicaRetry(key: string, fn: () => void): void {
     if (onceListeners.get(key) !== fn) return
     onceListeners.delete(key)
     replicaRetryAttempts.set(key, attempt + 1)
-    try { fn() } catch { /* the held work's own failure never stops the clock */ }
-    // Not held again: it passed, so the next hold of this key starts over.
-    if (!onceListeners.has(key)) replicaRetryAttempts.delete(key)
+    let ran: void | PromiseLike<unknown> = undefined
+    try { ran = fn() } catch { /* the held work's own failure never stops the clock */ }
+    // Not held again: it passed, so the next hold of this key starts over. Async work holds again
+    // only once it has run (a replay reads its file first): asked at once, every wait was the first.
+    const passed = () => { if (!onceListeners.has(key)) replicaRetryAttempts.delete(key) }
+    if (ran && typeof ran.then === 'function') ran.then(passed, passed)
+    else passed()
   }, wait)
   timer.unref?.()
   replicaRetryTimers.set(key, timer)
@@ -598,14 +605,14 @@ const heldSaid = new Set<string>()
  * for `key`, and `fn` once the doors open (onceOutwardDoorsOpened, same key, so a refusal
  * repeated every minute subscribes once). The period ends when the doors open.
  */
-export function holdUntilDoorsOpen(key: string, fn: () => void, say?: () => void): void {
+export function holdUntilDoorsOpen(key: string, fn: DoorsOpenedFn, say?: () => void): void {
   if (say && !heldSaid.has(key)) {
     heldSaid.add(key)
     say()
   }
   onceOutwardDoorsOpened(key, () => {
     heldSaid.delete(key)
-    fn()
+    return fn()
   })
 }
 

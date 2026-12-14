@@ -17,13 +17,14 @@
  * the next replay, so a stop or a crash between the claim and the end of the run loses nothing;
  * it may run that entry a second time (the replays are close to idempotent: a rename or a moved
  * mark set twice, a delete answered 404, an unsubscribe the ledger's claim refuses). A replay
- * refused again holds it again. A real opening (the doors' notice, or a retry timer) that comes
- * while a key's run here holds that key again is not spent: the run replays once it ends. A hold's
- * own replay is no opening: a refusal that re-holds while the doors read open (a host replica
- * whose leader answers without the permit) waits for the next opening or retry, never loops. A
- * replayer that answers 'keep' (its plugin is not loaded) gives its claim back; kept entries, and
- * entries with a `notBefore` (a failed delete's retry), are tried again every KEEP_RETRY_MS and at
- * each opening.
+ * refused again holds it again. A hold made inside a run here (that key's own run, or any key held
+ * from inside another key's replay) starts no replay: it waits for the next real opening (the
+ * doors' notice, a host replica's backoff retry, or the retry timer). So a leader that answers but
+ * refuses every send (a host replica's doors read open then) costs each held key one try per
+ * opening, never a loop. A real opening that comes while such a run goes is not spent: the run
+ * replays once it ends. A replayer that answers 'keep' (its plugin is not loaded) gives its claim
+ * back; kept entries, and entries with a `notBefore` (a failed delete's retry), are tried again
+ * every KEEP_RETRY_MS and at each opening.
  *
  * The file is read under its lock with every read error but a missing file thrown, so an I/O
  * error never writes the held work away; a file that does not parse is moved aside to
@@ -37,6 +38,7 @@
  * (armDeferredDoorWork), so what the process before held is replayed at the first opening; a hold
  * made later subscribes itself.
  */
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomBytes } from 'node:crypto'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -90,10 +92,10 @@ const running = new Set<string>()
 /** Keys held in memory only (the file could not be written), with their time: the file's older entry of one is not run. */
 const memoryHeld = new Map<string, string>()
 /**
- * Keys a replay found held and due while their run here had not ended (the run held its key again:
- * a refusal mid-replay). The run replays once it ends, but only when a real opening came since it
- * was claimed (`openings` moved): without it that opening was spent and the entry waited for the
- * next one. Any replay notes; only an opening makes the note count.
+ * Keys a replay or a hold found held and due while their run here had not ended (the run held its
+ * key, or another, again: a refusal mid-replay). The run replays once it ends, but only when a
+ * real opening came since it was claimed (`openings` moved): without it that opening was spent and
+ * the entry waited for the next one. Anything may note; only an opening makes a note count.
  */
 const missedWhileRunning = new Set<string>()
 /**
@@ -102,6 +104,8 @@ const missedWhileRunning = new Set<string>()
  * that re-holds its key while the doors read open ends without replaying it at once.
  */
 let openings = 0
+/** The key whose replayer runs in this async context: a hold made inside it starts no replay. */
+const runScope = new AsyncLocalStorage<string>()
 let armedHome: string | null = null
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 let me: DeferredClaim = newIncarnation()
@@ -172,7 +176,8 @@ async function change(fn: (entries: DeferredEntry[]) => DeferredEntry[]): Promis
 }
 
 function subscribe(): void {
-  onceOutwardDoorsOpened(REPLAY_KEY, () => { void replay(true) })
+  // Answers the replay's promise: a host replica's backoff waits for it before it tells whether the work was held again.
+  onceOutwardDoorsOpened(REPLAY_KEY, () => replay(true))
 }
 
 /** The doors opened before this subscribed (a hold or a keep racing an opening): replay now. Not an opening. */
@@ -213,7 +218,13 @@ export async function holdDurablyUntilDoorsOpen(kind: DeferredDoorWorkKind, key:
     holdInMemory(entry)
     return
   }
-  if (entry.notBefore) scheduleRetry()
+  if (entry.notBefore) { scheduleRetry(); return }
+  // Held inside a run here (this key's own, or another key's replay): no replay now, or two keys a
+  // leader refuses would claim each other's new holds forever. The run's end replays only if a
+  // real opening came meanwhile; else the next opening does.
+  const inRun = runScope.getStore()
+  const within = running.has(key) ? key : inRun !== undefined && running.has(inRun) ? inRun : null
+  if (within) missedWhileRunning.add(within)
   else replayIfOpen()
 }
 
@@ -225,7 +236,7 @@ export async function holdDurablyUntilDoorsOpen(kind: DeferredDoorWorkKind, key:
 function holdInMemory(entry: DeferredEntry): void {
   if (!((memoryHeld.get(entry.key) ?? '') > entry.at)) memoryHeld.set(entry.key, entry.at)
   onceOutwardDoorsOpened(`${REPLAY_KEY}:${entry.key}`, () => {
-    void (async () => {
+    return (async () => {
       const opened = ++openings
       if (running.has(entry.key)) { holdInMemory(entry); return }
       running.add(entry.key)
@@ -295,7 +306,7 @@ async function runHeld(entry: DeferredEntry): Promise<'done' | 'keep' | 'failed'
   const run = replayers.get(entry.kind)
   if (!run) return 'keep'
   try {
-    return (await run(entry.payload)) === 'keep' ? 'keep' : 'done'
+    return (await runScope.run(entry.key, () => run(entry.payload))) === 'keep' ? 'keep' : 'done'
   } catch (err) {
     if (isPermitRefusal(err)) return 'keep'
     log.task.warn('deferred door work failed', { kind: entry.kind, key: entry.key, error: err instanceof Error ? err.message : String(err) })

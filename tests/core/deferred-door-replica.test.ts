@@ -66,6 +66,24 @@ describe('N5: held work on a replica is tried again on its own, bounded', () => 
     expect(waits.length).toBe(before + 1)
   })
 
+  it('work held again only after an await (a replay reads its file first) still waits longer each time', async () => {
+    vi.useFakeTimers()
+    const p = await boot(); last = p
+    replicaOf(p.doors, { now: false })
+    const waits: number[] = []
+    let t0 = Date.now()
+    const work = async () => {
+      waits.push(Date.now() - t0); t0 = Date.now()
+      await Promise.resolve()
+      p.doors.holdUntilDoorsOpen('mail-move:acct', work)
+    }
+    p.doors.holdUntilDoorsOpen('mail-move:acct', work)
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    // The wait grows as for work held again at once. Before, the backoff asked whether it was held
+    // again before the work had run, so every wait read as the first: 15 s each time.
+    expect(waits.slice(0, 5)).toEqual([15_000, 30_000, 60_000, 120_000, 240_000])
+  })
+
   it('a leader with its own permit runs no timer: its runtime notifies, and nothing else retries', async () => {
     vi.useFakeTimers()
     const p = await boot(); last = p

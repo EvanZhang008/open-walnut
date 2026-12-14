@@ -222,6 +222,66 @@ describe('held at a closed door', () => {
     expect(unclaimed()).toEqual([key])
   })
 
+  it('two keys refused on every run while the doors read open: one opening runs each once, then nothing until the next', async () => {
+    // A re-hold's own replay used to claim the other key's new hold, whose refusal held it again and
+    // claimed the first one's: an endless alternation, a leader round trip and a durable write a turn.
+    const p = await boot(); last = p
+    const open = { now: false }
+    const keys = ['task-sync:delete:ms-todo:t11', 'task-sync:delete:ms-todo:t12']
+    const run = vi.fn(async (payload: unknown) => {
+      // Refused every time, as PermitNotHeld is; the cap only lets a looping run end.
+      if (run.mock.calls.length < 40) await p.work.holdDurablyUntilDoorsOpen('task-sync:delete', (payload as { key: string }).key, payload)
+    })
+    const runsOf = () => keys.map((k) => run.mock.calls.filter(([pl]) => (pl as { key: string }).key === k).length)
+    p.work.registerDeferredReplay('task-sync:delete', run)
+    guard(p, open)
+    for (const key of keys) await p.work.holdDurablyUntilDoorsOpen('task-sync:delete', key, { key })
+    open.now = true
+    p.doors.notifyOutwardDoorsOpened()
+    await vi.waitFor(() => expect(runsOf()).toEqual([1, 1]))
+    await vi.waitFor(() => expect(unclaimed()).toEqual(keys))
+    // Nothing opens: a few turns of the loop later each has still run once.
+    for (let i = 0; i < 5; i++) await settle()
+    expect(runsOf()).toEqual([1, 1])
+    expect(unclaimed()).toEqual(keys)
+
+    // The next real opening runs each once more, and again no more.
+    p.doors.notifyOutwardDoorsOpened()
+    await vi.waitFor(() => expect(runsOf()).toEqual([2, 2]))
+    await vi.waitFor(() => expect(unclaimed()).toEqual(keys))
+    for (let i = 0; i < 5; i++) await settle()
+    expect(runsOf()).toEqual([2, 2])
+    expect(unclaimed()).toEqual(keys)
+  })
+
+  it('a key held from inside another key\'s replay waits for an opening too: no alternation between the two', async () => {
+    const p = await boot(); last = p
+    const open = { now: false }
+    const [a, b] = ['task-sync:delete:ms-todo:t13', 'task-sync:delete:ms-todo:t14']
+    // Each one's replay is refused in a way that holds the other key (and never its own).
+    const run = vi.fn(async (payload: unknown) => {
+      const other = (payload as { key: string }).key === a ? b : a
+      if (run.mock.calls.length < 40) await p.work.holdDurablyUntilDoorsOpen('task-sync:delete', other, { key: other })
+    })
+    const runsOf = () => [a, b].map((k) => run.mock.calls.filter(([pl]) => (pl as { key: string }).key === k).length)
+    p.work.registerDeferredReplay('task-sync:delete', run)
+    guard(p, open)
+    await p.work.holdDurablyUntilDoorsOpen('task-sync:delete', a, { key: a })
+    open.now = true
+    p.doors.notifyOutwardDoorsOpened()
+    await vi.waitFor(() => expect(runsOf()).toEqual([1, 0]))
+    await vi.waitFor(() => expect(unclaimed()).toEqual([b]))
+    for (let i = 0; i < 5; i++) await settle()
+    expect(runsOf()).toEqual([1, 0])
+    expect(unclaimed()).toEqual([b])
+    p.doors.notifyOutwardDoorsOpened()
+    await vi.waitFor(() => expect(runsOf()).toEqual([1, 1]))
+    await vi.waitFor(() => expect(unclaimed()).toEqual([a]))
+    for (let i = 0; i < 5; i++) await settle()
+    expect(runsOf()).toEqual([1, 1])
+    expect(unclaimed()).toEqual([a])
+  })
+
   it('a replayer that cannot run yet keeps its entry; one with no replayer is left for the owner that registers later', async () => {
     const p = await boot(); last = p
     const open = { now: false }
