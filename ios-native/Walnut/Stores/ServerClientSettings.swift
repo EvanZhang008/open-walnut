@@ -101,6 +101,8 @@ final class ServerClientSettings {
         let readFrom = OrgHoldingAck.readMoment(onAt: experimentalOn)
         if heldReadFrom != readFrom { heldReadFrom = readFrom }
         if drivesRules, OrgHoldingAck.readFrom != readFrom { OrgHoldingAck.readFrom = readFrom }
+        // A refusal made good keeps no reminder turn drawn (web turn-end-marker.ts madeGood).
+        if drivesRules, TimelineMadeGood.inForce != isOn(TimelineMadeGood.experimentID) { TimelineMadeGood.inForce = isOn(TimelineMadeGood.experimentID) }
     }
 
     /// The server takes a Follow up's box (`threadRe`, `threadReAt`: server box-ref.ts THREAD_BOX_CAP).
