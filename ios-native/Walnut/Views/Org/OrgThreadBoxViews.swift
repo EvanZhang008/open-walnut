@@ -352,7 +352,7 @@ struct OrgThreadBoxRow: View {
             if let live {
                 OrgCardLiveWords(slot: live.slot, sid: live.sid)
             } else if let text = box.text, !text.isEmpty {
-                LetterMarkdownBody(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(text)))
+                LetterMarkdownBody(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(text), listHidden: ServerClientSettings.shared.listHidden))
                     .linked(from: source)
                     .markdownBodyFont(.subheadline)
                     .frame(maxWidth: .infinity, alignment: .leading)

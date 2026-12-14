@@ -96,7 +96,7 @@ final class MarkdownTableLayoutTests: XCTestCase {
                                    createdAt: "2026-10-27T06:00:00Z", kind: nil)],
             streaming: false, liveText: "", liveTextTruncated: false, activity: nil,
             showLoadEarlier: false, width: pageWidth, expandedRowIDs: [],
-            queuedMessageStates: [:], sizeCategory: category
+            queuedMessageStates: [:], sizeCategory: category, listHidden: false
         ))
         for row in snapshot.rows { if case .table(let table) = row.content { return table } }
         return nil
@@ -217,7 +217,7 @@ final class MarkdownTableLayoutTests: XCTestCase {
                                        createdAt: "2026-10-27T06:00:00Z", kind: nil)],
                 streaming: false, liveText: "", liveTextTruncated: false, activity: nil,
                 showLoadEarlier: false, width: pageWidth, expandedRowIDs: [],
-                queuedMessageStates: [:], sizeCategory: .unspecified
+                queuedMessageStates: [:], sizeCategory: .unspecified, listHidden: false
             ))
             let row = try XCTUnwrap(snapshot.rows.first { $0.content.reuseKind == "table" }, name)
             let host = UIHostingController(rootView: TimelineHostedCell.content(for: row, delegate: nil))

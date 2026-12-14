@@ -79,7 +79,7 @@ final class TurnFoldTests: XCTestCase {
         await (actor ?? TimelineLayoutActor()).buildSnapshot(TimelineInput(
             messages: messages, streaming: streaming, liveText: liveText, liveTextTruncated: false,
             liveTools: liveTools, activity: nil, showLoadEarlier: false, width: pageWidth,
-            expandedRowIDs: expanded, scope: "s")).rows
+            expandedRowIDs: expanded, scope: "s", listHidden: false)).rows
     }
 
     private func runRows(_ rows: [TimelineRow]) -> [(id: String, phrase: String, running: Bool)] {

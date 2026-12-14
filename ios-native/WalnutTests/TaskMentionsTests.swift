@@ -304,7 +304,7 @@ final class TaskMentionsTests: XCTestCase {
         func input() -> TimelineInput {
             TimelineInput(messages: [message], streaming: false, liveText: "",
                           liveTextTruncated: false, activity: nil, showLoadEarlier: false,
-                          width: 393, expandedRowIDs: [])
+                          width: 393, expandedRowIDs: [], listHidden: false)
         }
         func texts(_ snapshot: TimelineSnapshot) -> [String] {
             snapshot.rows.compactMap { row -> String? in

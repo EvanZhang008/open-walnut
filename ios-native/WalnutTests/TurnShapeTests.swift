@@ -55,7 +55,7 @@ final class TurnShapeTests: XCTestCase {
 
     func testReadsTheLineUnderItsFirstNameToo() {
         XCTAssertEqual(TimelineTurnMarker.read(TimelineTurnMarker.legacyTag), .init(text: "", ack: true))
-        XCTAssertEqual(TimelineTurnMarker.strip("Done.\n\n\(TimelineTurnMarker.legacyTag)"), "Done.")
+        XCTAssertEqual(TimelineTurnMarker.strip("Done.\n\n\(TimelineTurnMarker.legacyTag)", listHidden: false), "Done.")
     }
 
     func testKeepsParagraphsListsAndCodeAboveTheMarkerIntact() {
@@ -96,26 +96,26 @@ final class TurnShapeTests: XCTestCase {
     // MARK: - stripTurnMarker
 
     func testNeverPrintsTheMarkerLine() {
-        XCTAssertEqual(TimelineTurnMarker.strip("Done.\n\n\(tag)"), "Done.")
+        XCTAssertEqual(TimelineTurnMarker.strip("Done.\n\n\(tag)", listHidden: false), "Done.")
     }
 
     func testHoldsBackAHalfWrittenMarkerWhileStreamingAndOnlyThen() {
-        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n\n<walnut-tu"), "Done.\n")
-        XCTAssertEqual(TimelineTurnMarker.strip("Done.\n\n<walnut-tu"), "Done.\n\n<walnut-tu")
-        XCTAssertEqual(TimelineTurnMarker.stripLive("Use a < b"), "Use a < b")
+        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n\n<walnut-tu", listHidden: false), "Done.\n")
+        XCTAssertEqual(TimelineTurnMarker.strip("Done.\n\n<walnut-tu", listHidden: false), "Done.\n\n<walnut-tu")
+        XCTAssertEqual(TimelineTurnMarker.stripLive("Use a < b", listHidden: false), "Use a < b")
         // The tag's first chunk alone on its line is held too; a `<` in prose is not.
-        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n\n<"), "Done.\n")
-        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n<"), "Done.")
+        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n\n<", listHidden: false), "Done.\n")
+        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n<", listHidden: false), "Done.")
         // A `<` that ends the text after words may be an inline card opening still being written
         // (the server's openingStartsAt): held until the next character says what it is.
-        XCTAssertEqual(TimelineTurnMarker.stripLive("a <"), "a")
-        XCTAssertEqual(TimelineTurnMarker.stripLive("a < b"), "a < b")
-        XCTAssertEqual(TimelineTurnMarker.strip("a <"), "a <")
-        XCTAssertEqual(TimelineTurnMarker.strip("Done.\n<"), "Done.\n<")
-        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n<b>bold</b>"), "Done.\n<b>bold</b>")
+        XCTAssertEqual(TimelineTurnMarker.stripLive("a <", listHidden: false), "a")
+        XCTAssertEqual(TimelineTurnMarker.stripLive("a < b", listHidden: false), "a < b")
+        XCTAssertEqual(TimelineTurnMarker.strip("a <", listHidden: false), "a <")
+        XCTAssertEqual(TimelineTurnMarker.strip("Done.\n<", listHidden: false), "Done.\n<")
+        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n<b>bold</b>", listHidden: false), "Done.\n<b>bold</b>")
         // A finished line mid-stream, and a reply that is nothing yet but the line's start.
-        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n\n\(tag)"), "Done.")
-        XCTAssertEqual(TimelineTurnMarker.stripLive("<walnut-turn st"), "")
+        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n\n\(tag)", listHidden: false), "Done.")
+        XCTAssertEqual(TimelineTurnMarker.stripLive("<walnut-turn st", listHidden: false), "")
     }
 
     // MARK: - noActionRows: only a finished, clean agent turn ending in the line alone

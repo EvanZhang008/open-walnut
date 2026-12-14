@@ -1040,7 +1040,7 @@ final class ChatSendQueueTests: XCTestCase {
                                   createdAt: "2026-09-18T00:00:00Z", kind: nil)
         message.pending = true
 
-        let banked = builder.rows(for: message, width: 390, expandedRowIDs: [], queued: .pending)
+        let banked = builder.rows(for: message, width: 390, expandedRowIDs: [], queued: .pending, listHidden: false)
         XCTAssertTrue(banked.contains { $0.content.reuseKind == "queuedNotice" })
         XCTAssertTrue(
             banked.contains {
@@ -1050,7 +1050,7 @@ final class ChatSendQueueTests: XCTestCase {
             "…and the bubble itself stays pending, which is the 0.65 treatment"
         )
 
-        let plain = builder.rows(for: message, width: 390, expandedRowIDs: [], queued: nil)
+        let plain = builder.rows(for: message, width: 390, expandedRowIDs: [], queued: nil, listHidden: false)
         XCTAssertFalse(plain.contains { $0.content.reuseKind == "queuedNotice" })
     }
 
@@ -1062,7 +1062,7 @@ final class ChatSendQueueTests: XCTestCase {
                                   createdAt: "2026-09-18T00:00:00Z", kind: nil)
         message.failed = true
 
-        let rows = builder.rows(for: message, width: 390, expandedRowIDs: [], queued: .pending)
+        let rows = builder.rows(for: message, width: 390, expandedRowIDs: [], queued: .pending, listHidden: false)
 
         XCTAssertTrue(rows.contains { $0.content.reuseKind == "failedNotice" })
         XCTAssertFalse(rows.contains { $0.content.reuseKind == "queuedNotice" })
@@ -1088,7 +1088,7 @@ final class ChatSendQueueTests: XCTestCase {
             messages: [history, banked], streaming: true,
             liveText: "Working on the first thing now.", liveTextTruncated: false,
             activity: nil, showLoadEarlier: false, width: 390, expandedRowIDs: [],
-            queuedMessageStates: ["queued-1": .pending]
+            queuedMessageStates: ["queued-1": .pending], listHidden: false
         ))
 
         let badgeIndex = snapshot.rows.firstIndex { $0.content.reuseKind == "queuedNotice" }
@@ -1512,7 +1512,7 @@ final class ChatSendQueueTests: XCTestCase {
                                   createdAt: "2026-09-18T00:00:00Z", kind: nil)
         message.pending = true
         let rows = builder.rows(for: message, width: 390, expandedRowIDs: [],
-                                queued: .processing)
+                                queued: .processing, listHidden: false)
         let notice = rows.first { $0.content.reuseKind == "queuedNotice" }
         XCTAssertNotNil(notice, "the badge stays: the message is still not delivered")
         if case .queuedNotice(let delivering, _, _) = notice?.content {
@@ -1536,7 +1536,7 @@ final class ChatSendQueueTests: XCTestCase {
                                   createdAt: "2026-09-18T00:00:00Z", kind: nil)
         message.pending = true
         let rows = builder.rows(for: message, width: 390, expandedRowIDs: [],
-                                queued: .pending)
+                                queued: .pending, listHidden: false)
         guard case .queuedNotice(let delivering, _, _)? = rows.first(where: {
             $0.content.reuseKind == "queuedNotice"
         })?.content else {
@@ -1553,7 +1553,7 @@ final class ChatSendQueueTests: XCTestCase {
                                   createdAt: "2026-09-18T00:00:00Z", kind: nil)
         message.failed = true
         let rows = builder.rows(for: message, width: 390, expandedRowIDs: [],
-                                queued: .undecided)
+                                queued: .undecided, listHidden: false)
         XCTAssertTrue(rows.contains { $0.content.reuseKind == "failedNotice" })
         XCTAssertFalse(rows.contains { $0.content.reuseKind == "queuedNotice" })
     }

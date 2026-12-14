@@ -225,8 +225,11 @@ struct OrgCardLiveWords: View {
 
     var body: some View {
         let words = LiveMarkdownWindow.boundedTail(slot.words).text
+        // Streaming, as the web's live answer (ThreadReviewSidebar withLiveAnswers): Walnut's lines out of the
+        // whole text, before the tail cut, so a lead-in above the cut still keeps a list it introduces.
+        let shown = LiveMarkdownWindow.boundedTail(TimelineTurnMarker.stripLive(slot.words, listHidden: ServerClientSettings.shared.listHidden)).text
         // Parsed each delta, never cached: a new text every 150 ms (`LetterMarkdownBody.blocks`).
-        LetterMarkdownBody(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(words)), cache: .skip)
+        LetterMarkdownBody(markdown: shown, cache: .skip)
             .linked(from: OrgThreadModel.answerSource(.init(text: words, at: "", sid: sid)))
             .markdownBodyFont(.subheadline)
             .frame(maxWidth: .infinity, alignment: .leading)

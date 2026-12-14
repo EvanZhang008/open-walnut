@@ -335,7 +335,7 @@ final class EndedTurnOutlivesStaleReadTests: XCTestCase {
         let earlier = [row("assistant", "Earlier answer")]
         func carried(_ drawn: [StreamDrawn], held: [ChatMessage]? = nil,
                      brought: [ChatMessage], leader: Bool = false) -> Int {
-            SessionConversationStore.carried(drawn, brought: brought, merged: (held ?? earlier) + brought, leaderBuilt: leader)
+            SessionConversationStore.carried(drawn, brought: brought, merged: (held ?? earlier) + brought, leaderBuilt: leader, listHidden: false)
         }
         let run = StreamDrawn(text: nil, holdsRows: false, anchor: "pending-1")
         let reply = StreamDrawn(text: "Here.")
@@ -391,7 +391,7 @@ final class EndedTurnOutlivesStaleReadTests: XCTestCase {
         let drawn = (0..<120).map { _ in StreamDrawn(text: "Checking the rollout.") }
         let passes = PerfGate.passes(3) { _ in
             PerfGate.ms {
-                XCTAssertEqual(SessionConversationStore.carried(drawn, brought: rows, merged: rows, leaderBuilt: false), 0)
+                XCTAssertEqual(SessionConversationStore.carried(drawn, brought: rows, merged: rows, leaderBuilt: false, listHidden: false), 0)
             }
         }
         XCTAssertLessThan(PerfGate.median(passes), 1_000, "one read's count took too long: \(passes) ms")

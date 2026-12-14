@@ -67,7 +67,7 @@ final class SessionMidTurnOrderTests: XCTestCase {
                                   liveText: store.liveText, liveTextTruncated: false,
                                   liveTools: store.liveTools, activity: store.activity,
                                   showLoadEarlier: false, width: 390, expandedRowIDs: [],
-                                  afterLiveMessageIDs: store.afterLiveMessageIDs)
+                                  afterLiveMessageIDs: store.afterLiveMessageIDs, listHidden: false)
         let rows = await TimelineLayoutActor().buildSnapshot(input).rows.map(\.id)
         let bubble = store.messages.first { $0.isUser }!.id
         let first = rows.firstIndex { $0.contains("-text") }
@@ -254,7 +254,7 @@ final class SessionMidTurnOrderTests: XCTestCase {
         let input = TimelineInput(messages: store.messages, streaming: store.streaming,
                                   liveText: store.liveText, liveTextTruncated: false,
                                   activity: nil, showLoadEarlier: false, width: 390,
-                                  expandedRowIDs: [], afterLiveMessageIDs: store.afterLiveMessageIDs)
+                                  expandedRowIDs: [], afterLiveMessageIDs: store.afterLiveMessageIDs, listHidden: false)
         let rows = await TimelineLayoutActor().buildSnapshot(input).rows.map(\.id)
         XCTAssertLessThan(rows.firstIndex { $0.contains("live") }!, rows.firstIndex { $0.contains(bubble) }!)
         store.handle(event("turn-end"))
@@ -564,7 +564,7 @@ final class SessionMidTurnOrderTests: XCTestCase {
                                   liveText: store.liveText, liveTextTruncated: false,
                                   liveTools: store.liveTools, activity: store.activity,
                                   showLoadEarlier: false, width: 390, expandedRowIDs: [],
-                                  afterLiveMessageIDs: store.afterLiveMessageIDs)
+                                  afterLiveMessageIDs: store.afterLiveMessageIDs, listHidden: false)
         return await TimelineLayoutActor().buildSnapshot(input).rows.map(\.id)
     }
 

@@ -868,7 +868,7 @@ final class RichHTMLTimelineTests: XCTestCase {
         let actor = TimelineLayoutActor()
         let input = TimelineInput(messages: [message("m-9", cardHTML)], streaming: false,
                                   liveText: "", liveTextTruncated: false, activity: nil,
-                                  showLoadEarlier: false, width: pageWidth, expandedRowIDs: [])
+                                  showLoadEarlier: false, width: pageWidth, expandedRowIDs: [], listHidden: false)
         let first = await actor.buildSnapshot(input)
         guard let before = first.rows.first(where: { $0.content.reuseKind == "richHTML" }),
               let key = richKey(before) else {

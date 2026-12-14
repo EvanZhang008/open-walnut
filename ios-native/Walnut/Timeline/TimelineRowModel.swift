@@ -592,6 +592,10 @@ struct TimelineInput {
     /// The server's `ui.show_hidden_lines`: a reply shows what Walnut hid from it as one
     /// closed "Hidden by Walnut" row under it (a developer switch). Defaulted off.
     var showHiddenLines: Bool = false
+    /// The server's experiment threads_list_hidden (`ThreadListLines`): an agent's own thread list
+    /// leaves every reply. Read on the main actor where the chat reads its experiments, carried
+    /// here so a flip lays the chat out again. No default: whoever builds the input says it.
+    var listHidden: Bool
     /// Keys of the code blocks wrapped in this timeline (`TimelineCodeBlock.key`).
     /// A changed key moves its block's height, so the memo drops the messages
     /// that hold one.

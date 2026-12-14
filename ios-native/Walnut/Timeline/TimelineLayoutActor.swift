@@ -40,6 +40,8 @@ actor TimelineLayoutActor {
     /// Rows of a reply carry its task pills only in an Org node's chat.
     private var cacheShowAbout = false
     private var cacheShowHiddenLines = false
+    /// `TimelineInput.listHidden` the memo's rows were stripped with: a flip strips every reply again.
+    private var cacheListHidden = false
     /// The wrapped code blocks the memo was built for: a flip drops only the
     /// entries that drew that block.
     private var cacheWrappedCodeKeys: Set<String> = []
@@ -113,7 +115,7 @@ actor TimelineLayoutActor {
         let mentionsVersion = TaskMentionResolver.shared.version
         if input.width != cacheWidth || input.sizeCategory != cacheSizeCategory
             || mentionsVersion != cacheMentionsVersion || input.showMessageAbout != cacheShowAbout
-            || input.showHiddenLines != cacheShowHiddenLines {
+            || input.showHiddenLines != cacheShowHiddenLines || input.listHidden != cacheListHidden {
             rowCache = [:]
             headCache = nil
             richEntryIdentities.removeAll(keepingCapacity: true)
@@ -122,6 +124,7 @@ actor TimelineLayoutActor {
             cacheMentionsVersion = mentionsVersion
             cacheShowAbout = input.showMessageAbout
             cacheShowHiddenLines = input.showHiddenLines
+            cacheListHidden = input.listHidden
             aboutKeys = []
         }
         if input.wrappedCodeKeys != cacheWrappedCodeKeys {
@@ -166,7 +169,7 @@ actor TimelineLayoutActor {
                                      expandedRowIDs: input.expandedRowIDs,
                                      scope: input.scope, queued: queued,
                                      showAbout: input.showMessageAbout,
-                                     showHiddenLines: input.showHiddenLines)
+                                     showHiddenLines: input.showHiddenLines, listHidden: input.listHidden)
             rowCache[key] = (message, built)
             if built.contains(where: { $0.id.hasSuffix("#about") }) { aboutKeys.insert(key) }
             let identities = TimelineRowBuilder.richIdentities(in: built)
@@ -416,7 +419,7 @@ actor TimelineLayoutActor {
                 tailRevision: tailRevision, cachedHead: headCache, scope: input.scope,
                 liveThinking: input.liveThinking, liveTools: input.liveTools,
                 expandedRowIDs: input.expandedRowIDs, runFoldedElsewhere: runFoldedElsewhere,
-                showHiddenLines: input.showHiddenLines
+                showHiddenLines: input.showHiddenLines, listHidden: input.listHidden
             )
             headCache = live.headCache
             rows.append(contentsOf: live.rows)

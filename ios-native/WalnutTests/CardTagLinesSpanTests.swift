@@ -35,7 +35,7 @@ final class CardTagLinesSpanTests: XCTestCase {
 
     func testAValueWithLineBreaksIsHiddenWhole() {
         XCTAssertEqual(CardTagLines.strip("\(Self.words)\n\n\(Self.decision)"), Self.words)
-        XCTAssertEqual(InternalLines.strip("\(Self.words)\n\n\(Self.decision)"), Self.words)
+        XCTAssertEqual(InternalLines.strip("\(Self.words)\n\n\(Self.decision)", listHidden: false), Self.words)
     }
 
     func testAttributesOnLinesOfTheirOwnAreHiddenWhole() {
@@ -84,7 +84,7 @@ final class CardTagLinesSpanTests: XCTestCase {
         ]
         for text in texts {
             XCTAssertEqual(CardTagLines.strip(text), text, text)
-            XCTAssertEqual(InternalLines.strip(text), text, text)
+            XCTAssertEqual(InternalLines.strip(text, listHidden: false), text, text)
             XCTAssertTrue(CardTagLines.spans(lines(text)).isEmpty, text)
         }
     }
@@ -144,8 +144,8 @@ final class CardTagLinesSpanTests: XCTestCase {
                 let part = ns.substring(to: end)
                 let shown = [
                     ("CardTagLines.strip", CardTagLines.strip(part, streaming: true)),
-                    ("InternalLines.strip", InternalLines.strip(part, streaming: true)),
-                    ("TimelineTurnMarker.stripLive", TimelineTurnMarker.stripLive(part)),
+                    ("InternalLines.strip", InternalLines.strip(part, streaming: true, listHidden: false)),
+                    ("TimelineTurnMarker.stripLive", TimelineTurnMarker.stripLive(part, listHidden: false)),
                 ]
                 for (name, text) in shown {
                     let range = NSRange(location: 0, length: (text as NSString).length)

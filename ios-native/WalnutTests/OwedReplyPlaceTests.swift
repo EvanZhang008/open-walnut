@@ -287,13 +287,13 @@ final class OwedReplyPlaceTests: XCTestCase {
         let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: url)).filter { $0.streaming != true }
         XCTAssertGreaterThan(cases.count, 20)
         func held(_ raw: String) -> Bool {
-            let drawn = SessionConversationStore.provisionalReply(raw, truncated: false).text
+            let drawn = SessionConversationStore.provisionalReply(raw, truncated: false, listHidden: false).text
             let row = SessionConversationStore.row(from: Message(role: "assistant", text: raw, timestamp: "2026-12-11T17:35:00.395Z", kind: nil))
-            return SessionConversationStore.carried([StreamDrawn(text: drawn)], brought: [row], merged: [row], leaderBuilt: false) == 1
+            return SessionConversationStore.carried([StreamDrawn(text: drawn)], brought: [row], merged: [row], leaderBuilt: false, listHidden: false) == 1
         }
         var changed = 0
         for c in cases {
-            let drawn = SessionConversationStore.provisionalReply(c.text, truncated: false).text
+            let drawn = SessionConversationStore.provisionalReply(c.text, truncated: false, listHidden: false).text
             guard !drawn.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             XCTAssertTrue(held(c.text), c.label)
             if drawn != c.text { changed += 1 }

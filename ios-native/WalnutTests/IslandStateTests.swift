@@ -229,7 +229,7 @@ final class IslandStateTests: XCTestCase {
             rows.first { if case .richIsland = $0.content { return true }; return false }
         }
         let before = try XCTUnwrap(islandRow(builder.rows(for: message, width: 393, expandedRowIDs: [],
-                                                          scope: Self.scope)))
+                                                          scope: Self.scope, listHidden: false)))
         guard case .richIsland(_, let key, true) = before.content else { return XCTFail("not complete") }
         let storeKey = IslandStateStore.storeKey(rowID: before.id, islandKey: key)
         XCTAssertEqual(storeKey, "\(Self.scope)|\(key)")
@@ -242,7 +242,7 @@ final class IslandStateTests: XCTestCase {
                                                  changed: [RichHTMLHeightCache.documentIdentity(key)])
         XCTAssertEqual(rebanked[0].height, before.height + strip, accuracy: 0.01)
         let rebuilt = try XCTUnwrap(islandRow(builder.rows(for: message, width: 393, expandedRowIDs: [],
-                                                           scope: Self.scope)))
+                                                           scope: Self.scope, listHidden: false)))
         XCTAssertEqual(rebuilt.height, before.height + strip, accuracy: 0.01)
 
         IslandStateStore.shared.dismissResult(key: storeKey)

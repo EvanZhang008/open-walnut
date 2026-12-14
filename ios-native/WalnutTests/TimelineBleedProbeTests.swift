@@ -110,7 +110,7 @@ final class TimelineBleedProbeTests: XCTestCase {
         let layoutActor = TimelineLayoutActor()
         let snapshot = await layoutActor.buildSnapshot(TimelineInput(
             messages: messages, streaming: false, liveText: "", liveTextTruncated: false,
-            activity: nil, showLoadEarlier: false, width: width, expandedRowIDs: []))
+            activity: nil, showLoadEarlier: false, width: width, expandedRowIDs: [], listHidden: false))
         controller.apply(snapshot)
         // Progressive fill lands over several run-loop turns.
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
@@ -175,7 +175,7 @@ final class TimelineBleedProbeTests: XCTestCase {
             messages: [ChatMessage(id: "rich-1", role: "assistant", text: reply,
                                    createdAt: "2026-09-03T06:00:00Z", kind: nil)],
             streaming: false, liveText: "", liveTextTruncated: false, activity: nil,
-            showLoadEarlier: false, width: width, expandedRowIDs: []))
+            showLoadEarlier: false, width: width, expandedRowIDs: [], listHidden: false))
         controller.apply(snapshot)
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
 

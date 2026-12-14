@@ -35,7 +35,7 @@ final class RichHTMLLayoutTests: XCTestCase {
                        liveText: String = "") -> TimelineInput {
         TimelineInput(messages: messages, streaming: streaming, liveText: liveText,
                       liveTextTruncated: false, activity: nil, showLoadEarlier: false,
-                      width: pageWidth, expandedRowIDs: [])
+                      width: pageWidth, expandedRowIDs: [], listHidden: false)
     }
 
     private let paragraph = "The check ran on every host and the result was identical.\n\n"

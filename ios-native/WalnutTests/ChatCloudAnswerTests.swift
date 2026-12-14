@@ -176,7 +176,7 @@ final class ChatCloudAnswerTests: XCTestCase {
     func testTheCaptionRowSitsUnderTheReplyOnlyForACloudAnswer() {
         let builder = TimelineRowBuilder()
         let cloud = builder.rows(for: row("m1", "assistant", cloudText, answeredBy: "cloud"),
-                                 width: 393, expandedRowIDs: [], scope: conv)
+                                 width: 393, expandedRowIDs: [], scope: conv, listHidden: false)
         guard case .chip(let icon, let text)? = cloud.last?.content else {
             return XCTFail("no caption row: \(cloud.map(\.id))")
         }
@@ -185,7 +185,7 @@ final class ChatCloudAnswerTests: XCTestCase {
         XCTAssertTrue(cloud.last!.id.hasSuffix("#answeredBy"))
         XCTAssertEqual(Set(cloud.map(\.id)).count, cloud.count, "row ids collide")
 
-        let mac = builder.rows(for: row("m1", "assistant", cloudText), width: 393, expandedRowIDs: [], scope: conv)
+        let mac = builder.rows(for: row("m1", "assistant", cloudText), width: 393, expandedRowIDs: [], scope: conv, listHidden: false)
         XCTAssertEqual(mac.count, cloud.count - 1)
         XCTAssertFalse(mac.contains { $0.id.hasSuffix("#answeredBy") })
         XCTAssertEqual(mac.map(\.id), cloud.dropLast().map(\.id), "the caption moved the reply's own rows")

@@ -74,7 +74,7 @@ final class SessionFileUploadTests: XCTestCase {
             id: "u1", role: "user",
             text: ComposerFile.messageText("look", paths: ["/h/up-1/clip.mov", "/h/up-2/shot.png"]),
             createdAt: "2026-10-27T00:00:00Z", kind: nil)
-        let rows = builder.rows(for: message, width: 390, expandedRowIDs: [])
+        let rows = builder.rows(for: message, width: 390, expandedRowIDs: [], listHidden: false)
         let kinds = rows.map(\.content.reuseKind)
         XCTAssertEqual(kinds, ["image", "fileAttachment", "bubble"])
         // The user's own picture sits on their side, like their bubble.

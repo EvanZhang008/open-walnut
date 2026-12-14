@@ -440,7 +440,7 @@ final class VoiceModeController {
     private func speak(_ row: ChatMessage) async {
         speakingSoon = true
         // What the screen shows: never the agent-ack line or an Org chat's tasks line.
-        guard let prepared = SpokenText.prepare(TimelineTurnMarker.strip(row.text)) else {
+        guard let prepared = SpokenText.prepare(TimelineTurnMarker.strip(row.text, listHidden: ServerClientSettings.shared.listHidden)) else {
             speakingSoon = false
             resumeIfQuiet()
             return

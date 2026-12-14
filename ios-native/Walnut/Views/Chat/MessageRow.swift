@@ -240,9 +240,9 @@ struct MessageRow: View {
         HStack {
             // The agent-ack line and an Org chat's tasks line never print (TimelineTurnMarker).
             if message.id == "__live__" {
-                LiveMarkdownBody(text: TimelineTurnMarker.stripLive(message.text), storeTruncated: liveTextTruncated)
+                LiveMarkdownBody(text: TimelineTurnMarker.stripLive(message.text, listHidden: ServerClientSettings.shared.listHidden), storeTruncated: liveTextTruncated)
             } else {
-                ChatMarkdownBody(text: TimelineTurnMarker.strip(message.text))
+                ChatMarkdownBody(text: TimelineTurnMarker.strip(message.text, listHidden: ServerClientSettings.shared.listHidden))
                     .equatable()
             }
             Spacer(minLength: 32)

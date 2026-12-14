@@ -77,7 +77,7 @@ final class WalnutAddedTests: XCTestCase {
         await TimelineLayoutActor().buildSnapshot(TimelineInput(
             messages: messages, streaming: false, liveText: "", liveTextTruncated: false,
             activity: nil, showLoadEarlier: false, width: pageWidth, expandedRowIDs: expanded,
-            scope: scope, sizeCategory: category, showWalnutAdditions: showAll)).rows
+            scope: scope, sizeCategory: category, showWalnutAdditions: showAll, listHidden: false)).rows
     }
 
     private func bubbleRow(_ rows: [TimelineRow]) -> (text: String, menu: TimelineAddedMenu?)? {

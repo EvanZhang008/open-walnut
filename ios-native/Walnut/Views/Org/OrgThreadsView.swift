@@ -2290,7 +2290,7 @@ struct OrgThreadAnswer: View {
         } else {
             text = exchange.answer.map(OrgThreadModel.answerText) ?? ""; at = exchange.answer?.at ?? ""; by = name
         }
-        let shown = TimelineTurnMarker.strip(MessageAboutTag.strip(text))
+        let shown = TimelineTurnMarker.strip(MessageAboutTag.strip(text), listHidden: ServerClientSettings.shared.listHidden)
         let source = OrgThreadModel.source(of: exchange)
         return VStack(alignment: .leading, spacing: 4) {
             Text("\(by) · \(clock(at))")

@@ -77,7 +77,7 @@ final class TimelinePerfGateTests: XCTestCase {
                        width: CGFloat = 393) -> TimelineInput {
         TimelineInput(messages: messages, streaming: streaming, liveText: liveText,
                       liveTextTruncated: false, activity: activity,
-                      showLoadEarlier: false, width: width, expandedRowIDs: [])
+                      showLoadEarlier: false, width: width, expandedRowIDs: [], listHidden: false)
     }
 
     /// Host a REAL TimelineCollectionController in a window.

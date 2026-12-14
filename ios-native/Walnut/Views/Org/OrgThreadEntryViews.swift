@@ -120,7 +120,7 @@ struct OrgThreadEntryRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
-            OrgFoldedMarkdown(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(entry.text)),
+            OrgFoldedMarkdown(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(entry.text), listHidden: ServerClientSettings.shared.listHidden),
                               budget: OrgThreadCardLayout.summaryBudget, id: "org.thread.entry.body", source: source)
             if acknowledges, boxStayed {
                 HStack {
@@ -226,7 +226,7 @@ struct OrgThreadHoldingRow: View {
                 let words = a.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if OrgThreadEntries.answerForHim(a) {
                     // Words for him: read whole, as an answer is.
-                    OrgFoldedMarkdown(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(words)),
+                    OrgFoldedMarkdown(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(words), listHidden: ServerClientSettings.shared.listHidden),
                                       budget: OrgThreadCardLayout.summaryBudget, id: "org.thread.entry.holding.body",
                                       source: OrgThreadModel.answerSource(a))
                 } else {

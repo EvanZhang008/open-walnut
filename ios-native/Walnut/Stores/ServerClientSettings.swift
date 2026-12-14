@@ -99,6 +99,10 @@ final class ServerClientSettings {
     var threadsOn: Bool { experimental[Self.threadsExperimentID] ?? true }
     nonisolated static let threadsExperimentID = "threads"
 
+    /// The experiment threads_list_hidden (`ThreadListLines`): an agent's own thread list leaves every
+    /// reply. Read where a view reads its settings and passed down as an argument (observed: a flip redraws).
+    var listHidden: Bool { isOn(ThreadListLines.experimentID) }
+
     /// The pure thread rules that read a switch with its recorded moment take it from here
     /// (`OrgHoldingAck.since`), as the server and the web hand theirs in.
     private func followSwitches() {

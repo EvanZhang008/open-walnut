@@ -53,6 +53,9 @@ struct ChatTimelineBody: View {
                 // which are already being delivered. Store state, not a message
                 // field: it changes without the message changing.
                 queuedMessageStates: chat.bubbleSendStates,
+                // Experiment threads_list_hidden: this chat's history comes as written (no parse hides
+                // the list), so the timeline's strip is the only one.
+                listHidden: ServerClientSettings.shared.listHidden,
                 scrollToBottomSignal: chat.scrollToBottomSignal + repinSignal,
                 isPinned: { chat.bottomPinned },
                 setPinned: { chat.bottomPinned = $0 },

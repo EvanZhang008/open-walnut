@@ -145,6 +145,8 @@ struct SessionTimelineBody: View {
                 showMessageAbout: showMessageAbout,
                 // The developer switch (Settings > Advanced): what Walnut hid, folded under a reply.
                 showHiddenLines: ServerClientSettings.shared.showHiddenLines,
+                // Experiment threads_list_hidden: an agent's own thread list leaves every reply.
+                listHidden: ServerClientSettings.shared.listHidden,
                 scrollToBottomSignal: store.scrollToBottomSignal + repinSignal,
                 isPinned: { store.bottomPinned },
                 setPinned: { store.bottomPinned = $0 },

@@ -22,7 +22,7 @@ final class CodeBlockTests: XCTestCase {
         var input = TimelineInput(
             messages: [ChatMessage(id: "m-1", role: "assistant", text: text, createdAt: "2026-08-08T06:00:00Z", kind: nil)],
             streaming: streaming, liveText: liveText, liveTextTruncated: false, activity: nil,
-            showLoadEarlier: false, width: width, expandedRowIDs: [])
+            showLoadEarlier: false, width: width, expandedRowIDs: [], listHidden: false)
         input.wrappedCodeKeys = wrapped
         if codeWrap {
             // Keys of every fenced block in `text`, as the builder makes them.
@@ -282,7 +282,7 @@ final class CodeTypeCapTests: XCTestCase {
         var input = TimelineInput(
             messages: [ChatMessage(id: "m-1", role: "assistant", text: text, createdAt: "2026-08-08T06:00:00Z", kind: nil)],
             streaming: false, liveText: "", liveTextTruncated: false, activity: nil,
-            showLoadEarlier: false, width: 402, expandedRowIDs: [])
+            showLoadEarlier: false, width: 402, expandedRowIDs: [], listHidden: false)
         input.sizeCategory = size
         let snapshot = await TimelineLayoutActor().buildSnapshot(input)
         var found = snapshot.rows.compactMap { row -> (TimelineRow, TimelineCodeBlock)? in
@@ -371,7 +371,7 @@ final class CodeWrapMemoryTests: XCTestCase {
         let first = TimelineHost.Coordinator()
         first.codeWrap = memory
         var input = TimelineInput(messages: [], streaming: false, liveText: "", liveTextTruncated: false,
-                                  activity: nil, showLoadEarlier: false, width: 393, expandedRowIDs: [])
+                                  activity: nil, showLoadEarlier: false, width: 393, expandedRowIDs: [], listHidden: false)
         input.scope = "session-a"
         first.latestInput = input
         first.handle(.toggleCodeWrap(key: "swift\nimport Foundation"))
@@ -390,7 +390,7 @@ final class CodeWrapMemoryTests: XCTestCase {
         let draft = TimelineHost.Coordinator()
         draft.codeWrap = memory
         var input = TimelineInput(messages: [], streaming: false, liveText: "", liveTextTruncated: false,
-                                  activity: nil, showLoadEarlier: false, width: 393, expandedRowIDs: [])
+                                  activity: nil, showLoadEarlier: false, width: 393, expandedRowIDs: [], listHidden: false)
         input.scope = TimelineScope.draft
         draft.latestInput = input
         XCTAssertEqual(draft.wrappedCodeKeys(scope: TimelineScope.draft), [])

@@ -228,7 +228,7 @@ final class PeerMessagePresentationTests: XCTestCase {
             var message = ChatMessage(id: "human", role: "user", text: envelope(), createdAt: "", kind: nil)
             message.failed = state == "failed"
             message.pending = state == "pending"
-            let rows = builder.rows(for: message, width: 393, expandedRowIDs: [], queued: state == "queued" ? .processing : nil)
+            let rows = builder.rows(for: message, width: 393, expandedRowIDs: [], queued: state == "queued" ? .processing : nil, listHidden: false)
             XCTAssertEqual(rows.first?.content.reuseKind, "bubble")
         }
     }
@@ -240,7 +240,7 @@ final class PeerMessagePresentationTests: XCTestCase {
             if canonical { message.messageId = "qm-mobile-fixture" }
             else { message.clientMessageId = "qm-mobile-fixture" }
             message.pending = false
-            let rows = builder.rows(for: message, width: 393, expandedRowIDs: [])
+            let rows = builder.rows(for: message, width: 393, expandedRowIDs: [], listHidden: false)
             XCTAssertEqual(rows.map(\.content.reuseKind), ["bubble"])
             guard case .userBubble(let text, _, _, _, _) = rows[0].content else { return XCTFail("Expected user bubble") }
             XCTAssertTrue(text.string.contains("INTERNAL_BODY"))
@@ -251,8 +251,8 @@ final class PeerMessagePresentationTests: XCTestCase {
         let builder = TimelineRowBuilder()
         let text = envelope(body: String(repeating: "INTERNAL_BODY", count: 2_000))
         let message = ChatMessage(id: "peer", role: "user", text: text, createdAt: "", kind: nil)
-        let rows = builder.rows(for: message, width: 393, expandedRowIDs: [])
-        let expanded = builder.rows(for: message, width: 393, expandedRowIDs: ["peer#0"])
+        let rows = builder.rows(for: message, width: 393, expandedRowIDs: [], listHidden: false)
+        let expanded = builder.rows(for: message, width: 393, expandedRowIDs: ["peer#0"], listHidden: false)
         XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(rows[0].content.reuseKind, "peerMessage")
         XCTAssertFalse(rows[0].content.isTappableChip)
@@ -267,24 +267,24 @@ final class PeerMessagePresentationTests: XCTestCase {
     func testNormalAssistantToolAndImageMessagesKeepTheirOwnRendering() {
         let builder = TimelineRowBuilder()
         let user = ChatMessage(id: "human", role: "user", text: "Normal user", createdAt: "", kind: nil)
-        XCTAssertEqual(builder.rows(for: user, width: 393, expandedRowIDs: []).map(\.content.reuseKind), ["bubble"])
+        XCTAssertEqual(builder.rows(for: user, width: 393, expandedRowIDs: [], listHidden: false).map(\.content.reuseKind), ["bubble"])
         let assistant = ChatMessage(id: "assistant", role: "assistant", text: envelope(), createdAt: "", kind: nil)
-        XCTAssertFalse(builder.rows(for: assistant, width: 393, expandedRowIDs: []).contains { $0.content.reuseKind == "peerMessage" })
+        XCTAssertFalse(builder.rows(for: assistant, width: 393, expandedRowIDs: [], listHidden: false).contains { $0.content.reuseKind == "peerMessage" })
         let tool = ChatMessage(id: "tool", role: "assistant", text: "Bash", createdAt: "", kind: .tool)
-        XCTAssertEqual(builder.rows(for: tool, width: 393, expandedRowIDs: []).map(\.content.reuseKind), ["toolChip"])
+        XCTAssertEqual(builder.rows(for: tool, width: 393, expandedRowIDs: [], listHidden: false).map(\.content.reuseKind), ["toolChip"])
         let image = ChatMessage(id: "image", role: "user", text: "[Images attached]\n- /tmp/fixture/photo.png\n\nNormal caption", createdAt: "", kind: nil)
-        XCTAssertEqual(builder.rows(for: image, width: 393, expandedRowIDs: []).map(\.content.reuseKind), ["image", "bubble"])
+        XCTAssertEqual(builder.rows(for: image, width: 393, expandedRowIDs: [], listHidden: false).map(\.content.reuseKind), ["image", "bubble"])
     }
 
     func testRepeatedReorderedAndRefreshedRowsKeepDescriptionsAndStableContentKeys() {
         let builder = TimelineRowBuilder()
         let texts = [envelope(title: "First"), envelope(title: "Second"), envelope(title: "First")]
         let messages = texts.enumerated().map { ChatMessage(id: "m\($0.offset)", role: "user", text: $0.element, createdAt: "", kind: nil) }
-        let rows = messages.flatMap { builder.rows(for: $0, width: 393, expandedRowIDs: []) }
-        let refresh = messages.flatMap { builder.rows(for: $0, width: 393, expandedRowIDs: []) }
+        let rows = messages.flatMap { builder.rows(for: $0, width: 393, expandedRowIDs: [], listHidden: false) }
+        let refresh = messages.flatMap { builder.rows(for: $0, width: 393, expandedRowIDs: [], listHidden: false) }
         XCTAssertEqual(rows.map(\.contentKey), refresh.map(\.contentKey))
         XCTAssertEqual(rows.map(\.id), ["m0#0", "m1#0", "m2#0"])
-        let reversed = messages.reversed().flatMap { builder.rows(for: $0, width: 393, expandedRowIDs: []) }
+        let reversed = messages.reversed().flatMap { builder.rows(for: $0, width: 393, expandedRowIDs: [], listHidden: false) }
         XCTAssertEqual(reversed.map(\.id), ["m2#0", "m1#0", "m0#0"])
     }
 
@@ -296,7 +296,7 @@ final class PeerMessagePresentationTests: XCTestCase {
             for width: CGFloat in [320, 393] {
                 for title in ["Ready", String(repeating: "A long description with quotes \"ok\" ", count: 8)] {
                     let message = ChatMessage(id: "peer", role: "user", text: envelope(title: title.replacingOccurrences(of: "\"", with: "&quot;")), createdAt: "", kind: nil)
-                    let row = builder.rows(for: message, width: width, expandedRowIDs: [])[0]
+                    let row = builder.rows(for: message, width: width, expandedRowIDs: [], listHidden: false)[0]
                     let host = UIHostingController(rootView: TimelineHostedCell.content(for: row, delegate: nil).dynamicTypeSize(size))
                     let height = host.sizeThatFits(in: CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)).height
                     XCTAssertGreaterThanOrEqual(row.height, height - 1, "\(size) at \(width): reserved \(row.height), rendered \(height)")
@@ -320,7 +320,7 @@ final class PeerMessagePresentationTests: XCTestCase {
         func row(from: String) -> TimelineRow {
             let text = "<walnut-message kind=\"reply\" from=\"\(from)\" title=\"Ready\">\nINTERNAL_BODY\n</walnut-message>"
             return builder.rows(for: ChatMessage(id: "peer-\(from.count)", role: "user", text: text, createdAt: "", kind: nil),
-                                width: 320, expandedRowIDs: [])[0]
+                                width: 320, expandedRowIDs: [], listHidden: false)[0]
         }
         let short = row(from: "Docs")
         let long = row(from: "Nightly build and release candidate checks")

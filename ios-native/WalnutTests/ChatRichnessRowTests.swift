@@ -49,7 +49,7 @@ final class ChatRichnessRowTests: XCTestCase {
                       liveTextTruncated: false, liveThinking: liveThinking,
                       liveTools: liveTools,
                       activity: activity, showLoadEarlier: false, width: pageWidth,
-                      expandedRowIDs: expanded, scope: scope).openingAllRuns().openingAllThoughts()
+                      expandedRowIDs: expanded, scope: scope, listHidden: false).openingAllRuns().openingAllThoughts()
     }
 
     private func rows(_ messages: [ChatMessage], expanded: Set<String> = [],

@@ -84,7 +84,7 @@ final class CliInjectedLinesTests: XCTestCase {
         await TimelineLayoutActor().buildSnapshot(TimelineInput(
             messages: messages, streaming: false, liveText: "", liveTextTruncated: false,
             activity: nil, showLoadEarlier: false, width: pageWidth, expandedRowIDs: expanded,
-            scope: scope, showWalnutAdditions: showAll)).rows
+            scope: scope, showWalnutAdditions: showAll, listHidden: false)).rows
     }
 
     private func phrases(_ rows: [TimelineRow]) -> [String] {

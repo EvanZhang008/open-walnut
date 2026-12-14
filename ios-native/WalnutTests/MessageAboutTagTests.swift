@@ -82,9 +82,9 @@ final class MessageAboutTagTests: XCTestCase {
         // The ack alone plus the tasks line is still an ack-only turn: it hides.
         XCTAssertEqual(TimelineTurnMarker.read("\(ack)\n<walnut-about tasks=\"mt-a-1\"/>"),
                        .init(text: "", ack: true))
-        XCTAssertEqual(TimelineTurnMarker.strip("Done.\n\n<walnut-about tasks=\"mt-a-1\"/>"), "Done.")
-        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n<walnut-about tasks=\"mt-a-1\"/>\n<walnut-tu"), "Done.")
-        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n\n<walnut-abo"), "Done.\n")
+        XCTAssertEqual(TimelineTurnMarker.strip("Done.\n\n<walnut-about tasks=\"mt-a-1\"/>", listHidden: false), "Done.")
+        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n<walnut-about tasks=\"mt-a-1\"/>\n<walnut-tu", listHidden: false), "Done.")
+        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n\n<walnut-abo", listHidden: false), "Done.\n")
     }
 
     func testACRLFReplyReadsAsTheServerReadsIt() {
@@ -97,11 +97,11 @@ final class MessageAboutTagTests: XCTestCase {
     @MainActor
     func testTheTurnEndReplyMatchesTheCanonicalRow() {
         let (text, about) = SessionConversationStore.provisionalReply(
-            "The movers are booked.\n\n<walnut-about tasks=\"mt-move-1\"/>", truncated: false)
+            "The movers are booked.\n\n<walnut-about tasks=\"mt-move-1\"/>", truncated: false, listHidden: false)
         XCTAssertEqual(text, "The movers are booked.")
         XCTAssertEqual(about, ["mt-move-1"])
-        XCTAssertNil(SessionConversationStore.provisionalReply("Plain.", truncated: false).about)
-        XCTAssertEqual(SessionConversationStore.provisionalReply("x", truncated: true).text, "")
+        XCTAssertNil(SessionConversationStore.provisionalReply("Plain.", truncated: false, listHidden: false).about)
+        XCTAssertEqual(SessionConversationStore.provisionalReply("x", truncated: true, listHidden: false).text, "")
     }
 
     // MARK: - The wire
@@ -147,7 +147,7 @@ final class MessageAboutTagTests: XCTestCase {
         TaskMentionResolver.shared.update(["mt-move-1": "Plan the move", "mt-vp-2": "Home VP"],
                                           states: ["mt-move-1": UserState.working.rawValue])
         let rows = builder.rows(for: reply("The movers are booked.", about: ["mt-move-1", "mt-vp-2"]),
-                                width: 390, expandedRowIDs: [], showAbout: true)
+                                width: 390, expandedRowIDs: [], showAbout: true, listHidden: false)
         let pills = try XCTUnwrap(aboutText(rows))
         XCTAssertEqual(pills.string, "About   \u{25CF}\u{00A0}Plan the move    \u{25CF}\u{00A0}Home VP")
         // VoiceOver hears the states as words, and a tap on the dot opens the task too.
@@ -175,7 +175,7 @@ final class MessageAboutTagTests: XCTestCase {
         TaskMentionResolver.shared.update(["mt-move-1": "Plan the move", "mt-vp-2": "Home VP"],
                                           states: ["mt-move-1": UserState.needs.rawValue])
         let after = try XCTUnwrap(builder.rows(for: reply("The movers are booked.", about: ["mt-move-1", "mt-vp-2"]),
-                                               width: 390, expandedRowIDs: [], showAbout: true).last)
+                                               width: 390, expandedRowIDs: [], showAbout: true, listHidden: false).last)
         XCTAssertEqual(before.id, after.id)
         XCTAssertEqual(before.contentKey, after.contentKey)
         XCTAssertNotEqual(before.revision, after.revision)
@@ -186,19 +186,19 @@ final class MessageAboutTagTests: XCTestCase {
 
     func testAFreshRowReadsItsOwnLineAndAnUnknownTaskShowsItsId() throws {
         let rows = builder.rows(for: reply("Done.\n<walnut-about tasks=\"mt-x-9\"/>"),
-                                width: 390, expandedRowIDs: [], showAbout: true)
+                                width: 390, expandedRowIDs: [], showAbout: true, listHidden: false)
         XCTAssertEqual(try XCTUnwrap(aboutText(rows)).string, "About   \u{25CF}\u{00A0}mt-x-9")
     }
 
     func testOnlyAnOrgChatAndOnlyAReplyWithWordsShowsThem() {
         let tagged = reply("Done.\n<walnut-about tasks=\"mt-x-9\"/>", about: ["mt-x-9"])
-        XCTAssertNil(aboutText(builder.rows(for: tagged, width: 390, expandedRowIDs: [])))
-        XCTAssertNil(aboutText(builder.rows(for: reply("Done."), width: 390, expandedRowIDs: [], showAbout: true)))
+        XCTAssertNil(aboutText(builder.rows(for: tagged, width: 390, expandedRowIDs: [], listHidden: false)))
+        XCTAssertNil(aboutText(builder.rows(for: reply("Done."), width: 390, expandedRowIDs: [], showAbout: true, listHidden: false)))
         XCTAssertNil(aboutText(builder.rows(for: reply("<walnut-about tasks=\"mt-x-9\"/>"),
-                                            width: 390, expandedRowIDs: [], showAbout: true)))
+                                            width: 390, expandedRowIDs: [], showAbout: true, listHidden: false)))
         var person = ChatMessage(id: "u1", role: "user", text: "Hi", createdAt: "t", kind: nil)
         person.about = ["mt-x-9"]
-        XCTAssertNil(aboutText(builder.rows(for: person, width: 390, expandedRowIDs: [], showAbout: true)))
+        XCTAssertNil(aboutText(builder.rows(for: person, width: 390, expandedRowIDs: [], showAbout: true, listHidden: false)))
     }
 
     func testAPillRedrawsWhenItsTaskMovesAndAPlainMentionDoesNot() {
@@ -226,7 +226,7 @@ final class MessageAboutTagTests: XCTestCase {
         func input(_ on: Bool) -> TimelineInput {
             var i = TimelineInput(messages: [reply("Done.", about: ["mt-a-1"])], streaming: false,
                                   liveText: "", liveTextTruncated: false, activity: nil,
-                                  showLoadEarlier: false, width: 390, expandedRowIDs: [])
+                                  showLoadEarlier: false, width: 390, expandedRowIDs: [], listHidden: false)
             i.showMessageAbout = on
             return i
         }
@@ -269,7 +269,7 @@ final class MessageAboutTagTests: XCTestCase {
     func testNoTimelineTextPathShowsTheRawLine() async {
         for text in tagged {
             for showAbout in [false, true] {
-                let rows = builder.rows(for: reply(text), width: 390, expandedRowIDs: [], showAbout: showAbout)
+                let rows = builder.rows(for: reply(text), width: 390, expandedRowIDs: [], showAbout: showAbout, listHidden: false)
                 XCTAssertFalse(shown(rows).contains("walnut-about"), "rows(for:) showAbout=\(showAbout): \(text)")
             }
             // Through the layout actor, turn shaping and folds included: a turn a person
@@ -282,7 +282,7 @@ final class MessageAboutTagTests: XCTestCase {
                                        kind: .tool, resultPreview: "ok")
                 var input = TimelineInput(messages: [opener, tool, reply(text)], streaming: false, liveText: "",
                                           liveTextTruncated: false, activity: nil, showLoadEarlier: false,
-                                          width: 390, expandedRowIDs: [])
+                                          width: 390, expandedRowIDs: [], listHidden: false)
                 input.showMessageAbout = true
                 let snapshot = await actor.buildSnapshot(input)
                 XCTAssertFalse(shown(snapshot.rows).contains("walnut-about"), "layout \(sender): \(text)")
@@ -290,7 +290,7 @@ final class MessageAboutTagTests: XCTestCase {
         }
         for text in tagged + partial {
             let live = builder.liveRows(liveText: text, storeTruncated: false, activity: nil, width: 390,
-                                        tailRevision: 0, cachedHead: nil)
+                                        tailRevision: 0, cachedHead: nil, listHidden: false)
             XCTAssertFalse(shown(live.rows).contains("<walnut-ab"), "liveRows: \(text)")
             XCTAssertFalse(shown(live.rows).contains("walnut-about"), "liveRows: \(text)")
         }
@@ -312,11 +312,11 @@ final class MessageAboutTagTests: XCTestCase {
         // Each file, and the call that proves it strips (the layout actor hands the live
         // text to the builder, whose entry strips: asserted below).
         let known: [String: [String]] = [
-            "Timeline/TimelineRowBuilder.swift": ["let shown = TimelineTurnMarker.strip(message.text)"],
+            "Timeline/TimelineRowBuilder.swift": ["let shown = TimelineTurnMarker.strip(message.text, listHidden: listHidden)"],
             "Timeline/TimelineLayoutActor.swift": [],
-            "Views/Chat/MessageRow.swift": ["LiveMarkdownBody(text: TimelineTurnMarker.stripLive(message.text)",
-                                            "ChatMarkdownBody(text: TimelineTurnMarker.strip(message.text))"],
-            "Stores/VoiceModeController.swift": ["SpokenText.prepare(TimelineTurnMarker.strip(row.text))"],
+            "Views/Chat/MessageRow.swift": ["LiveMarkdownBody(text: TimelineTurnMarker.stripLive(message.text, listHidden: ServerClientSettings.shared.listHidden)",
+                                            "ChatMarkdownBody(text: TimelineTurnMarker.strip(message.text, listHidden: ServerClientSettings.shared.listHidden))"],
+            "Stores/VoiceModeController.swift": ["SpokenText.prepare(TimelineTurnMarker.strip(row.text, listHidden: ServerClientSettings.shared.listHidden))"],
         ]
         var found: Set<String> = []
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!
@@ -335,7 +335,7 @@ final class MessageAboutTagTests: XCTestCase {
         XCTAssertEqual(found, Set(known.keys))
         // The two builder entry points strip before they draw.
         let builderSource = try String(contentsOf: root.appendingPathComponent("Timeline/TimelineRowBuilder.swift"), encoding: .utf8)
-        XCTAssertTrue(builderSource.contains("let shown = TimelineTurnMarker.strip(message.text)"))
-        XCTAssertTrue(builderSource.contains("let liveText = TimelineTurnMarker.stripLive(liveText)"))
+        XCTAssertTrue(builderSource.contains("let shown = TimelineTurnMarker.strip(message.text, listHidden: listHidden)"))
+        XCTAssertTrue(builderSource.contains("let liveText = TimelineTurnMarker.stripLive(liveText, listHidden: listHidden)"))
     }
 }

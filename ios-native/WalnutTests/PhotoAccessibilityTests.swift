@@ -9,7 +9,7 @@ final class PhotoAccessibilityTests: XCTestCase {
     private func input(_ messages: [ChatMessage]) -> TimelineInput {
         TimelineInput(messages: messages, streaming: false, liveText: "",
                       liveTextTruncated: false, activity: nil, showLoadEarlier: false,
-                      width: 393, expandedRowIDs: []).openingAllRuns()
+                      width: 393, expandedRowIDs: [], listHidden: false).openingAllRuns()
     }
 
     private func labels(_ messages: [ChatMessage]) async -> [String] {

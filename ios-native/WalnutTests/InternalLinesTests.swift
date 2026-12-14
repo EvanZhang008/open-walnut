@@ -32,7 +32,7 @@ final class InternalLinesTests: XCTestCase {
         XCTAssertGreaterThan(all.count, 20)
         for c in all {
             // Unit by unit, as the server compares: String == is canonical equivalence.
-            XCTAssertEqual(Array(InternalLines.strip(c.text, streaming: c.streaming ?? false).utf16), Array(c.shown.utf16), c.label)
+            XCTAssertEqual(Array(InternalLines.strip(c.text, streaming: c.streaming ?? false, listHidden: false).utf16), Array(c.shown.utf16), c.label)
         }
     }
 
@@ -47,8 +47,8 @@ final class InternalLinesTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(all.filter { $0.mustShow == true }.count, 3)
         for c in all {
             let streaming = c.streaming ?? false
-            XCTAssertEqual(Array(InternalLines.strip(c.text, streaming: streaming).utf16), Array(c.shown.utf16), c.label)
-            XCTAssertEqual(Array((streaming ? TimelineTurnMarker.stripLive(c.text) : TimelineTurnMarker.strip(c.text)).utf16), Array(c.shown.utf16), c.label)
+            XCTAssertEqual(Array(InternalLines.strip(c.text, streaming: streaming, listHidden: false).utf16), Array(c.shown.utf16), c.label)
+            XCTAssertEqual(Array((streaming ? TimelineTurnMarker.stripLive(c.text, listHidden: false) : TimelineTurnMarker.strip(c.text, listHidden: false)).utf16), Array(c.shown.utf16), c.label)
             // A tag indented as code stays text, as the server's test reads it.
             if c.mustShow == true { XCTAssertEqual(c.shown, c.text, c.label) }
             else if !c.label.contains("stays code") { XCTAssertFalse(c.shown.contains("<w"), c.label) }
@@ -63,8 +63,8 @@ final class InternalLinesTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(marked.count, 45)
         for c in marked {
             XCTAssertEqual(c.shown, c.text, c.label)
-            XCTAssertEqual(InternalLines.strip(c.text), c.text, c.label)
-            XCTAssertEqual(TimelineTurnMarker.strip(c.text), c.text, c.label)
+            XCTAssertEqual(InternalLines.strip(c.text, listHidden: false), c.text, c.label)
+            XCTAssertEqual(TimelineTurnMarker.strip(c.text, listHidden: false), c.text, c.label)
         }
     }
 
@@ -84,27 +84,27 @@ final class InternalLinesTests: XCTestCase {
         let ns = report as NSString
         for end in stride(from: 1, through: ns.length, by: 1) {
             let text = ns.substring(to: end)
-            let live = TimelineTurnMarker.stripLive(text)
+            let live = TimelineTurnMarker.stripLive(text, listHidden: false)
             // Once the report started, not even the next field's first letter shows.
             XCTAssertFalse(live.contains("FOR_") || (end > 27 && live.hasSuffix("F")), "stripLive at \(end): \(text)")
             if end > 24 { XCTAssertTrue(live.hasPrefix("Two subagents still run."), "stripLive at \(end)") }
             let rows = builder.liveRows(liveText: text, storeTruncated: false, activity: nil, width: 390,
-                                        tailRevision: 0, cachedHead: nil)
+                                        tailRevision: 0, cachedHead: nil, listHidden: false)
             XCTAssertFalse(shown(rows.rows).contains("FOR_U"), "liveRows at \(end): \(text)")
         }
-        XCTAssertEqual(TimelineTurnMarker.stripLive("[v16908844] Done."), "Done.")
+        XCTAssertEqual(TimelineTurnMarker.stripLive("[v16908844] Done.", listHidden: false), "Done.")
     }
 
     @MainActor
     func testASavedReplyAndTheProvisionalRowShowNoReport() {
-        XCTAssertEqual(TimelineTurnMarker.strip(report), "Two subagents still run.")
+        XCTAssertEqual(TimelineTurnMarker.strip(report, listHidden: false), "Two subagents still run.")
         let reply = ChatMessage(id: "r1", role: "assistant", text: report, createdAt: "2026-11-20T01:00:05Z", kind: nil)
-        let drawn = shown(builder.rows(for: reply, width: 390, expandedRowIDs: []))
+        let drawn = shown(builder.rows(for: reply, width: 390, expandedRowIDs: [], listHidden: false))
         XCTAssertTrue(drawn.contains("Two subagents still run."))
         XCTAssertFalse(drawn.contains("FOR_USER_"))
         // The finished turn's row before the refetch: like the server's history row, so it swaps in place.
         let (text, about) = SessionConversationStore.provisionalReply(
-            report + "\n<walnut-about tasks=\"mt-a-1\"/>", truncated: false)
+            report + "\n<walnut-about tasks=\"mt-a-1\"/>", truncated: false, listHidden: false)
         XCTAssertEqual(text, "Two subagents still run.")
         XCTAssertEqual(about, ["mt-a-1"])
     }
@@ -113,11 +113,11 @@ final class InternalLinesTests: XCTestCase {
     /// tasks line is read and never prints, while it streams in too.
     func testATasksLineBeforeTheReportNeverPrints() {
         let text = "Answer\n<walnut-about tasks=\"mt-a-1\"/>\nFOR_USER_STATE: a\nFOR_USER_NOW: b\nFOR_USER_NEXT: c"
-        XCTAssertEqual(TimelineTurnMarker.strip(text), "Answer")
-        XCTAssertEqual(TimelineTurnMarker.stripLive(text), "Answer")
+        XCTAssertEqual(TimelineTurnMarker.strip(text, listHidden: false), "Answer")
+        XCTAssertEqual(TimelineTurnMarker.stripLive(text, listHidden: false), "Answer")
         let ns = text as NSString
         for end in 1...ns.length {
-            let live = TimelineTurnMarker.stripLive(ns.substring(to: end))
+            let live = TimelineTurnMarker.stripLive(ns.substring(to: end), listHidden: false)
             XCTAssertFalse(live.contains("<w") || live.contains("FOR_"), "stripLive at \(end): \(live)")
         }
     }
@@ -142,19 +142,19 @@ final class InternalLinesTests: XCTestCase {
         for (said, full) in shapes {
             let hidden = full as NSString
             for end in (said as NSString).length...hidden.length {
-                let live = TimelineTurnMarker.stripLive(hidden.substring(to: end))
+                let live = TimelineTurnMarker.stripLive(hidden.substring(to: end), listHidden: false)
                 XCTAssertEqual(live.trimmingCharacters(in: .whitespacesAndNewlines), said, "at \(end): \(hidden.substring(to: end))")
             }
-            XCTAssertEqual(TimelineTurnMarker.strip(full), said)
+            XCTAssertEqual(TimelineTurnMarker.strip(full, listHidden: false), said)
         }
         // A tag start the turn marker's own hold takes is left to it.
-        XCTAssertEqual(TimelineTurnMarker.stripLive(oneLine + "\n<walnut-turn st"), oneLine)
-        XCTAssertEqual(TimelineTurnMarker.stripLive(oneLine + "\n" + TimelineTurnMarker.tag), oneLine)
+        XCTAssertEqual(TimelineTurnMarker.stripLive(oneLine + "\n<walnut-turn st", listHidden: false), oneLine)
+        XCTAssertEqual(TimelineTurnMarker.stripLive(oneLine + "\n" + TimelineTurnMarker.tag, listHidden: false), oneLine)
         let answer = ("Here is where they stand:\n\n**Thread status:**\n- th-0a1b2c3d4e5f: answered \u{00B7} posted\n"
             + "- th-1b2c3d4e5f60: waiting \u{00B7} in review") as NSString
         for end in 1...answer.length {
             let text = answer.substring(to: end)
-            XCTAssertEqual(InternalLines.strip(text, streaming: true), text, "at \(end)")
+            XCTAssertEqual(InternalLines.strip(text, streaming: true, listHidden: false), text, "at \(end)")
         }
     }
 
@@ -171,7 +171,7 @@ final class InternalLinesTests: XCTestCase {
     /// The agent-ack line after the report still folds the turn away.
     func testTheAckLineAfterTheReportStillReads() {
         let text = "Nothing for you.\nFOR_USER_STATE: working\n\(TimelineTurnMarker.tag)"
-        XCTAssertEqual(TimelineTurnMarker.strip(text), "Nothing for you.")
-        XCTAssertEqual(TimelineTurnMarker.stripLive(text), "Nothing for you.")
+        XCTAssertEqual(TimelineTurnMarker.strip(text, listHidden: false), "Nothing for you.")
+        XCTAssertEqual(TimelineTurnMarker.stripLive(text, listHidden: false), "Nothing for you.")
     }
 }

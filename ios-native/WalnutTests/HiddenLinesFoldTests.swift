@@ -51,17 +51,17 @@ final class HiddenLinesFoldTests: XCTestCase {
     }
 
     func testOffDrawsNothingOnOneClosedRowOpenTheLines() {
-        let off = builder.rows(for: reply(), width: 390, expandedRowIDs: [])
+        let off = builder.rows(for: reply(), width: 390, expandedRowIDs: [], listHidden: false)
         XCTAssertEqual(foldIDs(off), [], "off: the reply reads as before")
 
-        let closed = builder.rows(for: reply(), width: 390, expandedRowIDs: [], showHiddenLines: true)
+        let closed = builder.rows(for: reply(), width: 390, expandedRowIDs: [], showHiddenLines: true, listHidden: false)
         XCTAssertEqual(foldIDs(closed).count, 1, "on: one row under the words")
         guard case .toolRun(let phrase, _, _, let expanded, _)? = closed.last?.content else { return XCTFail("not a fold row") }
         XCTAssertEqual(phrase, "Hidden by Walnut")
         XCTAssertFalse(expanded, "closed until tapped")
 
         let id = foldIDs(closed)[0]
-        let open = builder.rows(for: reply(), width: 390, expandedRowIDs: [id], showHiddenLines: true)
+        let open = builder.rows(for: reply(), width: 390, expandedRowIDs: [id], showHiddenLines: true, listHidden: false)
         XCTAssertEqual(foldIDs(open), [id, "\(id)#0"], "open: the lines under the row")
         guard case .text(let text)? = open.last?.content else { return XCTFail("the lines are not a text row") }
         XCTAssertTrue(text.string.contains("FOR_USER_STATE: answered"))
@@ -73,7 +73,7 @@ final class HiddenLinesFoldTests: XCTestCase {
         let actor = TimelineLayoutActor()
         func build(_ expanded: Set<String>, on: Bool = true) async -> [String] {
             var input = TimelineInput(messages: [reply()], streaming: false, liveText: "", liveTextTruncated: false,
-                                      activity: nil, showLoadEarlier: false, width: 390, expandedRowIDs: expanded)
+                                      activity: nil, showLoadEarlier: false, width: 390, expandedRowIDs: expanded, listHidden: false)
             input.showHiddenLines = on
             return await actor.buildSnapshot(input).rows.map(\.id).filter { $0.contains("#hidden") }
         }
@@ -88,10 +88,10 @@ final class HiddenLinesFoldTests: XCTestCase {
     }
 
     func testAReplyWithNothingHiddenHasNoRowAndTheAckLineCounts() {
-        XCTAssertEqual(foldIDs(builder.rows(for: reply(hidden: nil), width: 390, expandedRowIDs: [], showHiddenLines: true)), [])
+        XCTAssertEqual(foldIDs(builder.rows(for: reply(hidden: nil), width: 390, expandedRowIDs: [], showHiddenLines: true, listHidden: false)), [])
         let acked = reply("Nothing to do.\n\(TimelineTurnMarker.tag)", hidden: nil)
-        XCTAssertEqual(TimelineRowBuilder.hiddenLines(of: acked), TimelineTurnMarker.tag)
-        XCTAssertEqual(TimelineRowBuilder.hiddenLines(of: reply()), "FOR_USER_STATE: answered")
+        XCTAssertEqual(TimelineRowBuilder.hiddenLines(of: acked, listHidden: false), TimelineTurnMarker.tag)
+        XCTAssertEqual(TimelineRowBuilder.hiddenLines(of: reply(), listHidden: false), "FOR_USER_STATE: answered")
     }
 
     /// The web's `hiddenLinesOf` and this port run the same cases (tests/fixtures/hidden-lines).
@@ -108,10 +108,10 @@ final class HiddenLinesFoldTests: XCTestCase {
     /// lines the screen takes out: a status report, an Org chat's tasks line, an older marker.
     func testLinesTheScreenTakesOutFoldWithoutTheServersField() {
         let raw = "Done, the fix is live.\n\nFOR_USER_STATE: working\nFOR_USER_NOW: tests run"
-        XCTAssertEqual(TimelineRowBuilder.hiddenLines(of: reply(raw, hidden: nil)), "FOR_USER_STATE: working\nFOR_USER_NOW: tests run")
+        XCTAssertEqual(TimelineRowBuilder.hiddenLines(of: reply(raw, hidden: nil), listHidden: false), "FOR_USER_STATE: working\nFOR_USER_NOW: tests run")
         let about = reply("Two tasks moved.\n<walnut-about tasks=\"t1-aaa,t2-bbb\"/>", hidden: nil)
-        XCTAssertEqual(TimelineRowBuilder.hiddenLines(of: about), "<walnut-about tasks=\"t1-aaa,t2-bbb\"/>")
-        let rows = builder.rows(for: reply(raw, hidden: nil), width: 390, expandedRowIDs: [], showHiddenLines: true)
+        XCTAssertEqual(TimelineRowBuilder.hiddenLines(of: about, listHidden: false), "<walnut-about tasks=\"t1-aaa,t2-bbb\"/>")
+        let rows = builder.rows(for: reply(raw, hidden: nil), width: 390, expandedRowIDs: [], showHiddenLines: true, listHidden: false)
         XCTAssertEqual(foldIDs(rows).count, 1)
     }
 
@@ -119,17 +119,17 @@ final class HiddenLinesFoldTests: XCTestCase {
     func testAStreamingReplyFoldsItsHiddenLines() {
         let text = "Working on it.\n\nFOR_USER_STATE: working"
         let off = builder.liveRows(liveText: text, storeTruncated: false, activity: nil, width: 390,
-                                   tailRevision: 0, cachedHead: nil)
+                                   tailRevision: 0, cachedHead: nil, listHidden: false)
         XCTAssertEqual(foldIDs(off.rows), [])
         let on = builder.liveRows(liveText: text, storeTruncated: false, activity: nil, width: 390,
-                                  tailRevision: 0, cachedHead: nil, showHiddenLines: true)
+                                  tailRevision: 0, cachedHead: nil, showHiddenLines: true, listHidden: false)
         XCTAssertEqual(foldIDs(on.rows).count, 1)
         let open = builder.liveRows(liveText: text, storeTruncated: false, activity: nil, width: 390,
                                     tailRevision: 0, cachedHead: nil, expandedRowIDs: [foldIDs(on.rows)[0]],
-                                    showHiddenLines: true)
+                                    showHiddenLines: true, listHidden: false)
         XCTAssertEqual(foldIDs(open.rows).count, 2, "open, the lines show under it")
         let plain = builder.liveRows(liveText: "Just words.", storeTruncated: false, activity: nil, width: 390,
-                                     tailRevision: 0, cachedHead: nil, showHiddenLines: true)
+                                     tailRevision: 0, cachedHead: nil, showHiddenLines: true, listHidden: false)
         XCTAssertEqual(foldIDs(plain.rows), [], "nothing hidden, no row")
     }
 

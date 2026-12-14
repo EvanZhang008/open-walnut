@@ -52,7 +52,7 @@ final class LoneThoughtFoldTests: XCTestCase {
         await TimelineLayoutActor().buildSnapshot(TimelineInput(
             messages: messages, streaming: streaming, liveText: "", liveTextTruncated: false,
             liveThinking: liveThinking, liveTools: liveTools, activity: nil, showLoadEarlier: false,
-            width: pageWidth, expandedRowIDs: expanded, scope: scope)).rows
+            width: pageWidth, expandedRowIDs: expanded, scope: scope, listHidden: false)).rows
     }
 
     private func kinds(_ rows: [TimelineRow]) -> [String] { rows.map(\.content.reuseKind) }

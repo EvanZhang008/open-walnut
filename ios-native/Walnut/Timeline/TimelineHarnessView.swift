@@ -39,6 +39,8 @@ struct TimelineHarnessView: View {
                 scope: "harness",
                 showWalnutAdditions: store.showWalnutAdditions,
                 showHiddenLines: store.showHiddenLines,
+                // The harness has no server and so no experiments: the switch's default.
+                listHidden: false,
                 scrollToBottomSignal: store.scrollToBottomSignal,
                 isPinned: { store.bottomPinned },
                 setPinned: { store.bottomPinned = $0 },

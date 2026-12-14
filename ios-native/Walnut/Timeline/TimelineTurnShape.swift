@@ -61,11 +61,12 @@ enum TimelineTurnMarker {
 
     /// The text as the screen shows it: the marker line never prints, nor the
     /// tasks line of an Org chat (`MessageAboutTag`), nor Walnut's own lines (the
-    /// status report, an old version tag: `InternalLines`).
-    static func strip(_ text: String) -> String {
+    /// status report, an old version tag: `InternalLines`; an agent's own thread list while
+    /// threads_list_hidden is on, `listHidden`: the caller reads the switch and passes it).
+    static func strip(_ text: String, listHidden: Bool) -> String {
         // Walnut's own lines go first, as in the history parse: a report after the tasks
         // line would push it out of the last lines its read looks at.
-        let text = MessageAboutTag.strip(InternalLines.strip(text))
+        let text = MessageAboutTag.strip(InternalLines.strip(text, listHidden: listHidden))
         let reading = read(text)
         return reading.ack ? reading.text : text
     }
@@ -73,8 +74,8 @@ enum TimelineTurnMarker {
     /// The live turn's text: as `strip`, and a last line that is so far only the
     /// START of the marker is held back too, so the tag never flashes up character
     /// by character (`stripTurnMarker(text, true)` on the web).
-    static func stripLive(_ text: String) -> String {
-        let text = MessageAboutTag.strip(InternalLines.strip(text, streaming: true), streaming: true)
+    static func stripLive(_ text: String, listHidden: Bool) -> String {
+        let text = MessageAboutTag.strip(InternalLines.strip(text, streaming: true, listHidden: listHidden), streaming: true)
         let reading = read(text)
         if reading.ack { return reading.text }
         let cut = text.lastIndex(of: "\n")

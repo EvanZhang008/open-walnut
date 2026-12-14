@@ -82,7 +82,7 @@ final class TimelineHostedHeightParityTests: XCTestCase {
         let snapshot = await actor.buildSnapshot(TimelineInput(
             messages: messages, streaming: false, liveText: "", liveTextTruncated: false,
             activity: nil, showLoadEarlier: false, width: pageWidth, expandedRowIDs: expanded,
-            queuedMessageStates: queued, sizeCategory: category
+            queuedMessageStates: queued, sizeCategory: category, listHidden: false
         ).openingAllRuns())
         return snapshot.rows
     }
@@ -422,7 +422,7 @@ final class TimelineHostedHeightParityTests: XCTestCase {
                     liveTextTruncated: true, liveThinking: reasoning,
                     liveTools: calls,
                     activity: activity, showLoadEarlier: true,
-                    width: pageWidth, expandedRowIDs: [])
+                    width: pageWidth, expandedRowIDs: [], listHidden: false)
                 if opened {
                     liveInput = liveInput.openingAllRuns().openingAllThoughts()
                 }
@@ -476,7 +476,7 @@ final class TimelineHostedHeightParityTests: XCTestCase {
                 let snapshot = await actor.buildSnapshot(TimelineInput(
                     messages: members, streaming: false, liveText: "",
                     liveTextTruncated: false, activity: nil, showLoadEarlier: false,
-                    width: pageWidth, expandedRowIDs: [], sizeCategory: category))
+                    width: pageWidth, expandedRowIDs: [], sizeCategory: category, listHidden: false))
                 XCTAssertEqual(snapshot.rows.map(\.content.reuseKind), ["toolRun"],
                                "five calls fold into exactly one collapsed row")
                 checked += assertFits(snapshot.rows,
@@ -567,7 +567,7 @@ final class TimelineHostedHeightParityTests: XCTestCase {
             let snapshot = await actor.buildSnapshot(TimelineInput(
                 messages: [reasoning, tool], streaming: false, liveText: "",
                 liveTextTruncated: false, activity: nil, showLoadEarlier: false,
-                width: pageWidth, expandedRowIDs: [], sizeCategory: category).openingAllRuns())
+                width: pageWidth, expandedRowIDs: [], sizeCategory: category, listHidden: false).openingAllRuns())
             checked += assertFits(snapshot.rows, "chips at \(category.rawValue)",
                                   category: category)
         }
@@ -586,7 +586,7 @@ final class TimelineHostedHeightParityTests: XCTestCase {
             let snapshot = await actor.buildSnapshot(TimelineInput(
                 messages: [reply], streaming: false, liveText: "",
                 liveTextTruncated: false, activity: nil, showLoadEarlier: false,
-                width: pageWidth, expandedRowIDs: [], sizeCategory: category))
+                width: pageWidth, expandedRowIDs: [], sizeCategory: category, listHidden: false))
             XCTAssertTrue(snapshot.rows.contains { $0.id.hasSuffix("#answeredBy") },
                           "no caption row at \(category.rawValue)")
             checked += assertFits(snapshot.rows, "cloud caption at \(category.rawValue)", category: category)

@@ -336,7 +336,7 @@ describe('4. the phone\'s twins drop the card line the same way', () => {
 
   it('the phone\'s strip of Walnut\'s lines runs the card strip before and after the report, as the server\'s does', () => {
     const src = read('ios-native/Walnut/Timeline/InternalLines.swift')
-    expect(src).toContain('CardTagLines.strip(stripReport(CardTagLines.strip(text, streaming: streaming), streaming: streaming), streaming: streaming)')
+    expect(src).toContain('CardTagLines.strip(stripReport(CardTagLines.strip(text, streaming: streaming), streaming: streaming, listHidden: listHidden), streaming: streaming)')
     expect(read('src/lib/internal-lines.ts')).toContain('return stripCardTags(stripReportLines(stripCardTags(text, streaming), streaming, opts), streaming);')
     // The marker's reader takes the card lines off before it looks for the marker, on both sides.
     expect(read('ios-native/Walnut/Timeline/TimelineTurnShape.swift')).toContain('MessageAboutTag.read(CardTagLines.strip(text)).text')
@@ -345,8 +345,9 @@ describe('4. the phone\'s twins drop the card line the same way', () => {
 
   it('every way the phone shows a reply\'s text goes through that strip', () => {
     const marker = read('ios-native/Walnut/Timeline/TimelineTurnShape.swift')
-    expect(marker).toContain('let text = MessageAboutTag.strip(InternalLines.strip(text))')
-    expect(marker).toContain('let text = MessageAboutTag.strip(InternalLines.strip(text, streaming: true), streaming: true)')
+    // With the switch threads_list_hidden its caller passes (listHidden), as the server's does.
+    expect(marker).toContain('let text = MessageAboutTag.strip(InternalLines.strip(text, listHidden: listHidden))')
+    expect(marker).toContain('let text = MessageAboutTag.strip(InternalLines.strip(text, streaming: true, listHidden: listHidden), streaming: true)')
   })
 
   it('the phone\'s card pattern is the server\'s', () => {

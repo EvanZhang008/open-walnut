@@ -43,7 +43,7 @@ final class CliErrorRowTests: XCTestCase {
         await TimelineLayoutActor().buildSnapshot(TimelineInput(
             messages: messages, streaming: streaming, liveText: "", liveTextTruncated: false,
             liveTools: [], activity: nil, showLoadEarlier: false, width: pageWidth,
-            expandedRowIDs: [], scope: "s")).rows
+            expandedRowIDs: [], scope: "s", listHidden: false)).rows
     }
 
     /// The rows that draw the error's words, with what each draws them as.
@@ -105,7 +105,7 @@ final class CliErrorRowTests: XCTestCase {
     func testTheBuilderDrawsTheNoticeInItsWarningTone() {
         let builder = TimelineRowBuilder()
         let rows = builder.rows(for: ChatMessage.cliErrorNotice(text: words, createdAt: "2026-11-06T09:00:03Z", id: "e1"),
-                                width: pageWidth, expandedRowIDs: [])
+                                width: pageWidth, expandedRowIDs: [], listHidden: false)
         assertNotice(rows, "builder")
         let styled = NotificationStyling(message: ChatMessage.cliErrorNotice(text: words, createdAt: "x"))
         XCTAssertTrue(styled.isError, "the turn ended on an error, not an answer")

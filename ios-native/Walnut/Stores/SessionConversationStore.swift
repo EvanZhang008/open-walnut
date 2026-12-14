@@ -1013,7 +1013,8 @@ final class SessionConversationStore {
                 item.holdsPlace = item.anchor.map(bubbles.contains) ?? false
                 return item
             }
-        var carried = Self.carried(drawn, brought: brought, merged: merged, leaderBuilt: leaderBuilt)
+        var carried = Self.carried(drawn, brought: brought, merged: merged, leaderBuilt: leaderBuilt,
+                                   listHidden: ServerClientSettings.shared.listHidden)
         // The leader built it well after the turn ended and it brings nothing of the
         // session's own: the session saved nothing more of that turn (a reply it never
         // wrote down, a turn that was cut short). One that left sooner may have left before
@@ -1286,8 +1287,11 @@ final class SessionConversationStore {
     ///    after it;
     ///  - never, unless it holds everything, a run whose message is still a bubble on the
     ///    page, nor anything after that run: the bubble's place is the run's.
+    /// `listHidden`: the experiment threads_list_hidden as the phone reads it now, standing in for the
+    /// leader's parse-time value, which a read does not carry: a flip between the parse and this read
+    /// can leave a drawn reply unmatched, which keeps the drawn copy until the next read.
     static func carried(_ drawn: [StreamDrawn], brought: [ChatMessage], merged: [ChatMessage],
-                        leaderBuilt: Bool) -> Int {
+                        leaderBuilt: Bool, listHidden: Bool) -> Int {
         guard !drawn.isEmpty else { return 0 }
         let own = brought.filter { !$0.isUser }
         if leaderBuilt, !own.isEmpty { return drawn.count }
@@ -1300,7 +1304,7 @@ final class SessionConversationStore {
         // A row that is nothing but such lines keeps its text: an empty row would let the
         // words be looked for in the rows before it.
         let shown = SessionSentRuns.SavedReplies(texts.map { text in
-            let words = SessionOwedRows.words(text).text
+            let words = SessionOwedRows.words(text, listHidden: listHidden).text
             return words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? text : words
         })
         let firstAdded = max(0, replies.count - added)
@@ -1658,10 +1662,10 @@ final class SessionConversationStore {
     /// line named. The line leaves the text and rides as `about` before the clip, as
     /// the server's history parse does, so the provisional row matches the canonical
     /// one and the turn-end duplicate check compares like with like.
-    static func provisionalReply(_ liveText: String, truncated: Bool) -> (text: String, about: [String]?) {
+    static func provisionalReply(_ liveText: String, truncated: Bool, listHidden: Bool) -> (text: String, about: [String]?) {
         guard !truncated else { return ("", nil) }
         // Walnut's own lines leave first, as the history parse drops them before it reads the tag.
-        let reading = SessionOwedRows.words(liveText)
+        let reading = SessionOwedRows.words(liveText, listHidden: listHidden)
         return (clipProvisional(reading.text), reading.ids.isEmpty ? nil : reading.ids)
     }
 
@@ -3143,7 +3147,8 @@ final class SessionConversationStore {
         // mismatched bubble. Skip the provisional row and let the refetch
         // below paint the canonical one (a brief gap on multi-100KB replies
         // is acceptable; a wrong-text flash is not).
-        let (finished, finishedAbout) = Self.provisionalReply(liveText, truncated: liveTextTruncated)
+        let (finished, finishedAbout) = Self.provisionalReply(liveText, truncated: liveTextTruncated,
+                                                                    listHidden: ServerClientSettings.shared.listHidden)
         liveText = ""
         liveTextTruncated = false
         FreezeContext.shared.setLiveText(chars: 0, truncated: false)
@@ -3191,7 +3196,8 @@ final class SessionConversationStore {
     /// history's last row decides.
     private func turnRowsEnd(with finished: String) -> Bool {
         let rows = turnRows(historyMessages) ?? historyMessages.filter { !Self.isProvisional($0) }
-        return rows.last.map { $0.role == "assistant" && ($0.text == finished || SessionOwedRows.words($0.text).text == finished) } ?? false
+        let listHidden = ServerClientSettings.shared.listHidden
+        return rows.last.map { $0.role == "assistant" && ($0.text == finished || SessionOwedRows.words($0.text, listHidden: listHidden).text == finished) } ?? false
     }
 
     /// Claude Code's own error reply arrived live (`cli-error`): it never streams as text, so

@@ -707,7 +707,7 @@ final class ActivityDrawerPolishTests: XCTestCase {
         let rows = await TimelineLayoutActor().buildSnapshot(TimelineInput(
             messages: decoded, streaming: false, liveText: "", liveTextTruncated: false,
             activity: nil, showLoadEarlier: false, width: pageWidth,
-            expandedRowIDs: []).openingAllRuns()).rows
+            expandedRowIDs: [], listHidden: false).openingAllRuns()).rows
         guard case .toolRun = rows[0].content,
               case .thinking(_, _, _, _, let reasoningRef, _) = rows[1].content,
               case .toolChip(_, _, _, _, _, _, let toolRef, _, _) = rows[2].content,

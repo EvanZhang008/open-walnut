@@ -2,7 +2,8 @@
  * Experiment threads_list_hidden (src/lib/thread-list-lines.ts, src/core/sessions/thread-list-stop.ts; the lead,
  * 2026-12-14): an agent's own list of thread ids and states never shows, a line of it that waits on him included;
  * off, today's rule byte for byte. The shapes are in tests/fixtures/internal-lines/list-hidden-cases.json (the
- * shape of cases.json: `shown` with the switch on, `off` with it off), a fixture the phone does not read yet.
+ * shape of cases.json: `shown` with the switch on, `off` with it off), which the phone's port reads too
+ * (ios-native/Walnut/Timeline/ThreadListLines.swift, WalnutTests/ThreadListHiddenCasesTests.swift).
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
@@ -16,6 +17,10 @@ import { listPiecesAsShown, threadListSendBack } from '../../src/lib/thread-list
 import { stripTurnMarker } from '../../src/lib/turn-end-marker.js'
 import { chatCardPieces, chatCards } from '../../src/lib/card-chat-pieces.js'
 import { CARD_TAG_NAME } from '../../src/lib/card-tag.js'
+import { THREAD_STATE } from '../../src/lib/thread-line-patterns.js'
+import { EXPERIMENTAL_FEATURES } from '../../src/core/experimental.js'
+import path from 'node:path'
+import { quotedStrings } from '../helpers/source-literals.js'
 
 interface Case { label: string; text: string; shown: string; off: string }
 const cases = JSON.parse(fs.readFileSync('tests/fixtures/internal-lines/list-hidden-cases.json', 'utf8')) as Case[]
@@ -34,6 +39,58 @@ describe('threads_list_hidden: the shapes of an agent\'s own thread list', () =>
       expect(stripInternalLines(c.text)).toBe(c.off)
     })
   }
+
+  it('the phone runs the same cases, on and off', () => {
+    const swift = fs.readFileSync('ios-native/WalnutTests/ThreadListHiddenCasesTests.swift', 'utf8')
+    expect(swift).toContain('tests/fixtures/internal-lines/list-hidden-cases.json')
+    expect(swift).toMatch(/listHidden: true\), c\.shown/u)
+    expect(swift).toMatch(/listHidden: false\), c\.off/u)
+  })
+
+  it('the phone\'s state words are the server\'s, in order (THREAD_STATE, STATE_WORDS)', () => {
+    const swift = fs.readFileSync('ios-native/Walnut/Timeline/ThreadListLines.swift', 'utf8')
+    const list = /static let stateWords = \[([^\]]*)\]/u.exec(swift)
+    expect(list, 'ThreadListLines.stateWords').not.toBeNull()
+    const unescape = (t: string) => t.replace(/\\u\{([0-9A-Fa-f]+)\}/gu, (_m, h: string) => String.fromCodePoint(parseInt(h, 16)))
+    const phone = [...list![1].matchAll(/"((?:[^"\\]|\\.)*)"/gu)].map((m) => unescape(m[1]))
+    const options = /^\^\(\?:([^)]*)\)/u.exec(THREAD_STATE.source)![1].split('|').map((o) => JSON.parse(`"${o}"`) as string)
+    expect(phone).toEqual(options)
+    const server = fs.readFileSync('src/lib/thread-list-lines.ts', 'utf8')
+    const words = /const STATE_WORDS = \[([^\]]*)\]/u.exec(server)![1]
+    expect(phone).toEqual(quotedStrings(words))
+  })
+
+  it('the phone\'s switch is an experiment of the server\'s (the iOS test package carries no experimental.ts)', () => {
+    const swift = fs.readFileSync('ios-native/Walnut/Timeline/ThreadListLines.swift', 'utf8')
+    const id = /static let experimentID = "([a-z0-9_]+)"/u.exec(swift)?.[1]
+    expect(id).toBe('threads_list_hidden')
+    expect(EXPERIMENTAL_FEATURES.map((f) => f.id as string)).toContain(id)
+  })
+
+  it('every place the phone draws or reads a reply\'s words passes the switch, never a global', () => {
+    const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })
+      .flatMap((e) => e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith('.swift') ? [path.join(dir, e.name)] : [])
+    const CALL = /\b(?:TimelineTurnMarker\.strip|TimelineTurnMarker\.stripLive|SessionOwedRows\.words|InternalLines\.strip|hiddenLines\(of)\(/u
+    const missing = walk('ios-native/Walnut').flatMap((f) => fs.readFileSync(f, 'utf8').split('\n')
+      .map((l, i) => ({ f, n: i + 1, l: l.trim() }))
+      .filter((c) => !c.l.startsWith('//') && CALL.test(c.l) && !/listHidden:/u.test(c.l))
+      .map((c) => `${c.f}:${c.n}: ${c.l}`))
+    expect(missing).toEqual([])
+    expect(walk('ios-native/Walnut').filter((f) => /nonisolated\(unsafe\)[^\n]*listHidden|ThreadListLines\.inForce/u.test(fs.readFileSync(f, 'utf8')))).toEqual([])
+  })
+
+  it('no layer of the phone defaults the switch: every caller says it (a chat once drew the raw list by a default)', () => {
+    const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })
+      .flatMap((e) => e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith('.swift') ? [path.join(dir, e.name)] : [])
+    // A parameter or a stored property named listHidden with a default value, whatever the value.
+    const DEFAULTED = /\blistHidden\s*:\s*Bool\s*=/u
+    const found = walk('ios-native/Walnut').flatMap((f) => fs.readFileSync(f, 'utf8').split('\n')
+      .map((l, i) => ({ f, n: i + 1, l: l.trim() })).filter((c) => !c.l.startsWith('//') && DEFAULTED.test(c.l)).map((c) => `${c.f}:${c.n}: ${c.l}`))
+    expect(found).toEqual([])
+    // The guard sees what it looks for: the switch is declared on these layers.
+    const declared = walk('ios-native/Walnut').filter((f) => /\blistHidden\s*:\s*Bool\b/u.test(fs.readFileSync(f, 'utf8')))
+    expect(declared.length).toBeGreaterThanOrEqual(8)
+  })
 
   it('the switch is an argument: the module holds no reader of it', () => {
     for (const mod of [internalLines, listLines, listHide]) expect(Object.keys(mod).filter((k) => /reader|listhidden/iu.test(k))).toEqual([])

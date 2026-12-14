@@ -51,7 +51,7 @@ final class ToolRunFoldTests: XCTestCase {
         TimelineInput(messages: messages, streaming: streaming, liveText: "",
                       liveTextTruncated: false, liveThinking: liveThinking, liveTools: liveTools,
                       activity: nil, showLoadEarlier: false, width: pageWidth,
-                      expandedRowIDs: expanded, scope: scope)
+                      expandedRowIDs: expanded, scope: scope, listHidden: false)
     }
 
     private func rows(_ messages: [ChatMessage], expanded: Set<String> = [],

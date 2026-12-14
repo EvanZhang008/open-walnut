@@ -211,7 +211,7 @@ final class TimelineRowBuilder {
               scope: String = TimelineScope.unscoped,
               queued: QueuedSend.Status? = nil,
               showAbout: Bool = false,
-              showHiddenLines: Bool = false) -> [TimelineRow] {
+              showHiddenLines: Bool = false, listHidden: Bool) -> [TimelineRow] {
         let namespace = TimelineScope.namespace(scope, message.id)
         switch message.kind {
         case .tool:
@@ -228,13 +228,13 @@ final class TimelineRowBuilder {
                 return userRows(message, namespace: namespace, width: width, queued: queued, scope: scope)
             }
             // The agent acknowledgement line never prints (TimelineTurnMarker).
-            let shown = TimelineTurnMarker.strip(message.text)
+            let shown = TimelineTurnMarker.strip(message.text, listHidden: listHidden)
             var rows = assistantRows(shown == message.text ? message : message.replacingText(shown),
                                      width: width, idPrefix: namespace)
             // What Walnut hid from the reply, for a developer (the server's ui.show_hidden_lines):
             // one closed row under the words, opening to the lines as the session wrote them.
             if showHiddenLines, !rows.isEmpty {
-                rows += hiddenLinesRows(Self.hiddenLines(of: message), namespace: namespace,
+                rows += hiddenLinesRows(Self.hiddenLines(of: message, listHidden: listHidden), namespace: namespace,
                                         expandedRowIDs: expandedRowIDs, width: width)
             }
             // The thread the reply answers (experiment reply_thread_line), in place of
@@ -867,13 +867,14 @@ final class TimelineRowBuilder {
         liveTools: [LiveToolCall] = [],
         expandedRowIDs: Set<String> = [],
         runFoldedElsewhere: Bool = false,
-        showHiddenLines: Bool = false
+        showHiddenLines: Bool = false,
+        listHidden: Bool
     ) -> (rows: [TimelineRow], headCache: (key: String, rows: [TimelineRow])?) {
         var rows: [TimelineRow] = []
         var headCache = cachedHead
         let rawLive = liveText
         // The acknowledgement line never prints, not even half-written.
-        let liveText = TimelineTurnMarker.stripLive(liveText)
+        let liveText = TimelineTurnMarker.stripLive(liveText, listHidden: listHidden)
         // Once the turn has called a tool, its reasoning rides that call's run
         // (`liveToolRows`), the way the transcript folds it: one collapsed line
         // for everything the turn did. Before that it is the thought's own fold
@@ -1372,8 +1373,8 @@ final class TimelineRowBuilder {
     /// takes out of the text as it shows it (`TimelineTurnMarker.strip`: a status report a parse
     /// that keeps no `hidden` left in, an Org chat's tasks line, the turn-end marker), as the web's
     /// fold reads them (`hiddenLinesOf`, ported in HiddenLines).
-    static func hiddenLines(of message: ChatMessage) -> String {
-        hiddenLines(server: message.hidden, raw: message.text, shown: TimelineTurnMarker.strip(message.text))
+    static func hiddenLines(of message: ChatMessage, listHidden: Bool) -> String {
+        hiddenLines(server: message.hidden, raw: message.text, shown: TimelineTurnMarker.strip(message.text, listHidden: listHidden))
     }
 
     static func hiddenLines(server: String?, raw: String, shown: String) -> String {

@@ -26,7 +26,7 @@ final class TimelineEngineTests: XCTestCase {
                        liveText: String = "", width: CGFloat = 393) -> TimelineInput {
         TimelineInput(messages: messages, streaming: streaming, liveText: liveText,
                       liveTextTruncated: false, activity: nil, showLoadEarlier: false,
-                      width: width, expandedRowIDs: []).openingAllRuns()
+                      width: width, expandedRowIDs: [], listHidden: false).openingAllRuns()
     }
 
     // MARK: - Diff

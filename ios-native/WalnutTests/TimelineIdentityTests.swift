@@ -47,7 +47,7 @@ final class TimelineIdentityTests: XCTestCase {
                        width: CGFloat = 393) -> TimelineInput {
         TimelineInput(messages: messages, streaming: false, liveText: "",
                       liveTextTruncated: false, activity: nil, showLoadEarlier: false,
-                      width: width, expandedRowIDs: [], scope: scope)
+                      width: width, expandedRowIDs: [], scope: scope, listHidden: false)
     }
 
     private func hostController() -> (UIWindow, TimelineCollectionController) {
