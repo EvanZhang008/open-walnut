@@ -91,16 +91,17 @@ afterEach(async () => {
   latest = null
 })
 
-async function mount() {
+async function mount(ids = ['d']) {
   const host = doc.createElement('div')
   doc.body.appendChild(host)
   root = createRoot(host as unknown as Element) as unknown as typeof root
   await act(async () => { root!.render(createElement(Probe)) })
   await act(async () => { await Promise.resolve() })
-  expect(latest!.tasks.map((t) => t.id)).toEqual(['d'])
+  expect(latest!.tasks.map((t) => t.id)).toEqual(ids)
 }
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
-const d = () => latest!.tasks.find((t) => t.id === 'd')! as unknown as Row & { user_status?: { state?: string } }
+const rowOf = (id: string) => latest!.tasks.find((t) => t.id === id)! as unknown as Row & { user_status?: { state?: string } }
+const d = () => rowOf('d')
 
 describe('why an updater cannot keep out a status that came before the page wrote', () => {
   it('React draws a queued update with the result it worked out as it came', async () => {
@@ -237,6 +238,56 @@ describe('a newer server status is taken while the page\'s own write is held', (
     await flush()
     expect(d().phase).toBe('IN_PROGRESS')
     expect(d().user_status).toMatchObject({ state: 'waiting', kind: 'not-started' })
+  })
+})
+
+describe('a status held out is read again only when needed, and at most once per batch', () => {
+  // 2026-12-14 review: the echo of every phase or date write is held out (it carries the status
+  // stored before the write), so every manual edit scheduled a read of its own row 10 to 20 s
+  // later, even when the server's status pass for it had already come and been taken.
+  const fetched = () => api.fetchTasksByIds as unknown as { mockResolvedValueOnce: (v: unknown) => void; mock: { calls: unknown[][] } }
+  const snooze = async (id: string, until: string) => {
+    await act(async () => { await latest!.update(id, { start_date: until }) })
+    // The write's echo: the status stored before it, held out.
+    await act(async () => { events.handlers.get('task:updated')!({ task: row(id, { start_date: until }), fields: ['start_date'] }) })
+  }
+  const snoozedFor = (until: string) => ({ state: 'waiting', kind: 'time', waitingOn: `Snoozed until ${until}`, until, snoozed: { until, ask: ASK } })
+
+  it('a row that took the server\'s status after its echo was held out is not read again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      await mount()
+      const until = new Date(Date.now() + 2 * 3_600_000).toISOString()
+      await snooze('d', until)
+      // The server's status pass for the write: taken as it comes.
+      await act(async () => { events.handlers.get('task:updated')!({ task: row('d', { start_date: until, user_status: snoozedFor(until) }) }) })
+      expect(d().user_status).toMatchObject({ state: 'waiting', until })
+      await act(async () => { await vi.advanceTimersByTimeAsync(STATUS_EDIT_WINDOW_MS * 3) })
+      expect(fetched().mock.calls).toEqual([])
+      expect(d().user_status).toMatchObject({ state: 'waiting', until })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('rows held out a moment apart are read again in one request', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      api.rows = [row('d'), row('e'), row('f')]
+      await mount(['d', 'e', 'f'])
+      const until = new Date(Date.now() + 2 * 3_600_000).toISOString()
+      fetched().mockResolvedValueOnce([row('d', { start_date: until, user_status: snoozedFor(until) }), row('e', { start_date: until, user_status: snoozedFor(until) }), row('f', { start_date: until, user_status: snoozedFor(until) })])
+      await snooze('d', until)
+      await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+      await snooze('e', until)
+      await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+      await snooze('f', until)
+      await act(async () => { await vi.advanceTimersByTimeAsync(STATUS_EDIT_WINDOW_MS * 3) })
+      expect(fetched().mock.calls.map((c) => c[0])).toEqual([['d', 'e', 'f']])
+      for (const id of ['d', 'e', 'f']) expect(rowOf(id).user_status, id).toMatchObject({ state: 'waiting', until })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

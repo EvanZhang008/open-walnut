@@ -14,7 +14,7 @@ import { log } from '@/utils/log';
 import { registerPageVital } from '@/utils/page-vitals';
 import { scrollLog } from '@/utils/scroll-debug';
 import { fetchWithRetry, isRetryableFetchError } from '@/utils/fetch-retry';
-import { tasksShallowEqual, mergeFetchedTasks, mergeWindowedRefetch, overlayLaterEdits, changedFields, noteLocalEdits as noteEdits, settleLocalEdits as settleEdits, heldOverEcho, statusOlderThanEdit, STATUS_EDIT_WINDOW_MS, type LocalEdit } from './task-list-merge';
+import { tasksShallowEqual, mergeFetchedTasks, mergeWindowedRefetch, overlayLaterEdits, changedFields, noteLocalEdits as noteEdits, settleLocalEdits as settleEdits, heldOverEcho, statusOlderThanEdit, STATUS_EDIT_WINDOW_MS, RECHECK_BATCH_MS, type LocalEdit } from './task-list-merge';
 import { folderRegistryOf, keptRecord, keptSet, sameFolderMeta } from './folder-registry';
 import { normalizeTags } from '../../../src/core/tag-model';
 import { deletedTaskId } from '../../../src/core/task-deleted-id';
@@ -600,23 +600,50 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   // A server status held out as older than the page's own write (statusOlderThanEdit) is not the
   // last word: once the edit's window is over the row is read again, so a status another device or
   // the server wrote meanwhile, which the window could not tell apart, is drawn after all.
-  const heldOutTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  // A row that takes a server status as it comes afterwards needs no read: that status is newer
+  // than the one held out (recheckDone). Rows due within RECHECK_BATCH_MS of each other are read
+  // in one request, so a run of keyboard edits costs one read, not one per row (2026-12-14 review:
+  // the echo of every phase or date write held its status out and scheduled a read of its own).
+  const recheckDue = useRef(new Map<string, number>());
+  const recheckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resyncRef = useRef<(ids: readonly string[]) => void>(() => {});
-  const recheckWhenEditEnds = (id: string) => {
-    const armed = heldOutTimers.current.get(id);
-    if (armed) clearTimeout(armed);
-    const fire = () => {
-      const e = localEdits.current.get(id);
-      if (e && (e.pending || performance.now() - (e.settledAt ?? e.at) < STATUS_EDIT_WINDOW_MS)) {
-        heldOutTimers.current.set(id, setTimeout(fire, STATUS_EDIT_WINDOW_MS));
-        return;
-      }
-      heldOutTimers.current.delete(id);
-      resyncRef.current([id]);
-    };
-    heldOutTimers.current.set(id, setTimeout(fire, STATUS_EDIT_WINDOW_MS));
+  const armRechecks = () => {
+    if (recheckTimer.current) clearTimeout(recheckTimer.current);
+    recheckTimer.current = null;
+    const dues = [...recheckDue.current.values()];
+    if (dues.length === 0) return;
+    const first = Math.min(...dues);
+    const last = Math.max(...dues.filter((due) => due <= first + RECHECK_BATCH_MS));
+    recheckTimer.current = setTimeout(fireRechecks, Math.max(0, last - performance.now()));
   };
-  useEffect(() => () => { for (const t of heldOutTimers.current.values()) clearTimeout(t); }, []);
+  const fireRechecks = () => {
+    recheckTimer.current = null;
+    const now = performance.now();
+    const ready: string[] = [];
+    for (const [id, due] of recheckDue.current) {
+      if (due > now) continue;
+      const e = localEdits.current.get(id);
+      if (e && (e.pending || now - (e.settledAt ?? e.at) < STATUS_EDIT_WINDOW_MS)) {
+        recheckDue.current.set(id, now + STATUS_EDIT_WINDOW_MS);
+        continue;
+      }
+      recheckDue.current.delete(id);
+      ready.push(id);
+    }
+    if (ready.length > 0) resyncRef.current(ready);
+    armRechecks();
+  };
+  const recheckWhenEditEnds = (id: string) => {
+    recheckDue.current.set(id, performance.now() + STATUS_EDIT_WINDOW_MS);
+    armRechecks();
+  };
+  /** A server row was merged with its status not held out: a status it carries (not the page's
+   *  prediction laid over it) is the server's newest, so the row's pending read is dropped. */
+  const recheckDone = (task: Task) => {
+    if (!task.user_status || predictions.current.has(task.id) || !recheckDue.current.delete(task.id)) return;
+    armRechecks();
+  };
+  useEffect(() => () => { if (recheckTimer.current) clearTimeout(recheckTimer.current); }, []);
   const settleLocalEdits = (ids: readonly string[]) => {
     settleEdits(localEdits.current, ids, performance.now());
   };
@@ -999,7 +1026,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       // Judged as the update is applied, not as the event came: a write the page made in between
       // (an Undo pressed while this waited its turn) makes the status older (statusOlderThanEdit).
       const statusOlder = statusOlderThanEdit(task, localEdits.current.get(task.id), fields, performance.now());
-      if (statusOlder) recheckWhenEditEnds(task.id);
+      if (statusOlder) recheckWhenEditEnds(task.id); else recheckDone(task);
       const idx = prev.findIndex((t) => t.id === task.id);
       if (idx === -1) return prev;
       const cur = prev[idx] as Task & { replica_sync?: unknown };
@@ -1061,7 +1088,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       // Already here: a status older than this page's own write of the row stays out, judged as
       // the update is applied (statusOlderThanEdit).
       const statusOlder = statusOlderThanEdit(task, localEdits.current.get(task.id), undefined, performance.now());
-      if (statusOlder) recheckWhenEditEnds(task.id);
+      if (statusOlder) recheckWhenEditEnds(task.id); else recheckDone(task);
       const merged = mergeTask(prev[idx], statusOlder ? { ...task, user_status: prev[idx].user_status } as Task : task);
       if (tasksShallowEqual(prev[idx], merged)) return noteEventRow(prev, prev[idx]);
       const next = prev.slice();
@@ -1102,7 +1129,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       // Not enough alone: React may draw the result worked out as the event came (its eager
       // state), so the page's own write also lays on the status it implies (predictStatus).
       const statusOlder = statusOlderThanEdit(task, localEdits.current.get(task.id), fields, performance.now());
-      if (statusOlder) recheckWhenEditEnds(task.id);
+      if (statusOlder) recheckWhenEditEnds(task.id); else recheckDone(task);
       const merged = mergeTask(prev[idx], statusOlder ? { ...incoming, user_status: prev[idx].user_status } as Task : incoming);
       if (tasksShallowEqual(prev[idx], merged)) {
         scrollLog('drag-trace-ws-updated-bail-shallowEqual', { id: task.id.slice(0,12) });

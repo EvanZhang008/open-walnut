@@ -276,6 +276,9 @@ export const STATUS_INPUT_FIELDS: readonly string[] = ['phase', 'start_date', 'w
 /** How long after its write is answered an edit still judges the statuses that come for its row:
  *  the server derives the status in a pass after the write (status-prediction.ts PREDICTION_MS). */
 export const STATUS_EDIT_WINDOW_MS = 10_000;
+/** Rows whose held-out status is due to be read again within this long of each other are read in
+ *  one request (useTasks recheckWhenEditEnds): the later ones wait for the earliest, never the other way. */
+export const RECHECK_BATCH_MS = 2_000;
 
 const sameInput = (a: unknown, b: unknown): boolean =>
   (a === undefined || a === null || a === '' ? null : a) === (b === undefined || b === null || b === '' ? null : b);
