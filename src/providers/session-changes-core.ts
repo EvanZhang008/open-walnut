@@ -647,11 +647,15 @@ export function cloneFileMap(src: Map<string, FileAccum>): Map<string, FileAccum
   return out;
 }
 
-/** Resolve the canonical JSONL path for a session on THIS host. */
+/**
+ * Resolve the canonical JSONL path for a session on THIS host. An archived session is restored,
+ * unless `restore: false` (a background read that must not bring every old session back: null).
+ */
 export async function resolveJsonlPathHostLocal(
   sessionId: string,
   cwd: string | undefined,
   claudeHome: string,
+  opts: { restore?: boolean } = {},
 ): Promise<string | null> {
   if (cwd && isSafeForProjectEncodingCore(cwd)) {
     const p = path.join(claudeHome, 'projects', encodeProjectPathCore(cwd), `${sessionId}.jsonl`);
@@ -668,7 +672,7 @@ export async function resolveJsonlPathHostLocal(
   const exists = (p: string) => fsp.access(p).then(() => true, () => false);
   const dir = await firstHeldOrRestored(dirs, {
     held: (d) => exists(path.join(projectsDir, d, `${sessionId}.jsonl`)),
-    kept: (d) => exists(path.join(projectsDir, d, sessionId + MANIFEST_SUFFIX)),
+    kept: (d) => opts.restore === false ? Promise.resolve(false) : exists(path.join(projectsDir, d, sessionId + MANIFEST_SUFFIX)),
     restore: (d) => restoreArchivedAt(path.join(projectsDir, d), sessionId, 'session changes'),
   });
   if (dir !== null) return path.join(projectsDir, dir, `${sessionId}.jsonl`);

@@ -575,6 +575,12 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // template.
   'hook-files-v1',
   'changes-v1',
+  // 'ledger-v1' (session-ledger-core.ts): `ledger.scan {sid, cwd?, from?: {epoch, at}, stepBytes?}`
+  // reads one bounded step of a session's transcript on this host and answers the file names its
+  // tool calls named and the cursor it reached (`{epoch, at, size, names}`), or `{missing: true}`
+  // (no plain transcript; an archived one is not restored for it). Read-only. Optional: without it
+  // the leader's search never reads that host's older turns for file names.
+  'ledger-v1',
   'rewind-probe-v1',
   // 'history-ready-v1' (history-ready-core.ts): `history.readyView {sid, cwd?, cuts?, turns?,
   // rows?, have?, budgetMs?, legacyHintCutoffMs?, interactive?}` parses the newest part of a

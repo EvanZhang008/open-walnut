@@ -16,6 +16,14 @@ import { mockLocalDaemonReader } from '../../helpers/mock-local-daemon-reader.js
 
 vi.mock('../../../src/constants.js', () => createMockConstants());
 vi.mock('../../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader());
+/** The process manager of host 'remote-b' (connected, with 'ledger-v1'); 'remote-a' is not connected. */
+const hosts = vi.hoisted(() => ({ sent: [] as Array<Record<string, unknown>>, answer: null as null | ((cmd: Record<string, unknown>) => Promise<Record<string, unknown>>) }));
+vi.mock('../../../src/providers/daemon-connection.js', () => ({
+  getConnectedDaemonConnection: (host: string) => host !== 'remote-b' ? null : {
+    hasCapability: (c: string) => c === 'ledger-v1',
+    send: async (cmd: string, params: Record<string, unknown>) => { hosts.sent.push({ cmd, ...params }); return hosts.answer!(params); },
+  },
+}));
 
 import { CLAUDE_HOME, WALNUT_HOME } from '../../../src/constants.js';
 import { encodeProjectPath, _resetHistoryCacheForTesting } from '../../../src/core/session-history.js';
@@ -26,6 +34,7 @@ import {
   _setLedgerStepBytesForTesting, advanceSessionLedger, fileNameOf, fileNamesOfTool, ledgerCursorOf, ledgerNamesOf,
   readSessionLedger, scanLines,
 } from '../../../src/core/search/session-ledger.js';
+import { ledgerStepOfFile } from '../../../src/providers/session-ledger-core.js';
 import { createLedgerWalk } from '../../../src/core/search/session-ledger-walk.js';
 import type { SessionRecord } from '../../../src/core/types.js';
 
@@ -205,6 +214,44 @@ describe('a session on another host', () => {
     expect(await advanceSessionLedger(index, row(sid, { host: 'remote-a' }))).toBeNull();
     expect(ledgerCursorOf(index, sid)).toBeNull();
   });
+
+  it('a host with no Walnut server of its own: its process manager reads the transcript, only names cross', async () => {
+    const sid = 'ledger-on-host';
+    await write(sid, [tool('Bash', { command: `cat >> ~/.claude/${GOLDEN} <<'EOF'` }, 1), ...laterTurns(5)]);
+    // The host's own answer: the same core reading the file on its disk.
+    hosts.answer = async (p) => ({ ok: true, ...(await ledgerStepOfFile(transcriptOf(String(p.sid)), (p.from as never) ?? null, Number(p.stepBytes))) });
+    hosts.sent = [];
+    const session = row(sid, { host: 'remote-b' });
+    while ((await advanceSessionLedger(index, session))?.behind);
+    expect(ledgerNamesOf(index, sid)).toEqual([GOLDEN]);
+    expect(ledgerCursorOf(index, sid)!.at).toBe(fs.statSync(transcriptOf(sid)).size);
+    expect(hosts.sent[0]).toMatchObject({ cmd: 'ledger.scan', sid, cwd: CWD });
+    // The second step goes on from the cursor the host answered.
+    hosts.sent = [];
+    await advanceSessionLedger(index, session);
+    expect(hosts.sent[0]?.from).toMatchObject({ at: fs.statSync(transcriptOf(sid)).size });
+
+    // No transcript there: marked missing. A failed step: no verdict, nothing marked.
+    hosts.answer = async () => ({ ok: true, missing: true });
+    expect(await advanceSessionLedger(index, row('ledger-host-gone', { host: 'remote-b' }))).toBeNull();
+    expect(ledgerCursorOf(index, 'ledger-host-gone')?.missingAt).toBeGreaterThan(0);
+    // Found missing a moment ago: the next sync does not ask the host again.
+    hosts.sent = [];
+    expect(await advanceSessionLedger(index, row('ledger-host-gone', { host: 'remote-b' }))).toBeNull();
+    expect(hosts.sent).toEqual([]);
+    hosts.answer = async () => ({ ok: false, error: 'unknown command: ledger.scan' });
+    expect(await advanceSessionLedger(index, row('ledger-host-old', { host: 'remote-b' }))).toBeNull();
+    expect(ledgerCursorOf(index, 'ledger-host-old')).toBeNull();
+
+    // A step the host did not answer in time: that host is let be for a while, so a sync of many
+    // sessions does not wait on each.
+    hosts.answer = async () => { throw new Error('daemon command timeout: ledger.scan'); };
+    hosts.sent = [];
+    expect(await advanceSessionLedger(index, row('ledger-host-slow-1', { host: 'remote-b' }))).toBeNull();
+    expect(await advanceSessionLedger(index, row('ledger-host-slow-2', { host: 'remote-b' }))).toBeNull();
+    expect(hosts.sent.map((c) => c.sid)).toEqual(['ledger-host-slow-1']);
+    expect(ledgerCursorOf(index, 'ledger-host-slow-1')).toBeNull();
+  }, 60_000);
 
   it('a mark the first release wrote for a host that did not answer is walked again', async () => {
     const sid = 'ledger-old-mark';

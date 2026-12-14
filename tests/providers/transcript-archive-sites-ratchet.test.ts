@@ -33,6 +33,7 @@ const SITES: Record<string, string> = {
   'src/core/history-remote/loading.ts': 'reads only the manifest (is the session kept remotely?) and a stat of its transcript and .gz',
   'src/core/session-file-reader.ts': 'restores: findLocalJsonlPath restores a session archived on this machine; every other read goes through the daemon file commands',
   'src/providers/session-changes-core.ts': 'restores: resolveJsonlPathHostLocal restores on a miss (changes, rewind, path resolution)',
+  'src/providers/daemon-changes.ts': 'ledger.scan finds a transcript with resolveJsonlPathHostLocal({ restore: false }): an archived session answers missing, never restored for a search read',
   'src/core/session-jsonl-migration.ts': 'restores before it moves a transcript to a new cwd',
   'src/core/stream-retention.ts': 'counts an archived transcript as the copy that makes a stream capture recoverable',
   'src/core/sessions/adopt-search-session.ts': 'counts an archived transcript as present (a resume restores it)',

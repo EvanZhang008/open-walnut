@@ -66,6 +66,7 @@ import { noteSessionChangesComputed } from './session-git-status.js';
 import { isByteCeilingError } from './byte-ceiling.js';
 import { registerMemoryHolder } from './observability/memory-ledger.js';
 import { jsonlLineCheckOf, jsonlLineMatches } from '../lib/jsonl-line-check.js';
+import { connectedDaemonWith } from './daemon-capable-connection.js';
 
 // The compute PRIMITIVES (op parse, reverse-apply reconstruction, grouping
 // policy) live in providers/session-changes-core.ts, shared verbatim with the
@@ -733,21 +734,8 @@ export function anySessionChangesInflight(): boolean {
 
 const CHANGES_RPC_TIMEOUT_MS = 120_000;
 
-/** The daemon connection for a host IF it's already connected and speaks
- *  changes-v1. Never dials: a cold dial belongs to the reader path's laziness,
- *  and a disconnected host should fall back, not block. */
-async function changesCapableConnection(host: string | undefined): Promise<Pick<import('../providers/daemon-connection.js').DaemonConnection, 'send' | 'hasCapability'> | null> {
-  try {
-    // A host replica's own host: the follower link (replica/self-host.ts, WP6), owner scoped by the daemon.
-    const { selfHostConnection } = await import('../replica/self-host.js');
-    const self = host ? selfHostConnection(host) : null;
-    if (self) return self.connected && self.hasCapability('changes-v1') ? self : null;
-    const { getConnectedDaemonConnection } = await import('../providers/daemon-connection.js');
-    const conn = getConnectedDaemonConnection(host ?? '__local__');
-    if (conn && conn.hasCapability('changes-v1')) return conn;
-  } catch { /* provider layer unavailable (tests) */ }
-  return null;
-}
+/** The daemon connection for a host IF it's already connected and speaks changes-v1. */
+const changesCapableConnection = (host: string | undefined) => connectedDaemonWith(host, 'changes-v1');
 
 /** Fetch the light list from the daemon. Returns null when the daemon can't
  *  serve it (no capability / no session file / RPC failure) — caller falls

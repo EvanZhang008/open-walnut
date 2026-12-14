@@ -187,6 +187,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/logging/redact.ts',
   // Session-changes host-local compute (changes.compute / changes.file).
   'src/providers/session-changes-core.ts',
+  // The search ledger's host-local step (ledger.scan).
+  'src/providers/session-ledger-core.ts',
   'src/providers/changes-checkpoint.ts',
   'src/providers/usage-host-core.ts',
   'src/providers/usage-scan-core.ts',

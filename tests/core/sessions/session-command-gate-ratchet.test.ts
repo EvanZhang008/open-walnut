@@ -59,7 +59,7 @@ const NOT_SESSION: Record<string, string> = {
   'host-work': `fs.copy fs.find fs.grep fs.ls fs.mkdir fs.read fs.readBounded fs.readImage fs.readRange fs.rename
     fs.resolvePath fs.rm fs.stat fs.write fs.writePart image.save upload.part
     git.commitJob git.commitPlan git.commitStart git.diff git.ensureExcluded git.fileLog git.fileShow git.refs git.status
-    changes.compute changes.file exec.kill exec.list exec.read exec.run exec.script http.request
+    changes.compute changes.file ledger.scan exec.kill exec.list exec.read exec.run exec.script http.request
     mcp.call mcp.list mcp.result mcp.tools ports.list ports.stop vscode.ensure vscode.status
     taskdir.ensure taskdir.list taskdir.prune taskdir.pruneBuilds taskdir.pruneCaches taskdir.pruneRepos taskdir.remove taskdir.sizes
     transfer.apply transfer.clear transfer.fetch transfer.pack transfer.reach transfer.realpath transfer.recent transfer.scan

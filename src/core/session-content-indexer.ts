@@ -21,6 +21,7 @@
  * conversation body.
  */
 import type { SessionHistoryMessage } from './session-history.js';
+import { PATH_INPUT_KEYS } from '../providers/session-ledger-core.js';
 
 export interface IndexedSessionContent {
   /** Filtered, heading-segmented conversation body (markdown). */
@@ -71,10 +72,6 @@ function cleanText(text: string, codeBlockLineThreshold: number): string {
   out = out.replace(LONG_BLOB_RE, '<blob omitted>');
   return out.trim();
 }
-
-/** Tool-input keys that carry a file path across the built-in tool set
- *  (Read/Edit/Write/NotebookEdit use file_path; Glob/Grep use path). */
-export const PATH_INPUT_KEYS = ['file_path', 'path', 'notebook_path'] as const;
 
 /**
  * Compact, de-duplicated, capped tool-name footer for a turn — now WITH the

@@ -65,6 +65,8 @@ import { withoutRowAsides } from '../../lib/raw-reply.js'
 import { log } from '../../logging/index.js'
 import { HOST_ANSWER_MAX_CHARS, ONE_OFF_READS, ROW_HASH_WORDS, findRowDelta, putRowHash, slowLineDue, versionHash, versionOf, versionOfValueJson } from './host-history-delta.js'
 import { _forgetAnswerBasesForTesting, answeredRowsOf, baseOwnerOf, noteAnswered } from './host-history-bases.js'
+import { ledgerCursorArg } from '../../providers/session-ledger-core.js'
+
 
 /** The wire of a read's result: rows carry their parse's marks; anything else crosses as it is. */
 export type HistoryWire =
@@ -156,13 +158,6 @@ const AGENT_ID = /^[A-Za-z0-9_@.-]{1,200}$/
 const sh = () => import('../session-history.js')
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
-/** A ledger cursor as the leader sent it, or null (search/session-ledger.ts LedgerCursor). */
-const ledgerCursorArg = (v: unknown): { epoch: string | null; at: number } | null => {
-  const c = v as { epoch?: unknown; at?: unknown } | null
-  return c && typeof c === 'object' && typeof c.at === 'number' && Number.isFinite(c.at) && c.at >= 0
-    ? { epoch: typeof c.epoch === 'string' ? c.epoch : null, at: c.at } : null
-}
-
 /** Each read as the host runs it: on its own row, with the leader's extra arguments. */
 const READS: Record<HostHistoryRead, (row: SessionRecord, extra: unknown[]) => Promise<unknown>> = {
   readSessionHistory: async (r, [options]) => (await sh()).readSessionHistory(r.claudeSessionId, r.cwd, r.host, r.outputFile, options as never),

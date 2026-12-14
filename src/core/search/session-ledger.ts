@@ -12,9 +12,11 @@
  * each Bash command before any heredoc), read from the transcript in bounded steps from a cursor:
  *
  *   host      readSessionLedger scans [cursor, cursor + STEP_BYTES) where the transcript lives
- *             (its own host, through viaJudgingHost) and answers only the names and the new
- *             cursor. A remote session is never scanned from the leader: read here, its
- *             transcript would cross the link (an older host that does not know the read).
+ *             (src/providers/session-ledger-core.ts) and answers only the names and the new
+ *             cursor: the leader for its own sessions, a host's Walnut server for its own
+ *             (through viaJudgingHost), and for a host that runs none, its process manager
+ *             (`ledger.scan`, capability 'ledger-v1'). A remote session is never scanned from the
+ *             leader: its transcript would cross the link.
  *   leader    advanceSessionLedger keeps the cursor and the names in the index's host meta
  *             (two keys: the small cursor, read by the catch-up walk, and the names), so a
  *             restart or a rebuild of the index keeps what was scanned.
@@ -28,202 +30,80 @@ import { writeWithoutWaiting, type SearchIndex } from '../../lib/hybrid-search/i
 import type { SessionRecord } from '../types.js';
 import { viaJudgingHost } from '../sessions/host-history-reads.js';
 import { readHostOf, thisHostKey } from '../sessions/session-row-owner.js';
+import { connectedDaemonWith } from '../daemon-capable-connection.js';
 import { log } from '../../logging/index.js';
-import { PATH_INPUT_KEYS } from '../session-content-indexer.js';
+import {
+  MAX_NAMES, MIN_STEP_BYTES, STEP_BYTES, ledgerCursorArg, ledgerStep,
+  type LedgerCursor, type LedgerMissing, type LedgerStep,
+} from '../../providers/session-ledger-core.js';
 
-/** Bytes one step reads at most; one window is WINDOW_BYTES. */
-export const STEP_BYTES = 64 * 1024 * 1024;
+export {
+  MAX_NAMES, STEP_BYTES, fileNameOf, fileNamesOfLines, fileNamesOfTool, scanLines,
+  type LedgerCursor, type LedgerMissing, type LedgerStep,
+} from '../../providers/session-ledger-core.js';
+
 let stepBytes = STEP_BYTES;
 /** Tests: a smaller step (null: the default). */
-export function _setLedgerStepBytesForTesting(n: number | null): void { stepBytes = n ?? STEP_BYTES; }
-const WINDOW_BYTES = 1024 * 1024;
-/** A step stops after this long, at the window it reached (under the 2 s a host read is called slow). */
-const STEP_MS = 1_500;
-/** Lines longer than this are passed over (a huge Write's content); their names are lost. */
-const MAX_LINE_CHARS = 4 * 1024 * 1024;
-/** Lines longer than this are not parsed whole on the loop: their path inputs are read off the text. */
-const PARSE_MAX_CHARS = 1024 * 1024;
-/** How much of a Bash command (before its heredoc) is read for names. */
-const COMMAND_HEAD_CHARS = 2_000;
-/** Names a session keeps at most (the largest real one, 1.1 GB, had 6,633: 148 KB, read in 3.5 s). */
-export const MAX_NAMES = 8_000;
+export function _setLedgerStepBytesForTesting(n: number | null): void { stepBytes = n ?? STEP_BYTES; hostCoolUntil.clear(); }
 
 /**
- * The extensions a bare word of a Bash command (one with no `/`) must end in to count as a file:
- * without them `os.path`, `console.log` and `json.dumps` read as files. A word with a `/` is a path.
+ * How long the leader waits for a host's process manager to take one step (a step stops after
+ * 1.5 s of reading). A host that let it run out is not asked again for HOST_COOL_MS: the search
+ * sync steps its sessions one after another, and a stalled link must not hold each one that long.
  */
-const FILE_EXTENSIONS = new Set([
-  'md', 'mdx', 'txt', 'log', 'json', 'jsonl', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'plist', 'xml', 'csv', 'tsv',
-  'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'py', 'sh', 'bash', 'zsh', 'go', 'rs', 'rb', 'java', 'kt', 'swift', 'm', 'mm',
-  'c', 'h', 'cc', 'cpp', 'hpp', 'cs', 'php', 'lua', 'sql', 'sqlite', 'db', 'html', 'htm', 'css', 'scss', 'svg', 'png',
-  'jpg', 'jpeg', 'gif', 'webp', 'mp4', 'mov', 'webm', 'mp3', 'wav', 'pdf', 'docx', 'xlsx', 'pptx', 'zip', 'tar', 'gz',
-  'tgz', 'lock', 'patch', 'diff', 'env', 'pem', 'pub', 'tf', 'hcl', 'proto', 'graphql', 'vue', 'svelte', 'ipynb', 'bak',
-])
-/** A file name: a stem (a dotfile's too), then an extension holding a letter. `src`, `1.5` and `e.g.` are none. */
-const FILE_NAME_RE = /^\.?[a-z0-9_@+-][a-z0-9_.@+-]*\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,10}$/;
-/** A dotfile with no extension (`.zshrc`, `.gitignore`), and the dot folders that look like one. */
-const DOTFILE_RE = /^\.[a-z][a-z0-9_-]{1,30}$/;
-const DOT_FOLDERS = new Set(['.claude', '.git', '.github', '.config', '.local', '.cache', '.ssh', '.aws', '.vscode', '.idea', '.npm', '.bun', '.cargo', '.husky', '.venv', '.open-walnut'])
-/** Code a command line holds that reads as a file with a known extension (`console.log`, `os.env`). */
-const CODE_STEMS = new Set(['console', 'process', 'os', 'sys', 'json', 'math', 'path', 'logger', 'log', 'window', 'document', 'self', 'this', 'util', 'np', 'pd', 'req', 'res'])
-
-/** What splits a command line into words: blanks, shell operators and quotes. */
-const COMMAND_SPLIT_RE = /[\s;|&<>()'"`=,{}[\]$]+/;
-
-/** The file name a path ends in, lowercased, or null when it names no file. */
-export function fileNameOf(p: string): string | null {
-  // `file.ts:42` and `file.ts:42:7` name the file.
-  const base = p.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop()?.toLowerCase().replace(/(?::\d+){1,2}$/, '') ?? '';
-  if (base.length < 3 || base.length > 120) return null;
-  return FILE_NAME_RE.test(base) || (DOTFILE_RE.test(base) && !DOT_FOLDERS.has(base)) ? base : null;
-}
-
-/** The file names one tool call names: its path input, and the file-like words of a Bash command's first line. */
-export function fileNamesOfTool(name: string | undefined, input: unknown): string[] {
-  if (!input || typeof input !== 'object') return [];
-  const rec = input as Record<string, unknown>;
-  const out: string[] = [];
-  for (const key of PATH_INPUT_KEYS) {
-    const v = rec[key];
-    if (typeof v === 'string' && v) { const n = fileNameOf(v); if (n) out.push(n); break; }
-  }
-  if (name === 'Bash' && typeof rec.command === 'string') {
-    for (const word of commandHead(rec.command).split(COMMAND_SPLIT_RE)) {
-      // A URL or a git range (`origin/main..HEAD`) names no file.
-      if (!word || word.includes('://') || word.includes('..')) continue;
-      const n = fileNameOf(word);
-      if (!n) continue;
-      const dot = n.lastIndexOf('.');
-      // A dotfile, or a known extension on a stem that is no code (`console.log`).
-      if (n.startsWith('.') || (FILE_EXTENSIONS.has(n.slice(dot + 1)) && !CODE_STEMS.has(n.slice(0, dot)))) out.push(n);
-    }
-  }
-  return out;
-}
-
-/**
- * A command's lines up to the one that opens a heredoc (that line included: `cat <<'EOF' >> x.yaml`
- * names its file after the marker): the heredoc's body is the file's text, not the files it touched.
- */
-function commandHead(command: string): string {
-  const lines: string[] = [];
-  let chars = 0;
-  for (const line of command.split('\n')) {
-    lines.push(line);
-    chars += line.length + 1;
-    if (line.includes('<<') || chars >= COMMAND_HEAD_CHARS) break;
-  }
-  return lines.join('\n').slice(0, COMMAND_HEAD_CHARS);
-}
-
-/** The file names of the tool calls in transcript lines (the CLI's JSONL: assistant lines hold tool_use blocks). */
-export function fileNamesOfLines(lines: readonly string[], into: Set<string>): void {
-  for (const line of lines) {
-    if (!line.includes('"tool_use"') || line.length > MAX_LINE_CHARS) continue;
-    if (line.length > PARSE_MAX_CHARS) { pathInputsOfText(line, into); continue; }
-    let row: { type?: string; message?: { content?: unknown } };
-    try { row = JSON.parse(line); } catch { continue; }
-    // Not the CLI's request copies (api-request-blob lines repeat earlier calls) nor a user line.
-    if (row?.type !== 'assistant' || !Array.isArray(row.message?.content)) continue;
-    for (const block of row.message.content as Array<{ type?: string; name?: string; input?: unknown }>) {
-      if (block?.type !== 'tool_use') continue;
-      for (const n of fileNamesOfTool(block.name, block.input)) into.add(n);
-    }
-  }
-}
-
-/** A path input's value as the JSON line spells it (a long line is not parsed whole; see PARSE_MAX_CHARS). */
-const PATH_INPUT_TEXT_RE = /"(?:file_path|notebook_path|path)":"((?:[^"\\]|\\.){1,1000})"/g;
-
-/** The file names of the path inputs in a line too long to parse on the loop (an assistant line only). */
-function pathInputsOfText(line: string, into: Set<string>): void {
-  if (!line.includes('"type":"assistant"')) return;
-  for (const m of line.matchAll(PATH_INPUT_TEXT_RE)) {
-    let v: string;
-    try { v = JSON.parse(`"${m[1]}"`); } catch { continue; }
-    const n = fileNameOf(v);
-    if (n) into.add(n);
-  }
-}
-
-/** Where a scan starts: the file incarnation it read (null: unknown) and the byte it reached. */
-export interface LedgerCursor { epoch: string | null; at: number }
-/** One step's answer: the cursor it reached, the file's size, and the names it read. */
-export interface LedgerStep extends LedgerCursor { size: number; names: string[] }
-/** The host looked where the transcript would be and found none. */
-export interface LedgerMissing { missing: true }
+const HOST_STEP_TIMEOUT_MS = 5_000;
+const HOST_COOL_MS = 60_000;
+const hostCoolUntil = new Map<string, number>();
+/** A session whose transcript was found missing is stepped again by a sync only after this long (the walk: MISS_RETRY_MS). */
+const SYNC_MISS_HOLD_MS = 10 * 60_000;
 
 /**
  * One step of the session's ledger, scanned where its transcript is. `missing`: its host looked and
  * found no transcript. Null: not read now (a remote session whose host does not answer this read, an
  * older host or one away): no verdict on the transcript.
  */
-export function readSessionLedger(row: SessionRecord, from: LedgerCursor | null): Promise<LedgerStep | LedgerMissing | null> {
-  return viaJudgingHost(row.claudeSessionId, row.host, 'readSessionLedger', [from], () => readSessionLedgerHere(row, from));
+export async function readSessionLedger(row: SessionRecord, from: LedgerCursor | null): Promise<LedgerStep | LedgerMissing | null> {
+  let askedHere = false;
+  const step = await viaJudgingHost(row.claudeSessionId, row.host, 'readSessionLedger', [from], () => { askedHere = true; return readSessionLedgerHere(row, from); });
+  // The host's Walnut server did not answer (away, stale): its process manager may still be connected.
+  const host = readHostOf(row);
+  if (step === null && !askedHere && host && !thisHostKey()) return readOnHostDaemon(row, host, from);
+  return step;
 }
 
 async function readSessionLedgerHere(row: SessionRecord, from: LedgerCursor | null): Promise<LedgerStep | LedgerMissing | null> {
-  // A remote session read here would move its whole transcript over the link: only its host scans it.
-  if (readHostOf(row) && !thisHostKey()) return null;
+  const host = readHostOf(row);
+  // A remote session read here would move its whole transcript over the link: its host scans it.
+  if (host && !thisHostKey()) return readOnHostDaemon(row, host, from);
   const { locateSessionTranscript } = await import('../session-history.js');
   const loc = await locateSessionTranscript(row.claudeSessionId, row.cwd, row.host);
   if (!loc) return { missing: true };
-  const epoch = loc.epoch ?? null;
-  // Another file under the same name (a rewrite), or one shorter than the cursor: from its start.
-  const start = from && from.epoch === epoch && from.at <= loc.size ? from.at : 0;
-  const names = new Set<string>();
-  const at = await scanLines(loc.reader, loc.path, start, Math.min(loc.size, start + stepBytes), (lines) => fileNamesOfLines(lines, names));
-  return { epoch, at, size: loc.size, names: [...names] };
+  return ledgerStep(loc.reader, loc.path, loc.size, loc.epoch ?? null, from, stepBytes);
 }
 
 /**
- * Hand the whole lines of [start, end) of a file to `take`, a window at a time, and answer the
- * byte after the last whole line read: the cursor is always a line's start, so a line still being
- * written at the end is read by the next step. `start` is a line's start (0, or a cursor this
- * answered). A line over MAX_LINE_CHARS is passed over to its newline, unread. Stops early after
- * STEP_MS, or where the file can no longer be read.
+ * One step taken by the process manager of the session's host (a host with no Walnut server of its
+ * own, 2026-12-14: every session of such a host was never read). Null: that host is not connected,
+ * its process manager predates 'ledger-v1', or the step failed.
  */
-export async function scanLines(
-  reader: { readRangeBytes(path: string, start: number, length: number): Promise<{ buf: Buffer; fileSize: number; eof: boolean } | null> },
-  filePath: string,
-  start: number,
-  end: number,
-  take: (lines: string[]) => void,
-): Promise<number> {
-  const began = Date.now();
-  let at = start;
-  /** The bytes of a line begun in an earlier window (null: passing over an oversized one). */
-  let carry: Buffer[] | null = [];
-  let carried = 0;
-  let pos = start;
-  // A step ends on time only once it read a line: a slow disk still moves every step on.
-  while (pos < end && (at === start || Date.now() - began < STEP_MS)) {
-    const got = await reader.readRangeBytes(filePath, pos, Math.min(WINDOW_BYTES, end - pos)).catch(() => null);
-    if (!got || got.buf.length === 0) break;
-    const buf = got.buf;
-    pos += buf.length;
-    const lines: string[] = [];
-    let from = 0;
-    for (let nl = buf.indexOf(10); nl !== -1; nl = buf.indexOf(10, from)) {
-      if (carry === null) { carry = []; carried = 0; } // the oversized line ends here, unread
-      else if (carried > 0) { carry.push(buf.subarray(from, nl)); lines.push(Buffer.concat(carry).toString('utf-8')); carry = []; carried = 0; }
-      else lines.push(buf.toString('utf-8', from, nl));
-      from = nl + 1;
-      at = pos - buf.length + from;
-    }
-    if (from < buf.length && carry !== null) {
-      carried += buf.length - from;
-      if (carried > MAX_LINE_CHARS) carry = null;
-      else carry.push(Buffer.from(buf.subarray(from)));
-    }
-    if (lines.length) take(lines);
-    if (got.eof) break;
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  }
-  // One line longer than the whole step (no newline in it): passed over, or no step would end it.
-  // The next step starts inside it, and its rest parses as no line.
-  if (at === start && pos >= end && carry === null) return pos;
-  return at;
+async function readOnHostDaemon(row: SessionRecord, host: string, from: LedgerCursor | null): Promise<LedgerStep | LedgerMissing | null> {
+  if ((hostCoolUntil.get(host) ?? 0) > Date.now()) return null;
+  const conn = await connectedDaemonWith(host, 'ledger-v1');
+  if (!conn) return null;
+  const res = await conn.send('ledger.scan', {
+    sid: row.claudeSessionId, ...(row.cwd ? { cwd: row.cwd } : {}), ...(from ? { from } : {}),
+    stepBytes: Math.max(MIN_STEP_BYTES, stepBytes),
+  }, HOST_STEP_TIMEOUT_MS).catch((err: unknown) => {
+    hostCoolUntil.set(host, Date.now() + HOST_COOL_MS);
+    log.memory.debug('search: a host did not take a ledger step', { host, sessionId: row.claudeSessionId, error: err instanceof Error ? err.message : String(err) });
+    return null;
+  });
+  if (!res?.ok) return null;
+  if (res.missing === true) return { missing: true };
+  const cursor = ledgerCursorArg(res);
+  if (!cursor || typeof res.size !== 'number' || !Array.isArray(res.names)) return null;
+  const names = (res.names as unknown[]).filter((n): n is string => typeof n === 'string' && n.length <= 200).slice(0, MAX_NAMES);
+  return { ...cursor, size: res.size, names };
 }
 
 // ── The leader's record ─────────────────────────────────────────────────────
@@ -300,6 +180,9 @@ const stepping = new Set<string>();
 
 async function advanceOnce(index: SearchIndex, sid: string, session: Pick<SessionRecord, 'claudeSessionId' | 'host' | 'cwd'>): Promise<LedgerAdvance | null> {
   const kept = ledgerCursorOf(index, sid);
+  // Found missing a moment ago (a session of another engine, or one with no transcript yet): each
+  // sync would walk the host's project folders again for it.
+  if (kept?.missingAt !== undefined && Date.now() - kept.missingAt < SYNC_MISS_HOLD_MS) return null;
   let step: LedgerStep | LedgerMissing | null;
   try {
     step = await readSessionLedger(session as SessionRecord, kept && { epoch: kept.epoch, at: kept.at });

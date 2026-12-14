@@ -16,12 +16,14 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import {
   computeHostLocalChanges,
+  resolveJsonlPathHostLocal,
   toLightChangesResult,
   type HostLocalComputeOutput,
   type FileAccum as ChangesFileAccum,
   type MainParseState,
   type SessionChangesResult,
 } from './session-changes-core.js'
+import { STEP_BYTES as LEDGER_STEP_BYTES, MIN_STEP_BYTES as LEDGER_MIN_STEP_BYTES, ledgerCursorArg, ledgerStepOfFile } from './session-ledger-core.js'
 import { scanHostUsage, scanCostState, scanSessionCost, scanCodexOutside, createUsagePages } from './usage-host-core.js'
 import { createGitAttribution } from './git-attribution-core.js'
 import { createGitCommitCore, type PlanChanges } from './git-commit-core.js'
@@ -308,6 +310,35 @@ export function createDaemonChanges<W>(deps: DaemonChangesDeps) {
     }
   }
 
+  /**
+   * One step of a session's file-name ledger, read here (session-ledger-core.ts): the names and the
+   * cursor, never the transcript. `missing`: no plain transcript here (none, or archived: an archive
+   * is never restored for it; the leader asks again a day later). A transcript found but not opened
+   * (EMFILE, EACCES, a rename) is a failure: no verdict. One step at a time on this host.
+   */
+  function cmdLedgerScan(cmd: Record<string, unknown>): Promise<Answer> {
+    const run = ledgerQueue.then(() => ledgerScanOnce(cmd))
+    ledgerQueue = run.then(() => {}, () => {})
+    return run
+  }
+  let ledgerQueue: Promise<void> = Promise.resolve()
+
+  async function ledgerScanOnce(cmd: Record<string, unknown>): Promise<Answer> {
+    const sid = typeof cmd.sid === 'string' ? cmd.sid : ''
+    if (!sid || sid.includes('/') || sid.includes('\\')) return fail('ledger.scan: missing or bad sid')
+    const cwd = typeof cmd.cwd === 'string' && cmd.cwd ? cmd.cwd : undefined
+    const asked = typeof cmd.stepBytes === 'number' && Number.isFinite(cmd.stepBytes) ? cmd.stepBytes : LEDGER_STEP_BYTES
+    const stepBytes = Math.min(LEDGER_STEP_BYTES, Math.max(LEDGER_MIN_STEP_BYTES, Math.floor(asked)))
+    try {
+      const file = await resolveJsonlPathHostLocal(sid, cwd, CLAUDE_CONFIG_HOME, { restore: false })
+      if (!file) return ok({ missing: true })
+      const step = await ledgerStepOfFile(file, ledgerCursorArg(cmd.from), stepBytes)
+      return step ? ok({ ...step }) : fail('ledger.scan: the transcript could not be opened')
+    } catch (err) {
+      return fail('ledger.scan failed: ' + (err as Error).message)
+    }
+  }
+
   async function cmdChangesFile(cmd: Record<string, unknown>): Promise<Answer> {
     const sid = cmd.sid as string
     const filePath = cmd.path as string
@@ -378,7 +409,7 @@ export function createDaemonChanges<W>(deps: DaemonChangesDeps) {
   }
 
   const answers: Answers<W> = {
-    'changes.compute': cmdChangesCompute, 'changes.file': cmdChangesFile,
+    'changes.compute': cmdChangesCompute, 'changes.file': cmdChangesFile, 'ledger.scan': cmdLedgerScan,
     'usage.scan': cmdUsageScan, 'usage.costState': cmdUsageCostState, 'usage.sessionCost': cmdUsageSessionCost, 'usage.codexOutside': cmdUsageCodexOutside,
     'git.commitPlan': cmdGitCommitPlan, 'git.commitStart': cmdGitCommitStart,
     'git.commitJob': (cmd) => ok({ job: gitCommit.job(cmd.jobId) }),
