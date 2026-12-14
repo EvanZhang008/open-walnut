@@ -265,6 +265,38 @@ export function settleLocalEdits(edits: Map<string, LocalEdit>, ids: readonly st
   }
 }
 
+/** The fields a task's derived status (user_status) reads that this page writes by hand. */
+export const STATUS_INPUT_FIELDS: readonly string[] = ['phase', 'start_date', 'wait_until'];
+/** How long after its write is answered an edit still judges the statuses that come for its row:
+ *  the server derives the status in a pass after the write (status-prediction.ts PREDICTION_MS). */
+export const STATUS_EDIT_WINDOW_MS = 10_000;
+
+const sameInput = (a: unknown, b: unknown): boolean =>
+  (a === undefined || a === null || a === '' ? null : a) === (b === undefined || b === null || b === '' ? null : b);
+
+/**
+ * The status a server row carries is older than this page's own write to that row, so it is not
+ * the server's answer to it: the page keeps the status it draws until one derived after the write
+ * comes. Two ways (2026-12-13, a snooze undone at once, Needs you lost the task for 0.6 s on every
+ * run of keyboard-triage.spec.ts on a loaded host):
+ *   - the row it came with is not the row the page wrote (a status the server derived for the
+ *     snooze, arriving after the Undo was written: its start date is still the snoozed one);
+ *   - it is the echo of a field write the page made (`fields`): a write's echo carries the status
+ *     stored before the write, and the server's pass after it sends the new one.
+ * `edit` is the page's held edit of the row (LocalEdit), judged while its write is out and for
+ * STATUS_EDIT_WINDOW_MS after it was answered.
+ */
+export function statusOlderThanEdit(task: Task, edit: LocalEdit | undefined, fields: readonly string[] | undefined, now: number): boolean {
+  if (!edit) return false;
+  if (!edit.pending && !(now - (edit.settledAt ?? edit.at) < STATUS_EDIT_WINDOW_MS)) return false;
+  const held = Object.keys(edit.fields).filter((k) => STATUS_INPUT_FIELDS.includes(k));
+  if (held.length === 0) return false;
+  const row = task as unknown as Record<string, unknown>;
+  const mine = edit.fields as Record<string, unknown>;
+  if (held.some((k) => !sameInput(row[k], mine[k]))) return true;
+  return !!fields && !fields.includes('user_status') && fields.some((f) => held.includes(f));
+}
+
 /** A server echo of one row: an optimistic edit still waiting for its write wins over it. */
 export function heldOverEcho(task: Task, edits: Map<string, LocalEdit>): Task {
   const held = edits.get(task.id);

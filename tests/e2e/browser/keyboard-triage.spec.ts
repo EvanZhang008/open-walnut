@@ -1398,6 +1398,40 @@ test('an Undo pressed while the completed column still fades brings it back to s
   await expect.poll(() => phase(page, 'b')).toBe('NEED_ACTION')
 })
 
+/**
+ * Cmd+Shift+D and then `text`, as one burst of real key events: in Chromium each event goes out
+ * over CDP without waiting for the one before, so the text is typed within the completion's
+ * 400 ms tick (hold-strip-animation.ts CLOSE_TICK_MS) however slowly the host answers each key.
+ * page.keyboard waits for each key's answer: on a loaded host the chord alone took 0.87 s, the
+ * text came after the column had closed, and keys typed with no box to take them are the page's
+ * by design (2026-12-13, clouddev). WebKit has no CDP: page.keyboard there.
+ */
+async function completeThenType(page: Page, text: string): Promise<void> {
+  if (page.context().browser()?.browserType().name() !== 'chromium') {
+    await page.keyboard.press('Meta+Shift+D')
+    await page.keyboard.type(text)
+    return
+  }
+  const cdp = await page.context().newCDPSession(page)
+  const meta = { key: 'Meta', code: 'MetaLeft', windowsVirtualKeyCode: 91 }
+  const shift = { key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16 }
+  const d = { key: 'D', code: 'KeyD', windowsVirtualKeyCode: 68 }
+  const events: Array<Record<string, unknown>> = [
+    { type: 'rawKeyDown', ...meta, modifiers: 4 },
+    { type: 'rawKeyDown', ...shift, modifiers: 12 },
+    { type: 'rawKeyDown', ...d, modifiers: 12 },
+    { type: 'keyUp', ...d, modifiers: 12 },
+    { type: 'keyUp', ...shift, modifiers: 4 },
+    { type: 'keyUp', ...meta, modifiers: 0 },
+  ]
+  for (const ch of text) {
+    const key = { key: ch, code: ch === ' ' ? 'Space' : `Key${ch.toUpperCase()}`, windowsVirtualKeyCode: ch === ' ' ? 32 : ch.toUpperCase().charCodeAt(0) }
+    events.push({ type: 'keyDown', ...key, text: ch, unmodifiedText: ch }, { type: 'keyUp', ...key })
+  }
+  await Promise.all(events.map((e) => cdp.send('Input.dispatchKeyEvent', e as never)))
+  await cdp.detach()
+}
+
 test('a completion refused at once gives what was typed after the key back to its own box', async ({ page }) => {
   await asMacApp(page)
   await resetTasks(page)
@@ -1409,8 +1443,7 @@ test('a completion refused at once gives what was typed after the key back to it
   try {
     await page.keyboard.press('Meta+2')
     await expect.poll(() => caretColumn(page)).toBe(SID('b'))
-    await page.keyboard.press('Meta+Shift+D')
-    await page.keyboard.type('still mine')
+    await completeThenType(page, 'still mine')
     await expect(composer(page, 'b')).toHaveValue('still mine', { timeout: 10_000 })
     await expect.poll(() => caretColumn(page)).toBe(SID('b'))
     await expect(col(page, 'c')).toHaveCount(0)
@@ -1594,13 +1627,13 @@ test('an Undo toast out of sight behind a newer one keeps its time, and comes ba
   // A short window: the stack shows one toast, so a newer one hides the older.
   await page.setViewportSize({ width: 1600, height: 700 })
   await openColumns(page, ['a', 'b'], { undoWindow: 'real' })
+  await recordToastTimes(page, 'Snoozed until', TITLE('a'))
   try {
     // A snooze, whose task leaves the list, so its Undo is on a toast (a pin has none).
     await columnKebab(page, 'a', 'Snooze until')
     await page.locator('.dp-pill', { hasText: '2h' }).first().click()
     const first = toast(page, 'Snoozed until').filter({ hasText: TITLE('a') })
     await expect(first).toBeVisible()
-    const firstAt = Date.now()
     // The second Undo from the keyboard, so a slow menu does not eat A's time first.
     await page.keyboard.press('Meta+2')
     await expect.poll(() => caretColumn(page)).toBe(SID('b'))
@@ -1609,15 +1642,22 @@ test('an Undo toast out of sight behind a newer one keeps its time, and comes ba
     await expect(second).toBeVisible()
     // A's waits behind B's, its clock standing still.
     await expect(first).toHaveCount(0)
-    // What A had left as it went out of sight.
-    const leftAtHide = 5_000 - (Date.now() - firstAt)
-    expect(leftAtHide).toBeGreaterThan(1_500)
     await expect(page.getByTestId('notification-toaster-more')).toBeVisible()
     await expect(second).toHaveCount(0, { timeout: 8_000 })
-    // Back with the time it had left, though it was out of sight for longer than that.
     await expect(first).toBeVisible()
-    await page.waitForTimeout(leftAtHide - 800)
-    await expect(first).toBeVisible()
+    const [shown, hid, back] = await toastTimes(page)
+    expect([shown?.on, hid?.on, back?.on]).toEqual([true, false, true])
+    // What A had left as it went out of sight: the time its bar was drawn with, less the time it
+    // was on screen.
+    const leftAtHide = shown.ms - (hid.at - shown.at)
+    expect(leftAtHide).toBeGreaterThan(1_500)
+    // Out of sight for longer than that: a clock that ran meanwhile would have ended it.
+    expect(back.at - hid.at).toBeGreaterThan(leftAtHide)
+    // Back with the time it had left (its bar is drawn with the stack's own time left), never a
+    // fresh window. Less only by what its first draw took before it reached the screen.
+    expect(back.ms).toBeLessThanOrEqual(leftAtHide + 50)
+    expect(back.ms).toBeGreaterThan(leftAtHide - 800)
+    // And its Undo is the live one again.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await page.keyboard.press('Meta+z')
     await expect.poll(async () => (await taskRow(page, 'a')).start_date ?? '').toBe('')
@@ -1626,6 +1666,33 @@ test('an Undo toast out of sight behind a newer one keeps its time, and comes ba
     await page.request.patch(`/api/tasks/${TID('a')}`, { data: { start_date: '' } }).catch(() => {})
   }
 })
+
+/**
+ * Each time a toast (by its title and text) comes on screen or goes, by the page's own clock, with
+ * the time its timer bar was drawn with (NotificationToaster ToastTimer: the stack's own time left).
+ * A test that measures a toast's time from when it saw the toast is late by however long the
+ * runner took to look: on a loaded host it saw a toast back 0.8 s after it came, and its waits ran
+ * past the toast's end (2026-12-13, clouddev at load 80).
+ */
+async function recordToastTimes(page: Page, title: string, text: string): Promise<void> {
+  await page.evaluate(({ title, text }) => {
+    const w = window as unknown as { __toastTimes: Array<{ at: number; on: boolean; ms: number }> }
+    w.__toastTimes = []
+    const find = () => [...document.querySelectorAll('.notification-toast')].find((el) =>
+      (el.querySelector('.notification-toast-title')?.textContent ?? '').includes(title) && (el.textContent ?? '').includes(text)) ?? null
+    let on = false
+    new MutationObserver(() => {
+      const el = find()
+      if (!!el === on) return
+      on = !!el
+      const bar = el?.querySelector<HTMLElement>('.notification-toast-timer-bar')
+      w.__toastTimes.push({ at: Date.now(), on: !!el, ms: bar ? parseFloat(bar.style.animationDuration) : NaN })
+    }).observe(document.body, { childList: true, subtree: true })
+  }, { title, text })
+}
+async function toastTimes(page: Page): Promise<Array<{ at: number; on: boolean; ms: number }>> {
+  return page.evaluate(() => (window as unknown as { __toastTimes: Array<{ at: number; on: boolean; ms: number }> }).__toastTimes)
+}
 
 test('what is typed after Cmd+Shift+D goes to the next task box when its column is already open', async ({ page }) => {
   await asMacApp(page)

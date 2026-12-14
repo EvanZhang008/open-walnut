@@ -14,7 +14,7 @@ import { log } from '@/utils/log';
 import { registerPageVital } from '@/utils/page-vitals';
 import { scrollLog } from '@/utils/scroll-debug';
 import { fetchWithRetry, isRetryableFetchError } from '@/utils/fetch-retry';
-import { tasksShallowEqual, mergeFetchedTasks, mergeWindowedRefetch, overlayLaterEdits, changedFields, noteLocalEdits as noteEdits, settleLocalEdits as settleEdits, heldOverEcho, type LocalEdit } from './task-list-merge';
+import { tasksShallowEqual, mergeFetchedTasks, mergeWindowedRefetch, overlayLaterEdits, changedFields, noteLocalEdits as noteEdits, settleLocalEdits as settleEdits, heldOverEcho, statusOlderThanEdit, type LocalEdit } from './task-list-merge';
 import { folderRegistryOf, keptRecord, keptSet, sameFolderMeta } from './folder-registry';
 import { normalizeTags } from '../../../src/core/tag-model';
 import { deletedTaskId } from '../../../src/core/task-deleted-id';
@@ -973,7 +973,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
    * when your Mac is back"); the Mac's events never carry it. Every consumeEcho of a
    * task event calls this (tests/web/task-echo-server-fields.test.ts).
    */
-  const takeServerOwned = useCallback((task: Task) => {
+  const takeServerOwned = useCallback((task: Task, statusOlder = false) => {
     setTasks((prev) => {
       const idx = prev.findIndex((t) => t.id === task.id);
       if (idx === -1) return prev;
@@ -985,7 +985,8 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       }
       // A status the server has not derived again since this page changed it reaches here with
       // the page's prediction laid over it (drawn(): a snooze cleared, a phase set by hand).
-      if (task.user_status && JSON.stringify(task.user_status) !== JSON.stringify(cur.user_status ?? null)) patch.user_status = task.user_status;
+      // One older than this page's own write of the row is not the answer to it (statusOlderThanEdit).
+      if (!statusOlder && task.user_status && JSON.stringify(task.user_status) !== JSON.stringify(cur.user_status ?? null)) patch.user_status = task.user_status;
       if (Object.keys(patch).length === 0) return prev;
       const next = prev.slice();
       next[idx] = { ...cur, ...patch } as Task;
@@ -1043,14 +1044,16 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   // Session phase hints are not task commits; see docs/decision/task-session-status.md.
   useEvent('task:updated', (data) => {
     wsEventCounts.current.updated++;
-    const { task: raw } = data as { task?: Task };
+    const { task: raw, fields } = data as { task?: Task; fields?: string[] };
     const task = raw && drawn(forThisWindow(raw));
     if (!task) { log.info('tasks', 'ws task:updated bulk → refetch (debounced)'); scrollLog('drag-trace-ws-updated-bulk-refetch'); scheduleBulkRefetch(); return; }
     // Kept to a plugin's own view (now or since this write): out of the store.
     if (isPluginOnlyTask(task)) { dropPluginOnly(task.id); return; }
-    if (consumeEcho(`move:${task.id}`)) { scrollLog('drag-trace-ws-updated-echo-move', { id: task.id.slice(0,12) }); takeServerOwned(task); return; }
-    if (consumeEcho(`update:${task.id}`)) { scrollLog('drag-trace-ws-updated-echo-update', { id: task.id.slice(0,12) }); takeServerOwned(task); return; }
-    if (consumeEcho(`phase:${task.id}`)) { scrollLog('drag-trace-ws-updated-echo-phase', { id: task.id.slice(0,12) }); takeServerOwned(task); return; }
+    // A status older than this page's own write of the row stays out (task-list-merge.ts).
+    const statusOlder = statusOlderThanEdit(task, localEdits.current.get(task.id), fields, performance.now());
+    if (consumeEcho(`move:${task.id}`)) { scrollLog('drag-trace-ws-updated-echo-move', { id: task.id.slice(0,12) }); takeServerOwned(task, statusOlder); return; }
+    if (consumeEcho(`update:${task.id}`)) { scrollLog('drag-trace-ws-updated-echo-update', { id: task.id.slice(0,12) }); takeServerOwned(task, statusOlder); return; }
+    if (consumeEcho(`phase:${task.id}`)) { scrollLog('drag-trace-ws-updated-echo-phase', { id: task.id.slice(0,12) }); takeServerOwned(task, statusOlder); return; }
     retainServerTask(task.id);
     // An optimistic edit still waiting for its write wins over this echo (localEdits).
     const incoming = heldOverEcho(task, localEdits.current);
@@ -1066,7 +1069,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
         scrollLog('drag-trace-ws-updated-UPSERT', { id: task.id.slice(0,12) });
         return noteEventRow([incoming, ...prev], incoming);
       }
-      const merged = mergeTask(prev[idx], incoming);
+      const merged = mergeTask(prev[idx], statusOlder ? { ...incoming, user_status: prev[idx].user_status } as Task : incoming);
       if (tasksShallowEqual(prev[idx], merged)) {
         scrollLog('drag-trace-ws-updated-bail-shallowEqual', { id: task.id.slice(0,12) });
         return noteEventRow(prev, prev[idx]);

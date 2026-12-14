@@ -150,8 +150,10 @@ const CARRY_MS = 6000;
 let stopCarry: ((giveBack: boolean) => void) | null = null;
 let carryPutting = false;
 /** What the last carry put into the next task's box, so a refusal that takes the advance back
- *  can take the text back too (while the box still holds just that). */
-let carried: { box: HTMLTextAreaElement; text: string; fromColumn: string } | null = null;
+ *  can take the text back too (while the box still holds just that). `box` null: no box took it
+ *  (the carry ended with no next box, the completion not answered yet), and only a refusal puts
+ *  it anywhere: back into the box it was typed for. */
+let carried: { box: HTMLTextAreaElement | null; text: string; fromColumn: string } | null = null;
 const isText = (el: Element | null): el is HTMLElement =>
   !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || (el as HTMLElement).isContentEditable);
 /** End the carry of a completion: `giveBack` puts what was kept, and the caret, back where it was. */
@@ -181,13 +183,16 @@ function insertQuietly(box: HTMLElement, text: string): void {
 export function takeBackCarried(): void {
   const c = carried;
   carried = null;
-  if (!c || typeof document === 'undefined' || !c.box.isConnected || c.box.value !== c.text) return;
-  carryPutting = true;
-  try {
-    c.box.setRangeText('', 0, c.box.value.length, 'end');
-    c.box.dispatchEvent(new Event('input', { bubbles: true }));
-  } finally {
-    carryPutting = false;
+  if (!c || typeof document === 'undefined') return;
+  if (c.box) {
+    if (!c.box.isConnected || c.box.value !== c.text) return;
+    carryPutting = true;
+    try {
+      c.box.setRangeText('', 0, c.box.value.length, 'end');
+      c.box.dispatchEvent(new Event('input', { bubbles: true }));
+    } finally {
+      carryPutting = false;
+    }
   }
   const onFocus = (e: FocusEvent) => {
     const el = e.target as HTMLElement | null;
@@ -258,6 +263,13 @@ export function carryTypingToNextBox(closingColumnId: string): void {
     if (back) {
       back.focus({ preventScroll: true });
       put(back);
+    } else if (kept.length && from) {
+      // Typed for the box it came from, and no box took it: a refusal that comes after the
+      // column went brings the column back, and the text with it (takeBackCarried). Accepted,
+      // nothing puts it anywhere. 2026-12-13: on a loaded host the refusal of a Cmd+Shift+D
+      // came 0.7 s after the key, past the close's tick, and "still mine" was lost.
+      carried = { box: null, text: kept.join(''), fromColumn: closingColumnId };
+      kept.length = 0;
     }
   };
   stopCarry = stop;
