@@ -18,7 +18,9 @@
  * 401, a token from the device copy 200; every file it made is 0600 and every
  * dir 0700, and a file left 0644 is repaired; logs older than three days are
  * pruned; the boot policy line, with RSS; the idle CPU and RSS of the server
- * process itself (the pid that listens: the bun process this test spawned).
+ * process itself (the pid that listens: the bun process this test spawned), once
+ * the runtime's post-boot collections are over; no git child over either
+ * replica's whole life (its PATH leads with a git that records each call).
  *
  * Never touching /tmp/open-walnut is checked over each replica's WHOLE life
  * (read after its last test and its stop) by two means,
@@ -208,8 +210,23 @@ function childPids(pid: number): number[] {
   return direct.flatMap((c) => [c, ...childPids(c)])
 }
 
-/** CPU seconds a process has used (ps TIME, [[dd-]hh:]mm:ss.cc). */
+/**
+ * CPU seconds a process has used. On Linux from /proc/<pid>/stat (utime + stime, in clock ticks:
+ * a hundredth of a second): procps' `ps -o time` there prints whole seconds only, so a 15 s window
+ * read a single crossed second as 1.00 s, 6.7%, against a 1% limit it cannot measure (2026-12-13,
+ * clouddev, 4 runs in 6). Elsewhere (macOS) ps TIME, [[dd-]hh:]mm:ss.cc.
+ */
 function cpuSeconds(pid: number): number {
+  if (process.platform === 'linux') {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
+      // Fields after the command, which sits in parentheses and may hold spaces: utime and stime
+      // are the 14th and 15th fields of the line, the 12th and 13th after ") ".
+      const f = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+      const ticks = Number(execFileSync('getconf', ['CLK_TCK'], { encoding: 'utf8' }).trim())
+      return (Number(f[11]) + Number(f[12])) / ticks
+    } catch { return NaN }
+  }
   try {
     const t = execFileSync('ps', ['-o', 'time=', '-p', String(pid)], { encoding: 'utf8' }).trim()
     const [d, rest] = t.includes('-') ? t.split('-') : ['0', t]
@@ -250,6 +267,9 @@ const TASKS = 6_500
 /** The file a host replica writes into a dir it made (src/replica/boot-guard.ts REPLICA_DIR_MARKER). */
 const MARKER = '.walnut-replica'
 const SESSIONS = 5_000
+/** The server's age past which its boot, the runtime's post-boot collections included, is over:
+ *  they ended at its 35th second on clouddev (the idle test says how that was measured), and a margin. */
+const BOOT_SETTLED_MS = 45_000
 
 interface Boot {
   child: ChildProcess; run: string; data: string; hostd: string; port: number
@@ -259,6 +279,15 @@ interface Boot {
   serverPid: number
   /** The boot script's path: the server's command line names it. */
   script: string
+  /** When this test spawned the server (Date.now()): the server's age is counted from it. */
+  spawnedAt: number
+}
+
+/** Where the recording git of a replica laid out under `root` writes its calls (replicaDirs). */
+const gitCallsFile = (root: string) => path.join(root, 'git-calls.txt')
+/** The git calls a replica laid out under `root` made, one line of arguments each. */
+function gitCalls(root: string): string[] {
+  try { return fs.readFileSync(gitCallsFile(root), 'utf8').split('\n').filter(Boolean) } catch { return [] }
 }
 
 /** Lays out a host replica's dirs as its daemon would: HOME/.open-walnut-host/{data,run}, the host daemon's dir beside. */
@@ -266,6 +295,9 @@ async function replicaDirs(root: string): Promise<{ home: string; data: string; 
   const d = { home: path.join(root, 'home'), data: path.join(root, 'home', '.open-walnut-host', 'data'), run: path.join(root, 'home', '.open-walnut-host', 'run'), hostd: path.join(root, 'hostd') }
   for (const x of [path.join(d.home, 'bin'), d.data, d.run, d.hostd]) await fsp.mkdir(x, { recursive: true, mode: 0o700 })
   await fsp.writeFile(path.join(d.home, 'bin', 'claude'), '#!/bin/sh\necho "claude is disabled in this test" >&2\nexit 1\n', { mode: 0o755 })
+  // A git that records each call and answers as outside a repository: BOOT_POLICY has every git job
+  // off for a replica, so a replica that starts git anyway (a route, a probe) is told by gitCalls().
+  await fsp.writeFile(path.join(d.home, 'bin', 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${gitCallsFile(root)}'\necho 'fatal: not a git repository (git is recorded in this test)' >&2\nexit 128\n`, { mode: 0o755 })
   return d
 }
 
@@ -297,7 +329,7 @@ async function bootReplica(tag: string, d: { home: string; data: string; run: st
   }
   const spawnedAt = Date.now()
   const proc = spawn(process.execPath, [script], { cwd: REPO_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] })
-  const b: Boot = { child: proc, run: d.run, data: d.data, hostd: d.hostd, port: at, stderr: '', doorPort: 0, firstAnswerMs: 0, lsof: watchLsof(proc.pid!), trace, ready, serverPid: 0, script }
+  const b: Boot = { child: proc, run: d.run, data: d.data, hostd: d.hostd, port: at, stderr: '', doorPort: 0, firstAnswerMs: 0, lsof: watchLsof(proc.pid!), trace, ready, serverPid: 0, script, spawnedAt }
   proc.stderr!.on('data', (x: Buffer) => { b.stderr = (b.stderr + x.toString()).slice(-400_000) })
   if (process.env.DEBUG_LIVE) proc.stderr!.on('data', (x: Buffer) => process.stderr.write(x))
   const exited = new Promise<never>((_, reject) => proc.once('exit', (code) => reject(new Error(`replica ${tag} exited early (${code})\n${b.stderr.slice(-4000)}`))))
@@ -511,17 +543,27 @@ describe('what it does not start', () => {
     expect(pid).toBe(child!.pid)
     expect(path.basename(execFileSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8' }).trim())).toBe('bun')
     expect(commandOf(pid)).not.toMatch(/esbuild/)
-    await sleep(10_000)
+    // Idle starts once boot is over, and the runtime's own collector is part of boot: after the heap
+    // grows, bun collects every second until the heap has stood still for 30 of its 1 s ticks, then
+    // backs off (2026-12-13, clouddev, BUN_JSC_logGC=1: an eden collection each second up to the
+    // server's 35th second, then one in the next 25 s; a window from its 24th to 39th second read 1.7
+    // to 2.1%, from its 46th to 61st 0.93%, and 1.27% with that timer off, BUN_GC_TIMER_DISABLE=1).
+    // So the window opens once the server is BOOT_SETTLED_MS old, and at least 10 s after the tests above.
+    await sleep(Math.max(10_000, BOOT_SETTLED_MS - (Date.now() - main!.spawnedAt)))
+    // 60 s, so one clock tick (10 ms) is 0.017% of the window, not the 0.067% of 15 s: idle read 0.87 to
+    // 1.00% over 15 s windows (2026-12-13, clouddev), where a single crossed tick decided the 1% limit.
+    const WINDOW_S = 60
     const a = cpuSeconds(pid)
-    // CPU seconds over the 15 s asked for: a sleep only overshoots, so the share is never understated.
-    await sleep(15_000)
+    // CPU seconds over the window asked for: a sleep only overshoots, so the share is never understated.
+    await sleep(WINDOW_S * 1000)
     const used = cpuSeconds(pid) - a
-    const share = used / 15
+    const share = used / WINDOW_S
     expect(Number.isFinite(share)).toBe(true)
-    expect(share, `${used.toFixed(2)} s CPU in 15 s`).toBeLessThan(0.01)
+    expect(share, `${used.toFixed(2)} s CPU in ${WINDOW_S} s`).toBeLessThan(0.01)
     const rssMb = Number(execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).trim()) / 1024
     expect(rssMb, `idle RSS ${rssMb.toFixed(0)} MB`).toBeLessThan(400)
-  }, 60_000)
+    // 90 s held the wait for BOOT_SETTLED_MS and a 15 s window; the 60 s window adds 45 s.
+  }, 135_000)
 
   it('reads the task copy it was given (the prewarm holds 6,500 tasks)', async () => {
     expect(serverLog()).toMatch(/startup: task store prewarmed before listen[^\n]*"tasks":6500/)
@@ -538,6 +580,10 @@ describe('the seeded boot, over its whole life (every test above, then its stop)
     expect(fs.readdirSync(dirs.hostd)).toEqual([])
     expect(alive(main!.serverPid), `server ${main!.serverPid} still runs`).toBe(false)
     expect(alive(main!.child.pid!)).toBe(false)
+  })
+
+  it('starts no git child: every git job is off for a replica (BOOT_POLICY), routes and probes included', () => {
+    expect(gitCalls(base), 'git calls of the seeded replica').toEqual([])
   })
 })
 
@@ -605,6 +651,10 @@ describe('a cold boot: no copy at all (no task, session, search or device copy)'
     await stopBoot(cold)
     await expectNoSharedDirTouch(cold!)
     expect(alive(cold!.serverPid)).toBe(false)
+  })
+
+  it('starts no git child over its whole life', () => {
+    expect(gitCalls(path.join(base, 'cold')), 'git calls of the cold replica').toEqual([])
   })
 })
 

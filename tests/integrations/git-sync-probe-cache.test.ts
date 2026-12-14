@@ -45,7 +45,14 @@ const h = vi.hoisted(() => ({
   /** When set, matching commands are parked in `pending` instead of finishing. */
   holdNeedle: null as string | null,
   pending: [] as Array<{ cmd: string; finish: (stdout: string, code?: number) => void }>,
+  /** This server is a replica: the boot policy has every git job off (BOOT_POLICY git-*). */
+  replica: false,
 }));
+
+vi.mock('../../src/core/boot-policy.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/core/boot-policy.js')>();
+  return { ...actual, bootPolicy: (job: Parameters<typeof actual.bootPolicy>[0], ...rest: unknown[]) => (h.replica && job.startsWith('git-') ? false : (actual.bootPolicy as (...a: unknown[]) => boolean)(job, ...rest)) };
+});
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -142,6 +149,7 @@ import {
   isRepoAsync,
   isGitAvailableAsync,
   getLastSyncAtAsync,
+  getLastSyncAt,
   getCloudRemoteCredentials,
   getCloudRemoteCredentialsAsync,
   initSync,
@@ -171,6 +179,7 @@ beforeEach(() => {
   h.hasRemote = true;
   h.remoteUrl = '';
   h.failRemoteRead = false;
+  h.replica = false;
   resetSyncProbeCacheForTest();
   resetLastSyncCacheForTest();
   // initSync writes .gitignore into WALNUT_HOME; the mock constants point at a
@@ -428,5 +437,17 @@ describe('precondition probes: git availability caching policy', () => {
     h.gitAvailable = true;
     resetSyncProbeCacheForTest();
     await expect(isGitAvailableAsync()).resolves.toBe(true);
+  });
+});
+
+describe('a replica, where every git job is off (BOOT_POLICY), reads its sync state with no git child', () => {
+  // 2026-12-13: a host replica ran `git rev-parse --show-prefix` in its copy dir for every cold
+  // GET /api/v1/status (getLastSyncAtAsync), though no git sync ever runs there.
+  it('getLastSyncAtAsync and getLastSyncAt answer null and start nothing', async () => {
+    h.replica = true;
+    expect(await getLastSyncAtAsync()).toBeNull();
+    expect(getLastSyncAt()).toBeNull();
+    expect(h.spawned).toEqual([]);
+    expect(h.execSyncCalls).toEqual([]);
   });
 });

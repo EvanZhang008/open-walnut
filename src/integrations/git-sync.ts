@@ -35,6 +35,7 @@ import {
   chooseLww, lwwMergeMessage, mergeTreeWriteTreeSupported, parseConflictStages, resolveDivergence, type DivergedResult, type LwwClock,
 } from './git-sync-merge.js';
 import { accountDoorsGuarded, outwardDoorRefusal } from '../core/leader/switch/doors.js';
+import { bootPolicy } from '../core/boot-policy.js';
 import {
   addListed,
   addTimeoutFor,
@@ -4205,7 +4206,19 @@ async function readCloudRemoteCredentialsAsync(): Promise<{ domain: string; toke
   return null;
 }
 
+/**
+ * Whether this server keeps its data home in git: its own git sync (the pull or the auto-commit,
+ * BOOT_POLICY git-pull and git-auto-commit) runs here. Off on every replica: its data home holds
+ * copies the Mac sent, never a synced repository, so a read about that sync is answered without a
+ * git child. 2026-12-13: a host replica ran `git rev-parse` in its copy dir for every cold
+ * GET /api/v1/status, and that one child started the spawn pool's thread there for good.
+ */
+export function dataHomeGitSyncs(): boolean {
+  return bootPolicy('git-pull') || bootPolicy('git-auto-commit');
+}
+
 export function getLastSyncAt(): string | null {
+  if (!dataHomeGitSyncs()) return null;
   const now = Date.now();
   if (lastSyncCache && now - lastSyncCache.at < LAST_SYNC_CACHE_MS) {
     return lastSyncCache.value;
@@ -4226,6 +4239,7 @@ export function getLastSyncAt(): string | null {
  * (src/commands/sync.ts), which has no event loop to protect.
  */
 export async function getLastSyncAtAsync(): Promise<string | null> {
+  if (!dataHomeGitSyncs()) return null;
   const now = Date.now();
   if (lastSyncCache && now - lastSyncCache.at < LAST_SYNC_CACHE_MS) {
     return lastSyncCache.value;
