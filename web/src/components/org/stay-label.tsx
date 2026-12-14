@@ -14,7 +14,7 @@ import { typedOf } from './stay-sent';
 import { nodeCloseWords } from './node-close-stay';
 import type { Writers } from './closed-reason';
 import { STAY_GREYED, STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '@/utils/stay-live';
-import { placeAtPress } from './stay-press-place';
+import { followPress, placeAtPress } from './stay-press-place';
 
 /**
  * A box of a card (an answer with its own Acknowledge) he acknowledged while the card stays for him:
@@ -177,7 +177,14 @@ export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, wen
     read();
     const watch = typeof MutationObserver === 'undefined' ? null : new MutationObserver(read);
     watch?.observe(card, { childList: true, subtree: true, characterData: true });
-    return () => { watch?.disconnect(); if (id) cancelAnimationFrame(id); };
+    // Its own size too: a label measured before its final layout (a font, a key's width) is read again once it has it.
+    const sized = typeof ResizeObserver === 'undefined' || !ref.current ? null : new ResizeObserver(read);
+    if (ref.current) sized?.observe(ref.current);
+    // A label drawn fixed over its card (placeAtPress) moves with the card as he scrolls, in the same frame.
+    const follow = () => { if (ref.current) followPress(ref.current); };
+    window.addEventListener('scroll', follow, { capture: true, passive: true });
+    window.addEventListener('resize', follow);
+    return () => { watch?.disconnect(); sized?.disconnect(); window.removeEventListener('scroll', follow, { capture: true }); window.removeEventListener('resize', follow); if (id) cancelAnimationFrame(id); };
   });
   if (!on) return null;
   const note = noted ? <span className="thread-ack-stay-final" data-testid="thread-ack-stay-final">{NO_UNDO_WORDS}</span> : null;

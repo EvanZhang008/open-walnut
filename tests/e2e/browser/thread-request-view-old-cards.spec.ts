@@ -408,6 +408,26 @@ for (const width of [1440, 800, 390]) {
         await expect(labelled.getByTestId('thread-ack-stay-final'), 'its "Can\'t be undone" inside his view').toBeInViewport({ ratio: 1 })
       }
       await expect(labelled.getByTestId('thread-ack-stay-final'), 'one way or the other').toHaveCount(a.undoes ? 0 : 1)
+      // His own scroll of the list moves the label with its card, wherever it was drawn (stay-press-place.ts
+      // followPress: at 390 px the Snooze's Undo is drawn fixed over the card, out of the held field's box).
+      if (a.undoes) {
+        const undo = labelled.getByTestId('thread-ack-stay-undo')
+        const onCard = () => undo.evaluate((el) => { const c = el.closest('[data-testid="org-thread"]')!.getBoundingClientRect(); const u = el.getBoundingClientRect(); return { dy: Math.round(u.top - c.top), dx: Math.round(u.left - c.left) } })
+        const was = await onCard()
+        const list = await listViewOf(view)
+        // Up when he can, else down: a list that does not scroll at all leaves nothing to check.
+        const by = list.scrollTop >= 40 ? -40 : list.max - list.scrollTop >= 40 ? 40 : 0
+        if (by) {
+          const at = await card.boundingBox()
+          await page.mouse.move(at!.x + at!.width / 2, Math.max(at!.y, list.top) + 20)
+          await page.mouse.wheel(0, by)
+          await expect.poll(async () => (await listViewOf(view)).scrollTop, 'his scroll went').not.toBe(list.scrollTop)
+          await framesDrawn(page, 2)
+          expect(await onCard(), 'the Undo where it was on its card after his scroll').toEqual(was)
+          await page.mouse.wheel(0, -by)
+          await framesDrawn(page, 2)
+        }
+      }
       // A decision greyed whole keeps its choices in sight, as keys that are off (UI review r2, medium):
       // the stay-look guard holds their look (the family's off grey), this their words.
       if (a.kind === 'needs') {
