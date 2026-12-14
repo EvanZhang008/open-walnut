@@ -83,7 +83,7 @@ describe('transcript archive', () => {
     const body = makeSession('s-side', Date.now())
     await archiveTranscripts([projects], OLD)
     const agent = path.join(proj, 's-side/subagents/agent-a1.jsonl')
-    expect(archivedSessionOf(agent)).toEqual({ dir: proj, sid: 's-side' })
+    expect(await archivedSessionOf(agent)).toEqual({ dir: proj, sid: 's-side' })
     expect(await ensurePlain(agent)).toBe(true)
     expect(fs.readFileSync(agent, 'utf8')).toBe(body.agent)
     expect(exists('s-side.jsonl')).toBe(true)
@@ -392,7 +392,7 @@ describe('transcript archive', () => {
   })
 
   it('an ordinary missing file is not taken for an archive', async () => {
-    expect(archivedSessionOf(path.join(proj, 'missing.jsonl'))).toBe(null)
+    expect(await archivedSessionOf(path.join(proj, 'missing.jsonl'))).toBe(null)
     expect(await ensurePlain(path.join(proj, 'missing.jsonl'))).toBe(false)
   })
 

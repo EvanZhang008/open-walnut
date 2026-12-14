@@ -72,31 +72,31 @@ describe('where task directories live', () => {
 })
 
 describe('ensureTaskDir', () => {
-  it('makes a private directory with a marker, and keeps createdAt on reuse', () => {
-    const dir = ensureTaskDir(root, 'task-1', '/data/home', new Date('2026-10-01T00:00:00Z'))!
+  it('makes a private directory with a marker, and keeps createdAt on reuse', async () => {
+    const dir = (await ensureTaskDir(root, 'task-1', '/data/home', new Date('2026-10-01T00:00:00Z')))!
     expect(dir).toBe(path.join(root, 'task-1'))
     expect(fs.statSync(dir).mode & 0o777).toBe(0o700)
     const m1 = JSON.parse(fs.readFileSync(path.join(dir, TASK_DIR_MARKER), 'utf8'))
     expect(m1).toMatchObject({ taskId: 'task-1', home: '/data/home', createdAt: '2026-10-01T00:00:00.000Z' })
     fs.writeFileSync(path.join(dir, 'keep.txt'), 'x')
-    ensureTaskDir(root, 'task-1', undefined, new Date('2026-10-02T00:00:00Z'))
+    await ensureTaskDir(root, 'task-1', undefined, new Date('2026-10-02T00:00:00Z'))
     const m2 = JSON.parse(fs.readFileSync(path.join(dir, TASK_DIR_MARKER), 'utf8'))
     expect(m2).toMatchObject({ home: '/data/home', createdAt: '2026-10-01T00:00:00.000Z', lastUsedAt: '2026-10-02T00:00:00.000Z' })
     expect(fs.readFileSync(path.join(dir, 'keep.txt'), 'utf8')).toBe('x')
   })
 
-  it('refuses a bad id and survives an unwritable root', () => {
-    expect(ensureTaskDir(root, '../x')).toBeNull()
+  it('refuses a bad id and survives an unwritable root', async () => {
+    expect(await ensureTaskDir(root, '../x')).toBeNull()
     fs.mkdirSync(path.dirname(root), { recursive: true })
     fs.writeFileSync(root, 'a file where the root should be')
-    expect(ensureTaskDir(root, 'task-1')).toBeNull()
+    expect(await ensureTaskDir(root, 'task-1')).toBeNull()
   })
 })
 
 describe('listTaskDirs', () => {
   it('lists only directories carrying their own marker', async () => {
-    ensureTaskDir(root, 'a')
-    ensureTaskDir(root, 'b', '/h')
+    await ensureTaskDir(root, 'a')
+    await ensureTaskDir(root, 'b', '/h')
     fs.mkdirSync(path.join(root, 'foreign'))
     fs.mkdirSync(path.join(root, 'wrong'))
     fs.writeFileSync(path.join(root, 'wrong', TASK_DIR_MARKER), JSON.stringify({ taskId: 'other' }))
@@ -108,7 +108,7 @@ describe('listTaskDirs', () => {
 
 describe('removeTaskDirs: nothing that exists only here is ever deleted', () => {
   it('removes a directory whose clone is fully pushed, plus plain evidence files', async () => {
-    const dir = ensureTaskDir(root, 'done')!
+    const dir = (await ensureTaskDir(root, 'done'))!
     cloneInto(dir)
     fs.mkdirSync(path.join(dir, 'evidence'))
     fs.writeFileSync(path.join(dir, 'evidence', 'report.md'), 'ok')
@@ -125,7 +125,7 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
     ['a commit on a detached HEAD', (w: string) => { git(w, 'checkout', '-q', '--detach'); fs.writeFileSync(path.join(w, 'd.txt'), 'd'); git(w, 'add', '.'); git(w, 'commit', '-qm', 'detached') }, /commits not on any remote/],
     ['a local branch with work', (w: string) => { git(w, 'checkout', '-qb', 'feature'); fs.writeFileSync(path.join(w, 'f.txt'), 'f'); git(w, 'add', '.'); git(w, 'commit', '-qm', 'f'); git(w, 'checkout', '-q', 'main') }, /commits not on any remote/],
   ])('keeps a directory with %s', async (_label, mutate, reason) => {
-    const dir = ensureTaskDir(root, 'work')!
+    const dir = (await ensureTaskDir(root, 'work'))!
     const w = cloneInto(dir)
     mutate(w)
     const res = await removeTaskDirs(root, ['work'])
@@ -135,7 +135,7 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
   })
 
   it('keeps a repo with no remote that has commits, and finds repos nested a few levels down', async () => {
-    const dir = ensureTaskDir(root, 'nested')!
+    const dir = (await ensureTaskDir(root, 'nested'))!
     const deep = path.join(dir, 'build', 'x', 'scratch')
     fs.mkdirSync(deep, { recursive: true })
     git(deep, 'init', '-q')
@@ -147,7 +147,7 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
   })
 
   it('a worktree of a repo kept elsewhere goes (its branch lives on there) and that repo forgets it', async () => {
-    const dir = ensureTaskDir(root, 'wt')!
+    const dir = (await ensureTaskDir(root, 'wt'))!
     const main = cloneInto(path.join(tmp), 'durable')
     git(main, 'worktree', 'add', '-q', '-b', 'feature', path.join(dir, 'wt'))
     fs.writeFileSync(path.join(dir, 'wt', 'f.txt'), 'f')
@@ -159,7 +159,7 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
   })
 
   it('a worktree whose detached HEAD has its own commits stays', async () => {
-    const dir = ensureTaskDir(root, 'wtd')!
+    const dir = (await ensureTaskDir(root, 'wtd'))!
     const main = cloneInto(path.join(tmp), 'durable2')
     git(main, 'worktree', 'add', '-q', '--detach', path.join(dir, 'wt'))
     fs.writeFileSync(path.join(dir, 'wt', 'd.txt'), 'd')
@@ -169,11 +169,11 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
   })
 
   it('a bare repo with commits stays; a clone kept inside a clone is checked on its own', async () => {
-    const dir = ensureTaskDir(root, 'bare')!
+    const dir = (await ensureTaskDir(root, 'bare'))!
     const w = cloneInto(dir)
     git(dir, 'clone', '-q', '--bare', w, 'mirror.git')
     expect(await unmergedWork(dir)).toEqual(['mirror.git: a bare repo with commits'])
-    const dir2 = ensureTaskDir(root, 'inner')!
+    const dir2 = (await ensureTaskDir(root, 'inner'))!
     const outer = cloneInto(dir2, 'outer')
     fs.writeFileSync(path.join(outer, '.gitignore'), 'inner/\n')
     git(outer, 'add', '.gitignore'); git(outer, 'commit', '-qm', 'ignore'); git(outer, 'push', '-q', 'origin', 'HEAD:main'); git(outer, 'fetch', '-q')
@@ -183,7 +183,7 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
   })
 
   it('keeps a directory a live session works in, and one whose git check fails', async () => {
-    const dir = ensureTaskDir(root, 'busy')!
+    const dir = (await ensureTaskDir(root, 'busy'))!
     expect((await removeTaskDirs(root, ['busy'], { busy: (d) => d === dir })).kept[0].reasons).toEqual(['a live session works in it'])
     cloneInto(dir)
     const failing = async () => { throw new Error('timed out') }
@@ -205,7 +205,7 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
   })
 
   it('removes a symlink inside the directory, never what it points at', async () => {
-    const dir = ensureTaskDir(root, 'links')!
+    const dir = (await ensureTaskDir(root, 'links'))!
     const target = path.join(tmp, 'shared-node-modules')
     fs.mkdirSync(target)
     fs.writeFileSync(path.join(target, 'pkg.json'), '{}')
@@ -216,14 +216,14 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
 
   it('a remote that is a local path counts only when it will outlive the directory', async () => {
     // A leader fetched a worker's task-dir clone: both look "pushed" to each other.
-    const worker = ensureTaskDir(root, 'worker')!
-    const leader = ensureTaskDir(root, 'leader')!
+    const worker = (await ensureTaskDir(root, 'worker'))!
+    const leader = (await ensureTaskDir(root, 'leader'))!
     const w = path.join(worker, 'app')
     fs.mkdirSync(w); git(w, 'init', '-q'); fs.writeFileSync(path.join(w, 'f'), 'f'); git(w, 'add', '.'); git(w, 'commit', '-qm', 'worker only')
     git(leader, 'clone', '-q', w, 'app')
     expect(await unmergedWork(path.join(root, 'leader'), undefined, { root, volatile: [] })).toEqual(['app: commits not on any remote'])
     // A remote in a temp dir is gone after a reboot.
-    const dir = ensureTaskDir(root, 'tmpremote')!
+    const dir = (await ensureTaskDir(root, 'tmpremote'))!
     cloneInto(dir)
     expect(await unmergedWork(dir, undefined, { root, volatile: [tmp] })).toEqual(['app: commits not on any remote'])
     expect(await unmergedWork(dir, undefined, { root, volatile: [] })).toEqual([])
@@ -234,13 +234,13 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
 
   describe('a clone whose commits were landed on its main checkout under new hashes', () => {
     /** The real shape: a main checkout outside the task root, a `--shared` clone of it in the task dir, one commit. */
-    function landedClone(id: string, opts: { shared?: boolean } = {}): { work: string; main: string } {
+    async function landedClone(id: string, opts: { shared?: boolean } = {}): Promise<{ work: string; main: string }> {
       const main = path.join(tmp, `main-${id}`)
       fs.mkdirSync(main)
       git(main, 'init', '-q')
       fs.writeFileSync(path.join(main, 'a.txt'), 'a\n')
       git(main, 'add', '.'); git(main, 'commit', '-qm', 'seed')
-      const dir = ensureTaskDir(root, id)!
+      const dir = (await ensureTaskDir(root, id))!
       const work = path.join(dir, 'walnut')
       git(dir, 'clone', '-q', ...(opts.shared === false ? [] : ['--shared']), main, work)
       fs.writeFileSync(path.join(work, 'fix.txt'), 'fix\n')
@@ -260,7 +260,7 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
     }
 
     it('counts the landed commit as pushed, so the directory is removed', async () => {
-      const { work, main } = landedClone('landed')
+      const { work, main } = await landedClone('landed')
       expect(await unmergedWork(path.dirname(work))).toEqual(['walnut: commits not on any remote'])
       land(main, work)
       expect(git(work, 'log', '--branches', '--not', '--remotes', '--format=%h').trim()).not.toBe('')
@@ -270,13 +270,13 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
     })
 
     it('keeps it when the change on main differs from the clone\'s (a reworked land)', async () => {
-      const { work, main } = landedClone('reworked')
+      const { work, main } = await landedClone('reworked')
       land(main, work, (m) => fs.writeFileSync(path.join(m, 'fix.txt'), 'fix, reworked\n'))
       expect(await unmergedWork(path.dirname(work))).toEqual(['walnut: commits not on any remote'])
     })
 
     it('keeps it when only one of two commits was landed', async () => {
-      const { work, main } = landedClone('half')
+      const { work, main } = await landedClone('half')
       land(main, work)
       fs.writeFileSync(path.join(work, 'more.txt'), 'more\n')
       git(work, 'add', '.'); git(work, 'commit', '-qm', 'not landed')
@@ -284,7 +284,7 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
     })
 
     it('keeps it when unique work sits on another local branch', async () => {
-      const { work, main } = landedClone('branch')
+      const { work, main } = await landedClone('branch')
       land(main, work)
       git(work, 'checkout', '-qb', 'side'); fs.writeFileSync(path.join(work, 's.txt'), 's\n'); git(work, 'add', '.'); git(work, 'commit', '-qm', 'side')
       git(work, 'checkout', '-q', 'main')
@@ -292,7 +292,7 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
     })
 
     it('keeps it when the clone has a merge commit of its own', async () => {
-      const { work, main } = landedClone('merge')
+      const { work, main } = await landedClone('merge')
       git(work, 'checkout', '-qb', 'side'); fs.writeFileSync(path.join(work, 's.txt'), 's\n'); git(work, 'add', '.'); git(work, 'commit', '-qm', 'side')
       git(work, 'checkout', '-q', 'main'); git(work, 'merge', '-q', '--no-ff', '-m', 'merge side', 'side')
       git(work, 'branch', '-q', '-D', 'side')
@@ -302,13 +302,13 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
     })
 
     it('keeps it when the clone cannot read the main checkout\'s new commits (not a --shared clone)', async () => {
-      const { work, main } = landedClone('unshared', { shared: false })
+      const { work, main } = await landedClone('unshared', { shared: false })
       land(main, work)
       expect(await unmergedWork(path.dirname(work))).toEqual(['walnut: commits not on any remote'])
     })
 
     it('keeps it when the same patch sits only on another branch of the main checkout, not the one it lands on', async () => {
-      const { work, main } = landedClone('otherbranch')
+      const { work, main } = await landedClone('otherbranch')
       git(main, 'checkout', '-qb', 'wt/other')
       land(main, work)
       git(main, 'checkout', '-q', 'main')
@@ -316,14 +316,14 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
     })
 
     it('keeps it when the main checkout\'s detached HEAD holds the patch (a replay half done)', async () => {
-      const { work, main } = landedClone('detachedmain')
+      const { work, main } = await landedClone('detachedmain')
       git(main, 'checkout', '-q', '--detach')
       land(main, work)
       expect(await unmergedWork(path.dirname(work))).toEqual(['walnut: commits not on any remote'])
     })
 
     it('keeps it when main holds the change with different whitespace (indentation is content)', async () => {
-      const { work, main } = landedClone('whitespace')
+      const { work, main } = await landedClone('whitespace')
       fs.writeFileSync(path.join(work, 'p.py'), 'def f():\n    if x:\n        return 1\n')
       git(work, 'add', '.'); git(work, 'commit', '-qm', 'py')
       land(main, work, undefined, ['HEAD~1'])
@@ -334,7 +334,7 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
     })
 
     it('keeps it when the clone holds an empty commit (only its message), even if main has one too', async () => {
-      const { work, main } = landedClone('empty')
+      const { work, main } = await landedClone('empty')
       land(main, work)
       git(work, 'commit', '-q', '--allow-empty', '-m', 'a note only here')
       git(main, 'commit', '-q', '--allow-empty', '-m', 'an unrelated empty commit')
@@ -342,7 +342,7 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
     })
 
     it('counts a landed commit on the clone\'s detached HEAD as pushed too', async () => {
-      const { work, main } = landedClone('detachedclone')
+      const { work, main } = await landedClone('detachedclone')
       git(work, 'checkout', '-q', '--detach')
       git(work, 'branch', '-q', '-f', 'main', 'origin/main')
       land(main, work)
@@ -350,7 +350,7 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
     })
 
     it('keeps it when the patch landed only on a backup branch the clone tracks', async () => {
-      const { work, main } = landedClone('tracked')
+      const { work, main } = await landedClone('tracked')
       git(main, 'branch', '-q', 'backup-x')
       git(work, 'fetch', '-q', 'origin')
       git(work, 'checkout', '-qb', 'feat', 'origin/backup-x')
@@ -362,10 +362,10 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
     })
 
     it('keeps it when the clone came from a linked worktree whose HEAD sits on its own task branch', async () => {
-      const { main } = landedClone('twinseed')
+      const { main } = await landedClone('twinseed')
       const twin = path.join(tmp, 'twin')
       git(main, 'worktree', 'add', '-q', '-b', 'wt/task', twin)
-      const dir = ensureTaskDir(root, 'fromtwin')!
+      const dir = (await ensureTaskDir(root, 'fromtwin'))!
       const work = path.join(dir, 'walnut')
       git(dir, 'clone', '-q', '--shared', twin, work)
       fs.writeFileSync(path.join(work, 'fix2.txt'), 'fix2\n')
@@ -375,14 +375,14 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
     })
 
     it('never trusts a main checkout inside the task root', async () => {
-      const { work, main } = landedClone('inroot')
+      const { work, main } = await landedClone('inroot')
       land(main, work)
       expect(await unmergedWork(path.dirname(work), undefined, { root: tmp, volatile: [] })).toEqual(['walnut: commits not on any remote'])
     })
   })
 
   it('an orphan branch with no commit yet does not hide unpushed work on another branch', async () => {
-    const dir = ensureTaskDir(root, 'orphan')!
+    const dir = (await ensureTaskDir(root, 'orphan'))!
     const w = cloneInto(dir)
     git(w, 'checkout', '-qb', 'side'); fs.writeFileSync(path.join(w, 's'), 's'); git(w, 'add', '.'); git(w, 'commit', '-qm', 'side')
     git(w, 'checkout', '-q', '--orphan', 'fresh'); git(w, 'rm', '-rfq', '.')
@@ -390,14 +390,14 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
   })
 
   it('a worktree of a repo in the directory that lives outside it keeps the directory', async () => {
-    const dir = ensureTaskDir(root, 'wto')!
+    const dir = (await ensureTaskDir(root, 'wto'))!
     const w = cloneInto(dir)
     git(w, 'worktree', 'add', '-q', '-b', 'out', path.join(tmp, 'outside-wt'))
     expect((await unmergedWork(dir))[0]).toMatch(/^app: a worktree of it lives outside/)
   })
 
   it('an untracked symlink (a shared node_modules) is not work', async () => {
-    const dir = ensureTaskDir(root, 'nm')!
+    const dir = (await ensureTaskDir(root, 'nm'))!
     const w = cloneInto(dir)
     fs.mkdirSync(path.join(tmp, 'shared-nm'))
     fs.symlinkSync(path.join(tmp, 'shared-nm'), path.join(w, 'node_modules'))
@@ -407,18 +407,18 @@ describe('removeTaskDirs: nothing that exists only here is ever deleted', () => 
   })
 
   it('keeps a directory used again after the server looked, and one whose task has a live session', async () => {
-    const dir = ensureTaskDir(root, 'again', undefined, new Date('2026-10-01T00:00:00Z'))!
+    const dir = (await ensureTaskDir(root, 'again', undefined, new Date('2026-10-01T00:00:00Z')))!
     const seen = Date.parse('2026-10-01T00:00:00Z')
-    ensureTaskDir(root, 'again', undefined, new Date('2026-10-02T00:00:00Z'))
+    await ensureTaskDir(root, 'again', undefined, new Date('2026-10-02T00:00:00Z'))
     expect((await removeTaskDirs(root, [{ taskId: 'again', usedBefore: seen }])).kept[0].reasons).toEqual(['used again since the sweep looked'])
     expect((await removeTaskDirs(root, [{ taskId: 'again', usedBefore: Date.parse('2026-10-02T00:00:00Z') }], { busy: (_d, id) => id === 'again' })).kept[0].reasons).toEqual(['a live session works in it'])
     expect((await removeTaskDirs(root, [{ taskId: 'again', usedBefore: Date.parse('2026-10-02T00:00:00Z') }])).removed).toEqual(['again'])
     expect(fs.existsSync(dir)).toBe(false)
   })
 
-  it('the first owner stays the owner', () => {
-    ensureTaskDir(root, 'own', '/first/home')
-    const dir = ensureTaskDir(root, 'own', '/later/home')!
+  it('the first owner stays the owner', async () => {
+    await ensureTaskDir(root, 'own', '/first/home')
+    const dir = (await ensureTaskDir(root, 'own', '/later/home'))!
     expect(JSON.parse(fs.readFileSync(path.join(dir, TASK_DIR_MARKER), 'utf8')).home).toBe('/first/home')
   })
 

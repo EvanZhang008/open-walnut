@@ -56,7 +56,6 @@ const BASELINE: Record<string, number> = {
   'src/core/self-update/binary-install.ts': 1,
   'src/core/self-update/install-lock.ts': 3,
   'src/core/session-db.ts': 1,
-  'src/core/sessions/adopt-search-session.ts': 2,
   'src/core/subagents/left-runs.ts': 1,
   'src/integrations/git-sync-apply-journal.ts': 4,
   'src/integrations/git-sync-apply.ts': 4,
@@ -70,10 +69,6 @@ const BASELINE: Record<string, number> = {
   'src/providers/in-process-daemon.ts': 1,
   'src/providers/service-set-net.ts': 4,
   'src/providers/session-io.ts': 3,
-  // stampMarker: the sweep's stamp read and written in one turn, once per directory, so a session start cannot land between (on purpose);
-  // its one caller, stampLooked, gives the loop back after each directory. Moved with it from task-dir-core.ts (2026-12-12).
-  'src/providers/task-dir-markers.ts': 1,
-  'src/providers/transcript-archive.ts': 5,
   'src/providers/wn-cli.ts': 1,
 }
 
@@ -124,7 +119,7 @@ describe('sync fs inside a loop of an async function', () => {
   })
 })
 
-describe('the sweeps over many files make no sync fs call', () => {
+describe('the sweeps over many files and a start\'s marker make no sync fs call', () => {
   const SYNC = Object.keys(fs).filter((k) => /Sync$/.test(k) && typeof (fs as unknown as Record<string, unknown>)[k] === 'function') as Array<keyof typeof fs>
   afterEach(() => { vi.restoreAllMocks() })
 
@@ -135,7 +130,7 @@ describe('the sweeps over many files make no sync fs call', () => {
       const root = path.join(tmp, 'tasks')
       const ids = Array.from({ length: 12 }, (_, i) => `task-${i}`)
       for (const id of ids) {
-        const dir = core.ensureTaskDir(root, id, undefined, new Date('2026-11-01T00:00:00Z'))!
+        const dir = (await core.ensureTaskDir(root, id, undefined, new Date('2026-11-01T00:00:00Z')))!
         fs.mkdirSync(path.join(dir, 'app', 'node_modules', 'pkg'), { recursive: true })
         fs.writeFileSync(path.join(dir, 'app', 'node_modules', 'pkg', 'index.js'), 'x')
         fs.writeFileSync(path.join(dir, 'notes.md'), 'kept')
@@ -154,9 +149,7 @@ describe('the sweeps over many files make no sync fs call', () => {
         vi.spyOn(fs, k as never).mockImplementation(function (this: unknown, ...a: unknown[]) {
           const stack = (new Error().stack ?? '').split('\n').slice(1)
           const caller = stack.find((l) => !l.includes('tinyspy')) ?? ''
-          // stampMarker's read and write in one turn are the one sync step allowed (see its comment).
-          const allowed = stack.some((l) => /\bstampMarker\b/.test(l))
-          if (!allowed && /[\\/]src[\\/]/.test(caller) && !/node_modules/.test(caller)) calls.push(`${String(k)}(${JSON.stringify(a[0])}) ${caller.trim()}`)
+          if (/[\\/]src[\\/]/.test(caller) && !/node_modules/.test(caller)) calls.push(`${String(k)}(${JSON.stringify(a[0])}) ${caller.trim()}`)
           return orig.apply(this, a)
         } as never)
       }
@@ -170,7 +163,9 @@ describe('the sweeps over many files make no sync fs call', () => {
       expect(pruned.pruned.length).toBe(6)
       const removed = await core.removeTaskDirs(root, ['task-0'], { git: fakeGit, busy: async () => false })
       expect(removed.removed).toEqual(['task-0'])
-      expect(calls, 'a sync fs call in a task-dir sweep holds the server loop once per directory').toEqual([])
+      // A start's marker too (a session or a host_exec run): it takes its turn with the stamps, off the loop.
+      expect(await core.ensureTaskDir(root, 'task-started')).toBe(path.join(root, 'task-started'))
+      expect(calls, 'a sync fs call in a task-dir sweep or a start\'s marker holds the server loop').toEqual([])
       // An async busy that answers true keeps everything (a missed await would read a Promise as true or as not true).
       const busyTrue = async () => true
       expect((await core.removeTaskDirs(root, ['task-1'], { git: fakeGit, busy: busyTrue })).removed).toEqual([])

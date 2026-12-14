@@ -33,17 +33,18 @@
  * `resumable` (it only waits or reads) never holds a daemon update (`holding`, `version` 6).
  */
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { ensureTaskDir } from './task-dir-core.js'
 import { permissionMessage, permissionRisk } from './host-exec-guards.js'
 import { cltInstalled, cltMessage, cltStubRun, loginPath, type CltFs } from './host-exec-clt.js'
 import { IDLE_WINDOW_MS, createPromptWatcher, macPromptProbe, type PromptBlock, type PromptProbe } from './host-exec-watch.js'
-import { bad, commandLine, findBash, openRunLog, readLogLines, resolveCwd, shellPlan, tailLines, type ExecError } from './host-exec-line.js'
+import { bad, closeFd, commandLine, findBash, openRunLog, readLogLines, resolveCwd, shellPlan, tailLines, writeFd, type ExecError } from './host-exec-line.js'
 import { waitBefore, waitOnJob, type HeldBefore, type WaitedFor } from './host-exec-wait.js'
 import { createMatcher, type MatcherStart } from './host-exec-matcher.js'
 import { stuckFileLooks } from './host-exec-probe.js'
-import { watchShellEnd } from './host-exec-group.js'
+import { watchShellEnd, type ShellEnd } from './host-exec-group.js'
 import { jobView, untilEndedByDaemon, type Job, type JobView, type RunReply, type RunRequest } from './host-exec-job.js'
 import { createRecall } from './host-exec-recall.js'
 import { createAdopter } from './host-exec-adopt.js'
@@ -97,7 +98,7 @@ export interface HostExecDeps {
   /** This host's system (process.platform); the macOS guards apply on 'darwin'. */
   platform?: string
   /** Whether a Mac has the Command Line Tools (default: read from its filesystem, host-exec-clt.ts). */
-  cltInstalled?: () => boolean
+  cltInstalled?: () => boolean | Promise<boolean>
   /** The filesystem the Command Line Tools check reads (tests). */
   cltFs?: CltFs
   /** The PATH a run gets (default: the login shell asked, host-exec-clt.ts loginPath). */
@@ -135,6 +136,11 @@ export interface HostExecDeps {
  */
 export const HOST_EXEC_VERSION = 7
 
+/** A run() call not recorded yet: its id, and how a handover counts it (holding, detachedRunning). */
+interface PendingRun { id: string; kind: 'holds' | 'resumable' | 'detached'; settled: Promise<void> }
+/** The log a run with pipes has this daemon write: its descriptor, and the writes still under way. */
+interface RunLogWrites { fd: number; written: () => Promise<void> }
+
 export function createHostExec(deps: HostExecDeps) {
   const now = deps.now ?? Date.now
   const jobs = new Map<string, Job>()
@@ -144,6 +150,8 @@ export function createHostExec(deps: HostExecDeps) {
   // sits between), each settled once its run is recorded or refused: a second run with the same id
   // at once is refused, never started beside it, and a read or stop of that id waits for it.
   const starting = new Map<string, Promise<void>>()
+  // Every run() call from its start until its job is recorded or it is refused, and how a handover counts it.
+  const pendingRuns = new Set<PendingRun>()
   let seq = 0
   let bash: string | null | undefined = deps.bash
   const bashPath = (): string | null => {
@@ -171,11 +179,19 @@ export function createHostExec(deps: HostExecDeps) {
   })))()
 
   const auditFile = path.join(deps.stateDir, 'host-exec-audit.jsonl')
-  function audit(line: Record<string, unknown>): void {
-    try {
-      fs.mkdirSync(deps.stateDir, { recursive: true, mode: 0o700 })
-      fs.appendFileSync(auditFile, JSON.stringify({ at: new Date(now()).toISOString(), ...line }) + '\n', { mode: 0o600 })
-    } catch { /* the audit never fails a run */ }
+  // The audit's lines are appended one after another, in the order they were asked for, off the
+  // event loop (2026-12-14: appendFileSync here held the server's loop 248 ms in a run's start).
+  // Each resolves once its line is written; a run's start line is awaited before its spawn.
+  let audited: Promise<void> = Promise.resolve()
+  function audit(line: Record<string, unknown>): Promise<void> {
+    const text = JSON.stringify({ at: new Date(now()).toISOString(), ...line }) + '\n'
+    audited = audited.then(async () => {
+      try {
+        await fsp.mkdir(deps.stateDir, { recursive: true, mode: 0o700 })
+        await fsp.appendFile(auditFile, text, { mode: 0o600 })
+      } catch { /* the audit never fails a run */ }
+    })
+    return audited
   }
   // The jobs an earlier daemon here ran, read back from the audit (host-exec-recall.ts): a daemon
   // update never turns a finished run into "no job".
@@ -187,7 +203,7 @@ export function createHostExec(deps: HostExecDeps) {
     forgetEnded: (j) => { if (j.detached && !jobs.has(j.id)) void removeExitFile(j.detached.exitFile) },
   })
   /** A job this daemon runs or ran, else one an earlier daemon here ran (a detached one it still runs is followed from here: adopt). */
-  const jobOf = (id: string): Job | undefined => { adopter.adoptOrphans(); return jobs.get(id) ?? recall.get(id) }
+  const jobOf = async (id: string): Promise<Job | undefined> => { await adopter.adoptOrphans(); return jobs.get(id) ?? (await recall.get(id)) }
   // Detached runs an earlier daemon here started, adopted from the registry (host-exec-adopt.ts).
   const adopter = createAdopter({
     recall, jobs, starting, audit, follow, stop, processStart, pidAlive, now, logSize,
@@ -207,7 +223,7 @@ export function createHostExec(deps: HostExecDeps) {
   }
 
   /** The caller task's directory here, made (with its marker) on first use; null without a root or a usable id. */
-  function taskDirOf(taskId: unknown, home: unknown): string | null {
+  async function taskDirOf(taskId: unknown, home: unknown): Promise<string | null> {
     if (!deps.taskDirRoot || typeof taskId !== 'string' || !TASK_ID_RE.test(taskId)) return null
     return ensureTaskDir(deps.taskDirRoot, taskId, home, new Date(now()))
   }
@@ -224,7 +240,7 @@ export function createHostExec(deps: HostExecDeps) {
     else if (why === 'daemon') j.endedByDaemon = true
     j.signalled = true
     // A daemon that follows the run after this one knows why it was signalled (host-exec-recall.ts).
-    if (j.detached) { audit({ event: 'stopping', jobId: j.id, why }); adopter.stopping(j.id, why) }
+    if (j.detached) { void audit({ event: 'stopping', jobId: j.id, why }); adopter.stopping(j.id, why) }
     const pid = j.pid
     // The fallback below dies with a daemon that exits first: one that must end now gets SIGKILL.
     if (atOnce) { try { deps.killGroup(pid, 'SIGKILL') } catch { /* gone */ } return }
@@ -238,16 +254,36 @@ export function createHostExec(deps: HostExecDeps) {
     prune()
     const line = commandLine(req)
     if (typeof line !== 'string') return line
-    const cwd = resolveCwd(req.cwd, deps.home)
+    const id = typeof req.jobId === 'string' && JOB_ID_RE.test(req.jobId) ? req.jobId : `hx-${now().toString(36)}-${(++seq).toString(36)}`
+    // Known from the call, as when every step up to the spawn was synchronous: a read or stop of
+    // this id waits for it (started), a daemon update waits for it (holding), the host's count has
+    // it (running), and a list never shows it as an earlier daemon's run. Until it is recorded or
+    // refused; its checks below (the cwd, the task directory, the Mac's guards) are off the loop.
+    let done = () => {}
+    const pending: PendingRun = {
+      id, kind: req.resumable === true ? 'resumable' : req.detach === true && req.endGroup === true ? 'detached' : 'holds',
+      settled: new Promise<void>((resolve) => { done = resolve }),
+    }
+    pendingRuns.add(pending)
+    const over = () => { if (pendingRuns.delete(pending)) done() }
+    try {
+      return await checkedRun(req, line, id, over)
+    } finally {
+      over()
+    }
+  }
+
+  async function checkedRun(req: RunRequest, line: string, id: string, over: () => void): Promise<RunReply | ExecError> {
+    const cwd = await resolveCwd(req.cwd, deps.home)
     if (typeof cwd !== 'string') return cwd
     const allowPrompts = req.allowPrompts === true
-    const taskDir = taskDirOf(req.taskId, req.home)
+    const taskDir = await taskDirOf(req.taskId, req.home)
     // A place macOS guards shows a dialog on this Mac's screen, and the command waits on it.
     if (mac && !allowPrompts) {
       const risk = permissionRisk(line, cwd, deps.home, taskDir ? { WALNUT_TASK_DIR: taskDir } : {})
       if (risk) return bad(permissionMessage(risk, 'this Mac'), 'may_prompt')
       // A Mac without the Command Line Tools turns /usr/bin/git, cc, xcodebuild... into an install dialog.
-      const stub = (deps.cltInstalled ?? cltInstalled)() ? null : cltStubRun(line, pathOfRun(), deps.cltFs, cwd)
+      const stub = (await (deps.cltInstalled ?? cltInstalled)()) ? null : await cltStubRun(line, pathOfRun(), deps.cltFs, cwd)
       if (stub) return bad(cltMessage(stub, 'this Mac'), 'may_prompt')
     }
     const background = req.background === true
@@ -255,25 +291,28 @@ export function createHostExec(deps: HostExecDeps) {
     const asked = typeof req.timeoutMs === 'number' && Number.isFinite(req.timeoutMs) && req.timeoutMs > 0 ? req.timeoutMs : (background ? cap : DEFAULT_TIMEOUT_MS)
     const timeoutMs = Math.min(asked, cap)
     const tailMax = typeof req.maxOutputBytes === 'number' && req.maxOutputBytes > 0 ? Math.min(req.maxOutputBytes, OUTPUT_MAX_BYTES) : OUTPUT_MAX_BYTES
-    const id = typeof req.jobId === 'string' && JOB_ID_RE.test(req.jobId) ? req.jobId : `hx-${now().toString(36)}-${(++seq).toString(36)}`
-    // One an earlier daemon here ran counts too: a call resent after an update never runs it twice.
-    if (jobs.has(id) || starting.has(id) || recall.get(id)) return bad(`job ${id} already exists`, 'job_exists')
+    if (jobs.has(id) || starting.has(id)) return bad(`job ${id} already exists`, 'job_exists')
     // Held from here until the job is in `jobs` (or nothing ran): the id check and the record are
-    // one step to any other run, whatever this one awaits in between.
+    // one step to any other run, whatever this one awaits in between (the audit's read below too).
     let settle = () => {}
     const held = new Promise<void>((resolve) => { settle = resolve })
     starting.set(id, held)
-    const recorded = () => { if (starting.get(id) === held) starting.delete(id); settle() }
+    // Recorded: in `jobs` from here, so no longer pending.
+    const recorded = () => { if (starting.get(id) === held) starting.delete(id); over(); settle() }
     try {
+      // One an earlier daemon here ran counts too: a call resent after an update never runs it twice.
+      if (await recall.get(id)) return bad(`job ${id} already exists`, 'job_exists')
       return await start(req, { line, cwd, allowPrompts, taskDir, background, timeoutMs, tailMax, id, recorded })
     } finally {
       recorded()
     }
   }
 
-  /** A run of this id still starting: settled once it is recorded (or nothing ran). */
+  /** A run of this id still starting (or still being checked): settled once it is recorded (or nothing ran). */
   async function started(jobId: unknown): Promise<void> {
-    const s = typeof jobId === 'string' ? starting.get(jobId) : undefined
+    if (typeof jobId !== 'string') return
+    for (const p of [...pendingRuns]) if (p.id === jobId) await p.settled
+    const s = starting.get(jobId)
     if (s) await s
   }
 
@@ -295,10 +334,10 @@ export function createHostExec(deps: HostExecDeps) {
     let fd: number
     let logFile: string
     try {
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-      ;({ fd, logFile } = openRunLog(dir, id))
-      // Appended to, so a note this daemon (or the next) writes at its end is never written over.
-      if (detach) { fs.closeSync(fd); fd = fs.openSync(logFile, 'a', 0o600) }
+      // The log is there, open, before the spawn: the child writes to it from its first line.
+      await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
+      // Appended to when detached, so a note this daemon (or the next) writes at its end is never written over.
+      ;({ fd, logFile } = await openRunLog(dir, id, detach ? 'a' : 'w'))
     } catch (err) {
       return bad(`could not open a log in ${dir}: ${(err as Error).message}`, 'spawn_failed')
     }
@@ -320,7 +359,8 @@ export function createHostExec(deps: HostExecDeps) {
       shell: plan.shell, loginShell: plan.loginShell, taskDir, logFile, ...(job.resumable ? { resumable: true } : {}),
       ...(job.detached ? { detach: true, exitFile: job.detached.exitFile, ...(allowPrompts ? { allowPrompts: true } : {}) } : {}),
     }
-    audit(startLine)
+    // Written before the run starts: a later daemon finds the run by it.
+    await audit(startLine)
 
     let child: ChildProcess
     try {
@@ -333,8 +373,9 @@ export function createHostExec(deps: HostExecDeps) {
         child = deps.spawn(login, plan.args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env })
       }
     } catch (err) {
-      try { fs.closeSync(fd) } catch { /* closed */ }
-      audit({ event: 'end', jobId: id, ...who, error: (err as Error).message })
+      void closeFd(fd)
+      // Written before the answer: a call sent again with this id reads that nothing ran, and may run it.
+      await audit({ event: 'end', jobId: id, ...who, error: (err as Error).message })
       return bad(`could not start the shell: ${(err as Error).message}`, 'spawn_failed')
     }
     job.pid = typeof child.pid === 'number' ? child.pid : null
@@ -344,18 +385,22 @@ export function createHostExec(deps: HostExecDeps) {
     let finished: Promise<void>
     if (job.detached) {
       // The wrapper holds the log once it started (Bun hands the fd over then); this daemon only reads it.
-      const closeLog = () => { try { fs.closeSync(fd) } catch { /* closed */ } }
+      let closed = false
+      const closeLog = () => { if (!closed) { closed = true; void closeFd(fd) } }
       child.once('spawn', closeLog)
       child.once('error', closeLog)
       if (job.pid !== null) {
-        audit({ event: 'spawned', jobId: id, pid: job.pid, daemonPid: process.pid })
+        // Awaited: a later daemon adopts the run from the audit by this line.
+        await audit({ event: 'spawned', jobId: id, pid: job.pid, daemonPid: process.pid })
         adopter.track(job, startLine)
       }
       finished = follow(job, detachedChild({ exitFile: job.detached.exitFile, wrapper: child, signalled: () => job.signalled === true }), who, true, line, null, allowPrompts)
     } else {
+      // The output goes to the log in the order it came, off the event loop; the run's end waits for it.
+      let written: Promise<void> = Promise.resolve()
       const onData = (chunk: Buffer) => {
         job.bytes += chunk.length
-        try { fs.writeSync(fd, chunk) } catch { /* a full disk loses the log, not the run */ }
+        written = written.then(() => writeFd(fd, chunk)).catch(() => { /* a full disk loses the log, not the run */ })
         job.tail.push(chunk)
         job.tailBytes += chunk.length
         // Keep a little over the cap so the cut can fall on a whole character.
@@ -363,7 +408,7 @@ export function createHostExec(deps: HostExecDeps) {
       }
       child.stdout?.on('data', onData)
       child.stderr?.on('data', onData)
-      finished = follow(job, child, who, req.endGroup === true, line, fd, allowPrompts)
+      finished = follow(job, child, who, req.endGroup === true, line, { fd, written: () => written }, allowPrompts)
     }
 
     if (!background) await finished
@@ -390,10 +435,11 @@ export function createHostExec(deps: HostExecDeps) {
 
   /**
    * Follow a run to its end, whichever daemon started it: its shell's exit (the ChildProcess, or a
-   * detached run's stand-in), its deadline, a dialog it sits at; the end line in the audit. `fd` is
-   * the log this daemon writes for it (a run with pipes), null when the run writes it itself.
+   * detached run's stand-in), its deadline, a dialog it sits at; the end line in the audit. `log` is
+   * the log this daemon writes for it (a run with pipes: its descriptor, and the writes still under
+   * way), null when the run writes it itself.
    */
-  function follow(job: Job, child: ChildProcess, who: { task: string | null; host: string | null }, endGroup: boolean, line: string, fd: number | null, allowPrompts: boolean): Promise<void> {
+  function follow(job: Job, child: ChildProcess, who: { task: string | null; host: string | null }, endGroup: boolean, line: string, log: RunLogWrites | null, allowPrompts: boolean): Promise<void> {
     const id = job.id
     // The shell's exit ends the job, a moment later at most: what it left running in its group is
     // stopped (a terminal closing does the same), and the answer names it (host-exec-group.ts).
@@ -402,26 +448,35 @@ export function createHostExec(deps: HostExecDeps) {
         pgid: job.pid, line, endGroup, killGroup: deps.killGroup, spawn: deps.spawn,
         // Its deadline is the shell's: one that exited by itself is never "stopped at its deadline".
         onExit: () => { job.shellExitedAt = now(); if (job.timer) { clearTimeout(job.timer); job.timer = null } },
-        onEnd: ({ code, signal, error, leftBehind, leftCommands, outputCut }) => {
-          if (job.timer) clearTimeout(job.timer)
-          job.unwatch?.()
-          job.endedAt = now()
-          job.exitCode = code
-          job.signal = signal
-          job.leftBehind = leftBehind
-          job.outputCut = outputCut
-          if (leftCommands) job.leftCommands = leftCommands
-          if (fd !== null) { try { fs.closeSync(fd) } catch { /* closed */ } }
-          if (job.detached) job.bytes = logSize(job.logFile)
-          audit({ event: 'end', jobId: id, ...who, exitCode: code, signal, timedOut: job.timedOut, killed: job.killed, ...(job.blocked ? { blocked: job.blocked.reason } : {}), ms: job.endedAt - job.startedAt, bytes: job.bytes, ...(leftBehind ? { leftBehind: leftCommands ?? true } : {}), ...(outputCut ? { outputCut } : {}), ...(error ? { error } : {}), ...(job.endedBy ? { endedBy: job.endedBy } : {}) })
-          // Its end is in the audit now: its registry entry has done its work. The exit file stays while the
-          // job is kept (another daemon following it too reads the same status, never "killed"); prune removes it.
-          if (job.detached) adopter.ended(id)
-          for (const w of job.waiters.splice(0)) w()
-          resolve()
-        },
+        onEnd: (ended) => { void endOf(ended) },
       })
       job.stopLeft = () => watch.stopLeft()
+      /**
+       * The run's end: every byte of its output is in the log first (written off the event loop),
+       * then it reads ended, its end line goes to the audit, and its waiters wake.
+       */
+      async function endOf({ code, signal, error, leftBehind, leftCommands, outputCut }: ShellEnd): Promise<void> {
+        const settled = () => { if (job.timer) { clearTimeout(job.timer); job.timer = null } job.unwatch?.(); job.unwatch = null }
+        settled()
+        if (log) { await log.written(); await closeFd(log.fd) }
+        const size = job.detached ? await logSize(job.logFile) : null
+        // A deadline or a dialog watch armed while the output was still being written goes too.
+        settled()
+        job.endedAt = now()
+        job.exitCode = code
+        job.signal = signal
+        job.leftBehind = leftBehind
+        job.outputCut = outputCut
+        if (leftCommands) job.leftCommands = leftCommands
+        if (size !== null) job.bytes = size
+        // On disk before the run answers, as when it was written in this turn: a later daemon reads it.
+        await audit({ event: 'end', jobId: id, ...who, exitCode: code, signal, timedOut: job.timedOut, killed: job.killed, ...(job.blocked ? { blocked: job.blocked.reason } : {}), ms: job.endedAt - job.startedAt, bytes: job.bytes, ...(leftBehind ? { leftBehind: leftCommands ?? true } : {}), ...(outputCut ? { outputCut } : {}), ...(error ? { error } : {}), ...(job.endedBy ? { endedBy: job.endedBy } : {}) })
+        // Its end is in the audit now: its registry entry has done its work. The exit file stays while the
+        // job is kept (another daemon following it too reads the same status, never "killed"); prune removes it.
+        if (job.detached) adopter.ended(id)
+        for (const w of job.waiters.splice(0)) w()
+        resolve()
+      }
     })
     if (job.endedAt === null && job.shellExitedAt === null) {
       // A run adopted after a restart keeps the deadline it started with.
@@ -433,20 +488,20 @@ export function createHostExec(deps: HostExecDeps) {
       job.unwatch = watcher.watch({ pgid: job.pid, startedAt: job.startedAt }, (blocked) => {
         if (job.endedAt !== null) return
         job.blocked = blocked
-        audit({ event: 'blocked', jobId: id, ...who, ...blocked })
+        void audit({ event: 'blocked', jobId: id, ...who, ...blocked })
         stop(job, 'blocked')
       })
     }
     return finished
   }
 
-  function logSize(file: string): number {
-    try { return fs.statSync(file).size } catch { return 0 }
+  async function logSize(file: string): Promise<number> {
+    try { return (await fsp.stat(file)).size } catch { return 0 }
   }
 
   /** The job, when it exists and the asking task (if named) is the one that started it. */
-  function own(jobId: unknown, taskId: unknown): Job | undefined {
-    const j = typeof jobId === 'string' ? jobOf(jobId) : undefined
+  async function own(jobId: unknown, taskId: unknown): Promise<Job | undefined> {
+    const j = typeof jobId === 'string' ? await jobOf(jobId) : undefined
     if (!j) return undefined
     if (typeof taskId === 'string' && taskId && j.taskId !== taskId) return undefined
     return j
@@ -466,11 +521,11 @@ export function createHostExec(deps: HostExecDeps) {
     // A detached run an earlier daemon left is adopted first, so it never reads as ended meanwhile.
     await adopter.adoptedFirst(req.jobId, typeof req.by === 'number' && Number.isFinite(req.by) ? req.by : undefined)
     await started(req.jobId)
-    const j = own(req.jobId, req.taskId)
+    const j = await own(req.jobId, req.taskId)
     if (!j) return bad(`no job ${String(req.jobId)} on this host (finished jobs are kept for an hour; the log file stays)`, 'unknown_job')
     const wait = typeof req.wait === 'number' && req.wait > 0 ? Math.min(req.wait, 60_000) : 0
     // An offset past the log's end is its end (2026-11-04 usability review: offset 999999 on a 5-byte log said scanned 999999).
-    const offset = typeof req.offset === 'number' && req.offset >= 0 ? Math.min(req.offset, logSize(j.logFile)) : null
+    const offset = typeof req.offset === 'number' && req.offset >= 0 ? Math.min(req.offset, await logSize(j.logFile)) : null
     let waitedFor: WaitedFor | undefined
     if (req.until !== undefined) {
       // Each wait reads the log and asks the matcher on its own: a few at once per job is plenty.
@@ -512,18 +567,20 @@ export function createHostExec(deps: HostExecDeps) {
   async function stopJob(req: { jobId?: unknown; taskId?: unknown }): Promise<JobView | ExecError> {
     await adopter.adoptedFirst(req.jobId)
     await started(req.jobId)
-    const j = own(req.jobId, req.taskId)
+    const j = await own(req.jobId, req.taskId)
     if (!j) return bad(`no job ${String(req.jobId)} on this host`, 'unknown_job')
     stop(j, 'asked')
     return view(j)
   }
 
   /** Every job here, or one task's (`taskId`), newest first. */
-  function list(req: { taskId?: unknown } = {}): JobView[] {
+  async function list(req: { taskId?: unknown } = {}): Promise<JobView[]> {
     prune()
-    adopter.adoptOrphans()
+    await adopter.adoptOrphans()
     const task = typeof req.taskId === 'string' && req.taskId ? req.taskId : null
-    const earlier = recall.list((id) => jobs.has(id))
+    const ours = (id: string) => jobs.has(id) || [...pendingRuns].some((p) => p.id === id)
+    // Filtered again after the read: a run recorded while it ran is listed once, as this daemon's.
+    const earlier = (await recall.list(ours)).filter((j) => !ours(j.id))
     return [...jobs.values(), ...earlier].filter((j) => task === null || j.taskId === task).sort((a, b) => b.startedAt - a.startedAt).map(view)
   }
 
@@ -542,7 +599,7 @@ export function createHostExec(deps: HostExecDeps) {
       if (j.endedAt !== null || j.killed || j.noted || j.detached || (only === 'resumable' && !j.resumable)) continue
       j.noted = true
       try { fs.appendFileSync(j.logFile, `\n[walnut] ${note}\n`) } catch { /* the log is gone */ }
-      audit({ event: 'ended-by-update', jobId: j.id, taskId: j.taskId })
+      void audit({ event: 'ended-by-update', jobId: j.id, taskId: j.taskId })
       stop(j, 'daemon', only === 'resumable')
       n++
     }
@@ -562,7 +619,7 @@ export function createHostExec(deps: HostExecDeps) {
       if (j.endedAt !== null || !j.detached || j.endedBy === 'rollback') continue
       j.endedBy = 'rollback'
       try { fs.appendFileSync(j.logFile, `\n[walnut] ${ROLLBACK_NOTE}\n`) } catch { /* the log is gone */ }
-      audit({ event: 'ended-by-update', jobId: j.id, taskId: j.taskId, reason: 'rollback' })
+      void audit({ event: 'ended-by-update', jobId: j.id, taskId: j.taskId, reason: 'rollback' })
       stop(j, 'daemon')
       n++
     }
@@ -573,13 +630,14 @@ export function createHostExec(deps: HostExecDeps) {
   function running(): number {
     let n = 0
     for (const j of jobs.values()) if (j.endedAt === null) n++
-    return n
+    return n + pendingRuns.size
   }
 
   /** Running jobs a daemon update waits for: all but the resumable and the detached ones (plugin scripts are `scripts`). */
   function holding(): number {
     let n = 0
     for (const j of jobs.values()) if (j.endedAt === null && !j.resumable && !j.detached) n++
+    for (const p of pendingRuns) if (p.kind === 'holds') n++
     return n
   }
 
@@ -587,6 +645,7 @@ export function createHostExec(deps: HostExecDeps) {
   function detachedRunning(): number {
     let n = 0
     for (const j of jobs.values()) if (j.endedAt === null && j.detached) n++
+    for (const p of pendingRuns) if (p.kind === 'detached') n++
     return n
   }
 
@@ -610,7 +669,7 @@ export function createHostExec(deps: HostExecDeps) {
     detachedScripts: scripts.detachedCount,
     read: (req: Parameters<typeof read>[0]) => thrown(read(req)),
     kill: (req: { jobId?: unknown; taskId?: unknown }) => thrown<JobView>(stopJob(req)),
-    list: async (req: { taskId?: unknown } = {}) => ({ jobs: list(req) }),
+    list: async (req: { taskId?: unknown } = {}) => ({ jobs: await list(req) }),
     running,
     holding,
     /**
@@ -639,7 +698,7 @@ export function createHostExec(deps: HostExecDeps) {
       return settleAdoption(registryDir, kinds, (cmd, args, opts) => deps.spawn(cmd, args, opts))
     },
     /** The runs endForUpdate stopped have ended (their reads answered), or `ms` passed: the twins' stopDaemon drains it. */
-    untilEnded: (ms: number) => untilEndedByDaemon(jobs.values(), ms),
+    untilEnded: (ms: number) => untilEndedByDaemon(jobs.values(), ms).then(() => audited),
     /** File looks in flight `minAgeMs` or more (default STUCK_LOOK_MS; 0: any) in the thread pool: node's exit would wait on them. */
     stuck: (minAgeMs?: number) => stuckFileLooks(Date.now(), minAgeMs) > 0,
     /** End the matcher process (the daemon's shutdown, tests). */

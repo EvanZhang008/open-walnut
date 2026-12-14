@@ -439,12 +439,12 @@ export function stepLine(step: KeepStep, command: string, b: Sandbox, jobId: str
  * and its directory as the daemon resolves the cwd it is given (daemonCwd, then host-exec-line.ts
  * resolveCwd), or, when it is gone, the fresh cwd and `gone`.
  */
-export function keptStart(b: Sandbox): { gen: string | null; cwd?: string; gone?: string } {
+export async function keptStart(b: Sandbox): Promise<{ gen: string | null; cwd?: string; gone?: string }> {
   let bytes: Buffer
   try { bytes = fs.readFileSync(path.join(b.task, KEEP_POINTER)) } catch { return { gen: null } }
   const p = pointerOf(bytes)
   if (!p) return { gen: null }
-  const real = resolveCwd(daemonCwd(p.dir), b.home)
+  const real = await resolveCwd(daemonCwd(p.dir), b.home)
   return typeof real === 'string' ? { gen: p.gen, cwd: real } : { gen: p.gen, gone: p.dir }
 }
 
@@ -458,7 +458,7 @@ export async function playCase(c: KeepCase, bash: string, sh: string | null, mod
     if (step.setup) await runLine('/bin/sh', fill(step.setup, box), box)
     const shell = step.sh ? sh! : bash
     const named = step.cwd !== undefined ? fill(step.cwd, box) : undefined
-    const kept = mode === 'server' && step.keep !== false ? keptStart(box) : { gen: null }
+    const kept = mode === 'server' && step.keep !== false ? await keptStart(box) : { gen: null }
     const start = named === undefined ? kept : { gen: kept.gen }
     const runs = [step.command, ...(step.parallel ?? [])].map((command) => {
       const jobId = `hx-keep-${process.pid}-${seq += 1}`
@@ -467,7 +467,7 @@ export async function playCase(c: KeepCase, bash: string, sh: string | null, mod
     const [first] = await Promise.all(runs)
     const { jobId, out } = first!
     // As the server reads it once the run ended: does the pointer name this run's snapshot.
-    const after = keptStart(box).gen
+    const after = (await keptStart(box)).gen
     results.push({ step: i, jobId, rc: first!.rc, signal: first!.signal, out: withKeepMarkSaid(out, jobId), raw: out, why: keepMarkWhy(out, jobId), gone: start.gone ?? null, saved: savedBy(after, jobId) })
   }
   return { results, box }

@@ -70,7 +70,7 @@ export function createDaemonAcpSessions<W extends object>(deps: DaemonAcpSession
     // shim dir, so those are injected here, not hub-side. PATH is overridden (not
     // appended in-shell like the native spawn) because ACP workers don't run
     // through the RC-sourcing shell wrapper.
-    const taskDir = ensureTaskDir(TASK_DIR_ROOT, (cmd as { taskId?: unknown }).taskId, (cmd as { home?: unknown }).home)
+    const taskDir = await ensureTaskDir(TASK_DIR_ROOT, (cmd as { taskId?: unknown }).taskId, (cmd as { home?: unknown }).home)
     // The home this start is for, as it names it (the rule and the call entry each find its Walnut from it).
     const startHome = (cmd as { home?: unknown }).home
     const throughGateway = walnutThroughGateway(params.env, startHome)

@@ -54,7 +54,7 @@ afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }) })
 // Each case runs a dozen real git commands; a busy machine stretches them (load 150: 13 s for one fixture).
 describe('pruneTaskDirs', { timeout: 180_000 }, () => {
   it('removes clean pushed clones and untracked build output; keeps work, evidence and tracked files', async () => {
-    const dir = ensureTaskDir(root, 'done', '/data/home', new Date('2026-10-20T00:00:00Z'))!
+    const dir = (await ensureTaskDir(root, 'done', '/data/home', new Date('2026-10-20T00:00:00Z')))!
     cloneInto(dir, 'clean')
     // A clone with an uncommitted change, its own node_modules, an ignored dist and a tracked build/.
     const wip = cloneInto(dir, 'wip', { '.gitignore': 'dist/\nplaywright-report/\n', 'test-results/keep.txt': 'tracked\n' })
@@ -102,8 +102,8 @@ describe('pruneTaskDirs', { timeout: 180_000 }, () => {
   })
 
   it('keeps a clone that another clone under the root borrows objects from', async () => {
-    const a = ensureTaskDir(root, 'done-a')!
-    const b = ensureTaskDir(root, 'busy-b')!
+    const a = (await ensureTaskDir(root, 'done-a'))!
+    const b = (await ensureTaskDir(root, 'busy-b'))!
     const source = cloneInto(a, 'source')
     git(b, 'clone', '-q', '--shared', source, 'borrower')
     const res = await pruneTaskDirs(root, ['done-a'])
@@ -113,7 +113,7 @@ describe('pruneTaskDirs', { timeout: 180_000 }, () => {
   })
 
   it('keeps a clean clone holding an ignored file that is not build output; one with only ignored build output goes', async () => {
-    const dir = ensureTaskDir(root, 'done')!
+    const dir = (await ensureTaskDir(root, 'done'))!
     const secret = cloneInto(dir, 'with-env', { '.gitignore': '.env\ndist/\n' })
     write(path.join(secret, '.env'), 'TOKEN=local\n')
     const built = cloneInto(dir, 'with-dist', { '.gitignore': '.env\ndist/\n.DS_Store\n' })
@@ -125,8 +125,8 @@ describe('pruneTaskDirs', { timeout: 180_000 }, () => {
   })
 
   it('finds a borrower nested deep, or under a working folder named objects', async () => {
-    const a = ensureTaskDir(root, 'done-a')!
-    const b = ensureTaskDir(root, 'busy-b')!
+    const a = (await ensureTaskDir(root, 'done-a'))!
+    const b = (await ensureTaskDir(root, 'busy-b'))!
     const deepSource = cloneInto(a, 'deep-src')
     const objSource = cloneInto(a, 'obj-src')
     const deep = path.join(b, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i')
@@ -141,7 +141,7 @@ describe('pruneTaskDirs', { timeout: 180_000 }, () => {
   })
 
   it('keeps build output a repo deeper than the repo walk reaches tracks, and prunes an untracked one there', async () => {
-    const dir = ensureTaskDir(root, 'done')!
+    const dir = (await ensureTaskDir(root, 'done'))!
     const deep = path.join(dir, 'a', 'b', 'c', 'd', 'e', 'f', 'g')
     fs.mkdirSync(deep, { recursive: true })
     git(deep, 'init', '-q')
@@ -158,7 +158,7 @@ describe('pruneTaskDirs', { timeout: 180_000 }, () => {
   // 2026-11-08: a copied source tree (no .git) deeper than the repo walk made every large
   // directory on the Mac read as "could not see everything", so none lost any build output.
   it('a deep tree with no repo beside the build output does not stop the pruning', async () => {
-    const dir = ensureTaskDir(root, 'done')!
+    const dir = (await ensureTaskDir(root, 'done'))!
     fs.mkdirSync(path.join(dir, 'verify-v18', 'web', 'src', 'components', 'settings', 'sections', 'deeper', 'still'), { recursive: true })
     write(path.join(dir, 'verify-v18', 'node_modules', 'pkg', 'i.js'))
     write(path.join(dir, 'verify-v18', 'web', 'src', 'App.tsx'), 'source\n')
@@ -178,7 +178,7 @@ describe('pruneTaskDirs', { timeout: 180_000 }, () => {
   })
 
   it('touches nothing in a directory a live session works in, or one used since the server looked', async () => {
-    const dir = ensureTaskDir(root, 'live', undefined, new Date('2026-10-25T00:00:00Z'))!
+    const dir = (await ensureTaskDir(root, 'live', undefined, new Date('2026-10-25T00:00:00Z')))!
     cloneInto(dir, 'clean')
     write(path.join(dir, 'node_modules', 'x.js'))
     const busy = await pruneTaskDirs(root, ['live'], { busy: (_d, id) => id === 'live' })
@@ -190,7 +190,7 @@ describe('pruneTaskDirs', { timeout: 180_000 }, () => {
   })
 
   it('removes a symlinked node_modules never, and never follows it', async () => {
-    const dir = ensureTaskDir(root, 'done')!
+    const dir = (await ensureTaskDir(root, 'done'))!
     const shared = path.join(tmp, 'shared-node_modules')
     write(path.join(shared, 'dep', 'index.js'))
     const wip = cloneInto(dir, 'wip')
@@ -202,7 +202,7 @@ describe('pruneTaskDirs', { timeout: 180_000 }, () => {
   })
 
   it('never touches the directory itself when it is a repo, an unmarked directory, a bad id, or a root too close to /', async () => {
-    const dir = ensureTaskDir(root, 'self')!
+    const dir = (await ensureTaskDir(root, 'self'))!
     git(dir, 'init', '-q')
     write(path.join(dir, 'node_modules', 'x.js'))
     const res = await pruneTaskDirs(root, ['self', 'nomarker', '../etc'])
@@ -232,7 +232,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
     // 2026-11-10: a Demo's compiled file died at boot ('Missing tiktoken_bg.wasm') after its unpacked
     // tree (runtime/<build>/, marked .walnut-runtime) lost its node_modules to this prune.
     for (const id of ['open', 'done']) {
-      const dir = ensureTaskDir(root, id)!
+      const dir = (await ensureTaskDir(root, id))!
       const trees = [
         path.join(dir, 'demo', 'runtime', '0.6.29-aaaaaaaaaaaa'), // a copied demo
         path.join(dir, 'runtime', '0.6.30-bbbbbbbbbbbb'), // right under the task dir
@@ -264,7 +264,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   })
 
   it('takes only build output: clones, work, evidence and the marker\'s prunedAt stay', async () => {
-    const dir = ensureTaskDir(root, 'open', '/data/home', new Date('2026-10-20T00:00:00Z'))!
+    const dir = (await ensureTaskDir(root, 'open', '/data/home', new Date('2026-10-20T00:00:00Z')))!
     const clean = cloneInto(dir, 'clean', { '.gitignore': 'dist/\n' })
     write(path.join(clean, 'node_modules', 'pkg', 'index.js'))
     write(path.join(clean, 'dist', 'cli.js'))
@@ -294,7 +294,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   })
 
   it('keeps a build folder written after idleBefore, a tracked derived-data-shaped folder, and anything a live session works in', async () => {
-    const dir = ensureTaskDir(root, 'open')!
+    const dir = (await ensureTaskDir(root, 'open'))!
     const repo = cloneInto(dir, 'repo', { 'fixtures/dd/Build/x.txt': 'tracked\n', 'fixtures/dd/ModuleCache.noindex/y.txt': 'tracked\n' })
     write(path.join(repo, 'node_modules', 'fresh', 'index.js')) // mtime now
     old(path.join(repo, 'fixtures', 'dd'))
@@ -310,7 +310,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   })
 
   it('a derived data folder with tens of thousands of folders does not make the walk give up', async () => {
-    const dir = ensureTaskDir(root, 'done')!
+    const dir = (await ensureTaskDir(root, 'done'))!
     const dd = path.join(dir, 'local-runs', 'DerivedData-queue')
     derivedData(dd)
     for (let i = 0; i < 260; i++) for (let j = 0; j < 100; j++) fs.mkdirSync(path.join(dd, 'Build', 'Intermediates.noindex', `t${i}`, `o${j}`), { recursive: true })
@@ -322,7 +322,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
 
   // The review of 2026-11-08 (each case deleted unique work in the first draft of this change).
   it('never removes a build folder that holds a repo, or is a bare one', async () => {
-    const dir = ensureTaskDir(root, 'open')!
+    const dir = (await ensureTaskDir(root, 'open'))!
     const capture = path.join(dir, 'capture')
     derivedData(capture)
     const custom = path.join(capture, 'Build', 'custom')
@@ -345,7 +345,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   })
 
   it('a session that starts while the checks run keeps the folder', async () => {
-    const dir = ensureTaskDir(root, 'open')!
+    const dir = (await ensureTaskDir(root, 'open'))!
     const repo = cloneInto(dir, 'repo')
     write(path.join(repo, 'node_modules', 'x.js'))
     let started = false
@@ -361,7 +361,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   })
 
   it('output left for being too new is not stamped done, so a later round takes it', async () => {
-    const dir = ensureTaskDir(root, 'open')!
+    const dir = (await ensureTaskDir(root, 'open'))!
     write(path.join(dir, 'node_modules', 'x.js')) // written now
     const first = await pruneTaskBuilds(root, ['open'], { idleBefore: Date.now() - 3_600_000 })
     expect(first.pruned[0].builds).toEqual([])
@@ -372,7 +372,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   })
 
   it('the whole-directory removal still sees a repo inside build-named folders', async () => {
-    const dir = ensureTaskDir(root, 'done')!
+    const dir = (await ensureTaskDir(root, 'done'))!
     const editable = path.join(dir, '.build', 'editable')
     fs.mkdirSync(editable, { recursive: true })
     git(editable, 'init', '-q')
@@ -394,7 +394,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   // Round 2 of the 2026-11-08 review: Xcode's default name holds its logs and other
   // projects' folders, so only Xcode's own rebuildable parts go.
   it('a folder named DerivedData keeps its logs: only each project\'s Build and caches go', async () => {
-    const dir = ensureTaskDir(root, 'done')!
+    const dir = (await ensureTaskDir(root, 'done'))!
     const proj = path.join(dir, 'DerivedData', 'Walnut-abcdef')
     derivedData(proj)
     write(path.join(dir, 'DerivedData', 'notes.md'), 'kept\n')
@@ -405,7 +405,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   })
 
   it('a deep write inside a build folder keeps it', async () => {
-    const dir = ensureTaskDir(root, 'open')!
+    const dir = (await ensureTaskDir(root, 'open'))!
     write(path.join(dir, 'node_modules', 'a', 'b', 'c', 'x.js'))
     old(path.join(dir, 'node_modules'))
     write(path.join(dir, 'node_modules', 'a', 'b', 'c', 'new.js')) // c's time is now, the rest is old
@@ -415,7 +415,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   })
 
   it('a file rewritten in place inside a build folder keeps it', async () => {
-    const dir = ensureTaskDir(root, 'open')!
+    const dir = (await ensureTaskDir(root, 'open'))!
     const f = path.join(dir, 'copy', 'node_modules', 'a', 'b', 'c', 'existing.js')
     write(f)
     old(path.join(dir, 'copy'))
@@ -426,7 +426,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   })
 
   it('build output deeper than the walk goes leaves the round unstamped', async () => {
-    const dir = ensureTaskDir(root, 'open')!
+    const dir = (await ensureTaskDir(root, 'open'))!
     const deep = path.join(dir, ...Array.from({ length: 10 }, (_, i) => `level${i}`), 'node_modules')
     write(path.join(deep, 'x.js'))
     const res = await pruneTaskBuilds(root, ['open'])
@@ -435,7 +435,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   })
 
   it('a check that could not finish leaves the round unstamped, so it is asked again', async () => {
-    const dir = ensureTaskDir(root, 'open')!
+    const dir = (await ensureTaskDir(root, 'open'))!
     const repo = cloneInto(dir, 'repo')
     write(path.join(repo, 'node_modules', 'x.js'))
     const failingGit = async (_cwd: string, args: string[]) => { if (args[0] === 'ls-files') throw Object.assign(new Error('timed out'), { code: null }); return '' }
@@ -458,7 +458,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   // 2026-11-08: a cleanup pass took a running simulator check's Walnut.app. The task's
   // commands ran through host_exec, and the daemon counted only its sessions, by string.
   it('a task directory is in use for work of the task, or work in it reached through another path', async () => {
-    const dir = ensureTaskDir(root, 'live')!
+    const dir = (await ensureTaskDir(root, 'live'))!
     const alias = path.join(tmp, 'alias')
     fs.symlinkSync(root, alias)
     fs.mkdirSync(path.join(dir, 'verify'), { recursive: true })
@@ -471,7 +471,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   // tasks still running, which the idle sweep never touches. A low disk takes their old build
   // output too, but never one a process has open, and never one touched in the last 6 hours.
   it('a low disk prunes a task in use: old build output nobody has open goes, the rest stays', async () => {
-    const dir = ensureTaskDir(root, 'live')!
+    const dir = (await ensureTaskDir(root, 'live'))!
     for (const v of ['verify-v19', 'verify-v20', 'verify-v21']) {
       write(path.join(dir, v, 'package.json'), '{}\n')
       write(path.join(dir, v, 'src', 'index.ts'), 'source\n')
@@ -499,7 +499,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   })
 
   it('a low disk keeps everything of a task in use when the open files cannot be read, or the output is under 6 hours old', async () => {
-    const dir = ensureTaskDir(root, 'live')!
+    const dir = (await ensureTaskDir(root, 'live'))!
     write(path.join(dir, 'copy', 'node_modules', 'x.js'))
     old(path.join(dir, 'copy'), new Date(Date.now() - 3 * 3_600_000)) // 3 hours untouched
     const busy = () => true
@@ -511,7 +511,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   })
 
   it('a dist with no src beside it, outside a repo, stays even on a low disk', async () => {
-    const dir = ensureTaskDir(root, 'live')!
+    const dir = (await ensureTaskDir(root, 'live'))!
     write(path.join(dir, 'unpacked', 'package.json'), '{}\n')
     write(path.join(dir, 'unpacked', 'dist', 'index.js')) // an npm package's only code
     old(path.join(dir, 'unpacked'))
@@ -520,7 +520,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
   })
 
   it('readOpenPaths sees a working directory and an open file under the root', async () => {
-    const dir = ensureTaskDir(root, 'live')!
+    const dir = (await ensureTaskDir(root, 'live'))!
     const work = path.join(dir, 'work')
     write(path.join(work, 'held.txt'))
     const child = spawn('/bin/sh', ['-c', 'exec 3<held.txt; sleep 30'], { cwd: work, stdio: 'ignore' })
@@ -535,7 +535,7 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
 
   // Review round 4 of 2026-11-08: each of these deleted a build in use in the first draft.
   it('a low disk re-reads the open files before every removal, and a folder above the build inside the task protects it', async () => {
-    const dir = ensureTaskDir(root, 'live')!
+    const dir = (await ensureTaskDir(root, 'live'))!
     for (const copy of ['a', 'b']) { cloneInto(dir, copy); write(path.join(dir, copy, 'node_modules', 'x.js')); old(path.join(dir, copy)) }
     // A process starts in the other copy while the checks of the first build run: that build stays.
     let openNow: string[] = []

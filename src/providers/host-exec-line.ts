@@ -191,14 +191,34 @@ export function readLogLines(logFile: string, offset: number | null, max: number
  * holds its lines: a wait tests a run's log from its start (2026-11-04 review: the rerun appended
  * to the old log, and its wait matched the previous run's line at once).
  */
-export function openRunLog(dir: string, id: string): { fd: number; logFile: string } {
+export async function openRunLog(dir: string, id: string, flags: 'w' | 'a' = 'w'): Promise<{ fd: number; logFile: string }> {
   for (let n = 1; ; n += 1) {
     const logFile = path.join(dir, n === 1 ? `${id}.log` : `${id}.${n}.log`)
     try {
-      return { fd: fs.openSync(logFile, 'wx', 0o600), logFile }
+      // Made with an exclusive create (a run never takes another's log), off the event loop
+      // (2026-12-14: an open here held the server's loop 196 ms in a host_exec start). `a`: the
+      // descriptor appends (a detached run's, so a note written at its end is never written over).
+      return { fd: await openFd(logFile, flags === 'a' ? 'ax' : 'wx', 0o600), logFile }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || n >= 100) throw err
     }
+  }
+}
+
+/** fs.open on the thread pool: a plain descriptor (a child's stdio takes one), never a FileHandle. */
+export function openFd(file: string, flags: string, mode: number): Promise<number> {
+  return new Promise((resolve, reject) => fs.open(file, flags, mode, (err, fd) => (err ? reject(err) : resolve(fd))))
+}
+/** fs.close on the thread pool; a descriptor already closed is no error. */
+export function closeFd(fd: number): Promise<void> {
+  return new Promise((resolve) => fs.close(fd, () => resolve()))
+}
+/** All of `chunk` written at the descriptor's position, on the thread pool. */
+export async function writeFd(fd: number, chunk: Buffer): Promise<void> {
+  for (let off = 0; off < chunk.length;) {
+    const n = await new Promise<number>((resolve, reject) => fs.write(fd, chunk, off, chunk.length - off, null, (err, written) => (err ? reject(err) : resolve(written))))
+    if (n <= 0) return
+    off += n
   }
 }
 
@@ -229,8 +249,8 @@ export function commandLine(req: { command?: unknown; argv?: unknown }): string 
   return 'exec ' + (argv as string[]).map(shellQuote).join(' ')
 }
 
-/** The directory a request runs in on this host (`home` when it names none), real, or an error. */
-export function resolveCwd(raw: unknown, home: string): string | ExecError {
+/** The directory a request runs in on this host (`home` when it names none), real, or an error; looked up off the event loop. */
+export async function resolveCwd(raw: unknown, home: string): Promise<string | ExecError> {
   let cwd = typeof raw === 'string' && raw.trim() ? raw.trim() : home
   if (cwd === '~') cwd = home
   else if (cwd.startsWith('~/')) cwd = path.join(home, cwd.slice(2))
@@ -238,8 +258,10 @@ export function resolveCwd(raw: unknown, home: string): string | ExecError {
   // A guarded place (the user allowed its dialog): never opened on this loop, only by the run's own shell.
   if (isMacGuarded(cwd, home)) return path.resolve(cwd)
   try {
-    const real = fs.realpathSync(cwd)
-    if (!fs.statSync(real).isDirectory()) return bad(`${cwd} is not a directory on this host`, 'cwd_missing')
+    // fs.realpath (the JS walk realpathSync is), not fs.promises.realpath (the system call): the same
+    // answer as before, a Mac's case as given included.
+    const real = await new Promise<string>((resolve, reject) => fs.realpath(cwd, (err, p) => (err ? reject(err) : resolve(p))))
+    if (!(await fs.promises.stat(real)).isDirectory()) return bad(`${cwd} is not a directory on this host`, 'cwd_missing')
     return real
   } catch {
     return bad(`${cwd} does not exist on this host`, 'cwd_missing')

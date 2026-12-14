@@ -162,7 +162,7 @@ describe('the line keep builds', () => {
     expect(failedStepOf(`${M} 1 [1]: false\t(bash 4, bg 0)\n`, id, 1)).toMatchObject({ command: 'false' })
   })
 
-  it('leaves the dialog guards reading the caller\'s commands, against the cwd the run gets', () => {
+  it('leaves the dialog guards reading the caller\'s commands, against the cwd the run gets', async () => {
     const home = '/Users/sam'
     const line = (command: string, cwd?: string) => shapedLine({ command, keep: true, cwd }, J)!
     expect(permissionRisk(line('cat ~/Desktop/notes.txt'), home, home)).toMatchObject({ path: '/Users/sam/Desktop/notes.txt' })
@@ -171,8 +171,8 @@ describe('the line keep builds', () => {
     // The kept directory is the run's cwd (host-exec.ts): the guard reads a relative path there.
     expect(permissionRisk(line('cat notes.txt'), '/Users/sam/Documents', home)?.path).toMatch(/^\/Users\/sam\/Documents/)
     const bare: CltFs = { exists: (p) => p === '/usr/bin/git', readlink: () => null }
-    expect(cltStubRun(line('git status'), '/usr/bin:/bin', bare)).toBe('git')
-    expect(cltStubRun(line('echo hi'), '/usr/bin:/bin', bare)).toBeNull()
+    expect(await cltStubRun(line('git status'), '/usr/bin:/bin', bare)).toBe('git')
+    expect(await cltStubRun(line('echo hi'), '/usr/bin:/bin', bare)).toBeNull()
   })
 })
 

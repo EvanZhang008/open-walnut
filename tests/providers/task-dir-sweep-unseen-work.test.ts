@@ -32,7 +32,7 @@ function rebaseStoppedAtBreak(repo: string): void {
 describe('an unfinished rebase or merge keeps its directory', () => {
   it('a clone stopped in `rebase -i --autostash` keeps: its uncommitted work is only in the autostash', async () => {
     const { bare } = remote('rebase')
-    const dir = doneDir('rebasing-clone')
+    const dir = await doneDir('rebasing-clone')
     const work = path.join(dir, 'app')
     git(dir, 'clone', '-q', bare, work)
     fs.writeFileSync(path.join(work, 'b.txt'), 'b\n')
@@ -54,7 +54,7 @@ describe('an unfinished rebase or merge keeps its directory', () => {
     fs.writeFileSync(path.join(seed, 'b.txt'), 'b\n')
     git(seed, 'add', '.')
     git(seed, 'commit', '-qm', 'second')
-    const dir = doneDir('rebasing-worktree')
+    const dir = await doneDir('rebasing-worktree')
     const wt = path.join(dir, 'wt')
     git(seed, 'worktree', 'add', '-q', '-b', 'side', wt, 'HEAD')
     rebaseStoppedAtBreak(wt)
@@ -70,10 +70,10 @@ describe('an unfinished rebase or merge keeps its directory', () => {
 describe('a known borrower keeps its lender, wherever the lent store sits', () => {
   it('a store under node_modules (which the repo walk skips) is kept for the task directory that borrows it', async () => {
     const { bare } = remote('hidden-lender')
-    const lender = doneDir('hidden-lender')
+    const lender = await doneDir('hidden-lender')
     const store = path.join(lender, 'node_modules', 'pkg')
     git(lender, 'clone', '-q', bare, store)
-    const borrowerDir = doneDir('hidden-borrower')
+    const borrowerDir = await doneDir('hidden-borrower')
     git(borrowerDir, 'clone', '-q', '--shared', store, path.join(borrowerDir, 'b'))
     const index = createBorrowIndex(fx.root, { now: walkClock })
     const res = await removeTaskDirs(fx.root, ['hidden-lender'], { lenders: () => index.lenders() })
@@ -106,7 +106,7 @@ describe('the edges of a stopped sweep', () => {
 
   it('a stop that lands right after a removal still prunes the worktree record of the removed directory', async () => {
     const { seed } = remote('late-stop')
-    const dir = doneDir('late-stop')
+    const dir = await doneDir('late-stop')
     git(seed, 'worktree', 'add', '-q', '--detach', path.join(dir, 'wt'), 'HEAD')
     const ac = new AbortController()
     const stop = sweepStop(ac.signal, 60_000)
@@ -122,8 +122,8 @@ describe('the edges of a stopped sweep', () => {
 
 describe('a borrow record is trusted only for the folder it walked, and only once', () => {
   it('a record walked "in the future" (the clock was set back) is walked again', async () => {
-    doneDir('plain-a')
-    doneDir('plain-b')
+    await doneDir('plain-a')
+    await doneDir('plain-b')
     const file = path.join(fx.root, '.walnut-borrow-index.json')
     expect((await createBorrowIndex(fx.root, { now: walkClock, file }).lenders())?.walked).toBe(2)
     const data = JSON.parse(fs.readFileSync(file, 'utf8')) as { records: Record<string, { walkedAt: number }> }
@@ -134,15 +134,15 @@ describe('a borrow record is trusted only for the folder it walked, and only onc
 
   it('another folder moved in under the same name, with old times, is walked again', async () => {
     const { bare } = remote('swap')
-    const lender = doneDir('swap-lender')
+    const lender = await doneDir('swap-lender')
     git(lender, 'clone', '-q', bare, path.join(lender, 'app'))
-    doneDir('swap-borrower')
+    await doneDir('swap-borrower')
     const file = path.join(fx.root, '.walnut-borrow-index.json')
     const first = await createBorrowIndex(fx.root, { now: walkClock, file }).lenders()
     expect(first?.lenders.size).toBe(0)
     // Made elsewhere, borrowing from the lender, with every time put back to a month ago.
     const elsewhere = path.join(fx.tmp, 'elsewhere')
-    const moved = ensureTaskDir(elsewhere, 'swap-borrower', undefined, OLD)!
+    const moved = (await ensureTaskDir(elsewhere, 'swap-borrower', undefined, OLD))!
     git(moved, 'clone', '-q', '--shared', path.join(lender, 'app'), path.join(moved, 'b'))
     fs.renameSync(path.join(fx.root, 'swap-borrower'), path.join(fx.tmp, 'gone'))
     fs.renameSync(moved, path.join(fx.root, 'swap-borrower'))

@@ -152,16 +152,16 @@ export function createDaemonHostTransfer<W extends object>(deps: DaemonHostTrans
   function uploadsOwnerlessRoot(): string {
     return path.join(path.dirname(TASK_DIR_ROOT), 'uploads')
   }
-  function uploadsRootFor(cmd: Record<string, unknown>, bridge: boolean): string {
+  async function uploadsRootFor(cmd: Record<string, unknown>, bridge: boolean): Promise<string> {
     const sid = typeof cmd.sessionId === 'string' ? cmd.sessionId : ''
     const known = sid ? (sessions.get(sid)?.spawnInfo?.task ?? hostResume.recall(sid)?.task) : undefined
     const taskId = known ?? (bridge ? undefined : cmd.taskId)
     const fallback = uploadsOwnerlessRoot()
     if (cmd.offset !== 0) {
       const dir = isTaskDirId(taskId) ? taskDirPath(TASK_DIR_ROOT, taskId) : null
-      return dir && fs.existsSync(dir) ? path.join(dir, 'uploads') : fallback
+      return dir && (await fs.promises.stat(dir).then(() => true, () => false)) ? path.join(dir, 'uploads') : fallback
     }
-    const dir = ensureTaskDir(TASK_DIR_ROOT, taskId, bridge ? undefined : cmd.home)
+    const dir = await ensureTaskDir(TASK_DIR_ROOT, taskId, bridge ? undefined : cmd.home)
     return dir ? path.join(dir, 'uploads') : fallback
   }
 

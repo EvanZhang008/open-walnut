@@ -29,26 +29,28 @@ export const CLT_STUBS: ReadonlySet<string> = new Set([
 const DEV_DIRS = ['/Library/Developer/CommandLineTools', '/Applications/Xcode.app/Contents/Developer']
 const SELECT_LINK = '/var/db/xcode_select_link'
 
+/** What the check reads; the real one looks off the event loop (a host_exec start runs it on every run on a Mac). */
 export interface CltFs {
-  exists(p: string): boolean
-  readlink(p: string): string | null
+  exists(p: string): boolean | Promise<boolean>
+  readlink(p: string): string | null | Promise<string | null>
 }
 const realFs: CltFs = {
-  exists: (p) => { try { fs.accessSync(p); return true } catch { return false } },
-  readlink: (p) => { try { return fs.readlinkSync(p) } catch { return null } },
+  exists: (p) => fs.promises.access(p).then(() => true, () => false),
+  readlink: (p) => fs.promises.readlink(p).catch(() => null),
 }
 
 /** The tools are installed: the selected developer dir (else a default one) holds usr/bin. */
-export function cltInstalled(f: CltFs = realFs): boolean {
-  const selected = f.readlink(SELECT_LINK)
+export async function cltInstalled(f: CltFs = realFs): Promise<boolean> {
+  const selected = await f.readlink(SELECT_LINK)
   const dirs = selected ? [selected, ...DEV_DIRS] : DEV_DIRS
-  return dirs.some((d) => f.exists(path.posix.join(d, 'usr/bin/xcrun')) || f.exists(path.posix.join(d, 'usr/bin/git')))
+  for (const d of dirs) if ((await f.exists(path.posix.join(d, 'usr/bin/xcrun'))) || (await f.exists(path.posix.join(d, 'usr/bin/git')))) return true
+  return false
 }
 
 /** Where a bare name runs from on `pathVar`: the first directory holding it, else null. */
-function firstOnPath(name: string, pathVar: string, f: CltFs): string | null {
+async function firstOnPath(name: string, pathVar: string, f: CltFs): Promise<string | null> {
   for (const dir of pathVar.split(':').filter(Boolean)) {
-    if (f.exists(path.posix.join(dir, name))) return dir
+    if (await f.exists(path.posix.join(dir, name))) return dir
   }
   return null
 }
@@ -59,11 +61,11 @@ const NO_INPUT: CommandInput = { text: '', heredocs: [], pipedFrom: [] }
 interface Scan { pathVar: string; f: CltFs; where: string | null }
 
 /** The stub `word` names, run from `where`: a bare name by the PATH, a path by its directory. */
-function stubOf(word: string, s: Scan): string | null {
+async function stubOf(word: string, s: Scan): Promise<string | null> {
   const program = path.posix.basename(word)
   if (!CLT_STUBS.has(program)) return null
   if (!word.includes('/')) {
-    const from = firstOnPath(program, s.pathVar, s.f)
+    const from = await firstOnPath(program, s.pathVar, s.f)
     return from === null || path.posix.normalize(from) === '/usr/bin' ? program : null
   }
   // `/usr/bin//git`, `/usr/./bin/git`, and `./git` after `cd /usr/bin` are the stub too.
@@ -86,15 +88,15 @@ function envSplit(words: string[]): string | null {
 }
 
 /** Any stub named as a word in text a shell is fed (a pipe's output is not seen, its words are). */
-function stubWordIn(text: string, s: Scan): string | null {
+async function stubWordIn(text: string, s: Scan): Promise<string | null> {
   for (const word of text.split(/[\s'"`;&|()<>]+/)) {
-    const hit = word ? stubOf(word, s) : null
+    const hit = word ? await stubOf(word, s) : null
     if (hit) return hit
   }
   return null
 }
 
-function commandStub(words: string[], input: CommandInput, s: Scan, depth: number, scanExec = true): string | null {
+async function commandStub(words: string[], input: CommandInput, s: Scan, depth: number, scanExec = true): Promise<string | null> {
   const split = envSplit(words)
   if (split !== null) return lineStub(split, s, depth + 1)
   const at = programAt(words)
@@ -115,34 +117,34 @@ function commandStub(words: string[], input: CommandInput, s: Scan, depth: numbe
     if (script !== 'stdin') return lineStub(script, s, depth + 1)
     // Its own heredoc is shell text; what a pipe feeds it is some program's output, read for the word.
     for (const body of input.heredocs) {
-      const hit = lineStub(body, s, depth + 1)
+      const hit = await lineStub(body, s, depth + 1)
       if (hit) return hit
     }
     return stubWordIn(input.pipedFrom.flatMap((p) => [p.text, ...p.heredocs]).join('\n'), s)
   }
   if (program === 'xcode-select') return args.includes('--install') ? 'xcode-select --install' : null
-  const hit = stubOf(word, s)
+  const hit = await stubOf(word, s)
   if (hit) return hit
   // find -exec / -ok: the word after it starts a command.
   if (scanExec) {
     for (let k = at + 1; k < words.length; k++) {
       if (!EXEC_FLAGS.has(words[k])) continue
-      const inner = commandStub(words.slice(k + 1), NO_INPUT, s, depth, false)
+      const inner = await commandStub(words.slice(k + 1), NO_INPUT, s, depth, false)
       if (inner) return inner
     }
   }
   return null
 }
 
-function lineStub(line: string, s: Scan, depth: number): string | null {
+async function lineStub(line: string, s: Scan, depth: number): Promise<string | null> {
   if (depth > MAX_DEPTH) return null
   const { commands, inputs, subs } = tokenize(line)
   for (let k = 0; k < commands.length; k++) {
-    const hit = commandStub(commands[k], inputs[k], s, depth)
+    const hit = await commandStub(commands[k], inputs[k], s, depth)
     if (hit) return hit
   }
   for (const body of subs) {
-    const hit = lineStub(body, s, depth + 1)
+    const hit = await lineStub(body, s, depth + 1)
     if (hit) return hit
   }
   return null
@@ -152,7 +154,7 @@ function lineStub(line: string, s: Scan, depth: number): string | null {
  * The stub a line would run, or null. `pathVar` is the PATH the run gets (loginPath), `cwd`
  * where it starts (a relative `./git` after `cd /usr/bin` is the stub).
  */
-export function cltStubRun(line: string, pathVar: string, f: CltFs = realFs, cwd: string | null = null): string | null {
+export function cltStubRun(line: string, pathVar: string, f: CltFs = realFs, cwd: string | null = null): Promise<string | null> {
   return lineStub(line, { pathVar, f, where: cwd }, 0)
 }
 

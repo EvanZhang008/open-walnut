@@ -40,13 +40,13 @@ const GUARDED = { PATH: guardedPath([], '/usr/bin:/bin') }
 const plan = (line: string) => ({ cmd: '/bin/zsh', args: ['-l', '-c', line] })
 
 describe('the Command Line Tools are read from the filesystem', () => {
-  it('there when the selected developer dir, or a default one, holds its tools', () => {
-    expect(cltInstalled(fsWith([]))).toBe(false)
-    expect(cltInstalled(fsWith(['/Library/Developer/CommandLineTools/usr/bin/git']))).toBe(true)
-    expect(cltInstalled(fsWith(['/Applications/Xcode.app/Contents/Developer/usr/bin/xcrun']))).toBe(true)
-    expect(cltInstalled(fsWith(['/opt/Xcode-beta.app/Contents/Developer/usr/bin/xcrun'], '/opt/Xcode-beta.app/Contents/Developer'))).toBe(true)
+  it('there when the selected developer dir, or a default one, holds its tools', async () => {
+    expect(await cltInstalled(fsWith([]))).toBe(false)
+    expect(await cltInstalled(fsWith(['/Library/Developer/CommandLineTools/usr/bin/git']))).toBe(true)
+    expect(await cltInstalled(fsWith(['/Applications/Xcode.app/Contents/Developer/usr/bin/xcrun']))).toBe(true)
+    expect(await cltInstalled(fsWith(['/opt/Xcode-beta.app/Contents/Developer/usr/bin/xcrun'], '/opt/Xcode-beta.app/Contents/Developer'))).toBe(true)
     // A link left pointing at a removed Xcode is no tools.
-    expect(cltInstalled(fsWith([], '/Applications/Xcode.app/Contents/Developer'))).toBe(false)
+    expect(await cltInstalled(fsWith([], '/Applications/Xcode.app/Contents/Developer'))).toBe(false)
   })
 })
 
@@ -74,36 +74,36 @@ describe('a line that runs a stub is refused on a Mac without them', () => {
     ['/usr/./bin/git status', 'git'],
     ['/usr/local/../bin/git status', 'git'],
     ['zsh -c "eval xcrun --show-sdk-path"', 'xcrun'],
-  ])('%s -> %s', (line, stub) => {
-    expect(cltStubRun(line, SEARCH, BARE_MAC)).toBe(stub)
+  ])('%s -> %s', async (line, stub) => {
+    expect(await cltStubRun(line, SEARCH, BARE_MAC)).toBe(stub)
   })
 
-  it('a relative path is the stub only where it lands in /usr/bin', () => {
-    expect(cltStubRun('./git status', SEARCH, BARE_MAC, '/usr/bin')).toBe('git')
-    expect(cltStubRun('../bin/git status', SEARCH, BARE_MAC, '/usr/lib')).toBe('git')
-    expect(cltStubRun('./git status', SEARCH, BARE_MAC, '/Users/me/repo')).toBeNull()
-    expect(cltStubRun('cd /usr/bin; cd /tmp; ./git', SEARCH, BARE_MAC)).toBeNull()
+  it('a relative path is the stub only where it lands in /usr/bin', async () => {
+    expect(await cltStubRun('./git status', SEARCH, BARE_MAC, '/usr/bin')).toBe('git')
+    expect(await cltStubRun('../bin/git status', SEARCH, BARE_MAC, '/usr/lib')).toBe('git')
+    expect(await cltStubRun('./git status', SEARCH, BARE_MAC, '/Users/me/repo')).toBeNull()
+    expect(await cltStubRun('cd /usr/bin; cd /tmp; ./git', SEARCH, BARE_MAC)).toBeNull()
   })
 
-  it('looking a stub up runs none', () => {
+  it('looking a stub up runs none', async () => {
     for (const line of ['command -v git', 'which git', 'type git', 'hash git 2>/dev/null', 'xcode-select -p', 'command -V xcodebuild']) {
-      expect(cltStubRun(line, SEARCH, BARE_MAC), line).toBeNull()
+      expect(await cltStubRun(line, SEARCH, BARE_MAC), line).toBeNull()
     }
   })
 
-  it('base macOS programs, `xcode-select -p` and a stub only named are fine', () => {
+  it('base macOS programs, `xcode-select -p` and a stub only named are fine', async () => {
     for (const line of ['ls -la', 'uname -a', 'xcode-select -p', 'echo git', 'sw_vers', 'perl -e 1', 'cat /tmp/x', 'launchctl print gui/501']) {
-      expect(cltStubRun(line, SEARCH, BARE_MAC), line).toBeNull()
+      expect(await cltStubRun(line, SEARCH, BARE_MAC), line).toBeNull()
     }
   })
 
-  it('a bare name is fine when another copy comes first on the PATH; an explicit /usr/bin one is not', () => {
+  it('a bare name is fine when another copy comes first on the PATH; an explicit /usr/bin one is not', async () => {
     const brew = fsWith(['/opt/homebrew/bin/git', '/usr/bin/git', '/opt/homebrew/bin/python3', '/usr/bin/python3'])
-    expect(cltStubRun('git status', SEARCH, brew)).toBeNull()
-    expect(cltStubRun('python3 -V', SEARCH, brew)).toBeNull()
-    expect(cltStubRun('/usr/bin/git status', SEARCH, brew)).toBe('git')
+    expect(await cltStubRun('git status', SEARCH, brew)).toBeNull()
+    expect(await cltStubRun('python3 -V', SEARCH, brew)).toBeNull()
+    expect(await cltStubRun('/usr/bin/git status', SEARCH, brew)).toBe('git')
     // A copy only after /usr/bin is never reached.
-    expect(cltStubRun('git status', '/usr/bin:/opt/homebrew/bin', brew)).toBe('git')
+    expect(await cltStubRun('git status', '/usr/bin:/opt/homebrew/bin', brew)).toBe('git')
   })
 
   it('every stub name is a plain program name, and the refusal says what to do', () => {
@@ -138,9 +138,9 @@ describe('the PATH a run gets is the login shell\'s', () => {
     expect(sh.spawned).toHaveLength(1)
   }, 10_000)
 
-  it('Homebrew is first only when the shell says so: with path_helper order a bare git is the stub', () => {
+  it('Homebrew is first only when the shell says so: with path_helper order a bare git is the stub', async () => {
     const brew = fsWith(['/opt/homebrew/bin/git', '/usr/bin/git'])
-    expect(cltStubRun('git status', pathHelperOrder(GUARDED), brew)).toBe('git')
-    expect(cltStubRun('git status', '/opt/homebrew/bin:/usr/bin:/bin', brew)).toBeNull()
+    expect(await cltStubRun('git status', pathHelperOrder(GUARDED), brew)).toBe('git')
+    expect(await cltStubRun('git status', '/opt/homebrew/bin:/usr/bin:/bin', brew)).toBeNull()
   })
 })

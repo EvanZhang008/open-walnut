@@ -6119,9 +6119,9 @@ function writeWalnutShim() {
  * server's cleanup, which decides WHICH tasks are done and leaves the check for
  * unmerged work to this host. A live session working inside a directory keeps it.
  */
-function cmdTaskDirEnsure(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
+async function cmdTaskDirEnsure(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   if (refuseForeignHome(ws, id, cmd, 'taskdir.ensure')) return
-  const dir = ensureTaskDir(TASK_DIR_ROOT, cmd.taskId, cmd.home)
+  const dir = await ensureTaskDir(TASK_DIR_ROOT, cmd.taskId, cmd.home)
   if (!dir) return sendError(ws, id, 'taskdir.ensure: invalid taskId or the directory could not be made')
   sendOk(ws, id, { path: dir, root: TASK_DIR_ROOT })
 }
@@ -6739,8 +6739,8 @@ const hostCommandAnswers: Answers<WsOf> = {
   // A private write ('transfer-private-v1') is authorized by this socket's own
   // binding (leader.configure / leader.claim), never by a field of the command.
   // 'upload-part-v1': a phone's attachment, bridge-reachable (see BRIDGE_ALLOWED_COMMANDS).
-  'upload.part': hostLocal('upload.part', (cmd, from) => {
-    const root = uploadsRootFor(cmd, from.data?.origin === 'bridge')
+  'upload.part': hostLocal('upload.part', async (cmd, from) => {
+    const root = await uploadsRootFor(cmd, from.data?.origin === 'bridge')
     return transferCore.uploadPart(cmd, root, root === uploadsOwnerlessRoot())
   }),
   'fs.writePart': hostLocal('fs.writePart', (cmd, from) => transferCore.writePart(cmd, { boundHome: boundLocationOf(from), origin: from.data?.origin ?? null })),

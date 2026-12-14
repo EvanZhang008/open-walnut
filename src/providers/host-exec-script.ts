@@ -38,34 +38,41 @@ export function createScriptRunner(deps: ScriptRunnerDeps) {
   async function script(req: Record<string, unknown>): Promise<ScriptResult | ExecError> {
     const input = checkScriptInput(req)
     if ('error' in input) return bad(input.error)
-    const cwd = resolveCwd(req.cwd, deps.home)
-    if (typeof cwd !== 'string') return cwd
-    // A place macOS guards shows a dialog on this Mac's screen, and the script waits on it.
-    if (deps.mac && req.allowPrompts !== true) {
-      const risk = permissionRisk(input.script, cwd, deps.home)
-      if (risk) return bad(permissionMessage(risk, 'this Mac'), 'may_prompt')
-    }
-    // What the login profile prints comes before the mark, and is not the script's stdout.
-    const mark = `walnut-script-${randomBytes(9).toString('hex')}`
-    const login = deps.shell || '/bin/sh'
-    // The script comes on fd 3, so the profile, which has no stdin, never reads it; the script reads it as its stdin, as with ssh.
-    const plan = shellPlan(login, deps.bash(), `printf '%s\\n' ${mark}; exec sh -s --${input.args.map((a) => ` ${shellQuote(a)}`).join('')} <&3 3<&-`, deps.pathFirst)
-    const maxOutputBytes = Math.min(input.maxOutputBytes, SCRIPT_REMOTE_MAX_OUTPUT)
-    if (deps.detached && req.detach === true && typeof req.scriptId === 'string' && SCRIPT_ID_RE.test(req.scriptId)) {
-      void deps.detached.prune()
-      return deps.detached.start({
-        scriptId: req.scriptId, script: input.script, command: login, argv: plan.args, env: { ...deps.env, ...plan.env }, cwd,
-        mark, timeoutMs: input.timeoutMs, maxOutputBytes,
-      })
-    }
-    let stopIt: (() => void) | null = null
-    const run = runBoundedScript({
-      spawn: deps.spawn, command: login, argv: plan.args, env: { ...deps.env, ...plan.env }, cwd,
-      killGroup: deps.killGroup, stdoutAfter: mark, scriptOnFd3: true, onStop: (s) => { stopIt = s },
-    }, { ...input, maxOutputBytes })
-    const stopper = () => stopIt?.()
+    // Counted from the call, as when every step before the spawn was synchronous: a handover waits
+    // for it, and a stop that comes before its spawn stops it as it starts.
+    const stop: { it: (() => void) | null; asked: boolean } = { it: null, asked: false }
+    const stopper = () => { stop.asked = true; stop.it?.() }
     running.add(stopper)
-    try { return await run } finally { running.delete(stopper) }
+    try {
+      const cwd = await resolveCwd(req.cwd, deps.home)
+      if (typeof cwd !== 'string') return cwd
+      // A place macOS guards shows a dialog on this Mac's screen, and the script waits on it.
+      if (deps.mac && req.allowPrompts !== true) {
+        const risk = permissionRisk(input.script, cwd, deps.home)
+        if (risk) return bad(permissionMessage(risk, 'this Mac'), 'may_prompt')
+      }
+      // What the login profile prints comes before the mark, and is not the script's stdout.
+      const mark = `walnut-script-${randomBytes(9).toString('hex')}`
+      const login = deps.shell || '/bin/sh'
+      // The script comes on fd 3, so the profile, which has no stdin, never reads it; the script reads it as its stdin, as with ssh.
+      const plan = shellPlan(login, deps.bash(), `printf '%s\\n' ${mark}; exec sh -s --${input.args.map((a) => ` ${shellQuote(a)}`).join('')} <&3 3<&-`, deps.pathFirst)
+      const maxOutputBytes = Math.min(input.maxOutputBytes, SCRIPT_REMOTE_MAX_OUTPUT)
+      if (deps.detached && req.detach === true && typeof req.scriptId === 'string' && SCRIPT_ID_RE.test(req.scriptId)) {
+        // A detached one outlives the daemon: it is not counted here.
+        running.delete(stopper)
+        void deps.detached.prune()
+        return deps.detached.start({
+          scriptId: req.scriptId, script: input.script, command: login, argv: plan.args, env: { ...deps.env, ...plan.env }, cwd,
+          mark, timeoutMs: input.timeoutMs, maxOutputBytes,
+        })
+      }
+      const run = runBoundedScript({
+        spawn: deps.spawn, command: login, argv: plan.args, env: { ...deps.env, ...plan.env }, cwd,
+        killGroup: deps.killGroup, stdoutAfter: mark, scriptOnFd3: true, onStop: (s) => { stop.it = s },
+      }, { ...input, maxOutputBytes })
+      if (stop.asked) stop.it?.()
+      return await run
+    } finally { running.delete(stopper) }
   }
   return {
     script,

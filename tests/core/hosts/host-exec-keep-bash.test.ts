@@ -31,7 +31,7 @@ const job = () => `hx-keep-bash-${process.pid}-${n += 1}`
 
 /** One keep call as a current host's server makes it: the pointer read first, its generation in the line, its directory the cwd. */
 async function keepCall(bash: string, box: Sandbox, command: string, o: { strict?: boolean; background?: boolean } = {}) {
-  const k = keptStart(box)
+  const k = await keptStart(box)
   const jobId = job()
   const r = await runLine(bash, shapedLine({ command, keep: true, ...o }, jobId, { gen: k.gen })!, box, { cwd: k.cwd, jobId })
   return { ...r, jobId, shown: withKeepMarkSaid(r.out, jobId), why: keepMarkWhy(r.out, jobId) }
@@ -267,7 +267,7 @@ describe.each(bashes)('keep on bash %s', (_version, bash) => {
     })()
     for (let round = 0; round < 25; round += 1) {
       await Promise.all(dirs.map((d) => keepCall(bash, box, `cd "$HOME/${d}"; export TAG=${d}; true`)))
-      const k = keptStart(box)
+      const k = await keptStart(box)
       expect(k.gen, `round ${round}`).toBeTruthy()
       const r = await runLine(bash, `. "$WALNUT_TASK_DIR/host-exec/keep.d/${k.gen}.sh" && printf "%s|%s" "$TAG" "$walnut_kd"`, box)
       expect(r.out, `round ${round}`).toBe(`${path.basename(k.cwd!)}|${k.cwd}`)

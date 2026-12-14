@@ -51,7 +51,7 @@ export async function ensureTaskDirOnHost(taskId: string, host?: string | null):
     } catch { /* fall through to in-process */ }
     const { ensureTaskDir } = await import('../../providers/task-dir-core.js')
     const { WALNUT_HOME } = await import('../../constants.js')
-    const dir = ensureTaskDir(localTaskDirRoot(), taskId, WALNUT_HOME)
+    const dir = await ensureTaskDir(localTaskDirRoot(), taskId, WALNUT_HOME)
     return dir ? { path: dir, host: '__local__' } : { error: 'the task directory could not be made on this host', status: 500 }
   }
   const { getConfig } = await import('../config-manager.js')

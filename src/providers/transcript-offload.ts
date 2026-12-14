@@ -189,7 +189,7 @@ export async function offloadArchived(projectsDirs: string[], o: OffloadOptions)
         if (m.remote && !step2) { r.waiting++; continue }
         if (Date.now() > until) { r.partial = true; return r }
         if (o.dryRun) { if (!m.remote) r.uploaded++; continue }
-        const h = A.tryLock(dir, sid)
+        const h = await A.tryLock(dir, sid)
         if (!h) continue
         try {
           await A.withBeat(h, async () => {
@@ -197,7 +197,7 @@ export async function offloadArchived(projectsDirs: string[], o: OffloadOptions)
             if (!cur || cur.asideAt !== undefined || cur.remote?.offloadedAt !== undefined || (await anyPlain(dir, cur))) return
             if (!cur.remote) { r.uploadedBytes += await upload(dir, cur, o, now); r.uploaded++; r.waiting++ }
             else if (now - cur.remote.uploadedAt >= OFFLOAD_KEEP_MS) { r.freedBytes += await removeLocal(dir, cur, o, now); r.offloaded++ }
-            A.beat(h)
+            await A.beat(h)
           })
         } catch (e) { fail(path.join(dir, name), e) }
       }

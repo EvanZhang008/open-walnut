@@ -73,7 +73,7 @@ afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }) })
 
 describe('pruneOpenTaskRepos (an open task\'s idle clones)', { timeout: 180_000 }, () => {
   it('removes idle clean clones; keeps the latest, a fresh one, work of its own and files outside a repo', async () => {
-    const dir = ensureTaskDir(root, 'open-task')!
+    const dir = (await ensureTaskDir(root, 'open-task'))!
     clone(dir, 'probe-1', now - 9 * DAY)
     const withDeps = clone(dir, 'probe-2', now - 8 * DAY)
     write(path.join(withDeps, 'node_modules', 'pkg', 'index.js'))
@@ -104,7 +104,7 @@ describe('pruneOpenTaskRepos (an open task\'s idle clones)', { timeout: 180_000 
   })
 
   it('keeps the most recently touched clone even when every clone is idle', async () => {
-    const dir = ensureTaskDir(root, 'quiet-task')!
+    const dir = (await ensureTaskDir(root, 'quiet-task'))!
     clone(dir, 'older', now - 20 * DAY)
     clone(dir, 'newer', now - 10 * DAY)
     const res = await pruneOpenTaskRepos(root, ['quiet-task'], { idleBefore, openPaths: noneOpen })
@@ -113,7 +113,7 @@ describe('pruneOpenTaskRepos (an open task\'s idle clones)', { timeout: 180_000 
   })
 
   it('a repo whose time cannot be read is never the latest and never goes; the latest readable one stays', async () => {
-    const dir = ensureTaskDir(root, 'odd-task')!
+    const dir = (await ensureTaskDir(root, 'odd-task'))!
     // A fresh git init: no commit, no reflog folder, so its time does not read.
     fs.mkdirSync(path.join(dir, 'scratch'))
     git(path.join(dir, 'scratch'), 'init', '-q')
@@ -126,7 +126,7 @@ describe('pruneOpenTaskRepos (an open task\'s idle clones)', { timeout: 180_000 
   })
 
   it("keeps the clone a folder of the task's sessions is in, a recording under an ignored test-results, a stash, a detached HEAD's own commit and a linked repo", async () => {
-    const dir = ensureTaskDir(root, 'kept-task')!
+    const dir = (await ensureTaskDir(root, 'kept-task'))!
     const home = clone(dir, 'session-home', now - 9 * DAY)
     fs.mkdirSync(path.join(home, 'web'))
     touchRepo(home, now - 9 * DAY)
@@ -160,7 +160,7 @@ describe('pruneOpenTaskRepos (an open task\'s idle clones)', { timeout: 180_000 
   })
 
   it('a session that starts while the checks run keeps the clone, and a prune leaves the directory time and stamps the marker', async () => {
-    const dir = ensureTaskDir(root, 'late-task')!
+    const dir = (await ensureTaskDir(root, 'late-task'))!
     clone(dir, 'old', now - 9 * DAY)
     clone(dir, 'latest', now - 5 * DAY)
     const t = (now - 2 * DAY) / 1000
@@ -176,7 +176,7 @@ describe('pruneOpenTaskRepos (an open task\'s idle clones)', { timeout: 180_000 
   })
 
   it('keeps a clone a process has a file or working directory in, and all of them when open files cannot be read', async () => {
-    const dir = ensureTaskDir(root, 'held-task')!
+    const dir = (await ensureTaskDir(root, 'held-task'))!
     const held = clone(dir, 'held', now - 9 * DAY)
     clone(dir, 'loose', now - 8 * DAY)
     clone(dir, 'latest', now - 5 * DAY)
@@ -188,7 +188,7 @@ describe('pruneOpenTaskRepos (an open task\'s idle clones)', { timeout: 180_000 
   })
 
   it('skips a directory a live session or host command of its task works in', async () => {
-    const dir = ensureTaskDir(root, 'running-task')!
+    const dir = (await ensureTaskDir(root, 'running-task'))!
     clone(dir, 'old', now - 9 * DAY)
     clone(dir, 'latest', now - 5 * DAY)
     const res = await pruneOpenTaskRepos(root, ['running-task'], { idleBefore, openPaths: noneOpen, busy: () => true })
@@ -197,10 +197,10 @@ describe('pruneOpenTaskRepos (an open task\'s idle clones)', { timeout: 180_000 
   })
 
   it('keeps a clone another clone under the root borrows objects from', async () => {
-    const dir = ensureTaskDir(root, 'lender-task')!
+    const dir = (await ensureTaskDir(root, 'lender-task'))!
     const lender = clone(dir, 'lender', now - 9 * DAY)
     clone(dir, 'latest', now - 5 * DAY)
-    const other = ensureTaskDir(root, 'borrower-task')!
+    const other = (await ensureTaskDir(root, 'borrower-task'))!
     git(other, 'clone', '-q', '--shared', lender, 'borrower')
     const res = await pruneOpenTaskRepos(root, ['lender-task'], { idleBefore, openPaths: noneOpen })
     expect(res.pruned[0].repos).toEqual([])
@@ -212,7 +212,7 @@ describe('pruneOpenTaskRepos (an open task\'s idle clones)', { timeout: 180_000 
   })
 
   it("the sweep's own git reads never rewrite a repo's index, so its check does not make a clone look used", async () => {
-    const dir = ensureTaskDir(root, 'index-task')!
+    const dir = (await ensureTaskDir(root, 'index-task'))!
     const repo = clone(dir, 'repo', now - 9 * DAY)
     // A changed stat (not content) makes a plain `git status` rewrite the index.
     fs.utimesSync(path.join(repo, 'a.txt'), (now - 8 * DAY) / 1000, (now - 8 * DAY) / 1000)

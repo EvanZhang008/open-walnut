@@ -58,15 +58,15 @@ export function useSweepFixture() {
     return { bare, seed }
   }
 
-  const doneDir = (id: string): string => ensureTaskDir(fx.root, id, undefined, OLD)!
+  const doneDir = async (id: string): Promise<string> => (await ensureTaskDir(fx.root, id, undefined, OLD))!
   const marker = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, TASK_DIR_MARKER), 'utf8')) as Record<string, string>
 
   /** A finished task directory with a clean, pushed clone, and another whose clone borrows its objects. */
-  function lenderAndBorrower(): { lender: string; borrower: string; borrowerDir: string } {
+  async function lenderAndBorrower(): Promise<{ lender: string; borrower: string; borrowerDir: string }> {
     const { bare } = remote('lend2')
-    const lender = doneDir('lender-task')
+    const lender = await doneDir('lender-task')
     git(lender, 'clone', '-q', bare, path.join(lender, 'app'))
-    const borrowerDir = doneDir('borrower-task')
+    const borrowerDir = await doneDir('borrower-task')
     const borrower = path.join(borrowerDir, 'borrower')
     git(borrowerDir, 'clone', '-q', '--shared', path.join(lender, 'app'), borrower)
     git(borrower, 'remote', 'add', 'up', bare)

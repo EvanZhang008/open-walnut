@@ -31,7 +31,7 @@ const noBorrows = async () => ({ lenders: new Map<string, Set<string>>(), walked
 
 describe('what a finished directory is kept for', () => {
   it('a clean clone with a source tree deeper than six folders is seen whole, and its directory goes', async () => {
-    const dir = doneDir('deep-task')
+    const dir = await doneDir('deep-task')
     const { bare } = remote('deep')
     const work = path.join(dir, 'app')
     git(dir, 'clone', '-q', bare, work)
@@ -50,9 +50,9 @@ describe('what a finished directory is kept for', () => {
     const { seed } = remote('main')
     fs.writeFileSync(path.join(seed, 'a.txt'), 'stashed\n')
     git(seed, 'stash', '-q')
-    const linked = doneDir('linked-task')
+    const linked = await doneDir('linked-task')
     git(seed, 'worktree', 'add', '-q', '--detach', path.join(linked, 'open-walnut'), 'HEAD')
-    const own = doneDir('own-stash')
+    const own = await doneDir('own-stash')
     const work = path.join(own, 'app')
     git(own, 'clone', '-q', path.join(fx.tmp, 'remote-main.git'), work)
     fs.writeFileSync(path.join(work, 'a.txt'), 'mine\n')
@@ -71,7 +71,7 @@ describe('a sweep stopped at a checkpoint', () => {
     const { bare } = remote('stop')
     const ids = ['first', 'second', 'third']
     for (const id of ids) {
-      const dir = doneDir(id)
+      const dir = await doneDir(id)
       git(dir, 'clone', '-q', bare, path.join(dir, 'app'))
       fs.writeFileSync(path.join(dir, 'app', 'untracked.txt'), 'work\n')
     }
@@ -92,7 +92,7 @@ describe('a sweep stopped at a checkpoint', () => {
 
   it('a prune stopped inside a directory stamps nothing there and lists it to ask again', async () => {
     const { bare } = remote('prune-stop')
-    const dir = doneDir('pruned-later')
+    const dir = await doneDir('pruned-later')
     git(dir, 'clone', '-q', bare, path.join(dir, 'a'))
     git(dir, 'clone', '-q', bare, path.join(dir, 'b'))
     let asks = 0
@@ -111,10 +111,10 @@ describe('a sweep stopped at a checkpoint', () => {
 describe('the borrow index', () => {
   it('walks a directory again only when it may have changed, and a removal keeps a lender of another task directory', async () => {
     const { bare } = remote('lend')
-    const lender = doneDir('lender-task')
+    const lender = await doneDir('lender-task')
     const lent = path.join(lender, 'app')
     git(lender, 'clone', '-q', bare, lent)
-    const other = doneDir('borrower-task')
+    const other = await doneDir('borrower-task')
     // Time goes on between the steps (tick), as it does between a host's walks.
     let clock = walkClock()
     const tick = (): Date => new Date((clock += 10_000))
@@ -139,7 +139,7 @@ describe('the borrow index', () => {
     const objects = fs.realpathSync(path.join(lent, '.git', 'objects'))
     expect([...after!.lenders.get(objects) ?? []]).toEqual(['borrower-task'])
     // A use of a directory (its marker) is a sign too, and so is live work in it.
-    ensureTaskDir(fx.root, 'lender-task', undefined, tick())
+    await ensureTaskDir(fx.root, 'lender-task', undefined, tick())
     tick()
     expect((await index.lenders())?.walked).toBe(1)
     expect((await index.lenders({ busy: (_d, name) => name === 'lender-task' }))?.walked).toBe(1)
@@ -157,7 +157,7 @@ describe('the borrow index', () => {
 
   it('a removal whose borrow walk a checkpoint stopped removes nothing and asks again', async () => {
     const { bare } = remote('halt')
-    const dir = doneDir('halted-task')
+    const dir = await doneDir('halted-task')
     git(dir, 'clone', '-q', bare, path.join(dir, 'app'))
     let walking = false
     const res = await removeTaskDirs(fx.root, ['halted-task'], {
@@ -170,10 +170,10 @@ describe('the borrow index', () => {
   })
 
   it('a directory too big for one call is unknown in it, and the others still get their records', async () => {
-    doneDir('small-task')
+    await doneDir('small-task')
     const index = createBorrowIndex(fx.root, { now: walkClock, walkDirs: 12 })
     expect((await index.lenders())?.unknown).toEqual([])
-    const big = doneDir('big-task')
+    const big = await doneDir('big-task')
     for (let i = 0; i < 30; i++) fs.mkdirSync(path.join(big, `d${i}`))
     const first = await index.lenders()
     expect(first?.unknown).toEqual(['big-task'])
@@ -185,7 +185,7 @@ describe('the borrow index', () => {
 
 describe('round 1 of the review: a borrow that is not known keeps its lender', () => {
   it.skipIf(isRoot)('an unreadable directory is unknown, never gone: its lender is neither pruned nor removed', async () => {
-    const { lender, borrowerDir } = lenderAndBorrower()
+    const { lender, borrowerDir } = await lenderAndBorrower()
     fs.chmodSync(borrowerDir, 0o000)
     fx.locked.push(borrowerDir)
     const index = createBorrowIndex(fx.root, { now: walkClock })
@@ -200,7 +200,7 @@ describe('round 1 of the review: a borrow that is not known keeps its lender', (
   })
 
   it('a read that fails with EMFILE or EIO is unknown, never "no borrows"', async () => {
-    lenderAndBorrower()
+    await lenderAndBorrower()
     for (const code of ['EMFILE', 'EIO']) {
       const failing: BorrowFs = {
         readdir: async (d) => { if (d.endsWith('borrower-task')) throw Object.assign(new Error(code), { code }); return fs.promises.readdir(d, { withFileTypes: true }) },
@@ -212,7 +212,7 @@ describe('round 1 of the review: a borrow that is not known keeps its lender', (
   })
 
   it('the records are kept on disk: a new Walnut server walks nothing that did not change', async () => {
-    lenderAndBorrower()
+    await lenderAndBorrower()
     const file = path.join(fx.root, '.walnut-borrow-index.json')
     expect((await createBorrowIndex(fx.root, { now: walkClock, file }).lenders())?.walked).toBe(2)
     const next = await createBorrowIndex(fx.root, { now: walkClock, file }).lenders()
@@ -227,9 +227,9 @@ describe('round 1 of the review: a borrow that is not known keeps its lender', (
 
   it('while a borrow is unknown, a directory with an object store stays and one with only a worktree of an outside repo goes', async () => {
     const { seed } = remote('outside')
-    const own = doneDir('own-store')
+    const own = await doneDir('own-store')
     git(own, 'clone', '-q', path.join(fx.tmp, 'remote-outside.git'), path.join(own, 'app'))
-    const linked = doneDir('linked-only')
+    const linked = await doneDir('linked-only')
     git(seed, 'worktree', 'add', '-q', '--detach', path.join(linked, 'wt'), 'HEAD')
     const unknownAnswer = async () => ({ lenders: new Map<string, Set<string>>(), walked: 0, unknown: ['someone-else'], continuing: [] })
     const res = await removeTaskDirs(fx.root, ['own-store', 'linked-only'], { lenders: unknownAnswer })
@@ -240,7 +240,7 @@ describe('round 1 of the review: a borrow that is not known keeps its lender', (
 
 describe('round 1 of the review: every long step sees the stop', () => {
   it('the repo walk stops inside a big tree, so one directory never runs past the budget', async () => {
-    const dir = doneDir('big-tree')
+    const dir = await doneDir('big-tree')
     for (let i = 0; i < 30; i++) for (let j = 0; j < 30; j++) fs.mkdirSync(path.join(dir, `a${i}`, `b${j}`), { recursive: true })
     const walk: { dirs: number; stop?: () => 'deadline' | null; stopped?: string } = { dirs: 100_000, stop: () => 'deadline' }
     const found: Array<{ dir: string; kind: string }> = []
@@ -295,7 +295,7 @@ describe('round 1 of the review: every long step sees the stop', () => {
 
 describe('round 1 of the review: what a removal keeps, and a stash made in a worktree', () => {
   it('a directory kept because its task is busy says it was looked at, so it does not take every round', async () => {
-    const dir = doneDir('busy-task')
+    const dir = await doneDir('busy-task')
     const res = await removeTaskDirs(fx.root, ['busy-task'], { busy: () => true })
     expect(res.kept).toEqual([{ taskId: 'busy-task', reasons: ['a live session works in it'] }])
     expect(marker(dir).removeCheckedAt).toBeTruthy()
@@ -303,7 +303,7 @@ describe('round 1 of the review: what a removal keeps, and a stash made in a wor
 
   it('a stash made from inside a linked worktree lives in its repo: the worktree directory goes and the stash stays', async () => {
     const { seed } = remote('wt-stash')
-    const dir = doneDir('wt-stash-task')
+    const dir = await doneDir('wt-stash-task')
     const wt = path.join(dir, 'wt')
     git(seed, 'worktree', 'add', '-q', '-b', 'side', wt, 'HEAD')
     fs.writeFileSync(path.join(wt, 'a.txt'), 'made in the worktree\n')

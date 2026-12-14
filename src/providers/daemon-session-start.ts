@@ -387,7 +387,7 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     // runs on, and handed to the CLI as WALNUT_TASK_DIR. A supervision respawn
     // carries no origin, so the task comes from the resume record.
     const resumeRec = spawnInfo.task ? null : hostResume.recall(sid)
-    const taskDir = ensureTaskDir(TASK_DIR_ROOT, spawnInfo.task ?? resumeRec?.task, spawnInfo.home ?? resumeRec?.home)
+    const taskDir = await ensureTaskDir(TASK_DIR_ROOT, spawnInfo.task ?? resumeRec?.task, spawnInfo.home ?? resumeRec?.home)
 
     const pipePath = path.join(STREAMS_DIR, sid + '.pipe')
     const jsonlPath = path.join(STREAMS_DIR, sid + '.jsonl')

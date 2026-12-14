@@ -22,7 +22,7 @@
  *
  * Bundled into host-exec-core (the binary daemon and the host-exec-core.cjs sidecar).
  */
-import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { PromptBlock } from './host-exec-watch.js'
 import type { Job } from './host-exec-job.js'
@@ -60,34 +60,37 @@ const time = (v: unknown): number | null => {
   return Number.isFinite(t) ? t : null
 }
 
-function mtime(file: string): number | null {
-  try { return fs.statSync(file).mtimeMs } catch { return null }
-}
+// Every look at the disk here is off the event loop (2026-12-14: an open under this file's audit
+// read held the server's loop 268 ms while a host_exec read adopted orphans).
+const statOf = (file: string) => fsp.stat(file).catch(() => null)
+const there = async (p: string): Promise<boolean> => (await statOf(p)) !== null
 
 /** Where the run kept its log: the start line says so since this file; an older line, as host-exec-core.ts named it. */
-function logOf(start: Line, jobId: string, task: string | null, d: Pick<RecallDeps, 'stateDir' | 'taskDirRoot'>): { logFile: string; taskDir: string | null } {
+async function logOf(start: Line, jobId: string, task: string | null, d: Pick<RecallDeps, 'stateDir' | 'taskDirRoot'>): Promise<{ logFile: string; taskDir: string | null }> {
   const named = str(start.logFile)
   const guess = d.taskDirRoot && task && TASK_ID_RE.test(task) ? path.join(d.taskDirRoot, task) : null
-  const taskDir = 'taskDir' in start ? str(start.taskDir) : guess && fs.existsSync(guess) ? guess : null
+  const taskDir = 'taskDir' in start ? str(start.taskDir) : guess && (await there(guess)) ? guess : null
   if (named) return { logFile: named, taskDir }
   const inTask = taskDir ? path.join(taskDir, 'host-exec', `${jobId}.log`) : null
-  if (inTask && fs.existsSync(inTask)) return { logFile: inTask, taskDir }
+  if (inTask && (await there(inTask))) return { logFile: inTask, taskDir }
   return { logFile: path.join(d.stateDir, 'host-exec', `${jobId}.log`), taskDir }
 }
 
 /** The run a start line (and its end line, if any) tells, as a job; exported for a detached run's adoption (host-exec-core.ts). */
-export function jobFromAudit(jobId: string, start: Line, end: Line | null, blocked: PromptBlock | null, byUpdate: boolean, d: Pick<RecallDeps, 'stateDir' | 'taskDirRoot' | 'defaultTimeoutMs'>, byRollback = false): Job | null {
+export async function jobFromAudit(jobId: string, start: Line, end: Line | null, blocked: PromptBlock | null, byUpdate: boolean, d: Pick<RecallDeps, 'stateDir' | 'taskDirRoot' | 'defaultTimeoutMs'>, byRollback = false): Promise<Job | null> {
   const startedAt = num(start.startedAt) ?? time(start.at)
   if (startedAt === null) return null
   // Its shell never started (spawn_failed: an end line with only the error): there is no run to read.
   if (end && !('ms' in end) && typeof end.error === 'string') return null
   // The task that may read it: the start line names it since this file; before, the caller's task, the same one.
   const taskId = 'taskId' in start ? str(start.taskId) : str(start.task)
-  const { logFile, taskDir } = logOf(start, jobId, taskId, d)
+  const { logFile, taskDir } = await logOf(start, jobId, taskId, d)
+  // The log's size and last write, read only when no end line names them.
+  const log = end ? null : await statOf(logFile)
   // No end line, or one written as a forced update stopped it (endForUpdate): its daemon went first.
   const daemonEnded = end === null || byUpdate
   // Its end as the daemon that ran it measured it (`ms`), else as the end line's time says.
-  const endedAt = end ? (num(end.ms) !== null ? startedAt + (end.ms as number) : time(end.at)) : Math.max(startedAt, mtime(logFile) ?? startedAt)
+  const endedAt = end ? (num(end.ms) !== null ? startedAt + (end.ms as number) : time(end.at)) : Math.max(startedAt, log?.mtimeMs ?? startedAt)
   if (endedAt === null) return null
   const left = end?.leftBehind
   return {
@@ -104,7 +107,7 @@ export function jobFromAudit(jobId: string, start: Line, end: Line | null, block
     outputCut: end?.outputCut === true,
     timeoutMs: num(start.timeoutMs) ?? d.defaultTimeoutMs,
     before: { ports: [], files: [] }, unwatch: null, stopLeft: null,
-    bytes: end ? (num(end.bytes) ?? 0) : (() => { try { return fs.statSync(logFile).size } catch { return 0 } })(),
+    bytes: end ? (num(end.bytes) ?? 0) : (log?.size ?? 0),
     tail: [], tailBytes: 0, tailMax: 0, waiters: [], timer: null, waits: 0,
     ...(daemonEnded ? { daemonEnded: true as const } : {}),
     ...(start.resumable === true ? { resumable: true as const } : {}),
@@ -160,9 +163,10 @@ export function createRecall(d: RecallDeps) {
       run.blocked = { reason: line.reason, service: str(line.service) ?? '' }
     }
   }
-  function take(): void {
-    let st: fs.Stats
-    try { st = fs.statSync(d.auditFile) } catch { runs.clear(); taken = 0; ino = -1; carry = ''; return }
+  /** Reads what was appended since the last look, off the event loop. */
+  async function takeNow(): Promise<void> {
+    const st = await statOf(d.auditFile)
+    if (!st) { runs.clear(); taken = 0; ino = -1; carry = ''; return }
     // A new or shorter file starts over.
     if (st.ino !== ino || st.size < taken) { runs.clear(); ino = st.ino; taken = 0; carry = '' }
     if (st.size === taken) return
@@ -171,8 +175,8 @@ export function createRecall(d: RecallDeps) {
     if (st.size - taken > RECALL_TAIL_BYTES) { taken = st.size - RECALL_TAIL_BYTES; carry = ''; cut = true }
     const buf = Buffer.alloc(st.size - taken)
     try {
-      const fd = fs.openSync(d.auditFile, 'r')
-      try { fs.readSync(fd, buf, 0, buf.length, taken) } finally { fs.closeSync(fd) }
+      const fh = await fsp.open(d.auditFile, 'r')
+      try { await fh.read(buf, 0, buf.length, taken) } finally { await fh.close() }
     } catch { return }
     taken = st.size
     const lines = (carry + buf.toString('utf8')).split('\n')
@@ -186,14 +190,26 @@ export function createRecall(d: RecallDeps) {
       if (t - at > (num(r.start.timeoutMs) ?? d.defaultTimeoutMs) + d.keepMs + 60_000) {
         runs.delete(id)
         if (r.end && r.start.detach === true && d.forgetEnded) {
-          const j = jobFromAudit(id, r.start, r.end, r.blocked, r.byUpdate, d, r.byRollback)
-          if (j) d.forgetEnded(j)
+          const forget = d.forgetEnded
+          void jobFromAudit(id, r.start, r.end, r.blocked, r.byUpdate, d, r.byRollback).then((j) => { if (j) forget(j) }, () => {})
         }
       }
     }
   }
+  // One look at a time; a caller that comes while one is under way gets the next one, which starts
+  // after it came, so it sees every line written before it asked (as the sync read did).
+  let looking: Promise<void> | null = null
+  let next: Promise<void> | null = null
+  function take(): Promise<void> {
+    if (!looking) {
+      looking = takeNow().catch(() => {}).finally(() => { looking = null })
+      return looking
+    }
+    next ??= looking.then(() => { next = null; return take() })
+    return next
+  }
   /** The run as a job: one that ended is built once; one with no end line again, as its log grows. */
-  function jobFor(id: string, r: Run): Job | null {
+  async function jobFor(id: string, r: Run): Promise<Job | null> {
     if (r.job !== undefined) return r.job
     // Still running under another daemon here (two at once, or one not yet gone in a swap): not ours to call ended.
     const owner = r.owner ?? num(r.start.daemonPid)
@@ -202,13 +218,14 @@ export function createRecall(d: RecallDeps) {
     // it runs, never "the daemon stopped first", or its caller would run it again.
     if (!r.end && !r.byUpdate && r.start.detach === true && (ownerHere || (r.pid !== undefined && d.alive(r.pid)))) return runningOf(id, r)
     if (!r.end && ownerHere) return null
-    const j = jobFromAudit(id, r.start, r.end, r.blocked, r.byUpdate, d, r.byRollback)
-    if (r.end) r.job = j
+    const j = await jobFromAudit(id, r.start, r.end, r.blocked, r.byUpdate, d, r.byRollback)
+    // Kept only while the run's lines are the ones it was built from (a later look may have replaced them).
+    if (r.end && r.job === undefined && runs.get(id) === r) r.job = j
     return j
   }
   /** A detached run still going that this daemon does not follow (yet): read from its log, no pid to signal. */
-  function runningOf(id: string, r: Run): Job | null {
-    const j = jobFromAudit(id, r.start, null, r.blocked, false, d)
+  async function runningOf(id: string, r: Run): Promise<Job | null> {
+    const j = await jobFromAudit(id, r.start, null, r.blocked, false, d)
     if (!j) return null
     const { daemonEnded: _gone, ...rest } = j
     return { ...rest, endedAt: null, shellExitedAt: null, exitCode: null, signal: null, notFollowed: true }
@@ -216,15 +233,15 @@ export function createRecall(d: RecallDeps) {
   const kept = (j: Job | null): j is Job => j !== null && (j.endedAt === null ? j.notFollowed === true : d.now() - j.endedAt <= d.keepMs)
   return {
     /** The run `jobId` as the audit tells it, while a finished job is kept; else undefined. */
-    get(jobId: string): Job | undefined {
-      take()
+    async get(jobId: string): Promise<Job | undefined> {
+      await take()
       const r = runs.get(jobId)
-      const j = r ? jobFor(jobId, r) : null
+      const j = r ? await jobFor(jobId, r) : null
       return kept(j) ? j : undefined
     },
     /** Whether the audit's tail names the run `jobId` (its start line is there). */
-    knows(jobId: string): boolean {
-      take()
+    async knows(jobId: string): Promise<boolean> {
+      await take()
       return runs.has(jobId)
     },
     /**
@@ -232,8 +249,8 @@ export function createRecall(d: RecallDeps) {
      * process: a daemon made again in it), but the ones `skip` names. A run a rollback or a forced
      * update stopped is not one: it is ending, or ended.
      */
-    orphans(skip: (jobId: string) => boolean, ownerGone: (jobId: string) => boolean = () => false): Orphan[] {
-      take()
+    async orphans(skip: (jobId: string) => boolean, ownerGone: (jobId: string) => boolean = () => false): Promise<Orphan[]> {
+      await take()
       const out: Orphan[] = []
       for (const [id, r] of runs) {
         if (r.end || r.byUpdate || r.start.detach !== true || r.pid === undefined || skip(id)) continue
@@ -244,12 +261,12 @@ export function createRecall(d: RecallDeps) {
       }
       return out
     },
-    list(skip: (jobId: string) => boolean): Job[] {
-      take()
+    async list(skip: (jobId: string) => boolean): Promise<Job[]> {
+      await take()
       const out: Job[] = []
-      for (const [id, r] of runs) {
+      for (const [id, r] of [...runs]) {
         if (skip(id)) continue
-        const j = jobFor(id, r)
+        const j = await jobFor(id, r)
         if (kept(j)) out.push(j)
       }
       return out

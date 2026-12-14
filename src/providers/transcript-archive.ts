@@ -172,55 +172,88 @@ const openedRecently = (sid: string): boolean => Date.now() - (opened.get(sid) ?
 
 interface Held { token: string; path: string }
 
-/** Take the session's lock, breaking a stale one; null when someone live holds it. */
-function tryLock(dir: string, sid: string): Held | null {
+/**
+ * Take the session's lock, breaking a stale one; null when someone live holds it. Every look is
+ * off the event loop (2026-12-14: the server's loop sat 1,466 ms in a hold whose profile was 98%
+ * synchronous calls, the top stack openSync under this function from a restore's wait).
+ */
+async function tryLock(dir: string, sid: string): Promise<Held | null> {
   const p = lockPath(dir, sid)
+  return lockTurn(p, () => takeLock(p))
+}
+/**
+ * One look at a lock file at a time in this process: each step (take, break a stale one, touch,
+ * remove) reads the file and then acts on it, and was one sync turn, so no other step here could
+ * land between. Two takers that both judge a stale lock stale would otherwise both break it (the
+ * second breaking the fresh one the first just made), and a holder could remove a lock taken
+ * from it between its token check and its unlink. Another process could always do so; as before.
+ */
+const lockTurns = new Map<string, Promise<unknown>>()
+function lockTurn<T>(p: string, fn: () => Promise<T>): Promise<T> {
+  const next = (lockTurns.get(p) ?? Promise.resolve()).then(fn, fn)
+  const settled = next.then(() => {}, () => {})
+  lockTurns.set(p, settled)
+  void settled.then(() => { if (lockTurns.get(p) === settled) lockTurns.delete(p) })
+  return next
+}
+async function takeLock(p: string): Promise<Held | null> {
   for (let i = 0; i < 2; i++) {
     const token = randomBytes(8).toString('hex')
     try {
-      const fd = fs.openSync(p, 'wx', 0o600)
-      try { fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), token })) } finally { fs.closeSync(fd) }
+      // Exclusive create: of two takers, exactly one makes the file.
+      const fh = await fsp.open(p, 'wx', 0o600)
+      try { await fh.writeFile(JSON.stringify({ pid: process.pid, at: Date.now(), token })) } finally { await fh.close() }
       return { token, path: p }
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
       let held: { pid?: number; at?: number } = {}
-      try { held = JSON.parse(fs.readFileSync(p, 'utf8')) } catch { /* torn or gone: judge by age */ }
+      try { held = JSON.parse(await fsp.readFile(p, 'utf8')) } catch { /* torn or gone: judge by age */ }
       let age = 0
-      try { age = Date.now() - fs.statSync(p).mtimeMs } catch { continue }
+      try { age = Date.now() - (await fsp.stat(p)).mtimeMs } catch { continue }
       // A live holder touches its lock every LOCK_BEAT_MS; one whose pid is gone, or that stopped
       // touching it, is broken. A lock still being written (no pid yet) gets a few seconds.
       if (age < LOCK_STALE_MS && (pidAlive(held.pid) || (held.pid === undefined && age < 5_000))) return null
-      try { fs.unlinkSync(p) } catch { /* someone else broke it */ }
+      try { await fsp.unlink(p) } catch { /* someone else broke it */ }
     }
   }
   return null
 }
-function lockToken(p: string): string | undefined {
-  try { return (JSON.parse(fs.readFileSync(p, 'utf8')) as { token?: string }).token } catch { return undefined }
+async function lockToken(p: string): Promise<string | undefined> {
+  try { return (JSON.parse(await fsp.readFile(p, 'utf8')) as { token?: string }).token } catch { return undefined }
 }
 /** Is the lock still ours? */
-const stillHeld = (h: Held): boolean => lockToken(h.path) === h.token
+const stillHeld = async (h: Held): Promise<boolean> => (await lockToken(h.path)) === h.token
 /** Touch our lock so nobody takes it for stale. */
-function beat(h: Held): void {
-  if (!stillHeld(h)) return
-  const t = new Date()
-  try { fs.utimesSync(h.path, t, t) } catch { /* gone */ }
+function beat(h: Held): Promise<void> {
+  return lockTurn(h.path, async () => {
+    if (!(await stillHeld(h))) return
+    const t = new Date()
+    try { await fsp.utimes(h.path, t, t) } catch { /* gone */ }
+  })
 }
 /** Remove the lock, only while it is ours. */
-function unlock(h: Held): void {
-  if (stillHeld(h)) { try { fs.unlinkSync(h.path) } catch { /* gone */ } }
+function unlock(h: Held): Promise<void> {
+  return lockTurn(h.path, async () => {
+    if (await stillHeld(h)) { try { await fsp.unlink(h.path) } catch { /* gone */ } }
+  })
 }
-/** Run `fn` holding `h`, touching the lock while it runs. */
+/** Run `fn` holding `h`, touching the lock while it runs (one touch at a time). */
 async function withBeat<T>(h: Held, fn: () => Promise<T>): Promise<T> {
-  const timer = setInterval(() => beat(h), LOCK_BEAT_MS)
+  let beating: Promise<void> | null = null
+  const timer = setInterval(() => { if (!beating) beating = beat(h).catch(() => {}).finally(() => { beating = null }) }, LOCK_BEAT_MS)
   timer.unref?.()
-  try { return await fn() } finally { clearInterval(timer); unlock(h) }
+  try { return await fn() } finally {
+    clearInterval(timer)
+    // A touch still under way finishes first, so it never lands after the lock is gone.
+    await beating
+    await unlock(h)
+  }
 }
 
 async function lockWait(dir: string, sid: string, waitMs: number): Promise<Held | null> {
   const until = Date.now() + waitMs
   for (;;) {
-    const h = tryLock(dir, sid)
+    const h = await tryLock(dir, sid)
     if (h) return h
     if (Date.now() > until) return null
     await new Promise(r => setTimeout(r, 100))
@@ -399,7 +432,7 @@ async function archiveSession(c: Candidate, h: Held, isLiveNow?: ArchiveOptions[
   try {
     for (const it of items) {
       done.push(await compressOne(path.join(c.dir, it.rel), it.rel, it.stamp))
-      beat(h)
+      await beat(h)
     }
     // Someone opened the session meanwhile: it stays plain.
     if (openedRecently(c.sid) || (await isLiveNow?.(c.sid))) throw new Error(`${c.sid} was opened while it was archived`)
@@ -407,12 +440,12 @@ async function archiveSession(c: Candidate, h: Held, isLiveNow?: ArchiveOptions[
       const now = stampOf(await fsp.lstat(path.join(c.dir, it.rel)))
       if (!sameStamp(now, it.stamp)) throw new Error(`${it.rel} changed while it was archived`)
     }
-    if (!stillHeld(h) || openedRecently(c.sid)) throw new Error(`${c.sid} lost its archive lock`)
+    if (!(await stillHeld(h)) || openedRecently(c.sid)) throw new Error(`${c.sid} lost its archive lock`)
     await writeManifest(c.dir, {
       version: MANIFEST_VERSION, sessionId: c.sid, archivedAt: new Date().toISOString(),
       asideAt: Date.now(), files: done.map(({ gzBytes: _g, ...f }) => ({ ...f, ino: items.find(i => i.rel === f.rel)!.stamp.ino })),
     })
-    beat(h)
+    await beat(h)
   } catch (e) {
     await fsp.rm(manifestPath(c.dir, c.sid), { force: true })
     for (const f of done) await fsp.rm(path.join(c.dir, f.rel + ARCHIVE_SUFFIX), { force: true })
@@ -465,15 +498,15 @@ async function finalizeAside(dir: string, m: Manifest, isLiveNow: ArchiveOptions
     freed += a.size
   }
   if (undo) return 'undo'
-  if (openedRecently(m.sessionId) || (await isLiveNow?.(m.sessionId)) || !stillHeld(h)) return null
+  if (openedRecently(m.sessionId) || (await isLiveNow?.(m.sessionId)) || !(await stillHeld(h))) return null
   for (const { path: a, f } of asides) {
     // The bytes themselves: the aside still hashes as recorded, and the archive still decompresses to them.
     if (!(await holdsRecorded(a, f)) || (await fsp.lstat(a)).size !== f.size) return 'written'
     const back = await gunzipHash(path.join(dir, f.rel + ARCHIVE_SUFFIX)).catch(() => null)
     if (!back || back.sha256 !== f.sha256 || back.size !== f.size) return 'undo'
-    beat(h)
+    await beat(h)
   }
-  if (openedRecently(m.sessionId) || (await isLiveNow?.(m.sessionId)) || !stillHeld(h)) return null
+  if (openedRecently(m.sessionId) || (await isLiveNow?.(m.sessionId)) || !(await stillHeld(h))) return null
   for (const { path: a, f } of asides) {
     const now = await fsp.lstat(a)
     if (now.size !== f.size || now.mtimeMs !== f.mtimeMs || (f.asideCtimeMs !== undefined && now.ctimeMs !== f.asideCtimeMs)) return 'written'
@@ -508,9 +541,9 @@ export async function archiveTranscripts(projectsDirs: string[], opts: ArchiveOp
   const r: ArchiveReport = { sessions: 0, files: 0, bytesBefore: 0, bytesAfter: 0, finalized: 0, freedBytes: 0, aside: 0, conflicts: 0, skippedLive: 0, failed: 0, errors: [], partial: false, dryRun: !!opts.dryRun }
   if (!(opts.olderThanMs > 0)) return r
   const roots = [...new Set(projectsDirs)]
-  const registry = claudeRegistryLive(roots)
+  const registry = await claudeRegistryLive(roots)
   const isLive = (sid: string) => registry.has(sid) || !!opts.isLive?.(sid)
-  const isLiveNow = async (sid: string) => claudeRegistryLive(roots).has(sid) || !!(await opts.isLiveNow?.(sid))
+  const isLiveNow = async (sid: string) => (await claudeRegistryLive(roots)).has(sid) || !!(await opts.isLiveNow?.(sid))
   const fail = (where: string, e: unknown) => {
     r.failed++
     if (r.errors.length < 10) r.errors.push(`${where}: ${(e as Error).message}`)
@@ -536,7 +569,7 @@ export async function archiveTranscripts(projectsDirs: string[], opts: ArchiveOp
         if (!m || m.asideAt === undefined) continue
         if (now - m.asideAt < ASIDE_KEEP_MS) { r.aside++; continue }
         if (Date.now() > until) { r.partial = true; return r }
-        const h = tryLock(dir, sid)
+        const h = await tryLock(dir, sid)
         if (!h) { r.aside++; continue }
         try {
           await withBeat(h, async () => {
@@ -563,14 +596,14 @@ export async function archiveTranscripts(projectsDirs: string[], opts: ArchiveOp
           r.bytesBefore += c.stamp.size + c.side.reduce((n, s) => n + s.stamp.size, 0)
           continue
         }
-        const h = tryLock(dir, sid)
+        const h = await tryLock(dir, sid)
         if (!h) continue
         try {
           await withBeat(h, async () => {
             // A pass that stopped halfway left a manifest: finish the way back first, so
             // the new manifest names every file of the session, then archive it whole.
             let cur: Candidate | null = c
-            if (fs.existsSync(manifestPath(dir, sid))) { await restoreLocked(dir, sid); cur = await candidate(dir, sid, cutoff, touchedCutoff) }
+            if (await exists(manifestPath(dir, sid))) { await restoreLocked(dir, sid); cur = await candidate(dir, sid, cutoff, touchedCutoff) }
             if (!cur) return
             const got = await archiveSession(cur, h, isLiveNow)
             r.sessions++; r.aside++; r.files += got.files; r.bytesBefore += got.before; r.bytesAfter += got.after
@@ -587,18 +620,21 @@ export async function archiveTranscripts(projectsDirs: string[], opts: ArchiveOp
  * beside `projects/`) names for a process still alive: every CLI on the host,
  * a terminal's included, and the session an interactive one switched to.
  */
-export function claudeRegistryLive(projectsDirs: readonly string[]): Set<string> {
+export async function claudeRegistryLive(projectsDirs: readonly string[]): Promise<Set<string>> {
   const ids = new Set<string>()
   for (const root of projectsDirs) {
     const reg = path.join(path.dirname(path.resolve(root)), 'sessions')
     let names: string[]
-    try { names = fs.readdirSync(reg) } catch { continue }
-    for (const n of names) {
-      if (!n.endsWith('.json')) continue
-      try {
-        const e = JSON.parse(fs.readFileSync(path.join(reg, n), 'utf8')) as { pid?: number; sessionId?: string }
-        if (typeof e.sessionId === 'string' && pidAlive(e.pid)) ids.add(e.sessionId)
-      } catch { /* torn or gone */ }
+    try { names = await fsp.readdir(reg) } catch { continue }
+    const files = names.filter((n) => n.endsWith('.json'))
+    // One small file per running CLI: read a batch at a time.
+    for (let i = 0; i < files.length; i += 32) {
+      await Promise.all(files.slice(i, i + 32).map(async (n) => {
+        try {
+          const e = JSON.parse(await fsp.readFile(path.join(reg, n), 'utf8')) as { pid?: number; sessionId?: string }
+          if (typeof e.sessionId === 'string' && pidAlive(e.pid)) ids.add(e.sessionId)
+        } catch { /* torn or gone */ }
+      }))
     }
   }
   return ids
@@ -787,7 +823,7 @@ export async function ensurePlain(p: string, why?: string): Promise<boolean> {
   try { await fsp.lstat(p) } catch { there = false }
   // Present or not, a path of a session with a manifest (its sidecar folder, a
   // transcript a stopped pass left plain) is restored, so what it lists is whole.
-  const at = archivedSessionOf(p)
+  const at = await archivedSessionOf(p)
   if (!at) return there
   try { await restoreSession(at.dir, at.sid, why ? { why } : undefined) } catch (e) {
     // Kept in remote storage and not fetched: the read goes on as for a missing file, so say why here.
@@ -803,18 +839,18 @@ export async function ensurePlain(p: string, why?: string): Promise<boolean> {
  * file under `<dir>/<sid>/`. Checked against the disk (an archive or a
  * manifest must be there), so an ordinary missing file is not taken for one.
  */
-export function archivedSessionOf(p: string): { dir: string; sid: string } | null {
+export async function archivedSessionOf(p: string): Promise<{ dir: string; sid: string } | null> {
   const abs = path.resolve(p)
   const base = path.basename(abs)
   // Every archive this module makes has a manifest; a `.gz` with none is not ours.
-  const has = (dir: string, sid: string) => SID_RE.test(sid) && fs.existsSync(manifestPath(dir, sid))
+  const has = async (dir: string, sid: string) => SID_RE.test(sid) && (await exists(manifestPath(dir, sid)))
   if (base.endsWith('.jsonl') || isArchivedTranscriptName(base)) {
     const sid = transcriptSessionId(base)!
-    if (has(path.dirname(abs), sid)) return { dir: path.dirname(abs), sid }
+    if (await has(path.dirname(abs), sid)) return { dir: path.dirname(abs), sid }
   }
   let cur = abs
   for (let i = 0; i < 5 && cur !== path.dirname(cur); i++) {
-    if (has(path.dirname(cur), path.basename(cur))) return { dir: path.dirname(cur), sid: path.basename(cur) }
+    if (await has(path.dirname(cur), path.basename(cur))) return { dir: path.dirname(cur), sid: path.basename(cur) }
     cur = path.dirname(cur)
   }
   return null
@@ -979,10 +1015,10 @@ export async function restoreArchivedAt(dir: string, sid: string, why = 'a serve
 
 /** The pieces transcript-offload.ts shares with the archive: one lock, one manifest format, one way to place a file. */
 export const archiveInternals = {
-  tryLock, withBeat, beat, stillHeld, readManifest, writeManifest, manifestPath, install, tmpName, fsyncPath, exists, heldHere, ORIG_SUFFIX, SID_RE,
+  tryLock, lockWait, withBeat, beat, stillHeld, readManifest, writeManifest, manifestPath, install, tmpName, fsyncPath, exists, heldHere, ORIG_SUFFIX, SID_RE,
 }
 
-/** Is session `sid` archived in `dir`? Sync, one stat. */
-export function isArchivedAt(dir: string, sid: string): boolean {
-  return SID_RE.test(sid) && fs.existsSync(manifestPath(dir, sid))
+/** Is session `sid` archived in `dir`? One stat, off the event loop. */
+export async function isArchivedAt(dir: string, sid: string): Promise<boolean> {
+  return SID_RE.test(sid) && (await exists(manifestPath(dir, sid)))
 }

@@ -12,38 +12,45 @@ import { TASK_DIR_MARKER, isTaskDirId, taskDirPath } from '../lib/task-dir.js'
 /** `removeCheckedAt` / `buildsCheckedAt`: when a sweep last looked and kept it, so the leader asks the least recently looked at first. */
 export interface Marker { taskId: string; home?: string; createdAt?: string; lastUsedAt?: string; prunedAt?: string; buildsPrunedAt?: string; reposPrunedAt?: string; removeCheckedAt?: string; buildsCheckedAt?: string }
 
-function readMarker(dir: string): Marker | null {
-  try {
-    const m = JSON.parse(fs.readFileSync(path.join(dir, TASK_DIR_MARKER), 'utf8')) as Marker
-    return m && typeof m.taskId === 'string' ? m : null
-  } catch { return null }
+/**
+ * Each directory's marker changes one at a time: a session start's ensureTaskDir and a sweep's
+ * stamp read the marker, then write it whole, and neither may land between the other's read and
+ * write (a stamp written over a start would put its lastUsedAt back). Both used to be sync, one
+ * turn of the loop each; they are off the loop now (2026-12-14: a host_exec start held the
+ * server's loop in writeFileSync under writeMarker), so they queue here per directory instead.
+ */
+const markerTurns = new Map<string, Promise<unknown>>()
+function markerTurn<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  const prev = markerTurns.get(dir) ?? Promise.resolve()
+  const next = prev.then(fn, fn)
+  const settled = next.then(() => {}, () => {})
+  markerTurns.set(dir, settled)
+  void settled.then(() => { if (markerTurns.get(dir) === settled) markerTurns.delete(dir) })
+  return next
 }
 
 /**
- * The marker written whole: a temp file renamed over it, so a reader on the thread pool
- * (readMarkerAsync) never sees it empty between the open's truncate and the write.
+ * The marker written whole: a temp file renamed over it, so a reader (readMarkerAsync) never sees
+ * it empty between the open's truncate and the write.
  */
-function writeMarker(dir: string, marker: Marker): void {
+async function writeMarker(dir: string, marker: Marker): Promise<void> {
   const file = path.join(dir, TASK_DIR_MARKER)
   const tmp = `${file}.${process.pid}.tmp`
   try {
-    fs.writeFileSync(tmp, JSON.stringify(marker) + '\n', { mode: 0o600 })
-    fs.renameSync(tmp, file)
+    await fsp.writeFile(tmp, JSON.stringify(marker) + '\n', { mode: 0o600 })
+    await fsp.rename(tmp, file)
   } catch (err) {
-    try { fs.unlinkSync(tmp) } catch { /* never made */ }
+    await fsp.unlink(tmp).catch(() => { /* never made */ })
     throw err
   }
 }
 
-/**
- * A sweep's stamp on the marker (prunedAt, buildsPrunedAt): read and written in ONE turn of the
- * loop, so a session start's ensureTaskDir (also sync, on this thread) can never land between the
- * read and the write and have its lastUsedAt overwritten. Two small calls once per directory; only
- * stampLooked calls it, giving the loop back after each (the sync-fs ratchet allows exactly this one).
- */
-function stampMarker(dir: string, stamp: Partial<Marker>): void {
-  const m = readMarker(dir)
-  if (m && Object.keys(stamp).length > 0) writeMarker(dir, { ...m, ...stamp })
+/** A sweep's stamp on the marker (prunedAt, buildsPrunedAt): read and written in one marker turn. */
+function stampMarker(dir: string, stamp: Partial<Marker>): Promise<void> {
+  return markerTurn(dir, async () => {
+    const m = await readMarkerAsync(dir)
+    if (m && Object.keys(stamp).length > 0) await writeMarker(dir, { ...m, ...stamp })
+  })
 }
 
 /**
@@ -57,7 +64,7 @@ function stampMarker(dir: string, stamp: Partial<Marker>): void {
 export async function stampLooked(looked: Array<{ dir: string; before?: fs.Stats | null }>, stamp: Partial<Marker>): Promise<void> {
   for (const l of looked) {
     const b = l.before !== undefined ? l.before : await fsp.stat(l.dir).catch(() => null)
-    try { stampMarker(l.dir, stamp) } catch { continue }
+    try { await stampMarker(l.dir, stamp) } catch { continue }
     if (b) await fsp.utimes(l.dir, b.atime, b.mtime).catch(() => { /* left new: the next round waits */ })
     await new Promise((r) => setImmediate(r))
   }
@@ -68,7 +75,7 @@ export async function stampLooked(looked: Array<{ dir: string; before?: fs.Stats
  * directory, 363 on the Mac on 2026-12-01) uses this one. With the daemon running on the
  * server's own thread (in_process_daemon), a sync read per directory under memory pressure
  * held the loop 0.5 to 1.6 s at a time (`event-loop stall flight record`, readFileSync under
- * listTaskDirs). Guard: tests/core/sync-fs-in-async-loop-ratchet.test.ts.
+ * listTaskDirs). Guard: tests/core/sync-fs-in-async-loop-ratchet.test.ts (this file makes no sync fs call).
  */
 export async function readMarkerAsync(dir: string): Promise<Marker | null> {
   try {
@@ -78,22 +85,24 @@ export async function readMarkerAsync(dir: string): Promise<Marker | null> {
 }
 
 /**
- * Make (or reuse) the task's directory and stamp its marker. Sync on purpose:
- * it runs once per spawn, two mkdirs and one small write. Null for an id that
- * cannot be a path or when the disk refuses (the session then starts without
- * one, exactly like on an older daemon).
+ * Make (or reuse) the task's directory and stamp its marker, off the event loop: it runs once per
+ * session spawn and per host_exec run (two mkdirs and one small write, which held the server's
+ * loop 263 ms under a host_exec start on 2026-12-14). Null for an id that cannot be a path or when
+ * the disk refuses (the session then starts without one, exactly like on an older daemon).
  */
-export function ensureTaskDir(root: string, taskId: unknown, home?: unknown, now: Date = new Date()): string | null {
+export async function ensureTaskDir(root: string, taskId: unknown, home?: unknown, now: Date = new Date()): Promise<string | null> {
   if (!isTaskDirId(taskId)) return null
   const dir = taskDirPath(root, taskId)!
   try {
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const prev = readMarker(dir)
-    // First writer wins: a later spawner (an ephemeral server reaching a shared
-    // host) never takes over who the directory belongs to.
-    const owner = prev?.home ?? (typeof home === 'string' && home && home.length <= 1024 ? home : undefined)
-    const marker: Marker = { taskId, ...(owner ? { home: owner } : {}), createdAt: prev?.createdAt ?? now.toISOString(), lastUsedAt: now.toISOString() }
-    writeMarker(dir, marker)
+    await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
+    await markerTurn(dir, async () => {
+      const prev = await readMarkerAsync(dir)
+      // First writer wins: a later spawner (an ephemeral server reaching a shared
+      // host) never takes over who the directory belongs to.
+      const owner = prev?.home ?? (typeof home === 'string' && home && home.length <= 1024 ? home : undefined)
+      const marker: Marker = { taskId, ...(owner ? { home: owner } : {}), createdAt: prev?.createdAt ?? now.toISOString(), lastUsedAt: now.toISOString() }
+      await writeMarker(dir, marker)
+    })
     return dir
   } catch {
     return null

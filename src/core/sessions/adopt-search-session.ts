@@ -31,7 +31,7 @@
  */
 
 import { credentialFreeText } from '../credential-text.js';
-import { existsSync } from 'node:fs';
+import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
 import { WALNUT_HOME } from '../../constants.js';
@@ -43,10 +43,10 @@ import type { SessionProfile, SessionEffort, SessionRecord } from '../types.js';
 import { SEARCH_ASK_TAG } from '../task-junk.js';
 import { isArchivedAt } from '../../providers/transcript-archive.js';
 
-/** The session's transcript is in that cwd's project dir, plain or archived (a resume restores it). */
-function transcriptThere(sessionId: string, cwd: string): boolean {
+/** The session's transcript is in that cwd's project dir, plain or archived (a resume restores it). Off the event loop. */
+async function transcriptThere(sessionId: string, cwd: string): Promise<boolean> {
   const p = canonicalJsonlPath(sessionId, cwd);
-  return existsSync(p) || isArchivedAt(path.dirname(p), sessionId);
+  return (await access(p).then(() => true, () => false)) || (await isArchivedAt(path.dirname(p), sessionId));
 }
 
 export class AdoptSearchSessionError extends Error {
@@ -149,7 +149,7 @@ async function findExistingSearchAsk(query: string): Promise<AdoptedSearchSessio
       // An archived record is a retired conversation (a failed resume archives
       // one) — reopening it would hand the user a dead session.
       if (!record || record.archived) continue;
-      if (!transcriptThere(sessionId, record.cwd ?? WALNUT_HOME)) continue;
+      if (!(await transcriptThere(sessionId, record.cwd ?? WALNUT_HOME))) continue;
       return { sessionId, taskId: task.id, reused: true };
     }
   } catch (err) {
@@ -219,9 +219,10 @@ export async function adoptAgentSearchSession(
   // reports "nothing to reopen" for a conversation that is right there (found by
   // the re-link test). No transcript anywhere is the real dead end: an empty
   // panel now and a first follow-up that dies on "No conversation found".
-  const transcriptCwd = [already?.cwd, resolved.cwd, WALNUT_HOME]
-    .filter((c): c is string => !!c)
-    .find((c) => transcriptThere(resolved.sessionId, c));
+  let transcriptCwd: string | undefined;
+  for (const c of [already?.cwd, resolved.cwd, WALNUT_HOME]) {
+    if (c && (await transcriptThere(resolved.sessionId, c))) { transcriptCwd = c; break; }
+  }
   if (!transcriptCwd) {
     throw new AdoptSearchSessionError('the AI search session left no transcript', 404, 'no_transcript');
   }

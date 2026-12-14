@@ -79,7 +79,6 @@ const KNOWN_SERIAL: Record<string, { loops: number; why: string }> = {
   'src/providers/claude-code-session.ts::_areTeammatesStillActive': { loops: 1, why: ONE_SESSION_SUBAGENTS },
   'src/providers/session-changes-core.ts::computeHostLocalChanges': { loops: 1, why: ONE_SESSION_SUBAGENTS + ', under the changes deadline' },
   'src/providers/transcript-archive.ts::restoreForStart': { loops: 1, why: 'the folders that keep an archive of this one session (archivedDirsOf, bounded), usually none or one: restored one at a time on purpose' },
-  'src/providers/transcript-archive.ts::claudeRegistryLive': { loops: 1, why: 'the CLI\'s registry of running sessions (one small file per running CLI), not the project folders' },
   'src/core/artifacts/unify/task-homes.ts::moveHome': { loops: 1, why: 'moves one task\'s drawings inside one folder (writes, one at a time)' },
   // Other trees that a file naming a projects root also walks.
   'src/providers/session-cost-core.ts::codexRollout': { loops: 3, why: 'Codex\'s year, month and day folders, newest first, only when the day guessed from the session id misses; not the CLI\'s project folders' },

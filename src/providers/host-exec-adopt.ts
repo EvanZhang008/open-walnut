@@ -29,12 +29,13 @@ export interface AdoptDeps {
   /** Runs still starting (or being adopted): reads and stops of them wait. */
   starting: Map<string, Promise<void>>
   audit: (line: Line) => void
-  follow: (job: Job, child: ChildProcess, who: { task: string | null; host: string | null }, endGroup: boolean, line: string, fd: number | null, allowPrompts: boolean) => Promise<void>
+  /** `log` is null: an adopted run writes its own log. */
+  follow: (job: Job, child: ChildProcess, who: { task: string | null; host: string | null }, endGroup: boolean, line: string, log: null, allowPrompts: boolean) => Promise<void>
   stop: (j: Job, why: StopWhy) => void
   processStart: (pid: number) => Promise<string | null>
   pidAlive: (pid: number) => boolean
   now: () => number
-  logSize: (file: string) => number
+  logSize: (file: string) => Promise<number>
   registryDir: string
   auditFile: string
   stateDir: string
@@ -82,7 +83,7 @@ export function createAdopter(d: AdoptDeps) {
         if (now === null || now === e.ownerStart) continue
         reused.add(e.id)
       }
-      if (d.recall.knows(e.id)) continue
+      if (await d.recall.knows(e.id)) continue
       out.push({ jobId: e.id, start, pid: e.pid, lstart: e.lstart || null, stopping: e.stopping ?? null, blocked: null })
     }
     fromRegistry = out
@@ -92,15 +93,19 @@ export function createAdopter(d: AdoptDeps) {
   /**
    * Starts the adoption of every orphan not yet followed. One whose adoption ps left for later
    * (`deferred`) is asked again only from the timer (`retry`), never on a caller's path: a slow ps
-   * must not slow every read on the host (2026-11-21 review R2-1).
+   * must not slow every read on the host (2026-11-21 review R2-1). The audit is read off the event
+   * loop (2026-12-14: its sync read here held the server's loop 268 ms), so two looks can overlap:
+   * each orphan is checked again right before its adoption starts, and only one starts it.
    */
-  function adoptOrphans(retry = false): void {
+  async function adoptOrphans(retry = false): Promise<void> {
     const skip = (id: string) => d.jobs.has(id) || adopting.has(id) || d.starting.has(id) || (!retry && deferred.has(id))
     let found: Orphan[] = []
-    try { found = d.recall.orphans(skip, (id) => ownerReused.has(id)) } catch { /* the audit is unreadable: none */ }
+    try { found = await d.recall.orphans(skip, (id) => ownerReused.has(id)) } catch { /* the audit is unreadable: none */ }
     const named = new Set(found.map((o) => o.jobId))
-    for (const o of fromRegistry) if (!named.has(o.jobId) && !skip(o.jobId) && !d.recall.knows(o.jobId)) found.push(o)
+    for (const o of [...fromRegistry]) if (!named.has(o.jobId) && !skip(o.jobId) && !(await d.recall.knows(o.jobId).catch(() => false))) found.push(o)
     for (const o of found) {
+      // Another look started it while this one read the audit.
+      if (skip(o.jobId)) continue
       // In the map before it runs (an adoption that never awaits settles inside the call), and it
       // never rejects: the daemon holds every session on the host.
       const p: Promise<void> = Promise.resolve().then(() => adopt(o)).catch((err) => {
@@ -116,8 +121,8 @@ export function createAdopter(d: AdoptDeps) {
    */
   async function adoptedFirst(jobId: unknown, by?: number): Promise<void> {
     const id = typeof jobId === 'string' ? jobId : null
-    if (id !== null && !d.jobs.has(id) && !d.starting.has(id) && !adopting.has(id) && !d.recall.knows(id)) await scan().catch(() => {})
-    adoptOrphans()
+    if (id !== null && !d.jobs.has(id) && !d.starting.has(id) && !adopting.has(id) && !(await d.recall.knows(id).catch(() => false))) await scan().catch(() => {})
+    await adoptOrphans()
     const p = id !== null ? adopting.get(id) : undefined
     if (!p) return
     const left = by === undefined ? d.adoptWaitMs : Math.min(d.adoptWaitMs, by - d.now())
@@ -135,7 +140,7 @@ export function createAdopter(d: AdoptDeps) {
     const held = new Promise<void>((resolve) => { settle = resolve })
     d.starting.set(o.jobId, held)
     try {
-      const base = jobFromAudit(o.jobId, o.start, null, o.blocked, false, { stateDir: d.stateDir, taskDirRoot: d.taskDirRoot, defaultTimeoutMs: d.defaultTimeoutMs })
+      const base = await jobFromAudit(o.jobId, o.start, null, o.blocked, false, { stateDir: d.stateDir, taskDirRoot: d.taskDirRoot, defaultTimeoutMs: d.defaultTimeoutMs })
       if (!base?.detached) return
       const exitFile = base.detached.exitFile
       // Its wrapper still holds its pid when the process there started when the listed one did (the
@@ -163,7 +168,7 @@ export function createAdopter(d: AdoptDeps) {
       const deadline = base.startedAt + base.timeoutMs + 60_000
       const job: Job = {
         ...base, pid: verified ? o.pid : null, endedAt: null, shellExitedAt: null, exitCode: null, signal: null,
-        bytes: d.logSize(base.logFile), tailMax: d.outputMaxBytes,
+        bytes: await d.logSize(base.logFile), tailMax: d.outputMaxBytes,
         timedOut: o.stopping === 'timeout', killed: o.stopping === 'asked', ...(o.stopping ? { signalled: true as const } : {}),
       }
       delete job.daemonEnded
@@ -234,11 +239,11 @@ export function createAdopter(d: AdoptDeps) {
     void unregisterRun(d.registryDir, 'host-exec', id)
   }
 
-  adoptOrphans(true)
-  void scan().catch(() => {}).finally(() => adoptOrphans(true))
+  void adoptOrphans(true)
+  void scan().catch(() => {}).then(() => adoptOrphans(true))
   // A handover overlaps two daemons for a moment: what the other still followed is taken once it is
   // gone; and what ps left for later is asked again here.
-  const timer = setInterval(() => { void scan().catch(() => {}).finally(() => adoptOrphans(true)) }, 2_000)
+  const timer = setInterval(() => { void scan().catch(() => {}).then(() => adoptOrphans(true)) }, 2_000)
   timer.unref?.()
 
   return { adoptOrphans, adoptedFirst, track, stopping, ended, close: () => clearInterval(timer) }
