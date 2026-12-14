@@ -39,6 +39,8 @@ import {
   resolvePane,
   sectionsForPane,
   settingsHashMovedTo,
+  settingsHashShown,
+  type NativeHash,
   tabParent,
 } from '@/components/settings/settings-routing'
 import {
@@ -124,18 +126,20 @@ function ConfigErrorPane({ message, onRetry }: { message: string; onRetry: () =>
 export function SettingsPage() {
   const model = useSettingsNavModel()
   const location = useLocation()
-  // Router navigations update location.hash; a native `#x` link (or code
-  // setting window.location.hash) fires hashchange. Either one drives the pane.
+  // Router navigations update location.hash, read here as the page renders, so the pane moves in
+  // the commit that moves the router; a native `#x` link (or code setting window.location.hash)
+  // fires hashchange, shown at once until the router moves (settingsHashShown).
   // The router's hash, not the window's: in an app's own window (popout/PopoutAppView.tsx)
   // Settings has a router of its own and the window's address never changes.
-  const [nativeHash, setNativeHash] = useState(() => location.hash)
+  const [native, setNative] = useState<NativeHash | null>(null)
+  const shownLocation = useRef(location)
+  useLayoutEffect(() => { shownLocation.current = location }, [location])
   useEffect(() => {
-    const onHash = () => setNativeHash(window.location.hash)
+    const onHash = () => setNative({ hash: window.location.hash, over: shownLocation.current })
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
-  useEffect(() => setNativeHash(location.hash), [location.hash])
-  const hash = nativeHash
+  const hash = settingsHashShown(location, native)
   // Plugins live on the Apps page: an old `#plugin-store` or `#<plugin>:<panel>` link (a
   // notification, a bookmark, a plugin's own link) lands on that plugin's page there.
   const movedTo = settingsHashMovedTo(hash)

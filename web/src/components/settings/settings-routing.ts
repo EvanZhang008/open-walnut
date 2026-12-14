@@ -133,6 +133,27 @@ function decodeHash(hash: string): string {
   }
 }
 
+/** A hashchange on the window: the hash it brought, and the router location Settings showed when it came. */
+export interface NativeHash {
+  hash: string
+  over: object
+}
+
+/**
+ * The hash Settings shows: the router's, as the page renders, so the pane changes in the very commit
+ * that moves the router. A copy kept in state and set from an effect lags it by one more render, and
+ * for that moment the address names one pane while another is on screen: a tab pressed then had its
+ * pane swapped under the press, and the pane came back new, with the press forgotten (2026-12-14,
+ * browser-access-tunnel.spec.ts: Tunnel pressed, All devices open). A native `#x` link or code
+ * setting window.location.hash fires hashchange: that hash shows at once, until the router moves.
+ * Guard: tests/web/phones-cloud-landing-press.test.ts.
+ */
+export function settingsHashShown(routed: { hash: string }, native: NativeHash | null): string {
+  // The router's location object, not its key: entries the browser made (a native link, the first
+  // load) all carry the key 'default', and every router move hands over a new object.
+  return native && native.over === routed ? native.hash : routed.hash
+}
+
 /**
  * `hash` -> which pane shows and what to scroll to. `silent` skips the
  * unknown-hash warning.
