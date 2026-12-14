@@ -36,7 +36,7 @@ import { buildThreadConfig, turnUsage, withTimeout } from './thread-config.js'
 import { commandAnswer, parseSlashCommand, planCommand, type CommandStart } from './commands.js'
 import { CodexGoalState, GOAL_CONTINUATION_TEXT, NEXT_TURN_GRACE_MS, REPEAT_PAUSED_TEXT } from './goal.js'
 import type { CodexModelRow } from '../codex-model-probe.js'
-import { endpointServedModels, keepServedModels, providerFromCodexConfig } from '../codex-endpoint-models.js'
+import { endpointDownWords, endpointServedModels, keepServedModels, providerFromCodexConfig } from '../codex-endpoint-models.js'
 import type { AcpMcpServer } from '../acp-worker/protocol.js'
 import { endpointWords, retryKindOf, watchTickMs } from '../engine-turn-watch.js'
 
@@ -118,6 +118,8 @@ export class CodexDirectConnection {
   private lastUsage: { usage?: Record<string, number>; window?: number } = {}
   private commandSeq = 0
   private readonly goal = new CodexGoalState()
+  /** Turns whose model address was already checked after a connection retry. */
+  private readonly endpointChecked = new WeakSet<LiveTurn>()
 
   constructor(
     private readonly launch: CodexLaunch,
@@ -547,8 +549,10 @@ export class CodexDirectConnection {
     }
     // A retry notice proves Codex is alive, never that the turn gets anywhere: it has its own limit
     // (2026-11-24: "Reconnecting... waiting for network" every minute held a turn open for 7 hours).
-    if (method === 'error' && params.willRetry === true) turn?.watch.retried(retryKindOf(params.error))
-    else this.touch()
+    if (method === 'error' && params.willRetry === true) {
+      turn?.watch.retried(retryKindOf(params.error))
+      if (turn && retryKindOf(params.error) === 'connection') this.stopIfEndpointDown(turn)
+    } else this.touch()
     if (turn && isRecord(params.item)) {
       if (method === 'item/started') turn.noteItemStarted(params.item)
       else if (method === 'item/completed') turn.noteItemCompleted(params.item)
@@ -696,6 +700,22 @@ export class CodexDirectConnection {
     for (const id of turn.ids()) this.retireTurnId(id)
     if (this.turn === turn) this.turn = null
     turn.settle(outcome)
+  }
+
+  /**
+   * Codex retries a connection it cannot make for as long as Walnut lets it (30 minutes): when
+   * nothing listens at the model's address at all, the turn ends now and says where to look.
+   * Asked once per turn, at its first connection retry.
+   */
+  private stopIfEndpointDown(turn: LiveTurn): void {
+    if (this.endpointChecked.has(turn)) return
+    this.endpointChecked.add(turn)
+    void endpointDownWords(providerFromCodexConfig(this.launch.threadConfig), this.env).then((words) => {
+      if (!words || turn.settled || turn.ending || this.turn !== turn) return
+      this.settleTurn(turn, { error: new CodexTurnError(words, { walnutError: 'endpoint_down', walnutWords: words }) })
+      const cleanup = this.cancelStalled(turn).finally(() => { if (this.stallCleanup === cleanup) this.stallCleanup = null })
+      this.stallCleanup = cleanup
+    }).catch(() => {})
   }
 
   private checkStall(): void {

@@ -7,6 +7,10 @@
  * offered it, and the local proxy the session went through answered every turn
  * "404 The model 'openai.gpt-6.2-sol' does not exist".
  *
+ * The same list tells a turn that nothing listens at the address at all (2026-12-14: the Mac's
+ * old proxy on 8402 had stopped for weeks and its Codex sessions only said "Response interrupted.
+ * Codex is retrying." until Walnut's 30-minute retry limit): that turn fails at once, saying where.
+ *
  * Unknown is never empty: an endpoint that does not answer the list (no such route,
  * a timeout, a shape we cannot read) leaves the menu as Codex listed it, and so does
  * a list that matches none of Codex's ids (the endpoint names its models some other way).
@@ -63,16 +67,31 @@ const cache = new Map<string, { at: number; ids: Set<string> }>()
 /** Test hook. */
 export function _resetEndpointModelCache(): void { cache.clear() }
 
-/** The ids the endpoint serves; null when it cannot say. */
-export async function endpointServedModels(
+/**
+ * What the endpoint said about its model list: the ids it serves (null when it cannot say), and
+ * `refused` when nothing listens at its address (the connection was refused). Only a refusal is
+ * that sure: a timeout, a 404 or a list we cannot read says nothing about the turns it serves.
+ */
+export interface EndpointProbe {
+  served: Set<string> | null
+  refused: boolean
+}
+
+/** A fetch that failed because the address refused the connection (Bun puts the code on the error, Node on its cause). */
+function connectionRefused(err: unknown): boolean {
+  const codeOf = (e: unknown): unknown => (isRecord(e) ? e.code : undefined)
+  return codeOf(err) === 'ECONNREFUSED' || (isRecord(err) && codeOf(err.cause) === 'ECONNREFUSED')
+}
+
+export async function probeEndpoint(
   provider: EndpointProvider | undefined,
   env: NodeJS.ProcessEnv,
   options: { timeoutMs?: number; fetchImpl?: typeof fetch } = {},
-): Promise<Set<string> | null> {
-  if (!provider) return null
+): Promise<EndpointProbe> {
+  if (!provider) return { served: null, refused: false }
   const url = `${provider.base_url.replace(/\/+$/, '')}/models`
   const hit = cache.get(url)
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.ids
+  if (hit && Date.now() - hit.at < CACHE_MS) return { served: hit.ids, refused: false }
   const headers: Record<string, string> = { accept: 'application/json', ...(provider.http_headers ?? {}) }
   const key = provider.experimental_bearer_token ?? (provider.env_key ? env[provider.env_key] : undefined)
   if (key) headers.authorization = `Bearer ${key}`
@@ -80,18 +99,47 @@ export async function endpointServedModels(
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? LIST_TIMEOUT_MS)
   try {
     const resp = await (options.fetchImpl ?? fetch)(url, { headers, signal: controller.signal })
-    if (!resp.ok) return null
+    if (!resp.ok) return { served: null, refused: false }
     const text = await resp.text()
-    if (text.length > MAX_BODY_BYTES) return null
+    if (text.length > MAX_BODY_BYTES) return { served: null, refused: false }
     const ids = parseModelList(JSON.parse(text))
-    if (!ids || ids.size === 0) return null
+    if (!ids || ids.size === 0) return { served: null, refused: false }
     cache.set(url, { at: Date.now(), ids })
-    return ids
-  } catch {
-    return null
+    return { served: ids, refused: false }
+  } catch (err) {
+    return { served: null, refused: connectionRefused(err) }
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** The ids the endpoint serves; null when it cannot say. */
+export async function endpointServedModels(
+  provider: EndpointProvider | undefined,
+  env: NodeJS.ProcessEnv,
+  options: { timeoutMs?: number; fetchImpl?: typeof fetch } = {},
+): Promise<Set<string> | null> {
+  return (await probeEndpoint(provider, env, options)).served
+}
+
+/** A proxy that restarts refuses for a second or two: a refusal counts once it holds this long. */
+export const REFUSAL_RECHECK_MS = 1_500
+
+/**
+ * The words for a turn that cannot reach its model, or undefined when the endpoint is there.
+ * Asked twice, REFUSAL_RECHECK_MS apart, before it says no one is there.
+ */
+export async function endpointDownWords(
+  provider: EndpointProvider | undefined,
+  env: NodeJS.ProcessEnv,
+  options: { recheckMs?: number; fetchImpl?: typeof fetch } = {},
+): Promise<string | undefined> {
+  if (!provider || !(await probeEndpoint(provider, env, options)).refused) return undefined
+  await new Promise((r) => setTimeout(r, options.recheckMs ?? REFUSAL_RECHECK_MS))
+  if (!(await probeEndpoint(provider, env, options)).refused) return undefined
+  return `Codex cannot reach its model: nothing answers at ${provider.base_url.replace(/\/+$/, '')} on this machine (connection refused). `
+    + 'Point engines.codex.provider.base_url, or this host\'s hosts.<host>.engines.codex.provider, at the model proxy this machine runs, '
+    + 'or start that proxy, then send the message again.'
 }
 
 /** The base of a catalog id (`model[effort]` → model). */

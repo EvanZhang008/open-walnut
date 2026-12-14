@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import http from 'node:http'
 import {
   _resetEndpointModelCache, endpointServedModels, keepServedModels, parseModelList, providerFromCodexConfig,
+  endpointDownWords, probeEndpoint,
 } from '../../src/providers/codex-endpoint-models.js'
 import { checkSwitchModelOffered, ModelNotOfferedError } from '../../src/core/sessions/engine-switch-model.js'
 
@@ -82,5 +83,60 @@ describe('an engine switch with a model the menu does not offer', () => {
     await expect(checkSwitchModelOffered('codex', 'openai.gpt-6.2-sol', { local: false, readMenu })).resolves.toBeUndefined()
     await expect(checkSwitchModelOffered('codex', 'openai.gpt-6.2-sol', { local: true, readMenu: async () => { throw new Error('down') } })).resolves.toBeUndefined()
     await expect(checkSwitchModelOffered('codex', 'openai.gpt-6.2-sol', { local: true, readMenu: async () => ({ models: [] }) })).resolves.toBeUndefined()
+  })
+})
+
+describe('a model address nothing listens on', () => {
+  const listen = async (handler: http.RequestListener): Promise<{ port: number; close: () => void }> => {
+    const server = http.createServer(handler)
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    return { port: (server.address() as { port: number }).port, close: () => server.close() }
+  }
+  const closedPort = async (): Promise<number> => {
+    const server = http.createServer()
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const port = (server.address() as { port: number }).port
+    await new Promise<void>((r) => server.close(() => r()))
+    return port
+  }
+
+  it('is refused, and its words name the address and where it is set', async () => {
+    _resetEndpointModelCache()
+    const port = await closedPort()
+    const provider = { base_url: `http://127.0.0.1:${port}/openai/v1/` }
+    expect(await probeEndpoint(provider, {})).toEqual({ served: null, refused: true })
+    const words = await endpointDownWords(provider, {}, { recheckMs: 10 })
+    expect(words).toContain(`nothing answers at http://127.0.0.1:${port}/openai/v1 on this machine (connection refused)`)
+    expect(words).toContain('engines.codex.provider.base_url')
+  })
+
+  it('an address that answers is never down: a 404, an unreadable list, a slow answer', async () => {
+    _resetEndpointModelCache()
+    const notFound = await listen((_q, res) => { res.statusCode = 404; res.end() })
+    const junk = await listen((_q, res) => res.end('not json'))
+    const slow = await listen(() => { /* never answers */ })
+    try {
+      for (const port of [notFound.port, junk.port]) {
+        const provider = { base_url: `http://127.0.0.1:${port}/v1` }
+        expect(await probeEndpoint(provider, {})).toEqual({ served: null, refused: false })
+        expect(await endpointDownWords(provider, {}, { recheckMs: 10 })).toBeUndefined()
+      }
+      expect(await probeEndpoint({ base_url: `http://127.0.0.1:${slow.port}/v1` }, {}, { timeoutMs: 100 })).toEqual({ served: null, refused: false })
+      expect(await endpointDownWords(undefined, {})).toBeUndefined()
+    } finally {
+      notFound.close(); junk.close(); slow.close()
+    }
+  })
+
+  it('a proxy that comes back between the two looks is not down', async () => {
+    _resetEndpointModelCache()
+    let calls = 0
+    const fetchImpl = (async () => {
+      calls++
+      if (calls === 1) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } })
+      return new Response(JSON.stringify({ data: [{ id: 'm' }] }), { status: 200 })
+    }) as unknown as typeof fetch
+    expect(await endpointDownWords({ base_url: 'http://127.0.0.1:1/v1' }, {}, { recheckMs: 10, fetchImpl })).toBeUndefined()
+    expect(calls).toBe(2)
   })
 })

@@ -106,6 +106,26 @@ const errorRows = () => metas().filter((e) => e.type === 'error')
  */
 const readByCodex = (method: string, what: string) => waitFor(() => requests(method), (r) => r.length > 0, what)
 
+const endpoints: Array<{ close(): unknown }> = []
+afterEach(() => { for (const s of endpoints.splice(0)) s.close() })
+/** A local HTTP endpoint that answers every request with a 404: there, but no model list. */
+async function answeringEndpoint(): Promise<number> {
+  const http = await import('node:http')
+  const server = http.createServer((_req, res) => { res.statusCode = 404; res.end('{}') })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  endpoints.push(server)
+  return (server.address() as { port: number }).port
+}
+/** A loopback port nothing listens on (taken, then closed). */
+async function closedPort(): Promise<number> {
+  const http = await import('node:http')
+  const server = http.createServer()
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  const port = (server.address() as { port: number }).port
+  await new Promise<void>((r) => server.close(() => r()))
+  return port
+}
+
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-direct-'))
   fs.mkdirSync(path.join(tmpDir, 'codex-home'))
@@ -537,13 +557,15 @@ describe('direct Codex: failures', () => {
   // 2026-11-24: Codex retried "Reconnecting... waiting for network" every minute for 7 hours to an
   // endpoint nothing listened on, and each notice reset the quiet clock (engine-turn-watch.ts).
   it('a turn Codex keeps retrying is stopped at the retry limit, in words that name the endpoint', async () => {
-    const config = { model_provider: 'lp', model_providers: { lp: { name: 'lp', base_url: 'http://user:secret@127.0.0.1:9/openai/v1/?key=k', wire_api: 'responses' } } }
+    // An endpoint that answers (404 to everything): Codex's retries are not its address being dead.
+    const port = await answeringEndpoint()
+    const config = { model_provider: 'lp', model_providers: { lp: { name: 'lp', base_url: `http://user:secret@127.0.0.1:${port}/openai/v1/?key=k`, wire_api: 'responses' } } }
     const { w } = await startSession({ WALNUT_ENGINE_RETRY_LIMIT_MS: '500', CODEX_CONFIG: JSON.stringify(config) })
     await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'RETRY_FOREVER' })
     await waitTurn('c1', 5000)
     const err = errorRows().find((e) => e.commandId === 'c1')
     expect(err?.errorKind).toBe('connection')
-    expect(String(err?.message)).toMatch(/^Codex could not reach its model at http:\/\/127\.0\.0\.1:9\/openai\/v1 for \d+ seconds? and Walnut stopped the turn \(network error; \d+ retries\)\.$/)
+    expect(String(err?.message)).toMatch(new RegExp(`^Codex could not reach its model at http://127\\.0\\.0\\.1:${port}/openai/v1 for \\d+ seconds? and Walnut stopped the turn \\(network error; \\d+ retries\\)\\.$`))
     expect(classifyTurnError(`${err?.errorKind}: ${err?.message}`)).toBe('retryable')
     // Sent once Walnut ended the turn (cancelStalled).
     expect(await readByCodex('turn/interrupt', 'the interrupt at Codex')).toHaveLength(1)
@@ -554,13 +576,34 @@ describe('direct Codex: failures', () => {
   })
 
   it('an endpoint URL that reads as a final failure is left out of the words, so the stop stays retryable', async () => {
-    const config = { model_provider: 'lp', model_providers: { lp: { name: 'lp', base_url: 'http://127.0.0.1:401/billing/v1', wire_api: 'responses' } } }
+    const config = { model_provider: 'lp', model_providers: { lp: { name: 'lp', base_url: `http://127.0.0.1:${await answeringEndpoint()}/billing/v1`, wire_api: 'responses' } } }
     const { w } = await startSession({ WALNUT_ENGINE_RETRY_LIMIT_MS: '400', CODEX_CONFIG: JSON.stringify(config) })
     await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'RETRY_FOREVER' })
     await waitTurn('c1', 5000)
     const err = errorRows().find((e) => e.commandId === 'c1')
     expect(String(err?.message)).toMatch(/^Codex could not reach its model for /)
     expect(classifyTurnError(`${err?.errorKind}: ${err?.message}`)).toBe('retryable')
+  })
+
+  // 2026-12-14: the Mac's proxy on 8402 had stopped and engines.codex.provider still named it; every
+  // Codex turn said "Response interrupted. Codex is retrying." until the 30-minute retry limit.
+  it('a turn whose model address has nothing listening ends at once, saying where, and the next one goes on', async () => {
+    const port = await closedPort()
+    const config = { model_provider: 'lp', model_providers: { lp: { name: 'lp', base_url: `http://127.0.0.1:${port}/openai/v1`, wire_api: 'responses' } } }
+    const { w } = await startSession({ CODEX_CONFIG: JSON.stringify(config) })
+    await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'RETRY_FOREVER' })
+    // The retry limit stays at its default 30 minutes, past this wait: only the address check ends it,
+    // and its words (below) say which path ended it.
+    await waitTurn('c1', 10_000)
+    const err = errorRows().find((e) => e.commandId === 'c1')
+    expect(err?.errorKind).toBe('connection')
+    expect(String(err?.message)).toBe(`Codex cannot reach its model: nothing answers at http://127.0.0.1:${port}/openai/v1 on this machine (connection refused). `
+      + "Point engines.codex.provider.base_url, or this host's hosts.<host>.engines.codex.provider, at the model proxy this machine runs, or start that proxy, then send the message again.")
+    expect(await readByCodex('turn/interrupt', 'the interrupt at Codex')).toHaveLength(1)
+    const next = await op(w, 'prompt', { commandId: 'c2', walnutMessageId: 'm2', text: 'after the stop' })
+    expect(next.ok, JSON.stringify(next)).toBe(true)
+    await waitTurn('c2')
+    expect(agentText()).toContain('echo: after the stop')
   })
 
   it('a turn Codex keeps retrying on a rate limit is a rate_limited row', async () => {
