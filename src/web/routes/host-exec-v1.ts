@@ -237,7 +237,7 @@ async function grantWriteFailed(err: unknown, res: Response, next: NextFunction)
   next(err)
 }
 
-/** A grant is the user's word: only the person at this computer (no session id, a local origin) makes or revokes one. */
+/** A grant is the user's word: only the person at this computer (a local origin and the person by the one rule: this-machine.ts) makes or revokes one. */
 function humanOnly(req: Request, res: Response): boolean {
   if (isPersonAtThisMachine(req)) return false
   res.status(403).json({ error: 'Only the user, at this computer, grants or revokes a task\'s commands on another host', code: 'human_only' })

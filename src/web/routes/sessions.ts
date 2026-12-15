@@ -2858,7 +2858,7 @@ sessionsRouter.post('/:sessionId/model', async (req: Request, res: Response, nex
     // An agent's pick holds for one turn; a person's (or one quoting their user_words) is the session's own.
     const { modelChoiceOf } = await import('../../core/sessions/model-restore.js')
     try {
-      res.json(await applySessionModelChange(sessionId, rawModel, { choice: modelChoiceOf(req, req.body) }))
+      res.json(await applySessionModelChange(sessionId, rawModel, { choice: await modelChoiceOf(req, req.body, sessionId) }))
     } catch (err) {
       if (err instanceof SessionControlError) {
         res.status(err.statusCode).json({ error: err.message, ...(err.extra ?? {}) })

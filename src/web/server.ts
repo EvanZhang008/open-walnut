@@ -1441,6 +1441,9 @@ function assertNotTestHomeOnProductionPort(port: number, dev: boolean): void {
  */
 async function serveHandedOverHome(standby: import('../core/leader/switch/handed-over.js').HandedOverStandby, port: number, options: ServerOptions): Promise<HttpServer> {
   assertNotTestHomeOnProductionPort(port, options.dev ?? false)
+  // Its person-only doors (standby-switch.ts) read the one person rule: the proof mode is read here too,
+  // before them, so a session's bare `curl localhost` is no person on this listener either.
+  await (await import('./routes/local-person-proof.js')).initLocalPersonProof()
   const { serveHandedOver, otherStandbyOf, waitForOtherStandby } = await import('../core/leader/switch/handed-over.js')
   // Another process runs this home's standby already (the switch started it at the stop, or a launcher did):
   // this one waits, holding nothing (that standby holds the port and this machine's session runtime), and

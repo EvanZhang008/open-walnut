@@ -73,7 +73,7 @@ const FORMS: Record<string, (r: Req) => boolean | Promise<boolean>> = {
   socketIsPerson: (r) => withRpcCaller(isPersonCaller(r), () => socketIsPerson()),
   isPersonAtThisMachine: (r) => isPersonAtThisMachine(r),
   isPersonAtLeaderMachine: (r) => isPersonAtLeaderMachine(r),
-  modelChoiceOf: (r) => modelChoiceOf(r, { model: 'sonnet' }) === 'person',
+  modelChoiceOf: async (r) => (await modelChoiceOf(r, { model: 'sonnet' }, 'no-such-session')) === 'person',
   pluginOpCallerOf: (r) => pluginOpCallerOf(r)?.kind === 'person',
   fromPersonHere: (r) => fromPersonHere({ headers: r.headers }),
 }
@@ -124,7 +124,7 @@ describe('a browser under automation is never the person, in every form of the r
 
   it('every form the routes ratchet accepts is probed here', () => {
     const ratchet = fs.readFileSync(path.join(ROOT, 'tests/web/routes/no-sid-is-not-person-ratchet.test.ts'), 'utf8')
-    const applies = /const APPLIES_RULE = \/\\b\(([^)]+)\)/.exec(ratchet)?.[1]
+    const applies = /const APPLIES_RULE = \/(?:\(\?<!function\\s\+\))?\\b\(([^)]+)\)/.exec(ratchet)?.[1]
     expect(applies, 'the ratchet\'s APPLIES_RULE moved: read its forms here again').toBeTruthy()
     expect(applies!.split('|').filter((name) => !(name in FORMS))).toEqual([])
   })
@@ -143,6 +143,13 @@ describe('a browser under automation is never the person, in every form of the r
 
   it('enforce (the user\'s install): a session\'s bare `curl localhost` is the person in no form', async () => {
     setLocalProofModeForTest('enforce')
-    for (const [name, read] of Object.entries(FORMS)) expect(await read(bareCurl()), `${name}: a bare local curl`).toBe(false)
+    for (const [name, read] of Object.entries(FORMS)) expect(await read(bareCurl()), `${name}: a bare local curl, stamped`).toBe(false)
+    // Unstamped too (a listener with no /api stamp, a reader that would only check the caller mark):
+    // every form that reads the request judges it itself. fromPersonHere reads only a plugin request's
+    // headers, which the plugin dispatcher stamps (web/plugin-route-dispatcher.ts).
+    for (const [name, read] of Object.entries(FORMS)) {
+      if (name === 'fromPersonHere') continue
+      expect(await read(at({ 'user-agent': 'curl/8.7.1' })), `${name}: a bare local curl, unstamped`).toBe(false)
+    }
   })
 })

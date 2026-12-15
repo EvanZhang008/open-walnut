@@ -32,6 +32,7 @@ import {
   listSessions,
 } from '../../../src/core/session-tracker.js'
 import { addTask, listTasks, getTask } from '../../../src/core/task-manager.js'
+import { userWrote } from '../../helpers/user-wrote.js'
 
 function createApp() {
   const app = express()
@@ -217,13 +218,21 @@ describe('POST /api/v1/sessions/:id/model', () => {
   })
 
   // 2026-11-16: a lead moved a task to Sonnet over this route and nothing moved it back.
-  it('a session\'s pick holds for one turn; one quoting the user\'s words, or a person\'s, is the session\'s own', async () => {
-    await createSessionRecord('ctl-model-lead', 'task-ml', 'proj', '/tmp', { initialProcessStatus: 'stopped' })
+  it('a session\'s pick holds for one turn; one quoting the user\'s own words, or a person\'s, is the session\'s own', async () => {
+    const { task: target } = await addTask({ title: 'Model target', project: 'proj' })
+    const { task: leadTask } = await addTask({ title: 'Model lead', project: 'proj' })
+    await createSessionRecord('ctl-model-lead', target.id, 'proj', '/tmp', { initialProcessStatus: 'stopped' })
+    await createSessionRecord('lead-session', leadTask.id, 'proj', '/tmp', { initialProcessStatus: 'stopped' })
     const app = createApp()
     const lead = (body: Record<string, unknown>) => request(app).post('/api/v1/sessions/ctl-model-lead/model')
       .set('x-walnut-caller-sid', 'lead-session').send(body)
     expect((await lead({ model: 'sonnet' })).status).toBe(200)
     expect((await getSessionByClaudeId('ctl-model-lead'))?.modelTemporary).toMatchObject({ from: null, to: 'sonnet', by: 'agent' })
+    // 2026-12-15: words he never wrote are no pick of his; the switch stays the agent's, for one turn.
+    expect((await lead({ model: 'opus', user_words: 'put that task on opus' })).status).toBe(200)
+    expect((await getSessionByClaudeId('ctl-model-lead'))?.modelTemporary).toMatchObject({ to: 'opus', by: 'agent' })
+    // His own words, in the lead's chat: the pick is his, the session's own.
+    await userWrote(leadTask.id, 'put that task on opus')
     expect((await lead({ model: 'opus', user_words: 'put that task on opus' })).status).toBe(200)
     expect((await getSessionByClaudeId('ctl-model-lead'))?.modelTemporary ?? null).toBeNull()
     expect((await lead({ model: 'sonnet' })).status).toBe(200)
@@ -231,6 +240,7 @@ describe('POST /api/v1/sessions/:id/model', () => {
     expect((await request(app).post('/api/v1/sessions/ctl-model-lead/model').send({ model: 'sonnet' })).status).toBe(200)
     expect((await getSessionByClaudeId('ctl-model-lead'))?.modelTemporary ?? null).toBeNull()
   })
+
 
   it('400 bad_request for an invalid model value', async () => {
     await createSessionRecord('ctl-model-2', 'task-m2', 'proj', '/tmp', {

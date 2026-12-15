@@ -30,7 +30,7 @@ function leaderOnly(res: Response): boolean {
   return true
 }
 
-/** Only the person at this computer (no session id, a local origin: expose.ts) adds, changes or deletes a secret. */
+/** Only the person at this computer (a local origin and the person by the one rule: this-machine.ts) adds, changes or deletes a secret. */
 function humanOnly(req: Request, res: Response): boolean {
   if (isPersonAtThisMachine(req)) return false
   res.status(403).json({ error: 'Only the user, at this computer, adds, changes or deletes a secret', code: 'human_only' })

@@ -73,19 +73,20 @@ const took = () => bus.emit(EventNames.SESSION_MESSAGES_DELIVERED, { sessionId: 
 const refused = () => result({ result: "API Error: Opus 5.5's safeguards flagged this message", isError: true, safeguardStop: { category: 'reasoning_extraction' } });
 
 describe('who picked a model', () => {
-  it('a session, a script or job is an agent; a person, or an agent quoting the user, is a person', () => {
+  it('a session, a script or job is an agent; the person is the person; an unchecked quote is no pick of his', async () => {
     const at = (headers: Record<string, string>) => ({ headers: { host: 'localhost:3456', ...headers }, socket: { remoteAddress: '127.0.0.1', localPort: 3456 }, url: '/api/v1/sessions/s/model', method: 'POST' });
     const BROWSER = { 'sec-fetch-site': 'same-origin' };
     setLocalProofModeForTest('enforce');
     try {
-      expect(modelChoiceOf(at({ 'x-walnut-caller-sid': 'lead-sid' }), { model: 'sonnet' })).toBe('agent');
-      expect(modelChoiceOf(at({ 'x-walnut-caller-kind': 'automation' }), { model: 'sonnet' })).toBe('agent');
+      expect(await modelChoiceOf(at({ 'x-walnut-caller-sid': 'lead-sid' }), { model: 'sonnet' }, SID)).toBe('agent');
+      expect(await modelChoiceOf(at({ 'x-walnut-caller-kind': 'automation' }), { model: 'sonnet' }, SID)).toBe('agent');
       // A session's bare `curl localhost` names nothing and proves no client of his: an agent (2026-12-15).
-      expect(modelChoiceOf(at({ 'user-agent': 'curl/8.7.1' }), { model: 'sonnet' })).toBe('agent');
-      expect(modelChoiceOf(at(BROWSER), { model: 'sonnet' })).toBe('person');
-      expect(withAutomatedClient('webdriver', () => modelChoiceOf(at(BROWSER), { model: 'sonnet' }))).toBe('agent');
-      expect(modelChoiceOf(at({ 'x-walnut-caller-sid': 'lead-sid' }), { model: 'sonnet', user_words: 'switch that task to sonnet' })).toBe('person');
-      expect(modelChoiceOf(at({ 'x-walnut-caller-sid': 'lead-sid' }), { model: 'sonnet', user_words: ' ' })).toBe('agent');
+      expect(await modelChoiceOf(at({ 'user-agent': 'curl/8.7.1' }), { model: 'sonnet' }, SID)).toBe('agent');
+      expect(await modelChoiceOf(at(BROWSER), { model: 'sonnet' }, SID)).toBe('person');
+      expect(await withAutomatedClient('webdriver', () => modelChoiceOf(at(BROWSER), { model: 'sonnet' }, SID))).toBe('agent');
+      // Words Walnut's record does not hold from him are no pick of his (api-v1-session-control.test.ts has one that is).
+      expect(await modelChoiceOf(at({ 'x-walnut-caller-sid': 'lead-sid' }), { model: 'sonnet', user_words: 'switch that task to sonnet' }, SID)).toBe('agent');
+      expect(await modelChoiceOf(at({ 'x-walnut-caller-sid': 'lead-sid' }), { model: 'sonnet', user_words: ' ' }, SID)).toBe('agent');
     } finally {
       setLocalProofModeForTest('off');
     }

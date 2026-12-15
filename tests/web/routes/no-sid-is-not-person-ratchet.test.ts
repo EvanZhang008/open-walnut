@@ -38,7 +38,9 @@ const PERSON_DECISIONS: Array<[string, RegExp]> = [
 ]
 
 /** The one rule, in any of its forms. */
-const APPLIES_RULE = /\b(isPersonCaller|isPersonInOwnWindow|changedBy|callerSidOrOutside|wordsCallerSid|noSessionIsPerson|requestCaller|routeSource|startRouteSource|routeIsPerson|isPersonAtThisMachine|isPersonAtLeaderMachine)\(|=\s*(?:callerSidOrOutside|wordsCallerSid)\b/
+// A call of a form, never its own declaration (2026-12-15: `function isPersonAtThisMachine(` exempted
+// the very copy it declared).
+const APPLIES_RULE = /(?<!function\s+)\b(isPersonCaller|isPersonInOwnWindow|changedBy|callerSidOrOutside|wordsCallerSid|noSessionIsPerson|requestCaller|routeSource|startRouteSource|routeIsPerson|isPersonAtThisMachine|isPersonAtLeaderMachine)\(|=\s*(?:callerSidOrOutside|wordsCallerSid)\b/
 
 /**
  * Files that read the sid and make one of those decisions, but whose decision is not "this caller is
@@ -135,7 +137,13 @@ describe('a missing caller session id is never the person by itself', () => {
     expect(offenders, 'apply the rule in that function (src/web/routes/changed-by.ts), or list it in ALLOWED_UNITS with why').toEqual([])
   })
 
+  it('every ALLOWED_UNITS entry still names a function the check flags (a stale entry goes)', () => {
+    const flagged = new Set(files.flatMap((f) => unguardedUnits(code(f)).map((u) => `${f}: ${u.why} :: ${u.head}`)))
+    expect(ALLOWED_UNITS.filter((a) => !flagged.has(a))).toEqual([])
+  })
+
   it('the per-function check flags the own copies found on 2026-12-15', () => {
+    expect(unguardedUnits("export function isPersonAtThisMachine(req) {\n  return !req.headers['x-walnut-caller-sid'] && isOnThisMachine(req)\n}\n")[0]?.why).toBe('the bare absence of a session as a yes')
     expect(unguardedUnits("export function isHere(req) {\n  return !req.headers['x-walnut-caller-sid'] && isOnThisMachine(req)\n}\n")[0]?.why).toBe('the bare absence of a session as a yes')
     expect(unguardedUnits("export function modelChoiceOf(headers) {\n  return has('x-walnut-caller-sid') || has(CALLER_KIND_HEADER) ? 'agent' : 'person'\n}\n")[0]?.why).toBe('a person label')
     expect(unguardedUnits("router.post('/x', (req, res) => {\n  if (req.get('x-walnut-caller-sid')) { res.status(403).json({ error: 'human_only' }); return }\n})\n")[0]?.why).toBe('a person-only refusal')

@@ -41,12 +41,29 @@ export type ModelChoice = 'person' | 'agent'
  * (web/routes/changed-by.ts wordsCallerSid: no session, no caller mark, no browser under automation,
  * and on this computer a proof of his own client), so a session's bare `curl localhost` is an agent
  * (2026-12-15: this kept its own copy of the rule and read any request without a session header as
- * him). An agent that passes `user_words` quoting the user's own ask for that model is his pick.
+ * him). An agent's pick is his only when its `user_words` quote a message he wrote, found in Walnut's
+ * record (user-spoke.ts verifyUsersWords: the session's task, the caller's own chat, a thread about
+ * the task); an unchecked quote was his pick before, so an agent could keep a session on a model he
+ * never chose.
  */
-export function modelChoiceOf(req: Parameters<typeof wordsCallerSid>[0], body: unknown): ModelChoice {
+export async function modelChoiceOf(req: Parameters<typeof wordsCallerSid>[0], body: unknown, sessionId: string): Promise<ModelChoice> {
+  const callerSid = wordsCallerSid(req)
+  if (callerSid === undefined) return 'person'
   const words = (body as { user_words?: unknown } | null | undefined)?.user_words
-  if (typeof words === 'string' && words.trim().length >= MIN_USER_WORDS) return 'person'
-  return wordsCallerSid(req) === undefined ? 'person' : 'agent'
+  if (typeof words !== 'string' || words.trim().length < MIN_USER_WORDS) return 'agent'
+  try {
+    const [{ callerTaskOf, verifyUsersWords }, { getTask, listTasks }, { getSessionByClaudeId }] = await Promise.all([
+      import('./user-spoke.js'), import('../task-manager.js'), import('../session-tracker.js'),
+    ])
+    const targetId = (await getSessionByClaudeId(sessionId).catch(() => null))?.taskId
+    const target = targetId ? await getTask(targetId).catch(() => null) : null
+    const callerTaskId = await callerTaskOf(callerSid)
+    if (!target || !callerTaskId) return 'agent'
+    const verdict = await verifyUsersWords(target, callerTaskId, words, await listTasks().catch(() => []), 'model pick', null)
+    return verdict.ok ? 'person' : 'agent'
+  } catch {
+    return 'agent'
+  }
 }
 
 /** Whether Walnut puts this session's model back itself (a Claude Code session; ACP engines keep theirs). */

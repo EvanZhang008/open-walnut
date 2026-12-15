@@ -156,13 +156,8 @@ briefV1Router.put('/tasks/:id/brief', route(async (req, res) => {
   const content = typeof b.content === 'string' ? b.content : undefined
   if (content === undefined && !edits) throw new RouteError(400, 'bad_request', 'content (string) or edits ([{ old, new }]) is required')
   const lang = await uiLanguage()
-  const callerSid = header(req, 'x-walnut-caller-sid')
-  const out = await writeNodeBrief(task.id, { ...(content !== undefined ? { content } : {}), ...(edits ? { edits } : {}), ...(lang ? { language: lang } : {}) }, await briefWriter(req))
-  // Who reads, as of its last compaction: a summary drops the rules it was given, so a session
-  // past a compaction is a new reader of them (SessionRecord.lastCompactUuid).
-  const sid = callerSid
-    ? `${callerSid}#${(await getSessionByClaudeId(callerSid).catch(() => null))?.lastCompactUuid ?? ''}`
-    : undefined
-  log.task.info('brief written', { taskId: task.id, by: callerSidOrOutside(req) ? 'session' : 'human', chars: out.brief.text.length, issues: out.issues.length })
+  const writer = await briefWriter(req)
+  const out = await writeNodeBrief(task.id, { ...(content !== undefined ? { content } : {}), ...(edits ? { edits } : {}), ...(lang ? { language: lang } : {}) }, writer)
+  log.task.info('brief written', { taskId: task.id, by: writer.by, chars: out.brief.text.length, issues: out.issues.length })
   res.json({ task_id: task.id, title: task.title, brief: briefOut(out.brief), issues: formatBriefIssues(out.issues), chars: out.brief.text.length, own_chars: briefOwnChars(out.brief.text, out.brief.added), limit: BRIEF_MAX_CHARS })
 }))
