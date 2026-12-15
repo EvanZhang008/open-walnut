@@ -107,6 +107,8 @@ describe('every route that takes an op id goes through the shared path', () => {
       /^app\.use\('\/api', away(SessionReads|KindReads|StartCheck)\(/, /^app\.use\('\/api', away\.(reads|notes|writes)\)/, /^app\.use\('\/api', asks\.handler\)/,
       /^app\.use\('\/api', (await )?\(await import\('\.\.\/replica\/away-(starts|sends|calls|triggers)\.js'\)\)\.wireAway(Starts|Sends|Calls|Triggers)\(/,
       /^app\.use\('\/api\/pastes', pastesRouter\)/, /^app\.use\('\/api', diskGuardMiddleware\)/,
+      // The automation scope (middleware/automated-client.ts): it applies nothing, it only marks the request.
+      /^app\.use\('\/api', await \(await import\('\.\/middleware\/automated-client\.js'\)\)\.automatedClientMiddleware\(\)\)/,
       // Machine-to-machine doors (not /api): each keeps its own dedupe (a journal's seq and op id, the witness records).
       /^(?:if \(.*\) )?app\.use\(BRIDGE_[A-Z_]+_PATH, createBridge[A-Za-z]+Router\(\)\)/, /^app\.use\(WITNESS_DOOR_PATH, createWitnessDoorRouter\(\)\)/,
     ]
