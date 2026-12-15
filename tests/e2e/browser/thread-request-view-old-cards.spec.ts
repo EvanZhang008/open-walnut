@@ -422,6 +422,8 @@ for (const width of [1440, 800, 390]) {
       // The menu's pick of a Snooze or the dialog of an approval is drawn over the list: its own scroll counts too.
       expect(await scrolledOf(page), 'the list never scrolled by itself (px, every frame for 4 s)').toBe(0)
       await expect(view.locator(`[data-testid="org-request-group"] [data-thread-id="${PRESSED}"]`), 'never drawn in a group meanwhile').toHaveCount(0)
+      // Nothing appears beside it either: a Snooze held here draws no Snoozed group until the stay ends (ov6i).
+      await expect(view.getByTestId('org-request-snoozed-toggle'), 'no Snoozed group meanwhile').toHaveCount(0)
       await expect(card.getByTestId('thread-ack-stay-label')).toBeVisible()
       if (a.says) await expect(card.getByTestId('thread-ack-stay-label'), 'the stay says what he did').toContainText(a.says)
       // The stay's keys in his sight (2026-12-12 UI review r2, blocker 2): a press he can take back has its
@@ -481,6 +483,8 @@ for (const width of [1440, 800, 390]) {
       // The stay's end lets it go (the clock moved past it, as thread-ack-stays.spec.ts does).
       expect(await endTimer(page)).toBeGreaterThan(0)
       await expect(card, 'gone from the section once the stay ends').toHaveCount(0, { timeout: 10_000 })
+      // His Snooze is drawn where snoozed threads are once the stay let it go, not before.
+      if (a.name === 'snooze') await expect(view.getByTestId('org-request-snoozed-toggle'), 'in Snoozed once the stay ends').toHaveCount(1)
       await still(page, `${width}-${a.name}-4-after`)
     })
   }
@@ -948,6 +952,11 @@ for (const [width, how] of [[1440, 'snooze'], [800, 'acknowledge']] as const) {
     await press(card, page)
     await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
     await expect.poll(served.writes, { timeout: 10_000 }).toBe(1)
+    // Nothing else on the list appears or goes until the grey ends: no Snoozed group for the snooze this card holds
+    // (ov6i: WebKit drew it at the grey, took it off at the Undo and drew it again at the refusal; the list's height
+    // went with it, which moved the card when the list stood at its end).
+    const snoozedGroup = view.getByTestId('org-request-snoozed-toggle')
+    await expect(snoozedGroup, 'no Snoozed group while it is greyed').toHaveCount(0)
     await card.getByTestId('thread-ack-stay-undo').click()
     await expect.poll(served.writes, { timeout: 10_000 }).toBe(2)
     served.answerUndo()
@@ -956,6 +965,8 @@ for (const [width, how] of [[1440, 'snooze'], [800, 'acknowledge']] as const) {
     await expect(card.getByTestId('thread-ack-stay-label')).toContainText(how === 'snooze' ? 'Snoozed' : 'Acknowledged')
     await expect(card.locator('[role="alert"]').first(), 'the failure said on the card').toBeVisible({ timeout: 5_000 })
     expect((await placeOf(card)).top, 'in its place').toBe(was.top)
+    await framesDrawn(page, 30)
+    await expect(snoozedGroup, 'no Snoozed group after the refusal, while it is greyed again').toHaveCount(0)
   })
 }
 

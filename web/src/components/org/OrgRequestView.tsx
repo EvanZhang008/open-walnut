@@ -163,7 +163,9 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   const groups = useMemo(() => requestGroups(listed, now, stay.placed, stay.order), [listed, now, stay.placed, stay.order]);
   const counts = groupCounts(groups);
   // A thread he snoozed in this stay keeps its place till the stay ends (request-view-model.ts drawnHere), then moves here.
-  const snoozed = useMemo(() => snoozedThreads(all ?? [], now, stay.placed), [all, now, stay.placed]);
+  // One the old cards hold is theirs till their stay ends (`listed`): its snooze, written, taken off by his Undo or put
+  // back by a refused one, never draws the Snoozed group beside its greyed card meanwhile (ov6i: the group came and went).
+  const snoozed = useMemo(() => snoozedThreads(listed, now, stay.placed), [listed, now, stay.placed]);
 
   // What the server's card holds now (thread-view.ts cardView): an Acknowledge names only those entries.
   const replyCard = replyIsCardIn(useExperimentalFlags());
