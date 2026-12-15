@@ -9780,7 +9780,7 @@ export class ClaudeCodeSession {
         // A turn whose reply has no message id names none: nothing is taken out (it fails toward showing).
         if ((msg as unknown as { isSynthetic?: unknown }).isSynthetic === true && this.claudeSessionId && this._lastReplyId
             && !this._isHistoryLine() && sentBackForReadback(msg.message?.content)) {
-          bus.emit(EventNames.SESSION_REPLY_HELD, { sessionId: this.claudeSessionId, msgId: this._lastReplyId, kind: readbackHoldKind(msg.message?.content) },
+          bus.emit(EventNames.SESSION_REPLY_HELD, { sessionId: this.claudeSessionId, msgId: this._lastReplyId, heldFor: readbackHoldKind(msg.message?.content) },
             ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
         }
         // Skip synthetic walnut-injected user events (content is a plain string).

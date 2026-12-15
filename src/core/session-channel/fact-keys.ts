@@ -47,7 +47,7 @@ export const FACT_KEYS: Readonly<Record<string, readonly [FactKeyClass, string]>
   members: own('the CLI\'s own team members'),
   taskDescription: TEXT, workflowDescription: TEXT, workflowName: TEXT, agentName: TEXT, teamName: TEXT,
   title: TEXT, message: TEXT, messages: TEXT, queuedText: TEXT, rowText: TEXT, result: TEXT, error: TEXT, cliError: TEXT,
-  question: TEXT, answer: TEXT, reason: TEXT, heldReason: TEXT, detail: TEXT, snippet: TEXT, delta: TEXT, input: TEXT,
+  question: TEXT, answer: TEXT, reason: TEXT, heldReason: TEXT, heldFor: TEXT, detail: TEXT, snippet: TEXT, delta: TEXT, input: TEXT,
   planContent: TEXT, toolName: TEXT, eventType: TEXT, scope: TEXT, variant: TEXT, progress: TEXT, scriptSource: TEXT,
   signIn: own('the engine its CLI is not signed in on, and that host as words (engine-sign-in.ts): shown with a link to its sign-in in Settings, never resolved to a leader object'),
   handBack: own('the hand-back its host asks for its own session\'s death (its source): leader-retry-over.ts hands back the task of the leader\'s own row, never one the host names'),

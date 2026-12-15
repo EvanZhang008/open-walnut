@@ -890,7 +890,7 @@ export interface SessionReplyHeldEvent {
   sessionId: string;
   msgId: string;
   /** What the hold was for, as its note says it (lib/hidden-from-chat.ts readbackHoldKind): the log's label. */
-  kind?: string;
+  heldFor?: string;
 }
 
 /** The turn-complete self-report wrote a new recap tip (overview and/or recap)

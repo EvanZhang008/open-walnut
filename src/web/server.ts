@@ -6398,10 +6398,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     } else if (event.name === 'session:reply-held') {
       // The readback check held the reply the turn ended on (its note came down the session's stream):
       // it leaves the buffer and every open chat, as a reply sent back for its language does.
-      const { sessionId, msgId, kind } = eventData<'session:reply-held'>(event)
+      const { sessionId, msgId, heldFor } = eventData<'session:reply-held'>(event)
       if (sessionId && msgId) {
         // The log's record of each hold, by what it was for: how a kind of hold is counted and read back.
-        log.session.info('readback: a reply was held at its turn end', { sessionId, msgId, kind: kind ?? '' })
+        log.session.info('readback: a reply was held at its turn end', { sessionId, msgId, heldFor: heldFor ?? '' })
         const { takeHeldReplyLive } = await import('../core/sessions/reply-sent-back.js')
         await takeHeldReplyLive(sessionId, msgId)
       }
