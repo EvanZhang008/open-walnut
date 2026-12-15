@@ -313,7 +313,8 @@ place, as before; one that meets a load in flight there waits for it at most 5 s
 place (the warn `task store boot load: a write section waited its bound`). Only the start's first
 load is armed: a cache made stale later reloads in place. The worker sends the rows 500 at a time
 from one read transaction, with each query's row count at the end (an answer short of it is an
-error, never a short store), and the loop decodes them in 4 ms slices. A commit that lands while the
+error, never a short store), and the loop decodes them in 4 ms slices, the first in a turn of its
+own (the turn that brought the rows is a turn's work already). A commit that lands while the
 rows are read makes it read again, three times at most; after the third, the warn
 `task store boot load: a commit landed under every read` (with each read's time). A load that
 applied nothing (that, a failed read, or one past its deadline) arms one more load off the
@@ -333,8 +334,13 @@ migrations and repairs) is done before listen, and a request that reads tasks wh
 joins it and answers with the whole store once it is in (`tests/e2e/task-store-listen-before-load.test.ts`).
 A host replica's start at that size, first log line to listening, median of 5 interleaved runs:
 764 ms before the load moved to a worker, 1,030 ms with it on the worker and waited for, 404 ms
-now (the load lands at about 878 ms). A leader's start is as before: it reads every task at the
-one-tree step and waits for the load before listen (`startup: task store prewarmed before listen`).
+now (the load lands at about 878 ms). A host replica starts that load (its init, then the read) at
+the step before the one-tree step, where the one-tree step's read of the tasks used to start it,
+and goes on; the step before listen joins it (`server.ts`, `tests/e2e/task-store-load-starts-early.test.ts`).
+Started first at the step before listen, the read waited behind the session daemon's start (3.9 to
+8.7 s after the first log line on clouddev's host replica, 2026-12-14 to 15). The companion's load
+still starts at the step before listen. A leader's start reads every task at the one-tree step and
+waits for the load before listen, as before (`startup: task store prewarmed before listen`).
 With `WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0` every start loads in place on the loop before listen.
 
 **A leader's start does the open's whole-file work off the loop too** (`task-db.ts` `openOffLoop`,

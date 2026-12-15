@@ -2150,6 +2150,21 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     }
   } catch { /* diagnostics only */ }
 
+  // A host replica's task store: its init and its load start here, at the first step that reads the
+  // store, and the start goes on while the load reads (the step before listen joins it). A leader's
+  // start reads its tasks at the next step and waits for them there; the companion's load starts at
+  // the step before listen, as before. 2026-12-14 to 15, clouddev's host replica: with the load first
+  // started at the step before listen, its read began 3.9 to 8.7 s after the start's first line
+  // (behind the session daemon's start), 0.1 to 0.4 s before, and the tasks were in 15.7 to 26.5 s
+  // after it, 6.4 to 10.9 s before. A failure here is logged, and the step before listen tries
+  // again (it refuses to listen when that fails too).
+  if (isFollower() && isHostReplica()) {
+    await startTaskStoreLoad().catch((err: unknown) => {
+      log.web.warn('startup: the task store\'s early start failed; the step before listen tries again', { error: err instanceof Error ? err.message : String(err) })
+      return false
+    })
+  }
+
   // The notes and the artifacts in one tree by project, or back (experimental notes_unified):
   // before the global notes file, the watcher, the index and search read a note.
   try {

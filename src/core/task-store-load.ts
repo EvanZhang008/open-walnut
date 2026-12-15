@@ -93,13 +93,19 @@ export function decodeTaskRows(rows: readonly TaskRow[], withShadow: boolean): D
  */
 const yieldTurn: () => Promise<void> = ((real) => () => new Promise<void>((resolve) => { real(resolve); }))(globalThis.setImmediate);
 
-/** decodeTaskRows, yielding the loop every LOOP_BUDGET_MS of decoding. Its objects are no one's until applied. */
+/**
+ * decodeTaskRows, yielding the loop every LOOP_BUDGET_MS of decoding, and once before the first
+ * slice: the turn that brought the rows (the read's last part and its join) is a turn's work already.
+ * 2026-12-15, the boot load of 8,853 tasks (tests/core/task-store-boot-load-budget.test.ts, its turns
+ * labelled): that turn and the first slice together were the load's longest hold, up to 39 ms of
+ * loop CPU. Its objects are no one's until applied.
+ */
 export async function decodeTaskRowsInSlices(rows: readonly TaskRow[], withShadow: boolean, sliceMs = LOOP_BUDGET_MS): Promise<DecodedTaskRows> {
   const keep = withShadow && STORE_FREEZE_ENABLED;
   const fingerprints = keep ? new Map<string, RowFingerprint>() : null;
   const order = keep ? [] as string[] : null;
   const tasks = new Array<Task>(rows.length);
-  let sliceAt = performance.now();
+  let sliceAt = -Infinity;
   for (let i = 0; i < rows.length; i++) {
     if (performance.now() - sliceAt >= sliceMs) { await yieldTurn(); sliceAt = performance.now(); }
     tasks[i] = decodeOne(rows[i]!, fingerprints, order);
