@@ -56,6 +56,7 @@ import {
 import { callPluginOp, listPluginOps, pluginOpCallerSid, type PluginOpCaller } from '../../core/plugins/server-api.js'
 import { ACTION_EXPIRES_HEADER, expiredActionRefusal } from '../../core/plugins/notice-action-expiry.js'
 import { wordsCallerSid } from './changed-by.js'
+import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import {
   callPrimaryPluginOp,
   listPrimaryPluginOps,
@@ -180,6 +181,8 @@ export function pluginOpCallerOf(req: Parameters<typeof wordsCallerSid>[0]): Plu
     const sid = pluginOpCallerSid(rawSid)
     return sid ? { kind: 'agent', sid } : undefined
   }
+  // A declared caller kind is an agent even when empty: the old reading, kept (plugin-runtime.test.ts).
+  if (req.headers[CALLER_KIND_HEADER] !== undefined) return { kind: 'agent' }
   return wordsCallerSid(req) === undefined ? { kind: 'person' } : { kind: 'agent' }
 }
 
