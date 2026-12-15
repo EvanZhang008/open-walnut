@@ -37,6 +37,7 @@
  * the call names no session (`sid` ''). A host before them answers no_such_member, and is not asked
  * again until it links again.
  */
+import { globalClock, type SettleClock } from '../../lib/kept-work.js'
 import { log } from '../../logging/index.js'
 import { AFTER_TURN_REASON, COLD_HOLD_REASON } from '../relay-fates.js'
 import { noteQueueExit } from '../session-queue-exits.js'
@@ -342,12 +343,15 @@ function settleRetry(host: string): void {
 }
 
 /** A test's teardown: every ask started (a take-back's, a link's) finishes before the store goes. */
-export async function _settleHandBackForTesting(timeoutMs = 5_000): Promise<void> {
-  const until = Date.now() + timeoutMs
+export async function _settleHandBackForTesting(timeoutMs = 5_000, clock: SettleClock = globalClock()): Promise<boolean> {
+  const until = clock.now() + timeoutMs
+  let had = false
   while (asking.size > 0) {
-    if (Date.now() > until) throw new Error(`handed-holds-back: ${asking.size} ask still running after ${timeoutMs} ms`)
-    await Promise.race([Promise.allSettled([...asking]), new Promise((r) => setTimeout(r, 50))])
+    had = true
+    if (clock.now() > until) throw new Error(`handed-holds-back: ${asking.size} ask still running after ${timeoutMs} ms`)
+    await Promise.race([Promise.allSettled([...asking]), clock.sleep(50)])
   }
+  return had
 }
 
 /** A test's reset: no retry of an ask outlives its test (each would read the next test's store). */

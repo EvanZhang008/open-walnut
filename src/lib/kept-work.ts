@@ -16,41 +16,74 @@ export interface KeptWork {
   readonly armed: Map<object, () => void>
   /** Work running. */
   readonly running: Set<Promise<unknown>>
+  /** Where work running was started (a test's name, see KEPT_WORK_ORIGIN), when it is known. */
+  readonly origin: WeakMap<Promise<unknown>, string>
 }
 
 export const KEPT_WORK_PREFIX = 'open-walnut.keptWork.'
 
+/**
+ * A globalThis key a test setup sets to the name of the test running now (tests/setup/kept-work-end.ts),
+ * so work that outlives its test is named by the test that set it off. Unset in a server: no names kept.
+ */
+export const KEPT_WORK_ORIGIN = Symbol.for('open-walnut.keptWorkOrigin')
+
+function originNow(): string | undefined {
+  const o = (globalThis as { [k: symbol]: unknown })[KEPT_WORK_ORIGIN]
+  return typeof o === 'string' ? o : undefined
+}
+
+/**
+ * The clock a test's settle of a module's running work waits on. A teardown passes the real one it
+ * took before any test could fake timers (tests/helpers/end-kept-work.ts realClock); the default reads
+ * the globals when it is called.
+ */
+export interface SettleClock { now(): number; sleep(ms: number): Promise<void> }
+export function globalClock(): SettleClock {
+  return { now: () => Date.now(), sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)) }
+}
+
 /** The kept work of kind `name`, the same object for every module instance in this process. */
 export function keptWork(name: string): KeptWork {
   const g = globalThis as { [k: symbol]: KeptWork | undefined }
-  return (g[Symbol.for(KEPT_WORK_PREFIX + name)] ??= { armed: new Map(), running: new Set() })
+  return (g[Symbol.for(KEPT_WORK_PREFIX + name)] ??= { armed: new Map(), running: new Set(), origin: new WeakMap() })
 }
 
 /** `work`, counted as running until it settles. */
-export function keepRunning<T>(w: KeptWork, work: Promise<T>): Promise<T> {
+export function keepRunning<T>(w: KeptWork, work: Promise<T>, origin: string | undefined = originNow()): Promise<T> {
   w.running.add(work)
+  if (origin !== undefined) w.origin.set(work, origin)
   void work.finally(() => w.running.delete(work)).catch(() => {})
   return work
 }
 
 /**
  * Run `start` after `delayMs` (unref'd; on the next turn of the loop when `delayMs` is null), its
- * promise kept running. Returns what cancels it while it still waits (a no-op once it started).
+ * promise kept running. Returns what cancels it while it still waits (a no-op once it started or
+ * was cancelled). `onCancel` runs once when it is cancelled, by its owner or by anyone holding the
+ * table (a test's end): the owner forgets the timer there, so a later arm is not refused for a
+ * timer that no longer exists.
  */
-export function armKept(w: KeptWork, delayMs: number | null, start: () => Promise<unknown>): () => void {
+export function armKept(w: KeptWork, delayMs: number | null, start: () => Promise<unknown>, onCancel?: () => void): () => void {
   const handle = {}
+  const origin = originNow()
   const fire = (): void => {
     if (!w.armed.delete(handle)) return
-    void keepRunning(w, Promise.resolve().then(start)).catch(() => {})
+    void keepRunning(w, Promise.resolve().then(start), origin).catch(() => {})
   }
-  let cancel: () => void
+  let clear: () => void
   if (delayMs === null) {
     const i = setImmediate(fire)
-    cancel = () => { clearImmediate(i); w.armed.delete(handle) }
+    clear = () => clearImmediate(i)
   } else {
     const t = setTimeout(fire, delayMs)
     t.unref?.()
-    cancel = () => { clearTimeout(t); w.armed.delete(handle) }
+    clear = () => clearTimeout(t)
+  }
+  const cancel = (): void => {
+    if (!w.armed.delete(handle)) return
+    clear()
+    onCancel?.()
   }
   w.armed.set(handle, cancel)
   return cancel

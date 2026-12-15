@@ -540,7 +540,7 @@ export function startThreadAnswers(): { stop: () => void } {
             () => answersForSession(d.sessionId!, d.taskId, endedAt),
           )
           .catch(() => {});
-      });
+      }, () => armed.delete(cancel));
       armed.add(cancel);
     }, { global: true, interest: ['session:result'] });
   })();

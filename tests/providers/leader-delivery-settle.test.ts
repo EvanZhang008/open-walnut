@@ -34,6 +34,7 @@ describe('a leader delivery that outlives its take-back', () => {
   it('one that fails still ends the settle', async () => {
     setLeaderDelivery(async () => { throw new Error('the delivery failed on purpose') })
     deliverSessionHere('30000000-0000-4000-8000-0000000000c2')
-    await expect(_settleHostJudgedSendForTesting()).resolves.toBeUndefined()
+    // It resolves (never rejects) with whether it had work to wait for (settleBackgroundWork goes round on it).
+    await expect(_settleHostJudgedSendForTesting()).resolves.toBeTypeOf('boolean')
   })
 })

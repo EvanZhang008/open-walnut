@@ -15,7 +15,23 @@
  *
  * kept-work.ts imports nothing, so loading it here loads nothing of the app.
  */
-import { afterEach } from 'vitest'
+import { afterEach, beforeEach, expect } from 'vitest'
+import { KEPT_WORK_ORIGIN } from '../../src/lib/kept-work.js'
 import { endKeptWork } from '../helpers/end-kept-work.js'
 
-afterEach(async () => { await endKeptWork() })
+const g = globalThis as { [k: symbol]: unknown }
+const testNow = (): string => {
+  const { testPath, currentTestName } = expect.getState()
+  const file = testPath ? testPath.slice(testPath.lastIndexOf('/tests/') + 1) : '(unknown file)'
+  return `${file} > ${currentTestName ?? '(unnamed test)'}`
+}
+// Work started outside a test (a beforeAll) is named by the file.
+g[KEPT_WORK_ORIGIN] = '(this file, before its first test)'
+
+// Work kept from here on is named by the test that set it off, if it outlives it.
+beforeEach(() => { g[KEPT_WORK_ORIGIN] = testNow() })
+
+afterEach(async () => {
+  const name = testNow()
+  try { await endKeptWork() } finally { g[KEPT_WORK_ORIGIN] = `after ${name}` }
+})

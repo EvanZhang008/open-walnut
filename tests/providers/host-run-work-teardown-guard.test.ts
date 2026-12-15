@@ -77,9 +77,9 @@ describe('a host-run session\'s work ends before the store goes', () => {
     expect(body.indexOf('await settleBackgroundWork()')).toBeGreaterThan(0)
     expect(body.indexOf('await settleBackgroundWork()')).toBeLessThan(body.indexOf('fs.rm(WALNUT_HOME'))
     const helper = fs.readFileSync(path.join(process.cwd(), 'tests/helpers/background-work.ts'), 'utf8')
-    expect(helper).toMatch(/await _settleHostJudgedSendForTesting\(\)/)
+    expect(helper).toMatch(/await _settleHostJudgedSendForTesting\(/)
     expect(helper).toMatch(/await hostStartWorkIdle\(\)/)
-    expect(helper).toMatch(/await endKeptWork\(\)/)
+    expect(helper).toMatch(/await endKeptWork\(/)
   })
 
   it('every test file that hands lines to a fake host and removes its store between tests waits for that work', () => {
@@ -147,7 +147,7 @@ describe('a host-run session\'s work ends before the store goes', () => {
     expect(src).toMatch(/const run = keepRunning\(resumeWork, /)
   })
 
-  it('no SessionRunner timer or next-turn callback starts a drain outside armKept', () => {
+  it('no SessionRunner drain runs where nobody waits for it and no test end can see it', () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'src/providers/claude-code-session.ts'), 'utf8')
     const bare: string[] = []
     const opener = /set(?:Timeout|Immediate)\(\s*(?:async\s*)?\(\)\s*=>\s*\{/g
@@ -161,6 +161,13 @@ describe('a host-run session\'s work ends before the store goes', () => {
       if (src.slice(m.index!, end).includes('drainAcpQueue(')) bare.push(`line ${src.slice(0, m.index!).split('\n').length}`)
     }
     expect(bare, 'arm it with armKept(runnerWork, ...) and keep its cancel in armedDrains (destroy cancels it)').toEqual([])
+    // Every other drain is awaited or returned by its caller, or kept running (2026-12-15: one ran
+    // after enqueueUntilStored in a bare .then, on a destroyed runner too). kept-work-owners.test.ts
+    // shows each kept one does not run once its runner is destroyed.
+    const loose = [...src.matchAll(/this\.drainAcpQueue\(/g)]
+      .filter((m) => !/(?:await |return |keepRunning\(runnerWork, )$/.test(src.slice(Math.max(0, m.index! - 40), m.index!)))
+      .map((m) => `line ${src.slice(0, m.index!).split('\n').length}`)
+    expect(loose, 'await it, return it, or keepRunning(runnerWork, ...) it behind a destroyed check').toEqual([])
     expect((src.match(/armKept\(runnerWork, /g) ?? []).length).toBe(2)
     expect(src.match(/for \(const cancel of this\.armedDrains\) cancel\(\)/g)?.length).toBe(2)
   })

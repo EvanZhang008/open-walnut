@@ -66,13 +66,17 @@ beforeEach(async () => {
 
 afterEach(async () => {
   // The host-run send's task side runs on after the send: it ends before the next test removes the store.
-  await settleBackgroundWork()
-  stopQueueAfterTurn()
-  _setActiveLeaderSideForTesting(null)
-  vi.restoreAllMocks()
-  closeDb()
-  _resetSessionTrackerForTesting()
-  _resetJudgeOfForTesting()
+  // The rest runs even when that wait fails, so the next test starts clean (and fails only on its own).
+  try {
+    await settleBackgroundWork()
+  } finally {
+    stopQueueAfterTurn()
+    _setActiveLeaderSideForTesting(null)
+    vi.restoreAllMocks()
+    closeDb()
+    _resetSessionTrackerForTesting()
+    _resetJudgeOfForTesting()
+  }
 })
 
 describe('a hold of a host-judged session goes to its host', () => {

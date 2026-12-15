@@ -41,7 +41,8 @@ export interface StaleBuildTarget {
 export interface StaleBuildSweepDeps {
   targets: () => StaleBuildTarget[] | Promise<StaleBuildTarget[]>
   log: (msg: string, data: Record<string, unknown>) => void
-  setTimer?: (fn: () => void, ms: number) => unknown
+  /** `onCancel`: the timer was cancelled by someone else (a test's end): it is gone. */
+  setTimer?: (fn: () => void, ms: number, onCancel: () => void) => unknown
   clearTimer?: (t: unknown) => void
 }
 
@@ -57,14 +58,22 @@ export interface StaleBuildSweep {
 
 export function createStaleBuildSweep(deps: StaleBuildSweepDeps): StaleBuildSweep {
   // armKept's timer is unref'd, as before: a sweep still to come keeps no process alive.
-  const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => armKept(sweepWork, ms, async () => { fn() }))
+  const setTimer = deps.setTimer ?? ((fn: () => void, ms: number, onCancel: () => void) => armKept(sweepWork, ms, async () => { fn() }, onCancel))
   const clearTimer = deps.clearTimer ?? ((cancel: unknown) => (cancel as () => void)())
   let running: Promise<number> | null = null
   let again: string | null = null
   let soonTimer: unknown = null
   let soonAt = 0
   let everyTimer: unknown = null
+  /** The backstop's timer was cancelled from outside (a test's end): armed again on the next ask. */
+  let everyLost = false
   let stopped = false
+
+  function rearmLost(): void {
+    if (!everyLost || stopped || everyTimer) return
+    everyLost = false
+    arm()
+  }
 
   async function runOnce(why: string): Promise<number> {
     let restarted = 0
@@ -78,6 +87,7 @@ export function createStaleBuildSweep(deps: StaleBuildSweepDeps): StaleBuildSwee
   }
 
   function sweep(why: string): Promise<number> {
+    rearmLost()
     if (running) {
       // A sweep asked while one runs: one more after it, for a process the running one already passed.
       again = why
@@ -94,31 +104,35 @@ export function createStaleBuildSweep(deps: StaleBuildSweepDeps): StaleBuildSwee
 
   function soon(ms: number, why: string): void {
     if (stopped) return
+    rearmLost()
     const at = Date.now() + ms
     if (soonTimer && soonAt <= at) return
     if (soonTimer) clearTimer(soonTimer)
     soonAt = at
-    soonTimer = setTimer(() => { soonTimer = null; void sweep(why) }, ms)
+    const t = setTimer(() => { soonTimer = null; void sweep(why) }, ms, () => { if (soonTimer === t) soonTimer = null })
+    soonTimer = t
   }
 
   function arm(): void {
-    everyTimer = setTimer(() => {
+    const t = setTimer(() => {
       everyTimer = null
       if (stopped) return
-      void sweep('periodic').finally(() => { if (!stopped) arm() })
-    }, STALE_BUILD_SWEEP_EVERY_MS)
+      void sweep('periodic').finally(() => { if (!stopped && !everyTimer) arm() })
+    }, STALE_BUILD_SWEEP_EVERY_MS, () => { if (everyTimer === t) { everyTimer = null; everyLost = true } })
+    everyTimer = t
   }
 
   return {
     sweep,
     soon,
-    start() { stopped = false; if (!everyTimer) arm() },
+    start() { stopped = false; everyLost = false; if (!everyTimer) arm() },
     stop() {
       stopped = true
       if (soonTimer) clearTimer(soonTimer)
       if (everyTimer) clearTimer(everyTimer)
       soonTimer = null
       everyTimer = null
+      everyLost = false
     },
   }
 }

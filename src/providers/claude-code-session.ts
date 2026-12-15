@@ -253,7 +253,7 @@ import {
 } from './turn-ledger.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { awakeBetween } from '../lib/sleep-ledger.js'
-import { armKept, keptWork } from '../lib/kept-work.js'
+import { armKept, keepRunning, keptWork } from '../lib/kept-work.js'
 import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
 import { noteLiveSession } from './claude-code-session-census.js'
 
@@ -15371,7 +15371,7 @@ export class SessionRunner {
             error: err instanceof Error ? err.message : String(err),
           })
         })
-      })
+      }, () => this.armedDrains.delete(cancel))
       this.armedDrains.add(cancel)
       return session
     } catch (err) {
@@ -15439,8 +15439,20 @@ export class SessionRunner {
           sessionId: sid, error: err instanceof Error ? err.message : String(err),
         })
       })
-    })
+    }, () => this.armedDrains.delete(cancel))
     this.armedDrains.add(cancel)
+  }
+
+  /**
+   * Drain `sid` once `stored` (a first line stored late, enqueueUntilStored) resolves, unless this
+   * runner was destroyed by then. The drain is kept running (lib/kept-work.ts) so a test's end waits
+   * it out; the storing itself is not (it retries until it stores, however long that takes).
+   */
+  private drainOnceStored(session: AcpSession, sid: string, stored: Promise<unknown>): void {
+    void stored.then(() => {
+      if (this.acpDestroyed) return
+      void keepRunning(runnerWork, this.drainAcpQueue(session, sid)).catch(() => {})
+    }).catch(() => {})
   }
 
   /** Lookup an ACP session by its trackingId (providerSessionId or runtimeId). */
@@ -15812,10 +15824,8 @@ export class SessionRunner {
           sessionId: sid, taskId: data.taskId, error: err instanceof Error ? err.message : String(err),
         })
         const message = data.message!
-        void sessionPort().messages.loadMessageQueue()
-          .then(({ enqueueUntilStored }) => enqueueUntilStored(sid, message))
-          .then(() => this.drainAcpQueue(session, sid))
-          .catch(() => {})
+        this.drainOnceStored(session, sid, sessionPort().messages.loadMessageQueue()
+          .then(({ enqueueUntilStored }) => enqueueUntilStored(sid, message)))
         return null
       })
       if (!queued) return { claudeSessionId: sid, title }

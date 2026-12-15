@@ -147,9 +147,11 @@ function detach(p: Promise<unknown>): void {
   const kept = p.catch(() => {}).finally(() => detached.delete(kept))
   detached.add(kept)
 }
-/** Tests: every start's work after its answer has ended. */
-export async function hostStartWorkIdle(): Promise<void> {
-  while (detached.size > 0) await Promise.all([...detached])
+/** Tests: every start's work after its answer has ended; true when there was any to wait for. */
+export async function hostStartWorkIdle(): Promise<boolean> {
+  let had = false
+  while (detached.size > 0) { had = true; await Promise.all([...detached]) }
+  return had
 }
 
 /**

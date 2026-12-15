@@ -29,6 +29,7 @@
  *             with no session side at all, or once that lasts and no CLI of it runs there
  *             (host-sessions-off.ts): a one-service host's start or stop is never a disowning.
  */
+import { globalClock, type SettleClock } from '../lib/kept-work.js'
 import { log } from '../logging/index.js'
 import { sessionJudgeInStore, sessionTaskAndEngineInStore } from '../core/session-db.js'
 import { isAcpEngine } from '../core/agents/engine-registry.js'
@@ -389,12 +390,15 @@ function deliverHere(sid: string): void {
 }
 
 /** Resolves once no leader delivery runs (one started meanwhile is waited for too); throws past `timeoutMs`. */
-export async function _settleLeaderDeliveriesForTesting(timeoutMs = 5_000): Promise<void> {
-  const until = Date.now() + timeoutMs
+export async function _settleLeaderDeliveriesForTesting(timeoutMs = 5_000, clock: SettleClock = globalClock()): Promise<boolean> {
+  const until = clock.now() + timeoutMs
+  let had = false
   while (delivering.size > 0) {
-    if (Date.now() > until) throw new Error(`host-handover: ${delivering.size} leader delivery(ies) still running after ${timeoutMs} ms`)
-    await Promise.race([Promise.allSettled([...delivering]), new Promise((r) => setTimeout(r, 50))])
+    had = true
+    if (clock.now() > until) throw new Error(`host-handover: ${delivering.size} leader delivery(ies) still running after ${timeoutMs} ms`)
+    await Promise.race([Promise.allSettled([...delivering]), clock.sleep(50)])
   }
+  return had
 }
 
 /** Deliver `sid`'s waiting rows here now (a session a leader switch held, released: home-session-runtime.ts). */

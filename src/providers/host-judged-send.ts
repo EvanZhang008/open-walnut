@@ -33,6 +33,7 @@
  * left, an interrupt after a send goes after it.
  */
 import { log } from '../logging/index.js'
+import { globalClock, type SettleClock } from '../lib/kept-work.js'
 import { sendSourceReopensTerminal } from '../core/phase.js'
 import { judgingHostOf } from '../core/sessions/judge-of.js'
 import { heldOf } from '../core/sessions/handed-holds.js'
@@ -491,16 +492,19 @@ export function _waitingForTesting(sid?: string): { sessions: number; scheduled:
  * Tests: wait until no delivery or release of this module runs any more (one may start another),
  * so none of it writes into the store of the test after (a teardown removes the store under it).
  */
-export async function _settleHostJudgedSendForTesting(timeoutMs = 5_000): Promise<void> {
-  const until = Date.now() + timeoutMs
+export async function _settleHostJudgedSendForTesting(timeoutMs = 5_000, clock: SettleClock = globalClock()): Promise<boolean> {
+  const until = clock.now() + timeoutMs
+  let had = false
   while (running.size > 0) {
-    if (Date.now() > until) throw new Error(`host-judged-send: ${running.size} delivery or release still running after ${timeoutMs} ms`)
-    await Promise.race([Promise.allSettled([...running]), new Promise((r) => setTimeout(r, 50))])
+    had = true
+    if (clock.now() > until) throw new Error(`host-judged-send: ${running.size} delivery or release still running after ${timeoutMs} ms`)
+    await Promise.race([Promise.allSettled([...running]), clock.sleep(50)])
   }
   // A take-back's ask for the held lines a host keeps (host-handover.ts takeStartBack) writes the store too.
-  await _settleHandBackForTesting(Math.max(0, until - Date.now()))
+  if (await _settleHandBackForTesting(Math.max(0, until - clock.now()), clock)) had = true
   // And the leader's own delivery of the session it took back (host-handover.ts takeSessionBack).
-  await _settleLeaderDeliveriesForTesting(Math.max(0, until - Date.now()))
+  if (await _settleLeaderDeliveriesForTesting(Math.max(0, until - clock.now()), clock)) had = true
+  return had
 }
 
 export function _resetHostJudgedSendForTesting(): void {
