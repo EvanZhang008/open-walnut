@@ -110,6 +110,7 @@ vi.mock('../../../src/web/ws/handler.js', () => ({
 vi.mock('../../../src/core/session-tracker.js', () => ({
   getSessionByClaudeId: vi.fn(async (sid: string) => ({ claudeSessionId: sid, host: 'devbox', cwd: '/home/alice/proj' })),
   listSessions: vi.fn(async () => []),
+  sessionStoreView: vi.fn(async () => []),
 }));
 
 vi.mock('../../../src/core/config-manager.js', () => ({

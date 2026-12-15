@@ -162,7 +162,8 @@ taskV1Router.get('/tasks/:id', async (req: Request, res: Response, next: NextFun
         }
       } catch { /* serve the local row */ }
     }
-    const allTasks = await tm.listTasks({})
+    // The store's own rows, read only (each open of a task copied every row here).
+    const allTasks = await tm.taskStoreSnapshot()
     const detail: Record<string, unknown> = { ...task }
     if (task.depends_on?.length) {
       detail.is_blocked = tm.isTaskBlocked(task, allTasks)

@@ -18,6 +18,9 @@ let sessions: Array<Record<string, unknown>> = [];
 vi.mock('../../../src/core/session-tracker.js', () => ({
   listSessions: async () => sessions,
   sessionStoreView: async () => sessions,
+  // The send target ladder reads the rows it keeps and copies the one it hands out (session-send-core.ts).
+  sessionRowsWhere: async (keep: (s: unknown) => boolean) => (sessions as unknown as Array<Record<string, unknown>>).filter(keep),
+  cloneSession: (s: object) => ({ ...s }),
   getSessionByClaudeId: async (sid: string) => sessions.find((s) => s.claudeSessionId === sid) ?? null,
   getSessionsForTask: async (taskId: string) => sessions.filter((s) => s.taskId === taskId),
   isEnvironmentSession: () => false,
@@ -28,6 +31,7 @@ let tasks: Array<{ id: string; title: string; phase?: string }> = [];
 vi.mock('../../../src/core/task-manager.js', () => ({
   getTask: async (id: string) => { const t = tasks.find((x) => x.id === id); if (!t) throw new Error(`No task found: ${id}`); return t; },
   listTasks: async () => tasks,
+  taskStoreSnapshot: async () => [...tasks],
   listTasksByIds: async (ids: string[]) => tasks.filter((t) => ids.includes(t.id)),
 }));
 

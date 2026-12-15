@@ -21,6 +21,29 @@ const HOT_FUNCTIONS: Record<string, string[]> = {
   'src/core/org/node-view.ts': ['nodeThreadsView', 'holds'],
   // GET /api/leader-hosts reads the confirm's and the result's session rows on every poll of every window.
   'src/core/leader/switch/switch-plan-read.ts': ['sessionRows'],
+  // 2026-12-15, a 2 GB memory burst: the sample named every task_send's target lookup and every
+  // search as the top whole-copy callers of the session store, and the turn end's same-ask question
+  // and the card facts as top callers of the task store. Each reads a few fields and hands out a few rows.
+  'src/core/sessions/session-send-core.ts': ['sendCandidates', 'resolveSendTargetAddress', 'orgNodeByName', 'openAskBelow', 'decisionAskedIn'],
+  // The store reads live in searchInner (search itself is its result memo, which copies its own rows).
+  'src/core/search.ts': ['searchInner'],
+  'src/core/same-ask-tree.ts': ['readTree', 'refuseSameAsk', 'sameAskQuestionFor', 'refuseSignInLetter'],
+  'src/core/boards/board-team.ts': ['teamSnapshot'],
+  'src/web/terminal/dtach-lifecycle.ts': ['reapOrphanDtach'],
+  'src/core/usage/collection.ts': ['collect'],
+}
+/** Hot route handlers (unnamed, so found by their declaration): file -> the line that opens each. */
+const HOT_ROUTES: Record<string, string[]> = {
+  // A task's detail on every open of it (web and phone); an agent's task_get_bulk.
+  'src/web/routes/tasks.ts': ["tasksRouter.get('/:id',", "tasksRouter.get('/bulk',"],
+  'src/web/routes/task-v1.ts': ["taskV1Router.get('/tasks/:id',"],
+  'src/web/routes/board-v1.ts': ["boardV1Router.get('/tasks/:id/board/open-choice',"],
+}
+const routeBody = (src: string, opener: string): string => {
+  const start = src.indexOf(opener)
+  if (start < 0) return ''
+  const next = src.slice(start + opener.length).search(/\n\w+Router\.(get|post|put|patch|delete)\(/)
+  return src.slice(start, next < 0 ? undefined : start + opener.length + next)
 }
 const bodyOf = (src: string, fn: string): string => {
   const start = src.search(new RegExp(`(async )?function ${fn}(<[^(]*>)?\\(`))
@@ -30,12 +53,23 @@ const bodyOf = (src: string, fn: string): string => {
 }
 const strip = (src: string) => src.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
 /** Every reader that hands out a copy of a whole store. */
-const WHOLE_STORE_COPIES = ['listSessions', 'listTasks', 'listTasksSlim']
+const WHOLE_STORE_COPIES = ['listSessions', 'listTasks', 'listTasksSlim', 'orgTasks']
+/** The same copy in other words: a filter that keeps every row, or a copy of each row of a view. */
+const WHOLE_COPY_SHAPES: Record<string, RegExp> = {
+  'listSessionsWhere(() => true)': /\blistSessionsWhere\(\s*\(\s*\w*\s*\)\s*=>\s*true\s*\)/,
+  '.map(cloneSession | cloneTask)': /\.map\(\s*clone(Session|Task)\s*\)/,
+  '.map((s) => ({ ...s }))': /\.map\(\s*\(?\s*(\w+)\s*\)?\s*=>\s*\(\{\s*\.\.\.\1\s*\}\)\s*\)/,
+}
+/** Every whole-store copy `code` makes, by name or by shape. */
+const copiesIn = (code: string): string[] => [
+  ...WHOLE_STORE_COPIES.filter((name) => new RegExp(`\\b${name}\\(`).test(code)),
+  ...Object.entries(WHOLE_COPY_SHAPES).filter(([, re]) => re.test(code)).map(([label]) => label),
+]
 
 describe('the host slice reads the stores without copying them', () => {
   it('calls no whole-store copy', () => {
     const src = fs.readFileSync(SRC, 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
-    const used = WHOLE_STORE_COPIES.filter((name) => new RegExp(`\\b${name}\\(`).test(src))
+    const used = copiesIn(src)
     expect(used, 'read sessionRowsForReplica / taskStoreForReplica (read only) instead').toEqual([])
   })
 
@@ -45,8 +79,20 @@ describe('the host slice reads the stores without copying them', () => {
       for (const fn of fns) {
         const body = bodyOf(src, fn)
         expect(body, `${rel} ${fn} not found`).not.toBe('')
-        const used = WHOLE_STORE_COPIES.filter((name) => new RegExp(`\\b${name}\\(`).test(body))
-        expect(used, `${rel} ${fn}: read taskStoreForReplica (read only) and copy only what it writes`).toEqual([])
+        const used = copiesIn(body)
+        expect(used, `${rel} ${fn}: read taskStoreSnapshot / sessionRowsWhere (read only) and copy only what it hands out`).toEqual([])
+      }
+    }
+  })
+
+  it('the hot routes read the stores without copying them', () => {
+    for (const [rel, openers] of Object.entries(HOT_ROUTES)) {
+      const src = strip(fs.readFileSync(path.resolve(__dirname, '../..', rel), 'utf8'))
+      for (const opener of openers) {
+        const body = routeBody(src, opener)
+        expect(body, `${rel} ${opener} not found`).not.toBe('')
+        const used = copiesIn(body)
+        expect(used, `${rel} ${opener}: read taskStoreSnapshot (read only)`).toEqual([])
       }
     }
   })

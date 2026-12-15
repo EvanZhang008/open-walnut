@@ -31,6 +31,9 @@ vi.mock('../../src/core/session-tracker.js', () => ({
   listSessions: (...args: unknown[]) => listSessions(...args),
   // The fork rung reads the store's own rows (reply-routing.ts); the same list here.
   sessionStoreView: (...args: unknown[]) => listSessions(...args),
+  // The send target ladder reads the rows it keeps and copies the one it hands out (session-send-core.ts).
+  sessionRowsWhere: async (keep: (s: unknown) => boolean) => ((await listSessions()) as Array<Record<string, unknown>>).filter(keep),
+  cloneSession: (s: object) => ({ ...s }),
   isListableSession: (s: { lane?: string; type?: string }) =>
     !s.lane && s.type !== 'triage' && s.type !== 'hook' && s.type !== 'cron',
 }));

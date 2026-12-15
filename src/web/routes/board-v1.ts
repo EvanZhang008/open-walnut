@@ -314,9 +314,9 @@ boardV1Router.get('/tasks/:id/board/owner', route(async (req, res) => {
 // so the Org page answers it where the task is listed.
 boardV1Router.get('/tasks/:id/board/open-choice', route(async (req, res) => {
   const task = await resolveTask(param(req.params.id))
-  const { listTasks } = await import('../../core/task-manager.js')
+  const { taskStoreSnapshot } = await import('../../core/task-manager.js')
   const { openChoiceFor } = await import('../../core/boards/open-choice.js')
-  const ids = (await listTasks()).map((t) => t.id)
+  const ids = (await taskStoreSnapshot()).map((t) => t.id)
   res.json({ choice: await openChoiceFor(task.id, ids) })
 }))
 

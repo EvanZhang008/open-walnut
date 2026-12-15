@@ -52,12 +52,13 @@ export function createAwayStatus(deps: AwayStatusDeps): AwayStatus {
 export function hostAwayStatus(hostKey: string): AwayStatus {
   return createAwayStatus({
     ownTaskIds: async () => {
-      const [{ listSessions }, { rowOwnedHere }] = await Promise.all([
+      const [{ sessionStoreView }, { rowOwnedHere }] = await Promise.all([
         import('../core/session-tracker.js'),
         import('../core/sessions/session-row-owner.js'),
       ])
       const ids = new Set<string>()
-      for (const r of await listSessions()) if (r.taskId && rowOwnedHere(r, hostKey)) ids.add(r.taskId)
+      // One synchronous pass over the store's own rows: never a copy of every row to read two fields.
+      for (const r of await sessionStoreView()) if (r.taskId && rowOwnedHere(r, hostKey)) ids.add(r.taskId)
       return ids
     },
     derive: async (ids) => (await import('../core/user-status-sync.js')).deriveUserStatuses(ids),

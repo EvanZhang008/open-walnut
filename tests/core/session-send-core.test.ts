@@ -32,6 +32,9 @@ vi.mock('../../src/core/session-tracker.js', () => ({
   listSessions: (...args: unknown[]) => listSessions(...args),
   // The fork rung reads the store's own rows (reply-routing.ts); the same list here.
   sessionStoreView: (...args: unknown[]) => listSessions(...args),
+  // The send target ladder reads the rows it keeps and copies the one it hands out (session-send-core.ts).
+  sessionRowsWhere: async (keep: (s: unknown) => boolean) => ((await listSessions()) as Array<Record<string, unknown>>).filter(keep),
+  cloneSession: (s: object) => ({ ...s }),
   getSessionByClaudeId: (...args: unknown[]) => getSessionByClaudeId(...args),
   getSessionsForTask: (...args: unknown[]) => getSessionsForTask(...args),
   isEnvironmentSession: (s: { type?: string }) => s.type === 'triage' || s.type === 'hook' || s.type === 'cron',
@@ -44,6 +47,7 @@ const getTask = vi.fn();
 vi.mock('../../src/core/task-manager.js', () => ({
   getTask: (...args: unknown[]) => getTask(...args),
   listTasks: async () => tasks,
+  taskStoreSnapshot: async () => [...tasks],
   listTasksByIds: async (ids: string[]) => tasks.filter((t) => ids.includes(t.id)),
 }));
 

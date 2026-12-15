@@ -11,6 +11,7 @@ import { OrgNodeDirectorError, parseDirectorInput } from '../../core/task-direct
 import {
   addTask,
   listTasks,
+  taskStoreSnapshot,
   queryTasksPage,
   queryTasksSlimPage,
   getTask,
@@ -826,8 +827,9 @@ tasksRouter.get('/bulk', async (req: Request, res: Response, next: NextFunction)
     }
 
     // ONE store read for the whole batch — that is the point of the route. Prefix
-    // resolution needs every task anyway (an id may be a unique prefix).
-    const allTasks = await listTasks({})
+    // resolution needs every task anyway (an id may be a unique prefix). The store's own
+    // rows, read only: the answer is built from their fields, never a copy of every row.
+    const allTasks = await taskStoreSnapshot()
     let result: BulkGetResult
     try {
       result = bulkGetFromTasks(ids, allTasks, fields)
@@ -859,7 +861,8 @@ tasksRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) 
     const id = param(req.params.id)
     const task = await getTask(id)
     const [enriched] = await enrichTasksWithSessionStatus([task])
-    const allTasks = await listTasks({})
+    // The store's own rows, read only (2026-12-15: each open of a task copied every row here).
+    const allTasks = await taskStoreSnapshot()
     const taskWithDeps: Record<string, unknown> = { ...enriched }
     if (enriched.depends_on?.length) {
       taskWithDeps.is_blocked = isTaskBlocked(enriched, allTasks)

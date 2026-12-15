@@ -18,6 +18,9 @@ import {
 } from '../../src/core/search/id-lookup.js';
 import type { SessionRecord, Task } from '../../src/core/types.js';
 
+/** search.ts reads the session rows it keeps through sessionRowsWhere: a stand-in over fixed rows. */
+const rowsWhere = <T,>(rows: T[]) => vi.fn(async (keep: (s: T) => boolean = () => true) => rows.filter(keep));
+
 function makeTask(id: string, title: string, extra: Partial<Task> = {}): Task {
   return {
     id, title, category: 'Inbox', project: '', priority: 'none',
@@ -179,14 +182,14 @@ let laneCalls: string[] = [];
 async function loadSearchWithSpies() {
   laneCalls = [];
   vi.doMock('../../src/core/task-manager.js', () => ({
-    listTasks: vi.fn().mockResolvedValue(TASKS),
+    taskStoreSnapshot: vi.fn().mockResolvedValue(TASKS),
   }));
   vi.doMock('../../src/core/session-tracker.js', async (importOriginal) => ({
-    // Partial mock: only listSessions is stubbed. A mock that enumerated the
+    // Partial mock: only the session rows read is stubbed. A mock that enumerated the
     // exports broke the moment search.ts called one more of them (isLaneSession,
     // 2026-09-21) — every such call became a thrown error in these tests only.
     ...(await importOriginal<typeof import('../../src/core/session-tracker.js')>()),
-    listSessions: vi.fn().mockResolvedValue(SESSIONS),
+    sessionRowsWhere: rowsWhere(SESSIONS),
   }));
   vi.doMock('../../src/core/search/wiring.js', () => ({
     searchV2Lane: vi.fn(async (q: string) => { laneCalls.push(q); return []; }),
@@ -270,13 +273,13 @@ describe('search() id lane', () => {
   it('a long single word that only LOOKS opaque costs no store read', async () => {
     // 'typescript' clears the length gate but is not hex, so the session store
     // is never touched, and no task id can start with it — the lane is inert.
-    const listSessions = vi.fn().mockResolvedValue(SESSIONS);
+    const sessionRowsWhere = rowsWhere(SESSIONS);
     vi.doMock('../../src/core/task-manager.js', () => ({
-      listTasks: vi.fn().mockResolvedValue(TASKS),
+      taskStoreSnapshot: vi.fn().mockResolvedValue(TASKS),
     }));
     vi.doMock('../../src/core/session-tracker.js', async (importOriginal) => ({
       ...(await importOriginal<typeof import('../../src/core/session-tracker.js')>()),
-      listSessions,
+      sessionRowsWhere,
     }));
     vi.doMock('../../src/core/search/wiring.js', () => ({
       searchV2Lane: vi.fn(async () => []),
@@ -286,7 +289,7 @@ describe('search() id lane', () => {
     }));
     const { search } = await import('../../src/core/search.js');
     await search('typescript', { types: ['memory'] });
-    expect(listSessions).not.toHaveBeenCalled();
+    expect(sessionRowsWhere).not.toHaveBeenCalled();
   });
 
   it('types=[session] does not return a task row for a task id', async () => {

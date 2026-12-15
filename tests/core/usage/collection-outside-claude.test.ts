@@ -3,7 +3,12 @@ import { createMockConstants } from '../../helpers/mock-constants.js';
 vi.mock('../../../src/constants.js', () => createMockConstants('usage-collection-outside-claude'));
 const mocks = vi.hoisted(() => ({ send: vi.fn(), connect: vi.fn(), sessions: vi.fn(), config: vi.fn() }));
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: mocks.config }));
-vi.mock('../../../src/core/session-tracker.js', () => ({ listSessions: mocks.sessions }));
+vi.mock('../../../src/core/session-tracker.js', () => ({
+  listSessions: mocks.sessions,
+  // The pass reads the store's own rows (usage/collection.ts): the same list.
+  sessionRowsWhere: async (keep: (s: unknown) => boolean) => ((await mocks.sessions()) ?? []).filter(keep),
+  sessionStoreView: async () => (await mocks.sessions()) ?? [],
+}));
 vi.mock('../../../src/providers/daemon-connection.js', () => ({ getDaemonConnection: async () => ({
   // A daemon that reads sessions outside Walnut (claude-outside-v1) and has no Codex outside scan.
   connect: mocks.connect, hasCapability: (cap: string) => cap !== 'codex-outside-v1', send: mocks.send,

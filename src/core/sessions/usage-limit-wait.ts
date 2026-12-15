@@ -547,7 +547,8 @@ function defaultDeps(handBack: UsageLimitWaitDeps['handBack']): UsageLimitWaitDe
     setTimer: (fn, ms) => { const h = setTimeout(fn, ms); h.unref?.(); return h },
     clearTimer: (h) => clearTimeout(h),
     getSession: async (sid) => (await import('../session-tracker.js')).getSessionByClaudeId(sid),
-    listSessions: async () => judgedHereRecords(await (await import('../session-tracker.js')).listSessions()),
+    // resumeOpen reads only the rows with a wait: never a copy of every row.
+    listSessions: async () => judgedHereRecords(await (await import('../session-tracker.js')).listSessionsWhere((s) => !!s.usageLimit)),
     patchWait: async (sid, fn) => {
       // A compare-and-set on the wait alone, as endpointWait is written (sessions/endpoint-wait.ts).
       const { getSessionByClaudeId, updateSessionRecordConditionally } = await import('../session-tracker.js')

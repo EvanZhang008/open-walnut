@@ -26,7 +26,7 @@ import { hostLinkRunsScripts, runOnTerminalHost } from './host-shell.js'
 import { buildIsolatedRetireScript } from '../../providers/remote-isolation.js'
 import { chooseDtachMaster, dtachProbeScript, parseDtachProbe, stopDtachMaster, type StopOutcome } from './dtach-master.js'
 import { WALNUT_HOME } from '../../constants.js'
-import { listSessions } from '../../core/session-tracker.js'
+import { sessionStoreView } from '../../core/session-tracker.js'
 import { getConfig } from '../../core/config-manager.js'
 import { shellQuote } from '../../providers/session-io.js'
 import { log } from '../../logging/index.js'
@@ -426,10 +426,16 @@ async function maySweepDtachDir(host: string | undefined, owner: string | null, 
 export async function reapOrphanDtach(opts: { remoteHosts?: boolean } = {}): Promise<void> {
   const remoteHosts = opts.remoteHosts ?? !process.env.VITEST
   let liveIds: Set<string>
-  let sessions: Awaited<ReturnType<typeof listSessions>>
+  /** The hosts of the store's sessions, collected in the same pass (the store's own rows, never copied). */
+  const sessionHosts = new Set<string>()
   try {
-    sessions = await listSessions()
-    liveIds = new Set(sessions.map((s) => s.claudeSessionId))
+    // One synchronous pass over the store's rows: a sweep copied all ~8.5k of them to read two fields.
+    const view = await sessionStoreView()
+    liveIds = new Set<string>()
+    for (const s of view) {
+      liveIds.add(s.claudeSessionId)
+      if (s.host) sessionHosts.add(s.host)
+    }
   } catch (err) {
     log.web.warn('reapOrphanDtach: failed to list sessions', { error: String(err) })
     return
@@ -449,7 +455,7 @@ export async function reapOrphanDtach(opts: { remoteHosts?: boolean } = {}): Pro
   // configured host, unioned with hosts of live sessions.
   const hosts = new Set<string | undefined>([undefined])
   if (remoteHosts) {
-    for (const s of sessions) if (s.host) hosts.add(s.host)
+    for (const h of sessionHosts) hosts.add(h)
     try {
       const config = await getConfig()
       for (const h of Object.keys(config.hosts ?? {})) hosts.add(h)

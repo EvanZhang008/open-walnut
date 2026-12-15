@@ -50,6 +50,7 @@ vi.mock('node:child_process', () => ({
 const liveSessionIds: string[] = [];
 vi.mock('../../../src/core/session-tracker.js', () => ({
   listSessions: vi.fn(async () => liveSessionIds.map((id) => ({ claudeSessionId: id }))),
+  sessionStoreView: vi.fn(async () => liveSessionIds.map((id) => ({ claudeSessionId: id }))),
 }));
 
 vi.mock('../../../src/core/config-manager.js', () => ({

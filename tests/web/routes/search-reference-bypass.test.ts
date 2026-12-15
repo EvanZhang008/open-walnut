@@ -32,6 +32,8 @@ vi.mock('../../../src/core/search/wiring.js', () => ({
 vi.mock('../../../src/core/session-tracker.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/session-tracker.js')>()),
   listSessions: listSessionsMock,
+  // Search reads the rows it keeps through this (search.ts getSessions): the same list.
+  sessionRowsWhere: async (keep: (s: unknown) => boolean) => ((await listSessionsMock()) ?? []).filter(keep),
 }));
 
 /** One index hit. `ref` is the task id / session id / file path. */

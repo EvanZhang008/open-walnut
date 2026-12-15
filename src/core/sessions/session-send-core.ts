@@ -221,8 +221,9 @@ async function openAskBelow(callerSid: string | undefined, targetTaskId: string 
   if (!targetTaskId) return null;
   const caller = await resolveCaller(callerSid);
   if (caller.kind !== 'session' || !caller.record.taskId || caller.record.taskId === targetTaskId) return null;
-  const { listTasks } = await import('../task-manager.js');
-  const everything = await listTasks();
+  // The store's own rows, read only (every send used to copy the whole board here).
+  const { taskStoreSnapshot } = await import('../task-manager.js');
+  const everything = await taskStoreSnapshot();
   const from = everything.find((t) => t.id === caller.record.taskId);
   const target = everything.find((t) => t.id === targetTaskId);
   if (!from || !target) return null;
@@ -250,8 +251,8 @@ async function decisionAskedIn(input: SessionSendInput, targetTaskId: string | u
   const caller = await resolveCaller(input.callerSid);
   if (caller.kind !== 'session' || !caller.record.taskId) return undefined;
   if (targetTaskId) {
-    const { listTasks } = await import('../task-manager.js');
-    const everything = await listTasks();
+    const { taskStoreSnapshot } = await import('../task-manager.js');
+    const everything = await taskStoreSnapshot();
     const from = everything.find((t) => t.id === caller.record.taskId);
     const target = everything.find((t) => t.id === targetTaskId);
     const { standsAbove } = await import('./ask-answer.js');
@@ -264,17 +265,25 @@ async function decisionAskedIn(input: SessionSendInput, targetTaskId: string | u
 const displayHost = (host: string | undefined): string =>
   !host || host === '__local__' ? 'local' : host;
 
-/** Same candidate filter as peers.list had: real CLI sessions only. */
-async function sendCandidates(): Promise<SessionRecord[]> {
-  const { listSessions, isEnvironmentSession } = await import('../session-tracker.js');
-  const all = await listSessions();
+/**
+ * Same candidate filter as peers.list had: real CLI sessions only. The store's own rows, read only:
+ * the ladder reads a few fields of each and hands out one, a copy (2026-12-15: every send copied all
+ * ~8.5k rows through listSessions, the top whole-store copier in a 2 GB memory burst).
+ */
+async function sendCandidates(): Promise<{
+  candidates: ReadonlyArray<Readonly<SessionRecord>>;
+  /** A candidate handed out as a send target: a copy of the store's row, the caller's own. */
+  targetOf: (s: Readonly<SessionRecord>) => ResolvedTarget;
+}> {
+  const { sessionRowsWhere, isEnvironmentSession, cloneSession } = await import('../session-tracker.js');
   // Side threads are hidden asides of another session, addressable only by their
   // own id — never a name/prefix match target for a peer send.
-  return all.filter(
+  const candidates = await sessionRowsWhere(
     (s) => s.provider !== 'embedded'
       && !isEnvironmentSession(s)
       && !isSideThreadLane(s.lane),
   );
+  return { candidates, targetOf: (s) => ({ session: cloneSession(s) }) };
 }
 
 export interface ResolvedTarget {
@@ -347,15 +356,15 @@ export async function resolveSendTarget(to: string): Promise<ResolvedTarget> {
 }
 
 async function resolveSendTargetAddress(to: string, byName = false): Promise<ResolvedTarget> {
-  const candidates = await sendCandidates();
+  const { candidates, targetOf } = await sendCandidates();
 
   const printed = to.match(PRINTED_HANDLE)?.[1]?.toLowerCase();
   if (printed) {
     const byHandle = candidates.find((s) => s.claudeSessionId.toLowerCase() === printed)
       ?? null;
-    if (byHandle) return { session: byHandle };
+    if (byHandle) return targetOf(byHandle);
     const hits = matchIdRef(candidates, printed, (s) => s.claudeSessionId.toLowerCase());
-    if (hits.length === 1) return { session: hits[0] };
+    if (hits.length === 1) return targetOf(hits[0]);
     if (hits.length > 1) {
       throw ambiguous(to, hits.map((s) => ({ id: s.claudeSessionId, title: s.title, host: s.host })));
     }
@@ -363,7 +372,7 @@ async function resolveSendTargetAddress(to: string, byName = false): Promise<Res
   }
 
   const exact = candidates.find((s) => s.claudeSessionId === to);
-  if (exact) return { session: exact };
+  if (exact) return targetOf(exact);
 
   // Task handle: getTask is the canonical prefix matcher (throws on no match /
   // ambiguity). A miss is fine — `to` may be a session prefix or a title.
@@ -419,13 +428,13 @@ async function resolveSendTargetAddress(to: string, byName = false): Promise<Res
     return { session: pickTaskSession(sessions, taskHit.session_id || taskHit.exec_session_id)!, taskId: taskHit.id };
   }
 
-  if (byPrefix.length === 1) return { session: byPrefix[0] };
+  if (byPrefix.length === 1) return targetOf(byPrefix[0]);
   if (byPrefix.length > 1) {
     throw ambiguous(to, byPrefix.map((s) => ({ id: s.claudeSessionId, title: s.title, host: s.host })));
   }
 
   const byTitle = candidates.filter((s) => (s.title ?? '').toLowerCase().includes(lower));
-  if (byTitle.length === 1) return { session: byTitle[0] };
+  if (byTitle.length === 1) return targetOf(byTitle[0]);
   if (byTitle.length > 1) {
     throw ambiguous(to, byTitle.map((s) => ({ id: s.claudeSessionId, title: s.title, host: s.host })));
   }
@@ -452,8 +461,8 @@ async function resolveSendTargetAddress(to: string, byName = false): Promise<Res
 /** The task id of the org node `to` names, if any (a store read, never a throw). */
 async function orgNodeByName(to: string): Promise<string | undefined> {
   try {
-    const [{ orgTasks }, { orgNodeNamed }] = await Promise.all([import('../org/org-store.js'), import('../org/org-tree.js')]);
-    return orgNodeNamed(await orgTasks(), to)?.id;
+    const [{ orgTaskView }, { orgNodeNamed }] = await Promise.all([import('../org/org-store.js'), import('../org/org-tree.js')]);
+    return orgNodeNamed(await orgTaskView(), to)?.id;
   } catch {
     return undefined;
   }

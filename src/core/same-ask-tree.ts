@@ -204,9 +204,10 @@ export async function readOpenLetterTexts(letters: readonly OpenLetter[], sender
  * The tree's open asks, read from the store, and other teams' asks about the same matter as
  * `matterText` (with the task's own matter). The inbox only when there is something to compare.
  */
-async function readTree(taskId: string, forWrite: boolean, matterText?: string): Promise<{ self?: Task; asks: TreeAsk[]; everything: Task[]; reports: MatterReport[]; letters?: OpenLetter[] }> {
-  const { listTasks } = await import('./task-manager.js');
-  const everything = await listTasks();
+async function readTree(taskId: string, forWrite: boolean, matterText?: string): Promise<{ self?: Task; asks: TreeAsk[]; everything: readonly Task[]; reports: MatterReport[]; letters?: OpenLetter[] }> {
+  // The store's own rows, read only: every turn end's status question copied the whole board here (2026-12-15).
+  const { taskStoreSnapshot } = await import('./task-manager.js');
+  const everything = await taskStoreSnapshot();
   const self = everything.find((t) => t.id === taskId);
   const index = matterIndex(everything);
   const keys = self ? askMatter(taskId, matterText, index) : new Set<string>();
@@ -260,13 +261,13 @@ export async function refuseSameAsk(
   if (!taskId || !text?.trim()) return;
   const reason = sameAskReasonOf(input);
   let hit: TreeAsk | null = null;
-  let everything: Task[] = [];
+  let everything: readonly Task[] = [];
   let reports: MatterReport[] = [];
   try {
-    const { listTasks } = await import('./task-manager.js');
-    everything = await listTasks();
     const matterText = [text, ...parts, decision?.more ?? ''].join('\n');
     const tree = await readTree(taskId, true, matterText);
+    // The store's rows the tree was read from: one read of them, never a second.
+    everything = tree.everything;
     hit = findSameAsk(text, tree.asks);
     reports = tree.reports;
     // The words found nothing: the same decision in other words, judged once (same-ask-meaning.ts).
@@ -363,7 +364,7 @@ function restatesStanding(self: Task | undefined, text: string, decision?: Answe
  * it) and the cards waiting on him on the Threads above, judged once by the fast model. Null when
  * the experiment is off or it finds none. Only refuseSameAsk calls it (same-ask-paths-guard.test.ts).
  */
-async function sameDecisionByMeaning(taskId: string, words: string, everything: Task[], letters: readonly OpenLetter[], supersedes?: unknown): Promise<TreeAsk | null> {
+async function sameDecisionByMeaning(taskId: string, words: string, everything: readonly Task[], letters: readonly OpenLetter[], supersedes?: unknown): Promise<TreeAsk | null> {
   const { meaningCheckOn, sameAskByMeaning, treeThreadAsksOf } = await import('./same-ask-meaning.js');
   if (!(await meaningCheckOn())) return null;
   // An ask the write says it replaces (supersedes) is the same decision on purpose: the write's own
@@ -450,8 +451,8 @@ export async function refuseSignInLetter(
     const line = signInLineOf(subject, body, words);
     if (!line) return;
     if (sameAskReasonOf(input)) { log.task.info('same-ask: sign-in asked again on purpose', { taskId }); return; }
-    let everything: Task[] = [];
-    try { everything = await (await import('./task-manager.js')).listTasks(); } catch { /* the letter check alone */ }
+    let everything: readonly Task[] = [];
+    try { everything = await (await import('./task-manager.js')).taskStoreSnapshot(); } catch { /* the letter check alone */ }
     await refuseSignInAsk(taskId, line, 'letter', everything, { words: [subject ?? '', body ?? ''].join('\n'), ...(input?.credentialAsk ? { scope: input.credentialAsk } : {}) });
   } catch (err) {
     // Only the refusal stops the letter; a check that cannot run lets it through.
@@ -469,7 +470,7 @@ const WHO: Record<TreeAsk['relation'], string> = { descendant: 'your subtask', t
 export async function sameAskQuestionFor(taskId: string): Promise<string> {
   let asks: TreeAsk[];
   let self: Task | undefined;
-  let everything: Task[] = [];
+  let everything: readonly Task[] = [];
   let reports: MatterReport[] = [];
   try {
     // Its own matter, and the one its standing ask names (another team's ask about it is the same ask).

@@ -1055,7 +1055,8 @@ export function startContextFullRecovery(deps: Partial<ContextFullRecoveryDeps> 
     interest: ['session:message-queued', 'session:messages-delivered', 'session:user-line', 'session:queued-cancelled', 'session:usage-update',
       'session:interrupt', 'session:result', 'session:error', 'session:deleted'],
   });
-  void import('../session-tracker.js').then(({ listSessions }) => recovery.rebuild(async () => judgedHereRecords(await listSessions())))
+  // Only the rows a recovery may still hold: a boot copied every row of the store here.
+  void import('../session-tracker.js').then(({ listSessionsWhere }) => recovery.rebuild(async () => judgedHereRecords(await listSessionsWhere((s) => s.contextRecovery?.state === 'failed' || s.contextRecovery?.state === 'compacting'))))
     .then((n) => { if (n) log.session.info('context recovery: compactions a restart caught, looked for in their hosts', { count: n }); })
     .catch((err) => log.session.warn('context recovery rebuild failed', { error: err instanceof Error ? err.message : String(err) }));
   return {

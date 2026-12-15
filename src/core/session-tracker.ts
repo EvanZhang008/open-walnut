@@ -632,8 +632,12 @@ async function readStoreView(): Promise<readonly SessionRecord[]> {
   return loadStoreRows();
 }
 
-/** One isolated record copy, the same shape readStore's clone hands out. */
-function cloneSession(s: SessionRecord): SessionRecord {
+/**
+ * One isolated record copy, the same shape readStore's clone hands out: for a reader of the store's
+ * own rows (sessionRowsWhere) that hands one out. Call it directly, never through .map(cloneSession):
+ * the sessionRowClones note names the frames above it, and a map would name every caller `map`.
+ */
+export function cloneSession(s: Readonly<SessionRecord>): SessionRecord {
   sessionStoreStats.clonedRows += 1;
   noteRowClone();
   return { ...s };
@@ -1159,11 +1163,25 @@ export async function sessionStoreView(): Promise<readonly SessionRecord[]> {
  * of them for a reconnect's or a sweep's handful. `keep` sees the store's own row: read it, never edit it.
  */
 export async function listSessionsWhere(keep: (s: Readonly<SessionRecord>) => boolean): Promise<SessionRecord[]> {
-  const view = await sessionStoreView();
   const out: SessionRecord[] = [];
-  for (const s of view) if (keep(s)) out.push(cloneSession(s));
+  for (const s of await sessionRowsWhere(keep)) out.push(cloneSession(s));
   return out;
 }
+
+/**
+ * The sessions `keep` takes (a host replica's sessions started alone included), in store order: the
+ * store's own rows, read only, in an array of the caller's, none copied. A write replaces a row and
+ * never edits one (patchSessionCacheRows), so the rows stay as they were read across the caller's
+ * awaits. For a reader that reads fields of many rows and hands out few: copy each row it hands out
+ * (cloneSession). 2026-12-15 on the Mac: a send's target lookup and every search copied all ~8.5k rows.
+ */
+export async function sessionRowsWhere(keep: (s: Readonly<SessionRecord>) => boolean): Promise<ReadonlyArray<Readonly<SessionRecord>>> {
+  const view = await readStoreView();
+  const out: SessionRecord[] = [];
+  for (const s of view) if (keep(s)) out.push(s);
+  return extraInstalled() ? withAway(out, keep) : out;
+}
+
 
 /**
  * The sessions linked to one of `taskIds` through their taskId, plus any session named in
@@ -1180,12 +1198,7 @@ export async function listSessionsForTasks(
   taskIds: ReadonlySet<string>,
   sessionIds: ReadonlySet<string> = new Set(),
 ): Promise<ReadonlyArray<Readonly<SessionRecord>>> {
-  const view = await readStoreView();
-  const linked: SessionRecord[] = [];
-  for (const s of view) {
-    if ((s.taskId && taskIds.has(s.taskId)) || sessionIds.has(s.claudeSessionId)) linked.push(s);
-  }
-  return extraInstalled() ? withAway(linked, (s) => (!!s.taskId && taskIds.has(s.taskId)) || sessionIds.has(s.claudeSessionId)) : linked;
+  return sessionRowsWhere((s) => (!!s.taskId && taskIds.has(s.taskId)) || sessionIds.has(s.claudeSessionId));
 }
 
 /** The sessions whose stop waits for its host's confirmation: on `host`, or on every host. */

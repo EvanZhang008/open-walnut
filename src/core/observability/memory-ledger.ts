@@ -212,12 +212,35 @@ export function copyCallerCounter(name: string, every = 32, frames = 3): () => v
   return () => {
     if (++seq % every !== 0) return;
     // Frame 0 is "Error", 1 this note, 2 the copying function: the callers start at 3.
-    const names = (new Error().stack ?? '').split('\n').slice(3, 3 + frames)
-      .map((l) => /^\s*at (?:async )?([\w$.<>]+) \(/.exec(l)?.[1] ?? '?');
-    const key = names.join('<');
-    if (!counts.has(key) && counts.size >= 100) return;
+    const key = copyCallerKey(new Error().stack ?? '', frames);
+    // Full (file:line keys of unnamed callers add up): the rarest caller makes room, so a new
+    // frequent one is still counted and the map stays at 100 keys.
+    if (!counts.has(key) && counts.size >= 100) {
+      let rarest: string | undefined;
+      let least = Infinity;
+      for (const [k, v] of counts) if (v < least) { least = v; rarest = k; }
+      if (rarest !== undefined) counts.delete(rarest);
+    }
     counts.set(key, (counts.get(key) ?? 0) + 1);
   };
+}
+
+/**
+ * The callers' names in a copy's stack (frames 3 on), joined by '<'. An unnamed function carries its
+ * file and line: 2026-12-15 the top task store copier read `<anonymous>=1280`, a write section's
+ * arrow (task-manager.ts withWriteLock bodies), and nothing said which of the fifty.
+ */
+export function copyCallerKey(stack: string, frames: number): string {
+  const where = (loc: string): string | undefined => {
+    const at = /([^/\\]+?):(\d+)(?::\d+)?$/.exec(loc);
+    return at ? `<anonymous>@${at[1]}:${at[2]}` : undefined;
+  };
+  return stack.split('\n').slice(3, 3 + frames).map((l) => {
+    const m = /^\s*at (?:async )?([\w$.<>]+) \((.*)\)\s*$/.exec(l);
+    // Bun names an unnamed function `<anonymous> (file:line:col)`; V8 prints only `at file:line:col`.
+    if (!m) return where(/^\s*at (?:async )?(\S+)\s*$/.exec(l)?.[1] ?? '') ?? '?';
+    return m[1] === '<anonymous>' ? where(m[2]) ?? m[1] : m[1];
+  }).join('<');
 }
 
 /** How often the health tick logs a sample. */

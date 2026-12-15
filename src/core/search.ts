@@ -5,8 +5,8 @@ import { companionSearchReady } from './search/companion-ready.js';
 import { isFollower } from './server-role.js';
 import { contentQueryTerms, countTermsInText, termHitsInText, termInText, termUnitsInText } from './cjk.js';
 import { bus, EventNames } from './event-bus.js';
-import { listTasks } from './task-manager.js';
-import { listSessions, isLaneSession } from './session-tracker.js';
+import { taskStoreSnapshot } from './task-manager.js';
+import { sessionRowsWhere, isLaneSession } from './session-tracker.js';
 import { matchIdQuery, parseIdQuery } from './search/id-lookup.js';
 import { isMainAgentTask } from './org/main-stays-active.js';
 import { isSearchArtifact } from './task-junk.js';
@@ -311,7 +311,7 @@ function escapeRegex(str: string): string {
 // ── BM25 keyword scoring — fallback when the search index is unavailable
 // (WALNUT_DISABLE_SEARCH=1, a cloud replica, or the index lane throwing) ──
 
-export function bm25ScoreTasks(tasks: Task[], query: string): SearchResult[] {
+export function bm25ScoreTasks(tasks: readonly Task[], query: string): SearchResult[] {
   const results: SearchResult[] = [];
   for (const task of tasks) {
     let bestScore = 0;
@@ -390,7 +390,7 @@ export function bm25ScoreTasks(tasks: Task[], query: string): SearchResult[] {
 }
 
 export function bm25ScoreSessions(
-  sessions: SessionRecord[],
+  sessions: ReadonlyArray<Readonly<SessionRecord>>,
   query: string,
 ): SearchResult[] {
   const results: SearchResult[] = [];
@@ -453,7 +453,7 @@ function referenceMatchScore(
  * Deterministic identifier lane beside the index. Opaque task/session IDs and
  * URLs are poor embedding inputs, but copied references must always resolve.
  */
-export function searchTaskReferences(tasks: Task[], rawQuery: string): SearchResult[] {
+export function searchTaskReferences(tasks: readonly Task[], rawQuery: string): SearchResult[] {
   const query = rawQuery.trim().toLowerCase();
   if (!query) return [];
 
@@ -503,7 +503,7 @@ export function searchTaskReferences(tasks: Task[], rawQuery: string): SearchRes
 }
 
 export function searchSessionReferences(
-  sessions: SessionRecord[],
+  sessions: ReadonlyArray<Readonly<SessionRecord>>,
   rawQuery: string,
 ): SearchResult[] {
   const query = rawQuery.trim().toLowerCase();
@@ -556,8 +556,8 @@ export function searchSessionReferences(
  * legacy or partially-linked tasks whose session slot/history fields are empty.
  */
 export function searchSessionTaskReferences(
-  tasks: Task[],
-  sessions: SessionRecord[],
+  tasks: readonly Task[],
+  sessions: ReadonlyArray<Readonly<SessionRecord>>,
   rawQuery: string,
 ): SearchResult[] {
   const query = rawQuery.trim().toLowerCase();
@@ -595,8 +595,8 @@ export function searchSessionTaskReferences(
  * HTTP and agent search. SessionRecord.taskId wins over stale task-side links.
  */
 export function searchTaskAndSessionReferences(
-  tasks: Task[],
-  sessions: SessionRecord[],
+  tasks: readonly Task[],
+  sessions: ReadonlyArray<Readonly<SessionRecord>>,
   rawQuery: string,
 ): SearchResult[] {
   const taskReferences = searchTaskReferences(tasks, rawQuery);
@@ -1058,18 +1058,20 @@ async function searchInner(
   // Timed because the whole-store read is a peer of the hybrid lanes in this
   // request's budget: without its own series, a tail spent in the task store
   // looks identical to a tail spent in the index.
-  let tasks: Task[] | null = null;
-  async function getTasks(): Promise<Task[]> {
+  // Both are the stores' own rows, read only (search reads fields and builds its own result rows):
+  // a copy of every row per search was a top whole-store copier in a 2 GB burst (2026-12-15).
+  let tasks: readonly Task[] | null = null;
+  async function getTasks(): Promise<readonly Task[]> {
     if (!tasks) {
-      tasks = await timed('search.stores.tasks', () => listTasks());
+      tasks = await timed('search.stores.tasks', () => taskStoreSnapshot());
     }
     return tasks;
   }
 
-  let sessions: SessionRecord[] | null = null;
-  async function getSessions(): Promise<SessionRecord[]> {
+  let sessions: ReadonlyArray<Readonly<SessionRecord>> | null = null;
+  async function getSessions(): Promise<ReadonlyArray<Readonly<SessionRecord>>> {
     if (!sessions) {
-      sessions = await timed('search.stores.sessions', () => listSessions());
+      sessions = await timed('search.stores.sessions', () => sessionRowsWhere(() => true));
     }
     return sessions;
   }
@@ -1292,7 +1294,7 @@ async function searchInner(
     } else try {
       // Join the owning task from the record so every session hit answers
       // "which task?" too (see the taskId note in bm25ScoreSessions). One
-      // already-cached listSessions() read, no per-hit I/O.
+      // already-read session list, no per-hit I/O.
       const taskBySession = new Map(
         (await getSessions()).map((s) => [s.claudeSessionId, s.taskId]),
       );
@@ -1573,7 +1575,7 @@ async function searchInner(
  * (if not already present). Children are marked with isAutoExpanded=true.
  * Accepts pre-loaded tasks to avoid redundant disk reads.
  */
-export function expandChildTasks(results: SearchResult[], allTasks: Task[]): SearchResult[] {
+export function expandChildTasks(results: SearchResult[], allTasks: readonly Task[]): SearchResult[] {
   // Collect parent task IDs (tasks that are NOT children themselves)
   const taskResults = results.filter((r) => r.type === 'task' && !r.parentTaskId);
   if (taskResults.length === 0) return results;
@@ -1582,7 +1584,7 @@ export function expandChildTasks(results: SearchResult[], allTasks: Task[]): Sea
   const existingIds = new Set(results.filter((r) => r.taskId).map((r) => r.taskId!));
 
   // parent_task_id may be a prefix — resolve to full parent ID via prefix match
-  const childrenByParent = new Map<string, typeof allTasks>();
+  const childrenByParent = new Map<string, Task[]>();
   const allIds = new Set(allTasks.map((t) => t.id));
   for (const task of allTasks) {
     if (!task.parent_task_id || existingIds.has(task.id)) continue;

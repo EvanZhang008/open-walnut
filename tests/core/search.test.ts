@@ -10,6 +10,9 @@ import {
 } from '../../src/core/search.js';
 import type { SessionRecord, Task } from '../../src/core/types.js';
 
+/** search.ts reads the session rows it keeps through sessionRowsWhere: a stand-in over fixed rows. */
+const rowsWhere = <T,>(rows: T[]) => vi.fn(async (keep: (s: T) => boolean = () => true) => rows.filter(keep));
+
 describe('scoreMatch', () => {
   it('returns 0 for empty query', () => {
     expect(scoreMatch('some text', '', 1)).toBe(0);
@@ -339,10 +342,10 @@ function mockLane(byKinds: (kinds: string[] | undefined) => unknown[]) {
 /** Empty stores: these tests exercise the merge, not the task/session files. */
 function mockEmptyStores() {
   vi.doMock('../../src/core/task-manager.js', () => ({
-    listTasks: vi.fn().mockResolvedValue([]),
+    taskStoreSnapshot: vi.fn().mockResolvedValue([]),
   }));
   vi.doMock('../../src/core/session-tracker.js', () => ({
-    listSessions: vi.fn().mockResolvedValue([]),
+    sessionRowsWhere: rowsWhere([]),
   }));
 }
 
@@ -667,7 +670,7 @@ describe('the AI search must not surface its own ask rows (2026-09-21)', () => {
    */
   function mockStoresWithAskRows() {
     vi.doMock('../../src/core/task-manager.js', () => ({
-      listTasks: vi.fn().mockResolvedValue([
+      taskStoreSnapshot: vi.fn().mockResolvedValue([
         {
           id: 'mtest001-0a01', title: `Search query: ${QUERY}`,
           project: 'Ask Walnut', tags: [SEARCH_ASK_TAG],
@@ -681,7 +684,7 @@ describe('the AI search must not surface its own ask rows (2026-09-21)', () => {
       ]),
     }));
     vi.doMock('../../src/core/session-tracker.js', () => ({
-      listSessions: vi.fn().mockResolvedValue([
+      sessionRowsWhere: rowsWhere([
         {
           claudeSessionId: 'ask-sess-1', taskId: 'mtest001-0a01',
           title: `Search query: ${QUERY}`, project: 'Ask Walnut',
@@ -723,7 +726,7 @@ describe('a task found by the title lane AND the index lane (2026-09-28)', () =>
 
   function mockBoard() {
     vi.doMock('../../src/core/task-manager.js', () => ({
-      listTasks: vi.fn().mockResolvedValue([
+      taskStoreSnapshot: vi.fn().mockResolvedValue([
         {
           id: 'mtest101-0b01', title: 'Walnut Trigger · CRON - Dock Hub KB sync',
           phase: 'NEED_ACTION', status: 'todo', updated_at: '2026-09-27T00:00:00.000Z',
@@ -736,7 +739,7 @@ describe('a task found by the title lane AND the index lane (2026-09-28)', () =>
       ]),
     }));
     vi.doMock('../../src/core/session-tracker.js', () => ({
-      listSessions: vi.fn().mockResolvedValue([]),
+      sessionRowsWhere: rowsWhere([]),
       isLaneSession: () => false,
     }));
   }

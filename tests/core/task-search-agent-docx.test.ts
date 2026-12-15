@@ -32,6 +32,8 @@ vi.mock('../../src/core/cheap-model.js', async (importOriginal) => ({
 vi.mock('../../src/core/session-tracker.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/core/session-tracker.js')>()),
   listSessions: listSessionsMock,
+  // Search reads the rows it keeps through this (search.ts getSessions): the same list.
+  sessionRowsWhere: async (keep: (s: unknown) => boolean) => ((await listSessionsMock()) ?? []).filter(keep),
 }));
 
 import fs from 'node:fs/promises';

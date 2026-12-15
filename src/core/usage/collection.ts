@@ -5,7 +5,7 @@ import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
 import { PluginDatabaseClient } from '../plugins/plugin-storage.js';
 import { ResponseUsageStore, type OverviewPart, type UsageEvidence, type UsageOwner, type UsageReader, type SourceCheck } from './response-store.js';
 import { getConfig } from '../config-manager.js';
-import { listSessions } from '../session-tracker.js';
+import { sessionRowsWhere, sessionStoreView } from '../session-tracker.js';
 import { link } from '../hosts/link.js';
 import type { UsageFilter } from './types.js';
 import { engineCaps } from '../agents/engine-registry.js';
@@ -16,6 +16,9 @@ import { classifyClaudeOutside } from './outside-claude.js';
 import { WALNUT_SESSION_ENTRYPOINTS, type ClaudeSessionMeta } from '../../providers/claude-outside-core.js';
 import type { SessionCostScan } from '../../providers/session-cost-core.js';
 import { needCapability } from '../../providers/daemon-capability-need.js';
+
+/** The store's own session rows, read only, in a list of this pass's own (never a copy of every row). */
+type SessionRows = Awaited<ReturnType<typeof sessionRowsWhere>>;
 
 let store: ResponseUsageStore | undefined;
 let inflight: Promise<unknown> | undefined;
@@ -133,7 +136,8 @@ async function collect(since: string | undefined, until: string) {
   const rollup = responseUsageStore().rollup;
   rollup.setThresholds(priceThresholds(config.usage?.prices));
   const sinceFor = (host: string) => since === INCREMENTAL ? hostSince(host) : since;
-  const sessions = await listSessions();
+  // Read only: the pass reads fields of every row (a copy of all ~8.5k rows per pass before).
+  const sessions = await sessionRowsWhere(() => true);
   // One machine is read once, under its own name: every other name of it (a found ~/.ssh/config row of a joined machine, an alias
   // its daemon confirmed is the same process: hosts/joined-twins.ts) reads the same transcripts, and read under each it stored each
   // response once per name (2026-11-20: clouddev, newdev and clouddev-net were one box, and its week counted about three times).
@@ -231,7 +235,7 @@ async function collect(since: string | undefined, until: string) {
             // A Walnut session begun after this pass listed the sessions is not in `known` yet: its record is read again before
             // the first look, because that look is kept for good and would otherwise call it outside.
             if (evidence.outsideSessions?.some(m => !known.has(m.sessionId) && WALNUT_SESSION_ENTRYPOINTS.has(m.entrypoint) && !rollup.originOf(host, m.sessionId))) {
-              for (const s of await listSessions()) {
+              for (const s of await sessionStoreView()) {
                 if (engineCaps(s.engine).historySource !== 'provider-jsonl' || known.has(s.claudeSessionId)) continue;
                 const named = s.host ?? '__local__';
                 if (machineOf(named) !== host) continue;
@@ -302,7 +306,7 @@ async function connectedLink(host: string, others: string[]) {
   throw first;
 }
 
-async function collectOutside(sessions: Awaited<ReturnType<typeof listSessions>>, hosts: string[], machineOf: (alias: string) => string) {
+async function collectOutside(sessions: SessionRows, hosts: string[], machineOf: (alias: string) => string) {
   const { DaemonFileReader } = await import('../daemon-file-reader.js');
   const { collectOutsideCodex } = await import('./outside-codex.js');
   const usage = responseUsageStore();
@@ -324,7 +328,7 @@ const ENGINE_READ_MS = 60_000;
  * for the rest of the pass. A host whose daemon cannot split by day dates a
  * bucket by its last response.
  */
-async function collectEngineSessions(sessions: Awaited<ReturnType<typeof listSessions>>, sinceFor: (host: string) => string | undefined,
+async function collectEngineSessions(sessions: SessionRows, sinceFor: (host: string) => string | undefined,
   machineOf: (alias: string) => string) {
   const { DaemonFileReader } = await import('../daemon-file-reader.js');
   const usage = responseUsageStore();

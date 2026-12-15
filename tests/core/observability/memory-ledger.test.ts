@@ -9,7 +9,7 @@ import path from 'node:path';
 import {
   registerMemoryHolder, readMemoryHolders, memoryReport, sampleMemory, stringCharsOf,
   memoryHolderNames, SAMPLE_EVERY_MS, sampledStringChars, nudgeGcUnderPressure, GC_NUDGE_RSS_MB, GC_NUDGE_EVERY_MS, GC_NUDGE_RISE_MB, GC_NUDGE_GARBAGE_MB, nudgeGcOnRise, _resetMemoryLedgerForTesting,
-  writeHeapSnapshot, SNAPSHOT_EVERY_MS, copyCallerCounter,
+  writeHeapSnapshot, SNAPSHOT_EVERY_MS, copyCallerCounter, copyCallerKey,
   watchMemoryBurst, startMemoryBurstProbe, BURST_PROBE_EVERY_MS, BURST_HEAP_WALK_MB, BURST_FOOTPRINT_MB, BURST_FOOTPRINT_EVERY_MS, footprintCategories, _setFootprintRunnerForTesting, registerBurstContext, onMemoryBurst, BURST_RISE_MB, BURST_WINDOW_MS, BURST_EVERY_MS,
 } from '../../../src/core/observability/memory-ledger.js';
 import { log } from '../../../src/logging/index.js';
@@ -64,6 +64,36 @@ describe('copyCallerCounter', () => {
       const line = info.mock.calls.find((c) => c[0] === 'memory sample')?.[1] as Record<string, string>;
       expect(line.testCopiesBy).toBe('boardReader<slowRoute=16');
     } finally { info.mockRestore(); }
+  });
+
+  it('makes room for a new caller when full by dropping the rarest one', () => {
+    const info = vi.spyOn(log.obs, 'info').mockImplementation(() => {});
+    const note = copyCallerCounter('fullCopies', 1, 1);
+    function copyWholeStore(): void { note(); }
+    const reader = (i: number): (() => void) => {
+      const name = `reader${i}`;
+      return ({ [name]: () => { copyWholeStore(); } })[name];
+    };
+    try {
+      const frequent = reader(0);
+      for (let i = 0; i < 5; i++) frequent();
+      for (let i = 1; i < 100; i++) reader(i)();
+      const late = reader(100);
+      for (let i = 0; i < 3; i++) late();
+      sampleMemory(3_000_000_000);
+      const line = info.mock.calls.find((c) => c[0] === 'memory sample')?.[1] as Record<string, string>;
+      expect(line.fullCopiesBy.split(' ').slice(0, 2)).toEqual(['reader0=5', 'reader100=3']);
+    } finally { info.mockRestore(); }
+  });
+
+  it('names an unnamed caller by its file and line, in both stack styles', () => {
+    // 2026-12-15: the top task store copier read `<anonymous>=1280` (a write section's arrow).
+    const bun = ['Error', '    at note (/srv/app/ledger.ts:1:1)', '    at readStore (/srv/app/tasks.ts:2:2)',
+      '    at <anonymous> (/srv/app/task-manager.ts:5549:30)', '    at run (native:1:1)', '    at async addNote (/srv/app/task-manager.ts:6127:5)'].join('\n');
+    expect(copyCallerKey(bun, 3)).toBe('<anonymous>@task-manager.ts:5549<run<addNote');
+    const v8 = ['Error', '    at note (/srv/app/ledger.ts:1:1)', '    at readStore (/srv/app/tasks.ts:2:2)',
+      '    at async /srv/app/task-manager.ts:6183:19', '    at weird frame text'].join('\n');
+    expect(copyCallerKey(v8, 2)).toBe('<anonymous>@task-manager.ts:6183<?');
   });
 });
 

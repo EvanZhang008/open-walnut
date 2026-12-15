@@ -16,7 +16,7 @@ vi.mock('../../../src/web/terminal/host-shell.js', () => ({
     return { code: 0, stdout: 'OWNER:\n', stderr: '' }
   },
 }))
-vi.mock('../../../src/core/session-tracker.js', () => ({ listSessions: async () => state.sessions }))
+vi.mock('../../../src/core/session-tracker.js', () => ({ listSessions: async () => state.sessions, sessionStoreView: async () => state.sessions }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ hosts: state.hosts, ...state.extra }) }))
 vi.mock('../../../src/web/terminal/terminal-manager.js', () => ({ terminalManager: { isViewing: () => false, liveSlots: () => [] } }))
 

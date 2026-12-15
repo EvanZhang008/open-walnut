@@ -4952,7 +4952,7 @@ function applyDependencyMutations(
 /**
  * Check if a task is blocked: has depends_on entries where any referenced task is not COMPLETE.
  */
-export function isTaskBlocked(task: Task, allTasks: Task[]): boolean {
+export function isTaskBlocked(task: Task, allTasks: readonly Task[]): boolean {
   if (!task.depends_on?.length) return false;
   const taskMap = new Map(allTasks.map(t => [t.id, t]));
   return task.depends_on.some(depId => {

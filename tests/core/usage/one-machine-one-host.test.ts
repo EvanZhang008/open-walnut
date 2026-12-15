@@ -18,7 +18,12 @@ import { createMockConstants } from '../../helpers/mock-constants.js';
 vi.mock('../../../src/constants.js', () => createMockConstants('usage-one-machine'));
 const mocks = vi.hoisted(() => ({ send: vi.fn(), sessions: vi.fn(), config: vi.fn(), dialled: [] as string[] }));
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: mocks.config, isFallbackConfig: () => false }));
-vi.mock('../../../src/core/session-tracker.js', () => ({ listSessions: mocks.sessions }));
+vi.mock('../../../src/core/session-tracker.js', () => ({
+  listSessions: mocks.sessions,
+  // The pass reads the store's own rows (usage/collection.ts): the same list.
+  sessionRowsWhere: async (keep: (s: unknown) => boolean) => ((await mocks.sessions()) ?? []).filter(keep),
+  sessionStoreView: async () => (await mocks.sessions()) ?? [],
+}));
 vi.mock('../../../src/providers/daemon-connection.js', () => ({ getDaemonConnection: async (key: string) => ({
   connect: async () => { mocks.dialled.push(key); }, hasCapability: (cap: string) => cap !== 'codex-outside-v1',
   send: (cmd: string, params: unknown) => mocks.send(key, cmd, params),

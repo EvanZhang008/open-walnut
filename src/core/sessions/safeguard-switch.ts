@@ -775,7 +775,8 @@ export function startSafeguardSwitch(deps: Partial<SafeguardSwitchDeps> = {}): {
     interest: ['session:message-queued', 'session:messages-delivered', 'session:user-line', 'session:queued-cancelled',
       'session:interrupt', 'session:result', 'session:deleted'],
   })
-  void import('../session-tracker.js').then(({ listSessions }) => sw.rebuild(async () => judgedHereRecords(await listSessions())))
+  // Only the rows with a switch's state: a boot copied every row of the store here.
+  void import('../session-tracker.js').then(({ listSessionsWhere }) => sw.rebuild(async () => judgedHereRecords(await listSessionsWhere((s) => !!s.safeguardSwitch))))
     .then((n) => { if (n) log.session.info('safeguard switch: refused streaks picked up', { count: n }) })
     .catch((err) => log.session.warn('safeguard switch rebuild failed', { error: err instanceof Error ? err.message : String(err) }))
   return {

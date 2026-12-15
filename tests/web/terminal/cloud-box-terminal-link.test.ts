@@ -48,6 +48,7 @@ vi.mock('../../../src/core/config-manager.js', () => ({
 
 vi.mock('../../../src/core/session-tracker.js', () => ({
   listSessions: vi.fn(async () => [{ claudeSessionId: 'sid-on-cloud', host: '__cloudbox__' }]),
+  sessionStoreView: vi.fn(async () => [{ claudeSessionId: 'sid-on-cloud', host: '__cloudbox__' }]),
 }))
 
 vi.mock('../../../src/web/terminal/terminal-manager.js', () => ({

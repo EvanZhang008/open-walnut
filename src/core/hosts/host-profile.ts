@@ -261,8 +261,8 @@ export async function hostConnectedBefore(host: string): Promise<boolean> {
     const profile = await readHostProfile(host);
     let yes = !!(profile.connectedAt || profile.probed);
     if (!yes) {
-      const { listSessions } = await import('../session-tracker.js');
-      yes = (await listSessions()).some((s) => s.host === host);
+      const { sessionStoreView } = await import('../session-tracker.js');
+      yes = (await sessionStoreView()).some((s) => s.host === host);
     }
     if (yes) connectedBefore.add(host);
     return yes;

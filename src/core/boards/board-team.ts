@@ -155,8 +155,9 @@ export interface TeamSnapshot {
 
 /** One read of the store: who is on the owner's team (cycle safe, depth capped). */
 export async function teamSnapshot(ownerId: string): Promise<TeamSnapshot> {
-  const { listTasks } = await import('../task-manager.js');
-  const tasks = await listTasks();
+  // The store's own rows, read only (a card fact on every turn copied the whole board here, 2026-12-15).
+  const { taskStoreSnapshot } = await import('../task-manager.js');
+  const tasks = await taskStoreSnapshot();
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const below = new Map<string, boolean>();
   const isBelow = (id: string): boolean => {
