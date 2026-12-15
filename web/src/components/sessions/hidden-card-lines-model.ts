@@ -255,7 +255,7 @@ export function foldKindOf(item: string): FoldKind {
 const KIND_WORDS: Readonly<Record<FoldKind, { one: string; many: string; about: string }>> = {
   thread: { one: 'thread line', many: 'thread lines', about: 'card lines, status lines, and the tags, headings, rules and thread ids around them' },
   tasks: { one: 'task line', many: 'task lines', about: 'the line that names the tasks the reply is about' },
-  turn: { one: 'turn-end line', many: 'turn-end lines', about: 'the line that tells Walnut the turn brought nothing for you' },
+  turn: { one: 'turn-end line', many: 'turn-end lines', about: 'the line that tells Walnut the turn needs no answer from you' },
   tag: { one: 'other Walnut line', many: 'other Walnut lines', about: 'other lines for Walnut alone' },
 };
 const KIND_ORDER: readonly FoldKind[] = ['thread', 'tasks', 'turn', 'tag'];

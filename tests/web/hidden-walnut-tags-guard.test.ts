@@ -20,6 +20,7 @@ import { describe, expect, it } from 'vitest'
 import { hiddenLinesOf, replyPartsOf, splitInternalLines } from '../../src/lib/internal-lines'
 import { LEGACY_NO_ACTION_TAG, NO_ACTION_TAG, stripTurnMarker } from '../../src/lib/turn-end-marker'
 import { CARD_TAG_NAME } from '../../src/lib/card-tag'
+import { quotedStrings } from '../helpers/source-literals'
 import { FOLD_TAG_KINDS, foldKindOf, foldWords, hiddenRuns, replyDrawn, walnutTagOf } from '../../web/src/components/sessions/hidden-card-lines-model'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
@@ -27,7 +28,7 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 
 /** The shared reply readers, as the card line's class guard lists them: one list, read from there. */
 const READERS_GUARD = read('tests/lib/card-tag-readers-guard.test.ts')
-const MODULES: string[] = [...(/^const MODULES = \[([^\]]+)\]/mu.exec(READERS_GUARD)?.[1] ?? '').matchAll(/'([^']+)'/gu)].map((m) => m[1])
+const MODULES: string[] = quotedStrings(/^const MODULES = \[([^\]]+)\]/mu.exec(READERS_GUARD)?.[1] ?? '')
 /** Code lines only: a comment explains, it reads nothing. */
 const code = (file: string) => read(file).split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/u.test(l)).join('\n')
 /** Every tag name a source reads: in a pattern or a string, `<walnut-x` or `'walnut-x'`. */
