@@ -197,7 +197,7 @@ describe('every turn-end report keeps the turn\'s own write (ratchet)', () => {
     const body = text.slice(save)
     const check = body.indexOf('if (ownWriteOfTurn(prev, sessionId, bound, turnEndedMs))')
     const derive = body.indexOf('await turnEndReport(')
-    const write = body.search(/updateTaskRaw\(\s*taskId,\s*\{\s*status_report/)
+    const write = body.search(/updateTaskRaw\(\s*taskId,\s*(?:\(cur\) => \(\s*)?\{\s*status_report/)
     expect(save).toBeGreaterThan(0)
     expect(check).toBeGreaterThan(0)
     expect(derive).toBeGreaterThan(check)

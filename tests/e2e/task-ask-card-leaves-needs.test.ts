@@ -333,6 +333,94 @@ describe('the older door: a status answer whose ask a card already carries', () 
   })
 })
 
+/**
+ * A newer report of the task that leaves the question out (review 2026-12-15): after the card took it,
+ * the session says what it works on and asks nothing. That report replaces the one holding the taken
+ * ask, so it must carry it (ask-taken-report.ts withTakenCarried), or a card that then leaves needs
+ * without his answer leaves the decision asked nowhere. A report that asks a question of its own, or
+ * his own report, drops it; his answer before the newer report still holds it off.
+ */
+describe('a newer report of the task that leaves the question out', () => {
+  /** The session's next turn-end status answer: what it works on, no ask, a turn after the one that asked. */
+  async function statusAnswerAsksNothing(id: string, sid: string, now: string): Promise<void> {
+    const { applyStatusAnswer } = await import('../../src/core/sessions/status-question.js')
+    const ended = Date.now()
+    const stored = await applyStatusAnswer(id, sid, { state: 'working', now, at: new Date(ended).toISOString() }, ended, { bound: { sid, since: new Date(ended - 1000).toISOString() } })
+    expect(stored).toBe(true)
+    await vi.waitFor(async () => expect((await getTask(id)).status_report?.now).toBe(now), { timeout: 5000 })
+  }
+  const pending = (id: string, card: string, sid: string) => call(`/tasks/${id}/threads/${card}`, 'PATCH', { state: 'pending', reply: 'Waiting for the frost to pass first.' }, sid)
+
+  it("the session's next status answer asks nothing, then an agent sets the card pending: the decision is asked again", async () => {
+    const sid = 'askback-newer-status-16'
+    const id = await taskWithSession('Leek beds 16', sid)
+    const { request, askId, ask } = await questionOnHisRequest('16', id, sid, 'leeks')
+    const card = await cardTakesIt(id, sid, '16', 'leeks', ask, askId)
+    await statusAnswerAsksNothing(id, sid, 'Watering the leeks in the cold frame.')
+    // While the card still waits on him, it alone asks.
+    await expectNotAskedAgain(id, 'newer status answer, card waiting')
+    expect(await waiting(id)).toEqual([card])
+    const off = await pending(id, card, sid)
+    expect(off.status, message(off)).toBe(200)
+    await expectAskedAgain(id, request, askId, ask, 'newer status answer, then pending')
+  })
+
+  it("the session's task_report_set says what it works on, then an agent sets the card pending: the decision is asked again", async () => {
+    const sid = 'askback-newer-set-17'
+    const id = await taskWithSession('Leek beds 17', sid)
+    const { request, askId, ask } = await questionOnHisRequest('17', id, sid, 'onions')
+    const card = await cardTakesIt(id, sid, '17', 'onions', ask, askId)
+    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'working', now: 'Sorting the onion sets by size.' }, sid)
+    expect(set.status, message(set)).toBe(200)
+    await expectNotAskedAgain(id, 'task_report_set, card waiting')
+    expect(await waiting(id)).toEqual([card])
+    const off = await pending(id, card, sid)
+    expect(off.status, message(off)).toBe(200)
+    await expectAskedAgain(id, request, askId, ask, 'task_report_set, then pending')
+  })
+
+  it('his answer on the card, then the session\'s next status answer asks nothing: never asked again', async () => {
+    const sid = 'askback-newer-after-his-18'
+    const id = await taskWithSession('Leek beds 18', sid)
+    const { askId, ask } = await questionOnHisRequest('18', id, sid, 'garlic')
+    const card = await cardTakesIt(id, sid, '18', 'garlic', ask, askId)
+    const r = await call(`/tasks/${leadId}/threads`, 'POST', { text: 'South bed', thread: card, ask_id: askId })
+    expect(r.status, message(r)).toBeLessThan(300)
+    await deriveSettled(id)
+    await statusAnswerAsksNothing(id, sid, 'Planting the garlic in the south bed.')
+    await expectNotAskedAgain(id, 'his answer, then a newer status answer')
+  })
+
+  it('a newer report that asks a question of its own drops the old one: the card leaving needs never brings it back', async () => {
+    const sid = 'askback-newer-own-19'
+    const id = await taskWithSession('Leek beds 19', sid)
+    const { askId, ask } = await questionOnHisRequest('19', id, sid, 'chard')
+    const card = await cardTakesIt(id, sid, '19', 'chard', ask, askId)
+    const compost = 'Shall I order two more bags of compost for the chard: yes or no?'
+    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: compost, ask_kind: 'single', ask_options: ['Yes', 'No'], user_kind: 'user_own', user_kind_why: 'It is his own money' }, sid)
+    expect(set.status, message(set)).toBe(200)
+    expect((await getTask(id)).status_report?.ask).toBe(compost)
+    const off = await pending(id, card, sid)
+    expect(off.status, message(off)).toBe(200)
+    await deriveSettled(id)
+    const task = await getTask(id)
+    expect(task.status_report?.ask, JSON.stringify(task.status_report)).toBe(compost)
+    expect((task.status_report as { ask_taken?: unknown }).ask_taken).toBeUndefined()
+  })
+
+  it('his own report write that asks nothing drops it: his word on what the task asks', async () => {
+    const sid = 'askback-newer-his-20'
+    const id = await taskWithSession('Leek beds 20', sid)
+    const { askId, ask } = await questionOnHisRequest('20', id, sid, 'kale')
+    const card = await cardTakesIt(id, sid, '20', 'kale', ask, askId)
+    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'working', now: 'He sorted the kale himself.' })
+    expect(set.status, message(set)).toBe(200)
+    const off = await pending(id, card, sid)
+    expect(off.status, message(off)).toBe(200)
+    await expectNotAskedAgain(id, 'his own report')
+  })
+})
+
 describe('his own word, and a card still waiting, never bring it back', () => {
   it('his close of the card', async () => {
     const sid = 'askback-his-close'

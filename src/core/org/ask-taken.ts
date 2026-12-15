@@ -11,7 +11,7 @@
  * he sees. Every door that takes the question off the report (askNowOnThread: a card line, a node's
  * thread_create or thread_update, the status answer's own check after it is stored; askOnNeedsThread:
  * a status answer whose ask a card already carries) keeps the ask as it was on that same report
- * (`ask_taken`, thread-report-ask.ts takenOff). At every status derive that reads the task's Threads
+ * (`ask_taken`, ask-taken-report.ts takenOff). At every status derive that reads the task's Threads
  * (keepAskOnThread), a report holding one asks it again, word for word and under its decision id,
  * unless (takenAskHeld):
  *   - the report asks its own ask, or the task ended;
@@ -29,8 +29,12 @@
  * card that let it go (no write loop), and a second derive writes nothing. The place goes back on his
  * request card by the usual place rule at the derive after.
  *
- * Changes that write a newer report carry no `ask_taken`: the session said itself what it asks.
- * Guard: tests/core/org/ask-taken-exits-guard.test.ts (every way a card leaves needs, from the source);
+ * A newer report that replaces it carries `ask_taken` over while it asks nothing itself, keeping
+ * when the ask was asked (ask-taken-report.ts withTakenCarried; 2026-12-15 review: the session's next
+ * status answer said what it worked on, the field went, and a card that then left needs left the
+ * decision asked nowhere). One that says itself what it asks, or his own report, drops it.
+ * Guards: tests/core/org/ask-taken-exits-guard.test.ts (every way a card leaves needs, from the
+ * source), tests/core/org/ask-taken-writers-guard.test.ts (every writer of a task's report);
  * e2e: tests/e2e/task-ask-card-leaves-needs.test.ts.
  */
 import type { Task } from '../types.js';
@@ -40,7 +44,8 @@ import { log } from '../../logging/index.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { replacedLine } from './thread-ended.js';
-import { askTakenBack, askTakenOf, asideNotByHim, asksHim, asksOwn, closedOnHisWord, needsThreadOf, type AskTaken } from './thread-report-ask.js';
+import { askTakenBack, asideNotByHim, asksHim, asksOwn, closedOnHisWord, needsThreadOf } from './thread-report-ask.js';
+import { askTakenOf, takenAskedAt, type AskTaken } from './ask-taken-report.js';
 
 /** Why the ask a card took is not asked again now (takenAskHeld). */
 export type TakenHeld = 'none' | 'ended' | 'asks' | 'carried' | 'replaced' | 'moved' | 'his_close' | 'his_word';
@@ -78,7 +83,8 @@ export function takenAskHeld(task: TakenTask, threads: readonly OrgThread[]): Ta
   const taken = askTakenOf(r);
   if (!r || !taken) return 'none';
   if (task.phase === 'COMPLETE' || task.status === 'done') return 'ended';
-  const since = Date.parse(r.at);
+  // His word since the ask was asked, whichever newer report carries it now (withTakenCarried).
+  const since = Date.parse(takenAskedAt(r));
   if (asksOwn(r)) return 'asks';
   const card = threads.find((t) => t.id === taken.thread);
   if (needsThreadOf(threads, takenWords(taken)) || pointsAway(card)) return 'carried';
@@ -120,7 +126,7 @@ export async function askAgainIfCardLeft(task: TakenTask, threads?: readonly Org
     const list = threads ?? (await (await import('./threads-store.js')).readThreads(task.id)).threads;
     let held = takenAskHeld(task, list);
     if (held === 'moved') held = (await movedCarries(list.find((t) => t.id === taken.thread)!, taken)) ? 'carried' : null;
-    if (held === null && await heSpokeSince(task.id, was.at)) held = 'his_word';
+    if (held === null && await heSpokeSince(task.id, takenAskedAt(was))) held = 'his_word';
     if (held !== null) return false;
     const changed = await askTakenBack(task.id, was);
     if (changed) log.task.info('task ask: the card that took its question stopped asking without his answer, asked again on the task', { taskId: task.id, threadId: taken.thread, decision: taken.ask.ask_id });

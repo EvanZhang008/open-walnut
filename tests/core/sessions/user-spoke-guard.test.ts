@@ -195,7 +195,7 @@ describe('every path that settles an ask for the user reads his words first', ()
     },
     // A lead's line over the task's: checked when it takes the ask away, and stamped with when it asked.
     'src/core/sessions/report-set.ts': (c) => {
-      expect(c).toMatch(/needsSinceOf\([\s\S]*?by\.startsWith\('task:'\)[\s\S]*?settleCheck\([\s\S]*?if \(check\?\.refusal\) throw new ReportChangeError\(check\.refusal, 'user_spoke_since'[\s\S]*?status_report: report/)
+      expect(c).toMatch(/needsSinceOf\([\s\S]*?by\.startsWith\('task:'\)[\s\S]*?settleCheck\([\s\S]*?if \(check\?\.refusal\) throw new ReportChangeError\(check\.refusal, 'user_spoke_since'[\s\S]*?status_report: withTakenCarried\(report, cur\.status_report, by === 'human'\)/)
     },
     // Taking an answer back settles nothing for him: it only removes the recorded answer, so his ask returns.
     'src/core/sessions/ask-withdraw.ts': (c) => {
@@ -220,13 +220,13 @@ describe('every path that settles an ask for the user reads his words first', ()
       // session, his close), read before the write (ask-taken.ts).
       expect(c).toMatch(/export async function askTakenBack[\s\S]*?now\.at !== was\.at \|\| askTakenOf\(now\)\?\.at !== taken\.at \|\| asksOwnAsk\(now\)\) return null[\s\S]*?status_report: withTakenAskBack\(now\)/)
       const taken = code('src/core/org/ask-taken.ts')
-      expect(taken).toMatch(/export function takenAskHeld[\s\S]*?closedOnHisWord\(card\)[\s\S]*?hisOwnMessage\(m\) && Date\.parse\(m\.at\) >= since\)+ return 'his_word'/)
-      expect(taken).toMatch(/export async function askAgainIfCardLeft[\s\S]*?takenAskHeld\(task, list\)[\s\S]*?heSpokeSince\(task\.id, was\.at\)[\s\S]*?if \(held !== null\) return false[\s\S]*?askTakenBack\(task\.id, was\)/)
+      expect(taken).toMatch(/export function takenAskHeld[\s\S]*?const since = Date\.parse\(takenAskedAt\(r\)\)[\s\S]*?closedOnHisWord\(card\)[\s\S]*?hisOwnMessage\(m\) && Date\.parse\(m\.at\) >= since\)+ return 'his_word'/)
+      expect(taken).toMatch(/export async function askAgainIfCardLeft[\s\S]*?takenAskHeld\(task, list\)[\s\S]*?heSpokeSince\(task\.id, takenAskedAt\(was\)\)[\s\S]*?if \(held !== null\) return false[\s\S]*?askTakenBack\(task\.id, was\)/)
       expect(read('src/core/ask-decision.ts')).toMatch(/export function sameTaskDecision[\s\S]*?isDecisionId\(a\.id\) && isDecisionId\(b\.id\) && a\.id\.toLowerCase\(\) === b\.id\.toLowerCase\(\)\) return true;\s*return sameOwnDecision\(/)
     },
     // The task's own report: stamped with when it began asking, so a reworded ask keeps the time.
     'src/core/sessions/status-question.ts': (c) => {
-      expect(c).toMatch(/needsSinceOf\(report, prev\)[\s\S]*?needs_since: needsSince[\s\S]*?status_report: report/)
+      expect(c).toMatch(/needsSinceOf\(report, prev\)[\s\S]*?needs_since: needsSince[\s\S]*?status_report: withTakenCarried\(report, cur\.status_report\)/)
     },
   }
 

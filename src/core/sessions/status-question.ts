@@ -227,7 +227,10 @@ async function saveStatusAnswer(
     report = derived;
   }
   let newerMeanwhile = false;
-  await updateTaskRaw(taskId, { status_report: report }, {
+  // The ask a card took off the stored report goes on with this one while it asks nothing itself,
+  // read against the report as stored at the write (org/ask-taken-report.ts withTakenCarried).
+  const { withTakenCarried } = await import('../org/ask-taken-report.js');
+  await updateTaskRaw(taskId, (cur) => ({ status_report: withTakenCarried(report, cur.status_report) }), {
     emitEvent: true, source: 'status-report',
     // Checked again inside the write: a report put while the answer was being stored wins too.
     shouldUpdate: (cur) => {

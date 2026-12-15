@@ -52,7 +52,7 @@ describe('every turn-end status derivation reads its ask from the turn that just
   it('the turn-end writer gates the ask before it writes', () => {
     const text = code(FILES.find((f) => f.rel === TURN_END_WRITER)!.text)
     const gate = text.indexOf('admitTurnEndAsk(')
-    const write = text.search(/updateTaskRaw\(\s*taskId,\s*\{\s*status_report/)
+    const write = text.search(/updateTaskRaw\(\s*taskId,\s*(?:\(cur\) => \(\s*)?\{\s*status_report/)
     expect(gate).toBeGreaterThan(0)
     expect(write).toBeGreaterThan(gate)
   })

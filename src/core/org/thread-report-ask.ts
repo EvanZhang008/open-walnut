@@ -56,7 +56,6 @@ import { askNotPlaced, askScopeOf, askThreadsServed, closeEndedAskThreads, repli
 export { repliedSinceAsk };
 import { askThreadsNow } from './keeps-threads.js';
 import { askSinceOf } from '../sessions/user-spoke.js';
-import { OWN_ASK_FIELDS } from '../sessions/own-ask-write.js';
 import { log } from '../../logging/index.js';
 import { oneCardNow } from './one-card.js';
 import { replyTagNow, replyTagOn } from './reply-card-switch.js';
@@ -66,6 +65,10 @@ import { rethrowFrozenWrite } from './frozen-read.js';
 import { askHeldThroughBox, askedSince } from './held-through-box.js';
 import type { ThreadDecision } from './thread-held-decision.js';
 import { askIdByWords, askIdHow, withAskId, type AskIdHow } from './ask-id-words.js';
+import { askTakenOf, takenOff, withTakenAskBack, withoutOwnAsk } from './ask-taken-report.js';
+
+// The report-level part of a taken ask lives in ask-taken-report.ts; its readers keep importing it from here too.
+export { askTakenOf, takenAskedAt, takenOff, withTakenAskBack, withTakenCarried, withoutOwnAsk, type AskTaken } from './ask-taken-report.js';
 
 /** The question kept on the place, for the record. */
 const ASK_KEPT_MAX = 400;
@@ -509,53 +512,6 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     rethrowFrozenWrite(err);
     return false;
   }
-}
-
-/** Every field that makes a report's ask: the ones a session may write itself, and what stamping adds (ask-decision.ts, user-spoke.ts). */
-const ASK_FIELDS = [...OWN_ASK_FIELDS, 'ask_rev', 'ask_said', 'ask_since', 'ask_legacy_key'] as const satisfies ReadonlyArray<keyof StatusReport>;
-
-/** The report asking nothing of its own: its state and its other words stay. Pure. */
-export function withoutOwnAsk(report: StatusReport): StatusReport {
-  const next: StatusReport = { ...report };
-  for (const f of ASK_FIELDS) delete next[f];
-  return next;
-}
-
-/**
- * The task's own ask a needs card took off its report (askNowOnThread, askOnNeedsThread), kept on
- * that report (`ask_taken`) so it is asked again, word for word, if the card stops asking without
- * his answer (ask-taken.ts). A newer report carries none: it says itself what it asks. An older
- * version keeps the field unread (a report is stored as written) and never asks it again.
- */
-export interface AskTaken {
-  /** The card that took it. */
-  thread: string;
-  /** When it took it. */
-  at: string;
-  /** The report's own ask as it was: its ask fields (ASK_FIELDS), stamped. */
-  ask: Partial<StatusReport>;
-}
-type TakenReport = StatusReport & { ask_taken?: AskTaken };
-
-/** The ask a card took off this report, or null. Pure. */
-export function askTakenOf(r: StatusReport | null | undefined): AskTaken | null {
-  const t = (r as TakenReport | null | undefined)?.ask_taken;
-  return t && typeof t.thread === 'string' && typeof t.at === 'string' && typeof t.ask?.ask === 'string' && !!t.ask.ask.trim() ? t : null;
-}
-
-/** `next` (the report asking nothing of its own) remembering the ask of `was` that card `thread` took. Pure. */
-export function takenOff(next: StatusReport, was: StatusReport, thread: string, at: string): StatusReport {
-  const ask: Partial<StatusReport> = {};
-  for (const f of ASK_FIELDS) if (was[f] !== undefined) (ask as Record<string, unknown>)[f] = was[f];
-  return { ...next, ask_taken: { thread, at, ask } } as TakenReport;
-}
-
-/** The report asking again the ask a card took off it, as it was (its memory of it goes: it asks it). Pure. */
-export function withTakenAskBack(r: StatusReport): StatusReport {
-  const taken = askTakenOf(r);
-  if (!taken) return r;
-  const { ask_taken: _taken, last_ask: _last, ...rest } = r as TakenReport;
-  return { ...rest, ...taken.ask, state: 'needs' };
 }
 
 /**
