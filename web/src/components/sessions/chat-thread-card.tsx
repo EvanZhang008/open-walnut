@@ -44,6 +44,11 @@
  * narrows and the words move up into the head's row, so the card gets shorter from its bottom. Its keys
  * come when the whole reply finished, in a seat the row kept, so neither its height nor its top moves
  * (chat-thread-card-light.spec.ts measures both).
+ *
+ * A card whose words a newer write of its thread replaced folds to one grey row once a newer card of the
+ * thread with its end line is drawn below it (chat-card-fold.ts, 2026-12-15): the light row's look with
+ * the title, "Updated" and Latest reply, no state head, no Reply, no Acknowledge; a click on the row
+ * opens its old words below it, read only, and a second click closes them.
  */
 import { useContext, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ReplyThread } from '@open-walnut/reply-thread';
@@ -70,7 +75,7 @@ import { filedPress } from '@/components/org/useAckStay';
 import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone, type WriteFailure } from '@/components/org/thread-write-failure';
-import { AWAY_FOOTS, PART_FOOTS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
+import { AWAY_FOOTS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
 import { CHAT_CARD_ROWS, FootLine } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
@@ -79,6 +84,8 @@ import { SEEN_BY, cardAckOf, cardGreyOf } from './chat-thread-card-grey';
 import { markCardSeenHere, unmarkCardSeenHere, useCardSeenMarks, useCardSeenSince } from './chat-card-seen';
 import { SEEN_UNDO_MS, seenMarkOf, type CardRef } from '../../../../src/core/org/card-seen';
 import { STAY_GREYED } from '@/utils/stay-live';
+import { DrawnCardsContext, cardAsksOf, cardFolds, drawnAtOf, useNewerCardDrawn } from './chat-card-fold';
+import { useRowDisclosure } from './row-disclosure';
 import '@/styles/thread-reply-entries.css';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
@@ -230,6 +237,14 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
   const target = useMemo(() => (t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null) : null), [t, standing?.foot, shared, now, answer?.box]);
   const reply = useCardReply({ t, threads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key, partThread: piece.thread });
+  // Folded under the newer card of its thread drawn below (chat-card-fold.ts): never while his Reply row is open on it.
+  const drawn = useContext(DrawnCardsContext);
+  const newer = useNewerCardDrawn(drawn, key, t ? { thread: at.id, at: drawnAtOf(rowAt, rowStreaming), closed: piece.closed } : null);
+  const folded = cardFolds(standing?.foot, newer, !!reply.row);
+  const asks = cardAsksOf(folded);
+  const [opened, setOpened] = useRowDisclosure(`chat-card-fold\n${piece.thread}\n${seenCard.row}`, false);
+  const toggle = () => setOpened((o) => !o);
+  const replyKey = asks.reply ? reply.key : null;
   // Greyed in place (chat-thread-card-grey.ts): his Reply on any kind of card, his press here, or a read
   // the store records (his press here or in the Threads list, or read another way), after a reload too.
   const kind = light ? 'light' : t ? standing?.foot ?? null : null;
@@ -248,23 +263,35 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // A box press that did not go leaves a line's card its line (review r2 M2: never a white card with
   // only Reply): the failure words stand in the line's own failure slot.
   const line = away ? AWAY_FOOTS[away] : look?.kind === 'line' && grey?.seat !== 'foot' ? look : null;
-  const latest = light && look?.kind === 'line' && look.link === 'latest' ? { threadId: at.id, onOpen: () => open(at) } : null;
+  const latest = (folded || light) && look?.kind === 'line' && look.link === 'latest' ? { threadId: at.id, onOpen: () => open(at) } : null;
+  // The white card's Acknowledge, its box's: only on a card that asks.
+  const boxAck = asks.ack ? ack : null;
+  const rowLook = light || folded;
   // data-sends-into (reader-place.ts SENDS_INTO_ATTR): Enter in its Reply field holds the card's top, his words drawn under it.
   // One head row on every card, kept through the end line's arrival: a light card's row is this head with its words and keys after the title.
   return (
     <section className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={standing?.foot ?? away ?? ''}
-      data-sends-into="" {...(light ? { 'data-light': 'true' } : {})} {...(greyed ? STAY_GREYED : {})}>
-      <div className="chat-thread-card-head" data-testid={light ? 'chat-thread-card-light-row' : 'chat-thread-card-head'}>
-        {badge ? <ThreadState badge={badge} threadId={t!.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>}
+      data-sends-into="" {...(light && !folded ? { 'data-light': 'true' } : {})} {...(folded ? { 'data-folded': opened ? 'open' : 'shut' } : {})} {...(greyed || folded ? STAY_GREYED : {})}>
+      {/* A folded card's row opens and closes its old words at a click anywhere on it; its title and Latest reply only go somewhere. */}
+      <div className={`chat-thread-card-head${folded ? ' chat-thread-card-fold-row' : ''}`} data-testid={folded ? 'chat-thread-card-fold-row' : light ? 'chat-thread-card-light-row' : 'chat-thread-card-head'} onClick={folded ? toggle : undefined}>
+        {asks.head && (badge ? <ThreadState badge={badge} threadId={t!.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>)}
         <span className="chat-thread-card-title">
-          <button type="button" className={`btn btn-link btn-link-inline${light ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-title" data-stay-live="" disabled={!host || !!at.gone}
+          <button type="button" className={`btn btn-link btn-link-inline${rowLook ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-title" data-stay-live="" disabled={!host || !!at.gone}
             title={at.gone ? 'This thread is no longer kept' : 'Open this thread'} onClick={(e) => { e.stopPropagation(); open(at); }}>{title}</button>
         </span>
-        {light && <LightRowTail words={words} latest={latest} replyKey={reply.key} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
+        {folded
+          ? <LightRowTail words={UPDATED_WORDS} latest={latest} replyKey={null} fold={{ open: opened, onToggle: toggle }} />
+          : light && <LightRowTail words={words} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
       </div>
       {/* Its thread's TLDR under the head, on every card the chat reads here (threads_conversation_status, amendment 1). */}
       {t && <CardHeadName t={t} />}
-      {light ? <>{reply.sent}{reply.row}</> : <>
+      {folded ? opened && <>
+        {/* Its old words, read only, greyed with the card; his words sent from it under them. */}
+        <div className="chat-thread-card-words" data-testid="chat-thread-card-fold-words">
+          {words && <RichMarkdown text={words} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
+        </div>
+        {reply.sent}
+      </> : light ? <>{reply.sent}{reply.row}</> : <>
         {merged && <p className="org-thread-follows" data-testid="chat-thread-card-merged">Merged into this thread</p>}
         {t && threads && <ThreadParentLine t={t} all={threads} state={state} node={host?.chat} liveLink />}
         {convStatus && <div className="org-thread-box-label" data-testid="chat-thread-card-conversation"><ConversationWord status={convStatus} /></div>}
@@ -273,21 +300,21 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
         </div>
         {reply.sent}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
-        {(ack || grey?.seat === 'foot' || ((failed || markFailed) && !line) || (!line && reply.key)) && (
+        {(boxAck || grey?.seat === 'foot' || ((failed || markFailed) && !line) || (!line && replyKey)) && (
           <div className="org-thread-entry-meta chat-thread-card-foot">
             <span className="org-thread-box-end">
               {/* A write of his here that did not go, and why, beside the key he pressed (thread-write-failure.tsx). */}
               <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} />
               {grey?.seat === 'foot' && stay}
-              {(ack || grey?.seat === 'foot') && <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
+              {(boxAck || grey?.seat === 'foot') && <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
             </span>
             {/* Beside the keys' slot, never in it: the greyed label stands over that slot's end (thread-ack-stay.css), and would cover the key. */}
-            {reply.key}
+            {replyKey}
           </div>
         )}
         {line && <FootLine look={line} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id} stay={grey?.seat === 'line' ? stay : null} seat={!away && !!kind && SEEN_BY[kind] === 'mark'}
           failure={failed ?? markFailed ? <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} /> : null}
-          ack={markAck ? <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" data-seen-mark="" onClick={() => void onMark()}>Acknowledge</button> : null}>{reply.key}</FootLine>}
+          ack={markAck && asks.ack ? <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" data-seen-mark="" onClick={() => void onMark()}>Acknowledge</button> : null}>{replyKey}</FootLine>}
         {reply.row}
         </>}
     </section>

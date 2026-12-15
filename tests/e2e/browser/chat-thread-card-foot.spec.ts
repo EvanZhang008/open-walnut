@@ -1,16 +1,19 @@
 /**
  * Every thread card of a finished reply in the chat says where it stands, and every standing draws a
  * foot (experiment threads_chat_cards; web/src/components/sessions/chat-thread-card.tsx,
- * chat-thread-card-model.ts partStandingOf and PART_FOOTS). One reply holds six parts, its row with no
+ * chat-thread-card-model.ts partStandingOf and PART_FOOTS). One reply holds seven parts, its row with no
  * entry for any thread (no `thread`, no `wrote`: no turn time); a later reply holds one more:
  *
  *  - Herb spiral (ack): the part became the thread's summary: its Acknowledge in the chat; a press
  *    greys it without moving the card; after a reload it is still greyed "Acknowledged" and the store
  *    the Threads list draws reads its box as read.
  *  - Seed tray (read): an answer he read already: greyed "Read", no key.
- *  - Rain barrel (replaced): a newer update replaced the part 20 seconds later (the older words kept
- *    as the earlier note behind Earlier): "Updated · Latest reply", which goes to the later reply's
- *    card of the same thread.
+ *  - Rain barrel (replaced, a later card of it below): a newer update replaced the part 20 seconds later
+ *    (the older words kept as the earlier note behind Earlier) and the later reply's card of the same
+ *    thread is drawn below, so it folds to one grey row that asks nothing (chat-card-fold.ts):
+ *    "Updated", and Latest reply, which goes to that later card.
+ *  - Grape vine (replaced, no later card of it in this chat): the same newer update, its card whole:
+ *    "Updated · Latest reply", which opens the thread.
  *  - Pond (updated): no box holds the words, a newer summary does, and no later card of it is in this
  *    chat: "Updated · Latest reply" opens the thread in the Threads list.
  *  - Compost (kept): its box is on a card the node closed, nothing to press, no read of his: the
@@ -20,7 +23,7 @@
  *  Each quiet line's card is white with an Acknowledge of its own (2026-12-14, the user: a white card
  *  always has one): the card's seen mark (src/core/org/card-seen.ts). A last reply holds the raised
  *  bed's part on a thread at work, whose words a newer summary replaced ("Working", "Updated · Latest
- *  reply"); his Acknowledge on it and on the rain barrel's old card greys each in place, nothing moves,
+ *  reply"); his Acknowledge on it and on the grape vine's old card greys each in place, nothing moves,
  *  the thread is unchanged, a reload keeps both grey, and Undo brings each back white; walked at a
  *  337 px and an 800 px chat column, every card's top and height and every foot's height checked.
  *  A fifth reply holds amendment 2's shape (the hedge's `ack` card he replied to from the card, the
@@ -55,7 +58,7 @@ const SHOTS = process.env.CHAT_CARD_FOOT_SHOTS ?? 'test-results/chat-card-foot-s
 const made: string[] = []
 const lead = { task: '' }
 let releaseServer: RestoreServerFlags | null = null
-const T = { herb: 'th-00000000cf01', seed: 'th-00000000cf02', rain: 'th-00000000cf03', mulch: 'th-00000000cf04', pond: 'th-00000000cf05', compost: 'th-00000000cf06', bean: 'th-00000000cf07', fig: 'th-00000000cf08', bed: 'th-00000000cf09', hedge: 'th-00000000cf0a', leaf: 'th-00000000cf0b', shed: 'th-00000000cf0c' }
+const T = { herb: 'th-00000000cf01', seed: 'th-00000000cf02', rain: 'th-00000000cf03', mulch: 'th-00000000cf04', pond: 'th-00000000cf05', compost: 'th-00000000cf06', bean: 'th-00000000cf07', fig: 'th-00000000cf08', bed: 'th-00000000cf09', hedge: 'th-00000000cf0a', leaf: 'th-00000000cf0b', shed: 'th-00000000cf0c', vine: 'th-00000000cf0d' }
 const FLAGS = ['threads_chat_cards', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays']
 
 const now = Date.now()
@@ -69,12 +72,14 @@ const HERB = 'CF_HERB The herb spiral is built: thyme at the top, mint in a pot 
 const SEED = 'CF_SEED The seed tray sprouted: twelve of sixteen cells show leaves.'
 const RAIN = 'CF_RAIN The rain barrel is half full after the night.'
 const RAIN_NEWER = 'CF_RAIN2 The rain barrel overflowed; I fitted a diverter.'
+const VINE = 'CF_VINE The grape vine is pruned back to two buds a spur.'
+const VINE_NEWER = 'CF_VINE2 The grape vine is pruned and tied to the wires.'
 const MULCH = 'CF_MULCH The mulch is spread on the north beds.'
 const POND = 'CF_POND The pond pump hums again after a clean.'
 const POND_NEWER = 'CF_POND2 The pond pump stopped; a leaf blocked the intake.'
 const COMPOST = 'CF_COMPOST The compost heap is turned and covered for the winter.'
 const END = (id: string, latest: string) => `<walnut-card thread="${id}" state="answered" latest="${latest}"/>`
-const PARTS: Array<[string, string]> = [[T.herb, HERB], [T.seed, SEED], [T.rain, RAIN], [T.pond, POND], [T.compost, COMPOST], [T.mulch, MULCH]]
+const PARTS: Array<[string, string]> = [[T.herb, HERB], [T.seed, SEED], [T.rain, RAIN], [T.vine, VINE], [T.pond, POND], [T.compost, COMPOST], [T.mulch, MULCH]]
 const LATER_PARTS: Array<[string, string]> = [[T.rain, RAIN_NEWER]]
 // Threads the chat does not hold as its own any more: one merged into the herb spiral's (a record
 // that names a task, as a merge across the tree leaves), one moved to another task with its work.
@@ -137,6 +142,7 @@ test.beforeAll(async ({ request }) => {
     { ...base(T.herb, 'Herb spiral'), messages: old('tm-00000000cf11'), reply: HERB, replyAt: FILED_AT },
     { ...base(T.seed, 'Seed tray'), messages: [{ id: 'tm-00000000cf21', at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, readAt: at(10), answer: { at: REPLY_AT, text: SEED, part: true, sid: MOCK_SESSION_ID } }] },
     { ...base(T.rain, 'Rain barrel'), messages: old('tm-00000000cf31'), reply: RAIN_NEWER, replyAt: NEWER_AT, replyEarlier: RAIN, replyKey: replyKeyOf(RAIN_NEWER) },
+    { ...base(T.vine, 'Grape vine'), messages: old('tm-00000000cfd1'), reply: VINE_NEWER, replyAt: NEWER_AT, replyEarlier: VINE, replyKey: replyKeyOf(VINE_NEWER) },
     { ...base(T.mulch, 'Mulch'), updatedAt: at(40), messages: old('tm-00000000cf41'), reply: 'CF_MULCH0 The mulch was ordered.', replyAt: at(40) },
     { ...base(T.pond, 'Pond'), updatedAt: at(5), messages: old('tm-00000000cf51'), reply: POND_NEWER, replyAt: at(5) },
     // Closed by the node, not by him: its box is on the card with nothing to press and no read of his.
@@ -188,10 +194,17 @@ const focusedThread = (page: Page, id: string) => page.locator(onShownPage(`[dat
 
 /** The quiet foot of each card with nothing to press: drawn, with its words and its link. */
 async function quietFootsShown(hist: Locator): Promise<void> {
-  const rain = cardOf(hist, T.rain).first(), pond = cardOf(hist, T.pond), compost = cardOf(hist, T.compost), mulch = cardOf(hist, T.mulch)
-  await expect(rain).toHaveAttribute('data-foot', 'replaced', { timeout: 30_000 })
-  await expect(rain).not.toHaveAttribute('data-ack-stay-box', '')
-  await expect(lineOf(rain)).toHaveText(`${UPDATED_WORDS} · ${LATEST_WORDS}`)
+  const rain = cardOf(hist, T.rain).first(), vine = cardOf(hist, T.vine), pond = cardOf(hist, T.pond), compost = cardOf(hist, T.compost), mulch = cardOf(hist, T.mulch)
+  await expect(vine).toHaveAttribute('data-foot', 'replaced', { timeout: 30_000 })
+  await expect(vine).not.toHaveAttribute('data-ack-stay-box', '')
+  await expect(lineOf(vine)).toHaveText(`${UPDATED_WORDS} · ${LATEST_WORDS}`)
+  // The rain barrel's replaced card, a later card of its thread drawn below: one grey row that asks nothing (chat-card-fold.ts).
+  await expect(rain).toHaveAttribute('data-foot', 'replaced')
+  await expect(rain).toHaveAttribute('data-folded', 'shut')
+  await expect(rain).toHaveAttribute('data-ack-stay-box', '')
+  await expect(rain.getByTestId('chat-thread-card-fold-key')).toHaveText(UPDATED_WORDS)
+  await expect(rain.getByTestId('chat-thread-card-line-link')).toHaveText(LATEST_WORDS)
+  for (const asks of ['org-thread-state', 'chat-thread-card-ack', 'chat-thread-card-reply']) await expect(rain.getByTestId(asks), asks).toHaveCount(0)
   await expect(pond).toHaveAttribute('data-foot', 'updated')
   await expect(lineOf(pond)).toHaveText(`${UPDATED_WORDS} · ${LATEST_WORDS}`)
   await expect(compost).toHaveAttribute('data-foot', 'kept')
@@ -203,13 +216,13 @@ async function quietFootsShown(hist: Locator): Promise<void> {
   await expect(mulch).toHaveAttribute('data-foot', 'missing')
   await expect(lineOf(mulch)).toHaveText(`${MISSING_WORDS} · ${OPEN_WORDS}`)
   // White, each with the card's own Acknowledge (its seen mark), never a box's.
-  for (const c of [rain, pond, compost, mulch]) {
+  for (const c of [vine, pond, compost, mulch]) {
     await expect(c).not.toHaveAttribute('data-ack-stay-box', '')
     await expect(c.getByTestId('chat-thread-card-ack')).toHaveCount(1)
     await expect(footLineOf(c).getByTestId('chat-thread-card-ack')).toHaveAttribute('data-seen-mark', '')
   }
   // Each quiet line has the card's Reply at its end (chat-card-reply.tsx), and nothing opened under it.
-  for (const c of [rain, pond, compost, mulch]) {
+  for (const c of [vine, pond, compost, mulch]) {
     await expect(footLineOf(c).getByTestId('chat-thread-card-reply')).toHaveText(REPLY_WORDS)
     await expect(c.getByTestId('chat-thread-card-reply-row')).toHaveCount(0)
   }
@@ -355,8 +368,11 @@ test('a card is drawn whole: no finished card is ever on the page without its fo
     const look = () => {
       for (const c of Array.from(document.querySelectorAll('[data-testid="chat-thread-card"][data-closed="true"]'))) {
         w.__cardsSeen++
+        // A folded card (one row, chat-card-fold.ts) has no foot and no state by design: it is whole with its title, "Updated" and Latest reply.
+        if (c.matches('[data-folded]')) {
+          if (!c.querySelector('[data-testid="chat-thread-card-title"]') || !c.querySelector('[data-testid="chat-thread-card-fold-key"]') || !c.querySelector('[data-testid="chat-thread-card-line-link"]')) w.__bareCards++
         // A light card (one row, chat-thread-card-light.tsx) has no foot by design: it is whole with its state badge and its title.
-        if (c.matches('[data-light="true"]')) {
+        } else if (c.matches('[data-light="true"]')) {
           if (!c.querySelector('[data-testid="org-thread-state"]') || !c.querySelector('[data-testid="chat-thread-card-title"]')) w.__bareCards++
         } else if (!c.querySelector('.chat-thread-card-foot')) w.__bareCards++
       }
@@ -405,13 +421,21 @@ test('at a 337 px column every foot fits its card and nothing overlaps', async (
  * The finished cards whose foot shows nothing he can read or press (amendment 2: a foot QA found
  * empty). A full card needs a visible Acknowledge, the greyed label, a quiet line's words, or its Reply
  * key, and an Acknowledge or the greyed label. A light card's foot is its row: it says its one quiet word
- * ("No action needed") or his Replied label, never nothing, and never draws an Acknowledge.
+ * ("No action needed") or his Replied label, never nothing, and never draws an Acknowledge. A folded card
+ * (chat-card-fold.ts) asks nothing: its row says "Updated" with its Latest reply, never an Acknowledge or a Reply.
  */
 async function emptyFoots(hist: Locator): Promise<string[]> {
   return hist.locator('[data-testid="chat-thread-card"][data-closed="true"]').evaluateAll((cards, words) => cards.flatMap((card) => {
     const shown = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && el.ownerDocument.defaultView!.getComputedStyle(el).visibility === 'visible' }
     const out: string[] = []
     const id = `${(card as HTMLElement).dataset.threadId} (${(card as HTMLElement).dataset.foot})`
+    if ((card as HTMLElement).dataset.folded) {
+      const key = Array.from(card.querySelectorAll('[data-testid="chat-thread-card-fold-key"]')).filter(shown).map((el) => (el.textContent ?? '').trim())
+      if (!key.includes(words.updated)) out.push(`${id}: folded card does not say "${words.updated}"`)
+      if (!Array.from(card.querySelectorAll('[data-testid="chat-thread-card-line-link"]')).some(shown)) out.push(`${id}: folded card with no Latest reply`)
+      if (card.querySelector('[data-testid="chat-thread-card-ack"], [data-testid="chat-thread-card-reply"]')) out.push(`${id}: folded card that asks (an Acknowledge or a Reply)`)
+      return out
+    }
     if ((card as HTMLElement).dataset.light === 'true') {
       const end = card.querySelector('.chat-thread-card-light-end')
       const word = Array.from(end?.querySelectorAll('[data-testid="chat-thread-card-seen-word"]') ?? []).filter(shown).map((el) => (el.textContent ?? '').trim())
@@ -428,7 +452,7 @@ async function emptyFoots(hist: Locator): Promise<string[]> {
     const away = ['moved', 'gone'].includes((card as HTMLElement).dataset.foot ?? '')
     if (!away && !ack.length) out.push(`${id}: no Acknowledge and no greyed label`)
     return out
-  }), { nothing: NOTHING_WORD, replied: REPLIED_WORD })
+  }), { nothing: NOTHING_WORD, replied: REPLIED_WORD, updated: UPDATED_WORDS })
 }
 
 /** Every card's top (from the first card's), its height and its foot's height, in the chat as drawn now. */
@@ -493,35 +517,35 @@ test('amendment 2: an `ack` card he replied to from the card, the answer to his 
 })
 
 /**
- * His Acknowledge on the rain barrel's replaced card ("Updated · Latest reply") and on the raised bed's
+ * His Acknowledge on the grape vine's replaced card ("Updated · Latest reply") and on the raised bed's
  * white Working card, at a chat column `width` px wide: each greys alone in place, and nothing moves (no
  * card's top or height, no foot's height: at 337 px the label once wrapped the line and moved every card
  * below by 22 px); a reload keeps both grey, and Undo brings each back white, still in place.
  */
 async function pressWalk(page: Page, request: APIRequestContext, width: number): Promise<void> {
   const { hist, panel, errors } = await openChat(page)
-  const rain = cardOf(hist, T.rain).first(), bed = cardOf(hist, T.bed), mulch = cardOf(hist, T.mulch)
-  await expect(rain).toHaveAttribute('data-foot', 'replaced', { timeout: 30_000 })
+  const vine = cardOf(hist, T.vine), bed = cardOf(hist, T.bed), mulch = cardOf(hist, T.mulch)
+  await expect(vine).toHaveAttribute('data-foot', 'replaced', { timeout: 30_000 })
   await columnAt(panel, width)
   await expect(bed).toHaveAttribute('data-foot', 'updated')
   await expect(bed).not.toHaveAttribute('data-light', 'true')
   await expect(lineOf(bed)).toHaveText(`${UPDATED_WORDS} · ${LATEST_WORDS}`)
-  await expect(lineOf(rain)).toHaveText(`${UPDATED_WORDS} · ${LATEST_WORDS}`)
-  for (const c of [rain, bed]) {
+  await expect(lineOf(vine)).toHaveText(`${UPDATED_WORDS} · ${LATEST_WORDS}`)
+  for (const c of [vine, bed]) {
     await expect(c).not.toHaveAttribute('data-ack-stay-box', '')
     await expect(c.getByTestId('chat-thread-card-ack')).toBeVisible()
   }
   const marksBefore = await markedThreads(request)
-  const threadsBefore = { rain: await storedThread(request, T.rain), bed: await storedThread(request, T.bed) }
-  await rain.scrollIntoViewIfNeeded()
-  await shot(page, rain, `ackall-updated-white-${width}`)
+  const threadsBefore = { vine: await storedThread(request, T.vine), bed: await storedThread(request, T.bed) }
+  await vine.scrollIntoViewIfNeeded()
+  await shot(page, vine, `ackall-updated-white-${width}`)
   await bed.scrollIntoViewIfNeeded()
   await shot(page, bed, `ackall-working-white-${width}`)
   const before = await cardRects(hist)
   expect(await emptyFoots(hist)).toEqual([])
   expect(await footsFit(hist)).toEqual([])
 
-  for (const c of [rain, bed]) {
+  for (const c of [vine, bed]) {
     await c.scrollIntoViewIfNeeded()
     await markTopAtPress(c)
     await c.getByTestId('chat-thread-card-ack').click()
@@ -535,22 +559,22 @@ async function pressWalk(page: Page, request: APIRequestContext, width: number):
     expect(await cardRects(hist), `${width} px, after the press on ${await c.getAttribute('data-thread-id')}`).toEqual(before)
   }
   await shot(page, bed, `ackall-working-grey-${width}`)
-  await rain.scrollIntoViewIfNeeded()
-  await shot(page, rain, `ackall-updated-grey-${width}`)
+  await vine.scrollIntoViewIfNeeded()
+  await shot(page, vine, `ackall-updated-grey-${width}`)
   expect(await emptyFoots(hist)).toEqual([])
   expect(await footsFit(hist)).toEqual([])
   // No other card greyed.
   await expect(mulch).not.toHaveAttribute('data-ack-stay-box', '')
   await expect(cardOf(hist, T.pond)).not.toHaveAttribute('data-ack-stay-box', '')
   // The marks are the server's; the threads are as they were (no close, no state, no read of a box).
-  await expect.poll(() => markedThreads(request)).toEqual([...marksBefore, T.rain, T.bed].sort())
-  expect({ rain: await storedThread(request, T.rain), bed: await storedThread(request, T.bed) }).toEqual(threadsBefore)
+  await expect.poll(() => markedThreads(request)).toEqual([...marksBefore, T.vine, T.bed].sort())
+  expect({ vine: await storedThread(request, T.vine), bed: await storedThread(request, T.bed) }).toEqual(threadsBefore)
 
   await page.reload()
   await expect(hist).toContainText('CF_BED', { timeout: 60_000 })
-  await expect(rain).toHaveAttribute('data-foot', 'replaced', { timeout: 30_000 })
+  await expect(vine).toHaveAttribute('data-foot', 'replaced', { timeout: 30_000 })
   await columnAt(panel, width)
-  for (const c of [rain, bed]) {
+  for (const c of [vine, bed]) {
     await expect(c).toHaveAttribute('data-ack-stay-box', '', { timeout: 30_000 })
     await expect(c.getByTestId('thread-ack-stay-label')).toContainText('Acknowledged')
   }
@@ -558,7 +582,7 @@ async function pressWalk(page: Page, request: APIRequestContext, width: number):
   expect(await cardRects(hist), `${width} px, grey after the reload`).toEqual(before)
   expect(await emptyFoots(hist)).toEqual([])
   // Undo brings each back white, with its Acknowledge, in place.
-  for (const c of [rain, bed]) {
+  for (const c of [vine, bed]) {
     await c.scrollIntoViewIfNeeded()
     await c.getByTestId('thread-ack-stay-undo').click()
     await expect(c).not.toHaveAttribute('data-ack-stay-box', '')

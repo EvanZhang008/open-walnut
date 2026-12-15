@@ -7,7 +7,8 @@
  * state of the tab. One reply holds a card of every kind, each with a reply of his under it, and three
  * cards with none:
  *
- *  - Herb spiral (ack), Seed tray (read), Rain barrel (replaced, a later card of it below), Pond
+ *  - Herb spiral (ack), Seed tray (read), Rain barrel (replaced, with no later card of it in this chat:
+ *    a later card folds it to one row that asks nothing, chat-thread-card-older-fold.spec.ts), Pond
  *    (updated), Compost (kept), Mulch (missing), Leaf heap (light, working): each greyed whole with the
  *    Threads list's word ("Replied"), no Acknowledge in sight, its Reply still live; a quiet line keeps
  *    its words.
@@ -76,18 +77,15 @@ const PARTS: Array<[string, string, string]> = [
   [T.herb, W.herb, 'answered'], [T.seed, W.seed, 'answered'], [T.rain, W.rain, 'answered'], [T.pond, W.pond, 'answered'], [T.compost, W.compost, 'answered'],
   [T.mulch, W.mulch, 'answered'], [T.leaf, W.leaf, 'working'], [T.thyme, W.thyme, 'answered'], [T.shed, W.shed, 'working'], [T.order, W.order, 'waiting'],
 ]
-const LATER: Array<[string, string, string]> = [[T.rain, W.rainNewer, 'answered']]
 /** The cards he replied on, and the kind each is drawn as. */
 const REPLIED: Array<[string, string]> = [[T.herb, 'ack'], [T.seed, 'read'], [T.rain, 'replaced'], [T.pond, 'updated'], [T.compost, 'kept'], [T.mulch, 'missing'], [T.leaf, 'light']]
 const END = (id: string, state: string) => `<walnut-card thread="${id}" state="${state}" latest="Garden news"/>`
 const written = (parts: Array<[string, string, string]>) => parts.map(([id, words, state]) => [cardOpenLine(id), words, END(id, state)].join('\n')).join('\n\n')
 const replyRow = (parts: Array<[string, string, string]>, timestamp: string, msgId: string) => ({ role: 'assistant', text: parts.map(([, w]) => w).join('\n\n'), hidden: parts.map(([id, , state]) => `${cardOpenLine(id)}\n${END(id, state)}`).join('\n'), timestamp, msgId })
-const WRITTEN: Record<string, string> = { 'cd-1': written(PARTS), 'cd-2': written(LATER) }
+const WRITTEN: Record<string, string> = { 'cd-1': written(PARTS) }
 const ROWS = [
   { role: 'user', text: ASK, timestamp: at(21), msgId: 'cd-u1' },
   replyRow(PARTS, REPLY_AT, 'cd-1'),
-  { role: 'user', text: `CD_ASK2 and the rain barrel? ${STAMP}`, timestamp: after(NEWER_AT, -2_000), msgId: 'cd-u2' },
-  replyRow(LATER, NEWER_AT, 'cd-2'),
 ]
 
 test.describe.configure({ mode: 'serial' })

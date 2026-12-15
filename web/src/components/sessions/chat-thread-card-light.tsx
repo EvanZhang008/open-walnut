@@ -17,11 +17,17 @@
  * Left out on purpose, as the row says only that the work goes on: the "Merged into this thread" note,
  * the Parent line, the word "Updated" (only the "Latest reply" link stays) and the "Not on the card"
  * line (the title opens the thread, where its words are).
+ *
+ * The same row draws a card a newer card of its thread replaced (chat-card-fold.ts, `fold`): its words
+ * are then "Updated", the family's inline disclosure (DisclosureButton) that opens and closes the card's
+ * old words below the row.
  */
 import type { ReactNode } from 'react';
 import { LatestLink, StaySeat } from './chat-thread-card-foot';
+import { STAY_LIVE } from '@/utils/stay-live';
+import { DisclosureButton } from '@/components/controls/Disclosure';
 
-export function LightRowTail({ words, latest, replyKey, stay, seenWord }: {
+export function LightRowTail({ words, latest, replyKey, stay, seenWord, fold }: {
   /** The part's words, Walnut's own lines out. */
   words: string;
   /** Newer words of the thread exist: the thread it is now, and the title's own action for no later card here. */
@@ -32,11 +38,18 @@ export function LightRowTail({ words, latest, replyKey, stay, seenWord }: {
   stay?: ReactNode;
   /** Else its quiet word: seen, nothing in it for him (chat-thread-card-grey.ts NOTHING_WORD). */
   seenWord?: string | undefined;
+  /** A folded card (chat-card-fold.ts): its words are the key that opens its old words below the row (`open`), and closes them. */
+  fold?: { open: boolean; onToggle: () => void } | undefined;
 }) {
   const said = words.replace(/\s+/gu, ' ').trim();
   return (
     <>
-      {said && <span className="org-thread-entry-by chat-thread-card-light-words" data-testid="chat-thread-card-words">{said}</span>}
+      {said && (fold
+        ? <span className="org-thread-entry-by chat-thread-card-light-words">
+            <DisclosureButton expanded={fold.open} inline data-testid="chat-thread-card-fold-key" {...STAY_LIVE}
+              onClick={(e) => { e.stopPropagation(); fold.onToggle(); }}>{said}</DisclosureButton>
+          </span>
+        : <span className="org-thread-entry-by chat-thread-card-light-words" data-testid="chat-thread-card-words">{said}</span>)}
       {/* The keys' seat, there from the end line on, empty while the reply still streams. */}
       <span className="org-thread-box-end chat-thread-card-light-end">
         {stay ? <StaySeat>{stay}</StaySeat> : seenWord && <span className="chat-thread-card-light-seen" data-testid="chat-thread-card-seen-word">{seenWord}</span>}

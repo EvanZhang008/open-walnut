@@ -77,10 +77,11 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         // row's time (chat-thread-card-model.ts partAnswerOf: none while the row is written, on a part still open
         // or on an answer he did not see whole), sending exactly that box's `ack` (onAck returns without one).
         // On a card greyed in its foot (chat-thread-card-grey.ts) it stays only as the hidden room the label stands over.
-        if (file.endsWith('chat-thread-card.tsx') && /\{\(ack \|\| grey\?\.seat === 'foot'\) && <button[^>]*data-testid="chat-thread-card-ack" onClick=\{\(\) => void onAck\(\)\}/.test(line)) return
+        // A card folded under its thread's newer card (chat-card-fold.ts cardAsksOf) asks nothing: `boxAck` is the box's key only where the card asks.
+        if (file.endsWith('chat-thread-card.tsx') && /\{\(boxAck \|\| grey\?\.seat === 'foot'\) && <button[^>]*data-testid="chat-thread-card-ack" onClick=\{\(\) => void onAck\(\)\}/.test(line)) return
         // A chat card's own seen mark (chat-thread-card-grey.ts SEEN_BY 'mark', cardAckOf): only on a white card whose
         // standing has no box of its own to read (a quiet line), and it reads no box at all (src/core/org/card-seen.ts).
-        if (file.endsWith('chat-thread-card.tsx') && /ack=\{markAck \? <button[^>]*data-testid="chat-thread-card-ack" data-seen-mark="" onClick=\{\(\) => void onMark\(\)\}>Acknowledge<\/button>/.test(line)) return
+        if (file.endsWith('chat-thread-card.tsx') && /ack=\{markAck && asks\.ack \? <button[^>]*data-testid="chat-thread-card-ack" data-seen-mark="" onClick=\{\(\) => void onMark\(\)\}>Acknowledge<\/button>/.test(line)) return
         // A reply card's own key on the new Threads screen (threads_request_view): a request has a status of its own,
         // so it is gated by the reply's rule (thread-card-actions.ts replyAcks), never the thread's state.
         if (file.endsWith('request-view-cards.tsx') && /\{replyAck && <button/.test(line)) return

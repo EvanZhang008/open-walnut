@@ -121,6 +121,7 @@ import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ChatCardHoldContext, ChatCardTimesContext } from './chat-card-reply';
 import { cardTimesKept } from './chat-card-reply-model';
+import { DrawnCardsContext, drawnCardsStore } from './chat-card-fold';
 import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
 import { HiddenAsides } from './hidden-asides';
@@ -6856,6 +6857,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // The same map while the times are the same (cardTimesKept): every card reads it, so a new one would draw every card again.
   const cardTimesRef = useRef<ReadonlyMap<string, readonly number[]> | null>(null);
   const cardTimes = useMemo(() => (cardTimesRef.current = cardTimesKept(cardTimesRef.current, messages)), [messages]);
+  // The cards this chat draws, one store per chat: an older card folds under its thread's newer one (chat-card-fold.ts).
+  const drawnCards = useMemo(() => drawnCardsStore(), [sessionId]);
   const streamReplyIds = new Set<string>();
   // Timeline positions of replies drawn as history rows (their own key in
   // bodyRows); every other live item gets a live-row wrapper.
@@ -7139,6 +7142,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   return (
     <RowDisclosureScope.Provider value={sessionId}>
     <ChatCardTimesContext.Provider value={cardTimes}>
+    <DrawnCardsContext.Provider value={drawnCards}>
     <ChatCardHoldContext.Provider value={holdAtCard}>
     <WrittenRepliesProvider value={writtenReplies}>
     <ReaderOpenedFolds.Provider value={readerOpened}>
@@ -7561,6 +7565,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     </ReaderOpenedFolds.Provider>
     </WrittenRepliesProvider>
     </ChatCardHoldContext.Provider>
+    </DrawnCardsContext.Provider>
     </ChatCardTimesContext.Provider>
     </RowDisclosureScope.Provider>
   );

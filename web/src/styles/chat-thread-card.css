@@ -60,9 +60,9 @@
    as the .btn-sm Reply key (buttons.css) from the end line on, so the keys arriving when the reply
    finished change neither the row's height nor its top. The card is a size container: narrower than
    520 px, line one holds the badge, the title and at its end the keys, line two the words, whole. */
-.chat-thread-card[data-light="true"] { padding-block: 4px; gap: 4px; container-type: inline-size; }
-.chat-thread-card[data-light="true"] .chat-thread-card-head { align-items: center; }
-.chat-thread-card[data-light="true"] .chat-thread-card-title { font-weight: 400; }
+.chat-thread-card:is([data-light="true"], [data-folded]) { padding-block: 4px; gap: 4px; container-type: inline-size; }
+.chat-thread-card:is([data-light="true"], [data-folded]) .chat-thread-card-head { align-items: center; }
+.chat-thread-card:is([data-light="true"], [data-folded]) .chat-thread-card-title { font-weight: 400; }
 /* The words take what the line leaves (from a zero basis, so long words wrap inside their own column
    on the title's line instead of dropping under it), never narrower than a few words. */
 .chat-thread-card-light-words {
@@ -73,7 +73,7 @@
   overflow-wrap: anywhere;
 }
 /* Named under the card to outrank the box end's own 4 px gap (thread-card-boxes.css). */
-.chat-thread-card[data-light="true"] .chat-thread-card-light-end { flex: none; min-height: 28px; column-gap: 10px; font-size: var(--font-size-xs); }
+.chat-thread-card:is([data-light="true"], [data-folded]) .chat-thread-card-light-end { flex: none; min-height: 28px; column-gap: 10px; font-size: var(--font-size-xs); }
 @container (max-width: 520px) {
   .chat-thread-card-light-end { order: 1; }
   .chat-thread-card-light-words { order: 2; flex-basis: 100%; }
@@ -92,3 +92,7 @@
 .chat-thread-card-seat-word { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; box-sizing: border-box; padding: 2px 10px; font-size: var(--font-size-sm); font-weight: 500; line-height: 16px; white-space: nowrap; }
 /* A light card nothing of his greyed: one quiet word at its row's end (chat-thread-card-grey.ts NOTHING_WORD). */
 .chat-thread-card-light-seen { flex: none; color: var(--fg-muted); white-space: nowrap; }
+/* A card a newer card of its thread replaced, folded (components/sessions/chat-card-fold.ts,
+   [data-folded]): the light card's row and its rules above, greyed; a click anywhere on the row opens its
+   old words below it, as its "Updated" disclosure does (controls/Disclosure.tsx). */
+.chat-thread-card-fold-row { cursor: pointer; }
