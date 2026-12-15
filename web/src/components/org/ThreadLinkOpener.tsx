@@ -32,7 +32,11 @@ export function ThreadLinkOpener() {
   const openThread = useOpenThread();
   const open = useLeanCallback((x: unknown) => {
     const req = validRequest(x);
-    if (req) openThread(req.node, req.threadId);
+    if (!req) return;
+    // That task's Threads already on screen beside its chat: the card is brought into view there and
+    // nothing else opens (opening the task again would put its chat back over the view).
+    const shown = document.querySelector(`[data-testid="session-threads-pane"][data-threads-node="${CSS.escape(req.node)}"]`);
+    openThread(req.node, req.threadId, shown ? req.node : undefined);
   }, [openThread]);
   useEffect(() => {
     const onEvent = (e: Event) => open((e as CustomEvent).detail);
