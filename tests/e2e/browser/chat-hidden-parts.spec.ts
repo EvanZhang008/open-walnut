@@ -4,8 +4,9 @@
  * special colour, so he can test; off for everyone by default).
  *
  * On: the lines Walnut hides from a reply stand where the session wrote them, in the hidden-mark
- * colour, in a saved reply and in one still being written (a run of thread lines as one closed fold
- * line that opens to them: never a bare card line, 2026-12-10); the reply's words and what a copy takes
+ * colour, in a saved reply and in one still being written (a run of Walnut's own lines as one closed
+ * fold line that opens to them: never a bare card line, 2026-12-10, nor a bare tasks line or turn-end
+ * marker, 2026-12-15); the reply's words and what a copy takes
  * are unchanged, and the "Hidden by Walnut" fold is not drawn. The transcript's lines no chat
  * draws (a note for the model alone, the engine's bookkeeping) stand beside the row they were
  * written by, the engine's only while its setting keeps them. Off: the chat is as before and no
@@ -26,6 +27,10 @@ test.describe.configure({ timeout: 120_000 });
 const at = (n: number) => new Date(Date.UTC(2026, 11, 5, 16, 27, n)).toISOString();
 /** A run of one thread line, as `sequence` reads its closed fold line. */
 const ONE_LINE = 'threads:Walnut hid 1 thread line';
+/** A closing card line and the tasks line after it: one run, each counted under its own name. */
+const LINE_AND_TASKS = 'threads:Walnut hid 1 thread line and 1 task line';
+/** A closing card line and the turn-end marker after it: one run. */
+const LINE_AND_END = 'threads:Walnut hid 1 thread line and 1 turn-end line';
 const OPEN_A = '<walnut-card open="th-5eb5fa81b1fd"/>';
 const END_A = '<walnut-card thread="th-5eb5fa81b1fd" state="answered" latest="the line is at the reply\'s end"/>';
 const OPEN_B = '<walnut-card open="th-9c41d07ab2e3"/>';
@@ -101,12 +106,21 @@ test('on: a saved reply shows its hidden lines where they were written, in the h
   const { hist, errors, rawReads } = await openChat(page);
   const one = hist.locator('.session-msg', { hasText: 'HP_ONE' });
   await expect(one.getByTestId('hidden-thread-run')).toHaveCount(2, { timeout: 30_000 });
-  // A card line is never drawn bare: each run of them is one closed fold line where it was written.
-  expect(await sequence(one)).toEqual([ONE_LINE, 'words:HP_ONE the l', ONE_LINE, `mark:${ABOUT}`]);
-  await expect(one).not.toContainText('<walnut-card');
+  // No tag of Walnut's is drawn bare: each run of them, the tasks line with the card line before it,
+  // is one closed fold line where it was written.
+  expect(await sequence(one)).toEqual([ONE_LINE, 'words:HP_ONE the l', LINE_AND_TASKS]);
+  await expect(one).not.toContainText('<walnut-');
+  await expect(one.getByTestId('hidden-mark')).toHaveCount(0);
+
+  // Opened, the fold shows the line as written, and its thread id opens its thread: a control, not plain text.
+  const cards = one.getByTestId('hidden-thread-fold').first();
+  await expect(cards.locator('.tool-run-label')).toHaveText('Walnut hid 1 thread line');
+  await cards.locator('.tool-run-toggle').click();
+  await expect(cards.getByTestId('hidden-mark')).toHaveText([OPEN_A]);
+  await expect(one.getByTestId('hidden-card-id').first()).toHaveText('th-5eb5fa81b1fd');
 
   // One colour for every hidden line, on its own tint, as wide as its words (never the column).
-  const mark = one.getByTestId('hidden-mark').first();
+  const mark = cards.getByTestId('hidden-mark').first();
   const look = await mark.evaluate((el) => {
     const cs = getComputedStyle(el);
     return { color: cs.color, tinted: cs.backgroundColor !== 'rgba(0, 0, 0, 0)', radius: cs.borderRadius, width: el.getBoundingClientRect().width, column: el.parentElement!.getBoundingClientRect().width };
@@ -118,13 +132,12 @@ test('on: a saved reply shows its hidden lines where they were written, in the h
   for (const m of await one.getByTestId('hidden-mark').all()) {
     expect(await m.evaluate((el) => getComputedStyle(el).color)).toBe(look.color);
   }
-  // Opened, the fold shows the line as written, and its thread id opens its thread: a control, not plain text.
-  const cards = one.getByTestId('hidden-thread-fold').first();
-  await expect(cards.locator('.tool-run-label')).toHaveText('Walnut hid 1 thread line');
   expect(await cards.locator('.tool-run-label').evaluate((el) => getComputedStyle(el).color)).toBe(look.color);
-  await cards.locator('.tool-run-toggle').click();
-  await expect(cards.getByTestId('hidden-mark')).toHaveText([OPEN_A]);
-  await expect(one.getByTestId('hidden-card-id').first()).toHaveText('th-5eb5fa81b1fd');
+  // The run at the end opens to the card line and the tasks line, as written, and says what both are.
+  const end = one.getByTestId('hidden-thread-fold').nth(1);
+  await end.locator('.tool-run-toggle').click();
+  await expect(end.getByTestId('hidden-mark')).toHaveText([END_A, ABOUT]);
+  await expect(end.getByTestId('hidden-about')).toContainText('the line that names the tasks the reply is about');
 
   // The words are the reply's words alone, and the fold of the developer switch is not drawn too.
   await expect(one.locator('.markdown-body')).not.toContainText('walnut-card');
@@ -212,7 +225,7 @@ test('on: copying a reply takes its words, never a hidden line', async ({ page }
   const { hist } = await openChat(page, ROWS.slice(0, 2));
   const one = hist.locator('.session-msg', { hasText: 'HP_ONE' });
   await expect(one.getByTestId('hidden-thread-run')).toHaveCount(2, { timeout: 30_000 });
-  await expect(one.getByTestId('hidden-mark')).toHaveCount(1);
+  await expect(one.getByTestId('hidden-mark')).toHaveCount(0);
   await one.locator('.markdown-body').first().hover();
   await one.locator('.msg-copy-btn', { hasText: 'MD' }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied.at(-1))).toBe(WORDS_1);
@@ -235,8 +248,8 @@ test('on: a reply still being written shows a hidden line where it stands, and k
   // The words' own element is the same one after hidden lines arrive below them.
   await live.locator('.markdown-body').first().evaluate((el) => { (el as HTMLElement).dataset.kept = 'yes'; });
   await send(`${END_B}\n${ACK}\n`);
-  await expect(live.getByTestId('hidden-mark')).toHaveCount(1);
-  expect(await sequence(live)).toEqual([ONE_LINE, 'words:HP_LIVE the ', ONE_LINE, `mark:${ACK}`]);
+  await expect(live.getByTestId('hidden-thread-run')).toHaveCount(2);
+  await expect.poll(() => sequence(live)).toEqual([ONE_LINE, 'words:HP_LIVE the ', LINE_AND_END]);
   await expect(live.locator('.markdown-body[data-kept="yes"]')).toHaveCount(1);
   await page.screenshot({ path: `${SHOTS}/hidden-parts-live.png`, clip: (await hist.boundingBox())! }).catch(() => {});
 
@@ -251,7 +264,7 @@ test('on: a reply still being written shows a hidden line where it stands, and k
   const saved = hist.locator('.session-msg', { hasText: 'HP_LIVE' });
   await expect(saved).toHaveCount(1, { timeout: 30_000 });
   await expect(hist.locator('[data-msg-index] .session-msg', { hasText: 'HP_LIVE' })).toHaveCount(1, { timeout: 30_000 });
-  const inPlace = [ONE_LINE, 'words:HP_LIVE the ', ONE_LINE, `mark:${ACK}`];
+  const inPlace = [ONE_LINE, 'words:HP_LIVE the ', LINE_AND_END];
   for (let n = 0; n < 6; n++) {
     expect(await sequence(saved)).toEqual(inPlace);
     await page.waitForTimeout(200);
@@ -391,9 +404,13 @@ test('on: a turn that only acknowledged a note stays its one line, and opened it
   await expect(turn.getByTestId('hidden-mark')).toHaveCount(0);
   await openTurn(turn);
   await expect(turn).toContainText('HP_NOTE_BODY');
-  // Where the chat reads "Acknowledged" with the experiment off, the line the session wrote.
-  await expect(turn.getByTestId('hidden-mark')).toHaveText([ACK]);
+  // Where the chat reads "Acknowledged" with the experiment off, one closed line that opens to the line the session wrote.
+  const end = turn.getByTestId('hidden-thread-fold');
+  await expect(end.locator('.tool-run-label')).toHaveText('Walnut hid 1 turn-end line');
+  await expect(turn.getByTestId('hidden-mark')).toHaveCount(0);
   await expect(turn.getByTestId('no-action-mark')).toHaveCount(0);
+  await end.locator('.tool-run-toggle').click();
+  await expect(turn.getByTestId('hidden-mark')).toHaveText([ACK]);
   expect(await turn.getByTestId('hidden-mark').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(166, 43, 145)');
   await turn.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/hidden-turn-open.png`, clip: (await hist.boundingBox())! }).catch(() => {});

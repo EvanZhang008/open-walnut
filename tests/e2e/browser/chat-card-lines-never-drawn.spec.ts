@@ -14,7 +14,9 @@
  * that opens on a click to the lines as written and stays open over a rerender (2026-12-14: each line
  * stood bare, a pink line of its own). Closed, nothing of a tag, an id or a `|` shows: while it
  * streams, saved, and after a reload. And a status block the server kept (it holds a path the words
- * do not) is drawn as lines, its wrapper tag taken out by the server's split.
+ * do not) is drawn as lines, its wrapper tag taken out by the server's split. The tasks line
+ * (`<walnut-about .../>`) is never drawn bare either (2026-12-15: it stood raw between two closed card
+ * lines): next to card lines it joins their closed line, alone it is one of its own.
  *
  * History and the WS are mocked (mock-session-harness.ts).
  */
@@ -22,6 +24,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForStream, waitForWs } from './mock-session-harness';
 import { pinHiddenLines, serveRawReplies } from './hidden-lines-helpers';
 import { splitInternalLines } from '../../../src/lib/internal-lines';
+import { readAboutTag } from '../../../src/core/org/message-about';
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -260,3 +263,48 @@ for (const hiddenParts of [false, true]) {
     expect(errors).toEqual([]);
   });
 }
+
+// 2026-12-15: a reply's tasks line stood raw between two closed card lines, and raw after a reply of one sentence.
+test('on: the tasks line is never drawn bare: next to card lines it joins their closed line, alone it is one of its own', async ({ page }) => {
+  const NEXT = `<walnut-card thread="${SHED}" state="working" latest="the shed door is primed"/>`;
+  const ABOUT = '<walnut-about tasks="tk-garden-1"/>';
+  const raws: Record<string, string> = {
+    'rf-cards': [OPEN, 'RF_CARDS the beds are dug.', `<walnut-card thread="${BED}" state="working" latest="seeds next"/>`, ABOUT, NEXT].join('\n'),
+    'rf-one': ['RF_ONE the hedge is cut.', ABOUT].join('\n'),
+  };
+  // Each row as the stored history serves it: the server's split, its tasks line read off (history-parse.ts).
+  const rowOf = (msgId: string, n: number) => {
+    const served = splitInternalLines(raws[msgId]);
+    const about = readAboutTag(served.text);
+    return { role: 'assistant', text: about.text, timestamp: at(n), msgId, about: about.ids, aboutTagged: about.tagged, ...(served.hidden ? { hidden: served.hidden } : {}) };
+  };
+  const rows: unknown[] = [
+    { role: 'user', text: 'RF_ASK how are the beds?', timestamp: at(0), msgId: 'rf-u1' }, rowOf('rf-cards', 1),
+    { role: 'user', text: 'RF_ASK2 and the hedge?', timestamp: at(2), msgId: 'rf-u2' }, rowOf('rf-one', 3),
+  ];
+  const { hist, errors } = await openOn(page, rows, raws);
+  const cards = hist.locator('.session-msg', { hasText: 'RF_CARDS' });
+  const one = hist.locator('.session-msg', { hasText: 'RF_ONE' });
+  // The opening line before the words, and one closed line for the three lines after them.
+  await expect.poll(() => sequence(cards), { timeout: 30_000 }).toEqual(['threads:Walnut hid 1 thread line', 'words:RF_CARDS the', 'threads:Walnut hid 2 thread lines and 1 task line']);
+  await expect.poll(() => sequence(one)).toEqual(['words:RF_ONE the h', 'threads:Walnut hid 1 task line']);
+  await expect(hist.getByTestId('hidden-mark')).toHaveCount(0);
+  expect(await bare(page)).toEqual([]);
+  await expect(hist).not.toContainText('walnut-about');
+  await cards.screenshot({ path: `${SHOTS}/about-cards-closed.png` }).catch(() => {});
+  await one.screenshot({ path: `${SHOTS}/about-one-closed.png` }).catch(() => {});
+
+  // Opened, each closed line shows its lines as written and says what each kind is.
+  const last = cards.getByTestId('hidden-thread-fold').nth(1);
+  await last.locator('.tool-run-toggle').click();
+  await expect(last.getByTestId('hidden-mark')).toHaveText([`<walnut-card thread="${BED}" state="working" latest="seeds next"/>`, ABOUT, NEXT]);
+  await expect(last.getByTestId('hidden-about')).toContainText('card lines');
+  await expect(last.getByTestId('hidden-about')).toContainText('the line that names the tasks the reply is about');
+  const alone = one.getByTestId('hidden-thread-fold');
+  await alone.locator('.tool-run-toggle').click();
+  await expect(alone.getByTestId('hidden-mark')).toHaveText([ABOUT]);
+  await expect(alone.getByTestId('hidden-about')).not.toContainText('card lines');
+  await cards.screenshot({ path: `${SHOTS}/about-cards-open.png` }).catch(() => {});
+  await one.screenshot({ path: `${SHOTS}/about-one-open.png` }).catch(() => {});
+  expect(errors).toEqual([]);
+});
