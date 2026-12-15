@@ -195,7 +195,7 @@ describe('every path that settles an ask for the user reads his words first', ()
     },
     // A lead's line over the task's: checked when it takes the ask away, and stamped with when it asked.
     'src/core/sessions/report-set.ts': (c) => {
-      expect(c).toMatch(/needsSinceOf\([\s\S]*?by\.startsWith\('task:'\)[\s\S]*?settleCheck\([\s\S]*?if \(check\?\.refusal\) throw new ReportChangeError\(check\.refusal, 'user_spoke_since'[\s\S]*?status_report: withTakenCarried\(report, cur\.status_report, by === 'human'\)/)
+      expect(c).toMatch(/needsSinceOf\([\s\S]*?by\.startsWith\('task:'\)[\s\S]*?settleCheck\([\s\S]*?if \(check\?\.refusal\) throw new ReportChangeError\(check\.refusal, 'user_spoke_since'[\s\S]*?status_report: withTakenCarried\(report, cur\.status_report, task\.status_report\)/)
     },
     // Taking an answer back settles nothing for him: it only removes the recorded answer, so his ask returns.
     'src/core/sessions/ask-withdraw.ts': (c) => {
@@ -226,7 +226,7 @@ describe('every path that settles an ask for the user reads his words first', ()
     },
     // The task's own report: stamped with when it began asking, so a reworded ask keeps the time.
     'src/core/sessions/status-question.ts': (c) => {
-      expect(c).toMatch(/needsSinceOf\(report, prev\)[\s\S]*?needs_since: needsSince[\s\S]*?status_report: withTakenCarried\(report, cur\.status_report\)/)
+      expect(c).toMatch(/needsSinceOf\(report, prev\)[\s\S]*?needs_since: needsSince[\s\S]*?status_report: withTakenCarried\(report, cur\.status_report, prev\)/)
     },
   }
 

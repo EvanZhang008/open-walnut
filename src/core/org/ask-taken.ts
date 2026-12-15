@@ -32,7 +32,8 @@
  * A newer report that replaces it carries `ask_taken` over while it asks nothing itself, keeping
  * when the ask was asked (ask-taken-report.ts withTakenCarried; 2026-12-15 review: the session's next
  * status answer said what it worked on, the field went, and a card that then left needs left the
- * decision asked nowhere). One that says itself what it asks, or his own report, drops it.
+ * decision asked nowhere), his own report too, and one made before a derive asked it again meanwhile.
+ * One that says itself what it asks drops it.
  * Guards: tests/core/org/ask-taken-exits-guard.test.ts (every way a card leaves needs, from the
  * source), tests/core/org/ask-taken-writers-guard.test.ts (every writer of a task's report);
  * e2e: tests/e2e/task-ask-card-leaves-needs.test.ts.

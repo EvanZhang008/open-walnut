@@ -296,10 +296,10 @@ async function saveTaskReport(
   }
   // The read its card got at the door, kept with the ask (org/ask-read-mark.ts); none: owed one, read soon (org/card-owed.ts).
   if (read?.mark && report.state === 'needs') report = { ...report, ask_read: read.mark };
-  // The ask a card took off the stored report goes on with this one while it asks nothing itself;
-  // his own report drops it (org/ask-taken-report.ts withTakenCarried).
+  // The ask a card took off the stored report goes on with this one while it asks nothing itself,
+  // his own too; `task.status_report` is what this one was made from (org/ask-taken-report.ts withTakenCarried).
   const { withTakenCarried } = await import('../org/ask-taken-report.js');
-  await updateTaskRaw(task.id, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, by === 'human') }), { emitEvent: true, source: 'report-set' });
+  await updateTaskRaw(task.id, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, task.status_report) }), { emitEvent: true, source: 'report-set' });
   if (read?.owed && report.state === 'needs') void import('../org/card-owed.js').then((m) => m.afterDoorWrite('report', task.id, read));
   // The phase follows as the task's own report would move it (report-phase.ts), written as the
   // deliberate change it is (a lead or a person set it), so a parked task moves too. Not inside a

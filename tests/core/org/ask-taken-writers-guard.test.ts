@@ -6,8 +6,9 @@
  *
  * The rule: every write of a task's report either carries the taken ask over (withTakenCarried, read
  * against the report as stored inside the write), keeps the stored report whole (a spread of it), or
- * is the take or the ask-again itself. A newer report that says itself what it asks, or his own,
- * drops it; his word since the ask was asked still answers it, whichever report carries it.
+ * is the take or the ask-again itself. A newer report that says itself what it asks drops it; his
+ * own carries it; his word since the ask was asked still answers it, whichever report carries it.
+ * Each writer passes the report it read too, so an ask asked again meanwhile is not lost.
  *
  *  - The writers: every `status_report` write under src/ (the shape the eight ratchets over report
  *    writers find, e.g. tests/core/own-write-of-turn.test.ts), counted per file, is listed in WRITES
@@ -39,10 +40,10 @@ type Case = 'carries' | 'keeps the stored report' | 'takes' | 'asks it again'
 /** Every write of a task's report under src/, per file, with its case and the text that makes it. */
 const WRITES: Record<string, Array<{ what: string; case: Case; re: RegExp }>> = {
   'src/core/sessions/status-question.ts': [
-    { what: 'the turn-end status answer (saveStatusAnswer)', case: 'carries', re: /updateTaskRaw\(taskId, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report\) \}\)/ },
+    { what: 'the turn-end status answer (saveStatusAnswer)', case: 'carries', re: /updateTaskRaw\(taskId, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report, prev\) \}\)/ },
   ],
   'src/core/sessions/report-set.ts': [
-    { what: 'task_report_set and PUT /tasks/:id/report (saveTaskReport); his own drops it', case: 'carries', re: /updateTaskRaw\(task\.id, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report, by === 'human'\) \}\)/ },
+    { what: 'task_report_set and PUT /tasks/:id/report (saveTaskReport), his own too', case: 'carries', re: /updateTaskRaw\(task\.id, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report, task\.status_report\) \}\)/ },
     { what: 'the card read kept with the ask (keepReportRead): only on a report that asks', case: 'keeps the stored report', re: /const r = cur\.status_report;\s*return reportIsDoorCard\(r\)[^\n]*\{ status_report: \{ \.\.\.r, ask_read: mark \} \}/ },
   ],
   'src/core/org/thread-report-ask.ts': [
@@ -143,8 +144,32 @@ describe('the rule: a newer report carries the taken ask while it asks nothing i
     }
   })
 
-  it('his own report drops it', () => {
-    expect(askTakenOf(withTakenCarried(working, stored, true))).toBeNull()
+  it('his own report carries it: it is no answer to the decision (he answers or closes it on the card)', () => {
+    const his = { ...working, by: 'human', source_host: 'local' } as StatusReport
+    expect(askTakenOf(withTakenCarried(his, stored))).toEqual({ ...askTakenOf(stored), asked_at: AT })
+  })
+
+  it('a report made before a derive asked the taken ask again meanwhile carries it as the report it read held it', () => {
+    // The writer read `stored`; a derive's askTakenBack then asked it again (same report time); the write meets that.
+    const back = withTakenAskBack(stored)
+    expect(askTakenOf(back)).toBeNull()
+    const next = withTakenCarried(working, back, stored)
+    expect(askTakenOf(next)).toEqual({ ...askTakenOf(stored), asked_at: AT })
+    // At the next derive with the card out of needs and no word of his, it is asked again: never lost.
+    expect(takenAskHeld(taskOf(next), [card({ state: 'pending' })])).toBeNull()
+    // Without what the writer read (the old call), the ask was lost.
+    expect(askTakenOf(withTakenCarried(working, back))).toBeNull()
+  })
+
+  it('a report made after the ask came back (it read the report asking it) carries nothing: it said itself what it asks', () => {
+    const back = withTakenAskBack(stored)
+    expect(askTakenOf(withTakenCarried(working, back, back))).toBeNull()
+    // Another report stored meanwhile (its own time): nothing is taken from what the writer read.
+    const other = { ...back, at: '2026-12-15T10:30:00.000Z' }
+    expect(askTakenOf(withTakenCarried(working, other, stored))).toBeNull()
+    // A report made before the ask came back that asks a question of its own still drops it.
+    const own = { state: 'needs', at: NEWER, ask: 'Shall I order more compost: yes or no?' } as StatusReport
+    expect(askTakenOf(withTakenCarried(own, back, stored))).toBeNull()
   })
 
   it('a take of its own (askOnNeedsThread) stands; nothing taken, nothing carried', () => {

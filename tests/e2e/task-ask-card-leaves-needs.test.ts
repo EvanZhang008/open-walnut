@@ -337,8 +337,9 @@ describe('the older door: a status answer whose ask a card already carries', () 
  * A newer report of the task that leaves the question out (review 2026-12-15): after the card took it,
  * the session says what it works on and asks nothing. That report replaces the one holding the taken
  * ask, so it must carry it (ask-taken-report.ts withTakenCarried), or a card that then leaves needs
- * without his answer leaves the decision asked nowhere. A report that asks a question of its own, or
- * his own report, drops it; his answer before the newer report still holds it off.
+ * without his answer leaves the decision asked nowhere. A report that asks a question of its own drops
+ * it; his own report carries it (it is no answer to the decision); his answer before the newer report
+ * still holds it off.
  */
 describe('a newer report of the task that leaves the question out', () => {
   /** The session's next turn-end status answer: what it works on, no ask, a turn after the one that asked. */
@@ -408,16 +409,20 @@ describe('a newer report of the task that leaves the question out', () => {
     expect((task.status_report as { ask_taken?: unknown }).ask_taken).toBeUndefined()
   })
 
-  it('his own report write that asks nothing drops it: his word on what the task asks', async () => {
+  it('his own report write that asks nothing carries it: an agent then sets the card pending, the decision is asked again', async () => {
+    // His report is no answer to the decision (askStands reads his input and his card messages): dropping
+    // it here left the decision asked nowhere once the card left needs (review 2026-12-15).
     const sid = 'askback-newer-his-20'
     const id = await taskWithSession('Leek beds 20', sid)
-    const { askId, ask } = await questionOnHisRequest('20', id, sid, 'kale')
+    const { request, askId, ask } = await questionOnHisRequest('20', id, sid, 'kale')
     const card = await cardTakesIt(id, sid, '20', 'kale', ask, askId)
-    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'working', now: 'He sorted the kale himself.' })
+    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'working', now: 'Weeding between the kale rows.' })
     expect(set.status, message(set)).toBe(200)
+    await expectNotAskedAgain(id, 'his own report, card waiting')
+    expect(await waiting(id)).toEqual([card])
     const off = await pending(id, card, sid)
     expect(off.status, message(off)).toBe(200)
-    await expectNotAskedAgain(id, 'his own report')
+    await expectAskedAgain(id, request, askId, ask, 'his own report, then pending')
   })
 })
 

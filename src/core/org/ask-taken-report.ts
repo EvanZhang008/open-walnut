@@ -69,20 +69,35 @@ const saysWhatItAsks = (r: StatusReport): boolean =>
  * this inside its write, against the report as stored then (tests/core/org/ask-taken-writers-guard.test.ts).
  * Carried, it keeps when the ask was asked (`asked_at`), so his word since still answers it; whether
  * it is asked again stays takenAskHeld's call (ask-taken.ts). Dropped when `next` says itself what it
- * asks (saysWhatItAsks: the same decision asked again is taken again by its own door), or when the
- * report is his own (`byHim`: his word on what the task asks). A take of its own (askOnNeedsThread)
- * stands. Pure.
+ * asks (saysWhatItAsks: the same decision asked again is taken again by its own door). His own report
+ * carries it too: his report is no answer to the decision (user-status.ts askStands reads his input to
+ * the session and his messages on its cards, as takenAskHeld does), so dropping it there left the
+ * decision asked nowhere once the card left needs (review 2026-12-15); he answers or closes it on the card.
+ * A take of its own (askOnNeedsThread) stands.
+ *
+ * `seen`: the report the writer read when it made `next`. When the stored one is that report asked
+ * again meanwhile (askedBackMeanwhile: a derive's askTakenBack between the writer's read and its
+ * write), `next` never saw the ask come back, so it carries the ask as `seen` held it (review
+ * 2026-12-15: a turn-end answer made before the ask-back replaced the report asking it, and the
+ * decision was asked nowhere). Pure.
  */
-export function withTakenCarried(next: StatusReport, stored: StatusReport | null | undefined, byHim = false): StatusReport {
-  const taken = askTakenOf(stored);
+export function withTakenCarried(next: StatusReport, stored: StatusReport | null | undefined, seen?: StatusReport | null): StatusReport {
+  const from = askTakenOf(stored) ? stored! : askedBackMeanwhile(stored, seen) ? seen! : null;
+  const taken = from ? askTakenOf(from) : null;
   const own = askTakenOf(next);
   if (own && !(taken && own.thread === taken.thread && own.at === taken.at)) return next;
-  if (!taken || byHim || saysWhatItAsks(next)) {
+  if (!taken || saysWhatItAsks(next)) {
     if (!(next as TakenReport).ask_taken) return next;
     const { ask_taken: _dropped, ...rest } = next as TakenReport;
     return rest;
   }
-  return { ...next, ask_taken: { ...taken, asked_at: takenAskedAt(stored!) } } as TakenReport;
+  return { ...next, ask_taken: { ...taken, asked_at: takenAskedAt(from!) } } as TakenReport;
+}
+
+/** `stored` is `seen` with the ask a card took off it asked again (withTakenAskBack: same report time, asking those words). Pure. */
+export function askedBackMeanwhile(stored: StatusReport | null | undefined, seen: StatusReport | null | undefined): boolean {
+  const t = askTakenOf(seen);
+  return !!t && !!stored && !askTakenOf(stored) && stored.at === seen!.at && stored.state === 'needs' && stored.ask === t.ask.ask;
 }
 
 /** The report asking again the ask a card took off it, as it was (its memory of it goes: it asks it). Pure. */
