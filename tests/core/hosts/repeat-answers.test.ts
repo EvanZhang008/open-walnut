@@ -174,6 +174,9 @@ describe('request log: a full cap is one warn line per caller and host each cloc
     expect(at).toBeGreaterThan(0)
     const line = text.slice(at, text.indexOf('})', at))
     for (const k of ['taskId', 'host', 'cap', 'holders']) expect(line).toContain(k)
+    // The kind of run asked for (quick, short, long, wait): a flag lost on the way shows here (2026-12-15).
+    expect(line).toMatch(/\brun, background\b/)
+    expect(text.slice(text.lastIndexOf('const run = ', at), at)).toContain("waitOnly ? 'wait' : short ? 'short' : quick ? 'quick' : 'long'")
   })
 
   it('every 429 a host call throws in src/core/hosts is a busy refusal (the kind a resend repeats)', () => {

@@ -445,8 +445,12 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
       // its repeats log at info (handled-failure.ts busyKey): this line keeps both for the
       // investigation (2026-12-11: a full clouddev's refusals could not be traced to their holders).
       const ownerField = owner !== caller.taskId ? { owner } : undefined
+      // `run`: the kind of run the caller asked for, the one that decides a place beside a full cap
+      // (placeFor). 2026-12-15: a relay dropped the land queue's quick on the way, its one-second
+      // polls arrived as long runs and waited at clouddev's full cap, and no line said so.
+      const run = waitOnly ? 'wait' : short ? 'short' : quick ? 'quick' : 'long'
       log.session.info('host exec: cap full, nothing ran', {
-        taskId: caller.taskId, ...ownerField, host, jobId, cap: full, ...paced, waitedMs: Date.now() - t0,
+        taskId: caller.taskId, ...ownerField, host, jobId, cap: full, ...paced, run, background, waitedMs: Date.now() - t0,
         holders: holders.slice(0, 12).map((h) => `${h.jobId} ${h.taskId} on ${h.host}${h.waitOnly ? ' waits' : ''}${h.ranMs !== undefined ? ` ${Math.round(h.ranMs / 1000)}s` : ''}`),
         ...(holders.length > 12 ? { moreHolders: holders.length - 12 } : {}),
       })
