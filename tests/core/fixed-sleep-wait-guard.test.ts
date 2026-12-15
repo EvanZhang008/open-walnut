@@ -18,6 +18,11 @@
  *
  * The reader of those shapes is tests/core/fixed-sleep-detect.ts; every shape has a case below.
  *
+ * A fixed sleep before a deadline race (`Promise.race` against a timer that rejects) is the same
+ * wait: the race's reject is the assertion. That shape is read in every tier, the slow ones too, and
+ * has no allowlist (2026-12-15: an e2e test slept 200 ms, then raced a session's exit against 1.5 s,
+ * and failed with no change of ours; its expect was past the 3-line window, in a tier this scan skips).
+ *
  * tests/helpers/fake-child.test.ts guards the narrower case of a fake child's exit
  * emitted right after a fixed sleep; this one covers every expect.
  */
@@ -26,7 +31,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { SLOW_TEST_DIRS, SLOW_TEST_FILES } from '../setup/slow-tests.js'
 import { FIXED_SLEEP_ALLOWLIST } from './fixed-sleep-wait-allowlist.js'
-import { exportedSleepNames, fakeAdvanceNames, fixedSleepArg, fixedSleepSites, sleepEndingHelperNames, sleepHelperNames } from './fixed-sleep-detect.js'
+import { deadlineRaceSites, exportedSleepNames, fakeAdvanceNames, fixedSleepArg, fixedSleepSites, sleepEndingHelperNames, sleepHelperNames } from './fixed-sleep-detect.js'
 
 /** Frontend-rooted suites the quick config leaves to their own configs (vitest.quick.config.ts). */
 const FRONTEND_DIRS = ['tests/web/notes-roundtrip/', 'tests/web/diff-view/', 'tests/web/markdown/', 'tests/web/workflow-graph/']
@@ -58,6 +63,11 @@ function quickTierFiles(sources: ReadonlyMap<string, string>): string[] {
     .filter((rel) => rel.endsWith('.test.ts') && !rel.endsWith('.live.test.ts'))
     .filter((rel) => !slowFiles.has(rel) && !skipDirs.some((dir) => rel.startsWith(dir)))
     .sort()
+}
+
+/** Every test file of every tier (quick, slow and frontend; not the live ones). */
+function allTierFiles(sources: ReadonlyMap<string, string>): string[] {
+  return [...sources.keys()].filter((rel) => rel.endsWith('.test.ts') && !rel.endsWith('.live.test.ts')).sort()
 }
 
 /** The sleep helpers a file under tests/ exports (SLEEP_DEF), by name. */
@@ -221,5 +231,43 @@ describe('fixed sleep then expect', () => {
       + 'a legitimate negative or time-under-test wait goes in fixed-sleep-wait-allowlist.ts with its reason').toEqual([])
     const stale = [...allowed].filter(([, n]) => n > 0).map(([k, n]) => `${k.replace('\t', ': ')} (x${n})`)
     expect(stale, 'these allowlist entries match no site any more: remove them').toEqual([])
+  })
+
+  it('finds a fixed sleep before a deadline race, the race being the assertion', () => {
+    const t1 = [
+      "it('dies', async () => {",
+      '  await new Promise((r) => setTimeout(r, 200))',
+      '  daemon.simulateDeath(id, 137)',
+      '  const code = await Promise.race([',
+      '    exitPromise,',
+      '    new Promise<number>((_, reject) =>',
+      "      setTimeout(() => reject(new Error('onExit did not fire')), 1500),",
+      '    ),',
+      '  ])',
+      '  a()',
+      '  b()',
+      '  expect(code).toBe(137)',
+    ].join('\n')
+    expect(fixedSleepSites(t1)).toEqual([])
+    expect(deadlineRaceSites(t1)).toEqual([{ line: 2, sleep: 'await new Promise((r) => setTimeout(r, 200))' }])
+    // A timer that throws, on one line, after a helper's sleep.
+    const own = 'const settle = (ms: number) => new Promise((r) => setTimeout(r, ms))\n  await settle(50)\n  await Promise.race([p, new Promise((_, rej) => setTimeout(() => { throw new Error(\'late\') }, 9))])'
+    expect(deadlineRaceSites(own)).toEqual([{ line: 2, sleep: 'await settle(50)' }])
+    // The wait on the work itself, a race with no failing timer, and a race past 3 code lines are not this shape.
+    expect(deadlineRaceSites(t1.replace('await new Promise((r) => setTimeout(r, 200))', 'await started'))).toEqual([])
+    expect(deadlineRaceSites('  await sleep(50)\n  const v = await Promise.race([a, b])\n  expect(v).toBe(1)')).toEqual([])
+    expect(deadlineRaceSites('  await sleep(50)\n  a()\n  b()\n  c()\n  await Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new Error(\'x\')), 9))])')).toEqual([])
+  })
+
+  it('no test of any tier waits a fixed time before a deadline race', () => {
+    const repo = path.resolve(__dirname, '../..')
+    const sources = testSources(repo)
+    const shared = exportedSleepHelpers(sources)
+    const offenders: string[] = []
+    for (const file of allTierFiles(sources)) {
+      if (file === 'tests/core/fixed-sleep-wait-guard.test.ts') continue
+      for (const site of deadlineRaceSites(sources.get(file)!, shared)) offenders.push(`${file}:${site.line}  ${site.sleep}`)
+    }
+    expect(offenders, 'wait on the work the sleep stood in for (its promise or event, or vi.waitFor on its state), then race the deadline').toEqual([])
   })
 })

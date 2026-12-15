@@ -305,15 +305,15 @@ function hasExpect(text: string): boolean {
 const AWAIT_LINE = /^\s*await\s/
 
 /**
- * The `n` code lines after line `i`: blank lines and comment lines do not count, so a comment
+ * The indexes of the `n` code lines after line `i`: blank lines and comment lines do not count, so a comment
  * between a sleep and its expect never hides the pair (2026-12-11 review: some 40 such sites).
  */
-function nextCodeLines(lines: readonly string[], i: number, n: number): string[] {
-  const out: string[] = []
+function nextCodeLines(lines: readonly string[], i: number, n: number): number[] {
+  const out: number[] = []
   for (let j = i + 1; j < lines.length && out.length < n; j++) {
     const t = lines[j].trim()
     if (!t || t.startsWith('//') || t.startsWith('/*') || t.startsWith('*')) continue
-    out.push(lines[j])
+    out.push(j)
   }
   return out
 }
@@ -340,12 +340,48 @@ function maySleep(text: string, shared: ReadonlySet<string> = new Set()): boolea
 export function fixedSleepSites(text: string, shared: ReadonlySet<string> = new Set()): Array<{ line: number; sleep: string }> {
   // Most files hold no sleep or no expect: a site needs both, so their text is not read further.
   if (!hasExpect(text) || !maySleep(text, shared)) return []
-  // Every sleep shape is a line that starts with `await`: only such a line with an expect after it
-  // can be a site, and a file with none is not read for its helpers.
+  return sleepSitesBefore(text, shared, (lines, i) => nextCodeLines(lines, i, 3).some((j) => EXPECT.test(lines[j])))
+}
+
+/** A timer that fails the race it loses: its callback rejects (`reject(`, `rej(`) or throws. */
+const FAILING_TIMER = /setTimeout\(\s*(?:\(\s*\)|\w+)\s*=>\s*\{?\s*(?:rej(?:ect)?\(|throw\b)/
+
+/** Whether line `at` starts a `Promise.race(...)` one of whose sides is a FAILING_TIMER. */
+function deadlineRaceAt(lines: readonly string[], at: number): boolean {
+  const start = lines[at].indexOf('Promise.race(')
+  if (start < 0) return false
+  // The race's arguments may run over many lines: read them whole, to their closing bracket.
+  const text = lines.slice(at, at + 40).join('\n')
+  const open = text.indexOf('(', start)
+  const close = closeOf(text, open)
+  return FAILING_TIMER.test(close < 0 ? text.slice(open) : text.slice(open, close + 1))
+}
+
+/**
+ * Sites of a fixed sleep followed within 3 code lines by a deadline race: `Promise.race` against a
+ * timer that rejects (`setTimeout(() => reject(new Error('onExit did not fire')), 1500)`). The race's
+ * reject is the test's assertion, so the sleep before it is the same wait on a clock as one before an
+ * expect (2026-12-15: remote-session-dead-autorespawn.test.ts slept 200 ms, killed the session and
+ * raced its onExit against 1.5 s; its expect came 7 lines on, outside fixedSleepSites' window, and it
+ * failed with no change of ours on a dev host).
+ */
+export function deadlineRaceSites(text: string, shared: ReadonlySet<string> = new Set()): Array<{ line: number; sleep: string }> {
+  if (!text.includes('Promise.race(') || !maySleep(text, shared)) return []
+  return sleepSitesBefore(text, shared, (lines, i) => nextCodeLines(lines, i, 3).some((j) => deadlineRaceAt(lines, j)))
+}
+
+/** The fixed sleeps of `text` (by every name it knows) whose line `follows` accepts. */
+function sleepSitesBefore(
+  text: string,
+  shared: ReadonlySet<string>,
+  follows: (lines: readonly string[], i: number) => boolean,
+): Array<{ line: number; sleep: string }> {
+  // Every sleep shape is a line that starts with `await`: only such a line with the right thing after
+  // it can be a site, and a file with none is not read for its helpers.
   const lines = text.split('\n')
   const candidates: number[] = []
   lines.forEach((line, i) => {
-    if (AWAIT_LINE.test(line) && nextCodeLines(lines, i, 3).some((next) => EXPECT.test(next))) candidates.push(i)
+    if (AWAIT_LINE.test(line) && follows(lines, i)) candidates.push(i)
   })
   if (candidates.length === 0) return []
   const fake = new Set(fakeAdvanceNames(text))

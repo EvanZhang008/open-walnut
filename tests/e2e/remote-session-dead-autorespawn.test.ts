@@ -44,8 +44,9 @@ describe('L3.1 Remote session dead → autorespawn signals', () => {
   it('T1: simulateDeath(sid) fires client onExit(exitCode) within 500ms', async () => {
     const tmpId = `t1-${Date.now()}`
     const mgr = new RemoteSessionManager(tmpId, 'host', fakeSshTarget, `ws://127.0.0.1:${daemon.port}`)
+    let started!: Promise<unknown>
     const exitPromise = new Promise<number>((resolve) => {
-      mgr.start({
+      started = mgr.start({
         args: ['-p', '--output-format', 'stream-json', '--verbose'],
         cwd: '/tmp',
         message: 'slow:2000 stay-alive',
@@ -53,8 +54,11 @@ describe('L3.1 Remote session dead → autorespawn signals', () => {
         onExit: (code) => resolve(code),
       })
     })
-    // Wait for session to be established, then simulate CLI death
-    await new Promise((r) => setTimeout(r, 200))
+    // The manager hears a death once its start is answered: from then on it holds the process
+    // (hasPipe), and a dead broadcast before that finds nothing to end. Wait for that answer, not a
+    // fixed time (2026-12-15: a 200 ms sleep here, then this death, left onExit unfired on clouddev).
+    await started
+    expect(mgr.hasPipe).toBe(true)
     daemon.simulateDeath(tmpId, 137)
     const code = await Promise.race([
       exitPromise,
