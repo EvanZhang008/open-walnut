@@ -84,15 +84,15 @@ describe('a session says which reply the readback check held', () => {
     reply(session, MSG, 'The gate fails because the hinge is rusted.')
     session.dropSentBack([MSG])
     feed(session, feedback(`${HELD_NOTE}Walnut readback: your reply gives a cause.`))
-    expect(held).toEqual([{ sessionId: SID, msgId: MSG, kind: 'your reply gives a cause.' }])
+    expect(held).toEqual([{ sessionId: SID, msgId: MSG, kind: 'your reply gives a cause' }])
   })
 
   // 2026-12-15: the hold of an update nobody asked for opens with the shorter note, and is said the same way.
-  it('the hold of an update nobody asked for names its reply too', () => {
+  it('the hold of one more update before the looking is done names its reply too', () => {
     const { session, held } = start('task-held-4')
     reply(session, MSG, 'I am waiting for a helper to verify the hinge.')
-    feed(session, feedback(`${QUIET_NOTE}Walnut readback: nobody asked for this reply (a notice or another task's message started the turn), and it tells its reader the looking still goes on ("waiting for a helper to verify the hinge").`))
-    expect(held).toEqual([{ sessionId: SID, msgId: MSG, kind: 'nobody asked for this reply' }])
+    feed(session, feedback(`${QUIET_NOTE}Walnut readback: one more update before the looking is done ("waiting for a helper to verify the hinge"), after 1 in a row in turns the person did not start.`))
+    expect(held).toEqual([{ sessionId: SID, msgId: MSG, kind: 'one more update before the looking is done' }])
   })
 
   it('another hook\'s hold, a note with no hold of the check, and a line that is not the CLI\'s own say nothing', () => {

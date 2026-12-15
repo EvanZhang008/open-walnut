@@ -113,11 +113,11 @@ describe('a note for the model alone is in no chat', () => {
     expect(cliAddedOf(`Base directory for this skill: /x\nThe mark ${HIDDEN_FROM_CHAT_MARK} is hidden.`)).not.toBeNull()
   })
 
-  // 2026-12-15: an update nobody asked for is held with a shorter note, and the turn may then end on the quiet
-  // line alone: the held reply stays out of every chat, as after a rewrite.
-  it('a reply held as an update nobody asked for stays out when the turn ends on the quiet line', () => {
+  // 2026-12-15: one more update before the looking is done is held with a shorter note, and the turn may then end
+  // on the quiet line alone: the held reply stays out of every chat, as after a rewrite.
+  it('a reply held as one more update before the looking is done stays out when the turn ends on the quiet line', () => {
     const held = 'It went out at ten and the check passed.'
-    const reason = `${QUIET_NOTE}Walnut readback: nobody asked for this reply (a notice or another task's message started the turn), and it tells its reader the looking still goes on ("still checking the deploy").`
+    const reason = `${QUIET_NOTE}Walnut readback: one more update before the looking is done ("still checking the deploy"), after 1 in a row in turns the person did not start.`
     const lines = transcript(reason).split('\n')
     lines[3] = JSON.stringify({ type: 'assistant', uuid: 'a2', parentUuid: 'f1', timestamp: '2026-11-30T10:00:03.000Z', message: { role: 'assistant', content: [{ type: 'text', text: QUIET_TURN_LINE }] } })
     const rows = parseSessionMessages(lines.join('\n'))
@@ -125,7 +125,7 @@ describe('a note for the model alone is in no chat', () => {
     const phone = transcriptFromJsonl('s1', lines.join('\n')) as { messages: Array<{ text: string }> }
     expect(phone.messages.some((m) => m.text.includes(held))).toBe(false)
     // What the hold was for, as the server's log names it: the note's words before any word of the reply.
-    expect(readbackHoldKind(`Stop hook feedback:\n${reason}`)).toBe('nobody asked for this reply')
+    expect(readbackHoldKind(`Stop hook feedback:\n${reason}`)).toBe('one more update before the looking is done')
     expect(readbackHoldKind([{ type: 'text', text: `Stop hook feedback:\n${HELD_NOTE}Walnut readback: Your reply gives a cause ("because the server is down"), and nothing was read.` }])).toBe('Your reply gives a cause')
     expect(readbackHoldKind('Stop hook feedback:\nWalnut: you hold a request.')).toBe('')
   })

@@ -68,7 +68,7 @@ export function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
 /** The line Claude Code writes into the session when a Stop hook holds a reply (read from the CLI's own stream). */
 export const feedback = (reason: string | undefined) => `Stop hook feedback:\n${reason ?? ''}`
 export function heldIsHidden(reason: string | undefined): void {
-  // (The hold of an update nobody asked for opens with the shorter note: its answer is less, or nothing.)
+  // (The hold of one more update before the looking is done opens with the shorter note: its answer is less, or nothing.)
   const note = [HELD_NOTE, QUIET_NOTE].find((x) => reason?.startsWith(x))
   expect(note, reason).toBeDefined()
   expect(reason?.slice(note!.length), reason).toMatch(/^Walnut readback: /)

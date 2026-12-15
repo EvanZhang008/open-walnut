@@ -1084,8 +1084,8 @@ describe('readback check: a reply it holds is shown in no chat, so the next one 
     const d = session(); d.ask(NOTE); hold(d.stop('The VP says the experimental flag chat_glass_edges is on now.'))
     const e = session(); e.ask(NOTE); hold(e.stop('The CI task says main has red tests from c1cd699d; I did not check.'))
     const f = session(); f.ask(NOTE); hold(f.stop('The vendor says $30 a visit, and about 40% less than last year.'))
-    // (An update nobody asked for: the shorter note, tests/providers/readback-interim-hold.test.ts.)
-    const g = session(); g.ask(NOTE); hold(g.stop('I am still checking why the gate fails.'))
+    // (One more update before the looking is done: the shorter note, tests/providers/readback-interim-hold.test.ts.)
+    const g = session(); g.ask(NOTE); expect(g.stop('I am still checking why the gate fails.')).toBeNull(); g.ask(NOTE); hold(g.stop('I am still checking why the gate fails.'))
     // Nine holds, each with its own reason behind the one opening.
     expect(new Set(seen).size).toBe(9)
     // The program has one place that holds a reply, and it writes the note first.
@@ -1093,7 +1093,8 @@ describe('readback check: a reply it holds is shown in no chat, so the next one 
     const blocks = src.split('\n').filter((l) => l.includes('\\"decision\\":\\"block\\"'))
     expect(blocks.length).toBe(1)
     expect(blocks[0]).toContain('jesc(NOTE r)')
-    expect(src).toMatch(/NOTE = HELDNOTE\n[^\n]*\n(?:[^\n]*\n){0,8}?[^\n]*NOTE = QUIETNOTE/)
+    // The note is the whole-reply one, or the shorter one of the one hold that asks for less.
+    expect(src.match(/\bNOTE = [A-Z]+/g)).toEqual(['NOTE = HELDNOTE', 'NOTE = QUIETNOTE'])
   })
 
   it('a reply much shorter than the held one is asked once to be whole; a whole one passes', () => {
