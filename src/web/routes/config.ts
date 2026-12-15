@@ -788,8 +788,8 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
         // The same person check as answering an approval (person-caller.ts): no session, no CLI
         // automation mark, no browser under automation on the person's own install, and this
         // computer or a paired device, never a session on another host.
-        const { isPersonNotAutomation } = await import('./person-caller.js')
-        if (!isPersonNotAutomation(req)) {
+        const { isPersonCaller } = await import('./person-caller.js')
+        if (!isPersonCaller(req)) {
           res.status(403).json({ error: 'Only the person turns approvals on or off (Settings, Approvals).', code: 'human_only' })
           return
         }

@@ -36,7 +36,7 @@ import {
   startEngineSignIn,
 } from '../../core/agents/engine-sign-in.js'
 import { resolveHostParam } from './engines.js'
-import { isPersonNotAutomation } from './person-caller.js'
+import { isPersonCaller } from './person-caller.js'
 import { log } from '../../logging/index.js'
 
 export const engineSignInRouter = Router()
@@ -67,7 +67,7 @@ async function target(req: Request, res: Response, raw: unknown): Promise<{ engi
 
 /** The API key and the sign-out: a person's own request only (routes/person-caller.ts), never a session or a browser under automation. */
 function personOnly(req: Request, res: Response): boolean {
-  if (isPersonNotAutomation(req)) return false
+  if (isPersonCaller(req)) return false
   res.status(403).json({ error: "Only the user sets or removes an engine's API key or signs its account out", code: 'human_only' })
   return true
 }

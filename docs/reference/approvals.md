@@ -243,7 +243,7 @@ Walnut wrote with `mode: "biometric"` or pinned keys is answered with a tap like
   it can read the answer, never give it. Its own calls carry its session (or the CLI's automation
   mark), and the answer route refuses them, as it refuses a browser under automation on the
   person's own install (Playwright, headless Chromium: routes/person-caller.ts
-  `isPersonNotAutomation`). The Approvals switch takes the same check. A session's Bash that sends
+  `isPersonCaller`, which reads a browser under automation as no person). The Approvals switch takes the same check. A session's Bash that sends
   an answer or the switch through a web client (curl, a script's HTTP call) is refused by the
   sessions' hook (`providers/approvals-guard-hook.ts`), and by the server too: a request from this
   computer counts as the person only with what his own clients send, a browser's fetch metadata

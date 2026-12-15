@@ -32,7 +32,7 @@ import os from 'node:os'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { requestOrigin } from '../middleware/request-origin.js'
 import { LOCAL_ORIGIN, hostOrigin } from '../../lib/caller-origin.js'
-import { isPersonNotAutomation } from './person-caller.js'
+import { isPersonCaller } from './person-caller.js'
 import type { ApprovalRequester } from '../../core/approvals/types.js'
 import { ambientTestRun } from '../../core/test-run.js'
 import type { SessionProc } from '../../core/approvals/caller-proof.js'
@@ -52,7 +52,7 @@ const HUMAN_ONLY = 'human_only'
 /** A person: see the header. Answers the refusal itself and returns false otherwise. */
 function personOnly(req: Request, res: Response, what: string): boolean {
   // A browser under automation on the person's own install (Playwright, headless Chromium) is not them.
-  if (isPersonNotAutomation(req)) return true
+  if (isPersonCaller(req)) return true
   res.status(403).json({ error: `Only a person ${what}: an agent, a session or a script cannot.`, code: HUMAN_ONLY })
   return false
 }

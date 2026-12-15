@@ -12,6 +12,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { localProofMode } from '../routes/local-person-proof.js'
+import { ambientAutomatedClient } from '../../core/sessions/automated-client.js'
 
 const store = new AsyncLocalStorage<{ person: boolean }>()
 
@@ -23,7 +24,9 @@ export function withRpcCaller<T>(person: boolean, fn: () => T): T {
 /**
  * Is the socket call running now the person's own (see the file comment)? Only in enforce: outside
  * it every socket send keeps the old reading, the person (local-person-proof.ts noSessionStands).
+ * A browser under automation's call is never his, in every mode (person-caller.ts).
  */
 export function rpcCallerIsPerson(): boolean {
+  if (ambientAutomatedClient()) return false
   return (store.getStore()?.person ?? true) || localProofMode() !== 'enforce'
 }

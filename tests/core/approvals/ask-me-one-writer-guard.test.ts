@@ -67,7 +67,7 @@ describe('the Approvals switch has one writer', () => {
     const block = text.slice(at, text.indexOf('delete body.approvals', at) + 'delete body.approvals'.length)
     // The person check (a browser under automation is no person either) comes before the one
     // write, and nothing asks a device to sign.
-    expect(block).toMatch(/if \(!isPersonNotAutomation\(req\)\) \{[\s\S]*human_only[\s\S]*setAskMe\(want, \{ person: true \}\)/)
+    expect(block).toMatch(/if \(!isPersonCaller\(req\)\) \{[\s\S]*human_only[\s\S]*setAskMe\(want, \{ person: true \}\)/)
     expect(block).not.toMatch(/offNeedsSignature|requestAskMeOff|signature_needed|unsigned/)
     expect(block).toContain('delete body.approvals')
     // The only route that takes the section: no other route reads body.approvals.

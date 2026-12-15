@@ -22,7 +22,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { opIdOf } from '../middleware/op-id.js'
 import { SENT, attempt, gate, needSession, passwordKeyOf, run } from './vault-v1.js'
 import { isFollower } from '../../core/server-role.js'
-import { isPersonNotAutomation } from './person-caller.js'
+import { isPersonCaller } from './person-caller.js'
 import { markAnswerNotKept } from '../../lib/answer-not-kept.js'
 import { sendVaultRefusal } from './vault-answer.js'
 
@@ -56,7 +56,7 @@ async function answer(res: Response, next: NextFunction, work: () => Promise<unk
 async function person(req: Request, res: Response): Promise<boolean> {
   if (!gate(req, res)) return false
   // A browser under automation on the person's own install (Playwright, headless Chromium) is not them.
-  if (!isPersonNotAutomation(req)) {
+  if (!isPersonCaller(req)) {
     res.status(403).json({ error: 'Only a person opens a locked note: an agent, a session or a script cannot.', code: 'human_only' })
     return false
   }

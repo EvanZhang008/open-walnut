@@ -9,9 +9,12 @@
  * session's own `curl localhost`) is not the person. A process that forges those headers on purpose
  * still passes: this guards against an agent's plain request, not against a hostile program here.
  *
- * `isPersonNotAutomation` adds: a browser under automation is never the person on the user's own
- * install (core/sessions/automated-client.ts; the middleware scopes it only there, so a throwaway
- * server's fixtures still stand in for the person). `isPersonInOwnWindow` adds that the request is
+ * A browser under automation is never the person on the user's own install, in every proof mode
+ * (core/sessions/automated-client.ts; the middleware scopes it only there, so a throwaway server's
+ * fixtures still stand in for the person): every form of the rule below reads it so, and a new form
+ * must too (tests/web/routes/automated-client-never-person.test.ts; 2026-12-15: an automated
+ * browser's answer on a thread card was recorded `by: 'human'` because the writer rule read
+ * automation only when a route asked for it). `isPersonInOwnWindow` adds that the request is
  * no test run (core/test-run.ts) and no call another Walnut forwards here (the cloud companion's
  * forward keeps none of the caller's session headers, so every call it forwards would read as the
  * person): the one rule for what reads or writes a hidden note's text, hides or unhides one, and
@@ -38,6 +41,7 @@ function header(req: CallerRequest, name: string): string | undefined {
 
 /** A person's own request (see the file comment); a `/ws` upgrade reads the same (ws/handler.ts). */
 export function isPersonCaller(req: CallerRequest, opts: { quiet?: boolean } = {}): boolean {
+  if (ambientAutomatedClient()) return false
   const origin = requestOrigin(req)
   if (header(req, 'x-walnut-caller-sid') || header(req, CALLER_KIND_HEADER)) return false
   if (origin === REMOTE_HTTP_ORIGIN) {
@@ -65,19 +69,15 @@ export function callerMarkedNotPerson(req: CallerRequest): boolean {
  * For a decision that read "no session id" as the person before 2026-11-28 (changed-by.ts
  * callerSidOrOutside, send-sent-by.ts routeSource, an action card's or inbox item's run, a socket
  * send): isPersonCaller in enforce, the old reading outside it (local-person-proof.ts noSessionStands).
- * `automated` also counts a browser under automation as no person (isPersonNotAutomation).
+ * A browser under automation is no person in every mode: the old reading never took it for him
+ * either (send-sent-by.ts routeSource read it before this rule).
  */
-export function noSessionIsPerson(req: CallerRequest, opts: { automated?: boolean } = {}): boolean {
-  const person = isPersonCaller(req, { quiet: true }) && !(opts.automated && ambientAutomatedClient())
-  return noSessionStands(req, person)
-}
-
-/** A person's own request, and no browser under automation (see the file comment). */
-export function isPersonNotAutomation(req: Request): boolean {
-  return isPersonCaller(req) && !ambientAutomatedClient()
+export function noSessionIsPerson(req: CallerRequest): boolean {
+  if (ambientAutomatedClient()) return false
+  return noSessionStands(req, isPersonCaller(req, { quiet: true }))
 }
 
 /** The person in their own window: no session, no automation, no test run, no forwarded call (see the file comment). */
 export function isPersonInOwnWindow(req: Request): boolean {
-  return isPersonNotAutomation(req) && !ambientTestRun() && !isOnBehalfOfRemote(req)
+  return isPersonCaller(req) && !ambientTestRun() && !isOnBehalfOfRemote(req)
 }

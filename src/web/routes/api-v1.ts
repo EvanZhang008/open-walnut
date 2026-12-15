@@ -3690,7 +3690,7 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
         const actorSid = (Array.isArray(rawActor) ? rawActor[0] : rawActor)?.trim() || undefined
         // A settle of the user's items rides with the close and is put back if it fails (owed-to-user.ts).
         const { closeWithSettle } = await import('../../core/sessions/owed-to-user.js')
-        const result = await closeWithSettle(owedSettle, null, () => tm.updateTask(id, patch, { source: 'api', asyncPush: true, ...(actorSid ? { actorSid } : noSessionIsPerson(req, { automated: true }) ? { byPerson: true } : {}) }))
+        const result = await closeWithSettle(owedSettle, null, () => tm.updateTask(id, patch, { source: 'api', asyncPush: true, ...(actorSid ? { actorSid } : noSessionIsPerson(req) ? { byPerson: true } : {}) }))
         updated = result.task
         if (patch.phase === 'NEED_ACTION') {
           // A person's NEED_ACTION is their own ask (core/sessions/person-needs.ts).

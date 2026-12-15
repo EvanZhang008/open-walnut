@@ -2543,6 +2543,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // An ACP session's `walnut` names itself by its worker's runtime id: the caller header
   // reads as that session's record id from here on (core/sessions/acp-caller-sid.ts).
   app.use('/api', (await import('../core/sessions/acp-caller-sid.js')).acpCallerSidMiddleware)
+  // A browser under automation is never the person (src/core/sessions/automated-client.ts): its
+  // scope is set before the first reader of the person rule (the person mark below, a replica's away
+  // routes, every route), so each of them reads it the same way.
+  app.use('/api', await (await import('./middleware/automated-client.js')).automatedClientMiddleware())
   // A person's own request is marked for the work it runs, until its response ends: on a revoked
   // host only such a call runs a process or hands it data (core/session-channel/person-call.ts).
   {
@@ -2719,8 +2723,6 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   })
   // A test run's writes make test objects, kept off the user's board and swept (src/core/test-run.ts).
   app.use('/api', await (await import('./middleware/test-run.js')).testRunMiddleware())
-  // A browser under automation is never the person (src/core/sessions/automated-client.ts).
-  app.use('/api', await (await import('./middleware/automated-client.js')).automatedClientMiddleware())
 
   // -- Cron service --
   const cronService = new CronService({

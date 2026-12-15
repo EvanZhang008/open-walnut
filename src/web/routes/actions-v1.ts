@@ -163,7 +163,7 @@ actionsV1Router.post('/actions/invoke', async (req: Request, res: Response, next
       // no session that is not his (a local process, a script) runs as an automation, never laundered
       // into his own call by this route (2026-11-28 review).
       ...(sid ? { callerMode: 'session' as const, callerSid: sid }
-        : noSessionIsPerson(req, { automated: true }) ? { callerMode: 'human' as const } : { sender: senderOf(req) }),
+        : noSessionIsPerson(req) ? { callerMode: 'human' as const } : { sender: senderOf(req) }),
       origin,
     })
     const ms = Date.now() - startedAt

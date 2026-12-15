@@ -117,7 +117,7 @@ export function routeIsPerson(req: RouteRequest): boolean {
  * and no browser under automation.
  */
 export function socketIsPerson(): boolean {
-  return rpcCallerIsPerson() && !ambientAutomatedClient();
+  return rpcCallerIsPerson();
 }
 
 /** A first message needs the automation's name as well as its sender class. */

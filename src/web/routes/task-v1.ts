@@ -944,7 +944,7 @@ taskV1Router.post('/tasks/batch/phase', async (req: Request, res: Response, next
     // and the writer rides each event, so a companion forwards it to the Mac.
     const { noSessionIsPerson } = await import('./person-caller.js')
     const { writerOf } = await import('../../core/user-ask-park.js')
-    const writer = { actorSid: callerSidOf(req.headers), byPerson: !callerSidOf(req.headers) && noSessionIsPerson(req, { automated: true }) }
+    const writer = { actorSid: callerSidOf(req.headers), byPerson: !callerSidOf(req.headers) && noSessionIsPerson(req) }
     const { settleBatch } = await import('../../core/sessions/owed-to-user.js')
     const bulk = closes.ids.length ? await settleBatch(closes.settles, () => setPhaseBulk(closes.ids, phase as TaskPhase, writer)) : { changed: [], failed: [], syncFailed: [] }
     const { changed, syncFailed } = bulk

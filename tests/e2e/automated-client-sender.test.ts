@@ -200,3 +200,26 @@ describe('the person-only doors of approvals (routes/approvals-v1.ts, routes/con
     expect(tap.status).toBe(200);
   }, 30_000);
 });
+
+// The writer of a change (routes/changed-by.ts callerSidOrOutside, the rule the thread, Board and
+// org routes share) is never the person for a window under automation (2026-12-15: an automated
+// browser's answer on a thread card was recorded `by: 'human'`; the rule read automation only where
+// a route asked for it). A Board page write records its writer the same way a thread answer does.
+describe('the writer a route records (routes/changed-by.ts, every route that names who wrote)', () => {
+  it('a window under automation writes as an agent; the person\'s own window as him', async () => {
+    const res = await fetch(`http://localhost:${port}/api/tasks`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Automated board probe', project: 'Probe' }),
+    });
+    const taskId = ((await res.json()) as { task: { id: string } }).task.id;
+    const write = async (headers: Record<string, string>, html: string) => {
+      const r = await fetch(`http://localhost:${port}/api/v1/tasks/${taskId}/board`, {
+        method: 'PUT', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin', ...headers }, body: JSON.stringify({ html }),
+      });
+      expect(r.status, await r.clone().text()).toBe(200);
+      return ((await r.json()) as { board: { updated_by: string } }).board.updated_by;
+    };
+    expect(await write({ 'user-agent': SAFARI_UA, 'x-walnut-automated': 'webdriver' }, '<p>robot one</p>')).toBe('agent');
+    expect(await write({ 'user-agent': HEADLESS_UA }, '<p>robot two</p>')).toBe('agent');
+    expect(await write({ 'user-agent': SAFARI_UA }, '<p>mine</p>')).toBe('human');
+  }, 30_000);
+});

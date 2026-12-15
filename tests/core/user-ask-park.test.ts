@@ -246,8 +246,8 @@ describe('every phase write goes through the rule', () => {
       'src/web/routes/tasks.ts',
     ].sort())
     // A route's caller with no session is the person only by the one rule (person-caller.ts): never a script or a test browser.
-    expect(read('src/web/routes/tasks.ts')).toMatch(/: noSessionIsPerson\(req, \{ automated: true \}\) \? \{ byPerson: true \} : \{\}\)/)
-    expect(read('src/web/routes/api-v1.ts')).toMatch(/: noSessionIsPerson\(req, \{ automated: true \}\) \? \{ byPerson: true \} : \{\}\)/)
+    expect(read('src/web/routes/tasks.ts')).toMatch(/: noSessionIsPerson\(req\) \? \{ byPerson: true \} : \{\}\)/)
+    expect(read('src/web/routes/api-v1.ts')).toMatch(/: noSessionIsPerson\(req\) \? \{ byPerson: true \} : \{\}\)/)
   })
 
   it('the writers that decide a park from a report read the ask fresh', () => {

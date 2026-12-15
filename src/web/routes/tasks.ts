@@ -1111,7 +1111,7 @@ tasksRouter.post('/batch/phase', async (req: Request, res: Response, next: NextF
     // Who writes: only a person's park of a task that asks the user applies (user-ask-park.ts),
     // and the writer rides each event, so a companion forwards it to the Mac.
     const { writerOf } = await import('../../core/user-ask-park.js')
-    const writer = { actorSid: callerSidOf(req.headers), byPerson: !callerSidOf(req.headers) && noSessionIsPerson(req, { automated: true }) }
+    const writer = { actorSid: callerSidOf(req.headers), byPerson: !callerSidOf(req.headers) && noSessionIsPerson(req) }
     const { settleBatch } = await import('../../core/sessions/owed-to-user.js')
     const bulk = closes.ids.length ? await settleBatch(closes.settles, () => setPhaseBulk(closes.ids, phase as Task['phase'], writer)) : { changed: [], failed: [], syncFailed: [] }
     const { changed, syncFailed } = bulk
@@ -1733,7 +1733,7 @@ tasksRouter.patch('/:id', async (req: Request, res: Response, next: NextFunction
     if (!pinPatch || Object.keys(fields).length > 0) {
       // A settle of the user's items rides with the close and is put back if it fails (owed-to-user.ts).
       const { closeWithSettle } = await import('../../core/sessions/owed-to-user.js')
-      result = await closeWithSettle(owedSettle, null, () => updateTask(id, fields, { source: 'api', asyncPush: true, ...(callerSid ? { tagsByAgent: true } : noSessionIsPerson(req, { automated: true }) ? { byPerson: true } : {}) }))
+      result = await closeWithSettle(owedSettle, null, () => updateTask(id, fields, { source: 'api', asyncPush: true, ...(callerSid ? { tagsByAgent: true } : noSessionIsPerson(req) ? { byPerson: true } : {}) }))
       if (fields.phase === 'NEED_ACTION') {
         // A person's NEED_ACTION is their own ask (core/sessions/person-needs.ts); an Undo's is
         // what it was before the move it takes back (the mark is not touched by that move).

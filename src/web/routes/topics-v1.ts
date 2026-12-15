@@ -28,7 +28,7 @@ import { TopicError, TOPIC_MESSAGE_ID_RE, summarize, type MemberRef, type Topic,
 import { assertTopicsOn, listTopics, readTopic } from '../../core/topics/topics-store.js';
 import { callerMemberAsync, changeMembers, chooseTopicMail, closeTopic, confirmMember, createTopic, parseMemberRef, postMessage, topicMailAccounts, userName } from '../../core/topics/topic-post.js';
 import { body, header, param } from './board-v1.js';
-import { isPersonNotAutomation } from './person-caller.js';
+import { isPersonCaller } from './person-caller.js';
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js';
 import { sendV1Error as sendError } from './v1-control-relay.js';
 
@@ -53,7 +53,7 @@ function route(fn: (req: Request, res: Response) => Promise<Answer>) {
 /** Who is calling: the user (a person only), a session's task, or a session Walnut cannot place (never a member). */
 async function callerOf(req: Request): Promise<TopicActor | 'agent'> {
   const by = (await resolveThreadCaller(header(req, 'x-walnut-caller-sid'))).by;
-  if (by === 'human' && !isPersonNotAutomation(req)) personOnly('writes as the user');
+  if (by === 'human' && !isPersonCaller(req)) personOnly('writes as the user');
   return by;
 }
 
