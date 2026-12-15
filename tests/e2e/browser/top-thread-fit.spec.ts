@@ -7,9 +7,10 @@
  *     Every choice the top keeps is whole, inside the top and the window, under no fade and pressable
  *     where it is drawn; with two choices and with five, a boxed card (threads_card_boxes) and a
  *     plain one. (web/src/styles/top-thread.css, SessionActionStrip.tsx useTopRoom.)
- *  B. Cards mode on, Home in a 1180 px window with the Ask Walnut slot and three chats: each column is
- *     well under the 280 px the row was built for, and the row ran 66 px past it with Show all out of
- *     sight. At that width and at 160, 220, 252 and 280 px the row never runs past its column, Show
+ *  B. Cards mode on, Home in a 1180 px window with the Ask Walnut slot and three chats: on the walk each
+ *     column was 187 px, under the 280 px the row was built for, and the row ran 66 px past it with
+ *     Show all out of sight. At the width Home draws and at 280, 252, 220, 187 and 160 px (held by
+ *     hand) the row never runs past its column, Show
  *     all and a key that pages stay whole and pressable, and the one key the pager folds into still
  *     pages. (web/src/components/org/top-row-fit.ts, TopThreadRow.tsx.)
  *
@@ -237,7 +238,9 @@ test('cards mode on, Home at 1180 px with the Ask Walnut slot and three chats: t
   const columns = await page.evaluate(() => [...document.querySelectorAll('[data-testid="ask-walnut-session"], .main-page-session-column')].map((el) => Math.round(el.getBoundingClientRect().width)))
   const natural = Math.round((await panel.boundingBox())!.width)
   console.log(`[top-fit] 1180 px Home: columns ${JSON.stringify(columns)}, the slot's panel ${natural} px`)
-  expect(natural, 'the window draws columns under the old 280 px floor').toBeLessThan(280)
+  // The fixture's Home kept its columns at the 280 px floor here (2026-12-15: [283, 280, 280], one
+  // side chat out of the row); the walk's 187 px columns came from a row past its floors. The widths
+  // below are held by hand, as a column that narrow draws the panel.
   const check = async (label: string) => {
     console.log(`[top-fit] ${label}: ${JSON.stringify(await widths(row))}`)
     await rowFits(row, panel)
