@@ -51,6 +51,7 @@ const MERGE_THREADS: Record<string, Array<[Way, string]>> = {
   'src/core/org/threads-model.ts': [
     ['trial', 'carryHisWords: a side step of another write, caught; the file stays as it was'],
     ['trial', 'the try of the merge the other way inside mergeThreads (thread-merge-way.ts): caught, only its words reach the refusal'],
+    ['trial', 'the try of the stated merge inside mergeThreads before the join refusal names it: caught, it only decides whether the call is named'],
     ['write', 'splitMessageInto: uncaught in the split write; its moving thread exists only there, so nothing is kept and today\'s words stand'],
   ],
   'src/core/org/thread-join-check.ts': [['write', 'splitWhereItIs: uncaught in the split write, kept on the thread holding his message']],

@@ -107,7 +107,7 @@ const MERGE_THREADS: Table = {
   'src/core/org/thread-join-check.ts#splitWhereItIs': [['merge', 'a joined message split back where it is']],
   'src/core/org/thread-one-reply.ts#mergeOneReply': [['merge', 'Walnut\'s grouping of threads one reply answered']],
   'src/core/org/thread-tree-merge.ts#mergeAcrossTree': [['merge', 'the trial of a merge across the task tree']],
-  'src/core/org/threads-model.ts#mergeThreads': [['merge', 'the try of the other way before a refusal names it (thread-merge-way.ts)']],
+  'src/core/org/threads-model.ts#mergeThreads': [['merge', 'the try of the other way before a refusal names it (thread-merge-way.ts)'], ['merge', 'the try of the stated merge before the join refusal names it']],
   'src/core/org/threads-model.ts#carryHisWords': [['merge', 'his closing words carried under the thread they close']],
   'src/core/org/threads-model.ts#splitMessageInto': [['merge', 'a split into another thread']],
   'src/core/sessions/status-thread-title.ts#settleHeldTitles': [['merge', 'the status answer\'s merge line']],
