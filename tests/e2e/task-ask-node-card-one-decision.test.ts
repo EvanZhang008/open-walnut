@@ -205,6 +205,9 @@ describe('the replay\'s shape: the node opens a needs card for the task\'s quest
     const id = await taskWithSession('Squash beds 3', sid)
     const { request, ask } = await questionOnHisRequest('3', id, sid, 'pumpkins')
     const card = await nodeCard(id, sid, '3', 'pumpkins', ask)
+    // The take runs after the derive that read the card (fire and forget): wait for it, as the first case does,
+    // or his request card still holds the question and the two read as two decisions (2026-12-15, a run under load).
+    await vi.waitFor(async () => expect((await getTask(id)).status_report?.ask).toBeFalsy(), { timeout: 5000 })
     const stated = `thread_update {"id":"${request}","merge_into":"${card}","decision":"same"}`
     for (const [from, into] of [[card, request], [request, card]]) {
       const plain = await call(`/tasks/${id}/threads/${from}`, 'PATCH', { merge_into: into }, sid)
