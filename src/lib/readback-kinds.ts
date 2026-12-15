@@ -694,7 +694,8 @@ const PLACE = alt([
   '[a-z][a-z0-9_-]*/[a-z0-9_./-]*[a-z0-9_-][.][a-z][a-z0-9]*',
   'https?://[a-z0-9]',
 ])
-const PLACE_OPEN = '[: \\140\'"(]*'
+/** What may stand between the word and the place: a colon, a space, a quote, a bracket, a code span's mark. */
+const PLACE_OPEN = '[: `\'"(]*'
 export const NUMBER_SOURCE_PLACE = alt([
   `(^|[^a-z])(from|per|see|source|original|recorded in|written in)( is| is in| file)?${PLACE_OPEN}${PLACE}`,
   `${alt(['\u539f\u6587', '\u51fa\u5904', '\u6765\u6e90', '\u6765\u81ea', '\u51fa\u81ea', '\u8bb0\u5728', '\u5199\u5728', '\u89c1'])}(\u5728|\u662f|\uff1a)?${PLACE_OPEN}${PLACE}`,
