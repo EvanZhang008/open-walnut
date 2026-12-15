@@ -91,14 +91,25 @@ export function decodeTaskRows(rows: readonly TaskRow[], withShadow: boolean): D
  * The loop's own setImmediate, taken when this module loads: a test's fake timers (installed later)
  * never hold back a server's boot load.
  */
-const yieldTurn: () => Promise<void> = ((real) => () => new Promise<void>((resolve) => { real(resolve); }))(globalThis.setImmediate);
+const realSetImmediate = globalThis.setImmediate;
+const yieldTurn = (): Promise<void> => new Promise<void>((resolve) => { realSetImmediate(resolve); });
 
 /**
- * decodeTaskRows, yielding the loop every LOOP_BUDGET_MS of decoding, and once before the first
- * slice: the turn that brought the rows (the read's last part and its join) is a turn's work already.
- * 2026-12-15, the boot load of 8,853 tasks (tests/core/task-store-boot-load-budget.test.ts, its turns
- * labelled): that turn and the first slice together were the load's longest hold, up to 39 ms of
- * loop CPU. Its objects are no one's until applied.
+ * A wait until the loop's timers and I/O have had their phases. One immediate set from an I/O
+ * callback (the read's last part comes as a worker's message) runs in the same iteration's check
+ * phase, before any timer or request; one set from that immediate waits for the next iteration's.
+ * The yields between slices need only one: each is set from an immediate already.
+ */
+const yieldPastTimersAndIo = (): Promise<void> => new Promise<void>((resolve) => { realSetImmediate(() => { realSetImmediate(resolve); }); });
+
+/**
+ * decodeTaskRows, yielding the loop every LOOP_BUDGET_MS of decoding, and before the first slice
+ * until the loop's timers and I/O have run: the callback that brought the rows (the read's last part
+ * and its join) is a turn's work already. 2026-12-15, the boot load of 8,853 tasks
+ * (tests/core/task-store-boot-load-budget.test.ts, its turns labelled): that turn and the first slice
+ * together were the load's longest hold, up to 39 ms of loop CPU, and with one immediate between
+ * them a timer still waited for both (node 24: message, immediate, then the timer). Its objects are
+ * no one's until applied.
  */
 export async function decodeTaskRowsInSlices(rows: readonly TaskRow[], withShadow: boolean, sliceMs = LOOP_BUDGET_MS): Promise<DecodedTaskRows> {
   const keep = withShadow && STORE_FREEZE_ENABLED;
@@ -107,7 +118,7 @@ export async function decodeTaskRowsInSlices(rows: readonly TaskRow[], withShado
   const tasks = new Array<Task>(rows.length);
   let sliceAt = -Infinity;
   for (let i = 0; i < rows.length; i++) {
-    if (performance.now() - sliceAt >= sliceMs) { await yieldTurn(); sliceAt = performance.now(); }
+    if (performance.now() - sliceAt >= sliceMs) { await (i === 0 ? yieldPastTimersAndIo() : yieldTurn()); sliceAt = performance.now(); }
     tasks[i] = decodeOne(rows[i]!, fingerprints, order);
   }
   return { tasks, shadow: fingerprints && order ? { fingerprints, order } : null };

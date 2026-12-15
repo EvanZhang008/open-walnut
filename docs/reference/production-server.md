@@ -313,8 +313,9 @@ place, as before; one that meets a load in flight there waits for it at most 5 s
 place (the warn `task store boot load: a write section waited its bound`). Only the start's first
 load is armed: a cache made stale later reloads in place. The worker sends the rows 500 at a time
 from one read transaction, with each query's row count at the end (an answer short of it is an
-error, never a short store), and the loop decodes them in 4 ms slices, the first in a turn of its
-own (the turn that brought the rows is a turn's work already). A commit that lands while the
+error, never a short store), and the loop decodes them in 4 ms slices, the first only after the
+loop's timers and I/O have run (the callback that brought the rows is a turn's work already; one
+immediate from it would run before them, two do not). A commit that lands while the
 rows are read makes it read again, three times at most; after the third, the warn
 `task store boot load: a commit landed under every read` (with each read's time). A load that
 applied nothing (that, a failed read, or one past its deadline) arms one more load off the
