@@ -5,11 +5,35 @@
  *
  * It measures again when the box changes size and when its words change, never on every render.
  * While the hover peek (utils/truncation-peek-row.ts) holds the text open, its height says nothing
- * of the cut, so the answer stays as it was and nothing under the pointer moves.
+ * of the cut, so the answer stays as it was and nothing under the pointer moves. A box not drawn
+ * now (display: none) says nothing of it either: it keeps what it measured while drawn (cutOf).
  */
 import { useLayoutEffect, useState, type RefObject } from 'react';
 
 const PEEK_OPEN = '[data-peek-open], [data-peek-expanded], [data-peek-down]';
+
+/** What useCutOff reads of a box: whether it is drawn (its rects) and its heights. */
+export type CutBox = Pick<HTMLElement, 'scrollHeight' | 'clientHeight' | 'getClientRects'>;
+
+/**
+ * Whether any of `boxes` hides some of its words. A box that is not drawn (display: none) counts
+ * what it measured the last time it was drawn (`last`, false before), never "nothing hidden": the
+ * toggle it decides is a row of its card, and the top of a chat hides the card's why at its short
+ * levels (SessionActionStrip ROOM_LEVELS), so dropping the toggle there gave the card the room to
+ * stand at a taller level, which drew the why, cut, and brought the toggle back: the top flipped
+ * between two levels every few frames (2026-12-15, measured at 1280 x 800, a decision of a task
+ * below). Pure but for `last`, which it keeps.
+ */
+export function cutOf<B extends CutBox>(boxes: readonly B[], slack: number, last: WeakMap<B, boolean>): boolean {
+  let any = false;
+  for (const b of boxes) {
+    let cut: boolean;
+    if (b.getClientRects().length === 0) cut = last.get(b) ?? false;
+    else { cut = b.scrollHeight > b.clientHeight + slack; last.set(b, cut); }
+    if (cut) any = true;
+  }
+  return any;
+}
 
 export function useCutOff(root: RefObject<HTMLElement | null>, { parts, whole, slack = 1 }: {
   /** The cut texts inside `root`; absent, `root` itself. */
@@ -24,9 +48,10 @@ export function useCutOff(root: RefObject<HTMLElement | null>, { parts, whole, s
     const el = root.current;
     if (!el || whole) return;
     const boxes = () => (parts ? [...el.querySelectorAll<HTMLElement>(parts)] : [el]);
+    const last = new WeakMap<HTMLElement, boolean>();
     const measure = () => {
       if (el.closest(PEEK_OPEN) || el.querySelector(PEEK_OPEN)) return;
-      setCut(boxes().some((b) => b.scrollHeight > b.clientHeight + slack));
+      setCut(cutOf(boxes(), slack, last));
     };
     measure();
     const resized = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
