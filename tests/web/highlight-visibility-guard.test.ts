@@ -164,8 +164,9 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/styles/chat-thread-card.css :: .chat-thread-card-seat-room': CONTROL,
   // A decision held greyed by his reply (stay-said.tsx HeldField): the field under his words, its room kept; his words are drawn over it.
   'web/src/styles/thread-stay-field.css :: .thread-stay-under': 'a field kept under the words drawn over it: no painter marks a field',
-  // An approval he answered greyed alone in its card (ThreadApprovals.tsx HeldApproval): its keys, hidden with their room kept.
-  'web/src/components/approvals/approvals.css :: .approval-thread-box[data-ack-stay-box] :is(.approval-actions > button, .approval-stop-asking)': CONTROL,
+  // An approval he answered greyed alone in its card (ThreadApprovals.tsx HeldApproval): its Approve and Deny, hidden with their room kept
+  // under its label (its "Approve, and stop asking me" stays in sight, off: QA 1215e item 4).
+  'web/src/components/approvals/approvals.css :: .approval-thread-box[data-ack-stay-box] .approval-actions > button': CONTROL,
   // The same keys of an approval drawn as at his press on a card greyed whole by his answer (review L-d).
   'web/src/components/approvals/approvals.css :: [data-ack-stay] .approval-thread-box[data-approval-held] :is(.approval-actions > button, .approval-stop-asking)': CONTROL,
   // The "Approve?" mark and the frozen time left of an approval he answered: a status word and a clock, no words he searches.
