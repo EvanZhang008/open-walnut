@@ -101,8 +101,8 @@ export function sayHostFact(name: string, data: unknown, opts: { late: boolean; 
 
 export async function startLeaderSessionChannels(): Promise<() => void> {
   if (active) return () => {}
-  // No watch of an earlier run is left to clear its owed-rows Health items (answered-rows.ts).
-  void import('./answered-rows.js').then((m) => m.recoverOwedRowItemsAtBoot(), () => {})
+  // The owed rows an earlier run watched are watched again; items of hosts owing none recover (answered-rows.ts).
+  void import('./answered-rows.js').then((m) => m.resumeOwedRowWatches(), () => {})
   const [{ applyHostChannelBatch, loadChannelCursor }, hostServer, { hostLeaderStates }, { getInstanceId }, remote, { saidHereAlready, hostStartsInFlight, noteHostStartBorn, attemptStartedOn }, { permitHolderId }, { cleanDoorUrls }, { sessionTaskAndEngineInStore }] = await Promise.all([
     import('../session-tracker.js'),
     import('../host-server/index.js'),
@@ -385,6 +385,8 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
     stopHeld()
     stopDoor()
     side.stop()
+    // A leader that stops (a demotion, a stop) asks no host for rows any more and raises nothing.
+    void import('./answered-rows.js').then((m) => m.stopOwedRowWatches(), () => {})
     setHostJudgeProbe(null)
     remote.setRemoteJudgedCaller(null)
     setHostHistoryCaller(null)

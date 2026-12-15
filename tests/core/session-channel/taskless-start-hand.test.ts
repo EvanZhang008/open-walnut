@@ -162,13 +162,31 @@ describe('a task-less host start whose born row beats the start\'s answer', () =
     expect(bundles.handFor('', SID)).toBeUndefined()
     expect(bundles.handFor('')).toBeUndefined()
     // A seeded task-less start: its start id is its session's.
-    bundles.putHand(SID, '', 'dd'.repeat(9))
+    bundles.putHand(SID, '', 'dd'.repeat(9), SID)
     expect(bundles.handFor('', SID)).toBe('dd'.repeat(9))
     // A row of a task never takes a task-less start's hand, nor the reverse.
     expect(bundles.handFor('task-1', 'x')).toBeUndefined()
     bundles.putHand('start-t', 'task-1', 'bb'.repeat(9))
     expect(bundles.handFor('task-1', 'x')).toBe('bb'.repeat(9))
     expect(bundles.handFor('', 'start-t')).toBeUndefined()
+  })
+
+  it('a sibling task-less row born inside the lane\'s own run after the lane\'s row does not take the lane\'s hand', async () => {
+    const hand = await handStart(HOST, null, { taskId: '' })
+    const bundles = new StartBundles()
+    bundles.putHand('start-lane-3', '', hand)
+    await linked(bundles)
+    await bundles.run('start-lane-3', async () => { rowFn!(row(SID)); rowFn!(row(STRAY)) })
+    await until(() => sessionJudgeInStore(SID) !== null && results.some((r) => (r.refused ?? []).includes(STRAY)), 'the lane\'s row in, the sibling refused')
+    expect(sessionJudgeInStore(STRAY)).toBeNull()
+    expect(results.flatMap((r) => r.refused ?? [])).toEqual([STRAY])
+    // Unit view: the run's first task-less row is its session; the same session asks again and gets it; a sibling never does.
+    const b = new StartBundles()
+    b.putHand('start-x', '', 'ee'.repeat(9))
+    expect(await b.run('start-x', async () => [b.handFor('', SID), b.handFor('', STRAY), b.handFor(undefined, SID)])).toEqual(['ee'.repeat(9), undefined, 'ee'.repeat(9)])
+    // A seeded lane's run hands its hand only to its named session.
+    b.putHand('start-y', '', 'ff'.repeat(9), 'acp-named-y')
+    expect(await b.run('start-y', async () => [b.handFor('', STRAY), b.handFor('', 'acp-named-y')])).toEqual([undefined, 'ff'.repeat(9)])
   })
 
   it('inside a start, its own hand answers for a row of its task (none or one), never for another task', async () => {

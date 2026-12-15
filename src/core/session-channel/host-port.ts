@@ -49,7 +49,7 @@ interface BundleEntry { taskId: string; bundle: StartBundle; sid?: string; until
 export class StartBundles {
   private byStart = new Map<string, BundleEntry>()
   /** The hand each start in flight carries (`startHand`, handed-sessions.ts): echoed on its born row. */
-  private hands = new Map<string, { taskId: string; hand: string }>()
+  private hands = new Map<string, { taskId: string; hand: string; named?: string; claimedBy?: string }>()
   private readonly current = new AsyncLocalStorage<string>()
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -122,36 +122,38 @@ export class StartBundles {
     return undefined
   }
 
-  /** Start `startId` (of task `taskId`; '' or none: a start with no task, a subagent lane's) carries the leader's hand `hand`. */
-  putHand(startId: string, taskId: string | null | undefined, hand: string): void {
-    if (startId && hand) this.hands.set(startId, { taskId: taskId ?? '', hand })
+  /**
+   * Start `startId` (of task `taskId`; '' or none: a start with no task, a subagent lane's) carries
+   * the leader's hand `hand`; `sid`: the session id the leader named for it (a seeded start).
+   */
+  putHand(startId: string, taskId: string | null | undefined, hand: string, sid?: string): void {
+    if (startId && hand) this.hands.set(startId, { taskId: taskId ?? '', hand, ...(sid ? { named: sid } : {}) })
   }
 
   /**
-   * The hand the born row of session `sid`, of task `taskId` (none: a row with no task), echoes:
-   * the running start's own (a read inside `run`) when it is for that task. Outside a start, a row
-   * of a task takes the newest start in flight for that task; a row with no task takes only its own
-   * start's hand (the start's id or its bundle's session is `sid`, a seeded start): every subagent
-   * lane is a start with no task, so any other pick would hand a lane's hand to another session,
-   * and the lane's own row would be refused. Undefined when none is its (the start's answer then
-   * makes the leader ask for the row, answered-rows.ts). The leader admits a row only under a hand
-   * of exactly its task (handed-sessions.ts handForNewSession).
+   * The hand the born row of session `sid`, of task `taskId` (none: a row with no task), echoes.
+   * A row of a task: the running start's own (a read inside `run`) when it is for that task, else
+   * the newest start in flight for that task. A row with no task takes only its own start's hand:
+   * every subagent lane is a start with no task, so any looser pick would hand one lane's hand to
+   * another session and refuse the lane's own row. Its own start is the one that named `sid` (a
+   * seeded start, inside its run or not), or, inside the run of a start whose session the host
+   * names, the first row with no task born there (its session; a sibling born after it gets none).
+   * Undefined when none is its: the start's answer then makes the leader ask for the row
+   * (answered-rows.ts). The leader admits a row only under a hand of exactly its task
+   * (handed-sessions.ts handForNewSession).
    */
   handFor(taskId: string | null | undefined, sid?: string): string | undefined {
     const want = taskId ?? ''
     const mine = this.current.getStore()
     const own = mine ? this.hands.get(mine) : undefined
-    if (own && own.taskId === want) return own.hand
     if (want === '') {
       if (!sid) return undefined
-      const byId = this.hands.get(sid)
-      if (byId && byId.taskId === '') return byId.hand
-      for (const [id, e] of this.byStart) {
-        const h = e.sid === sid ? this.hands.get(id) : undefined
-        if (h && h.taskId === '') return h.hand
-      }
-      return undefined
+      for (const h of this.hands.values()) if (h.taskId === '' && h.named === sid) return h.hand
+      if (!own || own.taskId !== '' || own.named) return undefined
+      own.claimedBy ??= sid
+      return own.claimedBy === sid ? own.hand : undefined
     }
+    if (own && own.taskId === want) return own.hand
     let found: string | undefined
     for (const h of this.hands.values()) if (h.taskId === want) found = h.hand
     return found

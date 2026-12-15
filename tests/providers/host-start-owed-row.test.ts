@@ -78,7 +78,7 @@ describe('a seeded start the host answered with its own id', () => {
     const f = fakeSide()
     await seededStart(sid)
     expect(f.resyncs).toEqual([{ host: HOST, sids: [sid] }])
-    expect(owedRowsNow()).toEqual([{ host: HOST, sid, overdue: false }])
+    expect(owedRowsNow()).toEqual([{ host: HOST, sid, overdue: false, givenUp: false }])
     expect((await bornOf(sid)).written).toEqual([sid])
     // The next check (1 s after the answer) finds it landed and stops asking.
     await vi.waitFor(() => expect(owedRowsNow()).toEqual([]), { timeout: 5_000 })

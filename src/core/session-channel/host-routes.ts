@@ -273,7 +273,7 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
     const startId = startIdOf(body)
     if (startBundle) o.bundles.put(startId, body.taskId, startBundle, body.preassignedSessionId)
     // The leader's hand of this start: its born row says it back, so only that row takes the hand (handed-sessions.ts).
-    if (typeof startHand === 'string' && HAND_ID.test(startHand)) o.bundles.putHand(startId, body.taskId, startHand)
+    if (typeof startHand === 'string' && HAND_ID.test(startHand)) o.bundles.putHand(startId, body.taskId, startHand, typeof pre === 'string' ? pre : undefined)
     if (pre) {
       try { o.claim?.take(pre) } catch (err) { o.log?.('warn', 'host sessions: a start could not claim its session\'s row', { taskId: body.taskId, sessionId: pre, error: errText(err) }) }
     }

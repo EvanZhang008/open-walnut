@@ -9,11 +9,11 @@
  */
 import { log } from '../../logging/index.js'
 import { healthConditions, hostLabel } from '../notifications/health-items.js'
+import { saidOnce } from './said-once.js'
 
 const conditions = healthConditions('host-session-ownership')
 /** `host\nsid` already said; bounded, cleared when full. */
-const said = new Set<string>()
-const SAID_MAX = 5_000
+const said = saidOnce(5_000)
 
 /** `task`: a row the leader holds whose patch named another task (the leader's task was kept). */
 export type RefusedWhat = 'row' | 'answer' | 'record' | 'task'
@@ -24,10 +24,8 @@ export function refusedSessionsKey(hostKey: string): string {
 
 /** `hostKey` named these sessions, which are not its: logged once each, counted in Walnut Health. */
 export function noteRefusedSessions(hostKey: string, sids: readonly string[], what: RefusedWhat): void {
-  const fresh = sids.filter((sid) => !said.has(`${hostKey}\n${sid}`))
+  const fresh = [...new Set(sids)].filter((sid) => said.take(`${hostKey}\n${sid}`))
   if (fresh.length === 0) return
-  if (said.size + fresh.length > SAID_MAX) said.clear()
-  for (const sid of fresh) said.add(`${hostKey}\n${sid}`)
   log.session.warn('host channel: a host named sessions that are not its own; refused, nothing applied', { hostId: hostKey, what, sessionIds: fresh.slice(0, 20), count: fresh.length })
   void conditions.raise(refusedSessionsKey(hostKey), async () => {
     const label = await hostLabel(hostKey)

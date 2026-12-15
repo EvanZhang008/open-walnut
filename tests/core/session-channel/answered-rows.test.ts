@@ -33,7 +33,11 @@ import { _resetSessionTrackerForTesting, applyHostChannelBatch } from '../../../
 import { closeDb } from '../../../src/core/session-db.js'
 import { dropHand, handStart, settleAnswer } from '../../../src/core/session-channel/handed-sessions.js'
 import { _resetRefusedSessionsForTesting } from '../../../src/core/session-channel/refused-sessions.js'
-import { GIVE_UP_MS, _resetOwedRowsForTesting, owedRowsNow, recoverOwedRowItemsAtBoot, watchOwedRow } from '../../../src/core/session-channel/answered-rows.js'
+import { GIVE_UP_MS, SLOW_CHECK_MS, _resetOwedRowsForTesting, owedRowsNow, resumeOwedRowWatches, stopOwedRowWatches, watchOwedRow } from '../../../src/core/session-channel/answered-rows.js'
+import { _setActiveLeaderSideForTesting } from '../../../src/core/session-channel/leader-boot.js'
+import type { LeaderSide } from '../../../src/core/session-channel/leader-side.js'
+import fs from 'node:fs'
+import path from 'node:path'
 import { upsertNotification } from '../../../src/core/notifications/store.js'
 import { log } from '../../../src/logging/index.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -89,6 +93,7 @@ beforeEach(async () => {
   recoveredAtBoot.length = 0
 })
 afterEach(() => {
+  _setActiveLeaderSideForTesting(null)
   _resetOwedRowsForTesting()
   vi.restoreAllMocks()
   closeDb()
@@ -111,7 +116,7 @@ describe('a start answered with no row on the leader', () => {
     expect(raised[0]!.needsYou).toBeUndefined()
     const said = warn.mock.calls.find(([m]) => String(m).includes('has not reached this leader'))
     expect(said?.[1]).toMatchObject({ hostId: HOST, sessionId: 'acp-owed-1' })
-    expect(owedRowsNow()).toEqual([{ host: HOST, sid: 'acp-owed-1', overdue: true }])
+    expect(owedRowsNow()).toEqual([{ host: HOST, sid: 'acp-owed-1', overdue: true, givenUp: false }])
     // Still asking each minute; then the row lands, the next check stops and recovers.
     advanceTo(90_000)
     expect(asks.at(-1)).toEqual({ at: 90_000, sids: ['acp-owed-1'] })
@@ -152,7 +157,8 @@ describe('a start answered with no row on the leader', () => {
     await answered('acp-owed-4')
     watchOwedRow(HOST, 'acp-owed-4', deps())
     advanceTo(60 * 60_000)
-    expect(owedRowsNow()).toEqual([])
+    // Not asked any more, still looked for (slowly) while its hand stands.
+    expect(owedRowsNow()).toEqual([{ host: HOST, sid: 'acp-owed-4', overdue: true, givenUp: true }])
     expect(asks.at(-1)!.at).toBeLessThan(GIVE_UP_MS)
     const gaveUp = warn.mock.calls.find(([m]) => String(m).includes('stopped asking'))
     expect(gaveUp?.[1]).toMatchObject({ hostId: HOST, sessionId: 'acp-owed-4', waitedMs: GIVE_UP_MS })
@@ -162,6 +168,48 @@ describe('a start answered with no row on the leader', () => {
     await tick()
     expect(recovered).toEqual([])
     expect(info.mock.calls.some(([m]) => String(m).includes('no longer owed'))).toBe(false)
+  })
+
+  it('a row that lands after Walnut gave up is found by the slow check: the item recovers', async () => {
+    await answered('acp-owed-7')
+    watchOwedRow(HOST, 'acp-owed-7', deps())
+    advanceTo(GIVE_UP_MS + 1)
+    await until(() => raised.length === 2, 'the give-up item')
+    const asked = asks.length
+    expect((await bornRow('acp-owed-7')).written).toEqual(['acp-owed-7'])
+    advanceTo(GIVE_UP_MS + SLOW_CHECK_MS)
+    expect(owedRowsNow()).toEqual([])
+    expect(asks).toHaveLength(asked)
+    await until(() => recovered.length === 1, 'the recovery')
+  })
+
+  it('one late row landing while another of the host stays late rebuilds the item for the other, never recovers it', async () => {
+    await answered('acp-owed-8')
+    await answered('acp-owed-9')
+    watchOwedRow(HOST, 'acp-owed-8', deps())
+    watchOwedRow(HOST, 'acp-owed-9', deps())
+    advanceTo(30_000)
+    await until(() => raised.length === 2, 'both late')
+    expect((await bornRow('acp-owed-8')).written).toEqual(['acp-owed-8'])
+    advanceTo(90_000)
+    await until(() => raised.length === 3, 'the item rebuilt')
+    expect(owedRowsNow().map((w) => w.sid)).toEqual(['acp-owed-9'])
+    await tick()
+    expect(recovered).toEqual([])
+  })
+
+  it('stopOwedRowWatches (the leader side stops): no more asks or items; the leader\'s stop path calls it', async () => {
+    await answered('acp-owed-10')
+    watchOwedRow(HOST, 'acp-owed-10', deps())
+    stopOwedRowWatches()
+    advanceTo(60 * 60_000)
+    expect(asks.map((a) => a.at)).toEqual([0])
+    expect(owedRowsNow()).toEqual([])
+    await tick()
+    expect(raised).toEqual([])
+    const boot = fs.readFileSync(path.resolve(__dirname, '../../../src/core/session-channel/leader-boot.ts'), 'utf8')
+    const stopPath = boot.slice(boot.indexOf('  return () => {\n    unlisten()'))
+    expect(stopPath).toContain('m.stopOwedRowWatches()')
   })
 
   it('a row that lands between the last ask and the bound is found by the last check: no give-up', async () => {
@@ -184,9 +232,25 @@ describe('the leader\'s channels start', () => {
     await upsertNotification(item(`host-session-rows:${HOST}`))
     await upsertNotification(item('host-session-rows:farbox'))
     await upsertNotification(item(`host-session-ownership:${HOST}`))
-    await recoverOwedRowItemsAtBoot()
+    await resumeOwedRowWatches()
     expect(recoveredAtBoot).toHaveLength(1)
     expect([...recoveredAtBoot[0]!].sort()).toEqual(['host-session-rows:farbox', `host-session-rows:${HOST}`])
+  })
+
+  it('a hand an earlier run watched (a session with no row here) is watched again, as late: its host\'s item stays until the row lands', async () => {
+    const resyncs: string[][] = []
+    _setActiveLeaderSideForTesting({ resyncNow: (_h: string, sids: readonly string[]) => { resyncs.push([...sids]) } } as unknown as LeaderSide)
+    await answered('acp-owed-11')
+    const item = (key: string) => ({ kind: 'operation-error', severity: 'warning', title: 't', body: 'b', dedupKey: key, recoveryKey: key, category: 'Sessions', host: HOST }) as never
+    await upsertNotification(item(`host-session-rows:${HOST}`))
+    await upsertNotification(item('host-session-rows:farbox'))
+    await resumeOwedRowWatches()
+    expect(owedRowsNow()).toEqual([{ host: HOST, sid: 'acp-owed-11', overdue: true, givenUp: false }])
+    expect(resyncs).toEqual([['acp-owed-11']])
+    expect(recoveredAtBoot).toEqual([['host-session-rows:farbox']])
+    // The row lands; the watch's next check (1 s on) recovers the host's item.
+    expect((await bornRow('acp-owed-11')).written).toEqual(['acp-owed-11'])
+    await vi.waitFor(() => expect(recovered).toEqual([`host-session-rows:${HOST}`]), { timeout: 5_000 })
   })
 
   it('a host a watch of this run already said late is left to that watch', async () => {
@@ -194,7 +258,7 @@ describe('the leader\'s channels start', () => {
     watchOwedRow(HOST, 'acp-owed-6', deps())
     advanceTo(30_000)
     await upsertNotification({ kind: 'operation-error', severity: 'warning', title: 't', body: 'b', dedupKey: `host-session-rows:${HOST}`, recoveryKey: `host-session-rows:${HOST}`, category: 'Sessions', host: HOST } as never)
-    await recoverOwedRowItemsAtBoot()
+    await resumeOwedRowWatches()
     expect(recoveredAtBoot).toEqual([])
   })
 })

@@ -10,14 +10,14 @@
  * log) is said per host. Nothing here throws.
  */
 import { log } from '../../logging/index.js'
+import { saidOnce } from './said-once.js'
 
 export type DropSay = (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 
 /** A session's drop of one kind is said again only after this long. */
 export const DROP_SAY_EVERY_MS = 10 * 60_000
-const SAID_MAX = 5_000
-/** `where\nreason\nhost\nsid` -> when it was last said. */
-const said = new Map<string, number>()
+/** `where\nreason\nhost\nsid`, said within the window. */
+const said = saidOnce(5_000, DROP_SAY_EVERY_MS)
 
 const defaultSay: DropSay = (level, msg, data) => { log.session[level](msg, data) }
 
@@ -42,14 +42,7 @@ export function noteDroppedRecords(n: DropNote): void {
   try {
     const at = n.now ?? Date.now()
     const ids = n.sids.length > 0 ? [...new Set(n.sids)] : ['']
-    const fresh = ids.filter((sid) => {
-      const key = `${n.where}\n${n.reason}\n${n.hostId}\n${sid}`
-      const last = said.get(key)
-      if (last !== undefined && at - last < DROP_SAY_EVERY_MS) return false
-      if (said.size >= SAID_MAX) said.clear()
-      said.set(key, at)
-      return true
-    })
+    const fresh = ids.filter((sid) => said.take(`${n.where}\n${n.reason}\n${n.hostId}\n${sid}`, at))
     if (fresh.length === 0) return
     const sessionIds = fresh.filter((s) => s !== '')
     ;(n.say ?? defaultSay)(n.level ?? 'info', 'session channel: records of a session were dropped', {

@@ -287,7 +287,9 @@ export async function startOnJudgingHost<T extends StartData>(
   noteHostJudged(a.sessionId, host)
   // Its row not here yet (a born row refused before this answer, one lost on the way, a seed the
   // host has not filled): asked for whole now, and again until it lands (answered-rows.ts).
-  await (await import('../core/session-channel/answered-rows.js')).watchAnsweredStart(host, a.sessionId)
+  try { await (await import('../core/session-channel/answered-rows.js')).watchAnsweredStart(host, a.sessionId) } catch (err) {
+    log.session.warn('host start: the watch for a started session\'s row did not start', { host, sessionId: a.sessionId, error: err instanceof Error ? err.message : String(err) })
+  }
   if (typeof seeded === 'string' && seeded) handOverAnswered(seeded)
   kinds.set(a.sessionId, isAcpEngine(data.engine) ? 'acp' : 'native')
   detach(commit(a.sessionId))
