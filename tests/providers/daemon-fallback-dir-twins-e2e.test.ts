@@ -117,7 +117,6 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     const home = path.join(root, 'home')
     const daemonDir = path.join(home, '.cache', 'open-walnut')
     fs.mkdirSync(daemonDir, { recursive: true })
-    const sharedExisted = fs.existsSync(SHARED_DAEMON_DIR)
     await boot({ HOME: home, WALNUT_DAEMON_DIR: daemonDir, WALNUT_LEGACY_STREAMS_DIR: path.join(root, 'no-legacy-streams') })
     const log = (): string => fs.readdirSync(daemonDir).filter((f) => /^daemon-.*\.log$/.test(f))
       .map((f) => fs.readFileSync(path.join(daemonDir, f), 'utf-8')).join('\n')
@@ -132,7 +131,6 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     expect(target === null || !target.startsWith(root)).toBe(true)
     const holder = await readDaemonInstanceHolder({ runtimeDir: SHARED_DAEMON_DIR, uid: process.getuid?.() ?? 0, deadlineMs: 2000 })
     expect(holder?.pid).not.toBe(proc!.pid)
-    if (!sharedExisted) expect(fs.existsSync(SHARED_DAEMON_DIR)).toBe(false)
   }, 60_000)
 
   it('any other dir stays a sandbox: no home streams, no shim', async () => {

@@ -211,6 +211,10 @@ describe('serverImagesDir: a daemon no server started still names the server\'s 
   const at = (over: Partial<Parameters<typeof serverImagesDir>[0]> = {}) =>
     serverImagesDir({ env: {}, daemonDir: '/home/me/.cache/open-walnut', homeDaemonDir: '/home/me/.cache/open-walnut', sharedDir: '/tmp/open-walnut', ownsShared: () => true, ...over })
 
+  it('a daemon whose home dir is not the account\'s (a faked HOME, or the passwd home not known) never names the shared dir', () => {
+    expect(at({ homeDaemonDir: null })).toBe('/home/me/.cache/open-walnut/images')
+    expect(at({ daemonDir: '/tmp/fake/home/.cache/open-walnut' })).toBe('/tmp/fake/home/.cache/open-walnut/images')
+  })
   it('the dir the server named wins', () => {
     expect(at({ env: { WALNUT_DAEMON_IMAGES_DIR: '/x/images/' } })).toBe('/x/images')
   })

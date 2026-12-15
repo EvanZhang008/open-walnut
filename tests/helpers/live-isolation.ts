@@ -84,6 +84,11 @@ export function liveWallsAvailable(): boolean {
   return process.platform === 'darwin' || !!process.env.CI
 }
 
+/** The passwd home (bun's os.userInfo().homedir answers $HOME), else $HOME when the entry cannot be read. */
+function accountHomeOrHome(): string {
+  try { return accountInfo().homedir } catch { return os.homedir() }
+}
+
 const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|::1|\[::1\])$/i
 
 /**
@@ -95,7 +100,7 @@ const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|::1|\[::1\])$/i
 export function realWalnutPorts(env: NodeJS.ProcessEnv = process.env): number[] {
   const ports = new Set<number>([3456])
   // Both production daemon dirs (src/lib/daemon-dir.ts): /tmp/open-walnut and the home one.
-  for (const prodDir of [path.join(real('/tmp'), 'open-walnut'), path.join(real(os.userInfo().homedir), '.cache', 'open-walnut')]) {
+  for (const prodDir of [path.join(real('/tmp'), 'open-walnut'), path.join(real(accountHomeOrHome()), '.cache', 'open-walnut')]) {
     try { const n = Number(fs.readFileSync(path.join(prodDir, 'daemon.port'), 'utf8').trim()); if (Number.isInteger(n) && n > 0) ports.add(n) } catch { /* no production daemon here */ }
     ports.add(daemonLockPort(process.getuid?.() ?? 0, prodDir))
   }

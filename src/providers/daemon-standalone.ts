@@ -108,7 +108,7 @@ import { createAcpDaemon } from './acp-daemon.js'
 import { ACP_HOST_FILES, ACP_HOST_WORKER } from './acp-host-artifacts.js'
 import { singleFile } from '../lib/single-file.js'
 import { handedOverHomeAt, readHandOverStrict } from '../lib/leader-home-gate.js'
-import { primeAccount } from '../lib/account.js'
+import { knownAccount, primeAccount } from '../lib/account.js'
 import { resolveAgentCommand } from './agent-command-map.js'
 import { createDaemonGit } from './daemon-git.js'
 import { createDaemonSkills } from './daemon-skills.js'
@@ -1406,13 +1406,21 @@ type RegistryEntry = CoreRegistryEntry
 // os.userInfo().homedir answers $HOME, so a test's daemon under a faked HOME took itself for the
 // account's own and left the real shared dir's registry linked into its temp dir (2026-12-14). A
 // lookup that could not run serves no older release: the shared dir is then never touched.
-const SERVES_OLDER_RELEASES: Promise<boolean> = primeAccount(childUse).catch(() => null).then((account) => servesOlderReleases({
-  daemonDir: DAEMON_DIR, serviceMode: SERVICE_MODE, platform: process.platform, resolve: path.resolve,
-  accountHome: account?.homedir || null,
-}))
+// Asked again at each use (an answer is kept, so that is free), so a lookup that failed at boot (a
+// slow NSS moment) is made good at the next tick instead of switching the door off for good.
+async function servesOlderReleasesNow(): Promise<boolean> {
+  const account = await primeAccount(childUse).catch(() => null)
+  return servesOlderReleases({ daemonDir: DAEMON_DIR, serviceMode: SERVICE_MODE, platform: process.platform, resolve: path.resolve, accountHome: account?.homedir || null })
+}
+void servesOlderReleasesNow()
+/** The account's own home daemon dir, by the passwd home, or null while it is not known (daemon-fs-write.ts). */
+function accountDaemonDir(): string | null {
+  const home = knownAccount()?.homedir
+  return home ? path.join(home, '.cache', 'open-walnut') : null
+}
 /** The shared dir is this user's own real dir (made when it is free and no other account's system unit runs its daemon there). */
 async function ownsSharedDir(): Promise<boolean> {
-  if (!(await SERVES_OLDER_RELEASES)) return false
+  if (!(await servesOlderReleasesNow())) return false
   let otherAccountPins = false
   if (process.platform === 'linux') {
     try {
@@ -6595,7 +6603,7 @@ const { cmdSubscribeAgent, cmdUnsubscribeAgent, cmdWriteInbox } = agentSubComman
 
 // ── File system operations (daemon-fs-read.ts, daemon-fs-write.ts) ──
 const fsRead = createDaemonFsRead<ServerWebSocket<WsData>>({ HOME_DIR, CLAUDE_CONFIG_HOME, CLAUDE_PROJECTS_DIRS, childUse })
-const fsWrite = createDaemonFsWrite<ServerWebSocket<WsData>>({ daemonEnv, HOME_DIR, DAEMON_DIR, FALLBACK_DAEMON_DIR, PROD_DAEMON_DIR, codeServer, looksLikeImage: fsRead.looksLikeImage, logMsg })
+const fsWrite = createDaemonFsWrite<ServerWebSocket<WsData>>({ daemonEnv, HOME_DIR, DAEMON_DIR, FALLBACK_DAEMON_DIR, PROD_DAEMON_DIR, accountDaemonDir, codeServer, looksLikeImage: fsRead.looksLikeImage, logMsg })
 
 // ── Git read commands (daemon-git.ts): diff, status, refs, one file's history, exclude ──
 const git = createDaemonGit<ServerWebSocket<WsData>>({ daemonEnv, HOME_DIR, execFileCb })

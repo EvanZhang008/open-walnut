@@ -24,6 +24,12 @@ export interface DaemonFsWriteDeps {
   FALLBACK_DAEMON_DIR: string
   /** The shared temp dir (/tmp/open-walnut): the server's scratch dir when it is this user's own. */
   PROD_DAEMON_DIR: string
+  /**
+   * The account's own home daemon dir, by the passwd home (null while unknown, or with no entry):
+   * only that daemon may name the shared dir's pictures. Never by $HOME, which a test's or a demo's
+   * daemon fakes (2026-12-14: its writes must stay out of the real /tmp/open-walnut).
+   */
+  accountDaemonDir: () => string | null
   /** The runtime's embedded editor. */
   codeServer: ReturnType<typeof createCodeServer>
   /** The image sniff fs.readImage uses (daemon-fs-read.ts). */
@@ -51,19 +57,20 @@ export function serverImagesDirOf(env: Record<string, string | undefined>): stri
 export function serverImagesDir(io: {
   env: Record<string, string | undefined>
   daemonDir: string
-  homeDaemonDir: string
+  /** The account's own home daemon dir (by the passwd home), or null when it is not known. */
+  homeDaemonDir: string | null
   sharedDir: string
   /** The shared dir is a real directory of this user (looked at when asked: the server may make it after this daemon started). */
   ownsShared: () => boolean
 }): string {
   const named = serverImagesDirOf(io.env)
   if (named) return named
-  if (path.resolve(io.daemonDir) === path.resolve(io.homeDaemonDir) && io.ownsShared()) return path.join(io.sharedDir, 'images')
+  if (io.homeDaemonDir && path.resolve(io.daemonDir) === path.resolve(io.homeDaemonDir) && io.ownsShared()) return path.join(io.sharedDir, 'images')
   return path.join(io.daemonDir, 'images')
 }
 
 export function createDaemonFsWrite<W>(deps: DaemonFsWriteDeps) {
-  const { daemonEnv, HOME_DIR, DAEMON_DIR, FALLBACK_DAEMON_DIR, PROD_DAEMON_DIR, codeServer, looksLikeImage, logMsg } = deps
+  const { daemonEnv, HOME_DIR, DAEMON_DIR, FALLBACK_DAEMON_DIR, PROD_DAEMON_DIR, accountDaemonDir, codeServer, looksLikeImage, logMsg } = deps
 
   // Bridge-safe image save: mediaType allowlist + decoded-size cap + magic-byte
   // check, writing ONLY into a fixed daemon-owned directory with a generated
@@ -91,7 +98,7 @@ export function createDaemonFsWrite<W>(deps: DaemonFsWriteDeps) {
       return st.isDirectory() && st.uid === os.userInfo().uid
     } catch { return false }
   }
-  const imageSaveDir = (): string => path.join(serverImagesDir({ env: daemonEnv, daemonDir: DAEMON_DIR, homeDaemonDir: FALLBACK_DAEMON_DIR, sharedDir: PROD_DAEMON_DIR, ownsShared }), 'mobile')
+  const imageSaveDir = (): string => path.join(serverImagesDir({ env: daemonEnv, daemonDir: DAEMON_DIR, homeDaemonDir: accountDaemonDir(), sharedDir: PROD_DAEMON_DIR, ownsShared }), 'mobile')
 
   // HEIC rides ISO-BMFF: a 'ftyp' box at byte 4. looksLikeImage covers the rest.
   function looksLikeHeic(data: Buffer): boolean {

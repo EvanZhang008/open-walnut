@@ -5,29 +5,34 @@
  * (2026-12-14: a test's session daemon under a temp HOME took itself for the account's production
  * daemon and left the real /tmp/open-walnut/sessions.json linked into its temp dir).
  *
- * Every read of `.homedir` off os.userInfo() in src/ is listed here with why it may use $HOME.
+ * Every read of `.homedir` off os.userInfo() in code that runs (src/, scripts/, plugins, test helpers) is listed here with why it may use $HOME.
  * A new one fails this test: read accountInfo() / knownAccount() / primeAccount() instead.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const SRC = path.resolve(__dirname, '../../src')
+const ROOT = path.resolve(__dirname, '../..')
+/** Where code that runs, or runs a test's processes, lives. */
+const SCANNED = ['src', 'scripts', 'tests/helpers', 'tests/setup', 'plugin-store']
 
-/** file (relative to src/) → why its read of os.userInfo().homedir is not a guard. */
+/** file (relative to the repo root) → why its read of os.userInfo().homedir stays. */
 const ALLOWED: Record<string, string> = {
   // The one reader: on Node, os.userInfo() IS the passwd entry.
-  'lib/account.ts': 'the Node branch of accountInfo(), where os.userInfo() reads passwd',
+  'src/lib/account.ts': 'the Node branch of accountInfo(), where os.userInfo() reads passwd',
   // A terminal's HOME is the daemon's own env, as its sessions' is; nothing is judged by it.
-  'providers/daemon-standalone.ts': 'the terminal (pty) user: its env HOME, not a guard',
+  'src/providers/daemon-standalone.ts': 'the terminal (pty) user: its env HOME, not a guard',
   // Asked only after accountInfo() could not answer: the documented last resort.
-  'core/search/semantic-default.ts': 'last resort after the passwd lookup failed',
+  'src/core/search/semantic-default.ts': 'last resort after the passwd lookup failed',
+  // A plugin cannot import src/lib/account.ts; under bun its stand-in-home check never fires (its
+  // other signals still catch a test copy). Known, to be read from passwd there: remove it then.
+  'plugin-store/walnut-rhythm/src/server/test-copy.ts': 'known: the stand-in home check of a plugin',
 }
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name)
-    if (e.isDirectory()) walk(p, out)
+    if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== 'dist') walk(p, out) }
     else if (/\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(e.name)) out.push(p)
   }
   return out
@@ -41,16 +46,16 @@ function homedirReads(text: string): string[] {
   const code = text.split('\n')
     .filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line))
     .map((line) => line.replace(/\/\/.*$/, ''))
-  const names = [...code.join('\n').matchAll(/\b(\w+)\s*=\s*(?:os\.)?userInfo\(\)/g)].map((m) => m[1])
-  return code.filter((line) => (/userInfo\(\)/.test(line) && /\.homedir\b/.test(line))
+  const names = [...code.join('\n').matchAll(/\b(\w+)\s*=\s*(?:os\.)?userInfo\([^)]*\)/g)].map((m) => m[1])
+  return code.filter((line) => (/userInfo\([^)]*\)/.test(line) && /(\.homedir\b|\{[^}]*\bhomedir\b[^}]*\}\s*=)/.test(line))
     || names.some((n) => new RegExp(`\\b${n}\\.homedir\\b`).test(line)))
 }
 
 describe('the account home comes from passwd, never from os.userInfo().homedir', () => {
   const found = new Map<string, string[]>()
-  for (const file of walk(SRC)) {
+  for (const file of SCANNED.flatMap((d) => walk(path.join(ROOT, d)))) {
     const reads = homedirReads(fs.readFileSync(file, 'utf8'))
-    if (reads.length > 0) found.set(path.relative(SRC, file).split(path.sep).join('/'), reads)
+    if (reads.length > 0) found.set(path.relative(ROOT, file).split(path.sep).join('/'), reads)
   }
 
   it('no new file reads os.userInfo().homedir', () => {
@@ -70,6 +75,8 @@ describe('the account home comes from passwd, never from os.userInfo().homedir',
     expect(homedirReads('const h = os.userInfo().homedir')).toHaveLength(1)
     expect(homedirReads('  user: () => { const u = os.userInfo(); return { home: u.homedir } },')).toHaveLength(1)
     expect(homedirReads('const me = os.userInfo()\nconst dir = path.join(me.homedir, ".cache")')).toHaveLength(1)
+    expect(homedirReads('const { homedir } = os.userInfo()')).toHaveLength(1)
+    expect(homedirReads("const h = os.userInfo({ encoding: 'utf8' }).homedir")).toHaveLength(1)
     expect(homedirReads(' * os.userInfo().homedir answers $HOME')).toHaveLength(0)
     expect(homedirReads('const h = accountInfo().homedir')).toHaveLength(0)
   })
