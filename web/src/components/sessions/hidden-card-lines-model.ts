@@ -236,17 +236,17 @@ export type FoldKind = 'thread' | 'tasks' | 'turn' | 'tag';
 /**
  * Each tag the server reads from a reply, by name, as its fold line counts it. A tag of Walnut's not
  * named here still folds, counted as "other Walnut lines"; tests/web/hidden-walnut-tags-guard.test.ts
- * fails for a tag the server reads that is not named here, so each has words of its own.
+ * fails for a tag the server reads that is not named here, so each has words of its own. The card
+ * line is none of them: the shared parser reads it (hasCardLine), and it counts as a thread line.
  */
 export const FOLD_TAG_KINDS: Readonly<Record<string, FoldKind>> = {
-  'walnut-card': 'thread',
   'walnut-about': 'tasks',
   'walnut-turn': 'turn',
 };
 
 /** What one folded item counts as: a thread line (or one carried on under it), else its tag's kind. */
 export function foldKindOf(item: string): FoldKind {
-  if (hasCardLine(item) || threadLineForm(item) !== null) return 'thread';
+  if (isThreadLine(item)) return 'thread';
   const tag = walnutTagOf(item);
   return tag === null ? 'thread' : FOLD_TAG_KINDS[tag] ?? 'tag';
 }
@@ -268,17 +268,19 @@ export const THREAD_RUN_ABOUT = `Lines the agent wrote about its threads that Wa
 const listed = (words: readonly string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
 
 /**
- * The words of a folded run's line, true for every line it holds (HiddenMarks): "Walnut hid 6 thread
- * lines", or with other kinds among them each counted under its own name ("Walnut hid 2 thread lines
- * and 1 task line"), and the sentence said first once it is open. Never a tag, an id or a `|`. Pure.
+ * The words of a reply's closed line, true for every line it holds (ReplyOwnLines): "Walnut hid 6
+ * thread lines", or with other kinds among them each counted under its own name ("Walnut hid 2 thread
+ * lines and 1 task line"), and the sentence said first once it is open; `what` is the label past
+ * "Walnut hid ". Never a tag, an id or a `|`. Pure.
  */
-export function foldWords(items: readonly string[]): { label: string; about: string } {
+export function foldWords(items: readonly string[]): { label: string; about: string; what: string } {
   const counts = new Map<FoldKind, number>();
   for (const kind of items.map(foldKindOf)) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   const kinds = KIND_ORDER.filter((k) => counts.has(k));
-  const label = `Walnut hid ${listed(kinds.map((k) => { const n = counts.get(k)!; return `${n} ${n === 1 ? KIND_WORDS[k].one : KIND_WORDS[k].many}`; }))}`;
-  if (kinds.length === 1 && kinds[0] === 'thread') return { label, about: THREAD_RUN_ABOUT };
-  return { label, about: `Lines the agent wrote for Walnut that Walnut keeps out of the reply: ${kinds.map((k) => KIND_WORDS[k].about).join('; ')}.` };
+  const what = listed(kinds.map((k) => { const n = counts.get(k)!; return `${n} ${n === 1 ? KIND_WORDS[k].one : KIND_WORDS[k].many}`; }));
+  const label = `Walnut hid ${what}`;
+  if (kinds.length === 1 && kinds[0] === 'thread') return { label, about: THREAD_RUN_ABOUT, what };
+  return { label, what, about: `Lines the agent wrote for Walnut that Walnut keeps out of the reply: ${kinds.map((k) => KIND_WORDS[k].about).join('; ')}.` };
 }
 
 /** A tag name of Walnut's in raw text (`<walnut-turn`, `</walnut-message`): it never breaks at its hyphen. */

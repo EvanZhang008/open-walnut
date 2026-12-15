@@ -19,6 +19,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { hiddenLinesOf, replyPartsOf, splitInternalLines } from '../../src/lib/internal-lines'
 import { LEGACY_NO_ACTION_TAG, NO_ACTION_TAG, stripTurnMarker } from '../../src/lib/turn-end-marker'
+import { CARD_TAG_NAME } from '../../src/lib/card-tag'
 import { FOLD_TAG_KINDS, foldKindOf, foldWords, hiddenRuns, replyDrawn, walnutTagOf } from '../../web/src/components/sessions/hidden-card-lines-model'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
@@ -31,6 +32,13 @@ const MODULES: string[] = [...(/^const MODULES = \[([^\]]+)\]/mu.exec(READERS_GU
 const code = (file: string) => read(file).split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/u.test(l)).join('\n')
 /** Every tag name a source reads: in a pattern or a string, `<walnut-x` or `'walnut-x'`. */
 const tagNames = (src: string) => [...src.matchAll(/(?:<\\?\/?|['"`])(walnut-[a-z0-9-]*[a-z0-9])/giu)].map((m) => m[1].toLowerCase())
+
+/**
+ * Each tag's kind as the closed line counts it: FOLD_TAG_KINDS, and the card line, which the shared
+ * parser reads (hasCardLine) and counts as a thread line, so no web file names its tag
+ * (tests/web/chat-cards-reader-guard.test.ts).
+ */
+const KINDS: Readonly<Record<string, string>> = { ...FOLD_TAG_KINDS, [CARD_TAG_NAME]: 'thread' }
 
 /** Names those modules hold that are no line of a reply, with why. */
 const NOT_A_REPLY_TAG: Record<string, string> = {
@@ -81,14 +89,14 @@ describe('no line that is one of Walnut\'s tags is drawn raw in a reply (experim
     expect(MODULES.length, 'the reader modules, from tests/lib/card-tag-readers-guard.test.ts').toBeGreaterThan(10)
     const names = [...new Set(MODULES.flatMap((f) => tagNames(code(f))))].sort()
     expect(names).toEqual(expect.arrayContaining(['walnut-about', 'walnut-card', 'walnut-turn']))
-    const unnamed = names.filter((n) => !FOLD_TAG_KINDS[n] && !NOT_A_REPLY_TAG[n])
+    const unnamed = names.filter((n) => !KINDS[n] && !NOT_A_REPLY_TAG[n])
     expect(unnamed, 'a new tag the server reads from a reply: give it a kind in FOLD_TAG_KINDS (hidden-card-lines-model.ts) with words of its own, or list it here with why it is no line of a reply').toEqual([])
     // A listed name no reader holds any more goes from the list.
     expect(Object.keys(NOT_A_REPLY_TAG).filter((n) => !names.includes(n))).toEqual([])
   })
 
   it('every named tag has samples that read as it', () => {
-    expect(Object.keys(SAMPLES).sort()).toEqual(Object.keys(FOLD_TAG_KINDS).sort())
+    expect(Object.keys(SAMPLES).sort()).toEqual(Object.keys(KINDS).sort())
     for (const [name, { tags }] of Object.entries(SAMPLES)) for (const t of tags) expect(walnutTagOf(t), t).toBe(name)
   })
 
@@ -113,7 +121,7 @@ describe('no line that is one of Walnut\'s tags is drawn raw in a reply (experim
             }
           }
           expect(held, `${name} is in no closed line of: ${raw}`).toBeGreaterThan(0)
-          expect(foldKindOf(tag), tag).toBe(FOLD_TAG_KINDS[name])
+          expect(foldKindOf(tag), tag).toBe(KINDS[name])
         }
       }
     })

@@ -246,7 +246,7 @@ describe('Walnut\'s own lines in place are one closed fold per run, never a bare
     expect(threadLinesCount(6)).toBe('6 thread lines')
     const end = line(`thread="${A}" state="working"`)
     const next = line(`thread="${B}" state="answered"`)
-    expect(foldWords([end, next])).toEqual({ label: 'Walnut hid 2 thread lines', about: THREAD_RUN_ABOUT })
+    expect(foldWords([end, next])).toEqual({ label: 'Walnut hid 2 thread lines', about: THREAD_RUN_ABOUT, what: '2 thread lines' })
     const mixed = foldWords([end, ABOUT, next])
     expect(mixed.label).toBe('Walnut hid 2 thread lines and 1 task line')
     expect(mixed.about).toMatch(/card lines.*; the line that names the tasks the reply is about\.$/u)

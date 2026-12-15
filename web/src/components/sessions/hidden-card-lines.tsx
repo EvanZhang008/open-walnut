@@ -90,7 +90,7 @@ export function ReplyOwnLines({ items, at }: { items: readonly string[]; at?: st
   const words = foldWords(items);
   return (
     <div className="chat-hidden-threads" data-testid="hidden-thread-run" data-find-skip="">
-      <HiddenPartFold label={words.label} about={words.about} items={items} disclosureId={disclosureIds.ownLines(at)} testId="hidden-thread-fold" />
+      <HiddenPartFold label={`Walnut hid ${words.what}`} about={words.about} items={items} disclosureId={disclosureIds.ownLines(at)} testId="hidden-thread-fold" />
     </div>
   );
 }
