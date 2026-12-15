@@ -33,6 +33,16 @@ export const MAX_WAITING_PER_HOST = 32
  * runs of 10 to 37 minutes, and the land queue's one-second commands (a background run each, sent
  * by the link relay, most with a deadline of 60 s) were refused 37 times in an hour
  * (host.busy{cap=host,host=clouddev}): the deadline, not foreground, is what bounds a place beside.
+ *
+ * A quick run (`quick`: it usually ends in seconds, though its deadline is longer, because a loaded
+ * host can make it slow) goes beside too, and keeps that place for BESIDE_MAX_MS at most: past it,
+ * the run counts in the cap it was beside (besideUntil), so the place beside is free again and the
+ * cap is over full until runs in it end. Quick runs go beside only while the cap holds fewer than
+ * its size plus its places beside, so runs that were called quick and went on never fill a host
+ * without end. 2026-12-15: the land queue's polls (trunk-state, mac-take, sync, a second each and
+ * up to two minutes on a clouddev at load 138) were sent under a deadline of 2 hours, and clouddev's
+ * 8, held by test runs, refused them 30 times in an hour (host.busy{cap=host,host=clouddev}): a
+ * deadline of 2 minutes would have stopped the slow ones, so the caller says what it is instead.
  */
 export const MAX_CALLS_BESIDE_PER_TASK = 2
 export const MAX_CALLS_BESIDE_PER_HOST = 4
@@ -54,6 +64,8 @@ export interface Slot {
   /** It took a place beside its caller's full cap, or beside its host's (placeFor), and keeps it until it ends. */
   besideTask?: boolean
   besideHost?: boolean
+  /** A quick run's place beside lasts until then; past it, the run counts in the cap it was beside (placeFor). */
+  besideUntil?: number
   /** When the run started (the host's word once a refresh saw it), for the refusal that names it. */
   startedAt?: number
   /** Its output's size as the last refresh saw it, and since when it has not grown (refreshes only see so much). */
@@ -83,13 +95,13 @@ export function slotFreed(ms: number): Promise<void> {
   })
 }
 
-/** How many live places `pred` picks; a place past its deadline is freed on the way. */
-export function countRunning(pred: (r: Slot) => boolean): number {
+/** How many live places `pred` picks; a place past its deadline is freed on the way. `pred` gets the count's one now. */
+export function countRunning(pred: (r: Slot, now: number) => boolean): number {
   const t = Date.now()
   let n = 0
   for (const [id, r] of running) {
     if (r.until < t) { release(id); continue }
-    if (pred(r)) n++
+    if (pred(r, t)) n++
   }
   return n
 }
@@ -125,9 +137,11 @@ export const onHost = (host: string, waitOnly = false) => (r: Slot) => r.host ==
 
 export type Cap = 'task' | 'host' | 'host-waits'
 
+/** Whether a run is beside its caller's (or its host's) cap now: a quick run's place beside ends at besideUntil. */
+const besideNow = (r: Slot, mark: 'besideTask' | 'besideHost', now: number) => r[mark] === true && (r.besideUntil === undefined || r.besideUntil > now)
 /** A cap's own places, apart from the places beside it (MAX_CALLS_BESIDE_PER_TASK). */
-const inTaskCap = (owner: string) => (r: Slot) => r.owner === owner && r.besideTask !== true
-const inHostCap = (host: string, waitOnly: boolean) => (r: Slot) => onHost(host, waitOnly)(r) && r.besideHost !== true
+const inTaskCap = (owner: string) => (r: Slot, now: number) => r.owner === owner && !besideNow(r, 'besideTask', now)
+const inHostCap = (host: string, waitOnly: boolean) => (r: Slot, now: number) => onHost(host, waitOnly)(r) && !besideNow(r, 'besideHost', now)
 
 /** Which cap a new run would pass over now: its caller's (placeOwner), its host's for its kind (work or waits), or none. */
 export function capReached(owner: string, host: string, waitOnly: boolean): Cap | null {
@@ -139,11 +153,14 @@ export function capReached(owner: string, host: string, waitOnly: boolean): Cap 
 /** The longest deadline a run beside a cap may have: a foreground run's default, so a place beside frees within it. */
 export const BESIDE_MAX_MS = 2 * 60_000
 
-const besideTaskOf = (owner: string) => (r: Slot) => r.owner === owner && r.besideTask === true
-const besideHostOf = (host: string) => (r: Slot) => onHost(host)(r) && r.besideHost === true
+const besideTaskOf = (owner: string) => (r: Slot, now: number) => r.owner === owner && besideNow(r, 'besideTask', now)
+const besideHostOf = (host: string) => (r: Slot, now: number) => onHost(host)(r) && besideNow(r, 'besideHost', now)
 
-/** Where a run goes at each cap: in it (false), beside it (true). `full`: the cap it is beside, for the look before it goes there. */
-export interface Place { besideTask: boolean; besideHost: boolean; full: Cap | null }
+/**
+ * Where a run goes at each cap: in it (false), beside it (true). `full`: the cap it is beside, for
+ * the look before it goes there. `besideUntil`: a quick run's place beside ends then.
+ */
+export interface Place { besideTask: boolean; besideHost: boolean; full: Cap | null; besideUntil?: number }
 
 /**
  * Where a new run goes, or the cap that refuses it. At each cap (its caller's, its host's) on its
@@ -152,26 +169,37 @@ export interface Place { besideTask: boolean; besideHost: boolean; full: Cap | n
  * there is free and a run in the cap is one no call waits on (a background run, or a foreground one
  * whose call has answered). So long runs never refuse short commands, and a caller's own waited-on
  * calls alone never pass the cap. A caller takes at most MAX_CALLS_BESIDE_PER_TASK of its host's
- * places beside. A wait (`waitOnly`) or a long run is never beside.
+ * places beside. A wait (`waitOnly`) or a long run is never beside. A quick run (`quick`, with a
+ * longer deadline) goes beside as a short one does while the cap holds fewer than its size plus its
+ * places beside (the quick runs that went on count in it), and its place beside ends BESIDE_MAX_MS on.
  */
-export function placeFor(owner: string, host: string, waitOnly: boolean, short: boolean): Place | Cap {
-  const at = (inCap: (r: Slot) => boolean, besideIt: (r: Slot) => boolean, cap: number, most: number, mine: number): boolean | null => {
-    if (countRunning(inCap) < cap) return false
-    if (!short || waitOnly) return null
-    if (countRunning(besideIt) >= most || mine >= MAX_CALLS_BESIDE_PER_TASK) return null
-    return countRunning((r) => inCap(r) && r.inCall === true) < cap ? true : null
+export function placeFor(owner: string, host: string, waitOnly: boolean, short: boolean, quick = false): Place | Cap {
+  type Pick = (r: Slot, now: number) => boolean
+  const at = (inCap: Pick, besideIt: Pick, cap: number, most: number, mine: number): boolean | null => {
+    const inIt = countRunning(inCap)
+    if (inIt < cap) return false
+    if (!(short || quick) || waitOnly) return null
+    const besideAll = countRunning(besideIt)
+    if (besideAll >= most || mine >= MAX_CALLS_BESIDE_PER_TASK) return null
+    // Quick runs that went on count in the cap: with those beside now, never more than cap + most at once.
+    if (!short && inIt + besideAll >= cap + most) return null
+    return countRunning((r, now) => inCap(r, now) && r.inCall === true) < cap ? true : null
   }
   const besideTask = at(inTaskCap(owner), besideTaskOf(owner), MAX_RUNNING_PER_TASK, MAX_CALLS_BESIDE_PER_TASK, 0)
   if (besideTask === null) return 'task'
   const besideHost = waitOnly
     ? (countRunning(inHostCap(host, true)) < MAX_WAITING_PER_HOST ? false : null)
-    : at(inHostCap(host, false), besideHostOf(host), MAX_RUNNING_PER_HOST, MAX_CALLS_BESIDE_PER_HOST, countRunning((r) => besideHostOf(host)(r) && r.owner === owner))
+    : at(inHostCap(host, false), besideHostOf(host), MAX_RUNNING_PER_HOST, MAX_CALLS_BESIDE_PER_HOST, countRunning((r, now) => besideHostOf(host)(r, now) && r.owner === owner))
   if (besideHost === null) return waitOnly ? 'host-waits' : 'host'
-  return { besideTask, besideHost, full: besideTask ? 'task' : besideHost ? 'host' : null }
+  const beside = besideTask || besideHost
+  return { besideTask, besideHost, full: besideTask ? 'task' : besideHost ? 'host' : null, ...(beside && !short ? { besideUntil: Date.now() + BESIDE_MAX_MS } : {}) }
 }
 
-/** A place's marks on its slot: only the caps it is beside. */
-export const besideMarks = (p: Place) => ({ ...(p.besideTask ? { besideTask: true } : {}), ...(p.besideHost ? { besideHost: true } : {}) })
+/** A place's marks on its slot: only the caps it is beside, and until when (a quick run's). */
+export const besideMarks = (p: Place) => ({
+  ...(p.besideTask ? { besideTask: true } : {}), ...(p.besideHost ? { besideHost: true } : {}),
+  ...(p.besideUntil !== undefined ? { besideUntil: p.besideUntil } : {}),
+})
 
 /** What a refusal of a short run at a full cap adds when the places beside it are taken too. */
 export function besideSaid(cap: 'task' | 'host', owner: string, host: string): string {

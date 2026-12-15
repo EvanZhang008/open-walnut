@@ -871,6 +871,11 @@ describe('host_exec', () => {
       const quick = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo bg-beside', background: true, timeout_ms: 60_000 }, c.sid)
       expect(quick).toMatchObject({ status: 200, body: { running: true } })
       expect((await api('GET', `/api/v1/hosts/macbox/exec/${quick.body.jobId}?offset=0&wait_ms=10000`, undefined, c.sid)).body).toMatchObject({ running: false, exitCode: 0, output: 'bg-beside\n' })
+      // And one its caller calls quick under a deadline of 2 hours: 2026-12-15 the land queue's polls,
+      // a second each but up to two minutes on a loaded clouddev, were refused 30 times in an hour.
+      const polled = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo quick-beside', background: true, timeout_ms: 7_200_000, quick: true }, c.sid)
+      expect(polled).toMatchObject({ status: 200, body: { running: true } })
+      expect((await api('GET', `/api/v1/hosts/macbox/exec/${polled.body.jobId}?offset=0&wait_ms=10000`, undefined, c.sid)).body).toMatchObject({ running: false, exitCode: 0, output: 'quick-beside\n' })
       // The ids it names are for asking their task: another task neither stops nor reads them.
       const theirs = fill[0].r.body.jobId
       expect(await api('POST', `/api/v1/hosts/macbox/exec/${theirs}/stop`, undefined, c.sid)).toMatchObject({ status: 409, body: { code: 'job_id_taken' } })

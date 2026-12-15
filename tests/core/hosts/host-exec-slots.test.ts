@@ -3,8 +3,8 @@
  * place in its task's cap and one of its host's waits, never one for work. 2026-12-09: clouddev's 8 places were held by
  * lands and test runs, two only waiting for a land's result, and 47 calls were refused busy.
  */
-import { afterEach, describe, expect, it } from 'vitest'
-import { MAX_CALLS_BESIDE_PER_HOST, MAX_CALLS_BESIDE_PER_TASK, MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, besideSaid, capReached, placeFor, capRefusalTail, countRunning, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, placeOwner, TEST_RUN_PREFIX, TRIGGER_CALLER_SID, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BESIDE_MAX_MS, MAX_CALLS_BESIDE_PER_HOST, MAX_CALLS_BESIDE_PER_TASK, MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, besideSaid, capReached, placeFor, capRefusalTail, countRunning, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, placeOwner, TEST_RUN_PREFIX, TRIGGER_CALLER_SID, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
 
 function take(id: string, taskId: string, host: string, waitOnly: boolean, until = Date.now() + 60_000, owner = taskId): void {
   const slot: Slot = { taskId, owner, host, until, at: 0, waitOnly }
@@ -142,6 +142,95 @@ describe('host_exec places', () => {
       // One of those calls answered while its run goes on: a short call goes beside.
       running.get('f0')!.inCall = false
       expect(placeFor('ci', 'big', false, true)).toEqual(besideAt.task)
+    })
+  })
+
+  // 2026-12-15 host.busy{cap=host,host=clouddev}: the land queue's polls (a second each, up to two
+  // minutes at load 138) went under a deadline of 2 hours, so clouddev's 8 test runs refused them 30
+  // times in an hour. The class: a run its caller calls quick, refused at a cap full of long runs.
+  // For each cap a run for work meets, a quick run goes beside it, its place beside ends after
+  // BESIDE_MAX_MS, and quick runs that went on never fill a host without end.
+  describe('a quick run with a long deadline finds a place beside, for BESIDE_MAX_MS', () => {
+    const fills: Record<'task' | 'host', () => void> = {
+      task: () => { for (let i = 0; i < MAX_RUNNING_PER_TASK; i++) take(`own${i}`, 'relay', 'other', false, Date.now() + 7_200_000) },
+      host: () => { for (let i = 0; i < MAX_RUNNING_PER_HOST; i++) take(`all${i}`, `t${i}`, 'big', false, Date.now() + 7_200_000) },
+    }
+    const place = (owner: string) => placeFor(owner, 'big', false, false, true)
+    const put = (id: string, owner: string, p: ReturnType<typeof placeFor>) => {
+      if (typeof p !== 'object') throw new Error(`refused: ${p}`)
+      running.set(id, { taskId: owner, owner, host: 'big', until: Date.now() + 7_200_000, at: 0, waitOnly: false, inCall: false, besideTask: p.besideTask, besideHost: p.besideHost, ...(p.besideUntil !== undefined ? { besideUntil: p.besideUntil } : {}) })
+    }
+    it.each(['task', 'host'] as const)('at a full %s cap', (cap) => {
+      fills[cap]()
+      const p = place('relay')
+      expect(p).toMatchObject({ full: cap, [cap === 'task' ? 'besideTask' : 'besideHost']: true })
+      expect((p as { besideUntil: number }).besideUntil).toBeGreaterThan(Date.now() + BESIDE_MAX_MS - 1_000)
+      // Not quick, the same long run meets the cap; a short one's place beside has no end of its own.
+      expect(placeFor('relay', 'big', false, false)).toBe(cap)
+      expect(placeFor('relay', 'big', false, true)).not.toHaveProperty('besideUntil')
+      // A quick wait is a wait: it never goes beside.
+      expect(placeFor('relay', 'big', true, false, true)).toEqual(cap === 'task' ? 'task' : { besideTask: false, besideHost: false, full: null })
+    })
+
+    it('past BESIDE_MAX_MS a quick run counts in the cap it was beside, and frees its place beside', () => {
+      vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
+      try {
+        fills.host()
+        for (let i = 0; i < MAX_CALLS_BESIDE_PER_TASK; i++) put(`q${i}`, 'relay', place('relay'))
+        expect(place('relay')).toBe('host')
+        expect(countRunning(onHost('big'))).toBe(MAX_RUNNING_PER_HOST + MAX_CALLS_BESIDE_PER_TASK)
+        vi.advanceTimersByTime(BESIDE_MAX_MS + 1)
+        // Both went on: they count in the host's 8 now (10 of 8), and their places beside are free again.
+        expect(capReached('new', 'big', false)).toBe('host')
+        expect(place('relay')).toMatchObject({ besideHost: true })
+      } finally { vi.useRealTimers() }
+    })
+
+    it('quick runs that went on never fill a host past its cap and its places beside', () => {
+      vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
+      try {
+        fills.host()
+        let n = 0
+        for (let round = 0; round < 10; round++) {
+          for (let i = 0; i < MAX_CALLS_BESIDE_PER_HOST; i++) {
+            const owner = `c${n}`
+            const p = place(owner)
+            if (typeof p === 'object') put(`q${n++}`, owner, p)
+          }
+          vi.advanceTimersByTime(BESIDE_MAX_MS + 1)
+        }
+        // At most cap + places beside, all counted in the cap now; a short run still finds a place beside.
+        expect(countRunning(onHost('big'))).toBe(MAX_RUNNING_PER_HOST + MAX_CALLS_BESIDE_PER_HOST)
+        expect(place('fresh')).toBe('host')
+        expect(placeFor('fresh', 'big', false, true)).toMatchObject({ besideHost: true })
+      } finally { vi.useRealTimers() }
+    })
+
+    it('quick runs that went on and quick runs beside now count together: a host never holds more than its cap and its places beside', () => {
+      vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
+      try {
+        fills.host()
+        let n = 0
+        const tryOne = () => { const owner = `c${n}`; const p = place(owner); if (typeof p === 'object') put(`q${n++}`, owner, p); return p }
+        // Three go beside and go on past BESIDE_MAX_MS (11 in the cap), then quick runs arrive between expiries.
+        for (let i = 0; i < 3; i++) tryOne()
+        vi.advanceTimersByTime(BESIDE_MAX_MS + 1)
+        for (let step = 0; step < 20; step++) {
+          tryOne()
+          expect(countRunning(onHost('big'))).toBeLessThanOrEqual(MAX_RUNNING_PER_HOST + MAX_CALLS_BESIDE_PER_HOST)
+          vi.advanceTimersByTime(BESIDE_MAX_MS / 3)
+        }
+        expect(countRunning(onHost('big'))).toBe(MAX_RUNNING_PER_HOST + MAX_CALLS_BESIDE_PER_HOST)
+        // A caller's own cap the same way: 4 + 2 at most.
+        running.clear()
+        fills.task()
+        for (let step = 0; step < 20; step++) {
+          const p = placeFor('relay', 'big', false, false, true)
+          if (typeof p === 'object') put(`r${step}`, 'relay', p)
+          expect(countRunning((r) => r.owner === 'relay')).toBeLessThanOrEqual(MAX_RUNNING_PER_TASK + MAX_CALLS_BESIDE_PER_TASK)
+          vi.advanceTimersByTime(BESIDE_MAX_MS / 3)
+        }
+      } finally { vi.useRealTimers() }
     })
   })
 
