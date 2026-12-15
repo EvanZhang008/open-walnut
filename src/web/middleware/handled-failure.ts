@@ -19,6 +19,7 @@ import { HOST_AWAY_CODES } from './host-unreachable-answer.js'
 import { countBusyCall } from '../../core/hosts/busy-count.js'
 import { requestOrigin } from './request-origin.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
+import { RUN_ID_FIELDS } from '../../providers/host-exec-run-id.js'
 
 export const HANDLED_FAILURE_HEADER = 'x-walnut-handled-failure'
 
@@ -85,9 +86,13 @@ function header(req: Pick<Request, 'headers'>, name: string): string {
 
 /**
  * Body fields that differ on every call of the same request: the run id the walnut CLI picks for
- * each host_exec call (a poll loop sends a new one each time, for the same command).
+ * each call of a run op (host_exec's job_id, host_copy's copy_id; a poll loop sends a new one each
+ * time, for the same request). Read from the one table the clients mint them by, so a new run op
+ * is left out here by itself. 2026-12-15: only job_id was listed, and a session's shell loop that
+ * asked host_copy every 4 s for a .done file not yet written got 404 source_missing as a warn line
+ * each, until the log-spike alarm rang.
  */
-const PER_CALL_FIELDS = new Set(['job_id'])
+const PER_CALL_FIELDS = RUN_ID_FIELDS
 
 /** The request as a repeat count compares it: its body without the per-call fields, hashed. */
 function requestPrint(body: unknown): string {

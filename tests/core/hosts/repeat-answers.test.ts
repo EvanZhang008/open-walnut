@@ -19,7 +19,7 @@ import { requestLogger } from '../../../src/web/middleware/request-logger.js'
 import { markRepeatAnswerIf, markHostRefusalRepeat, noteHostAnswered } from '../../../src/web/middleware/handled-failure.js'
 import { HOST_AWAY_CODES, SERVER_STOP_CODE } from '../../../src/web/middleware/host-unreachable-answer.js'
 import { log } from '../../../src/logging/index.js'
-import { lostRunLines } from '../../../src/providers/host-exec-run-id.js'
+import { callerRunId, lostRunLines, RUN_ID_OPS } from '../../../src/providers/host-exec-run-id.js'
 import { daemonRuntimeText } from '../../helpers/daemon-runtime-text.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -231,6 +231,28 @@ describe('request log: the same request refused the same way again', () => {
       const body = { command: `true # ${code}` }
       expect(fire(409, 'oc-x-0', url, code, { ...body, job_id: 'hx-x' }, 'sid-class'), code).toEqual({ warn: 1, info: 0 })
       expect(fire(409, 'oc-y-0', url, code, { ...body, job_id: 'hx-y' }, 'sid-class'), code).toEqual({ warn: 0, info: 1, repeats: 1 })
+    }
+  })
+
+  it('a host_copy poll for a file not yet there is one warn line, though the CLI gives each call its own copy_id', () => {
+    // 2026-12-15: a session's shell loop asked host_copy every 4 s for a .done file on clouddev before
+    // it was written; each call (its own copy_id) answered 404 source_missing, a warn line each.
+    const copy = (id: string) => fire(404, `oc-${id}-0`, '/api/v1/host-copy', 'source_missing',
+      { from_host: 'clouddev', from: '/tmp/rl/cmd/s06.done', to_host: '__local__', to: '/tmp/s06.done', copy_id: `hc-${id}` }, 'sid-copy')
+    expect(copy('1')).toEqual({ warn: 1, info: 0 })
+    expect(copy('2')).toEqual({ warn: 0, info: 1, repeats: 1 })
+  })
+
+  it('every op whose calls carry a caller-picked run id has that id left out of the repeat count (the class)', () => {
+    expect(RUN_ID_OPS).toEqual(expect.arrayContaining(['host_exec', 'host_copy']))
+    for (const op of RUN_ID_OPS) {
+      const call = (n: string) => {
+        const args: Record<string, unknown> = { what: `same request of ${op}` }
+        callerRunId(op, args, () => `run-${n}`)
+        return fire(409, `oc-${op}-${n}-0`, `/api/v1/run-op/${op}`, 'some_refusal', args, 'sid-run-ops')
+      }
+      expect(call('a'), op).toEqual({ warn: 1, info: 0 })
+      expect(call('b'), op).toEqual({ warn: 0, info: 1, repeats: 1 })
     }
   })
 })

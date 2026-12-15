@@ -45,6 +45,15 @@ export function idempotentByRunId(name: string | undefined, args: Record<string,
   return typeof given === 'string' && given.length > 0
 }
 
+/** The ops whose calls carry a caller-picked run id (callerRunId writes it). */
+export const RUN_ID_OPS: readonly string[] = Object.keys(RUN_OPS)
+
+/**
+ * The body fields that hold a caller-picked run id: a new one on every call of the same request, so a
+ * repeat count of a refusal leaves them out (handled-failure.ts requestPrint).
+ */
+export const RUN_ID_FIELDS: ReadonlySet<string> = new Set(Object.values(RUN_OPS).map((o) => o.field))
+
 /** The ops `idempotentByRunId` may say yes for (the guard test reads this list). */
 export const RUN_ID_IDEMPOTENT_OPS: readonly string[] = Object.entries(RUN_OPS).filter(([, o]) => !o.copy).map(([n]) => n)
 
