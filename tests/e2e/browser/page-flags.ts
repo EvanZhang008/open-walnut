@@ -13,10 +13,10 @@
  * too (2026-12-02: thread-layers-auto turned threads_layers_auto off and on, and at its end
  * threads_layers and brief_off off, under thread-layers' 800-wide walk, whose rows went away mid-test).
  */
-import type { Page } from '@playwright/test'
+import type { BrowserContext, Page } from '@playwright/test'
 
 export interface PageFlags {
-  /** Turns these flags over on this page only, at once: it reads its flags again. */
+  /** Turns these flags over on this page only (each page of a pinned context), at once: it reads its flags again. */
   set(flags: Record<string, boolean>): Promise<void>
 }
 
@@ -24,8 +24,10 @@ export interface PageFlags {
  * Pins `flags` (names pinned on, or each flag's value) and `off` off on the page, whatever the server's config says (every_experiment included). Register BEFORE the first load.
  * `ui`: settings of the page's own `config.ui` pinned in the same read (one route answers the config: a
  * second one registered beside it, hidden-lines-helpers.ts, is never asked once this one answers).
+ * A context instead of a page pins every page of it: a pop-out the page opens is a page of its
+ * context, and a page's own route never answers for it.
  */
-export async function pinPageFlags(page: Page, flags: readonly string[] | Record<string, boolean>, off: readonly string[] = [], ui: Record<string, unknown> = {}): Promise<PageFlags> {
+export async function pinPageFlags(page: Page | BrowserContext, flags: readonly string[] | Record<string, boolean>, off: readonly string[] = [], ui: Record<string, unknown> = {}): Promise<PageFlags> {
   const pinned: Record<string, boolean> = { ...(Array.isArray(flags) ? Object.fromEntries(flags.map((f) => [f, true])) : flags), ...Object.fromEntries(off.map((f) => [f, false])) }
   // The page's own socket, for `set` (the app opens one at /ws).
   await page.addInitScript(() => {
@@ -57,11 +59,13 @@ export async function pinPageFlags(page: Page, flags: readonly string[] | Record
   return {
     async set(next) {
       Object.assign(pinned, next)
-      await page.waitForFunction(() => (window as unknown as { __pinnedFlagsWs?: WebSocket }).__pinnedFlagsWs?.readyState === WebSocket.OPEN)
-      await page.evaluate(() => {
-        const socket = (window as unknown as { __pinnedFlagsWs: WebSocket }).__pinnedFlagsWs
-        socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: 'config:changed', data: { key: 'experimental' }, seq: Date.now() }) }))
-      })
+      for (const one of 'pages' in page ? page.pages() : [page]) {
+        await one.waitForFunction(() => (window as unknown as { __pinnedFlagsWs?: WebSocket }).__pinnedFlagsWs?.readyState === WebSocket.OPEN)
+        await one.evaluate(() => {
+          const socket = (window as unknown as { __pinnedFlagsWs: WebSocket }).__pinnedFlagsWs
+          socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: 'config:changed', data: { key: 'experimental' }, seq: Date.now() }) }))
+        })
+      }
     },
   }
 }

@@ -10,17 +10,24 @@
  *     task's opens that task, its Threads view at that card. The unknown id says it was not found
  *     and reads as text from then on. Enter on a focused link opens it like a click.
  *  2. Off (the default): the same reply draws every id as plain text.
- * The fixture is shared: this file makes its own tasks and threads, and puts the flag back.
+ *  3. A pop-out of that chat draws the links too, and a click there opens the thread in the app's
+ *     window (the pop-out has no Threads view of its own).
+ * The fixture is shared: this file makes its own tasks and threads, and pins the flag on its own
+ * pages (page-flags.ts), never on the server. Pictures are written only when THREAD_LINK_SHOTS
+ * names a directory.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
+import { pinPageFlags } from './page-flags'
+import { popoutFromKebab } from './session-kebab-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
-const SHOTS = process.env.THREAD_LINK_SHOTS ?? `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots`
+const SHOTS = process.env.THREAD_LINK_SHOTS ?? ''
+const FLAG = 'thread_id_links'
 const BEDS = `Tomato beds ${STAMP}`
 const COMPOST = `Compost bin ${STAMP}`
 const UNKNOWN = 'th-0000000bad00'
@@ -36,11 +43,6 @@ async function post<T>(request: APIRequestContext, url: string, data: unknown): 
   const res = await request.post(url, { data })
   expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
   return (await res.json()) as T
-}
-
-async function flag(request: APIRequestContext, on: boolean): Promise<void> {
-  const res = await request.put('/api/config', { data: { experimental: { thread_id_links: on } } })
-  expect(res.ok(), await res.text()).toBe(true)
 }
 
 async function removeTask(request: APIRequestContext, id: string): Promise<void> {
@@ -88,6 +90,7 @@ const link = (scope: Locator, id: string) => scope.locator(`a.thread-link[data-t
 const card = (scope: Locator, id: string) => scope.getByTestId('session-threads-pane').locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
 
 async function shot(target: Page | Locator, name: string): Promise<void> {
+  if (!SHOTS) return
   fs.mkdirSync(SHOTS, { recursive: true })
   await target.screenshot({ path: `${SHOTS}/thread-id-links-${name}.png` })
 }
@@ -111,16 +114,15 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
-  await flag(request, false)
   for (const id of made) await removeTask(request, id)
 })
 
-test('on: each thread id in a reply opens its thread where it is kept', async ({ page, request }) => {
+test('on: each thread id in a reply opens its thread where it is kept', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
   let loads = 0
   page.on('load', () => { loads++ })
-  await flag(request, true)
+  await pinPageFlags(page, [FLAG])
   await isolateUiPrefs(page)
   await loadHome(page)
   const loaded = loads
@@ -168,8 +170,8 @@ test('on: each thread id in a reply opens its thread where it is kept', async ({
   expect(pageErrors).toEqual([])
 })
 
-test('off: the same reply draws every thread id as plain text', async ({ page, request }) => {
-  await flag(request, false)
+test('off: the same reply draws every thread id as plain text', async ({ page }) => {
+  await pinPageFlags(page, [], [FLAG])
   await isolateUiPrefs(page)
   await loadHome(page)
   const panel = await openTask(page, BEDS, ids.bedsSid)
@@ -179,4 +181,30 @@ test('off: the same reply draws every thread id as plain text', async ({ page, r
   await expect(words).toContainText(ids.mulch)
   await expect(words.locator('a.thread-link')).toHaveCount(0)
   await shot(words, '5-off')
+})
+
+test('a pop-out draws the links, and a click there opens the thread in the app window', async ({ page, context }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  // The context, not the page: the pop-out is a page of its own, which a page's pin never reaches.
+  await pinPageFlags(context, [FLAG])
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  const panel = await openTask(page, BEDS, ids.bedsSid)
+  await expect(reply(panel)).toBeVisible({ timeout: 60_000 })
+  const child = await popoutFromKebab(panel)
+  child.on('pageerror', (err) => pageErrors.push(err.message))
+  const words = child.locator('.markdown-body').filter({ hasText: REPLY_MARK }).last()
+  await expect(words).toBeVisible({ timeout: 60_000 })
+  // Drawn in the pop-out: its entry turns the links on as the app's does (popout/PopoutShell.tsx).
+  await expect(words.getByRole('link', { name: 'the turning card', exact: true })).toHaveAttribute('data-thread-link', ids.turning)
+  await shot(words, '6-popout-links')
+
+  // The pop-out has no Threads view: the click opens the other task's thread in the app's window.
+  await link(words, ids.turning).click()
+  const compost = page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.compostSid}"]`)
+  await expect(compost).toBeVisible({ timeout: 20_000 })
+  await expect(card(compost, ids.turning)).toHaveAttribute('data-focused', 'true', { timeout: 20_000 })
+  await shot(page, '7-popout-opened-in-app')
+  expect(pageErrors).toEqual([])
 })
