@@ -2431,6 +2431,36 @@ the other boxes unread; every door into `fileMessage` and every `via` files `cho
 `tests/web/decision-apart-guard.test.ts`,
 `tests/e2e/thread-choice-reads-route.test.ts`, `tests/e2e/browser/thread-choice-stays.spec.ts`.
 
+### threads_sweep: one key to the next card he has not seen
+
+2026-12-14. He reads a node's Threads view to get through the cards he has not seen: a count key at
+its top ("3 to acknowledge") goes to the next of them, Enter acknowledges it and moves on. Cards
+that were already unread when the switch came on are not in the count; they are one quiet line he
+can clear in one act, with one Undo.
+
+| Part | What happens | Where |
+|---|---|---|
+| The one rule | What is unseen on a card is exactly what its own Acknowledge reads: every unread answer and node entry the card draws and the holding words for him he has not read (`cardSeenOf` over `cardView`), each named as the card names it (`{ id, at }`, the thread's `ack_answers`). The box of a decision is never among them (`decisionOwn`, by the one pick the server reads his choice by: `choice-reads.ts` `decisionPick`). So a counted card always offers an Acknowledge, and every id the server is sent is one it reads | `src/core/org/thread-sweep.ts` `sweepUnseen`, `unseenAt` |
+| The count | `sweepCount` over the cards in the order the list draws them: a card counts when the server shows it, it is not closed, and it is in the results group or holds unseen words. `recent` and `older` split at the moment the switch came on, by when he could first see the newest unseen words (`seenFrom`); a card in Needs you with nothing unseen is a `decision`, never counted | `thread-sweep.ts` `sweepCount`, `sweepWords` |
+| The moment | `experimental_on.threads_sweep` in config.yaml, the store and the pure rule of `threads_holding_ack` (`holdingAckMoment`). It follows the switch: the write that turns the switch on records now (`PUT /api/config`, the one door that writes the switches, calls `sweepSwitchWritten`), whatever an earlier time it was on left there, and the write that turns it off takes it off, so cards that arrive while it is off are older when it comes on again, not recent. A moment the same write set itself is kept (the operator's). `POST /api/v1/org/threads-sweep/start` is the fallback for a switch turned on by hand in the file: on with none recorded, it records now. The leader only, one call at a time; a test run's own switches move no moment. The page reads it with the switch (`experimentOnAt`) | `src/core/org/thread-sweep-moment.ts` `sweepMomentAfter`, `sweepSince`, `sweepSwitchWritten` |
+| Older cards | `olderAcks`: what one "Acknowledge all before <day>" reads on a card, only when every unseen word on it is from before the moment. `GET .../older` counts such cards for one node's view and for every node. The cards of a view are exactly the ones its list route answers as shown, built by the same helpers in the same order (`viewOlder`: `nodeView`, `withKnownAwaits`, `shownToHim` over `sharedAnswers`; with `threads_one_id` the pointer of a thread handed to a task steps aside and the task's one record is read in its place, `handedRows`; with `threads_pop_up` the threads of tasks below listed on it, `poppedIndex` and `carriedRows`). The list handler's own steps are not exported, so the order is copied, and a guard holds the two sets equal. The read of every node goes 8 nodes at a time with a yield between, and yields every 200 threads inside a node | `thread-sweep.ts`, the route `viewOlder`, `nodeOlder`, `allOlder` |
+| The act | `POST .../ack-older` reads exactly those words, one locked write per node, decided again from the file under the lock. It only marks words read: it does not go through `patchThread`'s `ack_answers`, which closes an answered card when its last unread entry is read and moves a card that owes him an answer back to working. The stored state and close never move; a result whose every word is read is then drawn as a result he has read (Waiting), no longer in For your information. With `threads_requests` on, the replies those words are get the mark his Acknowledge gives them, by the requests layer's own rule for a press (`thread-requests-write.ts` `pressActsOn`, the code the store runs for `acts.seen`), so a request's status and the read marks say the same; a node no write has numbered yet is numbered by a first write that changes nothing of its own, and read in the next (`numbersDueIn`). A session's batch reads no holding words with real words, which are his own to read (`heldNamedOf`). The act closes nothing itself, but its read marks may: with `threads_close_settled` on, a card whose every answer the batch read and that asks him nothing closes at its node's next settle pass, as a card he read himself does (the choice says so: "Seen cards may close later, as after your Acknowledge") | `src/core/org/thread-sweep-batch.ts` `readOlderIn`, `readOlder` |
+| Undo | What a batch changed is recorded the way one press is (`recordPress`), kept in the server's memory for 15 minutes, never on the thread. `POST .../undo` puts each mark back where it still stands as the batch left it (`undoPress`), the replies it marked too. A card of the batch that Walnut itself closed as settled since (`thread-closed-by.ts` `settledByWalnut`: the settled rule, a done thread's day, a completed task) comes back too, in the same locked write: it is opened again by the one reopen write (`thread-settle.ts` `reopenSettled`), what that close wrote over goes back to what the batch left (the seen mark it stamped, the read marks it dated again, the thread's time and last writer when nothing wrote on it since), and then its marks are taken back like the others. It counts in `cards`, and `reopened` says how many of them (the bar: "Brought back 3 cards, 1 reopened"). A card he closed himself, one a node closed, and one moved or merged away since (or no longer in the file) stays as it is and is counted in `gone`, never as brought back; after 15 minutes, a second Undo or a restart: `410 undo_gone` | `thread-sweep-batch.ts` `undoOlderIn`, `openedAgain`, `keepSweepBatch` |
+
+Off: the Threads view as before, `start` answers no moment (and takes off one left recorded).
+
+Tests: `tests/core/org/thread-sweep.test.ts`, `tests/web/thread-sweep-ack-guard.test.ts` (over the
+generated threads of `tests/web/thread-shapes.ts`: every counted card offers an Acknowledge by the
+page's rule, what is unseen is what the open boxes carry an Acknowledge for, every id named is one
+the server reads; walked with `threads_choice_reads_box` and `threads_holding_ack` each on and off, the
+older side reached by results written before the moment), `tests/core/org/thread-sweep-batch.test.ts`,
+`tests/core/org/thread-sweep-moment.test.ts`, `tests/e2e/thread-sweep.test.ts`,
+`tests/e2e/thread-sweep-layers.test.ts` (the moment follows the switch; the request marks and their
+Undo; a settled close after a batch, which Undo opens again, `reopened`; his own close and a node's
+close after a batch, which stay closed, `gone`), `tests/e2e/thread-sweep-list-guard.test.ts`
+(the cards the server reads are the cards the list shows, with a handed thread, its pointer and a
+task below).
+
 ### threads_seen_check
 
 A node's claim that he reacted to an answer is read against his words (2026-11-26, a trial with a

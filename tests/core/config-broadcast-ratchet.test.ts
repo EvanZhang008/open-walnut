@@ -134,6 +134,8 @@ describe('the source: config:changed carries a config only through the helper', 
       'src/core/config-broadcast.ts',
       // The leader setup's two sections (leader_switch, standby), written from Settings > Remote Hosts.
       'src/core/leader/switch/setup-facts.ts',
+      // The moment threads_sweep came on, recorded beside the switch (experimental_on) when its start route finds none.
+      'src/core/org/thread-sweep-moment.ts',
       // An AI's plugin_settings_set: the one plugin section it wrote.
       'src/core/plugins/plugin-settings.ts',
       // A plugin's config.patch: the one implementation, run on this server or on the leader for a placed backend.

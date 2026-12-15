@@ -75,6 +75,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-audit-merge.ts mergeThread': [2, MERGE],
   'src/core/org/thread-audit-merge.ts writeThreadsFor': [1, MERGE],
   'src/core/org/thread-ack.ts writeThreadsFor': [1, 'quiet: his Acknowledge, a person\'s write'],
+  'src/web/routes/org-threads-sweep-v1.ts writeThreadsFor': [2, 'quiet: the sweep\'s "Acknowledge all before" and its Undo, read marks only, his own act or one made for him; no words of a turn'],
   'src/core/org/thread-supersede.ts writeThreadsFor': [2, SETTLE],
   'src/core/org/thread-supersede.ts patchThread': [1, PENDING],
   'src/core/org/ask-thread-open.ts placeTaskAsk': [1, 'inside: reached from the ask-only branch of POST /threads/open, which runs it inside writtenByTurn'],

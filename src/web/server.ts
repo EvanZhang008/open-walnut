@@ -3604,6 +3604,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // Snooze one thing a task asks of the user, not the task (core/action-needed.ts).
   app.use('/api/v1', (await import('./routes/task-actions-v1.js')).taskActionsV1Router)
   app.use('/api/v1', (await import('./routes/brief-v1.js')).briefV1Router)
+  // The sweep of a Threads view (experiment threads_sweep): /org/threads-sweep/..., never read as a thread id.
+  app.use('/api/v1', (await import('./routes/org-threads-sweep-v1.js')).orgThreadsSweepV1Router)
   // Before the threads routes: its /tasks/:id/threads/duplicates is no thread id of theirs.
   app.use('/api/v1', (await import('./routes/thread-audit-v1.js')).threadAuditV1Router)
   app.use('/api/v1', (await import('./routes/org-threads-v1.js')).orgThreadsV1Router)

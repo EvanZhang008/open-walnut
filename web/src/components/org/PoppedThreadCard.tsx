@@ -52,6 +52,7 @@ import type { FoldPlace } from './thread-fold-default';
 import { latestLine } from './thread-reply-card-model';
 import { useLeaveCard } from './useLeaveCard';
 import { AckStayContext, ackStayAttrs, useCardGreyed, useChoiceHeld, useHoldsPresses } from './useAckStay';
+import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
 import { AckStayLabel, AtPressRoot, CardStayTools, FoldStayHead } from './stay-label';
 import { CARD_ROWS } from './leave-motion-names';
 import { ThreadReplyBody } from './thread-reply-body';
@@ -118,6 +119,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const boxCard = useMemo(() => (replyCard && t.heldAsk ? cardView(boxThread, NO_SHARED, { reply: true }) : card), [t.heldAsk, replyCard, boxThread, card]);
   // A stack of boxes, one per follow-up of his (threads_card_boxes): the body the node's own cards draw; its choices stay in its answer row.
   const boxed = useExperimental('threads_card_boxes') && !!boxCard;
+  // The sweep of a Threads list (threads_sweep, thread-sweep-frame.tsx): its frame takes the sweep's focus, its foot says what Enter does.
+  const sweepOn = useExperimental('threads_sweep');
   // A result it carries for his thread here: the card's own Acknowledge closes it on its task, as without boxes, so no box carries one.
   // Waiting on his decision, the decision is one box among them, by when it was asked (thread-decision-box.tsx; 2026-12-08, round 2, B1).
   // A completed task's needs is no decision here (decidesHere: the reasons its row may be listed for): its answer, in To read.
@@ -180,7 +183,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} {...(fold.byState ? { latest: replyCard ? latestLine(t, card?.summary.whole ? card.summary : null)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
   return (
-    <li className="org-thread is-popped" data-testid="org-thread" data-thread-id={t.id} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)}>
+    <li className="org-thread is-popped" data-testid="org-thread" data-thread-id={t.id} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
       <AskCardFrame
@@ -211,6 +214,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {approvals}
           <ThreadSentWords t={t} owner={below.title} justSent={choiceHeld ? null : sent} />
           {shownFailure && <p className="org-thread-error" role="alert" data-testid="org-thread-popped-failed">{shownFailure}</p>}
+          {/* Inside the card, above its answer row, where the node's own card has it. */}
+          <ThreadSweepFoot on={sweepOn} />
         </>)}
         // A thread holding a decision letter is answered by the letter (its buttons, its box).
         // Greyed with a decision box, the box says the stay's word (DecisionStayLabel): never a second one here.

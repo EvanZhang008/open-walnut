@@ -1,0 +1,200 @@
+/**
+ * The bar at the top of a Threads list while the sweep is on (experiment threads_sweep): the count of
+ * the cards he has not seen as a key that goes to the next of them, or, with none left, the words
+ * that say so; under it, while cards from before the switch are still unread, one quiet line that
+ * reads them all in one act, with one Undo. It stays at the top of the list's own scroller, so the
+ * key is in reach wherever he reads. Every word of the count comes from the shared rule
+ * (src/core/org/thread-sweep.ts sweepWords, olderWords, ackBeforeLabel); the sweep itself is
+ * useThreadSweep.ts. Off, nothing is drawn.
+ *
+ * "Acknowledge all before <day>" first asks which cards: this view's, or every view's (the numbers
+ * are the server's, read when the choice opens). Nothing is drawn as done before the server said so;
+ * a call that fails says why inside the choice, which stays open (under it the words would be hidden).
+ *
+ * A press the sweep made on a card that then did not go (an Acknowledge the server refused, a
+ * decision's answer that was not sent) is said here too, with a key back to that card: the sweep has
+ * moved on, so the card's own line is out of sight (useThreadSweep.ts).
+ */
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { ackSweepOlder, fetchSweepOlder, undoSweepOlder } from '@/api/org-threads-sweep';
+import { ICON_CHECK } from '@/components/common/Icons';
+import { NoticeClose } from '@/components/common/NoticeClose';
+import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
+import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { log } from '@/utils/log';
+import { ackBeforeLabel, olderWords } from '../../../../src/core/org/thread-sweep';
+import { ACK_WORD } from './stay-words';
+import { LIST_BAR } from './thread-focus';
+import { SWEEP_COUNT_KEY } from './thread-sweep-frame';
+import { OLDER_SCOPE_NOTE, OLDER_UNDO_MS, REFUSED_BACK, olderCards, olderScopes, refusedWords, undoneWords } from './thread-sweep-page-model';
+import { useBarStuck } from './thread-sweep-stuck';
+import { failureWords, undoGone } from './thread-write-failure';
+import type { ThreadSweep } from './useThreadSweep';
+import '@/styles/org-rail.css';
+import '@/styles/thread-sweep.css';
+
+/** A batch of older cards he acknowledged: what its Undo names, and how many cards it read. */
+interface Batch { id: string; cards: number; gone?: true }
+
+export function ThreadSweepBar({ sweep }: { sweep: ThreadSweep }) {
+  if (!sweep.on || !sweep.node) return null;
+  // Another node's list starts with no batch and no failure of the last one.
+  return <SweepBar key={sweep.node} sweep={sweep} node={sweep.node} />;
+}
+
+function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
+  const { words } = sweep;
+  const [batch, setBatch] = useState<Batch | null>(null);
+  // Why the Undo of the batch did not go (the choice says its own failure inside itself: OlderLine).
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // What an Undo had to open again, and what it could not bring back (undoneWords), said under the line until his next press there.
+  const [undone, setUndone] = useState<string | null>(null);
+  const doneRef = useRef<HTMLParagraphElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  useBarStuck(barRef);
+  // The line of a batch stays as long as the server keeps the batch for its Undo, or until he leaves the view.
+  useEffect(() => {
+    if (!batch) return undefined;
+    const id = window.setTimeout(() => setBatch(null), OLDER_UNDO_MS);
+    return () => window.clearTimeout(id);
+  }, [batch]);
+  // The choice he pressed in is gone: the line that says what happened takes the focus, never the page.
+  useEffect(() => { if (batch && !batch.gone) doneRef.current?.focus({ preventScroll: true }); }, [batch]);
+  const undo = async () => {
+    if (!batch || busy) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      const took = await undoSweepOlder(batch.id);
+      setBatch(null);
+      setUndone(undoneWords(took.cards, took.gone, took.reopened));
+    } catch (err) {
+      log.warn('threads', 'the undo of an acknowledged batch of older cards failed', { taskId: node, batch: batch.id, error: err instanceof Error ? err.message : String(err) });
+      setFailure(failureWords(err));
+      // The server keeps the batch no more: no Undo is left to offer.
+      if (undoGone(err)) setBatch({ ...batch, gone: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div ref={barRef} className="thread-sweep" data-testid="thread-sweep" {...{ [LIST_BAR]: '' }}>
+      <div className="thread-sweep-top">
+        {words.key
+          ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_COUNT_KEY]: '' }} onClick={sweep.next}>{words.key}</button>
+          : <span className="thread-sweep-said" data-testid="thread-sweep-said">{ICON_CHECK}{words.said}</span>}
+        {words.aside && <span className="thread-sweep-aside" data-testid="thread-sweep-aside">{words.aside}</span>}
+        <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{' · '}<kbd className="wn-key">Space</kbd> scrolls</>}</span>
+      </div>
+      {sweep.refused && (
+        <p className="thread-sweep-refused" role="alert" data-testid="thread-sweep-refused">
+          <span className="org-thread-error thread-sweep-refused-words" data-testid="thread-sweep-refused-words" title={sweep.refused.title}>{refusedWords(sweep.refused.title, sweep.refused.press)}</span>
+          <button type="button" className="btn btn-sm" data-testid="thread-sweep-refused-back" onClick={sweep.back}>{REFUSED_BACK}</button>
+          <NoticeClose onClose={sweep.dismissRefused} label="Dismiss: the card keeps its own line" testId="thread-sweep-refused-close" />
+        </p>
+      )}
+      {batch ? (
+        <p ref={doneRef} className="thread-sweep-older" data-testid="thread-sweep-older-done" tabIndex={-1}>
+          <span className="thread-sweep-said">{ICON_CHECK}{ACK_WORD} {olderCards(batch.cards)}</span>
+          {!batch.gone && <button type="button" className="btn btn-sm" data-testid="thread-sweep-undo" disabled={busy} aria-busy={busy || undefined} onClick={() => void undo()}>Undo</button>}
+        </p>
+      ) : sweep.older > 0 && (
+        <OlderLine node={node} older={sweep.older} day={sweep.day} onPress={() => setUndone(null)} onDone={(b) => { setFailure(null); setBatch(b); }} />
+      )}
+      {undone && !batch && (
+        <p className="thread-sweep-undone" role="status" data-testid="thread-sweep-undone">
+          <span data-testid="thread-sweep-undone-words">{undone}</span>
+          <NoticeClose onClose={() => setUndone(null)} testId="thread-sweep-undone-close" />
+        </p>
+      )}
+      {/* Why the Undo above did not happen, in its place until the next press. */}
+      {failure && batch && <SweepFailure why={failure} testId="thread-sweep-failure" />}
+    </div>
+  );
+}
+
+/** Why a press on the bar's line did not happen: one line, under the Undo or inside the choice. */
+function SweepFailure({ why, testId, className = '' }: { why: string; testId: string; className?: string }) {
+  return <p className={`org-thread-error ${className}`.trim()} role="alert" data-testid={testId}>{why}</p>;
+}
+
+/** Up and Down move the focus between the rows of the choice, as in every menu. */
+function rowKeys(e: KeyboardEvent<HTMLDivElement>): void {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const rows = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')];
+  const at = rows.indexOf(e.currentTarget.ownerDocument.activeElement as HTMLButtonElement);
+  if (!rows.length) return;
+  e.preventDefault();
+  rows[(at + (e.key === 'ArrowDown' ? 1 : rows.length - 1) + rows.length) % rows.length]!.focus({ preventScroll: true });
+}
+
+/** "18 older cards not marked · Acknowledge all before Dec 14", and the choice of which cards its press reads. */
+function OlderLine({ node, older, day, onPress, onDone }: { node: string; older: number; day: string; onPress: () => void; onDone: (b: Batch) => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // Why the last press of a choice did not happen: said inside the choice, gone when it closes.
+  const [failure, setFailure] = useState<string | null>(null);
+  // The server's own numbers, read when the choice opens: this view's, and every view's.
+  const [counts, setCounts] = useState<{ node: number; all: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // The choice starts at the line's own left edge and stays over this list (never flipped out over the chat beside it).
+  const placement = useMenuPlacement(open, btnRef, menuRef, { align: 'start', edgeOverflow: 'clamp', minHeight: 160, onAnchorLost: () => setOpen(false) });
+  const shut = () => { setOpen(false); btnRef.current?.focus({ preventScroll: true }); };
+  useOverlayLayer({ open, refs: [menuRef, btnRef], onClose: (reason) => { if (reason === 'escape') shut(); else setOpen(false); } });
+  useEffect(() => {
+    if (!open) return undefined;
+    let live = true;
+    setCounts(null);
+    setFailure(null);
+    fetchSweepOlder(node)
+      .then((r) => { if (live) setCounts({ node: r.node, all: r.all }); })
+      .catch((err: unknown) => log.warn('threads', 'the count of older cards could not be read', { taskId: node, error: err instanceof Error ? err.message : String(err) }));
+    // The first choice takes the focus: the keyboard is in the choice, Escape hands it back to the line.
+    menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+    return () => { live = false; };
+  }, [open, node]);
+  const label = ackBeforeLabel(day);
+  const press = async (scope: 'node' | 'all') => {
+    if (busy) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      const made = await ackSweepOlder(scope, node);
+      setOpen(false);
+      onDone({ id: made.batch, cards: made.cards });
+    } catch (err) {
+      log.warn('threads', 'acknowledging the older cards failed', { taskId: node, scope, error: err instanceof Error ? err.message : String(err) });
+      setFailure(failureWords(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <p className="thread-sweep-older" data-testid="thread-sweep-older">
+      <span data-testid="thread-sweep-older-words">{olderWords(older)}</span>{' · '}
+      <button ref={btnRef} type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-older-ack" aria-haspopup="dialog" aria-expanded={open} onClick={() => { onPress(); setOpen(!open); }}>{label}</button>
+      {open && createPortal(
+        <div ref={menuRef} className="org-answer-menu thread-sweep-scope wn-overlay" role="dialog" aria-label={label} data-testid="thread-sweep-scope" style={menuPlacementStyle(placement)} onPointerDown={(e) => e.stopPropagation()}>
+          <div className="thread-sweep-scope-label">{label}</div>
+          {/* The rows are the family's menu rows (a quiet full-width key with role=menuitem: lit where the keyboard or the pointer is, buttons.css).
+              A row whose press is on its way stays a row (never `disabled`: that would drop the keyboard's focus out of the choice); a second press does nothing. */}
+          <div className="thread-sweep-scope-rows" role="menu" aria-label={label} onKeyDown={rowKeys}>
+            {olderScopes(counts?.node ?? older, counts?.all ?? null).map((s) => (
+              <button key={s.scope} type="button" role="menuitem" className="btn btn-block btn-ghost thread-sweep-scope-row" data-testid="thread-sweep-scope-row" data-scope={s.scope} aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={() => void press(s.scope)}>
+                <span className="thread-sweep-scope-what">{s.what}</span>
+                <span className="thread-sweep-scope-why">{s.note}</span>
+              </button>
+            ))}
+          </div>
+          {failure && <SweepFailure why={failure} testId="thread-sweep-scope-failure" className="thread-sweep-scope-failure" />}
+          <p className="thread-sweep-scope-said">{OLDER_SCOPE_NOTE}</p>
+          <div className="thread-sweep-scope-acts"><button type="button" className="btn btn-sm" data-testid="thread-sweep-scope-cancel" onClick={shut}>Cancel</button></div>
+        </div>,
+        document.body,
+      )}
+    </p>
+  );
+}

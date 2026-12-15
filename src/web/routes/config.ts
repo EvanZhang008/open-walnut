@@ -940,6 +940,8 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
     // A test run's own choice neither writes the user's file nor tells other windows.
     if (privateExperiment && !Object.keys(body).length) { res.json({ ok: true }); return }
     await updateConfig(body, sections)
+    // threads_sweep: the moment it came on follows the switch this write may have moved (core/org/thread-sweep-moment.ts).
+    if (body.experimental !== undefined) await (await import('../../core/org/thread-sweep-moment.js')).sweepSwitchWritten(storedConfig.experimental, body.experimental_on)
     // Re-read merged config so the event carries the full picture
     const read = await getConfig()
     // Same view as GET /api/config: the injected cloud box row is not a Settings host.

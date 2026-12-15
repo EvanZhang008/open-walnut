@@ -1342,6 +1342,46 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   too. A row carries `threads_only: true` while it is set, and Main's and a lead's rows now carry
   their `threads_on` as well (under the experiment he can turn a leader's Threads off); a router's
   row never carries either. A client that does not know `threads_only` shows the task as On.
+- Sweep of a Threads view (additive, 2026-12-14, experiment `threads_sweep`: "Sweep the Threads
+  view: one key to the next card you have not seen"). Four routes under `/api/v1/org/threads-sweep/`,
+  called by the user and by a session alike; each write's answer names its caller (`by`). Off, they
+  answer as below and mark nothing read (`start` only takes off a moment left recorded). Leader only for the last three (`503 primary_only` on a replica).
+  `POST .../start` answers `{ since }`: the moment the experiment came on for this install, an ISO
+  time in config.yaml `experimental_on.threads_sweep`. The write that turns the experiment on
+  (`PUT /api/config`) records it and the one that turns it off removes it, so it is new each time the
+  experiment comes on; `start` records it only when the experiment is on with none (config.yaml
+  edited by hand), and every later call answers it unchanged (two calls at once get the same
+  moment). `since: null` with it off, or on a replica that has no moment yet.
+  `GET .../older?node=<task id>` answers `{ since, node, all }`: how many cards hold only unseen
+  words written before `since` (a card the list shows him, each unread answer and unread node entry
+  older than the moment; a card with any unseen word from the moment on is not one), in that node's
+  Threads view (exactly the cards `GET /api/v1/tasks/:id/threads` answers with `shown: true`: its
+  own threads, a thread it handed to a task as that task's record, the threads of tasks below
+  listed on it) and across every node.
+  With the experiment off: `{ since: null, node: 0, all: 0 }`. `partial: true` when the read over
+  every node ran past its 8 s (or the caller's `x-walnut-answer-by`): `all` counts what was read.
+  `400 bad_request` with no `node`, `404` for an unknown task, `409 not_org_node` for a task that
+  keeps no Threads.
+  `POST .../ack-older { scope: "node" | "all", node? }` answers `{ batch, cards, answers, by }`: it
+  marks exactly those words read (each answer's read mark, each node entry's, as `ack_answers`
+  names them) on the cards of that node's view (`node` required) or of every node. It closes no
+  thread itself, changes no thread's state, never reads a word written at or after `since`, and
+  leaves a decision his to decide (the decision's own box is never read). With
+  `threads_close_settled` on, a card whose every answer is then seen may close at its node's next
+  turn end, as after his own Acknowledge. With `threads_requests` on, the
+  replies those words are read as acknowledged too. Called by a session, it leaves holding words
+  that are his own to read. `cards` and `answers` count what it
+  changed; `partial: true` when it stopped at its deadline with cards left. `409 sweep_off` with
+  the experiment off or no moment recorded.
+  `POST .../undo { batch }` answers `{ cards, answers, gone, reopened, by }`: every mark of that batch
+  goes back where it still stands as the batch left it. A card of the batch that Walnut closed as
+  settled since is opened again first and comes back unread with the rest: it is in `cards`, and
+  `reopened` (additive, 2026-12-15) says how many of `cards` were. `gone` (additive, 2026-12-15):
+  how many cards of the batch he closed himself, a node closed, or that moved or merged away since;
+  they stay as they are and are not in `cards`. A client reads a missing `gone` or `reopened` as 0.
+  A batch is kept in the server's memory for 15 minutes
+  and is taken back once: `410 undo_gone` for an unknown batch, one taken back already, one past its
+  15 minutes, or after a restart of the server.
 - Thread check (additive, 2026-11-25, experiment `threads_audit`): `GET /api/v1/thread-audit[?days=N][&task=<id>]`
   answers `{ on, days: [{ date, totals, nodes: { [taskId]: counts } }], totals }`, newest day first
   (N from 1 to 60, default 7), where counts = `{ passes, found, reported, fixed, calls, callMs }` and

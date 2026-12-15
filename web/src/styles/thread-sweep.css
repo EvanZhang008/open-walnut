@@ -1,0 +1,88 @@
+/* The sweep of a Threads list (experiment threads_sweep; components/org/ThreadSweepBar.tsx,
+   useThreadSweep.ts, thread-sweep-frame.tsx). Nothing here applies with the switch off: every rule
+   hangs on an element or an attribute only the sweep draws. */
+
+/* The bar: the first row of the list, kept at the top of the list's own scroller while he reads, on
+   the pane's own ground so no card shows through it. The ground reaches a little above it too: a
+   scroller with a top padding of its own keeps a sticky row inside that padding. Under a header drawn
+   over the scroller's top (Threads only: threads-only.css says how much it covers, as the view's
+   `scroll-padding-top`) it stays below that header with no word of its own: a sticky row's top is
+   counted from the scroller's top less its scroll padding (measured in Chromium and in WebKit), so
+   an offset here would be added to it. */
+.thread-sweep {
+  position: sticky; top: 0; z-index: 1;
+  display: flex; flex-direction: column; gap: 4px;
+  margin: 0 -4px; padding: 4px;
+  background: var(--bg); box-shadow: 0 -12px 0 var(--bg);
+  font-size: var(--font-size-md);
+}
+/* Nothing of the list paints over it: each list of cards keeps the layers its cards raise to itself (a
+   card's close key and its sticky "Acknowledge n replies" row, a waiting place's dot between two
+   cards: all 1, later in the page than the bar), so the bar's one layer is above them all. The dots
+   of the list's own layer (the one at the view's top edge) stay above every card: that layer keeps
+   nothing to itself and is written before the bar (OrgThreads.tsx), so the bar, the same layer and
+   later in the page, is drawn over them. The bar stays under every overlay (the menu family's own
+   layers, drawn at the page's root). */
+.org-threads[data-sweep-list] > :is(.org-thread-groups, .org-thread-list) { isolation: isolate; }
+/* Cards scrolled under it (thread-sweep-stuck.ts): an edge at its bottom, only then. */
+.thread-sweep[data-stuck] { box-shadow: 0 -12px 0 var(--bg), 0 1px 0 var(--border); }
+.thread-sweep-top { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 28px; }
+/* What stands in the key's place once nothing recent is left: plain words behind a small check. */
+.thread-sweep-said { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-secondary); }
+.thread-sweep-said svg { flex: none; }
+.thread-sweep-aside { color: var(--fg-secondary); }
+/* What the bar says about the card that has the focus ("Read to the end first"). */
+.thread-sweep-note { color: var(--fg-secondary); }
+/* An Acknowledge the server refused on a card the sweep has left: which card (its title gives way,
+   never the key), and the key back to it. */
+.thread-sweep-refused { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; }
+.thread-sweep-refused-words { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The cards unread from before the switch: one quiet line under the key, on a soft ground of its own
+   (the ground a card has), so it reads as one thing apart from the cards under it. */
+.thread-sweep-older {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px;
+  margin: 0; padding: 6px 10px; border-radius: var(--radius-sm);
+  background: var(--bg-secondary); color: var(--fg-secondary);
+}
+.thread-sweep-older:focus { outline: none; }
+/* What an Undo could not bring back: quiet words under the line. */
+.thread-sweep-undone { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 0 0 10px; color: var(--fg-secondary); }
+
+/* Which cards "Acknowledge all before" reads: two rows of a menu (the family's quiet full-width key
+   with role=menuitem: lit where the keyboard or the pointer is, the whole width to press), each what
+   it reads above what that means. */
+.org-answer-menu.thread-sweep-scope { width: min(340px, calc(100vw - 16px)); gap: 4px; }
+.thread-sweep-scope-label { font-weight: 600; color: var(--fg-secondary); }
+.thread-sweep-scope-rows { display: flex; flex-direction: column; gap: 2px; }
+/* A row reads from its left: what it does above what that means (the key family centres a key's words, so the row says its own layout beside it). */
+.btn.thread-sweep-scope-row { flex-direction: column; align-items: flex-start; gap: 0; white-space: normal; }
+.thread-sweep-scope-why { font-size: var(--font-size-sm); font-weight: 400; color: var(--fg-secondary); }
+.thread-sweep-scope-failure { margin: 0; }
+.thread-sweep-scope-said { margin: 4px 0 0; font-size: var(--font-size-sm); color: var(--fg-secondary); }
+.thread-sweep-scope-acts { display: flex; justify-content: flex-end; }
+
+/* The card that has the sweep's focus: the one ring on screen, the accent ring a thread line's jump
+   marks its card with (org-threads.css .is-focused). Only the frame the sweep itself focused
+   (data-sweep-at): a click on a card's words focuses its frame too, and draws nothing. */
+.org-thread[data-sweep-frame] { position: relative; }
+.org-thread[data-sweep-frame]:focus { outline: none; }
+.org-thread[data-sweep-at]:focus { box-shadow: 0 0 0 2px var(--accent); }
+/* In the card, above its answer row: what Enter does, only while Enter has something to press. */
+.thread-sweep-keys { display: none; margin: 0; align-items: center; gap: 6px; font-size: var(--font-size-sm); color: var(--fg-secondary); }
+.org-thread[data-sweep-at='ack']:focus .thread-sweep-keys { display: flex; }
+/* The card's end, for "read to the end first": its bottom edge, out of the layout (no row, no gap).
+   An empty mark: it holds nothing to paint, so nothing hides it. */
+.thread-sweep-end { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; pointer-events: none; }
+/* Its options carry the number that presses them: the room AskOptions keeps in each option for it
+   (OrgInlineAnswer.tsx .org-answer-option-n, drawn with the switch on, hidden elsewhere:
+   inline-answer.css), one per option, so the numbers count the options the number keys press
+   (thread-sweep-frame.tsx SWEEP_OPTION). A pseudo-element of the option itself cannot hold it: its
+   `::before` is its line of why (ask-card.css, `[data-detail]`) and on a phone its touch room
+   (buttons.css), its `::after` says "Recommended" (inline-answer.css). */
+.org-thread[data-sweep-at]:focus { counter-reset: sweep-option; }
+.org-thread[data-sweep-at]:focus .org-answer-options .org-answer-option-n {
+  display: inline-block; order: -1; flex: none; box-sizing: border-box; min-width: 18px; padding: 0 4px;
+  border: 1px solid currentColor; border-radius: var(--radius-xs);
+  font-size: var(--font-size-xs); font-weight: 500; line-height: 16px; text-align: center; opacity: 0.75;
+}
+.org-thread[data-sweep-at]:focus .org-answer-options .org-answer-option-n::before { counter-increment: sweep-option; content: counter(sweep-option); }

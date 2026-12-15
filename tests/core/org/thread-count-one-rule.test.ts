@@ -181,6 +181,7 @@ const CALLERS: Record<string, { role: 'rule' | 'count' | 'list'; why: string }> 
   'src/core/org/thread-join-due.ts': { role: 'list', why: 'a join that waited on his decision never moves a card he sees into a merged card out of his sight (shownToHim on his card and the merged one); counts nothing' },
   'src/core/user-status-sync.ts': { role: 'count', why: 'user_status.threads of Main, every VP and lead, a Director and a task with Threads on' },
   'src/web/routes/org-threads-v1.ts': { role: 'count', why: 'shown_count, and each thread\'s `shown` (listed) and `counted` flags' },
+  'src/web/routes/org-threads-sweep-v1.ts': { role: 'list', why: 'which of a node\'s own cards its list shows him (shownToHim, as the list route flags each), to find the sweep\'s older cards among them; it counts older cards, never a node\'s threads for him' },
   'web/src/components/org/OrgNodeDetail.tsx': { role: 'count', why: 'the node header\'s "N threads" pill' },
   'web/src/components/org/useOrgThreads.ts': { role: 'count', why: 'a Threads-on task\'s chip count (useOrgThreadsShown, read by ThreadsChipCount), and the predicted user_status.threads after a write' },
   'web/src/hooks/status-prediction.ts': { role: 'count', why: 'the row\'s predicted user_status.threads after a write' },

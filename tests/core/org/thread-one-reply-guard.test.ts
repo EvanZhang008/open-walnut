@@ -70,6 +70,7 @@ const OWN_WRITERS: Record<string, { calls: number; why: string }> = {
   'src/core/org/thread-audit-merge.ts': { calls: 1, why: 'keepState: gives a card Walnut merged back the state it had, when every message on it has its answer; it lands no answer and joins no cards' },
   'src/core/org/turn-wrote.ts': { calls: 1, why: 'markTurnLines: puts a turn\'s mark on threads its accepted card lines named (turnWrites only); it lands no answer and changes no state' },
   'src/core/org/act-reply-read.ts': { calls: 1, why: 'readActReplies: marks the whole reply already under his act nothing new for him (forAct); it lands no answer, moves no state and joins no cards' },
+  'src/web/routes/org-threads-sweep-v1.ts': { calls: 2, why: 'the sweep\'s "Acknowledge all before" and its Undo (thread-sweep-batch.ts): only the read marks of answers and node entries move; it lands no answer, changes no state and joins no cards' },
   'src/core/org/done-turn-end.ts': { calls: 1, why: 'undoLate: puts back the description and state a card held before a line a late Done check verdict read handed, only while the card still holds exactly what that line wrote; it lands no answer and joins no cards' },
 }
 

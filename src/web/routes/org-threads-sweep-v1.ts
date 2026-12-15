@@ -1,0 +1,254 @@
+/**
+ * The sweep of a Threads view (experiment threads_sweep, core/org/thread-sweep.ts): the moment the
+ * switch came on, and the one act that reads the cards left unread from before it.
+ *
+ *   POST /api/v1/org/threads-sweep/start                              -> { since: <ISO> | null }
+ *   GET  /api/v1/org/threads-sweep/older?node=<task id>               -> { since, node, all, partial? }
+ *   POST /api/v1/org/threads-sweep/ack-older  { scope: 'node' | 'all', node? } -> { batch, cards, answers, by, partial? }
+ *   POST /api/v1/org/threads-sweep/undo       { batch }               -> { cards, answers, gone, reopened, by }
+ *
+ * The moment is kept in config.yaml beside the switch (`experimental_on.threads_sweep`) and follows
+ * it (core/org/thread-sweep-moment.ts): recorded by the write that turns the switch on, taken off by
+ * the one that turns it off. `start` answers it, and records now when the switch is on with none (a
+ * switch turned on by hand in the file); off, it answers null. Only the leader records it.
+ *
+ * A card is older when the server shows it to him and every word on it he has not seen was written
+ * before that moment (thread-sweep.ts olderAcks, the rule the page counts by). `node`: the cards of
+ * that node's Threads view, exactly the ones its list route answers as shown (viewOlder); `all`:
+ * every node's. `ack-older` marks exactly those words read (core/org/thread-sweep-batch.ts): it
+ * closes nothing itself, changes no state, and leaves every decision his; with threads_requests in
+ * force the replies those words are get his Acknowledge's mark too. A card whose every answer is then
+ * seen may close at its node's next turn end, as when he acknowledges cards one by one
+ * (threads_close_settled). `undo` takes one batch back, each mark where it still stands as the batch
+ * left it; a card Walnut closed as settled since is opened again first and counted with the rest
+ * (`cards`; `reopened` says how many of them). A card he closed himself, one a node closed, and one
+ * moved or merged away since stays as it is and is counted in `gone`. A batch is kept in memory for
+ * 15 minutes and a restart of the server loses it: after that `undo` answers 410.
+ *
+ * The user and a session call these alike; each write names its caller in its answer and in the log (`by`). Every
+ * handler runs under its caller's deadline (org-threads-v1.ts route); the reads over every node go a
+ * few files at a time and answer what they have, `partial: true`, when the time is up.
+ */
+import { randomUUID } from 'node:crypto'
+import { Router, type Request } from 'express'
+import { log } from '../../logging/index.js'
+import { ambientAnswerBy } from '../../lib/answer-by.js'
+import { homeWritesStopped } from '../../lib/leader-clocks.js'
+import { isFollower } from '../../core/server-role.js'
+import type { Task } from '../../core/types.js'
+import { doneKind, doneKindCounts } from '../../core/org/thread-groups.js'
+import { sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
+import { withKnownAwaits } from '../../core/org/thread-ack.js'
+import { oneIdOn } from '../../core/org/thread-one-id.js'
+import { handedRows } from '../../core/org/thread-one-id-view.js'
+import { threadsRequestsNow } from '../../core/org/thread-requests-switch.js'
+import { olderAcks } from '../../core/org/thread-sweep.js'
+import { keepSweepBatch, numbersDueIn, readOlderIn, takeSweepBatch, undoOlderIn, type SweepRead, type SweepTarget, type SweepWrite } from '../../core/org/thread-sweep-batch.js'
+import { sweepSince } from '../../core/org/thread-sweep-moment.js'
+import type { OrgThread } from '../../core/org/threads-model.js'
+import { nodeThreadsView } from '../../core/org/node-view.js'
+import { readThreads, threadTaskIds, writeThreadsFor } from '../../core/org/threads-store.js'
+import { carriedRows, poppedIndex, threadsPopUpOn, type PoppedThread } from '../../core/org/thread-popup.js'
+import { body, RouteError } from './board-v1.js'
+import { callerOf, nodeTask, route } from './org-threads-v1.js'
+
+export const orgThreadsSweepV1Router = Router()
+
+/** The longest a read or a write over every node runs before it answers what it has. */
+const SWEEP_ANSWER_MS = 8_000
+/** Node files read at once. */
+const READ_AT_ONCE = 8
+const NONE: ReadonlySet<string> = new Set()
+
+/** Threads judged in a row before the read lets the server answer something else. */
+const THREADS_PER_YIELD = 200
+
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+/** When this call stops reading: its caller's deadline, at most SWEEP_ANSWER_MS from now. */
+function answerBy(): number {
+  return Math.min(ambientAnswerBy() ?? Infinity, Date.now() + SWEEP_ANSWER_MS)
+}
+
+/** A node named in a query or a body, as the threads routes resolve one (a task that keeps Threads). */
+async function nodeOf(raw: unknown): Promise<string> {
+  if (typeof raw !== 'string' || !raw.trim()) throw new RouteError(400, 'bad_request', 'node (the task id of the Threads view) is required')
+  return (await nodeTask({ params: { id: raw.trim() } } as unknown as Request)).id
+}
+
+function primaryOnly(): void {
+  if (isFollower()) throw new RouteError(503, 'primary_only', 'Threads are kept on the primary Walnut, which this server could not reach just now.')
+}
+
+const keyOf = (t: Pick<SweepTarget, 'task' | 'thread'>): string => `${t.task}/${t.thread}`
+
+/**
+ * The older cards of one node's Threads view, among exactly the cards its list answers as shown
+ * (org-threads-v1.ts GET /tasks/:id/threads): built by the same helpers in the same order, since that
+ * handler's own steps are not exported. Its own threads as he reads them (nodeThreadsView, withKnownAwaits),
+ * each shown to him by the list's rule (shownToHim over the answers they share, never a done one);
+ * with threads_one_id, a thread it handed to a task steps aside here and reads as that task's one
+ * record (handedRows); and the threads of tasks below listed on it (`popped`, with the results it
+ * carries: carriedRows, only with threads_pop_up, `popUp`), which the list always shows. Older: every
+ * unseen word on it is from before `since` (olderAcks). `tasks`: the task store as a read of every
+ * node holds it. Lets the server answer something else every THREADS_PER_YIELD threads.
+ */
+async function viewOlder(node: string, popped: readonly PoppedThread[], popUp: boolean, since: string, now: number, tasks?: readonly Task[]): Promise<SweepTarget[]> {
+  const file = await readThreads(node)
+  // The one shared view every reader of a node's Threads reads (core/org/node-view.ts).
+  const view = await nodeThreadsView(node, tasks ? { tasks } : {})
+  const threads = await withKnownAwaits(view.threads)
+  const shared = sharedAnswers(threads)
+  const handedRead = (await oneIdOn()) ? await handedRows(node, file.threads, { now, ...(tasks ? { all: tasks } : {}) }) : null
+  const handed = handedRead?.rows ?? []
+  const handedIds = new Set(handed.map((t) => t.id))
+  const aside = (t: OrgThread) => handedIds.has(t.id) || (!t.closed && !!handedRead?.ids.has(t.id))
+  const mine = handedRead ? threads.filter((t) => !aside(t)) : threads
+  const listed = popUp && view.carried.length ? [...popped, ...await carriedRows(view.carried, popped)] : popped
+  const below = handed.length ? [...listed.filter((t) => !handedIds.has(t.id)), ...handed] : listed
+  const out: SweepTarget[] = []
+  let judged = 0
+  for (const t of mine) {
+    if (++judged % THREADS_PER_YIELD === 0) await tick()
+    if (shownToHim(t, shared, now) && !(doneKindCounts() && doneKind(t)) && olderAcks(t, since, now, shared).length > 0) out.push({ task: node, thread: t.id, own: true })
+  }
+  for (const t of below) {
+    if (++judged % THREADS_PER_YIELD === 0) await tick()
+    if (olderAcks(t, since, now, NONE).length > 0) out.push({ task: t.owner.task_id, thread: t.id, own: false })
+  }
+  return out
+}
+
+/** `targets` once each; a card found as its node's own keeps that reading. */
+function once(targets: readonly SweepTarget[]): SweepTarget[] {
+  const out = new Map<string, SweepTarget>()
+  for (const t of targets) if (t.own || !out.has(keyOf(t))) out.set(keyOf(t), t)
+  return [...out.values()]
+}
+
+/**
+ * The older cards of one node's Threads view; the threads below it are read only with threads_pop_up on.
+ * Exported for the guard that holds it to the list route's shown cards (tests/e2e/thread-sweep-list-guard.test.ts).
+ */
+export async function nodeOlder(node: string, since: string, now: number): Promise<SweepTarget[]> {
+  const popUp = await threadsPopUpOn()
+  const popped = popUp ? (await poppedIndex({ onlyViewer: node, now })).byViewer.get(node) ?? [] : []
+  return once(await viewOlder(node, popped, popUp, since, now))
+}
+
+/** The older cards of every node's view, READ_AT_ONCE nodes at a time with a yield between; `partial` when `until` passed first. */
+async function allOlder(since: string, now: number, until: number): Promise<{ targets: SweepTarget[]; partial: boolean }> {
+  const popUp = await threadsPopUpOn()
+  const index = popUp ? await poppedIndex({ now }) : null
+  // threads_one_id reads the tasks holding handed threads per node: one read of the task store serves them all.
+  const tasks = (await oneIdOn()) ? await (await import('../../core/task-manager.js')).taskStoreSnapshot() : undefined
+  // Every node that keeps threads, and every node that lists threads of tasks below it.
+  const ids = [...new Set([...await threadTaskIds(), ...(index?.byViewer.keys() ?? [])])]
+  const found: SweepTarget[] = []
+  for (let i = 0; i < ids.length; i += READ_AT_ONCE) {
+    if (Date.now() >= until) return { targets: once(found), partial: true }
+    if (i > 0) await tick()
+    found.push(...(await Promise.all(ids.slice(i, i + READ_AT_ONCE).map((id) => viewOlder(id, index?.byViewer.get(id) ?? [], popUp, since, now, tasks)))).flat())
+  }
+  return { targets: once(found), partial: false }
+}
+
+orgThreadsSweepV1Router.post('/org/threads-sweep/start', route(async (req, res) => {
+  const { by } = await callerOf(req)
+  res.json({ since: await sweepSince(true, by) })
+}))
+
+orgThreadsSweepV1Router.get('/org/threads-sweep/older', route(async (req, res) => {
+  const node = await nodeOf(req.query.node)
+  primaryOnly()
+  const since = await sweepSince(false)
+  if (!since) { res.json({ since: null, node: 0, all: 0 }); return }
+  const now = Date.now()
+  const until = answerBy()
+  const here = await nodeOlder(node, since, now)
+  const all = await allOlder(since, now, until)
+  // What was read of every node never counts fewer than this view's own.
+  const total = once([...here, ...all.targets]).length
+  res.json({ since, node: here.length, all: total, ...(all.partial ? { partial: true } : {}) })
+}))
+
+orgThreadsSweepV1Router.post('/org/threads-sweep/ack-older', route(async (req, res) => {
+  const b = body(req)
+  if (b.scope !== 'node' && b.scope !== 'all') throw new RouteError(400, 'bad_request', 'scope must be "node" (the cards of one Threads view, with node) or "all" (every node)')
+  const node = b.scope === 'node' ? await nodeOf(b.node) : undefined
+  primaryOnly()
+  const { by } = await callerOf(req)
+  const since = await sweepSince(false)
+  if (!since) throw new RouteError(409, 'sweep_off', 'The Threads sweep is off, or the moment it came on is not recorded yet (POST /api/v1/org/threads-sweep/start records it): there are no older cards to acknowledge.')
+  const now = Date.now()
+  const until = answerBy()
+  const found = node ? { targets: await nodeOlder(node, since, now), partial: false } : await allOlder(since, now, until)
+  const byTask = new Map<string, Map<string, boolean>>()
+  for (const t of found.targets) (byTask.get(t.task) ?? byTask.set(t.task, new Map()).get(t.task)!).set(t.thread, t.own)
+  const at = new Date().toISOString()
+  // threads_requests as the store's write reads it: the replies read get his Acknowledge's mark too.
+  const w: SweepWrite = { requests: threadsRequestsNow(), by }
+  const read: SweepRead[] = []
+  let answers = 0
+  let partial = found.partial
+  for (const [task, wanted] of byTask) {
+    // Out of time, or a leader switch's stop began: what is left stays unread, and the answer says so.
+    if (Date.now() >= until || homeWritesStopped()) { partial = true; break }
+    // One locked write per node: what is older is decided again from the file as it is under the lock.
+    // A node no write has numbered since threads_requests came on gets its numbers by a first write
+    // that changes nothing of its own, so the batch's record holds every mark the batch sets (numbersDueIn).
+    for (const first of [true, false]) {
+      const made = await writeThreadsFor(task, (cur) => {
+        if (first && w.requests && numbersDueIn(cur, wanted, since, Date.now())) return { file: cur, out: { read: [] as SweepRead[], answers: 0, again: true } }
+        const r = readOlderIn(cur, wanted, since, at, Date.now(), w)
+        return { file: r.file, out: { read: r.read, answers: r.answers, again: false }, ...(r.read.length ? { changed: { kind: 'swept' as const } } : {}) }
+      })
+      read.push(...made.read)
+      answers += made.answers
+      if (!made.again) break
+    }
+  }
+  const batch = `sb-${randomUUID().replace(/-/g, '').slice(0, 16)}`
+  keepSweepBatch({ id: batch, at: Date.now(), by, read })
+  log.task.info('threads sweep: older cards acknowledged', { batch, scope: b.scope, ...(node ? { taskId: node } : {}), since, cards: read.length, answers, by, ...(partial ? { partial: true } : {}) })
+  res.json({ batch, cards: read.length, answers, by, ...(partial ? { partial: true } : {}) })
+}))
+
+orgThreadsSweepV1Router.post('/org/threads-sweep/undo', route(async (req, res) => {
+  const id = body(req).batch
+  if (typeof id !== 'string' || !id.trim()) throw new RouteError(400, 'bad_request', 'batch (the id ack-older answered) is required')
+  primaryOnly()
+  const { by } = await callerOf(req)
+  const batch = takeSweepBatch(id.trim())
+  if (!batch) throw new RouteError(410, 'undo_gone', 'Too late to undo: that batch can no longer be taken back (its 15 minutes ran out, it was taken back already, or Walnut restarted since).')
+  const byTask = new Map<string, SweepRead[]>()
+  for (const r of batch.read) (byTask.get(r.task) ?? byTask.set(r.task, []).get(r.task)!).push(r)
+  let cards = 0
+  let answers = 0
+  // The cards of the batch he or a node closed, or that moved or merged away since: they stay as they are.
+  let gone = 0
+  // The cards Walnut closed as settled since, opened again and counted in `cards`.
+  let reopened = 0
+  const at = new Date().toISOString()
+  const left = new Map(byTask)
+  try {
+    for (const [task, rows] of byTask) {
+      const made = await writeThreadsFor(task, (cur) => {
+        // One locked write per node: a card Walnut settled since is opened again and unread in the same write.
+        const r = undoOlderIn(cur, rows, at, by)
+        return { file: r.file, out: { cards: r.cards, answers: r.answers, gone: r.gone, reopened: r.reopened }, ...(r.cards ? { changed: { kind: 'swept' as const } } : {}) }
+      })
+      cards += made.cards
+      answers += made.answers
+      gone += made.gone
+      reopened += made.reopened
+      left.delete(task)
+    }
+  } catch (err) {
+    // What was not taken back yet stays in reach of another try.
+    keepSweepBatch({ ...batch, read: [...left.values()].flat() })
+    throw err
+  }
+  log.task.info('threads sweep: older cards taken back', { batch: batch.id, cards, answers, gone, reopened, by })
+  res.json({ cards, answers, gone, reopened, by })
+}))

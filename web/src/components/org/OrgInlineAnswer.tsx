@@ -77,6 +77,9 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   // With threads_one_card off the buttons read as before it: their labels as written.
   const best = recommended ?? (oneCard ? shown.find((o) => o.marked)?.value : undefined);
   const ordered = oneCard && best ? [...shown.filter((o) => o.value === best), ...shown.filter((o) => o.value !== best)] : shown;
+  // The Threads sweep (threads_sweep): each option holds the room of the number that presses it, shown
+  // only on the card that has the sweep's focus (styles/thread-sweep.css); empty, so the label stays the button's text.
+  const sweep = useExperimental('threads_sweep');
   return (
     <div className="org-answer-options" data-testid={testId}>
       {ordered.map((o) => (
@@ -92,7 +95,7 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
           {...(disabled ? { disabled: true } : {})}
           {...(chosen !== undefined ? { 'aria-pressed': o.value === chosen, ...(o.value === chosen ? { 'data-chosen': 'true' } : {}) } : {})}
           onClick={() => onPick(o.value)}
-        >{oneCard ? o.text : o.label}</button>
+        >{sweep && <span className="org-answer-option-n" aria-hidden="true" />}{oneCard ? o.text : o.label}</button>
       ))}
     </div>
   );

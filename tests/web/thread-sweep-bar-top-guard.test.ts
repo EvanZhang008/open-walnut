@@ -1,0 +1,86 @@
+/**
+ * The sweep's bar stays at the top of its list's scroller (web/src/styles/thread-sweep.css,
+ * `position: sticky; top: 0`). A scroller whose top a header is drawn over says how much is covered
+ * with `scroll-padding-top` (Threads only: the see-through session header), and a sticky row's top is
+ * counted from the scroller's top less that scroll padding (measured in Chromium and in WebKit), so:
+ *
+ *  - the bar says `top: 0` and nothing else: an offset of its own is added to the scroll padding and
+ *    leaves a strip of cards showing between the header and the bar (the first build of this did);
+ *  - every rule that pushes a Threads scroller's content down under a header (`padding-top`) says the
+ *    same in `scroll-padding-top`, or the bar slides under that header.
+ *
+ * The rules are walked from the style sheets: a new one fails here.
+ */
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+const STYLES = join(__dirname, '../../web/src/styles')
+/** The scrollers a Threads list is drawn in (OrgThreads.tsx's three hosts). */
+const SCROLLERS = ['.org-rail-body', '.session-threads-body', '.threads-only-view']
+
+/** Every rule of a sheet as [selector, body], comments left out (flat sheets: an at-rule's inner rules are found by the same walk). */
+function rulesOf(css: string): Array<[string, string]> {
+  const out: Array<[string, string]> = []
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  for (const m of plain.matchAll(/([^{}]+)\{([^{}]*)\}/g)) out.push([m[1]!.trim(), m[2]!])
+  return out
+}
+const valueOf = (body: string, prop: string): string | undefined => new RegExp(`(?:^|[;\\s])${prop}\\s*:\\s*([^;]+)`).exec(body)?.[1]?.trim()
+
+describe('the bar of a Threads list under a covered top', () => {
+  const rules = readdirSync(STYLES).filter((f) => f.endsWith('.css')).flatMap((f) => rulesOf(readFileSync(join(STYLES, f), 'utf8')).map(([sel, body]) => ({ file: f, sel, body })))
+  const onScroller = rules.filter((r) => SCROLLERS.some((s) => r.sel.includes(s)))
+  const covered = onScroller.filter((r) => valueOf(r.body, 'scroll-padding-top') !== undefined)
+
+  it('finds the rules that cover a Threads scroller\'s top', () => {
+    // Threads only under the session header, and the three places that header covers nothing.
+    expect(covered.length).toBeGreaterThanOrEqual(4)
+    expect(covered.every((r) => r.sel.includes('.threads-only-view'))).toBe(true)
+  })
+
+  it('a scroller pushed down under a header says the same to what scrolls into view, and to the bar', () => {
+    const pushed = onScroller.filter((r) => valueOf(r.body, 'padding-top') !== undefined)
+    expect(pushed.length).toBeGreaterThanOrEqual(4)
+    const wrong = pushed.filter((r) => {
+      const pad = valueOf(r.body, 'padding-top')!
+      const scroll = valueOf(r.body, 'scroll-padding-top')
+      // Nothing covered: both 0. Covered: the scroll padding names the same cover.
+      return pad === '0' ? scroll !== '0' : !scroll || !scroll.includes(pad)
+    }).map((r) => `${r.file}: ${r.sel}`)
+    expect(wrong).toEqual([])
+  })
+
+  it('the bar keeps to the scroller\'s own top: no offset of its own, in any sheet', () => {
+    const bars = rules.filter((r) => /\.thread-sweep(?![\w-])/.test(r.sel) && valueOf(r.body, 'top') !== undefined)
+    expect(bars.map((r) => `${r.file}: ${r.sel} { top: ${valueOf(r.body, 'top')} }`)).toEqual(['thread-sweep.css: .thread-sweep { top: 0 }'])
+    expect(rules.find((r) => r.sel === '.thread-sweep')?.body).toMatch(/position:\s*sticky/)
+  })
+
+  it('the bar is one layer above the list: every list of cards keeps the layers its cards raise to itself', () => {
+    const sweep = rulesOf(readFileSync(join(STYLES, 'thread-sweep.css'), 'utf8'))
+    expect(sweep.find(([sel]) => sel === '.thread-sweep')?.[1]).toMatch(/z-index:\s*1\b/)
+    const kept = sweep.find(([, body]) => /isolation:\s*isolate/.test(body))?.[0] ?? ''
+    // The cards' own raised layers (org-threads.css): each is inside one of the parts named.
+    for (const part of ['.org-thread-groups', '.org-thread-list']) expect(kept, part).toContain(part)
+    expect(kept.startsWith('.org-threads[data-sweep-list] > ')).toBe(true)
+    const raised = rulesOf(readFileSync(join(STYLES, 'org-threads.css'), 'utf8')).filter(([, body]) => /z-index:\s*[1-9]/.test(body)).map(([sel]) => sel)
+    // A new raised layer of the list outside a card, a card's list or the dots' layer must be added to the rule above.
+    const outside = raised.filter((sel) => !/\.org-thread\b|\.thread-ask-card|\.thread-feed-dot/.test(sel))
+    expect(outside).toEqual([])
+  })
+
+  it('the dots of the list\'s own layer stay above the cards and under the bar: that layer keeps nothing to itself and is written before the bar', () => {
+    // Kept to itself, the layer would be drawn under the lists of cards written after it: the dot at
+    // the view's top edge then sits under a group's head and a press on it folds the group.
+    const kept = rulesOf(readFileSync(join(STYLES, 'thread-sweep.css'), 'utf8')).filter(([, body]) => /isolation:\s*isolate/.test(body)).map(([sel]) => sel)
+    expect(kept.filter((sel) => sel.includes('thread-feed-layer'))).toEqual([])
+    // Same layer as the bar (1): the one written later is drawn on top.
+    const list = readFileSync(join(__dirname, '../../web/src/components/org/OrgThreads.tsx'), 'utf8')
+    const layer = list.indexOf('<FeedLayer ')
+    const bar = list.indexOf('<ThreadSweepBar ')
+    expect(layer).toBeGreaterThan(0)
+    expect(bar).toBeGreaterThan(layer)
+    expect(list.indexOf('<FeedLayer ', layer + 1), 'one feed layer').toBe(-1)
+  })
+})

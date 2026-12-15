@@ -26,7 +26,7 @@ import { exchangesOf, heldForHisAct } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { optionNamedBy } from '../ask-options.js';
-import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, standingAsk, validTno, type ReplyAct, type ThreadReply } from './thread-requests.js';
+import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, standingAsk, validTno, type ReplyAct, type RequestFields, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileReplies } from './thread-requests-replies.js';
 import { saidFor, type SaidLine } from './reply-said.js';
@@ -163,7 +163,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       const e = live.find((x) => x.t.id === o.acts!.thread);
       const before = curThreads.get(o.acts.thread);
       if (e && acting(e) && o.acts.replies?.length) actOnNamed(e, o.acts.replies, o.at);
-      if (e && acting(e) && before && pressWritten(before, e.t)) actOn(e, o.acts.seen, o.at, e.t.closed && !o.acts.agent ? 'close' : 'ack', o.acts.agent ? (r) => !heldReply(r) : undefined);
+      if (e && acting(e) && before) actOnPress(e, before, o.acts.seen, o.at, !!o.acts.agent);
     }
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
   }
@@ -527,6 +527,44 @@ function pressWritten(before: OrgThread, after: OrgThread): boolean {
   if (before.entriesRead?.opener !== after.entriesRead?.opener || before.entriesRead?.description !== after.entriesRead?.description) return true;
   const was = new Map(before.messages.map((m) => [m.id, m.readAt]));
   return after.messages.some((m) => was.has(m.id) && was.get(m.id) !== m.readAt);
+}
+
+/**
+ * His press on a card, as the requests layer keeps it: where the write changed what a press changes
+ * (pressWritten), the replies he acted on are marked (actOn), a close of his as a close, else as an
+ * Acknowledge. A session's press (`agent`) marks no holding words he must read himself (heldReply)
+ * and its close reads as an Acknowledge. The ONE rule for a press the store names (`acts.seen`,
+ * withRequests) and for one a write of Walnut's own makes on his word (pressActsOn).
+ */
+function actOnPress(e: Edit, before: OrgThread, seen: RequestActs['seen'], at: string, agent: boolean): void {
+  if (!pressWritten(before, e.t)) return;
+  actOn(e, seen, at, e.t.closed && !agent ? 'close' : 'ack', agent ? (r) => !heldReply(r) : undefined);
+}
+
+/**
+ * `after` (a thread as a press at `at` left its read marks, `before` as it was) with the replies that
+ * press read marked acted on, exactly as the store's own write marks them for `acts.seen`
+ * (actOnPress): for a write that reads words outside the store's press door (the sweep's
+ * "Acknowledge all before", thread-sweep-batch.ts readOlder), so a request's status
+ * (thread-requests.ts requestStatus) and the read marks say the same. A thread with no numbers yet
+ * gets none here: its replies are filed, read marks and all, by the write's own numbering
+ * (withRequests). `after` itself when no reply was marked. Pure but for the switch heldReply reads.
+ */
+export function pressActsOn(before: OrgThread, after: OrgThread, seen: ReadonlyArray<{ id: string; at?: string }>, at: string, agent = false): OrgThread {
+  const e = new Edit(after);
+  actOnPress(e, before, seen, at, agent);
+  return e.changed ? e.t : after;
+}
+
+/**
+ * Whether this write's numbering would give `t` a number (numberRequests): its first post or a
+ * message of it is in no request yet and is no act on one (`reactsTo`). A thread written while the
+ * switch was off, until its node's first write. Pure.
+ */
+export function numbersDue(t: OrgThread): boolean {
+  if (isPointerThread(t) || movedAway(t)) return false;
+  const opener = t.opener as RequestFields | undefined;
+  return (!!opener && opener.req === undefined) || (t.messages as Msg[]).some((m) => m.req === undefined && !m.reactsTo);
 }
 
 /**

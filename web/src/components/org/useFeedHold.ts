@@ -28,6 +28,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { OrgThread } from '@/api/org-threads';
 import { coveredTop, scrollBoxOf } from '@/utils/open-at-newest';
+import { listBarOf } from './thread-focus';
 
 /** The view's top and bottom on the page: the scroll box clipped to the window. */
 export interface ViewSpan { top: number; bottom: number }
@@ -62,11 +63,16 @@ const CARD = (id: string) => `[data-testid="org-thread"][data-thread-id="${CSS.e
 const ROWS = '[data-testid="org-thread"]:not([data-copy]), [data-testid="org-thread-group-head"], .org-threads-closed-toggle';
 const boxOf = (el: Element | null) => (el && el.getClientRects().length ? el.getBoundingClientRect() : null);
 
-/** The part of the page he sees of the list: its scroll box, less a header drawn over its top, within the window. */
+/**
+ * The part of the page he sees of the list: its scroll box, less a header drawn over its top and the
+ * bar the list keeps there over its cards (the sweep's, thread-focus.ts listBarOf: what is under it
+ * is not in view, and the dot at the view's top edge sits below it), within the window.
+ */
 export function viewOf(root: HTMLElement): ViewSpan {
   const box = scrollBoxOf(root);
   const r = box?.getBoundingClientRect();
-  return { top: Math.max((r?.top ?? 0) + (box ? coveredTop(box) : 0), 0), bottom: Math.min(r?.bottom ?? window.innerHeight, window.innerHeight) };
+  const bar = listBarOf(root)?.getBoundingClientRect().bottom ?? 0;
+  return { top: Math.max((r?.top ?? 0) + (box ? coveredTop(box) : 0), bar, 0), bottom: Math.min(r?.bottom ?? window.innerHeight, window.innerHeight) };
 }
 
 /** Where on the page a card at `place` lands; with no drawn neighbour, where its section (or the next drawn one) starts. */

@@ -350,6 +350,7 @@ const EVENT_GATES: Record<string, string> = {
   'src/providers/daemon-connection.ts': 'a host\'s unsolicited events (session records, the queue, relayed sends, the offline journal): handleFrame',
   'src/core/offline-handover.ts': 'the offline journal\'s drain into session-requests.json and tasks (a link event): runOfflineHandover',
   'src/core/org/thread-audit.ts': 'a thread audit pass in flight (one model call a node), checked before each node; its clock itself is stopped by stopServer',
+  'src/web/routes/org-threads-sweep-v1.ts': 'the sweep\'s "Acknowledge all before" in flight writes one node after another (read marks only): asked before each node\'s write, and the answer says what is left',
   'src/core/org/thread-audit-merge.ts': 'the merges of a thread audit pass in flight, checked before each merge',
   'src/core/org/thread-audit-call.ts': 'every read of the thread checks\' small model (auditRead): none starts once the stop began, so a writer acting on a read\'s answer finds none and writes nothing',
   'src/core/org/thread-layers-auto.ts': 'Walnut\'s placing under parents: the sweep\'s group read asks before each node and each read before its write; a new thread\'s read (a timer a thread change arms) asks before it starts and before its write',

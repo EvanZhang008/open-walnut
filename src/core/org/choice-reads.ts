@@ -12,7 +12,8 @@
  * ackAnswersOn), and is no receipt for anything else afterwards. This module says which box a
  * decision is drawn from, the same pick the web's card draws it by (web/src/components/org/
  * thread-card-boxes-model.ts cardBoxesOf and boxesOfCard ask decisionEntryOf, decisionWordsOf and
- * askedAfterSummary here), and reads it. Pure: the web bundles it.
+ * askedAfterSummary here; the server and the sweep ask decisionPick, the two together), and reads it.
+ * Pure: the web bundles it.
  */
 import { ackAnswersOn, type AckSeen } from './thread-answer-ack.js';
 import { holdsHeld } from './held-marks.js';
@@ -81,9 +82,28 @@ export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEnt
 }
 
 /**
+ * The ONE pick "what the decision of `t` is drawn from", for the server's read of his choice
+ * (decisionBoxSeen) and for the sweep, which never counts the decision's own box as words to
+ * acknowledge (thread-sweep.ts decisionOwn): the entry of `card` the box is (decisionEntryOf over the
+ * decision's words, decisionWordsOf), with those words. Null when the decision is a box of its own
+ * (decisionApart), drawn from no entry. Pure.
+ */
+export function decisionPick<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape, card: Pick<CardView<M>, 'summary' | 'entries'>): { entry: CardEntry<M> | null; words: string | undefined } | null {
+  if (decisionApart(t)) return null;
+  const words = decisionWordsOf(t, card)?.text.trim();
+  return { entry: decisionEntryOf(card.entries ?? [], words), words };
+}
+
+/** An entry as its Acknowledge names it: its ack id (a node entry: its kind) and the time the card draws it; null for an exchange with nothing to name. Pure. */
+export function entrySeen<M extends ViewMessage>(e: CardEntry<M>): AckSeen | null {
+  if (e.kind === 'exchange') return e.ackId ? { id: e.ackId, at: e.at } : null;
+  return { id: e.kind, at: e.at };
+}
+
+/**
  * What the decision box of `t`, a thread waiting on his decision, reads as its Acknowledge would: the
- * entry it is drawn from, by its ack id and the time the card draws it; null when it is drawn from
- * nothing he has to read (a box of its own: decisionApart, or no entry is it).
+ * entry it is drawn from (decisionPick), by its ack id and the time the card draws it; null when it
+ * is drawn from nothing he has to read (a box of its own: decisionApart, or no entry is it).
  *
  * `sentAt`: his choice was not sent live (a drained send, a phone queue past LIVE_SEND_MS), sent at
  * that time. It still answered the decision he saw, so it reads the decision's box when that box was
@@ -93,14 +113,12 @@ export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEnt
 export function decisionBoxSeen<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape, shared: ReadonlySet<string>, sentAt?: string): AckSeen | null {
   if (decisionApart(t)) return null;
   if (sentAt !== undefined && !!t.needsAt && t.needsAt > sentAt) return null;
-  const card = cardView(t, shared, { reply: true });
-  const e = decisionEntryOf(card.entries ?? [], decisionWordsOf(t, card)?.text);
+  const e = decisionPick(t, cardView(t, shared, { reply: true }))?.entry;
   if (!e) return null;
   // Written by when this leader filed it (seenFrom): words that reached it after his send were not on his card.
   const written = e.exchange?.answer ? seenFrom(e.exchange.answer) : e.at;
   if (sentAt !== undefined && !(!!written && written <= sentAt)) return null;
-  if (e.kind === 'exchange') return e.ackId ? { id: e.ackId, at: e.at } : null;
-  return { id: e.kind, at: e.at };
+  return entrySeen(e);
 }
 
 /**

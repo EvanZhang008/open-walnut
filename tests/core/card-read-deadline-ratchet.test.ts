@@ -52,6 +52,8 @@ const WRAPPED: Record<string, RegExp> = {
   'src/web/routes/board-v1.ts': /export function route\(fn: Handler\) \{[\s\S]{0,200}?await withCallerAnswerBy\(req\.headers, \(\) => fn\(req, res\)\)/,
   'src/web/routes/human-inbox-v1.ts': /async function guard\(\s*req: Request,[\s\S]*?withCallerAnswerBy\(req\.headers, fn\)/,
   'src/web/routes/task-v1.ts': /withCallerAnswerBy\(req\.headers, \(\) => setTaskReport\(/,
+  // Every handler of the sweep's routes is wrapped by org-threads-v1.ts `route` (above): none is registered bare.
+  'src/web/routes/org-threads-sweep-v1.ts': /import \{[^}]*\broute\b[^}]*\} from '\.\/org-threads-v1\.js'(?:(?!orgThreadsSweepV1Router\.\w+\('[^']+', (?!route\())[\s\S])*$/,
 }
 /** Route files that import a door's module for something that waits on no read, and why. */
 const EXEMPT: Record<string, string> = {

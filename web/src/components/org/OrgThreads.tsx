@@ -146,6 +146,9 @@ import { LiveLatestRoom, LiveRoom } from './card-live-words';
 import { LiveOwnRow } from './thread-reply-entries';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
 import { OrgRequestView } from './OrgRequestView';
+import { ThreadSweepBar } from './ThreadSweepBar';
+import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
+import { useThreadSweep } from './useThreadSweep';
 import { RequestWatchRow } from './request-view-watching';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
@@ -255,6 +258,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const replyTag = useExperimental('threads_reply_tag');
   // A stack of boxes, one per follow-up of his (experiment threads_card_boxes, thread-card-boxes.tsx), with the reply as the card.
   const boxed = useExperimental('threads_card_boxes') && replyCard;
+  // In a Threads list with the sweep on (threads_sweep, thread-sweep-frame.tsx): its frame takes the sweep's focus, its foot says what Enter does.
+  const sweepOn = useExperimental('threads_sweep') && inList && !copy;
   // Its decision is asked in a task (core/org/thread-task-ask.ts): the card says where, not Needs you.
   const asked = !closed && !!t.askedIn;
   const letter = answersLetter(t);
@@ -373,7 +378,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   return (
-    <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...ackStayAttrs(use(AckStayContext), t.id)}>
+    <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...ackStayAttrs(use(AckStayContext), t.id)} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
       {copy && <WatchGrip title={t.title} copy={copy} />}
@@ -499,6 +504,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           and Watch eye look and sit the same (2026-11-21, the user: "I lkike P1 button, not the stupid ugly
           current snooze or ack, also why they arenot even con sistent"): its buttons first, the box
           under them, Snooze and the Watch eye at the right of the box's line. */}
+      {/* Above its actions row, which stays the card's last row (org-threads.css reads it as that). */}
+      <ThreadSweepFoot on={sweepOn} />
       {needs || choice ? null : (
         <div className="ask-card-answer org-thread-actions">
           <AckStayLabel m={use(AckStayContext)} threadId={t.id} writers={{ name, node: owner?.id, tasks }} />
@@ -733,7 +740,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     if (snoozedIds.has(t.id)) openList('snoozed', true);
     else if (hiddenAll.some((x) => x.id === t.id)) openList('hidden', true);
   }, [allGroups, openFold, snoozedIds, hiddenAll, foldNode, triageIds]);
-  const focused = useFocusedThread(owner?.id, all, rootRef, (t) => {
+  // A jump to a card makes it show: a thread line's ask (every view of the node takes it), the sweep's own (this list alone).
+  const showCard = (t: OrgThread) => {
     // Waiting at its place (threads_feed_stable): a jump to it lands it.
     hold.feed?.land([t.id]);
     // The filter leaves it out: every thread shows again, so the asked one can.
@@ -743,7 +751,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     if (t.closed) openList('closed', true);
     else if (snoozedIds.has(t.id)) openList('snoozed', true);
     else if (hiddenAll.some((x) => x.id === t.id)) openList('hidden', true);
-  });
+  };
+  const focused = useFocusedThread(owner?.id, all, rootRef, showCard);
   // A thread whose work waits on his approval opens where it is folded, once per approval, so the
   // approval on its card is in sight; folded again by him, it stays folded (ThreadApprovals.tsx).
   useRevealApprovalThreads(foldNode, all, tasks, revealCard);
@@ -776,6 +785,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const layers = useThreadLayersValue(all, state);
   // A folded group's dot: only a card the server shows him counts (thread-group-folds.ts serverShows).
   // A card greyed whole is filed on the server already: no news; one drawn live in its stay is (ack-stay.ts newsShows).
+  // The sweep (threads_sweep, useThreadSweep.ts): the count of the cards he has not seen, the jump to the next and the keys on it; its bar is the list's first row.
+  const sweep = useThreadSweep({ node: owner?.id, root: rootRef, rows: given.threads, groups: hold.groups, stays: greyed.stays, listed: listedIds, triage: triageIds, shared, now: clock, reveal: showCard, failureOf: given.failureOf, subscribeFailures: given.subscribeLeft });
   const newsOf = (g: FoldName, list: readonly OrgThread[]) => groupHasNews(g, list, clock, (t) => newsShows(greyed, t.id) && serverShows(t, listedIds.has(t.id)));
   // Watching: his watched threads, each also drawn in its own group below (a thread of a task
   // below is watched in that task's own Threads, never from here).
@@ -792,8 +803,10 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   return provide(
     <ThreadLayersContext.Provider value={layers}>
     <AtWorkProvider value={working}>
-    <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}`} data-testid="org-threads" onClick={onEntityClick} {...hold.handlers}>
+    <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}`} data-testid="org-threads" {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
+      {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row) is drawn over its dots (thread-sweep.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} />
+      <ThreadSweepBar sweep={sweep} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {all === null && !state.error && <LoadingState size="section" title="Loading threads…" />}
       {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}

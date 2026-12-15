@@ -65,6 +65,7 @@ const CARD: Record<string, Kind> = {
   'org-thread-letter-card': as('plain'),
   'org-thread-choice-card': as('plain'),
   NeedsAnswer: as('plain'),
+  ThreadSweepFoot: never('the sweep\'s key line (threads_sweep, thread-sweep-frame.tsx): drawn only in a Threads list (inList), shown only on the card that has the sweep\'s focus; the top draws none'),
   CardWriteFailure: never('a refused write\'s line, drawn only after one failed (thread-write-failure.tsx): nothing is measured for a card with no failure'),
   'div.ask-card-answer': as('plain'),
 }

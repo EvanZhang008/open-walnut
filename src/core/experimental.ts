@@ -1055,6 +1055,14 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'Some agents end a reply with their own list of thread ids and states ("th-...: needs | ..."). With this on, such a reply is sent back to the agent once, out of your chat, to write it again without the list, and the rewrite takes its place. If the rewrite still holds the list, its lines are hidden from your chat and never drawn as a card, even a line that waits on you: what waits on your decision is on that thread\'s own card. Off: a list stays shown when a line of it waits on you, as before.',
     default: false,
   },
+  {
+    id: 'threads_sweep',
+    name: 'Sweep the Threads view: one key to the next card you have not seen',
+    summary: 'A key at the top of the Threads view counts the cards you have not seen and goes to the next; Enter acknowledges it.',
+    description: 'The Threads view gets a bar at its top that counts the cards with words you have not seen ("3 to acknowledge"). Pressing it goes to the next of them, in the order the list draws them, opening its group when it is folded; Enter acknowledges that card and goes to the next, and on a card that waits on your decision the number keys pick an option. When none is left the bar says "All seen", with how many decisions are still open. Cards that were already unread when you turned this on are not in the count: they are one quiet line ("18 older cards not marked") with "Acknowledge all before" and that day, which marks them seen in this view or in every Threads view in one act, closes nothing, leaves every decision yours to decide, and can be taken back with one Undo for 15 minutes. "Every experiment on" does not turn this on: it adds a bar and keys to every Threads view, so it keeps its own switch. Off: the Threads view as before.',
+    default: false,
+    ownSwitchOnly: true,
+  },
 ] as const;
 
 /**

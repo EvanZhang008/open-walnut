@@ -106,6 +106,14 @@ const SETTLE_MS = 1_200;
 const FILLING_MAX_MS = 10_000;
 /** The space above the card's top. */
 const HEAD_GAP = 8;
+/** On a row the list keeps at the top of its scroller over its cards (the sweep's bar, ThreadSweepBar.tsx). */
+export const LIST_BAR = 'data-thread-list-bar';
+/**
+ * That row of the list `root`, or null: what is under it is covered, so a card's top and the view's
+ * top are below it. The ONE lookup of it, and only among the root's own children: a list drawn inside
+ * a card of this one keeps its bar to itself.
+ */
+export const listBarOf = (root: Element): HTMLElement | null => Array.from(root.children).find((el): el is HTMLElement => el.hasAttribute(LIST_BAR)) ?? null;
 
 /**
  * Bring a card's top into view (2026-11-21, a review on his data: Show all scrolled to the middle
@@ -136,7 +144,9 @@ function scrollToTop(root: HTMLElement, selector: string): () => void {
   const align = () => {
     card = root.querySelector<HTMLElement>(selector);
     if (!card) return;
-    card.style.scrollMarginTop = `${HEAD_GAP}px`;
+    // Below a bar the list keeps at its top (the sweep's, ThreadSweepBar.tsx): the card's top is never under it.
+    const bar = listBarOf(root)?.offsetHeight || 0;
+    card.style.scrollMarginTop = `${HEAD_GAP + bar}px`;
     // His own act: the list's keeper holds this card from here, never the row under a still pointer.
     // Where the pointer rests is read from the first jump that told it, as the keeper reads it.
     if (jumpTo(card, { block: 'start', behavior: 'auto' }) && first) { first = false; his.restart(); }

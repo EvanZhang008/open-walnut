@@ -1,0 +1,351 @@
+/**
+ * One "Acknowledge all before <day>" as the server files it and takes it back
+ * (src/core/org/thread-sweep-batch.ts, experiment threads_sweep): the change to a node's threads file
+ * is decided again from the file as it is under the lock, it only marks words read, its Undo puts
+ * back only what still stands as the batch left it, and a batch is kept 15 minutes, taken back once.
+ * Invented garden data.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../../src/core/org/thread-view'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch'
+import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model'
+import { requestsOf, type ThreadReply } from '../../../src/core/org/thread-requests'
+import { FIRST_MARKS, pressActsOn, withRequests } from '../../../src/core/org/thread-requests-write'
+import { sweepUnseen } from '../../../src/core/org/thread-sweep'
+import { completeClosedThread } from '../../../src/core/org/thread-complete-close'
+import { settledThread } from '../../../src/core/org/thread-settle'
+import { SWEEP_BATCHES_MAX, SWEEP_BATCH_MS, forgetSweepBatches, keepSweepBatch, numbersDueIn, readOlderIn, takeSweepBatch, undoOlderIn } from '../../../src/core/org/thread-sweep-batch'
+
+const NOW = Date.parse('2026-12-14T12:00:00.000Z')
+const SINCE = '2026-12-14T08:00:00.000Z'
+const AT = '2026-12-14T12:00:00.000Z'
+const OLD_Q = '2026-12-10T09:00:00.000Z'
+const OLD_A = '2026-12-10T09:05:00.000Z'
+const NEW_Q = '2026-12-14T09:00:00.000Z'
+const NEW_A = '2026-12-14T09:05:00.000Z'
+const NODE = 'task-allotment'
+
+beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true) })
+afterAll(() => { setReplyIsCard(false); setReplyTag(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); forgetSweepBatches() })
+beforeEach(() => forgetSweepBatches())
+
+type Msg = OrgThread['messages'][number]
+const ask = (id: string, at: string, text: string, answer?: { text: string; at: string }, more: Partial<Msg> = {}): Msg =>
+  ({ id, at, text, via: 'chat', readsNothing: true, ...(answer ? { answer: { ...answer, part: true } } : {}), ...more }) as Msg
+const thread = (id: string, state: string, messages: Msg[], more: Partial<OrgThread> = {}): OrgThread =>
+  ({ id, title: 'The compost heap', titled: true, state, createdAt: OLD_Q, updatedAt: OLD_A, by: 'task:lead', messages, ...more }) as OrgThread
+const file = (...threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: NODE, threads })
+const all = (f: ThreadsFile): Map<string, boolean> => new Map(f.threads.map((t) => [t.id, true]))
+const byId = (f: ThreadsFile, id: string): OrgThread => f.threads.find((t) => t.id === id)!
+const marks = (t: OrgThread) => t.messages.map((m) => m.readAt)
+
+const OLD = 'th-0000000d0001'
+const TWO = 'th-0000000d0002'
+const NEWER = 'th-0000000d0003'
+const older = () => thread(OLD, 'answered', [ask('tm-0000000d0011', OLD_Q, 'Is the compost ready to spread?', { text: 'Not yet: two more weeks.', at: OLD_A })])
+const withUpdate = () => thread(TWO, 'answered', [ask('tm-0000000d0021', OLD_Q, 'Did the bean seeds arrive?', { text: 'Yes, three packets.', at: OLD_A })],
+  { reply: 'The seed order is in but for the chard.', replyAt: '2026-12-11T09:00:00.000Z' })
+const newer = () => thread(NEWER, 'answered', [
+  ask('tm-0000000d0031', OLD_Q, 'Is the water butt full?', { text: 'Half full.', at: OLD_A }),
+  ask('tm-0000000d0032', NEW_Q, 'Does the tap drip?', { text: 'It does.', at: NEW_A }),
+])
+
+describe('readOlderIn', () => {
+  it('marks the older words read and nothing else: no close, no state, no time of the thread', () => {
+    const f = file(older(), withUpdate(), newer())
+    const out = readOlderIn(f, all(f), SINCE, AT, NOW)
+    expect(out.read.map((r) => r.thread)).toEqual([OLD, TWO])
+    // One answer; one answer and the node's update, each with its own read mark.
+    expect(out.answers).toBe(3)
+    expect(marks(byId(out.file, OLD))).toEqual([AT])
+    expect(marks(byId(out.file, TWO))).toEqual([AT])
+    expect(byId(out.file, TWO).entriesRead).toEqual({ description: '2026-12-11T09:00:00.000Z' })
+    for (const id of [OLD, TWO]) {
+      const { messages: _m, entriesRead: _e, ...was } = byId(f, id)
+      const { messages: _n, entriesRead: _r, ...now } = byId(out.file, id)
+      expect(now, id).toEqual(was)
+      expect(sweepUnseen(byId(out.file, id), NOW)).toEqual([])
+    }
+    // A card with unseen words from the moment on is the same object: not written at all.
+    expect(byId(out.file, NEWER)).toBe(byId(f, NEWER))
+  })
+
+  it('decides again from the file as it is: a card that got newer words since it was found is left alone', () => {
+    const found = file(older())
+    const wanted = all(found)
+    // Between the read that found it and the write, the node answered a new question on it.
+    const grown = { ...older(), messages: [...older().messages, ask('tm-0000000d0012', NEW_Q, 'And the leaf mould?', { text: 'Ready now.', at: NEW_A })] }
+    const now = file(grown)
+    const out = readOlderIn(now, wanted, SINCE, AT, NOW)
+    expect(out.read).toEqual([])
+    expect(out.file).toBe(now)
+  })
+
+  it('leaves a thread that closed, moved or merged away since, one not named, and one with nothing unseen', () => {
+    const closed = { ...older(), closed: { how: 'acked', at: AT, by: 'human' } } as OrgThread
+    const f = file(closed, withUpdate())
+    expect(readOlderIn(f, new Map([[OLD, true]]), SINCE, AT, NOW).file).toBe(f)
+    const read = readOlderIn(file(older()), new Map([[OLD, true]]), SINCE, AT, NOW).file
+    expect(readOlderIn(read, new Map([[OLD, true]]), SINCE, AT, NOW)).toMatchObject({ read: [], answers: 0 })
+  })
+})
+
+describe('undoOlderIn', () => {
+  it('puts every mark of the batch back, and a second undo changes nothing', () => {
+    const f = file(older(), withUpdate(), newer())
+    const made = readOlderIn(f, all(f), SINCE, AT, NOW)
+    const back = undoOlderIn(made.file, made.read)
+    expect(back).toMatchObject({ cards: 2, answers: 3 })
+    expect(back.file.threads).toEqual(f.threads)
+    const again = undoOlderIn(back.file, made.read)
+    expect(again).toMatchObject({ cards: 0, answers: 0 })
+    expect(again.file).toBe(back.file)
+  })
+
+  it('leaves a mark that was written again since as he left it, and words the node filed since', () => {
+    const f = file(older(), withUpdate())
+    const made = readOlderIn(f, all(f), SINCE, AT, NOW)
+    // Since the batch: he read the compost answer again by himself (another time), and the node
+    // answered a new question on the seed order.
+    const later = '2026-12-14T12:05:00.000Z'
+    const since = {
+      ...made.file,
+      threads: made.file.threads.map((t) => (t.id === OLD
+        ? { ...t, messages: t.messages.map((m) => ({ ...m, readAt: later })) }
+        : { ...t, messages: [...t.messages, ask('tm-0000000d0022', NEW_Q, 'And the chard?', { text: 'In spring.', at: NEW_A })] })),
+    }
+    const back = undoOlderIn(since, made.read)
+    expect(back).toMatchObject({ cards: 1, answers: 2 })
+    expect(marks(byId(back.file, OLD))).toEqual([later])
+    expect(marks(byId(back.file, TWO))).toEqual([undefined, undefined])
+    expect(byId(back.file, TWO).entriesRead).toBeUndefined()
+    expect(byId(back.file, TWO).messages).toHaveLength(2)
+  })
+
+  it('skips a thread that closed, moved or merged away since, leaves it as it is, and says how many (gone)', () => {
+    const f = file(older(), withUpdate())
+    const made = readOlderIn(f, all(f), SINCE, AT, NOW)
+    const later = '2026-12-14T12:03:00.000Z'
+    const aways: Array<Partial<OrgThread>> = [
+      { closed: { how: 'acked', at: later, by: 'human' } } as Partial<OrgThread>,
+      { closed: { how: 'dropped', at: later, by: 'agent' }, movedTo: { task: 'task-orchard', title: 'Orchard', at: later, by: 'agent' } } as Partial<OrgThread>,
+      { closed: { how: 'dropped', at: later, by: 'agent' }, mergedInto: { id: TWO, title: 'The seed order', at: later } } as unknown as Partial<OrgThread>,
+    ]
+    for (const away of aways) {
+      const since = { ...made.file, threads: made.file.threads.map((t) => (t.id === OLD ? { ...t, ...away } as OrgThread : t)) }
+      const back = undoOlderIn(since, made.read)
+      expect(back, JSON.stringify(away)).toMatchObject({ cards: 1, answers: 2, gone: 1 })
+      // The closed card keeps its close and its read mark; the other one is unread again.
+      expect(byId(back.file, OLD)).toBe(byId(since, OLD))
+      expect(marks(byId(back.file, TWO))).toEqual([undefined])
+    }
+    // No longer in the file at all (a closed thread past its week): gone too.
+    const dropped = { ...made.file, threads: made.file.threads.filter((t) => t.id !== OLD) }
+    expect(undoOlderIn(dropped, made.read)).toMatchObject({ cards: 1, answers: 2, gone: 1 })
+    // Every card of the batch gone: nothing is written, and the answer still counts them.
+    const allGone = { ...made.file, threads: made.file.threads.map((t) => ({ ...t, ...aways[0] }) as OrgThread) }
+    const none = undoOlderIn(allGone, made.read)
+    expect(none).toMatchObject({ cards: 0, answers: 0, gone: 2 })
+    expect(none.file).toBe(allGone)
+  })
+
+  it('opens again a thread Walnut closed as settled since, and takes its marks back with the rest (reopened)', () => {
+    const f = file(older(), withUpdate())
+    const made = readOlderIn(f, all(f), SINCE, AT, NOW)
+    const closedAt = '2026-12-14T12:04:00.000Z'
+    // The node's next turn end: every answer on the compost card is seen now, so Walnut closes it as
+    // settled (thread-settle.ts settledThread), in each way that close dates what he saw: at the
+    // close's own time (every read mark of the batch written over), and at the batch's (left as they are).
+    for (const seenAt of [closedAt, AT]) {
+      const since = { ...made.file, threads: made.file.threads.map((t) => (t.id === OLD ? settledThread(t, seenAt, closedAt) : t)) }
+      expect(byId(since, OLD)).toMatchObject({ closed: { by: 'agent', settled: 'chat' }, known: { by: 'agent', at: closedAt } })
+      expect(marks(byId(since, OLD))).toEqual([seenAt])
+      const back = undoOlderIn(since, made.read, '2026-12-14T12:06:00.000Z', 'human')
+      expect(back, seenAt).toMatchObject({ cards: 2, answers: 3, gone: 0, reopened: 1 })
+      // Both cards are as they were before the batch: open, unread, the close and its seen mark gone, their time and writer as they stood.
+      expect(back.file.threads, seenAt).toEqual(f.threads)
+      expect(sweepUnseen(byId(back.file, OLD), NOW).map((u) => u.id)).toEqual(['tm-0000000d0011'])
+      // Taken back once: a second undo finds an open card with nothing of the batch on it.
+      expect(undoOlderIn(back.file, made.read)).toMatchObject({ cards: 0, answers: 0, gone: 0, reopened: 0 })
+    }
+  })
+
+  it('opens again a thread Walnut closed for its completed task or its day since, the seen mark it had before kept', () => {
+    const known = { through: 'tm-0000000d0010', by: 'task:lead', at: '2026-12-09T09:00:00.000Z' } as OrgThread['known']
+    const f = file({ ...older(), known }, withUpdate())
+    const made = readOlderIn(f, all(f), SINCE, AT, NOW)
+    const closedAt = '2026-12-14T12:04:00.000Z'
+    const closes: Array<(t: OrgThread) => OrgThread> = [
+      (t) => completeClosedThread(t, '2026-12-13T09:00:00.000Z', closedAt),
+      (t) => settledThread(t, closedAt, closedAt, 'day'),
+    ]
+    for (const close of closes) {
+      const since = { ...made.file, threads: made.file.threads.map((t) => (t.id === OLD ? close(t) : t)) }
+      const back = undoOlderIn(since, made.read, '2026-12-14T12:06:00.000Z', 'human')
+      expect(back).toMatchObject({ cards: 2, gone: 0, reopened: 1 })
+      const { completeClosed: _c, ...open } = byId(back.file, OLD)
+      expect(open).toEqual(byId(f, OLD))
+    }
+  })
+
+  it('a thread written on since Walnut closed it comes back at the Undo\'s time, by its caller', () => {
+    const f = file(older())
+    const made = readOlderIn(f, all(f), SINCE, AT, NOW)
+    const closedAt = '2026-12-14T12:04:00.000Z'
+    const later = '2026-12-14T12:05:00.000Z'
+    const since = { ...made.file, threads: made.file.threads.map((t) => ({ ...settledThread(t, closedAt, closedAt), latest: 'Turning the heap.', updatedAt: later }) as OrgThread) }
+    const undoAt = '2026-12-14T12:06:00.000Z'
+    const back = undoOlderIn(since, made.read, undoAt, 'task:task-allotment')
+    expect(back).toMatchObject({ cards: 1, answers: 1, gone: 0, reopened: 1 })
+    expect(byId(back.file, OLD)).toMatchObject({ updatedAt: undoAt, by: 'task:task-allotment', latest: 'Turning the heap.' })
+    expect(byId(back.file, OLD).closed).toBeUndefined()
+    expect(marks(byId(back.file, OLD))).toEqual([undefined])
+  })
+
+  it('never opens a thread he closed himself, one a node closed, or one Walnut closed for another reason: each stays closed and read (gone)', () => {
+    const f = file(older(), withUpdate())
+    const made = readOlderIn(f, all(f), SINCE, AT, NOW)
+    const later = '2026-12-14T12:03:00.000Z'
+    const closes: Array<OrgThread['closed']> = [
+      { how: 'acked', at: later, by: 'human' },
+      { how: 'dropped', at: later, by: 'human' },
+      { how: 'acked', at: later, by: 'task:task-allotment' },
+      { how: 'dropped', at: later, by: 'task:task-allotment' },
+      { how: 'acked', at: later, by: 'task:task-allotment', why: 'The heap was spread.' },
+      // Walnut's own close that is not its settled one: plain, and the one written for his reaction elsewhere.
+      { how: 'acked', at: later, by: 'agent' },
+      { how: 'acked', at: later, by: 'agent', reacted: true },
+    ] as Array<OrgThread['closed']>
+    for (const closed of closes) {
+      const since = { ...made.file, threads: made.file.threads.map((t) => (t.id === OLD ? { ...t, closed } as OrgThread : t)) }
+      const back = undoOlderIn(since, made.read, '2026-12-14T12:06:00.000Z', 'human')
+      expect(back, JSON.stringify(closed)).toMatchObject({ cards: 1, answers: 2, gone: 1, reopened: 0 })
+      expect(byId(back.file, OLD), JSON.stringify(closed)).toBe(byId(since, OLD))
+    }
+  })
+
+  it('keeps the thread\'s own records of his presses as they were', () => {
+    const press = { at: AT, boxes: ['tm-0000000d0099'], fields: { state: { was: 'working', now: 'answered' } } }
+    const f = file({ ...older(), ackUndo: [press] } as OrgThread)
+    const made = readOlderIn(f, all(f), SINCE, AT, NOW)
+    expect(byId(made.file, OLD).ackUndo).toEqual([press])
+    const back = undoOlderIn(made.file, made.read)
+    expect(byId(back.file, OLD).ackUndo).toEqual([press])
+    expect(byId(back.file, OLD).state).toBe('answered')
+    expect(marks(byId(back.file, OLD))).toEqual([undefined])
+  })
+})
+
+describe('with threads_requests in force', () => {
+  /** `f` as its node's first write under the switch leaves it: every thread numbered, its answers its replies. */
+  const numbered = (f: ThreadsFile): ThreadsFile => withRequests({ ...f, threads: [] }, f, { node: NODE, marks: FIRST_MARKS, at: OLD_A }).file
+  const statuses = (t: OrgThread): string[] => requestsOf(t).map((r) => r.status)
+  const repliesOf = (t: OrgThread): ThreadReply[] => t.messages.flatMap((m) => (m as { replies?: ThreadReply[] }).replies ?? [])
+
+  it('marks the replies the batch read as his Acknowledge marks them, so the request reads done; undo takes exactly that back', () => {
+    const f = numbered(file(older(), withUpdate(), newer()))
+    expect(numbersDueIn(f, all(f), SINCE, NOW)).toBe(false)
+    expect(statuses(byId(f, OLD))).toEqual(['fyi'])
+    const made = readOlderIn(f, all(f), SINCE, AT, NOW, { requests: true })
+    expect(made.read.map((r) => r.thread)).toEqual([OLD, TWO])
+    expect(made.answers).toBe(3)
+    expect(repliesOf(byId(made.file, OLD)).map((r) => r.acted)).toEqual([{ at: AT, how: 'ack' }])
+    expect(statuses(byId(made.file, OLD))).toEqual(['done'])
+    expect(repliesOf(byId(made.file, TWO)).every((r) => r.acted?.how === 'ack')).toBe(true)
+    // Still only marks: no close, no state, and the card with newer words is not written at all.
+    for (const id of [OLD, TWO]) expect({ state: byId(made.file, id).state, closed: byId(made.file, id).closed }).toEqual({ state: 'answered', closed: undefined })
+    expect(byId(made.file, NEWER)).toBe(byId(f, NEWER))
+    // Without the layer the same batch leaves the replies as they were: the request still reads unseen.
+    const plain = readOlderIn(f, all(f), SINCE, AT, NOW)
+    expect(statuses(byId(plain.file, OLD))).toEqual(['fyi'])
+    expect(marks(byId(plain.file, OLD))).toEqual([AT])
+
+    const back = undoOlderIn(made.file, made.read)
+    expect(back).toMatchObject({ cards: 2, answers: 3, gone: 0 })
+    expect(back.file.threads).toEqual(f.threads)
+    expect(statuses(byId(back.file, OLD))).toEqual(['fyi'])
+  })
+
+  it('undo keeps a reply the node filed under the same request since, and a mark he made again himself', () => {
+    const f = numbered(file(older()))
+    const made = readOlderIn(f, all(f), SINCE, AT, NOW, { requests: true })
+    const later = '2026-12-14T12:05:00.000Z'
+    const first = repliesOf(byId(f, OLD))[0]!.name
+    const more: ThreadReply = { name: `${first}-later`, at: later, filedAt: later, kind: 'update', text: 'The heap is turned.', from: 'answer' }
+    const since = { ...made.file, threads: made.file.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, replies: [...(m as { replies?: ThreadReply[] }).replies ?? [], more] })) }) as OrgThread) }
+    const back = undoOlderIn(since, made.read)
+    expect(back).toMatchObject({ cards: 1, answers: 1, gone: 0 })
+    expect(repliesOf(byId(back.file, OLD)).map((r) => [r.name, r.acted])).toEqual([[first, undefined], [`${first}-later`, undefined]])
+  })
+
+  it('is the store\'s own rule for a press: the same marks its write makes for the answers an Acknowledge names', () => {
+    const f = numbered(file(older()))
+    const t = byId(f, OLD)
+    const seen = [{ id: 'tm-0000000d0011', at: OLD_A }]
+    const read = { ...t, messages: t.messages.map((m) => ({ ...m, readAt: AT })) } as OrgThread
+    const viaStore = withRequests(f, { ...f, threads: [read] }, { node: NODE, marks: { req: 50, thread: 50 }, at: AT, acts: { thread: OLD, seen } }).file.threads[0]
+    expect(pressActsOn(t, read, seen, AT)).toEqual(viaStore)
+    expect(repliesOf(viaStore!).map((r) => r.acted)).toEqual([{ at: AT, how: 'ack' }])
+    // A press that moved no read mark marks no reply.
+    expect(pressActsOn(t, t, seen, AT)).toBe(t)
+  })
+
+  it('a thread no write numbered yet is due its numbers before the batch reads it', () => {
+    const f = file(older(), newer())
+    expect(numbersDueIn(f, all(f), SINCE, NOW)).toBe(true)
+    // Only a thread the batch would read: one with newer words, or one not named, waits for nothing.
+    expect(numbersDueIn(f, new Map([[NEWER, true]]), SINCE, NOW)).toBe(false)
+    expect(numbersDueIn(f, new Map(), SINCE, NOW)).toBe(false)
+    expect(numbersDueIn(numbered(f), all(f), SINCE, NOW)).toBe(false)
+  })
+})
+
+describe('a session\'s batch', () => {
+  const LONG = 'The north bed gets the tomatoes and the beans; the soil there tested at pH 6.5 and drains well after rain. I have ordered the stakes and the twine, and I am still checking the compost.'
+  const HELD_Q = 'tm-0000000d0041'
+  const REAL_Q = 'tm-0000000d0042'
+  const beds = () => thread('th-0000000d0004', 'working', [
+    ask(HELD_Q, OLD_Q, 'Where do the tomatoes go?', { text: LONG, at: OLD_A }),
+    ask(REAL_Q, '2026-12-10T09:10:00.000Z', 'And the compost?', { text: 'Two bags are set aside at the farm shop.', at: '2026-12-10T09:15:00.000Z' }),
+  ].map((m) => (m.id === HELD_Q ? { ...m, answer: { ...m.answer!, interim: true } } as Msg : m)))
+
+  it('reads no holding words with real words, which are his own to read; his own batch reads them', () => {
+    setHoldingAckRead(() => '2026-12-01T00:00:00.000Z')
+    try {
+      const f = file(beds())
+      const his = readOlderIn(f, all(f), SINCE, AT, NOW, { by: 'human' })
+      // Both read (the holding words by their own time, as their box's Acknowledge marks them).
+      expect(marks(his.file.threads[0]!).every(Boolean)).toBe(true)
+      expect(his.read[0]!.acks.map((a) => a.id).sort()).toEqual([HELD_Q, REAL_Q])
+      for (const by of ['agent', 'task:task-allotment'] as const) {
+        const made = readOlderIn(f, all(f), SINCE, AT, NOW, { by })
+        expect(marks(made.file.threads[0]!), by).toEqual([undefined, AT])
+        expect(made.read[0]!.acks.map((a) => a.id), by).toEqual([REAL_Q])
+        expect(made.answers, by).toBe(1)
+      }
+    } finally { setHoldingAckRead(() => undefined) }
+  })
+})
+
+describe('the batches kept for their Undo', () => {
+  const batch = (id: string, at: number) => ({ id, at, by: 'human', read: [] })
+  it('a batch is taken back once', () => {
+    keepSweepBatch(batch('sb-1', NOW), NOW)
+    expect(takeSweepBatch('sb-1', NOW + 1000)?.id).toBe('sb-1')
+    expect(takeSweepBatch('sb-1', NOW + 2000)).toBeUndefined()
+    expect(takeSweepBatch('sb-none', NOW)).toBeUndefined()
+  })
+  it('is in reach for 15 minutes, and gone after', () => {
+    expect(SWEEP_BATCH_MS).toBe(15 * 60_000)
+    keepSweepBatch(batch('sb-2', NOW), NOW)
+    keepSweepBatch(batch('sb-3', NOW), NOW)
+    expect(takeSweepBatch('sb-2', NOW + SWEEP_BATCH_MS)?.id).toBe('sb-2')
+    expect(takeSweepBatch('sb-3', NOW + SWEEP_BATCH_MS + 1)).toBeUndefined()
+  })
+  it('keeps at most SWEEP_BATCHES_MAX, the oldest going first', () => {
+    for (let i = 0; i <= SWEEP_BATCHES_MAX; i++) keepSweepBatch(batch(`sb-m${i}`, NOW), NOW)
+    expect(takeSweepBatch('sb-m0', NOW)).toBeUndefined()
+    expect(takeSweepBatch(`sb-m${SWEEP_BATCHES_MAX}`, NOW)?.id).toBe(`sb-m${SWEEP_BATCHES_MAX}`)
+  })
+})

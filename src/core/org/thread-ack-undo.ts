@@ -209,6 +209,24 @@ function partBack(k: string, cur: unknown, f: AckUndoField): unknown {
   return cur;
 }
 
+/**
+ * `m`, a message, with each field a press set on it (`d`, that press's record of the message) standing
+ * as the press left it (`now`) again, where `redated(k, cur, left)` says a later write only moved it
+ * on: so the Undo of that press recognises its own mark (undoPress puts back only what still stands as
+ * the press left it). Never a value the press did not write itself. The message itself when nothing
+ * moved. Pure.
+ */
+export function asPressLeft<M extends object>(m: M, d: Record<string, AckUndoField> | undefined, redated: (k: string, cur: unknown, left: unknown) => boolean): M {
+  if (!d) return m;
+  const cur = m as Record<string, unknown>;
+  let out: Record<string, unknown> | undefined;
+  for (const [k, f] of Object.entries(d)) {
+    if (!has(f, 'now') || !redated(k, cur[k], f.now)) continue;
+    (out ??= { ...cur })[k] = f.now;
+  }
+  return (out as M | undefined) ?? m;
+}
+
 /** Set `k` of `o` to `f.was`, or take it off when it was absent. */
 function put(o: Record<string, unknown>, k: string, f: AckUndoField | undefined): void {
   if (f && has(f, 'was')) o[k] = f.was; else delete o[k];
