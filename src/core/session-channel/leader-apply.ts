@@ -34,6 +34,13 @@ export const ROWS_APPLY_SLICE_MS = 8
 export const ROWS_APPLY_FIRST_ROWS = 2
 
 
+/** A row record that carries the host's whole row (born, or `resync`): what a rows part's row costs to apply. */
+function isWholeRow(r: AppliedFact): boolean {
+  if (r.name !== 'row') return false
+  const d = r.data as { born?: unknown; resync?: unknown } | null
+  return d?.born === true || d?.resync === true
+}
+
 /** The session:started of a session born on `hostId`, from its row (as the runner says one: handleStart); its task is the leader's row's. */
 function startedOf(hostId: string, sid: string, row: Record<string, unknown>, taskId: string | null | undefined): Record<string, unknown> {
   const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
@@ -157,8 +164,30 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
     try { const owner = deps.ownerOf(sid); return !!owner && oneDaemonNow(owner, hostId) } catch { return false }
   }
 
+  /**
+   * Records in order, `next` kept with the last. Whole rows among them (a born or `resync` row
+   * record: the emitter's start writes each own row so, about 20 KB with its prompt) cost what a
+   * rows part's row does, and a replay brings them by the hundred (64 frames of them merge into one
+   * call, channel.ts): a batch takes the ones that fit ROWS_APPLY_SLICE_MS at that cost, with the
+   * records between them, the position at its last record, a turn before the next batch.
+   */
   async function applyRecs(hostId: string, recs: AppliedFact[], next: ChannelCursor): Promise<void> {
+    let rest = recs
+    for (;;) {
+      const fit = Math.max(1, Math.floor(ROWS_APPLY_SLICE_MS / partRowMs))
+      let whole = 0
+      let cut = -1
+      for (let i = 0; i < rest.length; i++) if (isWholeRow(rest[i]!) && ++whole > fit) { cut = i; break }
+      if (cut < 0) { await applyRecsNow(hostId, rest, next, whole); return }
+      await applyRecsNow(hostId, rest.slice(0, cut), { logId: next.logId, seq: rest[cut - 1]!.seq }, fit)
+      rest = rest.slice(cut)
+      await nextTurn()
+    }
+  }
+
+  async function applyRecsNow(hostId: string, recs: AppliedFact[], next: ChannelCursor, wholeRows: number): Promise<void> {
     refuseRevoked(hostId)
+    const startedAt = performance.now()
     const rows: HostChannelBatch['rows'][number][] = []
     const renames: HostChannelBatch['renames'][number][] = []
     const drops: string[] = []
@@ -193,6 +222,7 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
     const misjudged = recs.filter((r) => markOf(r) === 'this-leader').length
     if (misjudged > 0) deps.log('warn', 'session channel: a host marked turns of this leader\'s time as judged by an older leader; they are acted on here', { hostId, count: misjudged })
     const applied = await deps.applyBatch({ hostId, rows, renames, cursor: next, ...(drops.length ? { drops } : {}), ...(check.size ? { check: [...check] } : {}), ...(turnEnds.length ? { turnEnds } : {}), ...(heldGone.length ? { heldGone } : {}) })
+    if (wholeRows > 0) partRowMs = (partRowMs + (performance.now() - startedAt) / wholeRows) / 2
     const { written } = applied
     for (const sid of written) after(hostId, 'noteHostJudged', sid, () => deps.noteHostJudged(sid, hostId))
     const wrote = new Set(written)

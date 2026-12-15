@@ -14,8 +14,10 @@
  *     door (host-door.ts linkDoorSocket) and applies to the real store (applyHostChannelBatch), the
  *     host in another process; another process holds the store's write lock for 200 ms after the
  *     third part, so the parts that come meanwhile wait and then apply after it. Three times on a
- *     store that already holds the rows (every wake of the leader), then once on one that holds none
- *     of them (measured only, below).
+ *     store that already holds the rows (every wake of the leader); once more with each row also
+ *     whole in the host's log (the emitter's start, a `resync` record) written during the send, so
+ *     the leader reads them back and applies them as facts after the end; then once on a store that
+ *     holds none of them (measured only, below).
  *
  * The longest turn of the measured loop, in its thread's CPU (tests/helpers/thread-cpu.ts), is held to
  * the loop budget (src/core/sqlite-loop-budget.ts, 25 ms). The leader runs its WAL checkpoints off the
@@ -236,6 +238,8 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
     try {
       // The store holds every row already (every wake of a leader), three times.
       for (let run = 0; run < 3; run++) await once(`warm ${run}`, 'none')
+      // Each row also whole in the host's log, written during the send: applied as facts after the end.
+      await once('warm, rows whole in the log after the send\'s position', 'during')
       // A store that holds none of them, each handed first, as a start hands it. Measured, not held:
       // its batches are one row each, and one new row's write with its prompt is the store's own
       // cost (writeSessionRowSqlite: 10 to 15 ms of CPU a row at load 135, one of 90 ms, 2026-12-15),

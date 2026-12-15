@@ -114,9 +114,15 @@ export const READS_ROWS_PARTS = 'rows-parts-v1'
 /** What this build's leader names on its resume (`reads`): rows-parts-v1 only when it applies parts (LeaderChannelOptions). */
 export const LEADER_READS: readonly string[] = [READS_HELD_TURN_ENDS, READS_ROWS_PARTS]
 
-/** Records per facts frame when the log is read back, and about the most UTF-8 bytes one frame holds. */
+/**
+ * Records per facts frame when the log is read back, and about the most UTF-8 bytes one frame holds:
+ * a rows part's size, since the emitter's start puts each own row whole in the log (a `resync`
+ * record with its prompt), so a read-back after a rows send can be every row again. At 4 MB a frame
+ * was about 45 ms of the host's loop to make and mask, and the leader merged 64 of them, 17 MB of
+ * whole rows, into one transaction of 1,135 ms (2026-12-15, rows-parts-loop.test.ts).
+ */
 const REPLAY_BATCH = 256
-const REPLAY_FRAME_BYTES = 4 * 1024 * 1024
+const REPLAY_FRAME_BYTES = 512 * 1024
 
 /**
  * One rows part: about this many UTF-8 bytes or this many rows, whichever comes first (a row larger
@@ -463,12 +469,13 @@ export class HostChannel {
       // payOwed (stand-down-held.ts) still reach it.
       if (recs.length === 0) { reader.sentUpTo = Math.max(reader.sentUpTo, head); continue }
       for (const frame of replayFrames(recs)) {
-        if (!reader.alive) return
+        // The event loop between frames, and the link's written what it holds: a large read-back
+        // never holds this service for its whole length, nor sits whole in the socket's queue.
+        if (!(await this.drained(reader))) return
         // Leaned frame by frame, in order: a long read-back never shapes all of it in one turn.
         reader.link.send({ ch: 'sf', op: 'facts', ...(reader.lean ? reader.lean.frame(frame) : { recs: frame }), replay: true, sentAt: this.now() })
         reader.sentUpTo = frame[frame.length - 1].seq
-        // The event loop between frames: a large read-back never holds this service for its whole length.
-        await new Promise<void>((resolve) => setImmediate(resolve))
+        await nextTurn()
       }
     }
     // Same tick as the head check: any batch made durable from here on reaches live().
@@ -482,7 +489,8 @@ export class HostChannel {
       if (!r.alive || !r.caughtUp) continue
       const fresh = recs.filter((x) => x.seq > r.sentUpTo)
       if (fresh.length === 0) continue
-      r.link.send({ ch: 'sf', op: 'facts', ...(r.lean ? r.lean.frame(fresh) : { recs: fresh }), sentAt: this.now() })
+      // In frames of a read-back's size: one durable batch of whole rows never passes the link's cap.
+      for (const frame of fresh.length > 1 ? replayFrames(fresh) : [fresh]) r.link.send({ ch: 'sf', op: 'facts', ...(r.lean ? r.lean.frame(fresh) : { recs: frame }), sentAt: this.now() })
       r.sentUpTo = fresh[fresh.length - 1].seq
     }
   }
