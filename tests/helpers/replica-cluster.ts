@@ -728,10 +728,9 @@ export function macEnvOf(o: { base: string; macHome: string; macData: string; ma
   }
 }
 
-/** Boot the Mac child; resolves with its port, pid and the seed's ids. */
 /**
- * A process's log as the harness keeps it: its last `text` (a bounded tail), and `seen`, every char
- * it wrote so far. A mark is a `seen`; what came after it is read by logSince, never by an offset
+ * A process's log as the harness keeps it: its last `text` (a bounded tail), and `seen`, the length
+ * of all it wrote so far, counted as `text.length` counts (string chars, never bytes). A mark is a `seen`; what came after it is read by logSince, never by an offset
  * into `text`, whose start moves once the tail is full (2026-12-15: a test that took
  * `macLog().length` as its mark read nothing new once the Mac had logged its 20,000 chars).
  */
@@ -743,6 +742,7 @@ export function logSince(log: KeptLog, mark: number): string {
   return n <= 0 ? '' : log.text.slice(-n)
 }
 
+/** Boot the Mac child; resolves with its port, pid and the seed's ids. */
 export async function bootMac(script: string, file: string, env: Record<string, string>, logRef: KeptLog, keptAs = 'mac-stderr.log'): Promise<{ proc: ChildProcess; port: number; pid: number; ids: { board: string; other: string } }> {
   fs.writeFileSync(file, script)
   const proc = spawn(HOST_RUNTIME, [file], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] })

@@ -17,6 +17,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { createHostServerManager, type HostServerSettings, type ManagerDeps } from '../../src/core/host-server/manager.js'
+import { HOST_SERVER_REPORT_MS, YOUNG_SERVER_MS } from '../../src/core/host-server/manager-types.js'
 import { NoHostFile, type HostFile, type HostFileSource } from '../../src/core/host-server/host-file.js'
 import { fakeHost as makeFakeHost, type FakeHost } from '../helpers/host-server-fake-host.js'
 
@@ -588,5 +589,91 @@ describe('a server still filling its report in', () => {
     h.reportExtra = { startedAt, capabilities: ['session-judge-v1'] }
     await vi.waitFor(() => expect(caps()).toEqual(['session-judge-v1']))
     m.stop()
+  })
+
+  // The looks below run on the real report pace and the deps' 60 s poll, on a test clock: timers only,
+  // so Date (the fake host's clock and the manager's now) stays real and a report stands still.
+  const POLL_MS = 60_000
+  const LOOKS = Math.ceil(YOUNG_SERVER_MS / HOST_SERVER_REPORT_MS)
+  const reads = (h: FakeHost) => h.calls.filter((c) => c === 'send server.status').length
+  /** Settle a connect on the test clock: its own short waits move on, its real I/O gets its turns. */
+  async function onTestClock<T>(p: Promise<T>): Promise<T> {
+    let done = false
+    const out = p.finally(() => { done = true })
+    for (let i = 0; !done && i < 5_000; i++) {
+      await new Promise((r) => setImmediate(r))
+      await vi.advanceTimersByTimeAsync(1)
+    }
+    return out
+  }
+  /** A host whose report stands still at `reportedAt`, its server started at `startedAt` (none: it names no start). */
+  function stillHost(reportedAt: number, startedAt?: number): FakeHost {
+    const h = host()
+    h.reportExtra = startedAt === undefined ? {} : { startedAt }
+    h.statusExtra = { reportedAt }
+    return h
+  }
+
+  it('a restart the link outlives is followed once a poll sees it, with at most the looks that fit in the young window', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      const R = Date.now() - 3_600_000
+      const h = stillHost(R, R - 3_600_000)
+      const m = createHostServerManager(deps())
+      await onTestClock(m.connected(h))
+      expect(m.view('devbox').phase).toBe('running')
+      const at = reads(h)
+      // An hour-old server: no look before the poll.
+      await vi.advanceTimersByTimeAsync(YOUNG_SERVER_MS)
+      expect(reads(h)).toBe(at)
+      // Its server restarts while the host's process manager keeps the link (no connect, no startPoll):
+      // the poll is the first to see it, and its report then stands still while young.
+      h.reportExtra = { startedAt: R - 500 }
+      await vi.advanceTimersByTimeAsync(POLL_MS + 1_000 - YOUNG_SERVER_MS)
+      expect(reads(h)).toBe(at + 1)
+      await vi.advanceTimersByTimeAsync(YOUNG_SERVER_MS + 2 * HOST_SERVER_REPORT_MS)
+      expect(reads(h)).toBe(at + 1 + LOOKS)
+      m.stop()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('a report that names no start is never looked at again before its poll', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      const h = stillHost(Date.now() - 3_600_000)
+      const m = createHostServerManager(deps())
+      await onTestClock(m.connected(h))
+      expect(m.view('devbox').phase).toBe('running')
+      const at = reads(h)
+      await vi.advanceTimersByTimeAsync(2 * POLL_MS + 1_000)
+      expect(reads(h)).toBe(at + 2)
+      m.stop()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('a second restart on the same link gets looks of its own after the first one\'s report stood still and used all of its', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      const R = Date.now() - 3_600_000
+      const h = stillHost(R, R - 500)
+      const m = createHostServerManager(deps())
+      await onTestClock(m.connected(h))
+      expect(m.view('devbox').phase).toBe('running')
+      const at = reads(h)
+      await vi.advanceTimersByTimeAsync(YOUNG_SERVER_MS + 2 * HOST_SERVER_REPORT_MS)
+      expect(reads(h)).toBe(at + LOOKS)
+      // The same report, still young, stands: the poll reads it once and no look follows.
+      await vi.advanceTimersByTimeAsync(POLL_MS + 1_000 - YOUNG_SERVER_MS - 2 * HOST_SERVER_REPORT_MS)
+      expect(reads(h)).toBe(at + LOOKS + 1)
+      await vi.advanceTimersByTimeAsync(YOUNG_SERVER_MS + 2 * HOST_SERVER_REPORT_MS)
+      expect(reads(h)).toBe(at + LOOKS + 1)
+      // It restarts on the same link: the next poll sees the new start, which gets its own looks.
+      h.reportExtra = { startedAt: R - 400 }
+      await vi.advanceTimersByTimeAsync(POLL_MS - YOUNG_SERVER_MS - 2 * HOST_SERVER_REPORT_MS)
+      expect(reads(h)).toBe(at + LOOKS + 2)
+      await vi.advanceTimersByTimeAsync(YOUNG_SERVER_MS + 2 * HOST_SERVER_REPORT_MS)
+      expect(reads(h)).toBe(at + 2 * LOOKS + 2)
+      m.stop()
+    } finally { vi.useRealTimers() }
   })
 })
