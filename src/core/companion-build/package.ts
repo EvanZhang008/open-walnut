@@ -49,6 +49,16 @@ export interface CompanionPackage {
 /** The package in use and the one before it: about 85 MB each. */
 const KEEP_PACKAGES = 2
 /**
+ * The most bytes the stored builds take together, kept (`.walnut`, about 172 MB each) and packed
+ * (`.tgz`, about 90 MB) alike; past it the oldest `keep` builds go first. Why (2026-12-15): once held
+ * builds were kept as plain files, the 6 recent and 8 candidate builds mac.ts keeps held 12 files,
+ * 1.8 GB, on a Mac under its free-space floor. 1.25 GiB is about what 14 packages took before.
+ */
+export const STORE_BUDGET_BYTES = 1.25 * 1024 ** 3
+let storeBudget = STORE_BUDGET_BYTES
+/** Tests: a smaller budget (null: the default). */
+export function _setStoreBudgetForTesting(n: number | null): void { storeBudget = n ?? STORE_BUDGET_BYTES }
+/**
  * A stored build: its package (`.tgz`), or the build kept but not packed (`.walnut`, keepCompanionBuild:
  * the plain walnut file, a copy-on-write clone of the one beside the running build, packed only when
  * a send picks it, cachedCompanionPackage).
@@ -146,12 +156,33 @@ async function pruneCache(dir: string, keep: readonly string[] = []): Promise<vo
   }))
   const kept = new Set(keep)
   const byAge = [...newest].sort((a, b) => b[1] - a[1]).map(([id]) => id)
-  for (const id of byAge.slice(KEEP_PACKAGES)) {
-    if (kept.has(id)) continue
-    for (const n of all.filter((name) => STORED_FILE.test(name) && name.replace(STORED_FILE, '') === id)) {
+  const filesOf = (id: string) => all.filter((name) => STORED_FILE.test(name) && name.replace(STORED_FILE, '') === id)
+  const drop = async (id: string) => {
+    for (const n of filesOf(id)) {
       await fs.promises.rm(path.join(dir, n), { force: true })
       await fs.promises.rm(path.join(dir, `${n}.json`), { force: true })
     }
+  }
+  const left: string[] = []
+  for (const id of byAge.slice(KEEP_PACKAGES)) {
+    if (kept.has(id)) left.push(id)
+    else await drop(id)
+  }
+  // The byte budget, kept builds included, the oldest going first; the newest two and this build
+  // (keep[0]) always stay.
+  const sizeOf = async (id: string) => {
+    let n = 0
+    for (const f of filesOf(id)) n += (await fs.promises.stat(path.join(dir, f)).catch(() => null))?.size ?? 0
+    return n
+  }
+  const sizes = new Map<string, number>()
+  for (const id of [...byAge.slice(0, KEEP_PACKAGES), ...left]) sizes.set(id, await sizeOf(id))
+  let total = [...sizes.values()].reduce((a, b) => a + b, 0)
+  for (const id of left.reverse()) {
+    if (total <= storeBudget) break
+    if (id === keep[0]) continue
+    await drop(id)
+    total -= sizes.get(id) ?? 0
   }
 }
 

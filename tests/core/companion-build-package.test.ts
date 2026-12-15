@@ -21,7 +21,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-companion-pa
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import {
-  _setCompanionCloneForTesting, boxRunsPackage, buildCompanionPackage, cachedCompanionPackage, cachedCompanionPackages, commitOfBuildId, companionBuildId, companionTarget, EMPTY_DEPS_HASH, keepCompanionBuild,
+  _setCompanionCloneForTesting, _setStoreBudgetForTesting, boxRunsPackage, buildCompanionPackage, cachedCompanionPackage, cachedCompanionPackages, commitOfBuildId, companionBuildId, companionTarget, EMPTY_DEPS_HASH, keepCompanionBuild,
 } from '../../src/core/companion-build/package.js'
 import { COMPANION_SHIM_JS } from '../../src/core/companion-build/shim.js'
 import { buildIdOf, installRequestProblem } from '../../src/core/companion-build/wire.js'
@@ -314,6 +314,34 @@ describe('a build kept while the update gate holds it', () => {
     expect(names).not.toContain('0.7.0-eee0004-companion-linux-arm64.walnut')
     expect((await cachedCompanionPackages(box)).map((c) => c.id)).toContain('0.7.0-eee0004')
     expect((await cachedCompanionPackage('0.7.0-eee0004', box))!.tgz.equals(pkg!.tgz)).toBe(true)
+  })
+
+  it('stays under the byte budget, kept files and packages together, whatever `keep` names', async () => {
+    // 2026-12-15: with 6 recent and 8 candidate builds kept as plain files, the Mac's cache held
+    // 12 builds, 1.8 GB, on a disk under its free-space floor.
+    _setCompanionCloneForTesting(async (from, to) => { fs.copyFileSync(from, to) })
+    const size = Buffer.byteLength(FAKE_WALNUT)
+    _setStoreBudgetForTesting(3 * size + 10)
+    let clock = Date.now() - 60_000
+    const utimes = fs.promises.utimes.bind(fs.promises)
+    const spaced = vi.spyOn(fs.promises, 'utimes').mockImplementation(async (f, a, m) => {
+      clock += 1000
+      return utimes(f, m instanceof Date ? new Date(clock) : m, m instanceof Date ? new Date(clock) : m)
+    })
+    const ids = Array.from({ length: 8 }, (_, i) => `0.7.0-ddd000${i + 1}`)
+    try {
+      for (let i = 0; i < ids.length; i++) {
+        // `keep` names this build first, then every earlier one (mac.ts keptWhileHeld's order).
+        const keep = [ids[i]!, ...ids.slice(0, i).reverse()]
+        expect(await keepCompanionBuild(box, { source: plainSource(ids[i]!, `ddd000${i + 1}`), keep })).toBe('kept')
+        const stored = fs.readdirSync(cacheDir()).filter((n) => /\.(walnut|tgz)$/.test(n))
+        const bytes = stored.reduce((n, f) => n + fs.statSync(path.join(cacheDir(), f)).size, 0)
+        expect(bytes).toBeLessThanOrEqual(3 * size + 10)
+        expect(stored).toContain(`${ids[i]}-companion-linux-arm64.walnut`)
+      }
+    } finally { spaced.mockRestore(); _setStoreBudgetForTesting(null) }
+    // The newest builds stay; the oldest went first.
+    expect((await cachedCompanionPackages(box)).map((c) => c.id)).toEqual(['0.7.0-ddd0008', '0.7.0-ddd0007', '0.7.0-ddd0006'])
   })
 
   it('is packed as before where no clone can be made', async () => {
