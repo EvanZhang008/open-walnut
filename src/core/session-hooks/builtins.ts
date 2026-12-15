@@ -40,6 +40,7 @@ import { agentMemoryPrompt, applyAgentMemoryAnswer, keepsAgentMemory, readAgentM
 import { setReportPending, __resetReportPending } from '../sessions/report-pending.js';
 import { lastTurnEnd, latestEnd, noteTurnEnd, persistTurnEnd, resetTurnEnds, SAME_END_MS, settledEndAt, turnBegan } from '../sessions/turn-ends.js';
 import { settleAnnouncer } from '../sessions/turn-end-announcers.js';
+import { detachTurnWork } from './detached-turn-work.js';
 import { armStatusQuestion, cancelStatusQuestion, statusQuestionOwns, applyStatusAnswer, routerScopedStatus } from '../sessions/status-question.js';
 import { sentByPerson } from '../sessions/send-sent-by.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
@@ -1397,7 +1398,10 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
       if (!outrun) void persistTurnEnd(p.sessionId, at, prevEnded);
       // What streamed of the turn is not its record (the link was down): its messages as written, from the transcript (org/turn-lines-durable.ts), handed on in the order the ends happened.
       const [{ lateTurnMessages }, { turnEndedWith }, { inEndOrder }] = await Promise.all([import('../org/turn-lines-durable.js'), import('../org/reply-card.js'), import('../org/turn-end-late.js')]);
-      await inEndOrder(p.sessionId, at, lateTurnMessages(p, prevEnded, at), ({ replies, replyIds, earlierUnread, replyRow }) => turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(replies ? { replies } : {}), ...(replyIds ? { replyIds } : {}), ...(p.turnGen !== undefined ? { turnGen: p.turnGen } : {}), ...(p.event !== EventNames.SESSION_RESULT ? { settledBy: p.settledBy ?? 'settle' } : {}), ...(p.wordsHeard ? { wordsHeard: true } : {}), ...(p.reread ? { reread: true } : {}), ...(p.endedOnError ? { endedOnError: true } : {}), endedAt: new Date(at).toISOString(), ...(prevEnded !== undefined ? { prevEndedAt: new Date(prevEnded).toISOString() } : {}), ...(p.withheld ? { withheld: true } : {}), ...(outrun ? { outrun: true } : {}), ...(earlierUnread ? { earlierUnread: true } : {}), ...(replyRow ? { replyRow } : {}), ...(p.session ? { record: p.session } : {}), trace: p.traceId }));
+      // Handed on, not awaited: the read waits its turn among its host's (LATE_READS_AT_ONCE) and the
+      // write in the session's queue, each bounded there; awaiting them held this hook past its own
+      // bound whenever a link came back with many ends (detached-turn-work.ts, 2026-12-15).
+      detachTurnWork({ what: 'late turn end', sessionId: p.sessionId, taskId: p.taskId, traceId: p.traceId }, () => inEndOrder(p.sessionId, at, lateTurnMessages(p, prevEnded, at), ({ replies, replyIds, earlierUnread, replyRow }) => turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(replies ? { replies } : {}), ...(replyIds ? { replyIds } : {}), ...(p.turnGen !== undefined ? { turnGen: p.turnGen } : {}), ...(p.event !== EventNames.SESSION_RESULT ? { settledBy: p.settledBy ?? 'settle' } : {}), ...(p.wordsHeard ? { wordsHeard: true } : {}), ...(p.reread ? { reread: true } : {}), ...(p.endedOnError ? { endedOnError: true } : {}), endedAt: new Date(at).toISOString(), ...(prevEnded !== undefined ? { prevEndedAt: new Date(prevEnded).toISOString() } : {}), ...(p.withheld ? { withheld: true } : {}), ...(outrun ? { outrun: true } : {}), ...(earlierUnread ? { earlierUnread: true } : {}), ...(replyRow ? { replyRow } : {}), ...(p.session ? { record: p.session } : {}), trace: p.traceId })));
       return;
     }
     // A follow-up end while the runner still holds work open (a helper, a detached command, a team):
@@ -1406,7 +1410,8 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
     // own end, with all of them, comes when that work is over (review round 1, S1).
     if (p.withheld) {
       const { turnEndedWith } = await import('../org/reply-card.js');
-      await turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(p.replies ? { replies: p.replies } : {}), ...(p.replyIds ? { replyIds: p.replyIds } : {}), ...(p.turnGen !== undefined ? { turnGen: p.turnGen } : {}), settledBy: p.settledBy ?? 'settle', withheld: true, ...(p.wordsHeard ? { wordsHeard: true } : {}), ...(p.reread ? { reread: true } : {}), ...(p.endedOnError ? { endedOnError: true } : {}), ...(p.session ? { record: p.session } : {}), trace: p.traceId });
+      // Handed on, not awaited: its write waits in the session's card queue, bounded there (detached-turn-work.ts).
+      detachTurnWork({ what: 'withheld turn end', sessionId: p.sessionId, taskId: p.taskId, traceId: p.traceId }, () => turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(p.replies ? { replies: p.replies } : {}), ...(p.replyIds ? { replyIds: p.replyIds } : {}), ...(p.turnGen !== undefined ? { turnGen: p.turnGen } : {}), settledBy: p.settledBy ?? 'settle', withheld: true, ...(p.wordsHeard ? { wordsHeard: true } : {}), ...(p.reread ? { reread: true } : {}), ...(p.endedOnError ? { endedOnError: true } : {}), ...(p.session ? { record: p.session } : {}), trace: p.traceId }));
       return;
     }
     // The session's turn before this one ended then: an op it called since was this turn's (org/reply-card-op.ts).

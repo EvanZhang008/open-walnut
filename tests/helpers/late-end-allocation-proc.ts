@@ -97,6 +97,7 @@ const { turnRows } = await import(path.join(ROOT, 'src/core/org/turn-lines-durab
 const { turnEndedWith } = await import(path.join(ROOT, 'src/core/org/reply-card.ts'));
 const { cardsWritten } = await import(path.join(ROOT, 'src/core/sessions/status-thread-carded.ts'));
 const { turnCompleteTriageHook } = await import(path.join(ROOT, 'src/core/session-hooks/builtins.ts'));
+const { detachedTurnWorkSettled } = await import(path.join(ROOT, 'src/core/session-hooks/detached-turn-work.ts'));
 const { EventNames } = await import(path.join(ROOT, 'src/core/event-bus.ts'));
 
 const encoded = CWD.replace(/[^a-zA-Z0-9]/g, '-');
@@ -165,6 +166,7 @@ const latePayload = (k: number, n: number) => ({
 const out0: Record<string, unknown> = {};
 // Warm: the modules and every path of a late end, on a session measured by nothing below.
 await turnCompleteTriageHook.handler(latePayload(ALL - 1, turns - 1) as never);
+await detachedTurnWorkSettled();
 await cardsWritten(sid(ALL - 1), 30_000);
 out0.warmFiled = filed.length; out0.warmReads = io.reads; filed.length = 0;
 
@@ -190,6 +192,8 @@ if (MODE === 'parts') {
   const at = rss(); const r0 = io.reads, b0 = io.bytes; io.maxInFlight = 0;
   const t = performance.now();
   await Promise.all(ends.map(({ k, n }) => turnCompleteTriageHook.handler(latePayload(k, n) as never)));
+  // The hook detaches its read and write (session-hooks/detached-turn-work.ts): wait for that work itself.
+  await detachedTurnWorkSettled();
   for (let k = 0; k < SESSIONS; k++) await cardsWritten(sid(k), 30_000);
   Object.assign(out, { ends: ENDS, sessions: SESSIONS, grewMb: mbOf(rss() - at), ms: Math.round(performance.now() - t), reads: io.reads - r0, readMb: mbOf(io.bytes - b0), maxInFlight: io.maxInFlight });
 }

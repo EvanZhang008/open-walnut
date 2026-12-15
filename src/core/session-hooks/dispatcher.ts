@@ -384,6 +384,11 @@ export class HookDispatcher {
         hookId: hook.id,
         hookPoint,
         sessionId: 'sessionId' in payload ? payload.sessionId : undefined,
+        ...('taskId' in payload && payload.taskId ? { taskId: payload.taskId } : {}),
+        ...((payload as { traceId?: unknown }).traceId ? { traceId: (payload as { traceId?: unknown }).traceId } : {}),
+        // Which way the end came (a late or withheld one runs other work), so a spike names its path.
+        ...((payload as { late?: unknown }).late === true ? { late: true } : {}),
+        ...((payload as { withheld?: unknown }).withheld === true ? { withheld: true } : {}),
         error: err instanceof Error ? err.message : String(err),
       });
     }
