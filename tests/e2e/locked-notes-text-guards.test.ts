@@ -137,12 +137,26 @@ describe('locked-note text through the note routes', () => {
     const read = await http('GET', `/api/notes-v2/content/${rel}`)
     expect(read.body.locked).toBeUndefined()
     expect(read.body.content).toContain("A person's line.")
-    // Locked notes on disk beside it: the list marks those only, by the one mark rule (N5).
-    await writeDisk('guards/Sealed.md', LOCKED)
+    // Locked notes on disk beside it: the list marks those only, by the one mark rule (N5). Each
+    // has an id of its own: the index keeps one row an id, so a file that shares LOCKED's id (the
+    // bent ones above do) takes the row, and its path, whenever it is reconciled later. With
+    // LOCKED's id here, a background reconcile of 'guards/bent line-after.md' after this test's own
+    // left 'guards/Sealed.md' out of the list (2026-12-15: 1 run in 6 on main, alone).
+    await writeDisk('guards/Sealed.md', buildLockedNoteText({ id: 'n_sealed', envelope }))
     await writeDisk('guards/Sealed quoted.md', buildLockedNoteText({ id: 'n_quoted', envelope }).replace('walnut_locked: 1', 'walnut_locked: "1"'))
     // Another value of the key, with a body that opens like the stub, is no mark.
     await writeDisk('guards/Ten.md', `---\nid: n_ten\nwalnut_locked: 10\n---\n${LOCKED_NOTE_STUB}\n`)
-    for (const p of ['guards/Sealed.md', 'guards/Sealed quoted.md', 'guards/Ten.md', rel]) await reconcileNote(p)
+    // Self-check, read from the files: no other file of the suite holds the id of one of these, or
+    // the rows asserted below could carry that file's path. One built from LOCKED again, or a new
+    // file that copies an id, is red here every run.
+    const listed = ['guards/Sealed.md', 'guards/Sealed quoted.md', 'guards/Ten.md']
+    const holders = new Map<string, string[]>()
+    for (const name of await fsp.readdir(abs('guards'))) {
+      const id = /^id: "?([^"\s]+)"?\s*$/m.exec((await readDisk(`guards/${name}`)) ?? '')?.[1]
+      if (id) holders.set(id, [...(holders.get(id) ?? []), `guards/${name}`])
+    }
+    for (const p of listed) expect([...holders.values()].find((files) => files.includes(p)), `the files that hold the id of ${p}`).toEqual([p])
+    for (const p of [...listed, rel]) await reconcileNote(p)
     const list = (await http('GET', '/api/notes-v2/list')).body.notes as Array<{ path: string; locked?: boolean }>
     const lockedOf = (p: string) => { const n = list.find((x) => x.path === p); expect(n, p).toBeDefined(); return n!.locked }
     expect(lockedOf(rel)).toBeUndefined()
