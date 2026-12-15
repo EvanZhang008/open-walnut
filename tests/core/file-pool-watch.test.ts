@@ -14,7 +14,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { log } from '../../src/logging/index.js';
-import { filesFromLsof, machineView, outsideOpen, parsePoolProc, parsePoolSample, parseProcPressure, parseTopSample, startFilePoolWatch, type PoolCapture } from '../../src/core/file-pool-watch.js';
+import { filesFromLsof, machineView, outsideOpen, parsePoolProc, parsePoolSample, parseProcPressure, parseTopSample, parseVmStatSecond, startFilePoolWatch, type PoolCapture } from '../../src/core/file-pool-watch.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -191,6 +191,24 @@ describe('machine view', () => {
     '40441  Browser Helper   29.1',
     '0      kernel_task      17.5',
   ].join('\n')
+
+  // macOS `vm_stat -c 2 1`: the first row is since boot (K and M suffixes), the second is that second's own.
+  const VM = [
+    'Mach Virtual Memory Statistics: (page size of 16384 bytes)',
+    '    free   active   specul inactive throttle    wired  prgable   faults     copy    0fill reactive   purged file-backed anonymous cmprssed cmprssor  dcomprs   comprs  pageins  pageout  swapins swapouts',
+    '   17520   904452    13030   892332        0   599730    27272  129807M   17875M   55458M 8369548K  417860K      590783   1219031  2852231   673544 4994084K 6317702K 4486956K 37243558  8697017 16986216 ',
+    '    4736   908608     7924   899517        0   606798    20110    72255    10753    25485       16        8      594771   1221278  2851831   673389      358        0     9310       18        0        0',
+  ].join('\n')
+
+  it('reads that second of vm_stat: the compressor\'s and the pager\'s work, and free pages', () => {
+    expect(parseVmStatSecond(VM)).toEqual({ decompressions: 358, compressions: 0, pageins: 9310, pageouts: 18, faults: 72255, free: 4736 })
+  })
+
+  it('a vm_stat without its per-second row, or with a short row, reads as nothing', () => {
+    expect(parseVmStatSecond(VM.split('\n').slice(0, 3).join('\n'))).toBeNull()
+    expect(parseVmStatSecond(VM.replace(/ +0$/, ''))).toBeNull()
+    expect(parseVmStatSecond('')).toBeNull()
+  })
 
   it('reads the second top sample: CPU, memory, that second\'s swaps and the busiest processes', () => {
     expect(parseTopSample(TOP)).toEqual({

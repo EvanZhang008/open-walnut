@@ -157,7 +157,33 @@ export async function outsideOpen(dir: string, perl = '/usr/bin/perl'): Promise<
 export interface MachineView {
   cpu?: string; mem?: string; swapIns?: number; swapOuts?: number; load?: string
   pressure?: Record<string, string>
+  /** macOS: that second's memory work (vm_stat), in pages: the compressor's and the pager's, which top's swap counts leave out. */
+  vm?: VmSecond
   top: { pid: number; command: string; cpu: number }[]
+}
+
+export interface VmSecond { decompressions: number; compressions: number; pageins: number; pageouts: number; faults: number; free: number }
+
+const VM_COLUMNS: Record<keyof VmSecond, string> = { decompressions: 'dcomprs', compressions: 'comprs', pageins: 'pageins', pageouts: 'pageout', faults: 'faults', free: 'free' };
+
+/**
+ * The last row of `vm_stat -c 2 1` (macOS): its counters are that second's own (the first row is
+ * since boot, with K and M suffixes), its page counts (free) are as they stand.
+ */
+export function parseVmStatSecond(text: string): VmSecond | null {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const head = lines.findIndex((l) => /^free\s/.test(l) && /\bdcomprs\b/.test(l));
+  if (head < 0 || lines.length < head + 3) return null;
+  const cols = lines[head].split(/\s+/);
+  const row = lines[lines.length - 1].split(/\s+/);
+  if (row.length !== cols.length) return null;
+  const out = {} as VmSecond;
+  for (const [k, col] of Object.entries(VM_COLUMNS) as [keyof VmSecond, string][]) {
+    const v = Number(row[cols.indexOf(col)]);
+    if (cols.indexOf(col) < 0 || !Number.isFinite(v)) return null;
+    out[k] = v;
+  }
+  return out;
 }
 
 /** The last sample of `top -l 2 -s 1 -n N -o cpu -stats pid,command,cpu` (macOS); the "(n)" counts are that sample's own. */
@@ -199,7 +225,17 @@ export function parseProcPressure(text: string): MachineView {
 /** The machine's state now, from another process (never a file read here: it would wait in the pool). */
 export async function machineView(platform: NodeJS.Platform): Promise<MachineView | null> {
   // By its bare name: /usr/bin/top is setuid, and a sandboxed run refuses it by path (tests/utils/ps-program-ratchet.test.ts).
-  if (platform === 'darwin') return parseTopSample(await run('top', ['-l', '2', '-s', '1', '-n', '5', '-o', 'cpu', '-stats', 'pid,command,cpu']));
+  if (platform === 'darwin') {
+    // The same second from vm_stat: the memory compressor's work, which top's swap counts do not show.
+    const [top, vm] = await Promise.all([
+      run('top', ['-l', '2', '-s', '1', '-n', '5', '-o', 'cpu', '-stats', 'pid,command,cpu']),
+      run('vm_stat', ['-c', '2', '1']),
+    ]);
+    const view = parseTopSample(top);
+    const second = parseVmStatSecond(vm);
+    if (view && second) view.vm = second;
+    return view;
+  }
   if (platform !== 'linux') return null;
   const script = 'printf "load\\t%s\\n" "$(cat /proc/loadavg 2>/dev/null)"; for f in cpu io memory; do [ -r /proc/pressure/$f ] && printf "%s\\t%s\\n" "$f" "$(tr "\\n" " " < /proc/pressure/$f)"; done';
   return parseProcPressure(await run('/bin/sh', ['-c', script]));
