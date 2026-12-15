@@ -34,6 +34,9 @@
  *   of its own and takes the earlier one back; at most CAUSE_HOLD_MAX times a turn, and the person's
  *   next message ends it. What a cause of the session's own is: readback-kinds.ts, above CAUSE_NOT_KNOWN
  *   (by the words right next to the cause word: asserted, not asked for, not a question or a condition).
+ *   In a turn the person did not start, a reply that says the looking still goes on, or corrects what was
+ *   told before, is asked once to end the turn quietly or to tell only what is finished (2026-12-14:
+ *   lib/readback-interim.ts).
  * - PreToolUse, each Walnut op whose words reach someone (src/lib/user-text-ops.ts USER_TEXT_OPS,
  *   by MCP or `walnut tools call`): the same check on its arguments, a refusal once per write; a
  *   cause is refused on each call that still gives it until a source is read (CAUSE_HOLD_MAX times).
@@ -52,6 +55,7 @@ import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
   WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
+import { STILL_GOING, LOOK_WORDS, CORRECTS, SAID_EARLIER, CALLED_WRONG, QUIET_TURN_LINE } from '../lib/readback-interim.js'
 
 /** An ERE as an awk regex literal. */
 const re = (src: string): string => `/${src.replace(/\//g, '\\/')}/`
@@ -67,7 +71,13 @@ const str = (s: string): string => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\
  * person's chat, who read the unchecked reply and then the rewrite. A refusal of a report op carries none: the
  * call was not made, and nothing of it is in a chat.
  */
-export const HELD_NOTE = `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${SENT_BACK_FOR_READBACK}, so the user does not see it: they read only the reply you write next. Write that one whole: everything the held reply told them that still holds, with its thread card lines, and no word about the held reply or this note. `
+const HELD_HEAD = `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${SENT_BACK_FOR_READBACK}, so the user does not see it`
+export const HELD_NOTE = `${HELD_HEAD}: they read only the reply you write next. Write that one whole: everything the held reply told them that still holds, with its thread card lines, and no word about the held reply or this note. `
+/**
+ * What the hold of an update nobody asked for opens with (lib/readback-interim.ts): the same mark and words, so the
+ * reply leaves every chat, without the ask to write it whole: the answer to this hold is less, or nothing.
+ */
+export const QUIET_NOTE = `${HELD_HEAD}. `
 
 /** The Walnut ops whose words reach someone: the refusal site and no source read. */
 export const REPORT_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).sort()
@@ -210,7 +220,7 @@ function load(   line, f) {
     else if (f[1] == "t") { if (f[2] + 0 > LR) LR = f[2] + 0; RA = 1; RV = 1; RN = 1; hread() }
     else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; PA = 1; PK = 1; LE = 0; HL = 0; HLA = 0; delete CT["s"]; delete CT["p"]; hzero() }
     else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) RN = RV; NA = 1; if (length(NT) < 3000) NT = NT f[3] " " } }
-    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT); delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
+    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT) ("i" in CT); delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
     else if (f[1] == "c") CT[f[2]] = 1
     else if (f[1] == "h") { HC[f[2]] = f[4] + 0; RH[f[2]] = f[5] + 0; HS[f[2]] = f[6] + 0; HW[f[2]] = f[7] }
     else if (f[1] == "g") { HS[f[2]] = 1; EHS[f[2]] = 1 }
@@ -220,7 +230,7 @@ function load(   line, f) {
   close(F)
 }
 # The turn the last turn end closed goes on (another Stop hook held it, or a tool call came after it).
-function goon() { PA = PE; NA = NE; NT = NTE; if (ES) CT["s"] = 1; if (EP) CT["p"] = 1; if (substr(EK, 1, 1) == "1") CT["ks"] = 1; if (substr(EK, 2, 1) == "1") CT["kp"] = 1; hback() }
+function goon() { PA = PE; NA = NE; NT = NTE; if (ES) CT["s"] = 1; if (EP) CT["p"] = 1; if (substr(EK, 1, 1) == "1") CT["ks"] = 1; if (substr(EK, 2, 1) == "1") CT["kp"] = 1; if (substr(EK, 3, 1) == "1") CT["i"] = 1; hback() }
 # The cause holds of the two sites: none; kept as the ones before a turn end; back from them (a hold after the turn
 # end counts on from them, so it wins); a source read came after them.
 function hzero(   i, x) { for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); HC[x] = 0; RH[x] = 0; HS[x] = 0; HW[x] = "" } }
@@ -452,6 +462,32 @@ function unknownsaid(p,   r, a, b, c, pre) {
   }
   return 0
 }
+# The first sentence of p with a match of are that also matches bre and is no question ("" when none).
+function both(p, are, bre,   r, off, a, b, s, c) {
+  r = p; off = 0
+  while (c++ < MATCHMAX && match(r, are)) {
+    a = RSTART; b = RLENGTH; s = sentence(p, off + a, b)
+    if (s ~ bre && !SQ) return shown(substr(p, off + a, b) SPOST)
+    off += a + b - 1; r = substr(r, a + b)
+  }
+  return ""
+}
+# The first SHOW bytes of t for a hold's words, without the character a word's "(^|[^a-z])" took.
+function shown(t,   z, y) {
+  z = substr(t, 1, 1); y = substr(t, 2, 1); if ((z < "a" || z > "z") && y >= "a" && y <= "z") t = substr(t, 2)
+  t = whole(substr(t, 1, SHOW)); gsub(/[\t\n\r"\\]/, " ", t); return t
+}
+# An update nobody asked for (lib/readback-interim.ts): the words by which the reply says the looking still goes
+# on (IK "l"), or corrects what it told before (IK "c"); "" when it does neither.
+function interim(text,   p, w) {
+  p = cut(cut(tolower(text), ${str('\u300c')}, ${str('\u300d')}, 1), ${str('\u201c')}, ${str('\u201d')}, 1)
+  p = cut(cut(p, "\140\140\140", "\140\140\140"), "\140", "\140")
+  # (A thread card's line is the status, not words to its reader.)
+  gsub(/<\/?(walnut-[a-z-]+|task-ref)[^>]*>/, " ", p)
+  IK = "l"; w = both(p, GOINGRE, LOOKRE); if (w != "") return w
+  IK = "c"; if (match(p, CORRRE)) return shown(substr(p, RSTART))
+  return both(p, EARLIERRE, WRONGRE)
+}
 function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o, c) {
   # Words in quotes are someone's, quoted or an example, never this session's claim (2026-12-08).
   low = cut(cut(tolower(text), ${str('\u300c')}, ${str('\u300d')}, 1), ${str('\u201c')}, ${str('\u201d')}, 1); gsub(${re(NEGATED_CLAIM)}, " ", low)
@@ -574,6 +610,7 @@ function compact(   i, N, k, x) {
   if ("p" in CT) print "c\tp" > N
   if ("ks" in CT) print "c\tks" > N
   if ("kp" in CT) print "c\tkp" > N
+  if ("i" in CT) print "c\ti" > N
   for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); if (HC[x] > 0) print "h\t" x "\t" NOW "\t" HC[x] "\t" RH[x] "\t" HS[x] "\t" HW[x] > N }
   # What the reads of the last day named, the newest 6 KB, oldest first.
   for (i = NR; i >= 1 && (k += length(RL[i])) < 6000; i--); for (i++; i <= NR; i++) print RL[i] > N
@@ -617,7 +654,20 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     # A reply held here is shown in no chat (HELDNOTE), so the next one is all the person reads: one less than half
     # as long as a held reply of some length is asked once to be written whole.
     if (r == "" && HL >= HELDMIN && !HLA && SLEN * 2 < HL) { HLA = 1; r = "Walnut readback: this reply is less than half as long as the reply held before it. The person never saw that reply, so a correction of it or a pointer to it tells them nothing: write your reply again, whole, with everything that reply told them that still holds, and what is not checked said as not checked. If this reply already is all of that, write it again as it is. Asked once." }
-    if (r != "") { print "l\t" (SLEN > HL ? SLEN : HL) "\t" HLA >> F; printf "{\"decision\":\"block\",\"reason\":\"%s\"}\n", jesc(HELDNOTE r); exit 0 }
+    NOTE = HELDNOTE
+    if (r != "") print "l\t" (SLEN > HL ? SLEN : HL) "\t" HLA >> F
+    # A turn only notices started, and a reply that tells its reader the looking still goes on, or corrects what
+    # it told before (lib/readback-interim.ts): asked once to end the turn quietly, or to tell only what is finished
+    # or needs them, as the state now. Not while this turn held a reply (the next one is to be whole) or a cause.
+    # Its note asks for no whole reply, and no length is kept: the answer is less, or nothing.
+    else if (PK && !PA && NA && !HL && !(HC["s"] > 0) && !("i" in CT) && SLEN >= AGAINMIN && (m = interim(STX)) != "") {
+      print "c\ti" >> F; NOTE = QUIETNOTE
+      r = "Walnut readback: nobody asked for this reply (a notice or another task's message started the turn), and it " (IK == "l" ? "tells its reader the looking still goes on" : "corrects what was told before") " (\"" m "\"). An update before the looking is done is not sent: its reader gets a run of them and cannot tell which is the latest. "
+      if (IK == "l") r = r "If nothing in it needs them now, end the turn with only the line " ACKLINE " (your status says what runs). If part of it is finished or needs them now (a result read at its source, a decision, a risk with a deadline), write only that part, whole, with its thread card lines: what is not known is said once as not known, with no account of who is checking what."
+      else r = r "If the check behind it still runs, end the turn with only the line " ACKLINE " and tell it once when the check is done. If it is done, write the reply again as the state now, whole and latest first, with one line on what changed and its thread card lines."
+      r = r " Asked once."
+    }
+    if (r != "") { printf "{\"decision\":\"block\",\"reason\":\"%s\"}\n", jesc(NOTE r); exit 0 }
     compact(); exit 0
   }
   if (ev == "PreToolUse") {
@@ -690,6 +740,13 @@ ${PATTERNS}
   WHOLEMIN = ${REPLY_WHOLE_MIN_BYTES}
   HELDMIN = ${HELD_REPLY_MIN_BYTES}
   HELDNOTE = ${str(HELD_NOTE)}
+  QUIETNOTE = ${str(QUIET_NOTE)}
+  ACKLINE = ${str(QUIET_TURN_LINE)}
+  GOINGRE = ${str(STILL_GOING)}
+  LOOKRE = ${str(LOOK_WORDS)}
+  CORRRE = ${str(CORRECTS)}
+  EARLIERRE = ${str(SAID_EARLIER)}
+  WRONGRE = ${str(CALLED_WRONG)}
   RELAYRE = ${str(RELAY_CLAIM)}
   UNCHECKRE = ${str(NOT_CHECKED)}
   CANTRE = ${str(CANT_CHECK)}

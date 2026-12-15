@@ -18,7 +18,7 @@ vi.mock('../../src/constants.js', () => createMockConstants())
 import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
-import { HELD_NOTE } from '../../src/providers/readback-guard-hook.js'
+import { HELD_NOTE, QUIET_NOTE } from '../../src/providers/readback-guard-hook.js'
 import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
 
 const SID = '94876682-adb2-4c98-88aa-6e42d497901b'
@@ -70,7 +70,8 @@ describe('a session says which reply the readback check held', () => {
     reply(session, MSG, 'The gate fails because the hinge is rusted.')
     expect(held).toEqual([])
     feed(session, feedback(`${HELD_NOTE}Walnut readback: your reply gives a cause ("because the hinge is rusted"), and nothing was read at the source.`))
-    expect(held).toEqual([{ sessionId: SID, msgId: MSG }])
+    // `kind`: what the hold was for, the note's words before any word of the reply (the server's log names it).
+    expect(held).toEqual([{ sessionId: SID, msgId: MSG, kind: 'your reply gives a cause' }])
   })
 
   // Review 2026-12-14: another check that took the reply out first (dropSentBack) left the reply before it as
@@ -83,7 +84,15 @@ describe('a session says which reply the readback check held', () => {
     reply(session, MSG, 'The gate fails because the hinge is rusted.')
     session.dropSentBack([MSG])
     feed(session, feedback(`${HELD_NOTE}Walnut readback: your reply gives a cause.`))
-    expect(held).toEqual([{ sessionId: SID, msgId: MSG }])
+    expect(held).toEqual([{ sessionId: SID, msgId: MSG, kind: 'your reply gives a cause.' }])
+  })
+
+  // 2026-12-15: the hold of an update nobody asked for opens with the shorter note, and is said the same way.
+  it('the hold of an update nobody asked for names its reply too', () => {
+    const { session, held } = start('task-held-4')
+    reply(session, MSG, 'I am waiting for a helper to verify the hinge.')
+    feed(session, feedback(`${QUIET_NOTE}Walnut readback: nobody asked for this reply (a notice or another task's message started the turn), and it tells its reader the looking still goes on ("waiting for a helper to verify the hinge").`))
+    expect(held).toEqual([{ sessionId: SID, msgId: MSG, kind: 'nobody asked for this reply' }])
   })
 
   it('another hook\'s hold, a note with no hold of the check, and a line that is not the CLI\'s own say nothing', () => {

@@ -1,0 +1,87 @@
+/**
+ * The readback check run for real, for the test files of src/providers/readback-guard-hook.ts: the exact
+ * commands Walnut puts in `--settings`, through a POSIX shell, with the JSON Claude Code hands each hook on
+ * stdin, against a state folder of its own per session.
+ *
+ * MACHINE SAFETY: the hook reads its stdin and writes only its state file under the test's own temp folder;
+ * every command in an event is data in that JSON and never runs.
+ */
+import { expect } from 'vitest'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { guardedPath } from '../setup/exec-guard.js'
+import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, HELD_NOTE, QUIET_NOTE } from '../../src/providers/readback-guard-hook.js'
+import { HIDDEN_FROM_CHAT_MARK, hiddenFromChat, sentBackForReadback, sentBackReply } from '../../src/lib/hidden-from-chat.js'
+
+export const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+/** Every session's state folder is under it; a test file removes it when it ends (`afterAll(removeReadbackRoot)`). */
+export const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'readback-guard-'))
+export const removeReadbackRoot = (): void => fs.rmSync(ROOT, { recursive: true, force: true })
+
+let n = 0
+/** One session's hook, in a state folder of its own. */
+export function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
+  const tmp = fs.mkdtempSync(path.join(ROOT, 's-'))
+  const sid = `sess-${++n}`
+  const call = (event: Record<string, unknown>, opts: { ascii?: boolean } = {}) => {
+    let input = JSON.stringify({ session_id: sid, transcript_path: '/x.jsonl', cwd: '/home/u/repo', permission_mode: 'bypassPermissions', ...event })
+    // Some CLIs write every non-ASCII character as a \u escape.
+    if (opts.ascii) input = input.replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+    // The PostToolUse command carries the program and writes it; the other two run the file it wrote.
+    const ev = event.hook_event_name
+    const command = ev === 'PostToolUse' || ev === 'Warm' ? READBACK_GUARD_COMMAND : ev === 'Stop' ? READBACK_CHECK_COMMAND : ev === 'UserPromptSubmit' ? READBACK_PROMPT_COMMAND : READBACK_PRE_COMMAND
+    const r = spawnSync(shell, ['-c', command], { input, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u', TMPDIR: tmp } })
+    expect(r.status).toBe(0)
+    expect(r.stderr).toBe('')
+    return r.stdout ? JSON.parse(r.stdout) as Record<string, any> : null
+  }
+  let id = 0
+  const post = (tool_name: string, tool_input: Record<string, unknown>, response: unknown = { stdout: 'ok' }) =>
+    call({ hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response: response, tool_use_id: `toolu_${++id}` })?.hookSpecificOutput?.additionalContext as string | undefined
+  const bash = (command: string) => post('Bash', { command, description: 'd' })
+  // Class guard, on every hold of every test in this file: a reply the check holds is shown in no chat, so its
+  // reason is a hidden note that marks the reply as sent back (`heldIsHidden`); a refused call hides nothing.
+  const stop = (text: string, opts: { active?: boolean; ascii?: boolean } = {}) => {
+    const r = call({ hook_event_name: 'Stop', stop_hook_active: !!opts.active, last_assistant_message: text }, opts) as { decision?: string; reason?: string } | null
+    if (r) heldIsHidden(r.reason)
+    return r
+  }
+  const pre = (tool_name: string, tool_input: Record<string, unknown>) => {
+    const r = call({ hook_event_name: 'PreToolUse', tool_name, tool_input, tool_use_id: `toolu_${++id}` })?.hookSpecificOutput as { permissionDecision?: string; permissionDecisionReason?: string } | undefined
+    expect(r?.permissionDecisionReason ?? '').not.toContain(HIDDEN_FROM_CHAT_MARK)
+    return r
+  }
+  /** A message reaches the session (the person's, or a Walnut envelope). */
+  const ask = (prompt: string) => call({ hook_event_name: 'UserPromptSubmit', prompt })
+  const state = () => {
+    const dir = fs.readdirSync(tmp).find((d) => d.startsWith('walnut-readback-'))
+    const f = dir ? path.join(tmp, dir, sid) : ''
+    return f && fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''
+  }
+  // Any earlier tool call on this host wrote the program (another session's counts too).
+  if (opts.warm !== false) call({ hook_event_name: 'Warm' })
+  return { post, bash, stop, pre, ask, state, tmp, sid }
+}
+
+/** The line Claude Code writes into the session when a Stop hook holds a reply (read from the CLI's own stream). */
+export const feedback = (reason: string | undefined) => `Stop hook feedback:\n${reason ?? ''}`
+export function heldIsHidden(reason: string | undefined): void {
+  // (The hold of an update nobody asked for opens with the shorter note: its answer is less, or nothing.)
+  const note = [HELD_NOTE, QUIET_NOTE].find((x) => reason?.startsWith(x))
+  expect(note, reason).toBeDefined()
+  expect(reason?.slice(note!.length), reason).toMatch(/^Walnut readback: /)
+  expect(hiddenFromChat(feedback(reason)) && sentBackForReadback(feedback(reason)) && sentBackReply(feedback(reason)), reason).toBe(true)
+}
+
+/**
+ * The cause hold lets this reply go. As the held reply is shown in no chat (2026-12-14), a reply less than half as
+ * long as it is first asked, once, to be whole; then it goes as it is.
+ */
+export function settles(s: { stop: (text: string, opts?: { active?: boolean }) => { reason?: string } | null }, text: string): void {
+  const r = s.stop(text, { active: true })
+  if (!r) return
+  expect(r.reason, text).toMatch(/less than half as long as the reply held before it/)
+  expect(s.stop(text, { active: true }), text).toBeNull()
+}

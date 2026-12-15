@@ -65,6 +65,22 @@ export function sentBackForReadback(content: unknown): boolean {
 }
 
 /**
+ * What a readback hold was for, as its note says it before any word of the reply ("Your reply gives a cause",
+ * "nobody asked for this reply"): a label for the server's log, by which a hold of one kind is found there.
+ * Empty when the line is no readback note.
+ */
+export function readbackHoldKind(content: unknown): string {
+  if (!sentBackForReadback(content)) return ''
+  const text = typeof content === 'string' ? content : JSON.stringify(content)
+  const at = text.indexOf(READBACK_REASON_START)
+  if (at < 0) return ''
+  return text.slice(at + READBACK_REASON_START.length).split(/[("\\]/u)[0]!.trim().slice(0, 60)
+}
+
+/** What every reason of the readback check opens with, after its note. */
+const READBACK_REASON_START = 'Walnut readback: '
+
+/**
  * Words every note of the thread list's hold carries (core/sessions/thread-list-stop.ts, experiment
  * threads_list_hidden): the reply before such a note held the agent's own list of thread ids and
  * states, and the user reads only the rewrite after it.
