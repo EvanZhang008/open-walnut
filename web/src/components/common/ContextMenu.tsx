@@ -292,6 +292,19 @@ export function ContextMenu({
   // Did a KEY move the highlight last? Only then is the row ringed (data-highlight="keys" on the box):
   // under the pointer it is the grey fill alone, as in every other menu.
   const [keyed, setKeyed] = useState(false);
+  // Where the pointer last really was (a cursor-opened menu starts at its point). A row that slides
+  // under a pointer at rest (the box followed a key, or the menu opened right here) gets a mouseenter
+  // too, and that is no move: the highlight stays the keyboard's, ring and all. Before this the
+  // highlight jumped to that row and Enter ran a row nobody picked.
+  const pointerAt = useRef<{ x: number; y: number } | null>(anchorRef ? null : { x: point.x, y: point.y });
+  const pointerOn = (e: React.MouseEvent, index: number) => {
+    const was = pointerAt.current;
+    pointerAt.current = { x: e.clientX, y: e.clientY };
+    // With no place known yet (a menu opened from its button), a keyboard's menu waits for a second event.
+    if (was ? was.x === e.clientX && was.y === e.clientY : keyed) return;
+    setKeyed(false);
+    setFocusIndex(index);
+  };
   const rows = useMemo(() => normalizeContextMenuItems(items), [items]);
   // align 'left' = the menu's LEFT edge sits at the cursor and it opens
   // rightward, which is the platform convention (and never covers the row the
@@ -545,6 +558,8 @@ export function ContextMenu({
         data-highlight={keyed ? 'keys' : undefined}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
+        // The pointer's place over anything in the box that is not a row (a rule, a heading, the padding).
+        onMouseMove={(e) => { pointerAt.current = { x: e.clientX, y: e.clientY }; }}
         // Focus LEAVING the menu ends it. Tab is answered above now, so this is the backstop for every
         // other way focus can walk out into the page behind while this stays mounted: an `inset: 0`
         // backdrop over everything, swallowing clicks, and arrow keys that no longer reach the menu they
@@ -592,7 +607,8 @@ export function ContextMenu({
                           disabled={pill.disabled}
                           title={pill.title}
                           data-menu-key={pill.key}
-                          onMouseEnter={() => { setKeyed(false); setFocusIndex(at); }}
+                          onMouseEnter={(e) => pointerOn(e, at)}
+                          onMouseMove={(e) => pointerOn(e, at)}
                           onClick={(e) => {
                             e.stopPropagation();
                             pill.onSelect?.();
@@ -661,7 +677,8 @@ export function ContextMenu({
                 data-ai={row.ai ? 'true' : undefined}
                 // Lets a panel recognise what an item does from the click alone (useFoldAnchor).
                 data-menu-key={row.key}
-                onMouseEnter={() => { setKeyed(false); setFocusIndex(index); }}
+                onMouseEnter={(e) => pointerOn(e, index)}
+                onMouseMove={(e) => pointerOn(e, index)}
                 onClick={(e) => {
                   e.stopPropagation();
                   row.onSelect?.();

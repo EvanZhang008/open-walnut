@@ -207,6 +207,21 @@ test('R2-05: in a short window the keyboard highlight stays inside the clamped b
   expect(last.label).toBe('Unsubscribe')
   expect(last.inside, 'End lands on a row the person can see').toBe(true)
   expect(last.scrollTop, 'because the box followed the highlight').toBeGreaterThan(0)
+
+  // A pointer at rest over the capped box. When the box follows a key, another row slides under the
+  // pointer and gets a mouseenter: that is no pointer move, so the highlight stays the keyboard's,
+  // with its ring (it used to jump to the row under the pointer, and Enter ran that row).
+  await page.keyboard.press('Home')
+  const cappedBox = (await menu(page).boundingBox())!
+  await page.mouse.move(cappedBox.x + cappedBox.width / 2, cappedBox.y + cappedBox.height / 2)
+  await page.keyboard.press('End')
+  // The browser tells the page about the row now under the pointer a moment after the scroll.
+  await page.waitForTimeout(400)
+  const rested = await highlightBox(page)
+  expect(rested.label, 'End still lands on the last row, not on the row under the pointer').toBe('Unsubscribe')
+  expect(rested.scrollTop, 'and the box did move under the pointer').toBeGreaterThan(0)
+  const ring = await page.evaluate(() => getComputedStyle(document.querySelector('.wn-context-menu-item.focused')!).boxShadow)
+  expect(ring, 'the row the key chose is ringed').toMatch(/inset/)
   console.log(`shot: ${await shoot(page, SHOT_DIR, 'r205-end-visible')}`)
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 1280, height: 800 })
