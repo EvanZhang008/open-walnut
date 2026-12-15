@@ -8,8 +8,15 @@
  * a sid or host in it is ignored. A header Walnut cannot place (an unknown or replaced session) is
  * an agent with no source, so its words read as written by an unknown session; no header is the
  * user, whose words are the primary's.
+ *
+ * A test run's words are never his (core/test-run.ts, as the chat's filing reads them:
+ * hints/hint-send.ts): with no session header they are an agent's, so a press from a test window
+ * on his card is filed and delivered and moves nothing of his (2026-12-15: a press carrying
+ * x-walnut-test-run settled a decision card as his answer). Only the writer changes: the test run
+ * still sees and reaches what the person does.
  */
 import { normalizeHost, resolveCallerPlacement, type CallerSession } from '../sessions/caller-placement.js';
+import { ambientTestRun } from '../test-run.js';
 import type { ThreadTextSource, ThreadWriter } from './threads-model.js';
 
 export interface ThreadCaller {
@@ -27,7 +34,7 @@ function sourceOf(session: CallerSession): ThreadTextSource | undefined {
 
 export async function resolveThreadCaller(callerSid: string | undefined): Promise<ThreadCaller> {
   const caller = await resolveCallerPlacement(callerSid);
-  if (caller.kind === 'human') return { by: 'human' };
+  if (caller.kind === 'human') return ambientTestRun() !== undefined ? { by: 'agent' } : { by: 'human' };
   if (caller.kind === 'ask' || caller.kind === 'worker') {
     const source = sourceOf(caller.session);
     return { by: `task:${caller.task.id}`, ...(source ? { source } : {}) };

@@ -75,11 +75,15 @@ export type BoardCaller =
    */
   | { kind: 'agent'; sessionId: string; untracked?: true };
 
-/** Who is writing (from `x-walnut-caller-sid`). Never refuses: every caller may write every board. */
+/**
+ * Who is writing (from `x-walnut-caller-sid`). Never refuses: every caller may write every board.
+ * A test run's words are never his (core/test-run.ts; as on threads, org/thread-caller.ts): with no
+ * session they are an agent's.
+ */
 export async function resolveBoardCaller(callerSid: string | undefined): Promise<BoardCaller> {
-  const { resolveCallerPlacement } = await import('../sessions/caller-placement.js');
+  const [{ resolveCallerPlacement }, { ambientTestRun }] = await Promise.all([import('../sessions/caller-placement.js'), import('../test-run.js')]);
   const caller = await resolveCallerPlacement(callerSid);
-  if (caller.kind === 'human') return { kind: 'human' };
+  if (caller.kind === 'human') return ambientTestRun() !== undefined ? { kind: 'agent', sessionId: '' } : { kind: 'human' };
   if (caller.kind === 'ask' || caller.kind === 'worker') {
     return { kind: 'task', taskId: caller.task.id, sessionId: caller.session.id };
   }

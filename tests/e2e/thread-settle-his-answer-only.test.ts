@@ -11,7 +11,9 @@
  * install (`WALNUT_AUTOMATED_CLIENT_AGENT=1`, read when the server starts) must settle nothing either
  * (second review, 2026-12-15). The route files such a press as an agent's (`delivery.by: 'agent'`:
  * routes/changed-by.ts, a call with no session that is not the person), and the settle refuses it on
- * that and on the request's own automation scope.
+ * that and on the request's own automation scope. A press carrying a test run's header
+ * (`x-walnut-test-run`, where the server marks test runs: `WALNUT_TEST_RUN_MARK=1` here) the same
+ * (2026-12-15 replay): a test run's words are never his (core/org/thread-caller.ts).
  *
  *   Garden lead (Threads on, its own session) - a task below it, two cards asking one decision id
  *
@@ -20,9 +22,9 @@
  * card (its place stays where it was); his stale press settles nothing; his own press through the same
  * route still settles both (the e2e tests/e2e/thread-merge-deadlock.test.ts holds his press through
  * his chat); a press from a browser under automation settles nothing, the task's question stays where
- * it was. Every case here runs with the automation switch on, so his own press with neither mark
- * settling both holds that the switch leaves his answer as it was. The card the session replied on moves as any reply moves it (threads-model.ts
- * fileMessage: an agent may do what he does): that card is not this test's subject.
+ * it was, and the card pressed is written by the agent, never by him (threads-model.ts fileMessage:
+ * words not his record nothing of his). Every case here runs with both switches on, so his own press with no mark
+ * settling both holds that the switches leave his answer as it was.
  *
  * What's real: server, task store, threads store, the routes, the switches. Mocked: constants and the
  * Claude CLI (no session runs). Invented garden data.
@@ -51,6 +53,7 @@ import { ASK_PLACES } from '../../src/core/org/thread-merge-way.js'
 let base = ''
 let leadId = ''
 let switchWas: string | undefined
+let markWas: string | undefined
 const LEAD_SID = 'bbbbbbbb-1111-4222-8333-44444444ae01'
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const BEDS = ['South bed', 'East bed']
@@ -88,14 +91,15 @@ const needsCard = (id: string, cid: string, askId: string, ask: string, minAgo: 
 
 /**
  * A reply on the card through the reply route of the lead's Threads: the lead's session (`sid`), he
- * himself (none), or a browser under automation (`automated`: its marks in `extra`).
+ * himself (none), or a browser under automation or a test run (`automated`: its marks in `extra`).
  */
 async function replyOn(cardId: string, text: string, askId: string, sid?: string, extra: Record<string, string> = {}, automated = false): Promise<void> {
   const r = await call(`/tasks/${leadId}/threads`, 'POST', { text, thread: cardId, ask_id: askId }, sid, extra)
   expect(r.status, message(r)).toBeLessThan(300)
   expect(r.body.message?.text).toBe(text)
   // The route's own author mark: the lead's session's reply is that task's, his has none, and a browser
-  // under automation is never he (changed-by.ts: a call with no session that is not the person is 'agent').
+  // under automation or a test run is never he (changed-by.ts: a call with no session that is not the
+  // person is 'agent'; core/org/thread-caller.ts: a test run's words are an agent's).
   expect(r.body.delivery?.by).toBe(sid ? `task:${leadId}` : automated ? 'agent' : undefined)
 }
 
@@ -105,6 +109,9 @@ const AUTOMATED: Record<string, Record<string, string>> = {
   'a HeadlessChrome user agent': { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36' },
 }
 
+/** Every mark of a press that is not his: a browser under automation's, and a test run's (core/test-run.ts). */
+const NOT_HIS: Record<string, Record<string, string>> = { ...AUTOMATED, 'a test run\'s header': { 'x-walnut-test-run': 'garden-check' } }
+
 const stored = async (id: string, cid: string): Promise<OrgThread> => (await readThreads(id)).threads.find((t) => t.id === cid)!
 
 beforeAll(async () => {
@@ -112,6 +119,9 @@ beforeAll(async () => {
   // The user's own install: a browser under automation is never he. The middleware reads it at boot.
   switchWas = process.env.WALNUT_AUTOMATED_CLIENT_AGENT
   process.env.WALNUT_AUTOMATED_CLIENT_AGENT = '1'
+  // And a test run's header marks a test run, as on his install (core/test-run.ts testRunMarkingEnabled, read per request).
+  markWas = process.env.WALNUT_TEST_RUN_MARK
+  process.env.WALNUT_TEST_RUN_MARK = '1'
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -128,6 +138,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await stopServer()
   if (switchWas === undefined) delete process.env.WALNUT_AUTOMATED_CLIENT_AGENT; else process.env.WALNUT_AUTOMATED_CLIENT_AGENT = switchWas
+  if (markWas === undefined) delete process.env.WALNUT_TEST_RUN_MARK; else process.env.WALNUT_TEST_RUN_MARK = markWas
   vi.restoreAllMocks()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
@@ -204,8 +215,8 @@ describe('the task\'s own question and a needs card of its decision id', () => {
   }
 })
 
-describe('a press from a browser under automation settles nothing', () => {
-  for (const [k, [mark, headers]] of Object.entries(AUTOMATED).entries()) {
+describe('a press from a browser under automation or a test run settles nothing', () => {
+  for (const [k, [mark, headers]] of Object.entries(NOT_HIS).entries()) {
     it(`a press with ${mark} on one of two needs cards leaves the other in needs with its buttons`, async () => {
       const id = await taskWithSession(`Leek beds ${k}`, `settle-only-robot-${k}`)
       const ask = `Which bed do the leeks of row ${k} go in, the south bed or the east bed?`
@@ -213,6 +224,8 @@ describe('a press from a browser under automation settles nothing', () => {
       const b = needsCard(id, `th-f${k}f${k}f${k}f${k}`, `ask-leeks0${k}`, ask, 70)
       await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, a, b] }, out: null }))
       await replyOn(a.id, 'South bed', a.askId!, undefined, headers, true)
+      // The card pressed moves as any agent's reply moves it, written by that agent, never by him.
+      expect((await stored(id, a.id)).by).toBe('agent')
       expect(await stored(id, b.id)).toMatchObject({ state: 'needs', askId: `ask-leeks0${k}` })
       expect((await stored(id, b.id)).options?.map((o) => o.label)).toEqual(BEDS)
     })

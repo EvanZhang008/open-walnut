@@ -74,7 +74,7 @@ import { choiceReadsNow } from './choice-reads-switch.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
 import { marksAskId } from './ask-id-words.js';
 import { BRANCH_OUT } from './box-ref.js';
-import { isLateFor, withLateMessage } from './thread-late.js';
+import { isLateFor, placedByTime, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction, readsAsThanks } from './plain-reaction.js';
 import { settleSeenOwnNow } from './settle-seen-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
@@ -1522,6 +1522,20 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // The join mark, with the rule that placed it (threads_matter_home); off, the mark alone as before.
   const joinMark = { joined: 'recent' as const, ...(home ? { home } : {}) };
   const target = named ?? recent ?? reaction ?? quoted;
+  // Words that are not his (an agent's, an automation's or a test run's reply on an owner's card, which
+  // the reply route files with its writer: thread-reply.ts `delivery.by`) move the card as any reply
+  // does (an agent may do what he does: its answer in his place settles the decision, a guard holds
+  // it: tests/core/org/thread-choice-no-request.test.ts), but nothing of them is his: the card is
+  // written by that writer, no reaction, read or act of his is recorded (2026-12-15: an automated
+  // browser's press and a lead's reply each wrote the card `by: 'human'`, as his answer). On a closed
+  // card (closed, or merged into one not here) they are refused: nothing would deliver them there
+  // (thread-reply.ts deliverPending drops a reply on a closed thread unless it is his), and only his
+  // own reply reopens a card. The store follows a moved or merged id to the thread first.
+  const notHis = !!input.delivery && !personsReply(input);
+  const writer: ThreadWriter = notHis ? input.delivery!.by! : 'human';
+  const reacted = (t: OrgThread): OrgThread => (notHis ? t : recordReaction(t, input.at));
+  if (named && notHis && !isOpen(named)) throw new ThreadError('thread_closed', 409, `${named.id} is closed${named.mergedInto ? ` (merged into ${named.mergedInto.id})` : ''}: only the user's own reply reopens it. Reply on an open thread instead.`);
+  if (notHis) message.readsNothing = true;
   if (inBox || readsNothingNow(text, target && (isOpen(target) || reopened) ? target : undefined)) message.readsNothing = true;
   // Typed in one box of the named card: about that box alone, read as its Acknowledge reads it, only
   // on a live filing. Every refusal (BOX_REFUSALS, tests/core/org/thread-box-lost-guard.test.ts) keeps the marks above.
@@ -1535,7 +1549,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     : input.reAt !== undefined ? { id: box, at: input.reAt } : null;
   // His answer to the decision waiting on him, from its card (threads_choice_reads_box): it reads the
   // decision's own box alone (not sent live, only one written before he sent); never a box message, a chat message, a reopen.
-  const chose = choiceReadsNow() && input.via === 'follow-up' && !inBox && !!named && named === target && isOpen(named) && !reopened && named.state === 'needs';
+  const chose = !notHis && choiceReadsNow() && input.via === 'follow-up' && !inBox && !!named && named === target && isOpen(named) && !reopened && named.state === 'needs';
   if (chose) { message.chose = true; message.notLive = true; message.readsNothing = true; }
   // A Follow up filed after the fact, or stated not live, may answer an older card than this thread now (ThreadMessage.notLive).
   if (input.via === 'follow-up' && (input.notLive || input.filedLate)) message.notLive = true;
@@ -1545,7 +1559,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       // threads_settle_seen_own: his thanks typed on the answered card is his act here too (review r31 r2, m5: found by the act guard's behaviour test).
       const acts = (target === named || target === reaction) && actOnAnswered(target, message, inBox || reopened);
       const filed: ThreadMessage = (recent || quoted) && !named ? { ...message, ...joinMark } : acts ? { ...message, act: true } : message;
-      const next = withLateMessage(readsNothingOnItsThread(filed) ? target : recordReaction(target, input.at), filed);
+      const next = withLateMessage(readsNothingOnItsThread(filed) ? target : reacted(target), filed);
       if (named) delete next.forNow;
       const joined = target === reaction ? 'reaction' as const : (recent || quoted) && !named ? 'recent' as const : undefined;
       return { file: replace(file, next, next.updatedAt), thread: next, message: filed, created: false, duplicate: false, ...(joined ? { joined } : {}), ...(joined === 'recent' && home ? { home } : {}) };
@@ -1614,8 +1628,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // only when it was written before he sent and nothing newer was asked since (his send's own time).
     const choiceSeen = chose ? decisionBoxSeen(target, sharedAnswers(file.threads), input.notLive || input.filedLate ? input.at : undefined) : null;
     // Live from his card, it reads every entry the card showed at his press too (choice-reads-seen.ts).
-    const reacted = chose ? choiceSeenReadOn(rest, choiceSeen, live ? input.cardSeen : undefined, input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : recordReaction(rest, input.at);
-    const added: OrgThread = { ...reacted, messages: [...reacted.messages, recent ? { ...message, joined: 'recent' as const } : message], updatedAt: input.at, by: 'human' };
+    const read = chose ? choiceSeenReadOn(rest, choiceSeen, live ? input.cardSeen : undefined, input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
+    const added: OrgThread = { ...read, messages: [...read.messages, recent ? { ...message, joined: 'recent' as const } : message], updatedAt: input.at, by: writer };
     // From one box (its box kept, or refused on a card that takes box fields no more or never named
     // it): that box read when kept, and the node's turn only once no unread box is left
     // (thread-box-follow-up.ts). His answer to a decision, or words that open a card again, move it as before;
@@ -1690,8 +1704,10 @@ function boxActOn(t: OrgThread, acted: ThreadMessage, seen: Parameters<typeof bo
  * cardAsksHim, the settled rule's own ask check). The lead's rule: a thanks is an act, not a request.
  * Decided only when the message is filed (fileMessage), kept as its `act` mark. Pure but for the switch.
  */
-export function actOnAnswered(t: Pick<OrgThread, 'state' | 'closed' | 'messages' | 'reply'>, m: Pick<ThreadMessage, 'text' | 'via' | 'images'>, otherDoor = false): boolean {
+export function actOnAnswered(t: Pick<OrgThread, 'state' | 'closed' | 'messages' | 'reply'>, m: Pick<ThreadMessage, 'text' | 'via' | 'images' | 'delivery'>, otherDoor = false): boolean {
   if (!settleSeenOwnNow() || otherDoor || t.closed || t.state !== 'answered') return false;
+  // Only his own words are his act: an agent's, an automation's or a test run's reply is not (personsReply).
+  if (!personsReply(m)) return false;
   if (m.via === 'letter' || m.images?.length || !readsAsThanks(m.text)) return false;
   // A reply to an answer that asks him something (an offer, a "shall I?") answers it: the node's turn, as before.
   return !cardAsksHim(t);
