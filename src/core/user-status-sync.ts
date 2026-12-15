@@ -64,6 +64,7 @@ import { taskLines, withLineSince } from './task-lines.js';
 import { feedStableNow } from './org/thread-feed-switch.js';
 import { approvalItemsByTask, letterItem, promptItem } from './action-needed-facts.js';
 import { marksOnly } from '../lib/threads-change.js';
+import { withReadScope } from './read-scope.js';
 
 const SUBSCRIBER = 'user-status-sync';
 const OWN_SOURCE = 'user-status';
@@ -1460,7 +1461,8 @@ export async function syncUserStatuses(
   let ended!: () => void;
   passes.set(pass, new Promise<void>((r) => { ended = r; }));
   try {
-    return await derivePass(pass, ids, nowMs, follow, leftTo);
+    // One read (read-scope.ts): each threads file and config.yaml the pass reads is asked about once in it.
+    return await withReadScope(() => derivePass(pass, ids, nowMs, follow, leftTo));
   } finally {
     passes.delete(pass);
     ended();

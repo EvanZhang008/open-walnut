@@ -51,7 +51,7 @@ import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, card
 import { cardView, sharedAnswers } from './thread-view.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
-import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
+import { dbDropExpired, dbMutateThreads, dbPrefetchFileChecks, dbReadThreads, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
 import { freezeReadForTests } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask } from './thread-task-ask.js';
 import { forgetPointerThreads } from './node-view-compute.js';
@@ -154,6 +154,16 @@ function sharedShown(file: ThreadsFile): ThreadsFile {
   const shown = freezeReadForTests(shownFile(file));
   shownKept.set(file, { file: shown, until: recordsShownUntil(file.threads, now) });
   return shown;
+}
+
+/**
+ * The nodes a read is about to take (a view's pointers): with the Threads database on, their files'
+ * checks sent at once inside the read running now (threads-sync.ts dbPrefetchFileChecks). The JSON
+ * mode reads each file as it comes.
+ */
+export async function prefetchThreadReads(taskIds: Iterable<string>): Promise<void> {
+  if (isFollower()) return;
+  if (await useThreadsDb()) await dbPrefetchFileChecks(taskIds);
 }
 
 /** The stored threads as parsed, shared by every reader (readThreads), each record of his presses as a reader gets it (sharedShown). */

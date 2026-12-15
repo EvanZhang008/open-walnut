@@ -101,7 +101,9 @@ export async function computeNodeView<T extends OrgThread>(taskId: string, threa
     // The Threads of the few tasks a result here is linked to (and of one under them that asks now).
     const own = new Map<string, readonly OrgThread[]>();
     if (results) {
-      for (const id of ownThreadTaskIds(node, threads, around, clock, carry)) {
+      const ids = ownThreadTaskIds(node, threads, around, clock, carry);
+      await prefetchPointerReads(ids);
+      for (const id of ids) {
         const read = await threadsForPointers(id);
         if (!read.ok) inputs.keep = false;
         own.set(id, read.threads);
@@ -160,6 +162,19 @@ export async function threadsForPointers(taskId: string): Promise<{ threads: rea
   if (pointerThreads.size > 500) pointerThreads.clear();
   if (forgets === pointerForgets) pointerThreads.set(taskId, { at: now, threads: read.threads });
   return { threads: read.threads, ok: true };
+}
+
+/**
+ * The nodes a view is about to read through threadsForPointers, their file checks sent at once
+ * (threads-store.ts prefetchThreadReads): one wait for the thread pool, not one per node, in a read
+ * scope (read-scope.ts). Nodes whose threads are kept here are read from the copy and need none.
+ */
+export async function prefetchPointerReads(ids: Iterable<string>): Promise<void> {
+  const now = Date.now();
+  const due = [...ids].filter((id) => { const hit = pointerThreads.get(id); return !(hit && now - hit.at < POINTER_THREADS_MS); });
+  if (!due.length) return;
+  const { prefetchThreadReads } = await import('./threads-store.js');
+  await prefetchThreadReads(due).catch(() => {});
 }
 
 /**

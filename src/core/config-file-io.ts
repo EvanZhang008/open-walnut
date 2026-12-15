@@ -146,11 +146,19 @@ let keptTextSettledMs = KEPT_TEXT_SETTLED_MS
 /** Read the file and its identity on one descriptor, so the two describe the same bytes. */
 /** `shared`: the parsed mapping is the kept one, read only (parseConfigMapping). */
 export async function readConfigSnapshot(file: string, opts: { shared?: boolean } = {}): Promise<ConfigSnapshot> {
+  return parsedSnapshot(await readConfigText(file), opts)
+}
+
+/** What readConfigSnapshot read from the file, before its parse. */
+export type ConfigText = Omit<ConfigSnapshot, 'doc'>
+
+/** The file's text and identity, read on one descriptor (an open, a stat or two and a close): readConfigSnapshot before its parse. */
+export async function readConfigText(file: string): Promise<ConfigText> {
   let fh: fs.FileHandle
   try { fh = await fs.open(file, 'r') } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
-    if (code === 'ENOENT') return { state: 'missing', content: null, doc: null, id: null, changing: false }
-    return { state: 'unreadable', content: null, doc: null, id: null, changing: false, error: err instanceof Error ? err.message : String(err) }
+    if (code === 'ENOENT') return { state: 'missing', content: null, id: null, changing: false }
+    return { state: 'unreadable', content: null, id: null, changing: false, error: err instanceof Error ? err.message : String(err) }
   }
   let content: string
   let before: ConfigFileId
@@ -171,15 +179,21 @@ export async function readConfigSnapshot(file: string, opts: { shared?: boolean 
         ? { file, id: after, content } : null
     }
   } catch (err) {
-    return { state: 'unreadable', content: null, doc: null, id: null, changing: false, error: err instanceof Error ? err.message : String(err) }
+    return { state: 'unreadable', content: null, id: null, changing: false, error: err instanceof Error ? err.message : String(err) }
   } finally {
     await fh.close().catch(() => {})
   }
   const changing = !sameFileId(before, after)
-  if (!content.trim()) return { state: 'empty', content, doc: null, id: after, changing }
-  const { doc, error } = parseConfigMapping(content, opts)
-  if (!doc) return { state: 'unparseable', content, doc: null, id: after, changing, error }
-  return { state: 'ok', content, doc, id: after, changing }
+  if (!content.trim()) return { state: 'empty', content, id: after, changing }
+  return { state: 'ok', content, id: after, changing }
+}
+
+/** A text read as readConfigSnapshot answers it: parsed per call (each reader its own copy, or the shared parse). */
+export function parsedSnapshot(text: ConfigText, opts: { shared?: boolean } = {}): ConfigSnapshot {
+  if (text.state !== 'ok' || text.content === null) return { ...text, doc: null }
+  const { doc, error } = parseConfigMapping(text.content, opts)
+  if (!doc) return { ...text, state: 'unparseable', doc: null, error }
+  return { ...text, doc }
 }
 
 /** For tests: forget the kept text, as a new process starts; `settledMs` shortens the window (null: the real one). */

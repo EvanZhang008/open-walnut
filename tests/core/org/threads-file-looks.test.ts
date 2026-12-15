@@ -13,6 +13,8 @@
  *   4. The version mark of a node (threadsVersion) moves for an outside change once the window is over.
  *   5. A file deleted while the folder's listing is kept: the node is still listed and read from the
  *      database, and its file is written again once the window is over.
+ *   6. A pass in one read scope (read-scope.ts) whose prefetch sends every node's stat at once: within
+ *      the window it stats nothing, and after it each file once, prefetch and reads together.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
@@ -27,7 +29,8 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
 import { _setThreadsExportEveryForTesting, flushThreadsExports } from '../../../src/core/org/threads-sync.js'
 import { _setThreadFileLookFreshForTesting } from '../../../src/core/org/threads-file-looks.js'
-import { openNodeThread, readThreads, threadTaskIds, threadsVersion, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { openNodeThread, prefetchThreadReads, readThreads, threadTaskIds, threadsVersion, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { withReadScope } from '../../../src/core/read-scope.js'
 import { _resetJsonKeptForTesting } from '../../../src/utils/json-kept.js'
 
 const NODES = ['node-orchard', 'node-marina', 'node-acme']
@@ -134,6 +137,21 @@ describe('a read of a node takes a recent look at its file', () => {
     vi.restoreAllMocks()
     await flushThreadsExports()
     expect(fs.existsSync(fileOf('node-acme'))).toBe(true)
+  })
+
+  it('a scoped pass with its prefetch stats nothing within the window and each file once after it', async () => {
+    await seed()
+    await pass()
+    const looks = countLooks()
+    const scopedPass = () => withReadScope(async () => {
+      await prefetchThreadReads(NODES)
+      await pass()
+    })
+    await scopedPass()
+    expect(looks.stats()).toBe(0)
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + LOOK_MS + 1_000)
+    await scopedPass()
+    expect(looks.stats()).toBe(NODES.length)
   })
 
   it('a write of a node always looks: a file changed outside a moment ago is taken in before its step', async () => {

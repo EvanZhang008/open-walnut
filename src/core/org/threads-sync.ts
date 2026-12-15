@@ -6,7 +6,8 @@
  *    (all the threads it holds), at most once every ten minutes per node, and every waiting node at shutdown
  *    and when the experiment is turned off. The text's hash, mtime and size are kept (thread_nodes),
  *    and a node stays marked dirty until its file holds it, so a crash writes it at the next start.
- *  - Read back in: before a node is used, its file's stat is compared with what was kept; a file whose
+ *  - Read back in: before a node is used, its file's stat is compared with what was kept (once per
+ *    read for a read, read-scope.ts; every time for a write); a file whose
  *    text changed (an older build, a sync pull, a hand edit) replaces the node's rows: the file wins.
  *    When the database also held changes not yet in that file, the two are merged by thread instead
  *    (threads-merge.ts), the database's copy saved first to org/threads-backup/conflicts/. A file that
@@ -28,7 +29,8 @@ import { mergeThreadsConflict } from './threads-merge.js'
 import { CLOSED_KEEP_MS, normalizeThreads, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js'
 import { registerMemoryHolder } from '../observability/memory-ledger.js'
 import { freezeReadForTests } from './frozen-read.js'
-import { forgetLooks, noteListed, noteLook, recentListing, recentLook } from './threads-file-looks.js'
+import { forgetLooks, lookIsRecent, noteListed, noteLook, recentListing, recentLook } from './threads-file-looks.js'
+import { inReadScope, onceInRead } from '../read-scope.js'
 
 export const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 
@@ -90,6 +92,7 @@ let changesEpoch = 0
 
 function forget(): void {
   changesEpoch++
+  ownMoves.clear()
   for (const t of timers.values()) clearTimeout(t)
   timers.clear(); lastAt.clear(); chains.clear(); writing.clear(); changes.clear(); inflight.clear(); cache.clear(); cacheChars = 0
   forgetLooks()
@@ -121,6 +124,34 @@ const statOf = async (p: string): Promise<import('node:fs').Stats | null | 'unkn
   try { return await fs.stat(p) } catch (err) { return (err as NodeJS.ErrnoException)?.code === 'ENOENT' ? null : 'unknown' }
 }
 
+/** Per node, how many times this module set its file's mark or wrote the file (a read's stat from before one is not used after it). */
+const ownMoves = new Map<string, number>()
+function moved(node: string): void { ownMoves.set(node, (ownMoves.get(node) ?? 0) + 1) }
+
+/**
+ * A read's stat of a node's file: one per read (read-scope.ts), so the node's file read many times
+ * in one Threads read is asked about once (2026-12-15: about 25 awaited stats per read of Main's
+ * Threads quiet, 48 under load, each a trip to the thread pool). Each new read stats again.
+ */
+const statForRead = (node: string, p: string) => onceInRead(`threads-file\u0000${p}`, `${changesEpoch}:${stateGen}:${ownMoves.get(node) ?? 0}`, async () => {
+  // When the look began, for its note (threads-file-looks.ts noteLook), whichever caller in the read takes it.
+  const at = Date.now()
+  return { at, st: await statOf(p) }
+})
+
+/**
+ * The nodes a read is about to take, their files' stats all sent at once (one wait for the thread
+ * pool instead of one per node), for the reads after it in the same read scope. Outside a scope it
+ * does nothing (nothing would keep them).
+ */
+export async function dbPrefetchFileChecks(nodes: Iterable<string>): Promise<void> {
+  if (!inReadScope()) return
+  fresh()
+  // A node a read would take a recent look of (threads-file-looks.ts) needs no stat.
+  const wanted = [...new Set(nodes)].filter((n) => TASK_ID_RE.test(n) && !writing.has(n) && !lookIsRecent(n))
+  await Promise.all(wanted.map((n) => statForRead(n, threadsJsonFile(n))))
+}
+
 /** Threads with one id kept once (the first), as the database holds them; a hand edit may repeat one. */
 function onceEach(node: string, file: ThreadsFile): ThreadsFile {
   const seen = new Set<string>()
@@ -133,6 +164,7 @@ function onceEach(node: string, file: ThreadsFile): ThreadsFile {
 /** The database keeps its copy over a file it cannot take, and writes it out again. */
 function keepOurs(node: string, mark: { hash: string; mtime: number; size: number }, why: string, error?: unknown): void {
   setJsonMark(node, mark)
+  moved(node)
   markDirty(node)
   changed(node)
   log.task.warn(`org threads: a threads file changed outside ${why}; the database keeps its copy`, { node, ...(error ? { error: error instanceof Error ? error.message : String(error) } : {}) })
@@ -140,22 +172,24 @@ function keepOurs(node: string, mark: { hash: string; mtime: number; size: numbe
 
 /**
  * Read a node's file back in when it changed outside since this store last read or wrote it. Never
- * throws. `recentOk`: a read, which takes a recent look (threads-file-looks.ts).
+ * throws. `recentOk`: a read, which takes a recent look (threads-file-looks.ts). `read`: a read's
+ * stat, once per read (statForRead); a write's check stats every time.
  */
-export async function syncFromJson(node: string, opts: { recentOk?: true } = {}): Promise<void> {
+export async function syncFromJson(node: string, opts: { recentOk?: true; read?: true } = {}): Promise<void> {
   fresh()
   if (writing.has(node)) return
   // A read takes a recent look (threads-file-looks.ts): 143k looks in ten minutes after a wake.
   if (opts.recentOk && recentLook(node)) return
   const p = threadsJsonFile(node)
   const row = nodeRow(node)
-  const lookedAt = Date.now()
-  const st = await statOf(p)
+  const look = opts.read ? await statForRead(node, p) : { at: Date.now(), st: await statOf(p) }
+  const { at: lookedAt, st } = look
   // A file this server cannot look at now (permissions, I/O): nothing is decided on it.
   if (st === 'unknown') return
   if (!st) {
     if (row?.hash) {
       setJsonMark(node, { hash: null, mtime: null, size: null })
+      moved(node)
       markDirty(node)
       changed(node)
       log.task.warn('org threads: a threads file was gone; written again from the database', { node })
@@ -169,7 +203,7 @@ export async function syncFromJson(node: string, opts: { recentOk?: true } = {})
   const hash = sha256(text)
   const mark = { hash, mtime: st.mtimeMs, size: st.size }
   // Checked again after the read: another call may have read this same text in meanwhile.
-  if (nodeRow(node)?.hash === hash) { setJsonMark(node, mark); noteLook(node, lookedAt); return }
+  if (nodeRow(node)?.hash === hash) { setJsonMark(node, mark); moved(node); noteLook(node, lookedAt); return }
   let file: ThreadsFile
   try {
     file = onceEach(node, parseThreadsText(text, node))
@@ -198,6 +232,7 @@ export async function syncFromJson(node: string, opts: { recentOk?: true } = {})
       replaceNode(node, file, mark)
       if (fromDb) markDirty(node)
     })()
+    moved(node)
   } catch (err) {
     keepOurs(node, mark, 'was not taken in', err)
     return
@@ -270,9 +305,11 @@ async function exportNow(node: string): Promise<void> {
       if (st && !(row?.hash && row.mtime === st.mtimeMs && row.size === st.size)
         && sha256(await fs.readFile(p, 'utf8')) !== row?.hash) { outside = true; return }
       await writeTextFile(p, text)
+      moved(node)
       const after = await fs.stat(p)
       if (gen !== threadsDbGeneration()) return
       setJsonMark(node, { hash: sha256(text), mtime: after.mtimeMs, size: after.size }, { clearDirty: (changes.get(node) ?? 0) === seen })
+      moved(node)
     })
   } finally {
     writing.delete(node)
@@ -461,12 +498,12 @@ export const _threadViewParsesForTesting = (): number => viewParses
  * changes here, after a file changed outside was taken in. Equal marks: the same threads.
  */
 export async function dbThreadsVersion(node: string): Promise<string> {
-  await syncFromJson(node, { recentOk: true })
+  await syncFromJson(node, { recentOk: true, read: true })
   return `db:${threadsDbGeneration()}:${changesEpoch}:${changes.get(node) ?? 0}`
 }
 
 export async function dbReadThreads(node: string): Promise<ThreadsFile> {
-  await syncFromJson(node, { recentOk: true })
+  await syncFromJson(node, { recentOk: true, read: true })
   return sharedView(node)
 }
 

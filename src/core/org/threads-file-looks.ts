@@ -32,11 +32,16 @@ const lookedAt = new Map<string, number>()
 let listed: { at: number; nodes: string[] } | null = null
 const stats = { looked: 0, recent: 0 }
 
-/** A look at `node`'s file made recently enough for a read to take it (counted either way). */
-export function recentLook(node: string, now = Date.now()): boolean {
+/** recentLook's answer without counting it: a read's prefetch asking which files it need not stat (threads-sync.ts). */
+export function lookIsRecent(node: string, now = Date.now()): boolean {
   const at = lookedAt.get(node)
   const window = lookFreshMs()
-  const recent = at !== undefined && window > 0 && now - at >= 0 && now - at < window
+  return at !== undefined && window > 0 && now - at >= 0 && now - at < window
+}
+
+/** A look at `node`'s file made recently enough for a read to take it (counted either way). */
+export function recentLook(node: string, now = Date.now()): boolean {
+  const recent = lookIsRecent(node, now)
   if (recent) stats.recent++
   else stats.looked++
   return recent

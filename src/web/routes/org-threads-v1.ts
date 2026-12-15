@@ -57,6 +57,7 @@
  * record (core/org/thread-caller.ts); a `sid`, `host` or `by` in the body is never read.
  */
 import { Router, type Request, type Response } from 'express'
+import { withReadScope } from '../../core/read-scope.js'
 import { headOutOfMarkup } from '../../core/text-cut.js'
 import type { Task } from '../../core/types.js'
 import { log } from '../../logging/index.js'
@@ -130,11 +131,14 @@ function shapeAnswer(req: Request, res: Response): void {
  * Every handler runs under the deadline its request carries (lib/answer-by.ts): a card write waits
  * on model reads (the same-ask meaning read, the whole-card read), and none of them may run past
  * the moment its caller stops waiting (2026-11-30: three thread_create calls given up at 10 s).
+ * A GET is one read (core/read-scope.ts): each threads file and config.yaml it reads is asked
+ * about once in it.
  */
 export function route(fn: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response) => {
     shapeAnswer(req, res)
-    withCallerAnswerBy(req.headers, () => fn(req, res)).catch((err: unknown) => {
+    const run = req.method === 'GET' ? () => withReadScope(() => fn(req, res)) : () => fn(req, res)
+    withCallerAnswerBy(req.headers, run).catch((err: unknown) => {
       if (err instanceof RouteError) return sendError(res, err.status, err.code, err.message, err.extra)
       if (err instanceof ThreadError) return sendError(res, err.status, err.code, err.message)
       if (sendOwnAnswer(req, res, err)) return

@@ -23,7 +23,8 @@ import type { Task } from '../types.js';
 import type { OrgThread } from './threads-model.js';
 import { sortedThreads } from './threads-model.js';
 import { freezeReadForTests } from './frozen-read.js';
-import { computeNodeView, personWroteAt, threadsForPointers, type NodeViewOf, type NodeViewOpts, type ViewInputs } from './node-view-compute.js';
+import { withReadScope } from '../read-scope.js';
+import { computeNodeView, personWroteAt, prefetchPointerReads, threadsForPointers, type NodeViewOf, type NodeViewOpts, type ViewInputs } from './node-view-compute.js';
 import { clockFactsHold } from './view-clock.js';
 import { switchEpoch } from '../switch-epoch.js';
 import { sameTreeShape } from '../task-tree-index.js';
@@ -70,7 +71,12 @@ function sortedOnce(threads: readonly OrgThread[]): OrgThread[] {
  * below it carries. `carry: false` for a reader of its needs alone; `tasks`, the store's list when
  * the caller holds it. Never change what it returns.
  */
-export async function nodeThreadsView(taskId: string, opts: NodeViewOpts & { tasks?: readonly Task[] } = {}): Promise<NodeThreadsView> {
+export function nodeThreadsView(taskId: string, opts: NodeViewOpts & { tasks?: readonly Task[] } = {}): Promise<NodeThreadsView> {
+  // One read (read-scope.ts): its files asked about once, or once in the read it runs inside.
+  return withReadScope(() => viewNow(taskId, opts));
+}
+
+async function viewNow(taskId: string, opts: NodeViewOpts & { tasks?: readonly Task[] }): Promise<NodeThreadsView> {
   stats.reads++;
   const [{ readThreads }, { taskStoreSnapshot }, { STORE_FREEZE_ENABLED }] = await Promise.all([
     import('./threads-store.js'), import('../task-manager.js'), import('../task-cache-rows.js'),
@@ -153,6 +159,7 @@ async function holds(hit: Kept, taskId: string, source: readonly OrgThread[], al
     // The same rows on this list: its next read does not compare them again.
     inputs.all = all;
   }
+  if (inputs.own.length > 1) await prefetchPointerReads(inputs.own.map((o) => o.id));
   for (const own of inputs.own) {
     const read = await threadsForPointers(own.id);
     if (!read.ok || read.threads !== own.threads) return false;

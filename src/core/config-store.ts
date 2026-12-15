@@ -15,13 +15,19 @@ import { log } from '../logging/index.js';
 import { CONFIG_FILE } from '../constants.js';
 import { isHostReplicaProgram } from './server-role.js';
 import { NeedsLeaderError } from './replication/needs-leader.js';
+import { onceInRead } from './read-scope.js';
+
+/** This process's writes of config.yaml: a read's text from before one is not used after it (readConfigDoc). */
+let ownWrites = 0;
 import {
   CONFIG_FILE_MODE,
   commitConfigFile,
   isSettled,
   watchReplacedFile,
   parseConfigMapping,
+  parsedSnapshot,
   readConfigSnapshot,
+  readConfigText,
   sameFileId,
   waitForQuietFile,
   writeFileAtomic,
@@ -132,9 +138,15 @@ export type ReadResult =
  * handed to the restore, which waits until it has kept still (repairWhenQuiet).
  * 'none' is a genuine first run: no file and no backup.
  */
-/** `shared`: a primary doc is the parse kept for config.yaml's text, read only (config-file-io.ts parseConfigMapping). */
+/**
+ * `shared`: a primary doc is the parse kept for config.yaml's text, read only (config-file-io.ts parseConfigMapping).
+ * The file is read once per read (core/read-scope.ts; each caller still gets its own parse or the
+ * shared one): a read of Main's Threads opened config.yaml 9 to 12 times, once per experiment
+ * switch it asked about, an open, a stat and a close each (2026-12-15). A write here reads again.
+ * The retries below read the file afresh.
+ */
 export async function readConfigDoc(opts: { shared?: boolean } = {}): Promise<ReadResult> {
-  let snap = await readConfigSnapshot(CONFIG_FILE, opts);
+  let snap = parsedSnapshot(await onceInRead(`config-file\u0000${CONFIG_FILE}`, ownWrites, () => readConfigText(CONFIG_FILE)), opts);
   if (snap.state === 'ok') return { source: 'primary', doc: snap.doc! };
   let backup = await readBackup();
   if (snap.state === 'missing' && !backup) return { source: 'none' };
@@ -417,6 +429,7 @@ export async function writeConfigWithBackup(
     }
     replaced = commit.replaced;
   }
+  ownWrites++;
   announceConfigWritten();
   try {
     await writeFileAtomic(CONFIG_BACKUP_FILE, content, CONFIG_FILE_MODE);
