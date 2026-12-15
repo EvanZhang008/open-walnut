@@ -156,6 +156,8 @@ test('on: each thread id in a reply opens its thread where it is kept', async ({
   await link(words, ids.seedlings).click()
   await expect(card(panel, ids.seedlings)).toHaveAttribute('data-focused', 'true', { timeout: 20_000 })
   await expect(card(panel, ids.seedlings)).toBeInViewport()
+  // The failed click's note went with this click: no "try again" beside the thread that opened.
+  await expect(page.getByTestId('thread-link-note')).toHaveCount(0)
   await shot(panel, '2-own-thread-opened')
   // The hover now names the thread (its title, learned by that click).
   await expect(link(words, ids.seedlings)).toHaveAttribute('title', /^Open thread: /)

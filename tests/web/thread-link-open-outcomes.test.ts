@@ -79,6 +79,18 @@ describe('a click on a thread id link', () => {
     open.openThreadLink(ID)
     await settle()
     expect(opened).toEqual([{ threadId: ID, node: 'task-compost' }])
+    // 2026-12-15 review: the first click's "try again" stayed up over the Threads view this one opened.
+    expect(note(), 'an earlier note never stays beside the thread a later click opened').toBeNull()
+  })
+
+  it('a click takes down the note another link left, before its own answer comes', async () => {
+    api.get = async () => { throw new ApiError(404, 'gone', { error: { code: 'task_gone' } }) }
+    open.openThreadLink(ID)
+    await settle()
+    expect(note()).toBe("This thread's task no longer exists.")
+    api.get = () => new Promise(() => {})
+    open.openThreadLink('th-00c4f44e3149')
+    expect(note(), 'the deleted task note goes on the next click').toBeNull()
   })
 
   it('a lookup that waits for a connection says so within its deadline, in the lane he waits on', async () => {

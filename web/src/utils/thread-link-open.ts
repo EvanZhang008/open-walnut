@@ -81,6 +81,9 @@ export function requestThreadOpen(req: ThreadOpenRequest): void {
 export function openThreadLink(threadId: string, anchor?: HTMLElement): void {
   if (asking.has(threadId)) return;
   asking.add(threadId);
+  // A note an earlier click left is about that click: it goes now, so a "try again" never stays up
+  // beside the thread this click opens (2026-12-15 review: it floated over the opened Threads view).
+  hideThreadLinkNote();
   anchor?.setAttribute('aria-busy', 'true');
   // Taken now: the lookup's answer redraws the text, and this anchor leaves the page with it.
   const at = anchor?.getBoundingClientRect() ?? null;
@@ -99,9 +102,17 @@ export function openThreadLink(threadId: string, anchor?: HTMLElement): void {
 
 let note: { el: HTMLElement; timer: number } | null = null;
 
+/** The note on screen, if any, goes. */
+function hideThreadLinkNote(): void {
+  if (!note) return;
+  window.clearTimeout(note.timer);
+  note.el.remove();
+  note = null;
+}
+
 /** A short note beside the link (or at the top of the window), read out by a screen reader. */
 export function showThreadLinkNote(rect: DOMRect | null, text: string): void {
-  if (note) { window.clearTimeout(note.timer); note.el.remove(); }
+  hideThreadLinkNote();
   const el = document.createElement('div');
   // The family's tooltip (styles/overlay-family.css): small, beside the link, gone by itself.
   el.className = 'wn-tip thread-link-note';
