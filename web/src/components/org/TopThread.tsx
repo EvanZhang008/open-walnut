@@ -219,7 +219,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
       </div>
     );
   }
-  const pager = <TopPager i={i} n={n} step={step} />;
+  const pager = (short = false) => <TopPager i={i} n={n} step={step} short={short} />;
   const counts = <TopLeft left={n - i - 1} working={working.length} />;
   const elsewhereWords = elsewhere.length === 0 ? null
     : elsewhere.length === 1 ? `Decision on ${elsewhere[0]! + 1} / ${n}` : `${elsewhere.length} decisions on other threads`;
@@ -227,7 +227,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   // room): the dot and the arrow, its words its name and its tooltip.
   const elsewhereKey = (short: boolean) => elsewhereWords !== null && (
     <button type="button" className="btn btn-link btn-sm top-thread-elsewhere" data-testid="top-thread-elsewhere" onClick={() => { if (nextDecision !== undefined) step(nextDecision); }}
-      title={short ? `${elsewhereWords}: show it` : 'A decision of this task is on another thread: show it'} {...(short ? { 'aria-label': elsewhereWords, 'data-short': 'true' } : {})}>
+      {...(short ? { 'aria-label': elsewhereWords, 'data-short': 'true', 'data-hover-tip': `${elsewhereWords}: show it` } : { title: 'A decision of this task is on another thread: show it' })}>
       <i className="top-thread-dot is-needs" aria-hidden="true" />
       {/* Short in the row: its words hidden there by its fit (top-thread-row.css), never taken out, so it measures the same. */}
       <span className="top-thread-elsewhere-words">{elsewhereWords}</span><span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
@@ -242,7 +242,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   if (row) {
     return (
       <div ref={rootRef} className="top-thread is-row" data-testid="top-thread" data-form="row" data-count={n} data-working={working.length} data-thread-id={t.id}>
-        <TopThreadRow t={t} pager={pager} pagerOne={<TopPagerOne i={i} n={n} step={step} />} counts={n - i - 1 > 0 || working.length > 0 ? counts : null}
+        <TopThreadRow t={t} pager={pager} counts={n - i - 1 > 0 || working.length > 0 ? counts : null}
           fit={`${i}/${n}/${working.length}/${elsewhereWords ?? ''}`} {...(elsewhereWords !== null ? { elsewhere: elsewhereKey } : {})}
           onShowAll={showAll} open={popoverOpen} onOpen={setPopoverOpen}
           card={<ul className="org-thread-list top-row-float-list" data-testid="top-thread-float-list">{card(true)}</ul>} />
@@ -252,7 +252,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   return (
     <div ref={rootRef} className="top-thread" data-testid="top-thread" data-form="card" data-count={n} data-working={working.length} data-thread-id={t.id}>
       <div className="top-thread-bar">
-        {pager}
+        {pager()}
         {counts}
         {elsewhereKey(false)}
         {clipped && readWhole && (
@@ -270,29 +270,21 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   );
 }
 
-/** The top's arrows and "1 / N": the bar's and the row's, one. */
-function TopPager({ i, n, step }: { i: number; n: number; step: (to: number) => void }) {
+/**
+ * The top's arrows and "1 / N": the bar's and the row's, one. `short` (a row too narrow for "1 / N",
+ * top-row-fit.ts no-pos): the row's CSS hides it, never taken out, so the pager measures the same,
+ * and each arrow names where it stands in its name and its tooltip. Both arrows stay: he pages back
+ * as well as on, however narrow the column.
+ */
+function TopPager({ i, n, step, short = false }: { i: number; n: number; step: (to: number) => void; short?: boolean }) {
+  const at = `${i + 1} / ${n}`;
+  const named = (words: string) => (short ? { 'aria-label': `${words} (${at})`, 'data-hover-tip': `${words} (${at})` } : { 'aria-label': words });
   return (
     <>
-      <button type="button" className="btn btn-icon btn-sm top-thread-step" data-testid="top-thread-prev" aria-label="Previous thread" disabled={i === 0} onClick={() => step(i - 1)}>{ICON_CHEVRON_LEFT}</button>
-      <span className="top-thread-pos" data-testid="top-thread-pos" title={`${i + 1} of ${threadCountLabel(n)} for you`}>{i + 1} / {n}</span>
-      <button type="button" className="btn btn-icon btn-sm top-thread-step" data-testid="top-thread-next" aria-label="Next thread" disabled={i === n - 1} onClick={() => step(i + 1)}>{ICON_CHEVRON_RIGHT}</button>
+      <button type="button" className="btn btn-icon btn-sm top-thread-step" data-testid="top-thread-prev" {...named('Previous thread')} disabled={i === 0} onClick={() => step(i - 1)}>{ICON_CHEVRON_LEFT}</button>
+      <span className="top-thread-pos" data-testid="top-thread-pos" title={`${i + 1} of ${threadCountLabel(n)} for you`}>{at}</span>
+      <button type="button" className="btn btn-icon btn-sm top-thread-step" data-testid="top-thread-next" {...named('Next thread')} disabled={i === n - 1} onClick={() => step(i + 1)}>{ICON_CHEVRON_RIGHT}</button>
     </>
-  );
-}
-
-/**
- * The pager folded into one key, for a row too narrow for the arrows (top-row-fit.ts one-pager):
- * "1 / N" and an arrow, stepping on to the next thread and from the last back to the first, so one
- * key still reaches every thread.
- */
-function TopPagerOne({ i, n, step }: { i: number; n: number; step: (to: number) => void }) {
-  return (
-    <button type="button" className="btn btn-ghost btn-sm btn-tight top-thread-step-one" data-testid="top-thread-pager-one"
-      aria-label={`Thread ${i + 1} of ${n}: show the next`} title={`${i + 1} of ${threadCountLabel(n)} for you: show the next`}
-      disabled={n < 2} onClick={() => step((i + 1) % n)}>
-      <span className="top-thread-pos">{i + 1} / {n}</span><span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
-    </button>
   );
 }
 

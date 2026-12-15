@@ -4,8 +4,9 @@
  * past it they split what is left evenly), so a 1180 px window with the Ask Walnut slot and three chats
  * drew 187 px columns, and the row ran 66 px past its column with Show all out of sight (2026-12-15).
  * The rule: the title's words give way first (never under a floor of about six letters), then the
- * decision key's words, then the counts, then the title's words, then the pager folds into one key,
- * then the decision key, then the title; Show all and a pager key always stay; nothing runs past.
+ * decision key's words, then the counts, then the title's words, then the pager's "1 / N" (its two
+ * arrows stay, so he pages back as well as on), then the decision key, then the title; Show all and
+ * both arrows always stay; nothing runs past, and a row at a level's edge stands at one level.
  * The browser case is tests/e2e/browser/top-thread-fit.spec.ts.
  */
 import fs from 'node:fs'
@@ -17,7 +18,7 @@ const ROOT = path.join(__dirname, '../..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 
 /** The row's parts about as Chromium draws them at the desk's 12 px (a long title, "3 more"). */
-const PLAIN: RowParts = { pad: 12, gap: 8, pager: 87, pagerOne: 57, chrome: 35, words: 330, counts: 36, key: 0, keyShort: 0, whole: 44 }
+const PLAIN: RowParts = { pad: 12, gap: 8, pager: 87, pagerShort: 59, chrome: 35, words: 330, counts: 36, key: 0, keyShort: 0, whole: 44 }
 /** The same with a decision key ("Decision on 3 / 4"). */
 const KEYED: RowParts = { ...PLAIN, key: 122, keyShort: 27 }
 /** The widths to hold: the old floor (280), a 1440 window's four columns (252), 1180's (187), and narrower. */
@@ -50,9 +51,32 @@ describe('the row fits its column at every width', () => {
     }
   })
 
-  it('a 1180 px window\'s 187 px column folds the pager into one key, the title still there', () => {
-    expect(ROW_LEVELS[rowLevel(PLAIN, 187)]).toBe('one-pager')
+  it('a 1180 px window\'s 187 px column drops the pager\'s "1 / N", both arrows and the title still there', () => {
+    expect(ROW_LEVELS[rowLevel(PLAIN, 187)]).toBe('no-pos')
     expect(rowLevel(KEYED, 187)).toBeLessThan(at('no-title'))
+  })
+
+  it('a row a pixel either side of each level\'s edge stands at one level that fits, never past it', () => {
+    for (const parts of [PLAIN, KEYED]) {
+      for (let l = 0; l < ROW_LEVELS.length; l++) {
+        const edge = rowNeed(parts, l)
+        const [over, on, under] = [edge + 1, edge, edge - 1].map((w) => rowLevel(parts, w))
+        // The level at the edge is that level or one that shows more; a pixel less never shows more.
+        expect(on).toBeLessThanOrEqual(l)
+        expect(over).toBeLessThanOrEqual(on)
+        expect(under).toBeGreaterThanOrEqual(on)
+        for (const [w, lv] of [[edge + 1, over], [edge, on], [edge - 1, under]] as const) {
+          if (lv < ROW_LEVELS.length - 1) expect(rowNeed(parts, lv), `${w} px`).toBeLessThanOrEqual(w + 0.5)
+        }
+      }
+    }
+  })
+
+  it('both arrows stay at every level: the pager loses only its "1 / N"', () => {
+    for (let l = 0; l < ROW_LEVELS.length; l++) {
+      const without = rowNeed({ ...PLAIN, pager: 0, pagerShort: 0 }, l)
+      expect(rowNeed(PLAIN, l) - without).toBe(l >= at('no-pos') ? PLAIN.pagerShort : PLAIN.pager)
+    }
   })
 
   it('a wide row shows every part whole, the count beside the title', () => {
@@ -82,11 +106,9 @@ describe('the row and its CSS say the same levels (source guard)', () => {
     const from = (name: string) => ROW_LEVELS.slice(ROW_LEVELS.indexOf(name as never))
     expect(hidingLevels('> .top-row-counts')).toEqual(from('no-count'))
     expect(hidingLevels('.top-row-title-words')).toEqual(from('no-words'))
-    expect(hidingLevels('> .top-row-pager,')).toEqual(from('one-pager'))
+    expect(hidingLevels('> .top-row-pager > .top-thread-pos')).toEqual(from('no-pos'))
     expect(hidingLevels('> .top-row-key:not(.top-row-whole)')).toEqual(from('no-key'))
     expect(hidingLevels('> .top-row-title ')).toEqual(from('no-title'))
-    // Shown only from one-pager on, and in the measure.
-    expect(hidingLevels('> .top-row-pager-one')).toEqual(['measure', ...from('one-pager')])
     expect(hidingLevels('.top-thread-elsewhere-words')).toEqual(['measure', 'full'])
     expect(css).toMatch(/\.top-thread-row\[data-fit="measure"\] > \* \{ flex: none; \}/)
   })
@@ -97,14 +119,20 @@ describe('the row and its CSS say the same levels (source guard)', () => {
     }
     expect(css).toMatch(/\.wn-disclosure\.top-row-title \{[^}]*flex: 0 1 auto;[^}]*min-width: 0/)
     for (const part of ['.top-row-counts', '.top-row-key']) expect(css).toMatch(new RegExp(`\\${part} \\{[^}]*flex: none`))
-    expect(css).toMatch(/\.top-row-pager, \.top-row-pager-one \{[^}]*flex: none/)
+    expect(css).toMatch(/\.top-row-pager \{[^}]*flex: none/)
+    // No rule hides the pager or an arrow: he pages back as well as on at every width.
+    for (const m of css.matchAll(/([^{}]+)\{([^}]*display: none[^}]*)\}/g)) {
+      for (const sel of m[1]!.split(',')) expect(sel.trim()).not.toMatch(/top-thread-step|top-thread-prev|top-thread-next|> \.top-row-pager$/)
+    }
   })
 
   it('the row measures its parts and takes its level from the model', () => {
     expect(row).toMatch(/rowLevel\(parts, row\.getBoundingClientRect\(\)\.width\)/)
     expect(row).toMatch(/data-fit=\{ROW_LEVELS\[level\]\}/)
-    // A key that loses its words keeps them as its name.
-    expect(row).toMatch(/wordless \? \{ 'aria-label': t\.title \}/)
+    // A key that loses its words keeps them as its name and its tooltip (the family's, hover-tip.ts).
+    expect(row).toMatch(/wordless \? \{ 'aria-label': t\.title, 'data-hover-tip': t\.title \}/)
+    expect(row).toMatch(/useEffect\(installHoverTip, \[\]\)/)
+    expect(row).toMatch(/pager\(level >= ROW_LEVELS\.indexOf\('no-pos'\)\)/)
     expect(row).toMatch(/elsewhere\(level >= ROW_LEVELS\.indexOf\('key-short'\)\)/)
   })
 

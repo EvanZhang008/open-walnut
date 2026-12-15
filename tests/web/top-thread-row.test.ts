@@ -90,7 +90,7 @@ describe('the row and its floating card (source guard)', () => {
     expect(read('web/src/components/org/TopThread.tsx')).toMatch(/'aria-label': elsewhereWords, 'data-short': 'true'/)
     expect(css).toMatch(/\.top-row-counts \{[^}]*flex: none/)
     expect(css).toMatch(/\.top-row-key \{[^}]*flex: none/)
-    expect(css).toMatch(/\.top-row-pager, \.top-row-pager-one \{[^}]*flex: none/)
+    expect(css).toMatch(/\.top-row-pager \{[^}]*flex: none/)
     // Show all is the row's own child, never inside a box that shrinks (it was cut 8 px in a 421 px column).
     expect(row).not.toMatch(/top-row-end/)
     expect(row).toMatch(/className="btn btn-link btn-sm top-row-key top-row-whole"/)

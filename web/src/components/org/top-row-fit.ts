@@ -10,14 +10,17 @@
  *   1 `key-short`  the decision key keeps its dot and arrow, its words its name
  *   2 `no-count`   "N more" goes: the pager's "1 / N" says it already
  *   3 `no-words`   the title keeps its dot and chevron, its words its name
- *   4 `one-pager`  the arrows and "1 / N" fold into one key that steps on to the next thread
- *   5 `no-key`     the decision key goes: that one key steps to its thread too
- *   6 `no-title`   the title goes: the folded pager and Show all still reach every thread
- * The pager (or its one key) and Show all never shrink, and nothing runs past the row: no level
- * scrolls it sideways.
+ *   4 `no-pos`     the pager's "1 / N" goes: its two arrows stay, each naming where it stands
+ *                  (its name and its tooltip), so he pages back as well as on
+ *   5 `no-key`     the decision key goes: the arrows reach its thread too
+ *   6 `no-title`   the title goes: the arrows and Show all still reach every thread
+ * The pager and Show all never shrink, and nothing runs past the row: no level scrolls it sideways.
+ * Each level needs no more room than the one before it, so a row at a level's edge stands there:
+ * the parts are measured whole whatever the level shows, and the level is a function of them and
+ * of the row's width alone (no level changes either), so it never flips back.
  */
 
-export const ROW_LEVELS = ['full', 'key-short', 'no-count', 'no-words', 'one-pager', 'no-key', 'no-title'] as const;
+export const ROW_LEVELS = ['full', 'key-short', 'no-count', 'no-words', 'no-pos', 'no-key', 'no-title'] as const;
 export type RowLevel = (typeof ROW_LEVELS)[number];
 
 /** The least of the title's words a level that shows them keeps: about six letters, never two. */
@@ -31,8 +34,8 @@ export interface RowParts {
   gap: number;
   /** The arrows and "1 / N". */
   pager: number;
-  /** The one key they fold into. */
-  pagerOne: number;
+  /** The arrows alone. */
+  pagerShort: number;
   /** The title key without its words (its dot, its chevron, its padding). */
   chrome: number;
   /** The title's words, whole. */
@@ -50,7 +53,7 @@ export interface RowParts {
 /** The room the row needs at `level`, with the title's words at their least. */
 export function rowNeed(p: RowParts, level: number): number {
   const at = (name: RowLevel) => level >= ROW_LEVELS.indexOf(name);
-  const parts: number[] = [at('one-pager') ? p.pagerOne : p.pager];
+  const parts: number[] = [at('no-pos') ? p.pagerShort : p.pager];
   if (!at('no-title')) parts.push(p.chrome + (at('no-words') ? 0 : Math.min(p.words, TITLE_WORDS_FLOOR)));
   if (!at('no-count') && p.counts > 0) parts.push(p.counts);
   if (!at('no-key') && p.key > 0) parts.push(at('key-short') ? p.keyShort : p.key);

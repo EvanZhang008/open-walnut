@@ -7,12 +7,14 @@
  *     Every choice the top keeps is whole, inside the top and the window, under no fade and pressable
  *     where it is drawn; with two choices and with five, a boxed card (threads_card_boxes) and a
  *     plain one. (web/src/styles/top-thread.css, SessionActionStrip.tsx useTopRoom.)
- *  B. Cards mode on, Home in a 1180 px window with the Ask Walnut slot and three chats: on the walk each
- *     column was 187 px, under the 280 px the row was built for, and the row ran 66 px past it with
- *     Show all out of sight. At the width Home draws and at 280, 252, 220, 187 and 160 px (held by
- *     hand) the row never runs past its column, Show
- *     all and a key that pages stay whole and pressable, and the one key the pager folds into still
- *     pages. (web/src/components/org/top-row-fit.ts, TopThreadRow.tsx.)
+ *  B. Cards mode on, Home in a 1180 px window with the task panel, the Ask Walnut slot and three chats:
+ *     on the walk each column was 187 px, under the 280 px the row was built for, and the row ran 66 px
+ *     past it with Show all out of sight. Home splits what is left evenly past its floors (globals.css
+ *     "Floors"), so the window's width alone draws each column width: 280, 252, 220, 187 and 160 px,
+ *     and every width from 150 to 290 px a pixel at a time. At each the row never runs past its column,
+ *     stands at one level (no flip between two), shows no more at a narrower width, and keeps Show all
+ *     and both paging arrows whole and pressable; at the narrowest the arrows page on and back.
+ *     (web/src/components/org/top-row-fit.ts, TopThreadRow.tsx.)
  *
  * The setup is top-thread-row.spec.ts's: the chat's rows and stream are mocked
  * (mock-session-harness.ts) over a real lead task whose threads file is written before its first read.
@@ -82,8 +84,8 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-async function chatOnLead(page: Page, off: readonly string[] = []): Promise<void> {
-  await pinPageFlags(page, FLAGS.filter((f) => !off.includes(f)), off)
+async function chatOnLead(page: Page, off: readonly string[] = [], ui: Record<string, unknown> = {}): Promise<void> {
+  await pinPageFlags(page, FLAGS.filter((f) => !off.includes(f)), off, ui)
   await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
 }
 
@@ -195,12 +197,9 @@ async function leadAsMain(page: Page, request: APIRequestContext): Promise<void>
   await answerTaskList(page, () => rows)
 }
 
-/** Holds the panel at `px` wide in its column, as a column that narrow draws it. */
-async function holdWidth(panel: Locator, px: number): Promise<number> {
-  await panel.evaluate((el, w) => { el.style.flex = 'none'; el.style.width = `${w}px`; el.style.minWidth = `${w}px`; el.style.maxWidth = `${w}px` }, px)
-  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBeLessThanOrEqual(px + 2)
-  return Math.round((await panel.boundingBox())!.width)
-}
+/** The width of Home's columns now: the Ask Walnut slot's first. */
+const columnsOf = (page: Page) => page.evaluate(() => [...document.querySelectorAll('[data-testid="ask-walnut-session"], .main-page-session-column')]
+  .map((el) => Math.round(el.getBoundingClientRect().width)))
 
 /** A press on the middle of `key` lands on it. */
 async function pressable(key: Locator): Promise<void> {
@@ -212,10 +211,12 @@ async function pressable(key: Locator): Promise<void> {
 }
 
 test('cards mode on, Home at 1180 px with the Ask Walnut slot and three chats: the row fits its column at every width', async ({ page, request }) => {
+  test.setTimeout(420_000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.setViewportSize({ width: 1180, height: 800 })
-  await chatOnLead(page)
+  // Three chat columns beside the slot: the fixture's own count is two, and the third one stood out of the row.
+  await chatOnLead(page, [], { session_panels: '3' })
   await leadAsMain(page, request)
   const sides = ['pw-side-a', 'pw-side-b', 'pw-side-c']
   for (const side of sides) {
@@ -235,41 +236,79 @@ test('cards mode on, Home at 1180 px with the Ask Walnut slot and three chats: t
   const row = top.getByTestId('top-thread-row')
   await expect(row.getByTestId('top-thread-pos')).toHaveText('1 / 4')
   const rowHeight = await heightOf(row)
-  const columns = await page.evaluate(() => [...document.querySelectorAll('[data-testid="ask-walnut-session"], .main-page-session-column')].map((el) => Math.round(el.getBoundingClientRect().width)))
-  const natural = Math.round((await panel.boundingBox())!.width)
-  console.log(`[top-fit] 1180 px Home: columns ${JSON.stringify(columns)}, the slot's panel ${natural} px`)
-  // The fixture's Home kept its columns at the 280 px floor here (2026-12-15: [283, 280, 280], one
-  // side chat out of the row); the walk's 187 px columns came from a row past its floors. The widths
-  // below are held by hand, as a column that narrow draws the panel.
+  // The walk's layout, drawn by Home itself: four columns split evenly, each under the 280 px floor.
+  await expect.poll(async () => (await columnsOf(page)).length, { timeout: 30_000 }).toBe(4)
+  const columns = await columnsOf(page)
+  console.log(`[top-fit] 1180 px Home: columns ${JSON.stringify(columns)}`)
+  expect(Math.max(...columns), 'Home draws its four columns under the 280 px floor at 1180 px').toBeLessThan(280)
+  // What the window gives the four columns besides them (the task panel, the dividers): fixed here.
+  const besides = 1180 - columns.reduce((a, b) => a + b, 0)
+  const column = async (px: number): Promise<number> => {
+    await page.setViewportSize({ width: Math.round(besides + 4 * px), height: 800 })
+    await expect.poll(async () => Math.abs((await columnsOf(page))[0]! - px), { timeout: 10_000 }).toBeLessThanOrEqual(2)
+    return (await columnsOf(page))[0]!
+  }
   const check = async (label: string) => {
     console.log(`[top-fit] ${label}: ${JSON.stringify(await widths(row))}`)
     await rowFits(row, panel)
     await pressable(row.getByTestId('top-thread-whole'))
-    const one = row.getByTestId('top-thread-pager-one')
-    await pressable(await one.isVisible() ? one : row.getByTestId('top-thread-next'))
+    await pressable(row.getByTestId('top-thread-next'))
     expect(await heightOf(row)).toBe(rowHeight)
     // No sideways scroll anywhere in the column.
     expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'the column does not scroll sideways').toBe(true)
   }
-  await check(`natural ${natural}`)
-  await shot(page, panel, `row-${natural}-natural`, 160)
+  await check(`1180 px window, column ${columns[0]}`)
+  await shot(page, panel, `row-${columns[0]}-at-1180`, 160)
   for (const px of [280, 252, 220, 187, 160]) {
-    const w = await holdWidth(panel, px)
+    const w = await column(px)
     await page.waitForTimeout(200)
-    await check(`held ${w}`)
+    await check(`column ${w}`)
     await shot(page, panel, `row-${px}`, 160)
   }
-  // At the narrowest the one key still pages, through every thread and round to the first.
-  const one = row.getByTestId('top-thread-pager-one')
-  await expect(one).toBeVisible()
-  await expect(one).toContainText('1 / 4')
-  await one.click()
-  await expect(one).toContainText('2 / 4')
+  // Every width a pixel at a time, across each level's edge: one level, held over frames (a level that
+  // changed what it measures would flip back and forth), never more shown at a narrower width.
+  const seen: Array<{ px: number; fit: string }> = []
+  for (let px = 290; px >= 150; px--) {
+    await page.setViewportSize({ width: Math.round(besides + 4 * px), height: 800 })
+    const w = (await columnsOf(page))[0]!
+    const fits = await row.evaluate((el) => new Promise<string[]>((done) => {
+      const out: string[] = []
+      let n = 0
+      const frame = () => { out.push(el.getAttribute('data-fit') ?? ''); if (++n < 6) requestAnimationFrame(frame); else done(out) }
+      requestAnimationFrame(frame)
+    }))
+    // The first frame may still be the width before: the level it settles on holds from then on.
+    expect(new Set(fits.slice(1)).size, `one level at ${w} px: ${fits.join(' ')}`).toBe(1)
+    expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= el.closest('.session-panel')!.getBoundingClientRect().right + 1), `nothing past the column at ${w} px`).toBe(true)
+    seen.push({ px: w, fit: fits[fits.length - 1]! })
+  }
+  const order = ['full', 'key-short', 'no-count', 'no-words', 'no-pos', 'no-key', 'no-title']
+  for (let k = 1; k < seen.length; k++) {
+    if (seen[k]!.px < seen[k - 1]!.px) expect(order.indexOf(seen[k]!.fit), `${seen[k]!.px} px shows no more than ${seen[k - 1]!.px} px`).toBeGreaterThanOrEqual(order.indexOf(seen[k - 1]!.fit))
+  }
+  console.log(`[top-fit] levels by width: ${seen.filter((x, k) => k === 0 || x.fit !== seen[k - 1]!.fit).map((x) => `${x.px}:${x.fit}`).join(' ')}`)
+  // At the narrowest both arrows page: on through every thread, and back.
+  await column(160)
+  await expect(row).toHaveAttribute('data-fit', /^(no-pos|no-key|no-title)$/)
+  const next = row.getByTestId('top-thread-next')
+  const prev = row.getByTestId('top-thread-prev')
+  await expect(prev).toBeVisible()
+  await expect(prev).toBeDisabled()
+  await expect(next).toHaveAttribute('aria-label', 'Next thread (1 / 4)')
+  await next.click()
   await expect(top).toHaveAttribute('data-thread-id', FIVE)
-  for (let i = 0; i < 3; i++) await one.click()
-  await expect(one).toContainText('1 / 4')
-  // Show all opens the thread whole, from the narrowest row too.
+  await expect(next).toHaveAttribute('aria-label', 'Next thread (2 / 4)')
+  await next.click()
+  await next.click()
+  await expect(next).toBeDisabled()
+  await prev.click()
+  await expect(prev).toHaveAttribute('aria-label', 'Previous thread (3 / 4)')
+  // A key that lost its words says them in the family's tooltip.
+  await prev.hover()
+  await expect(page.getByTestId('hover-tip')).toHaveText('Previous thread (3 / 4)')
+  // Show all opens the thread on show whole, from the narrowest row too.
+  const onShow = (await top.getAttribute('data-thread-id'))!
   await row.getByTestId('top-thread-whole').click()
-  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${TWO}"]`).first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${onShow}"]`).first()).toBeVisible({ timeout: 30_000 })
   expect(errors).toEqual([])
 })

@@ -11,22 +11,21 @@
  * page while it is open shows the next thread's card in it. Placed by useMenuPlacement under the
  * row, as wide as the row and inside the session panel (web/src/AGENTS.md, menus and overlays).
  */
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { decidesHere } from '@open-walnut/thread-view';
 import { useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { DisclosureButton } from '@/components/controls/Disclosure';
+import { installHoverTip } from '@/components/common/hover-tip';
 import type { OrgThread } from '@/api/org-threads';
 import { ROW_LEVELS, rowLevel } from './top-row-fit';
 import '@/styles/top-thread-row.css';
 
 interface TopThreadRowProps {
   t: OrgThread;
-  /** TopPager: the arrows and "1 / N", the bar's own. */
-  pager: ReactNode;
-  /** The one key the pager folds into where the row has no room for it (top-row-fit.ts one-pager). */
-  pagerOne: ReactNode;
+  /** TopPager: the arrows and "1 / N", the bar's own; short where the row has no room for "1 / N" (top-row-fit.ts no-pos). */
+  pager: (short: boolean) => ReactNode;
   /** TopLeft: "N more, M working" (nothing when there is none). */
   counts: ReactNode;
   /** The key to a decision held on another thread, when there is one: drawn short when its words leave no room. */
@@ -42,22 +41,23 @@ interface TopThreadRowProps {
   card: ReactNode;
 }
 
-export function TopThreadRow({ t, pager, pagerOne, counts, elsewhere, fit, onShowAll, open, onOpen, card }: TopThreadRowProps) {
+export function TopThreadRow({ t, pager, counts, elsewhere, fit, onShowAll, open, onOpen, card }: TopThreadRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLButtonElement>(null);
   const floatId = useId();
   const level = useRowFit(rowRef, `${fit}/${t.title}/${counts ? 1 : 0}`);
+  // A key that lost its words says them in the family's tooltip (hover-tip.ts), as its name does.
+  useEffect(installHoverTip, []);
   // The parts a level hides are hidden by the CSS (data-fit); the level names the keys that lose their words.
   const wordless = level >= ROW_LEVELS.indexOf('no-words');
   return (
     <>
       <div className="top-thread-row" data-testid="top-thread-row" ref={rowRef} data-fit={ROW_LEVELS[level]}>
-        <span className="top-row-pager">{pager}</span>
-        <span className="top-row-pager-one">{pagerOne}</span>
+        <span className="top-row-pager">{pager(level >= ROW_LEVELS.indexOf('no-pos'))}</span>
         {/* A disclosure (standard.md, Choice controls): the card it shows floats right under it. No
             aria-haspopup: that is a menu key's mark, whose open look is the accent pill. */}
         <DisclosureButton ref={titleRef} expanded={open} className="top-row-title" data-testid="top-thread-row-title"
-          {...(open ? { 'aria-controls': floatId } : {})} {...(wordless ? { 'aria-label': t.title } : {})} onClick={() => onOpen(!open)}>
+          {...(open ? { 'aria-controls': floatId } : {})} {...(wordless ? { 'aria-label': t.title, 'data-hover-tip': t.title } : {})} onClick={() => onOpen(!open)}>
           <i className={`top-thread-dot${decidesHere(t) ? ' is-needs' : ''}`} aria-hidden="true" />
           <span className="top-row-title-words">{t.title}</span>
         </DisclosureButton>
@@ -117,7 +117,8 @@ function measureRow(row: HTMLElement): number {
     pad: px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth),
     gap: px(cs.columnGap),
     pager: width('.top-row-pager'),
-    pagerOne: width('.top-row-pager-one'),
+    // The pager without its "1 / N" (no-pos): the arrows, its padding and its rule.
+    pagerShort: Math.max(0, width('.top-row-pager') - width('.top-row-pager .top-thread-pos') - px(getComputedStyle(row.querySelector('.top-row-pager') ?? row).columnGap)),
     chrome: Math.max(0, width('.top-row-title') - words - px(getComputedStyle(row.querySelector('.top-row-title > .wn-disclosure-label') ?? row).columnGap)),
     words,
     counts: width('.top-row-counts'),
