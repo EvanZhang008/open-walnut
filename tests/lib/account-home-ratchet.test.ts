@@ -1,6 +1,6 @@
 /**
  * Ratchet: the account's own home is read from the passwd entry (src/lib/account.ts), never from
- * os.userInfo().homedir, which bun answers with $HOME. A guard that tells a test's or a demo's
+ * os.userInfo() home, which bun answers with $HOME. A guard that tells a test's or a demo's
  * process (a faked HOME) from the account's own by that value sees the fake home as the real one
  * (2026-12-14: a test's session daemon under a temp HOME took itself for the account's production
  * daemon and left the real /tmp/open-walnut/sessions.json linked into its temp dir).
@@ -16,7 +16,7 @@ const ROOT = path.resolve(__dirname, '../..')
 /** Where code that runs, or runs a test's processes, lives. */
 const SCANNED = ['src', 'scripts', 'tests/helpers', 'tests/setup', 'plugin-store']
 
-/** file (relative to the repo root) → why its read of os.userInfo().homedir stays. */
+/** file (relative to the repo root) → why its read of os.userInfo() home stays. */
 const ALLOWED: Record<string, string> = {
   // The one reader: on Node, os.userInfo() IS the passwd entry.
   'src/lib/account.ts': 'the Node branch of accountInfo(), where os.userInfo() reads passwd',
@@ -53,14 +53,14 @@ function homedirReads(text: string): string[] {
     || names.some((n) => new RegExp(`\\b${n}\\.homedir\\b`).test(line)))
 }
 
-describe('the account home comes from passwd, never from os.userInfo().homedir', () => {
+describe('the account home comes from passwd, never from os.userInfo() home', () => {
   const found = new Map<string, string[]>()
   for (const file of SCANNED.flatMap((d) => walk(path.join(ROOT, d)))) {
     const reads = homedirReads(fs.readFileSync(file, 'utf8'))
     if (reads.length > 0) found.set(path.relative(ROOT, file).split(path.sep).join('/'), reads)
   }
 
-  it('no new file reads os.userInfo().homedir', () => {
+  it('no new file reads os.userInfo() home', () => {
     const fresh = [...found.keys()].filter((f) => !(f in ALLOWED))
     expect(fresh, `read the home with accountInfo()/knownAccount()/primeAccount() (src/lib/account.ts): ${fresh.join(', ')}`).toEqual([])
   })
