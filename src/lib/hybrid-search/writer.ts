@@ -29,7 +29,7 @@
 import { createHash } from 'node:crypto';
 import { tokenize } from './tokenizer.js';
 import { FTS_DDL, NAME_FIELD, type SearchDb } from './db.js';
-import type { Statement } from '../sqlite.js';
+import { isSqliteBusy, type Statement } from '../sqlite.js';
 import { createSpareStore, createVectorReuse, type PassagesOf } from './vector-reuse.js';
 import {
   createMissingVecWalk, type MissingVecCursor, type MissingVecOptions, type MissingVecPage,
@@ -150,6 +150,10 @@ export interface Writer {
     options?: MissingVecOptions,
   ): MissingVecPage;
 }
+
+/** A rebuild's batch refused at BEGIN for the lock goes again this often, this many times. */
+const LOCKED_RETRY_MS = 50;
+const LOCKED_TRIES = 100;
 
 const nameStmts = new WeakMap<SearchDb, { read: Statement<unknown[]>; add: Statement<unknown[]>; drop: Statement<unknown[]> }>();
 
@@ -338,18 +342,30 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
         inserted++;
       }
     });
+    // A batch refused at BEGIN for another connection's lock (db.ts SEARCH_BEGIN_WAIT_MS) is tried
+    // again a moment later, off the loop.
+    const insertWhenFree = async (items: Doc[]): Promise<void> => {
+      for (let tries = 1; ; tries++) {
+        try { insertBatch(items); return; } catch (err) { if (!isSqliteBusy(err) || tries >= LOCKED_TRIES) throw err; }
+        await new Promise((resolve) => setTimeout(resolve, LOCKED_RETRY_MS));
+      }
+    };
     for await (const doc of docs) {
       batch.push(doc);
       if (batch.length >= REBUILD_BATCH) {
-        insertBatch(batch);
+        await insertWhenFree(batch);
         batch = [];
       }
     }
-    if (batch.length > 0) insertBatch(batch);
+    if (batch.length > 0) await insertWhenFree(batch);
     return { inserted };
   }
 
   const docHash = db.prepare(`SELECT hash, kind FROM doc WHERE id = ?`);
+  // A transaction, so it fails at BEGIN rather than wait for the lock (db.ts SEARCH_BEGIN_WAIT_MS).
+  const clearZeroTx = db.transaction((docId: number, expectedHash: string): void => {
+    if (vecTarget(docId, expectedHash).state === 'ok' && clearZero.run(docId).changes > 0) changed(docId);
+  });
   const clearZero = db.prepare(
     `DELETE FROM doc_vec WHERE doc_id = ? AND seq = 0 AND vec = zeroblob(length(vec))`,
   );
@@ -438,7 +454,13 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
       }
     });
     for (let i = 0; i < rows.length; i += REBUILD_BATCH) {
-      insertBatch(rows.slice(i, i + REBUILD_BATCH));
+      const items = rows.slice(i, i + REBUILD_BATCH);
+      // At the open, synchronously (the index must be queryable when it returns): a batch refused
+      // at BEGIN for another connection's lock waits a moment and goes again, as busy_timeout would.
+      for (let tries = 1; ; tries++) {
+        try { insertBatch(items); break; } catch (err) { if (!isSqliteBusy(err) || tries >= LOCKED_TRIES) throw err; }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOCKED_RETRY_MS);
+      }
     }
     return { reindexed };
   }
@@ -452,9 +474,7 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     writeVectorsResumable: (docId, vectors, total, expectedHash, keys) =>
       writeVectorsResumableTx(docId, vectors, total, expectedHash, keys),
     spareVectors: (docId) => spares.read(docId),
-    clearZeroMarker: (docId, expectedHash) => {
-      if (vecTarget(docId, expectedHash).state === 'ok' && clearZero.run(docId).changes > 0) changed(docId);
-    },
+    clearZeroMarker: (docId, expectedHash) => clearZeroTx(docId, expectedHash),
     storedVecSeqs: (docId) => {
       const out = new Set<number>();
       for (const row of selectVecSeqs.all(docId) as Array<{ seq: number }>) out.add(row.seq);

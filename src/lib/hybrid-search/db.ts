@@ -35,6 +35,9 @@ import { PASSAGE_POLICY_VERSION } from './chunk.js';
 
 export type SearchDb = DatabaseType;
 
+/** The most a write transaction's BEGIN waits for another connection's lock: not at all (see openSearchDb). */
+export const SEARCH_BEGIN_WAIT_MS = 0;
+
 export const SCHEMA_VERSION = 1;
 
 /** The `field` of the ident rows of a doc's `names` (writer.ts Doc.names): exact matches only, so the
@@ -180,6 +183,8 @@ export interface OpenOptions {
   embedModel?: string;
   /** Told when the indexes built after the open are done (or why not). */
   lateIndexReport?: LateIndexReport;
+  /** Told each time a write transaction was refused at BEGIN for the lock (SEARCH_BEGIN_WAIT_MS). */
+  onBeginBusy?: () => void;
   /** Test seam only: override the passage-policy version being gated on.
    *  Production always uses chunk.ts's PASSAGE_POLICY_VERSION. */
   passagePolicyVersion?: number;
@@ -267,16 +272,21 @@ export function openSearchDb(options: OpenOptions): OpenResult {
   if (options.dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(options.dbPath), { recursive: true });
   }
-  // Every transaction of this connection begins IMMEDIATE: the writes here read first (the doc's
-  // hash, its stored vectors) and write after, and a deferred transaction takes the write lock only
-  // at its first write, where SQLite does not wait for it. Another connection holding the lock for
-  // a moment (a WAL checkpoint on a worker thread, sqlite-wal-checkpoint.ts; another process) then
-  // refused the write at once with "database is locked": the Mac's server log of 2026-12-14 has
-  // two vector backfill batches and three session syncs failed that way. IMMEDIATE takes the lock
-  // at BEGIN and waits for it up to busy_timeout, as a single statement already does: a wait on the
-  // host thread, the same trade as the task store's (commit 2655f87634), and the other holders here
-  // hold it for moments. writeWithoutWaiting (busy_timeout 0) still never waits.
-  const db = new Database(options.dbPath, { immediateTransactions: true });
+  // Every transaction of this connection begins IMMEDIATE, and its BEGIN does not wait for the
+  // lock (SEARCH_BEGIN_WAIT_MS). The writes here read first (the doc's hash, its stored vectors)
+  // and write after, and a deferred transaction takes the write lock only at its first write, where
+  // SQLite does not wait for it: another connection holding the lock for a moment (a WAL
+  // checkpoint's connection on a worker thread, sqlite-wal-checkpoint.ts; another process) refused
+  // it there, halfway, with "database is locked" (the Mac's server log of 2026-12-14: two vector
+  // backfill batches and three session syncs). Now such a write fails at BEGIN, having read and
+  // written nothing, and its caller's retry takes it again later. It does not wait: these writes
+  // run on the server's event loop, and the index is rebuildable, so a write put off costs a few
+  // seconds of staleness where a wait would cost the loop up to the 5 s busy timeout.
+  const db = new Database(options.dbPath, {
+    immediateTransactions: true,
+    beginBusyTimeoutMs: SEARCH_BEGIN_WAIT_MS,
+    ...(options.onBeginBusy ? { onBeginBusy: options.onBeginBusy } : {}),
+  });
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = NORMAL');
   db.pragma('foreign_keys = ON');

@@ -11,6 +11,7 @@ import Database, {
   builtSqliteLibrary, sqliteLibrary, sqliteLibraryProblem, sqliteModuleFile, type Database as DatabaseType,
 } from '../../src/lib/sqlite.js'
 import { DYLIB, SQLITE_VERSION, stampIsCurrent } from '../../scripts/build-sqlite-dylib.mjs'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 
 let dir: string
 let db: DatabaseType
@@ -150,6 +151,44 @@ describe('sqlite on bun', () => {
       } finally { conn.close() }
     }
     other.close()
+  })
+
+  it('beginBusyTimeoutMs: an outermost BEGIN that meets another lock fails at once and is told; the busy timeout is the connection\'s again, inside and after', async () => {
+    const file = path.join(dir, 'b.db')
+    const setup = new Database(file)
+    setup.pragma('journal_mode = WAL')
+    setup.exec('CREATE TABLE b (x)')
+    setup.close()
+    let told = 0
+    const conn = new Database(file, { immediateTransactions: true, beginBusyTimeoutMs: 0, onBeginBusy: () => { told++ } })
+    const holder = new Database(file)
+    try {
+      const timeout = () => Number(conn.pragma('busy_timeout', { simple: true }))
+      let inside = -1
+      const tx = conn.transaction(() => { inside = timeout(); conn.prepare('INSERT INTO b VALUES (1)').run() })
+      // The same transaction with no lock, timed on this machine: a wait at BEGIN would be the 5 s timeout.
+      const base = await timeBase(() => { conn.transaction(() => { timeout() })() })
+      holder.exec('BEGIN IMMEDIATE')
+      const t0 = performance.now()
+      expect(() => tx()).toThrow(/database is locked/)
+      const took = performance.now() - t0
+      expect(took).toBeLessThan(40 * base)
+      expect(told).toBe(1)
+      expect(timeout()).toBe(5000)
+      expect(inside).toBe(-1) // the body never ran
+      holder.exec('COMMIT')
+      tx()
+      expect(inside).toBe(5000)
+      expect(timeout()).toBe(5000)
+      // A nested transaction is a savepoint: no BEGIN, nothing capped or told.
+      conn.transaction(() => { tx() })()
+      expect(told).toBe(1)
+      // A shorter timeout set by the caller (writeWithoutWaiting) is kept as it is.
+      conn.pragma('busy_timeout = 0')
+      tx()
+      expect(timeout()).toBe(0)
+      expect((conn.prepare('SELECT COUNT(*) AS n FROM b').get() as { n: number }).n).toBe(3)
+    } finally { holder.close(); conn.close() }
   })
 
   it('a transaction commits, rolls back on a throw, nests, and has its modes', () => {

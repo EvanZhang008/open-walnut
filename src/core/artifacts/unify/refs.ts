@@ -29,6 +29,7 @@ export interface RefMove {
 }
 
 async function rewriteSearch(move: RefMove): Promise<number> {
+  const { isSqliteBusy } = await import('../../../lib/sqlite.js');
   const { searchV2IndexPath } = await import('../../search/wiring.js');
   const { openSearchDb } = await import('../../../lib/hybrid-search/db.js');
   const opened = openSearchDb({ dbPath: searchV2IndexPath() } as Parameters<typeof openSearchDb>[0]);
@@ -46,7 +47,14 @@ async function rewriteSearch(move: RefMove): Promise<number> {
     // In batches, the event loop let through between them: a move of every note is tens of thousands.
     for (let i = 0; i < rows.length; i += 500) {
       const batch = rows.slice(i, i + 500);
-      db.transaction(() => { for (const r of batch) n += up.run(want.get(r.ref), r.id).changes; })();
+      // Refused at BEGIN while another connection holds the lock (the index does not wait there):
+      // again a moment later, off the loop.
+      for (let tries = 1; ; tries++) {
+        try { db.transaction(() => { for (const r of batch) n += up.run(want.get(r.ref), r.id).changes; })(); break; } catch (err) {
+          if (!isSqliteBusy(err) || tries >= 50) throw err;
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 100));
+      }
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
     return n;

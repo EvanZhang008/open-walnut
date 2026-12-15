@@ -1,17 +1,23 @@
 /**
- * Every transaction on the search index's connection begins IMMEDIATE (src/lib/hybrid-search/db.ts
- * openSearchDb): one that reads and then writes is never refused because another connection holds
- * the write lock for a moment.
+ * A write transaction on the search index's connection begins IMMEDIATE and does not wait for
+ * the lock at BEGIN (src/lib/hybrid-search/db.ts openSearchDb, SEARCH_BEGIN_WAIT_MS; the
+ * connection option beginBusyTimeoutMs in src/lib/sqlite.ts): while another connection holds the
+ * write lock, it fails at once, having read and written nothing, and its caller takes it again.
  *
- * A deferred transaction takes the write lock at its first write, and SQLite does not wait there
- * (busy_timeout is not asked once a transaction is open): "database is locked", at once. The Mac's
- * server log of 2026-12-14 has two vector backfill batches and three session syncs refused that
- * way. The same class was fixed for the task store (tests/core/task-store-immediate-transactions.test.ts),
- * whose lock holder this test copies: a worker thread holds the write lock until this thread has
- * said it is about to write, and for a moment more.
+ * Why not halfway: a deferred transaction takes the write lock at its first write, where SQLite
+ * does not wait, so it was refused there with "database is locked" (the Mac's server log of
+ * 2026-12-14: two vector backfill batches and three session syncs). Why not wait at BEGIN, as the
+ * task store does (tests/core/task-store-immediate-transactions.test.ts): these writes run on the
+ * server's event loop, and a wait there is up to the 5 s busy timeout of the loop, where a write
+ * put off costs only a few seconds of staleness of a rebuildable index. An earlier version of this
+ * file pinned the wait ("waits for the lock and commits"); the case below pins the opposite.
  *
- * The last case is the class guard: a transaction written anywhere on the connection (here a new
- * one, as a later change would add) waits too, so a new writer cannot bring the refusal back.
+ * A worker thread holds the write lock until this thread lets it go, and for HOLD_MS more (the lock
+ * holder of the task store's test), so a write that waited at BEGIN would wait out the whole busy
+ * timeout. A refusal is judged twice: its wall time against the same writes timed with no lock on
+ * this machine (timeBase; a wait would be the 5 s busy timeout), and the loop thread's CPU against
+ * the loop budget. The class guard: a transaction any later change writes on the connection fails
+ * at BEGIN too.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -20,6 +26,9 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
 import { createWriter } from '../../src/lib/hybrid-search/writer.js';
+import { LOOP_SQLITE_BUDGET_MS } from '../../src/core/sqlite-loop-budget.js';
+import { timeBase, workClockMs } from '../helpers/wall-clock-cures.js';
+import { drainBackfill, expectedRows, makeTempDir, openTextIndex, paragraphs, passagesOfDoc, vecRows, type TextIndexHandle } from './text-embed-index.js';
 
 const HOLD_MS = 1_500;
 const LOCK_HOLDER = String.raw`
@@ -52,10 +61,38 @@ async function holdWriteLock(file: string): Promise<Holder> {
   return { go: new Int32Array(shared), released: Promise.race([isReleased, failed]), worker };
 }
 
-/** This thread is about to write: the holder lets go HOLD_MS from now. */
+/** The holder lets go HOLD_MS from now. */
 function aboutToWrite(holder: Holder): void {
   Atomics.store(holder.go, 0, 1);
   Atomics.notify(holder.go, 0);
+}
+
+/** Let the holder go and wait until it has. */
+async function release(h: Holder): Promise<void> {
+  aboutToWrite(h);
+  await h.released;
+  await h.worker.terminate();
+}
+
+/**
+ * `call` runs on this thread and throws "database is locked" without waiting: its wall time is of
+ * the order of `base` (writes timed with no lock), where a wait at BEGIN is the busy timeout, and it
+ * holds the loop thread's CPU for less than the loop budget.
+ */
+function refusedAtOnce(call: () => unknown, base: number): void {
+  const cpu0 = workClockMs();
+  const t0 = performance.now();
+  expect(call).toThrow(/database is locked/);
+  const took = performance.now() - t0;
+  const cpu = workClockMs() - cpu0;
+  expect(took).toBeLessThan(40 * base);
+  expect(cpu).toBeLessThan(LOOP_SQLITE_BUDGET_MS); // wall-clock-ok: the loop thread's own CPU clock (workClockMs), not wall time
+}
+
+/** Every write of writeAll, timed on a third index that never meets the lock. */
+function timedWrites(): () => void {
+  const timing = open();
+  return () => writeAll(timing.index, timing.docId);
 }
 
 const dirs: string[] = [];
@@ -88,59 +125,115 @@ const title = (index: SearchIndex): string =>
 const hashOf = (index: SearchIndex, docId: number): string =>
   (index.db.prepare('SELECT hash FROM doc WHERE id = ?').get(docId) as { hash: string }).hash;
 
-describe('a search index transaction that reads then writes while another connection holds the write lock', () => {
-  it('an upsert that changes a doc waits for the lock and commits (the session sync\'s write)', async () => {
-    const { index, file } = open();
-    holder = await holdWriteLock(file);
-    aboutToWrite(holder);
-    expect(index.upsert({ kind: 'note', ref: 'n1', title: 'after', note: 'the second body', updatedAt: 2 }).changed).toBe(true);
-    expect(title(index)).toBe('after');
-  });
+/** Every write a sync, a sweep, a copy and the backfill make, on `index`. */
+function writeAll(index: SearchIndex, docId: number): void {
+  const writer = createWriter(index.db);
+  index.upsert({ kind: 'note', ref: 'n1', title: 'after', note: 'the second body', updatedAt: 2 });
+  writer.writeVectors(docId, [Int8Array.from([1, 2, 3, 4])], hashOf(index, docId));
+  index.upsert({ kind: 'note', ref: 'n2', title: 'two', note: 'another body', updatedAt: 3 });
+  const two = (index.db.prepare(`SELECT id FROM doc WHERE ref = 'n2'`).get() as { id: number }).id;
+  writer.writeVectorsResumable(two, new Map([[0, Int8Array.from([4, 3, 2, 1])]]), 1, hashOf(index, two));
+  index.replica.importDocs([{
+    kind: 'note', ref: 'copied', title: 'copied', summary: '', note: 'from the source', meta: '', updatedAt: 3,
+    hash: 'source-hash', idents: [], vectors: [], tag: 't1',
+  }]);
+  index.remove('note', 'n2');
+}
 
-  it('a vector write (the backfill\'s, both kinds) waits for the lock and commits', async () => {
+const state = (index: SearchIndex) => ({
+  docs: index.db.prepare('SELECT kind, ref, title, note, updated_at FROM doc ORDER BY ref').all(),
+  vecs: index.db.prepare('SELECT d.ref, v.seq, v.vec FROM doc_vec v JOIN doc d ON d.id = v.doc_id ORDER BY d.ref, v.seq').all(),
+});
+
+describe('a search index write while another connection holds the write lock', () => {
+  it('each write fails at BEGIN within the loop budget, changes nothing, is counted; the same writes then succeed as if none had failed', async () => {
     const { index, file, docId } = open();
     const writer = createWriter(index.db);
+    const before = state(index);
+    const base = await timeBase(timedWrites());
     holder = await holdWriteLock(file);
-    aboutToWrite(holder);
-    expect(writer.writeVectors(docId, [Int8Array.from([1, 2, 3, 4])], hashOf(index, docId))).toBe(true);
-    expect(writer.writeVectorsResumable(docId, new Map([[0, Int8Array.from([4, 3, 2, 1])]]), 1, hashOf(index, docId)))
-      .toEqual({ complete: true });
-    expect((index.db.prepare('SELECT COUNT(*) AS n FROM doc_vec WHERE doc_id = ?').get(docId) as { n: number }).n).toBe(1);
-  });
-
-  it('a remove and a copy\'s import wait for the lock and commit', async () => {
-    const { index, file } = open();
-    holder = await holdWriteLock(file);
-    aboutToWrite(holder);
-    index.replica.importDocs([{
+    refusedAtOnce(() => index.upsert({ kind: 'note', ref: 'n1', title: 'after', note: 'the second body', updatedAt: 2 }), base);
+    refusedAtOnce(() => writer.writeVectors(docId, [Int8Array.from([1, 2, 3, 4])], hashOf(index, docId)), base);
+    refusedAtOnce(() => writer.writeVectorsResumable(docId, new Map([[0, Int8Array.from([4, 3, 2, 1])]]), 1, hashOf(index, docId)), base);
+    refusedAtOnce(() => index.remove('note', 'n1'), base);
+    refusedAtOnce(() => index.replica.importDocs([{
       kind: 'note', ref: 'copied', title: 'copied', summary: '', note: 'from the source', meta: '', updatedAt: 3,
       hash: 'source-hash', idents: [], vectors: [], tag: 't1',
-    }]);
-    expect(index.remove('note', 'n1')).toBe(true);
-    expect(index.db.prepare(`SELECT ref FROM doc ORDER BY ref`).all()).toEqual([{ ref: 'copied' }]);
+    }]), base);
+    expect(index.beginBusyRefusals()).toBe(5);
+    expect(state(index)).toEqual(before);
+    // A single statement still waits as the busy timeout says: only the BEGIN was capped.
+    expect(Number(index.db.pragma('busy_timeout', { simple: true }))).toBe(5000);
+    await release(holder);
+    holder = null;
+
+    // The next round: the same writes succeed, and the index is what one that never met the lock holds.
+    writeAll(index, docId);
+    const control = open();
+    writeAll(control.index, control.docId);
+    expect(state(index)).toEqual(state(control.index));
   });
 
-  it('any transaction a later change writes on the connection waits too (the class guard)', async () => {
+  it('any transaction a later change writes on the connection fails at BEGIN too (the class guard)', async () => {
     const { index, file } = open();
+    const base = await timeBase(timedWrites());
     holder = await holdWriteLock(file);
     const run = index.db.transaction(() => {
       index.db.prepare('SELECT COUNT(*) AS n FROM doc').get();
       index.db.prepare(`UPDATE doc SET title = 'after' WHERE ref = 'n1'`).run();
     });
-    aboutToWrite(holder);
+    refusedAtOnce(run, base);
+    expect(title(index)).toBe('before');
+    await release(holder);
+    holder = null;
     run();
     expect(title(index)).toBe('after');
   });
 
-  it('self-check: a deferred transaction is refused at once there, so the cases above do test the kind of BEGIN', async () => {
+  it('the vector backfill waits for the lock off the loop and writes every vector it computed', async () => {
+    const dir = makeTempDir('wn-search-immediate-backfill-');
+    dirs.push(dir);
+    const h: TextIndexHandle = openTextIndex(dir, { holdMs: 100 });
+    try {
+      const doc = { kind: 'task', ref: 'locked', title: 'written under a lock', note: paragraphs('w', 6), updatedAt: 1 };
+      const { docId } = h.index.upsert(doc);
+      expect(passagesOfDoc(doc).length).toBeGreaterThan(3);
+      const run = drainBackfill(h.index);
+      // The lock is taken once the worker is at work on the doc (its vectors are written after
+      // its last passage), waited on by the work, not a clock.
+      for (let i = 0; i < 800 && h.embedded().length < 1; i++) await new Promise((r) => setTimeout(r, 25));
+      const lock = await holdWriteLock(h.dbPath);
+      aboutToWrite(lock);
+      // The loop keeps turning while the batch waits for the lock.
+      let ticks = 0;
+      const tick = setInterval(() => { ticks++; }, 10);
+      await lock.released;
+      const ticksWhileHeld = ticks;
+      await run;
+      clearInterval(tick);
+      await lock.worker.terminate();
+      expect(h.index.beginBusyRefusals()).toBeGreaterThan(0);
+      expect(ticksWhileHeld).toBeGreaterThan(10);
+      expect(vecRows(h.index, docId)).toEqual(expectedRows(passagesOfDoc(doc)));
+      // Each passage was embedded once: nothing computed was thrown away for the lock.
+      expect(h.embedded()).toHaveLength(passagesOfDoc(doc).length);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('self-check: a deferred transaction is refused halfway there (after its read), the failure this change moves to BEGIN', async () => {
     const { index, file } = open();
     holder = await holdWriteLock(file);
+    let read = false;
     const run = index.db.transaction(() => {
       index.db.prepare('SELECT COUNT(*) AS n FROM doc').get();
+      read = true;
       index.db.prepare(`UPDATE doc SET title = 'after' WHERE ref = 'n1'`).run();
     });
     aboutToWrite(holder);
     expect(() => run.deferred()).toThrow(/database is locked/);
+    expect(read).toBe(true);
     expect(title(index)).toBe('before');
   });
 });

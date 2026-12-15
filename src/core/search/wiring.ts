@@ -36,6 +36,7 @@ import { searchableNote } from '../notes/vault-files.js';
 import { isFollower } from '../server-role.js';
 import { log } from '../../logging/index.js';
 import { utilityQosForkExec } from '../../lib/background-qos.js';
+import { isSqliteBusy } from '../../lib/sqlite.js';
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
 import { createIncrementalQueue, type IncrementalQueue } from './incremental-queue.js';
 import { clearTaskSearchRequeue, requeueTaskSearch, setTaskSearchRequeue } from './task-requeue.js';
@@ -810,6 +811,9 @@ function createDocBatch(index: SearchIndex, limits = { docs: SWEEP_BATCH_DOCS, b
     try {
       index.db.transaction(() => { for (const doc of docs) index.upsert(doc); })();
     } catch (err) {
+      // Refused at BEGIN for another connection's lock (hybrid-search db.ts): nothing was written,
+      // and one at a time would only be refused again; the next sweep takes them all.
+      if (isSqliteBusy(err)) throw err;
       done = [];
       for (const doc of docs) {
         try { index.upsert(doc); done.push(doc); } catch { /* left out: the next sweep tries it again */ }

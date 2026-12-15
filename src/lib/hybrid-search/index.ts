@@ -64,6 +64,7 @@ import {
 } from './query.js';
 import { forgetSpellingCorrections, spellingCorrections } from './stored-typos.js';
 import { keptReader, readFallback, ReaderClosedError } from '../sqlite-read-worker.js';
+import { isSqliteBusy } from '../sqlite.js';
 import { createEmbedder, embedFailureKind, RESCORE_BUDGET_MS, type Embedder, type RescoreStats } from './embedder.js';
 import { readMaxCosines } from './doc-vec-cosine.js';
 import { borrowedEmbedder, embedderLoanOf, registerEmbedderLoan } from './borrowed-embedder.js';
@@ -407,6 +408,9 @@ export interface SearchIndex {
   /** How this process's semantic rescores ended (answered, or why keyword order), or null
    *  when the rescore runs in-thread (an index the worker cannot see) or no embedder. */
   rescoreStats(): RescoreStats | null;
+  /** Write transactions refused at BEGIN because another connection held the lock (each is put
+   *  off to its caller's next try, db.ts SEARCH_BEGIN_WAIT_MS), since the index opened. */
+  beginBusyRefusals(): number;
   /** The semantic lane's model for a caller's own short texts, not docs of the index, on its
    *  workers ONLY while they already run: neither call ever starts one (a model copy is about
    *  2 GB). `running()` says which lane runs now; `query` answers a vector within `deadlineMs`
@@ -474,13 +478,47 @@ export function storedColdLoads(raw: string | null, host: string): number[] {
   }
 }
 
+/** At most one line a minute for the writes refused at BEGIN (createSearchIndex's onBeginBusy). */
+const BEGIN_BUSY_LOG_EVERY_MS = 60_000;
+/** A backfill vector write refused at BEGIN for the lock is tried again this often, this many times,
+ *  between turns of the event loop (never waiting on it), before the batch fails. */
+const BACKFILL_WRITE_RETRY_MS = 100;
+const BACKFILL_WRITE_TRIES = 30;
+
+/** `write` again, a moment later and off the loop, while another connection holds the lock. */
+async function whenUnlocked<T>(write: () => T): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return write();
+    } catch (err) {
+      if (!isSqliteBusy(err) || tries >= BACKFILL_WRITE_TRIES) throw err;
+    }
+    await new Promise((resolve) => setTimeout(resolve, BACKFILL_WRITE_RETRY_MS));
+  }
+}
+
 export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   const log = options.logger ?? noopLog;
   const loan = !options.embedder && options.borrowEmbedder ? embedderLoanOf(options.borrowEmbedder) : undefined;
   /** The model this index's vectors are in (its own embedder's, or the lender's). */
   const model = options.embedder ?? loan;
+  /** Write transactions refused at BEGIN for another connection's lock (db.ts SEARCH_BEGIN_WAIT_MS). */
+  let beginBusy = 0;
+  let beginBusyLogged = 0;
+  let beginBusyLoggedAt = 0;
   const { db, needsRebuild, needsReindex, vectorsWiped } = openSearchDb({
     dbPath: options.dbPath,
+    onBeginBusy: () => {
+      beginBusy++;
+      // One line a minute at most, with the count since the last: each is put off, not lost.
+      const now = Date.now();
+      if (now - beginBusyLoggedAt < BEGIN_BUSY_LOG_EVERY_MS) return;
+      log('info', 'hybrid-search: a write found the index locked by another connection and was put off (its caller takes it again)', {
+        dbPath: options.dbPath, refused: beginBusy - beginBusyLogged, total: beginBusy,
+      });
+      beginBusyLogged = beginBusy;
+      beginBusyLoggedAt = now;
+    },
     tokenizerVersion: TOKENIZER_VERSION,
     embedModel: model?.modelId,
     lateIndexReport: (built, error) => {
@@ -1050,12 +1088,12 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         return null;
       };
       const zero = () => new Int8Array(model!.dims);
-      const quarantine = (doc: (typeof docs)[number], error: string) => {
+      const quarantine = async (doc: (typeof docs)[number], error: string) => {
         // Zero vector = done, no boost. The next process retries it once, and
         // a content change clears it (upsert drops it with the old vectors).
         // Refused when the doc changed while its passage was judged: the new
         // text is listed again on its own, and nothing was quarantined.
-        if (!writer.writeVectors(doc.id, [zero()], doc.hash)) {
+        if (!(await whenUnlocked(() => writer.writeVectors(doc.id, [zero()], doc.hash)))) {
           log('info', 'hybrid-search: a failing passage\'s doc changed while it was judged: not quarantined', {
             kind: doc.kind, ref: doc.ref, error,
           });
@@ -1072,11 +1110,11 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         if (passages.length === 0) {
           // Mark empty docs done with one zero vector (cosine 0 = no boost);
           // otherwise they reappear in every missing-vectors scan forever.
-          if (writer.writeVectors(doc.id, [zero()], doc.hash)) zeroSettled.add(doc.id);
+          if (await whenUnlocked(() => writer.writeVectors(doc.id, [zero()], doc.hash))) zeroSettled.add(doc.id);
           continue;
         }
         // A quarantine from an earlier process: retry it from scratch.
-        if (doc.zeroMarker) writer.clearZeroMarker(doc.id, doc.hash);
+        if (doc.zeroMarker) await whenUnlocked(() => writer.clearZeroMarker(doc.id, doc.hash));
         // Its next change reads these instead of splitting this text again
         // (one-passage docs are cheap to split and would only crowd them out).
         if (passages.length > 1) writer.notePassages(doc.id, doc.kind, doc.hash, passages);
@@ -1099,7 +1137,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
           const kept = spareOf(0);
           if (kept) {
             sparesPlaced++;
-            if (writer.writeVectors(doc.id, [kept], doc.hash, keys)) embedded++;
+            if (await whenUnlocked(() => writer.writeVectors(doc.id, [kept], doc.hash, keys))) embedded++;
             continue;
           }
           const why = mustYield();
@@ -1109,13 +1147,13 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
           if (closed) return { embedded, drained: true, cursor, scanned };
           if ('fault' in out) {
             if (out.fault === 'worker') return stall(out.error);
-            quarantine(doc, out.error);
+            await quarantine(doc, out.error);
             continue;
           }
           passagesRun++;
           // False: an upsert replaced the text meanwhile; its new text is
           // listed again on its own.
-          if (writer.writeVectors(doc.id, [out.vec], doc.hash, keys)) embedded++;
+          if (await whenUnlocked(() => writer.writeVectors(doc.id, [out.vec], doc.hash, keys))) embedded++;
           continue;
         }
         // Multi-passage: persist progress on every yield instead of throwing
@@ -1150,13 +1188,13 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         // Keep what this attempt finished, whatever ended it: a deploy stops
         // the worker in the middle of a whale, and those minutes of inference
         // used to be thrown away with the error.
-        const { complete } = writer.writeVectorsResumable(
+        const { complete } = await whenUnlocked(() => writer.writeVectorsResumable(
           doc.id, computed, passages.length, doc.hash, keys,
-        );
+        ));
         if (complete) embedded++;
         if (yielded) return yieldNow(yielded);
         if (failure?.fault === 'worker') return stall(failure.error);
-        if (failure) quarantine(doc, failure.error);
+        if (failure) await quarantine(doc, failure.error);
       }
       return { embedded, drained, cursor, ...shape() };
     },
@@ -1196,6 +1234,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     optimize: () => optimizeIndex(db),
     stopEmbedder: async () => { embedderStopped = true; await embedder?.dispose(); },
     rescoreStats: () => embedder?.rescoreStats?.() ?? null,
+    beginBusyRefusals: () => beginBusy,
     suspendEmbedder: async () => { await embedder?.suspend(); },
     releasePassageWorker: async () => (embedder ? embedder.releasePassageWorker() : false),
     resumeEmbedder: () => { embedder?.resume(); },

@@ -97,6 +97,23 @@ export interface Options {
    * A deferred one is refused at once there; an immediate one waits at BEGIN, up to the busy timeout.
    */
   immediateTransactions?: boolean
+  /**
+   * The most an outermost transaction's BEGIN waits for the write lock, in ms (0: not at all);
+   * the statements inside it then wait as the connection's busy timeout says. For a connection on
+   * the event loop whose writes may fail and come again later (a rebuildable index): with
+   * immediateTransactions, a transaction that meets another connection's lock fails at BEGIN,
+   * having read and written nothing, instead of holding the loop for the busy timeout.
+   * Unset: BEGIN waits as any statement does.
+   */
+  beginBusyTimeoutMs?: number
+  /** Told each time a BEGIN under beginBusyTimeoutMs was refused for the lock (it then throws as before). */
+  onBeginBusy?: () => void
+}
+
+/** Whether `err` is SQLite's refusal for a lock another connection holds. */
+export function isSqliteBusy(err: unknown): boolean {
+  const code = String((err as { code?: unknown } | null)?.code ?? '')
+  return code.startsWith('SQLITE_BUSY') || /database is locked/i.test(err instanceof Error ? err.message : String(err))
 }
 
 export interface PragmaOptions {
@@ -777,11 +794,18 @@ class SqliteDatabase {
   private walPages: number | null = null
   /** Options.immediateTransactions. */
   private readonly immediateTransactions: boolean
+  /** Options.beginBusyTimeoutMs and onBeginBusy. */
+  private readonly beginBusyTimeoutMs: number | undefined
+  private readonly onBeginBusy: (() => void) | undefined
+  /** The statements a capped BEGIN runs (read the busy timeout, set it), compiled once each. */
+  private readonly busyStmts = new Map<string, ReturnType<BunDatabase['prepare']>>()
 
   constructor(filename = ':memory:', options: Options = {}) {
     const bun = bunSqlite()
     this.name = filename
     this.immediateTransactions = options.immediateTransactions === true
+    this.beginBusyTimeoutMs = options.beginBusyTimeoutMs === undefined ? undefined : Math.max(0, Math.floor(options.beginBusyTimeoutMs))
+    this.onBeginBusy = options.onBeginBusy
     this.memory = filename === ':memory:' || filename === ''
     this.readonly = options.readonly === true
     const flags: Record<string, boolean> = { strict: true }
@@ -907,10 +931,47 @@ class SqliteDatabase {
   }
 
   transaction<F extends (...args: never[]) => unknown>(fn: F): Transaction<F> {
-    const tx = this.handle().transaction(refusePromise(fn)) as unknown as Transaction<F>
+    // beginBusyTimeoutMs: the BEGIN of an outermost transaction waits at most that long, and the
+    // connection's own busy timeout is back before the body's first statement runs.
+    let restore: number | null = null
+    const busyStmt = (source: string) => {
+      let stmt = this.busyStmts.get(source)
+      if (!stmt) { stmt = this.handle().prepare(source); this.busyStmts.set(source, stmt) }
+      return stmt
+    }
+    const setBusy = (ms: number): void => { busyStmt(`PRAGMA busy_timeout = ${ms}`).run() }
+    const putBack = (): void => {
+      if (restore === null) return
+      const was = restore
+      restore = null
+      setBusy(was)
+    }
+    const body = ((...args: Parameters<F>) => { putBack(); return fn(...args) }) as unknown as F
+    const tx = this.handle().transaction(refusePromise(body)) as unknown as Transaction<F>
+    const capped = (run: (...args: Parameters<F>) => ReturnType<F>) => (...args: Parameters<F>): ReturnType<F> => {
+      const cap = this.beginBusyTimeoutMs
+      const handle = this.handle()
+      if (cap === undefined || handle.inTransaction) return run(...args)
+      const now = Number((busyStmt('PRAGMA busy_timeout').values()[0] ?? [this.busyTimeout])[0])
+      // Already shorter (writeWithoutWaiting): left as it is.
+      if (now <= cap) return run(...args)
+      restore = now
+      setBusy(cap)
+      try {
+        return run(...args)
+      } catch (err) {
+        // Still set: refused at BEGIN, the body never ran.
+        if (restore !== null && isSqliteBusy(err)) { try { this.onBeginBusy?.() } catch { /* a counter never changes the result */ } }
+        throw err
+      } finally {
+        putBack()
+      }
+    }
     // The whole transaction, BEGIN to COMMIT (a commit can run a WAL checkpoint), as one call.
-    const each = (run: (...args: Parameters<F>) => ReturnType<F>) =>
-      (...args: Parameters<F>): ReturnType<F> => timed('transaction', true, this.name, () => run(...args))
+    const each = (run: (...args: Parameters<F>) => ReturnType<F>) => {
+      const inner = capped(run)
+      return (...args: Parameters<F>): ReturnType<F> => timed('transaction', true, this.name, () => inner(...args))
+    }
     return Object.assign(each(this.immediateTransactions ? tx.immediate : tx), {
       deferred: each(tx.deferred),
       immediate: each(tx.immediate),
@@ -952,6 +1013,8 @@ class SqliteDatabase {
       this.isOpen = false
       for (const ref of this.statements) ref.deref()?.finalize()
       this.statements.clear()
+      for (const stmt of this.busyStmts.values()) stmt.finalize()
+      this.busyStmts.clear()
       this.db.close()
     }
     return this
