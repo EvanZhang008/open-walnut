@@ -7,8 +7,10 @@
  * engine for frames no bigger than that. Hence:
  *
  * - In every run, a context that records gets a video the size of the frames its engine
- *   sends, unless its caller gave a size: WebKit's screencast sends device pixels, so a
- *   1280x720 Desktop Safari page (2x) records 2560x1440; Chromium's headless screencast sends
+ *   sends, unless its caller gave a size: WebKit's screencast on Linux sends device pixels, so a
+ *   1280x720 Desktop Safari page (2x) records 2560x1440 there; on macOS it sends CSS pixels
+ *   (measured 2026-12-15: a 1256x775 page at 2x filled the top-left quarter of a 2512x1550
+ *   clip, the rest gray), so a macOS WebKit page records its viewport; Chromium's headless screencast sends
  *   CSS pixels whatever the deviceScaleFactor (measured 2026-11-12: 1280x720 frames at 2x, so a
  *   2x video was padded gray), so a Chromium page records its viewport. The scale is at most
  *   2 and the long side at most 2560 px. It never changes a context's deviceScaleFactor: what
@@ -45,27 +47,29 @@ export const VIDEO_USE = RECORDING ? ('on' as const) : ('off' as const)
 const DEFAULT_VIEWPORT: Size = { width: 1280, height: 720 }
 const MAX_SCALE = 2
 export const MAX_LONG_SIDE = 2560
-/** The engines whose screencast frames are device pixels. */
-const DEVICE_PIXEL_FRAMES = new Set(['webkit'])
+/** Whether `engine`'s screencast frames are device pixels on `platform`: WebKit's on Linux only. */
+export function devicePixelFrames(engine: string, platform: string = process.platform): boolean {
+  return engine === 'webkit' && platform !== 'darwin'
+}
 
 /**
  * The video size of a context in `engine`: its viewport in the pixels of the engine's frames
  * (scale at most 2, long side at most 2560), even (yuv420p needs it). Undefined for a context
  * with no viewport, which keeps Playwright's own default.
  */
-export function videoSize(engine: string, options: ContextOptionsLike): Size | undefined {
+export function videoSize(engine: string, options: ContextOptionsLike, platform: string = process.platform): Size | undefined {
   if (options.noDefaultViewport) return undefined
   const vp = options.viewport ?? DEFAULT_VIEWPORT
-  let scale = DEVICE_PIXEL_FRAMES.has(engine) ? Math.min(Math.max(options.deviceScaleFactor ?? 1, 1), MAX_SCALE) : 1
+  let scale = devicePixelFrames(engine, platform) ? Math.min(Math.max(options.deviceScaleFactor ?? 1, 1), MAX_SCALE) : 1
   scale = Math.min(scale, MAX_LONG_SIDE / Math.max(vp.width, vp.height))
   return { width: Math.round(vp.width * scale) & ~1, height: Math.round(vp.height * scale) & ~1 }
 }
 
 /** Give a recording context with no size of its own the size of its frames. */
-export function fitVideo(engine: string, options: ContextOptionsLike): void {
+export function fitVideo(engine: string, options: ContextOptionsLike, platform: string = process.platform): void {
   const rec = options.recordVideo
   if (!rec || rec.size) return
-  const size = videoSize(engine, options)
+  const size = videoSize(engine, options, platform)
   if (size) options.recordVideo = { ...rec, size }
 }
 

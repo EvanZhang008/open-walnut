@@ -11,7 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { fitVideo, MAX_LONG_SIDE, SIZED, sizeServerContexts, videoSize, type ContextOptionsLike } from '../e2e/browser/pw-video'
+import { devicePixelFrames, fitVideo, MAX_LONG_SIDE, SIZED, sizeServerContexts, videoSize, type ContextOptionsLike } from '../e2e/browser/pw-video'
 import { unencoded } from '../e2e/browser/pw-video-reporter'
 import { POINTER_OVERLAY_JS } from '../e2e/browser/pointer-overlay'
 import { encodeArgs, judgeVideo, mp4PathFor, parseProbe, parseX264Settings } from '../../scripts/proof-video.mjs'
@@ -34,12 +34,24 @@ describe('the video size of a recording context', () => {
   it('WebKit records its device pixels, Chromium its CSS pixels (its headless screencast sends no more)', () => {
     const page = (): ContextOptionsLike => ({ recordVideo: rec(), viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 })
     const webkit = page()
-    fitVideo('webkit', webkit)
+    fitVideo('webkit', webkit, 'linux')
     expect(webkit.recordVideo!.size).toEqual({ width: 2560, height: 1440 })
     const chromium = page()
     fitVideo('chromium', chromium)
     expect(chromium.recordVideo!.size).toEqual({ width: 1280, height: 720 })
     expect(videoSize('firefox', page())).toEqual({ width: 1280, height: 720 })
+  })
+
+  it('records a macOS WebKit page at its CSS size, as its screencast sends CSS pixels there', () => {
+    // 2026-12-15: sized at 2x on macOS, a 1256x775 page filled a quarter of a 2512x1550 clip, the rest gray.
+    expect(devicePixelFrames('webkit', 'darwin')).toBe(false)
+    expect(devicePixelFrames('webkit', 'linux')).toBe(true)
+    expect(devicePixelFrames('chromium', 'linux')).toBe(false)
+    expect(videoSize('webkit', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 }, 'darwin')).toEqual({ width: 1280, height: 720 })
+    const mac: ContextOptionsLike = { recordVideo: rec(), viewport: { width: 1256, height: 775 }, deviceScaleFactor: 2 }
+    fitVideo('webkit', mac, 'darwin')
+    expect(mac.recordVideo!.size).toEqual({ width: 1256, height: 774 })
+    expect(mac.deviceScaleFactor).toBe(2)
   })
 
   it('never changes the device scale a spec or project chose', () => {
@@ -48,7 +60,7 @@ describe('the video size of a recording context', () => {
     expect(one.deviceScaleFactor).toBe(1)
     expect(one.recordVideo!.size).toEqual({ width: 1280, height: 800 })
     const phone: ContextOptionsLike = { recordVideo: rec(), viewport: { width: 393, height: 852 }, deviceScaleFactor: 3 }
-    fitVideo('webkit', phone)
+    fitVideo('webkit', phone, 'linux')
     expect(phone.deviceScaleFactor).toBe(3)
     expect(phone.recordVideo!.size).toEqual({ width: 786, height: 1704 })
   })
@@ -57,13 +69,13 @@ describe('the video size of a recording context', () => {
     const none: ContextOptionsLike = { recordVideo: rec(), noDefaultViewport: true, deviceScaleFactor: 2 }
     fitVideo('webkit', none)
     expect(none.recordVideo).toEqual({ dir: '/tmp/v' })
-    expect(videoSize('webkit', { deviceScaleFactor: 2 })).toEqual({ width: 2560, height: 1440 })
+    expect(videoSize('webkit', { deviceScaleFactor: 2 }, 'linux')).toEqual({ width: 2560, height: 1440 })
   })
 
   it('caps the scale at 2 and the long side at 2560, and rounds to even sizes', () => {
-    expect(videoSize('webkit', { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2 })).toEqual({ width: 2560, height: 1440 })
+    expect(videoSize('webkit', { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2 }, 'linux')).toEqual({ width: 2560, height: 1440 })
     expect(videoSize('chromium', { viewport: { width: 3000, height: 1000 }, deviceScaleFactor: 1 })).toEqual({ width: 2560, height: 852 })
-    expect(Math.max(...Object.values(videoSize('webkit', { viewport: { width: 1700, height: 900 }, deviceScaleFactor: 2 })!))).toBeLessThanOrEqual(MAX_LONG_SIDE)
+    expect(Math.max(...Object.values(videoSize('webkit', { viewport: { width: 1700, height: 900 }, deviceScaleFactor: 2 }, 'linux')!))).toBeLessThanOrEqual(MAX_LONG_SIDE)
     expect(videoSize('chromium', { viewport: { width: 1281, height: 801 }, deviceScaleFactor: 1 })).toEqual({ width: 1280, height: 800 })
   })
 
