@@ -30,7 +30,9 @@
  * The rule: a decision an open thread of the task stores in needs is that thread's (needsThreadOf).
  * The task's ask that is the same decision is no ask of its own, in either order: a status answer
  * that names it is stored asking nothing (askOnNeedsThread), a report that asked it before the
- * line stops asking when the line is written (askNowOnThread), and no place is kept for it
+ * line stops asking when the line is written (askNowOnThread), or at the next status derive when
+ * another door put the thread in needs (a node's thread_create or thread_update: keepAskOnThread),
+ * and no place is kept for it
  * (placeAsk). The task still reads Needs you, through the thread (user-status.ts taskThreadNeeds).
  *
  * Which decision a thread carries is stored on it, as the report's decision id (OrgThread.askId,
@@ -467,7 +469,13 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     const store = await import('./threads-store.js');
     const list = threads ?? (await store.readThreads(task.id)).threads;
     // One a thread in needs already carries keeps no place (needsThreadOf): it clears like none.
-    const placed = ask && !needsThreadOf(list, taskAskWords(ask)) ? ask : null;
+    const carried = ask ? needsThreadOf(list, taskAskWords(ask)) : null;
+    // And the report stops asking it, whatever door put that thread in needs (2026-12-15, a replay:
+    // a node's thread_create into needs took the place off his request card, but only a card line
+    // ran askNowOnThread, so the task's ask stood on in the box at the top of the chat beside the
+    // card: one decision in two places). True: the report changed, its places went with it.
+    if (carried && await askNowOnThread(task.id)) return true;
+    const placed = ask && !carried ? ask : null;
     // ask_threads (ask-threads.ts): the same rule, run on the file as read, says whether anything moves.
     const scope = askScopeOf(task, task.status_report?.at);
     if (scope) {
