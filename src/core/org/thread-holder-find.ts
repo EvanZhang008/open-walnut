@@ -2,12 +2,13 @@
  * Where a thread lives, by its id alone: the lookup behind GET /api/v1/threads/:id/holder
  * (src/web/routes/thread-holder-v1.ts), for a thread id link in text (experiment thread_id_links).
  *
- * Why not thread-popup.ts locateThread (2026-12-15, a walk on the deployed build: the route answered
- * 503 busy in 4 of 5 rounds for threads that exist): that walk parses every node's threads in turn
- * until one holds the id. Each parse is kept only VIEW_KEEP_MS (threads-sync.ts), so a click a minute
- * after the last one parsed every node again, and on a busy server (its other hosts all away, each
- * one being dialled again) the walk passed the route's 3 s deadline. Nothing in it asked a host: the
- * Threads are this server's own files (tests/web/routes/thread-holder-find.test.ts holds both).
+ * Why not the walk thread-popup.ts locateThread made (2026-12-15, a walk on the deployed build: the
+ * route answered 503 busy in 4 of 5 rounds for threads that exist; locateThread now calls this): that
+ * walk parsed every node's threads in turn until one held the id. Each parse is kept only
+ * VIEW_KEEP_MS (threads-sync.ts), so a click a minute after the last one parsed every node again,
+ * and on a busy server (its other hosts all away, each one being dialled again) the walk passed the
+ * route's 3 s deadline. Nothing in it asked a host: the Threads are this server's own files
+ * (tests/web/routes/thread-holder-find.test.ts holds both).
  *
  * So the lookup reads each node only as far as it must: first the node an earlier lookup found the
  * id on, then, in the JSON store, only a node whose stored text names the id is parsed (a thread id
@@ -34,7 +35,7 @@ function remember(id: string, node: string): void {
 
 /**
  * The node that holds thread `id` now (never one it moved away from), or null. `skip`: a node not to
- * look on (the viewer's own, as thread-popup.ts locateThread takes it; that walk can call this).
+ * look on (the viewer's own, as thread-popup.ts locateThread takes it).
  */
 export async function findThreadHolder(id: string, skip?: string): Promise<ThreadHolder | null> {
   const store = await import('./threads-store.js')

@@ -8,7 +8,8 @@
  *  - an id no thread has answers null;
  *  - a thread that MOVED after an earlier lookup remembered its node: the remembered node is asked
  *    first and passes (it keeps only a pointer), and the answer is where the thread lives now;
- *  - a closed thread and a merged one answer as the full walk (thread-popup.ts locateThread) does;
+ *  - a closed thread and a merged one answer as the full walk (the old thread-popup.ts locateThread,
+ *    kept below as `walk`; locateThread now calls the lookup) does;
  *  - a filing pending on the holder's node: the lookup waits for it, and a filing that moved the
  *    thread away is never answered with the node it left.
  */
@@ -31,6 +32,16 @@ const store = await import('../../../src/core/org/threads-store.js')
 const { reserveFiling } = await import('../../../src/core/org/thread-filings.js')
 const { findThreadHolder, _forgetThreadHoldersForTesting } = await import('../../../src/core/org/thread-holder-find.js')
 const { locateThread } = await import('../../../src/core/org/thread-popup.js')
+const { movedAway } = await import('../../../src/core/org/threads-model.js')
+
+/** The old locateThread: every node in turn, the first live record of the id. */
+async function walk(id: string): Promise<{ node: string; thread: { id: string } } | null> {
+  for (const node of await store.threadTaskIds()) {
+    const t = (await store.readThreads(node)).threads.find((x) => x.id === id && !movedAway(x))
+    if (t) return { node, thread: t }
+  }
+  return null
+}
 
 const NODES = 40
 const bed = (n: number) => `task-bed-${String(n).padStart(3, '0')}`
@@ -104,10 +115,10 @@ describe('the holder of a thread in the Threads database', () => {
     await store.mergeThread(bed(9), from.thread.id, into.thread.id, 'human')
     for (const id of [from.thread.id, into.thread.id]) {
       _forgetThreadHoldersForTesting()
-      const walk = await locateThread(id)
+      const walked = await walk(id)
       const found = await findThreadHolder(id)
-      expect(found?.node ?? null, id).toBe(walk?.node ?? null)
-      expect(found?.thread.id ?? null, id).toBe(walk?.thread.id ?? null)
+      expect(found?.node ?? null, id).toBe(walked?.node ?? null)
+      expect(found?.thread.id ?? null, id).toBe(walked?.thread.id ?? null)
     }
   })
 

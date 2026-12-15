@@ -384,15 +384,13 @@ export async function findThreadOwner(viewerId: string, threadId: string): Promi
   return found ? { ...found, task: c.byId.get(found.node) } : null;
 }
 
-/** The one live record of a thread, on any node (a read of every node: only for a link to a thread no longer below or where it was). */
+/**
+ * The one live record of a thread, on any node but `skip` (only for a link to a thread no longer
+ * below or where it was): thread-holder-find.ts findThreadHolder, which asks the node it found the
+ * id on last and the rows that name it first, instead of parsing every node in turn.
+ */
 export async function locateThread(threadId: string, skip?: string): Promise<{ node: string; thread: OrgThread } | null> {
-  const store = await import('./threads-store.js');
-  for (const node of await store.threadTaskIds()) {
-    if (node === skip) continue;
-    const t = (await store.readThreads(node)).threads.find((x) => x.id === threadId && !movedAway(x));
-    if (t) return { node, thread: t };
-  }
-  return null;
+  return (await import('./thread-holder-find.js')).findThreadHolder(threadId, skip);
 }
 
 /** One thread as a viewer above its owner reads it: its owner, whether it takes a reply now, its ask id. */
