@@ -123,8 +123,15 @@ const ROOM_LEVELS = [
   { room: 'full', share: 3, floor: 3 }, { room: 'full', share: 2, floor: 3 }, { room: 'snug', share: 2, floor: 2 },
   { room: 'lean', share: 2, floor: 0 }, { room: 'min', share: 3, floor: 0 }, { room: 'box', share: 3, floor: 0 },
 ] as const;
-/** The most a level with no cap (min) may take of the body before the next one is tried. */
+/** The most a level with no cap (lean, min) may take of the body before the next one is tried. */
 const MIN_SHARE = 0.6;
+/**
+ * The levels with no cap of their own (top-thread.css): nothing of the card gives way there, so a
+ * share smaller than its rows would only cut them. Lean takes what it needs up to MIN_SHARE, as min
+ * does, before it folds to min: a decision's choices are its rows, and with lean held to a half they
+ * were cut (2026-12-15, a 1280 x 720 window) or went to min, which hides them for the same 60%.
+ */
+const UNCAPPED: ReadonlySet<string> = new Set(['lean', 'min']);
 /** The last level that shows every part of the top: the last `full` one. */
 const LAST_WHOLE_LEVEL = ROOM_LEVELS.map((level) => level.room as string).lastIndexOf('full');
 /**
@@ -232,7 +239,7 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
           el.style.setProperty('--session-top-extra', `${grow ? Math.min(rows, Math.max(0, most - room)) : 0}px`);
           el.dataset.share = String(level.share);
           if (at === ROOM_LEVELS.length - 1 || (stripOnly && level.room === 'full' && level.share === 2)) break;
-          if (level.room === 'min' ? el.offsetHeight <= h * MIN_SHARE : el.scrollHeight <= el.clientHeight + 1) break;
+          if (UNCAPPED.has(level.room) ? el.offsetHeight <= Math.min(most, h * MIN_SHARE) : el.scrollHeight <= el.clientHeight + 1) break;
           spill = el.scrollHeight - el.clientHeight;
         }
         return { at, rows: Math.max(0, rows0) };
@@ -291,7 +298,12 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
       moving = requestAnimationFrame(() => { moving = requestAnimationFrame(() => { moving = 0; fit(); }); });
     });
     if (header) moved.observe(header);
-    const changed = new MutationObserver(later);
+    // A card that comes in (the first one, or the one paged to) is fitted before it is painted: fitted
+    // a frame later, it showed for one frame at the level of what stood there before (a card first
+    // mounted at lean drew its full form). Other changes (streamed words) wait for the frame, as before.
+    const changed = new MutationObserver((records) => {
+      if (records.some((r) => Array.from(r.addedNodes).some(isCard))) { cancelAnimationFrame(frame); fit(); } else later();
+    });
     changed.observe(el, { childList: true, subtree: true, characterData: true });
     // The chat column's own states move the top with no change of any box watched above (Tree
     // Mode's path bar on glass lies over the body's first 44 px, session-scroll-glass.css).
@@ -301,6 +313,11 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
   }, [shown]);
   useTopFloat(ref, shown && float, leaves);
   return ref;
+}
+
+/** A node that is, or holds, a card of the top (useTopRoom fits it before its first paint). */
+function isCard(node: Node): boolean {
+  return node instanceof HTMLElement && (node.matches('.top-thread, .org-thread') || node.querySelector('.org-thread') !== null);
 }
 
 /**

@@ -93,7 +93,22 @@
    buttons and its box and no question, since lean kept only a title the card does not have). */
 .session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread.is-popped .ask-card > .ask-card-question { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread.is-popped .ask-card > .ask-card-question * { display: inline; white-space: nowrap; }
-.session-top:is([data-room="min"], [data-room="box"]) { max-height: none; }
+/* From lean down nothing of the card gives way any more (its words are hidden, its choices never
+   shrink): the top takes what its rows need, even past the share, up to the most a level may take
+   of the body (SessionActionStrip MIN_SHARE), measured by the fit; a share smaller than them cut the
+   card's last rows off instead (2026-12-15, a 1280 x 720 window: a decision's second choice). */
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) { max-height: none; }
+/* A decision's choices are keys he presses: wherever the top shows them they are drawn whole, never
+   in a block that scrolls and fades (2026-12-15, a 1280 x 720 window: a boxed card keeps its decision
+   box's choices inside its stack of boxes, thread-card-boxes.css, and a card of a task below inside its
+   summary block; each gave way like words, so at full the choices lay scrolled under the stack's fade
+   and at lean the second one was cut in half). Such a block keeps its whole height at every level; the
+   fit (SessionActionStrip useTopRoom) then moves on while it does not fit: at lean only the choices of
+   the stack are left, and from min the choices go and the box he types in stays. */
+.session-top .top-thread-list .org-thread > .org-thread-boxes-ground.has-decision,
+.session-top .top-thread-list .ask-card > .ask-card-detail:has(> .org-thread-boxes-ground.has-decision) {
+  flex: none; max-height: none; overflow: visible; -webkit-mask-image: none; mask-image: none;
+}
 /* Everything folded to its line (the strip's, the top's): the lines take what they need, a line each,
    never a share smaller than them (2026-11-27, a phone with its keyboard up: a third of a few lines was
    less than two lines, and the second ran over the chat, which then took its taps). */
