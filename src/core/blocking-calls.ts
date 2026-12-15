@@ -55,12 +55,28 @@ interface Entry {
 }
 
 /**
- * What a slow write spent its time on. `cpuMs` far under its wall time means
- * the thread was off the CPU: waiting in the call (`voluntary` switches: a
- * lock's sleep, a disk read) or ready but not run (`involuntary`: the machine
- * was short of CPU). Counts are the whole process's, so other threads add some.
+ * What a slow write spent its time on. `cpuMs` is the calling thread's own CPU in the call; far
+ * under its wall time means the thread was off the CPU. Every count is the whole process's
+ * (getrusage), so other threads add some.
+ *
+ * What the counts mean on macOS (xnu, apple-oss-distributions/xnu main, read 2026-12-15):
+ *  - `voluntary` counts only BSD sleeps (bsd/kern/kern_synch.c `_sleep` adds to ru_nvcsw): a read
+ *    from storage waits there, so a call that reads from disk shows hundreds per 100 ms. calcru
+ *    (bsd/kern/kern_resource.c) sets ru_nivcsw to every context switch of the task minus those, so
+ *    `involuntary` holds the Mach waits too (a page fault waiting for its page, a kernel lock, a
+ *    ulock or psynch mutex), not only preemption.
+ *  - `majorFaults` is the task's `pageins` (calcru: ru_majflt = pageins): pages a pager brought in,
+ *    a file's page read through the vnode pager or a read-ahead page used (osfmk/vm/vm_fault.c
+ *    counts VM_PAGE_COUNT_AS_PAGEIN only for DBG_PAGEIN_FAULT and clustered pages).
+ *  - `minorFaults` is every other fault (calcru: ru_minflt = faults - pageins). A page taken back
+ *    from the compressor is one of them, also one the compressor first read back from the swap
+ *    file: vm_fault.c counts DBG_COMPRESSOR_FAULT and DBG_COMPRESSOR_SWAPIN_FAULT as decompressions
+ *    (VM_STAT_DECOMPRESSIONS), never as pageins. So on the Mac a wait for this process's own memory
+ *    under memory pressure (its JS heap, a string, SQLite's page cache) shows in minorFaults, with
+ *    majorFaults 0.
+ * On Linux majorFaults are faults that needed I/O (a file's page, a swap-in), minorFaults the rest.
  */
-export interface CallWait { cpuMs: number; voluntary: number; involuntary: number }
+export interface CallWait { cpuMs: number; voluntary: number; involuntary: number; majorFaults: number; minorFaults: number }
 
 const ring: Array<Entry | undefined> = new Array(RING_SIZE);
 let nextSlot = 0;
@@ -69,16 +85,22 @@ let nextSlot = 0;
  * The timed call running on this thread now, for a watcher thread to read
  * (slow-call-sampler.ts): [0] its start (Date.now(); 0 = none), [1] its kind
  * (1 sqlite, 2 spawn), [2] its start on this thread's performance clock (what
- * the ring keeps). Nested calls (a transaction's statements) keep the outer one.
+ * the ring keeps), [3] 1 when it is a SQLite call that may write (a write
+ * statement, an exec, a pragma or a transaction: src/lib/sqlite.ts marks them so), else 0.
+ * Nested calls (a transaction's statements) keep the outer one. [2] is the start the
+ * ring keeps for that call, so the watcher finds it there. Plain stores: [0] is written
+ * last, but nothing orders them for another thread, so a reader may now and then pair
+ * one call's start with the next one's kind (it costs a sample on the other budget).
  */
-const nowCall = new Float64Array(new SharedArrayBuffer(24));
+const nowCall = new Float64Array(new SharedArrayBuffer(32));
 let callDepth = 0;
 const KIND_CODE: Record<BlockingKind, number> = { sqlite: 1, spawn: 2 };
 
-function callBegins(kind: BlockingKind): void {
+function callBegins(kind: BlockingKind, start: number, writes = false): void {
   if (callDepth++ === 0) {
     nowCall[1] = KIND_CODE[kind];
-    nowCall[2] = performance.now();
+    nowCall[2] = start;
+    nowCall[3] = writes ? 1 : 0;
     nowCall[0] = Date.now();
   }
 }
@@ -161,8 +183,9 @@ export function blockingCallsWithin(fromPerf: number, toPerf: number, top = 5): 
     g.ms += inSpan;
     if (e.ms > g.maxMs) g.maxMs = e.ms;
     if (e.wait) {
-      const w = g.wait ?? { cpuMs: 0, voluntary: 0, involuntary: 0 };
+      const w = g.wait ?? { cpuMs: 0, voluntary: 0, involuntary: 0, majorFaults: 0, minorFaults: 0 };
       w.cpuMs += e.wait.cpuMs; w.voluntary += e.wait.voluntary; w.involuntary += e.wait.involuntary;
+      w.majorFaults += e.wait.majorFaults; w.minorFaults += e.wait.minorFaults;
       g.wait = w;
     }
     groups.set(key, g);
@@ -204,15 +227,19 @@ function noteTimed(kind: BlockingKind, what: () => string, start: number, before
   return wait;
 }
 
-interface Sample { cpuUs: number; voluntary: number; involuntary: number }
+interface Sample { cpuUs: number; voluntary: number; involuntary: number; majorFaults: number; minorFaults: number }
 /** `outer`: the outermost call on the thread (a transaction's statements are not), judged by the loop budget. */
 interface Token { start: number; before: Sample | null; outer: boolean; clocks: ClockSample | null }
 
 function sampleNow(): Sample | null {
   try {
     const cpu = process.threadCpuUsage();
+    // One getrusage: the fault counts come with the switch counts for nothing more.
     const ru = process.resourceUsage();
-    return { cpuUs: cpu.user + cpu.system, voluntary: ru.voluntaryContextSwitches, involuntary: ru.involuntaryContextSwitches };
+    return {
+      cpuUs: cpu.user + cpu.system, voluntary: ru.voluntaryContextSwitches, involuntary: ru.involuntaryContextSwitches,
+      majorFaults: ru.majorPageFault, minorFaults: ru.minorPageFault,
+    };
   } catch {
     return null;
   }
@@ -221,7 +248,10 @@ function sampleNow(): Sample | null {
 function waitSince(before: Sample): CallWait | undefined {
   const now = sampleNow();
   if (!now) return undefined;
-  return { cpuMs: (now.cpuUs - before.cpuUs) / 1000, voluntary: now.voluntary - before.voluntary, involuntary: now.involuntary - before.involuntary };
+  return {
+    cpuMs: (now.cpuUs - before.cpuUs) / 1000, voluntary: now.voluntary - before.voluntary, involuntary: now.involuntary - before.involuntary,
+    majorFaults: now.majorFaults - before.majorFaults, minorFaults: now.minorFaults - before.minorFaults,
+  };
 }
 
 /**
@@ -368,10 +398,11 @@ export function installBlockingCallTiming(): void {
     // not the call's.
     begin: (writes): Token => {
       const outer = callDepth === 0;
-      callBegins('sqlite');
       const before = writes ? sampleNow() : null;
       const clocks = outer && loopBudgetTestClocks() ? sampleTestClocks() : null;
-      return { start: performance.now(), before, outer, clocks };
+      const start = performance.now();
+      callBegins('sqlite', start, writes);
+      return { start, before, outer, clocks };
     },
     end: (source, token, _writes, file) => {
       const t = token as Token;
@@ -391,7 +422,7 @@ export function installBlockingCallTiming(): void {
     proto.spawn = function timedSpawn(this: unknown, ...args: unknown[]): unknown {
       const start = performance.now();
       const before = sampleNow();
-      callBegins('spawn');
+      callBegins('spawn', start);
       try {
         return orig.apply(this, args);
       } finally {

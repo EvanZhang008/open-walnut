@@ -197,6 +197,29 @@ describe('a write that waits', () => {
     }
   }, 15_000)
 
+  // The quiet session row writes on the Mac (2026-12-13/14: 150 to 445 ms, 1 to 2 ms of CPU) left one
+  // question open: was the thread waiting for its own memory? A fault is counted with the call.
+  it('counts the page faults the process took in a write, a real fault count that grows with the memory it touches', () => {
+    installBlockingCallTiming()
+    _setBlockingThresholdsForTesting({ minMs: 0, siteMs: 1_000 })
+    const db = Database(':memory:')
+    db.exec('CREATE TABLE t (b BLOB)')
+    const from = performance.now()
+    db.prepare('INSERT INTO t VALUES (1)').run()
+    // 64 MB SQLite has never touched before: every page of it is a new fault (4 KB pages here, 16 KB on the Mac).
+    db.prepare('INSERT INTO t VALUES (randomblob(?))').run(64 * 1024 * 1024)
+    const got = blockingCallsWithin(from, performance.now(), 10)
+    db.close()
+    const small = got!.calls.find((c) => c.what === 'INSERT INTO t VALUES (1)')!.wait!
+    const big = got!.calls.find((c) => c.what.startsWith('INSERT INTO t VALUES (randomblob'))!.wait!
+    for (const w of [small, big]) {
+      expect(Number.isInteger(w.majorFaults) && w.majorFaults >= 0).toBe(true)
+      expect(Number.isInteger(w.minorFaults) && w.minorFaults >= 0).toBe(true)
+    }
+    // At least one fault per 2 MB even where transparent huge pages back it (4,096 or more with 16 KB pages).
+    expect(big.minorFaults).toBeGreaterThanOrEqual(small.minorFaults + 16)
+  })
+
   it('samples CPU only for writes, never for reads', () => {
     installBlockingCallTiming()
     _setBlockingThresholdsForTesting({ minMs: 0, siteMs: 1_000 })
