@@ -27,14 +27,10 @@ import { machineLinks, noteSeen, runningChoice, waitForModes } from './net-seen.
 import { keepWhere, noteWhere, withWhere } from './net-where.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
+import { companionRequest, netActive, notOnThisServer } from './companion-request.js'
 
-/** Why a throwaway server (a developer's test server, or the Demo) takes no part in the host network. */
-async function notOnThisServer(): Promise<string> {
-  const { IS_DEMO } = await import('../../constants.js')
-  return `The host network runs only on your own Walnut, not ${IS_DEMO ? 'in the Demo' : 'on a test server'}.`
-}
+export { netActive }
 
-const CALL_TIMEOUT_MS = 15_000
 const SYNC_EVERY_MS = 10 * 60_000
 
 export { NetError }
@@ -89,24 +85,12 @@ const MODES_WAIT_MS = 15_000
 
 export async function companionCall(p: string, init: { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown }): Promise<{ status: number; body: Record<string, unknown> }> {
   // A test server holds a copy of the real pairing: one call from it would put its key in
-  // the Mac's place on the user's companion.
-  if (!await netActive()) throw new NetError(409, 'test_server', await notOnThisServer())
-  const [{ getCloudPairingEndpointAsync }, { machineProofHeaders }] = await Promise.all([
-    import('../pairing-targets.js'), import('../../integrations/cloud-bridge-config.js'),
-  ])
-  const cloud = await getCloudPairingEndpointAsync({ strict: true })
-  if (!cloud) throw new NetError(400, 'no_companion', 'Adding machines goes through your cloud companion; pair one first (Settings > Phones & Cloud).')
-  const res = await fetch(`${cloud.origin}/api/v1${p}`, {
-    method: init.method,
-    headers: { Authorization: `Bearer ${cloud.token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...await machineProofHeaders() },
-    ...(init.body ? { body: JSON.stringify(init.body) } : {}),
-    signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
-  })
-  const body = await res.json().catch(() => ({})) as Record<string, unknown>
-  if (res.status === 404 && (body.error as { code?: string } | undefined)?.code !== 'unknown_invite' && (body.error as { code?: string } | undefined)?.code !== 'not_member') {
+  // the Mac's place on the user's companion (companion-request.ts refuses it).
+  const { status, body } = await companionRequest(`/api/v1${p}`, { ...init, noCompanionWords: 'Adding machines goes through your cloud companion; pair one first (Settings > Phones & Cloud).' })
+  if (status === 404 && (body.error as { code?: string } | undefined)?.code !== 'unknown_invite' && (body.error as { code?: string } | undefined)?.code !== 'not_member') {
     throw new NetError(409, 'companion_too_old', 'Your cloud companion is too old for the host network; update it first.')
   }
-  return { status: res.status, body }
+  return { status, body }
 }
 
 export function errorOf(body: Record<string, unknown>): { code: string; message: string } {
@@ -572,22 +556,6 @@ async function setEnabled(on: boolean): Promise<void> {
 }
 
 let offConnected: (() => void) | null = null
-
-/**
- * Only the user's real Walnut runs the network: a test or throwaway server (the test
- * runner, an ephemeral child, a data home in a temp or task dir, a fake HOME) has a copied
- * config, and would put its own key in the Mac's place on the companion.
- * WALNUT_NET_ACTIVE=1 / 0 decides instead.
- */
-export async function netActive(): Promise<boolean> {
-  const flag = process.env.WALNUT_NET_ACTIVE
-  if (flag === '1') return true
-  if (flag === '0') return false
-  const [{ semanticLaneDecision }, { IS_EPHEMERAL, WALNUT_HOME }] = await Promise.all([
-    import('../search/semantic-default.js'), import('../../constants.js'),
-  ])
-  return semanticLaneDecision({ env: { ...process.env, WALNUT_SEARCH_V2_SEMANTIC: undefined }, isEphemeral: IS_EPHEMERAL, walnutHome: WALNUT_HOME }).on
-}
 
 /**
  * At boot (the leader only): sync now and every 10 minutes while the network is on,

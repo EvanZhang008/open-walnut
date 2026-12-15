@@ -205,6 +205,8 @@ export const BOOT_POLICY = [
   // Walnut Connect (docs/reference/walnut-connect.md): the user's phones reach the leader's own
   // machine; a trial opens no door a phone could use.
   { job: 'connect-door', leader: true, replica: false, trial: false, why: 'a phone on Walnut Connect reaches the leader on its own machine' },
+  // A box that keeps led asks (capability lead-approvals) rings the phones for them (approvals/notify.ts).
+  { job: 'led-ask-ring', leader: false, replica: false, trial: false, why: 'only a box that keeps the asks of a host it leads rings for them; the leader rings for its own (approvals)' },
 ] as const satisfies readonly BootRow[]
 
 export type BootJob = (typeof BOOT_POLICY)[number]['job']

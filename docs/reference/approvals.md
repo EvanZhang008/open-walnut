@@ -435,12 +435,20 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
   companion also after the Mac took the host back, and the phone's read and answer of one stay on
   the companion (`ownAskCall`, `src/web/v1-forward/policy.ts`).
 
-Nothing rings from the companion (it holds no push key), and nothing rings on the Mac for an ask
-the companion keeps: the person finds the ask in the list he
-opens, which carries `macAway: true` while the Mac does not answer. So the fence does not ask for
-presence there; one single-use ask at a time and the retry rule stay, with "he did something
-since" read as the last request a paired device made on the companion. A refused ask is never held
-on the companion. The card's summary is the asker's own `--why`, else its request line.
+The companion rings the phone for a new ask it keeps when it holds an APNs key of its own
+(`src/core/approvals/notify.ts`, boot policy `led-ask-ring` of the `lead-approvals` capability):
+the same push as the Mac's, sent to its copy of the Mac's phone rows (the `push-targets` copy
+kind, which the Mac sends only while the experiment is on in its own settings;
+docs/reference/ios-push-notifications.md, "The companion rings while the Mac is away"). Without a
+key nothing is sent and its log says why once. Quiet mode on the companion holds the push, and
+since the companion sends no reminder after quiet, a held push is not sent at all. Nothing rings
+on the Mac for an ask the companion keeps (its mirror is announced to the screens only), so one
+ask rings once. Either way the person also finds the ask in the list he opens, which carries
+`macAway: true` while the Mac does not answer. The companion's ring does not ask whether he is at
+hand: the fence does not ask for presence there; one single-use ask at a time and the retry rule
+stay, with "he did something since" read as the last request a paired device made on the
+companion. A refused ask is never held on the companion. The card's summary is the asker's own
+`--why`, else its request line.
 
 #### Once the Mac leads the host again: it relays
 

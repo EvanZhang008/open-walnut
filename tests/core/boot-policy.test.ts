@@ -117,6 +117,7 @@ const OLD_TRUTH: Record<BootJob, (cloud: boolean) => boolean> = {
   'focus-spaces': leaderOnly, // added with the trial column: server.ts `if (!isFollower())`
   'topics-runtime': always, // added with the trial column: server.ts started it with no gate
   'connect-door': leaderOnly, // new 2026-11-24 (Walnut Connect): a door on the leader's machine only
+  'led-ask-ring': () => false, // new 2026-12-15: no column runs it; the lead-approvals capability turns it on (approvals/notify.ts)
 }
 
 /**
@@ -206,8 +207,9 @@ const CAPABILITY_JOBS: Record<Capability, BootJob[]> = {
   // A host replica's own: it loads the plugins its leader placed on it (gated by the capability
   // itself, no row) and polls their sync there.
   'plugin-backends': ['plugin-sync-polling'],
-  // It answers a led host's approvals calls on the bridge and the phone's on /api/v1 (core/approvals/led-asks.ts): no boot row.
-  'lead-approvals': [],
+  // It answers a led host's approvals calls on the bridge and the phone's on /api/v1 (core/approvals/led-asks.ts),
+  // and rings the phone for a new one from its copy of the Mac's phone rows (core/approvals/notify.ts).
+  'lead-approvals': ['led-ask-ring'],
 }
 
 /** What the companion still runs on its own pipeline, and the stage that decides each. */
@@ -244,10 +246,14 @@ describe('boot policy: one replica column plus capability rows', () => {
   })
 
   it.each(CAPABILITIES.map((c) => [c] as const))('a companion without %s turns off exactly its rows', (cap) => {
+    const set = without(cap)
     for (const r of rows) {
       const job = r.job as BootJob
-      const want = capabilityOfJob(r.job) === cap ? false : OLD_TRUTH[job](true)
-      expect(bootPolicy(job, 'cloud', without(cap)), `${cap}: ${job}`).toBe(want)
+      // A capability row is on exactly when its capability is in the set: one a companion takes only
+      // when it names it (lead-approvals' led-ask-ring) has no old truth on the default companion.
+      const owner = capabilityOfJob(r.job)
+      const want = owner !== undefined ? set.has(owner) : OLD_TRUTH[job](true)
+      expect(bootPolicy(job, 'cloud', set), `${cap}: ${job}`).toBe(want)
     }
   })
 
@@ -378,6 +384,7 @@ const ADDED_WITH_TRIAL: Array<[string, boolean, boolean]> = [
 /** Rows added after the trial column, each with its leader and replica values. */
 const ADDED_SINCE_TRIAL: Array<[string, boolean, boolean]> = [
   ['connect-door', true, false],
+  ['led-ask-ring', false, false],
 ]
 
 /** What a leader switch's trial start runs: the databases and their migrations, the guard on them, a static route (routes that act outward, like backup uploads, are off). */

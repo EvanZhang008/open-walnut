@@ -401,7 +401,11 @@ directory the service user can write: files are written to a temp file and
 renamed over the name, the hub repo's hook is written by the service user
 itself, and every command run as that user gets a session of its own with no
 terminal (so it cannot type into, or read from, a root shell it was started
-from).
+from). The one secret a person may add there is the companion's own APNs key, for
+ringing the phone while the Mac is away: the key file in `/etc/walnut/apns/`
+(`root:walnut 0750`, the file the service user's `0600`) and its `WALNUT_APNS_*`
+lines in `walnut.env` (`scripts/cloud/install-apns-key.sh`;
+docs/reference/ios-push-notifications.md, "Giving the companion its own key").
 
 **Which engine.** One-click setup reads the default engine you chose in
 Settings on this machine when the job starts, and passes it to the box

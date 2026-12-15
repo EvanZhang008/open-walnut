@@ -8,12 +8,15 @@
  * POST   /api/push/active       "this app is in the foreground" (a short lease)
  * GET    /api/push/work-card    the lock-screen card's numbers and lists (core/push/work-card.ts)
  * POST   /api/push/work-card    this device's card token, or null when its card ended
+ * POST   /api/push/test         one test notification from this box (routes/push-test.ts)
+ * GET    /api/push/test         whether this box can send one now, and its last result
  *
  * Every route identifies the device by its BEARER TOKEN (`req.deviceName`, set
  * by authMiddleware), never by a name in the body — otherwise any paired device
  * could rewrite another's preferences or mute its notifications.
  *
- * REPLICA: every route here relays to the primary over `server.push.*`.
+ * REPLICA: every route here relays to the primary over `server.push.*`, but the test push:
+ * it tests the box it runs on, so the companion answers it itself (routes/push-test.ts).
  * The rows live in `config.yaml` (machine-local, never synced) and the sender +
  * APNs key live on the primary, so a replica that answered locally stored the
  * phone's token on the one box that can never push — which is exactly the bug
@@ -42,8 +45,12 @@ import { pushClaimOf, pushTokenSha } from '../../core/push/claims.js'
 import { callPrimaryControl, type RelayFailure } from './v1-control-relay.js'
 import type { SessionControlAction } from '../../core/sessions/session-controls.js'
 import { ambientTestRun } from '../../core/test-run.js'
+import { pushTestRouter } from './push-test.js'
 
 export const pushRouter = Router()
+
+// Never relayed: it sends from this box, the companion included (routes/push-test.ts).
+pushRouter.use('/test', pushTestRouter)
 
 /**
  * A companion holds neither the phones' push rows nor the tasks: these routes are answered by

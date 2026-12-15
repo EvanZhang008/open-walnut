@@ -48,10 +48,11 @@ export interface FenceSubject {
   /** The request's line: the step it asks for (a denied step is never held for another try). */
   what?: string
   /**
-   * `false`: nothing rings for this ask, so presence is not asked (store.ts sets it only for a led
-   * ask, on a box that keeps led asks and sends no push: led-asks.ts). The person finds it in the
-   * list he opens; holding it for "he is not here" would only hide it. One at a time and the retry
-   * fence stay. The leader's asks never carry it (tests/core/approvals/approval-owner-ratchet.test.ts).
+   * `false`: presence is not asked for this ask (store.ts sets it only for a led ask, on a box that
+   * keeps led asks: led-asks.ts). That box rings the phone when it holds an APNs key of its own
+   * (notify.ts), without asking whether he is at hand, and the person finds the ask in the list he
+   * opens either way; holding it for "he is not here" would only hide it. One at a time and the
+   * retry fence stay. The leader's asks never carry it (tests/core/approvals/approval-owner-ratchet.test.ts).
    */
   ring?: false
 }

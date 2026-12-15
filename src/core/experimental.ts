@@ -1033,7 +1033,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'companion_owns_asks',
     name: 'The cloud companion asks you while your Mac is away',
     summary: 'While your Mac is away, an approval a session asks for reaches your phone through the cloud companion.',
-    description: 'While your Mac is away and the cloud companion leads a host, an approval a session on that host asks for (walnut approve, a Git push) is kept by the companion: your phone lists it, and your answer lets the command go on without waiting for your Mac. The companion then judges those asks in your Mac\'s place; it does so only when it also has the lead-approvals capability and your Mac can take the asks back. Off: such an ask waits until your Mac is back, as before. "Every experiment on" does not turn this on: it changes which machine judges an approval, so it keeps its own switch.',
+    description: 'While your Mac is away and the cloud companion leads a host, an approval a session on that host asks for (walnut approve, a Git push) is kept by the companion: your phone lists it, and your answer lets the command go on without waiting for your Mac. The companion then judges those asks in your Mac\'s place; it does so only when it also has the lead-approvals capability and your Mac can take the asks back. While it is on, your Mac also gives the companion a copy of your phones\' notification rows, so a companion that holds an APNs key of its own can ring your phone for such an ask. Off: such an ask waits until your Mac is back, and the companion\'s copy of the rows is emptied, as before. "Every experiment on" does not turn this on: it changes which machine judges an approval, so it keeps its own switch.',
     default: false,
     ownSwitchOnly: true,
   },

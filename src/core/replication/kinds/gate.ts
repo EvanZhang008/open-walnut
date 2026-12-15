@@ -4,7 +4,8 @@
  *
  *   keepsCopies(kind)  the full replica program on a host (D13's per-host
  *                      opt-in, server-role.ts isHostReplicaProgram) keeps every
- *                      kind, unless its spec says it keeps none (keepsNoCopy);
+ *                      kind but COMPANION_ONLY_KINDS, unless its spec says it
+ *                      keeps none (keepsNoCopy);
  *                      the companion keeps COMPANION_COPY_KINDS
  *                      (docs/plan/walnut-companion-unified-replica.md, stage 2).
  *                      The plain host server (the default program and the
@@ -37,7 +38,15 @@ import { NeedsLeaderError } from '../needs-leader.js'
  */
 export const COMPANION_COPY_KINDS: ReadonlySet<string> = new Set([
   'requests', 'routines', 'prefs', 'personas', 'boards', 'config', 'inbox', 'inbox-bodies', 'sessions',
-  'conversations', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications'])
+  'conversations', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'push-targets'])
+
+/**
+ * Kinds only the companion keeps: a host replica, which keeps every other kind, never takes one,
+ * and the leader never sends one to a host target (copy-kind.ts keepsCopiesTarget). `push-targets`
+ * holds the phones' push tokens, a send capability for each phone: only a box that may ring them
+ * (the companion, with a key of its own) holds them (kinds/push-targets.ts).
+ */
+export const COMPANION_ONLY_KINDS: ReadonlySet<string> = new Set(['push-targets'])
 
 /**
  * The follower spec's word that this host's Walnut service keeps no copy of the leader's data
@@ -55,7 +64,7 @@ export function keepsNoCopy(): boolean {
 /** This server keeps copies (no kind), or the copy of `kind`. */
 export function keepsCopies(kind?: string): boolean {
   if (keepsNoCopy()) return false
-  if (isHostReplicaProgram()) return true
+  if (isHostReplicaProgram()) return kind === undefined || !COMPANION_ONLY_KINDS.has(kind)
   if (followerKind() !== 'companion') return false
   return kind === undefined || COMPANION_COPY_KINDS.has(kind)
 }

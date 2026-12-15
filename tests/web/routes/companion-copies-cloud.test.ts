@@ -120,6 +120,7 @@ function macKinds(): CopyKind<any>[] {
     'model-catalogs': async () => [{ key: 'devbox', models: [{ value: 'sonnet', displayName: 'Sonnet' }], fetchedAt: NOW }],
     'stt-vocab': async () => [{ key: 'vocab', words: ['Acme'] }],
     notifications: async () => [{ id: 'n-acme-1', kind: 'cron', severity: 'info', title: 'Acme digest sent', dedupKey: 'cron:acme', timestamp: 1_000, read: false }],
+    'push-targets': async () => [],
   }
   return copyKinds().map((k) => ({
     ...k,
@@ -197,7 +198,7 @@ afterAll(async () => {
 
 describe('who keeps which kind', () => {
   it('the companion keeps the stage 2, 3c, 3e and 4d kinds; a host replica keeps every kind; the plain host server none', () => {
-    expect([...COMPANION_COPY_KINDS].sort()).toEqual(['boards', 'config', 'conversation-bodies', 'conversations', 'inbox', 'inbox-bodies', 'model-catalogs', 'personas', 'prefs', 'requests', 'routines', 'sessions', 'stt-vocab', 'notifications'].sort())
+    expect([...COMPANION_COPY_KINDS].sort()).toEqual(['boards', 'config', 'conversation-bodies', 'conversations', 'inbox', 'inbox-bodies', 'model-catalogs', 'personas', 'prefs', 'requests', 'routines', 'sessions', 'stt-vocab', 'notifications', 'push-targets'].sort())
     const host = (program: string): CopyTarget => ({ ...companion, id: 'host:devbox', kind: 'host', program: () => program })
     for (const k of ['sessions', 'requests', 'boards', 'inbox', 'inbox-bodies', 'routines', 'conversations', 'prefs', 'config', 'personas', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications']) {
       expect([k, keepsCopiesTarget(companion, k)]).toEqual([k, true])
@@ -205,6 +206,8 @@ describe('who keeps which kind', () => {
       expect([k, keepsCopiesTarget(host('host-server'), k)]).toEqual([k, false])
     }
     expect(keepsCopiesTarget(companion)).toBe(true)
+    // The phones' push rows: the companion only, never a host replica.
+    expect([keepsCopiesTarget(companion, 'push-targets'), keepsCopiesTarget(host('replica'), 'push-targets')]).toEqual([true, false])
   })
 
   it('copyPath keeps the companion\'s copy under cache/replica/home, and refuses a path outside the data dir', () => {
@@ -239,10 +242,10 @@ describe('a round of every kind from the Mac', () => {
     const results = await syncCopyKinds(macKinds(), { targets: () => [companion] })
     expect(results.map((r) => `${r.target}:${r.kind}:${r.action}`).sort()).toEqual([
       'companion:boards:synced', 'companion:config:synced', 'companion:conversation-bodies:synced', 'companion:conversations:synced', 'companion:inbox-bodies:synced', 'companion:inbox:synced',
-      'companion:model-catalogs:synced', 'companion:notifications:synced', 'companion:personas:synced', 'companion:prefs:synced', 'companion:requests:synced', 'companion:routines:synced', 'companion:sessions:synced',
+      'companion:model-catalogs:synced', 'companion:notifications:synced', 'companion:personas:synced', 'companion:prefs:synced', 'companion:push-targets:synced', 'companion:requests:synced', 'companion:routines:synced', 'companion:sessions:synced',
       'companion:stt-vocab:synced',
     ])
-    expect([...new Set(read)].sort()).toEqual(['boards', 'config', 'conversation-bodies', 'conversations', 'inbox', 'inbox-bodies', 'model-catalogs', 'personas', 'prefs', 'requests', 'routines', 'sessions', 'stt-vocab', 'notifications'].sort())
+    expect([...new Set(read)].sort()).toEqual(['boards', 'config', 'conversation-bodies', 'conversations', 'inbox', 'inbox-bodies', 'model-catalogs', 'personas', 'prefs', 'push-targets', 'requests', 'routines', 'sessions', 'stt-vocab', 'notifications'].sort())
     expect(await ownFiles()).toEqual(before)
     // (The box's own engine rewrote its file at boot, in its own layout: still its one job.)
     expect(before[0]).toEqual(BOX_REQUESTS)

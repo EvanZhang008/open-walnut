@@ -153,6 +153,7 @@ const PUSH_SENDERS: Record<string, string> = {
   'core/approvals/notify.ts': 'an approval a script waits on',
   'core/push-notification.ts': 'a routine receipt or a session result while no window is open',
   'core/push/quiet-hold.ts': 'the one reminder after quiet itself',
+  'core/push/push-test.ts': 'the test push the person or an agent asked for (nothing is kept for after quiet)',
 }
 
 describe('every push to the phone goes through the one quiet gate', () => {

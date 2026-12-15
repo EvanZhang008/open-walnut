@@ -3693,7 +3693,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // A task write on this box holds its row against the primary's copy until the primary has it.
     const { startTaskReplicaLocalWrites } = await import('../core/replication/task-replica-store.js')
     const localWrites = startTaskReplicaLocalWrites()
-    leaderLoopHandle = { stop: () => { backup?.stop(); localWrites.stop() } }
+    // A test push asked for "once the Mac is away" before a restart is watched for again (core/push/push-test.ts).
+    const pushTest = await (await import('../core/push/push-test.js')).resumePendingPushTest()
+    leaderLoopHandle = { stop: () => { backup?.stop(); localWrites.stop(); pushTest.stop() } }
   } else if (bootPolicy('leader-heartbeat') && bootPolicy('replica-pushes')) {
     const { startLeaderHeartbeat, watchBackupLeaderSetting } = await import('../core/leader/primary-leader.js')
     const { startHostReplicaSync } = await import('../core/host-replica-sync.js')
@@ -4388,6 +4390,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     initApprovalNotify()
     const { initApprovals } = await import('../core/approvals/store.js')
     void initApprovals().catch((err) => log.web.warn('approvals: init failed', { error: String(err) }))
+  }
+  // A box that keeps led asks rings for them, from its copy of the Mac's phone rows (core/approvals/notify.ts).
+  if (bootPolicy('led-ask-ring')) {
+    const { initApprovalNotify } = await import('../core/approvals/notify.js')
+    initApprovalNotify()
   }
 
   // -- Forensic observability: register the incident sink so invariant violations

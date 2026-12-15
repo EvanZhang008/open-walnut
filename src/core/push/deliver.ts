@@ -11,10 +11,14 @@
  *
  * WHO decides whether to push (quiet mode, per-device modes, "is a client
  * watching") stays with each caller. This file only delivers.
+ *
+ * A follower (the cloud companion, sending from its copy: send-rows.ts) never writes the rows:
+ * a dead or unpaired token is logged once by its tag and skipped, and the Mac prunes its own store.
  */
 
 import { updatePushTokens } from '../config-manager.js'
 import { log } from '../../logging/index.js'
+import { isFollower } from '../server-role.js'
 import type { PushTokenEntry } from '../types.js'
 import { sendApns, type ApnsTarget } from './apns.js'
 import { accountDoorsGuarded, outwardDoorRefusal } from '../leader/switch/doors.js'
@@ -102,10 +106,39 @@ export async function deliverPush(
     outcome.deadTokens.push(...out.deadTokens)
   }
 
+  // A follower's rows are a copy of the Mac's: it says what it found, and writes nothing.
+  if (isFollower()) {
+    noteOnFollower(outcome.deadTokens, unpaired.map((r) => r.token))
+    return outcome
+  }
   if (outcome.deadTokens.length > 0) await pruneDead(outcome.deadTokens)
   // Judged by auth.json.bak only: held back, never deleted (paired-rows.ts).
   if (unpaired.length > 0 && prune) await pruneUnpairedRows(unpaired)
   return outcome
+}
+
+/** Token tags a follower already said were dead or unpaired: each is said once per process. */
+const saidOnFollower = new Set<string>()
+
+function noteOnFollower(dead: readonly string[], unpaired: readonly string[]): void {
+  const fresh = (tokens: readonly string[], why: string): string[] => tokens.map(tokenTag).filter((tag) => {
+    const k = `${why}:${tag}`
+    if (saidOnFollower.has(k)) return false
+    saidOnFollower.add(k)
+    return true
+  })
+  const deadTags = fresh(dead, 'dead')
+  const unpairedTags = fresh(unpaired, 'unpaired')
+  if (deadTags.length === 0 && unpairedTags.length === 0) return
+  log.notif.info('push: skipped rows of the Mac\'s copy; the Mac prunes its own store', {
+    ...(deadTags.length ? { deadTokenTags: deadTags } : {}),
+    ...(unpairedTags.length ? { unpairedTokenTags: unpairedTags } : {}),
+  })
+}
+
+/** Tests only. */
+export function _resetDeliverNotesForTesting(): void {
+  saidOnFollower.clear()
 }
 
 interface ExpoPushTicket {

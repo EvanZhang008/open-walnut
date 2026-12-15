@@ -6,9 +6,12 @@ created from inside this repo: an **APNs auth key** from your Apple developer
 account. Until you add it, the server registers your phone, reports honestly that
 it cannot deliver, and logs the reason. Nothing fails silently.
 
-The key goes on the **primary** (your Mac) and only there. If your phone is paired
-with the replica you deploy, its registration is relayed to the primary for you:
-see "Which box owns tokens, and which box sends".
+The key goes on the **primary** (your Mac). If your phone is paired with the
+replica you deploy, its registration is relayed to the primary for you: see "Which
+box owns tokens, and which box sends". The cloud companion may hold an APNs key of
+its **own** (a second key, never a copy of the Mac's), used for one thing only: to
+ring your phone for the approvals it keeps while the Mac is away, and for the test
+push. See "The companion rings while the Mac is away".
 
 Where this stands right now: registering a device, relaying that registration to the
 primary, revoking it, and reporting every reason a letter did not notify all work
@@ -50,8 +53,9 @@ provision a device build.
 
 ### 3. Point Walnut at the key
 
-This goes in the **primary's** config only (your Mac). The replica you deploy
-never needs the key and must not be given it: it does not send.
+This goes in the **primary's** config (your Mac). Never copy this key to another
+machine. The cloud companion, if it should ring the phone while the Mac is away,
+gets a key of its own: see "Giving the companion its own key".
 
 The private key itself never goes in `config.yaml`: config gets copied between
 machines, and this key can push to every paired device. Store only a path.
@@ -91,7 +95,10 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:3456/api/push/status | jq .a
 The **primary** (your Mac) owns both halves, and it has to: letters live there (a
 replica relays every `/api/v1/human-inbox` route to it), so the primary's letter
 store is the only producer of letter events, and the APNs key sits there too. The
-sender is skipped entirely in cloud mode.
+letter, thread and work card senders never run in cloud mode. The one exception,
+the companion ringing for the approvals it keeps while the Mac is away, sends from
+a copy of these rows and never writes them: see "The companion rings while the Mac
+is away" below.
 
 Device tokens therefore have to live on the primary as well, and that needs one
 extra hop, because your phone is usually paired with the replica you deploy, not
@@ -126,6 +133,77 @@ A replica upgraded from a build that predates the relay may still carry orphan
 `push_tokens` rows in its own `config.yaml`. They are inert (nothing on that box
 reads or sends them) and the server logs one warning naming the count. Deleting
 that block from the replica's config is optional cleanup.
+
+### The companion rings while the Mac is away
+
+While the Mac is away and the companion leads a host in its place, an approval a
+session on that host asks for is kept by the companion (docs/reference/approvals.md,
+"While the Mac is away: asks the cloud companion keeps"). The Mac cannot ring the
+phone for it, so the companion does, when it holds an APNs key of its own. Three
+things have to be true:
+
+- The Mac's experiment **The cloud companion asks you while your Mac is away**
+  (`companion_owns_asks`) is on, and the companion has the `lead-approvals`
+  capability.
+- The companion has the phone rows. While that experiment is on in the Mac's own
+  settings, the Mac sends the companion a copy of `push_tokens` as the copy kind
+  `push-targets` (`src/core/replication/kinds/push-targets.ts`). Only the
+  companion takes it: a host replica, which keeps every other kind, never does.
+  Each row carries only what a sender reads (token, kind, platform, environment,
+  device name, origin, registration time, mode and letter types), never the claims
+  or the work card. The companion keeps it in `cache/replica/push-targets.json` at
+  `0600`, which git sync never carries. A registration, a preference change or a
+  revoke on the Mac reaches the copy on the next round, a few seconds after the
+  config write; a removal is never held for a confirm, so a revoked phone leaves
+  the copy even when it was the last one. Turning the experiment off empties the
+  copy on the next round.
+- The companion has its own APNs key (below). Without one nothing is sent, and the
+  log says why once (`apns: cannot send`).
+
+The companion judges its own pairings at send time: rows the Mac marked `relay`
+(the phones paired with the companion) are checked against the companion's
+`auth.json`, so a phone revoked on the companion is not rung even before the Mac's
+copy catches up. Rows of phones paired with the Mac are sent as they are; the Mac
+prunes its own. The companion never writes a row: a dead token is logged once by
+its tag and left for the Mac.
+
+The push is the same as the Mac's (category `WALNUT_APPROVAL`, time sensitive,
+collapse id the ask's id). Quiet mode on the companion holds it, and since the
+companion sends no reminder after quiet, a push quiet held is simply not sent; the
+ask stays listed on the phone. The companion's ring does not ask whether you are at
+hand (presence): the one-at-a-time and retry fence of led asks stays as it is
+(`src/core/approvals/single-use-fence.ts`). The Mac's mirror of a led ask never
+rings, so one ask rings once.
+
+### Giving the companion its own key
+
+Create a **second** APNs key for the companion; never copy the Mac's. In
+Certificates, Identifiers & Profiles, Keys, make a new key with Apple Push
+Notifications service, and in its configuration set the key restriction to
+**Topic Specific** with the app's bundle id (`dev.openwalnut.ios`), so a leaked
+companion key can ring this app only. Revoking it in the same place stops the
+companion without touching the Mac's key. Then, on the companion, as root:
+
+1. Put the `.p8` file at `/etc/walnut/apns/AuthKey_<KEYID>.p8`, owned by the
+   service user, mode `0600`, in a directory only root can write (`root:walnut`,
+   `0750`), so the service user can read the key and cannot swap names in its
+   directory.
+2. Add these lines to `/etc/walnut/walnut.env` (root's, `0600`, read by systemd),
+   keeping the lines already there:
+
+   ```
+   WALNUT_APNS_KEY_ID=<KEYID>
+   WALNUT_APNS_TEAM_ID=<TEAMID>
+   WALNUT_APNS_KEY_PATH=/etc/walnut/apns/AuthKey_<KEYID>.p8
+   WALNUT_APNS_ENV=production
+   ```
+
+3. Restart the service (`systemctl restart walnut`).
+
+`scripts/cloud/install-apns-key.sh` does the three steps: it reads the key on
+stdin, takes the key id, team id and environment as arguments, and prints the
+key's public key fingerprint (never the key). Check with the test push below:
+`GET /api/push/test` on the companion answers `configured: true`.
 
 ### Two boxes, two name spaces
 
@@ -448,6 +526,34 @@ conditions have to hold:
    reports build 110 or later, delete `token_prefix` together with
    `legacyTokenPrefix` and `LEGACY_TOKEN_PREFIX_CHARS`.
 
+## The test push
+
+`POST /api/push/test` sends one notification from the box it runs on, never
+relayed: on the Mac from the Mac, on the companion from the companion. Use it to
+check that a box can ring your phone before you depend on it.
+
+| Body | What it does |
+|---|---|
+| `{}` | One test push now, from this box. At most one every 30 seconds (`429` otherwise). |
+| `{ "box": "companion" }` | On the Mac: the same call made on the companion (over the Mac's pairing with it), and its answer, with `via: "companion"`. |
+| `{ "whenMacAway": true }` | On the companion: keep one request and send it the first time the companion stops hearing the Mac (no heartbeat for its takeover window, a minute by default). Checked every 30 seconds, sent at most once, and dropped unsent after 24 hours; a new request replaces the old one. On a box that does not stand in for the Mac, `409 no_backup_leader`. From the Mac: `{ "box": "companion", "whenMacAway": true }`. |
+
+The notification reads "Walnut test notification", with "Sent by this Mac at 22:41
+UTC" or "Sent by the cloud companion at 22:41 UTC while the Mac was away". It never
+plays a sound; the one sent while the Mac is away is `passive` (it lands in the
+list without lighting the screen, since it may arrive at night). Its data is
+`{ "type": "push_test" }`: tapping it opens the app where it was, nothing more.
+Only phones with the iPhone app get it (APNs rows, never the retired Expo rows), and
+quiet mode holds it like any push.
+
+`GET /api/push/test` answers whether this box can send now (`configured`, `reason`,
+`devices`, `canSendNow`), its last result (`last`: when, sent, failed, the reason,
+and for the when-away one when the Mac was last heard) and the pending request. On
+the Mac, `?box=companion` reads the companion's. The result is also one log line,
+`push test: sent now` or `push test: sent while the Mac was away`. A caller marked
+as a test run (`x-walnut-test-run`) is answered `409 test_run` and nothing is sent.
+No answer ever carries a token.
+
 ## When nothing arrives
 
 1. `GET /api/push/status` **on the primary** (this is the store that counts).
@@ -512,7 +618,14 @@ conditions have to hold:
 5. In the app, Settings, Notifications names the two client-side causes: iOS
    permission denied (recoverable only in iOS Settings, since iOS asks once per
    install), and registered-but-undeliverable (the server has no key).
-6. The app's own log, which it uploads to the primary
+6. Nothing arrived from the **companion** while the Mac was away: run
+   `GET /api/push/test` on it (from the Mac, `?box=companion`). `configured: false`
+   means it has no APNs key of its own (see "Giving the companion its own key").
+   `devices: 0` means it holds no phone rows: the Mac's experiment
+   `companion_owns_asks` is off, or the Mac has not sent a round since it was turned
+   on. A push quiet held on the companion is not sent at all (`approval push: not
+   sent, quiet held it` in its log).
+7. The app's own log, which it uploads to the primary
    (`~/.local/state/open-walnut/logs/ios-client/<device>-<date>.log`, subsystem `push`), says what
    the launch decided. One `registration refresh` line per launch carries
    `authorization`, `branch` (`registering` or `not-granted`), the paired `server`,

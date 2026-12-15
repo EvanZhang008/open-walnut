@@ -39,7 +39,7 @@ type Kind = LeaderKind<any> & OwnedKind<any>
 const KINDS: Kind[] = [TASKS_KIND, REGISTRY_KIND, ...copyKinds()]
 
 /** Reviewed: kinds whose rows are no task's (each kind's own `taskFree` says why). */
-const REVIEWED_TASK_FREE = ['registry', 'prefs', 'config', 'personas', 'model-catalogs', 'stt-vocab', 'local-tasks']
+const REVIEWED_TASK_FREE = ['registry', 'prefs', 'config', 'personas', 'model-catalogs', 'stt-vocab', 'push-targets', 'local-tasks']
 
 const KEPT = 'kept-task'
 const KEPT_SID = 'kept-session'

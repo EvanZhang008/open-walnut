@@ -76,7 +76,8 @@ describe('reads of the companion pairing', () => {
 
   it('the callers that changed the network, a host or a removal read strictly', () => {
     const strictIn = (file: string) => all.filter((c) => c.file === file && strict(c.args)).length
-    expect(strictIn('src/core/net/net-mac.ts')).toBe(2)
+    expect(strictIn('src/core/net/net-mac.ts')).toBe(1)
+    expect(strictIn('src/core/net/companion-request.ts')).toBe(1)
     expect(strictIn('src/core/hosts/cloud-box-probe.ts')).toBe(1)
     expect(strictIn('src/web/routes/device-twins.ts')).toBe(1)
     expect(strictIn('src/core/cloud-setup/steps.ts')).toBe(2)

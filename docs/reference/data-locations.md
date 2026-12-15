@@ -254,6 +254,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/local/usage-watch.sqlite` | leader-data | no | Real use on this server: hourly counts of tool calls, requests and page errors, the watches of shipped changes and the notes sent (names, sizes, times and codes only) |
 | `~/.open-walnut/local/preview-storage/` | leader-data | no | Saved state of rich previews |
 | `~/.open-walnut/local/quiet-held-push.json` | leader-data | no | Phone pushes held during quiet hours |
+| `~/.open-walnut/local/push-test.json` | machine | no | The test push this server was asked to send once the Mac is away, and what its last test push did |
 | `~/.open-walnut/local/home.json` | machine | no | Where this data dir was on this machine, and the move it declared to its hosts |
 | `~/.open-walnut/local/machine-id` | machine | no | The id an older build made for Walnut updates, read only to seed this machine's stable id |
 | `~/.open-walnut/local/leader-switch/` | machine | no | The leader switch of this home: its steps and lock, the handed-over marker, the promotion record, permission log |

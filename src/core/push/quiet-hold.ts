@@ -181,11 +181,19 @@ export async function quietHoldsPushNow(about: { taskId?: string | null } = {}):
  * covers it), or null when it may go. Quiet holds it; so does a server that may not send now
  * (no write permission: a restart waiting for its earlier permission to run out), whose held
  * items go out once it may. `channel` names the sender in the one log line per set of holds.
+ *
+ * What is held is kept for that one reminder only where a reminder can follow: never on a follower
+ * (the cloud companion ringing for the asks it keeps), whose release sends nothing, and never for
+ * a sender that says `remember: false` (a test push). There the push is simply not sent.
  */
-export async function holdPushForQuiet(channel: string, item: HeldPush, about: { taskId?: string | null } = {}): Promise<string | null> {
+export async function holdPushForQuiet(
+  channel: string, item: HeldPush, about: { taskId?: string | null } = {}, opts: { remember?: false } = {},
+): Promise<string | null> {
+  const remember = opts.remember !== false && !isFollower()
   const quiet = await getQuiet()
   if (!quiet.active) {
     if (!doorsClosed()) return null
+    if (!remember) return DOORS_HELD
     await keep({ ...item, doors: true })
     // One log line per period of closed doors.
     releaseWhenDoorsOpen(() => log.notif.info('push: held while this server is not the leader', { channel }))
@@ -193,6 +201,7 @@ export async function holdPushForQuiet(channel: string, item: HeldPush, about: {
   }
   if (!(await quietHolds(quiet, about))) return null
   logQuietSkipOnce(channel, quiet)
+  if (!remember) return QUIET_HELD
   await keep(item)
   initQuietHold()
   return QUIET_HELD

@@ -1,0 +1,62 @@
+/**
+ * One call from the Mac to its cloud companion's own HTTP API, over the Mac's pairing with it
+ * (its device token on the companion and its machine proof headers). The host network's calls
+ * (net-mac.ts companionCall, under /api/v1/net) and the test push the Mac asks of the companion
+ * (core/push/push-test.ts, /api/push/test) both go through here.
+ *
+ * Only the user's real Walnut calls: a test or throwaway server (the test runner, an ephemeral
+ * child, a data home in a temp or task dir, a fake HOME) holds a copy of the real pairing, and one
+ * call from it would act on the user's companion in the Mac's place (netActive).
+ */
+import { NetError } from './net-error.js'
+import { awakeTimeoutSignal } from '../../lib/awake-deadline.js'
+
+const CALL_TIMEOUT_MS = 15_000
+
+/** Why a throwaway server (a developer's test server, or the Demo) takes no part in the host network. */
+export async function notOnThisServer(): Promise<string> {
+  const { IS_DEMO } = await import('../../constants.js')
+  return `The host network runs only on your own Walnut, not ${IS_DEMO ? 'in the Demo' : 'on a test server'}.`
+}
+
+/**
+ * Only the user's real Walnut runs the network: a test or throwaway server (the test
+ * runner, an ephemeral child, a data home in a temp or task dir, a fake HOME) has a copied
+ * config, and would put its own key in the Mac's place on the companion.
+ * WALNUT_NET_ACTIVE=1 / 0 decides instead.
+ */
+export async function netActive(): Promise<boolean> {
+  const flag = process.env.WALNUT_NET_ACTIVE
+  if (flag === '1') return true
+  if (flag === '0') return false
+  const [{ semanticLaneDecision }, { IS_EPHEMERAL, WALNUT_HOME }] = await Promise.all([
+    import('../search/semantic-default.js'), import('../../constants.js'),
+  ])
+  return semanticLaneDecision({ env: { ...process.env, WALNUT_SEARCH_V2_SEMANTIC: undefined }, isEphemeral: IS_EPHEMERAL, walnutHome: WALNUT_HOME }).on
+}
+
+/**
+ * `fullPath` is the companion's own path (`/api/v1/net/...`, `/api/push/test`). Throws NetError:
+ * 409 `test_server` on a throwaway server, 400 `no_companion` when none is paired; a network
+ * failure throws as fetch does. Any HTTP answer comes back as it is, for the caller to read.
+ */
+export async function companionRequest(
+  fullPath: string,
+  init: { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; timeoutMs?: number; noCompanionWords?: string },
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  if (!await netActive()) throw new NetError(409, 'test_server', await notOnThisServer())
+  const [{ getCloudPairingEndpointAsync }, { machineProofHeaders }] = await Promise.all([
+    import('../pairing-targets.js'), import('../../integrations/cloud-bridge-config.js'),
+  ])
+  const cloud = await getCloudPairingEndpointAsync({ strict: true })
+  if (!cloud) throw new NetError(400, 'no_companion', init.noCompanionWords ?? 'This goes through your cloud companion; pair one first (Settings > Phones & Cloud).')
+  const res = await fetch(`${cloud.origin}${fullPath}`, {
+    method: init.method,
+    headers: { Authorization: `Bearer ${cloud.token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...await machineProofHeaders() },
+    ...(init.body ? { body: JSON.stringify(init.body) } : {}),
+    // Awake time: a Mac that slept through the call does not fail it the moment it wakes.
+    signal: awakeTimeoutSignal(init.timeoutMs ?? CALL_TIMEOUT_MS),
+  })
+  const body = await res.json().catch(() => ({})) as Record<string, unknown>
+  return { status: res.status, body }
+}

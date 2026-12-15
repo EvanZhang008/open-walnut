@@ -593,8 +593,10 @@ put_file() {
 ENV_FILE="$ETC_WALNUT/walnut.env"
 # walnut.env holds secrets the companion needs at runtime. Config.yaml is the
 # wrong home for them: it git-syncs through the data hub, and cloud-held
-# secrets must never ride a repo. Nothing writes one today (the web search key
-# went with web search); a line an older setup left there is kept as it is.
+# secrets must never ride a repo. Setup writes none (the web search key went
+# with web search); a line an older setup or a person left there is kept as it
+# is, such as the WALNUT_APNS_* lines of the companion's own push key
+# (scripts/cloud/install-apns-key.sh).
 # Voice is transcribed on the companion itself (it installs Qwen3-ASR on its
 # own), so the old hosted-STT key is dropped from an env file that still has it.
 if [ -f "$ENV_FILE" ] && grep -q '^OPENAI_API_KEY=' "$ENV_FILE"; then

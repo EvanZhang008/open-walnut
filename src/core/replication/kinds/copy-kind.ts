@@ -32,7 +32,7 @@ import { buildKindManifest, confirmKindRemoval, runKindRound, StepFailed, type K
 import { forgetTaken, noteManifestTaken, runDeltaRound } from '../kind-delta.js'
 import { confirmWaiting, forgetKindManifests, kindState, peekKindState, type KindState } from '../replica-status.js'
 import type { ReplicaTarget } from '../replica-targets.js'
-import { COMPANION_COPY_KINDS } from './gate.js'
+import { COMPANION_COPY_KINDS, COMPANION_ONLY_KINDS } from './gate.js'
 import { hostManifest, hostPrivacyNow, isTaskFree, leavesOutPrivate, onHostPrivacyChange, type HostPrivacy, type ParentKind, type RowOwners } from '../host-private.js'
 import { answeredBy, noteRefusalEnded, noteRoundFailure, noteWriteTaken, targetDiskFull } from '../round-outage.js'
 
@@ -108,10 +108,11 @@ export type CopyTarget = Pick<ReplicaTarget, 'id' | 'kind' | 'label' | 'post' | 
 /**
  * A target that keeps copies (no kind), or the copy of `kind`: a host running
  * the replica program (not the host server, not its fallback) keeps every
- * kind, the companion its own (COMPANION_COPY_KINDS).
+ * kind but the companion's own (COMPANION_ONLY_KINDS), the companion its own
+ * (COMPANION_COPY_KINDS).
  */
 export function keepsCopiesTarget(t: CopyTarget, kind?: string): boolean {
-  if (t.kind === 'host') return t.program?.() === 'replica'
+  if (t.kind === 'host') return t.program?.() === 'replica' && (kind === undefined || !COMPANION_ONLY_KINDS.has(kind))
   return t.kind === 'companion' && (kind === undefined || COMPANION_COPY_KINDS.has(kind))
 }
 
@@ -325,7 +326,7 @@ export function _holdCopyWritesForTesting(kind: string | null): void {
 }
 
 /** Every copy kind's name (web/routes/replicas-status.ts accepts a confirm for these). */
-export const COPY_KIND_NAMES = ['sessions', 'requests', 'boards', 'inbox', 'inbox-bodies', 'routines', 'conversations', 'prefs', 'config', 'personas', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'local-tasks'] as const
+export const COPY_KIND_NAMES = ['sessions', 'requests', 'boards', 'inbox', 'inbox-bodies', 'routines', 'conversations', 'prefs', 'config', 'personas', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'push-targets', 'local-tasks'] as const
 
 /**
  * The user confirmed a removal the half rule refused three rounds in a row (the

@@ -3,7 +3,8 @@
  * sessions, requests, boards, inbox (index and bodies), the WP5 ones:
  * routines, conversations, prefs, config, the conversations' messages
  * (stage 3e of the companion plan), the hosts' model catalogs, the speech
- * vocabulary and the notification feed (stage 4d). One list for the leader's
+ * vocabulary and the notification feed (stage 4d), the phones' push rows
+ * (the companion only). One list for the leader's
  * scheduler (copy-kind.ts) and one registration for the follower route
  * (web/routes/bridge-replica.ts builtinKinds).
  */
@@ -33,6 +34,8 @@ import { MODEL_CATALOGS_KIND, modelCatalogsFollower } from './model-catalogs.js'
 import { STT_VOCAB_KIND, sttVocabFollower } from './stt-vocab.js'
 // Stage 4d: the Mac's notification feed, for the box's feeds while the Mac is away.
 import { NOTIFICATIONS_KIND, notificationsFollower } from './notifications.js'
+// The phones' push rows, companion only (gate.ts COMPANION_ONLY_KINDS): it rings for the asks it keeps.
+import { PUSH_TARGETS_KIND, pushTargetsFollower } from './push-targets.js'
 // What hosts never hold (host-private.ts): the ids of the tasks kept local, for the host's own answers.
 import { LOCAL_TASKS_KIND, localTasksFollower } from './local-tasks.js'
 
@@ -40,7 +43,7 @@ import { LOCAL_TASKS_KIND, localTasksFollower } from './local-tasks.js'
 export function copyKinds(): CopyKind<any>[] {
   return [SESSIONS_KIND, REQUESTS_KIND, BOARDS_KIND, INBOX_KIND, INBOX_BODIES_KIND,
     ROUTINES_KIND, CONVERSATIONS_KIND, PREFS_KIND, CONFIG_KIND, PERSONAS_KIND, CONVERSATION_BODIES_KIND, MODEL_CATALOGS_KIND,
-    STT_VOCAB_KIND, NOTIFICATIONS_KIND, LOCAL_TASKS_KIND]
+    STT_VOCAB_KIND, NOTIFICATIONS_KIND, PUSH_TARGETS_KIND, LOCAL_TASKS_KIND]
 }
 
 /**
@@ -64,7 +67,7 @@ export function copyKeepersOnly(h: FollowerKindHandler): FollowerKindHandler {
 export function registerCopyFollowerKinds(): () => void {
   const off = [sessionsFollower(), requestsFollower(), boardsFollower(), inboxFollower(), inboxBodiesFollower(),
     routinesFollower(), conversationsFollower(), prefsFollower(), configFollower(), personasFollower(),
-    conversationBodiesFollower(), modelCatalogsFollower(), sttVocabFollower(), notificationsFollower(), localTasksFollower()].map((h) => registerFollowerKind(copyKeepersOnly(h)))
+    conversationBodiesFollower(), modelCatalogsFollower(), sttVocabFollower(), notificationsFollower(), pushTargetsFollower(), localTasksFollower()].map((h) => registerFollowerKind(copyKeepersOnly(h)))
   return () => { for (const u of off) u() }
 }
 

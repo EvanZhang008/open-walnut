@@ -134,8 +134,13 @@ export interface PushContent {
   collapseId?: string
   /** APNs category: the app's notification actions for this kind (e.g. an approval's Approve / Deny). */
   category?: string
-  /** 'time-sensitive' breaks through a Focus that allows it (an approval someone's script waits on). */
-  interruptionLevel?: 'active' | 'time-sensitive'
+  /**
+   * 'time-sensitive' breaks through a Focus that allows it (an approval someone's script waits on);
+   * 'passive' lands in the list without lighting the screen (a test push that may arrive at night).
+   */
+  interruptionLevel?: 'passive' | 'active' | 'time-sensitive'
+  /** No sound (a test push): the APNs payload carries no `sound`. */
+  silent?: true
 }
 
 /**
@@ -152,7 +157,7 @@ export function apnsPayload(content: PushContent): Record<string, unknown> {
     aps: {
       // A lock screen shows it to anyone near the phone: never a code or a password (credential-text.ts).
       alert: { title: credentialFreeText(content.title), body: credentialFreeText(content.body) },
-      sound: 'default',
+      ...(content.silent ? {} : { sound: 'default' }),
       // Wakes the app on delivery so the inbox list/badge refreshes even when
       // the banner is never tapped.
       'content-available': 1,

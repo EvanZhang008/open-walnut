@@ -455,7 +455,7 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
   // One single-use ask per account at a time, only to a person who is there (single-use-fence.ts).
   const subject: FenceSubject & { detail?: string } = { singleUse: input.singleUse, unasked: input.unasked, requester: input.requester, testRun: input.testRun, detail, what, ...(input.led ? { ring: false as const } : {}) }
   const fence = fenced(subject) && !fenceSkipped()
-  // A led ask rings nowhere: presence is not asked, and "he did something since" is a paired device's request on this box.
+  // A led ask's ring (notify.ts) does not ask presence, and "he did something since" is a paired device's request on this box.
   const activity: UserActivity | null = !fence ? null : input.led ? await ledActivity() : await readActivity()
   const now = Date.now()
   // An ask of a task or a session stays open until the person answers, while they are away too, never

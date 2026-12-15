@@ -1,9 +1,17 @@
 /**
- * What follows an approval's change, on the leader: a new pending approval pushes to every paired
- * phone like a permission prompt: a script is blocked on it, so it passes quiet mode while quiet
- * allows permissions (allowPermissions), with the category that gives the banner its Approve /
- * Deny actions (every approval is a tap on any device the person is signed in on: types.ts).
+ * What follows an approval's change: a new pending approval pushes to every paired phone like a
+ * permission prompt: a script is blocked on it, so it passes quiet mode while quiet allows
+ * permissions (allowPermissions), with the category that gives the banner its Approve / Deny
+ * actions (every approval is a tap on any device the person is signed in on: types.ts).
  * The web console hears the same change on the `approval:changed` event (store.ts).
+ *
+ * Two boxes ring, each for its own asks only:
+ *   - the leader (the Mac), for the asks it keeps, to its own rows (boot policy `approvals`);
+ *   - a box that keeps led asks (led-asks.ts ledAsksBox: the cloud companion while it leads a host
+ *     in the Mac's place), for those asks, to its copy of the Mac's rows (push/send-rows.ts;
+ *     boot policy `led-ask-ring`). It needs an APNs key of its own; without one nothing is sent
+ *     and apns.ts says why once. Presence is not asked of it (single-use-fence.ts `ring: false`).
+ * The Mac's mirror of a led ask never rings: it is announced to the screens only (led-mirrors.ts).
  */
 
 import { bus } from '../event-bus.js'
@@ -49,17 +57,23 @@ export function approvalPushContent(a: ApprovalView, hostName?: string, summary?
 async function pushNew(a: ApprovalView): Promise<void> {
   // A test run's approval never reaches the user's phone (store.ts visibleTo).
   if (a.testRun) return
-  const { getConfig } = await import('../config-manager.js')
+  const { sendableRows } = await import('../push/send-rows.js')
   const { deliverPush } = await import('../push/deliver.js')
   const { holdPushForQuiet } = await import('../push/quiet-hold.js')
   const { hostDisplayNameFor } = await import('../hosts/host-display-name.js')
-  const tokens = (await getConfig()).push_tokens ?? []
+  const { isFollower } = await import('../server-role.js')
+  const tokens = await sendableRows()
   if (tokens.length === 0) {
     log.notif.info('approval push: no phone registered', { approvalId: a.id })
     return
   }
-  // Quiet holds it with every push; the one push after quiet says it waited (quiet-hold.ts).
-  if (await holdPushForQuiet('approval-push', { key: `approval:${a.id}`, title: 'An approval waits for you' }, { taskId: a.requester?.taskId })) return
+  // Quiet holds it with every push; the one push after quiet says it waited (quiet-hold.ts). A
+  // follower sends no such reminder, so there the push is just not sent and the ask stays listed.
+  const held = await holdPushForQuiet('approval-push', { key: `approval:${a.id}`, title: 'An approval waits for you' }, { taskId: a.requester?.taskId })
+  if (held) {
+    if (isFollower()) log.notif.info('approval push: not sent, quiet held it (this server sends no reminder after quiet)', { approvalId: a.id, reason: held })
+    return
+  }
   // One push, with the summary when it comes in time: a second push for it would ring the phone again.
   const waited = !a.context?.summary && needsSummary(a)
   const summary = a.context?.summary || (waited ? await summaryWithin(a.id, PUSH_SUMMARY_WAIT_MS) : '')

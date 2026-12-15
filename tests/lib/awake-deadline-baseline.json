@@ -52,7 +52,6 @@
   "src/core/link/follower-link-direct.ts": 1,
   "src/core/mention-sources/run.ts": 1,
   "src/core/net/join-ps1-published.ts": 1,
-  "src/core/net/net-mac.ts": 1,
   "src/core/oauth/desktop-oauth.ts": 3,
   "src/core/offline-merge/note-merge-worker.ts": 1,
   "src/core/org/avatars/avatar-store.ts": 1,

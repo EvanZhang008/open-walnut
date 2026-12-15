@@ -20,9 +20,12 @@
  *   - what goes back to the host is the host view (hostViewOf): what its CLI reads, never the
  *     task's title, the asker context or a summary.
  *
- * Nothing rings from this box (it holds no push key). The waiting command reads the answer; one
- * that nothing read is told to the asking session once: by this box through the host while it still
- * leads it, else by the Mac once it has the ask's state (led-state.ts, led-mirror-effects.ts).
+ * A new ask rings the phone from this box when it holds an APNs key of its own (notify.ts, boot
+ * policy `led-ask-ring`), to its copy of the Mac's phone rows (replication/kinds/push-targets.ts);
+ * the Mac's mirror of it never rings. Presence is not asked (single-use-fence.ts `ring: false`).
+ * The waiting command reads the answer; one that nothing read is told to the asking session once:
+ * by this box through the host while it still leads it, else by the Mac once it has the ask's state
+ * (led-state.ts, led-mirror-effects.ts).
  *
  * The hand-back: the ask never moves. Every change of it is written for the Mac
  * (LED_ASK_JOURNAL_KIND, led-state.ts), which keeps a read-only mirror (led-mirrors.ts) and relays
