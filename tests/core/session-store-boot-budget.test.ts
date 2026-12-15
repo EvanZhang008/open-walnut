@@ -13,7 +13,7 @@
  * (whichever reader asks first; the test asks too, in case no boot step did), the start's later steps
  * (its heal chain, the leader side of the session channels and the runtime seed they arm), the health
  * monitor's first tick (the real one), the prompt maintenance the start arms 2 minutes out
- * (session-prompt-jobs.ts runPromptJob) and whatever lands until the server stops
+ * (session-prompt-jobs.ts runPromptJob, run by the drive and never by the start's timer) and whatever lands until the server stops
  * (tests/helpers/session-store-boot-drive.ts). BASELINE names what is still over, with its reason and
  * a cap on one call; it may only shrink. The guard judged calls, or it proves nothing: it counts them.
  *
@@ -31,6 +31,17 @@ const ticks = vi.hoisted(() => new Map<string, (ctx: import('../../src/core/peri
 vi.mock('../../src/core/periodic-task.js', async (orig) => {
   const real = await orig<typeof import('../../src/core/periodic-task.js')>()
   return { ...real, runPeriodic: (...a: Parameters<typeof real.runPeriodic>) => { ticks.set(a[0], a[3]); return real.runPeriodic(...a) } }
+})
+
+// The prompt maintenance the start arms PROMPT_JOB_DELAY_MS (2 min) out runs once, in the drive (below),
+// where this guard judges it: the start's timer is noted, never run. The timer is wall time, and the
+// drive's last step comes when the start's steps are done: 2 min 34 s to 6 min 54 s after the store's
+// open on clouddev (2026-12-15, main's tree and this one alike), so the timer swept the rows first
+// and the drive's own run found none.
+const armedPromptJobs = vi.hoisted(() => [] as number[])
+vi.mock('../../src/core/session-prompt-jobs.js', async (orig) => {
+  const real = await orig<typeof import('../../src/core/session-prompt-jobs.js')>()
+  return { ...real, armPromptJob: (delayMs: number = real.PROMPT_JOB_DELAY_MS) => { armedPromptJobs.push(delayMs) } }
 })
 
 import { WALNUT_HOME } from '../../src/constants.js'
@@ -111,10 +122,12 @@ describe.skipIf(process.platform !== 'linux')('a leader\'s start, on a session s
     _setLoopSqliteBudgetForTesting({ testClocks: true })
     _setLoopSqliteStorageClockForTesting()
     _countLoopSqliteCallsForTesting(sdb.SESSION_DB_PATH)
+    armedPromptJobs.length = 0
     const run = await sessionStoreBootDrive(driver, 'leader start', ticks, 'health-monitor.check', async () => {
       // The leader's prompt maintenance, which the start arms PROMPT_JOB_DELAY_MS (2 min) out
-      // (session-prompt-jobs.ts armPromptJob): run here as the timer runs it, the armed one dropped.
+      // (session-prompt-jobs.ts armPromptJob): run here as the timer runs it, the armed one never run.
       const jobs = await import('../../src/core/session-prompt-jobs.js')
+      expect(armedPromptJobs, 'the start armed its prompt maintenance').toContain(jobs.PROMPT_JOB_DELAY_MS)
       jobs.disarmPromptJob()
       const job = await jobs.runPromptJob()
       expect(job.swept, 'prompt rows the sweep removed').toBe(ORPHAN_PROMPT_SESSIONS)

@@ -31,7 +31,8 @@ vi.mock('../../../src/core/notifications/health-items.js', () => ({
 
 import { _resetSessionTrackerForTesting, applyHostChannelBatch, createSessionRecord } from '../../../src/core/session-tracker.js'
 import { writeHandOverMark } from '../../../src/core/session-channel/handover-marks.js'
-import { closeDb } from '../../../src/core/session-db.js'
+import { closeDb, getDb } from '../../../src/core/session-db.js'
+import { noteLeaderDrop } from '../../../src/core/session-channel/leader-drops.js'
 import { dropHand, handStart, settleAnswer } from '../../../src/core/session-channel/handed-sessions.js'
 import { _resetRefusedSessionsForTesting } from '../../../src/core/session-channel/refused-sessions.js'
 import { GIVE_UP_MS, SLOW_CHECK_MS, _resetOwedRowsForTesting, owedRowsNow, resumeOwedRowWatches, stopOwedRowWatches, watchOwedRow } from '../../../src/core/session-channel/answered-rows.js'
@@ -279,14 +280,16 @@ describe('the leader\'s channels start', () => {
     await vi.waitFor(() => expect(recovered).toEqual([`host-session-rows:${HOST}`]), { timeout: 5_000 })
   })
 
-  it('a seeded session whose leader row exists is watched again when no hand-over of it is pending; one with a pending hand-over is not', async () => {
+  it('a seeded session whose leader row exists is watched again when no hand-over of it is pending; one with a pending hand-over, or deleted here, is not', async () => {
     _setActiveLeaderSideForTesting({ resyncNow: () => {} } as unknown as LeaderSide)
-    for (const [sid, task] of [['50000000-0000-4000-8000-0000000000b1', 't-seed-1'], ['50000000-0000-4000-8000-0000000000b2', 't-seed-2']] as const) {
+    for (const [sid, task] of [['50000000-0000-4000-8000-0000000000b1', 't-seed-1'], ['50000000-0000-4000-8000-0000000000b2', 't-seed-2'], ['50000000-0000-4000-8000-0000000000b3', 't-seed-3']] as const) {
       await createSessionRecord(sid, task, 'p', '/w', { host: HOST, title: 'Seeded', initialProcessStatus: 'idle' })
       await handStart(HOST, sid, { taskId: task })
     }
     // The second start's answer has not come: its hand-over mark stands, and its own path watches it.
     writeHandOverMark({ sid: '50000000-0000-4000-8000-0000000000b2', host: HOST, kind: 'start', since: Date.now() })
+    // The third was deleted here, and the host has not answered the delete: its row is owed to no one.
+    noteLeaderDrop(getDb()!, '50000000-0000-4000-8000-0000000000b3', HOST)
     await resumeOwedRowWatches()
     expect(owedRowsNow().map((w) => w.sid)).toEqual(['50000000-0000-4000-8000-0000000000b1'])
   })
@@ -313,5 +316,18 @@ describe('the leader\'s channels start', () => {
     await upsertNotification({ kind: 'operation-error', severity: 'warning', title: 't', body: 'b', dedupKey: `host-session-rows:${HOST}`, recoveryKey: `host-session-rows:${HOST}`, category: 'Sessions', host: HOST } as never)
     await resumeOwedRowWatches()
     expect(recoveredAtBoot).toEqual([])
+  })
+
+  it('reads the store once, off the loop thread: no synchronous store read in a leader\'s start', () => {
+    // A leader's start on a cold store holds the loop with every sync read it makes
+    // (tests/core/session-store-boot-budget.test.ts): the hands come from one read off the loop, and
+    // the watches it arms are not read again when they start.
+    const src = fs.readFileSync(path.resolve(__dirname, '../../../src/core/session-channel/answered-rows.ts'), 'utf8')
+    const start = src.indexOf('export async function resumeOwedRowWatches')
+    const body = src.slice(start, src.indexOf('\n}\n', start))
+    expect(start).toBeGreaterThan(0)
+    expect(body).toContain('await readSessionRowsOffLoop(OWED_HANDS_SQL')
+    for (const sync of ['getDb(', 'handsNow(', 'handOverMarkStands(', 'storeState(', 'stateOf(', 'prepare(', 'prepared(', 'getSessionByClaudeId(']) expect(body, sync).not.toContain(sync)
+    expect(body).toContain('{ overdue: true, owed: true }')
   })
 })

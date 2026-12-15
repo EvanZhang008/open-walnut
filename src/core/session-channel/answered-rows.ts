@@ -30,10 +30,9 @@
  * drives its own clock.
  */
 import { log } from '../../logging/index.js'
-import { getDb, sessionJudgeInStore } from '../session-db.js'
-import { handIdOf, handsNow, hostOwns } from './handed-sessions.js'
+import { getDb, readSessionRowsOffLoop, sessionJudgeInStore } from '../session-db.js'
+import { handIdOf, hostOwns } from './handed-sessions.js'
 import { leaderDroppedIn } from './leader-drops.js'
-import { handOverMarkStands } from './handover-marks.js'
 import { noteDroppedRecords } from './dropped-records.js'
 import { healthConditions, hostLabel, recoverHealthItems } from '../notifications/health-items.js'
 
@@ -131,13 +130,14 @@ export async function watchAnsweredStart(host: string, sid: string): Promise<voi
 
 /**
  * Watch `sid`'s row from `host`: nothing when it is not owed, else ask now and until it lands.
- * `overdue`: already late (a watch armed again after a restart, whose item may stand).
+ * `overdue`: already late (a watch armed again after a restart, whose item may stand). `owed`: the
+ * caller read it owed already (the resume's one read off the loop), so the store is not read again here.
  */
-export function watchOwedRow(host: string, sid: string, deps: OwedRowDeps, o: { overdue?: boolean } = {}): void {
+export function watchOwedRow(host: string, sid: string, deps: OwedRowDeps, o: { overdue?: boolean; owed?: boolean } = {}): void {
   if (!host || !sid) return
   const key = keyOf(host, sid)
   if (owed.has(key)) return
-  if (stateOf({ host, sid, deps }) !== 'owed') return
+  if (o.owed !== true && stateOf({ host, sid, deps }) !== 'owed') return
   const now = deps.now ?? Date.now
   const w: Owed = { host, sid, since: now(), step: 0, final: false, overdue: o.overdue === true, givenUp: false, timer: null, deps }
   owed.set(key, w)
@@ -243,6 +243,17 @@ function end(w: Owed, state: OwedState): void {
 }
 
 /**
+ * The sessions hands name that are owed now: no hand-over of them pending (that start's own path
+ * watches it) and not deleted by the leader. One read, off the loop thread: it runs in a leader's
+ * start, its store's file cold, beside the start's other reads (tests/core/session-store-boot-budget.test.ts).
+ */
+const OWED_HANDS_SQL = `SELECT h.host_id AS host, h.sid AS sid FROM session_host_hands h
+  WHERE h.until > ? AND h.sid IS NOT NULL AND h.sid <> ''
+    AND NOT EXISTS (SELECT 1 FROM session_host_handovers m WHERE m.claude_session_id = h.sid)
+    AND NOT EXISTS (SELECT 1 FROM session_leader_drops d WHERE d.claude_session_id = h.sid)
+  ORDER BY h.at`
+
+/**
  * The leader's channels start (leader-boot.ts, once its side is active). The watches of a process
  * before this one are gone with it, so every hand that names a session, with no hand-over of it
  * pending (that start's own path watches it), is watched again, as late, and each host that still
@@ -253,15 +264,12 @@ export async function resumeOwedRowWatches(): Promise<void> {
   const gen = generation
   try {
     leaderBoot ??= await import('./leader-boot.js')
-    // The store opens with its first read (session-tracker.ts ensureSessionInit): the hands are in it.
-    if (!getDb()) await (await import('../session-tracker.js')).getSessionByClaudeId('')
+    // One read of the store, off the loop thread: no sync read of it on the start's loop.
+    const hands = await readSessionRowsOffLoop(OWED_HANDS_SQL, [Date.now()])
     const { listNotifications } = await import('../notifications/store.js')
     const { feed } = await listNotifications()
     if (gen !== generation) return
-    for (const h of handsNow()) {
-      if (!h.sid || owed.has(keyOf(h.host, h.sid)) || handOverMarkStands(h.sid) === true) continue
-      watchOwedRow(h.host, h.sid, {}, { overdue: true })
-    }
+    for (const h of hands) watchOwedRow(String(h.host), String(h.sid), {}, { overdue: true, owed: true })
     const owing = new Set([...owed.values()].filter((w) => w.overdue).map((w) => w.host))
     for (const host of owing) raise(host)
     const keys = [...new Set(feed
