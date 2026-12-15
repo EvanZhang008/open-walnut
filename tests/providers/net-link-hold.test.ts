@@ -7,7 +7,7 @@
  * connection, so the link came back only 11 s and 9 s after the network did.
  */
 import { describe, expect, it } from 'vitest'
-import { NET_HOLD_HEARD_MS, NET_HOLD_MAX_SILENT_MS, NET_HOLD_POLL_MS, holdEndCloses, holdSilentNetLink, type NetHoldDeps } from '../../src/providers/net-link-hold.js'
+import { NET_HOLD_HEARD_MS, NET_HOLD_MAX_SILENT_MS, NET_HOLD_POLL_MS, NET_WAKE_SILENT_MAX_MS, holdEndCloses, holdSilentNetLink, type NetHoldDeps } from '../../src/providers/net-link-hold.js'
 
 /** A fake clock: each sleep moves it, and `script` says what walnut-net answers on each look. */
 function harness(script: Array<number | null | undefined>, o: { heardAt?: number; heardOnLook?: number; leftOnLook?: number; rejectOnLook?: number } = {}) {
@@ -79,6 +79,17 @@ describe('holdSilentNetLink', () => {
     expect(end).toBe('cap')
     expect(h.elapsed()).toBeGreaterThanOrEqual(NET_HOLD_MAX_SILENT_MS)
     expect(h.elapsed()).toBeLessThan(NET_HOLD_MAX_SILENT_MS + NET_HOLD_POLL_MS) // wall-clock-ok: the harness clock, moved only by its own sleeps
+  })
+
+  // 2026-12-15 03:19Z: after a wake the link answered nothing for 30 s on a connection walnut-net
+  // still named; walnut-net dials every member fresh after a sleep, so that is the old one.
+  it('after a wake (capAt), a connection walnut-net still keeps is held only until the bound', async () => {
+    const h = harness([7])
+    const end = await holdSilentNetLink({ ...h.deps, capAt: 1_000_000 + NET_WAKE_SILENT_MAX_MS })
+    expect(end).toBe('cap')
+    expect(holdEndCloses(end)).toBe(true)
+    expect(h.elapsed()).toBeGreaterThanOrEqual(NET_WAKE_SILENT_MAX_MS)
+    expect(h.elapsed()).toBeLessThan(NET_WAKE_SILENT_MAX_MS + NET_HOLD_POLL_MS) // wall-clock-ok: the harness clock, moved only by its own sleeps
   })
 
   it('the link closed or answered by other means meanwhile: the hold ends and closes nothing', async () => {

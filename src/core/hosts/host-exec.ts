@@ -181,6 +181,35 @@ export type HostLink = DaemonConnection | DoorDaemonLink
 
 async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, host: string, within: number, capability: string, what: string): Promise<T> {
   const t0 = Date.now()
+  const budget = Math.max(1, Math.min(within, DIAL_MS))
+  // The answer when the link does not come back in time: the first refusal's words (what happened to
+  // the link), not a later reconnect's.
+  let first: HostExecError | null = null
+  for (let tries = 1; ; tries++) {
+    try {
+      return await dialOnce(open, host, budget - (Date.now() - t0), capability, what)
+    } catch (caught) {
+      const away = caught instanceof HostExecError && caught.code === 'host_offline'
+      // A later try that is not "still away" (a refusal of another kind) is the answer itself.
+      if (first && !away) throw caught
+      const err: unknown = first ?? caught
+      // A link on its way back (a reconnect after a wake or a drop) is waited for within this dial's
+      // time, instead of the first failed reconnect being the answer (dial-wait.ts). A link still up
+      // that did not answer its check ('silent') is refused as before: nothing closed it to come back.
+      const left = budget - (Date.now() - t0)
+      if (!(err instanceof HostExecError) || err.code !== 'host_offline' || err.data.quietLink === 'silent' || normHost(host) === LOCAL) throw err
+      const { dialWaitsForLinkBack, linkUpOrPause, LINK_BACK_MIN_LEFT_MS, LINK_BACK_PACE_MS } = await import('./dial-wait.js')
+      if (!(await dialWaitsForLinkBack(host, left))) throw err
+      first = err
+      if (tries === 1) log.session.info('host dial: the link is on its way back; the call waits for it within its time', { host, leftMs: left, error: err.message })
+      await linkUpOrPause(host, Math.min(LINK_BACK_PACE_MS, left - LINK_BACK_MIN_LEFT_MS / 2))
+    }
+  }
+}
+
+/** One try of dialOn, by `within` ms. */
+async function dialOnce<T extends HostLink>(open: (host: string) => Promise<T>, host: string, within: number, capability: string, what: string): Promise<T> {
+  const t0 = Date.now()
   let timer: AwakeTimer | undefined
   try {
     const conn = await Promise.race([

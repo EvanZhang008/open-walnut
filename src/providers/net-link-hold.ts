@@ -23,6 +23,17 @@ export const NET_HOLD_POLL_MS = 2_000
 export const NET_HOLD_HEARD_MS = 250
 /** Past this much silence the link is closed whatever walnut-net says (QUIC gives up a dead path in 30 s). */
 export const NET_HOLD_MAX_SILENT_MS = 45_000
+/**
+ * After this machine's wake, how long a host network link whose main socket has answered no ping
+ * since is kept before it is closed and dialled again (daemon-connection.ts startProbe): past it,
+ * bytes on its other sockets no longer keep it, and no hold outlasts it. walnut-net dials every member
+ * fresh after a sleep, so the connection the link rode is the old one. A network change while awake
+ * keeps the rules above. Two probe windows and a margin: a healthy path with a 3.5 s round trip
+ * still answers in time. 2026-12-15 03:19Z: after a wake the main socket answered nothing for 30 s
+ * while a lane on the fresh walnut-net connection heard bytes, so five checks kept it until QUIC's
+ * idle timeout closed it; the redial then took 0.6 s.
+ */
+export const NET_WAKE_SILENT_MAX_MS = 8_000
 
 /**
  * How a hold ended: `heard` (the link answered), `left` (the link closed or answered by other means),
@@ -42,6 +53,12 @@ export interface NetHoldDeps {
   silentSince: number
   /** The socket held is still the link's, up, and not answered by other means. */
   stillOurs: () => boolean
+  /**
+   * Epoch ms past which the hold ends as `cap` whatever walnut-net says: set after this machine woke
+   * (NET_WAKE_SILENT_MAX_MS from when the link went unanswered), as walnut-net dials every member
+   * fresh after a sleep and the connection the link rode is the old one.
+   */
+  capAt?: number
   now?: () => number
   sleep?: (ms: number) => Promise<void>
 }
@@ -63,6 +80,7 @@ export async function holdSilentNetLink(d: NetHoldDeps): Promise<NetHoldEnd> {
     if (!d.stillOurs()) return 'left'
     if (d.heard()) return 'heard'
     if (now() - d.silentSince >= NET_HOLD_MAX_SILENT_MS) return 'cap'
+    if (d.capAt !== undefined && now() >= d.capAt) return 'cap'
     if (now() - lookedAt >= NET_HOLD_POLL_MS) {
       lookedAt = now()
       const conn = await d.peerConn()

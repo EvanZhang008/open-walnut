@@ -317,8 +317,11 @@ export async function startHostWakeRedial(hosts: () => Record<string, HostDef>):
       // A network change reaches this machine's walnut-net too: it dials every member fresh at
       // once (a wake it sees itself, native/walnut-net node.rs watch_sleep).
       if (signal === 'network') void import('./net-link.js').then((m) => m.netNetworkChanged()).catch(() => { /* never breaks the signal */ })
+      const at = Date.now()
       void import('../../providers/daemon-connection.js')
-        .then((dc) => dc.recheckQuietLinks({ quietMs: 0, deadlineMs: 3_000, signalNoted: true }))
+        // A reconnect dial begun before the signal waits on a path that may be gone: cut, and dialled
+        // again at once (dial-cut.ts). On every signal, not once a minute as the redial below.
+        .then((dc) => { dc.cutDialsAfterSignal(at); return dc.recheckQuietLinks({ quietMs: 0, deadlineMs: 3_000, signalNoted: true }) })
         .then((seen) => { if (Object.keys(seen).length) log.session.info('host links rechecked after a signal', { signal, seen }) })
         .catch(() => { /* a recheck never breaks the signal */ })
     },

@@ -176,12 +176,13 @@ import { lastWordsExcerpt, UPLOAD_PARALLEL } from './ssh-last-words.js'
 import { gzip } from 'node:zlib'
 import { promisify } from 'node:util'
 import {
-  clearReconnectCause, decideReconnectStep, getReconnectCause, hostSignalCount, isCredentialWaitKind, lastHostSignalAt, recordReconnectCause, WAKE_GRACE_MS,
+  clearReconnectCause, decideReconnectStep, getReconnectCause, hostSignalCount, isCredentialWaitKind, lastHostSignalAt, lastHostWakeAt, recordReconnectCause, WAKE_GRACE_MS,
   wokeSinceAttempt,
 } from './daemon-reconnect-cause.js'
 import { NETWORK_SETTLE_WHY, networkSettleHoldMs } from './daemon-update-settle.js'
 import { clearLinkDrops, noteLinkDrop, recentLinkDrops } from './daemon-link-drops.js'
-import { holdEndCloses, holdSilentNetLink, type NetHoldEnd } from './net-link-hold.js'
+import { holdEndCloses, holdSilentNetLink, NET_WAKE_SILENT_MAX_MS, type NetHoldEnd } from './net-link-hold.js'
+import { DialCutError, openDialCut, type DialCut } from './dial-cut.js'
 import { noteHostLinkDialing, noteHostLinkDown, noteHostLinkUp } from './host-link-ledger.js'
 import { FLAP_WINDOW_MS } from '../core/hosts/host-problem.js'
 // Leaf (no runtime imports): the cloud box alias and the companion's last answer.
@@ -1043,6 +1044,13 @@ export class DaemonConnection {
   private _netDialled: string | null = null
   /** walnut-net's connection this link rode when it came up (net-link-hold.ts), null when not known. */
   private _netRodeConn: number | null = null
+  /** The dial in flight that a wake or network change may cut (dial-cut.ts), null between dials. */
+  private _dialCut: DialCut | null = null
+  /**
+   * Since when the main socket has answered no ping of the newest signal's generation, with the
+   * generation it last answered (a later answer starts it over): NET_WAKE_SILENT_MAX_MS bounds it after a wake.
+   */
+  private _unproven: { since: number; answeredGen: number } | null = null
   /** A service set move holds this host's work (service-set-hold.ts): starts and sends wait as for a host that is away. */
   private readonly _setHold = new SetHold()
   /**
@@ -1308,6 +1316,8 @@ export class DaemonConnection {
   private static CLOUD_TUNNEL_UPGRADE_TIMEOUT_MS = 30_000
   /** A host network link: the dial (direct, or through the relay) happens inside the upgrade. */
   private static NET_UPGRADE_TIMEOUT_MS = 30_000
+  /** The wake tick notes a wake up to 5 s after the thaw (host-wake-signal.ts WAKE_TICK_MS): a wake that late still counts. */
+  private static WAKE_NOTE_SLACK_MS = 6_000
   /**
    * Commands whose responses can be MB-scale frames (1MB JSONL chunks,
    * base64 images, git diffs up to 64MB) — routed to the bulk channel when
@@ -9585,18 +9595,23 @@ export class DaemonConnection {
     const refusal = probe.refusalBeforeDial()
     if (refusal) throw new Error(refusal)
     this.setPhase('tunnel')
+    const cut = this.openDialCut()
     try {
       // A 401 re-mints this Mac's machine credential once and dials again.
       await probe.openCloudTunnel((endpoint) => this.connectWebSocket(endpoint.url, {
         headers: endpoint.headers,
         timeoutMs: DaemonConnection.CLOUD_TUNNEL_UPGRADE_TIMEOUT_MS,
         describeRefusal: probe.describeTunnelRefusal,
+        cut: cut.cut,
       }))
     } catch (err) {
+      if (err instanceof DialCutError) throw err
       const msg = err instanceof Error ? err.message : String(err)
       // A sentence of its own (another Mac holds the companion) is said as is: the
       // host card and the session row show it, and the prefix only reads as a fault.
       throw /^Cloud companion/.test(msg) || msg === CLOUD_BOX_OTHER_MAC_SENTENCE ? err : new Error(`Cloud companion tunnel failed: ${msg}`)
+    } finally {
+      if (this._dialCut === cut) this._dialCut = null
     }
     this.setPhase('handshake')
     this._capabilities = null // so "no hello at all" is told apart from "hello, missing caps"
@@ -9652,14 +9667,21 @@ export class DaemonConnection {
     this._netRodeConn = null // the previous link's until this one's handshake reads its own (noteNetRodeConn)
     this.setPhase('tunnel')
     const { netForwardPort, explainNetDialFailure, netPeerConnection, netPeerLinked } = await import('../core/hosts/net-link.js')
-    const port = await netForwardPort(endpoint, this.hostKey)
-    // The connection walnut-net holds as the dial begins, read beside it (never a wait before it): a
-    // failure after walnut-net moved to another connection is the link's.
-    const before = netPeerConnection(endpoint).catch(() => undefined)
+    // A wake or network change while this dials cuts it, and the attempt dials again (dial-cut.ts).
+    const cut = this.openDialCut()
     try {
-      await this.connectWebSocket(port, { timeoutMs: DaemonConnection.NET_UPGRADE_TIMEOUT_MS })
-    } catch (err) {
-      throw await explainNetDialFailure(err, endpoint, this.hostKey, netPeerLinked, { before: await before })
+      const port = await cut.race(netForwardPort(endpoint, this.hostKey))
+      // The connection walnut-net holds as the dial begins, read beside it (never a wait before it): a
+      // failure after walnut-net moved to another connection is the link's.
+      const before = netPeerConnection(endpoint).catch(() => undefined)
+      try {
+        await this.connectWebSocket(port, { timeoutMs: DaemonConnection.NET_UPGRADE_TIMEOUT_MS, cut: cut.cut })
+      } catch (err) {
+        if (err instanceof DialCutError) throw err
+        throw await explainNetDialFailure(err, endpoint, this.hostKey, netPeerLinked, { before: await before })
+      }
+    } finally {
+      if (this._dialCut === cut) this._dialCut = null
     }
     this.setPhase('handshake')
     this._capabilities = null // so "no hello at all" is told apart from "hello, missing caps"
@@ -9699,7 +9721,11 @@ export class DaemonConnection {
     const rode = this._netRodeConn
     const silentSince = Math.max(this.lastHeardAt(), this._lastMainByteAt)
     const { netPeerConnection } = await import('../core/hosts/net-link.js')
+    // After a wake walnut-net dials every member fresh, so the connection the link rode is the old one:
+    // the hold ends at the bound (NET_WAKE_SILENT_MAX_MS) from when the link went unanswered.
+    const unprovenSince = this.wokeWhileUnproven() ? this._unproven?.since : undefined
     const end = await holdSilentNetLink({
+      ...(unprovenSince !== undefined ? { capAt: unprovenSince + NET_WAKE_SILENT_MAX_MS } : {}),
       rodeConn: endpoint ? rode : null,
       peerConn: () => (endpoint ? netPeerConnection(endpoint) : Promise.resolve(undefined)),
       // The probe's own rule of what answers (startProbe): after a signal, only the main socket's
@@ -9725,6 +9751,8 @@ export class DaemonConnection {
       timeoutMs?: number
       /** A non-101 answer becomes this sentence instead of "Unexpected server response". */
       describeRefusal?: (status: number, refusal: string | undefined, body: string) => string
+      /** A wake or network change cuts the upgrade still under way (dial-cut.ts): it rejects with the cut. */
+      cut?: Promise<never>
     } = {},
   ): Promise<void> {
     const url = typeof urlOrPort === 'string' ? urlOrPort : `ws://127.0.0.1:${urlOrPort}`
@@ -9849,6 +9877,13 @@ export class DaemonConnection {
       }, timeoutMs)
 
       ws.on('open', () => clearTimeout(timer))
+      // Only an upgrade still under way is cut: a socket that opened is the link's.
+      opts.cut?.catch((err: unknown) => {
+        if (ws.readyState !== WebSocket.CONNECTING) return
+        clearTimeout(timer)
+        try { ws.terminate() } catch { /* already gone */ }
+        reject(err)
+      })
     })
   }
 
@@ -10576,6 +10611,23 @@ export class DaemonConnection {
     return true
   }
 
+  /** A cut for the dial starting now (dial-cut.ts), the one cutDialAfterSignal cuts. */
+  private openDialCut(): DialCut {
+    const cut = openDialCut(this.hostKey)
+    this._dialCut = cut
+    return cut
+  }
+
+  /**
+   * A wake or network change at `signalAt`: the dial in flight that began before it is cut, and its
+   * attempt dials again at once (runReconnectAttempt). Whether one was cut.
+   */
+  cutDialAfterSignal(signalAt: number): boolean {
+    // The reconnect loop's dial only: it dials again inside its attempt. A first connect fails as before.
+    if (!this._reconnectInFlight || this._destroyed || this._connected) return false
+    return this._dialCut?.cutIfBefore(signalAt) ?? false
+  }
+
   /** A wake or network change: run the pending re-dial now, keeping its place in the backoff chain. */
   expediteReconnect(): boolean {
     if (!this.cancelReconnectTimer()) return false
@@ -10625,10 +10677,20 @@ export class DaemonConnection {
     // Each attempt restarts the whole-attempt clock, or attemptStartedAt keeps the first dial's time forever.
     this._connectStartedAt = Date.now()
     const run = (async () => {
-      try {
-        await this.reconnect()
-      } catch (rawErr) {
-        throw await this.failReconnect(rawErr, chainDelayMs)
+      for (;;) {
+        try {
+          await this.reconnect()
+          return
+        } catch (rawErr) {
+          // A dial a wake or network change cut (dial-cut.ts) is made again at once, inside this
+          // attempt: whoever joined it waits for that dial, not for a failure and the backoff.
+          if (rawErr instanceof DialCutError && !this._destroyed && !this._connected) {
+            log.session.info('DaemonConnection: a dial begun before a wake or network change was cut; dialling again now', { host: this.hostKey, dialMs: rawErr.dialMs })
+            this._connectStartedAt = Date.now()
+            continue
+          }
+          throw await this.failReconnect(rawErr, chainDelayMs)
+        }
       }
     })()
     const inFlight: Promise<void> = run.finally(() => { if (this._reconnectInFlight === inFlight) this._reconnectInFlight = null })
@@ -11559,6 +11621,24 @@ export class DaemonConnection {
   }
 
   /**
+   * How long the main socket has gone unanswered since a wake or network change: 0 while it has
+   * answered a ping of the newest generation. Counted from the first check after the signal, and
+   * kept across later signals until the socket answers (or a new socket opens).
+   */
+  private unprovenForMs(now: number = Date.now()): number {
+    if (this.provenSinceSignal()) { this._unproven = null; return 0 }
+    if (!this._unproven || this._unproven.answeredGen !== this._answeredGen) this._unproven = { since: now, answeredGen: this._answeredGen }
+    return now - this._unproven.since
+  }
+
+  /** This machine woke while the main socket has gone unanswered (a network change alone is not a wake). */
+  private wokeWhileUnproven(): boolean {
+    if (this.provenSinceSignal()) return false
+    this.unprovenForMs()
+    return this._unproven !== null && lastHostWakeAt() >= this._unproven.since - DaemonConnection.WAKE_NOTE_SLACK_MS
+  }
+
+  /**
    * probeLiveness's probe ('read') or recheckQuiet's ('check'); null when nothing is connected to ping.
    * A read's probe takes any byte on any socket as the answer (a pong can wait behind a reply).
    * The check's takes only the main socket's, where the work will go (review 4: a bulk socket's
@@ -11594,6 +11674,8 @@ export class DaemonConnection {
     if (running?.ws === ws && !running.superseded()) return running
     const deadlineMs = this.probeDeadlineMs(requestedMs)
     const startedAt = Date.now()
+    // A check after a signal starts the clock NET_WAKE_SILENT_MAX_MS bounds (unprovenForMs).
+    if (kind === 'check') this.unprovenForMs(startedAt)
     // Bytes from here on are the far side still sending, not a buffer read on waking.
     const settledAt = startedAt + Math.floor(deadlineMs / 2)
     const heardAtStart = this._heardBytes
@@ -11648,9 +11730,14 @@ export class DaemonConnection {
     const noAnswer = (extended: boolean, confirmed: boolean) => {
       const superseded = probe.superseded()
       const pongOnly = kind === 'check' && !this.provenSinceSignal()
+      // A host network link unanswered since this machine woke (net-link-hold.ts NET_WAKE_SILENT_MAX_MS):
+      // past the bound its other sockets' bytes keep it no longer, and nothing holds it. walnut-net
+      // dials every member fresh after a sleep, so those bytes ride a newer connection than its own.
+      const woke = pongOnly && this.isNetHost && this.wokeWhileUnproven()
+      const pastWakeBound = woke && this.unprovenForMs() >= NET_WAKE_SILENT_MAX_MS
       // For a check the lane's bytes only keep the link from closing, never answer for it: a lane
       // dialled after the session socket may ride a newer walnut-net connection than its own.
-      const heardSome = kind === 'check' && (pongOnly ? Math.max(this._lastByteAt, this.laneHeardAt()) >= settledAt : anyByte())
+      const heardSome = kind === 'check' && !pastWakeBound && (pongOnly ? Math.max(this._lastByteAt, this.laneHeardAt()) >= settledAt : anyByte())
       // The relay itself said nothing either: no proof the far side is gone (review 3).
       const relayQuiet = relay !== null && !relay()
       // A read's probe only: after a wake or a network change (a check), bytes sent before it went
@@ -11682,7 +11769,23 @@ export class DaemonConnection {
         })
         return
       }
-      if (closing && this.isNetHost && this._netDialled !== null && this._netRodeConn !== null) {
+      // After a wake, kept only by its other sockets' bytes within the bound: judged again at the bound,
+      // with one more ping, so a link that stays unanswered closes then, not at QUIC's 30 s idle timeout.
+      const keptByOthers = woke && heardSome && !superseded && !relayQuiet && !confirmed
+      if (!closing && keptByOthers) {
+        // Watched one window more, as a confirm is: a caller with time left keeps watching (answerBy).
+        confirming = true
+        tell(false)
+        try { this.timedPing(ws) } catch { /* closing: the window's judge sees it */ }
+        const left = Math.max(250, NET_WAKE_SILENT_MAX_MS - this.unprovenForMs() + 50)
+        cancel = watchedDeadline(left, judge, (v, ext) => {
+          if (v !== null) finish(v)
+          else noAnswer(ext, true)
+        })
+        return
+      }
+      // After a wake, past the bound, nothing is held: walnut-net dialled every member fresh.
+      if (closing && !pastWakeBound && this.isNetHost && this._netDialled !== null && this._netRodeConn !== null) {
         // A redial would ride the same walnut-net connection while walnut-net keeps it: held, not
         // closed (net-link-hold.ts). The callers hear "no answer" now, as before. A link whose
         // connection is not known closes now, as before, so its callers see it dropped.
@@ -12696,6 +12799,18 @@ export function reconnectHostNow(hostKey: string, sshTarget?: SshTarget | null):
 /** A wake or network change: run a pending reconnect of this host now. True when one was pending. */
 export function expediteReconnect(hostKey: string): boolean {
   return connectionPool.get(hostKey)?.expediteReconnect() ?? false
+}
+
+/**
+ * Every pooled link's reconnect dial that began before this machine's wake or network change at
+ * `signalAt` is cut and made again at once (dial-cut.ts). Runs on every signal, unlike the per-host
+ * redial (host-wake-signal.ts), which waits a minute between redials of one host. The hosts cut.
+ */
+export function cutDialsAfterSignal(signalAt: number = Date.now()): string[] {
+  const cut: string[] = []
+  for (const [key, conn] of connectionPool) if (conn.cutDialAfterSignal(signalAt)) cut.push(key)
+  if (cut.length) log.session.info('DaemonConnection: dials begun before a signal were cut', { hosts: cut })
+  return cut
 }
 
 /**

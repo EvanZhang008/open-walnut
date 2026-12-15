@@ -442,6 +442,8 @@ export function createNetSupervisor(deps: NetDeps) {
     get taking() { return taking },
     bin: deps.bin, previousBin, haveBin, readText, ensureState, identity, waitReady, catchUp, stopChild, spawnChild,
     startFresh() { failures = 0; if (timer) { clearTimeout(timer); timer = null } spawnChild() },
+    // One this server started tells its own exit; one taken over is looked at now (net-adopt.ts).
+    lookNow() { if (adopted && child) (child as AdoptedNet).lookNow?.() },
     chooseSurvives(on) {
       if (on === chosen) return
       chosen = on

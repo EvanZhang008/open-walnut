@@ -507,6 +507,17 @@ when it is removed is not told, but it can no longer reach anything.
   sleep), none, or cannot say, or after 45 s of silence. 2026-12-11 on a shuttle's Wi-Fi: two
   19 to 20 s outages that walnut-net's connection rode out on both machines each cost a reconnect,
   back 11 s and 9 s after the network was. `scripts/net-sim` profile `shuttle-outage` drills it.
+- After this Mac wakes, a link whose main socket answers no ping is closed within 8 s
+  (`NET_WAKE_SILENT_MAX_MS`): bytes on its other sockets keep it no longer, and no hold outlasts it,
+  as walnut-net dials every member fresh after a sleep. 2026-12-15 03:19Z: five checks kept a link
+  silent for 30 s because a lane on the fresh connection heard bytes; the redial took 0.6 s.
+- A reconnect dial begun before a wake or network change is cut at the signal and made again at
+  once inside the same attempt (`providers/dial-cut.ts`; it otherwise waited its whole 30 s
+  upgrade). A `net.*` request that finds walnut-net's control socket gone or refused (its lease ran
+  out at a wake, or it was ended as hung) asks the supervisor to look now and waits up to 10 s for
+  the next walnut-net (`net-core-commands.ts`). A host op's dial (`host_exec`, `host_http`,
+  `host_mcp`) that meets a link on its way back waits for the reconnect within its own 15 s
+  (`core/hosts/dial-wait.ts`); a host away for more than 2 minutes with no signal since answers at once.
 - A dial through the forward port that reached the machine but heard nothing back in time says
   "did not answer in time" (kind `timeout`), never that the Walnut server there did not start; a
   reset with the machine reached (walnut-net there found no server listening) is the one case read

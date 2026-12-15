@@ -49,7 +49,28 @@ export interface NetCore {
   startFresh(): void
   /** The leader's word on net_survives_restart (net.configure `survivesRestart`). */
   chooseSurvives(on: boolean): void
+  /** Look at the running walnut-net now rather than at the next hold (its end is then told at once). */
+  lookNow?(): void
 }
+
+/**
+ * How long a request waits for walnut-net when its control socket is gone or not listening: walnut-net
+ * ended (its lease ran out as this machine woke, or it was ended as hung) and the supervisor starts it
+ * again. 2026-12-15 06:29Z: walnut-net's lease ran out 0.4 s after a wake from a 77-minute sleep, and
+ * every forward for 7 s failed with ENOENT on ctl.sock (each a host read as offline) until the next
+ * hold tick saw it gone; the new one was ready 3 s later.
+ */
+export const CONTROL_GONE_WAIT_MS = 10_000
+const CONTROL_GONE_POLL_MS = 250
+
+/** walnut-net's control socket is gone, not listening, or was closed under the request: walnut-net ended. */
+export function controlSocketGone(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code
+  if (code === 'ENOENT' || code === 'ECONNREFUSED') return true
+  return err instanceof Error && err.message === 'walnut-net closed the control socket without an answer'
+}
+
+const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms).unref?.() })
 
 type Joined = { joined: boolean; name?: string; error?: string }
 
@@ -58,9 +79,27 @@ export function createNetCommands(c: NetCore) {
 
   async function call(req: Record<string, unknown>): Promise<Record<string, unknown>> {
     if (!c.ready && !(await c.waitReady(10_000))) throw new Error(c.lastError ?? 'walnut-net is not running on this host')
-    const res = await netControlCall(c.control, req)
+    const res = await callWhileItRestarts(req)
     if (res.ok !== true) throw new Error(typeof res.error === 'string' ? res.error : 'walnut-net refused')
     return res
+  }
+
+  /**
+   * One request, waited through walnut-net's restart (CONTROL_GONE_WAIT_MS): its socket gone, the
+   * supervisor is asked to look now and the request goes again once the next one is ready.
+   */
+  async function callWhileItRestarts(req: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const until = Date.now() + CONTROL_GONE_WAIT_MS
+    for (;;) {
+      try {
+        return await netControlCall(c.control, req)
+      } catch (err) {
+        if (!controlSocketGone(err) || Date.now() >= until) throw err
+        c.lookNow?.()
+        await pause(CONTROL_GONE_POLL_MS)
+        if (!c.ready && !(await c.waitReady(Math.max(1, until - Date.now())))) throw err
+      }
+    }
   }
 
   async function applyConfig(req: NetConfigureRequest): Promise<{ endpointId: string; running: boolean }> {
@@ -163,7 +202,9 @@ export function createNetCommands(c: NetCore) {
     async networkChange(): Promise<{ sent: boolean; refreshed?: number; why?: string }> {
       if (!c.child || !c.ready) return { sent: false, why: 'walnut-net is not running' }
       if (c.protocol < NETWORK_CHANGE_PROTOCOL) return { sent: false, why: 'walnut-net is older than the network-change op' }
-      const res = await netControlCall(c.control, { op: 'network-change' }, 5_000)
+      // Gone or not answering right after a wake or a network change: the supervisor looks now, so
+      // an ended or hung walnut-net is started again without waiting for its next hold.
+      const res = await netControlCall(c.control, { op: 'network-change' }, 5_000).catch((err: unknown) => { c.lookNow?.(); throw err })
       if (res.ok !== true) throw new Error(typeof res.error === 'string' ? res.error : 'walnut-net refused')
       return { sent: true, refreshed: typeof res.refreshed === 'number' ? res.refreshed : 0 }
     },
