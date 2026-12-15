@@ -35,6 +35,17 @@ import { scanSessionCost } from '../../src/providers/session-cost-core.js'
 import { createWorkspaceCore, type WorkspaceCoreDeps } from '../../src/providers/workspace-core.js'
 import { createDaemonPorts } from '../../src/providers/port-scan-core.js'
 import { createMockHostReads, type MockHostReads } from './mock-daemon-host-reads.js'
+import { createCronMetadataTracker } from '../../src/providers/daemon-cron-metadata.js'
+
+/**
+ * Capabilities this mock never declares, though the real daemon does: what the server sends under them
+ * by itself, on every connect, has no answer here and nothing in a test reads it.
+ * - 'host-replica-v1': the host's read copy of the notes, memory and skills (replica.sync, put, drop).
+ *   Declared, every connect ran a round the mock answered "unknown command" ("host replica: round
+ *   failed" three times a connect in the browser fixture, 2026-12-15); no test reads that copy, and a
+ *   test that sends replica.* itself answers it (answerWith).
+ */
+export const NOT_MODELLED_CAPABILITIES: ReadonlySet<string> = new Set(['host-replica-v1'])
 import { applyTriggersDelta } from '../../src/providers/trigger-check-core.js'
 import { applyHostSliceDelta, type SliceShape } from '../../src/providers/host-slice-delta-core.js'
 import zlib from 'node:zlib'
@@ -249,6 +260,8 @@ export class MockDaemon {
   /** Stable instance id reported by `hello` (daemon-identity checks); newProcess() mints another. */
   private _instanceId = `mock-${crypto.randomBytes(4).toString('hex')}`
   get instanceId(): string { return this._instanceId }
+  /** The real cron tracker (daemon-cron-metadata.ts), fed no CLI lines: it answers cron.metadata. */
+  private cronMetadata = createCronMetadataTracker({ epoch: this._instanceId, changed: () => {} })
   /** The next `hello`, on every socket, answers as a new daemon process would (a restart or an update). */
   newProcess(): void { this._instanceId = `mock-${crypto.randomBytes(4).toString('hex')}` }
   /** When true, `hello` reports a DIFFERENT instanceId (bulk-channel identity-mismatch tests). */
@@ -612,7 +625,16 @@ export class MockDaemon {
       // triggers-probe-v1, as the real daemon answers it, once a test turns it on (enableTriggers):
       // the set pushed under a name is held for a probe of that name. Off, the command is unknown, as always.
       case 'triggers.configure': {
-        if (!this._triggersOn) return this.sendError(ws, id, `unknown command: ${cmd.cmd}`)
+        // Off: a daemon that runs no triggers here. It holds none (a probe or a delta finds nothing
+        // held), takes the empty set (what a Walnut that arms none, or leaves, sends), and refuses a set
+        // with a trigger in it, so the server reverts its clock handover and keeps the clocks itself
+        // (the trigger e2e tests count on that). Never "unknown command": it declares triggers-v1.
+        if (!this._triggersOn) {
+          if (cmd.probe === true || cmd.delta !== undefined) return this.sendOk(ws, id, { held: false })
+          const set = (cmd.config as { triggers?: unknown } | undefined)?.triggers
+          if (Array.isArray(set) && set.length === 0) return this.sendOk(ws, id, { applied: true, changed: false, count: 0, clocks: [], released: [] })
+          return this.sendError(ws, id, 'triggers.configure: this mock daemon runs no triggers (enableTriggers turns them on)')
+        }
         if (cmd.probe === true) {
           const held = typeof cmd.hash === 'string' && cmd.hash === this._triggersPushHash
           return this.sendOk(ws, id, held ? { held: true, applied: true, changed: false, count: this._triggersCount, clocks: [], released: [] } : { held: false })
@@ -637,7 +659,7 @@ export class MockDaemon {
       }
       case 'hello': return this.sendOk(ws, id, {
         version: 'mock',
-        capabilities: ADVERTISED_DAEMON_CAPABILITIES.filter((c) => !this._omitCapabilities.has(c)),
+        capabilities: ADVERTISED_DAEMON_CAPABILITIES.filter((c) => !this._omitCapabilities.has(c) && !NOT_MODELLED_CAPABILITIES.has(c)),
         instanceId: this._helloInstanceMismatch ? `mock-other-${this._connSeq}` : this.instanceId,
         startedAt: Date.now(),
         uptimeSec: 0,
@@ -754,12 +776,28 @@ export class MockDaemon {
         )
       }
       case 'host.slice': return this.cmdHostSlice(ws, id, cmd)
+      // 'leader-epoch-v1': this mock keeps no leader book, so it refuses the description the way a host
+      // that cannot take it does (the server keeps the host unled and its copy bound: O9 in
+      // daemon-connection-bulk-own-link.test.ts). A test that wants it led answers it (answerWith).
+      case 'leader.configure': return this.sendError(ws, id, 'leader.configure: this mock daemon keeps no leader book (answerWith sets an answer)')
+      // 'hooks-v1': this mock runs no daemon hooks. It takes an empty rule set (what a Walnut with none
+      // sends on every connect) and refuses one with a hook in it, so the server keeps it untold, as
+      // before; never "unknown command", which a daemon declaring hooks-v1 never says.
+      case 'hooks.configure': {
+        const hooks = (cmd.config as { hooks?: unknown } | undefined)?.hooks
+        if (Array.isArray(hooks) && hooks.length === 0) return this.sendOk(ws, id, { applied: true, changed: false })
+        return this.sendError(ws, id, 'hooks.configure: this mock daemon runs no daemon hooks')
+      }
       // A host's readings ('host-vitals-v1', 'host-facts-v1', advertised above): the REAL cores,
       // measuring this machine, so the Hosts page reads the same machine whichever local daemon it asks.
       case 'host.vitals': case 'host.facts': return void this.hostReads.answer(cmd)!.then(
         (r) => this.sendOk(ws, id, r),
         (err: Error) => this.sendError(ws, id, `${cmd.cmd} failed: ${err.message}`),
       )
+      // 'cron-metadata-v1': the server asks on every connect for each session's CLI crons. The REAL
+      // tracker answers; it watches no CLI lines here (the mock's sessions schedule no cron), so its
+      // list is what a host with none gives.
+      case 'cron.metadata': return this.sendOk(ws, id, { values: this.cronMetadata.list() })
       case 'offline.drain': return this.sendOk(ws, id, { records: [], more: false })
       case 'offline.ack': return this.sendOk(ws, id, { remaining: 0 })
       default: return this.sendError(ws, id, `unknown command: ${cmd.cmd}`)
@@ -1775,7 +1813,12 @@ export class MockDaemon {
     }
   }
 
+  /** Each command this mock answered "unknown command", in order (the class the connect guard keeps empty). */
+  private _unknownAnswered: string[] = []
+  unknownCommandsAnswered(): string[] { return [...this._unknownAnswered] }
+
   private sendError(ws: WebSocket, id: number, error: string, data?: Record<string, unknown>): void {
+    if (error.startsWith('unknown command')) this._unknownAnswered.push(error.replace(/^unknown command:?\s*/, ''))
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ ...data, id, ok: false, error }))
     }
