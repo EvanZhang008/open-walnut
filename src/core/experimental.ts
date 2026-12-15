@@ -74,6 +74,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'thread_id_links',
+    name: 'Thread ids open their thread',
+    description: 'A thread id written in a reply, a message, a thread card or a letter (th-..., or [words](thread:th-...)) is a link: a click opens the Threads view of the task that holds it, at that card, a closed one too. An id no thread has stays plain text and a click says so. Off: thread ids are plain text, as before.',
+    summary: 'A thread id written in text is a link that opens that thread in its task\'s Threads view.',
+    default: false,
+  },
+  {
     id: 'router_tidies_noise_mail',
     name: 'Mail router tidies noise',
     description: 'When a mail router judges an email to be noise, Walnut marks it read and moves it from the inbox to the archive. Nothing is deleted or sent, and its recorded reason says what was done.',

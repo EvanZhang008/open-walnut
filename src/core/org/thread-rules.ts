@@ -349,7 +349,7 @@ export const THREADS_SUMMARY_RULE =
  * thread summaries as "video in the letter": "bro why no viedo or picture howcan i verify ... the
  * link shoudl be here, why it is in the letter ... the way to verify shoudl be here, or u cna give
  * me a link to the letter"). A path in a card, a reply or a letter opens on click, and a letter id
- * renders as a link that opens the letter (web/src/utils/open-anywhere.ts, letter-links.ts).
+ * renders as a link that opens the letter (web/src/utils/open-anywhere.ts, id-links.ts).
  */
 export const PROOF_IN_PLACE_RULE =
   'The proof of a result (its video, screenshot or link, each by absolute path or URL) goes where he reads the result: in '

@@ -27,11 +27,13 @@ import {
   ABS_START_CODE,
   POS_SUFFIX_SRC,
 } from '../../../src/lib/path-ref-patterns';
-import { LETTER_HREF_SRC } from '../../../src/lib/letter-id-shape';
 import { BoundedCache } from '../../../src/lib/bounded-cache';
 import { rangeIndex } from './range-index';
 import { anchorRanges, escapedTagAttrRanges, linkBareTaskIds, splitHtml, type BareTaskIdMode, type BareTaskIdRenderer } from './bare-task-ids';
-import { linkLetterIds } from './letter-links';
+import { idAnchor, idHref, linkAgentIds, type IdLinkKinds } from './id-links';
+
+/** The Board's page text: its frame opens letters, not yet threads (utils/id-links.ts). */
+const BOARD_ID_KINDS: IdLinkKinds = ['letter'];
 import { ensureReadableText, withReadableInk } from './html-contrast';
 import { taskPath } from './task-path';
 import { beginCodeBlockRender, highlightCodeBlocks, renderCodeBlockFrame } from './code-block';
@@ -374,10 +376,7 @@ export function renderImageBlock(imgPath: string, captionText: string): string {
  * shared singleton (copy-as-rich-text, tool results, note previews), which is
  * what keeps in-app anchors out of text that leaves the app.
  */
-let fileLinkRenderCtx: { cwd?: string; host?: string; inlineImages?: boolean } | null = null;
-
-/** `letter:<letter id>` as a markdown link destination. */
-const LETTER_HREF_RE = new RegExp(LETTER_HREF_SRC);
+let fileLinkRenderCtx: { cwd?: string; host?: string; inlineImages?: boolean; idKinds?: IdLinkKinds } | null = null;
 
 marked.use({
   renderer: {
@@ -426,12 +425,12 @@ marked.use({
           const caption = (text && text !== href) ? text : href;
           return renderImageBlock(apiPath, caption);
         }
-        // `[the letter](letter:lt-…)`: a link that opens that letter (utils/letter-links.ts).
-        const letter = fileLinkRenderCtx ? LETTER_HREF_RE.exec(href) : null;
-        if (letter) {
+        // `[the letter](letter:lt-…)`, `[the card](thread:th-…)`: a link that opens it (utils/id-links.ts).
+        const named = fileLinkRenderCtx ? idHref(href, fileLinkRenderCtx.idKinds) : null;
+        if (named) {
           let label = this.parser.parseInline(tokens).replace(/<\/?a\b[^>]*>/gi, '');
-          if (!label.trim()) label = letter[1]!;
-          return `<a class="letter-link" data-letter-id="${letter[1]}" href="#" title="Open this letter">${label}</a>`;
+          if (!label.trim()) label = named.id;
+          return idAnchor(named.kind, named.id, label);
         }
         // `href` here is the destination as the author wrote it (marked cleans
         // and percent-encodes only inside its DEFAULT renderer), so the path is
@@ -845,7 +844,7 @@ export function entityRefsToMarkdownLinks(text: string): string {
 }
 
 /** DOMPurify attributes preserved for entity ref, image, and file link rendering */
-const SANITIZE_ATTRS = ['data-letter-id', 'data-task-id', 'data-session-id', 'data-project', 'data-source', 'data-source-name', 'data-lightbox-src', 'data-file-path', 'data-file-line', 'data-file-end-line', 'data-rel-path', 'data-cwd', 'loading', 'target', 'rel'];
+const SANITIZE_ATTRS = ['data-letter-id', 'data-thread-link', 'data-task-id', 'data-session-id', 'data-project', 'data-source', 'data-source-name', 'data-lightbox-src', 'data-file-path', 'data-file-line', 'data-file-end-line', 'data-rel-path', 'data-cwd', 'loading', 'target', 'rel'];
 
 /**
  * True for an http(s) href that points OUTSIDE the console's own origin.
@@ -1935,7 +1934,7 @@ export interface RenderMarkdownOptions {
   boardText?: boolean;
 }
 
-function linkHtmlDestinations(html: string, cwd: string | undefined, inlineImages: boolean): string {
+function linkHtmlDestinations(html: string, cwd: string | undefined, inlineImages: boolean, idKinds?: IdLinkKinds): string {
   if (!/<a\b/i.test(html) && (inlineImages || !/<(?:img|image|feimage)\b/i.test(html))) return html;
   const template = document.createElement('template');
   template.innerHTML = html;
@@ -1952,16 +1951,21 @@ function linkHtmlDestinations(html: string, cwd: string | undefined, inlineImage
     const attrs = hostFile
       ? hostFile.path && !DEST_FORBIDDEN_RE.test(hostFile.path) ? fileLinkAttrsForDestination(hostFile.path) : null
       : href.startsWith('/api/') || DEST_FORBIDDEN_RE.test(destination) ? null : fileLinkAttrsForDestination(href, cwd);
-    const letter = LETTER_HREF_RE.exec(href);
-    if (!attrs && !letter) continue;
+    const named = attrs ? null : idHref(href, idKinds);
+    if (!attrs && !named) continue;
     if (attrs) {
       const ref = document.createElement('template');
       ref.innerHTML = `<a ${attrs}></a>`;
       for (const attr of ref.content.firstElementChild!.attributes) anchor.setAttribute(attr.name, attr.value);
       anchor.classList.add('file-link');
     } else {
-      anchor.classList.add('letter-link');
-      anchor.setAttribute('data-letter-id', letter![1]!);
+      // The one maker's attributes (utils/id-links.ts), the author's words kept.
+      const ref = document.createElement('template');
+      ref.innerHTML = idAnchor(named!.kind, named!.id, '');
+      for (const attr of ref.content.firstElementChild!.attributes) {
+        if (attr.name === 'class') for (const c of attr.value.split(/\s+/)) anchor.classList.add(c);
+        else anchor.setAttribute(attr.name, attr.value);
+      }
     }
     anchor.setAttribute('href', '#');
     changed = true;
@@ -2028,7 +2032,7 @@ export function renderMarkdownWithRefs(
     preprocessed = entityRefsToHtml(preprocessed);
     // In-app render: the `link` renderer may turn a local-path destination into
     // a file-link (see fileLinkRenderCtx). parse() is synchronous.
-    fileLinkRenderCtx = { cwd: sessionCwd, host, inlineImages };
+    fileLinkRenderCtx = { cwd: sessionCwd, host, inlineImages, ...(opts?.boardText ? { idKinds: BOARD_ID_KINDS } : {}) };
     beginCodeBlockRender();
     let raw: string | Promise<string>;
     try {
@@ -2040,9 +2044,9 @@ export function renderMarkdownWithRefs(
     let parsed = typeof raw === 'string' ? raw : '';
     parsed = linkifyPathsInCode(parsed, sessionCwd);
     if (taskIds !== 'off') parsed = linkTaskMentions(parsed, taskIds);
-    // A letter id opens its letter (utils/letter-links.ts); a file's own bytes stay as written.
-    if (taskIds !== 'off') parsed = linkLetterIds(parsed);
-    parsed = linkHtmlDestinations(parsed, sessionCwd, inlineImages);
+    // A letter or thread id opens what it names (utils/id-links.ts); a file's own bytes stay as written.
+    if (taskIds !== 'off') parsed = linkAgentIds(parsed, opts?.boardText ? BOARD_ID_KINDS : undefined);
+    parsed = linkHtmlDestinations(parsed, sessionCwd, inlineImages, opts?.boardText ? BOARD_ID_KINDS : undefined);
     // Models write raw HTML in replies now and we render it natively, so this
     // sanitize call is the boundary for model-authored markup. A `<form>` is the
     // one interactive element that can leave the page: submitting navigates the
@@ -2065,7 +2069,7 @@ export function renderMarkdownWithRefs(
       ADD_ATTR: SANITIZE_ATTRS,
       ...(opts?.boardText ? {
         ALLOWED_TAGS: ['p', 'br', 'ul', 'ol', 'li', 'pre', 'code', 'blockquote', 'strong', 'em', 'del', 'a', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
-        ALLOWED_ATTR: ['href', 'title', 'class', 'target', 'rel', 'data-task-id', 'data-session-id', 'data-file-path', 'data-file-line', 'data-file-end-line', 'data-letter-id'],
+        ALLOWED_ATTR: ['href', 'title', 'class', 'target', 'rel', 'data-task-id', 'data-session-id', 'data-file-path', 'data-file-line', 'data-file-end-line', 'data-letter-id', 'data-thread-link', 'aria-disabled'],
         ALLOW_DATA_ATTR: false,
       } : {}),
       FORCE_BODY: true,
@@ -2085,7 +2089,7 @@ export function renderMarkdownWithRefs(
   }
 
   if (opts?.boardText) html = html.replace(/\bclass="([^"]*)"/g, (_match, value: string) => {
-    const classes = value.split(/\s+/).filter((name) => ['file-link', 'letter-link', 'task-link', 'task-link-code', 'session-link'].includes(name));
+    const classes = value.split(/\s+/).filter((name) => ['file-link', 'letter-link', 'thread-link', 'thread-link-missing', 'task-link', 'task-link-code', 'session-link'].includes(name));
     return classes.length ? `class="${classes.join(' ')}"` : '';
   });
   html = proxyImageSrcs(html, sessionCwd, host, imageVersion, inlineImages);

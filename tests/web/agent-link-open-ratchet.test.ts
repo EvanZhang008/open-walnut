@@ -197,7 +197,7 @@ describe('every surface that renders agent text opens its paths and letters', ()
   })
 
   it('nothing but the shared handlers reads a file or letter link (no second, private opener)', () => {
-    const LINK_READ = /closest\(\s*['"`][^'"`]*a\.(file|letter)-link|dataset\.(filePath|relPath|letterId)\b/
+    const LINK_READ = /closest\(\s*['"`][^'"`]*a\.(file|letter|thread)-link|dataset\.(filePath|relPath|letterId|threadLink)\b/
     const readers = FILES.filter((f) => !SHARED.has(f) && LINK_READ.test(fs.readFileSync(path.join(WEB, f), 'utf-8')))
     expect(readers).toEqual([])
   })
@@ -216,7 +216,7 @@ describe('the app-level opener', () => {
   it('the fallback listens in the capture phase and opens only what no surface claimed', () => {
     expect(anywhere).toMatch(/document\.addEventListener\('click', onClick, true\)/)
     expect(anywhere).toMatch(/if \(!claimed\.has\(e\)\) openAgentLink\(anchor\)/)
-    expect(anywhere).toContain("'a.file-link, a.letter-link'")
+    expect(anywhere).toContain("'a.file-link, a.letter-link, a.thread-link'")
   })
 
   it('the hook claims a file click and opens it even with no opener of its own', () => {
@@ -272,10 +272,11 @@ describe('the app-level opener', () => {
     expect(reader).toBeGreaterThan(phoneBar)
   })
 
-  it('the renderer keeps the letter link through the sanitizer', () => {
+  it('the renderer keeps the letter and thread links through the sanitizer', () => {
     const md = read('utils/markdown.ts')
     expect(md).toMatch(/SANITIZE_ATTRS = \[[^\]]*'data-letter-id'/)
-    expect(md).toMatch(/parsed = linkLetterIds\(parsed\)/)
+    expect(md).toMatch(/SANITIZE_ATTRS = \[[^\]]*'data-thread-link'/)
+    expect(md).toMatch(/parsed = linkAgentIds\(parsed/)
   })
 })
 

@@ -1,0 +1,95 @@
+/**
+ * A click on a thread id link (`a.thread-link`, utils/id-links.ts; experiment thread_id_links).
+ *
+ * The id names no task, so the click asks the server once where the thread lives
+ * (GET /api/v1/threads/:id/holder, src/web/routes/thread-holder-v1.ts) and the app's window
+ * opens it there (components/org/ThreadLinkOpener.tsx: the Threads view of that task, at that
+ * card). Resolved on click, never on render: a chat that names many ids asks nothing until one
+ * is clicked, and the answer is kept (utils/thread-link-facts.ts) for the link's hover.
+ *
+ * Never a dead or hanging link: the ask has a deadline, the link shows it is busy meanwhile, and
+ * an id no thread has (or an ask that failed) says so in a short note beside the link.
+ */
+import { apiGet } from '@/api/client';
+import { ApiError } from '@/api/api-error';
+import { isPopoutPath } from '@/popout/openPopout';
+import { log } from '@/utils/log';
+import { noteThreadLookup, type ThreadFound } from './thread-link-facts';
+
+/** The app's window opens a found thread on it: `detail` is ThreadOpenRequest. */
+export const OPEN_THREAD_EVENT = 'walnut:open-thread-link';
+/** A pop-out has no Threads view of its own: it asks the app's window to open the thread. */
+export const OPEN_THREAD_CHANNEL = 'walnut-open-thread';
+export interface ThreadOpenRequest { threadId: string; node: string }
+
+const LOOKUP_MS = 5_000;
+const NOTE_MS = 4_000;
+const asking = new Set<string>();
+
+type Lookup = { kind: 'found'; hit: ThreadFound } | { kind: 'missing' } | { kind: 'failed' };
+
+export async function lookupThreadHolder(threadId: string): Promise<Lookup> {
+  try {
+    const r = await apiGet<{ task_id: string; title?: string; closed?: boolean }>(
+      `/api/v1/threads/${encodeURIComponent(threadId)}/holder`, undefined, { timeoutMs: LOOKUP_MS, quietStatuses: [404, 503] },
+    );
+    const hit: ThreadFound = { node: r.task_id, ...(r.title ? { title: r.title } : {}), ...(r.closed ? { closed: true } : {}) };
+    noteThreadLookup(threadId, hit);
+    return { kind: 'found', hit };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) { noteThreadLookup(threadId, null); return { kind: 'missing' }; }
+    log.warn('threads', 'thread link lookup failed', { threadId, error: err instanceof Error ? err.message : String(err) });
+    return { kind: 'failed' };
+  }
+}
+
+/** Ask the app's window to open a thread whose holder is known. */
+export function requestThreadOpen(req: ThreadOpenRequest): void {
+  if (isPopoutPath(window.location.pathname) && typeof BroadcastChannel !== 'undefined') {
+    const channel = new BroadcastChannel(OPEN_THREAD_CHANNEL);
+    channel.postMessage(req);
+    channel.close();
+    return;
+  }
+  window.dispatchEvent(new CustomEvent<ThreadOpenRequest>(OPEN_THREAD_EVENT, { detail: req }));
+}
+
+export function openThreadLink(threadId: string, anchor?: HTMLElement): void {
+  if (asking.has(threadId)) return;
+  asking.add(threadId);
+  anchor?.setAttribute('aria-busy', 'true');
+  void lookupThreadHolder(threadId).then((r) => {
+    asking.delete(threadId);
+    anchor?.removeAttribute('aria-busy');
+    if (r.kind === 'found') {
+      log.info('threads', 'thread link opened', { threadId, taskId: r.hit.node, closed: !!r.hit.closed });
+      requestThreadOpen({ threadId, node: r.hit.node });
+      return;
+    }
+    log.info('threads', 'thread link not opened', { threadId, why: r.kind });
+    showThreadLinkNote(anchor, r.kind === 'missing' ? 'No thread has this id.' : 'Could not find this thread just now. Try again.');
+  });
+}
+
+let note: { el: HTMLElement; timer: number } | null = null;
+
+/** A short note beside the link (or at the top of the window), read out by a screen reader. */
+export function showThreadLinkNote(anchor: HTMLElement | undefined, text: string): void {
+  if (note) { window.clearTimeout(note.timer); note.el.remove(); }
+  const el = document.createElement('div');
+  el.className = 'thread-link-note';
+  el.setAttribute('role', 'status');
+  el.setAttribute('data-testid', 'thread-link-note');
+  el.textContent = text;
+  const doc = anchor?.ownerDocument ?? document;
+  doc.body.append(el);
+  const rect = anchor?.isConnected ? anchor.getBoundingClientRect() : null;
+  const win = doc.defaultView ?? window;
+  const width = el.offsetWidth;
+  const left = rect ? Math.max(8, Math.min(rect.left, win.innerWidth - width - 8)) : Math.max(8, (win.innerWidth - width) / 2);
+  const below = rect ? rect.bottom + 6 : 16;
+  const top = rect && below + el.offsetHeight > win.innerHeight - 8 ? rect.top - el.offsetHeight - 6 : below;
+  el.style.left = `${Math.round(left)}px`;
+  el.style.top = `${Math.round(Math.max(8, top))}px`;
+  note = { el, timer: window.setTimeout(() => { el.remove(); if (note?.el === el) note = null; }, NOTE_MS) };
+}

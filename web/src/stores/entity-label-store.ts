@@ -488,6 +488,11 @@ export function getEntityLabelsVersion(): number {
   return version;
 }
 
+/** Something else a rendered link reads changed (a thread id's lookup, its switch: utils/thread-link-facts.ts): every surface draws again. */
+export function noteLinkFactsChanged(): void {
+  emit();
+}
+
 export function resetEntityLabelsForTesting(): void {
   taskLabels.clear();
   sortedIds = [];

@@ -1,8 +1,8 @@
 /**
  * Open a path or a letter from ANY surface that renders agent text.
  *
- * A path in agent text renders as `a.file-link` and a letter id as
- * `a.letter-link` (utils/markdown.ts, utils/letter-links.ts) on every surface
+ * A path in agent text renders as `a.file-link`, a letter id as `a.letter-link`
+ * and a thread id as `a.thread-link` (utils/markdown.ts, utils/id-links.ts) on every surface
  * that runs the shared renderer: chat, Thread cards and their answers, the
  * Brief, letters, cards, drawers. Only the surfaces that wired a file opener
  * of their own used to open them; everywhere else the link was drawn and a
@@ -12,7 +12,8 @@
  * So the opener is the app's, not the surface's: `openFileAnywhere` shows the
  * one FileViewer overlay `AnywhereFileViewer` keeps at the app root (a video
  * plays, an image shows, anything else opens in the file viewer), and
- * `openLetterAnywhere` opens the letter in the notification center's reader.
+ * `openLetterAnywhere` opens the letter in the notification center's reader, and
+ * `openThreadLink` the thread in its task's Threads view (utils/thread-link-open.ts).
  * A surface with its own opener (a session's chat, which knows its host and
  * cwd) still opens there: useEntityClickHandler claims the click, and
  * `useAgentLinkClickFallback` opens only what no surface claimed. It listens
@@ -23,6 +24,7 @@
 import { useEffect } from 'react';
 import { locatePath } from '@/api/files';
 import { isPopoutPath } from '@/popout/openPopout';
+import { openThreadLink } from './thread-link-open';
 
 export const OPEN_FILE_EVENT = 'walnut:open-file';
 /** Sidebar opens the notification center on it; the center opens `detail.letterId`. */
@@ -66,13 +68,18 @@ export function claimAgentLinkClick(e: Event): void {
   claimed.add(e);
 }
 
-const LINK_SELECTOR = 'a.file-link, a.letter-link';
+const LINK_SELECTOR = 'a.file-link, a.letter-link, a.thread-link';
 
 /** The link's own request, read from the anchor the renderer drew. */
 export function openAgentLink(anchor: HTMLAnchorElement): void {
   const letterId = anchor.dataset.letterId;
   if (anchor.classList.contains('letter-link')) {
     if (letterId) openLetterAnywhere(letterId);
+    return;
+  }
+  if (anchor.classList.contains('thread-link')) {
+    const threadId = anchor.dataset.threadLink;
+    if (threadId) openThreadLink(threadId, anchor);
     return;
   }
   const lineAttr = anchor.dataset.fileLine;

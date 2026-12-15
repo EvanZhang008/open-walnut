@@ -3,7 +3,7 @@
  *
  * The store's own shape (`LETTER_ID_RE` in src/core/human-inbox/normalize.ts),
  * bounded on both sides so a longer token never matches. One source for the
- * browser's markdown pass (web/src/utils/letter-links.ts) and the server's
+ * browser's markdown pass (web/src/utils/id-links.ts) and the server's
  * letter body linker (src/lib/agent-text-refs.ts). Zero imports: the markdown
  * test tier runs it in a bare node env.
  */

@@ -47,6 +47,7 @@ import { scheduleNotesPrefetch } from './utils/notes-prefetch';
 import { useTaskLinkClickFallback } from './hooks/useTaskLinkClickFallback';
 import { useAgentLinkClickFallback, useOpenLetterRequests } from './utils/open-anywhere';
 import { AnywhereFileViewer } from './components/common/AnywhereFileViewer';
+import { ThreadLinkOpener, ThreadLinksSwitch } from './components/org/ThreadLinkOpener';
 import { PLUGIN_STORE_PATH, peekPendingInstall, subscribeOpenLinks, subscribeOpenTargets, takePendingTarget } from './utils/open-link';
 import { RouteShownContext, RouteShownSignalContext, RouteShownSignalSetter, useRouteShownSignal } from './contexts/RouteShownContext';
 import { usePageSwitchLatency } from './utils/page-switch-latency';
@@ -198,7 +199,7 @@ export function App() {
 
   // The Mac app's floating quick bar panel (desktop/QuickBarPanel.swift): the bar alone, no app around it.
   if (location.pathname === '/quickbar') return <QuickBarPanelPage />;
-  if (isPopoutPath(location.pathname)) return <><StaleBuildPill /><LinkCaptureHost /><PluginDialogHost /><PasswordsUnlockHost /><SessionRawViewHost /><AnywhereFileViewer /><PopoutRoot /><DialogResizeEdges /></>;
+  if (isPopoutPath(location.pathname)) return <><StaleBuildPill /><LinkCaptureHost /><PluginDialogHost /><PasswordsUnlockHost /><SessionRawViewHost /><AnywhereFileViewer /><ThreadLinksSwitch /><PopoutRoot /><DialogResizeEdges /></>;
 
   const isHome = isHomePath(location.pathname);
 
@@ -211,6 +212,7 @@ export function App() {
       <PasswordsUnlockHost />
       <SessionRawViewHost />
       <AnywhereFileViewer />
+      <ThreadLinkOpener />
       <PageFind />
       <UnpairedNotice />
       <ApprovalPrompts />
