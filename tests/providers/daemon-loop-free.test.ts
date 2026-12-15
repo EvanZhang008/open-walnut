@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLogAppender } from '../../src/providers/log-appender-core.js'
 import { armFilePoolDeadline } from '../../src/providers/file-pool-deadline.js'
 import { createDaemonSessionCommands } from '../../src/providers/daemon-session-commands.js'
+import { createAcpDaemon } from '../../src/providers/acp-daemon.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 
@@ -101,5 +102,47 @@ describe('the process manager inside a server leaves the event loop free', () =>
     g.open()
     await asked
     expect(frames.find((f) => f.id === 2)).toMatchObject({ exists: true, alive: false, size: 1234 })
+  })
+
+  it('the open ACP turns go to the busy file off the loop: one write at a time, the newest list last, never half a file', async () => {
+    const daemonDir = path.join(dir, 'daemon')
+    const streamsDir = path.join(dir, 'streams')
+    fs.mkdirSync(daemonDir, { recursive: true }); fs.mkdirSync(streamsDir, { recursive: true })
+    let sweep: () => void = () => {}
+    const acp = createAcpDaemon<object>({
+      streamsDir, daemonDir, sendEvent: () => {}, isWsOpen: () => false, log: () => {},
+      setIntervalFn: ((fn: () => void) => { sweep = fn; return 0 }) as unknown as typeof setInterval,
+    })
+    const busyFile = path.join(daemonDir, 'acp-busy.json')
+    const busy = () => (JSON.parse(fs.readFileSync(busyFile, 'utf8')) as { busySids: string[] }).busySids
+    const worker = (sid: string, turn: string | null) => ({ sid, state: 'running', activeCommandId: turn, activeControlCommandId: null, pendingRpc: new Map(), lastActivity: Date.now() })
+    const workers = acp.workers as unknown as Map<string, ReturnType<typeof worker>>
+    const writeFileSync = vi.spyOn(fs, 'writeFileSync')
+    const realWrite = fs.promises.writeFile.bind(fs.promises)
+    const g = gate()
+    const writes: string[] = []
+    vi.spyOn(fs.promises, 'writeFile').mockImplementation((async (...a: Parameters<typeof fs.promises.writeFile>) => {
+      writes.push(String(a[1]))
+      if (writes.length === 1) await g.wait
+      return realWrite(...a)
+    }) as never)
+
+    workers.set('s1', worker('s1', 'turn-1'))
+    sweep()
+    // Three changes while the first write is out: only the newest goes next.
+    workers.set('s2', worker('s2', 'turn-2'))
+    sweep()
+    workers.get('s1')!.activeCommandId = null
+    sweep()
+    workers.delete('s2')
+    sweep()
+    expect(writes).toHaveLength(1)
+    g.open()
+    await acp.busyWritten()
+    expect(writes.map((w) => (JSON.parse(w) as { busySids: string[] }).busySids)).toEqual([['s1'], []])
+    expect(busy()).toEqual([])
+    expect(writeFileSync.mock.calls.filter(([p]) => String(p).includes('acp-busy')), 'writeFileSync of the busy file').toEqual([])
+    // Written beside and renamed over: nothing but the busy file is left.
+    expect(fs.readdirSync(daemonDir).filter((n) => n.startsWith('acp-busy'))).toEqual(['acp-busy.json'])
   })
 })

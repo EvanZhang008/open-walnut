@@ -427,19 +427,34 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
    * whatever the user was running). Refreshed on every lifecycle change and
    * every sweep tick; readers treat a stale updatedAt (daemon died) as not
    * busy, so this can never wedge upgrades.
+   *
+   * Written off the event loop (2026-12-15: a stall flight record of the Mac's server had 224 ms
+   * of one hold in this file's writeFileSync): one write at a time, and a change while one is out
+   * waits as the newest text only, so an older list never lands after a newer one. Each write is
+   * a temporary file renamed over the busy file: a reader never sees half of one (a torn file
+   * reads as not busy, acp-upgrade-hold.ts openAcpTurns).
    */
+  let busyText: string | null = null
+  let busyWrite: Promise<void> | null = null
   function writeBusyFile(): void {
     // A surviving worker's turn outlives the daemon: it holds no update.
     const busySids = [...workers.values()]
       .filter((e) => e.state === 'running' && !e.survive && (e.activeCommandId !== null || e.activeControlCommandId !== null))
       .map((e) => e.sid)
-    try {
-      fs.writeFileSync(
-        path.join(daemonDir, 'acp-busy.json'),
-        JSON.stringify({ busySids, updatedAt: Date.now() }),
-        { mode: 0o600 },
-      )
-    } catch {}
+    busyText = JSON.stringify({ busySids, updatedAt: Date.now() })
+    if (!busyWrite) busyWrite = writeBusyTexts().finally(() => { busyWrite = null })
+  }
+  async function writeBusyTexts(): Promise<void> {
+    const file = path.join(daemonDir, 'acp-busy.json')
+    const tmp = `${file}.${process.pid}.tmp`
+    while (busyText !== null) {
+      const text = busyText
+      busyText = null
+      try {
+        await fs.promises.writeFile(tmp, text, { mode: 0o600 })
+        await fs.promises.rename(tmp, file)
+      } catch { /* as before: the next change or sweep writes it again */ }
+    }
   }
 
   function replayTo(ws: W, entry: AcpWorkerEntry<W>, fromOffset: number): void {
@@ -1655,5 +1670,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     holdingWorkers,
     endForRollback,
     workers,
+    /** Resolves once the busy file holds the newest list (tests). */
+    busyWritten: (): Promise<void> => busyWrite ?? Promise.resolve(),
   }
 }

@@ -275,7 +275,7 @@ const CALLERS = [
  * caught it holding the loop in a sync fs call (2026-12-15, right after a wake: refreshInstalled's
  * reads 1,171 ms of one hold, getFdCount's readdirSync 423 ms; daemon-core's FIFO open 490 ms,
  * log-appender-core's flush 917 ms, offline-host-core's writeAtomic 248 ms, daemon-session-commands'
- * status stat 221 ms). Three of them reach fs through a parameter or a property named fs, which the
+ * status stat 221 ms, acp-daemon's busy file 224 ms). Three of them reach fs through a parameter or a property named fs, which the
  * scan reads since then.
  */
 const LOOP_MODULES = [
@@ -285,6 +285,7 @@ const LOOP_MODULES = [
   'src/providers/log-appender-core.ts',
   'src/providers/offline-host-core.ts',
   'src/providers/daemon-session-commands.ts',
+  'src/providers/acp-daemon.ts',
   // extension-install's shipped builds' folder: the static dir's walk, once per process (its downloads()).
   'src/web/static-dir.ts',
   // A read of a node's Threads (a GET, a node's view, a pass of the status sync): its check of each
@@ -378,6 +379,7 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   // Process manager modules (both version hash lists): each sync call is weighed for order and crash safety before it moves.
   'src/providers/daemon-core.ts': { max: 29, why: 'a session\'s stream file, line records and FIFO (open, append, close) and the restore of its files at start: their order against the CLI and on a crash is to be weighed first, left for its own change' },
   'src/providers/log-appender-core.ts': { max: 3, why: 'the exit flush (flushSync), a wedged pool\'s writes and an urgent line of a process manager of its own (urgentSync), so a line is on disk before the process may end; inside a server an error line is queued (tests/providers/daemon-loop-free.test.ts)' },
+  'src/providers/acp-daemon.ts': { max: 30, why: 'an ACP worker\'s start (its dirs, pipes, files and their modes), its journal replay to a subscriber and the startup repair: once per worker or per attach, left for its own change; the busy file is written off the loop' },
   'src/providers/daemon-session-commands.ts': { max: 2, why: 'attach\'s read of a session\'s pgid file and its check for a stream file another daemon left (once per attach); a status\'s stat is off the loop' },
   'src/providers/offline-host-core.ts': { max: 5, why: 'writeAtomic (mkdir, write, rename) and the reads of the offline host\'s slices: left for its own change' },
   // Imported by a member by name: helpers a run, an adoption or a restore runs through.
