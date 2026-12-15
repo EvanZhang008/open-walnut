@@ -4,6 +4,11 @@
  * (org-thread-entry-meta, its words in the time line's quiet class), its link a plain inline link, as
  * the card's title is: "Updated · Latest reply" when newer words replaced these, the thread's state
  * word when its box is on the card with no key, "Not on the card · Open thread" when no box holds them.
+ * While the card is white, its Acknowledge (the card's seen mark: chat-thread-card-grey.ts SEEN_BY)
+ * stands in the keys' slot before the Reply key; once greyed, the label stands there instead, one key
+ * tall. That seat keeps from the start the room its widest label takes ("Acknowledged" with its Undo:
+ * SeatRoom), so a press moves nothing at any width of the chat (at 337 px the label once wrapped the
+ * line and moved every card below by 22 px), and the line's words and link stay where they were.
  *
  * "Latest reply" goes to the newest card of the same thread drawn after this one in the same chat
  * history (by the thread it is now, `data-now-id`, so a merged thread's cards count): scrolled to and
@@ -15,6 +20,8 @@ import { jumpTo } from '@/hooks/scroll-jump';
 import { jumpBlock } from '@/utils/chat-room';
 import { LATEST_WORDS, OPEN_WORDS, type FootLook } from './chat-thread-card-model';
 import { STAY_LIVE } from '@/utils/stay-live';
+import { ICON_CHECK } from '@/components/common/Icons';
+import { ACK_WORD, UNDO_WORD } from '@/components/org/stay-words';
 
 /** Every chat thread card, as the card marks its frame. */
 export const CHAT_CARD_ROWS = '[data-testid="chat-thread-card"]';
@@ -49,7 +56,7 @@ export function LatestLink({ threadId, onOpen, quiet }: { threadId: string; onOp
   return <button type="button" className={`btn btn-link btn-link-inline${quiet ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-line-link" onClick={onLatest} {...STAY_LIVE}>{LATEST_WORDS}</button>;
 }
 
-export function FootLine({ look, state, threadId, onOpen, stay, children }: {
+export function FootLine({ look, state, threadId, onOpen, stay, ack, seat = false, failure, children }: {
   look: Extract<FootLook, { kind: 'line' }>;
   /** The thread's state word as the card's head says it (the `kept` line). */
   state: string | null;
@@ -57,8 +64,14 @@ export function FootLine({ look, state, threadId, onOpen, stay, children }: {
   threadId: string;
   /** The title's own action: open the thread. */
   onOpen: () => void;
-  /** The greyed card's label (his Reply greyed it: chat-thread-card-grey.ts), before the keys; the line's words and link stay. */
+  /** The greyed card's label (chat-thread-card-grey.ts), before the keys; the line's words and link stay. */
   stay?: ReactNode;
+  /** The white card's Acknowledge, where the label stands once it is greyed. */
+  ack?: ReactNode;
+  /** The card can be marked seen here: its Acknowledge and its label share one seat that keeps the label's room (SeatRoom). */
+  seat?: boolean;
+  /** A write of his on this line that did not go, and why, before its keys (thread-write-failure.tsx). */
+  failure?: ReactNode;
   /** The keys right of the line (the card's Reply). */
   children?: ReactNode;
 }) {
@@ -78,9 +91,26 @@ export function FootLine({ look, state, threadId, onOpen, stay, children }: {
         )}
       </span>
       {/* The label in the keys' own slot, right before them, never alone in the middle of the line. */}
-      {(stay || children) && <span className="org-thread-box-end">{stay && <StaySeat>{stay}</StaySeat>}{children}</span>}
+      {(stay || ack || seat || failure || children) && (
+        <span className="org-thread-box-end">
+          {failure}
+          {seat
+            ? <span className="chat-thread-card-seat" data-testid="chat-thread-card-seat"><SeatRoom />{stay ? <StaySeat>{stay}</StaySeat> : ack}</span>
+            : stay ? <StaySeat>{stay}</StaySeat> : ack}
+          {children}
+        </span>
+      )}
     </div>
   );
+}
+
+/**
+ * The room the seat of a line's Acknowledge keeps: the widest label that stands there ("Acknowledged"
+ * with its Undo, as stay-label.tsx draws it at a row's end), drawn hidden under the key or the label
+ * (chat-thread-card.css .chat-thread-card-seat), never read or pressed.
+ */
+function SeatRoom() {
+  return <span className="chat-thread-card-seat-room" aria-hidden="true"><span className="btn btn-sm">{UNDO_WORD}</span><span className="chat-thread-card-seat-word">{ICON_CHECK}{ACK_WORD}</span></span>;
 }
 
 /**

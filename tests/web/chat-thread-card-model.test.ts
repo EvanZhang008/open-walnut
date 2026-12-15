@@ -9,7 +9,7 @@
  * draws no cards, so nothing is drawn twice (writtenIsShown). Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { AWAY_FOOTS, GONE_WORDS, LIGHT_STATES, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, lightBadgeOf, lightPartOf, partAnswerOf, plainOneLine, partStandingOf, writtenIsShown, type AwayFoot, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
+import { AWAY_FOOTS, GONE_WORDS, LIGHT_STATES, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, lightBadgeOf, lightPartOf, partAnswerOf, plainOneLine, partStandingOf, writtenIsShown, type AwayFoot, type FootLook, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
 import { BARE_HOLD_MAX, bareHold, setHoldingAckRead } from '../../src/core/org/thread-answer-facts'
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model'
 import { THREAD_REPLY_MAX, clipTo } from '../../src/core/org/thread-answer-max'
@@ -22,6 +22,9 @@ import { stripTurnMarker } from '../../src/lib/turn-end-marker'
 import { CARD_STATES, cardOpenLine, type CardTag } from '../../src/lib/card-tag'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { GROUP_DOT, threadBadge } from '../../web/src/components/org/thread-badge'
+import { NOTHING_WORD, REPLIED_SEATS, SEEN_BY, cardAckOf, cardGreyOf, type ChatCardKind } from '../../web/src/components/sessions/chat-thread-card-grey'
+import { replyTargetOf } from '../../web/src/components/sessions/chat-card-reply-model'
+import { HUMAN_BY } from '../../src/core/org/card-seen'
 import { groupLabel } from '../../src/core/org/thread-groups'
 
 const NOW = Date.parse('2026-12-11T12:00:00.000Z')
@@ -354,6 +357,181 @@ describe('every standing draws a foot (class guard, 2026-12-12)', () => {
     expect(PART_FOOTS.ack.kind).toBe('ack')
     expect(PART_FOOTS.read.kind).toBe('read')
   })
+})
+
+describe('every white card can be marked seen (class guard, 2026-12-14)', () => {
+  // The user: a white card always has an Acknowledge; seen is grey. Each kind of card (each PartFoot,
+  // read from the source union, and the light card) is placed in SEEN_BY: marked by its box's
+  // Acknowledge, by the card's own seen mark, or never white. A new kind fails here until placed.
+  const kindsOfSource = (): string[] => {
+    const src = readFileSync(join(__dirname, '../../web/src/components/sessions/chat-thread-card-model.ts'), 'utf8')
+    const union = /export type PartFoot = ([^;]+);/.exec(src)?.[1] ?? ''
+    return [...[...union.matchAll(/'([a-z]+)'/g)].map((m) => m[1]!), 'light']
+  }
+  // The states a card line may give (src/lib/card-tag.ts CARD_STATES), read from its source: a new state is a new card kind.
+  const statesOfSource = (): string[] => {
+    const src = readFileSync(join(__dirname, '../../src/lib/card-tag.ts'), 'utf8')
+    const list = /export const CARD_STATES = \[([^\]]+)\]/.exec(src)?.[1] ?? ''
+    return [...list.matchAll(/'([a-z]+)'/g)].map((m) => m[1]!)
+  }
+  // What his eyes alone make of each kind: only a read the store records already (the `read` standing).
+  const unseen = (kind: ChatCardKind) => ({ replied: false, pressed: false, read: kind === 'read', acknowledged: false, mark: null as { by: string } | null, earlier: false })
+  // His own mark of the card, and one a session wrote (agent parity: kept, greys nothing).
+  const HIS = { by: HUMAN_BY }
+  const A_TASK = { by: 'task:compost-1' }
+  // The foot that draws the key a kind is marked by (chat-thread-card.tsx): a mark's Acknowledge stands only
+  // on a quiet foot line (FootLine), a box's only in the `ack` foot; a kind never white needs no key.
+  const footDrawsKey = (by: 'box' | 'mark' | 'grey', foot: FootLook | undefined): boolean =>
+    by === 'mark' ? foot?.kind === 'line' : by === 'box' ? foot?.kind === 'ack' : true
+
+  it('each kind is placed in SEEN_BY, and none that is not a kind', () => {
+    const kinds = kindsOfSource()
+    expect(kinds.length).toBeGreaterThan(1)
+    expect(Object.keys(SEEN_BY).sort()).toEqual([...kinds].sort())
+  })
+
+  it('each standing is marked by a key its foot draws: a mark on a quiet line, a box in the `ack` foot (review F2)', () => {
+    for (const k of kindsOfSource()) {
+      if (k === 'light') { expect(SEEN_BY.light).toBe('grey'); continue }
+      const foot = PART_FOOTS[k as PartFoot]
+      expect(footDrawsKey(SEEN_BY[k as ChatCardKind], foot), `${k}: marked by ${SEEN_BY[k as ChatCardKind]}, its foot is ${foot?.kind}`).toBe(true)
+    }
+    // The check itself: a new standing marked by the mark with a non-line foot draws no Acknowledge, only Reply.
+    expect(footDrawsKey('mark', { kind: 'read' })).toBe(false)
+    expect(footDrawsKey('mark', { kind: 'ack' })).toBe(false)
+    expect(footDrawsKey('box', { kind: 'line', words: UPDATED_WORDS, link: 'latest' })).toBe(false)
+  })
+
+  it('a white card of each kind draws an Acknowledge; marked seen, it greys "Acknowledged" in place', () => {
+    for (const k of kindsOfSource() as ChatCardKind[]) {
+      const grey = cardGreyOf(k, unseen(k))
+      expect(grey !== null || cardAckOf(k, grey) !== null, `${k}: white with no Acknowledge`).toBe(true)
+      if (grey) expect(cardAckOf(k, grey), `${k}: greyed yet an Acknowledge`).toBeNull()
+      if (k === 'light') continue
+      // A box card is marked by its box's read (his press); the others by his mark of the card.
+      const marked = cardGreyOf(k, SEEN_BY[k] === 'box' ? { ...unseen(k), pressed: true } : { ...unseen(k), mark: HIS })
+      expect(marked, k).toMatchObject({ word: undefined, replied: false, labelled: true, seat: REPLIED_SEATS[k] })
+    }
+  })
+
+  it('no foot is empty (amendment 2): every kind in every state of his draws an Acknowledge or says how it was seen', () => {
+    // His reply, his press of the box, the card's mark (his, a session's): each alone and together.
+    const states = [false, true].flatMap((replied) => [false, true].flatMap((pressed) => [null, HIS, A_TASK].map((mark) => ({ replied, pressed, mark }))))
+    for (const k of kindsOfSource() as ChatCardKind[]) {
+      for (const st of states) {
+        // A press of the box only exists on a card with its box's Acknowledge.
+        if (st.pressed && SEEN_BY[k] !== 'box') continue
+        const grey = cardGreyOf(k, { ...unseen(k), ...st })
+        const said = `${k} ${JSON.stringify(st)}`
+        if (!grey) { expect(cardAckOf(k, grey), `${said}: white with nothing to press`).not.toBeNull(); continue }
+        // Greyed: it says how; the light card nothing of his greyed says its one quiet word.
+        if (k === 'light' && !st.replied) expect(grey, said).toMatchObject({ labelled: false, word: NOTHING_WORD, seat: 'row' })
+        else expect(grey.labelled && grey.seat === REPLIED_SEATS[k], `${said}: greyed with no word`).toBe(true)
+      }
+    }
+  })
+
+  it('the quiet lines are marked by the card\'s own seen mark, the box by its own read; the mark reads no box', () => {
+    for (const k of ['replaced', 'updated', 'kept', 'missing'] as const) expect(cardAckOf(k, null), k).toBe('mark')
+    expect(cardAckOf('ack', null)).toBe('box')
+    expect(cardAckOf('read', cardGreyOf('read', unseen('read')))).toBeNull()
+    expect(cardAckOf('light', cardGreyOf('light', unseen('light')))).toBeNull()
+  })
+
+  it('a mark across standings (review D2): the box decides an `ack` card, his mark holds a card that left `ack`, a session\'s mark greys nothing', () => {
+    // His mark on a card whose standing is `ack` (or becomes it: its box filed late) greys nothing: its box's read decides.
+    expect(cardGreyOf('ack', { ...unseen('ack'), mark: HIS })).toBeNull()
+    expect(cardAckOf('ack', cardGreyOf('ack', { ...unseen('ack'), mark: HIS }))).toBe('box')
+    expect(cardGreyOf('missing', { ...unseen('missing'), mark: HIS })).not.toBeNull()
+    // His press greyed an `ack` card (the box read, and his mark beside it); newer words then replaced its box: his mark keeps it grey.
+    expect(cardGreyOf('ack', { ...unseen('ack'), pressed: true, mark: HIS })).toMatchObject({ seat: 'foot', word: undefined, labelled: true, byMark: false })
+    expect(cardGreyOf('replaced', { ...unseen('replaced'), mark: HIS })).toMatchObject({ seat: 'line', word: undefined, replied: false, labelled: true, byMark: true })
+    // Without his mark, the replaced card is white again with the mark's Acknowledge.
+    expect(cardAckOf('replaced', cardGreyOf('replaced', unseen('replaced')))).toBe('mark')
+    for (const k of kindsOfSource() as ChatCardKind[]) {
+      // A session's mark greys no card that is white without it.
+      if (!cardGreyOf(k, unseen(k))) expect(cardGreyOf(k, { ...unseen(k), mark: A_TASK }), `${k}: greyed by a session's mark`).toBeNull()
+      // byMark (his Undo takes the mark off) only where his mark is what greyed the card.
+      expect(cardGreyOf(k, { ...unseen(k), mark: HIS })?.byMark ?? false, k).toBe(SEEN_BY[k] === 'mark')
+      expect(cardGreyOf(k, { ...unseen(k), mark: A_TASK })?.byMark ?? false, k).toBe(false)
+      // His Reply over his mark: greyed by the Reply, no Undo of a mark.
+      expect(cardGreyOf(k, { ...unseen(k), replied: true, mark: HIS })?.byMark, k).toBe(false)
+    }
+  })
+
+  // Each card kind the chat draws, from made-up threads: one per card state (CARD_STATES), the light card,
+  // and every standing, each white card unread (no read of his recorded) so its own Acknowledge is what
+  // greys it. Main drew no Acknowledge on the quiet lines (SEEN_BY of them 'grey'): those cases fail there.
+  const HOLD_WORDS = 'Still weighing the two compost bins: the slatted one breathes better, the closed one keeps rats out. I will pick by Friday.'
+  const DECIDE = 'Shall we buy the slatted compost bin or the closed one? The slatted one breathes better; the closed one keeps rats out.'
+  const SUMMED = 'The old heap was turned and sieved this morning; the finished compost went onto bed 2 before the rain.'
+  const LATER = 'The slatted bin is ordered and comes on Friday with its lid; the old heap goes into it first.'
+  const ROW = at(29)
+  // One unread message of his, answered at `ansAt` with `words`.
+  const asked = (state: string, words: string, ansAt: string): OrgThread => ({
+    ...thread([{ id: 'tm-00000000ac01', at: at(30), text: 'Which compost bin do we buy?', answer: { at: ansAt, text: words } }]), state,
+  } as unknown as OrgThread)
+  // The node's own update (the card's summary) at the row's time, on a thread whose one message he read long ago.
+  const summed = (state: string, words: string, extra: Record<string, unknown> = {}): OrgThread => {
+    const t = thread([{ id: 'tm-00000000ac02', at: at(60), text: 'How are the bins?', answer: { at: at(59), text: 'Ordered.' } }])
+    return { ...t, state, messages: t.messages.map((m) => ({ ...m, readAt: at(58) })), reply: words, replyAt: ROW, by: 'agent', ...extra } as unknown as OrgThread
+  }
+  // Newer words filed after the row took the place of `words`, kept behind Earlier with no read of his (reply-earlier.ts).
+  const replacedBy = (state: string, words: string) => summed(state, LATER, { replyAt: at(10), replyEarlier: words, replyKey: replyKeyOf(LATER) })
+  const tagOf = (state: CardTag['state']): CardTag => ({ thread: T_ID, state })
+  const CASES: Array<{ name: string; t: OrgThread; words: string; tag: CardTag; kind: ChatCardKind }> = [
+    { name: 'answered, full, unread', t: asked('answered', NEW_WORDS, ROW), words: NEW_WORDS, tag: tagOf('answered'), kind: 'ack' },
+    { name: 'answered, full, replaced by newer words', t: replacedBy('answered', SUMMED), words: SUMMED, tag: tagOf('answered'), kind: 'replaced' },
+    { name: 'done, closed by the task, never read by him', t: summed('done', SUMMED, { closed: { how: 'acked', at: at(5), by: 'agent' } }), words: SUMMED, tag: tagOf('done'), kind: 'kept' },
+    { name: 'needs, a decision, unread, a newer answer filed after the row', t: asked('needs', LATER, at(10)), words: DECIDE, tag: tagOf('needs'), kind: 'updated' },
+    { name: 'needs, a decision, replaced by newer words', t: replacedBy('needs', DECIDE), words: DECIDE, tag: tagOf('needs'), kind: 'replaced' },
+    { name: 'working, with words, unread, a newer answer filed after the row', t: asked('working', LATER, at(10)), words: HOLD_WORDS, tag: tagOf('working'), kind: 'updated' },
+    { name: 'waiting, with words on no box, nothing newer', t: asked('pending', 'Ordered.', at(40)), words: `${HOLD_WORDS} The supplier answers tomorrow.`, tag: tagOf('waiting'), kind: 'missing' },
+    { name: 'working, light, one working line', t: asked('working', 'Still turning the compost heap.', ROW), words: 'Still turning the compost heap.', tag: tagOf('working'), kind: 'light' },
+  ]
+
+  it('every card state (CARD_STATES, read from its source) is placed: light or full, and drawn by a case here', () => {
+    const states = statesOfSource()
+    expect(states.length).toBeGreaterThan(0)
+    expect([...CARD_STATES].sort()).toEqual([...states].sort())
+    expect(Object.keys(LIGHT_STATES).sort()).toEqual([...states].sort())
+    for (const s of states) expect(CASES.some((c) => c.tag.state === s), `state ${s}: no card case draws it`).toBe(true)
+    // Every standing and the light card are reached by a case too.
+    expect([...new Set(CASES.map((c) => c.kind))].sort()).toEqual(kindsOfSource().filter((k) => k !== 'read').sort())
+  })
+
+  for (const c of CASES) {
+    it(`${c.name}: ${c.kind}, white with its Acknowledge; his mark greys it in place, a session's does not`, () => {
+      const part = { words: c.words, closed: true, tag: c.tag }
+      const standing = partStandingOf(c.t, EMPTY, NOW, saved(ROW), part)
+      const kind: ChatCardKind | null = lightPartOf(part, c.words) ? 'light' : standing.foot
+      expect(kind, c.name).toBe(c.kind)
+      const white = cardGreyOf(c.kind, unseen(c.kind))
+      if (c.kind === 'light') {
+        // Asks nothing of him: grey from its end line with its one quiet word, never an Acknowledge.
+        expect(white).toMatchObject({ seat: 'row', labelled: false, word: NOTHING_WORD, byMark: false })
+        expect(cardAckOf('light', white)).toBeNull()
+        return
+      }
+      expect(white, `${c.name}: grey before he saw it`).toBeNull()
+      expect(cardAckOf(c.kind, white)).toBe(c.kind === 'ack' ? 'box' : 'mark')
+      if (c.kind === 'ack') {
+        // Its box's Acknowledge reads exactly that box; his mark alone greys nothing, his press does.
+        expect(standing.answer?.ack).not.toBeNull()
+        expect(cardGreyOf('ack', { ...unseen('ack'), mark: HIS })).toBeNull()
+        expect(cardGreyOf('ack', { ...unseen('ack'), pressed: true })).toMatchObject({ seat: 'foot', word: undefined, labelled: true })
+      } else {
+        expect(standing.answer?.ack ?? null).toBeNull()
+        expect(cardGreyOf(c.kind, { ...unseen(c.kind), mark: HIS })).toEqual({ seat: 'line', word: undefined, replied: false, labelled: true, byMark: true })
+      }
+      expect(cardGreyOf(c.kind, { ...unseen(c.kind), mark: A_TASK })).toBeNull()
+      if (c.tag.state === 'needs') {
+        // The mark changes nothing of the thread: the decision still asks him, and the card's Reply still answers it.
+        expect(threadBadge(c.t, true, NOW).group).toBe('needs')
+        expect(replyTargetOf(c.t, EMPTY, NOW, standing.answer?.box ?? null).threadId).toBe(T_ID)
+      }
+    })
+  }
 })
 
 describe('a finished card of a thread the chat does not read here draws a foot too (2026-12-13)', () => {

@@ -36,7 +36,7 @@ function greyOf(t: OrgThread, card: string): CardGrey | null {
   const replies = sentRepliesOf(t, ROW, card, chatReplies.all())
   const p = chatReplies.pendingAll().get(card)
   const replied = repliedOn(replies, pendingShown(p, replies) ? p : null, chatReplies.wentAll().has(card))
-  return cardGreyOf('ack', { replied, pressed: !!chatPresses.get(card)?.press, read: false, acknowledged: false })
+  return cardGreyOf('ack', { replied, pressed: !!chatPresses.get(card)?.press, read: false, acknowledged: false, mark: null, earlier: false })
 }
 
 /**
@@ -67,7 +67,7 @@ const WALKS: Record<keyof typeof OWN_ACTIONS, () => { pending: CardGrey | null; 
     const pending = greyOf(thread([ASKED]), card)
     // Saved: the press keeps its Undo record, and the store reads the box acknowledged.
     chatPresses.set(card, { press: { ack: { id: 'description', at: ROW.at }, undoAt: at(1) } })
-    const final = cardGreyOf('read', { replied: false, pressed: true, read: true, acknowledged: true })
+    const final = cardGreyOf('read', { replied: false, pressed: true, read: true, acknowledged: true, mark: null, earlier: false })
     // Refused: the press is taken off, its failure said beside the key.
     chatPresses.set(card, { failed: { how: 'ack', why: 'Not saved.', box: 'description' } as never })
     return { pending, final, refused: greyOf(thread([ASKED]), card) }

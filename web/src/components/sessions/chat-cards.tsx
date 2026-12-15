@@ -78,7 +78,7 @@ export function ChatCardPieces({ pieces: chat, msgId, rowAt, rowThreads, streami
       {pieces.map((p, i) => {
         // The first piece keeps the reply's own scope, so nothing of it is built again when a card arrives below it.
         const scope = i === 0 ? msgId : `${msgId ?? ''}:p${i}`;
-        if (p.kind === 'card') return <ChatThreadCard key={`c${i}:${p.thread}`} piece={p} rowAt={rowAt} rowThreads={rowThreads} rowStreaming={streaming} scope={scope ?? `p${i}`} streaming={streaming && i === tail} md={md} />;
+        if (p.kind === 'card') return <ChatThreadCard key={`c${i}:${p.thread}`} piece={p} rowAt={rowAt} rowId={msgId} rowThreads={rowThreads} rowStreaming={streaming} scope={scope ?? `p${i}`} streaming={streaming && i === tail} md={md} />;
         const text = stripTurnMarker(stripQuestionTag(p.text), streaming && i === tail, listHidden);
         return text ? <RichMarkdown key={`w${i}`} text={text} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} /> : null;
       })}

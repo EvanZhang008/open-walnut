@@ -79,9 +79,9 @@ describe('every kind of chat card has a greyed state', () => {
   })
 
   it.each(kinds)('his Reply greys the %s card, saying the list\'s word, with no Undo to take it back', (kind) => {
-    const g = cardGreyOf(kind, { replied: true, pressed: false, read: false, acknowledged: false })
-    expect(g).toEqual({ seat: REPLIED_SEATS[kind], word: REPLIED_WORD, replied: true, labelled: true })
+    const g = cardGreyOf(kind, { replied: true, pressed: false, read: false, acknowledged: false, mark: null, earlier: false })
+    expect(g).toEqual({ seat: REPLIED_SEATS[kind], word: REPLIED_WORD, replied: true, labelled: true, byMark: false })
     // His Reply wins over an earlier Acknowledge or read on the same card.
-    expect(cardGreyOf(kind, { replied: true, pressed: true, read: true, acknowledged: true })?.word).toBe(REPLIED_WORD)
+    expect(cardGreyOf(kind, { replied: true, pressed: true, read: true, acknowledged: true, mark: null, earlier: false })?.word).toBe(REPLIED_WORD)
   })
 })

@@ -160,6 +160,8 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/styles/thread-ack-stay.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close)': CONTROL,
   // A box greyed in place in its card (threads_ack_stays): its own Acknowledge and menu, under its "Acknowledged".
   'web/src/styles/thread-ack-stay.css :: [data-ack-stay-box] :is(.org-thread-entry-ack, .org-thread-box-menu, .org-thread-box-choices)': CONTROL,
+  // The seat of a chat card's quiet-line Acknowledge: a hidden copy of the stay's label and Undo, kept only for its width (chat-thread-card-foot.tsx SeatRoom).
+  'web/src/styles/chat-thread-card.css :: .chat-thread-card-seat-room': CONTROL,
   // A decision held greyed by his reply (stay-said.tsx HeldField): the field under his words, its room kept; his words are drawn over it.
   'web/src/styles/thread-stay-field.css :: .thread-stay-under': 'a field kept under the words drawn over it: no painter marks a field',
   // An approval he answered greyed alone in its card (ThreadApprovals.tsx HeldApproval): its keys, hidden with their room kept.

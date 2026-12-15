@@ -19,11 +19,19 @@
  * too ("Acknowledged" where his Acknowledge read it, else "Read"). A card with nothing to press and
  * nothing read (its box replaced, kept, updated since or gone: PartFoot) draws one quiet line instead
  * (chat-thread-card-model.ts PART_FOOTS, 2026-12-12): its words, and where newer words or the thread are.
+ * While it is white that line has an Acknowledge too (2026-12-14, the user: a white card always has
+ * one): the card's seen mark (src/core/org/card-seen.ts, chat-card-seen.ts), which greys this card
+ * alone in place ("Acknowledged", Undo for SEEN_UNDO_MS) and reads no box, closes nothing and changes
+ * nothing of the thread; the line's words and link stay, its seat keeping the label's room so a press
+ * moves nothing. The mark names the card by ids (the thread it is now, this reply row's message id),
+ * and counts only where the card has no box to read (chat-thread-card-grey.ts SEEN_BY `mark`): on an
+ * `ack` card the box's read decides, and his Acknowledge there writes the box's read and the mark, so
+ * the card stays grey once newer words replace its box.
  *
  * A finished part that only says the work goes on is a light card (lightPartOf), from the part's own
  * end line on: the same frame, its content one compact row (chat-thread-card-light.tsx), no Acknowledge,
  * greyed (chat-thread-card-grey.ts: the card's colour says only whether he has looked at it, and it asks
- * nothing of him); its status word says the work goes on.
+ * nothing of him), its quiet word saying so ("No action needed"); its status word says the work goes on.
  *
  * His Reply greys every kind of card in place (2026-12-14; chat-thread-card-grey.ts cardGreyOf): the
  * stay's look and the Threads list's word for a card his typed reply greyed ("Replied"), its Acknowledge
@@ -37,7 +45,7 @@
  * come when the whole reply finished, in a seat the row kept, so neither its height nor its top moves
  * (chat-thread-card-light.spec.ts measures both).
  */
-import { useContext, useMemo, useSyncExternalStore } from 'react';
+import { useContext, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import { sharedAnswers } from '@open-walnut/thread-view';
 import type { ChatPiece } from '../../../../src/lib/card-chat-pieces';
@@ -59,13 +67,15 @@ import { ackAnswersPatch } from '@/components/org/thread-card-ack';
 import { filedPress } from '@/components/org/useAckStay';
 import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
-import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone } from '@/components/org/thread-write-failure';
+import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone, type WriteFailure } from '@/components/org/thread-write-failure';
 import { AWAY_FOOTS, PART_FOOTS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
 import { CHAT_CARD_ROWS, FootLine } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
 import { useCardReply } from './chat-card-reply';
-import { cardGreyOf } from './chat-thread-card-grey';
+import { SEEN_BY, cardAckOf, cardGreyOf } from './chat-thread-card-grey';
+import { markCardSeenHere, unmarkCardSeenHere, useCardSeenMarks } from './chat-card-seen';
+import { SEEN_UNDO_MS, seenMarkOf, type CardRef } from '../../../../src/core/org/card-seen';
 import { STAY_GREYED } from '@/utils/stay-live';
 import '@/styles/thread-reply-entries.css';
 import '@/styles/thread-card-boxes.css';
@@ -80,10 +90,12 @@ export interface ChatWordsProps { cwd?: string | undefined; host?: string | unde
 export { CHAT_CARD_ROWS };
 const UNKNOWN_TITLE = 'A thread';
 
-export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, streaming, md }: {
+export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, scope, streaming, md }: {
   piece: Extract<ChatPiece, { kind: 'card' }>;
   /** The reply row's time: an answer read from the row is filed at it. */
   rowAt: string;
+  /** The reply row's own id (its message id): the card's seen mark names it (absent: its time does). */
+  rowId?: string | undefined;
   /** The row's thread entries as served (`thread`, `wrote`): the one of this thread names when its turn filed the part (ReplyThread.turnAt). */
   rowThreads?: readonly ReplyThread[] | undefined;
   /** The reply row is still written: its time is the client's and its answer still grows, so no Acknowledge yet. */
@@ -128,12 +140,45 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   // A light card says its own part's state (lightBadgeOf); a full card the thread's.
   const badge = t ? (light ? lightBadgeOf(piece.tag) : null) ?? threadBadge(t, true, now, working, host?.backing, shared) : null;
 
+  // The card's seen mark (card-seen.ts): by ids, the thread it is now and this reply row (its message id; its time when it has none).
+  const seenCard = useMemo<CardRef>(() => ({ thread: at.id, row: rowId || `at:${rowAt}` }), [at.id, rowId, rowAt]);
+  // Read again with the threads while a read failed (chat-card-seen.ts).
+  const seenMarks = useCardSeenMarks(t ? host?.chat : undefined, threads);
+  const mark = useMemo(() => (t ? seenMarkOf(seenMarks, seenCard) : null), [t, seenMarks, seenCard]);
+  const [markFailed, setMarkFailed] = useState<WriteFailure | null>(null);
+  const onMark = useLeanCallback(async () => {
+    const chat = host?.chat;
+    if (!t || !chat) return;
+    setMarkFailed(null);
+    log.info('chat-thread-card', 'card marked seen in the chat', { taskId: chat, threadId: t.id, row: seenCard.row });
+    try { await markCardSeenHere(chat, seenCard); } catch (err) {
+      log.warn('chat-thread-card', 'card seen mark not taken', { taskId: chat, threadId: t.id, row: seenCard.row, error: err instanceof Error ? err.message : String(err) });
+      setMarkFailed({ how: 'ack', why: failureWords(err) });
+    }
+  }, [t, host?.chat, seenCard]);
+  const onUnmark = useLeanCallback(async () => {
+    const chat = host?.chat;
+    if (!t || !chat) return;
+    setMarkFailed(null);
+    log.info('chat-thread-card', 'card seen mark undone in the chat', { taskId: chat, threadId: t.id, row: seenCard.row });
+    try { await unmarkCardSeenHere(chat, seenCard); } catch (err) {
+      log.warn('chat-thread-card', 'card seen mark undo not taken', { taskId: chat, threadId: t.id, row: seenCard.row, error: err instanceof Error ? err.message : String(err) });
+      setMarkFailed({ how: 'undo', why: failureWords(err) });
+    }
+  }, [t, host?.chat, seenCard]);
+
   // A press the server did not take is never shown as taken: refused, or read nothing of (skipped as
   // filed anew since he saw it), the grey comes off and the shared words say why beside the key.
   const onAck = useLeanCallback(async () => {
     if (!t || !ack) return;
     chatPresses.set(key, { press: { ack } });
     log.info('chat-thread-card', 'acknowledged in the chat', { taskId: host?.chat ?? '', threadId: t.id, boxId: ack.id });
+    // The card's mark goes with the box read, sent at the press (never after the box's save: a reload
+    // right after it lost the mark), so the card stays grey once newer words replace this box. While the
+    // card is `ack` its box read alone decides (chat-thread-card-grey.ts), so the mark changes nothing until then.
+    const chat = host?.chat;
+    const markLost = (err: unknown) => log.warn('chat-thread-card', 'seen mark beside the box read not written', { taskId: chat ?? '', threadId: t.id, row: seenCard.row, error: err instanceof Error ? err.message : String(err) });
+    if (chat) void markCardSeenHere(chat, seenCard).catch(markLost);
     const heard: { why?: string } = {};
     const ok = await state.update(t.id, ackAnswersPatch([ack]), undefined, {
       box: ack.id,
@@ -144,8 +189,10 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
     if (!ok || heard.why) {
       log.warn('chat-thread-card', 'acknowledge in the chat not taken', { taskId: host?.chat ?? '', threadId: t.id, boxId: ack.id, skipped: ok });
       chatPresses.set(key, { failed: failureOfPatch(ackAnswersPatch([ack]), heard.why ?? NOT_SAVED_WORDS, ack.id) });
+      // The box was not read: its mark comes off too (queued after its own write: chat-card-seen.ts).
+      if (chat) void unmarkCardSeenHere(chat, seenCard).catch(markLost);
     }
-  }, [t, ack, key, state, host?.chat]);
+  }, [t, ack, key, state, host?.chat, seenCard]);
   const onUndo = useLeanCallback(async () => {
     const p = chatPresses.get(key)?.press;
     if (!t || !p?.undoAt) return;
@@ -153,12 +200,17 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
     chatPresses.set(key, { press: p });
     const heard: { why?: string; gone?: boolean } = {};
     const ok = await state.update(t.id, { unack: { at: p.undoAt, boxes: [p.ack.id] } }, undefined, { box: p.ack.id, failed: (err) => { heard.why = failureWords(err); heard.gone = undoGone(err); } });
-    if (ok) { chatPresses.set(key, undefined); return; }
+    if (ok) {
+      chatPresses.set(key, undefined);
+      // The mark his press wrote beside the box read goes with it.
+      if (host?.chat && seenMarkOf(seenMarks, seenCard)) void unmarkCardSeenHere(host.chat, seenCard).catch((err: unknown) => log.warn('chat-thread-card', 'seen mark beside the box read not taken off', { taskId: host.chat ?? '', threadId: t.id, row: seenCard.row, error: err instanceof Error ? err.message : String(err) }));
+      return;
+    }
     log.warn('chat-thread-card', 'undo in the chat not taken', { taskId: host?.chat ?? '', threadId: t.id, boxId: p.ack.id });
     // The press stays read; an Undo too late to take back offers no Undo again.
     const kept: ChatPress = heard.gone ? { ack: p.ack } : p;
     chatPresses.set(key, { press: kept, failed: { how: 'undo', why: heard.why ?? NOT_SAVED_WORDS, box: p.ack.id } });
-  }, [t, key, state, host?.chat]);
+  }, [t, key, state, host?.chat, seenMarks, seenCard]);
 
   const elsewhere = elsewhereWord(at);
   // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
@@ -166,10 +218,15 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const reply = useCardReply({ t, threads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key, partThread: piece.thread });
   // Greyed in place (chat-thread-card-grey.ts): his Reply on any kind of card, his press here, or a read
   // the store records (his press here or in the Threads list, or read another way), after a reload too.
-  const grey = cardGreyOf(light ? 'light' : t ? standing?.foot ?? null : null, { replied: reply.replied, pressed: !!press, read: standing?.foot === 'read', acknowledged: standing?.how === 'acknowledged' });
+  const kind = light ? 'light' : t ? standing?.foot ?? null : null;
+  const grey = cardGreyOf(kind, { replied: reply.replied, pressed: !!press, read: standing?.foot === 'read', acknowledged: standing?.how === 'acknowledged', mark: mark ?? null });
   const greyed = !!grey;
-  // His Undo takes back his Acknowledge only; a card his Reply greyed has none (a sent reply stays sent).
-  const stay = <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(grey?.word ? { word: grey.word } : {})} {...(press?.undoAt && !grey?.replied ? { undo: () => void onUndo() } : {})} />;
+  // The white card's Acknowledge: its box's (`ack`), else its seen mark's, on its quiet line (chat-thread-card-grey.ts SEEN_BY).
+  const markAck = cardAckOf(kind, grey) === 'mark';
+  // His Undo takes back his Acknowledge only (of the box, else the card's mark, while in reach); a card his Reply greyed has none (a sent reply stays sent).
+  const markUndo = !!grey?.byMark && !!mark && !press && now - Date.parse(mark.at) < SEEN_UNDO_MS;
+  const undo = grey?.replied ? null : press?.undoAt ? onUndo : markUndo ? onUnmark : null;
+  const stay = <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(grey?.word ? { word: grey.word } : {})} {...(undo ? { undo: () => void undo() } : {})} />;
   // Nothing to press and nothing read: the standing's quiet line (PART_FOOTS), unless the grey's label stands in the foot.
   const look = standing?.foot ? PART_FOOTS[standing.foot] : null;
   // A thread the chat does not read here (moved, no longer kept): where it went, as a quiet line too.
@@ -187,7 +244,7 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
           <button type="button" className={`btn btn-link btn-link-inline${light ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-title" data-stay-live="" disabled={!host || !!at.gone}
             title={at.gone ? 'This thread is no longer kept' : 'Open this thread'} onClick={(e) => { e.stopPropagation(); open(at); }}>{title}</button>
         </span>
-        {light && <LightRowTail words={words} latest={latest} replyKey={reply.key} stay={grey?.seat === 'row' && grey.labelled ? stay : null} />}
+        {light && <LightRowTail words={words} latest={latest} replyKey={reply.key} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
       </div>
       {light ? <>{reply.sent}{reply.row}</> : <>
         {merged && <p className="org-thread-follows" data-testid="chat-thread-card-merged">Merged into this thread</p>}
@@ -197,11 +254,11 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
         </div>
         {reply.sent}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
-        {(ack || grey?.seat === 'foot' || failed || (!line && reply.key)) && (
+        {(ack || grey?.seat === 'foot' || failed || (markFailed && !line) || (!line && reply.key)) && (
           <div className="org-thread-entry-meta chat-thread-card-foot">
             <span className="org-thread-box-end">
               {/* A write of his here that did not go, and why, beside the key he pressed (thread-write-failure.tsx). */}
-              <CardWriteFailure failure={failed} box={failed?.box} />
+              <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} />
               {grey?.seat === 'foot' && stay}
               {(ack || grey?.seat === 'foot') && <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
             </span>
@@ -209,7 +266,9 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
             {reply.key}
           </div>
         )}
-        {line && <FootLine look={line} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id} stay={grey?.seat === 'line' ? stay : null}>{reply.key}</FootLine>}
+        {line && <FootLine look={line} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id} stay={grey?.seat === 'line' ? stay : null} seat={!away && !!kind && SEEN_BY[kind] === 'mark'}
+          failure={markFailed ? <CardWriteFailure failure={markFailed} /> : null}
+          ack={markAck ? <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" data-seen-mark="" onClick={() => void onMark()}>Acknowledge</button> : null}>{reply.key}</FootLine>}
         {reply.row}
         </>}
     </section>

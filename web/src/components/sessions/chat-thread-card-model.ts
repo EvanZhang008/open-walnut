@@ -127,8 +127,9 @@ export function partAnswerOf(t: OrgThread, shared: ReadonlySet<string>, now: num
  *   read     its box, read by him as the store records it (an answer's known mark, the summary's read):
  *            greyed, said "Acknowledged" where his Acknowledge read it (`how`), else "Read"
  *   replaced its box sits behind Earlier only because newer words replaced it (an earlier update,
- *            `history`): no record he read it, so never "Read" (amendment 1 of 2026-12-11; the step
- *            after gives it an Acknowledge of its own, with a mark the store keeps)
+ *            `history`): no record he read it, so never "Read" (amendment 1 of 2026-12-11); its
+ *            Acknowledge is the card's own seen mark (src/core/org/card-seen.ts), as for kept,
+ *            updated and missing (chat-thread-card-grey.ts SEEN_BY)
  *   kept     its box, open with nothing to press and no read of his recorded (a card closed another way, an
  *            answer still asked about)
  *   updated  no box holds these words, and the card has words filed after this row
@@ -151,10 +152,11 @@ export const OPEN_WORDS = 'Open thread';
  * with its Undo while it can be taken back (`read`); else one quiet line (`line`): its words (null:
  * the thread's state word as the card's head says it) and its link, `latest` scrolling the chat to the
  * newest card of the thread drawn in it (none drawn after this one: the thread opens where the title
- * opens it), `open` the title's own action. `replaced` and `updated` get no Acknowledge of their own:
- * the store records no read of words no box of the card holds any more (the carried earlier note has
- * no read mark of its own, its summary's Acknowledge reads the newer summary too; a part a newer
- * write replaced is in no box), and a press never reads words this card does not draw. Guard:
+ * opens it), `open` the title's own action. A line's card takes no box's Acknowledge: the store records
+ * no read of words no box of the card holds any more (the carried earlier note has no read mark of its
+ * own, its summary's Acknowledge reads the newer summary too; a part a newer write replaced is in no
+ * box), and a press never reads words this card does not draw. While white, its line has the card's
+ * own Acknowledge instead, the seen mark (chat-thread-card-grey.ts SEEN_BY), which reads no box. Guard:
  * tests/web/chat-thread-card-model.test.ts (a new standing fails until its foot is placed here).
  */
 export type FootLook = { kind: 'ack' } | { kind: 'read' } | { kind: 'line'; words: string | null; link: 'latest' | 'open' | null };

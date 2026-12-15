@@ -5,7 +5,9 @@
  * title a quiet link). The row is the card's own head (its state badge and title); after them come the
  * part's words in the foot line's quiet small text, wrapping whole in a narrow column, then at the row's
  * end "Latest reply" when newer words of the thread exist (the foot line's own link,
- * chat-thread-card-foot.tsx LatestLink) and the card's Reply key. No Acknowledge: nothing is asked of him.
+ * chat-thread-card-foot.tsx LatestLink) and the card's Reply key. No Acknowledge: nothing is asked of him,
+ * so it is seen from the start and says so in one quiet word (chat-thread-card-grey.ts NOTHING_WORD),
+ * never an empty foot; his Reply puts its label there instead.
  * The title and Latest reply are the family's quiet link (buttons.css .btn-link-quiet), so the link is
  * no darker than the title. The keys come with the part's standing, when the whole reply finished; the
  * seat at the row's end is kept from the part's end line on (chat-thread-card.css), so their arrival
@@ -19,7 +21,7 @@
 import type { ReactNode } from 'react';
 import { LatestLink, StaySeat } from './chat-thread-card-foot';
 
-export function LightRowTail({ words, latest, replyKey, stay }: {
+export function LightRowTail({ words, latest, replyKey, stay, seenWord }: {
   /** The part's words, Walnut's own lines out. */
   words: string;
   /** Newer words of the thread exist: the thread it is now, and the title's own action for no later card here. */
@@ -28,6 +30,8 @@ export function LightRowTail({ words, latest, replyKey, stay }: {
   replyKey: ReactNode;
   /** The greyed card's label once his Reply greyed it (chat-thread-card-grey.ts), before the keys. */
   stay?: ReactNode;
+  /** Else its quiet word: seen, nothing in it for him (chat-thread-card-grey.ts NOTHING_WORD). */
+  seenWord?: string | undefined;
 }) {
   const said = words.replace(/\s+/gu, ' ').trim();
   return (
@@ -35,7 +39,7 @@ export function LightRowTail({ words, latest, replyKey, stay }: {
       {said && <span className="org-thread-entry-by chat-thread-card-light-words" data-testid="chat-thread-card-words">{said}</span>}
       {/* The keys' seat, there from the end line on, empty while the reply still streams. */}
       <span className="org-thread-box-end chat-thread-card-light-end">
-        {stay && <StaySeat>{stay}</StaySeat>}
+        {stay ? <StaySeat>{stay}</StaySeat> : seenWord && <span className="chat-thread-card-light-seen" data-testid="chat-thread-card-seen-word">{seenWord}</span>}
         {latest && <LatestLink threadId={latest.threadId} onOpen={latest.onOpen} quiet />}
         {replyKey}
       </span>

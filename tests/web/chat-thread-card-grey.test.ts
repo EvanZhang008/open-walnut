@@ -3,15 +3,15 @@
  * his Reply greys any kind from his Enter (its words on their way, before the server answers), once the
  * server took it, and once the stored thread holds it; a send that failed or was refused takes the grey
  * off again, and one never delivered greys nothing; his Acknowledge and a stored read grey as before; a light card
- * (it asks nothing of him) is always greyed, labelled only by his Reply.
+ * (it asks nothing of him) is always greyed, labelled only by his Reply, else its quiet word.
  */
 import { describe, expect, it } from 'vitest'
-import { cardGreyOf, repliedOn } from '../../web/src/components/sessions/chat-thread-card-grey'
+import { NOTHING_WORD, cardGreyOf, repliedOn } from '../../web/src/components/sessions/chat-thread-card-grey'
 import { sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import { READ_WORD } from '../../web/src/components/sessions/chat-thread-card-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
-const none = { replied: false, pressed: false, read: false, acknowledged: false }
+const none = { replied: false, pressed: false, read: false, acknowledged: false, mark: null as { by: string } | null, earlier: false }
 
 // Invented garden data: a card's row, the answer it drew, and one Follow up filed on its thread after it.
 const NOW = Date.parse('2026-12-12T12:00:00.000Z')
@@ -58,12 +58,13 @@ describe('cardGreyOf', () => {
     expect(cardGreyOf(null, { ...none, replied: true })).toBeNull()
   })
   it('his Acknowledge here, or a read the store records, greys the foot as before', () => {
-    expect(cardGreyOf('ack', { ...none, pressed: true })).toEqual({ seat: 'foot', word: undefined, replied: false, labelled: true })
-    expect(cardGreyOf('read', { ...none, read: true, acknowledged: true })).toEqual({ seat: 'foot', word: undefined, replied: false, labelled: true })
-    expect(cardGreyOf('read', { ...none, read: true })).toEqual({ seat: 'foot', word: READ_WORD, replied: false, labelled: true })
+    expect(cardGreyOf('ack', { ...none, pressed: true })).toEqual({ seat: 'foot', word: undefined, replied: false, labelled: true, byMark: false })
+    expect(cardGreyOf('read', { ...none, read: true, acknowledged: true })).toEqual({ seat: 'foot', word: undefined, replied: false, labelled: true, byMark: false })
+    expect(cardGreyOf('read', { ...none, read: true })).toEqual({ seat: 'foot', word: READ_WORD, replied: false, labelled: true, byMark: false })
   })
   it('a light card asks nothing of him: greyed with no label, and his Reply labels it in its row', () => {
-    expect(cardGreyOf('light', none)).toEqual({ seat: 'row', word: undefined, replied: false, labelled: false })
+    // Seen with nothing for him: no label, its one quiet word (NOTHING_WORD) instead of an empty foot.
+    expect(cardGreyOf('light', none)).toEqual({ seat: 'row', word: NOTHING_WORD, replied: false, labelled: false, byMark: false })
     expect(cardGreyOf('light', { ...none, read: true, pressed: true })?.labelled).toBe(false)
     expect(cardGreyOf('light', { ...none, replied: true })).toMatchObject({ seat: 'row', labelled: true, replied: true })
   })

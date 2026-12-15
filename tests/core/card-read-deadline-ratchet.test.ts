@@ -56,6 +56,7 @@ const WRAPPED: Record<string, RegExp> = {
 /** Route files that import a door's module for something that waits on no read, and why. */
 const EXEMPT: Record<string, string> = {
   'src/web/routes/human-inbox-takeover.ts': 'buildLetterDeliveryText only formats a letter for delivery; no model read',
+  'src/web/routes/card-seen-v1.ts': 'readThreads only, for the node\'s threads (a card\'s thread is the node\'s, and the thread a mark names now); it writes no thread and makes no model read (its handlers still run under org-threads-v1.ts route(), the caller\'s deadline)',
 }
 
 /** The helpers every read goes through: they pass a cap on, they make no read of their own. */

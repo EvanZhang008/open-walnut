@@ -40,6 +40,7 @@ const STORE_LOCKS = new Set<string>([
   "src/core/leader/switch/witness-route.ts: path.join(walnutDir, '.setup')", // one Walnut's folder under ~/.local/state/open-walnut/leader-witness (0700, the witnesses this machine serves), never a person's file
   'src/core/deferred-door-work.ts: file',                       // WALNUT_HOME/cache/leader-deferred-work.json
   'src/core/boards/board-store.ts: file',                       // WALNUT_HOME/boards/<task>.json
+  'src/core/org/card-seen-store.ts: file',                     // WALNUT_HOME/org/card-seen.json, the cards' seen marks (Walnut's own)
   'src/core/topics/topics-store.ts: file',                     // WALNUT_HOME/topics/<id>.json
   'src/core/bounded-memory.ts: this.filePath',                  // an agent's memory under WALNUT_HOME
   'src/core/cron/timer.ts: state.deps.storePath',               // the cron jobs store

@@ -244,10 +244,12 @@ test('cards: two parts, the words between, heads with title, parent and state; A
   await expect(tomato.getByTestId('chat-thread-card-words')).toContainText('two feet apart')
   // The part's words are the chat's markdown (its list drawn).
   await expect(tomato.locator('li')).toHaveCount(2)
-  // Only the answered part carries an Acknowledge: the Threads list's filled primary key.
+  // Only the answered part carries its box's Acknowledge: the Threads list's filled primary key. The
+  // compost part is a light card (it only says the work goes on): it asks nothing of him, so no Acknowledge at all.
   await expect(tomato.getByTestId('chat-thread-card-ack')).toBeVisible()
   await expect(tomato.getByTestId('chat-thread-card-ack')).toHaveClass(/\bbtn-primary\b/)
   await expect(tomato.getByTestId('chat-thread-card-ack')).toHaveClass(/\bbtn-sm\b/)
+  await expect(cardOf(hist, T.compost)).toHaveAttribute('data-light', 'true')
   await expect(cardOf(hist, T.compost).getByTestId('chat-thread-card-ack')).toHaveCount(0)
   // No Cards | Plain control in the chat's header: the mode is the + menu's.
   await expect(panel.locator('[data-header-id="cards"]')).toHaveCount(0)
