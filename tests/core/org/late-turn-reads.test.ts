@@ -11,32 +11,44 @@
  * at most twice its deadline and holds no other host's reads, a filing whose turn read failed reads
  * in the same line, a filing names the row its own read would (none for an end settled only),
  * what each end hands its filing is what it hands when the ends come one by one, and one session's
- * ends are still handed on in the order they ended. The reads are a fake in the history reader's
+ * ends are still handed on in the order they ended. 2026-12-15: an end reads a short tail first and
+ * the wide one only for a turn the short one does not hold whole with EDGE_ROWS rows before it (the
+ * same answer either way), the two share one deadline, and a wait in line is still no degraded answer.
+ * The reads are a fake in the history reader's
  * place (_setTranscriptReadForTesting: counted, held or hung at will); the rows are the parser's
  * own. Invented garden data.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-/** Each transcript read: its session; how many run at once per origin (one that hangs is not counted); each session's host. */
+/**
+ * Each transcript read: its session and the tail it asked; how many run at once per origin (one that
+ * hangs is not counted); each session's host; for a session in `near`, the newest rows a short tail
+ * (LATE_FIRST_READ_BYTES) holds of it (else it holds them all).
+ */
 const fake = {
   rows: new Map<string, unknown[]>(),
-  reads: [] as Array<{ sid: string }>,
+  reads: [] as Array<{ sid: string; bytes: number }>,
+  near: new Map<string, number>(),
   hosts: new Map<string, string>(),
   inFlight: new Map<string, number>(),
   maxInFlight: new Map<string, number>(),
   hang: new Set<string>(),
   delayMs: 50,
+  /** How long a wide read (TAIL_READ_BYTES) takes, when not delayMs. */
+  wideDelayMs: undefined as number | undefined,
 }
 const originOf = (sid: string) => fake.hosts.get(sid) ?? 'local'
-async function fakeRead(sid: string): Promise<never[] | null> {
-  fake.reads.push({ sid })
+async function fakeRead(sid: string, bytes: number): Promise<never[] | null> {
+  fake.reads.push({ sid, bytes })
   if (fake.hang.has(sid)) return new Promise(() => {})
   const o = originOf(sid)
   fake.inFlight.set(o, (fake.inFlight.get(o) ?? 0) + 1)
   fake.maxInFlight.set(o, Math.max(fake.maxInFlight.get(o) ?? 0, fake.inFlight.get(o)!))
   try {
-    await new Promise((r) => setTimeout(r, fake.delayMs))
-    return (fake.rows.get(sid) as never[] | undefined) ?? null
+    await new Promise((r) => setTimeout(r, bytes === TAIL_READ_BYTES && fake.wideDelayMs !== undefined ? fake.wideDelayMs : fake.delayMs))
+    const rows = fake.rows.get(sid) as never[] | undefined
+    const near = fake.near.get(sid)
+    return rows && near !== undefined && bytes === LATE_FIRST_READ_BYTES ? rows.slice(-near) : rows ?? null
   } finally { fake.inFlight.set(o, fake.inFlight.get(o)! - 1) }
 }
 const mostAtOnce = () => Math.max(0, ...fake.maxInFlight.values())
@@ -46,7 +58,8 @@ function fakeClock(): void { vi.useRealTimers(); vi.useFakeTimers({ toFake: ['se
 async function step(ms: number): Promise<void> { for (let t = 0; t < ms; t += 10) await vi.advanceTimersByTimeAsync(Math.min(10, ms - t)) }
 
 import { parseSessionMessages } from '../../../src/core/session-history.js'
-import { LATE_READS_AT_ONCE, TURN_READ_MS, _setTranscriptReadForTesting, endReplyRow, endRowId, lateRowFor, lateTurnMessages } from '../../../src/core/org/turn-lines-durable.js'
+import { EDGE_ROWS } from '../../../src/core/sessions/turn-end-transcript.js'
+import { END_ROW_READ_MS, LATE_FIRST_READ_BYTES, LATE_READS_AT_ONCE, TAIL_READ_BYTES, TURN_READ_MS, _setTranscriptReadForTesting, endReplyRow, endRowId, lateRowFor, lateTurnMessages } from '../../../src/core/org/turn-lines-durable.js'
 import { inEndOrder } from '../../../src/core/org/turn-end-late.js'
 import type { Task } from '../../../src/core/types.js'
 
@@ -57,9 +70,16 @@ const sid = (k: number) => `5e55104a-0000-4000-8000-${String(k).padStart(12, '0'
 const LINE = (k: number, n: number) => `<walnut-card thread="th-00000000${String(k).padStart(2, '0')}b${n}" state="answered" summary="Bed ${n} is sown."/>`
 const words = (k: number, n: number) => `Bed ${n} of row ${k} is sown.\n\n${LINE(k, n)}`
 
-/** Session k's transcript: three turns of his question, a step, and its answer (turns 1 and 2 end at minutes 20 and 30). */
+/**
+ * Session k's transcript: an opening exchange, then three turns of his question, a step, and its answer
+ * (turns 1 and 2 end at minutes 19 and 29). The opening keeps turn 1 EDGE_ROWS rows or more from the
+ * start, as in a transcript of any length: a turn nearer the start of a short read reads the wide tail.
+ */
 function transcriptOf(k: number): unknown[] {
-  const lines: object[] = []
+  const lines: object[] = [
+    { type: 'user', uuid: `u-${k}-p`, timestamp: at(0.2), message: { role: 'user', content: [{ type: 'text', text: 'what is the plan for the garden?' }] } },
+    { type: 'assistant', uuid: `a-${k}-p`, timestamp: at(0.5), message: { id: `m-${k}-p`, type: 'message', role: 'assistant', model: 'claude', content: [{ type: 'text', text: 'Three beds, one a day.' }] } },
+  ]
   for (const n of [0, 1, 2]) {
     lines.push({ type: 'user', uuid: `u-${k}-${n}`, timestamp: at(n * 10 + 1), message: { role: 'user', content: [{ type: 'text', text: `what about bed ${n}?` }] } })
     lines.push({ type: 'assistant', uuid: `s-${k}-${n}`, timestamp: at(n * 10 + 2), message: { id: `m-${k}-${n}s`, type: 'message', role: 'assistant', model: 'claude', content: [{ type: 'text', text: `Looking at bed ${n}.` }] } })
@@ -80,7 +100,7 @@ afterAll(() => { _setTranscriptReadForTesting(null) })
 beforeEach(() => {
   // Set anew for each test, which also forgets every line and read a test before left (its fake clock gone).
   _setTranscriptReadForTesting({ read: fakeRead, hostOf: (s) => fake.hosts.get(s) })
-  fake.rows.clear(); fake.reads.length = 0; fake.hosts.clear(); fake.inFlight.clear(); fake.maxInFlight.clear(); fake.hang.clear(); fake.delayMs = 50
+  fake.rows.clear(); fake.near.clear(); fake.reads.length = 0; fake.hosts.clear(); fake.inFlight.clear(); fake.maxInFlight.clear(); fake.hang.clear(); fake.delayMs = 50; fake.wideDelayMs = undefined
   for (let k = 0; k < 12; k++) fake.rows.set(sid(k), transcriptOf(k))
   // The leader's clock an hour after the turns ended, whatever day the test runs.
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -93,6 +113,8 @@ describe('late turn ends heard together', () => {
     for (let k = 0; k < 8; k++) fake.hosts.set(sid(k), k < 4 ? 'shed-box' : 'barn-box')
     const together = await Promise.all(ENDS.map(({ k, n }) => lateOf(k, n)))
     expect(fake.reads.map((r) => r.sid).sort()).toEqual(Array.from({ length: 12 }, (_, k) => sid(k)).sort())
+    // Each turn is in the short tail: no end read the wide one.
+    expect(new Set(fake.reads.map((r) => r.bytes))).toEqual(new Set([LATE_FIRST_READ_BYTES]))
     expect([...fake.maxInFlight.keys()].sort()).toEqual(['barn-box', 'local', 'shed-box'])
     for (const [origin, most] of fake.maxInFlight) expect(most, origin).toBeLessThanOrEqual(LATE_READS_AT_ONCE)
     // One by one, as ends heard minutes apart are: the same messages, ids, and words for each.
@@ -104,6 +126,53 @@ describe('late turn ends heard together', () => {
     // And it is the turn: its own messages, with its line, the whole of it.
     expect(together[0]).toMatchObject({ replies: ['Looking at bed 1.', words(0, 1)], replyIds: ['m-0-1s', 'm-0-1'] })
     expect(together[0]!.earlierUnread).toBeUndefined()
+  })
+
+  it('a short tail that does not hold the turn whole (cut inside it, or at its opening message) reads the wide one, and hands what the wide one hands', async () => {
+    // What each end hands when every tail holds the whole transcript.
+    const wide = [await lateOf(0, 2), await lateOf(1, 2), await lateOf(2, 2), await lateOf(3, 1), await lateOf(4, 2)]
+    fake.reads.length = 0
+    // Session 0: the short tail starts after the turn's opening message; session 1: exactly at it (the
+    // turn rule cannot tell it opened there and not mid-way); session 2: one row before it, inside the
+    // rows its edge may cut; session 3, turn 1: the short tail holds turn 2 only; session 4: EDGE_ROWS
+    // rows before it (whole).
+    const TURN_ROWS = 3
+    fake.near.set(sid(0), 2); fake.near.set(sid(1), TURN_ROWS); fake.near.set(sid(2), TURN_ROWS + 1); fake.near.set(sid(3), 3); fake.near.set(sid(4), TURN_ROWS + EDGE_ROWS)
+    const got = [await lateOf(0, 2), await lateOf(1, 2), await lateOf(2, 2), await lateOf(3, 1), await lateOf(4, 2)]
+    expect(got).toEqual(wide)
+    const asked = (k: number) => fake.reads.filter((r) => r.sid === sid(k)).map((r) => r.bytes)
+    for (const k of [0, 1, 2, 3]) expect(asked(k), `session ${k}`).toEqual([LATE_FIRST_READ_BYTES, TAIL_READ_BYTES])
+    expect(asked(4)).toEqual([LATE_FIRST_READ_BYTES])
+    expect(got[4]!.earlierUnread).toBeUndefined()
+  })
+
+  it('ends of one session that need the wide tail share its one read', async () => {
+    fake.near.set(sid(0), 1)
+    await Promise.all([lateOf(0, 1), lateOf(0, 2)])
+    expect(fake.reads.filter((r) => r.sid === sid(0)).map((r) => r.bytes)).toEqual([LATE_FIRST_READ_BYTES, TAIL_READ_BYTES])
+  })
+
+  it('a filing\'s own read of its reply row: the short tail when it names the row, the wide one when it does not, the same row either way', async () => {
+    const shapes = [
+      { k: 0, near: 2, end: { replyIds: ['m-0-2'], untilMs: endMs(2) } },
+      // Its streamed message lies past the short tail, its words in it: the streamed message names it, as the wide tail says.
+      { k: 1, near: 1, end: { replyIds: ['m-1-2s'], words: words(1, 2), untilMs: endMs(2) } },
+      { k: 2, near: 1, end: { words: words(2, 2), untilMs: endMs(2) } },
+      { k: 3, near: 3, end: { words: words(3, 1), untilMs: endMs(1) } },
+    ]
+    const wide: Array<string | undefined> = []
+    for (const { k, end } of shapes) wide.push(await endReplyRow(sid(k), end))
+    fake.reads.length = 0
+    for (const { k, near } of shapes) fake.near.set(sid(k), near)
+    const got: Array<string | undefined> = []
+    for (const { k, end } of shapes) got.push(await endReplyRow(sid(k), end))
+    expect(got).toEqual(wide)
+    expect(got).toEqual(['m-0-2', 'm-1-2s', 'm-2-2', 'm-3-1'])
+    const asked = (k: number) => fake.reads.filter((r) => r.sid === sid(k)).map((r) => r.bytes)
+    expect(asked(0)).toEqual([LATE_FIRST_READ_BYTES])
+    expect(asked(1)).toEqual([LATE_FIRST_READ_BYTES, TAIL_READ_BYTES])
+    expect(asked(2)).toEqual([LATE_FIRST_READ_BYTES])
+    expect(asked(3)).toEqual([LATE_FIRST_READ_BYTES, TAIL_READ_BYTES])
   })
 
   it('an end\'s reply row comes with its turn: what the filing\'s own read would name, with words and without', async () => {
@@ -202,11 +271,48 @@ describe('late turn ends heard together', () => {
     expect(fake.reads).toHaveLength(2)
     await step(60)
     expect(fake.reads).toHaveLength(4)
+    // Ten ends behind two hung places, 7 s a read: the last one waited about 35 s in line.
     await step(6 * TURN_READ_MS)
     const got = await Promise.all(all)
     // Each read that started past the line ran its 7 s under its 8 s deadline: read whole, never cut by the time it waited.
     for (const [i, r] of got.entries()) if (i > 1) expect(r, `session ${i}`).toMatchObject({ replies: [expect.any(String), words(i, 2)] })
+    for (const r of got.slice(2)) expect(r.earlierUnread).toBeUndefined()
+    expect(fake.reads).toHaveLength(12)
     expect(mostAtOnce()).toBeLessThanOrEqual(LATE_READS_AT_ONCE)
+  })
+
+  it('the short and the wide read share one deadline: the wide one gets what is left, and none when too little is', async () => {
+    fakeClock()
+    // Each session's short tail starts at its turn's opening message: only the wide one holds it whole.
+    for (const k of [0, 1, 2]) fake.near.set(sid(k), 3)
+    const asked = (k: number) => fake.reads.filter((r) => r.sid === sid(k)).map((r) => r.bytes)
+    const run = async (k: number, ms: number) => { const p = lateOf(k, 2); await step(ms); return p }
+    // A short read that leaves the wide one 400 ms: it is not begun, the short read's rows answer, told unread before.
+    fake.delayMs = TURN_READ_MS - 400
+    const cut = await run(0, TURN_READ_MS + 100)
+    expect(asked(0)).toEqual([LATE_FIRST_READ_BYTES])
+    expect(cut).toMatchObject({ replies: [expect.any(String), words(0, 2)], earlierUnread: true })
+    // A short read of 5 s leaves 3 s: a wide read of 4 s runs out of it, never the 8 s of a deadline of its own.
+    fake.delayMs = 5_000; fake.wideDelayMs = 4_000
+    const p = lateOf(1, 2)
+    const settled = vi.fn()
+    void p.then(settled)
+    await step(TURN_READ_MS + 20)
+    expect(asked(1)).toEqual([LATE_FIRST_READ_BYTES, TAIL_READ_BYTES])
+    expect(settled).toHaveBeenCalled()
+    expect(await p).toMatchObject({ earlierUnread: true })
+    // Within what is left: the wide read answers whole.
+    fake.wideDelayMs = 2_000
+    const whole = await run(2, TURN_READ_MS)
+    expect(asked(2)).toEqual([LATE_FIRST_READ_BYTES, TAIL_READ_BYTES])
+    expect(whole.earlierUnread).toBeUndefined()
+    // A filing's own read of its row: one END_ROW_READ_MS for both, the wide one not begun with too little left.
+    fake.reads.length = 0; fake.wideDelayMs = undefined; fake.delayMs = END_ROW_READ_MS - 400
+    const row = endReplyRow(sid(0), { replyIds: ['m-0-1s'], untilMs: endMs(2) })
+    await step(END_ROW_READ_MS + 100)
+    expect(await row).toBe('m-0-1s')
+    expect(asked(0)).toEqual([LATE_FIRST_READ_BYTES])
+    await step(2 * TURN_READ_MS)
   })
 
   it('a host whose reads hang holds no other host\'s late ends', async () => {

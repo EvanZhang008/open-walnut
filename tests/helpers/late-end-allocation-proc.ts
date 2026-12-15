@@ -14,8 +14,9 @@
  * Threads on, and its threads. Modes (LATE_MODE):
  *
  *   parts       one late end, its parts one by one on a session read by nothing before: the
- *               transcript read (readSessionHistoryTail, as turn-lines-durable.ts transcriptRows
- *               reads it), turnRows, then the filing (turnEndedWith, its writes awaited)
+ *               transcript reads (readSessionHistoryTail, as turn-lines-durable.ts transcriptRows
+ *               reads them: the short tail, then the wide one), turnRows, then the filing
+ *               (turnEndedWith, its writes awaited)
  *   concurrent  LATE_ENDS late ends over LATE_SESSIONS sessions at once through the hook itself,
  *               as a reconnect hands them; every write awaited
  *
@@ -93,7 +94,7 @@ const { createSessionRecord } = await import(path.join(ROOT, 'src/core/session-t
 const { addTask, updateTask, getTask } = await import(path.join(ROOT, 'src/core/task-manager.ts'));
 const { openNodeThread } = await import(path.join(ROOT, 'src/core/org/threads-store.ts'));
 const { readSessionHistoryTail } = await import(path.join(ROOT, 'src/core/session-history.ts'));
-const { turnRows } = await import(path.join(ROOT, 'src/core/org/turn-lines-durable.ts'));
+const { turnRows, LATE_FIRST_READ_BYTES } = await import(path.join(ROOT, 'src/core/org/turn-lines-durable.ts'));
 const { turnEndedWith } = await import(path.join(ROOT, 'src/core/org/reply-card.ts'));
 const { cardsWritten } = await import(path.join(ROOT, 'src/core/sessions/status-thread-carded.ts'));
 const { turnCompleteTriageHook } = await import(path.join(ROOT, 'src/core/session-hooks/builtins.ts'));
@@ -175,7 +176,11 @@ if (MODE === 'parts') {
   const k = ALL - 2, n = turns - 1;
   const { task, threads } = sessions[k]!;
   const until = endedAt(n);
-  let at = rss(); const io0 = io.bytes;
+  // The short tail a late end reads first, then the wide one (turnFromTranscript).
+  let at = rss(); const ion = io.bytes;
+  const near = await readSessionHistoryTail(sid(k), CWD, undefined, undefined, LATE_FIRST_READ_BYTES);
+  out.nearReadMb = mbOf(rss() - at); out.nearReadBytesKb = Math.round((io.bytes - ion) / 1024); out.nearRows = near?.length ?? 0;
+  at = rss(); const io0 = io.bytes;
   const rows = await readSessionHistoryTail(sid(k), CWD, undefined);
   out.readMb = mbOf(rss() - at); out.readBytesMb = mbOf(io.bytes - io0); out.rows = rows?.length ?? 0;
   at = rss();

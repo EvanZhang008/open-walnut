@@ -12,6 +12,13 @@
  * the same rows, at most LATE_READS_AT_ONCE sessions reading at once.
  * Measured with this fixture (120 MB transcripts, 2026-12-14): before, 26 reads and 531 MB (one read
  * about 19 MB, a filing past its read about 4 MB); after, 12 reads and 269 MB, at most 2 at once.
+ *
+ * 2026-12-15 00:10Z, the Mac woke from a 50 s sleep: 11 late ends in one burst still grew it 338 MB,
+ * each read parsing the 4 MB tail window into rows (about 20 MB allocated) for a turn that is nearly
+ * always in its last few hundred KB. Now each end reads a short tail first (turn-lines-durable.ts
+ * LATE_FIRST_READ_BYTES, about 3 MB allocated) and the wide one only for a turn the short one does
+ * not hold whole. Measured on clouddev, same fixture and machine: 266 MB and 48 MB read before, 41 MB
+ * and 6 MB read after (12 reads both).
  */
 import { describe, it, expect } from 'vitest'
 import { execFile } from 'node:child_process'
@@ -21,10 +28,12 @@ import path from 'node:path'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const CHILD = path.join(ROOT, 'tests/helpers/late-end-allocation-proc.ts')
-/** MB the 14 ends allocate at most: the 12 reads and the 14 filings (269 measured), with margin; 531 before. */
-const MAX_MB = 360
+/** MB the 14 ends allocate at most: the 12 short reads and the 14 filings (41 measured), with margin; 266 with wide reads. */
+const MAX_MB = 110
+/** MB of transcript the 14 ends read at most: each session's short tail (6 measured); 48 with wide reads. */
+const MAX_READ_MB = 12
 
-interface Got { reads: number; grewMb: number; filed: number; applied: number; ends: number; sessions: number }
+interface Got { reads: number; readMb: number; grewMb: number; filed: number; applied: number; ends: number; sessions: number }
 
 function runChild(home: string): Promise<Got> {
   return new Promise((resolve, reject) => {
@@ -50,7 +59,7 @@ function runChild(home: string): Promise<Got> {
 }
 
 describe('late turn ends heard together', () => {
-  it.skipIf(!process.versions.bun)('read each session once and allocate a bounded amount', async () => {
+  it.skipIf(!process.versions.bun)('read each session\'s short tail once and allocate a bounded amount', async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'late-end-alloc-'))
     try {
       const got = await runChild(home)
@@ -59,6 +68,7 @@ describe('late turn ends heard together', () => {
       expect(got.filed).toBe(14)
       expect(got.applied).toBeGreaterThan(0)
       expect(got.reads, 'transcript reads: one per session').toBe(got.sessions)
+      expect(got.readMb, `transcript bytes read: ${got.readMb} MB, each session's short tail`).toBeLessThanOrEqual(MAX_READ_MB)
       expect(got.grewMb, `14 late ends allocated ${got.grewMb} MB`).toBeLessThan(MAX_MB)
     } finally {
       fs.rmSync(home, { recursive: true, force: true })

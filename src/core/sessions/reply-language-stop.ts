@@ -77,10 +77,12 @@ export const TRANSCRIPT_READ_MS = 2_500
  * is slow or fails, or the turn did not end on a text reply.
  */
 async function countsFromTranscript(sid: string): Promise<ReplyCounts | null> {
-  const { buildSessionTranscript } = await import('../session-projection.js')
+  const { turnEndTranscript } = await import('./turn-end-transcript.js')
   const { countReplyWords, turnFinalReply } = await import('./reply-language-count.js')
   let timer: ReturnType<typeof setTimeout> | undefined
-  const read = buildSessionTranscript(sid).catch(() => null)
+  // The turn end's one shared read of the tail (turn-end-transcript.ts). The Stop check runs before
+  // the turn end is noted: a build begun before now may hold the turn before, so it is never joined.
+  const read = turnEndTranscript(sid, { notBefore: Date.now() }).catch(() => null)
   const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), TRANSCRIPT_READ_MS); timer.unref?.() })
   const t = await Promise.race([read, late]).finally(() => clearTimeout(timer))
   const reply = turnFinalReply(t?.messages)

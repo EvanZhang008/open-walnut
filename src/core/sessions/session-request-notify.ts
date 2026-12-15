@@ -26,6 +26,7 @@ import { isContextFullText } from './context-full.js';
 import { buildWalnutMessage, escapeBody, parseWalnutMessage } from '../peers/walnut-message-tag.js';
 import type { EnvelopeHandedOn } from '../peers/envelope-kit.js';
 import { clause } from '../../utils/format.js';
+import { opensTurnRow, saidRow, turnEndTranscript } from './turn-end-transcript.js';
 import {
   stillReached,
   buildRequestNotification,
@@ -54,8 +55,6 @@ import {
 export const LAST_MESSAGE_READ_MS = 10_000;
 /** At most this many tool calls are listed after the last message (the newest ones). */
 const NOTICE_MAX_ACTIONS = 8;
-/** The CLI's own marker after an interrupt: a user row, but not a new turn. */
-const INTERRUPT_MARKER = /^\[Request interrupted/;
 
 type TranscriptRow = { role: string; text: string; kind?: string; detail?: string };
 
@@ -103,15 +102,10 @@ export function lastTurnOf(
   messages: ReadonlyArray<TranscriptRow> | undefined,
 ): { words: NoticeLastMessage | undefined; openedBy: TranscriptRow | undefined } | undefined {
   if (!messages?.length) return undefined;
-  const said = (m: TranscriptRow) => m.role === 'assistant' && !m.kind && m.text.trim();
   let start = messages.length;
-  while (start > 0) {
-    const m = messages[start - 1];
-    if (m.role === 'user' && !INTERRUPT_MARKER.test(m.text.trim())) break;
-    start--;
-  }
+  while (start > 0 && !opensTurnRow(messages[start - 1]!)) start--;
   const openedBy = start > 0 ? messages[start - 1] : undefined;
-  const words = lastWordsOfTurn(messages, start, said);
+  const words = lastWordsOfTurn(messages, start);
   return { words, openedBy };
 }
 
@@ -133,7 +127,7 @@ export function lastTurnWroteWords(
   let tools = false;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
-    if (m.role === 'user' && !INTERRUPT_MARKER.test(m.text.trim())) break;
+    if (opensTurnRow(m)) break;
     if (m.role !== 'assistant') continue;
     if (m.kind === 'tool') tools = true;
     else if (!m.kind) {
@@ -148,8 +142,8 @@ export function lastTurnWroteWords(
 /** {@link lastTurnWroteWords} of the session's live transcript, bounded; undefined when it could not be read. */
 export async function readLastTurnWroteWords(sessionId: string, opts: { compactedAt?: string } = {}): Promise<boolean | undefined> {
   try {
-    const projection = await import('../session-projection.js');
-    const read = projection.buildSessionTranscript(sessionId);
+    // The turn end's one shared read of the tail (turn-end-transcript.ts).
+    const read = turnEndTranscript(sessionId);
     read.catch(() => undefined);
     const live = await withinReadBudget(read);
     return live === TIMED_OUT ? undefined : lastTurnWroteWords(live?.messages, opts);
@@ -161,11 +155,10 @@ export async function readLastTurnWroteWords(sessionId: string, opts: { compacte
 function lastWordsOfTurn(
   messages: ReadonlyArray<TranscriptRow>,
   start: number,
-  said: (m: TranscriptRow) => string | false,
 ): NoticeLastMessage | undefined {
   const turn = messages.slice(start);
   let lastSaid = turn.length - 1;
-  while (lastSaid >= 0 && !said(turn[lastSaid])) lastSaid--;
+  while (lastSaid >= 0 && !saidRow(turn[lastSaid]!)) lastSaid--;
   const actions = turn.slice(lastSaid + 1).filter((m) => m.kind === 'tool' && m.text.trim()).slice(-NOTICE_MAX_ACTIONS)
     .map((m) => {
       const line = m.detail?.trim() ? `${m.text.trim()}: ${m.detail.trim()}` : m.text.trim();
@@ -177,7 +170,7 @@ function lastWordsOfTurn(
     return actions.length ? { ...words, actions } : words;
   }
   if (actions.length) return { text: '', actions };
-  const earlier = messages.slice(0, start).reverse().find(said);
+  const earlier = messages.slice(0, start).reverse().find(saidRow);
   return earlier ? clipNoticeMessage(noticeText(earlier.text)) : undefined;
 }
 
@@ -363,19 +356,15 @@ export async function readLastTurn(
 ): Promise<LastTurnRead | undefined> {
   if (!sessionId) return undefined;
   const projection = await import('../session-projection.js');
-  // A live read that runs out of time is tried once more: the first read keeps running and
-  // whichever answers first wins (2026-11-09: a loaded host left notices with no quote).
+  // A live read that runs out of time is waited for once more (2026-11-09: a loaded host left
+  // notices with no quote). It is the turn end's one shared read of the tail (turn-end-transcript.ts):
+  // a second build beside it read the same window again (2026-12-15: 322 MB on one phase change).
   let unread: NoticeWordsUnread | undefined;
   try {
-    const first = projection.buildSessionTranscript(sessionId);
+    const first = turnEndTranscript(sessionId);
     first.catch(() => undefined);
     let live = await withinReadBudget(first);
-    if (live === TIMED_OUT) {
-      const second = projection.buildSessionTranscript(sessionId);
-      second.catch(() => undefined);
-      // The first one failing late does not end the second.
-      live = await withinReadBudget(Promise.race([first.catch(() => second), second]));
-    }
+    if (live === TIMED_OUT) live = await withinReadBudget(first);
     if (live === TIMED_OUT) unread = 'timed_out';
     else {
       const found = lastTurnOf(live?.messages);

@@ -262,3 +262,58 @@ describe('tail window kept between reads', () => {
     expect(f.bytes).toBeGreaterThan(0)
   })
 })
+
+describe('a narrow read beside a wider window held', () => {
+  // The keys of one transcript differ only in their `|<window>` (session-history.ts readHistoryWindow):
+  // a turn end's 512 KB read beside the sweep's 4 MB window, here 500 beside 2,000.
+  const NARROW = 500
+  const wideKey = `base|${WINDOW}`
+  const narrowKey = `base|${NARROW}`
+
+  it('an unchanged transcript is answered from the wide window with no bytes, as a fresh narrow read', async () => {
+    const f = new FakeFile()
+    f.set(lines(0, 200))
+    await windowValue(wideKey, f, '/t.jsonl', f.st(), WINDOW, parse)
+    f.bytes = 0
+    const got = await readTailWindowRead(narrowKey, f, '/t.jsonl', f.st(), NARROW, parse)
+    expect(f.bytes).toBe(0)
+    expect(got?.how).toBe('held')
+    expect(got?.value).toEqual(await freshOf(f, NARROW))
+  })
+
+  it('a grown transcript moves only the appended bytes and the wide window\'s last line', async () => {
+    const f = new FakeFile()
+    f.set(lines(0, 200))
+    await windowValue(wideKey, f, '/t.jsonl', f.st(), WINDOW, parse)
+    for (const n of [1, 2, 5]) {
+      const heldLast = f.data.subarray(f.data.lastIndexOf(0x0a, f.data.length - 2) + 1)
+      const added = lines(1_000 * n, 1_000 * n + n)
+      f.append(added)
+      f.bytes = 0
+      const got = await readTailWindowRead(`base|${NARROW + n}`, f, '/t.jsonl', f.st(), NARROW + n, parse)
+      expect(f.bytes).toBe(Buffer.byteLength(added) + heldLast.length)
+      expect(got?.value).toEqual(await freshOf(f, NARROW + n))
+      // The wide window stays as its own reader left it: its next read grows it.
+      f.bytes = 0
+      expect(await windowValue(wideKey, f, '/t.jsonl', f.st(), WINDOW, parse)).toEqual(await freshOf(f, WINDOW))
+      expect(f.bytes).toBe(Buffer.byteLength(added) + heldLast.length)
+    }
+  })
+
+  it('a rewritten transcript, a narrower window, or a jump past the window reads fresh', async () => {
+    const f = new FakeFile()
+    f.set(lines(0, 200))
+    await windowValue(`base|${NARROW}`, f, '/t.jsonl', f.st(), NARROW, parse)
+    f.bytes = 0
+    // Only a narrower window held: the wider read cannot come from it.
+    await windowValue('base|1000', f, '/t.jsonl', f.st(), 1_000, parse)
+    expect(f.bytes).toBeGreaterThanOrEqual(900)
+    await windowValue(wideKey, f, '/t.jsonl', f.st(), WINDOW, parse)
+    f.set(lines(0, 199) + line(5_000))
+    f.bytes = 0
+    expect(await windowValue('base|300', f, '/t.jsonl', f.st(), 300, parse)).toEqual(await freshOf(f, 300))
+    expect(f.bytes).toBeGreaterThan(0)
+    f.append(lines(6_000, 6_020))
+    expect(await windowValue('base|301', f, '/t.jsonl', f.st(), 301, parse)).toEqual(await freshOf(f, 301))
+  })
+})

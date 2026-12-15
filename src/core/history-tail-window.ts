@@ -239,7 +239,77 @@ export async function readTailWindowRead<R>(
       if (grown) return grown
     }
   }
+  // A wider window of the same transcript held (the sweep's 4 MB beside a turn end's 512 KB read):
+  // its newest bytes are this window, so only what was appended since it moves.
+  const wide = key === null ? undefined : widerHeld(key, path, st, window)
+  if (wide) {
+    const read = await fromWider(key!, wide, reader, st, window, parse, opts.keep !== false, opts.persist === true, held?.persist === true)
+    if (read) return read
+  }
   return fresh(key, reader, path, st, window, parse, opts.keep !== false, opts.persist === true, held?.persist === true)
+}
+
+/**
+ * A window held for the same transcript under a wider size (keys end in `|<window>`), current
+ * for this stat or grown by less than `window` since, and checked against the file (not one
+ * read back from disk and unchecked). The widest such one.
+ */
+function widerHeld(key: string, path: string, st: { mtimeMs: number; size: number; epoch?: string }, window: number): TailWindow | undefined {
+  const bar = key.lastIndexOf('|')
+  if (bar < 0) return undefined
+  const base = key.slice(0, bar + 1)
+  let best: { w: TailWindow; size: number } | undefined
+  for (const k of windows.keys()) {
+    if (!k.startsWith(base) || k === key) continue
+    const size = Number(k.slice(base.length))
+    if (!Number.isFinite(size) || size <= window || (best && best.size >= size)) continue
+    const w = windows.peek(k)
+    if (!w || w.restored || w.path !== path || w.epoch !== st.epoch) continue
+    const unchanged = w.mtimeMs === st.mtimeMs && w.end === st.size
+    if (unchanged || (st.size > w.end && st.size - w.end < window)) best = { w, size }
+  }
+  return best?.w
+}
+
+/**
+ * The newest `window` bytes from a wider window held: its own lines when the file is as it read
+ * it, else those plus the bytes appended since (its last line read again and checked, as grow()
+ * does). The wider window itself is left as it is (its own reader grows it), so this parses only
+ * the narrow window. Null when the file no longer matches it (the caller reads fresh).
+ */
+async function fromWider<R>(
+  key: string, wide: TailWindow, reader: TailReader, st: { mtimeMs: number; size: number; epoch?: string },
+  window: number, parse: WindowParse<R>, keepIt: boolean, persist: boolean, heldPersisted: boolean,
+): Promise<TailWindowRead<R> | null> {
+  let complete: Buffer = Buffer.alloc(0)
+  let partial: Buffer = Buffer.alloc(0)
+  let moved = 0
+  let mtimeMs: number | null = wide.mtimeMs
+  if (!(wide.mtimeMs === st.mtimeMs && wide.end === st.size)) {
+    const res = await reader.readFileRangeBuffer(wide.path, wide.lastLineStart, st)
+    if (res === null || res.buf.length < wide.lastLine.length || !res.buf.subarray(0, wide.lastLine.length).equals(wide.lastLine)) return null
+    ;({ complete, partial } = split(res.buf.subarray(wide.lastLine.length)))
+    moved = res.buf.length
+    mtimeMs = wide.lastLineStart + res.buf.length === st.size ? st.mtimeMs : null
+  }
+  // The trim of the wide lines plus the appended ones, copying only their last window + 1 bytes: with
+  // one byte past the window, trimToWindow looks for the first newline at the same file offset a
+  // fresh read of the window skips to (complete is under a window: widerHeld).
+  const from = Math.max(0, wide.lines.length + complete.length - window - 1)
+  const lines = trimToWindow(Buffer.concat([wide.lines.subarray(from), complete]), window)
+  const end = wide.end + complete.length
+  const startByte = end - lines.length
+  const text = Buffer.concat([lines, partial]).toString('utf-8')
+  const value = await parse(text, startByte)
+  if (heldPersisted) discard(key, true)
+  if (keepIt && lines.length > 0) {
+    const last = lastLineOf(lines)
+    keep(key, {
+      path: wide.path, ...(st.epoch !== undefined ? { epoch: st.epoch } : {}), ...(persist ? { persist: true, lineage: newTailLineage() } : {}),
+      mtimeMs, end, lastLineStart: end - last.line.length, lastLine: Buffer.from(last.line), lines: Buffer.from(lines), value,
+    })
+  } else if (!keepIt) drop(key)
+  return { value, text: () => text, endsWithLine: partial.length === 0, startByte, how: complete.length || moved ? 'grown' : 'held', movedBytes: moved }
 }
 
 /** The text of `buf`, decoded once and only if asked. */

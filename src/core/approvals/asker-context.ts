@@ -154,7 +154,10 @@ export async function readAskerContext(input: { sessionId?: string; taskId?: str
     const sid = input.sessionId
     const read = (async () => {
       const projection = await import('../session-projection.js')
-      const live = await projection.buildSessionTranscript(sid).catch(() => undefined)
+      // The turn's one shared read of the tail (sessions/turn-end-transcript.ts). An ask comes in the
+      // middle of a turn: a build begun before now holds an older tail, so it is never joined.
+      const notBefore = Date.now()
+      const live = await (await import('../sessions/turn-end-transcript.js')).turnEndTranscript(sid, { notBefore }).catch(() => undefined)
       return (live as { messages?: Row[] } | undefined)?.messages
         ?? ((await projection.readSessionTranscript(sid).catch(() => undefined)) as { messages?: Row[] } | undefined)?.messages
     })().catch(() => undefined)

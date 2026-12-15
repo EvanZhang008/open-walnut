@@ -727,6 +727,18 @@ export interface BuildTranscriptOptions {
    * the client kept the rows before the tail with the turn's head missing.
    */
   since?: string
+  /**
+   * Read only the transcript's last `tailBytes` (default: the history tail reader's 4 MB window), and
+   * keep no window of it: for a one-off reader of the newest rows that checks itself whether they hold
+   * what it needs (sessions/turn-end-transcript.ts reads the 4 MB tail when they do not).
+   */
+  tailBytes?: number
+  /**
+   * Told what the rows were built from: how many history messages the read held, whether it was a
+   * cut window, and the TRANSCRIPT_TAIL the rows keep of them. A reader of a short tail tells by it a
+   * read whose rows are the wide read's too (more messages than the tail keeps). Never serialized.
+   */
+  onHistory?: (shape: { messages: number; windowed: boolean; tail: number }) => void
 }
 
 /** A message a reader sees as text, the unit `visible` counts. */
@@ -913,7 +925,8 @@ async function buildSessionTranscriptNow(
       // Tail-bounded: this export keeps only the last TRANSCRIPT_TAIL messages, so
       // whales must not be fully transferred per sweep (pre-fix: the 60s sweep
       // full-read every alive session — dominant share of 167 GB/day of reads).
-      history = await readSessionHistoryTail(sessionId, record?.cwd, record?.host, record?.outputFile, undefined, { poll: true }) ?? []
+      // A short tail (`tailBytes`, a one-off turn-end read: sessions/turn-end-transcript.ts) keeps no window.
+      history = await readSessionHistoryTail(sessionId, record?.cwd, record?.host, record?.outputFile, opts?.tailBytes, { poll: opts?.tailBytes === undefined }) ?? []
     }
     // A whale's tail read is a bounded window: a page that reaches its start may
     // still have older messages before it, which only the full read holds.
@@ -934,6 +947,7 @@ async function buildSessionTranscriptNow(
     // `beforeId`): the stamp is not applied again, which would drop a row stamped out of order.
     bounds = transcriptSliceBounds(history, { ...opts!, before: undefined, beforeId: undefined })
   }
+  opts?.onHistory?.({ messages: history.length, windowed, tail: TRANSCRIPT_TAIL })
   const window = opts?.full
     ? history
     : bounds ? history.slice(bounds.start, bounds.end) : history.slice(-TRANSCRIPT_TAIL)

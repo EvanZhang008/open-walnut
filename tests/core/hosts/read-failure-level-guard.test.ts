@@ -79,7 +79,6 @@ const REVIEWED: Record<string, string> = {
   'session-projection.ts': 'the reader itself',
   'session-history-pages.ts': 'a reader its callers wrap; no log of its own',
   'activity-detail.ts': 'a failed read answers degraded, no log',
-  'approvals/asker-context.ts': 'the read is caught to undefined, no log',
   'observability/stream-convergence.ts': 'a failed read returns quietly (no false alarm)',
   'offline-merge/held-close-ships.ts': 'no log of its own for a failed read: it throws ShipsUnknown, and the drain logs each wait at info and the give-up once (offline-handover.ts waitApart)',
   'org/reflection/context.ts': 'no log of its own; its caller logs',
@@ -90,9 +89,8 @@ const REVIEWED: Record<string, string> = {
   'sessions/context-full-recovery.ts': 'the read is caught to null, no log',
   'sessions/host-history-answer.ts': 'runs on the host, reading its own files',
   'sessions/host-history-probe-keep.ts': 'one info line a round, at most six after a page; no round asks while the host is away',
-  'sessions/reply-language-stop.ts': 'the read is caught to null, no log',
   'sessions/session-lifecycle.ts': 'answers routes, which answer a host outage as 503 (remote-read-bound.ts)',
-  'sessions/session-request-notify.ts': 'its reads are caught to undefined, no log',
+  'sessions/turn-end-transcript.ts': 'a reader its callers wrap (it rejects as the builder does); no log of its own',
 }
 
 describe('class guard: background callers of a chat reader', () => {

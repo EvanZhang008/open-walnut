@@ -4,7 +4,8 @@
  * turn that was only the agent-ack line. Pinned here, for every notice path:
  *  - a `stopped` edge whose turn was only an agent-ack sends nothing, to a leader or to the VP or
  *    Main that follows the task;
- *  - a transcript read that runs out of time is tried once more;
+ *  - a transcript read that runs out of time is waited for once more, never built a second time
+ *    beside it (2026-12-15: a second build read the same 4 MB window again);
  *  - a notice with no quote says which it is: the read timed out, the read failed, the turn was an
  *    agent-ack, or the turn wrote no message. Never the old "or it wrote none".
  *  - the ratchet at the bottom: every call that builds or queues a subtask or org notice in src/
@@ -29,6 +30,7 @@ import { noteOrgEdge, orgNoticeText } from '../../../src/core/sessions/org-follo
 import {
   LAST_MESSAGE_READ_MS, lastTurnOf, noticeWordsOf, readLastTurn,
 } from '../../../src/core/sessions/session-request-notify.js'
+import { _setTurnEndBuildForTesting } from '../../../src/core/sessions/turn-end-transcript.js'
 import type { SubtaskNoticeKind } from '../../../src/core/peers/envelope-kit.js'
 import type { Task } from '../../../src/core/types.js'
 
@@ -95,44 +97,45 @@ describe('every notice says why it carries no quote', () => {
   })
 })
 
-describe('readLastTurn tries a timed-out read once more', () => {
+describe('readLastTurn waits once more for a timed-out read, and never builds it twice', () => {
   const live = { messages: [{ role: 'user', text: 'go' }, { role: 'assistant', text: 'Landed it.' }] }
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     buildSessionTranscript.mockReset()
     readSessionTranscript.mockReset()
+    // No build in flight from the test before (a hung one would be joined).
+    _setTurnEndBuildForTesting(null)
   })
   afterEach(() => vi.useRealTimers())
 
-  it('the second read answers', async () => {
-    buildSessionTranscript.mockImplementationOnce(() => new Promise(() => {})).mockResolvedValueOnce(live)
+  it('the read that ran out of its first window answers in the second, with no second build', async () => {
+    let resolveFirst!: (v: unknown) => void
+    buildSessionTranscript.mockImplementationOnce(() => new Promise((res) => { resolveFirst = res }))
     const p = readLastTurn('sid-a')
     await vi.advanceTimersByTimeAsync(LAST_MESSAGE_READ_MS + 5)
+    resolveFirst(live)
     expect((await p)?.words).toEqual({ text: 'Landed it.' })
-    expect(buildSessionTranscript).toHaveBeenCalledTimes(2)
+    expect(buildSessionTranscript).toHaveBeenCalledTimes(1)
   })
 
-  it('the first read fails after its window: the second still answers', async () => {
+  it('the read fails after its first window: failed, with no second build', async () => {
     let rejectFirst!: (e: Error) => void
-    let resolveSecond!: (v: unknown) => void
-    buildSessionTranscript
-      .mockImplementationOnce(() => new Promise((_, rej) => { rejectFirst = rej }))
-      .mockImplementationOnce(() => new Promise((res) => { resolveSecond = res }))
+    buildSessionTranscript.mockImplementationOnce(() => new Promise((_, rej) => { rejectFirst = rej }))
+    readSessionTranscript.mockResolvedValue(undefined)
     const p = readLastTurn('sid-a')
     await vi.advanceTimersByTimeAsync(LAST_MESSAGE_READ_MS + 5)
     rejectFirst(new Error('late failure'))
-    await vi.advanceTimersByTimeAsync(5)
-    resolveSecond(live)
-    expect(await p).toMatchObject({ words: { text: 'Landed it.' } })
+    expect(await p).toMatchObject({ words: undefined, unread: 'failed' })
+    expect(buildSessionTranscript).toHaveBeenCalledTimes(1)
   })
 
-  it('both time out and the cache has nothing: timed_out', async () => {
+  it('both windows run out and the cache has nothing: timed_out', async () => {
     buildSessionTranscript.mockImplementation(() => new Promise(() => {}))
     readSessionTranscript.mockResolvedValue(undefined)
     const p = readLastTurn('sid-a')
     await vi.advanceTimersByTimeAsync(2 * LAST_MESSAGE_READ_MS + 10)
     expect(await p).toMatchObject({ words: undefined, unread: 'timed_out' })
-    expect(buildSessionTranscript).toHaveBeenCalledTimes(2)
+    expect(buildSessionTranscript).toHaveBeenCalledTimes(1)
   })
 
   it('both time out and the cache has words: the words', async () => {
