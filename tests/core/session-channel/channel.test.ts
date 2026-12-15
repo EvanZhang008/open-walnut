@@ -483,7 +483,11 @@ describe('deltas merge on the host for a moment; facts stay one record each', ()
   })
 
   it('a session\'s order holds: another message, another kind of flow, and a fact each send what is open first', async () => {
-    const { log, host } = await hostOf()
+    // A merge window no busy machine outlasts: only what this test does sends what is open, never the
+    // window's timer (2026-12-15: at load 200 the 50 ms timer fired before the fact and sent s2's delta
+    // ahead of it, 3 runs in 10).
+    const log = await FactLog.open({ dir, walnutId: 'w1', flushMs: 1, durable: false })
+    const host = new HostChannel({ log, walnutId: 'w1', hostId: 'devbox', ownRows: async () => [], flowMergeMs: 600_000 })
     const got = await caughtUpReader(host)
     host.flow('s1', 'session:text-delta', { sessionId: 's1', delta: 'a', msgId: 'm1' })
     host.flow('s1', 'session:text-delta', { sessionId: 's1', delta: 'b', msgId: 'm1' })
@@ -497,8 +501,12 @@ describe('deltas merge on the host for a moment; facts stay one record each', ()
     const order = got.filter((f) => f.op === 'flow' || f.op === 'facts').map((f) => (f.op === 'facts' ? 'facts' : `${f.sid}:${f.name.slice(8)}:${(f.data as { delta?: string }).delta ?? '-'}`))
     // s1's deltas before its fact, in their order; s2's still open (nothing of s2 in the frame).
     expect(order).toEqual(['s1:text-delta:ab', 's1:thinking-delta:hmm', 's1:live-activity:-', 's1:text-delta:c', 'facts'])
-    await until(() => flowsOf(got).some((f) => f.sid === 's2'), 1000)
-    expect(flowsOf(got).find((f) => f.sid === 's2')!.data).toMatchObject({ delta: 'other' })
+    // s2's own fact sends its open delta, before that fact.
+    log.append('s2', 'session:tool-use', { sessionId: 's2' })
+    await log.flush()
+    await until(() => got.filter((f) => f.op === 'facts').length === 2, 1000)
+    const after = got.filter((f) => f.op === 'flow' || f.op === 'facts').slice(order.length).map((f) => (f.op === 'facts' ? 'facts' : `${f.sid}:${(f.data as { delta?: string }).delta ?? '-'}`))
+    expect(after).toEqual(['s2:other', 'facts'])
     await log.close()
   })
 
