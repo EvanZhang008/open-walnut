@@ -102,5 +102,6 @@ export function listEntries(list: string): RegExp[] {
     else if (c === '|' && depth === 0) { out.push(body.slice(from, i)); from = i + 1 }
   }
   out.push(body.slice(from))
-  return out.map((e) => new RegExp(e, 'u'))
+  // (The hook's awk writes a code span's mark as its octal escape.)
+  return out.map((e) => new RegExp(e.replace(/\\140/g, '`'), 'u'))
 }
