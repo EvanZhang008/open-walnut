@@ -84,9 +84,24 @@ function describe(el: Element | null): string {
   return `${el.tagName.toLowerCase()}${cls ? `.${cls}` : ''}`;
 }
 
+function isElement(target: EventTarget | null): target is HTMLElement {
+  return !!target && typeof (target as HTMLElement).tagName === 'string';
+}
+
+/**
+ * A box whose widget takes every key itself, so a cancelled key there is delivered, not lost: a
+ * terminal's hidden input (xterm's helper textarea) cancels each key and sends it to the pty
+ * (2026-12-15: 44 keys typed into a session terminal read as 44 prevented). Another such widget
+ * marks its root with data-owns-keys.
+ */
+function ownsItsKeys(el: HTMLElement): boolean {
+  return el.classList?.contains('xterm-helper-textarea') === true || !!el.closest?.('[data-owns-keys]');
+}
+
 function isTextBox(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  if (!el || typeof el.tagName !== 'string') return false;
+  if (!isElement(target)) return false;
+  const el = target;
+  if (ownsItsKeys(el)) return false;
   const tag = el.tagName.toUpperCase();
   if (tag === 'TEXTAREA') return true;
   if (tag === 'INPUT') return !['checkbox', 'radio', 'button', 'submit', 'range', 'color', 'file'].includes((el as HTMLInputElement).type);
@@ -222,6 +237,8 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
   const onKeyCapture = (e: Event) => {
     const k = e as KeyboardEvent;
     if (!isPrintable(k)) return;
+    // Typing in a terminal: its keys go to the terminal, neither a box's nor off every box.
+    if (isElement(k.target) && ownsItsKeys(k.target)) return;
     const t = deps.now();
     // The caret keeper moved this key into the replacement of the box typed in: that box's key.
     const rescued = !isTextBox(k.target) && isTextBox(doc.activeElement);

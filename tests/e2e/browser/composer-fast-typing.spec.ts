@@ -281,3 +281,41 @@ test('the typing record names a handler that eats keys and code that cuts typed 
   expect(now.overwrittenBy.join('\n')).toContain('putOlderTextBack')
   await box.fill('')
 })
+
+test('keys typed into a terminal are the terminal\'s, never counted lost', async ({ page }) => {
+  // 2026-12-15: 44 keys typed into a session terminal read as 44 prevented. A terminal's hidden
+  // input cancels every key and sends it to its pty itself, so those keys are delivered.
+  test.setTimeout(120_000)
+  await seedColumns(page, ['pw-normal-session'])
+  await loadHome(page)
+  const box = page.locator(`${REAL_PANEL} textarea.chat-input-textarea`).first()
+  await expect(box).toBeVisible({ timeout: 30_000 })
+  const before = await integrity(page)
+  await box.click()
+  await page.keyboard.type('abc', { delay: 5 })
+  await expect(box).toHaveValue('abc')
+
+  // A terminal the way xterm builds one: a helper textarea whose keydown takes every key.
+  await page.evaluate(() => {
+    const root = document.createElement('div')
+    root.className = 'xterm pw-terminal'
+    const input = document.createElement('textarea')
+    input.className = 'xterm-helper-textarea'
+    const got: string[] = []
+    input.addEventListener('keydown', function terminalTakesKey(e) { got.push(e.key); e.preventDefault() })
+    ;(window as unknown as { __termGot: string[] }).__termGot = got
+    root.appendChild(input)
+    document.body.appendChild(root)
+  })
+  await page.locator('.pw-terminal textarea.xterm-helper-textarea').focus()
+  await page.keyboard.type('ls -la', { delay: 5 })
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __termGot: string[] }).__termGot.join(''))).toBe('ls -la')
+
+  await expect.poll(async () => (await integrity(page)).inserted - before.inserted).toBe(3)
+  const after = await integrity(page)
+  expect(after.keys - before.keys).toBe(3)
+  expect(after.prevented - before.prevented).toBe(0)
+  expect(after.offBox - before.offBox).toBe(0)
+  await page.evaluate(() => document.querySelector('.pw-terminal')?.remove())
+  await box.fill('')
+})
