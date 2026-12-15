@@ -157,7 +157,7 @@ function busyCallId(req: HostCallRequest): string | undefined {
   const opId = req.headers['x-walnut-op-id']
   if (typeof opId === 'string' && opId) return `op\u0000${opId.slice(0, 80)}`
   const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {}
-  for (const f of ['job_id', 'copy_id']) if (typeof body[f] === 'string' && body[f]) return `run\u0000${String(body[f]).slice(0, 80)}`
+  for (const f of PER_CALL_FIELDS) if (typeof body[f] === 'string' && body[f]) return `run\u0000${String(body[f]).slice(0, 80)}`
   return undefined
 }
 

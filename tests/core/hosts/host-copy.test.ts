@@ -89,6 +89,8 @@ import {
 import { MAC_PROTECTED_IN_HOME, macPlace, planTarget, protectedPath, type Probe } from '../../../src/core/hosts/host-copy-paths.js'
 import { awayLines, callerRunId, lostRunLines, refusedRunId } from '../../../src/providers/host-exec-run-id.js'
 import { parseOpArgs } from '../../../src/ops/executor.js'
+import { log } from '../../../src/logging/index.js'
+import { resetFinalAnswersForTest } from '../../../src/core/hosts/repeat-answers.js'
 import type { WalnutOp } from '../../../src/ops/registry.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-copy-')))
@@ -117,6 +119,7 @@ beforeEach(() => {
   grantsLater.afterGrant = null
   systems.profiles.clear()
   systems.preflight.clear()
+  resetFinalAnswersForTest()
 })
 
 afterEach(() => {
@@ -641,5 +644,44 @@ describe('the CLI picks the copy_id (host-exec-run-id.ts)', () => {
     const parsed = parseOpArgs(old, { from: '~/a', to: '~/b', copy_id: 'hc-1234' })
     expect(parsed.ok).toBe(false)
     expect(refusedRunId('host_copy', (parsed as { message: string }).message)).toBe(true)
+  })
+})
+
+describe('a copy refused the same way again logs one warn line (2026-12-15 log spike)', () => {
+  // A session polled host_copy for a `.done` marker on clouddev that was not there yet, every 15 s
+  // under a new copy_id each time: each source_missing logged "host copy failed" at warn, 51 in an
+  // hour, until the log-spike alarm rang.
+  const lines = () => {
+    const warn = vi.spyOn(log.session, 'warn')
+    const info = vi.spyOn(log.session, 'info')
+    const mine = (calls: unknown[][]) => calls.filter(([m]) => m === 'host copy failed').length
+    return () => ({ warn: mine(warn.mock.calls), info: mine(info.mock.calls) })
+  }
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('the first refusal of a copy is a warn line; each repeat of it is info', async () => {
+    const count = lines()
+    const poll = (i: number) => refusal(copyBetweenHosts({ from_host: 'macbox', from: '~/rl/s03-guard.done', to: '~/rl/s03-guard.done', copy_id: `hc-poll-000${i}` }, SID))
+    expect(await poll(1)).toMatchObject({ status: 404, code: 'source_missing' })
+    expect(count()).toEqual({ warn: 1, info: 0 })
+    expect(await poll(2)).toMatchObject({ code: 'source_missing' })
+    expect(await poll(3)).toMatchObject({ code: 'source_missing' })
+    expect(count()).toEqual({ warn: 1, info: 2 })
+    // Another file is its own first, and so is the same file asked by another task.
+    await refusal(copyBetweenHosts({ from_host: 'macbox', from: '~/rl/s04-guard.done', to: '~/rl/s04-guard.done' }, SID))
+    as('task-2')
+    await poll(4)
+    expect(count()).toEqual({ warn: 3, info: 2 })
+  })
+
+  it('a failure of the copy itself (a 5xx) stays a warn line each', async () => {
+    put('devbox', 'src.tgz', crypto.randomBytes(3000))
+    hosts.macbox!.knobs.corrupt = true
+    const count = lines()
+    for (let i = 0; i < 2; i++) {
+      const r = await refusal(copyBetweenHosts({ from: '~/src.tgz', to_host: 'macbox', to: '~/in/src.tgz' }, SID))
+      expect(r).toMatchObject({ status: 502, code: 'checksum_mismatch' })
+    }
+    expect(count()).toEqual({ warn: 2, info: 0 })
   })
 })

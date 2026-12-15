@@ -399,10 +399,19 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
         failure.data = { ...failure.data, partialLeft: partial }
       }
     }
+    // A 4xx (no file at `from`, a folder, a guarded place, a grant, a busy target) is the same answer
+    // for the same copy asked again: the first is the signal, its repeats within the hour log this
+    // line at info. 2026-12-15: a session polled host_copy for a `.done` marker on clouddev every
+    // 15 s; each source_missing logged a warn here (51 in an hour) until the log-spike alarm rang.
+    // The route's own line and the answer's `repeats` are counted there, per caller
+    // (handled-failure.ts markHostRefusalRepeat). A 5xx (a deadline, a checksum, a host away) stays a warn each.
+    const repeats = failure.status < 500
+      ? noteFinalAnswer(`copyfail\u0000${job.taskId}\u0000${failure.code}\u0000${job.fromHost}\u0000${job.from}\u0000${job.toHost}\u0000${job.to}`)
+      : 0
     job.failure = failure
-    log.session.warn('host copy failed', {
+    log.session[repeats > 0 ? 'info' : 'warn']('host copy failed', {
       copyId: job.id, taskId: job.taskId, fromHost: job.fromHost, toHost: job.toHost, from: job.from, to: job.to,
-      sent: job.sent, code: failure.code, error: failure.message,
+      sent: job.sent, code: failure.code, error: failure.message, ...(repeats > 0 ? { repeats } : {}),
     })
   } finally {
     clearTimeout(deadline)
