@@ -358,12 +358,15 @@ over 12-12 to 12-15, 100 to 530 ms each. Now triggers on `tasks` (`task-db.ts`
 still writing the file fires them too) append each changed row's id to `task_row_changes`, numbered
 without gaps. The cache remembers the number it is complete through; a reload (`planCatchUp`,
 `catchUp`) reads the ids logged since, the table's ids from its id index (a REPLACE that deletes a
-row on another unique key logs no delete), and only those rows by rowid, 16 a statement and about
+row on another unique key logs no delete), and only those rows by rowid (a run of them as a range),
+16 a statement and about
 8 ms a turn of the loop, then applies them with the registry while no commit landed meanwhile
 (else one more plan, then every row through the worker), logged as `task store caught up from the
-change log`. The server moves its own position past its own writes, and prunes the log to its newest
-10,000 entries once 20,000 more have come (never past its own position; a reader further behind
-finds the gap). A bulk delete logs one entry a row; more than 20,000 entries since the position, a
+change log`. The position moves only with a load or a catch-up, so a catch-up reads the server's
+own rows written since too (kept when still stored as cached): a cached row gone wrong is read again.
+The server prunes the log to its newest 10,000 entries once 20,000 more have come (never past its own
+position; a reader further behind finds the gap), and every insert drops the entry 100,000 before it,
+so the log stays small with no server running (an older build put back, a CLI alone). A bulk delete logs one entry a row; more than 20,000 entries since the position, a
 pruned gap, a changed schema (an older build that rebuilt the table drops the triggers) or missing
 triggers reload every row through the boot load's worker and rules (one load for every reader and
 writer, read again when a commit lands under its read, one load in place after two that applied

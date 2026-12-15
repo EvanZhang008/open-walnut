@@ -297,6 +297,8 @@ const storeStats = { storedShadows: 0, fullScans: 0, inPlaceLoads: 0, offThreadL
 export function _storeStatsForTesting(): Readonly<typeof storeStats> { return { ...storeStats }; }
 /** Forget the cached snapshot (the next reader scans), leaving init and the connection alone. */
 export function _dropTaskStoreCacheForTesting(): void { invalidateTaskStoreCache(); }
+/** Tests: a write section's rows taken as in the cache (as a section that patched it does), whether or not they are. */
+export function _markStoreSeededForTesting(): void { taskStoreCacheSeeded += 1; }
 
 /**
  * Bumped each time a writer RE-SEEDS the cache itself (writeStore's tail).
@@ -419,8 +421,9 @@ export function _setChangeLogPruneForTesting(sizes?: { keep: number; pruneAt: nu
 }
 let changeLogKeep = CHANGE_LOG_KEEP;
 let changeLogPruneAt = CHANGE_LOG_PRUNE_AT;
-/** Entries up to this number are gone (pruned); -1: not read yet. */
+/** Entries up to this number are gone (pruned), on the handle of generation changeLogPrunedGen; -1: not read yet. */
 let changeLogPrunedThrough = -1;
+let changeLogPrunedGen = -1;
 let changeLogPruning = false;
 
 /** The log's position and the schema now, on the shared handle; null without the log. */
@@ -512,9 +515,23 @@ function planCatchUp(): CatchUpPlan | null {
   }
 }
 
-/** The rows of `rowids` (at most CATCH_UP_STATEMENT_ROWS), read on the shared handle. */
-function readRowsByRowid(db: NonNullable<ReturnType<typeof getDb>>, rowids: readonly number[]): Record<string, any>[] {
-  return db.prepare(`SELECT * FROM tasks WHERE rowid IN (${rowids.map(() => '?').join(',')})`).all(...rowids) as Record<string, any>[];
+/**
+ * A reader of the rows of `rowids` (ascending, at most CATCH_UP_STATEMENT_ROWS) on the shared handle:
+ * a run of consecutive rowids as a range, others as a list. Its statements are prepared once: a
+ * catch-up of every row of 8,853 prepared 554 and spent 270 to 410 ms in SQLite, against about 170
+ * for one scan of the table (2026-12-15).
+ */
+function rowsByRowid(db: NonNullable<ReturnType<typeof getDb>>): (rowids: readonly number[]) => Record<string, any>[] {
+  const range = db.prepare('SELECT * FROM tasks WHERE rowid >= ? AND rowid <= ?');
+  const list = (n: number) => db.prepare(`SELECT * FROM tasks WHERE rowid IN (${Array.from({ length: n }, () => '?').join(',')})`);
+  let full: ReturnType<typeof list> | null = null;
+  return (rowids) => {
+    const n = rowids.length;
+    if (n === 0) return [];
+    if (rowids[n - 1]! - rowids[0]! === n - 1) return range.all(rowids[0]!, rowids[n - 1]!) as Record<string, any>[];
+    if (n === CATCH_UP_STATEMENT_ROWS) return (full ??= list(n)).all(...rowids) as Record<string, any>[];
+    return list(n).all(...rowids) as Record<string, any>[];
+  };
 }
 
 /** The rows read for a plan, each decoded and frozen unless its kept object is still that row. */
@@ -579,13 +596,14 @@ function readRegistryRows(db: NonNullable<ReturnType<typeof getDb>>): RegistryRo
 async function catchUp(plan: CatchUpPlan, mark: StoreMark): Promise<boolean> {
   const db = mark.db;
   const read = new Map<string, CaughtUpRow>();
+  const rowsOf = rowsByRowid(db);
   let at = 0;
   while (at < plan.toRead.length) {
     await yieldLoopTurn();
     if (!markHolds(mark)) return false;
     const turnEnds = performance.now() + CATCH_UP_TURN_MS;
     do {
-      for (const row of readRowsByRowid(db, plan.toRead.slice(at, at + CATCH_UP_STATEMENT_ROWS))) read.set(String(row.id), decodeCaughtUp(plan, String(row.id), row));
+      for (const row of rowsOf(plan.toRead.slice(at, at + CATCH_UP_STATEMENT_ROWS))) read.set(String(row.id), decodeCaughtUp(plan, String(row.id), row));
       at += CATCH_UP_STATEMENT_ROWS;
     } while (at < plan.toRead.length && performance.now() < turnEnds);
   }
@@ -606,42 +624,33 @@ async function catchUpOrLoad(plan: CatchUpPlan, mark: StoreMark, kind: 'boot' | 
     if (again && db && again.version === readDataVersion(db) && await catchUp(again, storeMark(db))) return 'applied';
   } catch (err) {
     log.task.warn('task store catch-up from the change log failed; the reload reads every row', { error: err instanceof Error ? err.message : String(err) });
+    return loadOffThread(bootLoadEndsAt, kind);
   }
+  log.task.warn('task store catch-up applied nothing: a commit landed under each plan; the reload reads every row', { load: kind });
   return loadOffThread(bootLoadEndsAt, kind);
-}
-
-/**
- * After a write section: the cached snapshot holds every change logged since its position when no
- * other connection committed since that position was read (data_version still the same) and the
- * section left the cache current (it re-seeded or patched it, or wrote nothing): all those entries
- * are this connection's, and in the cache. Then its position moves to the log's end, so the next
- * catch-up reads only what came after (another connection's rows), not every row this server wrote.
- */
-function advanceChangeLog(): void {
-  if (!changeLogOn || taskStoreCache === null || cacheLog === null) return;
-  const db = getDb();
-  if (!db || cacheLog.gen !== dbGeneration()) return;
-  const now = readDataVersion(db);
-  if (now === null || now !== cacheLog.version || now !== taskStoreCacheDataVersion) return;
-  const mark = readChangeLogMark(db);
-  if (!mark || mark.schema !== cacheLog.schema || mark.seq <= cacheLog.seq) return;
-  cacheLog = { ...cacheLog, seq: mark.seq };
-  noteChangeLogSize(mark.seq);
 }
 
 /**
  * The log keeps its newest CHANGE_LOG_KEEP entries (about 0.5 MB): past CHANGE_LOG_PRUNE_AT more
  * than were pruned, the oldest are deleted, in a write section of their own (the cache stays: no
  * task row changes). Never past this server's own position, so its next catch-up still finds all it
- * needs; another reader further behind finds a gap and reads every row.
+ * needs; another reader further behind finds a gap and reads every row. The position moves only with
+ * a load or a catch-up, never past this server's own writes: a catch-up reads those rows again too
+ * (kept when still stored as cached, so a cached row this server got wrong is read again and mended).
  */
 function noteChangeLogSize(seq: number): void {
   if (!changeLogOn || changeLogPruning) return;
   const db = getDb();
   if (!db) return;
-  if (changeLogPrunedThrough < 0) {
-    const low = db.prepare('SELECT MIN(seq) AS low FROM task_row_changes').get() as { low: number | null } | undefined;
-    changeLogPrunedThrough = (low?.low ?? seq + 1) - 1;
+  try {
+    if (changeLogPrunedThrough < 0 || changeLogPrunedGen !== dbGeneration()) {
+      const low = db.prepare('SELECT MIN(seq) AS low FROM task_row_changes').get() as { low: number | null } | undefined;
+      changeLogPrunedThrough = (low?.low ?? seq + 1) - 1;
+      changeLogPrunedGen = dbGeneration();
+    }
+  } catch (err) {
+    log.task.warn('task store change log prune failed', { error: err instanceof Error ? err.message : String(err) });
+    return;
   }
   if (seq - changeLogPrunedThrough < changeLogPruneAt) return;
   const own = cacheLog?.seq ?? droppedLog?.seq ?? seq;
@@ -1180,6 +1189,7 @@ export function _resetForTesting(): void {
   cacheLog = null;
   changeLogOn = false;
   changeLogPrunedThrough = -1;
+  changeLogPrunedGen = -1;
   changeLogPruning = false;
   changeLogKeep = CHANGE_LOG_KEEP;
   changeLogPruneAt = CHANGE_LOG_PRUNE_AT;
@@ -1297,7 +1307,6 @@ function withWriteLockNow<T>(fn: () => Promise<T>): Promise<T> {
       // a throw here once left every later task read and write waiting forever.
       try {
         if (taskStoreCacheSeeded === seededAtStart && totalChanges() !== changesAtStart) invalidateTaskStoreCache();
-        else advanceChangeLog();
       } finally {
         resolve!();
       }
@@ -1760,10 +1769,13 @@ async function loadStore(): Promise<TaskStore> {
     invalidateTaskStoreCache();
   }
   const db = getDb()!;
-  // Before the rows: they are complete through at least this position of the change log.
+  // Before the rows: the snapshot is no older than this data_version and complete through at least
+  // this position of the change log. Read after the decode, a commit landed meanwhile would make the
+  // older rows read as current, and their changes never read again.
+  const version = readDataVersion(db) ?? undefined;
   const logMark = readChangeLogMark(db);
   const taskRows = db.prepare('SELECT * FROM tasks').all() as Record<string, any>[];
-  return applyLoadedStore(db, { ...decodeTaskRows(taskRows, STORE_CACHE_ENABLED, reusableTasks()), logMark }, 'in place');
+  return applyLoadedStore(db, { ...decodeTaskRows(taskRows, STORE_CACHE_ENABLED, reusableTasks()), logMark }, 'in place', version);
 }
 
 /**

@@ -660,8 +660,11 @@ const TASK_PROJECTS_DDL = `
  *
  * `seq` is AUTOINCREMENT, so committed entries are numbered without gaps (a rolled-back insert gives
  * its number back) and sqlite_sequence holds the highest ever: a reader that finds fewer entries
- * after its position than numbers knows some were pruned and reads every row instead. Only the
- * server prunes (the oldest, past what it has read and a margin for another reader). What it cannot
+ * after its position than numbers knows some were pruned and reads every row instead. The server
+ * prunes (the oldest, past what it has read and a margin for another reader); every insert also drops
+ * the entry TASK_CHANGE_LOG_CAP before it, so the table stays small with no server running (an older
+ * build back in place, a CLI alone): last_insert_rowid() inside a trigger is the trigger's own insert.
+ * What it cannot
  * see is checked by its reader: a REPLACE that deletes another row on a unique key fires no delete
  * trigger (recursive_triggers is off), so the reader takes the table's ids from its index; a schema
  * change (an older build rebuilding the table drops these triggers) moves schema_version, and the
@@ -670,19 +673,29 @@ const TASK_PROJECTS_DDL = `
  */
 export const TASK_CHANGE_LOG_TABLE = 'task_row_changes';
 export const TASK_CHANGE_LOG_TRIGGERS = ['task_row_changes_insert', 'task_row_changes_update', 'task_row_changes_delete'] as const;
-const TASK_CHANGE_LOG_SQL = `
+/** Entries the log keeps at most with no server pruning it (about 5 MB). */
+export const TASK_CHANGE_LOG_CAP = 100_000;
+/** The log's table and triggers; `cap`: TASK_CHANGE_LOG_CAP (a test makes a smaller one). */
+export function taskChangeLogSql(cap: number = TASK_CHANGE_LOG_CAP): string {
+  const trim = `DELETE FROM task_row_changes WHERE seq <= last_insert_rowid() - ${Math.max(1, Math.floor(cap))};`;
+  return `
   CREATE TABLE IF NOT EXISTS task_row_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL);
   CREATE TRIGGER IF NOT EXISTS task_row_changes_insert AFTER INSERT ON tasks BEGIN
     INSERT INTO task_row_changes (id) VALUES (NEW.id);
+    ${trim}
   END;
   CREATE TRIGGER IF NOT EXISTS task_row_changes_update AFTER UPDATE ON tasks BEGIN
     INSERT INTO task_row_changes (id) VALUES (NEW.id);
     INSERT INTO task_row_changes (id) SELECT OLD.id WHERE OLD.id IS NOT NEW.id;
+    ${trim}
   END;
   CREATE TRIGGER IF NOT EXISTS task_row_changes_delete AFTER DELETE ON tasks BEGIN
     INSERT INTO task_row_changes (id) VALUES (OLD.id);
+    ${trim}
   END;
 `;
+}
+const TASK_CHANGE_LOG_SQL = taskChangeLogSql();
 
 const SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS tasks (

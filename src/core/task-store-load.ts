@@ -132,7 +132,7 @@ export function decodeTaskRows(rows: readonly TaskRow[], withShadow: boolean, re
  */
 const realSetImmediate = globalThis.setImmediate;
 const yieldTurn = (): Promise<void> => new Promise<void>((resolve) => { realSetImmediate(resolve); });
-/** The same turn of the loop for a catch-up in slices (task-manager.ts catchUpInSlices). */
+/** The same turn of the loop for a catch-up from the change log (task-manager.ts catchUp). */
 export const yieldLoopTurn = yieldTurn;
 
 /**
