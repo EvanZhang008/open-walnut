@@ -57,10 +57,24 @@ describe('threads_list_hidden: the shapes of an agent\'s own thread list', () =>
 })
 
 describe('holdsThreadList: what the Stop hook sends back, the hide\'s own rule', () => {
+  const ASKED_FOR_WORDLESS_GO = [
+    'a kept line with only its id and state goes, the rest stays as words',
+    'a list of only ids and states, under a heading: the heading goes with it',
+  ]
+  it('the cases a list he asked for drops a line of only an id and a state from are in the fixture', () => {
+    for (const label of ASKED_FOR_WORDLESS_GO) expect(cases.map((c) => c.label)).toContain(label)
+  })
   it('exactly when the hide takes a list line out of what he reads', () => {
     for (const c of cases) {
       const takesOut = stripInternalLines(c.text, false, { listHidden: true }) !== stripInternalLines(c.text, false, { listHidden: false })
         && c.shown.split('\n').length < c.off.split('\n').length
+      // A list he asked for keeps its lines, and one with no words beyond its id and state goes from it
+      // too (the owner, 2026-12-15), but nothing he asked for was taken out: the Stop sends nothing back.
+      if (ASKED_FOR_WORDLESS_GO.includes(c.label)) {
+        expect(takesOut, c.label).toBe(true)
+        expect(holdsThreadList(c.text), c.label).toBe(false)
+        continue
+      }
       expect(holdsThreadList(c.text), c.label).toBe(takesOut)
     }
     expect(holdsThreadList(cases.find((x) => x.label.startsWith('wrapped'))!.text)).toBe(true)
@@ -256,7 +270,9 @@ describe('threads_list_hidden: a list line that stays reads as words (listLineWo
   })
 
   it('guard: no line he reads of any shape holds a state word as a field, a field separator or known/unknown', () => {
-    const STATE = new RegExp(`(?:^|[\\s|\u00b7:])(?:${listLines.STATE_WORDS.join('|')})(?:$|[\\s|\u00b7])`, 'iu')
+    // A state word as a field: at the line's start (past a list mark) or by a separator or colon, never
+    // one inside a sentence of the reply's own ("The edging is done too.").
+    const STATE = new RegExp(`(?:^\\s*(?:(?:[-*+]|[0-9]+[.)])\\s+)?|[|\u00b7:]\\s*)(?:${listLines.STATE_WORDS.join('|')})\\s*(?:$|[|\u00b7])`, 'iu')
     const shapes = [
       ...cases.filter((c) => !c.label.includes('code') && !c.label.includes('prose') && !c.label.includes('sentence')).map((c) => c.text),
       ...FORMS.flatMap(([, line]) => [line, LEAD + line]),
@@ -270,11 +286,14 @@ describe('threads_list_hidden: a list line that stays reads as words (listLineWo
     }
   })
 
-  it('while it streams in, a kept line\'s last field waits, so nothing it shows is taken back or changes at the end', () => {
+  const RAIN_WHOLE = '- Rain barrel (th-00000000ac01): waiting | the lid is on order | unknown\n- th-00000000ac02 \u00b7 working \u00b7 the mulch is spread \u00b7 known'
+  it('while it streams in, a kept line\'s last field waits only while it may grow into a field he never reads, so nothing it shows is taken back or changes at the end', () => {
     for (const text of [
       `${LEAD}- th-00000000ac01: answered | the trellis wood is cut | known\n- th-00000000ac02: working | title Seeds | they soak overnight | unknown`,
-      '- Rain barrel (th-00000000ac01): waiting | the lid is on order | unknown\n- th-00000000ac02 \u00b7 working \u00b7 the mulch is spread \u00b7 known',
+      RAIN_WHOLE,
+      `${LEAD}${RAIN_WHOLE}`,
       `${LEAD}<thread-status>\n- th-00000000ac01: answered | the trellis wood is cut | known\n</thread-status>`,
+      `${LEAD}- th-00000000ac01: needs | pick the trellis wood`,
     ]) {
       const final = stripTurnMarker(text, false, true)
       let prev = ''
@@ -284,7 +303,25 @@ describe('threads_list_hidden: a list line that stays reads as words (listLineWo
         expect(shown.startsWith(prev.trimEnd()), `prefix ${n}: ${JSON.stringify(prev)} -> ${JSON.stringify(shown)}`).toBe(true)
         prev = shown
       }
-      expect(stripTurnMarker(text, true, true)).toBe(final)
+      // A list that is the whole answer, no lead-in over it, waits while it streams (review r3: words of
+      // the reply's own may still come and take it out); with a lead-in it is all there before the end.
+      if (text === RAIN_WHOLE) expect(stripTurnMarker(text, true, true)).toBe('- Rain barrel')
+      else expect(stripTurnMarker(text, true, true)).toBe(final)
+    }
+  })
+
+  it('a title-first item streaming in never flashes its bracket: it waits from the `(` that may open an id until the line shows what it is', () => {
+    for (const mark of ['- ', '1. ', '']) {
+      const so = (t: string) => stripTurnMarker(`${LEAD}${mark}${t}`, true, true).trimEnd()
+      expect(so('Rain barrel (')).toBe(`${LEAD}${mark}Rain barrel`)
+      expect(so('Rain barrel (t')).toBe(`${LEAD}${mark}Rain barrel`)
+      expect(so('Rain barrel (th-00000000ac')).toBe(`${LEAD}${mark}Rain barrel`)
+      expect(so('Rain barrel (th-00000000ac01):')).toBe(`${LEAD}${mark}Rain barrel`)
+      expect(so('Rain barrel (th-00000000ac01): waiting | the lid')).toBe(`${LEAD}${mark}Rain barrel: the lid`)
+      // A bracket that opens no id: the line shows once it says so.
+      expect(so('Rain barrel (the blue one')).toBe(`${LEAD}${mark}Rain barrel (the blue one`)
+      expect(listLineSoFar(`${mark}Rain barrel (`)).toBe(true)
+      expect(listLineSoFar(`${mark}Rain barrel (the`)).toBe(false)
     }
   })
 })

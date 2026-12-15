@@ -334,10 +334,10 @@ describe('threads_list_hidden: a reply holding an agent\'s own thread list (the 
     const out = stream(h, 'm1', LIST, null) + h.flush()
     // The blank line after the words that showed went out before the list began.
     expect(out).toBe('The beds are dug.\n\n')
-    // A list that is the whole answer stays, without its ids (lib/thread-list-lines.ts).
+    // A list that is the whole answer stays, as words: no id, state word or field separator (lib/thread-list-lines.ts).
     const whole = new LiveReplyHold(() => true)
     const said = stream(whole, 'm1', 'th-00000000aa01: needs | trellis | unknown\nth-00000000aa02: working | seeds | unknown', null) + whole.flush()
-    expect(said).toBe('needs | trellis\nworking | seeds')
+    expect(said).toBe('trellis\nseeds')
   })
 
   it('on, prose naming a thread is no list: it streams out (its line waits only for its end)', () => {
@@ -368,18 +368,18 @@ describe('threads_list_hidden: a reply holding an agent\'s own thread list (the 
     const h = new LiveReplyHold(() => true)
     const live = chunked(h, 'm1', whole, 3)
     expect(live).toBe('')
-    expect(h.flush()).toBe('- working | login fix\n- needs | pick the database')
+    expect(h.flush()).toBe('- login fix\n- pick the database')
     const lead = new LiveReplyHold(() => true)
     const text = 'Here is where your threads stand.\n\n- th-1a2b3c4d: working | login fix\n- th-5e6f7a8b: needs | pick'
     const said = chunked(lead, 'm1', text, 3)
     expect(said).toBe('Here is where your threads stand.\n\n')
-    expect(said + lead.flush()).toBe('Here is where your threads stand.\n\n- working | login fix\n- needs | pick')
+    expect(said + lead.flush()).toBe('Here is where your threads stand.\n\n- login fix\n- pick')
   })
 
   it('on, a list he asked for held only for its ids goes out when another message follows (it is never sent back)', () => {
     const h = new LiveReplyHold(() => true)
     expect(chunked(h, 'm1', '- th-1a2b3c4d: working | login fix | unknown', 5)).toBe('')
-    expect(h.text('m2', 'And the beds are dug.', null)).toBe('- working | login fix' + 'And the beds are dug.')
+    expect(h.text('m2', 'And the beds are dug.', null)).toBe('- login fix' + 'And the beds are dug.')
     expect(h.isSentBack('m1')).toBe(false)
   })
 

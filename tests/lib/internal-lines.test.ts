@@ -460,10 +460,10 @@ describe('a thread block the keep rules leave in a reply is served as lines, its
     expect(splitInternalLines(text).text).toBe(text)
   })
   // With threads_list_hidden on too: the list rule keeps a list line with proof the words lack (or every
-  // line of a reply that is only the list) without its id, and what it keeps holds the tag's pair open,
-  // so the tag would stay with it. The served text drops it all the same.
-  const PATH_NO_ID = 'done | the seed list is saved to /srv/garden/seeds.txt | known'
-  const PLAIN_NO_ID = 'done | the hedge is cut | known'
+  // line of a reply that is only the list) as words (no id, state word, separator or known), and what it
+  // keeps holds the tag's pair open, so the tag would stay with it. The served text drops it all the same.
+  const PATH_NO_ID = 'the seed list is saved to /srv/garden/seeds.txt'
+  const PLAIN_NO_ID = 'the hedge is cut'
   it.each([
     ['a kept block with a path', [WORDS, '', ...wrapped([PATH_LINE, PLAIN_LINE])].join('\n'), [WORDS, '', PATH_NO_ID].join('\n')],
     ['a reply that is only a block', wrapped([PLAIN_LINE, PATH_LINE]).join('\n'), [PLAIN_NO_ID, PATH_NO_ID].join('\n')],

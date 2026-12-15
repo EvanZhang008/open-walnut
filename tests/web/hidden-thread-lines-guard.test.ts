@@ -113,6 +113,7 @@ const NOT_A_FORM: Record<string, string> = {
   withoutWrapperSoFar: 'a made-up wrapper or a tag as far as it has come at the end while streaming: held back, never drawn',
   fromPool: 'reads which list lines the whole reply kept, for a piece of it: decides whether a list line stays',
   madeUpWrappers: 'a wrapper tag a session made up around its list (`<thread-status>`), which goes with it: not a form of THREAD_LINE_FORMS yet (that list is the fold the lead is changing), so with hidden parts shown it reads as a mark',
+  titleBeforeId: 'the title of a title-first list line, kept on screen while the line waits to show what it is: words he reads, never hidden',
   withoutEmptiedWrappers: 'takes out a wrapper pair the hide emptied: the form wrapper',
   tagName: 'reads a wrapper\'s name, to pair it: the form wrapper',
   headingOver: 'a heading over list lines: the form heading',

@@ -81,7 +81,7 @@ export function listLineWords(line: string, open = false): string {
   }
   const state = THREAD_STATE.exec(after);
   const fields = (state ? after.slice(state[0].length) : after).split(FIELD_SEPARATOR).map((f) => f.trim());
-  if (open) fields.pop();
+  if (open && mayStillHide(fields[fields.length - 1])) fields.pop();
   const said: string[] = [];
   for (const field of fields) {
     if (!field || KNOWN_FIELD.test(field) || STATE_WORDS.includes(field.toLowerCase())) continue;
@@ -90,9 +90,18 @@ export function listLineWords(line: string, open = false): string {
     else said.push(field);
   }
   const words = said.join('; ');
-  if (!words) return title && !open ? mark + title : '';
+  if (!words) return title ? mark + title : '';
   return mark + (title ? `${title}: ${words}` : words);
 }
+/**
+ * A last field still streaming in that may yet grow into one he never reads as written: nothing yet,
+ * a state word or `known`/`unknown` as far as it has come, or a title field (it moves to the front).
+ * Any other field shows as it grows, like any words of a reply.
+ */
+const mayStillHide = (field: string): boolean => {
+  const f = field.toLowerCase();
+  return !f || /^t(?:i(?:t(?:l(?:e(?:\s[^\n]*)?)?)?)?)?$/u.test(f) || ['known?', 'unknown?', ...STATE_WORDS].some((w) => w.startsWith(f));
+};
 
 /** THREAD_STATE's words, lowercase: for a state still coming in, and a field that is only one. */
 export const STATE_WORDS = ['working', 'waiting', 'answered', 'done', 'needs', 'pending', 'new', 'closed', '\u5904\u7406\u4e2d',
@@ -110,20 +119,25 @@ const TITLE_CLOSE_SO_FAR = /^(?:[)\uff09][`*]*\s*[:\uff1a]?\s*[`*]*\s*)?$/u;
 export function listLineSoFar(line: string): boolean {
   return waitsFrom(line) >= 0;
 }
-/** A list item's mark: a title-first line without one may be prose, so only its id waits. */
-const MARKED = /^\s{0,3}(?:[-*+]|[0-9]+[.)])\s/u;
+/** A title-first list line's words before the bracket of its id ('' for an id-first one): what showed of it while its id came. */
+function titleBeforeId(line: string): string {
+  const m = THREAD_ID.exec(line);
+  return m && !ID_FIRST.test(line.slice(0, m.index)) && TITLE_FIRST.test(line.slice(0, m.index)) ? line.slice(0, m.index - 1) : '';
+}
 /**
- * Where a last line that may still become a list line starts to wait: 0 for the whole line, the id's
- * start for a title-first line with no list mark (review r3: a sentence ending `(` was taken back while
- * its id came in), -1 for a line that shows.
+ * Where a last line that may still become a list line starts to wait: 0 for the whole line, the
+ * bracket that may open its id for a title-first line (review r3: a sentence ending `(` was taken back
+ * while its id came in; listkept: "- Rain barrel (" showed, then read "- Rain barrel: ..."), -1 for a
+ * line that shows. The title before the bracket shows: a kept line keeps it as written.
  */
 function waitsFrom(line: string): number {
   if (TABLE_OR_QUOTE.test(line) || THREAD_TAG_LINE.test(line)) return -1;
-  const titleAt = (at: number) => (MARKED.test(line) ? 0 : at);
   const m = THREAD_ID.exec(line);
   if (!m) {
+    // A title and its bracket, then the id as far as it has come (none yet included).
+    if (TITLE_FIRST.test(line)) return line.length - 1;
     const end = ID_SO_FAR_END.exec(line);
-    if (end && TITLE_FIRST.test(line.slice(0, end.index))) return titleAt(end.index);
+    if (end && TITLE_FIRST.test(line.slice(0, end.index))) return end.index - 1;
     return line.trim() !== '' && LIST_ID_SO_FAR.test(line) ? 0 : -1;
   }
   const before = line.slice(0, m.index);
@@ -135,7 +149,7 @@ function waitsFrom(line: string): number {
     after = rest.slice(THREAD_AFTER_ID.exec(rest)?.[0].length ?? 0);
   } else {
     if (!TITLE_FIRST.test(before)) return -1;
-    from = titleAt(m.index);
+    from = m.index - 1;
     if (TITLE_CLOSE_SO_FAR.test(rest)) return from;
     const close = TITLE_ID_CLOSE.exec(rest);
     if (!close) return -1;
@@ -216,8 +230,12 @@ export function hideListLines(all: readonly string[], code: readonly boolean[], 
     // with the heading over it.
     let wait = list.findIndex((l, i) => l && !introduced[i]);
     if (wait >= 0) {
+      const first = wait;
       while (wait > 0 && (!head[wait - 1].trim() || headingOver(wait - 1) || wrapper[wait - 1])) wait--;
-      return { lines: head.slice(0, wait), removed: 0, onlyList, kept: [], keptAs: [] };
+      // A title-first line's title showed before its id came (waitsFrom): it stays while the line waits,
+      // as the line keeps it when the list stays.
+      const title = wait === first ? titleBeforeId(b(head[first])) : '';
+      return { lines: title ? [...head.slice(0, wait), title] : head.slice(0, wait), removed: 0, onlyList, kept: [], keptAs: [] };
     }
   }
   // The reply's only words, or proof a list line holds that no other line keeps: that line stays, as words.
