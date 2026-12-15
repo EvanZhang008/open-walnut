@@ -37,6 +37,7 @@ import { artifactsByProject, artifactsDir, memoryCopyOf, notesDirOf, TASK_ID_RE 
 import {
   FROM_THE_USER_FILE, LEFT_OUT_FILE, LEFT_OUT_POINTER, appendedFileOf, appendedPartName, isWalnutMemoryLine, withWalnutLines,
 } from '../sessions/agent-memory-limits.js';
+import { NOTE_LEFT_OUT_FILE } from '../note-sections.js';
 import { log } from '../../logging/index.js';
 import { TREE_PROJECTS_DIR } from './unify/layout.js';
 import { keepMasked, type MaskedStore } from '../credential-originals.js';
@@ -155,6 +156,12 @@ const APPENDED = {
     head: '# Lines left out of MEMORY.md\n\n(Walnut keeps this file: every line a rewrite of MEMORY.md left out, word for word and in '
       + 'order, under the time of the write. Walnut only adds to it.)\n',
   },
+  note: {
+    file: NOTE_LEFT_OUT_FILE, block: 'Left out',
+    head: '# Lines left out of the task note\n\n(Walnut keeps this file: every line the turn-end summary took out of a section of the '
+      + 'note it shortened, and every entry line a replace left out, word for word and in order, under the time of the rewrite. '
+      + 'Walnut only adds to it.)\n',
+  },
 } as const;
 
 /**
@@ -257,6 +264,36 @@ async function appendLines(taskId: string, kind: keyof typeof APPENDED, lines: r
 
 /** A move's id when its writer names none: the moved lines' digest, the same on a retry of the same write. */
 const moveIdOf = (lines: readonly string[]): string => crypto.createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 16);
+
+/**
+ * The lines a rewrite took out of a task note (a summary that shortened a section: session-hooks/builtins.ts
+ * assembleNote; a replace that left entries out: task-manager.ts updateNote), appended
+ * word for word to NOTE_LEFT_OUT_FILE in the task's memory folder BEFORE the note that lacks them is written
+ * (session-hooks/builtins.ts runTriage). A retry of the same rewrite (a missed compare-and-set) adds nothing twice.
+ * Throws when the file cannot be written (a follower never writes it): the caller then leaves the note as it was.
+ */
+export async function keepNoteLinesLeftOut(taskId: string, lines: readonly string[], at: string = new Date().toISOString()): Promise<boolean> {
+  if (!TASK_ID_RE.test(taskId)) throw new Error(`Invalid task id: ${taskId}`);
+  // Only the primary holds memory folders (as for MEMORY.md): a follower keeps nothing, so it rewrites nothing.
+  if (isFollower()) throw new Error('A task note\'s left-out lines are kept on the primary box');
+  const kept = await appendLines(taskId, 'note', lines, at, moveIdOf(lines));
+  if (kept) log.task.info('task note: lines a summary left out kept in the memory folder', { taskId, lines: lines.length, file: NOTE_LEFT_OUT_FILE });
+  return kept;
+}
+
+/**
+ * What a write to a task's note answers beside the task, so its writer knows: `note_left_out` names the
+ * file once a rewrite has left lines of this note out (it exists). Nothing on a follower, which holds no folder.
+ */
+export async function noteLeftOutOf(taskId: string): Promise<{ note_left_out?: string }> {
+  if (isFollower() || !TASK_ID_RE.test(taskId)) return {};
+  try {
+    await fsp.access(path.join(notesDirOf(taskId), NOTE_LEFT_OUT_FILE));
+    return { note_left_out: NOTE_LEFT_OUT_FILE };
+  } catch {
+    return {};
+  }
+}
 
 /** The change a writer asks: the new memory, or null for none. Its `ops` are kept when it names none. */
 export type MemoryChange = (current: StoredMemory | undefined) => StoredMemory | null;

@@ -150,7 +150,8 @@ describe('Wave-1 task mutations dispatch to the primary on a REPLICA', () => {
     expect(res.status).toBe(200)
     const op = await waitForOp((o) => o.type === 'update' && o.task?.id === task.id && !!o.append)
     expect(op).not.toBeNull()
-    expect(op!.append).toEqual({ note: 'note from phone' })
+    // The entry goes as it was stored here, under its time, so the primary holds the same words.
+    expect(op!.append).toEqual({ note: expect.stringMatching(/^### \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\nnote from phone$/) })
     expect(op!.touched).toContain('note')
   })
 

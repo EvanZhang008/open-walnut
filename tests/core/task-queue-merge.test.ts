@@ -262,7 +262,8 @@ describe('an old queue file without bases replays as today', () => {
     const o = buildTaskOp({ type: 'update', task: after, touched: ['note'], append: { note: 'second' } }) as Extract<TaskOp, { type: 'update' }>
     expect(o.fields).toBeUndefined()
     expect((await applyTaskOp(o)).reason).toBe('updated')
-    expect((await getTask(t.id)).note).toBe('first\n\nsecond')
+    // The entry lands among the kept entries, under the time it was applied (an older companion sent none).
+    expect((await getTask(t.id)).note).toMatch(/^first\n\n## Kept Entries\n### \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\nsecond$/)
   })
 
   it('a legacy outbox file with a malformed `fields` map (raw JSON, unparsed) takes the old path whole', async () => {
@@ -372,12 +373,12 @@ describe('an append-style note (POST /tasks/:id/notes on the companion)', () => 
     expect(Date.parse((await getTask(t.id)).updated_at)).toBeGreaterThan(Date.parse(o.task.updated_at))
     expect(await applyTaskOp(o)).toEqual({ applied: true, reason: 'updated' })
     const after = await getTask(t.id)
-    expect(after.note).toBe('from the Mac\n\nfrom the phone')
+    expect(after.note).toMatch(/^from the Mac\n\n## Kept Entries\n### \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\nfrom the phone$/)
     expect(after.title).toBe('Notes renamed')
     // The opId set forgot it (a restart): the task's own op key still holds.
     _resetAppliedOpIdsForTesting()
     expect((await applyTaskOp(o)).applied).toBe(false)
-    expect((await getTask(t.id)).note).toBe('from the Mac\n\nfrom the phone')
+    expect((await getTask(t.id)).note).toBe(after.note)
   })
 
   it('a host note edit and the append end the same in either drain order', async () => {
@@ -393,7 +394,7 @@ describe('an append-style note (POST /tasks/:id/notes on the companion)', () => 
       if (order === 'host-first') { await drainHost([rec]); await applyTaskOp(o) } else { await applyTaskOp(o); await drainHost([rec]) }
       res.push((await getTask(t.id)).note ?? '')
     }
-    expect(res[0]).toBe('line a host\nline b\n\nphone entry')
+    expect(res[0]).toMatch(/^line a host\nline b\n\n## Kept Entries\n### \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\nphone entry$/)
     expect(res[1]).toBe(res[0])
   })
 })

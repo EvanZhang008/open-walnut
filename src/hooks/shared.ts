@@ -4,6 +4,7 @@ import { CLAUDE_HOME, SESSIONS_DIR, TASKS_DIR, HOOK_LOG_FILE } from '../constant
 import type { SessionSummary } from '../core/types.js';
 import { log } from '../logging/index.js';
 import { isInboxProject } from '../core/inbox-project.js';
+import { appendToSections } from '../core/note-sections.js';
 import Database from '../lib/sqlite.js';
 
 // Local TASK_DB_PATH copy (kept in sync with src/core/task-db.ts): hooks are
@@ -186,8 +187,8 @@ export function updateTaskFromSession(taskId: string, summary: SessionSummary): 
 
       // Append note entry.
       const entry = `[${summary.date}] Session: ${summary.summary}`;
-      const currentNote = row.note ?? '';
-      const newNote = currentNote ? currentNote + '\n\n' + entry : entry;
+      // Walnut's own line: at the end of the summary's part, never among the kept entries (note-sections.ts).
+      const newNote = appendToSections(row.note, entry);
 
       // Phase advance.
       let newPhase = row.phase;

@@ -374,7 +374,7 @@ export function defaultPrWatchDeps(): PrWatchDeps {
       const { bus, EventNames } = await import('../event-bus.js')
       const { task } = await completeTask(taskId, { source: PR_WATCH_SOURCE })
       // The record on the task, for whoever looks for why it closed (the session never hears it).
-      await addNote(taskId, why).catch((err) => log.task.warn('pr-watch: completion note failed', { taskId, error: String(err) }))
+      await addNote(taskId, why, { walnutLine: true }).catch((err) => log.task.warn('pr-watch: completion note failed', { taskId, error: String(err) }))
       bus.emit(EventNames.TASK_COMPLETED, { task }, ['web-ui'], { source: PR_WATCH_SOURCE })
     },
     async holdReason(task) {

@@ -16,7 +16,7 @@ import { hostTryLevel } from '../session-channel/leader-links.js';
 import { buildTitleQuestion } from '../session-title-backend.js';
 import { cleanTitleAnswer, screenTitle } from '../title-answer.js';
 import { configuredUiLanguage, nonEnglishUiLanguage, uiLanguageName } from '../ui-language.js';
-import { cutEnd } from '../text-cut.js';
+import { cutEnd, cutStart } from '../text-cut.js';
 import { NOT_THE_USERS_DECISION, USER_KINDS, USER_KIND_WORDS, userKindFromLine } from '../org/user-kind.js';
 import { asksOnlyToClose, closeRuleReadsPast } from '../org/close-only-ask.js';
 import type { SessionRecord, Task } from '../types.js';
@@ -285,10 +285,10 @@ export function forgetFinalSummary(sessionId: string): void {
 }
 
 export { NOTE_REORG_CAP, noteShrinkRejected } from '../note-budget.js';
-import { NOTE_REORG_CAP, noteShrinkRejected, noteSectionSizes, recordReorgOutcome } from '../note-budget.js';
+import { NOTE_REORG_CAP, managedNoteLength, noteShrinkRejected, noteSectionSizes, recordReorgOutcome } from '../note-budget.js';
 
 export { NOTE_SECTIONS, parseNoteSections, type NoteSection } from '../note-sections.js';
-import { NOTE_SECTIONS, parseNoteSections, type NoteSection } from '../note-sections.js';
+import { KEPT_ENTRIES_HEADER, NOTE_SECTIONS, RECORD_SECTIONS, joinNote, linesLeftOut, parseNoteSections, splitNote, type NoteSection } from '../note-sections.js';
 
 /** Report label per note section (what the session answers with). */
 const NOTE_LABELS: Record<NoteSection, string> = {
@@ -372,6 +372,25 @@ export function youItemsLanguage(uiLang: string): string {
   return ` In NOTE's PROGRESS, the words after "You:" (an item only the user can do or decide; Walnut shows it on the user's Needs you) are the user's too: write them in ${uiLanguageName(uiLang)}, and write an existing "You:" item that is in another language again in it; the label before it ("[WAIT] You:") stays as it is.`
 }
 
+/**
+ * What the summary is told about the note's kept entries: they exist, they are not its to change, and
+ * their newest KEPT_ENTRIES_SHOWN characters to read (2026-12-15 review: with none shown, a line the user
+ * added in the Note box never reached the session; re-feeding them all every fire is what the budget is for).
+ */
+export function keptEntriesLine(entries: string): string {
+  // From a line's start where the tail holds one; never from the middle of a character (text-cut.ts cutStart).
+  const newest = entries.length > KEPT_ENTRIES_SHOWN
+    ? entries.slice(cutStart(entries, entries.length - KEPT_ENTRIES_SHOWN)).replace(/^[^\n]*\n/, '')
+    : entries;
+  return `The note also holds ${entries.length} characters of entries under "${KEPT_ENTRIES_HEADER}" (added with task_note_write mode append, or by the user). Walnut keeps them word for word: they count in no budget and no answer of yours changes them, so never copy them into a section. ${newest.length < entries.length ? 'The newest of them' : 'They are'}, to read only (a line the user added may change what PROGRESS or EXEC_SUMMARY should say):
+<kept_entries>
+${newest}
+</kept_entries>`;
+}
+
+/** How much of the kept entries the summary is shown: the newest, so a line the user just added is read; the rest costs no fire. */
+export const KEPT_ENTRIES_SHOWN = 1200;
+
 /** Build the self-report prompt. `existingNote` is injected so the session works
  *  DELTA-FIRST against the task's living NOTE — this is what survives multi-day
  *  sessions and compactions: the prior note is re-fed every time, so the session
@@ -396,8 +415,10 @@ export function buildSelfReportPrompt(
   const linksNow = opts?.links?.length
     ? `\nThe task's links now:\n${opts.links.map((l) => `- ${l.kind}: ${l.target} (${l.name})${l.user ? ' [added by the user, kept]' : ''}`).join('\n')}`
     : '';
-  const existing = existingNote?.trim() ?? '';
+  // Only the summary's part is shown and budgeted: the kept entries are the writers' (note-sections.ts).
+  const { managed: existing, entries } = splitNote(existingNote?.trim() ?? '');
   const reorg = existing.length > NOTE_REORG_CAP;
+  const keptEntries = entries ? `\n${keptEntriesLine(entries)}` : '';
   const title = currentTitle?.trim() ?? '';
   // OVERVIEW and RECAP are the two fields the user READS (the recap tip above
   // the composer), so they follow config.agent.language like the diff captions
@@ -410,12 +431,12 @@ export function buildSelfReportPrompt(
 
   let noteBlock: string;
   if (!existing) {
-    noteBlock = `The task NOTE is EMPTY. Answer ALL sections now (label + content each; REFERENCES may be \`unchanged\` when the task has no external references yet).`;
+    noteBlock = `The task NOTE ${entries ? 'has no sections yet' : 'is EMPTY'}. Answer ALL sections now (label + content each; REFERENCES may be \`unchanged\` when the task has no external references yet).${keptEntries}`;
   } else {
     noteBlock = `<existing_note>\n${existing}\n</existing_note>
 For EACH of the labels answer \`unchanged\` OR the new content. If the note above is NOT yet in this sectioned structure, this is a MIGRATION: answer every section with content (REFERENCES only if the note carries references), preserving EVERY fact from the note above (facts may move between sections; none may be dropped).
 NOTE BUDGET: ${existing.length}/${NOTE_REORG_CAP} chars used.${reorg ? `
-The note is ${existing.length} chars — OVER the ${NOTE_REORG_CAP}-char budget. This fire is a MANDATORY REORGANIZE. Section sizes now, largest first: ${noteSectionSizes(existing)}. Cut the LARGEST sections first, wherever they are: answer each with new content that folds superseded, duplicated or narrated detail into fewer lines (References: one line per artifact, duplicates merged), and answer WORK_LOG with \`rewrite: <full section>\` that merges the OLDEST entries into consolidated ones (several old entries → one). This turn's own additions count too: cut more than you add. Target: bring the FULL note back under ${NOTE_REORG_CAP} chars — the note must come back SHORTER than it went in. HARD RULE: keep every external ID (tickets, request/approval ids, hosts, URLs), every decision+reason and every acceptance criterion of USER_REQUEST; commit hashes may be dropped; only drop process narration, dead-end play-by-play, and detail already superseded.` : ''}`;
+The note is ${existing.length} chars — OVER the ${NOTE_REORG_CAP}-char budget. This fire is a MANDATORY REORGANIZE. Section sizes now, largest first: ${noteSectionSizes(existing)}. Cut the LARGEST sections first, wherever they are: answer each with new content that folds superseded, duplicated or narrated detail into fewer lines (References: one line per artifact, duplicates merged), and answer WORK_LOG with \`rewrite: <full section>\` that merges the OLDEST entries into consolidated ones (several old entries → one). This turn's own additions count too: cut more than you add. Target: bring the FULL note back under ${NOTE_REORG_CAP} chars — the note must come back SHORTER than it went in. HARD RULE: keep every external ID (tickets, request/approval ids, hosts, URLs), every decision+reason and every acceptance criterion of USER_REQUEST; commit hashes may be dropped; only drop process narration, dead-end play-by-play, and detail already superseded.` : ''}${keptEntries}`;
   }
 
   return `You just finished a turn. Answer, in this reply and as plain text with the labels below, how this task's NOTE changes: the single living document that lets a human (or a fresh AI with zero context) pick the task up. Walnut stores the note from your answer; never write it to a file and never use a tool for it. You have the full context: be the authoritative source. ${noteBlock}${opts?.mainAgent ? MAIN_NOTE_CONTRACT : ''}${opts?.complete ? `
@@ -706,15 +727,37 @@ export function parseSectionAnswer(report: string, section: NoteSection): Sectio
   return section === 'Work Log' ? { kind: 'append', text: raw } : { kind: 'rewrite', text: raw };
 }
 
+/** Keep the lines a rewrite takes out of a task note (node-memory.ts keepNoteLinesLeftOut); false when they could not be kept. */
+async function keptLeftOut(taskId: string, lines: readonly string[]): Promise<boolean> {
+  try {
+    const { keepNoteLinesLeftOut } = await import('../artifacts/node-memory.js');
+    await keepNoteLinesLeftOut(taskId, lines);
+    return true;
+  } catch (err) {
+    log.session.info('turn-complete-summary: left-out lines could not be kept: the sections that lose them stay as they were', {
+      taskId, lines: lines.length, error: err instanceof Error ? err.message : String(err),
+    });
+    return false;
+  }
+}
+
 /** Assemble the new NOTE from the existing one + the report's per-section answers.
  *  Returns null when NOTHING changed (all sections unchanged/none — skip persist).
  *  A pre-structure free-form note is preserved: if the report did not provide
  *  content for all sections (migration incomplete), the old free-form body is kept
- *  as the preamble so no fact is ever dropped by the assembler itself.
+ *  as the preamble so no fact is ever dropped by the assembler itself. The kept entries
+ *  (note-sections.ts) are never the report's: they come back word for word, whatever it answers.
+ *
+ *  `leftOut` is every line the new sections no longer hold of: free-form text a migration replaced; a
+ *  record section (RECORD_SECTIONS), whatever its new length; a state section (Executive Summary,
+ *  Progress) when the note was over its budget, so the prompt ordered it cut. The caller keeps them
+ *  before it writes the note (runTriage). With `cannotKeep`, for a caller that has nowhere to keep
+ *  them (a follower, a failed write), such a section and such text stay as they were, the rest of the
+ *  report lands, and `leftOut` is empty.
  *  Exported for unit tests. */
-export function assembleNote(existingNote: string, report: string): { note: string; changed: NoteSection[] } | null {
-  const { sections: old, preamble } = parseNoteSections(existingNote);
-  const changed: NoteSection[] = [];
+export function assembleNote(existingNote: string, report: string, opts: { cannotKeep?: boolean } = {}): { note: string; changed: NoteSection[]; leftOut: string[] } | null {
+  const { sections: old, preamble, entries } = parseNoteSections(existingNote);
+  const overBudget = managedNoteLength(existingNote) > NOTE_REORG_CAP;
   const next: Partial<Record<NoteSection, string>> = { ...old };
   let reportAnsweredAll = true;
 
@@ -727,14 +770,13 @@ export function assembleNote(existingNote: string, report: string): { note: stri
       if (s !== 'References') reportAnsweredAll = false;
       continue;
     }
-    if (ans.kind === 'append') {
-      next[s] = old[s] ? `${old[s]}\n- ${ans.text.replace(/^-\s*/, '')}` : `- ${ans.text.replace(/^-\s*/, '')}`;
-    } else {
-      next[s] = ans.text;
-    }
-    changed.push(s);
+    // A kept-entries header in an answer would start the kept part early and take the sections after it with it.
+    const text = ans.text.split('\n').filter((l) => l.trim() !== KEPT_ENTRIES_HEADER).join('\n').trim();
+    if (!text) { if (s !== 'References') reportAnsweredAll = false; continue; }
+    next[s] = ans.kind === 'append'
+      ? (old[s] ? `${old[s]}\n- ${text.replace(/^-\s*/, '')}` : `- ${text.replace(/^-\s*/, '')}`)
+      : text;
   }
-  if (changed.length === 0) return null;
 
   // The preamble (free-form text above the first header) is dropped ONLY when THIS
   // report answered every mandatory section with content (References is optional) —
@@ -742,13 +784,30 @@ export function assembleNote(existingNote: string, report: string): { note: stri
   // into the sections. Checking the merged result (`next`) instead would drop a
   // preamble on any single-section append once the note has all headers — silent
   // fact loss.
-  const migrated = reportAnsweredAll;
-  const parts: string[] = [];
-  if (preamble && !migrated) parts.push(preamble);
-  for (const s of NOTE_SECTIONS) {
-    if (next[s]) parts.push(`## ${s}\n${next[s]}`);
+  const migrated = reportAnsweredAll && !!preamble && !opts.cannotKeep;
+  const render = (): string => [
+    ...(preamble && !migrated ? [preamble] : []),
+    ...NOTE_SECTIONS.filter((s) => next[s]).map((s) => `## ${s}\n${next[s]}`),
+  ].join('\n\n');
+  /** The lines each rewritten section must keep and no longer holds anywhere in the new sections. */
+  const lost = (managed: string): [NoteSection, string[]][] => NOTE_SECTIONS
+    .filter((s) => old[s] && next[s] !== old[s] && (RECORD_SECTIONS.has(s) || overBudget))
+    .map((s): [NoteSection, string[]] => [s, linesLeftOut(old[s]!, managed)])
+    .filter(([, lines]) => lines.length > 0);
+
+  let managed = render();
+  if (opts.cannotKeep) {
+    // A section put back can hold a line another section moved into it: look again until nothing is lost.
+    for (let losing = lost(managed); losing.length; losing = lost(managed)) {
+      for (const [s] of losing) next[s] = old[s];
+      managed = render();
+    }
   }
-  return { note: parts.join('\n\n'), changed };
+  const changed = NOTE_SECTIONS.filter((s) => next[s] !== old[s]);
+  if (changed.length === 0 && !migrated) return null;
+  const leftOut = [...(migrated ? linesLeftOut(preamble, managed) : []), ...lost(managed).flatMap(([, lines]) => lines)];
+  // The kept entries go back as they were, after the sections.
+  return { note: joinNote(managed, entries), changed, leftOut };
 }
 
 // NOTE: the legacy three-way TASK_SUMMARY directive (parseSummaryDirective /
@@ -1090,20 +1149,24 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
     log.session.info('turn-complete-summary: note sections parsed', {
       sessionId: p.sessionId, taskId: p.taskId,
       changed: assembled?.changed ?? [], noteLen: assembled?.note.length ?? existingNote.length,
+      leftOut: assembled?.leftOut.length ?? 0,
     });
     // Reorganize accountability: the over-budget prompt DEMANDS a net shrink. One
     // miss is ordinary, so it is info; a task stuck growing across several reorganize
     // fires in a row is the warn (note-budget.ts recordReorgOutcome). A note the shrink
-    // guard will reject below is kept as it was, so it is a miss.
-    if (existingNote.length > NOTE_REORG_CAP) {
-      const newLen = assembled?.note.length ?? existingNote.length;
-      const kept = assembled && !noteShrinkRejected(existingNote, assembled.note) ? newLen : existingNote.length;
-      const r = recordReorgOutcome(taskId, existingNote.length, kept);
-      const fields = { sessionId: p.sessionId, taskId: p.taskId, oldLen: existingNote.length, newLen, cap: NOTE_REORG_CAP };
+    // guard rejects, or one that was not written, is kept as it was, so it is a miss: counted
+    // once the write is known (`kept` is the length of what the task holds after this fire).
+    // Lengths of the summary's part: the kept entries are in no budget (note-budget.ts managedNoteLength).
+    const oldManaged = managedNoteLength(existingNote);
+    const accountReorganize = (kept: number): void => {
+      if (oldManaged <= NOTE_REORG_CAP) return;
+      const r = recordReorgOutcome(taskId, oldManaged, kept);
+      const fields = { sessionId: p.sessionId, taskId: p.taskId, oldLen: oldManaged, newLen: kept, cap: NOTE_REORG_CAP };
       if (r.verdict === 'shrank') log.session.info('turn-complete-summary: reorganize shrank the note', fields);
       else if (r.verdict === 'stuck') log.session.warn('turn-complete-summary: REORGANIZE left the note longer after several fires in a row', { ...fields, misses: r.misses, startLen: r.startLen });
       else log.session.info('turn-complete-summary: reorganize fire did not shrink the note', { ...fields, misses: r.misses });
-    }
+    };
+    if (!assembled) accountReorganize(oldManaged);
     if (!anyLabelPresent) {
       // warn: the task note is simply left as it was. A card with "Ask AI to
       // fix" for a model that answered off-format once gives the user nothing
@@ -1128,6 +1191,13 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
           break;
         }
         try {
+          // Keep first: every line this rewrite takes out for good (assembleNote's leftOut) is on disk, word
+          // for word, before the note that lacks it is. Where they cannot be kept (a follower holds no
+          // memory folder, a full disk), those sections stay as they were and the rest of the report lands.
+          if (assembled.leftOut.length && !(await keptLeftOut(taskId, assembled.leftOut))) {
+            assembled = assembleNote(existingNote, selfReport, { cannotKeep: true });
+            if (!assembled) break;
+          }
           const { compareAndSetNote } = await import('../task-manager.js');
           const persisted = await compareAndSetNote(taskId, existingNote, assembled.note);
           if (persisted.updated) {
@@ -1150,6 +1220,7 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
           break;
         }
       }
+      accountReorganize(notePersisted ? managedNoteLength(persistedNote) : oldManaged);
       // Derive the short task.summary + SessionRecord.summary only from the
       // exact note version that won the CAS.
       const exec = notePersisted

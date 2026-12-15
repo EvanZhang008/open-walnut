@@ -2320,7 +2320,9 @@ prefix → `400 bad_request`, unknown → `404 not_found`.
   answers the documented shape so an older client's decoder keeps working. It
   writes nothing, and `starred` is always `false`.
 - `POST /api/v1/tasks/:id/notes` body `{ "content" }` → `200 { "task" }` —
-  appends a timestamped note entry.
+  appends a timestamped note entry: under a `### YYYY-MM-DD HH:MM UTC` line,
+  below the note's `## Kept Entries` header (added the first time), the part
+  of a note the turn-end summary never rewrites.
 - `PUT /api/v1/tasks/:id/note` | `/description` | `/summary` body
   `{ "content" }` → `200 { "task" }` — replaces that field.
 - `PUT /api/v1/tasks/:id/depends-on` body `{ "depends_on": [ids] }` →

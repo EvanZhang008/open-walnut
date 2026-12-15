@@ -16,6 +16,8 @@ import { taskRefTag } from '../utils/entity-refs.js'
 import { awayAnswer, dispatchHint, withOutcome } from './outcome.js'
 import { startNeedsLeaderWords, startRunsOnMacWords, startTask, TASK_START_INPUT, taskView } from './task-execution.js'
 import { PHASE_ORDER } from '../core/phase-order.js'
+import { KEPT_ENTRIES_HEADER, NOTE_LEFT_OUT_FILE, splitNote } from '../core/note-sections.js'
+import { NOTE_REORG_CAP } from '../core/note-budget.js'
 import { isInboxProject } from '../core/inbox-project.js'
 import { agentStatusView, summaryAt, SUMMARY_IS_HISTORY } from '../core/user-status.js'
 import { USER_KINDS, USER_KIND_ABOUT_PARAM, USER_KIND_PARAM, USER_KIND_WHY_PARAM, USER_KIND_WORDS_PARAM, DESIGN_REVIEW_PARAM } from '../core/org/user-kind.js'
@@ -1041,6 +1043,19 @@ defineOp({
   tags: { readonly: false, remote: 'allow', destructive: false },
 })
 
+/**
+ * Who changes which part of a task note, said wherever a writer is told (the op's description and its answer):
+ * a writer that does not know the summary rewrites the sections reads a shorter note as its own lost work
+ * (2026-12-15).
+ */
+const NOTE_PARTS_RULE = `The turn-end summary rewrites the note's sections (Executive Summary to Work Log) and shortens them `
+  + `past ${NOTE_REORG_CAP} characters; the lines it takes out of the record (the request, context, references, log) or cuts for the budget are kept in ${NOTE_LEFT_OUT_FILE} of the memory folder `
+  + `(agent_memory_read {"file":"${NOTE_LEFT_OUT_FILE}"}). What must stay word for word goes in with append, under `
+  + `"${KEPT_ENTRIES_HEADER}": the summary never changes it, and a replace keeps it unless its content carries that header.`
+
+/** Past this the answer says the kept entries only grow: nothing shortens them, and every read of the task carries them. */
+const KEPT_ENTRIES_LONG = 20_000
+
 // The task's own note (plan, work log) had no named op: sessions told to "write the
 // plan into the task note" fell back to the api passthrough (2026-10-10).
 defineOp({
@@ -1048,8 +1063,8 @@ defineOp({
   title: 'Write a task note',
   description:
     'Write the task\'s own note (the plan, decisions, a work log): mode `replace` (default) sets the whole note to '
-    + '`content`; `append` adds `content` as a new timestamped entry at the end. This is the note on the task, not a '
-    + 'notes-vault page (that is note_write). Before a replace, read the whole note: '
+    + '`content`; `append` adds `content` as a new entry under its time (UTC), at the end. ' + NOTE_PARTS_RULE + ' This is the note '
+    + 'on the task, not a notes-vault page (that is note_write). Before a replace, read the whole note: '
     + 'task_get {"id":"<id>","fields":["note"],"_full":true} (a plain task_get cuts a long note).',
   // 2026-11-23: a name agents sent for content in real use (task_id is read as id by every task op: arg-hints.ts).
   renamedInput: [{ from: 'note', to: 'content' }],
@@ -1066,13 +1081,23 @@ defineOp({
   handler: async (args, call) => {
     const id = encodeURIComponent(String(args.id))
     const append = args.mode === 'append'
-    const written = await call(append ? 'POST' : 'PUT', append ? `/api/tasks/${id}/notes` : `/api/tasks/${id}/note`, { content: args.content }) as
-      { task?: Record<string, unknown> } | undefined
+    if (append && !String(args.content).trim()) throw badInput('content is empty: an entry needs text.')
+    // keep_entries: this writer is not the person editing the note, so a replace leaves the kept entries as they are.
+    const written = await call(append ? 'POST' : 'PUT', append ? `/api/tasks/${id}/notes` : `/api/tasks/${id}/note`,
+      append ? { content: args.content } : { content: args.content, keep_entries: true }) as
+      { task?: Record<string, unknown>; note_left_out?: string } | undefined
     const task = written?.task
     const note = typeof task?.note === 'string' ? task.note : ''
+    const kept = splitNote(note).entries.length
+    const setEntries = !append && splitNote(String(args.content)).header
     return withOutcome(
-      { ...headline(task), noteChars: note.length },
-      append ? 'Entry added to the task note. Execution is unchanged.' : 'Task note replaced. Execution is unchanged.',
+      { ...headline(task), noteChars: note.length, keptEntriesChars: kept, ...(written?.note_left_out ? { leftOutFile: written.note_left_out } : {}) },
+      (append
+        ? `Entry added under "${KEPT_ENTRIES_HEADER}", which the summary never changes.`
+        : `Task note replaced: ${setEntries ? `its sections and, as your content carries "${KEPT_ENTRIES_HEADER}", its kept entries` : `its sections; its kept entries (${kept} characters) stay as they were`}. ${NOTE_PARTS_RULE}`)
+        + (written?.note_left_out ? ` Lines a rewrite left out of this note are in ${written.note_left_out} (agent_memory_read {"file":"${written.note_left_out}"}).` : '')
+        + (kept > KEPT_ENTRIES_LONG ? ` The kept entries hold ${kept} characters and nothing shortens them: keep long evidence in a file and an entry that points to it.` : '')
+        + ' Execution is unchanged.',
       'No further action is required.',
     )
   },

@@ -132,7 +132,7 @@ export const PLUGIN_WRITES = {
       const local = mayBeExitEcho(patch.note) && await exitEchoGuardOn() ? (await getTask(id).catch(() => null))?.note : undefined
       const note = restoreExitEcho(patch.note, local)
       if (note === null) reportExitConflict(scope.pluginId, id, 'note')
-      else await updateNote(id, note)
+      else await updateNote(id, note, { keepEntries: true })
     }
     const structural = {
       ...(typeof patch.title === 'string' ? { title: patch.title } : {}),

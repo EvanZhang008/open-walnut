@@ -4,6 +4,7 @@
  * numbers and sentences are agent-memory-room.ts's, the one rule a host's offline copy decides by too.
  */
 import { createAgentMemoryRoom } from './agent-memory-room.js';
+import { NOTE_LEFT_OUT_FILE } from '../note-sections.js';
 
 /** How much the file holds (agent-memory-room.ts): the rule and its words, shared with a host's offline copy. */
 export const AGENT_MEMORY_ROOM = createAgentMemoryRoom();
@@ -46,11 +47,13 @@ export const FROM_THE_USER_FILE = AGENT_MEMORY_ROOM.FILE;
  */
 export const LEFT_OUT_FILE = 'left-out.md';
 
-// Both names are plain words and dashes: no character in them needs escaping.
-const APPENDED_RE = new RegExp(`^(${[FROM_THE_USER_FILE, LEFT_OUT_FILE].map((f) => f.slice(0, -'.md'.length)).join('|')})(?:\\.part-(\\d{4}-\\d{2}-\\d{2})(?:-(\\d+))?)?\\.md$`);
+// The names are plain words and dashes: no character in them needs escaping. NOTE_LEFT_OUT_FILE is the task
+// note's own left-out file (note-sections.ts): the same kind of file, appended by the turn-end summary.
+const APPENDED_RE = new RegExp(`^(${[FROM_THE_USER_FILE, LEFT_OUT_FILE, NOTE_LEFT_OUT_FILE].map((f) => f.slice(0, -'.md'.length)).join('|')})(?:\\.part-(\\d{4}-\\d{2}-\\d{2})(?:-(\\d+))?)?\\.md$`);
 
 /**
- * One of the two files Walnut appends MEMORY.md's lines to (FROM_THE_USER_FILE, LEFT_OUT_FILE), or an earlier part of
+ * One of the files Walnut appends lines to (MEMORY.md's FROM_THE_USER_FILE and LEFT_OUT_FILE, the task note's
+ * NOTE_LEFT_OUT_FILE), or an earlier part of
  * one, renamed when it was full (artifacts/node-memory.ts appendLines): `left-out.part-2026-12-11.md`, `-2` for a
  * second the same day. `part` is that part's day and number; undefined for any other name. The `.part-` suffix is one
  * no agent picks for a note of its own: its `left-out-2026-12-11.md` stays its own (2026-12-11 review). Pure.

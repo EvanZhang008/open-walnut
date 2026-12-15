@@ -38,6 +38,7 @@ import { memoryCopyOf, NOTE_NAME_RE, notesDirOf, SHARED_KEY, TASK_ID_RE } from '
 import { writeTextFile } from '../../utils/fs.js'
 import { byteLength, promptBlock, walnutFileKey, walnutFolderBlock, type PromptOverflow, type PromptPart } from './prompt-blocks.js'
 import { FROM_THE_USER_FILE, LEFT_OUT_FILE, isAppendedFile } from './agent-memory-limits.js'
+import { NOTE_LEFT_OUT_FILE } from '../note-sections.js'
 
 export const SHARED_FOLDER = SHARED_KEY
 export const MEMORY_FILE_NAME_RE = NOTE_NAME_RE
@@ -284,7 +285,8 @@ export function checkOwnNote(taskId: string | null, name: string, content: strin
   if (isAppendedFile(n)) {
     const what = n === FROM_THE_USER_FILE ? 'kept lines moved out of your MEMORY.md, only ever added to'
       : n === LEFT_OUT_FILE ? 'lines your rewrites of MEMORY.md left out, only ever added to'
-        : `an earlier part of ${FROM_THE_USER_FILE} or ${LEFT_OUT_FILE}, kept as it was`
+        : n === NOTE_LEFT_OUT_FILE ? 'lines a rewrite left out of your task note, only ever added to'
+          : `an earlier part of ${FROM_THE_USER_FILE}, ${LEFT_OUT_FILE} or ${NOTE_LEFT_OUT_FILE}, kept as it was`
     throw new MemoryFolderError('walnut_file', 409, `"${n}" is Walnut's own file (${what}); pick another name for your note.`)
   }
   if (content.length > OWN_NOTE_MAX_CHARS) {

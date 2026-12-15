@@ -313,7 +313,7 @@ export function defaultRunStartDeps(): RunStartDeps {
       const { addNote, updateTask } = await import('../task-manager.js');
       const at = start.run_at.replace('T', ' ').replace(/:\d\d(\.\d+)?Z$/, ' UTC');
       await addNote(taskId, `Routine "${start.job_name}" (run of ${at}) did not run. ${error.replace(/[.\s]+$/, '')}. `
-        + 'Start this task to run it now, or the routine runs again at its next time.')
+        + 'Start this task to run it now, or the routine runs again at its next time.', { walnutLine: true })
         .catch((err) => log.cron.warn('routine start: note failed', { taskId, error: err instanceof Error ? err.message : String(err) }));
       await updateTask(taskId, { phase: 'NEED_ACTION' }, { source: 'routine' })
         .catch((err) => log.cron.warn('routine start: hand-back failed', { taskId, error: err instanceof Error ? err.message : String(err) }));

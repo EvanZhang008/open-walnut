@@ -23,6 +23,7 @@ import { dependsOnThrough } from '../lib/dependency-loop.js';
 import { initDirectories } from './init.js';
 import { getConfig, updateConfig } from './config-manager.js';
 import { bus, EventNames } from './event-bus.js';
+import { appendNoteEntry, appendToSections, datedEntry, linesLeftOut, replaceKeepingEntries, splitNote } from './note-sections.js';
 import { VALID_PRIORITIES as VALID_PRIORITIES_ARRAY, READ_MARKER_KEYS, PIN_TIER_POLICY, RETIRED_PIN_TIERS, migrateFocusTier, defaultWaitUntil, keepPluginRunMarker, withPluginRunMarker, PLUGIN_RUN_TAG, type Task, type TaskStore, type TaskStatus, type TaskPhase, type TaskPriority, type TaskSource, type DashboardData, type ProjectRecord, type TaskGroupRecord, type CustomTierRecord, type SyncHold, type TaskRawPatch, TASK_TEXT_FIELDS } from './types.js';
 import { applyPhase, deriveStatusFromPhase, phaseFromStatus, VALID_PHASES, TERMINAL_PHASES, HELD_PHASES, withCompletion } from './phase.js';
 import { isMainAgentTask } from './org/main-stays-active.js';
@@ -6118,11 +6119,17 @@ export async function updateTask(
 }
 
 /**
- * Add a note to a task by partial ID match.
+ * Add an entry to a task's note by partial ID match: dated, at the end of the note's kept entries,
+ * which the turn-end summary never rewrites (note-sections.ts appendNoteEntry). With `walnutLine`, for a
+ * notice Walnut itself writes (a routine that did not run, a watch that closed the task), the line goes to
+ * the end of the sections instead, where the next summary reads and folds it. An entry with no text
+ * writes nothing and answers the task as it is (the frozen /api/v1 route answered 200 for one).
  */
-export async function addNote(idPrefix: string, content: string): Promise<{ task: Task }> {
+export async function addNote(idPrefix: string, content: string, opts: { walnutLine?: boolean } = {}): Promise<{ task: Task }> {
+  if (typeof content !== 'string' || !content.trim()) return { task: await getTask(idPrefix) };
   // Lock-internal: validate + persist. Push is moved outside the lock to prevent
   // self-deadlock (autoPushIfConfigured re-acquires this same lock).
+  let entry = content;
   const task = await withWriteLock(async () => {
     const store = await readStore();
     const matches = matchIdRef(store.tasks, idPrefix);
@@ -6138,7 +6145,9 @@ export async function addNote(idPrefix: string, content: string): Promise<{ task
 
     const t = matches[0];
     runPluginContentValidation(t, 'note', content);
-    t.note = maskTaskText(t.id, 'note', t.note ? t.note + '\n\n' + content : content);
+    // Under its time, at the end of the kept entries: the part of the note no summary rewrites (note-sections.ts).
+    entry = opts.walnutLine ? content.trim() : datedEntry(content, new Date());
+    t.note = maskTaskText(t.id, 'note', opts.walnutLine ? appendToSections(t.note, entry) : appendNoteEntry(t.note, entry));
     t.updated_at = new Date().toISOString();
 
     await writeStore(store);
@@ -6153,8 +6162,9 @@ export async function addNote(idPrefix: string, content: string): Promise<{ task
 
   // fields/appendNote (additive): on a REPLICA the outbox subscriber scopes the
   // op to the note and ships the appended ENTRY, so the primary concatenates
-  // onto its own note (the replica's note copy is projection-blind).
-  bus.emit(EventNames.TASK_UPDATED, { task, fields: ['note'], appendNote: content }, ['web-ui'], { source: 'internal' });
+  // onto its own note (the replica's note copy is projection-blind). The entry goes as it was stored
+  // here, under its time, so both ends hold the same words.
+  bus.emit(EventNames.TASK_UPDATED, { task, fields: ['note'], appendNote: entry }, ['web-ui'], { source: 'internal' });
   return { task };
 }
 
@@ -6220,14 +6230,37 @@ export async function appendConversationLog(idPrefix: string, entry: string): Pr
 // self-report) replaced the milestones field. See docs/decision/summarizer-self-report.md.
 
 /**
- * Replace the entire note blob on a task by partial ID match.
+ * Replace the note on a task by partial ID match. The person editing the note itself sets all of it. With
+ * `keepEntries` (an agent's task_note_write, a plugin) `content` sets the summary's part and the kept entries
+ * stay as they were, unless `content` carries the kept header itself (note-sections.ts replaceKeepingEntries);
+ * the entry lines such a content leaves out go to the memory folder's left-out file first, and a replace that
+ * cannot keep them writes nothing. The entries it is judged against are the ones the write replaces: a note
+ * that changed between the read and the write is read again.
  */
-export async function updateNote(idPrefix: string, content: string): Promise<{ task: Task }> {
+export async function updateNote(idPrefix: string, content: string, opts: { keepEntries?: boolean } = {}): Promise<{ task: Task }> {
   // getTask resolves the prefix (and throws on none / ambiguous); the write is
   // one row. Push stays outside the lock to avoid self-deadlock.
   const target = await getTask(idPrefix);
   runPluginContentValidation(target, 'note', content);
-  const { task: written } = await updateTaskRaw(target.id, { note: maskTaskText(target.id, 'note', content), updated_at: new Date().toISOString() });
+  let written: Task | undefined;
+  for (let attempt = 0, base = target.note ?? ''; ; attempt++) {
+    const next = opts.keepEntries ? replaceKeepingEntries(base, content) : content;
+    if (opts.keepEntries) {
+      const gone = linesLeftOut(splitNote(base).entries, next);
+      if (gone.length) {
+        const { keepNoteLinesLeftOut } = await import('./artifacts/node-memory.js');
+        await keepNoteLinesLeftOut(target.id, gone);
+      }
+    }
+    let moved: string | undefined;
+    ({ task: written } = await updateTaskRaw(target.id, (current) => {
+      if (opts.keepEntries && (current.note ?? '') !== base) { moved = current.note ?? ''; return null; }
+      return { note: maskTaskText(target.id, 'note', next), updated_at: new Date().toISOString() };
+    }));
+    if (moved === undefined) break;
+    if (attempt >= 3) throw new Error('The note kept changing while it was being replaced; nothing was written. Read it and write again.');
+    base = moved;
+  }
   if (!written) throw new Error(missingIdMessage(idPrefix));
   const task = written;
 

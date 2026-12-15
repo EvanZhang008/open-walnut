@@ -18,6 +18,7 @@ import { WALNUT_HOME } from '../../src/constants.js';
 import { bus } from '../../src/core/event-bus.js';
 import { sessionRunner } from '../../src/providers/claude-code-session.js';
 import {
+  addNote,
   addTask,
   compareAndSetNote,
   getTask,
@@ -25,6 +26,10 @@ import {
   updateSummary,
 } from '../../src/core/task-manager.js';
 import * as taskManager from '../../src/core/task-manager.js';
+import * as nodeMemory from '../../src/core/artifacts/node-memory.js';
+import { readMemoryFile, listMemoryFiles } from '../../src/core/sessions/memory-folder.js';
+import { KEPT_ENTRIES_HEADER, NOTE_LEFT_OUT_FILE, parseNoteSections, splitNote } from '../../src/core/note-sections.js';
+import { NOTE_REORG_CAP } from '../../src/core/note-budget.js';
 // runTriage is the fire-path of turnCompleteTriageHook (the hook itself only
 // trailing-debounces; the summary work lives in runTriage). These tests assert
 // that work, so they call runTriage directly — the debounce timing is covered
@@ -452,5 +457,205 @@ describe('turn-complete self-report (skip paths)', () => {
     await runTriage(makePayload(SID_OK));
     const t = await getTask(taskId);
     expect(t.summary).toBeTruthy();
+  });
+});
+
+/**
+ * 2026-12-15, the reported case: an agent appended dated entries to its task note; the next turn-end
+ * summaries rewrote the note into its sections and, the note being over the budget, folded it every turn.
+ * The entries stopped being entries and details of the sections were gone, with no mark and nothing kept.
+ * All text here is made up.
+ */
+describe('turn-complete self-report (kept entries and left-out lines)', () => {
+  const ENTRIES = [
+    'Cell readings: north 14 bookings, south 9, east 0. East is the odd one: its feed stopped on the 3rd.',
+    'Side finding from the outage: the tide table import skips leap days.\n\n- reproduced twice\n- not yet filed',
+    'Evidence index: logs/berth-2-dry-run.txt, logs/berth-3-dry-run.txt',
+  ];
+  const LONG_SECTIONS = `${BASE_NOTE}\n${Array.from({ length: 160 }, (_, i) => `- Work Log line ${i}: moved booking ${1000 + i} and checked its slot.`).join('\n')}`;
+  /** What a mandatory reorganize answers: every large section rewritten shorter. */
+  const REORGANIZE = `EXEC_SUMMARY: Fork titles get a fallback; implemented, verify next.
+GOAL: unchanged
+CONTEXT: unchanged
+PROGRESS: - [DONE] implement\n- [WIP] verify
+WORK_LOG: rewrite: - Moved bookings 1000 to 1159 and checked each slot.\n${Array.from({ length: 60 }, (_, i) => `- Consolidated batch ${i}: bookings moved and verified, nothing lost.`).join('\n')}
+RECAP: Folded the note.
+STATUS: succeeded
+PHASE_SIGNAL: reconfirmed
+USER_INTENT: autonomous`;
+
+  async function seed(): Promise<string> {
+    await updateNote(taskId, LONG_SECTIONS);
+    for (const e of ENTRIES) await addNote(taskId, e);
+    const note = (await getTask(taskId)).note ?? '';
+    expect(note.length).toBeGreaterThan(NOTE_REORG_CAP);
+    return note;
+  }
+
+  it('entries appended to an over-budget note survive every summary word for word, and the folded lines are kept', async () => {
+    const before = await seed();
+    const kept = splitNote(before).entries;
+    for (const e of ENTRIES) expect(kept).toContain(e);
+    expect(kept.match(/^### \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/gm)).toHaveLength(ENTRIES.length);
+
+    const fake = registerFakeSession(SID_OK, async () => REORGANIZE);
+    await runTriage(makePayload(SID_OK));
+
+    // The summary was told the note is over budget; the entries are no part of the note it may rewrite.
+    const prompt = fake.askSideQuestion.mock.calls[0][0] as string;
+    expect(prompt).toContain('MANDATORY REORGANIZE');
+    expect(prompt.slice(prompt.indexOf('<existing_note>'), prompt.indexOf('</existing_note>'))).not.toContain('tide table import skips leap days');
+    expect(prompt).toContain(`entries under "${KEPT_ENTRIES_HEADER}"`);
+    expect(prompt.slice(prompt.indexOf('<kept_entries>'), prompt.indexOf('</kept_entries>'))).toContain('tide table import skips leap days');
+
+    const after = (await getTask(taskId)).note ?? '';
+    expect(after).not.toBe(before); // the reorganize landed
+    expect(after).toContain('Moved bookings 1000 to 1159');
+    expect(splitNote(after).entries).toBe(kept);
+    expect(after.endsWith(kept)).toBe(true);
+
+    // Every line the reorganize took out is in the memory folder, word for word, and the note says where.
+    const left = await readMemoryFile(taskId, NOTE_LEFT_OUT_FILE);
+    expect(left.walnut).toBe(true);
+    for (let i = 0; i < 160; i++) expect(left.text).toContain(`- Work Log line ${i}: moved booking ${1000 + i} and checked its slot.`);
+    expect(left.text).toContain('Adding a fallback for fork titles. Implementation done; verify pending.');
+    expect(left.text).not.toContain('tide table import skips leap days'); // an entry was never left out
+    expect((await listMemoryFiles(taskId)).some((f) => f.name === NOTE_LEFT_OUT_FILE && f.walnut)).toBe(true);
+    expect(await nodeMemory.noteLeftOutOf(taskId)).toEqual({ note_left_out: NOTE_LEFT_OUT_FILE });
+
+    // A second and a third fire: the same entries, one pointer.
+    for (const n of [2, 3]) {
+      __clearTriageCooldown();
+      registerFakeSession(SID_OK, async () => REORGANIZE.replace('verify next', `verify round ${n}`));
+      await runTriage(makePayload(SID_OK));
+    }
+    const last = (await getTask(taskId)).note ?? '';
+    expect(last).toContain('verify round 3');
+    expect(splitNote(last).entries).toBe(kept);
+  });
+
+  it('an entry appended while the session answers is kept too', async () => {
+    await seed();
+    const late = 'Late entry: written while the summary was being answered.';
+    registerFakeSession(SID_OK, async () => {
+      await addNote(taskId, late);
+      return REORGANIZE;
+    });
+
+    await runTriage(makePayload(SID_OK));
+
+    const note = (await getTask(taskId)).note ?? '';
+    const entries = splitNote(note).entries;
+    for (const e of [...ENTRIES, late]) expect(entries).toContain(e);
+    expect(note).toContain('Moved bookings 1000 to 1159');
+  });
+
+  it('when the left-out lines cannot be kept (a follower, a full disk), the sections that lose lines stay whole and the rest lands', async () => {
+    const before = await seed();
+    const keep = vi.spyOn(nodeMemory, 'keepNoteLinesLeftOut').mockRejectedValue(new Error('disk full'));
+    // Over the budget every rewritten section loses lines; References is new and loses none.
+    registerFakeSession(SID_OK, async () => REORGANIZE.replace('RECAP:', 'REFERENCES: - DOCK-7 — Fork title fallback — the ticket behind this task\nRECAP:'));
+
+    await runTriage(makePayload(SID_OK));
+
+    expect(keep).toHaveBeenCalled();
+    const was = parseNoteSections(before).sections;
+    const now = parseNoteSections((await getTask(taskId)).note ?? '');
+    for (const s of ['Executive Summary', 'Progress', 'Work Log'] as const) expect(now.sections[s]).toBe(was[s]);
+    expect(now.sections.References).toBe('- DOCK-7 — Fork title fallback — the ticket behind this task');
+    expect(now.entries).toBe(splitNote(before).entries);
+  });
+
+  it('under the budget a status flip and a new summary are the summary\'s own: nothing is kept', async () => {
+    await updateNote(taskId, BASE_NOTE);
+    await addNote(taskId, ENTRIES[0]);
+    const keep = vi.spyOn(nodeMemory, 'keepNoteLinesLeftOut');
+    registerFakeSession(SID_OK, async () => SAMPLE_REPORT);
+
+    await runTriage(makePayload(SID_OK));
+
+    expect((await getTask(taskId)).note).toContain('WIP e2e verify — in progress');
+    expect(keep).not.toHaveBeenCalled();
+  });
+
+  it('a summary that only appends keeps nothing', async () => {
+    await updateNote(taskId, BASE_NOTE);
+    await addNote(taskId, ENTRIES[0]);
+    const keep = vi.spyOn(nodeMemory, 'keepNoteLinesLeftOut');
+    registerFakeSession(SID_OK, async () => 'WORK_LOG: append: One more step.\nSTATUS: succeeded\nPHASE_SIGNAL: reconfirmed\nUSER_INTENT: autonomous');
+
+    await runTriage(makePayload(SID_OK));
+
+    const note = (await getTask(taskId)).note ?? '';
+    expect(note).toContain('- One more step.');
+    expect(keep).not.toHaveBeenCalled();
+    expect(splitNote(note).entries).toContain(ENTRIES[0]);
+  });
+});
+
+describe('a replace that is not the person editing the note', () => {
+  it('an agent\'s replace keeps the entries; one whose content carries the header sets them, the dropped lines kept first', async () => {
+    await updateNote(taskId, BASE_NOTE);
+    await addNote(taskId, 'Entry one: berth readings.');
+    await addNote(taskId, 'Entry two: the leap day finding.');
+    const entries = splitNote((await getTask(taskId)).note ?? '').entries;
+
+    await updateNote(taskId, '## Progress\n- [TODO] a new plan', { keepEntries: true });
+    expect(splitNote((await getTask(taskId)).note ?? '')).toEqual({ managed: '## Progress\n- [TODO] a new plan', entries, header: true });
+
+    const keep = vi.spyOn(nodeMemory, 'keepNoteLinesLeftOut');
+    await updateNote(taskId, `## Progress\n- [TODO] plan two\n\n${KEPT_ENTRIES_HEADER}\nEntry one: berth readings.`, { keepEntries: true });
+    expect(splitNote((await getTask(taskId)).note ?? '').entries).toBe('Entry one: berth readings.');
+    expect(keep).toHaveBeenCalledOnce();
+    expect(keep.mock.calls[0][1]).toContain('Entry two: the leap day finding.');
+    expect((await readMemoryFile(taskId, NOTE_LEFT_OUT_FILE)).text).toContain('Entry two: the leap day finding.');
+  });
+
+  it('the person editing the note sets all of it', async () => {
+    await updateNote(taskId, BASE_NOTE);
+    await addNote(taskId, 'An entry the person then deletes with the rest.');
+    await updateNote(taskId, 'just this line');
+    expect((await getTask(taskId)).note).toBe('just this line');
+  });
+
+  it('an entry with no text writes nothing and answers the task as it is', async () => {
+    await updateNote(taskId, BASE_NOTE);
+    expect((await addNote(taskId, '  \n ')).task.note).toBe(BASE_NOTE);
+    expect((await getTask(taskId)).note).toBe(BASE_NOTE);
+  });
+
+  it('a replace that cannot keep the entry lines it drops writes nothing', async () => {
+    await updateNote(taskId, BASE_NOTE);
+    await addNote(taskId, 'An entry the replace would drop.');
+    const before = (await getTask(taskId)).note;
+    vi.spyOn(nodeMemory, 'keepNoteLinesLeftOut').mockRejectedValue(new Error('disk full'));
+    await expect(updateNote(taskId, `## Progress\n- x\n\n${KEPT_ENTRIES_HEADER}\n`, { keepEntries: true })).rejects.toThrow('disk full');
+    expect((await getTask(taskId)).note).toBe(before);
+  });
+
+  it('an entry added between the replace\'s read and its write is not lost: the replace reads again', async () => {
+    await updateNote(taskId, BASE_NOTE);
+    await addNote(taskId, 'Entry one.');
+    let raced = false;
+    vi.spyOn(nodeMemory, 'keepNoteLinesLeftOut').mockImplementation(async () => {
+      // The keep runs between the read and the write: another writer appends just then.
+      if (!raced) { raced = true; await addNote(taskId, 'Entry two, added mid-replace.'); }
+      return true;
+    });
+    await updateNote(taskId, `## Progress\n- plan\n\n${KEPT_ENTRIES_HEADER}\n`, { keepEntries: true });
+    const keep = vi.mocked(nodeMemory.keepNoteLinesLeftOut);
+    // The second look saw the new entry and kept its lines before dropping them.
+    expect(keep.mock.calls.at(-1)![1].join('\n')).toContain('Entry two, added mid-replace.');
+    expect((await getTask(taskId)).note).toBe('## Progress\n- plan');
+  });
+
+  it('a notice Walnut writes itself goes to the end of the sections, never among the entries', async () => {
+    await updateNote(taskId, BASE_NOTE);
+    await addNote(taskId, 'A kept entry.');
+    const entries = splitNote((await getTask(taskId)).note ?? '').entries;
+    await addNote(taskId, 'Routine "Nightly" did not run.', { walnutLine: true });
+    const note = (await getTask(taskId)).note ?? '';
+    expect(splitNote(note).entries).toBe(entries);
+    expect(parseNoteSections(note).sections['Work Log']).toMatch(/Routine "Nightly" did not run\.$/);
   });
 });

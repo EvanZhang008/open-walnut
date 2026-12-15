@@ -53,6 +53,7 @@ import {
   type BatchTaskOutcome,
   type SlimTask,
 } from '../../core/task-manager.js'
+import { noteLeftOutOf } from '../../core/artifacts/node-memory.js'
 import {
   bulkGetFromTasks,
   BulkGetError,
@@ -2007,7 +2008,7 @@ tasksRouter.post('/:id/notes', async (req: Request, res: Response, next: NextFun
     const id = param(req.params.id)
     const { content } = req.body as { content: string }
     const result = await addNote(id, content)
-    res.json(result)
+    res.json({ ...result, ...(await noteLeftOutOf(result.task.id)) })
   } catch (err) {
     next(err)
   }
@@ -2017,9 +2018,10 @@ tasksRouter.post('/:id/notes', async (req: Request, res: Response, next: NextFun
 tasksRouter.put('/:id/note', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = param(req.params.id)
-    const { content } = req.body as { content: string }
-    const result = await updateNote(id, content)
-    res.json(result)
+    // keep_entries: the writer is not the person editing the note (an agent's task_note_write): the kept entries stay.
+    const { content, keep_entries: keepEntries } = req.body as { content: string; keep_entries?: boolean }
+    const result = await updateNote(id, content, { keepEntries: keepEntries === true })
+    res.json({ ...result, ...(await noteLeftOutOf(result.task.id)) })
   } catch (err) {
     next(err)
   }

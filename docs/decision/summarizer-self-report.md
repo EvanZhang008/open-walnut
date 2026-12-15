@@ -151,6 +151,63 @@ a task whose note is longer after three misses in a row than before them.
 - The prompt forbids deleting facts. Changed facts are superseded with
   `(was: ...)`.
 
+### Kept Entries and Left-Out Lines
+
+The summary owns the six sections and nothing else (2026-12-15: an agent's
+appended, dated entries landed in the Work Log, the last section, and the next
+summaries folded them; the lines of the sections it shortened were kept
+nowhere, and nothing told the writer).
+
+- **Kept entries.** An append (`task_note_write` mode `append`, the Note box's
+  "add a line", a plugin, a replica's queued append) goes through
+  `appendNoteEntry` (`src/core/note-sections.ts`): the entry lands under its
+  time in UTC (`### YYYY-MM-DD HH:MM UTC`) below a `## Kept Entries` header at
+  the end of the note. Everything from the first line that is exactly that
+  header is the writers': the parser reads it as no section, it counts in no
+  budget (`managedNoteLength`), and the assembler puts it back word for word
+  whatever the report answers. The prompt shows the summary only the newest
+  1,200 characters of it, to read (a line the user just added reaches the
+  session), never as part of the note it may rewrite. No reading of the text
+  above the header (a code fence, a quote) can hide it: a fence rule did, for
+  any odd number of fence lines, and the entries were the Work Log's again.
+- **A replace keeps them.** A replace by anything but the person editing the
+  note (`task_note_write` mode `replace`, a plugin's note write:
+  `updateNote(..., { keepEntries: true })`) sets the sections and leaves the
+  kept entries, unless its content carries the header itself; the entry lines
+  such a content drops go to the left-out file first, and a replace that
+  cannot keep them writes nothing. The web and phone editors send the person's
+  own text, which is the whole note.
+- **Left-out lines.** Four sections are a record (`RECORD_SECTIONS`: User
+  Request, Context, References, Work Log): every line a rewrite takes out of
+  one is kept, whatever the section's new length. Executive Summary and
+  Progress are the state now, rewritten every turn by design: their lines are
+  kept only on a fire over the budget, when the prompt orders them cut.
+  Free-form text a migration replaces is always kept. Kept means appended,
+  word for word and dated, to `note-left-out.md` in the task's memory folder
+  before the note is written (`keepNoteLinesLeftOut`). Where the lines cannot
+  be kept (a follower holds no memory folder; a failed write), the note is
+  assembled again with `cannotKeep`: the sections that would lose lines stay
+  as they were and the rest of the report lands.
+- **The writer is told.** The `task_note_write` description and its answer say
+  which part the summary rewrites and which part it never changes, and the
+  answer names the left-out file once the task has one (`note_left_out` on the
+  note routes' answers).
+- A notice Walnut writes itself (the stop hook's `[date] Session: ...`, a
+  routine that did not run, a watch that closed the task) goes to the end of
+  the sections (`appendToSections`, `addNote(..., { walnutLine: true })`),
+  never among the entries.
+- `tests/core/note-rewrite-keeps-ratchet.test.ts` holds the class: no code
+  joins text onto a note beside the helper, every caller of a note writer is
+  listed with what it is, and every hidden question or fast-model call is
+  listed with what its answer becomes. Its header names what it cannot see.
+- Not covered: a replace made on a host away from the main computer or through
+  the companion reaches it as a field write and sets the whole note; the kept
+  entries have no size limit (the op's answer says so past 20,000 characters);
+  an older release reads the kept entries as Work Log text again; a notice
+  Walnut writes on a follower reaches the main computer as a dated entry; a
+  note over its budget on a server that cannot keep lines stays as it is until
+  one that can keeps them.
+
 ### Plain-Text Protocol
 
 The report uses labeled plain text rather than JSON:

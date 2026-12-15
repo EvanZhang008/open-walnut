@@ -616,7 +616,7 @@ describe('applyTaskOp: scoped updates (touched)', () => {
       append: { note: 'appended from the phone' },
       task: { ...row, note: 'appended from the phone', updated_at: freshAt } as never,
     })).toEqual({ applied: true, reason: 'updated' });
-    expect((await tm.getTask(task.id)).note).toBe('existing primary note\n\nappended from the phone');
+    expect((await tm.getTask(task.id)).note).toMatch(/^existing primary note\n\n## Kept Entries\n### \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\nappended from the phone$/);
   });
 
   it('a touched human reopen un-completes a terminal primary row', async () => {

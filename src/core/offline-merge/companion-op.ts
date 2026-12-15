@@ -31,6 +31,7 @@ import { thisMachine } from '../own-machine.js';
 import { log } from '../../logging/index.js';
 import type { TaskOp } from '../task-outbox.js';
 import { opByPerson } from '../user-ask-park.js';
+import { appendNoteEntry } from '../note-sections.js';
 import type { FieldWrite } from './task-fields.js';
 import type { ConflictLog } from './conflict-log.js';
 
@@ -287,7 +288,7 @@ async function appendNote(op: UpdateOp, writtenAt: number, opKey: string): Promi
     const frozen = frozenFieldTimes(cur as never);
     st.outcome = 'applied';
     return {
-      note: cur.note ? `${cur.note}\n\n${entry}` : entry,
+      note: appendNoteEntry(cur.note, entry, new Date(writtenAt)),
       updated_at: new Date().toISOString(),
       applied_ops: withOp(cur as never, opKey),
       ...(frozen ? { field_at: frozen } : {}),

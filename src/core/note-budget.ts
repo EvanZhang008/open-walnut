@@ -4,7 +4,7 @@
  * the reorganize prompt shows, and the per-task record of reorganize fires that did
  * not shrink. Pure apart from that in-memory record, so tests need no session hooks.
  */
-import { NOTE_SECTIONS, parseNoteSections } from './note-sections.js';
+import { NOTE_SECTIONS, parseNoteSections, splitNote } from './note-sections.js';
 
 /** Past this NOTE length the fire becomes a MANDATORY REORGANIZE pass: the session
  *  must merge the oldest Work Log entries and bring the note back under the cap
@@ -14,6 +14,16 @@ import { NOTE_SECTIONS, parseNoteSections } from './note-sections.js';
  *  6000 ≈ a screenful of dense context; it also bounds the per-fire prompt cost since
  *  the full note is re-fed on every fire. */
 export const NOTE_REORG_CAP = 6000; // chars
+
+/**
+ * The length the budget is about: the six sections and any text above them. The kept entries
+ * (note-sections.ts) are the writers', never the summary's to shorten, so they count in no budget:
+ * counted, a note with 20k of entries was over the cap on every fire and the summary cut its sections
+ * each turn to pay for text it could not touch.
+ */
+export function managedNoteLength(note: string): number {
+  return splitNote(note).managed.length;
+}
 
 /** The sections the shrink guard protects (Work Log is history the reorganize merges). */
 export const SHRINK_PROTECTED_SECTIONS = ['Executive Summary', 'User Request', 'Context', 'Progress', 'References'] as const;
@@ -52,7 +62,9 @@ export function sectionFloor(oldBodyLen: number, oldNoteLen: number, section: st
 export function noteShrinkRejected(oldNote: string, newNote: string): boolean {
   const oldSections = parseNoteSections(oldNote).sections;
   const newSections = parseNoteSections(newNote).sections;
-  const reorg = oldNote.length > NOTE_REORG_CAP;
+  const oldLen = managedNoteLength(oldNote);
+  const newLen = managedNoteLength(newNote);
+  const reorg = oldLen > NOTE_REORG_CAP;
   // References joins the protected set once present: it is the external-ID index,
   // exactly the content the reorganize prompt orders preserved. (Absent from old
   // notes → empty oldBody → no checks; the section stays optional.)
@@ -64,12 +76,12 @@ export function noteShrinkRejected(oldNote: string, newNote: string): boolean {
     const oldBody = oldSections[section]?.trim() ?? '';
     const newBody = newSections[section]?.trim() ?? '';
     if (oldBody && !newBody) return true;
-    if (oldBody.length >= 100 && newBody.length < sectionFloor(oldBody.length, oldNote.length, section)) return true;
+    if (oldBody.length >= 100 && newBody.length < sectionFloor(oldBody.length, oldLen, section)) return true;
   }
 
-  if (oldNote.length < 1500) return false; // small unstructured notes rewrite freely
-  if (reorg) return newNote.length < NOTE_REORG_CAP * 0.4;
-  return newNote.length < oldNote.length * 0.4;
+  if (oldLen < 1500) return false; // small unstructured notes rewrite freely
+  if (reorg) return newLen < NOTE_REORG_CAP * 0.4;
+  return newLen < oldLen * 0.4;
 }
 
 /** Every non-empty part of the note with its length, largest first, for the reorganize

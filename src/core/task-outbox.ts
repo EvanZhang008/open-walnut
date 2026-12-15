@@ -55,6 +55,7 @@ import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
 import type { Task } from './types.js';
 import { opByPerson, type TaskWriter } from './user-ask-park.js';
+import { appendNoteEntry } from './note-sections.js';
 
 /**
  * LEGACY git outbox directory. RETIREMENT PATH (deliberately NOT done in Phase
@@ -598,9 +599,7 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
   // note — the replica's own note copy is blind, so its snapshot value is just
   // the appended entry, not the merged document.
   if (op.type === 'update' && typeof op.append?.note === 'string' && op.append.note) {
-    (patch as Record<string, unknown>).note = existing.note
-      ? existing.note + '\n\n' + op.append.note
-      : op.append.note;
+    (patch as Record<string, unknown>).note = appendNoteEntry(existing.note, op.append.note);
   }
 
   // Human reopen: a deliberate (touched) non-terminal phase over a terminal
