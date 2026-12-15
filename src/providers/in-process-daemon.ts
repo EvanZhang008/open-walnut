@@ -14,6 +14,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { DaemonRuntime, DaemonRuntimeOptions } from './daemon-runtime-types.js'
+import { createHostRuntime } from './host-runtime-core.js'
+import { execFile } from '../lib/spawn-off-thread.js'
 import { IN_PROCESS_DAEMON_URL, type InProcessConnect } from './in-process-daemon-socket.js'
 import { decideLauncherEnd } from './launcher-leaving.js'
 import { DAEMON_BINARIES_DIR, WALNUT_HOME } from '../constants.js'
@@ -122,6 +124,26 @@ export function inProcessRuntimeTarget(): { binaryPath: string; version: string 
   return { binaryPath: found, version }
 }
 
+/**
+ * The PATH the runtime will run with, asked now: the account's login shell's (host-runtime-core.ts
+ * computeDaemonPathAsync, the answer computeDaemonPath gives). The runtime used to ask while it was
+ * created, with a synchronous child, and the shell's start files held this server's loop 85 to
+ * 126 ms at each start on the Mac (2026-12-15). Asked here it runs off this thread (the server's
+ * spawn pool) while the runtime's module loads, under the umask the runtime gives its own children
+ * (daemon-standalone.ts CHILD_UMASK: this start passes none of its own). Never rejects; null: not
+ * answered (the runtime then asks its login shell itself, the old way).
+ */
+function askBootPath(env: NodeJS.ProcessEnv): NonNullable<DaemonRuntimeOptions['bootPath']> {
+  try {
+    const host = createHostRuntime({
+      fs, env, platform: process.platform, arch: process.arch,
+      execFile: (file, args, options, callback) =>
+        (execFile as unknown as (...a: unknown[]) => unknown)('/bin/sh', ['-c', 'umask 077 && exec "$0" "$@"', file, ...args], options, callback),
+    })
+    return host.computeDaemonPathAsync().catch(() => null)
+  } catch { return Promise.resolve(null) }
+}
+
 interface Held { runtime: DaemonRuntime; dir: string; ended: boolean; service: boolean; port: number | null; exitFlushes: Array<() => void> }
 
 /**
@@ -192,6 +214,8 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
   if (starting && startingDir !== opts.dir) return Promise.reject(new Error(`the process manager inside this server is starting for ${startingDir}`))
   if (!starting) startingDir = opts.dir
   starting ??= (async (): Promise<InProcessStart> => {
+    // The login shell is asked while the runtime's module loads (askBootPath).
+    const bootPath = askBootPath(opts.env)
     const { module: { createDaemonRuntime }, script } = await loadRuntimeModule()
     const service = opts.service
     const entry: Held = { runtime: null as unknown as DaemonRuntime, dir: opts.dir, ended: false, service: !!service, port: null, exitFlushes: [] }
@@ -203,6 +227,7 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
       ...(service ? { pidFile: true, serves: 'walnut-serve' as const, selfHome: service.home, launcherFacts, ...await ownFileBuild() } : {}),
       ...(service?.leads ? { leadsWalnut: service.leads } : {}),
       listen: false,
+      bootPath,
       // Its lock banner names this server's data dir: a second server's refusal says which one runs (AnotherServiceError).
       serverHome: WALNUT_HOME,
       // The door stays open for everyone this server does not call directly (walnut-net, a

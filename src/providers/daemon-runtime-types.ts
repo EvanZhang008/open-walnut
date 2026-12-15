@@ -42,6 +42,13 @@ export interface DaemonRuntimeOptions {
    */
   door?: boolean
   /**
+   * The PATH the runtime runs with (host-runtime-core.ts computeDaemonPath's answer), asked by the
+   * process it runs inside while that loads the runtime's module, its own thread free
+   * (in-process-daemon.ts askBootPath). It resolves null when it could not be asked that way.
+   * Absent or null: the runtime asks its login shell itself, at once, as a daemon program does.
+   */
+  bootPath?: Promise<{ path: string; source: 'login-shell' | 'rc' | 'none' } | null>
+  /**
    * With listen false: daemon.pid names this process. Only a host's one service, which a leader
    * finds by its command line; a server on the leader's own machine never writes one.
    */

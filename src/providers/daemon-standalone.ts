@@ -211,6 +211,7 @@ import {
 } from './gateway-core.js'
 import type { DaemonRuntimeOptions, DaemonFrame, DaemonClient, DaemonRuntime, FollowerSeat } from './daemon-runtime-types.js'
 import { createRuntimeTimers } from './daemon-runtime-timers.js'
+import { sharedLoopBudget } from './loop-budget.js'
 import { createInProcessClient } from './daemon-in-process-client.js'
 import { DAEMON_STAMP_NAME, openDaemonDoor, publishDoorFiles } from './daemon-door.js'
 import { decodeWritePartFrame } from './write-part-frame.js'
@@ -818,7 +819,15 @@ const hostRuntime = createHostRuntime({
   shellSetupFile: (setup) => shellSetupStore.scratch(setup),
   sessionShell: () => sessionShell(),
 })
-const bootPath = hostRuntime.computeDaemonPath()
+// A program asks its login shell at once: it serves nothing yet. Inside a server's process the
+// thread is the web server's, and the shell's start files held that loop 85 to 126 ms at each
+// start on the Mac (2026-12-15): that server asked already, off its thread, while this module
+// loaded (options.bootPath), and what it got is taken here. With none handed, or a shell it had to
+// give up on (null), the shell is asked here, at once, as it always was.
+const askedPath = options.bootPath ? await options.bootPath.catch(() => null) : null
+// What was built so far and what is built from here are two turns of that server's loop.
+if (!LISTEN) await sharedLoopBudget.yieldTurn()
+const bootPath = askedPath ?? hostRuntime.computeDaemonPath()
 // A test server's isolated daemon installs Claude Code and dtach under its own HOME
 // (host-fix-core.ts): its sessions find them there. The CLI's daemon commands get the same PATH.
 // WALNUT_PS_PROGRAM (the leader-switch rehearsal on a Mac, src/utils/ps-program.ts): its folder first, so this runtime's bare

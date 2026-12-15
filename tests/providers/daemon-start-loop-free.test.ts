@@ -1,0 +1,213 @@
+/**
+ * What the process manager does on the event loop of the Walnut server it runs inside
+ * (in_process_daemon: its thread is the web server's), from the Mac's stall recorder on
+ * 2026-12-15. Each case runs one path as a server runs it and as a process manager of its own
+ * runs it: inside a server the thread is not held and the outcome is the same; a process manager
+ * of its own does it as it always did.
+ *
+ *   - The login shell's PATH. Five starts had 85 to 126 ms in spawnSync under
+ *     captureLoginShellPathSync (the shell asked while the runtime is created), back to back with
+ *     the rest of the start: at four of them one stall of the loop of 258 to 296 ms. The server
+ *     asks it now, off its thread, while it loads the runtime's module.
+ */
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createHostRuntime, defaultDaemonExtraPaths, type HostRuntimeDeps } from '../../src/providers/host-runtime-core.js'
+import { ELF, HOME, fakeHost } from '../helpers/fake-host-runtime.js'
+
+const REPO = path.resolve(import.meta.dirname, '../..')
+const STANDALONE = fs.readFileSync(path.join(REPO, 'src/providers/daemon-standalone.ts'), 'utf8')
+const IN_PROCESS = fs.readFileSync(path.join(REPO, 'src/providers/in-process-daemon.ts'), 'utf8')
+
+let dir = ''
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'daemon-start-loop-free-')) })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }) })
+
+// The whole start, in a bun process of its own (fixtures/in-process-start-turns.ts says what each field is).
+const FIXTURE = path.resolve(import.meta.dirname, 'fixtures/in-process-start-turns.ts')
+const BUN = process.versions.bun ? process.execPath : null
+const roots: string[] = []
+const running: ChildProcess[] = []
+afterAll(() => {
+  for (const c of running) if (c.exitCode === null && c.signalCode === null) c.kill('SIGKILL')
+  for (const r of roots) fs.rmSync(r, { recursive: true, force: true })
+})
+
+type StartMode = 'server' | 'server-stop' | 'program'
+interface StartSeen {
+  started?: string; error?: string; stop?: number
+  loginShell?: string; shellUmask?: string; runtimePath?: string; shellRanWhileLoading?: boolean; syncChildren?: string[]
+  stateAgesReadHere?: number; turns?: { hooks?: number; triggers?: number; ownerOnly?: number }
+  agesAskedWhenStarted?: number; staleWhenStarted?: number; pruneFinished?: boolean
+  agesHeldAtStop?: number; agesAsked?: number; agesBack?: number
+  stateFiles?: { young: number; stale: number }
+}
+
+const starts = new Map<StartMode, Promise<StartSeen>>()
+/** The runtime created, started and stopped in a bun process of its own, once per mode: the cases of a mode read the same run. */
+function startSeen(mode: StartMode): Promise<StartSeen> {
+  let seen = starts.get(mode)
+  if (!seen) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'daemon-start-turns-'))
+    roots.push(root)
+    // Its own home, Walnut home and daemon dir: nothing it starts reads this account's.
+    const env: NodeJS.ProcessEnv = {
+      ...process.env, HOME: path.join(root, 'home'), WALNUT_HOME_OVERRIDE: path.join(root, 'home'), OPEN_WALNUT_HOME: path.join(root, 'walnut-home'),
+      WALNUT_DAEMON_DIR: path.join(root, 'd'), WALNUT_LEGACY_STREAMS_DIR: path.join(root, 'no-legacy'),
+    }
+    for (const k of ['WALNUT_STREAMS_DIR', 'WALNUT_DAEMON_KEEP_SESSIONS', 'WALNUT_DAEMON_STATE_DIR', 'WALNUT_DAEMON_PARENT_PID']) delete env[k]
+    seen = new Promise<string>((resolve) => {
+      const child = spawn(BUN!, [FIXTURE, root, mode], { stdio: ['ignore', 'pipe', 'ignore'], env })
+      running.push(child)
+      let out = ''
+      child.stdout!.on('data', (chunk) => { out += String(chunk) })
+      child.on('close', () => resolve(out))
+    }).then((stdout) => JSON.parse(stdout.trim().split('\n').pop() || '{}') as StartSeen)
+    starts.set(mode, seen)
+  }
+  return seen
+}
+
+// ── The login shell's PATH ───────────────────────────────────────────────────
+
+describe('the PATH of a runtime inside a server (computeDaemonPathAsync)', () => {
+  type Call = { file: string; args: string[]; opts: Record<string, unknown> }
+  const FILES = { '/bin/zsh': { content: ELF, exec: true }, '/bin/bash': { content: ELF, exec: true }, [`${HOME}/.zshrc`]: { content: '' } }
+  /** In front of a shell whose stdin and stderr nobody reads (host-runtime-core.ts UNREAD_STDIO). */
+  const UNREAD = 'exec "$0" "$@" </dev/null 2>/dev/null'
+  /** The shell a call runs and its arguments, past that wrapper when it has one. */
+  const shellOf = (c: { file: string; args: string[] }) => (c.file === '/bin/sh' && c.args[0] === '-c' && c.args[1] === UNREAD
+    ? { file: c.args[2]!, args: c.args.slice(3), unread: true }
+    : { file: c.file, args: c.args, unread: false })
+
+  /** A host whose shells answer `answer` to the synchronous ask and to the one that frees the thread, each counted. */
+  function host(env: Record<string, string | undefined>, answer: (file: string, args: string[]) => string | Error) {
+    const sync: Call[] = []
+    const off: Call[] = []
+    let stdinEnded = 0
+    const { deps } = fakeHost(FILES, () => ({ code: 0 }), env)
+    deps.execFileSync = (file, args, opts) => {
+      sync.push({ file, args, opts })
+      const r = answer(file, args)
+      if (r instanceof Error) throw r
+      return r
+    }
+    deps.execFile = ((file, args, opts, cb) => {
+      off.push({ file, args, opts })
+      const shell = shellOf({ file, args })
+      const r = answer(shell.file, shell.args)
+      queueMicrotask(() => (r instanceof Error ? cb(Object.assign(r, { code: 1 }), '', '') : cb(null, r, '')))
+      return { stdin: { end: () => { stdinEnded++ } } }
+    }) as HostRuntimeDeps['execFile']
+    return { rt: createHostRuntime(deps), sync, off, stdinEnded: () => stdinEnded }
+  }
+
+  const login = () => 'motd banner\n\n__WALNUT_LOGIN_PATH__=/u/nvm22/bin:/usr/bin:/bin\n'
+  const cases: Array<[string, Record<string, string | undefined>, (file: string, args: string[]) => string | Error]> = [
+    ['the login shell answers', { HOME, USER: 'dev', SHELL: '/bin/zsh', PATH: '/opt/node18/bin:/usr/bin', NODE_OPTIONS: '--inspect' }, login],
+    ['no $SHELL: the rc file is sourced', { HOME, PATH: '/usr/bin' }, () => '/from/rc/bin:/usr/local/bin:/usr/bin:/bin\n'],
+    ['the login shell gives no PATH: the rc file is sourced', { HOME, SHELL: '/bin/zsh', PATH: '/usr/bin' }, (_f, args) => (args[0] === '-lc' ? 'no mark here\n' : '/from/rc/bin:/usr/local/bin:/usr/bin:/bin\n')],
+    ['every shell fails', { HOME, SHELL: '/bin/zsh', PATH: '/inherited' }, () => new Error('timed out')],
+    ['a shell this never asks (fish) and no rc answer', { HOME, SHELL: '/usr/bin/fish', PATH: '/inherited' }, () => ''],
+    ['a daemon a test started (the exec guard on its PATH)', { HOME, SHELL: '/bin/zsh', PATH: '/test/fakes:/repo/guard:/usr/bin', WALNUT_TEST_EXEC_GUARD: '/repo/guard' }, login],
+    ['a test that pinned its PATH without the guard', { HOME, SHELL: '/bin/zsh', PATH: '/usr/bin:/bin', WALNUT_TEST_EXEC_GUARD: '/repo/guard' }, login],
+  ]
+
+  it.each(cases)('%s: the answer a process manager of its own gets, with no synchronous child', async (_name, env, answer) => {
+    const own = host(env, answer)
+    const expected = own.rt.computeDaemonPath()
+    const inServer = host(env, answer)
+    expect(await inServer.rt.computeDaemonPathAsync()).toEqual(expected)
+    expect(inServer.sync, 'synchronous children').toEqual([])
+    // The same shells, asked the same way, in the same order: file, arguments, env and time limit.
+    const asked = (calls: Call[]) => calls.map((c) => ({ file: shellOf(c).file, args: shellOf(c).args, env: c.opts.env, timeout: c.opts.timeout }))
+    expect(asked(inServer.off)).toEqual(asked(own.sync))
+    // Where the synchronous ask reads neither stdin nor stderr (the login shell: stdio ignore, pipe,
+    // ignore), this one does not either; an rc shell's are read both ways.
+    expect(inServer.off.map((c) => shellOf(c).unread)).toEqual(own.sync.map((c) => Array.isArray(c.opts.stdio)))
+    // A start file that reads its input sees the end at once, as with the synchronous ask's ignored stdin.
+    expect(inServer.stdinEnded()).toBe(inServer.off.length)
+  })
+
+  it('the answers are the ones the cases name (the rule itself, so both ways are not wrong alike)', async () => {
+    const answers = await Promise.all(cases.map(([, env, answer]) => host(env, answer).rt.computeDaemonPathAsync()))
+    expect(answers.map((a) => a?.source)).toEqual(['login-shell', 'rc', 'rc', 'none', 'none', 'login-shell', 'login-shell'])
+    expect(answers[0]!.path.split(':')[0]).toBe('/u/nvm22/bin')
+    expect(answers[1]!.path.split(':')[0]).toBe('/from/rc/bin')
+    expect(answers[3]!.path).toBe([...defaultDaemonExtraPaths(HOME), '/inherited'].join(':'))
+  })
+
+  it('start files that print more than 1 MB to stderr answer the same PATH both ways (real shells)', async () => {
+    // A stand-in login shell: 3 MB to stderr, its stdin read to the end, then its PATH.
+    const shell = path.join(dir, 'bin', 'sh')
+    fs.mkdirSync(path.dirname(shell), { recursive: true })
+    fs.writeFileSync(shell, ['#!/bin/sh', 'head -c 3145728 /dev/zero >&2', 'cat >/dev/null', 'printf "\\n__WALNUT_LOGIN_PATH__=%s\\n" "/from-login-shell/bin:/usr/bin:/bin"', ''].join('\n'), { mode: 0o755 })
+    const rt = createHostRuntime({
+      fs, env: { HOME: dir, SHELL: shell, PATH: '/usr/bin:/bin' }, platform: process.platform, arch: process.arch,
+      execFile: execFile as unknown as HostRuntimeDeps['execFile'], execFileSync: execFileSync as unknown as HostRuntimeDeps['execFileSync'],
+    })
+    const own = rt.computeDaemonPath()
+    expect(own.source).toBe('login-shell')
+    expect(own.path.split(':')[0]).toBe('/from-login-shell/bin')
+    expect(await rt.computeDaemonPathAsync()).toEqual(own)
+  }, 60_000)
+
+  it.each([
+    ['the login shell', { HOME, SHELL: '/bin/zsh', PATH: '/usr/bin' }],
+    ['an rc shell', { HOME, PATH: '/usr/bin' }],
+  ])('%s whose output stays held open is given up on a moment past its 5 s: no answer, and no synchronous child of its own', async (_name, env) => {
+    vi.useFakeTimers()
+    const { deps } = fakeHost(FILES, () => ({ code: 0 }), env)
+    let sync = 0
+    deps.execFileSync = () => { sync++; return login() }
+    // The callback never comes: a process the shell's start files left behind holds its output open.
+    deps.execFile = (() => ({ stdin: { end: () => {} } })) as HostRuntimeDeps['execFile']
+    const rt = createHostRuntime(deps)
+    let answer: unknown = 'waiting'
+    void rt.computeDaemonPathAsync().then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(answer, 'still waiting inside the shell\'s own time limit').toBe('waiting')
+    await vi.advanceTimersByTimeAsync(300)
+    // The runtime then asks the old way (below): the answer never hangs on such a shell.
+    expect(answer).toBeNull()
+    expect(sync).toBe(0)
+  })
+
+  it('the server asks before it loads the runtime\'s module, under the umask of the runtime\'s children; the runtime takes that answer, else asks at once', () => {
+    const start = IN_PROCESS.slice(IN_PROCESS.indexOf('export function startInProcessDaemon('))
+    expect(start).toContain('const bootPath = askBootPath(opts.env)')
+    expect(start.indexOf('const bootPath = askBootPath(opts.env)')).toBeLessThan(start.indexOf('await loadRuntimeModule()'))
+    expect(start).toMatch(/listen: false,\n\s+bootPath,\n/)
+    expect(IN_PROCESS).toContain('[\'-c\', \'umask 077 && exec "$0" "$@"\', file, ...args]')
+    expect(STANDALONE).toMatch(/const askedPath = options\.bootPath \? await options\.bootPath\.catch\(\(\) => null\) : null/)
+    expect(STANDALONE).toMatch(/const bootPath = askedPath \?\? hostRuntime\.computeDaemonPath\(\)/)
+    expect(STANDALONE.match(/computeDaemonPath\(\)/g), 'the one synchronous ask of the runtime').toHaveLength(1)
+    expect(STANDALONE, 'the runtime asks no shell this way itself').not.toContain('computeDaemonPathAsync')
+  })
+})
+
+describe.skipIf(!BUN)('the login shell at a start (real runtime, a process of its own)', () => {
+  it('inside a server: asked while the runtime\'s module loads, it runs while the loop turns, and the runtime starts no synchronous child', async () => {
+    const seen = await startSeen('server')
+    expect(seen.error).toBeUndefined()
+    expect(seen.started).toBe('started')
+    expect(seen.shellRanWhileLoading, 'the login shell had begun before the runtime\'s module was loaded').toBe(true)
+    expect(seen.loginShell, 'what the login shell saw of the server\'s loop while it ran').toBe('turned')
+    expect(seen.syncChildren, 'children started synchronously during the start').toEqual([])
+  }, 120_000)
+
+  it('a process manager of its own asks it at once, as always; both run with the same PATH and ask under the same umask', async () => {
+    const [own, inServer] = await Promise.all([startSeen('program'), startSeen('server')])
+    expect(own.error).toBeUndefined()
+    expect(own.started).toBe('started')
+    // Nothing of that process runs meanwhile: it serves nothing yet.
+    expect(own.loginShell).toBe('blocked')
+    expect(own.syncChildren).toEqual(['sh -lc'])
+    expect(own.shellUmask).toBe('0077')
+    expect(own.runtimePath!.split(':')).toContain('/from-login-shell/bin')
+    expect({ path: inServer.runtimePath, umask: inServer.shellUmask }).toEqual({ path: own.runtimePath, umask: own.shellUmask })
+  }, 120_000)
+})

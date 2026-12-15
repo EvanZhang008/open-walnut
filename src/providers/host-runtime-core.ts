@@ -187,43 +187,130 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
     }
   }
 
-  /** Capture the user's login-shell PATH from a CLEAN env, so the daemon's own PATH cannot leak into it. */
-  function captureLoginShellPathSync(): string | null {
-    var shell = deps.env.SHELL
-    if (!shell || !deps.execFileSync || !isExecutable(shell)) return null
-    var script = loginShellScript(shell)
-    if (!script) return null
+  /** The env the login shell is asked in: a CLEAN one, so the daemon's own PATH cannot leak into its answer. */
+  function loginShellEnv(): Record<string, string> {
     var clean: Record<string, string> = { PATH: '/usr/bin:/bin', TERM: 'dumb' }
     var keep = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TMPDIR']
     for (var i = 0; i < keep.length; i++) { var v = deps.env[keep[i]]; if (v) clean[keep[i]] = v }
+    return clean
+  }
+
+  /** The login shell to ask and its script, or null: none set, not one this asks, or not runnable. */
+  function loginShellCommand(): { shell: string; script: string } | null {
+    var shell = deps.env.SHELL
+    if (!shell || !isExecutable(shell)) return null
+    var script = loginShellScript(shell)
+    return script ? { shell: shell, script: script } : null
+  }
+
+  /** Capture the user's login-shell PATH from a CLEAN env, so the daemon's own PATH cannot leak into it. */
+  function captureLoginShellPathSync(): string | null {
+    var cmd = deps.execFileSync ? loginShellCommand() : null
+    if (!cmd || !deps.execFileSync) return null
     var out = ''
     try {
-      out = String(deps.execFileSync(shell, ['-lc', script], {
-        env: clean, encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1024 * 1024,
+      out = String(deps.execFileSync(cmd.shell, ['-lc', cmd.script], {
+        env: loginShellEnv(), encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1024 * 1024,
       }))
     } catch (e) { out = e && (e as { stdout?: unknown }).stdout ? String((e as { stdout?: unknown }).stdout) : '' }
     return parseLoginShellPath(out)
   }
 
-  /** The previous approach, kept as the fallback: source an rc file in the inherited env. */
-  function rcSourcedPathSync(homeDir: string): string | null {
-    if (!deps.execFileSync || !deps.fs) return null
+  /** The rc files the fallback sources, each in the shells it tries, in order (those that exist). */
+  function rcSourceCommands(homeDir: string): Array<{ shell: string; script: string }> {
+    var out: Array<{ shell: string; script: string }> = []
+    if (!deps.fs) return out
     var rcFiles = [homeDir + '/.zshrc', homeDir + '/.bashrc']
     for (var r = 0; r < rcFiles.length; r++) {
       var rc = rcFiles[r]
       if (!deps.fs.existsSync(rc)) continue
       var shells = r === 0 ? ['/bin/zsh', '/usr/bin/zsh', '/bin/bash'] : ['/bin/bash', '/bin/sh']
       for (var s = 0; s < shells.length; s++) {
-        if (!deps.fs.existsSync(shells[s])) continue
-        try {
-          var res = String(deps.execFileSync(shells[s], ['-c', 'source ' + JSON.stringify(rc) + ' 2>/dev/null; echo "$PATH"'], {
-            env: deps.env, encoding: 'utf-8', timeout: 5000,
-          })).trim()
-          if (res && res.indexOf('/') >= 0 && res.length > 20) return res
-        } catch { continue }
+        if (deps.fs.existsSync(shells[s])) out.push({ shell: shells[s], script: 'source ' + JSON.stringify(rc) + ' 2>/dev/null; echo "$PATH"' })
       }
     }
+    return out
+  }
+
+  /** What an rc-sourcing shell printed, when it is a PATH. */
+  function rcPathOf(stdout: string): string | null {
+    var res = stdout.trim()
+    return res && res.indexOf('/') >= 0 && res.length > 20 ? res : null
+  }
+
+  /** The previous approach, kept as the fallback: source an rc file in the inherited env. */
+  function rcSourcedPathSync(homeDir: string): string | null {
+    if (!deps.execFileSync) return null
+    var cmds = rcSourceCommands(homeDir)
+    for (var i = 0; i < cmds.length; i++) {
+      try {
+        var res = rcPathOf(String(deps.execFileSync(cmds[i].shell, ['-c', cmds[i].script], { env: deps.env, encoding: 'utf-8', timeout: 5000 })))
+        if (res) return res
+      } catch { continue }
+    }
     return null
+  }
+
+  /**
+   * In front of a shell asked with deps.execFile, which reads a child's stderr into the same 1 MB
+   * as its stdout and ends the child when either is full: the shell's stdin and stderr are
+   * /dev/null, as under the synchronous ask's `stdio: ['ignore', 'pipe', 'ignore']`. Start files
+   * that print more than that to stderr then answer the same PATH both ways.
+   */
+  var UNREAD_STDIO = 'exec "$0" "$@" </dev/null 2>/dev/null'
+
+  /**
+   * `file args` run with deps.execFile, the thread free while it runs: what it printed, whether it
+   * failed, and whether it was given up on (`late`). Its stdin is closed at once, so a start file
+   * that reads it sees the end. `unread`: its stdin and stderr are /dev/null (UNREAD_STDIO). A
+   * process its start files left behind can hold the output open, and execFile's callback waits
+   * for that past the kill: the wait ends a little after `timeoutMs`.
+   */
+  function shellOutput(file: string, args: string[], env: Record<string, string | undefined>, timeoutMs: number, unread: boolean): Promise<{ out: string; failed: boolean; late: boolean }> {
+    return new Promise(function (resolve) {
+      var answered = false
+      var timer: ReturnType<typeof setTimeout> | null = null
+      var answer = function (out: string, failed: boolean, late: boolean) {
+        if (answered) return
+        answered = true
+        if (timer) clearTimeout(timer)
+        resolve({ out: out, failed: failed, late: late })
+      }
+      timer = setTimeout(function () { answer('', true, true) }, timeoutMs + 250)
+      var t = timer as unknown as { unref?: () => void }
+      if (typeof t.unref === 'function') t.unref()
+      try {
+        var run = unread ? { file: '/bin/sh', args: ['-c', UNREAD_STDIO, file].concat(args) } : { file: file, args: args }
+        var child = deps.execFile!(run.file, run.args, { env: env, encoding: 'utf-8', timeout: timeoutMs, maxBuffer: 1024 * 1024 }, function (err, stdout) {
+          answer(String(stdout || ''), !!err, false)
+        }) as { stdin?: { end?: () => void } | null } | undefined
+        if (child && child.stdin && typeof child.stdin.end === 'function') child.stdin.end()
+      } catch { answer('', true, false) }
+    })
+  }
+
+  /** captureLoginShellPathSync with the thread free: the same shell, script, env, 5 s and unread stderr. */
+  async function captureLoginShellPath(): Promise<{ path: string | null; late: boolean }> {
+    var cmd = loginShellCommand()
+    if (!cmd) return { path: null, late: false }
+    var r = await shellOutput(cmd.shell, ['-lc', cmd.script], loginShellEnv(), 5000, true)
+    return { path: parseLoginShellPath(r.out), late: r.late }
+  }
+
+  /**
+   * rcSourcedPathSync with the thread free: the same files and shells, in the same order. Its
+   * stderr is read into the same 1 MB both ways (a shell that fills it fails both ways); what it
+   * printed there is dropped here, where the synchronous ask passes it on to this process's own.
+   */
+  async function rcSourcedPath(homeDir: string): Promise<{ path: string | null; late: boolean }> {
+    var cmds = rcSourceCommands(homeDir)
+    for (var i = 0; i < cmds.length; i++) {
+      var r = await shellOutput(cmds[i].shell, ['-c', cmds[i].script], deps.env, 5000, false)
+      if (r.late) return { path: null, late: true }
+      var res = r.failed ? null : rcPathOf(r.out)
+      if (res) return { path: res, late: false }
+    }
+    return { path: null, late: false }
   }
 
   /**
@@ -234,14 +321,39 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
    * would in that user's terminal.
    */
   function computeDaemonPath(): { path: string; source: 'login-shell' | 'rc' | 'none' } {
-    var h = home()
     var login = captureLoginShellPathSync()
     var source: 'login-shell' | 'rc' | 'none' = 'login-shell'
-    if (!login) { login = rcSourcedPathSync(h); source = login ? 'rc' : 'none' }
+    if (!login) { login = rcSourcedPathSync(home()); source = login ? 'rc' : 'none' }
+    return daemonPathFrom(login, source)
+  }
+
+  /** The PATH from what the user's shell gave (`login`: null when it gave none) and where that came from. */
+  function daemonPathFrom(login: string | null, source: 'login-shell' | 'rc' | 'none'): { path: string; source: 'login-shell' | 'rc' | 'none' } {
+    var h = home()
     var guarded = testGuardedPath(h)
     if (guarded && guarded.pinned) return { path: buildDaemonPath(guarded.path, [], ''), source: source }
     if (guarded) return { path: buildDaemonPath(guarded.path, defaultExtraPaths(h), login || ''), source: source }
     return { path: buildDaemonPath(login || '', defaultExtraPaths(h), deps.env.PATH || ''), source: source }
+  }
+
+  /**
+   * computeDaemonPath's answer with the thread free while the shells run (deps.execFile), for a
+   * runtime inside a server's process, whose thread is the web server's. There the login shell's
+   * start files held the server's loop 85 to 126 ms at each of five starts on a Mac (2026-12-15,
+   * spawnSync under captureLoginShellPathSync in the stall recorder's profiles), and the work
+   * behind them made that a stall of 258 to 296 ms.
+   * null: not answered this way (no execFile, or a shell had to be given up on: `late`, its
+   * output still held open a moment past its 5 s). The caller then asks the old way
+   * (computeDaemonPath), so the answer never hangs on such a shell and is the one it always was.
+   */
+  async function computeDaemonPathAsync(): Promise<{ path: string; source: 'login-shell' | 'rc' | 'none' } | null> {
+    if (!deps.execFile) return null
+    var login = await captureLoginShellPath()
+    if (login.late) return null
+    if (login.path) return daemonPathFrom(login.path, 'login-shell')
+    var rc = await rcSourcedPath(home())
+    if (rc.late) return null
+    return daemonPathFrom(rc.path, rc.path ? 'rc' : 'none')
   }
 
   /**
@@ -529,6 +641,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
     loginShellScript: loginShellScript,
     parseLoginShellPath: parseLoginShellPath,
     computeDaemonPath: computeDaemonPath,
+    computeDaemonPathAsync: computeDaemonPathAsync,
     resolveOnPath: resolveOnPath,
     ensureClaude: ensureClaude,
     probeClaude: probeClaude,
