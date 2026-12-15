@@ -474,7 +474,7 @@ const JUDGED_HOST_LATE_INDEX: LateIndex = {
   name: JUDGED_HOST_INDEX,
   table: 'sessions',
   sql: `CREATE INDEX IF NOT EXISTS ${JUDGED_HOST_INDEX} ON sessions(host, claude_session_id) WHERE ${JUDGED_ROW}`,
-  warm: 'SELECT max(length(payload)) FROM sessions',
+  warm: 'SELECT max(length(payload)) FROM sessions NOT INDEXED',
 };
 
 /**
@@ -1298,7 +1298,7 @@ const STATUS_BACKFILL_LATE_INDEX: LateIndex = {
   name: STATUS_BACKFILL_INDEX,
   table: 'sessions',
   sql: `CREATE INDEX IF NOT EXISTS ${STATUS_BACKFILL_INDEX} ON sessions(claude_session_id) WHERE ${STATUS_BACKFILL_ROW}`,
-  warm: `SELECT count(*) FROM sessions WHERE ${STATUS_BACKFILL_ROW}`,
+  warm: `SELECT count(*) FROM sessions NOT INDEXED WHERE ${STATUS_BACKFILL_ROW}`,
 };
 const statusBackfillStats = { runs: 0, skipped: 0 };
 /** How often the open's status backfill ran its UPDATEs, and how often its index said none was due. */
@@ -2176,7 +2176,7 @@ const TEXT_ROWS_LATE_INDEX: LateIndex = {
   name: TEXT_ROWS_INDEX,
   table: 'sessions',
   sql: `CREATE INDEX IF NOT EXISTS ${TEXT_ROWS_INDEX} ON sessions(claude_session_id) WHERE ${TEXT_ROW}`,
-  warm: `SELECT count(*) FROM sessions WHERE ${TEXT_ROW}`,
+  warm: `SELECT count(*) FROM sessions NOT INDEXED WHERE ${TEXT_ROW}`,
 };
 /**
  * Up to this many such rows, the scan splits in two: every other row's columns and payload as they
@@ -2373,7 +2373,7 @@ const PAYLOAD_LATE_INDEXES: LateIndex[] = ([
   name,
   table: 'sessions',
   sql: `CREATE INDEX IF NOT EXISTS ${name} ON sessions(${expr}) WHERE json_valid(payload)`,
-  warm: 'SELECT max(length(payload)) FROM sessions',
+  warm: 'SELECT max(length(payload)) FROM sessions NOT INDEXED',
 }));
 
 /**
@@ -2387,7 +2387,7 @@ const PROMPT_HASHES_LATE_INDEX: LateIndex = {
   name: 'session_prompts_hashes',
   table: 'session_prompts',
   sql: 'CREATE INDEX IF NOT EXISTS session_prompts_hashes ON session_prompts(claude_session_id, field, sha256)',
-  warm: 'SELECT max(length(sha256)) FROM session_prompts',
+  warm: 'SELECT max(length(sha256)) FROM session_prompts NOT INDEXED',
 };
 
 /** SCHEMA_SQL and the indexes built after it, on every handle that opens a sessions file. */

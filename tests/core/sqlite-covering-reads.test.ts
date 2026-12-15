@@ -30,7 +30,7 @@ import {
   listSessionsByLane,
   listTaskCompleteStops,
 } from '../../src/core/session-tracker.js'
-import { closeNotesIndexDb, getNotesIndexDb, listNotes, listNoteSyncMeta, upsertNote } from '../../src/core/notes-index.js'
+import { closeNotesIndexDb, getNotesIndexDb, listNotes, listNoteSyncMeta, NOTES_LATE_INDEXES, NOTES_LIST_SQL, recentNotes, upsertNote } from '../../src/core/notes-index.js'
 import { createSearchIndex, docStampsOfKind, type SearchIndex } from '../../src/lib/hybrid-search/index.js'
 import { docCards } from '../../src/lib/hybrid-search/db.js'
 import { createWriter } from '../../src/lib/hybrid-search/writer.js'
@@ -310,12 +310,18 @@ describe('a file an older build wrote', () => {
     const db = getNotesIndexDb()!
     const names = () => (db.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'notes'`).all() as Array<{ name: string }>).map((r) => r.name)
     expect(names()).not.toContain('idx_notes_sync')
-    const before = await plansOf(db, () => expect(listNoteSyncMeta()).toEqual([{ path: 'a.md', modified: '2026-01-01', size: 4 }]))
-    expect(before[0].plan).toMatch(/SCAN notes/)
-    expect(await buildLateIndexesNow()).toEqual(['idx_notes_sync', 'idx_notes_list'])
-    expect(names()).toEqual(expect.arrayContaining(['idx_notes_sync', 'idx_notes_list']))
-    const after = await plansOf(db, () => expect(listNoteSyncMeta()).toEqual([{ path: 'a.md', modified: '2026-01-01', size: 4 }]))
-    expect(after[0].plan).toMatch(/USING COVERING INDEX idx_notes_sync/)
+    expect(await listNoteSyncMeta()).toEqual([{ path: 'a.md', modified: '2026-01-01', size: 4 }])
+    expect(planOf(db, NOTES_LIST_SQL.syncMeta)).toMatch(/SCAN notes$/)
+    expect(await buildLateIndexesNow()).toEqual(['idx_notes_sync', 'idx_notes_list', 'idx_notes_recent'])
+    expect(names()).toEqual(expect.arrayContaining(['idx_notes_sync', 'idx_notes_list', 'idx_notes_recent']))
+    expect(await listNoteSyncMeta()).toEqual([{ path: 'a.md', modified: '2026-01-01', size: 4 }])
+    expect(planOf(db, NOTES_LIST_SQL.syncMeta)).toMatch(/USING COVERING INDEX idx_notes_sync/)
+    // Each index's warm read walks the table, as its build does, with every other index there:
+    // idx_notes_recent's first warm (max(modified)) was answered from idx_notes_sync and brought in
+    // no page of the table (2026-12-15; tests/lib/sqlite-late-index-warm-ratchet.test.ts).
+    // (SQLite words a max() over the whole table SEARCH; what counts is that the plan names no index.)
+    const onTable = (plan: string) => (/^(SCAN|SEARCH) notes$/.test(plan) ? 'the table' : plan)
+    expect(NOTES_LATE_INDEXES.map((ix) => `${ix.name}: ${onTable(planOf(db, ix.warm))}`)).toEqual(NOTES_LATE_INDEXES.map((ix) => `${ix.name}: the table`))
     closeNotesIndexDb()
     // The older build's own write, beside indexes it does not know.
     const again = new Database(file)

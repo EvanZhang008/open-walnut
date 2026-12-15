@@ -72,9 +72,10 @@ let initAttempted = false
  * 9.5k notes; 0.3 to 0.75 s per read on the Mac at boot). listNoteSyncMeta reads the first,
  * listNotes and every title list the second. Built after the open (sqlite-late-index.ts).
  */
-const NOTES_LATE_INDEXES: LateIndex[] = [
-  { name: 'idx_notes_sync', table: 'notes', sql: 'CREATE INDEX IF NOT EXISTS idx_notes_sync ON notes(path, modified, size)', warm: 'SELECT max(size) FROM notes' },
-  { name: 'idx_notes_list', table: 'notes', sql: 'CREATE INDEX IF NOT EXISTS idx_notes_list ON notes(title COLLATE NOCASE, id, path, frontmatter)', warm: 'SELECT max(length(frontmatter)) FROM notes' },
+export const NOTES_LATE_INDEXES: readonly LateIndex[] = [
+  { name: 'idx_notes_sync', table: 'notes', sql: 'CREATE INDEX IF NOT EXISTS idx_notes_sync ON notes(path, modified, size)', warm: 'SELECT max(size) FROM notes NOT INDEXED' },
+  { name: 'idx_notes_list', table: 'notes', sql: 'CREATE INDEX IF NOT EXISTS idx_notes_list ON notes(title COLLATE NOCASE, id, path, frontmatter)', warm: 'SELECT max(length(frontmatter)) FROM notes NOT INDEXED' },
+  { name: 'idx_notes_recent', table: 'notes', sql: 'CREATE INDEX IF NOT EXISTS idx_notes_recent ON notes(modified DESC, title, path)', warm: 'SELECT max(modified) FROM notes NOT INDEXED' },
 ]
 
 const SCHEMA_SQL = `
@@ -1957,9 +1958,14 @@ export function notePathsForTag(tag: string): string[] {
 
 export function docCount(): number {
   const d = getNotesIndexDb()
-  if (!d) return 0
-  const row = d.prepare(`SELECT COUNT(*) as c FROM notes`).get() as { c: number }
-  return row.c
+  if (!d) return false
+  return !!d.prepare(`SELECT 1 FROM notes LIMIT 1`).get()
+}
+
+/** The `limit` notes edited last (the mention picker's empty query), read off the loop from idx_notes_recent's first entries. */
+export async function recentNotes(limit: number): Promise<Array<{ title: string; path: string; modified: string }>> {
+  const rows = await readOffLoop([{ sql: NOTES_LIST_SQL.recent, args: [limit] }])
+  return (rows?.[0] ?? []) as Array<{ title: string; path: string; modified: string }>
 }
 
 /** On-disk size of the sidecar (DB + WAL) for observability. */

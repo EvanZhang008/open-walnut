@@ -34,7 +34,7 @@ export const OVERVIEW_HOST_LATE_INDEX: LateIndex = {
   name: OVERVIEW_HOST_INDEX,
   table: 'sessions',
   sql: `CREATE INDEX IF NOT EXISTS ${OVERVIEW_HOST_INDEX} ON sessions(${HOST_KEY}, last_active_at) WHERE ${HAS_OVERVIEW}`,
-  warm: 'SELECT max(length(payload)) FROM sessions',
+  warm: 'SELECT max(length(payload)) FROM sessions NOT INDEXED',
 }
 
 /** A session that said what it did, as host learning reads it. */

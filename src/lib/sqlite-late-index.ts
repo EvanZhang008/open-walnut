@@ -22,7 +22,13 @@ export interface LateIndex {
   table: string
   /** `CREATE INDEX IF NOT EXISTS <name> ON <table>(...)`. */
   sql: string
-  /** A read of the columns the index holds, run before the build to bring their pages in. */
+  /**
+   * A read of the columns the index holds, run before the build to bring their pages in. It reads
+   * the table as the build does: `FROM <table> NOT INDEXED`. Left to the planner, a read another
+   * index covers never touches the table, and the build then reads it cold inside its write lock
+   * (idx_notes_recent's first warm, answered from idx_notes_sync: 2026-12-15, caught in review;
+   * tests/lib/sqlite-late-index-warm-ratchet.test.ts).
+   */
   warm: string
 }
 

@@ -42,7 +42,7 @@ const USAGE_LATE_INDEXES: LateIndex[] = [{
   name: 'idx_usage_turn_time',
   table: 'usage',
   sql: 'CREATE INDEX IF NOT EXISTS idx_usage_turn_time ON usage(source, date, task_id, session_id, duration_ms)',
-  warm: 'SELECT max(duration_ms) FROM usage',
+  warm: 'SELECT max(duration_ms) FROM usage NOT INDEXED',
 }];
 
 export class UsageTracker {
