@@ -878,7 +878,7 @@ async function sameJob(caller: Caller, host: string, jobId: string, t0: number, 
   if (!reply.ok) {
     if (reply.code === 'unknown_job' && ranAt !== undefined) {
       throw new HostExecError(`Job ${jobId} already ran for this task on ${await hostName(host)} (started ${new Date(ranAt).toISOString()}), and that host no longer holds it `
-        + '(it keeps a finished job for an hour; its log stays in your task\'s directory there). Nothing ran again. Leave job_id out to run the command anew.', 409, 'job_gone', { jobId })
+        + '(it answers a finished job for up to a day after it ended; its log stays in your task\'s directory there). Nothing ran again. Leave job_id out to run the command anew.', 409, 'job_gone', { jobId })
     }
     if (reply.code === 'unknown_job') throw jobTaken(jobId)
     throw daemonError(reply, 'the host could not read the job')

@@ -17,7 +17,7 @@ import readline from 'node:readline'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { guardedPath } from '../setup/exec-guard.js'
-import { createHostExec, type HostExecDeps } from '../../src/providers/host-exec-core.js'
+import { createHostExec, READ_BACK_FINISHED_MS, type HostExecDeps } from '../../src/providers/host-exec-core.js'
 import { STOP_SCRIPT, processStart, registerRun, registryFile } from '../../src/providers/detached-registry.js'
 import { detachedChild, exitFileOf, exitOf } from '../../src/providers/detached-run.js'
 
@@ -226,8 +226,8 @@ describe('a detached host_exec run across daemon restarts', () => {
     const exitFile = exitFileOf(ended.logFile)
     expect(fs.existsSync(exitFile)).toBe(true)
     await a.kill()
-    // The next daemon, past the hour a finished run is kept: the file is removed.
-    const later = core(stateDir, { now: () => Date.now() + 2 * 60 * 60_000 })
+    // The next daemon, past the day a finished run is read back (READ_BACK_FINISHED_MS): the file is removed.
+    const later = core(stateDir, { now: () => Date.now() + READ_BACK_FINISHED_MS + 2 * 60 * 60_000 })
     later.list({ taskId: TASK })
     await until(() => fs.existsSync(exitFile), (v) => !v, 5_000)
     expect(fs.existsSync(exitFile)).toBe(false)

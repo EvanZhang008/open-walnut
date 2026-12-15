@@ -55,7 +55,7 @@ let notifyImpl: Notify = deliverNotice
 export function staleReadNotice(seen: JobReadSeen, repeats: number, sinceMs: number, endedSeen: boolean): string {
   const mins = Math.max(1, Math.round(sinceMs / 60_000))
   const what = seen.state === 'gone'
-    ? `which ${seen.host} no longer holds (a host keeps a finished job for an hour; its log stays in your task's directory there)${endedSeen ? ' after it ended' : ''}`
+    ? `which ${seen.host} no longer holds (a host answers a finished job for up to a day after it ended; its log stays in your task's directory there)${endedSeen ? ' after it ended' : ''}`
     : `which ended${typeof seen.exitCode === 'number' ? ` with exit ${seen.exitCode}` : ''}`
   return `You have read job ${seen.jobId} on ${seen.host}, ${what}, ${repeats} times in about ${mins} min, and each read answered the same. `
     + 'A loop waiting on it is not seeing its end: stop that loop now and read the job once (or its log file). '

@@ -66,6 +66,13 @@ export const DEFAULT_TIMEOUT_MS = 2 * 60_000
 export const OUTPUT_MAX_BYTES = 256 * 1024
 const KILL_GRACE_MS = 3_000
 const KEEP_FINISHED_MS = 60 * 60_000
+/**
+ * A finished job read by its id is answered this long after it ended, from the audit and its log
+ * (host-exec-recall.ts readBackMs), though this daemon holds it only KEEP_FINISHED_MS: the one who
+ * reads it may be on a machine that slept through the hour (2026-12-15: a test run ended while the
+ * Mac slept 80 min; its read at the wake answered unknown_job with its end line and log on disk).
+ */
+export const READ_BACK_FINISHED_MS = 24 * 60 * 60_000
 /** How long a read or stop of a detached run waits for its adoption (ps answers in 5 s at most) before it answers what the audit says. */
 const ADOPT_WAIT_MS = 15_000
 const MAX_JOBS = 200
@@ -213,14 +220,14 @@ export function createHostExec(deps: HostExecDeps) {
   // The jobs an earlier daemon here ran, read back from the audit (host-exec-recall.ts): a daemon
   // update never turns a finished run into "no job".
   const recall = createRecall({
-    auditFile, stateDir: deps.stateDir, taskDirRoot: deps.taskDirRoot, keepMs: KEEP_FINISHED_MS, defaultTimeoutMs: BACKGROUND_MAX_MS, now,
+    auditFile, stateDir: deps.stateDir, taskDirRoot: deps.taskDirRoot, keepMs: KEEP_FINISHED_MS, readBackMs: READ_BACK_FINISHED_MS, defaultTimeoutMs: BACKGROUND_MAX_MS, now,
     selfPid: process.pid,
     alive: pidAlive,
     // An exit file a daemon that restarted within the hour after the end never removed (prune does it otherwise).
     forgetEnded: (j) => { if (j.detached && !jobs.has(j.id)) void removeExitFile(j.detached.exitFile) },
   })
   /** A job this daemon runs or ran, else one an earlier daemon here ran (a detached one it still runs is followed from here: adopt). */
-  const jobOf = async (id: string): Promise<Job | undefined> => { await adopter.adoptOrphans(); return jobs.get(id) ?? (await recall.get(id)) }
+  const jobOf = async (id: string): Promise<Job | undefined> => { await adopter.adoptOrphans(); return jobs.get(id) ?? (await recall.get(id, { readBack: true })) }
   // Detached runs an earlier daemon here started, adopted from the registry (host-exec-adopt.ts).
   const adopter = createAdopter({
     recall, jobs, starting, audit, follow, stop, processStart, pidAlive, now, logSize,
@@ -559,7 +566,7 @@ export function createHostExec(deps: HostExecDeps) {
     await adopter.adoptedFirst(req.jobId, typeof req.by === 'number' && Number.isFinite(req.by) ? req.by : undefined)
     await started(req.jobId)
     const j = await own(req.jobId, req.taskId)
-    if (!j) return bad(`no job ${String(req.jobId)} on this host (finished jobs are kept for an hour; the log file stays)`, 'unknown_job')
+    if (!j) return bad(`no job ${String(req.jobId)} on this host (a finished job is answered for up to a day after it ended; its log file stays where the run wrote it)`, 'unknown_job')
     const wait = typeof req.wait === 'number' && req.wait > 0 ? Math.min(req.wait, 60_000) : 0
     // An offset past the log's end is its end (2026-11-04 usability review: offset 999999 on a 5-byte log said scanned 999999).
     const offset = typeof req.offset === 'number' && req.offset >= 0 ? Math.min(req.offset, await logSize(j.logFile)) : null

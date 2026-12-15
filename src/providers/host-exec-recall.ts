@@ -7,7 +7,7 @@
  * and the task's wait loop asked again every 15 s for half an hour.
  *
  * A job read back here answers as it did before the swap: its exit, its log, a wait_for over
- * its output, for as long as a finished job is kept (KEEP_FINISHED_MS after it ended). One with
+ * its output, for as long as a finished job is answered (READ_BACK_FINISHED_MS after it ended). One with
  * a start line and no end line was running when the daemon that ran it stopped (a forced update
  * or a crash), and so was one a forced update stopped: it reads `running: false` with
  * `daemonEnded`, its end at the last write to its log, unless the daemon that wrote its start line
@@ -27,8 +27,14 @@ import path from 'node:path'
 import type { PromptBlock } from './host-exec-watch.js'
 import type { Job } from './host-exec-job.js'
 
-/** Only the audit's last part is read: far more runs than a daemon keeps (MAX_JOBS) fit in it. */
+/**
+ * Only the audit's last part is read at a daemon's first look: far more runs than a daemon keeps
+ * (MAX_JOBS) fit in it, but on a busy host not a day of them, so a finished run read back after a
+ * daemon restart is found only while it is among the latest (about 500 to 1,000 runs).
+ */
 export const RECALL_TAIL_BYTES = 1024 * 1024
+/** The most runs the index holds: past it the oldest that ended are forgotten (a day of a busy host's polls stays bounded). */
+export const RECALL_MAX_RUNS = 5_000
 const JOB_ID_RE = /^hx-[A-Za-z0-9_-]{4,64}$/
 const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
 
@@ -39,8 +45,15 @@ export interface RecallDeps {
   stateDir: string
   /** Where task directories live on this host, for an audit line older than its `logFile` field. */
   taskDirRoot: string | null
-  /** How long a finished job is kept. */
+  /** How long a finished job is kept: listed (`list`), its id taken by a new run, and one with no end line answered at all. */
   keepMs: number
+  /**
+   * How long a finished job whose end line is in the audit is still answered when read by its id
+   * (`get`), from its audit lines and its log (default keepMs). Longer than keepMs: the machine of the one who reads it may sleep
+   * through the hour (2026-12-15: a run ended while the Mac slept 80 min, and its read at the wake
+   * answered unknown_job though its end line and log were on disk).
+   */
+  readBackMs?: number
   /** The deadline of a run whose start line names none. */
   defaultTimeoutMs: number
   now: () => number
@@ -137,6 +150,7 @@ interface Run {
 export interface Orphan { jobId: string; start: Line; pid: number; lstart: string | null; stopping: string | null; blocked: PromptBlock | null }
 
 export function createRecall(d: RecallDeps) {
+  const readBackMs = Math.max(d.keepMs, d.readBackMs ?? d.keepMs)
   // The runs the audit names, by id (a later start of the same id replaces an earlier one), kept
   // as the file grows: each look reads only what was appended since the last one (one stat when
   // nothing was), so a read loop never re-parses the file on the daemon's event loop.
@@ -183,17 +197,25 @@ export function createRecall(d: RecallDeps) {
     carry = lines.pop() ?? ''
     if (cut) lines.shift()
     for (const raw of lines) apply(raw)
-    // A run past its deadline and the hour after it is never answered again.
+    // A run past its deadline and the read-back time after it is never answered again, nor, past
+    // RECALL_MAX_RUNS, the oldest that ended. Only a run whose end line is there is read back for a
+    // day: one with none (its daemon stopped under it) leaves after the hour, as before, so a pid
+    // reused overnight never meets an old start line.
     const t = d.now()
     for (const [id, r] of runs) {
       const at = num(r.start.startedAt) ?? time(r.start.at) ?? 0
-      if (t - at > (num(r.start.timeoutMs) ?? d.defaultTimeoutMs) + d.keepMs + 60_000) {
-        runs.delete(id)
-        if (r.end && r.start.detach === true && d.forgetEnded) {
-          const forget = d.forgetEnded
-          void jobFromAudit(id, r.start, r.end, r.blocked, r.byUpdate, d, r.byRollback).then((j) => { if (j) forget(j) }, () => {})
-        }
-      }
+      if (t - at > (num(r.start.timeoutMs) ?? d.defaultTimeoutMs) + (r.end ? readBackMs : d.keepMs) + 60_000) forgetRun(id, r)
+    }
+    for (const [id, r] of runs) {
+      if (runs.size <= RECALL_MAX_RUNS) break
+      if (r.end) forgetRun(id, r)
+    }
+  }
+  function forgetRun(id: string, r: Run): void {
+    runs.delete(id)
+    if (r.end && r.start.detach === true && d.forgetEnded) {
+      const forget = d.forgetEnded
+      void jobFromAudit(id, r.start, r.end, r.blocked, r.byUpdate, d, r.byRollback).then((j) => { if (j) forget(j) }, () => {})
     }
   }
   // One look at a time; a caller that comes while one is under way gets the next one, which starts
@@ -230,14 +252,18 @@ export function createRecall(d: RecallDeps) {
     const { daemonEnded: _gone, ...rest } = j
     return { ...rest, endedAt: null, shellExitedAt: null, exitCode: null, signal: null, notFollowed: true }
   }
-  const kept = (j: Job | null): j is Job => j !== null && (j.endedAt === null ? j.notFollowed === true : d.now() - j.endedAt <= d.keepMs)
+  const kept = (j: Job | null, ms = d.keepMs): j is Job => j !== null && (j.endedAt === null ? j.notFollowed === true : d.now() - j.endedAt <= ms)
   return {
-    /** The run `jobId` as the audit tells it, while a finished job is kept; else undefined. */
-    async get(jobId: string): Promise<Job | undefined> {
+    /**
+     * The run `jobId` as the audit tells it, while a finished job is kept; else undefined. A read
+     * (`readBack`) answers one whose end line is there for readBackMs; the id check of a new run
+     * keeps the hour, so a run again under an old id after it starts anew, as before.
+     */
+    async get(jobId: string, opts: { readBack?: boolean } = {}): Promise<Job | undefined> {
       await take()
       const r = runs.get(jobId)
       const j = r ? await jobFor(jobId, r) : null
-      return kept(j) ? j : undefined
+      return kept(j, opts.readBack === true && r?.end ? readBackMs : d.keepMs) ? j : undefined
     },
     /** Whether the audit's tail names the run `jobId` (its start line is there). */
     async knows(jobId: string): Promise<boolean> {

@@ -17,7 +17,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { guardedPath } from '../setup/exec-guard.js'
 import { testMatcherStart } from '../helpers/wait-matcher.js'
-import { createHostExec, type HostExecDeps } from '../../src/providers/host-exec-core.js'
+import { createHostExec, READ_BACK_FINISHED_MS, type HostExecDeps } from '../../src/providers/host-exec-core.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-exec-recall-')))
 const stateDir = path.join(root, 'state')
@@ -153,7 +153,10 @@ describe('a job read back after a daemon swap', () => {
     expect(j.daemonEnded).toBeUndefined()
   })
 
-  it('keeps a finished run an hour, as the daemon that ran it would, and skips a run that never started', async () => {
+  // 2026-12-15: a test run ended while the Mac that read it slept 80 min; the read at the wake
+  // answered unknown_job though the run's end line and log were on disk. A finished run read by its
+  // id is answered for up to a day (READ_BACK_FINISHED_MS); it is listed only for the hour, as before.
+  it('answers a finished run read by its id for a day, lists it only for the hour, and skips a run that never started', async () => {
     const t = Date.now()
     appendAudit([
       { at: new Date(t).toISOString(), event: 'start', jobId: 'hx-recall-aged-01', taskId: TASK, cwd: root, command: 'x', logFile: path.join(root, 'none.log') },
@@ -162,9 +165,39 @@ describe('a job read back after a daemon swap', () => {
       { at: new Date(t).toISOString(), event: 'end', jobId: 'hx-recall-nospawn-01', error: 'spawn ENOENT' },
     ])
     expect((await daemon().read({ jobId: 'hx-recall-aged-01', taskId: TASK })).exitCode).toBe(0)
-    const later = daemon({ now: () => t + 61 * 60_000 })
-    await expect(later.read({ jobId: 'hx-recall-aged-01', taskId: TASK })).rejects.toMatchObject({ code: 'unknown_job' })
+    const later = daemon({ now: () => t + 81 * 60_000 })
+    expect((await later.read({ jobId: 'hx-recall-aged-01', taskId: TASK })).exitCode).toBe(0)
+    expect((await later.list()).jobs.map((j) => j.jobId)).not.toContain('hx-recall-aged-01')
+    const nextDay = daemon({ now: () => t + READ_BACK_FINISHED_MS + 61_000 })
+    await expect(nextDay.read({ jobId: 'hx-recall-aged-01', taskId: TASK })).rejects.toMatchObject({ code: 'unknown_job', message: expect.stringContaining('answered for up to a day after it ended') })
     await expect(daemon().read({ jobId: 'hx-recall-nospawn-01', taskId: TASK })).rejects.toMatchObject({ code: 'unknown_job' })
+  })
+
+  it('the daemon that ran it: past the hour it drops the run from memory, and a read by its id still answers it from the audit', async () => {
+    let shift = 0
+    const core = daemon({ now: () => Date.now() + shift })
+    await core.run({ jobId: 'hx-recall-slept-01', taskId: TASK, command: 'echo SLEPT_DONE; exit 4', background: true })
+    expect((await ended(core, 'hx-recall-slept-01')).exitCode).toBe(4)
+    // The reader's machine sleeps 81 min; another run's start prunes this daemon's finished jobs.
+    shift = 81 * 60_000
+    await core.run({ jobId: 'hx-recall-slept-02', taskId: TASK, command: 'echo next', background: true })
+    await ended(core, 'hx-recall-slept-02')
+    const back = await core.read({ jobId: 'hx-recall-slept-01', taskId: TASK })
+    expect(back.exitCode).toBe(4)
+    expect(back.output).toContain('SLEPT_DONE')
+    expect((await core.list({ taskId: TASK })).jobs.map((j) => j.jobId)).not.toContain('hx-recall-slept-01')
+    // Its id is taken only for the hour, as before: a run again under it starts anew.
+    await core.run({ jobId: 'hx-recall-slept-01', taskId: TASK, command: 'echo AGAIN', background: true })
+    const again = await ended(core, 'hx-recall-slept-01')
+    expect(again.exitCode).toBe(0)
+    expect(again.output).toContain('AGAIN')
+  })
+
+  it('a run with no end line (its daemon stopped under it) is not read back past the hour', async () => {
+    const t = Date.now()
+    appendAudit([{ at: new Date(t).toISOString(), startedAt: t, timeoutMs: 1_000, event: 'start', jobId: 'hx-recall-noend-01', taskId: TASK, cwd: root, command: 'x', logFile: path.join(root, 'none.log') }])
+    const later = daemon({ now: () => t + 3 * 60 * 60_000 })
+    await expect(later.read({ jobId: 'hx-recall-noend-01', taskId: TASK })).rejects.toMatchObject({ code: 'unknown_job' })
   })
 
   it('sees what the old daemon writes after the new one first looked, a line written in two parts included', async () => {
