@@ -318,6 +318,8 @@ describe('the refusal says what happens and when', () => {
     expect(words).toContain(`after he answers on ${DEC}, at the first write after which ${DEC} shows him something again`)
     expect(words).toContain(`Nothing is lost meanwhile: his words stay in ${HIS}.`)
     expect(words).toContain(`${JOIN_LATER_MAX_MS / 3600_000} hours pass first, the join is given up`)
+    // Each way joinsDue gives it up that a node can cause: closed or moved, the target set aside (pending, no new word), placed apart.
+    expect(words).toContain(`If either thread is closed or moves away, ${DEC} is set pending with no new word on it, ${HIS} is placed apart or gets a new message of his`)
     expect(words).toContain('Do not ask the join again.')
     expect(words).not.toMatch(/once that decision is made/)
   })

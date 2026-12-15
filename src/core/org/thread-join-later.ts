@@ -80,6 +80,6 @@ export function refusedJoinOf(err: unknown): RefusedJoin | null {
 export function joinLaterWords(from: string, into: string): string {
   return `Thread ${into} waits on his decision, so his words in ${from} do not join it now. `
     + `Walnut has kept this join and makes it by itself, with nothing more from you: after he answers on ${into}, at the first write after which ${into} shows him something again (usually your answer to him there). `
-    + `Nothing is lost meanwhile: his words stay in ${from}. If either thread is closed, ${from} is placed apart or gets a new message of his, or 72 hours pass first, the join is given up and the two stay apart. `
+    + `Nothing is lost meanwhile: his words stay in ${from}. If either thread is closed or moves away, ${into} is set pending with no new word on it, ${from} is placed apart or gets a new message of his, or 72 hours pass first, the join is given up and the two stay apart. `
     + `Do not ask the join again. Give ${from} its own line for now; if his words answer that decision, say so on ${into}.`;
 }
