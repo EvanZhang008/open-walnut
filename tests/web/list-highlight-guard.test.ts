@@ -52,11 +52,7 @@ const KNOWN: Record<string, string> = {
 }
 
 /** Rules that fill a `data-active` row with something other than the shared fill. `file | selector`. */
-const KNOWN_FILLS: Record<string, string> = {
-  "web/src/styles/globals.css | .task-kebab-project-current[data-active='true']": 'the task menus: a row whose flyout is open keeps the menu’s own hover tint',
-  "web/src/styles/globals.css | .task-kebab-item[data-active='true']": 'the task menus: a row whose flyout is open keeps the menu’s own hover tint',
-  "web/src/styles/globals.css | .task-kebab-item.wn-pick-row[data-active='true']": 'the task menus: a row whose flyout is open keeps the menu’s own hover tint',
-}
+const KNOWN_FILLS: Record<string, string> = {}
 
 /** The value of one attribute written as `name={...}`, braces balanced; undefined when it is not there. */
 function braced(attrs: string, name: string): string | undefined {

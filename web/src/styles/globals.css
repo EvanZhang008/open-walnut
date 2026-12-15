@@ -6315,7 +6315,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 .chat-plus-menu-item:hover:not(:disabled),
 .chat-send-menu-item:hover:not(:disabled) {
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
 }
 .chat-plus-menu-item:disabled,
 .chat-send-menu-item:disabled {
@@ -12409,7 +12409,7 @@ body.walnut-dragging {
 }
 
 .task-kebab-item:hover {
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
 }
 
 /* A row that names what to do first ("Quote in session" with no session open)
@@ -12516,7 +12516,7 @@ a.task-kebab-info {
 }
 
 a.task-kebab-info:hover {
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
 }
 
 
@@ -12635,7 +12635,7 @@ html .task-kebab-section-label.wn-menu-heading {
 .task-kebab-project-current:hover,
 .task-kebab-project-current[data-active='true'],
 .task-kebab-item[data-active='true'],
-.task-kebab-item.wn-pick-row[data-active='true'] { background: var(--accent-subtle); }
+.task-kebab-item.wn-pick-row[data-active='true'] { background: var(--bg-hover); }
 .task-kebab-project-current-name {
   overflow: hidden;
   text-overflow: ellipsis; /* meta: the current value on a one-line picker button, like a select's */
@@ -12681,7 +12681,7 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 /* A row keeps its own height in the scrolling flyout (a long name wraps; a shrunk row overprinted its neighbours). */
 .task-kebab-project-flyout > .task-kebab-project-opt { flex: none; }
-.task-kebab-project-opt:hover { background: var(--accent-subtle); }
+.task-kebab-project-opt:hover { background: var(--bg-hover); }
 /* The current value and an on row are the shared Picked row (.wn-pick-row, pick-and-nav.css), by ARIA alone. */
 /* An option's name wraps, never cut (.wn-title on the element, text-fit.css). */
 
@@ -13516,7 +13516,7 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 
 .agent-menu-item:hover {
-  background: var(--bg-secondary);
+  background: var(--bg-hover);
 }
 
 .agent-menu-danger {
@@ -15621,7 +15621,7 @@ html .model-picker-col-title.wn-menu-heading {
   transition: background 0.1s;
 }
 .cmd-menu-item:hover {
-  background: var(--bg-secondary);
+  background: var(--bg-hover);
 }
 .cmd-menu-danger {
   color: var(--error);
@@ -27268,8 +27268,10 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   transition: background 0.1s;
 }
 
+/* Under the pointer a menu's row is the one light grey of every menu (the user's pick, 2026-12-15);
+   blue is left to a current value (standard.md, "Big menus" 7; tests/web/menu-row-family.test.ts). */
 .wn-context-menu-item:hover {
-  background: var(--accent-subtle);
+  background: var(--bg-hover);
 }
 
 /* The KEYBOARD highlight, which is louder than hover on purpose: it is the only indicator there is (DOM
@@ -27278,8 +27280,9 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
    disabled rows and a solid fill there would claim the row is runnable. `transition: none` is
    load-bearing too: with the row's 0.1s background transition a highlight taken right after a key press
    was still transparent, so the frame somebody looks at showed no highlight at all. */
+/* Its fill is the pointer's own grey; the ring is what makes it the louder of the two. */
 .wn-context-menu-item.focused {
-  background: var(--accent-subtle-hover);
+  background: var(--bg-hover);
   box-shadow: inset 0 0 0 2px var(--accent);
   transition: none;
 }

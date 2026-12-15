@@ -300,9 +300,10 @@ test.describe('dense: geometry, density, the sweep', () => {
       expect(resting, `${theme} resting label contrast`).toBeGreaterThanOrEqual(3)
       expect(hovered, `${theme} hovered label contrast`).toBeGreaterThanOrEqual(3)
       expect(backgrounds.item, 'the hovered row must not look like the menu behind it').not.toBe(backgrounds.menu)
-      // And it must be a real tint rather than a trace of one: the shared token is 8% in light, 12% in dark.
+      // And it must be the whole fill rather than a trace of one: the menus' one grey under the pointer
+      // (--bg-hover) is 4% in light and 6% in dark, and a reading taken mid-transition was 1.6%.
       const alpha = cssColorToRgba(backgrounds.item)[3]
-      expect(alpha, `hover background ${backgrounds.item}`).toBeGreaterThanOrEqual(0.05)
+      expect(alpha, `hover background ${backgrounds.item}`).toBeGreaterThanOrEqual(0.035)
       await shoot(page.locator(MENU), `c42-${theme.toLowerCase()}-menu`)
       await shoot(page, `c42-${theme.toLowerCase()}-console`)
       await closeMenu(page)

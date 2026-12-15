@@ -11,6 +11,11 @@
  *   2. Every footer of key hints is `wn-menu-foot`, and every key cap in one is `wn-key`.
  *   3. Every button that opens a menu or popover (its ref is the anchor or trigger the surface is placed
  *      against) says so with aria-haspopup, so the button family draws it on while open.
+ *   4. Under the pointer, and under the keyboard's highlight, a row is the one light grey (--bg-hover) in
+ *      every menu. 2026-12-12, the UI audit: the task menus, the shared context menu, the + and send
+ *      menus and the vault's menus answered in the accent tint, the agent and command card menus in
+ *      --bg-secondary, the pickers and the other menus in --bg-hover. The user's pick, 2026-12-15: all
+ *      of them the light grey, with blue left to the current value (the Picked row's name).
  * The drawn height of the big menus' rows is checked in tests/e2e/browser/big-menu-shape.spec.ts.
  */
 import { describe, expect, it } from 'vitest';
@@ -115,6 +120,71 @@ describe('one row height for every menu', () => {
       }
     }
     expect(off, 'a menu row is sized by --overlay-row-height and --overlay-row-font (overlay-family.css)').toEqual([]);
+  });
+});
+
+/** Rows of a menu the height rule does not name: two lines by design, or a row of the task menus' own. */
+const MORE_MENU_ROWS = ['adopt-worker-row', 'session-control-option', 'task-kebab-project-current', 'task-kebab-info'];
+/** The bare rows of the two menus the row rule names as `> button`. */
+const BARE_ROW = /\.(?:notes-context-menu|cal-ctx-menu)(?:\s*>\s*|\s+)button[^\s>+~]*$/;
+const POINTER_STATE = /:hover|:focus-visible|\[data-active=|\.focused(?![\w-])|\.is-active(?![\w-])/;
+/** The menus' one grey, or no fill at all (a row that is off). */
+const POINTER_FILLS = new Set(['var(--bg-hover)', 'none', 'transparent']);
+/** Fills under the pointer that are not the grey, each with why. `file | selector`. */
+const OWN_POINTER_FILL: Record<string, string> = {
+  'styles/globals.css | .wn-context-menu-item.danger:hover:not(:disabled)': 'a row that deletes answers in the red tint',
+  'styles/globals.css | .wn-context-menu-item.danger.focused:not(:disabled)': 'a row that deletes answers in the red tint',
+  'styles/globals.css | .notes-context-menu button.danger:hover': 'a row that deletes answers in the red tint',
+};
+
+/** The last compound of a selector: the element the rule paints. */
+function lastCompound(selector: string): string {
+  let depth = 0;
+  let cut = 0;
+  for (let i = 0; i < selector.length; i++) {
+    const ch = selector[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if (depth === 0 && ' >+~'.includes(ch)) cut = i + 1;
+  }
+  return selector.slice(cut);
+}
+
+/** `file | selector` of every rule that fills a menu row under the pointer or the keyboard with a fill of its own. */
+export function ownPointerFills(sheets: [string, string][], rows: Set<string>): string[] {
+  const out: string[] = [];
+  const withoutNot = (s: string) => s.replace(/:not\([^()]*\)/g, '');
+  for (const [file, text] of sheets) {
+    for (const d of scanCss(file, text)) {
+      if (d.prop !== 'background' && d.prop !== 'background-color') continue;
+      if (POINTER_FILLS.has(d.value)) continue;
+      for (const sel of d.selectors) {
+        const last = withoutNot(lastCompound(sel));
+        if (!POINTER_STATE.test(last)) continue;
+        const classes = [...last.matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
+        if (classes.some((c) => rows.has(c)) || BARE_ROW.test(withoutNot(sel))) out.push(`${file} | ${sel}`);
+      }
+    }
+  }
+  return out;
+}
+
+describe('one fill under the pointer for every menu row', () => {
+  const rows = new Set(['menu-row', 'pick-option']);
+  it('finds the accent tint, a second grey and a keyboard highlight of its own, and passes the grey', () => {
+    expect(ownPointerFills([['a.css', '.menu-row:hover { background: var(--accent-subtle); }']], rows)).toEqual(['a.css | .menu-row:hover']);
+    expect(ownPointerFills([['a.css', '.box .menu-row:hover:not(:disabled), .box .other:hover { background-color: var(--bg-secondary); }']], rows)).toEqual(['a.css | .box .menu-row:hover:not(:disabled)']);
+    expect(ownPointerFills([['a.css', ".menu-row[data-active='true'], .menu-row.focused, .pick-option:focus-visible { background: var(--accent-subtle-hover); }"]], rows)).toEqual(["a.css | .menu-row[data-active='true']", 'a.css | .menu-row.focused', 'a.css | .pick-option:focus-visible']);
+    expect(ownPointerFills([['a.css', '.notes-context-menu > button:hover { background: var(--accent-subtle); }']], rows)).toEqual(['a.css | .notes-context-menu > button:hover']);
+    // The grey, a row that is off, a row at rest, a row that is not the one under the pointer, another class.
+    expect(ownPointerFills([['a.css', '.menu-row:hover { background: var(--bg-hover); }\n.menu-row:disabled:hover { background: none; }\n.menu-row { background: var(--bg); }\n.menu-row:not(:hover) { background: var(--bg); }\n.card:hover { background: var(--accent-subtle); }']], rows)).toEqual([]);
+  });
+
+  it('no stylesheet fills a menu row under the pointer with a fill of its own', () => {
+    const sheets = walk(WEB_SRC, ['.css']).sort().map((f) => [rel(f), fs.readFileSync(f, 'utf8')] as [string, string]);
+    const found = ownPointerFills(sheets, new Set([...familyRows(), ...MORE_MENU_ROWS]));
+    expect(found.filter((g) => !(g in OWN_POINTER_FILL)), 'A menu row under the pointer (or the keyboard) is `background: var(--bg-hover)` in every menu; blue is the current value. Write the grey, or list the rule in OWN_POINTER_FILL with why').toEqual([]);
+    expect(Object.keys(OWN_POINTER_FILL).filter((k) => !found.includes(k)), 'a listed fill no longer exists: remove its line').toEqual([]);
   });
 });
 

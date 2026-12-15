@@ -565,8 +565,10 @@ menu, a long right-click menu) has one shape (`web/src/utils/menu-shape.ts`):
 6. **Every row that opens more** (an inline group, a flyout, a picker) ends with the one
    `DisclosureChevron` at its right edge; no drawn arrow glyph (▶︎, ▸, ▾, ›). A setting row's value
    chip (`ContextMenuItem.value`) keeps its caret (a `MenuCaret`).
-7. Rows are the one menu row (6 px 12 px, icon and words 8 px apart, 12 px words, the accent tint on
-   hover). Its height and words size come from the family (`--overlay-row-height`,
+7. Rows are the one menu row (6 px 12 px, icon and words 8 px apart, 12 px words, `--bg-hover` under
+   the pointer and under the keyboard's highlight: the same light grey in every menu, the user's pick,
+   2026-12-15, with blue left to the current value, the Picked row's name;
+   `tests/web/menu-row-family.test.ts`). Its height and words size come from the family (`--overlay-row-height`,
    `--overlay-row-font`), the same in every menu: 30 px, and 44 px for a finger on a phone, never a
    menu's own (2026-11-26: at 390 wide the ⋮ menus' rows were 44 px and the others 30 px, and the
    Display, mode and model menus drew 13 px words; `tests/web/menu-row-family.test.ts`). **Every row is one drawn icon and one line of words** (the user, 2026-11-23, on the +
