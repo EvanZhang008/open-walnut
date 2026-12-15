@@ -128,8 +128,12 @@ function rpc(method: string, payload: unknown): Promise<{ ok: boolean; error?: s
   })
 }
 
+let markWas: string | undefined
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  // A test run is marked as on the user's own install (a throwaway server ignores the header); read at boot.
+  markWas = process.env.WALNUT_TEST_RUN_MARK
+  process.env.WALNUT_TEST_RUN_MARK = '1'
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -143,6 +147,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await stopServer()
+  if (markWas === undefined) delete process.env.WALNUT_TEST_RUN_MARK; else process.env.WALNUT_TEST_RUN_MARK = markWas
   vi.restoreAllMocks()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
