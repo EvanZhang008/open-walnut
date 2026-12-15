@@ -69,6 +69,14 @@ export const INODE_HYSTERESIS_PCT = 1;
 export const INODE_HYSTERESIS_FREE = 200_000;
 
 const DEFAULT_POLL_INTERVAL_MS = 60_000;
+/**
+ * While writes answer 507 the disk is looked at this often, so they resume within seconds of the
+ * space coming back, not up to a minute after. 2026-12-15: the Mac woke from hibernation at 06:29:23Z
+ * with 175 MB free (its RAM image on disk); the space came back by itself within the minute, but
+ * the next look was at 06:30:23Z, and a task_send and a trigger_delete at 06:30:14Z and 06:30:20Z
+ * were refused 507 meanwhile. One statfs every 5 s, only while critical.
+ */
+export const CRITICAL_POLL_INTERVAL_MS = 5_000;
 
 export interface DiskWatermarkState {
   level: WatermarkLevel;
@@ -339,7 +347,7 @@ export interface DiskWatermarkHandle {
 
 /**
  * Start the periodic monitor. Cheap enough to run on every box (one statfs
- * per minute); the caller supplies the notification sink so this module never
+ * per minute, every 5 s while critical); the caller supplies the notification sink so this module never
  * imports the web layer.
  */
 export function startDiskWatermarkMonitor(opts: {
@@ -349,6 +357,8 @@ export function startDiskWatermarkMonitor(opts: {
   /** Called once when the level leaves 'critical': writes stop answering 507. */
   onWritesResumed?: () => void;
   intervalMs?: number;
+  /** The interval while critical (CRITICAL_POLL_INTERVAL_MS; at least 1 s, never longer than intervalMs). */
+  criticalIntervalMs?: number;
   dir?: string;
 } = {}): DiskWatermarkHandle {
   const intervalMs = opts.intervalMs ?? DEFAULT_POLL_INTERVAL_MS;
@@ -362,7 +372,8 @@ export function startDiskWatermarkMonitor(opts: {
       await pollDiskWatermarkOnce(opts.notify, dir, opts.onRecovered, opts.onWritesResumed);
     } finally {
       if (!stopped) {
-        timer = setTimeout(() => { void tick(); }, intervalMs);
+        const next = state.level === 'critical' ? Math.min(intervalMs, Math.max(1_000, opts.criticalIntervalMs ?? CRITICAL_POLL_INTERVAL_MS)) : intervalMs;
+        timer = setTimeout(() => { void tick(); }, next);
         timer.unref?.();
       }
     }

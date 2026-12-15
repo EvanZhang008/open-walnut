@@ -14,6 +14,8 @@ import {
   usedPercent,
   nextLevel,
   pollDiskWatermarkOnce,
+  startDiskWatermarkMonitor,
+  CRITICAL_POLL_INTERVAL_MS,
   getDiskWatermarkState,
   isDiskWriteBlocked,
   resetDiskWatermarkForTest,
@@ -223,6 +225,36 @@ describe('pollDiskWatermarkOnce side effects', () => {
     stubUsedPct(40);
     await pollDiskWatermarkOnce(vi.fn(), undefined, undefined, resumed);
     expect(resumed).toHaveBeenCalledTimes(2);
+  });
+
+  // 2026-12-15: the Mac woke from hibernation with 175 MB free; the space came back within the minute,
+  // but the next look was a minute later and two writes were refused 507 meanwhile.
+  it('while critical the disk is looked at every 5 s, so writes resume within seconds of the space coming back; ok goes back to the minute', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let looks = 0;
+    let pct = 95;
+    _setStatfsForTest(async () => { looks++; return fakeFs(pct); });
+    const resumed = vi.fn();
+    const monitor = startDiskWatermarkMonitor({ notify: vi.fn(), onWritesResumed: resumed, intervalMs: 60_000 });
+    try {
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(isDiskWriteBlocked()).toBe(true);
+      expect(looks).toBe(1);
+      await vi.advanceTimersByTimeAsync(CRITICAL_POLL_INTERVAL_MS);
+      expect(looks).toBe(2);
+      pct = 50;
+      await vi.advanceTimersByTimeAsync(CRITICAL_POLL_INTERVAL_MS);
+      expect(isDiskWriteBlocked()).toBe(false);
+      expect(resumed).toHaveBeenCalledTimes(1);
+      const atOk = looks;
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(looks).toBe(atOk);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(looks).toBe(atOk + 1);
+    } finally {
+      monitor.stop();
+      vi.useRealTimers();
+    }
   });
 
   it('a first measurement that reads warn or critical is NOT a recovery', async () => {
