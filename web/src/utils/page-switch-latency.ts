@@ -164,6 +164,22 @@ export function switchMoving(now = performance.now()): boolean {
   return movePending(moves, shownPage, now);
 }
 
+/** When the press began that made the newest of `pending` not committed yet (movePending); else null.
+ *  The newest, not the oldest: a move left pending to a page that never showed (a link the router sent
+ *  on elsewhere) stays up to MOVE_KEPT_MS, and the bound counted from it would end a later switch's
+ *  hold as it starts. */
+export function newestMoveAt(pending: readonly Move[], shown: string | null, now: number): number | null {
+  let at: number | null = null;
+  for (const m of pending) if (movePending([m], shown, now) && (at === null || m.at > at)) at = m.at;
+  return at;
+}
+
+/** When the press began that made the newest move not committed yet, now; else null
+ *  (press-served.ts switchInFlight bounds its hold from it). */
+export function switchMovedAt(now = performance.now()): number | null {
+  return newestMoveAt(moves, shownPage, now);
+}
+
 /** When the last switch was committed, while its page is not drawn yet; else null
  *  (press-served.ts holds background passes from that commit until the page is drawn). */
 export function switchCommittedAt(): number | null {

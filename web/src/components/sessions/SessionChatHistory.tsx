@@ -67,6 +67,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { placeAfterScroll, placeIn, placeToPut, putPlaceBack, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
 import { useLateDrawHold } from './late-draw-hold';
 import { LIVE_ROW_CLASS, useReaderAnchor } from './reader-anchor';
+import { pinBottomWhileLoading } from './load-bottom-pin';
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, isHistorySentRow, isHistoryUserTurn, isQuestionTurnRow, questionTurnIds, type HistoryRowIds } from '@open-walnut/history-turn-window';
 import { parseHistoryUnavailable, visibleHistoryUnavailable } from './history-unavailable';
 import { shouldRefetchForTurnPrompt, turnPromptMissing, PROMPT_REFETCH_RETRY_DELAYS_MS } from './turn-prompt-refetch';
@@ -3213,96 +3214,23 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
 
   /** The session a stack landing put this box at a passage for (useThreadLanding's ownsPlace). */
   const landingOwnedFor = useRef<string | null>(null);
-  // Path A-3: LOAD-WINDOW BOTTOM PIN (inc-1786654438334 — "opens normal, jumps
-  // up, then jumps back down while loading"). During initial load, content
-  // keeps growing AFTER the pre-paint forced scroll (Phase 2 replace, images,
-  // lazy row heights, sibling panels): scrollTop stays numerically fixed
-  // (overflow-anchor:none) so the view visibly rides UP mid-history for the
-  // 170-900ms until the debounced pass catches it. Kill the intermediate
-  // frames: while the initial load hasn't settled and nobody has touched the
-  // scroller, pin scrollTop to bottom EVERY FRAME. Self-terminates when the
-  // load settles, and for good the moment the human scrolls (user intent wins).
-  useEffect(() => {
-    let raf: number | null = null;
-    const started = Date.now();
-    let quietFrames = 0;
-    let lastSh = 0;
-    let frame = 0;
-    // User-INPUT authority: during load, isAtBottom can be corrupted by our
-    // own write echoes (a scroll event delivered after content grew reads
-    // gap>80 → flips it false with no user action; measured as the parked
-    // 224px gap that IMG-FIX then refused to close). Until real input arrives
-    // the pin owns the bottom; after it, the standard follow-bottom paths do.
-    // The pin must STOP on that input, not keep running gated on isAtBottom:
-    // a wheel-up flips isAtBottom=false, but the same frame's scroll event
-    // lands inside the near-bottom band and flips it back, so the next frame
-    // re-pinned. On a trackpad (tens of px per tick) the reader could never
-    // leave the bottom until the fetch settled — 15s on a slow remote host
-    // ("can't scroll up, it flickers and stays at the bottom until loaded").
-    const el0 = containerRef.current;
-    let stopped = false;
-    // Wheel-down at the bottom is not reading intent; only an upward tick is.
-    const onWheel = (e: WheelEvent) => { if (e.deltaY < 0) takeOver(); };
-    // Real input: the reader owns the place from now on, for the forced follows too.
-    function takeOver() { readerTookOver.current = true; stop(); }
-    function stop() {
-      stopped = true;
-      if (raf !== null) { cancelAnimationFrame(raf); raf = null; }
-      el0?.removeEventListener('wheel', onWheel);
-      el0?.removeEventListener('touchmove', takeOver);
-      el0?.removeEventListener('pointerdown', takeOver);
-      el0?.removeEventListener('keydown', takeOver);
-      el0?.removeEventListener(READER_SCROLL_EVENT, stop);
-    }
-    // A landing the reader owns (the phone's turn start, a restored place).
-    el0?.addEventListener(READER_SCROLL_EVENT, stop);
-    el0?.addEventListener('wheel', onWheel, { passive: true });
-    el0?.addEventListener('touchmove', takeOver, { passive: true });
-    el0?.addEventListener('pointerdown', takeOver, { passive: true }); // scrollbar drag
-    el0?.addEventListener('keydown', takeOver, { passive: true });
-    const pin = () => {
-      raf = null;
-      if (stopped) return;
-      if (!isShown(shownSignal) || Date.now() - started > 15_000) { stop(); return; }
-      // A question page owns its landing (a reload restores it): never pin it.
-      if (onQuestionPageRef.current) { stop(); return; }
-      // A stack landing put the box at a passage (it can run before this effect
-      // subscribes to anything, in the mount's layout effects): the reader's place.
-      if (landingOwnedFor.current === sessionId) { stop(); return; }
-      // A kept place owns it while it holds: skip the frame (a place that turns
-      // out not to be drawn any more lets the pin take the bottom again).
-      if (readingPlace.held.current) { raf = requestAnimationFrame(pin); return; }
-      frame++;
-      const el = containerRef.current;
-      if (el && !selectionActive()) {
-        const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-        if (gap > 2) {
-          el.scrollTop = el.scrollHeight;
-          isAtBottom.current = true; // heal echo corruption
-          ignoreScrollUntil.current = Date.now() + 120;
-        }
-      }
-      // Exit once: Phase 2 truly completed (phase2PendingRef — NOT
-      // initialLoadDone, which is marked on the first commit before the
-      // fetch even flags pending) AND geometry quiet ~1s AND every image is
-      // decoded (late image loads reopened a 224px gap 4s after quiet).
-      // Absolute 15s lifetime caps the raf loop.
-      const sh = el?.scrollHeight ?? 0;
-      quietFrames = sh === lastSh ? quietFrames + 1 : 0;
-      lastSh = sh;
-      let imagesPending = false;
-      if (el && frame % 15 === 0) {
-        for (const img of el.querySelectorAll('img')) {
-          if (!(img as HTMLImageElement).complete) { imagesPending = true; break; }
-        }
-      }
-      const settled = !phase2PendingRef.current && quietFrames >= 60 && !imagesPending;
-      if (settled || Date.now() - started > 15_000) { stop(); return; }
-      raf = requestAnimationFrame(pin);
-    };
-    raf = requestAnimationFrame(pin);
-    return stop;
-  }, [sessionId, selectionActive]);
+  // Path A-3: the load-window bottom pin (load-bottom-pin.ts): while the first load settles and
+  // nobody has touched the box, it is put at its bottom every frame.
+  useEffect(() => pinBottomWhileLoading({
+    box: () => containerRef.current,
+    // Hidden; a question page owns its landing (a reload restores it); a stack landing put the box
+    // at a passage (it can run before this effect subscribes to anything, in the mount's layout
+    // effects): the reader's place.
+    over: () => !isShown(shownSignal) || onQuestionPageRef.current || landingOwnedFor.current === sessionId,
+    held: () => readingPlace.held.current,
+    selecting: selectionActive,
+    // Phase 2 truly completed: not initialLoadDone, which is marked on the first commit before the
+    // fetch even flags pending.
+    loading: () => phase2PendingRef.current,
+    // Heal the echo corruption of the at-bottom flag.
+    pinned: (until) => { isAtBottom.current = true; ignoreScrollUntil.current = until; },
+    tookOver: () => { readerTookOver.current = true; },
+  }), [sessionId, selectionActive]);
 
   // Path A-0: User just sent a message — force follow-bottom so the sent message
   // and subsequent streaming response are visible. Runs before A-1 so isAtBottom

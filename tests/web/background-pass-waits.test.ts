@@ -14,7 +14,7 @@ import { parseHTML } from 'linkedom'
 // A switch's move not committed yet, and the commit of one not drawn yet.
 let moving = false
 let committedAt: number | null = null
-vi.mock('../../web/src/utils/page-switch-latency', () => ({ switchMoving: () => moving, switchCommittedAt: () => committedAt }))
+vi.mock('../../web/src/utils/page-switch-latency', () => ({ switchMoving: () => moving, switchMovedAt: () => (moving ? performance.now() : null), switchCommittedAt: () => committedAt }))
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimental: () => true, useExperimentalFlags: () => ({}), experimentalOn: () => true }))
 
 import { installPressServed, pressOrSwitchHeld, pressServing, pressed, PRESS_HOLD_MAX_MS, resetPressServedForTests, whenPressServed } from '../../web/src/utils/press-served'

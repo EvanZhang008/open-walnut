@@ -143,9 +143,6 @@ const PAINT_READERS: Record<Switch, Record<string, PaintReader>> = {
     'frame scrollLeft div.session-history': { at: 'webkit-layer-tiling.ts', most: 1, engines: ['webkit'] },
   },
   'org>home': {
-    // A Home chat's load-window bottom pin (each frame until its load settles), when it runs in the
-    // frame that draws Home.
-    'frame scrollHeight div.session-history': { at: 'SessionChatHistory.tsx', most: 1, engines: ['chromium', 'webkit'], sometimes: true },
     // In some rounds (2026-12-14, 30 rounds each: Chromium 2, WebKit 2 and 1; trunk has them too) the
     // page still holds a change as the frame that draws Home starts: a chat's scroll event there (its
     // first listener's read, as in Home > Org), or the line anchor's frame read of the chat's size.

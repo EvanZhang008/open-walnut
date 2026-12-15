@@ -44,6 +44,7 @@ const FILES: Record<string, { role: Role; why: string }> = {
   'web/src/components/chat/ChatPanel.tsx': { role: 'follows', why: 'a plugin chat and the notes chat: only while near the end (isNearBottom)' },
   'web/src/components/topics/TopicChat.tsx': { role: 'follows', why: 'a topic\'s lines: only while near the end (nearEnd)' },
   'web/src/components/sessions/useLineAnchor.ts': { role: 'follows', why: 'the chat changed width while following its end' },
+  'web/src/components/sessions/load-bottom-pin.ts': { role: 'follows', why: 'a chat opened at its end stays there while its rows load, until his own input' },
   'web/src/hooks/useThreadMapLayout.ts': { role: 'follows', why: 'the thread map\'s gutter changed while following the end' },
   'web/src/components/sessions/useWindowEnd.ts': { role: 'his ask', why: 'toLiveEnd itself: the pass to the chat\'s end its callers ask for' },
   'web/src/components/sessions/SessionPanel.tsx': { role: 'his ask', why: 'scrollToBottomNonce: a quote put in the composer (Ask about this), never a send; with the experiment on only the reader split\'s open feeds it' },

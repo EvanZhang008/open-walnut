@@ -1,6 +1,6 @@
 /** The page-switch budget names the top-level page a path shows (web/src/utils/page-switch-latency.ts). */
 import { describe, expect, it } from 'vitest';
-import { joinSwitch, movePending, pageOf, switchStart } from '../../web/src/utils/page-switch-latency';
+import { joinSwitch, movePending, newestMoveAt, pageOf, switchStart } from '../../web/src/utils/page-switch-latency';
 
 describe('pageOf', () => {
   it('reads the top-level page of a path', () => {
@@ -71,5 +71,23 @@ describe('movePending', () => {
     // One not made yet, and one older than the measure keeps.
     expect(movePending([{ at: 2_000, to: 'org' }], '', 1_100)).toBe(false)
     expect(movePending([{ at: 1_000, to: 'org' }], '', 12_000)).toBe(false)
+  })
+
+  it('the newest pending move gives the press a hold is bounded from (newestMoveAt)', () => {
+    // Org clicked at 1,000, Notes at 1,500, neither committed: from the last press.
+    expect(newestMoveAt([{ at: 1_000, to: 'org' }, { at: 1_500, to: 'notes' }], '', 1_600)).toBe(1_500)
+    // A move to the page shown, one not made yet and one older than the moves kept are none.
+    expect(newestMoveAt([{ at: 1_000, to: 'org' }, { at: 1_500, to: 'notes' }], 'notes', 1_600)).toBe(1_000)
+    expect(newestMoveAt([{ at: 2_000, to: 'org' }], '', 1_600)).toBeNull()
+    expect(newestMoveAt([{ at: 1_000, to: 'org' }], '', 12_000)).toBeNull()
+    expect(newestMoveAt([], '', 1_600)).toBeNull()
+  })
+
+  it('a move left pending to a page that never showed does not end the hold of a switch pressed after it', () => {
+    // A link to /notes sent on by the router: its move stays pending (Notes never shows). Org pressed
+    // 3 s later and not committed yet: its hold counts from its own press, 100 ms ago, not from 3.1 s ago.
+    const at = newestMoveAt([{ at: 1_000, to: 'notes' }, { at: 4_000, to: 'org' }], '', 4_100)
+    expect(at).toBe(4_000)
+    expect(4_100 - at! < 2_000, 'the switch to Org is still in flight').toBe(true)
   })
 })

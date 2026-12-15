@@ -19,7 +19,7 @@
 import { log } from '@/utils/log';
 import { afterPaint } from './after-paint';
 import { inputPressedAt } from './input-time';
-import { switchCommittedAt, switchMoving } from './page-switch-latency';
+import { switchCommittedAt, switchMovedAt, switchMoving } from './page-switch-latency';
 
 /** The background passes that read layout, each waiting for a press to be served: the files that
  *  wait for it, and what reads. */
@@ -83,6 +83,16 @@ function switchHeld(t: number): boolean {
 export function pressOrSwitchHeld(): boolean {
   const t = now();
   return (holding && t - heldSince < PRESS_HOLD_MAX_MS) || switchHeld(t);
+}
+
+/** Whether a page switch is in flight now: its move not committed yet, within the bound from the
+ *  press that made it, or committed and its page not drawn yet, within the bound from its commit (no
+ *  press alone counts: the chat's load-window bottom pin, load-bottom-pin.ts, skips its frames
+ *  meanwhile, not on every key). */
+export function switchInFlight(): boolean {
+  const t = now();
+  const moved = switchMovedAt(t);
+  return (moved !== null && t - moved < PRESS_HOLD_MAX_MS) || switchHeld(t);
 }
 
 /** Whether a pass must wait now: a press or a switch holds, or passes that waited for one still run

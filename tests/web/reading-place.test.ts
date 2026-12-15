@@ -109,11 +109,12 @@ describe('one owner of the reading place', () => {
     const direct = history.split('\n').filter((l) => /onQuestionPageRef\.current\b/.test(l) && !/onQuestionPageRef\.current = /.test(l))
     expect(direct.map((l) => l.trim())).toEqual([
       'const landingOwnedRef = useRef(() => onQuestionPageRef.current || readingPlace.held.current);',
-      'if (onQuestionPageRef.current) { stop(); return; }',
+      'over: () => !isShown(shownSignal) || onQuestionPageRef.current || landingOwnedFor.current === sessionId,',
     ])
-    // The bottom pin stops once a stack landing put the box at a passage (Tree Mode's split
-    // half lands on the passage asked about), and skips its frames while a kept place holds.
-    expect(history).toMatch(/if \(onQuestionPageRef\.current\) \{ stop\(\); return; \}\n[^\n]*\n[^\n]*\n\s*if \(landingOwnedFor\.current === sessionId\) \{ stop\(\); return; \}\n[^\n]*\n[^\n]*\n\s*if \(readingPlace\.held\.current\) \{ raf = requestAnimationFrame\(pin\); return; \}/)
+    // The bottom pin (load-bottom-pin.ts) stops once a stack landing put the box at a passage (Tree
+    // Mode's split half lands on the passage asked about), and skips its frames while a kept place
+    // holds; tests/web/load-bottom-pin.test.ts walks both.
+    expect(history).toContain('held: () => readingPlace.held.current,')
   })
 
   it('hidden timelines pause pending restores and stop initial pins before held-place gates', () => {
@@ -122,8 +123,11 @@ describe('one owner of the reading place', () => {
     expect(hook).toContain('pending.current.until = Math.max(pending.current.until, performance.now() + PENDING_MS);')
     expect(hook).toContain('recordOwed.current ||= recordTimer.current !== undefined && dirty.current && !moved.current;')
     expect(hook).toContain('if (recordOwed.current && dirty.current && !moved.current) record();')
-    const pin = history.slice(history.indexOf('const pin = () => {'))
-    expect(pin.indexOf('!isShown(shownSignal) || Date.now() - started > 15_000')).toBeLessThan(pin.indexOf('readingPlace.held.current'))
+    // The bottom pin is over once its chat is hidden (`over`, above), asked before the kept place
+    // (tests/web/load-bottom-pin.test.ts: a hidden chat's pin stops while a place is held).
+    const pin = read('components/sessions/load-bottom-pin.ts')
+    expect(pin.indexOf('if (args.over() || Date.now() - started > PIN_MAX_MS) { stop(); return; }')).toBeGreaterThan(0)
+    expect(pin.indexOf('args.over()')).toBeLessThan(pin.indexOf('args.held()'))
   })
 
   it('a landing that holds the box follows a new width itself; the line anchor stands down meanwhile', () => {
