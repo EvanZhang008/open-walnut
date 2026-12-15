@@ -198,7 +198,8 @@ export function parseProcPressure(text: string): MachineView {
 
 /** The machine's state now, from another process (never a file read here: it would wait in the pool). */
 export async function machineView(platform: NodeJS.Platform): Promise<MachineView | null> {
-  if (platform === 'darwin') return parseTopSample(await run('/usr/bin/top', ['-l', '2', '-s', '1', '-n', '5', '-o', 'cpu', '-stats', 'pid,command,cpu']));
+  // By its bare name: /usr/bin/top is setuid, and a sandboxed run refuses it by path (tests/utils/ps-program-ratchet.test.ts).
+  if (platform === 'darwin') return parseTopSample(await run('top', ['-l', '2', '-s', '1', '-n', '5', '-o', 'cpu', '-stats', 'pid,command,cpu']));
   if (platform !== 'linux') return null;
   const script = 'printf "load\\t%s\\n" "$(cat /proc/loadavg 2>/dev/null)"; for f in cpu io memory; do [ -r /proc/pressure/$f ] && printf "%s\\t%s\\n" "$f" "$(tr "\\n" " " < /proc/pressure/$f)"; done';
   return parseProcPressure(await run('/bin/sh', ['-c', script]));
