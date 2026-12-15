@@ -137,7 +137,9 @@ const rowOf = (card: Locator) => card.getByTestId('chat-thread-card-reply-row')
 
 /** His Reply from `card`: the row opened, `words` typed, Enter; the card greys at once. */
 async function replyFrom(page: Page, card: Locator, words: string, hold: { ms: number; refuse?: string }) {
-  if (!(await rowOf(card).isVisible())) await keyOf(card).click()
+  // Its row opened by the key, or (still open after a refusal) its field clicked into.
+  if (await rowOf(card).isVisible()) await fieldOf(card).click()
+  else await keyOf(card).click()
   await expect(fieldOf(card)).toBeFocused()
   await fieldOf(card).fill(words)
   await armHold(page, hold.ms, hold.refuse ?? '')
