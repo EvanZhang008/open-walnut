@@ -228,11 +228,14 @@ test.describe('Single-timeline fault injection', () => {
       { role: 'assistant', text: 'Post-compact answer content.', msgId: 'msg-pc-1', timestamp: '2026-01-01T00:01:02.000Z' },
     ];
     let compactedNow = false;
+    // Every read that answered with the rewritten rows: each must be one a turn asked for.
+    const rewrittenBy: string[] = [];
 
     await page.route(`**/api/sessions/${SESSION_ID}/history**`, async (route) => {
       const url = new URL(route.request().url());
       const since = url.searchParams.get('since');
       const current = compactedNow ? compacted : longHistory;
+      if (compactedNow) rewrittenBy.push(url.search);
       if (since !== null) {
         const n = Number(since);
         if (n > current.length) {
@@ -244,6 +247,11 @@ test.describe('Single-timeline fault injection', () => {
       return route.fulfill({ json: { messages: current, cursor: current.length, delta: false } });
     });
     await mockSessionDetail(page);
+    // The open reads twice: its first screen, then the whole history. A mock changed before the
+    // second one answered is read by the open itself, which no compaction causes (2026-12-15: on
+    // clouddev the open's second read came after the compaction and drew the summary; on CI it came
+    // before, and nothing read the rewritten rows until the turn ended).
+    const openRead = page.waitForResponse((r) => r.url().includes(`/api/sessions/${SESSION_ID}/history`) && !/[?&](screen|since)=/.test(r.url()));
 
     await page.goto(`/sessions?id=${SESSION_ID}`);
     await page.waitForLoadState('networkidle');
@@ -251,6 +259,7 @@ test.describe('Single-timeline fault injection', () => {
     await page.waitForSelector('.session-msg', { timeout: 8000 });
     const history = page.locator('.session-history');
     await expect(history).toContainText('Pre-compact message 9');
+    await openRead;
 
     // Compact happens server-side; the CLI emits a system event, then the next
     // turn streams and ends. History is now REWRITTEN (10 → 3 messages).
@@ -258,7 +267,12 @@ test.describe('Single-timeline fault injection', () => {
     // the answer's first delta. Else the rewrite is read only after the answer streamed.
     compactedNow = historyFirst;
     await injectEvent(page, 'session:system-event', { sessionId: SESSION_ID, variant: 'compact', message: 'Context compacted' });
-    if (historyFirst) await expect(history).toContainText('Summary of the earlier conversation.');
+    if (historyFirst) {
+      // A compaction's notice asks for no read. The turn's first model output does, while its prompt
+      // is not on screen (turn-prompt-refetch.ts): its reasoning streams first, under the answer's id.
+      await injectEvent(page, 'session:thinking-delta', { sessionId: SESSION_ID, delta: 'Reading the summary first.', msgId: 'msg-pc-1' });
+      await expect(history).toContainText('Summary of the earlier conversation.');
+    }
     await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: 'Post-compact answer content.', msgId: 'msg-pc-1' });
     await expect(history).toContainText('Post-compact answer content.');
     // And it holds: never drawn for a moment and then folded away under the Working row.
@@ -284,5 +298,9 @@ test.describe('Single-timeline fault injection', () => {
     const txt = (await history.textContent()) ?? '';
     expect(txt.indexOf('Summary of the earlier conversation.'))
       .toBeLessThan(txt.indexOf('Post-compact answer content.'));
+    // The rewritten rows came only through reads a turn asked for (a turn's start or end: `since`),
+    // never through the open's own reads.
+    expect(rewrittenBy.length).toBeGreaterThan(0);
+    expect(rewrittenBy.filter((q) => !/[?&]since=/.test(q)), 'reads that were not a turn\'s').toEqual([]);
   });
 });
