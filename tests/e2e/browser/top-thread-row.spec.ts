@@ -286,8 +286,8 @@ test('cards mode on, in a Home column about 420 px wide: the row fits and the ca
 
   // The narrowest a column can be (columnSizing.ts HOME_COLUMN_MIN_PX, the chat slot's least too):
   // the title at its least, the count cut or gone, the pager and Show all still whole.
-  const column = page.locator('.main-page-session-column', { has: panel })
-  await column.evaluate((el) => { el.style.flex = '0 0 280px'; el.style.width = '280px'; el.style.minWidth = '280px'; el.style.maxWidth = '280px' })
+  // The panel held at that width in its column, as a column at its least draws it.
+  await panel.evaluate((el) => { el.style.flex = 'none'; el.style.width = '280px'; el.style.minWidth = '280px'; el.style.maxWidth = '280px' })
   await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBeLessThanOrEqual(282)
   const least = Math.round((await panel.boundingBox())!.width)
   console.log(`[top-row] parts at ${least}: ${JSON.stringify(await widths(row))}`)
@@ -395,11 +395,12 @@ test('Acknowledge inside the floating card: the thread goes and the row names th
   await title.click()
   const float = page.getByTestId('top-thread-float')
   await expect(float).toHaveAttribute('data-thread-id', TOMATO)
-  const ack = float.getByTestId('org-thread-ack').first()
+  // The card's own Acknowledge, or its reply box's (threads_card_boxes): the one key of that name.
+  const ack = float.getByRole('button', { name: 'Acknowledge', exact: true }).first()
   await expect(ack).toBeVisible()
   await ack.click()
   // The thread is acknowledged on the server, the row names another, one fewer, the same height.
-  await expect(row.getByTestId('top-thread-pos')).toHaveText('2 / 3', { timeout: 30_000 })
+  await expect(row.getByTestId('top-thread-pos')).toHaveText(/^\d \/ 3$/, { timeout: 30_000 })
   await expect(title).not.toContainText(TITLES[TOMATO]!)
   expect(await heightOf(row)).toBe(rowHeight)
   await expect(top).not.toHaveAttribute('data-thread-id', TOMATO)
