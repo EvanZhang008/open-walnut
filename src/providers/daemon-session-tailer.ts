@@ -3,7 +3,7 @@
  * its stream file, folds each new line (task state, snapshot, the checks of daemon-line-checks.ts,
  * the hooks, the usage budget) and fans it out to every subscriber; and a subscriber's join
  * (addSubscriber), which replays what it missed first. The cron metadata replay of an adopted
- * session runs here too (cronMetadataReplay, this module's own chain).
+ * session starts here and runs in daemon-cron-replay.ts.
  *
  * Created once per runtime by createDaemonRuntime (daemon-standalone.ts), at the place this code
  * had in its body; every start, attach, adopt and rename starts a tailer through ensureWatcher,
@@ -16,7 +16,8 @@ import crypto from 'node:crypto'
 import { shouldAutoRespond, buildControlResponse, durableCronDenyMessage, observedPermissionMode, type DaemonCore } from './daemon-core.js'
 import { foldLine } from './daemon-fold.js'
 import { createSessionTailer } from './session-tailer.js'
-import { readCronMetadataStream, type createCronMetadataTracker } from './daemon-cron-metadata.js'
+import type { createCronMetadataTracker } from './daemon-cron-metadata.js'
+import { createCronMetadataReplay } from './daemon-cron-replay.js'
 import { createSessionReplay } from './daemon-session-replay.js'
 import type { CliOwner } from './cli-owner-core.js'
 import type { createLiveSettings } from './live-settings-core.js'
@@ -109,7 +110,8 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
   // connect/disconnect does not affect the watcher. See the SessionData<W>
   // interface comment for the full rationale.
 
-  let cronMetadataReplay: Promise<void> = Promise.resolve()
+  // Every session's cron metadata replay, in turns on one queue (daemon-cron-replay.ts).
+  const cronReplay = createCronMetadataReplay<SessionData<W>>({ sessions, cronMetadata, cronProcess, streamEpochOf, logMsg })
 
   // A subscriber's catch-up replay, and its live lines held while it runs (daemon-session-replay.ts).
   const replay = createSessionReplay<W>({ sendEvent, buffered: socketBuffered, close: closeClient, logMsg, wsId })
@@ -182,37 +184,7 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
       const process = cronProcess(session)
       cronMetadata.configure(sid, process, cronMetadataConfig())
       cronMetadata.replay(sid, process, true)
-      cronMetadataReplay = cronMetadataReplay.then(async () => {
-        if (sessions.get(sid) !== session) return
-        let start = process.attributeByTime ? 0 : process.startOffset ?? 0
-        cronMetadata.state(sid, process, Object.keys(session.foldState.cronIds).length > 0, process.fresh)
-        // A by-time adopt reads the whole stream once (measured 4.1s for a 1GB
-        // stream, 2.0M lines, on the host that owns the biggest one), so it gets a
-        // budget that fits the file instead of the per-turn one a spawn needs.
-        const signal = AbortSignal.timeout(process.attributeByTime ? 120_000 : 10_000)
-        for (;;) {
-          const end = session.watcher?.offset ?? session.offset
-          // The watcher starts before this process's first byte (a rotated file's
-          // carry line, a dead CLI's cut last line): nothing of it was read yet,
-          // and the watcher observes its lines live once loading ends.
-          if (end < start) break
-          await readCronMetadataStream(session.jsonlPath, start, end, signal, (line, offset) => {
-            if (sessions.get(sid) === session) cronMetadata.observe(sid, process, line, true, offset)
-          }, {
-            processBoundary: start === process.startOffset,
-            expectedEpoch: streamEpochOf(session) ?? undefined,
-            onGap: () => { if (sessions.get(sid) === session) cronMetadata.replay(sid, process, true, true) },
-            pendingIds: () => cronMetadata.pendingIds(sid),
-          })
-          if (sessions.get(sid) !== session) return
-          start = end
-          if (start === (session.watcher?.offset ?? session.offset)) break
-        }
-        cronMetadata.replay(sid, cronProcess(session), false)
-      }).catch((error) => {
-        logMsg('warn', 'cron metadata replay failed', { sid, error: String(error) })
-        if (sessions.get(sid) === session) cronMetadata.replay(sid, cronProcess(session), false, true)
-      }).finally(() => { if (sessions.get(sid) === session) session.cronMetadataLoading = false })
+      cronReplay.start(sid, session, process)
     }
 
     const stderrPath = session.jsonlPath + '.err'

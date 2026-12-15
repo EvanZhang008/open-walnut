@@ -101,7 +101,10 @@ describe('cron metadata tracker', () => {
     expect(standalone).toMatch(/derived: true/)
     expect(standalone).toMatch(/byTime/)
     expect(standalone).toMatch(/attributeByTime \? 0 :/)
-    expect(standalone).toMatch(/attributeByTime \? 120_?000 : 10_?000/)
+    // The read's budget fits its bytes, never a fixed number (daemon-cron-replay-cut.test.ts).
+    expect(standalone).toMatch(/armBudget\(budgetMs, /)
+    expect(standalone).toMatch(/const budgetMs = cronReplayBudgetMs\(Math\.min\(end - from, turnBytes\), !!process\.attributeByTime\)/)
+    expect(standalone).not.toMatch(/attributeByTime \? 120_?000 : 10_?000/)
 
     // The refresh cadence, read as a number so 60_000 vs 60000 does not hide a real change.
     const match = /const SESSION_SCAN_INTERVAL_MS = ([0-9_]+)/.exec(standalone)

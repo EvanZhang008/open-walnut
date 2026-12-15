@@ -6,13 +6,44 @@ const CRON_LINE_MARKER = Buffer.from('"Cron')
 /** The init line carries the CLI version the parser gates on. */
 const INIT_LINE_MARKER = Buffer.from('"init"')
 
+/** The least time one replay read gets, however few bytes it has. */
+export const CRON_REPLAY_MIN_MS = 10_000
+/** The least a by-time adopt's read gets: it reads the stream from byte 0 (4.1 s measured for 1 GB). */
+export const CRON_REPLAY_BY_TIME_MIN_MS = 120_000
+/**
+ * The slowest scan rate a replay read's budget allows for. In the daemon, its event loop shared
+ * with every adopt's fold, 64 KB reads were seen not to finish 20 MB in 10 s (2026-12, 133 cuts
+ * across 21 sessions of 20 to 574 MB): each chunk waits a loop turn. Measured on that host at a
+ * load of 85 to 107 on 48 cores, in a process of its own: 26 to 42 MB/s in 64 KB reads, 189 to
+ * 247 MB/s in 1 MB reads. The floor leaves room for a loop turn of about 250 ms per 1 MB read.
+ */
+export const CRON_REPLAY_FLOOR_BYTES_PER_S = 4 * 1024 * 1024
+/** Bytes one read of the replay takes at a time: a loop turn per 1 MB instead of per 64 KB. */
+export const CRON_REPLAY_CHUNK_BYTES = 1024 * 1024
+
+/**
+ * How long one replay read of `bytes` may take: it fits the bytes, never a fixed per-spawn number
+ * (a fixed 10 s cut every stream over a few MB on a loaded host and dropped its jobs). A read past
+ * it is cut, not failed: the caller keeps what it observed and resumes from where it stopped.
+ */
+export function cronReplayBudgetMs(bytes: number, byTime = false): number {
+  const scan = Math.ceil((Math.max(0, bytes) / CRON_REPLAY_FLOOR_BYTES_PER_S) * 1000)
+  return Math.max(byTime ? CRON_REPLAY_BY_TIME_MIN_MS : CRON_REPLAY_MIN_MS, scan)
+}
+
 /**
  * `pendingIds` is what makes the byte prefilter safe: a cron tool_result line
  * names no tool, only the `tool_use_id` it answers, so the reader has to ask the
  * tracker which calls are still open before it may skip a line. Omit it and
  * every line is decoded, as before.
+ *
+ * `cursor.offset` follows the reader: after each whole line it is the next line's offset, so when
+ * the read is cut (its signal aborts) every line before it was observed and none after, and a
+ * later read from there loses and repeats nothing. `stopAfterBytes` ends the read at the first
+ * line boundary that many bytes past `start` (one turn of a shared replay); the cursor says where.
  */
-export async function readCronMetadataStream(file: string, start: number, end: number, signal: AbortSignal, observe: (line: string, offset: number) => void, options: { processBoundary?: boolean; expectedEpoch?: string; onGap?: () => void; pendingIds?: () => string[] } = {}): Promise<void> {
+export async function readCronMetadataStream(file: string, start: number, end: number, signal: AbortSignal, observe: (line: string, offset: number) => void, options: { processBoundary?: boolean; expectedEpoch?: string; onGap?: () => void; pendingIds?: () => string[]; cursor?: { offset: number }; stopAfterBytes?: number } = {}): Promise<void> {
+  if (options.cursor) options.cursor.offset = start
   signal.throwIfAborted()
   if (end < start) throw new Error('Cron metadata stream was truncated')
   const handle = await fs.promises.open(file, 'r')
@@ -29,11 +60,12 @@ export async function readCronMetadataStream(file: string, start: number, end: n
       await handle.read(boundary, 0, 1, start - 1)
       if (boundary[0] !== 10) throw new Error('Cron metadata cursor is not a line boundary')
     }
-    stream = handle.createReadStream({ start, end: end - 1, signal, autoClose: false })
+    stream = handle.createReadStream({ start, end: end - 1, signal, autoClose: false, highWaterMark: CRON_REPLAY_CHUNK_BYTES })
     let parts: Buffer[] = []
     let size = 0
     let skipped = false
     let lineOffset = start
+    let stopped = false
     for await (const chunk of stream) {
       signal.throwIfAborted()
       const bytes = chunk as Buffer
@@ -88,8 +120,11 @@ export async function readCronMetadataStream(file: string, start: number, end: n
           }
         }
         lineOffset = nextOffset
+        if (options.cursor) options.cursor.offset = lineOffset
         offset = newline + 1
+        if (options.stopAfterBytes !== undefined && lineOffset - start >= options.stopAfterBytes && lineOffset < end) { stopped = true; break }
       }
+      if (stopped) break
     }
     signal.throwIfAborted()
     if (size) throw new Error('Cron metadata stream ended inside a line')
@@ -224,7 +259,11 @@ export function createCronMetadataTracker(options: {
     const stamp = Date.parse(parsed.timestamp)
     return Number.isFinite(stamp) && stamp > 0 && stamp <= now() + 60_000 ? stamp : null
   }
-  const emit = (sid: string, entry: Entry) => {
+  // While a replay reads, what it saw so far is not published (`force` is the replay's own start,
+  // end or clear): the value stays the one it began with, so no half state (a job its later delete
+  // has not been read yet) and no push per step of the catch-up reaches the clients.
+  const emit = (sid: string, entry: Entry, force = false) => {
+    if (entry.replaying && entry.value && !force) return entry.value
     const time = now()
     const supported = versionOk(entry.process.version) && !entry.foreignFormat
     const jobs = [...entry.jobs]
@@ -283,7 +322,7 @@ export function createCronMetadataTracker(options: {
         entry.pending.clear()
         entry.complete = false
       }
-      return emit(sid, entry)
+      return emit(sid, entry, true)
     },
     configure(sid: string, process: CronMetadataProcess, config: CronMetadataConfig | null) {
       const entry = ensure(sid, process)

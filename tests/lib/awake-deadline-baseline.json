@@ -165,7 +165,6 @@
   "src/providers/daemon-service-cli.ts": 3,
   "src/providers/daemon-service-handover.ts": 3,
   "src/providers/daemon-service-ready.ts": 1,
-  "src/providers/daemon-session-tailer.ts": 1,
   "src/providers/daemon-standalone.ts": 3,
   "src/providers/daemon-usage-budget.ts": 1,
   "src/providers/engine-model-probe.ts": 2,
