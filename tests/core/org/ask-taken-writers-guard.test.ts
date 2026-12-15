@@ -33,8 +33,11 @@ import type { StatusReport } from '../../../src/core/user-status.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
-/** A write of a task's report, as the ratchets over report writers find one. */
-const WRITE = /(?<![.\w])status_report\s*:|[{,]\s*status_report\s*[,}]/g
+/**
+ * A write of a task's report, as the ratchets over report writers find one; a type annotation
+ * (`status_report: StatusReport | null`, `status_report: Task['status_report']`) is no write.
+ */
+const WRITE = /(?<![.\w])status_report\s*:(?!\s*[A-Z][\w.]*(?:[<[]|\s*[|;,}\n]))|[{,]\s*status_report\s*[,}]/g
 
 type Case = 'carries' | 'keeps the stored report' | 'takes' | 'asks it again'
 /** Every write of a task's report under src/, per file, with its case and the text that makes it. */
@@ -90,6 +93,13 @@ describe('every write of a task\'s report keeps the ask a card took', () => {
     const rel = 'src/core/sessions/status-question.ts'
     const planted = { [rel]: `${readFileSync(path.join(ROOT, rel), 'utf8')}\nexport async function y(id){ await updateTaskRaw(id, { status_report: { state: 'working', at: 'now' } }) }\n` }
     expect(unlisted(planted)).toEqual([expect.stringContaining(`${rel}: 2 write(s) of a task's report, 1 listed`)])
+  })
+
+  it('a type annotation is no write; a write beside it still counts', () => {
+    const types = { 'src/core/garden-types.ts': "export interface Bed { status_report: StatusReport | null; old: { status_report: Task['status_report'] }; p: { status_report: Partial<StatusReport> } }" }
+    expect(unlisted(types)).toEqual([])
+    const both = { 'src/core/garden-types.ts': `${types['src/core/garden-types.ts']}\nexport const clear = (id) => updateTaskRaw(id, { status_report: null })\n` }
+    expect(unlisted(both)).toEqual([expect.stringContaining('src/core/garden-types.ts: 1 write(s) of a task\'s report, 0 listed')])
   })
 })
 
