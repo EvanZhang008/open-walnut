@@ -9,9 +9,13 @@
  *     second click close it; Enter on the title opens it from the keys. Paging names the next thread
  *     with the row the same height, and pages the open card too. Show all opens the thread whole,
  *     as it does today.
- *  B. A Home column about 420 px wide: the row fits, its long title cut with an ellipsis, the whole
- *     title its tooltip; the floating card stays inside the column.
+ *  B. A Home column about 420 px wide, then the narrowest a column can be (280 px): the row fits;
+ *     the long title gives way first (an ellipsis, the whole title its tooltip), then the count; the
+ *     pager and Show all stay whole. The floating card stays inside the column.
  *  C. Cards mode off (the task's choice back to On): today's card above the chat.
+ *  D. Home's chat slot (Ask Walnut) showing this chat: the same one row, whole, nothing doubled.
+ *  E. Acknowledge pressed inside the floating card: the thread goes, the row names the next one at
+ *     the same height.
  *
  * The setup is chat-thread-cards-many.spec.ts's: the chat's rows and stream are mocked
  * (mock-session-harness.ts) over a real lead task whose threads file is written before its first read.
@@ -23,7 +27,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { closeMenus, pickCards, pickMode } from './chat-cards-mode-helpers'
-import { loadHome, seedColumns } from './draft-helpers'
+import { loadHome, openChatOnLoad, seedColumns } from './draft-helpers'
 import { CARD_TAG_NAME, cardOpenLine, stripCardTags } from '../../../src/lib/card-tag'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -123,6 +127,21 @@ async function inside(el: Locator, within: Locator): Promise<void> {
   expect(a.x + a.width, 'right edge').toBeLessThanOrEqual(b.x + b.width + 1)
   expect(a.y + a.height, 'bottom edge').toBeLessThanOrEqual(b.y + b.height + 1)
 }
+
+/** The row inside its panel, every key of it whole, nothing past its edge. */
+async function rowFits(row: Locator, panel: Locator): Promise<void> {
+  await inside(row, panel)
+  for (const id of ['top-thread-prev', 'top-thread-pos', 'top-thread-next', 'top-thread-row-title', 'top-thread-whole']) await inside(row.getByTestId(id), row)
+  expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'nothing overflows the row').toBe(true)
+  // Show all is never cut: its words fit its own box.
+  expect(await row.getByTestId('top-thread-whole').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+}
+
+/** What each part of the row takes, for the log (how it gives way as it narrows). */
+const widths = (row: Locator) => row.evaluate((el) => {
+  const w = (sel: string) => { const x = el.querySelector(sel); return x ? Math.round(x.getBoundingClientRect().width) : null }
+  return { row: Math.round(el.getBoundingClientRect().width), pager: w('.top-row-pager'), title: w('.top-row-title'), counts: w('.top-row-counts'), whole: w('.top-row-whole') }
+})
 
 test('cards mode on: one row; the title floats the card without moving the chat; paging; Show all', async ({ page }) => {
   const errors: string[] = []
@@ -243,12 +262,15 @@ test('cards mode on, in a Home column about 420 px wide: the row fits and the ca
   const title = row.getByTestId('top-thread-row-title')
   await expect(row.getByTestId('top-thread-pos')).toHaveText('1 / 4')
   // Nothing overflows the row; every control is whole; the long title is cut with an ellipsis.
-  await inside(row, panel)
-  for (const key of [row.getByTestId('top-thread-prev'), row.getByTestId('top-thread-next'), row.getByTestId('top-thread-whole'), title]) await inside(key, row)
-  expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  console.log(`[top-row] parts at ${width}: ${JSON.stringify(await widths(row))}`)
+  await rowFits(row, panel)
   const words = title.locator('.top-row-title-words')
   expect(await words.evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis')).toBe(true)
   await expect(title).toHaveAttribute('title', LONG)
+  // The title gives way before the count: at this width "3 more" reads whole.
+  const counts = row.locator('.top-row-counts')
+  await expect(counts).toHaveText('3 more')
+  expect(await counts.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1), 'the count whole').toBe(true)
   expect(await heightOf(row)).toBeLessThanOrEqual(44)
   await shot(page, panel, '3-narrow-row', 420)
   await title.click()
@@ -261,6 +283,17 @@ test('cards mode on, in a Home column about 420 px wide: the row fits and the ca
   await shot(page, panel, '4-narrow-floating-card', 760)
   await page.keyboard.press('Escape')
   await expect(float).toHaveCount(0)
+
+  // The narrowest a column can be (columnSizing.ts HOME_COLUMN_MIN_PX, the chat slot's least too):
+  // the title at its least, the count cut or gone, the pager and Show all still whole.
+  const column = page.locator('.main-page-session-column', { has: panel })
+  await column.evaluate((el) => { el.style.flex = '0 0 280px'; el.style.width = '280px'; el.style.minWidth = '280px'; el.style.maxWidth = '280px' })
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBeLessThanOrEqual(282)
+  const least = Math.round((await panel.boundingBox())!.width)
+  console.log(`[top-row] parts at ${least}: ${JSON.stringify(await widths(row))}`)
+  await rowFits(row, panel)
+  expect(await heightOf(row)).toBeLessThanOrEqual(44)
+  await shot(page, panel, '4b-narrowest-row', 200)
   expect(errors).toEqual([])
 })
 
@@ -284,5 +317,95 @@ test('cards mode off: today\'s card above the chat', async ({ page }) => {
   await expect(top.getByTestId('top-thread-list')).toContainText('When should the compost come?')
   await expect(top.getByTestId('top-thread-hide')).toBeVisible()
   await shot(page, panel, '5-cards-off-today')
+  expect(errors).toEqual([])
+})
+
+/** The lead's task read as Main with the mocked session, so Home's chat slot (Ask Walnut) shows this
+ *  chat: the shared fixture has no Main session of its own. Every other task is read as it is. */
+async function leadAsMain(page: Page): Promise<void> {
+  await page.route('**/api/tasks*', async (route) => {
+    const req = route.request()
+    if (req.method() !== 'GET' || new URL(req.url()).pathname !== '/api/tasks') return route.fallback()
+    const response = await route.fetch()
+    let body: { tasks?: Array<Record<string, unknown>> }
+    try { body = await response.json() } catch { return route.fulfill({ response }) }
+    if (!Array.isArray(body.tasks)) return route.fulfill({ response })
+    body.tasks = body.tasks.map((t) => t.id === lead.task
+      ? { ...t, org_role: 'main', session_id: MOCK_SESSION_ID, session_ids: [MOCK_SESSION_ID] }
+      : t.org_role === 'main' ? { ...t, org_role: 'lead' } : t)
+    const headers = { ...response.headers() }
+    delete headers['content-length']
+    delete headers['content-encoding']
+    await route.fulfill({ status: response.status(), headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  })
+}
+
+test('Home\'s chat slot showing this chat in cards mode: the same one row, whole, drawn once', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.setViewportSize({ width: 1280, height: 860 })
+  await chatOnLead(page)
+  await leadAsMain(page)
+  await openChatOnLoad(page)
+  await loadHome(page)
+  const slot = page.getByTestId('ask-walnut-session')
+  await expect(slot).toHaveAttribute('data-session-id', MOCK_SESSION_ID, { timeout: 60_000 })
+  const panel = slot.locator('.session-panel').first()
+  await expect(panel.locator('.session-history')).toContainText('TR_LAST', { timeout: 60_000 })
+  await pickCards(page, panel)
+  const top = panel.getByTestId('top-thread')
+  await expect(top).toHaveAttribute('data-form', 'row', { timeout: 30_000 })
+  // One top in the slot, one row in it, no card above the chat.
+  await expect(panel.getByTestId('top-thread')).toHaveCount(1)
+  const row = top.getByTestId('top-thread-row')
+  await expect(row).toHaveCount(1)
+  await expect(top.getByTestId('top-thread-list')).toHaveCount(0)
+  console.log(`[top-row] slot ${Math.round((await panel.boundingBox())!.width)} px: ${JSON.stringify(await widths(row))}`)
+  await rowFits(row, panel)
+  expect(await heightOf(row)).toBeLessThanOrEqual(44)
+  await row.getByTestId('top-thread-row-title').click()
+  const float = page.getByTestId('top-thread-float')
+  await expect(float).toBeVisible()
+  await inside(float, panel)
+  await page.waitForTimeout(300)
+  await shot(page, panel, '6-ask-slot', 620)
+  await page.keyboard.press('Escape')
+  await expect(float).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('Acknowledge inside the floating card: the thread goes and the row names the next at the same height', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await chatOnLead(page)
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('TR_LAST', { timeout: 60_000 })
+  const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+  await pickCards(page, panel)
+  const top = panel.getByTestId('top-thread')
+  await expect(top).toHaveAttribute('data-form', 'row', { timeout: 30_000 })
+  const row = top.getByTestId('top-thread-row')
+  const title = row.getByTestId('top-thread-row-title')
+  await expect(row.getByTestId('top-thread-pos')).toHaveText('1 / 4')
+  const rowHeight = await heightOf(row)
+  // The second thread (answered): its card floats, its Acknowledge pressed there.
+  await row.getByTestId('top-thread-next').click()
+  await expect(title).toContainText(TITLES[TOMATO]!)
+  await title.click()
+  const float = page.getByTestId('top-thread-float')
+  await expect(float).toHaveAttribute('data-thread-id', TOMATO)
+  const ack = float.getByTestId('org-thread-ack').first()
+  await expect(ack).toBeVisible()
+  await ack.click()
+  // The thread is acknowledged on the server, the row names another, one fewer, the same height.
+  await expect(row.getByTestId('top-thread-pos')).toHaveText('2 / 3', { timeout: 30_000 })
+  await expect(title).not.toContainText(TITLES[TOMATO]!)
+  expect(await heightOf(row)).toBe(rowHeight)
+  await expect(top).not.toHaveAttribute('data-thread-id', TOMATO)
+  const named = await top.getAttribute('data-thread-id')
+  console.log(`[top-row] after the Acknowledge the row names ${named}; float ${await float.count() ? await float.getAttribute('data-thread-id') : 'closed'}`)
+  await page.waitForTimeout(300)
+  await shot(page, panel, '7-after-ack', 620)
   expect(errors).toEqual([])
 })
