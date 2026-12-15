@@ -32,7 +32,11 @@ function remember(id: string, node: string): void {
   if (remembered.size > REMEMBER_MAX) remembered.delete(remembered.keys().next().value!)
 }
 
-export async function findThreadHolder(id: string): Promise<ThreadHolder | null> {
+/**
+ * The node that holds thread `id` now (never one it moved away from), or null. `skip`: a node not to
+ * look on (the viewer's own, as thread-popup.ts locateThread takes it; that walk can call this).
+ */
+export async function findThreadHolder(id: string, skip?: string): Promise<ThreadHolder | null> {
   const store = await import('./threads-store.js')
   const { useThreadsDb, writeThreadsLeftovers } = await import('./threads-backend.js')
   const { threadsJsonFile } = await import('./threads-sync.js')
@@ -40,7 +44,7 @@ export async function findThreadHolder(id: string): Promise<ThreadHolder | null>
     const thread = (await store.readThreads(node)).threads.find((x) => x.id === id && !movedAway(x))
     return thread ? { node, thread } : null
   }
-  const nodes = await store.threadTaskIds()
+  const nodes = (await store.threadTaskIds()).filter((n) => n !== skip)
   const db = await useThreadsDb()
   // Asked first: the node the id was found on last, and in the database the nodes whose rows name it.
   const first = [...new Set([remembered.get(id), ...(db ? await dbNodesNaming(id) : [])])].filter((n): n is string => !!n && nodes.includes(n))
@@ -57,7 +61,7 @@ export async function findThreadHolder(id: string): Promise<ThreadHolder | null>
     const hit = await holds(node)
     if (hit) { remember(id, node); return hit }
   }
-  remembered.delete(id)
+  if (!skip) remembered.delete(id)
   return null
 }
 

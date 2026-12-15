@@ -111,7 +111,7 @@ export async function allFilingsSettled(): Promise<void> {
   await Promise.all([...pending.values()]);
 }
 
-/** Nodes with a filing still pending: for tests. */
+/** Nodes with a filing still pending (thread-holder-find.ts reads every node while one is). */
 export function pendingFilings(): number {
   return pending.size;
 }
