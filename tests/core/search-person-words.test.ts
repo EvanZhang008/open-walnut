@@ -60,7 +60,7 @@ describe('a task is found by what the user wrote in it', () => {
   afterEach(async () => { await wiring?.stop(); wiring = undefined; });
 
   it('his message, typos and all, finds the task whose title never says it', async () => {
-    wiring = startSearchV2Wiring(new EventBus());
+    wiring = startSearchV2Wiring(new EventBus(), { firstPassDelayMs: null });
     // Names of this run's own: the shared test home keeps every earlier run's tasks, and a word in
     // dozens of them crowds this one out.
     const [vault, zone] = [runWord('vault'), runWord('zr')];
@@ -82,7 +82,7 @@ describe('a task is found by what the user wrote in it', () => {
 
   it('his passing words never outrank the task that is about them', async () => {
     const bus = new EventBus();
-    wiring = startSearchV2Wiring(bus);
+    wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
     // Words of this run's own: the test home is shared, and the last run's tasks would change
     // how rare they are.
     const [w1, w2] = [runWord('vex'), runWord('lum')];
@@ -99,7 +99,7 @@ describe('a task is found by what the user wrote in it', () => {
   // He types fast and searches spelled right: "permission" must find the task he wrote "permisison" in.
   it('a search spelled right finds the words he mistyped', async () => {
     const bus = new EventBus();
-    wiring = startSearchV2Wiring(bus);
+    wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
     const index = getSearchV2Index();
     // Words of this run's own, each typed with two letters swapped: the shared test home keeps
     // every earlier run's typo, and a typo in many docs is no longer rare enough to fix.
@@ -135,7 +135,7 @@ describe('a task is found by what the user wrote in it', () => {
   // wrote each task from a copy read before; a task edited meanwhile went back to its old words, and
   // one deleted meanwhile came back.
   it('the one-shot build\'s refix pass writes a task edited meanwhile as edited, and not one deleted meanwhile', async () => {
-    wiring = startSearchV2Wiring(new EventBus());
+    wiring = startSearchV2Wiring(new EventBus(), { firstPassDelayMs: null });
     const index = getSearchV2Index();
     const [before, after, gone] = [runWord('lark'), runWord('wren'), runWord('tern')];
     const { task } = await addTask({ title: `${before} ledger watch`, project: 'marina' });
@@ -161,7 +161,7 @@ describe('a task is found by what the user wrote in it', () => {
   // Review of 2026-12-12: the pass read each task with getTask, which also answers an id prefix, so
   // words filed under a short id were written into the task whose id begins with it.
   it('the one-shot build\'s refix pass reads each task by its exact id', async () => {
-    wiring = startSearchV2Wiring(new EventBus());
+    wiring = startSearchV2Wiring(new EventBus(), { firstPassDelayMs: null });
     const index = getSearchV2Index();
     const [own, stray] = [runWord('lark'), runWord('tern')];
     const { task } = await addTask({ title: `${own} ledger watch`, project: 'marina' });
@@ -174,7 +174,7 @@ describe('a task is found by what the user wrote in it', () => {
   // The server's pass after a full build goes through the task queue, the one writer of task docs.
   it('after a rebuild, a task edited or deleted while its spellings were looked up is indexed as it is now', async () => {
     const bus = new EventBus();
-    wiring = startSearchV2Wiring(bus);
+    wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
     const index = getSearchV2Index();
     const [before, after, gone] = [runWord('lark'), runWord('wren'), runWord('tern')];
     const { task } = await addTask({ title: `${before} ledger watch`, project: 'marina' });
@@ -218,7 +218,7 @@ describe('a task is found by what the user wrote in it', () => {
   // he had worked in the day before; his touch puts it first among them, never above a better match.
   it('among equally good matches the task he touched lately comes first', async () => {
     const bus = new EventBus();
-    wiring = startSearchV2Wiring(bus);
+    wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
     // A name of this run's own: the test home is shared, and a retry finds the last run's tasks.
     const name = runWord('brim');
     const { task: older } = await addTask({ title: `${name} gateway lease audit`, project: 'marina', description: `${name} gateway lease audit notes.` });
@@ -252,7 +252,7 @@ describe('a task is found by what the user wrote in it', () => {
   // below the full tier, so the web and the phone hid the row.
   it('his words count in full for a task that has a summary of its own', async () => {
     const bus = new EventBus();
-    wiring = startSearchV2Wiring(bus);
+    wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
     const [w1, w2] = [runWord('kel'), runWord('dor')];
     const { task } = await addTask({ title: 'Weekly ops leader', project: 'marina', description: 'Watches the ops queue and reports.' });
     bus.emit(EventNames.TASK_CREATED, { task }, ['*'], { source: 'test' });
@@ -267,7 +267,7 @@ describe('a task is found by what the user wrote in it', () => {
   // web's limit 80) was missing from a three-row answer.
   it('a small limit returns the first rows of a large one', async () => {
     const bus = new EventBus();
-    wiring = startSearchV2Wiring(bus);
+    wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
     const [w1, w2] = [runWord('mor'), runWord('tep')];
     const others = [];
     for (let i = 0; i < 6; i++) {
@@ -290,7 +290,7 @@ describe('a task is found by what the user wrote in it', () => {
   }, 45_000);
 
   it('a task he never wrote in is not found by words that are only in other tasks', async () => {
-    wiring = startSearchV2Wiring(new EventBus());
+    wiring = startSearchV2Wiring(new EventBus(), { firstPassDelayMs: null });
     const { task } = await addTask({ title: 'Quiet unrelated pipeline task', project: 'marina' });
     expect(await findsTask('vaultkep permisison', task.id)).toBe(false);
   });

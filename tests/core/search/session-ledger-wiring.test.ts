@@ -61,7 +61,7 @@ describe('a session event', () => {
     await fsp.writeFile(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
 
     const bus = new EventBus();
-    wiring = startSearchV2Wiring(bus);
+    wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
     bus.emit(EventNames.SESSION_RESULT, { sessionId: sid }, ['*'], { source: 'test' });
     const index = getSearchV2Index();
     await waitFor(() => index.getDoc('session', sid) !== null);

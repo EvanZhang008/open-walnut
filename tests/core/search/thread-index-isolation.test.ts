@@ -88,8 +88,11 @@ afterAll(async () => {
 describe('thread documents and the shared index', () => {
   it('300 threads filed through the product leave every default-kind result byte-identical', async () => {
     // The wiring runs as on a server; the three leads that keep the threads are tasks of the shared
-    // index like any other, indexed before the first reading.
-    wiring = startSearchV2Wiring(bus)
+    // index like any other, indexed before the first reading. Its first pass runs first, as on a
+    // server's index, never on its 15 s clock: run mid-test, it rebuilt the index from its sources and
+    // dropped the documents written below with no source (2026-12-15: 133 documents, then 14).
+    wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null })
+    await wiring.firstPass()
     const leads = [await ensureProjectLead('North'), await ensureProjectLead('South'), await ensureProjectLead('West')]
     await seedShared()
     await vi.waitFor(() => {

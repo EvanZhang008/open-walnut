@@ -33,7 +33,12 @@ describe('the first vector pass of a start', () => {
 describe('ratchet: the wiring schedules its first vector pass through firstVectorPassDelayMs', () => {
   it('no first pass schedules the vector backfill at the bare load pause', () => {
     const src = fs.readFileSync(path.join(__dirname, '../../src/core/search/wiring.ts'), 'utf8');
-    const firstPass = src.slice(src.indexOf('const backfillTimer = setTimeout('), src.indexOf('}, FIRST_PASS_DELAY_MS);'));
+    // The first pass's body: firstPass() in startSearchV2Wiring, which its timer or a test runs.
+    const from = src.indexOf('const firstPass = (): Promise<void> => {');
+    const to = src.indexOf('return firstPassRun;', from);
+    expect(from, 'the first pass of startSearchV2Wiring').toBeGreaterThan(-1);
+    expect(to, 'the end of the first pass').toBeGreaterThan(from);
+    const firstPass = src.slice(from, to);
     expect(firstPass).toMatch(/scheduleVectorBackfill\(firstVectorPassDelayMs\(builtNow, vecBatchPauseMs\(\)\)\)/);
     expect(firstPass).not.toMatch(/scheduleVectorBackfill\(vecBatchPauseMs\(\)\)/);
   });

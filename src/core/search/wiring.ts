@@ -964,6 +964,18 @@ const DEBOUNCE_MS = 2_000;
 
 export interface SearchV2Wiring {
   stop(): Promise<void>;
+  /** Run the first pass now, once: a second call, or its timer after it, gets the same run. */
+  firstPass(): Promise<void>;
+}
+
+export interface SearchV2WiringOptions {
+  /**
+   * How long after the start the first pass runs (default FIRST_PASS_DELAY_MS). null: no timer, the
+   * caller runs it (firstPass). A test that must not race this wall clock says which: a first pass
+   * that came 15 s into a slow test rebuilt the index from its sources and dropped the documents the
+   * test had written into it directly (2026-12-15, thread-index-isolation).
+   */
+  firstPassDelayMs?: number | null;
 }
 
 /** When the last catch-up of his words finished (epoch ms, host meta of the index). */
@@ -1021,7 +1033,7 @@ export function createPersonWordsCatchUp(index: SearchIndex): {
  * Subscribe incremental sync to the event bus and schedule backfill + sweeps.
  * Caller (server startup) checks isSearchV2Enabled() first.
  */
-export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
+export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions = {}): SearchV2Wiring {
   const index = getSearchV2Index();
   // Until the delayed pass below has run: a rebuild of the notes index leaves the files to it (first-pass.ts).
   setSearchFirstPassPending(true);
@@ -1317,8 +1329,10 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
     }
   });
 
-  const backfillTimer = setTimeout(() => {
-    void (async () => {
+  let firstPassRun: Promise<void> | null = null;
+  const firstPass = (): Promise<void> => {
+    if (backfillTimer) clearTimeout(backfillTimer);
+    if (!firstPassRun) firstPassRun = (async () => {
       // A manual rebuild under way, or finished since the start, is the full build already.
       const builtMeanwhile = backfillState.running || fullBuilds !== buildsAtStart;
       let builtNow = builtMeanwhile;
@@ -1393,16 +1407,20 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
       sweepTimer.unref?.();
       scheduleVectorBackfill(firstVectorPassDelayMs(builtNow, vecBatchPauseMs()));
     })();
-  }, FIRST_PASS_DELAY_MS);
-  backfillTimer.unref?.();
+    return firstPassRun;
+  };
+  const firstPassDelayMs = opts.firstPassDelayMs === undefined ? FIRST_PASS_DELAY_MS : opts.firstPassDelayMs;
+  const backfillTimer = firstPassDelayMs === null ? null : setTimeout(() => { void firstPass(); }, firstPassDelayMs);
+  backfillTimer?.unref?.();
 
   return {
+    firstPass,
     async stop() {
       stopped = true;
       setSearchFirstPassPending(false);
       unsubscribePressure();
       vectorPass.passAborted(); // a half-walked pass earns no floor
-      clearTimeout(backfillTimer);
+      if (backfillTimer) clearTimeout(backfillTimer);
       ledgerWalk?.stop();
       ledgerWalk = null;
       if (vecTimer) clearTimeout(vecTimer);

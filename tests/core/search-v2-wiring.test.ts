@@ -98,7 +98,7 @@ describe('event-bus incremental sync', () => {
 
   it('indexes a created task and removes it when it turns junk-titled', async () => {
     bus = new EventBus();
-    wiring = startSearchV2Wiring(bus);
+    wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
     const index = getSearchV2Index();
 
     const { task } = await addTask({ title: 'Wire the flux capacitor sync', project: 'marina' });
@@ -114,7 +114,7 @@ describe('event-bus incremental sync', () => {
 
   it('removes a deleted task from the index', async () => {
     bus = new EventBus();
-    wiring = startSearchV2Wiring(bus);
+    wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
     const index = getSearchV2Index();
 
     // Title must NOT trip isLedgerJunk (no "probe"/"echo test" words).
@@ -164,7 +164,7 @@ describe('the wiring\'s first pass', () => {
     const file = path.join(dir, 'early-target.md');
     await fsp.writeFile(file, '# Early sweep doc\n\nPulsar timing notes.');
     expect(searchFirstPassPending()).toBe(false);
-    const wiring = startSearchV2Wiring(new EventBus());
+    const wiring = startSearchV2Wiring(new EventBus(), { firstPassDelayMs: null });
     try {
       expect(searchFirstPassPending()).toBe(true);
       // A caller that needs its files findable now still gets them (a test's seed, a skill just written).

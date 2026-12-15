@@ -59,7 +59,7 @@ afterAll(async () => {
 
 describe('the search memo and thread writes', () => {
   it('a thread written after a search is found by the same search at once; a task-only search stays memoized', async () => {
-    wiring = startSearchV2Wiring(bus)
+    wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null })
     const lead = await ensureProjectLead('Herb garden')
     await fileThreadMessage(lead.id, {
       text: 'Should the thyme be cut back before the first frost?',
