@@ -33,6 +33,7 @@ import { mergeAcpSpawnEnv, type AcpMcpServer } from './acp-worker/protocol.js'
 import { ACP_FRAME_LINE_PREFIX, appendJournalLines, journalOpenState, journalOpenStateSync, type JournalOpenState } from './acp-worker/journal.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
 import { psGroupMembers } from './daemon-leftover-group.js'
+import type { StateFileWriter } from './state-file-writer-core.js'
 import { probeCodexModels } from './codex-model-probe.js'
 import { findThreadToRestore } from './acp-thread-restore.js'
 import { CODEX_TRANSPORT_ENV, codexHomeOf, planCodexResume } from './codex-thread-provider.js'
@@ -182,6 +183,11 @@ export interface AcpDaemonDeps<W> {
    * worker's env is built from: the daemon runtime's own; default node's and process.env.
    */
   childProcess?: ChildProcessUse<'spawn' | 'execFile'>
+  /**
+   * Given: the busy file is written off the event loop through it (a runtime inside its server,
+   * daemon-standalone.ts). Absent: written at once, synchronously.
+   */
+  busyWriter?: StateFileWriter
 }
 
 function psField(pid: number, field: string, run: typeof execFile): Promise<string | null | undefined> {
@@ -441,33 +447,27 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
    * every sweep tick; readers treat a stale updatedAt (daemon died) as not
    * busy, so this can never wedge upgrades.
    *
-   * Written off the event loop (2026-12-15: a stall flight record of the Mac's server had 224 ms
-   * of one hold in this file's writeFileSync): one write at a time, and a change while one is out
-   * waits as the newest text only, so an older list never lands after a newer one. Each write is
-   * a temporary file renamed over the busy file: a reader never sees half of one (a torn file
-   * reads as not busy, acp-upgrade-hold.ts openAcpTurns).
+   * With `busyWriter` (a runtime inside its server, whose thread is the web server's) it is written
+   * off the event loop (2026-12-15: a stall flight record of the Mac's server had 224 ms of one
+   * hold in this file's writeFileSync): state-file-writer-core.ts, the newest list only, one write
+   * at a time, a temp file renamed over it (a torn file reads as not busy, acp-upgrade-hold.ts
+   * openAcpTurns), synchronously when the file pool is wedged, and nothing once its runtime stopped.
+   * A process manager of its own writes it at once, as before.
    */
-  let busyText: string | null = null
-  let busyWrite: Promise<void> | null = null
+  const busyFile = path.join(daemonDir, 'acp-busy.json')
   function writeBusyFile(): void {
     // A surviving worker's turn outlives the daemon: it holds no update.
     const busySids = [...workers.values()]
       .filter((e) => e.state === 'running' && !e.survive && (e.activeCommandId !== null || e.activeControlCommandId !== null))
       .map((e) => e.sid)
-    busyText = JSON.stringify({ busySids, updatedAt: Date.now() })
-    if (!busyWrite) busyWrite = writeBusyTexts().finally(() => { busyWrite = null })
-  }
-  async function writeBusyTexts(): Promise<void> {
-    const file = path.join(daemonDir, 'acp-busy.json')
-    const tmp = `${file}.${process.pid}.tmp`
-    while (busyText !== null) {
-      const text = busyText
-      busyText = null
-      try {
-        await fs.promises.writeFile(tmp, text, { mode: 0o600 })
-        await fs.promises.rename(tmp, file)
-      } catch { /* as before: the next change or sweep writes it again */ }
+    const text = JSON.stringify({ busySids, updatedAt: Date.now() })
+    if (deps.busyWriter) {
+      void deps.busyWriter.write(busyFile, { text, mkdir: false, failMsg: 'acp busy file write failed', meta: { file: busyFile } })
+      return
     }
+    try {
+      fs.writeFileSync(busyFile, text, { mode: 0o600 })
+    } catch {}
   }
 
   function replayTo(ws: W, entry: AcpWorkerEntry<W>, fromOffset: number): void {
@@ -1684,6 +1684,6 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     endForRollback,
     workers,
     /** Resolves once the busy file holds the newest list (tests). */
-    busyWritten: (): Promise<void> => busyWrite ?? Promise.resolve(),
+    busyWritten: async (): Promise<void> => { await deps.busyWriter?.landed({ match: (f) => f === busyFile }) },
   }
 }

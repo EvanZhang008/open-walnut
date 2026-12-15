@@ -95,6 +95,18 @@ describe('keepRuntimeFiles', () => {
     expect(standalone).toContain('if (runtimeKeepTimer) { try { clearInterval(runtimeKeepTimer) } catch {} runtimeKeepTimer = null }')
     expect(standalone).toContain('const restored = keepRuntimeFiles({')
   })
+
+  it('keeps every mark of the daemon dir a start only checks for, the owner-only sweep\'s among them', () => {
+    const standalone = fs.readFileSync(path.join(__dirname, '../../src/providers/daemon-standalone.ts'), 'utf8')
+    const keep = standalone.slice(standalone.indexOf('const restored = keepRuntimeFiles({'))
+    const touch = keep.slice(keep.indexOf('touch: ['), keep.indexOf('], touchDirs:'))
+    // Each mark a start reads only with existsSync under DAEMON_DIR (a root of ensureOwnerOnlyStorage
+    // is DAEMON_DIR): an untouched file there goes at the temp cleanup's age, and the sweep it skips
+    // comes back on the thread.
+    const marks = [...standalone.matchAll(/fs\.existsSync\(path\.join\((DAEMON_DIR|root), ([A-Z_]+)\)\)/g)].map((m) => m[2]!)
+    expect(marks).toContain('OWNER_ONLY_SWEPT')
+    for (const mark of marks) expect(touch, `${mark} is freshened by the keeper`).toContain(`path.join(DAEMON_DIR, ${mark})`)
+  })
 })
 
 // The daemon's dir is in the home since 2026-11-26 (src/lib/daemon-dir.ts): no temp cleanup ages

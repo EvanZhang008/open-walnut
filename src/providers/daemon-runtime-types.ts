@@ -92,7 +92,11 @@ export interface DaemonRuntimeOptions {
   onListening?: (port: number) => void
   /** Receives the crash reporter (log + exit breadcrumb) as early as it exists. */
   onCrashReporter?: (report: (kind: 'uncaughtException' | 'unhandledRejection', err: unknown) => void) => void
-  /** The program's exit hook gets the log's synchronous flush (an in-process runtime flushes at its stop). */
+  /**
+   * The process's exit hook gets the runtime's synchronous flushes (the log, the trigger files, a
+   * Walnut's copies). A program hands it process.once('exit'); a server's process registers them
+   * while its runtime runs (in-process-daemon.ts), its fatal signal path included.
+   */
   onExitFlush?: (flush: () => void) => void
 }
 

@@ -1809,10 +1809,11 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
         session.fifoBootWaitUntil = Math.max(session.fifoBootWaitUntil ?? 0, holdUntil)
         return true
       }
-      // Noted before the first byte: a daemon killed inside the write leaves it as the line's newest record.
-      line?.begin?.(true)
+      // Noted once the FIFO is open, before the first byte (onOpen): a daemon killed inside the write
+      // leaves it as the line's newest record. Not before the open: that waits on the file pool, and
+      // an open that fails or finds the session gone put nothing in.
       const written = await writeFifoFullyAsync(session.pipePath, out, deadline, () => session.state === 'dead', beforeNewline, progress,
-        hold, { sid, pid: session.pid })
+        hold, { sid, pid: session.pid }, () => line?.begin?.(true))
       if (written === 'ok') line?.written?.()
       // Not one byte went in: the write left nothing, so a resend must not be told of a cut.
       else if (written === 'EAGAIN') line?.begin?.(false)
@@ -1855,7 +1856,8 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
    * Returns 'ok' on full write, 'ENXIO' if reader is gone, 'EAGAIN' if ZERO
    * bytes were accepted within the deadline (pipe intact — retriable), or
    * 'partial' if a prefix landed but couldn't finish within the deadline
-   * (caller must reap — pipe now holds half a JSON line).
+   * (caller must reap — pipe now holds half a JSON line), 'dead' if the session
+   * ended while the open was out (nothing went in; the reap already ran).
    */
   async function writeFifoFullyAsync(
     pipePath: string,
@@ -1868,7 +1870,9 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     /** Past the deadline with part of the line in: keep waiting while this holds (a CLI still booting: the boot hold). */
     holdPartial?: () => boolean,
     who?: { sid: string; pid: number | null | undefined },
-  ): Promise<'ok' | 'ENXIO' | 'EAGAIN' | 'partial'> {
+    /** The FIFO is open and the session still there: right before the first byte. */
+    onOpen?: () => void,
+  ): Promise<'ok' | 'ENXIO' | 'EAGAIN' | 'partial' | 'dead'> {
     const RETRY_INTERVAL_MS = 25
     // A reader that keeps draining is alive: once a prefix is in, giving up reaps the
     // CLI, so past the deadline the write goes on while the CLI keeps taking chunks,
@@ -1883,7 +1887,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     let pooled = false
     try {
       const opened = await openFifoOffThread(pipePath)
-      if (opened === 'ENXIO') return 'ENXIO'
+      if (opened === 'ENXIO') return isAbandoned?.() ? 'dead' : 'ENXIO'
       if (opened === null) {
         // The pool did not answer in time: the open on this thread, as before.
         fd = fs.openSync(pipePath, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK)
@@ -1892,6 +1896,8 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
         pooled = true
       }
     } catch (err) {
+      // The session ended while the open was out (its reap unlinks the FIFO: ENOENT): dead, as before the wait.
+      if (isAbandoned?.()) return 'dead'
       const code = (err as NodeJS.ErrnoException).code
       if (code === 'ENXIO') return 'ENXIO'
       throw err
@@ -1901,6 +1907,10 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     let barrierDone = barrier >= buf.length
     let held = false
     try {
+      // The open waited on the file pool (up to fifoOpenWaitMs): a session reaped meanwhile takes
+      // nothing (the fd may even be a same-sid successor's FIFO), and its answer is 'dead'.
+      if (isAbandoned?.()) return 'dead'
+      onOpen?.()
       let offset = 0
       while (offset < buf.length) {
         if (!barrierDone && offset >= barrier) {

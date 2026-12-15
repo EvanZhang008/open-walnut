@@ -530,7 +530,9 @@ describe('send-dedupe-v1 wiring', () => {
     expect(core).toMatch(/torn\.end = lineTornEnd\(verdict, q, scan, begunAt\)/)
     // r5 F1: a begin is noted before the first byte, and a cut copy is said so in the answer.
     expect(core).toMatch(/torn\.cut = lineWriteCut\(verdict, q, scan, begunAt\)/)
-    expect(core).toMatch(/line\?\.begin\?\.\(true\)\s*\n\s*const written = await writeFifoFullyAsync\(session\.pipePath, out,/)
+    // The begin goes in once the FIFO is open and the session is still there, right before the first byte.
+    expect(core).toMatch(/const written = await writeFifoFullyAsync\(session\.pipePath, out, [^\n]*\n\s*hold, \{ sid, pid: session\.pid \}, \(\) => line\?\.begin\?\.\(true\)\)/)
+    expect(core).toMatch(/if \(isAbandoned\?\.\(\)\) return 'dead'\n\s*onOpen\?\.\(\)\n\s*let offset = 0\n\s*while \(offset < buf\.length\)/)
     expect(core).toMatch(/return \{ ok: true, cut: true \}/)
     expect(core).toMatch(/else if \(written === 'EAGAIN'\) line\?\.begin\?\.\(false\)/)
     expect(core).toMatch(/const out = tornEnd \? Buffer\.concat\(\[Buffer\.from\('\\{1,2}n'\), buf\]\) : buf/)

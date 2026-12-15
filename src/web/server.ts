@@ -12,7 +12,7 @@ import { beginShutdownSteps, beginShutdownWork, extendShutdownBail, HTTP_CLOSE_A
 // The bail's line names the step it caught (commands/web.ts).
 export { shutdownStepSuffix } from './shutdown-steps.js'
 import { closeDaemonDials, closeDaemonDialsForTrial, resetDaemonDialsForBoot } from '../providers/daemon-dial-gate.js'
-import { reopenInProcessDaemon } from '../providers/in-process-daemon.js'
+import { flushInProcessDaemonSync, reopenInProcessDaemon } from '../providers/in-process-daemon.js'
 import { decideLauncherEnd } from '../providers/launcher-leaving.js'
 import { serverBindAddress } from './bind-address.js'
 import * as handover from './handover/server-glue.js'
@@ -1069,7 +1069,9 @@ function installExitDiagnostics(): void {
     // live-looking lock and refuses to start.
     try { releaseInstanceLockOnSignal() } catch { /* best-effort */ }
     // A process killed by its own signal runs no 'exit' listener: the queued terminal copy of the
-    // log (logging/terminal-sink.ts), this exit line included, is written now or never.
+    // log (logging/terminal-sink.ts), this exit line included, is written now or never. So are the
+    // queued writes of the process manager running inside this server (its log lines first among them).
+    try { flushInProcessDaemonSync() } catch { /* best-effort */ }
     flushTerminalLogSync()
     // Re-raise with the default disposition so the exit status reflects the
     // signal (128+n) exactly as an unhandled signal would.

@@ -30,9 +30,11 @@
  *     deadlineMs whose pool does not answer a probe is made synchronously, and so is every write
  *     after it until the stuck one ends. A pool that answers means a slow disk: the write is left to
  *     finish, never turned into a synchronous write on this thread.
- *   - Temp names carry the pid and a counter: two processes on one dir, or a given-up write and the
- *     next one, never write or rename each other's temp. A slot is kept until every write of its
- *     file has physically ended, so a given-up write is always given up by the same generation.
+ *   - Temp names carry the pid, this writer's own tag and a counter: two processes on one dir, two
+ *     writers in one process (a runtime stopped and started again inside its server), or a given-up
+ *     write and the next one, never write or rename each other's temp. A slot is kept until every
+ *     write of its file has physically ended, so a given-up write is always given up by the same
+ *     generation. `sweepStaleTemps` removes what a killed process left (below).
  *   - A failed write is logged (`failMsg`) and not retried: the caller's in-memory state stays
  *     authoritative, and its next change writes again. A crash between a change and its write
  *     (SIGKILL, power) loses that change; callers that let something out on the strength of a
@@ -72,8 +74,8 @@ export interface StateFileWriter {
   unsaved(file: string): string | null | undefined
   pendingSince(file: string): number | undefined
   landed(opts?: { match?: (file: string) => boolean; timeoutMs?: number }): Promise<boolean>
-  /** Writes what is still queued or in flight, now; returns how many files it wrote. */
-  flushSync(): number
+  /** Writes what is still queued or in flight (of the files `match` takes, default all), now; returns how many files it wrote. */
+  flushSync(match?: (file: string) => boolean): number
   abandon(): void
   /** Files with a write queued or in flight. */
   pending(): number
@@ -113,6 +115,8 @@ export function createStateFileWriter(deps: StateFileWriterDeps): StateFileWrite
   let scheduled = false
   let closed = false
   let tempSeq = 0
+  /** This writer's own part of its temp names: another writer of this process never takes one of its temps. */
+  const tag = Math.random().toString(36).slice(2, 8) || 'w'
   let slowLoggedAt = 0
   const counts = { async: 0, sync: 0, requests: 0, coalesced: 0 }
 
@@ -208,7 +212,7 @@ export function createStateFileWriter(deps: StateFileWriterDeps): StateFileWrite
       return true
     }
     const w = flight.op.w
-    const tmp = `${file}.${pid}-${++tempSeq}.tmp`
+    const tmp = `${file}.${pid}-${tag}-${++tempSeq}.tmp`
     flight.temps.push(tmp)
     try {
       if (w.mkdir) await step(fsp.mkdir(deps.dirname(file), { recursive: true, mode: 0o700 }))
@@ -356,11 +360,14 @@ export function createStateFileWriter(deps: StateFileWriterDeps): StateFileWrite
     return true
   }
 
-  function flushSync(): number {
+  function flushSync(match?: (file: string) => boolean): number {
     if (closed) return 0
     let n = 0
-    for (const slot of [...slots.values()]) if (writeSlotNow(slot)) n++
-    toStart.clear()
+    for (const slot of [...slots.values()]) {
+      if (match && !match(slot.file)) continue
+      toStart.delete(slot)
+      if (writeSlotNow(slot)) n++
+    }
     return n
   }
 
@@ -437,4 +444,38 @@ export function createStateFileWriter(deps: StateFileWriterDeps): StateFileWrite
     pending,
     stats: () => ({ ...counts }),
   }
+}
+
+/**
+ * The temp files writes left in `dir` (a process killed between a temp's write and its rename):
+ * `<name>.<pid>[.-]<anything>.tmp` of a name `isTarget` takes, older than `olderThanMs`, unlinked.
+ * All on fs.promises, so a caller on the event loop's thread only queues it. A younger one may be
+ * another process's write still out (two processes on one dir in a handover): left alone. Never
+ * rejects; resolves with how many it removed.
+ */
+export async function sweepStaleTemps(opts: {
+  fsp: typeof import('node:fs').promises
+  join: (dir: string, name: string) => string
+  dir: string
+  isTarget: (name: string) => boolean
+  olderThanMs?: number
+  now?: () => number
+}): Promise<number> {
+  const olderThanMs = opts.olderThanMs ?? 10 * 60_000
+  const now = opts.now ?? (() => Date.now())
+  let names: string[] = []
+  try { names = await opts.fsp.readdir(opts.dir) } catch { return 0 }
+  let removed = 0
+  for (const name of names) {
+    const m = /^(.+?)\.\d+(?:[.-][A-Za-z0-9.-]*)?\.tmp$/.exec(name)
+    if (!m || !opts.isTarget(m[1]!)) continue
+    const file = opts.join(opts.dir, name)
+    try {
+      const st = await opts.fsp.stat(file)
+      if (now() - st.mtimeMs < olderThanMs) continue
+      await opts.fsp.unlink(file)
+      removed++
+    } catch { /* gone meanwhile, or not ours to remove */ }
+  }
+  return removed
 }

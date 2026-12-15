@@ -650,8 +650,9 @@ describe('L1.5 daemon cmdSend strict-ack', () => {
         { message: 'never-delivered', messageId: 'qm-enxio' },
       ])
       expect(res).toMatchObject({ ok: false, reason: 'ENXIO' })
-      // Only the begin record (r5 F1): no reader means that process is gone, and its pid's records never count again.
-      expect(traced.events).toEqual(['begin'])
+      // Not even the begin record: it is noted once the FIFO is open (r5 F1, after the open off the
+      // loop), and the open found no reader, so no byte of the line could go in.
+      expect(traced.events).toEqual([])
       expect(fs.readFileSync(jsonlPath, 'utf-8')).toBe('')
     } finally {
       await freshCtx.cleanup()

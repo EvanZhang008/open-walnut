@@ -122,7 +122,33 @@ export function inProcessRuntimeTarget(): { binaryPath: string; version: string 
   return { binaryPath: found, version }
 }
 
-interface Held { runtime: DaemonRuntime; dir: string; ended: boolean; service: boolean; port: number | null }
+interface Held { runtime: DaemonRuntime; dir: string; ended: boolean; service: boolean; port: number | null; exitFlushes: Array<() => void> }
+
+/**
+ * The exit flushes of the runtimes this process runs (daemon-runtime-types.ts onExitFlush: the
+ * queued log lines, the trigger files, a Walnut's copies), written synchronously when the server's
+ * process ends while one runs. A crash (uncaughtException, a rejection at boot) ends it through
+ * process.exit, which runs the 'exit' listener; a signal before the server's own handler is armed
+ * ends it by the signal, which runs none, so that path calls flushInProcessDaemonSync itself
+ * (web/server.ts fatalSignal). An error line of a runtime inside a server is queued like any
+ * other line (log-appender-core.ts urgentSync): without this a crash right after it lost it.
+ * Dropped once its runtime stopped (or ended itself): a stopped runtime writes nothing.
+ */
+const exitFlushes = new Set<() => void>()
+function runExitFlushes(): void {
+  for (const flush of [...exitFlushes]) { try { flush() } catch { /* exiting */ } }
+}
+function addExitFlush(entry: Held, flush: () => void): void {
+  if (!exitFlushes.size) process.on('exit', runExitFlushes)
+  exitFlushes.add(flush)
+  entry.exitFlushes.push(flush)
+}
+function dropExitFlushes(entry: Held): void {
+  for (const flush of entry.exitFlushes.splice(0)) exitFlushes.delete(flush)
+  if (!exitFlushes.size) process.off('exit', runExitFlushes)
+}
+/** The exit paths that run no 'exit' listener (a fatal signal re-raised): the runtime's queued writes, now. */
+export function flushInProcessDaemonSync(): void { runExitFlushes() }
 let held: Held | null = null
 let starting: Promise<InProcessStart> | null = null
 let startingDir: string | null = null
@@ -168,7 +194,7 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
   starting ??= (async (): Promise<InProcessStart> => {
     const { module: { createDaemonRuntime }, script } = await loadRuntimeModule()
     const service = opts.service
-    const entry: Held = { runtime: null as unknown as DaemonRuntime, dir: opts.dir, ended: false, service: !!service, port: null }
+    const entry: Held = { runtime: null as unknown as DaemonRuntime, dir: opts.dir, ended: false, service: !!service, port: null, exitFlushes: [] }
     const launcherFacts = service ? (await import('../web/serve-launcher-beat.js')).serveLauncherFacts : undefined
     entry.runtime = await createDaemonRuntime({
       env: opts.env,
@@ -184,10 +210,12 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
       door: true,
       netSurvivesRestart: await netSurvivesRestartWanted(),
       program: { script },
+      onExitFlush: (flush) => addExitFlush(entry, flush),
       // The runtime ended itself (another daemon took its dir, a stop it was asked for): the
       // server stays up; its next dial starts it again or finds the daemon that took the dir.
       exit: (code) => {
         entry.ended = true
+        dropExitFlushes(entry)
         if (held === entry) held = null
         log.session.warn('in-process daemon ended itself', { dir: opts.dir, code, ...(service ? { service: true } : {}) })
         if (service) { decideLauncherEnd(); process.kill(process.pid, 'SIGTERM') }
@@ -197,10 +225,12 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
     try { started = await entry.runtime.start() } catch (err) {
       // What start() got that far (the dir's lock, its listeners, its clocks) is given back.
       await entry.runtime.stop().catch(() => {})
+      dropExitFlushes(entry)
       throw err
     }
     if (started.kind === 'existing') {
       await entry.runtime.stop().catch(() => {})
+      dropExitFlushes(entry)
       return { kind: 'existing', port: started.port }
     }
     entry.port = started.port || null
@@ -277,6 +307,8 @@ export async function stopInProcessDaemon(reason: string, budgetMs?: number, opt
   entry.ended = true
   log.session.info('in-process daemon stopping', { dir: entry.dir, reason })
   const stopping = entry.runtime.stop()
+  // Its exit flushes stay while the stop runs (a crash meanwhile still writes its last lines), and go once it ended.
+  void stopping.then(() => dropExitFlushes(entry), () => dropExitFlushes(entry))
   if (budgetMs !== undefined) {
     // The server's own exit will not wait past its bail: what a stop saves last (the registry, the
     // fold checkpoints) is saved now when the drain is still running at the budget.

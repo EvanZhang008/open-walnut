@@ -159,6 +159,7 @@ import { setRemoteReader, RemoteReadUnsupportedError, restoreForStart, archiveTr
 import { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'
 import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
+import { createStateFileWriter, sweepStaleTemps } from './state-file-writer-core.js'
 import { createHostExec, runWaitMatcher } from './host-exec-core.js'
 import { ownWalnutFirst, pathWithShim } from './own-walnut-first.js'
 import { LAUNCH_SHIM_DIRNAME, commandOnPath, withoutSessionIdentity, writeLaunchShims } from './session-env.js'
@@ -986,12 +987,15 @@ function wsId(ws: ServerWebSocket<WsData>): number {
 // ── Logging ──
 // Every log line includes DAEMON_INSTANCE_ID so `grep <id> daemon-*.log`
 // isolates one daemon's lifetime even when multiple daemons have run.
-// Appended off the thread, one write at a time (log-appender-core.ts); an error line, and the
-// exit paths, write what is queued synchronously.
+// Appended off the thread, one write at a time (log-appender-core.ts); the exit paths write what is
+// queued synchronously, and so does an error line in a process manager of its own (inside a server
+// it is queued like any other line: urgentSync below).
 let logAppender: LogAppender | null = null
 // A daemon program exits through process.exit in many places (a CLI action, a crash, a stop):
 // it is handed this flush and writes what is still queued on the way out (runDaemonProcess). A
-// runtime in a server's process flushes at its own stop (cleanup) instead.
+// runtime in a server's process is handed it too, while it runs (in-process-daemon.ts): the server's
+// crash exits and a signal before its own handler is armed write these lines first; its own stop
+// flushes them too (cleanup).
 options.onExitFlush?.(() => { try { logAppender?.flushSync() } catch { /* exiting */ } })
 function logMsg(level: string, msg: string, data?: Record<string, unknown>) {
   // debug lines (cmd_recv per status poll ≈ 3/sec) are 60k+ writes/day of pure
@@ -1744,7 +1748,21 @@ const ACP_ARTIFACT_DIR = (() => {
 // The work that outlives this daemon, listed for a launcher's rollback stop (detached-registry.ts:
 // `<state dir>/detached/stop-detached.sh <that dir>`).
 const DETACHED_RUNS_DIR = path.join(SERVICE_MODE && DAEMON_STATE_DIR ? DAEMON_STATE_DIR : DAEMON_DIR, 'detached')
+/**
+ * Inside a server's process (LISTEN false: its thread is the web server's) the ACP busy file and a
+ * Walnut's copies (offline host slices) are written off the event loop through one writer
+ * (state-file-writer-core.ts: the newest content per file, a temp renamed over it, synchronously
+ * when the file pool is wedged). cleanup() writes what is still queued (only while the dir is
+ * ours), then gives up the rest: a stopped runtime writes nothing. A process manager of its own
+ * writes both at once, as before.
+ */
+const offLoopFiles = LISTEN ? null : createStateFileWriter({
+  fs, dirname: path.dirname,
+  armDeadline: (o) => armFilePoolDeadline({ ...o, probeMs: SERVER_POOL_PROBE_MS }),
+  log: (level, msg, meta) => logMsg(level, msg, meta),
+})
 const acp = createAcpDaemon<ServerWebSocket<WsData>>({
+  ...(offLoopFiles ? { busyWriter: offLoopFiles } : {}),
   registryDir: DETACHED_RUNS_DIR,
   childProcess: childUse,
   // Its idle sweep is one of this runtime's timers: stop() ends it.
@@ -2846,7 +2864,7 @@ const hostJournal = createHostJournal({
       return timer
     },
     // Inside a server that write runs off the event loop (its thread is the web server's); on a host of its own, at once.
-    offLoopWrites: LISTEN ? undefined : { owns: ownsDaemonDir },
+    offLoopWrites: offLoopFiles ?? undefined,
     isLive: (sid) => sessions.get(sid)?.state === 'running',
     turnActive: (sid) => sessions.get(sid)?.foldState.turnActive === true,
     pendingPrompt: (sid) => sessions.get(sid)?.pendingCtrl?.toolName ?? null,
@@ -7121,11 +7139,16 @@ function cleanup(opts: { registrySaved?: boolean } = {}) {
     } catch {}
     // A Walnut's copy whose file write was waiting for its gap (offline-host-core.ts persistSlice).
     try { offlineHost.flushSlices() } catch {}
+    // What else is still queued off the loop (the ACP busy file).
+    try { offLoopFiles?.flushSync() } catch {}
   } else {
     // A zombie: what it queued is dropped and its writes in flight given up (the successor's files).
     triggerWritesOurs = false
     try { abandonTriggerWrites() } catch {}
   }
+  // Stopped: whatever is still out off the loop is given up and nothing is written after (a zombie's
+  // files are its successor's; a runtime started again in this server has a writer of its own).
+  try { offLoopFiles?.abandon() } catch {}
 
   // Stop all agent subs
   for (const [, sub] of agentSubs) {
@@ -7572,6 +7595,13 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   try { acpAdopted = acp.startupRepair().catch(() => {}) } catch (err) {
     logMsg('error', 'acp startupRepair failed', { error: (err as Error).message })
   }
+  // The temps a killed process left of the files written off the loop (state-file-writer-core.ts):
+  // the busy file's and the Walnut copies'. Off the loop, and only those old enough to be no live write's.
+  if (offLoopFiles) {
+    const join = (d: string, n: string) => path.join(d, n)
+    void sweepStaleTemps({ fsp: fs.promises, join, dir: DAEMON_DIR, isTarget: (n) => n === 'acp-busy.json' })
+    void sweepStaleTemps({ fsp: fs.promises, join, dir: OFFLINE_HOST_DIR, isTarget: (n) => n.startsWith('slice-') && n.endsWith('.json') })
+  }
 
   // Clean up orphaned process groups from a previous daemon crash. reconcile()
   // already handled everything in sessions.json; this picks up .pgid files
@@ -7804,7 +7834,9 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   setInterval(() => { void compactIdleStreams() }, STREAM_COMPACT_SWEEP_MS)
   setInterval(() => releaseIdleChangesState(), Math.min(10 * 60_000, Math.max(500, CHANGES_RELEASE_AFTER_MS / 2)))
   // The temp cleanup removes this daemon's own files from its dir while it runs
-  // (keepRuntimeFiles, daemon-core.ts).
+  // (keepRuntimeFiles, daemon-core.ts). The owner-only sweep's mark is among them: only ever checked
+  // with existsSync (no touch), it went at the cleanup's age, and the next start swept the whole dir
+  // on its thread again (ensureOwnerOnlyStorage: 3.4 s on the Mac, 2026-11-23).
   runtimeKeepTimer = setInterval(() => {
     const files = [
       ...(DOOR ? [{ file: PORT_FILE, text: String(port) }] : []),
@@ -7812,7 +7844,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       { file: VERSION_FILE, text: DAEMON_VERSION }, { file: INSTANCE_ID_FILE, text: DAEMON_INSTANCE_ID },
       ...(SERVICE_MODE ? [{ file: SERVICE_FILE, text: DAEMON_INSTANCE_ID }] : []),
     ]
-    const restored = keepRuntimeFiles({ fs, pid: process.pid, pidFile: PID_FILE, files, touch: [path.join(DAEMON_DIR, 'daemon.owner'), STAMP_FILE, SERVES_FILE, BRIDGE_FILE, ...[...bridgeLinks.keys()].filter(Boolean).map(bridgeFileFor)], touchDirs: [{ dir: GATEWAY_SHIM_DIR, match: /^walnut/ }, { dir: LAUNCH_SHIM_DIR, match: /^[a-z-]+$/ }, { dir: DAEMON_DIR, match: /\.(cjs|mjs|js)$|^daemon-(darwin|linux)-[a-z0-9-]+$|^dtach-/ }], registryFile: REGISTRY_FILE, persistRegistry: () => persistRegistry(), now: new Date() })
+    const restored = keepRuntimeFiles({ fs, pid: process.pid, pidFile: PID_FILE, files, touch: [path.join(DAEMON_DIR, 'daemon.owner'), path.join(DAEMON_DIR, OWNER_ONLY_SWEPT), STAMP_FILE, SERVES_FILE, BRIDGE_FILE, ...[...bridgeLinks.keys()].filter(Boolean).map(bridgeFileFor)], touchDirs: [{ dir: GATEWAY_SHIM_DIR, match: /^walnut/ }, { dir: LAUNCH_SHIM_DIR, match: /^[a-z-]+$/ }, { dir: DAEMON_DIR, match: /\.(cjs|mjs|js)$|^daemon-(darwin|linux)-[a-z0-9-]+$|^dtach-/ }], registryFile: REGISTRY_FILE, persistRegistry: () => persistRegistry(), now: new Date() })
     if (restored.length > 0) logMsg('warn', 'runtime files written back', { restored })
     void keepOlderReleaseLink()
     // The same clock ages this dir's own scratch: no temp cleanup does it in the home dir. Async, off the

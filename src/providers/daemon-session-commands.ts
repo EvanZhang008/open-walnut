@@ -46,6 +46,8 @@ export interface DaemonSessionCommandsDeps<W extends object> extends DaemonRepli
   /** Run a reply saying a session's process is gone after that session's events held for the client (daemon-session-tailer.ts). */
   afterSubscriberEvents: (ws: W, sid: string, fn: () => void) => void
   logMsg: DaemonLog
+  /** How long a status waits for its stream file's stat (default STATUS_STAT_MS; tests shorten it). */
+  statusStatMs?: number
 }
 
 export function createDaemonSessionCommands<W extends object>(deps: DaemonSessionCommandsDeps<W>) {
@@ -271,7 +273,9 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
   function streamFileStat(file: string): Promise<{ mtime: string | null; size: number }> {
     const none = { mtime: null, size: 0 }
     return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(none), STATUS_STAT_MS)
+      const timer = setTimeout(() => resolve(none), deps.statusStatMs ?? STATUS_STAT_MS)
+      // A stat that never answers keeps no process up (a stop, a server's exit): the answer goes either way.
+      timer.unref?.()
       fs.promises.stat(file).then(
         (stat) => { clearTimeout(timer); resolve({ mtime: stat.mtime.toISOString(), size: stat.size }) },
         () => { clearTimeout(timer); resolve(none) },

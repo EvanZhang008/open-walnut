@@ -803,8 +803,11 @@ describe('daemon command drain', () => {
     const abandonTriggerWrites = vi.fn()
     // So is a Walnut's copy whose file write was waiting for its gap (offline-host-core.ts persistSlice).
     const flushSlices = vi.fn(() => 0)
+    // Inside a server, what else is queued off the loop (the ACP busy file) is written, then the rest given up.
+    const offLoop: string[] = []
+    const offLoopFiles = { flushSync: vi.fn(() => { offLoop.push('flush'); return 0 }), abandon: vi.fn(() => { offLoop.push('abandon') }) }
     const cleanup = compile<() => void>(`${extract(source, 'stopSessionWatcher')}\n${extract(source, 'cleanup')}\nreturn cleanup;`, {
-      flushTriggerWrites, abandonTriggerWrites, triggerWritesOurs: true, offlineHost: { flushSlices },
+      flushTriggerWrites, abandonTriggerWrites, triggerWritesOurs: true, offlineHost: { flushSlices }, offLoopFiles,
       sessions, cronRuntime: null, usageBudget, budgetControl, stopBridges: vi.fn(), vscodeServerCore: null, triggerRuns: { stopTriggers: vi.fn() },
       runtimeKeepTimer: null, daemonStopping: false, oneShot: { disposeAll: vi.fn() }, hostMcp: { closeAll: vi.fn() },
       codeServer: { stopCodeServer: vi.fn() }, checkpointSessionFold: vi.fn(), pushSnapshot: vi.fn(),
@@ -825,6 +828,7 @@ describe('daemon command drain', () => {
     expect(kill).not.toHaveBeenCalled()
     expect(flushTriggerWrites).toHaveBeenCalledOnce()
     expect(flushSlices).toHaveBeenCalledOnce()
+    expect(offLoop).toEqual(['flush', 'abandon'])
     expect(abandonTriggerWrites).not.toHaveBeenCalled()
     expect(usageBudget.close).toHaveBeenCalledOnce()
     expect(budgetControl.close).toHaveBeenCalledOnce()
