@@ -202,6 +202,7 @@ export const WAKE_REARMING: Record<string, Wake[]> = {
   'src/providers/appended-lines-cache.ts': [UNREAD],
   'src/lib/hybrid-search/embedder.ts': [UNREAD, UNREAD],
   'src/providers/daemon-connection.ts': [UNREAD, UNREAD, UNREAD, UNREAD, UNREAD, UNREAD, UNREAD, UNREAD],
+  'src/core/host-slice-sync.ts': [['light', 'the push round\'s gap arm: after a wake it starts one round only when a change already waits and was quiet, and a round whose inputs held ends at their stamps with no build']],
   'src/integrations/cloud-bridge-config.ts': [UNREAD],
   'src/providers/net-adopt.ts': [['light', 'one hello and one hold on a local unix socket a tick: nothing to catch up after a wake'], ['light', 'one hold on a local unix socket and a stat of the log a tick']],
   'src/providers/paced-stdin.ts': [UNREAD],

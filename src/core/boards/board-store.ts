@@ -360,6 +360,17 @@ async function readBoardFile(taskId: string): Promise<string> {
   return path.join(await readBoardsDir(), path.basename(boardFile(taskId)));
 }
 
+/**
+ * One stat of the folder reads look in: it moves when a board file is made, replaced or removed,
+ * from any process. A reader that keeps which tasks have a board (host-slice.ts) keys on it.
+ */
+export async function boardsOnDiskStamp(): Promise<string> {
+  const dir = await readBoardsDir().catch(() => null);
+  if (!dir) return 'none';
+  const s = await fsp.stat(dir).catch(() => null);
+  return s ? `${dir}|${s.ino}|${s.mtimeMs}` : `${dir}|missing`;
+}
+
 /** The names of every board on disk (the reminder clock's boot scan). */
 export async function listBoardTaskIds(): Promise<string[]> {
   // No boards kept here (turned off, or no copy yet): none to scan.

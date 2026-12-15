@@ -3131,7 +3131,7 @@ export class DaemonConnection {
       try {
         do {
           this.hostSlicePushRerun = false
-          const [{ runOfflineHandover }, { buildHostSlice, ensureHostSliceSync, hostSliceJson }] = await Promise.all([
+          const [{ runOfflineHandover }, { buildChangedHostSlice, ensureHostSliceSync, hostSliceJson }] = await Promise.all([
             import('../core/offline-handover.js'),
             import('../core/host-slice.js'),
           ])
@@ -3146,7 +3146,10 @@ export class DaemonConnection {
             }
           }
           const { keeper, aliases } = await this.daemonNames()
-          const slice = await buildHostSlice([keeper, ...aliases.filter((a) => a !== keeper)])
+          // Null: the daemon holds the last copy built for these names, and nothing it reads moved
+          // since (host-slice.ts buildChangedHostSlice). Most rounds of task churn end here.
+          const slice = await buildChangedHostSlice([keeper, ...aliases.filter((a) => a !== keeper)], this.lastHostSlicePushHash)
+          if (!slice) continue
           this.hostSliceBuiltAt = Date.now()
           if (slice.hash === this.lastHostSlicePushHash) continue
           // A fresh link to a daemon that still holds this very copy (the link dropped,

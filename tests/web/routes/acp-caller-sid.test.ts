@@ -168,7 +168,7 @@ describe('guard: every way a caller sid enters the server maps it', () => {
     const local = offline.slice(offline.indexOf('async function handleLocal('))
     expect(local.slice(0, local.indexOf('\n  }\n'))).toMatch(/localCall\(home, rawCallerSid/)
     expect(offline).toMatch(/localCandidate: \([^)]*\)[^=]*=> localCall\(home, rawCallerSid/)
-    const slice = await fs.readFile(path.join(root, 'src/core/host-slice.ts'), 'utf8')
+    const slice = await fs.readFile(path.join(root, 'src/core/host-slice-pieces.ts'), 'utf8')
     expect(slice).toContain('runtimeId: s.acpRuntimeId')
   })
 })

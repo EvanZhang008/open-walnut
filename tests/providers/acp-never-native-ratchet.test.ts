@@ -63,6 +63,6 @@ describe('an ACP session is never run as a Claude Code CLI', () => {
   })
 
   it('the host copy marks every session that is not native', () => {
-    expect(read('src/core/host-slice.ts')).toMatch(/engineCaps\(s\.engine\)\.runtimeKind === 'native' \? \{\} : \{ acp: true \}/)
+    expect(read('src/core/host-slice-pieces.ts')).toMatch(/engineCaps\(s\.engine\)\.runtimeKind === 'native' \? \{\} : \{ acp: true \}/)
   })
 })

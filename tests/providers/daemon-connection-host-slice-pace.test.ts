@@ -21,6 +21,8 @@ vi.mock('../../src/core/host-slice.js', () => ({
   ensureHostSliceSync: () => {},
   hostSliceJson: (slice: unknown) => JSON.stringify(slice),
   buildHostSlice: async () => slices.next!(),
+  // The push round's build: every one here is a copy the test made (a changed one or not).
+  buildChangedHostSlice: async () => slices.next!(),
 }))
 // These tests pace one link's copies; which aliases share its daemon is not read from disk here.
 vi.mock('../../src/core/hosts/same-daemon-record.js', () => ({
@@ -333,7 +335,7 @@ describe('host copy pacing', () => {
       expect(body).toContain('conn.pushHostSliceOnChange()')
       expect(body).not.toContain('conn.pushHostSlice()')
       // And the debounce of task churn calls that round, never the push-now one.
-      const sync = readFileSync(new URL('../../src/core/host-slice.ts', import.meta.url), 'utf8')
+      const sync = readFileSync(new URL('../../src/core/host-slice-sync.ts', import.meta.url), 'utf8')
       expect(sync).toContain('pushHostSliceOnChangeToAllHosts()')
       expect(sync).not.toMatch(/pushHostSliceToAllHosts\(\)/)
     })

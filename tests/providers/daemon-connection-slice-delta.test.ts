@@ -17,6 +17,8 @@ vi.mock('../../src/core/host-slice.js', () => ({
   ensureHostSliceSync: () => {},
   hostSliceJson: (slice: unknown) => JSON.stringify(slice),
   buildHostSlice: async () => slices.next!(),
+  // The push round's build: every one here is a copy the test made (a changed one or not).
+  buildChangedHostSlice: async () => slices.next!(),
 }))
 vi.mock('../../src/core/hosts/same-daemon-record.js', () => ({
   recordedSameDaemon: async () => [], rememberSameDaemon: async () => {}, forgetSameDaemon: async () => {},

@@ -319,6 +319,25 @@ function remember(key: string, sessionId: string, what: Attached): void {
   attached.set(attachedKey(sessionId, key), { ...what, at: Date.now() });
 }
 
+/**
+ * Attach again, as of now, notices a host slice already carries (`[sessionId, due]`): what
+ * remember does at every build, for a push round that found nothing changed and built nothing
+ * (host-slice.ts buildChangedHostSlice). A notice already taken or dropped stays gone.
+ */
+export function refreshAttachedNotices(notices: ReadonlyArray<readonly [string, string]>): void {
+  if (notices.length === 0) return;
+  const now = Date.now();
+  for (const [sessionId, key] of notices) {
+    const kept = attached.get(attachedKey(sessionId, key));
+    if (kept) kept.at = now;
+  }
+}
+
+/** Tests: when an attached notice was last attached (null: none). */
+export function _attachedAtForTesting(sessionId: string, key: string): number | null {
+  return attached.get(attachedKey(sessionId, key))?.at ?? null;
+}
+
 /** The told record of an attached notice, and the prompt it was looked up against (without working the record out). */
 const toldOf = (a: Attached & { at: number }): Told => (typeof a.told === 'function' ? a.told(new Date(a.at).toISOString()) : a.told);
 const promptHashOf = (a: Attached): string => ('promptHash' in a ? a.promptHash : a.told.noted.promptHash);
@@ -509,6 +528,25 @@ const HOST_NOTICE_ACTIVE_MS = 24 * 60 * 60_000;
  */
 export function hostNoticeActive(record: Pick<SessionRecord, 'process_status' | 'lastActiveAt'>, now = Date.now()): boolean {
   return record.process_status === 'running' || now - Date.parse(record.lastActiveAt ?? '') < HOST_NOTICE_ACTIVE_MS;
+}
+
+/** When hostNoticeActive turns false by the clock alone (Infinity: a running session, which only a write stops). */
+export function hostNoticeActiveUntil(record: Pick<SessionRecord, 'process_status' | 'lastActiveAt'>): number {
+  if (record.process_status === 'running') return Infinity;
+  const at = Date.parse(record.lastActiveAt ?? '');
+  return Number.isFinite(at) ? at + HOST_NOTICE_ACTIVE_MS : -Infinity;
+}
+
+/**
+ * When the gap after the last notice ends for a row instructionNoticeForHost has worked out (its
+ * kept plan), if it holds a due notice back now: the host slice builds again then (host-slice.ts).
+ * Null when nothing is held by the gap.
+ */
+export function hostNoticeHeldUntil(record: object, now = Date.now()): number | null {
+  const plan = hostPlans.get(record)?.plan;
+  if (!plan || plan.skipsGap || !plan.lastAt) return null;
+  const at = Date.parse(plan.lastAt) + plan.gapMs;
+  return Number.isFinite(at) && at > now ? at : null;
 }
 
 /**

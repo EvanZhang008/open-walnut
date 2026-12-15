@@ -9,7 +9,9 @@
  *     record first), and the rest of the burst still rides the debounce;
  *   - a status change of a session no pushed copy names (a record written at the
  *     CLI's init line, after the start event) pushes its host at once, once;
- *   - ordinary task churn still coalesces into one push 3 s after it began.
+ *   - ordinary task churn coalesces into one round once it has been quiet for 1 s, rounds at
+ *     least 3 s apart, and no change waits more than 3 s (a trailing debounce held to the old
+ *     bounds: the old fixed 3 s timer split a burst that began just before it fired in two).
  * The pushes themselves are DaemonConnection's (mocked here): serialized per host there.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -50,21 +52,22 @@ describe('host copy push timing', () => {
   });
   afterAll(() => { vi.useRealTimers(); });
   beforeEach(async () => {
-    // Drain any debounce a previous case left armed, then start clean.
-    await vi.advanceTimersByTimeAsync(3_000);
+    // Drain any round a previous case left armed, and the gap after it, then start clean.
+    await vi.advanceTimersByTimeAsync(6_000);
     conn.pushHostSliceOnChangeToAllHosts.mockClear();
     conn.pushHostSliceToHost.mockClear();
     conn.hostSliceNamesSession.mockReset().mockImplementation(() => false);
   });
 
-  it('a session start pushes its host at once; the rest of the burst still waits for the debounce', async () => {
+  it('a session start pushes its host at once; the rest of the burst still waits for the round', async () => {
     bus.emit('task:updated', { task: { id: 'task-a' } }, ['web-ui'], { source: 'task-start' });
     bus.emit('session:started', { taskId: 'task-a', project: 'Acme', host: 'devbox' }, ['main-ai'], { source: 'session-runner' });
     await settle();
     expect(conn.pushHostSliceToHost.mock.calls).toEqual([['devbox']]);
     expect(conn.pushHostSliceOnChangeToAllHosts).not.toHaveBeenCalled();
     bus.emit('task:updated', { task: { id: 'task-a', session_id: 'sid-a' } }, ['web-ui'], { source: 'session-link' });
-    await vi.advanceTimersByTimeAsync(2_999);
+    // A second of quiet after the burst's last event.
+    await vi.advanceTimersByTimeAsync(999);
     expect(conn.pushHostSliceOnChangeToAllHosts).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(conn.pushHostSliceOnChangeToAllHosts).toHaveBeenCalledTimes(1);
@@ -84,7 +87,7 @@ describe('host copy push timing', () => {
     expect(conn.pushHostSliceToHost.mock.calls).toEqual([['gpubox']]);
   });
 
-  it('a burst of task events coalesces into one push for every host, 3 s after it began', async () => {
+  it('a burst of task events coalesces into one push for every host, once quiet and within 3 s of its start', async () => {
     for (let i = 0; i < 5; i++) {
       bus.emit('task:updated', { task: { id: 'task-d', title: `t${i}` } }, ['web-ui'], { source: 'api' });
       await vi.advanceTimersByTimeAsync(400);
@@ -143,5 +146,50 @@ describe('host copy push timing', () => {
       await settle();
       expect(conn.pushHostSliceToHost.mock.calls).toEqual([['devbox']]);
     } finally { spy.mockRestore(); }
+  });
+
+  // 2026-12-14: the first change armed a fixed 3 s timer, so a burst that began just before it
+  // fired was cut in two rounds (each one built every host's copy), its tail waiting a whole 3 s more.
+  it('a burst of 50 events is one round, after its last event and within 3 s of its first, wherever the last change fell', async () => {
+    const task = (title: string) => bus.emit('task:updated', { task: { id: 'task-m', title } }, ['web-ui'], { source: 'api' });
+    // A change a little before the burst: its own round.
+    task('before');
+    await vi.advanceTimersByTimeAsync(2_900);
+    const rounds = () => conn.pushHostSliceOnChangeToAllHosts.mock.calls.length;
+    const atBurst = rounds();
+    // 50 events in 200 ms (where the old timer from the change before fired, at 3 s).
+    for (let i = 0; i < 50; i++) {
+      task(`burst ${i}`);
+      await vi.advanceTimersByTimeAsync(4);
+    }
+    expect(rounds() - atBurst, 'no round in the middle of the burst').toBe(0);
+    // Within 3 s of the burst's first event: one round, which carries its last event too.
+    await vi.advanceTimersByTimeAsync(3_000 - 200);
+    expect(rounds() - atBurst).toBe(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(rounds() - atBurst, 'and no second round for it').toBe(1);
+  });
+
+  it('under steady churn a round still runs at least every 3 s, and no more often', async () => {
+    const at: number[] = [];
+    let clock = 0;
+    conn.pushHostSliceOnChangeToAllHosts.mockImplementation(() => { at.push(clock); });
+    try {
+      // An event every 100 ms for 9 s: quiet never comes, the 3 s bound does.
+      for (; clock < 9_000; clock += 100) {
+        bus.emit('task:updated', { task: { id: 'task-n', title: `t${clock}` } }, ['web-ui'], { source: 'api' });
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(at.length).toBeGreaterThanOrEqual(2);
+      expect(at.length).toBeLessThanOrEqual(3);
+      // Every event before the last round went out within 3 s of it (a 100 ms step of slack in this clock).
+      expect(at[0]!).toBeLessThanOrEqual(3_000);
+      for (let i = 1; i < at.length; i++) {
+        expect(at[i]! - at[i - 1]!).toBeGreaterThanOrEqual(2_900);
+        expect(at[i]! - at[i - 1]!).toBeLessThanOrEqual(3_200);
+      }
+    } finally {
+      conn.pushHostSliceOnChangeToAllHosts.mockReset();
+    }
   });
 });

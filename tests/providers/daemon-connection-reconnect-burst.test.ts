@@ -25,19 +25,24 @@ const big = (bytes: number) => 'x'.repeat(bytes)
 
 const state = vi.hoisted(() => ({ sliceVersion: 0, replicaMemo: new Set<string>() }))
 
-vi.mock('../../src/core/host-slice.js', () => ({
-  ensureHostSliceSync: () => {},
-  hostSliceJson: (slice: unknown) => JSON.stringify(slice),
+vi.mock('../../src/core/host-slice.js', () => {
   // Task churn: every build is a changed copy, so a fresh link's probe misses.
-  buildHostSlice: async () => {
+  const build = async () => {
     state.sliceVersion++
     return {
       v: 1, home: '/home', host: 'devbox', sessions: [{ sid: 'sid-a' }],
       tasks: [{ id: 't', description: big(914 * KB) }], requests: [], boards: [], boardOf: {},
       hash: `h${state.sliceVersion}`, asOf: state.sliceVersion,
     }
-  },
-}))
+  }
+  return {
+    ensureHostSliceSync: () => {},
+    hostSliceJson: (slice: unknown) => JSON.stringify(slice),
+    buildHostSlice: build,
+    // The push round's build: never "unchanged" here, every copy is new.
+    buildChangedHostSlice: build,
+  }
+})
 // These tests pace one link's copies; which aliases share its daemon is not read from disk here.
 vi.mock('../../src/core/hosts/same-daemon-record.js', () => ({
   recordedSameDaemon: async () => [], rememberSameDaemon: async () => {}, forgetSameDaemon: async () => {},

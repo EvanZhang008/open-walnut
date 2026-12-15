@@ -259,6 +259,14 @@ export function normalizeShape(s: QueueStore): QueueStore {
   return s;
 }
 
+/**
+ * Edits of the cache in place (a write whose disk write failed takes the change into the cache):
+ * every other write replaces the cache object. A reader that keeps what it read of the cache
+ * (host-slice.ts) keys on the object and this count.
+ */
+let cacheEdits = 0;
+export function queueCacheEdits(): number { return cacheEdits; }
+
 /** The cache as it is now, without a read (null before the first). */
 export function peekStore(): QueueStore | null {
   return store;
@@ -378,6 +386,7 @@ async function commit(batch: Waiting[]): Promise<void> {
         const cache = await getStore();
         const before = structuredClone(cache);
         const result = w.fn(cache);
+        cacheEdits += 1;
         // A change that changed nothing (the flush's own empty write) waits for nothing: only the
         // changes still to reach the disk are kept, and their flush is tried again.
         const patch = diffStore(before, cache);

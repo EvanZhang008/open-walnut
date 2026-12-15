@@ -58,10 +58,6 @@ export const RACY_MS = 100;
 
 /** The stamp a kept value is held for (inode, size, mtime, ctime; 'none': missing), with no read: null when it cannot tell (racy, unreadable). */
 export async function keptStampOf(filePath: string): Promise<string | null> {
-  return stampOf(filePath);
-}
-
-async function stampOf(filePath: string): Promise<string | null> {
   try {
     const s = await fs.stat(filePath);
     if (Date.now() - Math.max(s.mtimeMs, s.ctimeMs) < RACY_MS) return null;
@@ -71,6 +67,9 @@ async function stampOf(filePath: string): Promise<string | null> {
     return null; // cannot tell: read it
   }
 }
+// One async call a stamp, not two: a host copy's push round stamps each keeper's MEMORY.md every
+// round (core/host-slice-inputs.ts).
+const stampOf = keptStampOf;
 
 function deepFreeze<T>(v: T): T {
   if (v && typeof v === 'object' && !Object.isFrozen(v)) {

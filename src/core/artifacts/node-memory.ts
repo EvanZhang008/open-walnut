@@ -277,6 +277,15 @@ export function linesWithNoPlace(before: string | undefined, change: Pick<Stored
 }
 
 /**
+ * Moves after every MEMORY.md write through changeNodeMemory (the agents' writes). A reader that
+ * keeps the files' sizes between reads (host-slice.ts) keys on it and on each file's own stat, which
+ * the other writers move too (a rollback, the memory folder's own moves, a sync): this count tells
+ * two writes inside one tick of the file's time apart.
+ */
+let memoryWrites = 0;
+export function nodeMemoryWriteGeneration(): number { return memoryWrites; }
+
+/**
  * `masksOnly`: the masked store's own rewrite (memoryMaskedStore.write), which changes only how credentials are
  * masked: its old lines never go to LEFT_OUT_FILE, so a line it masks never lands there unmasked.
  */
@@ -334,6 +343,7 @@ export async function changeNodeMemory(taskId: string, change: MemoryChange, opt
       if (current?.text.trim()) await writeTextFile(file, renderMemoryFile(current), { durable: true });
       else await fsp.rm(file, { force: true });
     }
+    memoryWrites += 1;
     // Cleared from the row only once the file holds it.
     if (taken) await taken.clearRow();
     // The followers' copies of the task carry it (replicaRows): a round now.

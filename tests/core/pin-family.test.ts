@@ -101,7 +101,7 @@ describe('pin writes take the family (class guard)', () => {
     'src/core/human-inbox/store.ts': 'a letter\'s pin, not a task\'s',
     'src/core/conversations.ts': 'a chat conversation\'s pin, not a task\'s',
     'src/core/companion-conversations.ts': 'a chat conversation\'s pin, not a task\'s',
-    'src/core/host-slice.ts': 'builds the copy of a task a host reads; writes no task',
+    'src/core/host-slice-pieces.ts': 'builds the copy of a task a host reads; writes no task',
     'src/core/task-bulk-get.ts': 'builds an answer row; writes no task',
     'src/ops/tasks.ts': 'builds an answer row; writes no task',
   };

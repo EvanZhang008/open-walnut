@@ -59,13 +59,24 @@ export function carriesNotice(text: string): boolean {
   return noticeSpan(text) !== null;
 }
 
+/** Moves on every mark, clear and told record here: a reader that keeps what it found (host-slice.ts) keys on it. */
+let flightGen = 0;
+export function noticeFlightGeneration(): number { return flightGen; }
+
 /** A line led by a notice left the queue for the CLI: told, as soon as the record is written. */
 export function markNoticeDelivering(sessionId: string): void {
   delivering.set(sessionId, Date.now());
+  flightGen += 1;
 }
 
 export function clearNoticeDelivering(sessionId: string): void {
-  delivering.delete(sessionId);
+  if (delivering.delete(sessionId)) flightGen += 1;
+}
+
+/** When a session's delivering mark lapses by the clock (null: none). */
+export function noticeDeliveringUntil(sessionId: string): number | null {
+  const at = delivering.get(sessionId);
+  return at === undefined ? null : at + DELIVERING_MS;
 }
 
 export function noticeDelivering(sessionId: string): boolean {
@@ -84,6 +95,7 @@ export function noticeToldGeneration(sessionId: string): number {
 }
 
 export function bumpNoticeTold(sessionId: string): void {
+  flightGen += 1;
   toldGen.set(sessionId, noticeToldGeneration(sessionId) + 1);
   if (toldGen.size > 5_000) toldGen.delete(toldGen.keys().next().value as string);
 }

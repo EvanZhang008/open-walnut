@@ -37,7 +37,7 @@ describe('daemon state kept once per Walnut', () => {
     // A revert of one of them fails here.
     const conn = read('src/providers/daemon-connection.ts')
     expect(conn).toMatch(/getBridgeConfigForHost\(keeper\)/)
-    expect(conn).toMatch(/buildHostSlice\(\[keeper, \.\.\.aliases/)
+    expect(conn).toMatch(/buildChangedHostSlice\(\[keeper, \.\.\.aliases/)
     expect(read('src/core/host-server/manager.ts')).toMatch(/daemonKeeper\(\)/)
     expect(read('src/core/plugin-jobs/manager.ts')).toMatch(/daemonNames\(\)/)
     expect(read('src/core/host-replica.ts')).toMatch(/daemonKeeperAlias\(/)
