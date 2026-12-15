@@ -208,13 +208,20 @@ describe('every path that settles an ask for the user reads his words first', ()
     // him there, so none of his words can go unread. Judged in the write against the report as it
     // is then, and stamped (the decision kept as last_ask), so the same ask asked again keeps its id.
     'src/core/org/thread-report-ask.ts': (c) => {
-      expect(c).toMatch(/export async function askNowOnThread[\s\S]*?const held = needsThreadOf\([\s\S]*?if \(!held\) return false[\s\S]*?updateTaskRaw\(taskId, \(cur\) => \{[\s\S]*?cur\.status_report\?\.ask !== was\.ask\) return null[\s\S]*?status_report: stampSaidDecision\(withoutOwnAsk\(cur\.status_report\), cur\.status_report\)/)
+      expect(c).toMatch(/export async function askNowOnThread[\s\S]*?const held = needsThreadOf\([\s\S]*?if \(!held\) return false[\s\S]*?updateTaskRaw\(taskId, \(cur\) => \{[\s\S]*?cur\.status_report\?\.ask !== was\.ask\) return null[\s\S]*?status_report: takenOff\(stampSaidDecision\(withoutOwnAsk\(cur\.status_report\), cur\.status_report\), cur\.status_report, held\.id, /)
       // Only a thread that waits on him for a decision of the task's own (never closed, moved or a pointer).
       expect(c).toMatch(/const asksHim = \(t: OrgThread\): boolean => !t\.closed && !t\.movedTo && t\.state === 'needs' && !t\.askOwner/)
       // The same decision by the id the thread stores, else by the one task's words rule (never shared words alone).
-      expect(c).toMatch(/export function needsThreadOf[\s\S]*?threads\.find\(\(t\) => asksHim\(t\) && sameAsThread\(/)
+      expect(c).toMatch(/export function needsThreadOf[\s\S]*?threads\.find\(\(t\) => asksHim\(t\) && !asideNotByHim\(t, now\) && sameAsThread\(/)
       // One rule for one task's decision in two places (ask-decision.ts sameTaskDecision), the merge's too.
       expect(c).toMatch(/const sameAsThread = \(t: OrgThread, ask: DecisionWords\): boolean => sameTaskDecision\(threadWords\(t\), ask\)/)
+      // The ask a card took, brought back (askTakenBack) only on the report it was taken from, asking
+      // nothing; and only when no word of his came (his message on a card of the task, his input to its
+      // session, his close), read before the write (ask-taken.ts).
+      expect(c).toMatch(/export async function askTakenBack[\s\S]*?now\.at !== was\.at \|\| askTakenOf\(now\)\?\.at !== taken\.at \|\| asksOwnAsk\(now\)\) return null[\s\S]*?status_report: withTakenAskBack\(now\)/)
+      const taken = code('src/core/org/ask-taken.ts')
+      expect(taken).toMatch(/export function takenAskHeld[\s\S]*?closedOnHisWord\(card\)[\s\S]*?hisOwnMessage\(m\) && Date\.parse\(m\.at\) >= since\)+ return 'his_word'/)
+      expect(taken).toMatch(/export async function askAgainIfCardLeft[\s\S]*?takenAskHeld\(task, list\)[\s\S]*?heSpokeSince\(task\.id, was\.at\)[\s\S]*?if \(held !== null\) return false[\s\S]*?askTakenBack\(task\.id, was\)/)
       expect(read('src/core/ask-decision.ts')).toMatch(/export function sameTaskDecision[\s\S]*?isDecisionId\(a\.id\) && isDecisionId\(b\.id\) && a\.id\.toLowerCase\(\) === b\.id\.toLowerCase\(\)\) return true;\s*return sameOwnDecision\(/)
     },
     // The task's own report: stamped with when it began asking, so a reworded ask keeps the time.

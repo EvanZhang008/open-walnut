@@ -30,7 +30,8 @@ describe('every report ask reaches the placement that opens', () => {
       'src/core/sessions/status-question.ts': { why: 'applyThreadLines with the scope', file: 'src/core/sessions/status-question.ts', re: /applyThreadLines\([^\n]*holdsAsk \? report : null[^\n]*askScopeOf\(current, report\.at\)(\)|, undefined, bound\))/ },
       // task_report_set and PUT /tasks/:id/report: the status sync places it when the status it derives changes (or stops asking).
       'src/core/sessions/report-set.ts': { why: 'the status write runs keepAskOnThread', file: 'src/core/user-status-sync.ts', re: /askThreadsNow\(\) && prior\?\.state === 'needs'[^\n]*\n[^\n]*keepAskOnThread\(\{ \.\.\.task, user_status: next \}\)/ },
-      // It only takes an ask off (a thread in needs already asks it): its places go, with the scope, so an ask thread closes.
+      // It takes an ask off (a thread in needs already asks it): its places go, with the scope, so an ask thread closes.
+      // The ask it brings back (askTakenBack) is placed as task_report_set's is: its status write runs keepAskOnThread.
       'src/core/org/thread-report-ask.ts': { why: 'askNowOnThread takes the places off with the scope', file: 'src/core/org/thread-report-ask.ts', re: /placeTaskAsk\(taskId, null, askScopeOf\(task, was\.at\)\)/ },
     }
     expect(writers, 'a new writer of task.status_report: say how its ask reaches the placement (ask-threads.ts), or route it through one listed here').toEqual(Object.keys(PLACED).sort())

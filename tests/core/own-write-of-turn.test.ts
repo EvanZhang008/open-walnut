@@ -180,7 +180,7 @@ describe('every turn-end report keeps the turn\'s own write (ratchet)', () => {
   /** Writers of task.status_report other than the turn-end writer, and why none of them replaces an own write. */
   const OTHER_WRITERS: Record<string, string> = {
     'src/core/sessions/report-set.ts': 'task_report_set itself: the explicit write, which stamps own_write_at for the session\'s own call',
-    'src/core/org/thread-report-ask.ts': 'only takes an ask off the stored report once a thread of the task carries that decision',
+    'src/core/org/thread-report-ask.ts': 'only takes an ask off the stored report once a thread of the task carries that decision, and brings back that ask on the same report once the card stops asking (askTakenBack): every other field, own_write_at too, stays as stored',
   }
   const TURN_END_WRITER = 'src/core/sessions/status-question.ts'
 

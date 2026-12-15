@@ -67,9 +67,10 @@ describe('every write that asks the user is checked', () => {
       // The turn-end report is the task's own words: the question lists its tree's asks first, and
       // the shown status folds whatever it still asks twice.
       'src/core/sessions/status-question.ts': /sameAskQuestionFor\(/,
-      // Puts no ask on the user: it takes a task's own ask off its report (asking nothing of its
-      // own, withoutOwnAsk) for the needs thread of its own that asks the same decision.
-      'src/core/org/thread-report-ask.ts': /status_report: stampSaidDecision\(withoutOwnAsk\(cur\.status_report\)/,
+      // Puts no new ask on the user: it takes a task's own ask off its report (asking nothing of its
+      // own, withoutOwnAsk) for the needs thread of its own that asks the same decision, and brings that
+      // ask back on the same report, checked when it was first written, once the card stops asking (askTakenBack).
+      'src/core/org/thread-report-ask.ts': /^(?=[\s\S]*status_report: takenOff\(stampSaidDecision\(withoutOwnAsk\(cur\.status_report\))(?=[\s\S]*status_report: withTakenAskBack\(now\))/,
     }
     expect(writers, 'a new writer of task.status_report: run refuseSameAsk or list it here').toEqual(Object.keys(CHECKED).sort())
     for (const [f, re] of Object.entries(CHECKED)) expect(code(f), f).toMatch(re)
