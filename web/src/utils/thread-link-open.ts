@@ -79,7 +79,8 @@ let note: { el: HTMLElement; timer: number } | null = null;
 export function showThreadLinkNote(rect: DOMRect | null, text: string): void {
   if (note) { window.clearTimeout(note.timer); note.el.remove(); }
   const el = document.createElement('div');
-  el.className = 'thread-link-note';
+  // The family's tooltip (styles/overlay-family.css): small, beside the link, gone by itself.
+  el.className = 'wn-tip thread-link-note';
   el.setAttribute('role', 'status');
   el.setAttribute('data-testid', 'thread-link-note');
   el.textContent = text;

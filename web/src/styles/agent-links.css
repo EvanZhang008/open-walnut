@@ -50,17 +50,5 @@ a.thread-link.thread-link-missing:hover {
   border-bottom: none;
   text-decoration: none;
 }
-.thread-link-note {
-  position: fixed;
-  z-index: 10000;
-  max-width: 320px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--fg);
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-  pointer-events: none;
-}
+/* The note a click on such an id shows ("No thread has this id.") is the family's tooltip, wn-tip
+   (styles/overlay-family.css): it keeps no frame of its own. */
