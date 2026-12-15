@@ -14,8 +14,10 @@ import { settledRows } from './history-parse.js';
 import { readSessionHistoryRange, type HistoryWindowStart, type SessionHistoryMessage } from './session-history.js';
 import { rowPlace } from './transcript-row-place.js';
 import { countForPage, runWithPageProbe } from './hosts/read-progress.js';
+import { lastWordRow, spanEndsInAnswer } from '../lib/turn-end-marker.js';
+import { EDGE_ROWS } from './sessions/turn-end-transcript.js';
 
-const WINDOW_BYTES = 4 * 1024 * 1024;
+export const WINDOW_BYTES = 4 * 1024 * 1024;
 /** Most windows one page reads, so a tap costs at most this many bounded reads. */
 const MAX_WINDOWS_PER_PAGE = 4;
 /**
@@ -81,11 +83,30 @@ function indexFor(key: string, epoch: string | undefined): WindowIndex {
  */
 export async function olderPageRead(
   sessionId: string, cwd: string | undefined, host: string | undefined,
+  /** `windowsOver`: a file larger than this pages in windows too (a reader that needs only part of a page: `want.reach`). */
+  opts?: { windowsOver?: number },
 ): Promise<'full' | 'windows' | 'windows-only'> {
   const probe = await readSessionHistoryRange(sessionId, cwd, host, 0, 0).catch(() => null);
   if (!probe) return 'full';
   const { DaemonFileReader } = await import('./daemon-file-reader.js');
-  return olderPageReadFor(probe.fileSize, host, DaemonFileReader.maxReadBytes());
+  const how = olderPageReadFor(probe.fileSize, host, DaemonFileReader.maxReadBytes());
+  return how === 'full' && opts?.windowsOver !== undefined && probe.fileSize > opts.windowsOver ? 'windows' : how;
+}
+
+/**
+ * Whether `messages` (oldest first) hold the start of the turn at or before `reach`: a message of his
+ * stamped no later than it that opened a turn (the span before it ended in an answer, the turn rule of
+ * lib/turn-end-marker.ts spanEndsInAnswer), that answer past the EDGE_ROWS a read's edge may cut. A
+ * reader that needs the rows from `reach` on and the start of the turn they begin in (the thread
+ * answers: org/thread-answer-rows.ts turnOpensCards walks back to it) needs no older row. Pure.
+ */
+export function holdsTurnStartBy(messages: readonly SessionHistoryMessage[], reach: string): boolean {
+  for (let i = messages.length - 1; i > EDGE_ROWS; i--) {
+    const m = messages[i]!;
+    if (m.role !== 'user' || m.injected || !m.text.trim() || m.timestamp > reach) continue;
+    if (lastWordRow(messages, -1, i) >= EDGE_ROWS && spanEndsInAnswer(messages, -1, i)) return true;
+  }
+  return false;
 }
 
 /** olderPageRead's choice for a file of this size on this host, under this byte ceiling. */
@@ -138,6 +159,13 @@ export async function readSessionHistoryBefore(
     /** The msgId of the row the caller holds first (stamped `before`): the page ends at its
      *  place in the file, so a row before it with a later stamp is still older. */
     beforeId?: string;
+    /** The caller needs no row older than the start of the turn at or before this time: the page
+     *  stops once it holds it (holdsTurnStartBy), however few rows that is (in place of `minMessages`
+     *  and `minText`; the window cap and the budget still hold), or once it holds `maxMessages`. */
+    reach?: string;
+    /** With `reach`: the most messages the caller's page keeps of what it reads (the rest would be read
+     *  for nothing: a turn whose start lies far back, his message sent in its middle). */
+    maxMessages?: number;
   },
   /** Lines starting from here on are already in hand (a tail window's start, `before` its
    *  first row's time): read only before it, starting with the window that ends there.
@@ -352,7 +380,12 @@ async function pageBefore(
     windows++;
     collected = older(messages).concat(collected);
     if (k === 0) reachedStart = true;
-    if (collected.length >= want.minMessages && collected.filter(want.isText).length >= want.minText) break;
+    // A caller with a reach stops there, not at the rows a page shows: a page cut short of it would
+    // read its first window again for the next (2026-12-15, the Mac: the thread answers' older pages
+    // read up to four 4 MB windows for 200 rows they did not need, `+369 MB in 498 ms` on a turn end).
+    if (want.reach !== undefined
+      ? (want.maxMessages !== undefined && collected.length >= want.maxMessages) || holdsTurnStartBy(collected, want.reach)
+      : collected.length >= want.minMessages && collected.filter(want.isText).length >= want.minText) break;
     // A page that holds a row starts no window that would end past the budget:
     // kept windows cost nothing and go on, one more read over the tunnel may not.
     if (collected.length > 0 && Date.now() - startedAt + slowest >= budgetMs) break;

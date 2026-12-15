@@ -92,6 +92,7 @@ import { cliAddedOf, walnutAddedOf, type CliAddedItem, type WalnutAddedItem } fr
 import { InjectedLines } from './sessions/transcript-injected.js'
 import { sendTargetRefs } from '../lib/send-targets.js'
 import { cutEnd } from './text-cut.js'
+import { EDGE_ROWS } from './sessions/turn-end-transcript.js'
 import { archiveHeadOf, noteTailWritten, saveTranscriptExportMemo, sourceUnchanged, tailDigest, tailSourcesOf, tailUnchanged, UNCHANGED_TAIL_REWRITE_MS, withConfirmedAge, type ArchiveHead } from './transcript-export-memo.js'
 import type { ReplyThread } from './org/reply-thread.js'
 import { handOverMarks } from './session-channel/handover-marks.js'
@@ -738,8 +739,17 @@ export interface BuildTranscriptOptions {
    * Told what the rows were built from: how many history messages the read held, and the
    * TRANSCRIPT_TAIL the rows keep of them. A reader of a short tail tells by it a read whose rows are
    * the wide read's too (more messages than the tail keeps). Never serialized.
+   * `start`: where a page's rows begin among those messages (a page past the read's edge is the
+   * wide read's page too). `reached`: with `reach`, whether they hold that turn's start.
    */
-  onHistory?: (shape: { messages: number; tail: number }) => void
+  onHistory?: (shape: { messages: number; tail: number; start?: number; reached?: boolean }) => void
+  /**
+   * The reader needs the rows from this time on and the start of the turn they begin in, no older
+   * row (the thread answers: org/thread-answers.ts). An older page of a file past one window reads
+   * windows only until they hold it (session-history-pages.ts holdsTurnStartBy), never the whole file
+   * nor windows for `visible` rows it does not need; `onHistory` says whether a read held it.
+   */
+  reach?: string
 }
 
 /** A message a reader sees as text, the unit `visible` counts. */
@@ -911,8 +921,11 @@ async function buildSessionTranscriptNow(
     minText: Math.min(opts?.visible ?? 0, TRANSCRIPT_VISIBLE_MAX),
     isText: isVisibleHistoryMessage,
     ...(opts?.beforeId !== undefined ? { beforeId: opts.beforeId } : {}),
+    // The page keeps at most TRANSCRIPT_PAGE_MAX messages, and a run of one stamp before them
+    // (transcriptSliceBounds), past the edge a window read may cut: windows past that would be read for nothing.
+    ...(opts?.reach !== undefined ? { reach: opts.reach, maxMessages: TRANSCRIPT_PAGE_MAX + TIMESTAMP_RUN_MAX + EDGE_ROWS } : {}),
   })
-  const how = pages ? await pages.olderPageRead(sessionId, record?.cwd, record?.host) : 'full'
+  const how = pages ? await pages.olderPageRead(sessionId, record?.cwd, record?.host, opts?.reach !== undefined ? { windowsOver: pages.WINDOW_BYTES } : undefined) : 'full'
   // Such a page goes straight to its windows: the newest tail it would read first
   // is a window of its own (about 1.5 s over the tunnel), and a page from far back
   // finds none of its rows there. 2026-11-16: with the tail read first, a cold page
@@ -948,7 +961,10 @@ async function buildSessionTranscriptNow(
     // `beforeId`): the stamp is not applied again, which would drop a row stamped out of order.
     bounds = transcriptSliceBounds(history, { ...opts!, before: undefined, beforeId: undefined })
   }
-  opts?.onHistory?.({ messages: history.length, tail: TRANSCRIPT_TAIL })
+  if (opts?.onHistory) {
+    const reached = opts.reach === undefined ? undefined : (await import('./session-history-pages.js')).holdsTurnStartBy(history, opts.reach)
+    opts.onHistory({ messages: history.length, tail: TRANSCRIPT_TAIL, ...(bounds ? { start: bounds.start } : {}), ...(reached !== undefined ? { reached } : {}) })
+  }
   const window = opts?.full
     ? history
     : bounds ? history.slice(bounds.start, bounds.end) : history.slice(-TRANSCRIPT_TAIL)

@@ -207,8 +207,7 @@ describe('turnEndTranscript', () => {
  */
 const BUILDERS: Record<string, string> = {
   'src/core/session-projection.ts': 'the builder itself',
-  'src/core/sessions/turn-end-transcript.ts': 'the one shared turn-end read',
-  'src/core/org/thread-answers.ts': 'pages back through a chat by time for the thread answers, not a last-words read',
+  'src/core/sessions/turn-end-transcript.ts': 'the one shared turn-end read, and the thread answers\' pages (answerPage: the same short tail, bounded older windows)',
   'src/core/org/reflection/context.ts': 'the reflection duty reads a chat for its report, once per run',
   'src/core/routines/offline-run.ts': 'a routine run reads the whole conversation it ran (full)',
   'src/web/routes/api-v1.ts': 'answers a client that asked for the transcript',
@@ -233,6 +232,8 @@ describe('ratchet: who builds a tail projection', () => {
       const src = fs.readFileSync(path.join(ROOT, f), 'utf8')
       expect(src, `${f} reads the turn end's shared read`).toMatch(/\bturnEndTranscript\(/)
     }
+    // The thread answers page through answerPage (the short tail, windows that stop at the turn its rows begin in).
+    expect(fs.readFileSync(path.join(ROOT, 'src/core/org/thread-answers.ts'), 'utf8')).toMatch(/\banswerPage\(/)
   })
 })
 

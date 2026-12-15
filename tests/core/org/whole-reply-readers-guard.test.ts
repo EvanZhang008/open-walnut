@@ -11,7 +11,7 @@
  *    under src of the doors that file words under his message (threads-store.ts setThreadAnswers,
  *    thread-answer-write.ts setAnswers and fileAnswer, the store's and the model's exports);
  *  - by what it reads: every call of answerOfRow (a transcript row as an answer), every read of
- *    transcript rows for threads (rowsSince, rowsSinceRead, buildSessionTranscript under src/core/org), and the
+ *    transcript rows for threads (rowsSince, rowsSinceRead, answerPage, buildSessionTranscript under src/core/org), and the
  *    turn's own fallback to its last message (reply-card-earlier.ts).
  * Each reader is run on a turn with his message in the middle of it (round 2, B1: that row cut the
  * walk back to the opening, and the words after it were filed whole on his other thread).
@@ -55,7 +55,7 @@ const READERS: Record<string, string> = {
   'rowsSinceRead src/core/org/thread-answers.ts': 'answersIn (and rowsSince for the readers below): rows read rich (their hidden lines kept), then answersFromRows through answerOfRow',
   'rowsSince src/core/org/thread-answered-check.ts': 'the answered check reads rows the same way, then answerOfRow',
   'rowsSince src/core/topics/topic-replies.ts': 'a topic\'s replies, never a thread\'s answer or part',
-  'buildSessionTranscript src/core/org/thread-answers.ts': 'rowsSince itself, with rich: true',
+  'answerPage src/core/org/thread-answers.ts': 'rowsSince itself: its pages read rich (sessions/turn-end-transcript.ts answerPage)',
   'buildSessionTranscript src/core/org/reflection/context.ts': 'reflection reads a session to learn from it, never a thread\'s answer',
   'partsFromTurn src/core/org/reply-card-earlier.ts': 'withEarlierParts: the turn read as one (readCardTurn), no last-message fallback when any message opens a card',
 }
@@ -78,6 +78,7 @@ describe('every reader that may file a reply whole on a card is known', () => {
       ...callers('answerOfRow', SRC).map((f) => `answerOfRow ${f}`),
       ...callers('rowsSince', SRC).map((f) => `rowsSince ${f}`),
       ...callers('rowsSinceRead', SRC).map((f) => `rowsSinceRead ${f}`),
+      ...callers('answerPage', SRC).map((f) => `answerPage ${f}`),
       ...callers('buildSessionTranscript', SRC.filter((f) => f.startsWith('src/core/org/'))).map((f) => `buildSessionTranscript ${f}`),
       ...callers('partsFromTurn', SRC).map((f) => `partsFromTurn ${f}`),
     ].sort()
@@ -90,7 +91,8 @@ describe('every reader that may file a reply whole on a card is known', () => {
   })
 
   it('the transcript is read with the lines Walnut hid, so an opening line is seen there', () => {
-    expect(read('src/core/org/thread-answers.ts')).toMatch(/buildSessionTranscript\(sid, \{ live: true, rich: true,/)
+    expect(read('src/core/org/thread-answers.ts')).toMatch(/answerPage\(sid, \{ since/)
+    expect(read('src/core/sessions/turn-end-transcript.ts')).toMatch(/const page: BuildTranscriptOptions = \{ live: true, rich: true,/)
   })
 })
 

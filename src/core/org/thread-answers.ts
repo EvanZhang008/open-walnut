@@ -147,9 +147,11 @@ export const _rowsSinceReadForTesting = (sid: string, since: string) => rowsSinc
  * did not).
  */
 async function rowsSinceRead(sid: string, since: string): Promise<{ rows: AnswerRow[]; cut: boolean; deep: boolean; reached: boolean }> {
-  const { buildSessionTranscript } = await import('../session-projection.js');
+  // The newest page from the turn end's short tail, an older one in windows that stop at the turn its
+  // rows begin in (sessions/turn-end-transcript.ts answerPage).
+  const { answerPage } = await import('../sessions/turn-end-transcript.js');
   // The rows an earlier read paged back through, settled: this read pages only what is newer
-  // (thread-answer-row-cache.ts; each older page is a range read of up to 16 MB, parsed whole).
+  // (thread-answer-row-cache.ts).
   const { heldRows, heldGeneration, keepRows } = await import('./thread-answer-row-cache.js');
   const startedMs = Date.now();
   // A rewind while this read runs makes what it read stale: then nothing of it is kept.
@@ -164,12 +166,12 @@ async function rowsSinceRead(sid: string, since: string): Promise<{ rows: Answer
   let reached = false;
   let built = 0;
   for (let p = 0; p < PAGES_MAX; p++) {
-    // `live` keeps each row whole up to the live budget (16K, the answer's own cap) and pages by time;
-    // `rich` keeps the lines Walnut took out of a reply (`hidden`): one with an opening line is never filed whole.
-    // `ids`: each row names its chat message, kept on the answer it gives (ThreadAnswer.msgId).
-    // `beforeId`: each older page ends where the newer one starts, by its place in the chat; by time
-    // alone a row stamped later than the one after it fell between two pages (transcript-row-place.ts).
-    const page = await buildSessionTranscript(sid, { live: true, rich: true, visible: 200, since, ids: true, ...(before ? { before, ...(beforeId ? { beforeId } : {}) } : {}) });
+    // Each row whole up to the live budget (16K, the answer's own cap), with the lines Walnut took out
+    // of a reply (`hidden`: one with an opening line is never filed whole) and its chat message's id
+    // (kept on the answer it gives, ThreadAnswer.msgId). `beforeId`: each older page ends where the
+    // newer one starts, by its place in the chat; by time alone a row stamped later than the one after
+    // it fell between two pages (transcript-row-place.ts).
+    const page = await answerPage(sid, { since, ...(before ? { before, ...(beforeId ? { beforeId } : {}) } : {}) });
     built += 1;
     const rows = page.messages as AnswerRow[];
     // An empty page that says older rows exist (a window read that failed mid-page) reached nothing.

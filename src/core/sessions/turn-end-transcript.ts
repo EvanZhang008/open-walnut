@@ -18,8 +18,13 @@
  *
  * A reader's own deadline stays its own: a build that runs out of one reader's time keeps running for
  * the others, and nothing builds a second copy beside it.
+ *
+ * The thread answers (org/thread-answers.ts rowsSinceRead, 1.5 s after each turn's result) read their
+ * pages here too (answerPage): the newest from the same short tail, an older one in bounded windows that
+ * stop at the turn its rows begin in. They never join the shared build: its rows are the slim tail, and
+ * it is gone once it answered, long before they read.
  */
-import type { SessionTranscript } from '../session-projection.js';
+import type { BuildTranscriptOptions, SessionTranscript } from '../session-projection.js';
 import { latestEnd } from './turn-ends.js';
 
 /** The tail read first: a turn's last rows are nearly always within it (a late end's turn read, org/turn-lines-durable.ts, starts with it too). */
@@ -117,3 +122,58 @@ export function turnEndTranscript(sessionId: string, opts: { notBefore?: number;
 }
 
 const lastKey = (sessionId: string): string => `last|${sessionId}`;
+
+/**
+ * One page of the thread answers' read of a chat from `since` (org/thread-answers.ts rowsSinceRead):
+ * rows whole up to the live budget (`live`), the lines Walnut took out of a reply (`rich`), each row's
+ * chat message (`ids`), back to `since` or 200 rows a reader sees; an older page ends at `before`
+ * (and `beforeId`'s place). Rejects as the projection builder does.
+ *
+ * 2026-12-15 03:19Z, the Mac: `org-thread-answers<session:result +369 MB in 498 ms`. The newest page
+ * was built from the 4 MB tail window, and each older page stretched back to 200 visible rows: the
+ * whole file under the full read's ceiling, else up to four 4 MB windows, parsed whole. The answers
+ * need only the rows from `since` on and the start of the turn they begin in (`reach`):
+ *
+ *   newest  the last TURN_END_SHORT_BYTES first. Its page is the wide read's when the whole history was
+ *           read or its rows begin past the read's edge, and it serves when it holds that turn's start.
+ *           Else its rows past the edge are the page (paging on from there reads the rest in windows);
+ *           only a short read with no such rows, or one that reaches `since` without the turn's start,
+ *           is read again from the 4 MB tail, as before.
+ *   older   windows only, stopped once they hold that turn's start (session-history-pages.ts).
+ */
+export async function answerPage(sessionId: string, opts: { since: string; before?: string; beforeId?: string }): Promise<SessionTranscript> {
+  const { buildSessionTranscript } = await import('../session-projection.js');
+  const page: BuildTranscriptOptions = { live: true, rich: true, visible: 200, since: opts.since, ids: true };
+  if (opts.before !== undefined) {
+    return buildSessionTranscript(sessionId, { ...page, reach: opts.since, before: opts.before, ...(opts.beforeId !== undefined ? { beforeId: opts.beforeId } : {}) });
+  }
+  let shape: { start?: number; reached?: boolean } | undefined;
+  const near = await buildSessionTranscript(sessionId, { ...page, reach: opts.since, tailBytes: TURN_END_SHORT_BYTES, onHistory: (s) => { shape = s; } });
+  // A builder that tells nothing of its read (a test's) answers as it is.
+  if (!near.truncated || !shape || (shape.start ?? 0) >= EDGE_ROWS || shape.reached) return near;
+  const from = pastEdge(near.messages);
+  const rows = from < 0 ? [] : near.messages.slice(from);
+  if (rows.length && rows[0]!.timestamp > opts.since) {
+    // Its rows start later than the read's: what the builder said of reaching `since` is not theirs.
+    const out: SessionTranscript = { ...near, messages: rows };
+    delete out.sinceReached;
+    return out;
+  }
+  return buildSessionTranscript(sessionId, page);
+}
+
+/**
+ * Where a short read's rows begin past its edge: the first row of the history message after the first
+ * EDGE_ROWS (the rows of one message share its id), so a page before it holds that cut message whole.
+ * -1 when they do not reach past it, or a row names no message.
+ */
+function pastEdge(rows: readonly { msgId?: string }[]): number {
+  let seen = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const id = rows[i]!.msgId;
+    if (id === undefined) return -1;
+    if (i > 0 && id === rows[i - 1]!.msgId) continue;
+    if (seen++ === EDGE_ROWS) return i;
+  }
+  return -1;
+}
