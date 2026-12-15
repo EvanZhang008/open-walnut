@@ -381,7 +381,8 @@ test('(N2-4)(N2-9) the provenance flyout survives the scroll that revealed its t
   await expect(page.getByTestId('provenance-trigger-acme-notes')).toHaveCount(0)
   const itsCode = page.getByTestId('plugin-source-acme-notes').locator('[data-fact="Its code"]')
   await expect(itsCode.locator('code')).toBeVisible()
-  const copyFact = itsCode.getByRole('button', { name: 'Copy its code' })
+  // The shared Copy key names itself "Copied" while it says so: the name matches both.
+  const copyFact = itsCode.getByRole('button', { name: /Copy its code|Copied/ })
   await copyFact.click()
   await expect(copyFact).toHaveText('Copied')
   await backToApps(page)

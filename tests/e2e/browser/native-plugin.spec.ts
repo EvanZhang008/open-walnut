@@ -1540,7 +1540,8 @@ test.describe('update status', () => {
       })
     })
     // Copy takes the full path, never the folded one.
-    const copy = fact('Repository').getByRole('button', { name: 'Copy repository' })
+    // The shared Copy key names itself "Copied" while it says so: the name matches both.
+    const copy = fact('Repository').getByRole('button', { name: /Copy repository|Copied/ })
     await copy.click()
     await expect(copy).toHaveText('Copied')
     const copied = await page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? '')

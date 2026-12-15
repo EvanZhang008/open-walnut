@@ -2139,3 +2139,60 @@ describe('a word a spec takes from the source', () => {
     expect(takenForGranted.test("const found = /SHED_LABEL = '([^']+)'/.exec(fs.readFileSync('src/core/shed.ts', 'utf8'))")).toBe(false)
   })
 })
+
+describe('a Copy key read after its press', () => {
+  // The shared Copy key (web/src/components/common/CopyButton.tsx) says "Copied" for a moment
+  // after a press, and its accessible name says so too: a key given an aria-label would otherwise
+  // hide the word from a screen reader. A locator bound to the resting name alone
+  // (`getByRole('button', { name: 'Copy its code' })`) finds nothing while the key says "Copied",
+  // then the idle key again, so `toHaveText('Copied')` reads "Copy" until it times out
+  // (2026-12-14: plugin-update-layout and native-plugin, when the Apps page's hand-written Copy
+  // became the shared key). Find the key by a test id, a class, or a name that also matches
+  // "Copied" (`{ name: /Copy its code|Copied/ }`).
+  const copiedCheck = /expect\(\s*([^\n]*?)\s*\)\.(?:toHaveText\(\s*['"`]Copied['"`]|toHaveAttribute\(\s*['"`]data-copied['"`])/
+  const namedLocator = /getBy(?:Role\(\s*['"`]button['"`]\s*,\s*\{[^}]*?\bname:\s*|Label\(\s*)(['"`])((?:(?!\1).)*)\1/g
+
+  /** A name given as words that the key no longer answers to once it says "Copied". */
+  function restingNameOnly(locator: string): boolean {
+    return [...locator.matchAll(namedLocator)].some((m) => !'copied'.includes(m[2]!.toLowerCase()))
+  }
+
+  function offendersIn(text: string): number[] {
+    const lines = text.split('\n')
+    const out: number[] = []
+    lines.forEach((line, i) => {
+      const m = copiedCheck.exec(line)
+      if (!m) return
+      let locator = m[1]!
+      // A variable: its declaration, the nearest one above (three lines of it are enough).
+      if (/^[A-Za-z_$][\w$]*$/.test(locator)) {
+        const declared = new RegExp(`\\b(?:const|let)\\s+${locator.replace(/\$/g, '\\$')}\\s*=`)
+        for (let j = i - 1; j >= 0; j--) {
+          if (declared.test(lines[j]!)) { locator = lines.slice(j, j + 3).join('\n'); break }
+        }
+      }
+      if (restingNameOnly(locator)) out.push(i + 1)
+    })
+    return out
+  }
+
+  it('no spec asks a Copy key found by its resting name for "Copied"', () => {
+    const offenders = sources.flatMap(({ file, text }) => offendersIn(text).map((n) => `${file}:${n}`))
+    expect(offenders).toEqual([])
+  })
+
+  it('catches the shape it was written for', () => {
+    const bad = [
+      "const copy = row.getByRole('button', { name: 'Copy its code' })",
+      'await copy.click()',
+      "await expect(copy).toHaveText('Copied')",
+    ].join('\n')
+    expect(offendersIn(bad)).toEqual([3])
+    expect(offendersIn("await expect(row.getByLabel('Copy the path')).toHaveAttribute('data-copied', 'true')")).toEqual([1])
+    expect(offendersIn(bad.replace("'Copy its code'", '/Copy its code|Copied/'))).toEqual([])
+    expect(offendersIn(bad.replace("row.getByRole('button', { name: 'Copy its code' })", "row.getByTestId('fact-copy')"))).toEqual([])
+    expect(offendersIn(bad.replace("row.getByRole('button', { name: 'Copy its code' })", "row.locator('.fact-copy')"))).toEqual([])
+    // The key's words at the moment it is read are a name it answers to.
+    expect(offendersIn("await expect(row.getByRole('button', { name: 'Copied' })).toHaveText('Copied')")).toEqual([])
+  })
+})
