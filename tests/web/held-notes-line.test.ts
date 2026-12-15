@@ -62,8 +62,8 @@ afterEach(async () => {
 
 describe('HeldNotesView', () => {
   it('says how many notes wait, one note in the singular', () => {
-    expect(heldNotesWords(3)).toBe('3 held notes')
-    expect(heldNotesWords(1)).toBe('1 held note')
+    expect(heldNotesWords(3)).toBe('3 held messages')
+    expect(heldNotesWords(1)).toBe('1 held message')
   })
 
   it('draws nothing when nothing waits', async () => {
@@ -74,7 +74,7 @@ describe('HeldNotesView', () => {
   it('folded by default; a click lists each title in full with its sender and time; a second click folds it', async () => {
     await render(createElement(HeldNotesView, { sessionId: 's1', notes }))
     const toggle = host.querySelector('[data-testid="held-notes-toggle"]')
-    expect(toggle?.textContent).toContain('3 held notes')
+    expect(toggle?.textContent).toContain('3 held messages')
     expect(toggle?.getAttribute('aria-expanded')).toBe('false')
     expect(host.querySelector('[data-testid="held-notes-list"]')).toBeNull()
 
@@ -91,7 +91,7 @@ describe('HeldNotesView', () => {
     const live = [...host.querySelectorAll('[role="status"]')]
     expect(live).toHaveLength(1)
     expect(live[0]!.classList.contains('held-notes-head')).toBe(true)
-    expect(live[0]!.textContent).toContain('3 held notes')
+    expect(live[0]!.textContent).toContain('3 held messages')
     expect(live[0]!.querySelector('[data-testid="held-notes-list"], .held-notes-item')).toBeNull()
 
     await click(host.querySelector('[data-testid="held-notes-toggle"]'))
@@ -116,7 +116,7 @@ describe('HeldNotesView', () => {
     expect(host.querySelector('[data-testid="held-notes-line"]')).toBeNull()
     // A new one: back, with every note still waiting.
     await render(createElement(HeldNotesView, { sessionId: 's1', notes: notes.slice(1) }))
-    expect(host.querySelector('[data-testid="held-notes-toggle"]')?.textContent).toContain('2 held notes')
+    expect(host.querySelector('[data-testid="held-notes-toggle"]')?.textContent).toContain('2 held messages')
     // Another session's line is its own.
     await click(host.querySelector('[data-testid="held-notes-close"]'))
     await render(createElement(HeldNotesView, { sessionId: 's9', notes: notes.slice(1) }))
@@ -132,7 +132,7 @@ describe('HeldNotesView', () => {
     expect(host.querySelector('[data-testid="held-notes-toggle"]')).toBeNull()
     expect(host.querySelector('[data-testid="held-notes-retry"]')).toBeNull()
     await render(createElement(HeldNotesView, { sessionId: 's5', notes: [], unavailable: 'unread' }))
-    expect(host.querySelector('[data-testid="held-notes-line"]')?.textContent).toMatch(/could not read this session's held notes from its store/)
+    expect(host.querySelector('[data-testid="held-notes-line"]')?.textContent).toMatch(/could not read this session's held messages from its store/)
     let retried = 0
     await render(createElement(HeldNotesView, { sessionId: 's5', notes: [], unavailable: 'failed', onRetry: () => { retried++ } }))
     expect(host.querySelector('[data-testid="held-notes-line"]')?.textContent).toMatch(/could not be read now/)
@@ -191,6 +191,6 @@ describe('HeldNotesView', () => {
 
   it('one note reads in the singular', async () => {
     await render(createElement(HeldNotesView, { sessionId: 's2', notes: notes.slice(2) }))
-    expect(host.querySelector('[data-testid="held-notes-toggle"]')?.textContent).toContain('1 held note')
+    expect(host.querySelector('[data-testid="held-notes-toggle"]')?.textContent).toContain('1 held message')
   })
 })

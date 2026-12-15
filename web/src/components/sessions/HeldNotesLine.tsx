@@ -7,7 +7,7 @@
  * (2026-12-10: eight Slack digest notes for a task that waited on
  * the user sat 11 to 22 hours, unseen, one of them a meeting the next morning).
  *
- * Folded it is one line, "3 held notes"; open, each note's title in full, its sender and when it
+ * Folded it is one line, "3 held messages"; open, each note's title in full, its sender and when it
  * came, and under them when the first goes on its own. Open or folded is kept per
  * session (usePageViewOf). Its × hides it until a note it has not shown comes (a note leaving
  * never brings it back). Nothing shows when the server confirmed nothing is held; a list that
@@ -36,7 +36,7 @@ export const HELD_NOTES_VIEW_ID = 'held-notes-open';
 export const HELD_NOTES_LEADER_CLOSED_ID = 'held-notes-leader-closed';
 
 export function heldNotesWords(n: number): string {
-  return n === 1 ? '1 held note' : `${n} held notes`;
+  return n === 1 ? '1 held message' : `${n} held messages`;
 }
 
 /**
@@ -58,9 +58,9 @@ type Unavailable = NonNullable<HeldNotesState['unavailable']>;
 
 /** The line when the list cannot be read now. */
 export function heldNotesUnavailableWords(why: Unavailable): string {
-  if (why === 'leader') return leaderText('Held notes for this session are on your Mac; open this chat there to see them.');
-  if (why === 'unread') return 'Walnut could not read this session\'s held notes from its store; they still wait there.';
-  return 'This session\'s held notes could not be read now.';
+  if (why === 'leader') return leaderText('Held messages for this session are on your Mac; open this chat there to see them.');
+  if (why === 'unread') return 'Walnut could not read this session\'s held messages from its store; they still wait there.';
+  return 'This session\'s held messages could not be read now.';
 }
 
 /** What a note is, for the × (its message id, else its key and time). */
@@ -92,7 +92,7 @@ export function HeldNotesView({ sessionId, notes, unavailable = null, onRetry, s
           {/* The shared state's row form (EmptyState.tsx); a quiet live region, never an alert. */}
           <UnavailableState size="row" role="status" className="held-notes-unavailable" title={heldNotesUnavailableWords(unavailable)}
             action={unavailable === 'failed' && onRetry ? { label: 'Retry', onClick: () => onRetry(), testId: 'held-notes-retry' } : undefined} />
-          <NoticeClose onClose={close} label={leader ? 'Hide this line in every chat' : 'Hide this line until a new held note comes'} testId="held-notes-close" className="held-notes-close" />
+          <NoticeClose onClose={close} label={leader ? 'Hide this line in every chat' : 'Hide this line until a new held message comes'} testId="held-notes-close" className="held-notes-close" />
         </div>
       </div>
     );
@@ -107,7 +107,7 @@ export function HeldNotesView({ sessionId, notes, unavailable = null, onRetry, s
           aria-label={`${heldNotesWords(notes.length)}: they wait for this session's next message`}>
           <span data-testid="held-notes-count">{heldNotesWords(notes.length)}</span>
         </DisclosureButton>
-        <NoticeClose onClose={close} label="Hide this line until a new held note comes: the notes still wait" testId="held-notes-close" className="held-notes-close" />
+        <NoticeClose onClose={close} label="Hide this line until a new held message comes: the messages still wait" testId="held-notes-close" className="held-notes-close" />
       </div>
       {open && (
         <ul className="held-notes-list" data-testid="held-notes-list">

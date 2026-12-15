@@ -134,10 +134,10 @@ test.describe('held notes in the session chat', () => {
     const panel = await openTask(page, main.taskId, mainTitle, main.sessionId)
     const line = panel.getByTestId('held-notes-line')
     const toggle = panel.getByTestId('held-notes-toggle')
-    await expect(toggle).toHaveText('2 held notes', { timeout: 20_000 })
+    await expect(toggle).toHaveText('2 held messages', { timeout: 20_000 })
     // A note held while the chat is open shows with no reload (session:held-notes-changed).
     await holdNote(request, main.taskId, NOTES[2])
-    await expect(toggle).toHaveText('3 held notes', { timeout: 20_000 })
+    await expect(toggle).toHaveText('3 held messages', { timeout: 20_000 })
     expect((await (await request.get(`/api/sessions/${main.sessionId}/held-notes`)).json()).count).toBe(3)
     await expect(panel.getByTestId('held-notes-list')).toHaveCount(0)
     await line.scrollIntoViewIfNeeded()
@@ -159,7 +159,7 @@ test.describe('held notes in the session chat', () => {
     await expect(panel.getByTestId('held-notes-list')).toHaveCount(0)
 
     const onePanel = await openTask(page, one.taskId, oneTitle, one.sessionId)
-    await expect(onePanel.getByTestId('held-notes-toggle')).toHaveText('1 held note', { timeout: 20_000 })
+    await expect(onePanel.getByTestId('held-notes-toggle')).toHaveText('1 held message', { timeout: 20_000 })
     await page.mouse.move(0, 0)
     await shot(page, 'c-one')
     await onePanel.getByTestId('held-notes-toggle').click()
@@ -230,7 +230,7 @@ test.describe('held notes in the session chat on a phone', () => {
     await row.tap()
     const layer = page.locator(`.session-panel.is-phone-layer[data-session-id="${sessionId}"]`)
     const toggle = layer.getByTestId('held-notes-toggle')
-    await expect(toggle).toHaveText('3 held notes', { timeout: 30_000 })
+    await expect(toggle).toHaveText('3 held messages', { timeout: 30_000 })
     await toggle.scrollIntoViewIfNeeded()
 
     // A finger's 44 px on the fold, and no pixel of it is the x's: each edge hits its own key.
