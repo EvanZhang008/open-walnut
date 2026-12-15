@@ -35,9 +35,21 @@ back in such a dark wake left the host with a sleeping leader for the minute the
 take over again. Until the wait is over the Walnut is described to the host, the host's journal is
 taken, and the companion keeps the lead; the host's `leader-lost` nudges start nothing, and one look
 per host at the end of the wait goes the link's own way (its gates, the journal first) and asks for
-the last wake afresh. A machine that knows of no wake claims at once. Not covered: a machine that
-sleeps again after it stayed awake that long (the host waits out the companion's takeover as before).
-Test: `tests/core/leader/primary-leader-claim-permit.test.ts`.
+the last wake afresh. A machine that knows of no wake claims at once. **A full wake claims at once
+too** (2026-12-15, `src/core/leader/machine-full-wake.ts`): macOS lists Graphics among its current
+capabilities (`pmset -g systemstate`) only with the display on, never in a dark wake (`DarkWake ...
+[CDNP]` in `pmset -g log`), so a lid opened for real takes the host back at its first connect, and a
+dark wake that turns into a full one within the wait is seen within FULL_WAKE_LOOK_MS (2 s). That day
+all six wakes were lid openings, and for 45 s after each the companion refused the dev host's calls
+only the Mac answers (an inbox mark, a host command: `needs_leader`) while the Mac was awake and
+linked. A closed lid that sleeps the machine (`AppleClamshellState` and `AppleClamshellCausesSleep`
+in `ioreg -r -k AppleClamshellState -d 1`) is never a full wake: a dark wake an app lit up
+(`DarkWake to FullWake`, then `Clamshell Sleep`) waits as a dark one. A machine that can never say
+(not macOS, no pmset) waits as before and is not asked again; a reading that failed once (a
+timeout) is asked again at the next look. The write permission is checked again right before the
+claim. Not covered: a machine that sleeps again after it stayed awake that long, or right after a
+full wake (the host waits out the companion's takeover as before).
+Tests: `tests/core/leader/primary-leader-claim-permit.test.ts`, `tests/core/leader/primary-leader-full-wake.test.ts`.
 
 Why (each learned the hard way): raw-bytes-over-tunnel hits the WS frame kills and the 32MB
 read ceiling (whale JSONLs); per-file RPC fan-out floods the daemon socket and starves its

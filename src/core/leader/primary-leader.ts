@@ -17,7 +17,8 @@
  *     A machine that just woke claims only once it stayed awake for TAKE_BACK_AWAKE_MS: a
  *     closed laptop wakes for a few seconds about every minute (a dark wake), and a lead taken
  *     back in one of those left its hosts with a sleeping leader until the companion took over
- *     again, a minute later (2026-12-08).
+ *     again, a minute later (2026-12-08). A full wake (the display on, machine-full-wake.ts) claims
+ *     at once: a dark wake never turns the display on (2026-12-15).
  */
 
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
@@ -26,6 +27,7 @@ import { LEADER_HEARTBEAT_KIND, LEADER_HEARTBEAT_MS, LEADER_RESTART_GRACE_MS, ty
 import { isFollower } from '../server-role.js'
 import { doorsClosed, onceOutwardDoorsOpened } from './switch/doors.js'
 import { lastWokeAt, sleepLedgerNow } from '../../lib/sleep-ledger.js'
+import { machineFullWake } from './machine-full-wake.js'
 
 export interface HostLeaderState {
   epoch: number
@@ -53,6 +55,17 @@ export const TAKE_BACK_AWAKE_MS = 45_000
 export function takeBackAwakeMs(raw: string | undefined = process.env.WALNUT_TAKE_BACK_AWAKE_MS): number {
   const n = raw === undefined || raw.trim() === '' ? NaN : Number(raw)
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : TAKE_BACK_AWAKE_MS
+}
+
+/**
+ * The companion leads this host and this server may not act yet: the host stays with the backup,
+ * and the lead is taken back the moment the permission stands (described again then).
+ */
+function claimOnceDoorsOpen(conn: LeaderHostConnection, state: HostLeaderState): void {
+  onceOutwardDoorsOpened(`leader-claim:${conn.hostKey}`, () => {
+    void configureHostLeader(conn).catch((err: unknown) => log.leader.warn('leader: taking the lead back once this server may act failed', { host: conn.hostKey, error: err instanceof Error ? err.message : String(err) }))
+  })
+  log.leader.info('leader: the cloud companion leads this host; the lead is taken back once this server holds the write permission', { host: conn.hostKey, epoch: state.epoch })
 }
 
 /**
@@ -98,36 +111,68 @@ async function lastWakeKnown(): Promise<number | undefined> {
   return seen.length > 0 ? Math.max(...seen) : undefined
 }
 
+/** How often a host's wait asks whether this machine woke for real meanwhile (machine-full-wake.ts). */
+export const FULL_WAKE_LOOK_MS = 2_000
+
+interface TakeBackWait { timer?: ReturnType<typeof setTimeout>; look?: ReturnType<typeof setTimeout>; wokeAt: number }
+
 /** One pending look per host, while this machine has not stayed awake long enough, and the wake it waits out. */
-const takeBackTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; wokeAt: number }>()
+const takeBackTimers = new Map<string, TakeBackWait>()
+
+function clearWait(w: TakeBackWait): void {
+  if (w.timer) clearTimeout(w.timer)
+  if (w.look) clearTimeout(w.look)
+}
 
 /**
  * Look again once the wait is over. The timer counts awake time (it stands still while the machine
  * sleeps), and the look asks for the last wake afresh: a machine that slept again meanwhile waits
  * again. The look goes the link's own way (`retakeLead`: its gates, the host's journal first), as a
- * `leader-lost` nudge does.
+ * `leader-lost` nudge does. Every FULL_WAKE_LOOK_MS it also asks whether the dark wake became a full
+ * one (the lid opened): then the look goes at once, and configureHostLeader claims without waiting.
+ * A machine that can never say (not macOS) is not asked again; a reading that failed once is.
  */
 function takeBackOnceAwake(conn: LeaderHostConnection, waitMs: number, wokeAt: number): void {
   const had = takeBackTimers.get(conn.hostKey)
-  if (had) clearTimeout(had.timer)
+  if (had) clearWait(had)
   // One line per wake and host: the host nudges every few seconds while the companion leads.
   if (had?.wokeAt !== wokeAt) {
     log.leader.info('leader: the cloud companion leads this host; this machine just woke, the lead is taken back once it stayed awake', {
       host: conn.hostKey, wokeAt: new Date(wokeAt).toISOString(), takeBackAt: new Date(sleepLedgerNow() + waitMs).toISOString(),
     })
   }
-  const timer = setTimeout(() => {
-    if (takeBackTimers.get(conn.hostKey)?.timer === timer) takeBackTimers.delete(conn.hostKey)
+  const wait: TakeBackWait = { wokeAt }
+  const mine = () => takeBackTimers.get(conn.hostKey) === wait
+  const lookNow = () => {
+    if (!mine()) return
+    clearWait(wait)
+    takeBackTimers.delete(conn.hostKey)
     if (conn.retakeLead) { conn.retakeLead(); return }
     void configureHostLeader(conn).catch((err: unknown) => log.leader.warn('leader: taking the lead back once this machine stayed awake failed', { host: conn.hostKey, error: err instanceof Error ? err.message : String(err) }))
-  }, waitMs)
-  timer.unref?.()
-  takeBackTimers.set(conn.hostKey, { timer, wokeAt })
+  }
+  const askAgain = () => {
+    wait.look = setTimeout(() => {
+      if (!mine()) return
+      void machineFullWake().then((w) => {
+        if (!mine() || w === undefined) return
+        if (!w.full) { askAgain(); return }
+        log.leader.info('leader: this machine woke for real while it waited out its wake; the lead is taken back now', {
+          host: conn.hostKey, wokeAt: new Date(wokeAt).toISOString(), capabilities: w.capabilities,
+        })
+        lookNow()
+      })
+    }, FULL_WAKE_LOOK_MS)
+    wait.look.unref?.()
+  }
+  wait.timer = setTimeout(lookNow, waitMs)
+  wait.timer.unref?.()
+  takeBackTimers.set(conn.hostKey, wait)
+  askAgain()
 }
 
 /** Tests: drop the pending looks. */
 export function _forgetTakeBackWaitsForTesting(): void {
-  for (const t of takeBackTimers.values()) clearTimeout(t.timer)
+  for (const t of takeBackTimers.values()) clearWait(t)
   takeBackTimers.clear()
 }
 
@@ -362,16 +407,17 @@ export async function configureHostLeader(conn: LeaderHostConnection): Promise<H
     at: new Date().toISOString(),
   }
   if (state.holder === 'backup' && doorsClosed()) {
-    // The companion leads this host and this server may not act yet: the host stays with the
-    // backup, and the lead is taken back the moment the permission stands (described again then).
-    onceOutwardDoorsOpened(`leader-claim:${conn.hostKey}`, () => {
-      void configureHostLeader(conn).catch((err: unknown) => log.leader.warn('leader: taking the lead back once this server may act failed', { host: conn.hostKey, error: err instanceof Error ? err.message : String(err) }))
-    })
-    log.leader.info('leader: the cloud companion leads this host; the lead is taken back once this server holds the write permission', { host: conn.hostKey, epoch: state.epoch })
+    claimOnceDoorsOpen(conn, state)
   } else if (state.holder === 'backup') {
     const wokeAt = await lastWakeKnown()
     const waitMs = takeBackWaitMs(sleepLedgerNow(), wokeAt, takeBackAwakeMs())
-    if (waitMs > 0 && wokeAt !== undefined) {
+    // A full wake (the display on: the lid opened, a key pressed) is no dark wake: claimed now.
+    const woke = waitMs > 0 && wokeAt !== undefined ? await machineFullWake() : undefined
+    if (woke?.full === true) {
+      log.leader.info('leader: this machine woke for real (its display is on); the lead is taken back without waiting out the wake', {
+        host: conn.hostKey, wokeAt: new Date(wokeAt!).toISOString(), capabilities: woke.capabilities,
+      })
+    } else if (waitMs > 0 && wokeAt !== undefined) {
       // This machine woke a moment ago and may be asleep again in seconds (a dark wake): the host
       // stays with the companion, which leads it well, until this machine stayed awake.
       takeBackOnceAwake(conn, waitMs, wokeAt)
@@ -380,8 +426,14 @@ export async function configureHostLeader(conn: LeaderHostConnection): Promise<H
       return state
     }
     const had = takeBackTimers.get(conn.hostKey)
-    if (had) clearTimeout(had.timer)
+    if (had) clearWait(had)
     takeBackTimers.delete(conn.hostKey)
+    // The reads above took a moment: the write permission may have closed meanwhile (a switch began).
+    if (doorsClosed()) {
+      claimOnceDoorsOpen(conn, state)
+      hostState.set(conn.hostKey, state)
+      return state
+    }
     const since = typeof reply.since === 'number' ? reply.since : Date.now()
     const claim = await conn.send('leader.claim', { home: WALNUT_HOME }, 15_000)
     if (claim.ok !== true) throw new Error(`leader.claim refused: ${String(claim.error ?? '')}`)

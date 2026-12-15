@@ -25,10 +25,14 @@ import { configureHostLeader, takeBackAwakeMs, takeBackWaitMs, TAKE_BACK_AWAKE_M
 import { __resetSleepLedgerForTest, noteSleepSinceLastLook } from '../../../src/lib/sleep-ledger.js'
 import { notifyOutwardDoorsOpened, setOutwardDoorChecker, _forgetDoorsOpenedListenersForTesting } from '../../../src/core/leader/switch/doors.js'
 import { resetHomeMoveForTests } from '../../../src/core/home-move.js'
+import { _setFullWakeForTesting } from '../../../src/core/leader/machine-full-wake.js'
+
+/** A dark wake, whatever machine runs the test (a macOS runner with its display on would read full). */
+const darkWake = () => _setFullWakeForTesting(async () => ({ full: false, capabilities: 'CPU Network' }))
 
 afterEach(() => {
   setOutwardDoorChecker(null); _forgetDoorsOpenedListenersForTesting(); resetHomeMoveForTests()
-  _forgetTakeBackWaitsForTesting(); _setMachineWakeForTesting(null); __resetSleepLedgerForTest(null); delete process.env.WALNUT_TAKE_BACK_AWAKE_MS
+  _forgetTakeBackWaitsForTesting(); _setMachineWakeForTesting(null); _setFullWakeForTesting(null); __resetSleepLedgerForTest(null); delete process.env.WALNUT_TAKE_BACK_AWAKE_MS
 })
 
 /** A host whose leader book says the companion's backup leads it (epoch 2), until a claim. */
@@ -82,7 +86,7 @@ describe('a machine that just woke takes a host back only once it stayed awake',
   const clock = { wall: 1_796_700_000_000, mono: 9_000 }
   const run = (ms: number) => { for (let left = ms; left > 0; left -= 1_000) { const step = Math.min(left, 1_000); clock.wall += step; clock.mono += step; noteSleepSinceLastLook() } }
   const sleep = (ms: number) => { clock.wall += ms }
-  const fakeClocks = () => { clock.wall = 1_796_700_000_000; clock.mono = 9_000; __resetSleepLedgerForTest({ now: () => clock.wall, monoNow: () => clock.mono }); _setMachineWakeForTesting(async () => undefined) }
+  const fakeClocks = () => { clock.wall = 1_796_700_000_000; clock.mono = 9_000; __resetSleepLedgerForTest({ now: () => clock.wall, monoNow: () => clock.mono }); _setMachineWakeForTesting(async () => undefined); darkWake() }
 
   it('a dark wake of 10 s: the Walnut is described, the lead is not claimed, and the next dark wake does not claim either', async () => {
     fakeClocks()
@@ -116,6 +120,7 @@ describe('a machine that just woke takes a host back only once it stayed awake',
   /** Real clocks with a sleep of 70 s that just ended, and a wait of `ms`. */
   const justWoke = (ms: number) => {
     process.env.WALNUT_TAKE_BACK_AWAKE_MS = String(ms)
+    darkWake()
     const real = Date.now.bind(Date)
     let slept = 0
     __resetSleepLedgerForTest({ now: () => real() + slept, monoNow: () => real() })
