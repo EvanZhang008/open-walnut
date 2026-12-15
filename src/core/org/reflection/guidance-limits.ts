@@ -25,7 +25,7 @@ const FREE_USE = '(?:\u95ee|\u7b49(?!\u5f85)|\u7ba1|\u518d|\u56de|\u62c5\u5fc3|\
  * "Bu yong" is a limit ("do not use") only before a list of things ("pronouns or bare ids", "words of this kind"),
  * never before a verb of asking or waiting (review of the 12-14 diff: "no need to ask him or his boss" read as one).
  */
-const ZH_NOT_RE = new RegExp(String.raw`(?<!\u8981)\u4e0d(?![\u540c\u65ad\u5c11\u4e45\u8fc7\u4ec5\u4f46\u7136\u7ba1\u8bba\u6b62\u662f\u5fc5\u8981])(?!\u7528${FREE_USE})(?!\u7528(?![^\uff0c\u3002\uff1b,;]{1,6}?(?:\u6216|\u3001|\u8fd9\u7c7b|\u8fd9\u79cd|\u90a3\u79cd|\u4e4b\u7c7b)))([\u4e00-\u4e0c\u4e0e-\u9fff]{1,4})`, 'g');
+const ZH_NOT_RE = new RegExp(String.raw`(?<!\u8981)\u4e0d(?![\u540c\u65ad\u5c11\u4e45\u8fc7\u4ec5\u4f46\u7136\u7ba1\u8bba\u6b62\u662f\u5fc5\u8981])(?!\u7b49\u4e8e|\u4e00\u6837|\u6210\u7acb|\u77e5\u9053)(?!\u7528${FREE_USE})(?!\u7528(?![^\uff0c\u3002\uff1b,;]{1,6}?(?:\u6216|\u3001|\u8fd9\u7c7b|\u8fd9\u79cd|\u90a3\u79cd|\u4e4b\u7c7b)))([\u4e00-\u4e0c\u4e0e-\u9fff]{1,4})`, 'g');
 /** Whose thing a "do not use" names before the thing itself. */
 const USE_OWNER_RE = /^\s*(?:\u4ed6\u4eec\u7684|\u4ed6\u7684|\u5979\u7684|\u4f60\u7684|\u6211\u7684|\u522b\u4eba\u7684|\u4ed6|\u5979|\u7684)/;
 /** A strong "do not use" before a word in Latin letters. */
@@ -46,8 +46,24 @@ const EN_NOT_RE = new RegExp(String.raw`\b${EN_NEG}\s+(?!(?:only|just|longer|mat
 /** Small words a limit's core leaves out. */
 const EN_SMALL = new Set('to be the a an it its him his her them they he she you your ever on in of for at by and or with any'.split(' '));
 
+/**
+ * "Bu" between a verb and its result says what can or cannot be done ("cannot fill", "cannot find", "cannot log in"),
+ * never a limit (2026-12-15 audit: "where it cannot be filled in, say what is missing" was read as a limit, and the only
+ * merge of a full guidance was refused for dropping it). Read as "de", the form that says it can. A word before "bu"
+ * that is an adverb, a pronoun or a modal is no verb ("also not", "he does not"); a result word before a Latin word
+ * is none ("not to prod"). The words of direction (up, down, move, open, out) are never read so: "do not touch it for
+ * now" and "not live yet" end in them and are limits (review of the 12-15 diff).
+ */
+const POTENTIAL_RE = /(?<=[\u4e00-\u9fff])(?<![\u4e5f\u90fd\u5c31\u8fd8\u5e76\u7edd\u4ece\u6c38\u51b3\u518d\u53ef\u53c8\u5374\u624d\u800c\u4f46\u662f\u82e5\u5982\u8981\u80fd\u4f1a\u8be5\u5fc5\u522b\u6211\u4f60\u4ed6\u5979\u5b83\u4eec\u4eba\u8fd9\u90a3\u8c01\u4e14\u9700\u66fe\u5df2\u4ecd\u5c1a\u5f88\u592a\u6700\u66f4\u8d8a\u5343\u4e07\u5b8c\u597d\u5148\u6682\u5f8b])\u4e0d(?=(?:\u4e86(?!\u89e3)|\u5230|\u5b8c|\u61c2|\u6e05|\u89c1)(?!\s*[A-Za-z]))/g;
+/**
+ * A bare "mei" that opens a condition ("with no X, then") or describes a thing ("the ones not checked", "a tool he has
+ * not heard of") says when or which, never a limit itself; a "bu" there is a limit still ("never refute what he did not
+ * say", "not touching production is enough": review of the 12-15 diff) (2026-12-15 audit: "with no new progress, send no new card" read a limit into "no
+ * new progress"). Read as "fei"; a strong "do not" keeps its limit.
+ */
+const ZH_COND_RE = /\u6ca1\u6709?(?=[^\uff0c\u3002\uff1b\u3001,;\s"\u201c\u201d\u300c\u300d]{1,8}?(?:\u5c31|\u4e4b\u524d|\u4ee5\u524d)|[\u4e00-\u9fff]{1,4}\u7684)/g;
 /** The line's Chinese as the limit check reads it: a strong "do not use" marked, the other negations read as "bu". */
-const zhOf = (text: string): string => text.replace(STRONG_USE_RE, '\u4e0d\u4f7f\u7528').replace(ZH_NEG_RE, '\u4e0d');
+const zhOf = (text: string): string => text.replace(POTENTIAL_RE, '\u5f97').replace(ZH_COND_RE, '\u975e').replace(STRONG_USE_RE, '\u4e0d\u4f7f\u7528').replace(ZH_NEG_RE, '\u4e0d');
 
 export function limitCoresOf(line: string): string[] {
   const used = [...zhOf(line).matchAll(USE_QUOTED_RE)].map((m) => `\u4e0d\u7528${m[1]!.slice(0, 3)}`);

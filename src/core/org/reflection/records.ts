@@ -38,6 +38,7 @@ const NOT_SENT_WHY: Record<NonNullable<DayEntry['notSent']>, string> = {
   duty_off: 'the node\'s reflection switch is off', org_off: 'the org is off', gone: 'the task or the node is gone', off: 'cause not recorded',
   card_corrected: 'the same ask or card got a correction a short while ago, and he wrote nothing about it since',
   handled_since: 'what it is about was done or answered since (his words were hours old, or the card he reads now has it)',
+  restart_cut: 'a restart cut the pass after its verdict, before its record: it may have gone, so it is not sent again',
   late: `judged late: it waited past ${LEFT_WAIT_MAX_MS / 3600_000} awake hours for a judge call, or was about to be dropped, so only its lesson was kept`,
 };
 
@@ -106,6 +107,26 @@ export async function addGuidance(
     else await fsp.appendFile(file, `${had.endsWith('\n') || !had ? '' : '\n'}${row}\n`, 'utf-8');
     await applyOwnGuidanceWrite(nodeId, [], [line.text], opts.nowMs).catch((err) => log.task.warn('reflection: the guidance mark did not take an own write', { nodeId, error: String(err) }));
     return 'added';
+  });
+}
+
+/**
+ * Put lines back word for word, appended, past the file's size: a limit a rewrite dropped (guidance-lost.ts
+ * restoreLostLimits). A line the file holds already is skipped. Answers the lines put back.
+ */
+export async function restoreGuidanceLines(nodeId: string, nodeName: string, texts: readonly string[], nowMs = Date.now()): Promise<string[]> {
+  const file = guidanceFileOf(nodeId);
+  return withFileLock(file, async () => {
+    const had = await fsp.readFile(file, 'utf-8').catch(() => null);
+    if (had === null) return [];
+    const have = new Set(parseGuidance(had).map((l) => normalizeForQuote(l.text)));
+    const back = [...new Set(texts)].filter((t) => t.trim() && !have.has(normalizeForQuote(t)));
+    if (!back.length) return [];
+    const date = new Date(nowMs).toISOString().slice(0, 10);
+    const rows = renderGuidance(nodeName, back.map((text) => ({ text, from: 'its limit put back', date }))).split('\n').filter((l) => l.startsWith('- ')).join('\n');
+    await fsp.appendFile(file, `${had.endsWith('\n') || !had ? '' : '\n'}${rows}\n`, 'utf-8');
+    await applyOwnGuidanceWrite(nodeId, [], back, nowMs).catch((err) => log.task.warn('reflection: the guidance mark did not take an own write', { nodeId, error: String(err) }));
+    return back;
   });
 }
 
@@ -193,7 +214,7 @@ export interface DayEntry {
   /** A held correction never sent (it waited too long, or more waited for its task): when it was dropped. */
   heldDropped?: string;
   /** With `off`: why it was not sent (pipeline.ts SendCheck). */
-  notSent?: 'no_session' | 'task_done' | 'not_managed' | 'duty_off' | 'org_off' | 'gone' | 'off' | 'card_corrected' | 'handled_since' | 'late';
+  notSent?: 'no_session' | 'task_done' | 'not_managed' | 'duty_off' | 'org_off' | 'gone' | 'off' | 'card_corrected' | 'handled_since' | 'late' | 'restart_cut';
   /** With `handled_since`: the words of what happened since that show it done, as the check quoted them. */
   handledQuote?: string;
   /** Sent to the task's session now, about a turn of an earlier one. */

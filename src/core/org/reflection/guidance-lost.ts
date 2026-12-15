@@ -14,8 +14,9 @@ import { sessionNowOf } from './candidates.js';
 import { normalizeForQuote, type CallModel } from './judge.js';
 import { checkCached, checkStepOf, gatedByWords, verdictOf } from './step-gate.js';
 import { hisRecordedWords, quotesSomeone } from './guidance-merge.js';
-import { guidanceFileOf, readGuidanceStrict } from './records.js';
-import { noteTeamWrote, readReflectionState, updateReflectionState } from './state.js';
+import { appendDayNote, guidanceFileOf, readGuidanceStrict, restoreGuidanceLines } from './records.js';
+import { keepsLimit, limitCoresOf } from './guidance-limits.js';
+import { localDate, noteTeamWrote, readReflectionState, updateReflectionState } from './state.js';
 import { readOrgRules } from '../org-rules-store.js';
 import type { TidyDeps } from './guidance-tidy.js';
 
@@ -29,6 +30,17 @@ export function clausesLeft(before: readonly string[], after: readonly string[])
   const kept = new Set(after.map((t) => normalizeForQuote(t)));
   return before.filter((t) => !kept.has(normalizeForQuote(t))).flatMap((t) => t.split(/[;\uff1b\u3002]|(?<=\.)\s+/))
     .map((x) => x.trim().replace(/\s+\(from [^)]*\)\s*$/, '').replace(/[.,;:\s\u3002\uff0c\uff1b]+$/, '')).filter((x) => normalizeForQuote(x).length >= 6 && !file.includes(normalizeForQuote(x)));
+}
+
+/**
+ * The lines of the mark that left the file with a limit ("never", "do not") no line of `kept` keeps (guidance-limits.ts):
+ * the check the reflection's own compaction and merges pass, run on a rewrite by the node or anyone else (2026-12-15
+ * audit: a node shortened its guidance itself, and seven limits left with no record of them). Pure.
+ */
+export function limitLinesLost(before: readonly string[], kept: readonly string[]): string[] {
+  const file = kept.join('\n');
+  const keys = new Set(kept.map((t) => normalizeForQuote(t)));
+  return before.filter((t) => !keys.has(normalizeForQuote(t)) && limitCoresOf(t).some((c) => !keepsLimit(c, file)));
 }
 
 /** A line quoting someone (his own words): never weighed by the model clause by clause (rewriteLeft guards it whole). */
@@ -100,8 +112,13 @@ export function quotesAreHis(t: string, rules: string, words: readonly string[])
  * The note that names what left: `named` are lines the step check had named, never to come back as they were;
  * `his` are lines holding the user's own words, asked back whole. Pure.
  */
-export function lostNote(file: string, since: string, left: readonly string[], named: readonly string[] = [], again: readonly string[] = [], his: readonly string[] = []): string {
+export function lostNote(file: string, since: string, left: readonly string[], named: readonly string[] = [], again: readonly string[] = [], his: readonly string[] = [], restored: readonly string[] = []): string {
   return [
+    ...(restored.length ? [
+      `Since ${since}, your team guidance lost ${restored.length === 1 ? 'a line that sets a limit' : 'lines that set limits'} (a "never" or "do not") no line keeps now. Walnut put ${restored.length === 1 ? 'it' : 'them'} back in ${file}, word for word:`,
+      ...restored.map((x) => `- ${x}`),
+      'A limit never leaves to make room: fold such a line into another one with its "never" or "do not" kept, or move it word for word into your ORG rules. If the user himself deleted or withdrew it, delete it again: removed a second time, it stays out.',
+    ] : []),
     ...(his.length ? [
       `Since ${since}, your team guidance lost ${his.length === 1 ? 'a line that holds' : 'lines that hold'} the user's own words:`,
       ...his.map((x) => `- ${x}`),
@@ -128,7 +145,7 @@ export function lostNote(file: string, since: string, left: readonly string[], n
  * At a pass's start: tell the node what its guidance lost since the mark. The mark moves to the file as it is
  * once told, or when nothing left; a note that could not go is tried again on the next pass. True when told.
  */
-export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' | 'confirmSend' | 'currentSession' | 'callModel' | 'checkStep' | 'userRules'>, nowMs: number): Promise<boolean> {
+export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' | 'confirmSend' | 'currentSession' | 'callModel' | 'checkStep' | 'userRules'>, nowMs: number, nodeName = node.title): Promise<boolean> {
   const state = await readReflectionState(node.id, nowMs);
   const seen = state.guidanceSeen;
   const read = await readGuidanceStrict(node.id);
@@ -155,7 +172,7 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   const keptTexts = [...texts, ...orgLines];
   const kept = new Set(keptTexts.map((t) => normalizeForQuote(t)));
   const before = seen.lines.filter((t) => !aligned.has(normalizeForQuote(t)));
-  const file = normalizeForQuote(keptTexts.join('\n'));
+  let file = normalizeForQuote(keptTexts.join('\n'));
   // Gone: a quote of it no longer in the file (a line shortened around its quote keeps it: review of the 12-12 diff).
   const quoteGone = (t: string) => !kept.has(normalizeForQuote(t)) && quotedSpansOf(t).some((q) => !file.includes(q));
   const heldHis = new Set<string>();
@@ -168,6 +185,15 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
     if (!g || verdictOf(g) !== 'pass') heldHis.add(t);
   }
   const isHeld = (t: string) => (his(t) ? heldHis.has(t) : toldHeld.has(normalizeForQuote(t)) || !!gatedByWords(t));
+  // A line whose limit no line keeps now is put back word for word, once; removed again, it stays out and is named as
+  // lost like any other sentence (a server brake: the node's own rewrite passes the limit check too).
+  const putOnce = new Set(state.limitsRestored ?? []);
+  const lostLimits = limitLinesLost(before.filter((t) => !isHeld(t) && !his(t)), keptTexts).filter((t) => !putOnce.has(normalizeForQuote(t)));
+  // Read as kept from here on: they go back below, once the send is known to go (review of the 12-15 diff: with the
+  // node's switch off the file was changed and the node never told).
+  keptTexts.push(...lostLimits);
+  for (const t of lostLimits) kept.add(normalizeForQuote(t));
+  file = normalizeForQuote(keptTexts.join('\n'));
   // A quote checked as his (his rules, or his words the day records checked) is asked back whole, word for word;
   // another quote is named whole as a lost sentence (never cut at an "e.g.", review of the 12-12 diff).
   const hisLeft = before.filter((t) => his(t) && !heldHis.has(t) && quoteGone(t)).map((t) => t.replace(/^[-*]\s+/, ''));
@@ -199,18 +225,32 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
     if (due.length) await updateReflectionState(node.id, (s) => { settle(s, []); }, nowMs);
     return false;
   };
-  if (!hisGone.length && !quotedGone.length && !guarded.length && !dropped.length && !named.length && !stillGone.length) return quiet();
+  // Lines put back on a pass whose note did not go: said on this one (review of the 12-15 diff).
+  const owed = (state.limitsToTell ?? []).filter((t) => kept.has(normalizeForQuote(t)));
+  if (!owed.length && !lostLimits.length && !hisGone.length && !quotedGone.length && !guarded.length && !dropped.length && !named.length && !stillGone.length) return quiet();
   const sessionId = await sessionNowOf(node, deps);
   if (deps.confirmSend && !['ok', 'session_changed', true].includes(await deps.confirmSend(node, node, sessionId).catch(() => false))) return false;
+  const restored = lostLimits.length ? await restoreGuidanceLines(node.id, nodeName, lostLimits, nowMs).catch(() => [] as string[]) : [];
+  if (restored.length) {
+    texts.push(...restored);
+    await updateReflectionState(node.id, (s) => { s.limitsRestored = [...new Set([...(s.limitsRestored ?? []), ...restored.map((t) => normalizeForQuote(t))])].slice(-500); }, nowMs);
+    log.task.info('reflection: guidance lines whose limit a rewrite dropped were put back', { nodeId: node.id, lines: restored.length });
+    await appendDayNote(node.id, nodeName, localDate(nowMs), `Limits put back: ${restored.length} guidance line${restored.length === 1 ? '' : 's'} that set a limit no line kept left the file outside the reflection's writes and ${restored.length === 1 ? 'was' : 'were'} put back word for word: ${restored.map((t) => `"${t.slice(0, 120)}"`).join('; ')}.`, nowMs).catch(() => {});
+  }
+  // One the file did not take back (unreadable, gone) is named as lost.
+  const notBack = lostLimits.filter((t) => !restored.includes(t));
+  const told = [...new Set([...owed, ...restored])];
   // Said shorter or folded into a broader line is no loss: only what is gone in meaning is named (one call for both).
   const gone = new Set(await lostInMeaning([...dropped, ...stillGone], keptTexts, deps.callModel, node.id));
   const keptDropped = dropped.filter((x) => gone.has(x));
   // A quoting line is named whole and never weighed by the model.
-  const left = [...quotedGone, ...guarded, ...keptDropped, ...(keptDropped.length ? out.dropped.filter(isMore) : [])];
+  const left = [...notBack, ...quotedGone, ...guarded, ...keptDropped, ...(keptDropped.length ? out.dropped.filter(isMore) : [])];
   const again = stillGone.filter((x) => gone.has(x));
-  if (!hisGone.length && !left.length && !named.length && !again.length) return quiet();
-  const count = hisGone.length + left.length + named.length + again.length;
-  const ok = await deps.send(node, lostNote(guidanceFileOf(node.id), seen.at, left, named, again, hisGone), `Team guidance: ${count} line(s) left it`).catch(() => false);
+  if (!told.length && !hisGone.length && !left.length && !named.length && !again.length) return quiet();
+  const count = told.length + hisGone.length + left.length + named.length + again.length;
+  const ok = await deps.send(node, lostNote(guidanceFileOf(node.id), seen.at, left, named, again, hisGone, told), `Team guidance: ${count} line(s) left it`).catch(() => false);
+  // Put back but not said: kept to be said on the next pass that sends, never lost with the failed send.
+  await updateReflectionState(node.id, (s) => { if (ok) delete s.limitsToTell; else if (told.length) s.limitsToTell = told.slice(-50); }, nowMs);
   // Said once: the mark moves to the file as it was compared, so the same loss is not named again and what the
   // node writes after is compared next pass.
   if (ok) {

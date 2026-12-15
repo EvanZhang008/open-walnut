@@ -13,7 +13,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reflectio
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
-import { confirmSendCheck, reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
+import { confirmSendCheck, MOMENT_MAX_AGE_MS, reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
+import { droppedLessons } from '../../../src/core/org/reflection/guidance-merge.js'
 import type { ReflectionThread } from '../../../src/core/org/reflection/candidates.js'
 import { guidanceFileOf, readDayEntries, reflectionDayFileOf } from '../../../src/core/org/reflection/records.js'
 import { DAILY_CALLS_MAX, DAILY_CALLS_EASE_DAYS, DAILY_CALLS_RESERVED, CHAT_SENDS_PER_DAY_MAX, JUDGE_TRIES_MAX, LEFT_WAIT_MAX_MS, PENDING_STALE_MS, JUDGED, localDate, pacedCalls, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
@@ -319,6 +320,48 @@ describe('the day\'s judge budget', () => {
     const s = await readReflectionState(vp.id, NOW)
     expect(s.seen['msg:w-1:m2']?.verdict).toBe('unverified')
     expect(await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')).toContain('Cut by a restart: 1 moment was judged')
+  })
+
+  // 2026-12-15 audit: two lessons of passes a restart cut after their verdict were lost for good.
+  it('keeps the lesson of a moment a restart cut after its verdict, for the backfill, and its correction is not sent again', async () => {
+    await setCalls(0)
+    // The finding is kept beside the mark from the verdict until the record is written.
+    const { d } = deps({ messages: [{ id: 'm1', at: iso(30), text: 'this is stupid' }], answerText: answer({ user_quote: 'this is stupid' }) })
+    let atSend: unknown
+    d.send = async () => { atSend = (await readReflectionState(vp.id, NOW)).judgedFindings?.['msg:w-1:m1']?.finding.guidance; return true }
+    await reflectForNode(vp, 'Marina VP', [vp, worker], d)
+    expect(atSend).toBe('Keep what a card showed when its layout changes.')
+    expect((await readReflectionState(vp.id, NOW)).judgedFindings?.['msg:w-1:m1']).toBeUndefined()
+    // A pass cut there: the next one writes the lesson to the day's record as not added, which the backfill reads.
+    await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+    const cut = new Date(NOW - PENDING_STALE_MS - 60_000).toISOString()
+    const finding = JSON.parse(answer({ guidance: 'Read the card back after a layout change.' })).finding
+    await updateReflectionState(vp.id, (s) => {
+      s.since = iso(23 * 60)
+      s.seen['msg:w-1:m2'] = { at: cut, verdict: JUDGED }
+      s.judgedFindings = { 'msg:w-1:m2': { at: cut, signal: 'frustration', task: { id: worker.id, title: worker.title }, finding } }
+    }, NOW)
+    const again = deps({ messages: [{ id: 'm2', at: iso(25), text: 'this is so dumb' }] })
+    await reflectForNode(vp, 'Marina VP', [vp, worker], again.d)
+    expect(again.sent).toEqual([])
+    const entries = (await readDayEntries(vp.id, localDate(Date.parse(cut)))) ?? []
+    expect(entries.map((e) => e.rule.text)).toContain('not added (restart_cut): Read the card back after a layout change.')
+    expect(entries.find((e) => e.notSent === 'restart_cut')?.corrected).toBe('off')
+    expect((await droppedLessons(vp.id, NOW)).map((l) => l.text)).toContain('Read the card back after a layout change.')
+    expect(await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')).toContain('1 lesson kept for the backfill')
+    expect((await readReflectionState(vp.id, NOW)).judgedFindings?.['msg:w-1:m2']).toBeUndefined()
+  })
+
+  // 2026-12-15 audit: 21 claims an older build left pending since 11-20 were said "judged again" and never could be.
+  it('keeps unverified a claim left pending since before the judging window, and says so', async () => {
+    await setCalls(0)
+    await updateReflectionState(vp.id, (s) => { s.seen['msg:w-1:old'] = { at: new Date(NOW - MOMENT_MAX_AGE_MS - 3600_000).toISOString(), verdict: 'pending' } }, NOW)
+    const { d } = deps()
+    await reflectForNode(vp, 'Marina VP', [vp, worker], d)
+    const s = await readReflectionState(vp.id, NOW)
+    expect(s.seen['msg:w-1:old']?.verdict).toBe('unverified')
+    expect(s.judgeTries?.['msg:w-1:old']).toBeUndefined()
+    expect(await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')).toContain('Cut by a restart long ago: 1 moment')
   })
 })
 

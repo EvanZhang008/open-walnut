@@ -7,7 +7,8 @@ import path from 'node:path';
 import { WALNUT_HOME } from '../../../constants.js';
 import { readJsonFile, updateJsonFile } from '../../../utils/fs.js';
 import { TASK_ID_RE } from '../../artifacts/paths.js';
-import { normalizeForQuote } from './judge.js';
+import { normalizeForQuote, type Finding } from './judge.js';
+import type { ReflectionSignal } from './signals.js';
 
 export interface ReflectionState {
   version: 1;
@@ -106,7 +107,20 @@ export interface ReflectionState {
   cardCorrected?: Record<string, string>;
   /** The last correction each card got (its words) and how many it got within the gap (pipeline.ts). */
   cardCorrection?: Record<string, { text: string; n: number; card?: string }>;
+  /**
+   * The finding of a moment judged with a lesson, kept from its verdict until its record is written (pipeline.ts): a
+   * restart that cuts the pass in between leaves its lesson here for the backfill (2026-12-15 audit: two such lessons
+   * were lost for good).
+   */
+  judgedFindings?: Record<string, JudgedFinding>;
+  /** Guidance lines (normalized) put back once for a limit a rewrite dropped (guidance-lost.ts): never twice. */
+  limitsRestored?: string[];
+  /** Lines put back whose note to the node did not go (guidance-lost.ts): said on the next pass. */
+  limitsToTell?: string[];
 }
+
+/** What a cut pass needs to keep a judged moment's lesson: its day entry's own fields. */
+export interface JudgedFinding { at: string; signal: ReflectionSignal; task: { id: string; title: string }; finding: Finding; saidAt?: string }
 
 /** One correction held for a later send: its task, its day entry (date and time) and the point it makes. */
 export interface HeldCorrection {
@@ -212,12 +226,16 @@ export async function releaseClaim(nodeId: string, key: string, nowMs = Date.now
 
 /**
  * Claims a restart cut off past PENDING_STALE_MS: `pending` ones (their call never answered) for the pass to release
- * (releaseClaim), `judged` ones (cut after their verdict, before their record) to be said and kept as unverified.
+ * (releaseClaim), `judged` ones (cut after their verdict, before their record) to be said and kept as unverified, and
+ * `old` ones, pending since before `tooOldMs` ago: their moment is past the judging window, so a release would judge
+ * nothing (2026-12-15 audit: 21 claims an older build left pending since 11-20 were "judged again" and never were).
  */
-export async function cutClaims(nodeId: string, nowMs = Date.now()): Promise<{ pending: string[]; judged: string[] }> {
+export async function cutClaims(nodeId: string, nowMs = Date.now(), tooOldMs = Infinity): Promise<{ pending: string[]; judged: string[]; old: string[] }> {
   const s = await readReflectionState(nodeId, nowMs);
-  const stale = (verdict: string) => Object.entries(s.seen).filter(([, v]) => v.verdict === verdict && nowMs - Date.parse(v.at) > PENDING_STALE_MS).map(([k]) => k);
-  return { pending: stale('pending'), judged: stale(JUDGED) };
+  const stale = (verdict: string) => Object.entries(s.seen).filter(([, v]) => v.verdict === verdict && nowMs - Date.parse(v.at) > PENDING_STALE_MS);
+  const pending = stale('pending');
+  const old = (at: string) => !(nowMs - Date.parse(at) <= tooOldMs);
+  return { pending: pending.filter(([, v]) => !old(v.at)).map(([k]) => k), judged: stale(JUDGED).map(([k]) => k), old: pending.filter(([, v]) => old(v.at)).map(([k]) => k) };
 }
 
 export const stateFileOf = (nodeId: string): string => {
@@ -237,6 +255,9 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     version: 1,
     since: typeof r.since === 'string' ? r.since : new Date(nowMs).toISOString(),
     seen: r.seen && typeof r.seen === 'object' ? r.seen : {},
+    ...(Array.isArray(r.limitsToTell) ? { limitsToTell: r.limitsToTell.filter((x): x is string => typeof x === 'string').slice(-50) } : {}),
+    ...(Array.isArray(r.limitsRestored) ? { limitsRestored: r.limitsRestored.filter((x): x is string => typeof x === 'string').slice(-500) } : {}),
+    ...(r.judgedFindings && typeof r.judgedFindings === 'object' ? { judgedFindings: Object.fromEntries(Object.entries(r.judgedFindings).filter(([, v]) => !!v && typeof v === 'object' && typeof (v as JudgedFinding).finding?.guidance === 'string' && typeof (v as JudgedFinding).task?.id === 'string')) as Record<string, JudgedFinding> } : {}),
     day: r.day?.date === today && Number.isFinite(r.day.calls) ? r.day : { date: today, calls: 0 },
     written: Array.isArray(r.written) ? r.written.filter((s): s is string => typeof s === 'string') : [],
     removed: Array.isArray(r.removed) ? r.removed.filter((s): s is string => typeof s === 'string') : [],
@@ -413,7 +434,10 @@ export async function applyOwnGuidanceWrite(nodeId: string, removed: readonly st
     const seen = r.guidanceSeen;
     if (seen && Array.isArray(seen.lines)) {
       const lines = seen.lines.filter((l): l is string => typeof l === 'string');
-      r.guidanceSeen = { ...seen, lines: [...lines.filter((l) => !out.has(norm(l))), ...added].slice(-200) };
+      const kept = lines.filter((l) => !out.has(norm(l)));
+      // A line the mark holds already is not added twice (a put-back line: review of the 12-15 diff).
+      const had = new Set(kept.map(norm));
+      r.guidanceSeen = { ...seen, lines: [...kept, ...added.filter((l) => !had.has(norm(l)))].slice(-200) };
     }
     return raw;
   });

@@ -269,7 +269,8 @@ export async function mergeGuidance(
   return r;
 }
 
-const DROPPED_TEXT_RE = /^not added \((?:day_full|file_full|step_check_failed|step_check_held)\b/;
+// restart_cut: a lesson whose pass a restart cut after its verdict (pipeline.ts keepCutLessons, 2026-12-15 audit).
+const DROPPED_TEXT_RE = /^not added \((?:day_full|file_full|step_check_failed|step_check_held|restart_cut)\b/;
 const DROPPED_MD_RE = /^- Rule: none \(not added \((?:day_full|file_full)(?:; not merged: .*?)?\): (.+)\)\s*$/;
 
 /**

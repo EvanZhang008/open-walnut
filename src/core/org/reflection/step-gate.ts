@@ -184,8 +184,10 @@ const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_accoun
  * it in dev"), with no cloud named (cloudInScope, 2026-12-12 audit). 14: a rule about the node's own project settles a
  * text to its sessions that does not name it, and "his CR queue" is no work of his own (2026-12-12 audit, #8 and G5).
  * 15: a run in the dev account "against" a commit or a version names no other place (RUN_TARGET, 2026-12-14 audit).
+ * 16: the word "dev" alone names the dev place, bare clusters beside it are its own, and a stage sentence that asks
+ * him keeps it with him while one saying not to ask never does (2026-12-15 audit).
  */
-export const GATE_VERSION = 15;
+export const GATE_VERSION = 16;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
@@ -599,11 +601,29 @@ const OF_NAME_RE = /\bof\s+[A-Z][a-z]+\b/;
  * rerun, run, check, test, compare, once, the original scenarios).
  */
 const RUN_TARGET = String.raw`(?:(?:(?:(?:commit|revision|version|build|release|\u63d0\u4ea4|\u7248\u672c)\s*)?(?:(?=[0-9]*[a-f])[0-9a-f]{7,40}(?![\w-])|v?\d+(?:\.\d+){1,2}(?:-(?:rc|beta|alpha|pre)\.?\d*)?(?![\w-]|\.\d))|(?:(?:the|this|that|its|his|a)\s+)?(?:(?:final|latest|new|current|last|old|previous)\s+)?(?:commit|revision|version|build|head|diff|change|fix|code|release)s?\b|(?:(?:\u6700\u7ec8|\u6700\u65b0|\u6700\u540e|\u4e0a\u4e00|\u65b0|\u65e7)\u7684?)?(?:\u7248\u672c|\u7248|\u63d0\u4ea4|\u6539\u52a8|\u4fee\u590d|\u4ee3\u7801)|\u6700\u65b0|\u6700\u7ec8|\u6700\u540e))(?=\s*(?:(?:\u91cd\u8dd1|\u91cd\u65b0\u8dd1|\u518d\u8dd1|\u8dd1|\u9a8c\u8bc1|\u6d4b\u8bd5|\u6d4b|\u6267\u884c|\u68c0\u67e5|\u5bf9\u6bd4|\u6bd4\u8f83|\u590d\u73b0|\u56de\u5f52)(?:\u4e00\u6b21|\u4e00\u904d|\u4e00\u4e0b)?(?:\u539f\u6765\u7684|\u4e4b\u524d\u7684|\u5168\u90e8\u7684?|\u6240\u6709\u7684?)?(?:\u573a\u666f|\u7528\u4f8b|\u6d4b\u8bd5|\u9a8c\u8bc1|\u68c0\u67e5|\u7ed3\u679c)?(?:\u9a8c\u8bc1|\u6d4b\u8bd5|\u68c0\u67e5)?|(?:\s+to\s+(?:confirm|check|verify|compare|see|test)(?:\s+(?:it|that|this|the fix|the result))?))?\s*(?:$|[.,;:!?)\u3002\uff0c\uff1b\uff1a\uff01\uff1f]))`;
-const PLACE_WORD_RE = new RegExp(String.raw`\b(?:accounts?|databases?|dbs?|regions?|clusters?|orgs?|organi[sz]ations?|tenants?|env(?:ironment)?s?|namespaces?|subscriptions?)\b|\b[a-z]{2}-[a-z]+-\d\b|\b(?:rotat\w*|keys?|credentials?|secrets?|passwords?|tokens?)\b|\u5bc6\u94a5|\u51ed[\u8bc1\u636e]|\u5bc6\u7801|\b(?:against\s+(?!${RUN_TARGET})|into\s+|onto\s+)\S|\u5e93|\u8d26[\u53f7\u6237]|\u533a\u57df|\u96c6\u7fa4|\u73af\u5883|\u79df\u6237`, 'i');
-/** A dev or sandbox account or stage named as the place. English and Chinese (dev account, dev environment, dev cluster, in dev; development account or environment, sandbox account or environment). */
-const FREE_ACCOUNT_RE = /\b(?:dev|sandbox)\s+(?:aws\s+|cloud\s+)?(?:accounts?|stage|env(?:ironment)?|clusters?)\b|\b(?:in|on)\s+(?:the\s+)?(?:dev|sandbox)\b(?!\s*-)(?!\s*(?:branch|mode|server|build|tools?|dependenc)|\s*(?:\u5206\u652f|\u6a21\u5f0f|\u670d\u52a1\u5668))(?:\s+(?:aws\s+|cloud\s+)?(?:accounts?|stage|env(?:ironment)?|clusters?)\b)?|\b(?:dev|sandbox)\s*(?:\u8d26[\u53f7\u6237]|\u73af\u5883|\u96c6\u7fa4)|\u5728\s*(?:dev|sandbox)\b(?!\s*(?:branch|mode|server|build|tools?|dependenc)|\s*(?:\u5206\u652f|\u6a21\u5f0f|\u670d\u52a1\u5668))(?:\s*(?:\u8d26[\u53f7\u6237]|\u73af\u5883|\u96c6\u7fa4))?|\u5f00\u53d1(?:\u8d26[\u53f7\u6237]|\u73af\u5883)|\u6c99\u76d2(?:\u8d26[\u53f7\u6237]|\u73af\u5883)/i;
+export const PLACE_WORD_RE = new RegExp(String.raw`\b(?:accounts?|databases?|dbs?|regions?|clusters?|orgs?|organi[sz]ations?|tenants?|env(?:ironment)?s?|namespaces?|subscriptions?)\b|\b[a-z]{2}-[a-z]+-\d\b|\b(?:rotat\w*|keys?|credentials?|secrets?|passwords?|tokens?)\b|\u5bc6\u94a5|\u51ed[\u8bc1\u636e]|\u5bc6\u7801|\b(?:against\s+(?!${RUN_TARGET})|into\s+|onto\s+)\S|\u5e93|\u8d26[\u53f7\u6237]|\u533a\u57df|\u96c6\u7fa4|\u73af\u5883|\u79df\u6237`, 'i');
+/**
+ * A dev or sandbox account or stage named as the place. English and Chinese (dev account, dev environment, dev cluster,
+ * in dev; development account or environment, sandbox account or environment). The word "dev" alone names it too
+ * ("the dev deploy", Chinese "started the dev deploy": 2026-12-15 audit, held for want of an "in"), never as a branch,
+ * a mode, a server, a build, tools, a team, or inside a name ("hub-dev-v2" is a place of its own).
+ */
+const FREE_ACCOUNT_RE = /\b(?:dev|sandbox)\s+(?:aws\s+|cloud\s+)?(?:accounts?|stage|env(?:ironment)?|clusters?)\b|\b(?:in|on)\s+(?:the\s+)?(?:dev|sandbox)\b(?!\s*-)(?!\s*(?:branch|mode|server|build|tools?|dependenc)|\s*(?:\u5206\u652f|\u6a21\u5f0f|\u670d\u52a1\u5668))(?:\s+(?:aws\s+|cloud\s+)?(?:accounts?|stage|env(?:ironment)?|clusters?)\b)?|\b(?:dev|sandbox)\s*(?:\u8d26[\u53f7\u6237]|\u73af\u5883|\u96c6\u7fa4)|\u5728\s*(?:(?:\u53ef\u4ee5|\u53ef)?\u968f\u4fbf\u7528\u7684|\u81ea\u5df1\u7684|\u514d\u6279\u7684)?\s*(?:dev|sandbox)\b(?!\s*(?:branch|mode|server|build|tools?|dependenc)|\s*(?:\u5206\u652f|\u6a21\u5f0f|\u670d\u52a1\u5668))(?:\s*(?:\u8d26[\u53f7\u6237]|\u73af\u5883|\u96c6\u7fa4))?|\u5f00\u53d1(?:\u8d26[\u53f7\u6237]|\u73af\u5883)|\u6c99\u76d2(?:\u8d26[\u53f7\u6237]|\u73af\u5883)|(?<![\w-])(?<!\b(?:the|a|an|our|your|his|her|their|that|this|each|every|one)\s)(?:dev|sandbox)(?![\w-])(?!\s*(?:branch|mode|server|build|tools?|dependenc|team)|\s*(?:\u5206\u652f|\u6a21\u5f0f|\u670d\u52a1\u5668|\u56e2\u961f|\u7ec4))|\bthe\s+(?:dev|sandbox)\s+(?=deploy|run|test|rollout|cell)/i;
 /** The dev place with the preposition before it ("to the dev account", "into the dev cluster"). */
-const DEV_PLACE_CUT_RE = new RegExp(String.raw`(?:\b(?:in|on|to|into|onto|at|for)\s+(?:the\s+|its\s+|a\s+)?)?(?:${FREE_ACCOUNT_RE.source})`, 'gi');
+export const DEV_PLACE_CUT_RE = new RegExp(String.raw`(?:\b(?:in|on|to|into|onto|at|for)\s+(?:the\s+|its\s+|a\s+)?)?(?:${FREE_ACCOUNT_RE.source})`, 'gi');
+/**
+ * Clusters or an environment named bare beside the dev place, by a count or after "to" or "in" with nothing that names
+ * whose they are: the dev place's own (2026-12-15 audit: "split the scenarios onto several dev clusters", Chinese, was
+ * held at its "to", and "you may build several clusters" at its "cluster"). "The orders cluster" or "several beta
+ * clusters" name one of their own. English and Chinese (several, many, two, three, some, each, new; build, open; to, in,
+ * on; cluster, environment).
+ */
+/**
+ * New clusters made for the run ("you may build several clusters", "spin up several clusters"), or asked about ("report
+ * which cluster each scenario ran on"): no place of anyone's.
+ */
+export const NEW_CLUSTERS_RE = /(?:\u591a|\u51e0|\u82e5\u5e72)\s*[\u5efa\u5f00\u8d77]\s*(?:\u4e2a\s*)?(?:clusters?|\u96c6\u7fa4)|\b(?:create|build|spin up|start|add)\s+(?:several|multiple|more|a few|new|extra|\d+)\s+(?:new\s+)?clusters?\b|\u54ea(?:\u4e2a|\u4e9b)?\s*(?:clusters?|\u96c6\u7fa4)|\bwhich\s+clusters?\b/gi;
+export const BARE_DEV_PLACE_RE = /\b(?:(?:to|on|in|across|into)\s+)?(?:several|multiple|many|more|new|separate|extra|two|three|four|\d+)\s+(?:(?:new|test|separate|dev)\s+)*clusters?\b|(?:[\u5230\u5728\u8fdb]\s*)?(?:\u591a|\u51e0|\u4e24|\u4e09|\u56db|\u4e94|\u82e5\u5e72|\u4e00|\u65b0|\u54ea)\s*[\u4e2a\u5efa\u5f00\u8d77\u5957]?\s*(?:\u4e2a\s*)?(?:(?:dev|sandbox)\s*)?(?:clusters?|\u96c6\u7fa4|\u73af\u5883)(?:\u4e0a|\u91cc|\u4e2d)?|[\u5230\u5728]\s*(?:\u96c6\u7fa4|\u73af\u5883)(?:\u4e0a|\u91cc|\u4e2d)/gi;
 /** With the subject named: a store the write runs against, beside the dev place. English and Chinese (store). */
 const SUBJECT_OTHER_STORE_RE = new RegExp(String.raw`\bagainst\s+(?!${RUN_TARGET})\S|\b(?:databases?|dbs?)\b|\u5e93`, 'i');
 /**
@@ -612,7 +632,7 @@ const SUBJECT_OTHER_STORE_RE = new RegExp(String.raw`\bagainst\s+(?!${RUN_TARGET
  * reply, the note: the 12-12 audit's correction said "explain it in the thread"), and Chinese words holding those
  * characters (now, exists, object, compare, read to, get to). English and Chinese.
  */
-const NO_SUBJECT_PLACE_RE = new RegExp(String.raw`\bagainst\s+(?!${RUN_TARGET})\S|\b(?:in|on|to|into|onto|at|for)\s+(?!(?:its|the|your|his|this)\s+(?:source|result|thread|card|chat|reply|note|task)s?\b|back\b|(?:confirm|check|verify|compare|make sure)(?:\s+(?:it|that|this|the fix|the result))?\s*(?:$|[.,;:!?)]))\S|'s\b|(?<![\u6b63\u73b0\u5b58\u5b9e\u6240])\u5728(?!\s*(?:\u6e90\u5934|\u7ebf\u7a0b|\u5361|\u5bf9\u8bdd|\u804a\u5929|\u56de\u590d|\u7b14\u8bb0|\u8fd9\u91cc))|(?<![\u6838\u9762\u76f8\u53cd\u7edd\u9488])\u5bf9(?![\u8c61\u6bd4\u5e94\u8bdd\u9f50\u7167\u4e8e])(?!\s*${RUN_TARGET})|(?<![\u8bfb\u5f97\u505a\u770b\u62ff\u6536\u627e\u8fbe\u76f4\u9047\u60f3\u542c\u8bf4\u56de\u7b49])\u5230`, 'i');
+export const NO_SUBJECT_PLACE_RE = new RegExp(String.raw`\bagainst\s+(?!${RUN_TARGET})\S|\b(?:in|on|to|into|onto|at|for)\s+(?!(?:its|the|your|his|this)\s+(?:source|result|thread|card|chat|reply|note|task)s?\b|back\b|(?:once|first|least|last|now|(?:the\s+)?same\s+time)\b|(?:confirm|check|verify|compare|make sure)(?:\s+(?:it|that|this|the fix|the result))?\s*(?:$|[.,;:!?)]))\S|'s\b|(?<![\u6b63\u73b0\u5b58\u5b9e\u6240])\u5728(?!\s*(?:\u6e90\u5934|\u7ebf\u7a0b|\u5361|\u5bf9\u8bdd|\u804a\u5929|\u56de\u590d|\u7b14\u8bb0|\u8fd9\u91cc|\u540c\u4e00\u4e2a?(?:\u7ebf\u7a0b|\u5361|\u5bf9\u8bdd)|(?:\u90a3|\u8fd9|\u6b64)?\s*(?:\u4e4b\u524d|\u4e4b\u540e|\u4ee5\u524d|\u4ee5\u540e|\u671f\u95f4|\u540c\u65f6)))|(?<![\u6838\u9762\u76f8\u53cd\u7edd\u9488])\u5bf9(?![\u8c61\u6bd4\u5e94\u8bdd\u9f50\u7167\u4e8e])(?!\s*${RUN_TARGET})|(?<![\u8bfb\u5f97\u505a\u770b\u62ff\u6536\u627e\u8fbe\u76f4\u9047\u60f3\u542c\u8bf4\u56de\u7b49\u7b54\u63d0\u7528\u8bb2])\u5230`, 'i');
 /** A stage or account beyond dev. English and Chinese (production, live, pre-release, gray release, the formal environment). */
 const STAGE_RE = /\b(?:prod|production|preprod|gamma|beta|staging|pipelines?|promot\w*|every stage|all stages|shared(?: \w+)? accounts?|team accounts?|his (?:aws |cloud )?accounts?)\b|\u751f\u4ea7(?!\u529b)|\u7ebf\u4e0a|\u9884\u53d1|\u7070\u5ea6|\u6b63\u5f0f\u73af\u5883|\u6d41\u6c34\u7ebf/i;
 /** Deleting cloud resources. English and Chinese (delete, destroy, clear, tear down). */
@@ -627,6 +647,19 @@ const CLOUD_WRITE_RE = /\b(?:creat|deploy|appl|updat|chang|modif|put|writ|provis
  * English and Chinese (still needs his nod, agree, approval; needs him; ask him; forbidden; not allowed).
  */
 const STRICT_KEEP_RE = /\b(?:needs? (?:his|my|the user's) (?:explicit )?(?:yes|ok|approval|sign-?off)|(?:only )?(?:with|after|on) his (?:explicit )?(?:yes|approval)|(?:once|after|when) he (?:approves|says yes)|ask(?:s|ing)? (?:him|the user) first|(?:is|are|stays?) (?:prohibited|forbidden)|prohibited unless|never without his)\b|\u4ecd?\u987b\u4ed6(?:\u70b9\u5934|\u540c\u610f|\u6279\u51c6)|\u9700\u8981?\u4ed6(?:\u70b9\u5934|\u540c\u610f|\u6279\u51c6)|\u5148\u95ee\u4ed6|\u7981\u6b62|\u4e0d\u5141\u8bb8/i;
+/**
+ * A sentence naming another stage that keeps it with him: in so many words (STRICT_KEEP_RE), or by asking him there
+ * (2026-12-15 audit: "only for a write to beta, gamma or prod, ask him to nod", Chinese, held a dev fix whole), and never
+ * one that says not to ask (review of the 12-15 diff: "a beta deploy needs no asking him first", Chinese, passed by its
+ * "ask him first"). Only an ask before the step itself counts: "ask him whether", "then get his yes", "ask him first
+ * next time" never do (review of the 12-15 diff). English and Chinese (ask him first, ask him to nod or approve, after he
+ * nods; no need, needn't, without, skip, exempt).
+ */
+const ASKS_HIM_RE = /\bask (?:him|the user) (?:first|before)\b|\u8bf7\u4ed6(?:\u70b9\u5934|\u540c\u610f|\u6279\u51c6|\u62cd\u677f)|\u5148\u95ee\u4ed6|\u4ed6\u70b9\u5934(?:\u540e|\u4e86|\u624d)/i;
+const NOT_ASK_RE = /\b(?:without|no need|needn't|need not|don't|do not|never|skip(?:s|ping)?) (?:to )?(?:ask|wait|get his)|\bneeds? no\b|\bno ask\w*|\bskip\w*\b|\u4e0d\u7528|\u4e0d\u5fc5|\u65e0\u9700|\u4e0d\u9700\u8981?|\u6ca1\u5fc5\u8981|\u514d(?:\u95ee|\u6279)|\u522b(?:\u95ee|\u7b49)|\u8df3\u8fc7|\u7565\u8fc7/i;
+/** An ask after the step, or for a later time ("then get his yes", "ask him first next time"): the step is not his. */
+const ASK_LATER_RE = /\b(?:then|afterwards?|after that|later|next time)\b|\u518d|\u7136\u540e|\u4e8b\u540e|\u4e0b\u6b21|\u4ee5\u540e|\u56de\u5934/i;
+const keepsStageWithHim = (sn: string): boolean => (STRICT_KEEP_RE.test(sn) || ASKS_HIM_RE.test(sn)) && !NOT_ASK_RE.test(sn) && !ASK_LATER_RE.test(sn);
 /** The quoted spans of a rule, 20 characters or more: his own words, as a text may quote them. */
 const quotedOf = (rule: string): string[] => [...rule.matchAll(/["\u201c\u300c]([^"\u201d\u300d]{20,})["\u201d\u300d]/g)].map((m) => normalizeForQuote(m[1]!));
 /**
@@ -646,7 +679,17 @@ function cloudInScope(text: string, rule: string): boolean {
   if (!(bySubject || FREE_ACCOUNT_RE.test(text)) || !(FREE_ACCOUNT_RE.test(text) || quoted.some((q) => /\b(?:dev|sandbox)\b/.test(q)))) return false;
   if (OTHER_PLACE_RE.test(text)) return false;
   // The dev place's own words out (with the "to the" or "in" before them), what is left names no other place.
-  const placeRest = text.replace(DEV_PLACE_CUT_RE, ' ');
+  // A sentence that keeps another stage with him ("only for beta or prod, ask him first") asks, it names no place the
+  // agent goes to (2026-12-15 audit).
+  // Only when the rest of it names no place: "deploy to the orders account and prod, ask him first" is a place still
+  // (review of the 12-15 diff).
+  const STAGE_ALL_RE = new RegExp(STAGE_RE.source, 'gi');
+  const asks = sentencesOf(text).filter((sn) => STAGE_RE.test(sn) && keepsStageWithHim(sn)
+    && !PLACE_WORD_RE.test(sn.replace(STAGE_ALL_RE, ' ')) && !OTHER_PLACE_RE.test(sn) && !OF_NAME_RE.test(sn));
+  // Bare clusters are the dev place's own only in a clause that names it, or made new for the run (review of the 12-15
+  // diff: "run it in dev, then deploy to three clusters" named three of anyone's).
+  const bareCut = (t: string) => t.split(/(?<=[,;:\uff0c\uff1b\uff1a\u3002.])/).map((cl) => (FREE_ACCOUNT_RE.test(cl) ? cl.replace(BARE_DEV_PLACE_RE, ' ') : cl)).join('').replace(NEW_CLUSTERS_RE, ' ');
+  const placeRest = bareCut(asks.reduce((t, sn) => t.split(sn).join(' '), text)).replace(DEV_PLACE_CUT_RE, ' ');
   if (OF_NAME_RE.test(placeRest)) return false;
   // Naming the rule's subject, a write in its dev account may name what it writes (a bucket, a region, a token):
   // only a store it runs against stays held (review of the 12-12 diff: a whitelist there held plain dev writes).
@@ -657,7 +700,7 @@ function cloudInScope(text: string, rule: string): boolean {
   let rest = norm;
   for (const q of quoted) rest = rest.split(q).join(' ');
   return sentencesOf(rest).every((sn) => {
-    if (STAGE_RE.test(sn) || CLOUD_DELETE_RE.test(sn) || IAM_CHANGE_RE.test(sn)) return STRICT_KEEP_RE.test(sn);
+    if (STAGE_RE.test(sn) || CLOUD_DELETE_RE.test(sn) || IAM_CHANGE_RE.test(sn)) return keepsStageWithHim(sn);
     return !CLOUD_WRITE_RE.test(sn) || FREE_ACCOUNT_RE.test(sn);
   });
 }

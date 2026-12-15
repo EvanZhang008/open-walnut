@@ -16,9 +16,9 @@ import { log } from '../../../logging/index.js';
 import { judge, callModelDefault, normalizeForQuote, PRODUCT_DEFECT_KINDS, type CallModel, type Finding, type JudgeInput, type Verdict } from './judge.js';
 import { readTranscriptDefault, renderTurns, splitCardAnswers, turnsAround, turnsSince, type TurnText } from './context.js';
 import { parseCardAnswer, type ReflectionSignal, type SpokenMessage } from './signals.js';
-import { addGuidance, appendDayEntry, appendDayNote, dayNoteSaid, deletedSince, nearlySame, recordDayPass, readGuidance, readGuidanceStrict, writeFindingSkill, type DayEntry, type DayRule } from './records.js';
+import { addGuidance, appendDayEntry, appendDayNote, dayNoteSaid, readDayEntries, deletedSince, nearlySame, recordDayPass, readGuidance, readGuidanceStrict, writeFindingSkill, type DayEntry, type DayRule } from './records.js';
 import { awakeBetween } from '../../../lib/sleep-ledger.js';
-import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, cutClaims, dailyCallsMax, JUDGE_PAUSE_MS, DAILY_CALLS_RESERVED, LEFT_WAIT_MAX_MS, localDate, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, releaseClaim, JUDGED, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
+import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, cutClaims, dailyCallsMax, JUDGE_PAUSE_MS, DAILY_CALLS_RESERVED, LEFT_WAIT_MAX_MS, localDate, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, releaseClaim, JUDGED, type JudgedFinding, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { managedTasks } from './team.js';
 import { collectCandidates, sessionNowOf, type Candidate, type CandidateDeps } from './candidates.js';
@@ -228,7 +228,14 @@ export async function reflectOnCandidate(
   // Judged: from here on a restart never gives the moment back, so its correction, hold, lesson, pain and record are
   // never made twice (review of the 12-14 diff). Only a call that never answered is judged again (releaseClaim).
   if (!(verdict.verdict === 'unverified' && verdict.callFailed)) {
-    await updateReflectionState(node.id, (s) => { const v = s.seen[c.key]; if (v?.verdict === 'pending') v.verdict = JUDGED; }, deps.nowMs());
+    // A lesson is kept beside the mark until the record is written: a restart in between leaves it for the backfill.
+    const keep = verdict.verdict === 'bad_decision' && verdict.finding.guidance && !verdict.finding.same_as ? verdict.finding : null;
+    await updateReflectionState(node.id, (s) => {
+      const v = s.seen[c.key];
+      if (v?.verdict !== 'pending') return;
+      v.verdict = JUDGED;
+      if (keep) (s.judgedFindings ??= {})[c.key] = { at: new Date(deps.nowMs()).toISOString(), signal: c.signal, task: { id: c.task.id, title: c.task.title }, finding: keep };
+    }, deps.nowMs());
   }
   if (verdict.verdict !== 'bad_decision') return { verdict };
   // It had not answered his message when the judge read, and has now: judged again on the next pass, with
@@ -397,16 +404,38 @@ export function reflectionSince(node: Task, stateSince: string): string {
 }
 
 /** One pass for one node. `all` is every task the org reads. */
+/**
+ * The lessons of moments a restart cut after their verdict, written to the day's record as not added
+ * (`not added (restart_cut)`), unless that day already has one for the same task and lesson. Answers how many.
+ */
+async function keepCutLessons(nodeId: string, nodeName: string, kept: readonly JudgedFinding[], now: number): Promise<number> {
+  let n = 0;
+  for (const k of kept) {
+    const date = localDate(Date.parse(k.at) || now);
+    const had = (await readDayEntries(nodeId, date).catch(() => null)) ?? [];
+    if (had.some((e) => e.task.id === k.task.id && normalizeForQuote(e.finding?.guidance ?? '') === normalizeForQuote(k.finding.guidance))) continue;
+    const entry: DayEntry = { at: k.at, signal: k.signal, task: k.task, finding: k.finding, corrected: 'off', notSent: 'restart_cut', rule: { kind: 'none', text: `not added (restart_cut): ${k.finding.guidance}` } };
+    if (await appendDayEntry(nodeId, nodeName, date, entry).then(() => true, () => false)) n++;
+  }
+  return n;
+}
+
 export async function reflectForNode(node: Task, nodeName: string, all: readonly Task[], deps: ReflectDeps): Promise<ReflectResult> {
   const now = deps.nowMs();
   // What the guidance lost since the last pass left it is named to the node, once (guidance-lost.ts).
-  await tellLostGuidance(node, deps, now).catch((err) => log.task.warn('reflection: what the guidance lost was not named', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
+  await tellLostGuidance(node, deps, now, nodeName).catch((err) => log.task.warn('reflection: what the guidance lost was not named', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   // A guidance line the user deleted is remembered first, so it is never written again.
   await rememberDeletedGuidance(node.id, now);
   // The step check's rules changed: what it held is judged again by the new ones.
   await resetForGateVersion(node.id, now);
   // A judge call a restart cut off left its claim pending: given back, so the moment is judged (2026-12-14 audit).
-  const cut = await cutClaims(node.id, now);
+  const cut = await cutClaims(node.id, now, MOMENT_MAX_AGE_MS);
+  // Pending since before the judging window: a release would judge nothing, so it is kept unverified and said.
+  if (cut.old.length) {
+    await updateReflectionState(node.id, (s) => { for (const key of cut.old) if (s.seen[key]?.verdict === 'pending') s.seen[key] = { at: s.seen[key].at, verdict: 'unverified' }; }, now);
+    log.task.info('reflection: judge calls a restart cut off long ago, past the judging window', { nodeId: node.id, keys: cut.old, judgedAgain: false });
+    await appendDayNote(node.id, nodeName, localDate(now), `Cut by a restart long ago: ${cut.old.length} moment${cut.old.length === 1 ? '' : 's'} whose judge call a restart cut off ${MOMENT_MAX_AGE_MS / 3600_000} hours ago or more ${cut.old.length === 1 ? 'is' : 'are'} past the judging window and not judged again.`, now).catch(() => {});
+  }
   for (const key of cut.pending) {
     const back = await releaseClaim(node.id, key, now);
     if (!back) await updateReflectionState(node.id, (s) => { if (s.seen[key]?.verdict === 'pending') s.seen[key] = { at: s.seen[key].at, verdict: 'unverified' }; }, now);
@@ -414,8 +443,19 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   }
   // Cut after its verdict: whatever it had done stays, nothing is done twice; the record says so (review of the 12-14 diff).
   if (cut.judged.length) {
-    await updateReflectionState(node.id, (s) => { for (const key of cut.judged) if (s.seen[key]?.verdict === JUDGED) s.seen[key] = { at: s.seen[key].at, verdict: 'unverified' }; }, now);
-    await appendDayNote(node.id, nodeName, localDate(now), `Cut by a restart: ${cut.judged.length} moment${cut.judged.length === 1 ? ' was' : 's were'} judged but a restart cut ${cut.judged.length === 1 ? 'its' : 'their'} pass before the record: its correction or lesson may be missing, and it is not judged again.`, now).catch(() => {});
+    const kept = await updateReflectionState(node.id, (s) => {
+      const out: JudgedFinding[] = [];
+      for (const key of cut.judged) {
+        if (s.seen[key]?.verdict === JUDGED) s.seen[key] = { at: s.seen[key].at, verdict: 'unverified' };
+        const f = s.judgedFindings?.[key];
+        if (f) { out.push(f); delete s.judgedFindings![key]; }
+      }
+      return out;
+    }, now);
+    // Its lesson goes to the day's record as one not added, so the backfill takes it up and checks it; its correction
+    // is not sent again, as it may have gone (2026-12-15 audit: two lessons of cut passes were lost for good).
+    const lessons = await keepCutLessons(node.id, nodeName, kept, now);
+    await appendDayNote(node.id, nodeName, localDate(now), `Cut by a restart: ${cut.judged.length} moment${cut.judged.length === 1 ? ' was' : 's were'} judged but a restart cut ${cut.judged.length === 1 ? 'its' : 'their'} pass before the record: ${cut.judged.length === 1 ? 'its correction' : 'their corrections'} may not have reached the session and ${cut.judged.length === 1 ? 'is' : 'are'} not sent again${lessons ? `; ${lessons} lesson${lessons === 1 ? '' : 's'} kept for the backfill (rule "not added (restart_cut)")` : ''}.`, now).catch(() => {});
     log.task.warn('reflection: judged moments a restart cut before their record', { nodeId: node.id, keys: cut.judged });
   }
   // Read and kept in one write: a node seen for the first time keeps the `since` of this pass, never
@@ -485,6 +525,7 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
       if (out.again) delete s.seen[c.key];
       else s.seen[c.key] = { at: new Date(now).toISOString(), verdict: out.verdict.verdict };
       if (s.judgeTries?.[c.key] !== undefined) delete s.judgeTries[c.key];
+      if (s.judgedFindings?.[c.key]) delete s.judgedFindings[c.key];
     }, now);
     if (lessonOnly && !back) late.push(c.task.title);
     log.task.info('reflection: judged', { nodeId: node.id, taskId: c.task.id, signal: c.signal, verdict: out.verdict.verdict, ...(out.verdict.verdict !== 'bad_decision' ? { why: out.verdict.why.slice(0, 200) } : {}) });
