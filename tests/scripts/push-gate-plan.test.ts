@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import * as plan from '../../scripts/push-gate-plan.mjs'
 // @ts-expect-error plain .mjs without types
 import { partOf } from '../../scripts/test-layers.mjs'
+import { SLOW_GUARD_SOURCES } from '../setup/slow-tests.js'
 
 const universe = ['tests/a.test.ts', 'tests/b.test.ts', 'tests/c-ratchet.test.ts', 'tests/d.test.ts']
 const graph = (importers: Record<string, string[]>, counts: Record<string, number> = {}) => ({
@@ -85,7 +86,11 @@ describe('push-gate-plan', () => {
   })
 
   it('a land that goes to the full tiers runs the slow guards of the files it changes as a tier of its own', () => {
-    const guards = ['tests/core/session-store-boot-budget-host.test.ts', 'tests/core/session-store-boot-budget.test.ts']
+    // Every slow guard the map names for session-db.ts, read from the map itself (tests/setup/slow-tests.ts
+    // SLOW_GUARD_SOURCES), in the plan's order: a guard added for the file joins this tier with no edit here
+    // (2026-12-15: a third one, host-own-rows-loop, turned the list written out here red on main).
+    const guards = Object.entries(SLOW_GUARD_SOURCES).filter(([, sources]) => sources.includes('src/core/session-db.ts')).map(([test]) => test).sort()
+    expect(guards).toEqual(expect.arrayContaining(['tests/core/session-store-boot-budget-host.test.ts', 'tests/core/session-store-boot-budget.test.ts']))
     const g = graph({}, { 'src/core/session-db.ts': plan.SHARED_IMPORTERS, 'web/src/components/sessions/SessionList.tsx': plan.SHARED_IMPORTERS })
     const p = plan.planGate('land', ['src/core/session-db.ts'], opts(g))
     expect(p.mode).toBe('full')
