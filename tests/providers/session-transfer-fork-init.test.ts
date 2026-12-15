@@ -7,9 +7,15 @@
  * MACHINE SAFETY: no process, socket or file. The transport is a recorder whose
  * start never resolves (nothing is spawned), the cwd check, stop fence and file
  * reader are stubs, the session store and queue writes the init makes are
- * recorders, logging is a no-op, and every absolute path the constants module
+ * recorders, the task manager and config file a spawn reads come from a test
+ * session port, logging is a no-op, and every absolute path the constants module
  * exports is moved under /nonexistent, so a write that slipped past these mocks
  * fails instead of landing.
+ *
+ * The real task manager is never loaded. A spawn's scope step (applySpawnClaudeScope)
+ * reads it before the transport start; with the real module, its first import (the whole
+ * module graph) and a store init refused under /nonexistent took 2.7 to 5.4 s, past the
+ * spawn case's 2 s wait, so that case failed on every run.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
@@ -101,6 +107,10 @@ vi.mock('../../src/core/session-tracker.js', () => rec.stub([
   },
   emitSessionStatusChanged: () => {},
 }))
+// Loading either real module is a failure of this file (see MACHINE SAFETY): the spawn reads both
+// through the test session port installed in beforeEach.
+vi.mock('../../src/core/task-manager.js', () => { rec.unexpected.push('import task-manager'); return {} })
+vi.mock('../../src/core/config-manager.js', () => { rec.unexpected.push('import config-manager'); return {} })
 vi.mock('../../src/core/session-message-queue.js', () => rec.stub([
   'enqueueMessage', 'markNextProcessing', 'markProcessing', 'removeProcessed', 'revertToPending', 'parkMessages',
   'parkStalePending', 'loadQueue', 'getAllSessionsWithPending', 'getQueue', 'removeTaken', 'revertIfQueued',
@@ -115,6 +125,18 @@ vi.mock('../../src/core/session-message-queue.js', () => rec.stub([
 
 import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-code-session.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { installSessionPort, sessionPort, type ConfigManagerPort, type SessionPort, type TaskManagerPort } from '../../src/core/sessions/session-port.js'
+
+/** The task manager a spawn reads: no task of this id, and no settings for its project. */
+const taskManager = rec.stub([
+  'addSessionToHistory', 'clearSession', 'clearSessionSlot', 'getProjectMetadata', 'getTask', 'linkSession',
+  'linkSessionSlot', 'replaceSessionIdLinks', 'touchLastSessionUpdate', 'updateTask',
+], {
+  getTask: async (id: string) => { throw new Error(`Task not found: ${id}`) },
+  getProjectMetadata: async () => null,
+}) as unknown as TaskManagerPort
+/** The config a spawn reads: none written, so every default. */
+const configManager = { getConfig: async () => ({}) } as unknown as ConfigManagerPort
 
 const XF = 'xf-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 const PRE = '11111111-2222-4333-8444-555555555555'
@@ -146,6 +168,12 @@ function sessionAwaitingInit(expected: string, attemptId?: string): ClaudeCodeSe
 
 const forkInits: Array<Record<string, unknown>> = []
 beforeEach(() => {
+  const leader = sessionPort()
+  installSessionPort({
+    ...leader,
+    tasks: { ...leader.tasks, loadTaskManager: async () => taskManager },
+    config: { ...leader.config, loadConfigManager: async () => configManager },
+  } as SessionPort)
   bus.clear()
   rec.order.length = 0; rec.managers.length = 0; rec.starts.length = 0; rec.unexpected.length = 0; rec.failCreate = false
   forkInits.length = 0
@@ -154,6 +182,7 @@ beforeEach(() => {
   }, { global: true, interest: [EventNames.TRANSFER_FORK_INIT] })
 })
 afterEach(() => {
+  installSessionPort(null)
   bus.clear()
   expect(rec.unexpected).toEqual([])
 })
