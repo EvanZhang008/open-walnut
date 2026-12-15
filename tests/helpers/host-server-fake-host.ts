@@ -32,6 +32,8 @@ export interface FakeHost extends HostServerHost {
   uploadShas: Array<string | undefined>
   /** What the running server reports as its build (version, commit). */
   reportBuild?: { version: string; commit: string }
+  /** More of the server's own report (its start time, the capabilities it names). */
+  reportExtra?: Record<string, unknown>
   /** Per configured command: whether a server of it reports (a broken build does not). */
   answers?: (command: string) => boolean
   /** The pid the report names (the server's own process.pid). */
@@ -66,7 +68,7 @@ export function fakeHost(opts: { followerPort(): number }): FakeHost {
         const current = h.specs.at(-1)
         const answering = h.reports && (!current || !h.answers || h.answers(String(current.command)))
         const build = h.reportBuild ?? { version: '0.6.7' }
-        const report = h.daemonState === 'running' && answering ? { report: { route: { kind: 'leader' }, ...build, ...(h.reportPid ? { pid: h.reportPid } : {}) }, reportedAt: Date.now() - 3_600_000, reportAgeMs: 1_000 } : {}
+        const report = h.daemonState === 'running' && answering ? { report: { route: { kind: 'leader' }, ...build, ...(h.reportPid ? { pid: h.reportPid } : {}), ...h.reportExtra }, reportedAt: Date.now() - 3_600_000, reportAgeMs: 1_000 } : {}
         return { ok: true, status: { state: h.daemonState, since: 0, restarts: 0, ...report, ...h.statusExtra } }
       }
       if (cmd === 'server.configure') {

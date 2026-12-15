@@ -83,7 +83,7 @@ export type {
 import type {
   HostServerHost, HostServerSettings, HostServerPhase, HostServerView, HostCopyTarget, ManagerDeps, WorkingProgram, HostRecord, HostProgram,
 } from './manager-types.js'
-import { HOST_SERVER_POLL_MS } from './manager-types.js'
+import { HOST_SERVER_POLL_MS, HOST_SERVER_REPORT_MS, YOUNG_SERVER_MS } from './manager-types.js'
 import { configureKeepsProcess, keepsRunningUnanswered, linkFault, linkGone, unansweredMessage, type Unanswered } from './status-unanswered.js'
 import { HOST_SERVICE_PORT_BASE, HOST_SERVICE_PORT_SPAN } from './service-ports.js'
 import { clause } from '../../utils/format.js'
@@ -167,6 +167,8 @@ export function createHostServerManager(deps: ManagerDeps) {
     return { message: `${message}${end} Walnut ${kind === 'gate' || kind === 'proof' ? 'looks' : 'tries'} again in ${inWords(next.ms)}.`, at: next.at }
   }
   const polls = new Map<string, ReturnType<typeof setInterval>>()
+  /** The next look at a server still filling its report in (followYoung), and how many such looks are left. */
+  const youngLooks = new Map<string, { timer: ReturnType<typeof setTimeout> | null; left: number }>()
   /** When each host's daemon last answered a status read of its server (status-unanswered.ts). */
   const statusAnsweredAt = new Map<string, number>()
   /** When a status read of each host last got no answer at all (its deadline passed on a link still up). */
@@ -555,6 +557,9 @@ export function createHostServerManager(deps: ManagerDeps) {
   function stopPoll(hostKey: string): void {
     const t = polls.get(hostKey)
     if (t) { clearInterval(t); polls.delete(hostKey) }
+    const y = youngLooks.get(hostKey)
+    if (y?.timer) clearTimeout(y.timer)
+    youngLooks.delete(hostKey)
   }
 
   /** Tell the daemon to run `spec`, and remember what it runs. */
@@ -1235,10 +1240,46 @@ export function createHostServerManager(deps: ManagerDeps) {
   }
 
   function startPoll(hostKey: string): void {
-    if (polls.has(hostKey)) return
-    const t = setInterval(() => { void poll(hostKey) }, deps.pollMs ?? HOST_SERVER_POLL_MS)
-    t.unref?.()
-    polls.set(hostKey, t)
+    if (!polls.has(hostKey)) {
+      const t = setInterval(() => { void poll(hostKey) }, deps.pollMs ?? HOST_SERVER_POLL_MS)
+      t.unref?.()
+      polls.set(hostKey, t)
+    }
+    followYoung(hostKey)
+  }
+
+  /**
+   * The report this view holds was made in its server's first seconds (YOUNG_SERVER_MS): what it
+   * starts after its first report (its session side, which the leader links its sessions' channel
+   * by) shows only in a later one, so it is read again at the report's pace until it is that old,
+   * not one poll later. 2026-12-15: a host's service restarted inside a hand-over's window; this
+   * Mac read its first report 0.4 s before its session side started, and linked the channel only
+   * at the next poll, 30 s on, after the hand-over's lost check had already given the session back
+   * (tests/e2e/host-judge-handover-restart-e2e.test.ts W3). Both times are the host's own clock.
+   */
+  function followYoung(hostKey: string): void {
+    const v = view(hostKey)
+    const startedAt = (v.server as { startedAt?: unknown } | null | undefined)?.startedAt
+    const reportedAt = v.daemon?.reportedAt
+    const young = v.phase === 'running' && typeof startedAt === 'number' && typeof reportedAt === 'number' && reportedAt - startedAt < YOUNG_SERVER_MS
+    const y = youngLooks.get(hostKey)
+    if (!young || !polls.has(hostKey)) {
+      if (y?.timer) clearTimeout(y.timer)
+      youngLooks.delete(hostKey)
+      return
+    }
+    if (y?.timer) return
+    // At most the looks that fit in the young window: a report that stops moving ends them too.
+    const every = deps.reportMs ?? HOST_SERVER_REPORT_MS
+    const left = y ? y.left : Math.ceil(YOUNG_SERVER_MS / every)
+    if (left <= 0) return
+    const entry = { timer: null as ReturnType<typeof setTimeout> | null, left: left - 1 }
+    entry.timer = setTimeout(() => {
+      entry.timer = null
+      void poll(hostKey).catch(() => {}).finally(() => { if (youngLooks.get(hostKey) === entry) followYoung(hostKey) })
+    }, every)
+    entry.timer.unref?.()
+    youngLooks.set(hostKey, entry)
   }
 
   /** What follows a configure: the replica's spawn template, the copy target. */

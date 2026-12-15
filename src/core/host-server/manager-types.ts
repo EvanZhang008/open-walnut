@@ -19,6 +19,17 @@ import type { PluginBackendReport } from '../plugins/backend-placement.js'
  */
 export const HOST_SERVER_POLL_MS = 30_000
 
+/** How often a host's server sends its report to its daemon (replica/front.ts), its first one at its first view. */
+export const HOST_SERVER_REPORT_MS = 5_000
+
+/**
+ * A server whose report was made this soon after its start is still filling that report in: its
+ * session side, plugin backends and installed code start after its first report (web/server.ts
+ * starts the front first). The manager reads such a server again at the report's pace until its
+ * report is this old (manager.ts followYoung).
+ */
+export const YOUNG_SERVER_MS = 30_000
+
 /** What the manager needs of a host's daemon connection (DaemonConnection has it). */
 export interface HostServerHost {
   hostKey: string
@@ -280,6 +291,8 @@ export interface ManagerDeps {
    */
   frozen?(): boolean | Promise<boolean>
   pollMs?: number
+  /** How often a young server's report is read again (followYoung; HOST_SERVER_REPORT_MS). */
+  reportMs?: number
   installPollMs?: number
   /** Waits before a setup runs again by itself, per kind (try-later.ts; tests shorten them). */
   tryLaterMs?: Partial<Record<TryLaterKind, readonly number[]>>

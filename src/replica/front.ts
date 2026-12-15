@@ -82,6 +82,7 @@ import { HOST_CALL_PATH } from '../providers/host-call-client-core.js'
 import { hostCallSocketPath } from '../providers/host-call-token-core.js'
 import { experimentalEnabled } from '../core/experimental.js'
 import { followLeaderSwitchSettings } from './leader-switch-settings.js'
+import { HOST_SERVER_REPORT_MS as REPORT_MS } from '../core/host-server/manager-types.js'
 
 /** The /_alone/ path the alone page of the plain host server polls (host-server/alone-api.ts). */
 const ALONE_STATE_PATH = '/_alone/state'
@@ -102,7 +103,6 @@ export interface PresenceEvent {
   leaderOnMac?: false
 }
 
-const REPORT_MS = 5_000
 /** The daemon capability that carries follower.op (docs/plan/walnut-replica-servers-impl.md, section 5). */
 export const REPLICA_OPS_CAP = 'replica-ops-v1'
 /** A browser's request waits this long for the Mac or the companion to take its stream. */

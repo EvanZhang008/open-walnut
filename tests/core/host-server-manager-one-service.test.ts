@@ -570,3 +570,23 @@ describe('a failure never takes down a host that runs as this Walnut\'s one serv
     expect(src.lastIndexOf('serviceHolds(host)', installs[0])).toBeGreaterThan(fnStart(installs[0]!))
   })
 })
+
+describe('a server still filling its report in', () => {
+  // 2026-12-15 (host-judge-handover-restart-e2e W3): a restarted host service's first report came
+  // before its session side started, and the leader read the next one only at its poll, 30 s on.
+  it('is read again at its report pace, so what it names after its first report reaches the view before the next poll', async () => {
+    const h = host()
+    // The fake host's clock is an hour behind (its reportedAt): this server started half a second before its report.
+    const startedAt = Date.now() - 3_600_000 - 500
+    h.reportExtra = { startedAt }
+    const m = createHostServerManager(deps({ reportMs: 10 }))
+    await m.connected(h)
+    const caps = () => (m.view('devbox').server as { capabilities?: unknown } | null | undefined)?.capabilities
+    expect(m.view('devbox').phase).toBe('running')
+    expect(caps()).toBeUndefined()
+    // Its session side started after that first report: the next report names it, long before the 60 s poll.
+    h.reportExtra = { startedAt, capabilities: ['session-judge-v1'] }
+    await vi.waitFor(() => expect(caps()).toEqual(['session-judge-v1']))
+    m.stop()
+  })
+})
