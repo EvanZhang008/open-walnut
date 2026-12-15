@@ -3,7 +3,11 @@
  * leave the server: the start command the daemon receives (the CLI argv for
  * Claude Code, the adapter env for an ACP engine). The team charter
  * (src/core/team-charter.ts) must be in every new session's prompt, and a
- * session spawned before it keeps its own prompt on resume, byte for byte.
+ * session spawned before it keeps its own prompt on resume, byte for byte. A
+ * resume launched on the current prompt reaches the model only where Claude Code
+ * sends it: at once when nothing was asked since the last compaction, else from
+ * the next compaction on (src/core/sessions/cli-prompt-record.ts), and until then
+ * the session is told what the prompt it reads lacks.
  *
  * Real server, MockDaemon, mock CLI and no model call. Set CHARTER_PROMPT_DIR
  * to keep each captured prompt as a file for a human to read.
@@ -194,12 +198,16 @@ describe('the prompt each role is spawned with (Claude Code)', () => {
     expect(await resumedLine(worker.sid)).toContain(NOTICE)
   }, 60_000)
 
-  it('...unless its cache expired and the stored prompt is far behind: then the current prompt, stored (prompt-refresh.ts)', async () => {
-    // A session of its own: the last test's resumed turn would end late and rewrite the facts below.
-    const own = await startOn(undefined, 'Tidy the release notes')
+  /**
+   * A session of its own whose stored prompt lacks the charter, its first turn ended (its cache
+   * facts stored), its CLI dead, its cache two hours expired (`compacted`: its last request was a
+   * compaction). Its own: the first resume test's resumed turn would end late and rewrite these facts.
+   */
+  async function expiredBehind(title: string, compacted: boolean): Promise<{ sid: string; old: string }> {
+    const own = await startOn(undefined, title)
     const full = promptsOf(own.args).append!
     const old = full.replace(`\n\n${TEAM_CHARTER_WORKER}`, '')
-    // Its first turn ended (it stored its cache facts), then the CLI dies.
+    expect(old).not.toBe(full)
     await waitFor(async () => (await getSessionByClaudeId(own.sid))?.promptCache, 'first turn facts', 30_000)
     await waitFor(async () => (await getSessionByClaudeId(own.sid))?.appliedAppendSystemPrompt === full, 'stored spawn prompt')
     daemon.simulateDeath(own.sid, 0)
@@ -207,19 +215,55 @@ describe('the prompt each role is spawned with (Claude Code)', () => {
     const past = new Date(Date.now() - 2 * 3_600_000).toISOString()
     await updateSessionRecord(own.sid, {
       appliedAppendSystemPrompt: old,
-      promptCache: { tokens: 300_000, ttlMs: 3_600_000, requestAt: past, expiresAt: past },
+      promptCache: { tokens: 300_000, ttlMs: 3_600_000, requestAt: past, expiresAt: past, ...(compacted ? { compactedAt: past } : {}) },
     })
-    await sendMessageToSession(own.sid, 'continue')
-    const resumed = await waitFor(() => startsFor(own.sid).find((s) => s.resume), 'resume start command', 30_000)
+    return { sid: own.sid, old }
+  }
+
+  /** The lines written into the live CLI of `sid` from `since` on (its sends, not a start). */
+  const sentSince = (sid: string, since: number) => daemon.getCommandHistoryFor('send')
+    .filter((c) => c.payload.sid === sid && c.timestamp >= since)
+    .map((c) => String(c.payload.message ?? c.payload.text ?? ''))
+
+  it('...unless its cache expired and the stored prompt is far behind: it launches on the current prompt, its CLI keeps sending the recorded one until it compacts, and is told what that one lacks (cli-prompt-record.ts)', async () => {
+    // Asked since its last compaction: Claude Code sends the prompt the conversation recorded on
+    // every later request and resume, whatever a launch passes, until the conversation compacts.
+    const { sid, old } = await expiredBehind('Tidy the release notes', false)
+    await sendMessageToSession(sid, 'continue')
+    const resumed = await waitFor(() => startsFor(sid).find((s) => s.resume), 'resume start command', 30_000)
+    const { append } = promptsOf(resumed.args)
+    // Launched on the current prompt, charter included (prompt-refresh.ts: an expired cache pays any debt).
+    expect(append).toContain(TEAM_CHARTER_WORKER)
+    expect(append).not.toBe(old)
+    // The model still reads the recorded prompt: the row keeps it, and the line carries one notice of the charter.
+    const line = await resumedLine(sid)
+    expect(line).toContain('continue')
+    expect(line.split(NOTICE).length - 1).toBe(1)
+    expect(line).toContain(TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith('- ') && l.length < 400)!)
+    expect((await getSessionByClaudeId(sid))?.appliedAppendSystemPrompt).toBe(old)
+    // Its next compaction renders the launch prompt: the row takes it, and the next line is told nothing.
+    await sendMessageToSession(sid, '/compact')
+    await waitFor(async () => (await getSessionByClaudeId(sid))?.appliedAppendSystemPrompt === append, 'the launch prompt at the compaction', 30_000)
+    const since = Date.now()
+    await sendMessageToSession(sid, 'after the compaction')
+    const next = await waitFor(() => sentSince(sid, since).find((t) => t.includes('after the compaction')), 'the line after the compaction', 30_000)
+    expect(next).not.toContain(NOTICE)
+  }, 120_000)
+
+  it('...and when nothing was asked since its last compaction, its CLI sends the launch prompt at once: stored, and the line is told nothing', async () => {
+    const { sid, old } = await expiredBehind('Sort the changelog', true)
+    await sendMessageToSession(sid, 'continue')
+    const resumed = await waitFor(() => startsFor(sid).find((s) => s.resume), 'resume start command', 30_000)
     const { append } = promptsOf(resumed.args)
     expect(append).toContain(TEAM_CHARTER_WORKER)
     expect(append).not.toBe(old)
     // The line was frozen against the old prompt, with a notice of the charter; the new CLI holds it
     // all, so the line reaches it without (2026-11-21: 43 of 78 notices in 12 hours were that).
-    const line = await resumedLine(own.sid)
+    const line = await resumedLine(sid)
     expect(line).toContain('continue')
     expect(line).not.toContain(NOTICE)
-    await waitFor(async () => (await getSessionByClaudeId(own.sid))?.appliedAppendSystemPrompt === append, 'refreshed prompt stored')
+    // Stored before the spawn (SessionRunner.resumeSpawnPrompt), so it holds already.
+    expect((await getSessionByClaudeId(sid))?.appliedAppendSystemPrompt).toBe(append)
   }, 90_000)
 })
 
