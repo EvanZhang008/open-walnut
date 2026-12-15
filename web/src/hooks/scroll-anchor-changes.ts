@@ -22,6 +22,7 @@
  */
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { SCROLLING_KEYS } from './scroll-anchor';
+import { pressOnScrollbar } from '@/utils/scrollbar-press';
 
 export interface RowChanges {
   /** Whether a change since the last keep may have moved the row held then. */
@@ -85,6 +86,15 @@ export const SCROLL_INPUT_MS = 200;
 const SCROLL_KEYS: ReadonlySet<string> = new Set([...SCROLLING_KEYS, ' ']);
 /** The input that moves the box's offset: a wheel, a finger that moves (a tap moves nothing). */
 const SCROLL_EVENTS = ['wheel', 'touchmove'] as const;
+/** A focus this soon after a press in the box, on the element pressed or one that held it then, or on
+ *  the control of a label pressed, is the press's own: a tap, which moves nothing. */
+const PRESS_FOCUS_MS = 500;
+/** The longest a press held on the box's own scrollbar (the thumb held still before a drag, the track
+ *  held, its steps repeating) counts as a scroll going on; its release ends it sooner. */
+const BOX_PRESS_MAX_MS = 5_000;
+/** What ends a press held on the scrollbar: its release, or a move with no button down (an engine that
+ *  sends no pointerup after a scrollbar drag). */
+const RELEASE_EVENTS = ['pointerup', 'pointercancel', 'pointermove'] as const;
 /** The native controls that take Space for themselves (press, tick, open) instead of scrolling. */
 const SPACE_TAKEN = ['button', 'summary', 'select', ...['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'color', 'image'].map((type) => `input[type="${type}"]`)].join(', ');
 /** ...and the arrows, Home and End (pick a value); a closed select and a slider take the paging keys too. */
@@ -113,16 +123,51 @@ function keyScrolls(box: HTMLElement, e: KeyboardEvent): boolean {
  * input at all (a fling's momentum after the finger lifts, a scrollbar dragged, a smooth scroll),
  * its scroll events coming a frame after each move. A commit that soon after such input, or after a
  * scroll event of the box that is not its keeper's own correction (the keeper `mark`s those), keeps
- * (`recent`), as every commit did before. No record shows it. A tap, a typed key and a key a control
- * takes for itself (Space on a button, an arrow a handler cancelled) mark nothing: that press's commit
- * stays free of a keep.
+ * (`recent`), as every commit did before. No record shows it. So do the two scrolls that come with
+ * no wheel, finger or key and whose scroll event is still to come: a focus moved into the box by the
+ * page (focus() with no preventScroll, or Tab, brings the element into view) and a press on the box's
+ * own scrollbar (utils/scrollbar-press.ts), for as long as it is held (2026-12-15, review of the
+ * keeper's quiet commits: a commit between such a scroll and its event held the row from before it,
+ * and a row added under the new top moved it). A tap, a press on the box's padding or the room below
+ * its rows, the focus a tap gives (to the element pressed, one that held it as it was pressed, or the
+ * control of a label pressed), a typed key and a key a control takes for itself (Space on a button,
+ * an arrow a handler cancelled) mark nothing: that press's commit stays free of a keep. A focus with
+ * preventScroll marks too: nothing in its event tells it from one that scrolls, and telling them by
+ * the box's offset would read the layout the keep reads.
  */
 export function watchScrollInput(box: HTMLElement): { recent(): boolean; mark(): void; stop(): void } {
   let at = -Infinity;
   // The last key that can scroll the box, its cancel looked at by the commit; one before it that no
   // handler cancelled is in `at`.
   let key: { at: number; e: KeyboardEvent } | null = null;
+  // The last press inside the box: the node pressed and every node that held it then, up to the box
+  // (a node drawn anew since still has its row there, and a press on a row of a focusable box gives
+  // the box its focus).
+  let pressed: { at: number; path: Node[] } | null = null;
+  // When a press on the box's scrollbar began, while it is held.
+  let boxHeld = -Infinity;
   const mark = () => { at = performance.now(); };
+  const unlisten = () => { for (const t of RELEASE_EVENTS) window.removeEventListener(t, release, true); };
+  const release = (e: Event) => {
+    if (e.type === 'pointermove' && (e as PointerEvent).buttons !== 0) return;
+    boxHeld = -Infinity;
+    unlisten();
+  };
+  const press = (e: Event) => {
+    if (pressOnScrollbar(e, box)) {
+      mark();
+      boxHeld = performance.now();
+      unlisten();
+      for (const t of RELEASE_EVENTS) window.addEventListener(t, release, { capture: true, passive: true });
+      return;
+    }
+    const path: Node[] = [];
+    for (let n = e.target instanceof Node ? e.target : null; n; n = n === box ? null : n.parentNode) path.push(n);
+    pressed = { at: performance.now(), path };
+  };
+  const tapsOn = (to: EventTarget | null) => !!pressed && performance.now() - pressed.at < PRESS_FOCUS_MS && to instanceof Node
+    && pressed.path.some((n) => n === to || (n as Partial<HTMLLabelElement>).control === to);
+  const focus = (e: Event) => { if (!tapsOn(e.target)) mark(); };
   const input = (e: Event) => {
     if (e.type !== 'keydown') { mark(); return; }
     if (!keyScrolls(box, e as KeyboardEvent)) return;
@@ -131,17 +176,22 @@ export function watchScrollInput(box: HTMLElement): { recent(): boolean; mark():
   };
   for (const t of SCROLL_EVENTS) box.addEventListener(t, input, { passive: true });
   window.addEventListener('keydown', input, { capture: true, passive: true });
+  box.addEventListener('pointerdown', press, { capture: true, passive: true });
+  box.addEventListener('focusin', focus, { capture: true, passive: true });
   return {
     recent: () => {
       const now = performance.now();
       // A key past its time goes (and with it the row it was pressed on).
       if (key && now - key.at >= SCROLL_INPUT_MS) key = null;
-      return now - at < SCROLL_INPUT_MS || (!!key && !key.e.defaultPrevented);
+      return now - at < SCROLL_INPUT_MS || now - boxHeld < BOX_PRESS_MAX_MS || (!!key && !key.e.defaultPrevented);
     },
     mark,
     stop: () => {
       for (const t of SCROLL_EVENTS) box.removeEventListener(t, input);
       window.removeEventListener('keydown', input, true);
+      box.removeEventListener('pointerdown', press, true);
+      box.removeEventListener('focusin', focus, true);
+      unlisten();
     },
   };
 }

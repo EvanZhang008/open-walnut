@@ -45,6 +45,15 @@ export function tellKeepers(el: Element): void {
   el.dispatchEvent(new Ev(SCROLL_JUMP_EVENT, { bubbles: true }));
 }
 
+/**
+ * tellKeepers for a writer that scrolls one box itself (its scrollTop, scrollTo): only the keeper of
+ * `box` is told, as no box above it moves.
+ */
+export function tellKeeperOf(box: Element): void {
+  const Ev = box.ownerDocument?.defaultView?.Event ?? Event;
+  box.dispatchEvent(new Ev(SCROLL_JUMP_EVENT));
+}
+
 /** See tellKeepers: `box`'s own keeper reads its place again where the rows stand now. */
 export function tellKeepersMoved(box: Element): void {
   const Ev = box.ownerDocument?.defaultView?.Event ?? Event;

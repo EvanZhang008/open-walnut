@@ -66,7 +66,7 @@ const WRITERS: Record<string, { role: Role; why: string }> = {
   'web/src/utils/unsaved-work.ts: el.scrollIntoView?.({ block: \'center\' });': { role: 'own box', why: 'Go there on unsaved work: a composer in a chat, outside the Threads list' },
   'web/src/utils/open-anywhere.ts: try { window.focus(); } catch { /* the browser decides */ }': { role: 'own box', why: 'the window, no element: nothing scrolls' },
   'web/src/utils/dom-text-search.ts: this.win.scrollTo({ top: rect.top + this.win.scrollY - this.win.innerHeight / 2 });': { role: 'his input', why: 'the page find on his keys, the window only' },
-  'web/src/utils/page-find-geometry.ts: if (canY && dy) a.scrollTop += dy;': { role: 'his input', why: 'the page find on his keys brings a match into view: the keeper reads a scroll it did not write after his key as his' },
+  'web/src/utils/page-find-geometry.ts: if (canY && dy) a.scrollTop += dy;': { role: 'his input', why: 'the page find on his keys brings a match into view, the box\'s keeper told first (tellKeeperOf): it takes the scroll as his' },
   'web/src/utils/page-find-geometry.ts: window.scrollBy(0, rect.top + rect.height / 2 - window.innerHeight / 2);': { role: 'his input', why: 'the page find on his keys, the window only' },
   'web/src/hooks/useDialogFocus.ts: if (target) { e.preventDefault(); target.focus(); }': { role: 'his input', why: 'Tab kept inside a dialog: his key' },
   'web/src/components/org/AgentMemoryPanel.tsx: useEffect(() => { if (fresh) area.current?.focus(); }, [fresh]);': { role: 'own box', why: 'a node\'s memory editor, not a Threads list' },

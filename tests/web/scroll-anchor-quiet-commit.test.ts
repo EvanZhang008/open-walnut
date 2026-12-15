@@ -92,7 +92,8 @@ function position(a: Node, b: Node): number {
   for (const k of ['offsetTop', 'offsetHeight', 'offsetWidth', 'clientWidth', 'scrollLeft']) {
     Object.defineProperty(proto, k, {
       configurable: true,
-      get(this: HTMLElement) { count(k, this); return k === 'offsetHeight' && this.matches(ROWS) ? heightOf(this) : 0 },
+      // The box's client box is 390 px of its 400: a 10 px scrollbar at its end.
+      get(this: HTMLElement) { count(k, this); return k === 'offsetHeight' && this.matches(ROWS) ? heightOf(this) : k === 'clientWidth' && isBox(this) ? 390 : 0 },
       ...(k === 'scrollLeft' ? { set(this: HTMLElement) { count('scrollLeft=', this) } } : {}),
     })
   }
@@ -109,7 +110,7 @@ function position(a: Node, b: Node): number {
 }
 const { useScrollAnchor } = await import('../../web/src/hooks/useScrollAnchor')
 const { markProgrammaticScroll } = await import('../../web/src/utils/programmatic-scroll')
-const { watchRowChanges, SCROLL_INPUT_MS } = await import('../../web/src/hooks/scroll-anchor-changes')
+const { watchRowChanges, watchScrollInput, SCROLL_INPUT_MS } = await import('../../web/src/hooks/scroll-anchor-changes')
 const { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT } = await import('../../web/src/hooks/scroll-anchor')
 
 beforeAll(() => {
@@ -124,6 +125,13 @@ afterEach(async () => {
   while (document.body.firstChild) document.body.firstChild.remove()
 })
 afterAll(() => { vi.restoreAllMocks() })
+
+/** A press on `el` at `x` px from the box's left edge: on the box itself, past 390 is its scrollbar. */
+function pressAt(el: Element, x: number): void {
+  const e = new win.Event('pointerdown', { bubbles: true })
+  Object.defineProperty(e, 'clientX', { value: x })
+  el.dispatchEvent(e)
+}
 
 /** What one commit draws: each row's key in order, and what each row shows (a row drawn anew). */
 interface Draw { keys: string[]; shows: Record<string, string> }
@@ -310,6 +318,111 @@ describe('a commit that can move the row held still holds it exactly', () => {
     await l.commit((d) => { d.keys.splice(d.keys.indexOf('r11'), 0, 'mid') })
     expect(l.topOf('r12'), 'the row at the top when the offset landed').toBe(0)
     expect(S.top).toBe(13 * ROW)
+  })
+
+  it('a scroll by a focus in the box, with no input and no mark, before its scroll event: a row added between the row held then and the one at the top now is held', async () => {
+    const l = await list({ at: 10 * ROW })
+    // A child's effect focuses a row further down (focus() with no preventScroll): the focus is told
+    // at once, the offset lands two rows on, and its scroll event is still to come.
+    l.row('r12').dispatchEvent(new win.Event('focusin', { bubbles: true }))
+    S.top = 12 * ROW
+    await l.commit()
+    await l.commit((d) => { d.keys.splice(d.keys.indexOf('r11'), 0, 'mid') })
+    expect(l.topOf('r12'), 'the row at the top when the offset landed').toBe(0)
+    expect(S.top).toBe(13 * ROW)
+  })
+
+  it('a tap on a row, and the focus it gives the row, mark nothing: that press\'s commit reads nothing', async () => {
+    const l = await list({ at: 10 * ROW })
+    l.row('r11').dispatchEvent(new win.Event('pointerdown', { bubbles: true }))
+    l.row('r11').dispatchEvent(new win.Event('focusin', { bubbles: true }))
+    expect(await l.commit()).toEqual([])
+  })
+
+  it('a press on one row, then within a tap\'s time a focus moved to another row (a handler\'s focus() further down): that focus scrolls, so the row at the new top is held', async () => {
+    const l = await list({ at: 10 * ROW })
+    l.row('r11').dispatchEvent(new win.Event('pointerdown', { bubbles: true }))
+    l.row('r12').dispatchEvent(new win.Event('focusin', { bubbles: true }))
+    S.top = 12 * ROW
+    await l.commit()
+    await l.commit((d) => { d.keys.splice(d.keys.indexOf('r11'), 0, 'mid') })
+    expect(l.topOf('r12'), 'the row at the top when the offset landed').toBe(0)
+    expect(S.top).toBe(13 * ROW)
+  })
+
+  it('a press held on the box\'s scrollbar past the input\'s time (its thumb held still, then dragged) is a scroll going on until he lets go', async () => {
+    for (const [what, release] of [
+      ['its pointerup', () => win.dispatchEvent(new win.Event('pointerup'))],
+      ['a move with no button down (no pointerup after a scrollbar drag)', () => win.dispatchEvent(Object.assign(new win.Event('pointermove'), { buttons: 0 }))],
+    ] as const) {
+      const l = await list({ at: 10 * ROW })
+      pressAt(l.box, 395)
+      clock.skew += SCROLL_INPUT_MS
+      // The drag, its button still down.
+      win.dispatchEvent(Object.assign(new win.Event('pointermove'), { buttons: 1 }))
+      S.top = 12 * ROW
+      await l.commit()
+      await l.commit((d) => { d.keys.splice(d.keys.indexOf('r11'), 0, 'mid') })
+      expect(l.topOf('r12'), `${what}: the row at the top when the offset landed`).toBe(0)
+      expect(S.top).toBe(13 * ROW)
+      release()
+      clock.skew += SCROLL_INPUT_MS
+      expect(await l.commit(), `let go (${what}): a commit with nothing above the row reads nothing`).toEqual([])
+      await act(async () => { mounted?.unmount() })
+      mounted = null
+    }
+  })
+
+  it('a press on the box\'s scrollbar, before the scroll it drags comes as an event: a row added above the row at the top now is held', async () => {
+    const l = await list({ at: 10 * ROW })
+    pressAt(l.box, 395)
+    S.top = 12 * ROW
+    await l.commit()
+    await l.commit((d) => { d.keys.splice(d.keys.indexOf('r11'), 0, 'mid') })
+    expect(l.topOf('r12'), 'the row at the top when the offset landed').toBe(0)
+    expect(S.top).toBe(13 * ROW)
+  })
+
+  it('a press on the box itself inside its client box (its padding, the room below a short list\'s rows) is no scrollbar: that press\'s commit reads nothing', async () => {
+    const l = await list({ at: 10 * ROW })
+    pressAt(l.box, 200)
+    expect(await l.commit(), 'the commit of a press on the box\'s padding').toEqual([])
+    win.dispatchEvent(new win.Event('pointerup'))
+  })
+
+  it('the focus a tap gives marks nothing when the node pressed was drawn anew, or the tap was on a label and the focus went to its control; a focus elsewhere marks', () => {
+    // The input watcher alone: these change the DOM, and what the keeper makes of such a change is
+    // the row watcher's (below), not the focus's.
+    const box = document.createElement('div')
+    const row = document.createElement('div')
+    const other = document.createElement('div')
+    const text = document.createElement('span')
+    const label = document.createElement('label')
+    const input = document.createElement('input')
+    Object.defineProperty(label, 'control', { value: input })
+    row.append(text, label, input)
+    box.append(row, other)
+    document.body.appendChild(box)
+    const watch = watchScrollInput(box)
+    const focus = (el: Element) => el.dispatchEvent(new win.Event('focusin', { bubbles: true }))
+    try {
+      // A press on a row's text, the text drawn anew by the press's own commit, then the row focused.
+      pressAt(text, 200)
+      text.remove()
+      focus(row)
+      expect(watch.recent(), 'the focus of a press on a node drawn anew').toBe(false)
+      // A press on a label, its control focused.
+      pressAt(label, 200)
+      focus(input)
+      expect(watch.recent(), 'the focus a label gives its control').toBe(false)
+      // A press on the label, then another row focused: that focus can scroll.
+      pressAt(label, 200)
+      focus(other)
+      expect(watch.recent(), 'a focus moved to another row').toBe(true)
+    } finally {
+      watch.stop()
+      box.remove()
+    }
   })
 
   it('after a scroll the page made since the last keep, its next commit keeps', async () => {

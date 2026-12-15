@@ -20,10 +20,11 @@ export function pressBelowText(y: number, x: number, lastBottom: number | null, 
   return true;
 }
 
-/** A scroller's box less its scrollbars, in viewport coordinates. */
+/** A scroller's box less its scrollbars, in viewport coordinates (utils/scrollbar-press.ts tells a
+ *  press on a scrollbar by it too). A DOM with no borders read (a test's) counts them as none. */
 export function clientBoxOf(el: Element): PressBox {
   const r = el.getBoundingClientRect();
-  const left = r.left + el.clientLeft;
-  const top = r.top + el.clientTop;
+  const left = r.left + (el.clientLeft || 0);
+  const top = r.top + (el.clientTop || 0);
   return { left, top, right: left + el.clientWidth, bottom: top + el.clientHeight };
 }

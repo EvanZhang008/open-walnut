@@ -174,6 +174,7 @@ import { ancestorHeadings, buildFolderParents, folderAncestors, folderDepth, nes
 import { ancestorChain, foldersHolding, fromPanelGesture, locatePlaceSig, type LocateHold } from './locate-hold';
 import { keepHeldRowInView } from './locate-hold-in-view';
 import { markProgrammaticScroll, SMOOTH_SCROLL_MS } from '@/utils/programmatic-scroll';
+import { jumpTo } from '@/hooks/scroll-jump';
 import { TaskDatePills } from './TaskDatePills';
 import { useVerticalSplitter } from '@/hooks/useVerticalSplitter';
 import { useFoldAnchor } from '@/hooks/useFoldAnchor';
@@ -5010,7 +5011,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
         .filter((el): el is HTMLElement => !!el)
         .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))[0] ?? null;
       const first = firstLed();
-      if (!first) { document.querySelector(`[data-testid="status-section-${key}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+      // None of them drawn: to the section's heading, his own scroll done for him (the keepers told).
+      if (!first) { const heading = document.querySelector(`[data-testid="status-section-${key}"]`); if (heading) jumpTo(heading, { block: 'start', behavior: 'smooth' }); return; }
       // To the top, just under the stuck headings (the card's scroll margin), held there while the
       // rows are marked: the rows it led to come first in what the user sees, never mid-list under
       // unrelated ones. Not a smooth scroll: on a busy Home a row landing above ends one partway (the

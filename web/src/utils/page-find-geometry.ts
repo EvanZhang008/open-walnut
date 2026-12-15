@@ -15,6 +15,7 @@ export function liveRange(r: AbstractRange): Range | null {
 }
 
 import { clippingAncestors, type ClipFactsCache } from './clip-ancestors';
+import { tellKeeperOf } from '@/hooks/scroll-jump';
 
 /** How an element treats overflow, per axis: whether it clips, and whether
  *  that axis scrolls (a hidden axis clips but must never be scrolled). */
@@ -103,11 +104,31 @@ export function rangeViewPosition(
   return 0;
 }
 
+/** How far `a` must scroll to centre the range on each axis it is not fully inside (0: it is). */
+function centring(r: Range, a: Element): { dx: number; dy: number } {
+  const rect = r.getBoundingClientRect();
+  const ar = a.getBoundingClientRect();
+  const top = ar.top;
+  const bottom = ar.top + a.clientHeight;
+  const left = ar.left;
+  const right = ar.left + a.clientWidth;
+  let dy = 0;
+  let dx = 0;
+  if (rect.top < top || rect.bottom > bottom) {
+    dy = (rect.top + rect.height / 2) - (top + a.clientHeight / 2);
+  }
+  if (rect.left < left || rect.right > right) {
+    dx = (rect.left + rect.width / 2) - (left + a.clientWidth / 2);
+  }
+  return { dx, dy };
+}
+
 /**
  * Bring one match into view, moving each scroller (innermost first) only when
  * the match is not fully inside it, and then to center it.
  * `beforeScroll` lets the owner announce the move to a scroller that tells
- * reader moves from its own (the session chat's follow-bottom logic).
+ * reader moves from its own (the session chat's follow-bottom logic); the
+ * scroll keeper of each box moved is told in any case (tellKeeperOf).
  */
 export function revealRange(sr: AbstractRange, beforeScroll?: (el: Element) => void): void {
   const r = liveRange(sr);
@@ -118,25 +139,18 @@ export function revealRange(sr: AbstractRange, beforeScroll?: (el: Element) => v
   for (const a of clipAncestors(r.startContainer, cache)) {
     const o = overflowOf(a, cache);
     if (!o.x && !o.y) continue;
-    const rect = r.getBoundingClientRect();
-    const ar = a.getBoundingClientRect();
-    const top = ar.top;
-    const bottom = ar.top + a.clientHeight;
-    const left = ar.left;
-    const right = ar.left + a.clientWidth;
-    let dy = 0;
-    let dx = 0;
-    if (rect.top < top || rect.bottom > bottom) {
-      dy = (rect.top + rect.height / 2) - (top + a.clientHeight / 2);
-    }
-    if (rect.left < left || rect.right > right) {
-      dx = (rect.left + rect.width / 2) - (left + a.clientWidth / 2);
-    }
+    let { dx, dy } = centring(r, a);
     if (!dx && !dy) continue;
     const canY = o.y && a.scrollHeight > a.clientHeight;
     const canX = o.x && a.scrollWidth > a.clientWidth;
     if (!(canY && dy) && !(canX && dx)) continue;
     beforeScroll?.(a);
+    if (canY && dy) {
+      // A find step is his own scroll: a scroll keeper of this box lets go first (scroll-jump.ts). That
+      // can end its rows' glide and give back the room it made, so the offsets are read again after.
+      tellKeeperOf(a);
+      ({ dx, dy } = centring(r, a));
+    }
     if (canY && dy) a.scrollTop += dy;
     if (canX && dx) a.scrollLeft += dx;
   }

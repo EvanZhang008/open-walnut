@@ -6,6 +6,7 @@
  */
 import { useQueuedUpdates, updatesLabel } from './useStableOrder';
 import { homeListScroller } from './phone-row-behavior';
+import { tellKeeperOf } from '@/hooks/scroll-jump';
 
 export function PhoneQueuedUpdatesPill() {
   const { pending, apply } = useQueuedUpdates();
@@ -19,7 +20,11 @@ export function PhoneQueuedUpdatesPill() {
       onClick={(e) => {
         e.stopPropagation();
         apply();
-        homeListScroller()?.scrollTo({ top: 0, behavior: 'smooth' });
+        // His tap's scroll: the list's keeper is told first, before the reorder commits (after this
+        // handler), so that commit holds no row it would put back against the scroll; at the top
+        // already, nothing moves and the keeper keeps what it holds (as the title's tap, PhoneTopBar.tsx).
+        const box = homeListScroller();
+        if (box) { if (box.scrollTop > 0) tellKeeperOf(box); box.scrollTo({ top: 0, behavior: 'smooth' }); }
       }}
     >
       {updatesLabel(pending)}

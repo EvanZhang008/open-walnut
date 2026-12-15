@@ -77,6 +77,8 @@ import { AskWalnutSlot, MAIN_PICK, showAskInSlot } from '@/components/chat/AskWa
 import { agentOfTask, slotAgents } from '@/components/chat/ask-walnut-slot-model';
 import { getAgentsSnapshot, loadAgents } from '@/stores/agents-store';
 import { log } from '@/utils/log';
+import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
+import { jumpTo } from '@/hooks/scroll-jump';
 import { beginSessionOpen } from '@/utils/session-open-latency';
 import { primeSessionOpenHistory } from '@/api/session-open-prime';
 import { projectGroupKey } from '@/utils/project-display';
@@ -1387,6 +1389,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       const saved = Number(sessionStorage.getItem(SS_TODO_SCROLL_KEY));
       if (saved > 0) requestAnimationFrame(() => {
         const target = el.classList.contains('is-stacked') ? el : el.querySelector<HTMLElement>('.todo-panel-list, .todo-pinned-list-scroll') ?? el;
+        // The list's scroll keeper is told (keeper-box-scrolls-marked.test.ts).
+        markProgrammaticScroll();
         target.scrollTop = saved;
       });
     }
@@ -2169,7 +2173,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       target?.focus({ preventScroll: true });
       // Phone: back puts the home exactly where it was (C34); the row is on
       // screen already, and nudging it out from under the stuck headings moved it.
-      if (!isPhoneLayout()) target?.scrollIntoView({ block: 'nearest' });
+      // His close, its row brought into view for him: the keepers above it are told (jumpTo).
+      if (!isPhoneLayout() && target) jumpTo(target, { block: 'nearest' });
     });
     return () => cancelAnimationFrame(frame);
   }, [sessionColumns]);

@@ -45,6 +45,7 @@ import type { RouteShownSignal } from '@/contexts/RouteShownContext';
 import { LAYER_RELEASE_ATTR } from '@/utils/layer-release-mark';
 import { endLayerRelease, layerReleaseOut } from './release-offscreen-layers';
 import { keepFrom, placeShift, pressable, readerPlaceIn, sendsInto, type ReaderPlace } from './reader-place';
+import { pressOnScrollbar } from '@/utils/scrollbar-press';
 
 /** Frames a write made in the ResizeObserver phase is watched: WebKit can take it back at the frame's commit. */
 const CHASE_FRAMES = 4;
@@ -322,11 +323,9 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       pressTimer = setTimeout(due, PRESS_MS);
       adopt();
     };
-    /** A press on the box's own scrollbar (never its padding or the room between rows, which hit the box too). */
-    const onScrollbar = (e: Event) => e.target === box && 'clientX' in e
-      && (e as PointerEvent).clientX >= box.getBoundingClientRect().left + (box.clientLeft || 0) + box.clientWidth;
-    // The reader scrolls on from a jump's target with the scrollbar, or with a key (below).
-    const onPointerDown = (e: Event) => { if (jump && onScrollbar(e)) scrollsOn(); else press(e.target); };
+    // The reader scrolls on from a jump's target with the box's own scrollbar (never its padding or the
+    // room between rows, which hit the box too: utils/scrollbar-press.ts), or with a key (below).
+    const onPointerDown = (e: Event) => { if (jump && pressOnScrollbar(e, box)) scrollsOn(); else press(e.target); };
     const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') press(document.activeElement, e.key === 'Enter' && !e.shiftKey && !e.isComposing); };
     // A key that scrolls the box reaches it only with the focus inside it: with the focus on the
     // page the browser scrolls the box last pressed, and the key is the page's. Typing is no scroll.

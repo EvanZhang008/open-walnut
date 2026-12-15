@@ -18,6 +18,7 @@ import { phoneSessionLabel } from '@/utils/phone-session-label';
 import { sessionStatusStore } from '@/stores/session-status-store';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { log } from '@/utils/log';
+import { jumpTo } from '@/hooks/scroll-jump';
 import { descendantsNeedingYou, needYouLabel } from './needs-you';
 import { useHomeTasksById } from './phone-row-behavior';
 
@@ -38,7 +39,8 @@ export function revealRow(taskId: string): void {
   const tick = () => {
     const row = document.querySelector<HTMLElement>(`.todo-panel [data-task-id="${CSS.escape(taskId)}"]`);
     if (row) {
-      row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      // The row he opened shown, his own scroll done for him: the keepers above it are told.
+      jumpTo(row, { block: 'center', behavior: 'smooth' });
       row.classList.add('phone-row-highlight');
       setTimeout(() => row.classList.remove('phone-row-highlight'), HIGHLIGHT_MS);
       return;

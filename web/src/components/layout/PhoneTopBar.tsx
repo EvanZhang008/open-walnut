@@ -8,6 +8,7 @@
  */
 import { useCallback, useSyncExternalStore, type Ref } from 'react';
 import { usePhoneOverlayTop } from '@/hooks/usePhoneOverlayHistory';
+import { tellKeeperOf } from '@/hooks/scroll-jump';
 import { useResyncState } from '@/hooks/usePhoneResync';
 import { MenuLinesIcon } from '../common/PhoneIcons';
 import { ICON_CHEVRON_LEFT } from '../common/Icons';
@@ -70,7 +71,10 @@ export function PhoneTopBar({ pageTitle, menuRef, menuExpanded, onMenu }: PhoneT
   const bar = top?.bar ?? null;
   const onTitleTap = () => {
     if (bar) { bar.onTitleTap?.(); return; }
-    findPageScroller()?.scrollTo({ top: 0, behavior: 'smooth' });
+    // His tap's scroll: the page's box's scroll keeper (the home list's on Home) is told first, when
+    // there is a way to go (at the top already, nothing moves and the keeper keeps what it holds).
+    const box = findPageScroller();
+    if (box) { if (box.scrollTop > 0) tellKeeperOf(box); box.scrollTo({ top: 0, behavior: 'smooth' }); }
   };
 
   return (

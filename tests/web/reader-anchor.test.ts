@@ -568,6 +568,28 @@ describe('useReaderAnchor', () => {
     expect(put).toEqual([[30, 'commit']]);
   });
 
+  it('a press on the box\'s horizontal scrollbar, at its foot, lets go of a jump\'s target too (utils/scrollbar-press.ts: the side and the foot)', async () => {
+    const c = sixRows();
+    const { put, draw, anchor } = await mount(c);
+    anchor().at(c.rows[3]!);
+    const pressAt = (x: number, y: number) => {
+      const e = new window.Event('pointerdown', { bubbles: true });
+      Object.defineProperty(e, 'clientX', { value: x });
+      Object.defineProperty(e, 'clientY', { value: y });
+      c.box.dispatchEvent(e);
+    };
+    // 20 px in from the left, inside the box's height: its padding.
+    pressAt(20, c.state.view - 10);
+    still();
+    await draw(() => { c.above[3] = 50; });
+    expect(put).toEqual([]);
+    // The same 20 px in, past its client height: the scrollbar along its foot.
+    pressAt(20, c.state.view + 5);
+    still();
+    await draw(() => { c.above[3] = 80; });
+    expect(put).toEqual([[30, 'commit']]);
+  });
+
   it('a jump\'s target taller than the box, its top above the view: the middle line is held, as with no jump', async () => {
     // Row 1 is 1200 px tall in a box of 800, centred: its top is 200 px above the view.
     const c = chat([six(0), [...six(1), ...six(7)], six(2), six(3)], 800);

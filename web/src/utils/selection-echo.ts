@@ -24,6 +24,7 @@
  */
 import { applyHighlights, HL_SELMATCH } from './dom-text-search';
 import { HL_PAGE_SELMATCH, rangeFits, rangesForQuery, SELMATCH_CAP, type FindIndex } from './page-find';
+import { pressOnScrollbar } from './scrollbar-press';
 
 /** The echo's highlight names; only this module paints them. */
 export const ECHO_HIGHLIGHTS = [HL_SELMATCH, HL_PAGE_SELMATCH] as const;
@@ -71,14 +72,9 @@ function pointInSelection(sel: Selection, x: number, y: number): boolean {
   return false;
 }
 
-/** A press on an element's own scrollbar (outside its client box) scrolls; it ends nothing. */
+/** A press on an element's own scrollbar (outside its client box: utils/scrollbar-press.ts) scrolls; it ends nothing. */
 function onScrollbar(e: PointerEvent): boolean {
-  const t = e.target;
-  if (!(t instanceof Element) || t.clientWidth === 0) return false;
-  // The root's box moves with the page's scroll; its client box is the viewport.
-  if (t === t.ownerDocument.documentElement) return e.clientX > t.clientWidth || e.clientY > t.clientHeight;
-  const box = t.getBoundingClientRect();
-  return e.clientX - box.left - t.clientLeft > t.clientWidth || e.clientY - box.top - t.clientTop > t.clientHeight;
+  return e.target instanceof Element && pressOnScrollbar(e, e.target);
 }
 
 const painted = new Set<() => void>();

@@ -18,6 +18,7 @@ import { useEffect, useRef } from 'react';
 import { isPhoneLayout } from './usePhoneLayout';
 import { phoneOverlayIds } from './usePhoneOverlayHistory';
 import { log } from '@/utils/log';
+import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 
 export const PHONE_RESTORE_KEY = 'walnut.phoneRestore';
 /** A record older than this belongs to another visit, not to "a moment ago". */
@@ -167,7 +168,8 @@ export function usePhoneRestore(o: UsePhoneRestoreOptions): void {
           const h = homeScroller();
           return h && h.scrollHeight - h.clientHeight >= homeScrollTop - 1 ? h : null;
         }, 8000, isCancelled);
-        if (box) box.scrollTop = homeScrollTop;
+        // The list's scroll keeper is told (keeper-box-scrolls-marked.test.ts).
+        if (box) { markProgrammaticScroll(); box.scrollTop = homeScrollTop; }
       }
       log.info('phone-restore', 'restored', { sessionId, homeScrollTop });
       clearPhoneRestore();
