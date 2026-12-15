@@ -285,6 +285,20 @@ const LOOP_MODULES = [
   'src/providers/offline-host-core.ts',
   // extension-install's shipped builds' folder: the static dir's walk, once per process (its downloads()).
   'src/web/static-dir.ts',
+  // A read of a node's Threads (a GET, a node's view, a pass of the status sync): its check of each
+  // threads file against the database and its read of config.yaml. 2026-12-15, a first fix of its
+  // many stats made each one a statSync on the loop: the kind of call the records above caught at
+  // hundreds of ms. They stay awaited, once per read (core/read-scope.ts).
+  'src/core/read-scope.ts',
+  'src/core/org/threads-sync.ts',
+  'src/core/org/threads-db.ts',
+  'src/core/org/threads-store.ts',
+  'src/core/org/node-view.ts',
+  'src/core/org/node-view-compute.ts',
+  'src/web/routes/org-threads-v1.ts',
+  'src/core/user-status-sync.ts',
+  'src/core/config-store.ts',
+  'src/core/config-file-io.ts',
 ]
 /** Imported by a member by name, and no member: why. */
 const OUTSIDE: Record<string, string> = {
@@ -348,6 +362,17 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/core/browser-control/extension-install.ts': { max: 0, why: CLEAN },
   'src/core/observability/process-health.ts': { max: 0, why: CLEAN },
   'src/web/static-dir.ts': { max: 2, why: 'resolveStaticDir\'s walk up for dist/web/static (a stat of index.html, two candidates a level): extension-install walks once per process and keeps the answer, the web server once at its start' },
+  // LOOP_MODULES, the Threads read (2026-12-15): each threads file's stat and config.yaml's read are awaited, once per read.
+  'src/core/read-scope.ts': { max: 0, why: CLEAN },
+  'src/core/org/threads-sync.ts': { max: 0, why: CLEAN },
+  'src/core/org/threads-db.ts': { max: 1, why: 'open\'s mkdirSync of the database\'s folder: once per open of the handle (its first use in a process), not per read' },
+  'src/core/org/threads-store.ts': { max: 0, why: CLEAN },
+  'src/core/org/node-view.ts': { max: 0, why: CLEAN },
+  'src/core/org/node-view-compute.ts': { max: 0, why: CLEAN },
+  'src/web/routes/org-threads-v1.ts': { max: 0, why: CLEAN },
+  'src/core/user-status-sync.ts': { max: 0, why: CLEAN },
+  'src/core/config-store.ts': { max: 0, why: CLEAN },
+  'src/core/config-file-io.ts': { max: 0, why: CLEAN },
   // Process manager modules (both version hash lists): each sync call is weighed for order and crash safety before it moves.
   'src/providers/daemon-core.ts': { max: 29, why: 'a session\'s stream file, line records and FIFO (open, append, close) and the restore of its files at start: their order against the CLI and on a crash is to be weighed first, left for its own change' },
   'src/providers/log-appender-core.ts': { max: 3, why: 'the logger\'s flush in this turn: a stuck queue, an urgent line and the exit path, so a line is on disk before the process may end; left for its own change' },
