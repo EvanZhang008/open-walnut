@@ -68,3 +68,18 @@ export function physFootprintMb(): number | null {
 export function _setFootprintReaderForTesting(fn: Reader | null | undefined): void {
   reader = fn;
 }
+
+/** This process's RSS in whole MB (Bun's process.memoryUsage.rss() reads it alone, without the heap counts). */
+export function rssOnlyMb(): number {
+  const rss = (process.memoryUsage as unknown as { rss?: () => number }).rss;
+  return Math.round((typeof rss === 'function' ? rss() : process.memoryUsage().rss) / MB);
+}
+
+/**
+ * The reading the collection asks and the burst lines go by: the footprint where it can be read,
+ * else RSS. On macOS RSS also counts pages the allocator already freed: a nudge or a burst line on
+ * those collects nothing and names nothing.
+ */
+export function memoryReadingMb(): number {
+  return physFootprintMb() ?? rssOnlyMb();
+}

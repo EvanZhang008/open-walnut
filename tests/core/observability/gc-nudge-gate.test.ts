@@ -1,9 +1,9 @@
 /**
  * The forced full collection never stalls a person (2026-12-15): on the Mac 65 asks held the loop
  * 23 s in six and a half hours, up to 3,069 ms, three of them in the minute after a wake. An ask the
- * memory ledger wants waits while a request from the person's app or page is in flight (or just ended),
- * in the minutes after a wake, and when its predicted pause is over the 300 ms a click has; past the
- * emergency line it still asks. Clocks are fake: the wall clock and the monotonic one move only
+ * nudge wants waits while a request from the person's app or page is in flight (or just ended), in
+ * the minutes after a wake, and when its predicted pause is over the 300 ms a click has (but one
+ * refresh measures again once the app was quiet 10 min); past the emergency line it still asks. Clocks are fake: the wall clock and the monotonic one move only
  * when a test says so, and a fake collection "takes" the time it adds to them.
  */
 import fs from 'node:fs'
@@ -13,11 +13,13 @@ import { EventEmitter } from 'node:events'
 import type { Request, Response } from 'express'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { nudgeGcOnRise, nudgeGcUnderPressure, sampleMemory, GC_NUDGE_EVERY_MS, _resetMemoryLedgerForTesting } from '../../../src/core/observability/memory-ledger.js'
+import { sampleMemory, _resetMemoryLedgerForTesting } from '../../../src/core/observability/memory-ledger.js'
+import { nudgeGcOnRise, nudgeGcUnderPressure, GC_NUDGE_EVERY_MS } from '../../../src/core/observability/gc-nudge.js'
 import {
-  GC_NUDGE_EMERGENCY_GAP_MS, GC_NUDGE_EMERGENCY_MB, GC_NUDGE_PERSON_TAIL_MS, GC_NUDGE_WAKE_QUIET_MS, predictGcPauseMs,
+  GC_NUDGE_EMERGENCY_GAP_MS, GC_NUDGE_EMERGENCY_MB, GC_NUDGE_PERSON_TAIL_MS, GC_NUDGE_WAKE_QUIET_MS, GC_PAUSE_MEMORY_MS,
+  GC_PAUSE_REFRESH_AWAY_MS, GC_PAUSE_REFRESH_EVERY_MS, noteGcPause, predictGcPauseMs,
 } from '../../../src/core/observability/gc-nudge-gate.js'
-import { APP_IN_FLIGHT_STALE_MS, __resetBackgroundTurnsForTest, noteAppRequest } from '../../../src/core/background-turns.js'
+import { APP_IN_FLIGHT_STALE_MS, __resetBackgroundTurnsForTest, appRequestQuietMs, noteAppRequest } from '../../../src/core/background-turns.js'
 import { requestLogger } from '../../../src/web/middleware/request-logger.js'
 import { __resetSleepLedgerForTest, noteSleepSinceLastLook } from '../../../src/lib/sleep-ledger.js'
 import { _resetMemoryPressureForTest, applyPressureReading } from '../../../src/core/memory-pressure.js'
@@ -43,8 +45,8 @@ function sleeps(ms: number): void { wall += ms; noteSleepSinceLastLook() }
 /** A fake full collection that holds the loop `ms`. */
 function gcTaking(ms: number) { return vi.fn(() => { awake(ms) }) }
 
-/** A request through the real request logger; answers its finish. */
-function request(url: string, headers: Record<string, string> = {}): () => void {
+/** A request through the real request logger; answers its end (`finish`, or `close` for an aborted one). */
+function request(url: string, headers: Record<string, string> = {}): (event?: 'finish' | 'close') => void {
   const res = new EventEmitter() as unknown as Response & EventEmitter
   ;(res as unknown as { statusCode: number }).statusCode = 200
   ;(res as unknown as { headersSent: boolean }).headersSent = true
@@ -53,7 +55,7 @@ function request(url: string, headers: Record<string, string> = {}): () => void 
   ;(res as unknown as Record<string, unknown>).locals = {}
   const req = { method: 'GET', originalUrl: url, path: url, query: {}, headers, baseUrl: '/api/tasks', route: { path: '/' } } as unknown as Request
   requestLogger(req, res, () => {})
-  return () => { res.emit('finish') }
+  return (event = 'finish') => { res.emit(event) }
 }
 
 beforeEach(() => {
@@ -100,15 +102,15 @@ describe('a person using Walnut', () => {
   it('no ask while a request from the app is in flight, nor in the second after it ended; 2 s after, it asks when the pause fits', () => {
     const gc = gcTaking(50)
     awake(60_000)
-    const finish = request('/api/tasks')
-    // The tick and the rise probe both want one; neither asks.
+    const end = request('/api/tasks')
+    // The tick and the rise probe both want one; neither asks. The probe's ask 2 s later is the same one.
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
     expect(nudgeGcOnRise(wall, gc, 1600, HEAP)).toBe(false)
     expect(nudgeGcOnRise(wall + 2_000, gc, 1600 + 600, HEAP)).toBe(false)
     awake(20_000)
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
     expect(gc).not.toHaveBeenCalled()
-    finish()
+    end()
     // A click's follow-up reads start within the tail.
     awake(GC_NUDGE_PERSON_TAIL_MS - 1)
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
@@ -119,7 +121,30 @@ describe('a person using Walnut', () => {
     expect(gc).not.toHaveBeenCalled()
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
     expect(gc).toHaveBeenCalledTimes(1)
-    expect(sampleCounts()).toBe('asked tick=1 rise=0 emergency=0 skipped person=4 wake=0 pause=1 emergencyGap=0')
+    expect(sampleCounts()).toBe('asked tick=1 rise=0 refresh=0 emergency=0 skipped person=2 wake=0 pause=1')
+  })
+
+  it('an aborted request (close, no finish) ends it too, and a finish then a close ends it once, at the finish', () => {
+    const gc = gcTaking(50)
+    awake(60_000)
+    const aborted = request('/api/tasks')
+    nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
+    aborted('close')
+    awake(GC_NUDGE_PERSON_TAIL_MS - 1)
+    nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
+    expect(gc).not.toHaveBeenCalled()
+    awake(1)
+    nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
+    expect(gc).toHaveBeenCalledTimes(1)
+    awake(GC_NUDGE_EVERY_MS)
+    const done = request('/api/tasks')
+    done('finish')
+    awake(900)
+    // The close that follows every finish is not a second end: the tail still counts from the finish.
+    done('close')
+    awake(100)
+    nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
+    expect(gc).toHaveBeenCalledTimes(2)
   })
 
   it('a page that only polls (the session status read every 5 s) does not hold it off for ever', () => {
@@ -148,21 +173,30 @@ describe('a person using Walnut', () => {
     expect(gc).toHaveBeenCalledTimes(1)
   })
 
-  it('a request whose end was lost stops holding it after APP_IN_FLIGHT_STALE_MS', () => {
+  it('a request whose end was lost stops holding it after APP_IN_FLIGHT_STALE_MS; its late end still counts', () => {
     const gc = gcTaking(50)
     awake(60_000)
-    noteAppRequest()
+    const startedAt = wall
+    const end = noteAppRequest()
     awake(APP_IN_FLIGHT_STALE_MS - 1)
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
     expect(gc).not.toHaveBeenCalled()
     awake(1)
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
     expect(gc).toHaveBeenCalledTimes(1)
+    expect(appRequestQuietMs(wall)).toBe(wall - startedAt)
+    // Forgotten as stale, then it ends: the app was busy until now. A second end changes nothing.
+    end()
+    expect(appRequestQuietMs(wall)).toBe(0)
+    awake(500)
+    end()
+    expect(appRequestQuietMs(wall)).toBe(500)
   })
+
 })
 
 describe('after a wake', () => {
-  it('no ask in the first GC_NUDGE_WAKE_QUIET_MS, then the ledger asks again', () => {
+  it('no ask in the first GC_NUDGE_WAKE_QUIET_MS, then the nudge asks again', () => {
     const gc = gcTaking(50)
     awake(60_000)
     sleeps(2 * 60 * 60_000)
@@ -177,42 +211,96 @@ describe('after a wake', () => {
     awake(1)
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
     expect(gc).toHaveBeenCalledTimes(1)
-    expect(sampleCounts()).toBe('asked tick=1 rise=0 emergency=0 skipped person=0 wake=3 pause=0 emergencyGap=0')
+    expect(sampleCounts()).toBe('asked tick=1 rise=0 refresh=0 emergency=0 skipped person=0 wake=2 pause=0')
   })
 })
 
 describe('the predicted pause', () => {
-  it('skips an ask predicted over 300 ms: unmeasured past 3 GB, or scaled up from a slow one measured at or under it', () => {
+  it('skips an ask predicted over 300 ms: unmeasured past 3 GB, or the median of three slow ones near this footprint', () => {
     awake(60_000)
-    // No measurement: the prior, 100 ms per GB.
-    expect(predictGcPauseMs(wall, 3500)).toBe(342)
     const gc = gcTaking(900)
-    nudgeGcUnderPressure(wall, gc, 3500, HEAP)
+    // A page polls, so the person counts as here (no refresh for being away), 2 s before each tick.
+    const tick = (footprintMb: number): void => { request('/api/sessions/status')(); awake(2_000); nudgeGcUnderPressure(wall, gc, footprintMb, HEAP) }
+    // Too few measurements: the prior, 100 ms per GB.
+    expect(predictGcPauseMs(wall, 3500)).toBe(342)
+    tick(3500)
     expect(gc).not.toHaveBeenCalled()
-    // At 2 GB the prior says 195 ms: it asks, and the collection took 900 ms.
-    nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
+    // At 2 GB the prior says 195 ms: it asks, and the collection took 900 ms. One slow pause moves nothing.
+    tick(SMALL)
     expect(gc).toHaveBeenCalledTimes(1)
-    expect(predictGcPauseMs(wall, SMALL)).toBe(900)
-    expect(predictGcPauseMs(wall, 2 * SMALL)).toBe(1800)
+    expect(predictGcPauseMs(wall, SMALL)).toBe(195)
     awake(GC_NUDGE_EVERY_MS)
-    nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
-    expect(gc).toHaveBeenCalledTimes(1)
+    tick(SMALL)
     expect(nudgeLines.at(-1)).toMatchObject({ beforeMb: SMALL, gcMs: 900, predictedMs: 195, heapMb: HEAP })
-    // A slow pause at 2 GB says nothing about 1.8 GB.
-    nudgeGcUnderPressure(wall, gc, 1800, HEAP)
-    expect(gc).toHaveBeenCalledTimes(2)
-    expect(sampleCounts()).toBe('asked tick=2 rise=0 emergency=0 skipped person=0 wake=0 pause=2 emergencyGap=0')
+    awake(GC_NUDGE_EVERY_MS)
+    tick(SMALL)
+    expect(gc).toHaveBeenCalledTimes(3)
+    // Three: their median, scaled to the footprint, for footprints within 512 MB.
+    expect(predictGcPauseMs(wall, SMALL)).toBe(900)
+    expect(predictGcPauseMs(wall, 2400)).toBe(1080)
+    expect(predictGcPauseMs(wall, 2600)).toBe(254)
+    awake(GC_NUDGE_EVERY_MS)
+    tick(SMALL)
+    expect(gc).toHaveBeenCalledTimes(3)
+    expect(sampleCounts()).toBe('asked tick=3 rise=0 refresh=0 emergency=0 skipped person=0 wake=0 pause=2')
   })
 
-  it('a measured pause speaks for 6 hours', () => {
+  it('a median: one slow pause among fast ones (a collection that met CPU contention) changes nothing', () => {
     awake(60_000)
-    const gc = gcTaking(900)
+    noteGcPause(wall, SMALL, 100)
+    noteGcPause(wall, SMALL, 3_000)
+    noteGcPause(wall, SMALL, 100)
+    expect(predictGcPauseMs(wall, SMALL)).toBe(100)
+  })
+
+  it('a measured pause speaks for GC_PAUSE_MEMORY_MS', () => {
+    awake(60_000)
     const at = wall
-    nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
-    awake(at + 6 * 60 * 60_000 - wall)
+    for (let i = 0; i < 3; i++) noteGcPause(at, SMALL, 900)
+    awake(GC_PAUSE_MEMORY_MS)
     expect(predictGcPauseMs(wall, SMALL)).toBe(900)
     awake(1)
     expect(predictGcPauseMs(wall, SMALL)).toBe(195)
+  })
+
+  it('skips never call a refresh while requests keep coming: a person may be using it between them', () => {
+    const gc = gcTaking(100)
+    awake(60_000)
+    for (let i = 0; i < 3; i++) noteGcPause(wall, SMALL, 900)
+    // The page polls every 30 s for 40 min: dozens of skips in a row, never a refresh.
+    for (let i = 0; i < 80; i++) {
+      request('/api/sessions/status')()
+      awake(2_000)
+      nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
+      awake(28_000)
+    }
+    expect(gc).not.toHaveBeenCalled()
+    expect(sampleCounts()).toBe('asked tick=0 rise=0 refresh=0 emergency=0 skipped person=0 wake=0 pause=80')
+  })
+
+  it('a refresh only after GC_PAUSE_REFRESH_AWAY_MS with no request from the app, then at most every 15 min', () => {
+    const gc = gcTaking(100)
+    awake(60_000)
+    for (let i = 0; i < 3; i++) noteGcPause(wall, SMALL, 900)
+    request('/api/tasks')()
+    awake(GC_PAUSE_REFRESH_AWAY_MS - 1)
+    nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
+    expect(gc).not.toHaveBeenCalled()
+    awake(1)
+    const refreshedAt = wall
+    nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
+    expect(gc).toHaveBeenCalledTimes(1)
+    awake(GC_NUDGE_EVERY_MS)
+    nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
+    expect(nudgeLines.at(-1)).toMatchObject({ refresh: true, gcMs: 100, predictedMs: 900 })
+    // Still slow by the median (900, 900, 900, 100), the app still quiet: no second refresh inside 15 min.
+    expect(gc).toHaveBeenCalledTimes(1)
+    awake(refreshedAt + GC_PAUSE_REFRESH_EVERY_MS - 1 - wall)
+    nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
+    expect(gc).toHaveBeenCalledTimes(1)
+    awake(1)
+    nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
+    expect(gc).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -226,7 +314,7 @@ describe('the emergency line', () => {
     expect(predictGcPauseMs(wall, GC_NUDGE_EMERGENCY_MB)).toBeGreaterThan(300)
     nudgeGcUnderPressure(wall, gc, GC_NUDGE_EMERGENCY_MB, HEAP)
     expect(gc).toHaveBeenCalledTimes(1)
-    // Climbing on past it inside GC_NUDGE_EMERGENCY_GAP_MS: the ledger wants one again, the gate waits.
+    // Climbing on inside GC_NUDGE_EMERGENCY_GAP_MS: the normal rules decide, and a person waits.
     expect(nudgeGcOnRise(wall + 6_000, gc, GC_NUDGE_EMERGENCY_MB + 1024, HEAP)).toBe(false)
     expect(gc).toHaveBeenCalledTimes(1)
     awake(GC_NUDGE_EMERGENCY_GAP_MS)
@@ -234,10 +322,12 @@ describe('the emergency line', () => {
     expect(nudgeGcOnRise(wall, gc, GC_NUDGE_EMERGENCY_MB + 1024, HEAP)).toBe(true)
     expect(gc).toHaveBeenCalledTimes(2)
     expect(nudgeLines.at(-1)).toMatchObject({ beforeMb: GC_NUDGE_EMERGENCY_MB, emergency: 'footprint', gcMs: 2500 })
-    expect(sampleCounts()).toBe('asked tick=0 rise=0 emergency=2 skipped person=0 wake=0 pause=0 emergencyGap=1')
+    // Neither 2.5 s pause feeds the prediction of a normal ask.
+    expect(predictGcPauseMs(wall, 6000)).toBe(586)
+    expect(sampleCounts()).toBe('asked tick=0 rise=0 refresh=0 emergency=2 skipped person=1 wake=0 pause=0')
   })
 
-  it('the kernel at critical asks under the footprint line too; at warn the rules hold', () => {
+  it('the kernel at critical asks under the footprint line too, a request in flight or not; at warn the rules hold', () => {
     const gc = gcTaking(50)
     awake(60_000)
     noteAppRequest()
@@ -249,6 +339,32 @@ describe('the emergency line', () => {
     expect(gc).toHaveBeenCalledTimes(1)
     nudgeGcUnderPressure(wall + 1, gc, 3500, HEAP)
     expect(nudgeLines.at(-1)).toMatchObject({ emergency: 'critical' })
+  })
+
+  it('at critical inside the 30 s gap the normal rules decide: an ask that fits goes ahead', () => {
+    const gc = gcTaking(50)
+    awake(60_000)
+    applyPressureReading('critical', wall)
+    nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
+    expect(gc).toHaveBeenCalledTimes(1)
+    expect(nudgeGcOnRise(wall + 6_000, gc, SMALL + 600, HEAP)).toBe(true)
+    expect(gc).toHaveBeenCalledTimes(2)
+    expect(sampleCounts()).toBe('asked tick=0 rise=1 refresh=0 emergency=1 skipped person=0 wake=0 pause=0')
+  })
+
+  it('an emergency\'s pauses never raise the prediction of a normal ask', () => {
+    const gc = gcTaking(900)
+    awake(60_000)
+    applyPressureReading('critical', wall)
+    for (let i = 0; i < 3; i++) {
+      nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
+      awake(GC_NUDGE_EVERY_MS)
+    }
+    expect(gc).toHaveBeenCalledTimes(3)
+    expect(predictGcPauseMs(wall, SMALL)).toBe(195)
+    applyPressureReading('normal', wall)
+    nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
+    expect(gc).toHaveBeenCalledTimes(4)
   })
 })
 

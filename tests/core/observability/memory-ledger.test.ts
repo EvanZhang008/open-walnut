@@ -289,7 +289,7 @@ describe('nudgeGcUnderPressure', () => {
 
   it.skipIf(typeof (globalThis as { Bun?: unknown }).Bun === 'undefined')('the nudge collects the old generation, where a young-only collection frees nothing', async () => {
     const jsc = await import('bun:jsc' as string) as { fullGC(): number; heapSize(): number };
-    const src = fs.readFileSync(path.join(__dirname, '../../../src/core/observability/memory-ledger.ts'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '../../../src/core/observability/gc-nudge.ts'), 'utf8');
     // The nudge's collection is bun:jsc's full one, never Bun.gc (young-only when false, and
     // throwing away every compiled function when true).
     const code = src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');

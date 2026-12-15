@@ -146,7 +146,8 @@ describe('background jobs after a wake (fake clocks, the real timings)', () => {
     sleepAndWake()
     // The app opens 15 s after the wake and sends a request every 300 ms for 25 s.
     await stepTo(15_000)
-    while (Date.now() < wake + 40_000) { noteAppRequest(); await vi.advanceTimersByTimeAsync(300) }
+    // Each request is answered at once (its end called): an open one would hold the grant as in flight.
+    while (Date.now() < wake + 40_000) { noteAppRequest()(); await vi.advanceTimersByTimeAsync(300) }
     await stepTo(60_000)
     const first = [...runs].sort((a, b) => a.start - b.start)
     // Ready at 20 s, the app busy: the first grant gives up waiting at 30 s, the next at 2 s + 10 s after it ended.
@@ -252,7 +253,7 @@ describe('background jobs after a wake (fake clocks, the real timings)', () => {
   it('with the app asking every 500 ms for the whole window, every held job has its first turn before any second, and no two start within the gap', async () => {
     startClocks()
     sleepAndWake()
-    while (Date.now() < wake + WAKE_WINDOW_MAX_MS + 60_000) { noteAppRequest(); await vi.advanceTimersByTimeAsync(500) }
+    while (Date.now() < wake + WAKE_WINDOW_MAX_MS + 60_000) { noteAppRequest()(); await vi.advanceTimersByTimeAsync(500) }
     const sorted = runs.filter((r) => r.held).sort((a, b) => a.start - b.start)
     const names = [...PERIODIC.map(([n]) => n), ...ASKING]
     const firstOf = (n: string) => Math.min(...runs.filter((r) => r.name === n).map((r) => r.start))

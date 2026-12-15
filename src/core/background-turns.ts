@@ -19,8 +19,9 @@
  *    over, and the quiet and the window's end count from the latest wake;
  *  - in the window no job starts in the first WAKE_QUIET_MS; then one at a time, in TURN_ORDER,
  *    TURN_GAP_MS after the previous one ended. A turn held past TURN_CAP_MS lets the next one go
- *    (one stuck job never holds the rest). Each grant also waits until no request from the app
- *    started for APP_IDLE_MS, at most APP_WAIT_MAX_MS: the user's first requests are answered first.
+ *    (one stuck job never holds the rest). Each grant also waits until the app has been quiet (no
+ *    request of it in flight, none started or ended) for APP_IDLE_MS, at most APP_WAIT_MAX_MS: the
+ *    user's first requests are answered first.
  *    A job that already had a turn in this window and asks again (a 30 s clock) queues behind every
  *    job still waiting for its first. The same name asking while it still waits shares that ask.
  *    A grant runs from its own timer, so the job starts in a fresh turn of the loop;
@@ -57,7 +58,7 @@ export const TURN_GAP_MS = 2_000
 export const TURN_CAP_MS = 30_000
 /** This long after the latest wake, the jobs still waiting start one gap apart. */
 export const WAKE_WINDOW_MAX_MS = 3 * 60_000
-/** A grant waits until no app request started for this long... */
+/** A grant waits until the app has been quiet this long (appRequestQuietMs)... */
 export const APP_IDLE_MS = 1_000
 /** ...but never longer than this. */
 export const APP_WAIT_MAX_MS = 10_000
@@ -287,7 +288,8 @@ function pump(): void {
   let at = Math.max(w.wokeAt + timing.quietMs, w.lastEndAt + timing.gapMs, w.lastGrantAt + timing.gapMs)
   if (now >= at) {
     w.appWaitFrom ??= now
-    const appQuietAt = lastAppRequestAt + timing.appIdleMs
+    // While a request is in flight its end is not known: look again an idle span later.
+    const appQuietAt = now + timing.appIdleMs - appRequestQuietMs(now)
     const appGiveUpAt = w.appWaitFrom + timing.appWaitMaxMs
     if (now >= appQuietAt || now >= appGiveUpAt) { grantNext(w, now); return }
     at = Math.min(appQuietAt, appGiveUpAt)
@@ -381,22 +383,37 @@ export async function withBackgroundTurn<T>(name: string, fn: () => Promise<T>):
  */
 export function noteAppRequest(): () => void {
   const at = sleepLedgerNow()
+  dropStaleAppRequests(at)
   lastAppRequestAt = at
   const id = ++appRequestSeq
   appInFlight.set(id, at)
-  return () => { if (appInFlight.delete(id)) lastAppRequestEndAt = sleepLedgerNow() }
+  let ended = false
+  return () => {
+    if (ended) return
+    ended = true
+    appInFlight.delete(id)
+    // An end is an end even for a request already forgotten as stale: the app was busy until now.
+    lastAppRequestEndAt = Math.max(lastAppRequestEndAt, sleepLedgerNow())
+  }
+}
+
+/** Forget the requests open APP_IN_FLIGHT_STALE_MS (oldest first: the map keeps start order). */
+function dropStaleAppRequests(now: number): void {
+  for (const [id, at] of appInFlight) {
+    if (now - at < APP_IN_FLIGHT_STALE_MS) return
+    appInFlight.delete(id)
+  }
 }
 
 /**
  * How long the app has been quiet at `now` (the ledger's wall clock): 0 while one of its requests is
  * in flight, else since the latest start or end of one (Infinity: none seen). A request open
- * APP_IN_FLIGHT_STALE_MS no longer counts and is forgotten, so a lost end never holds it at 0.
+ * APP_IN_FLIGHT_STALE_MS no longer counts and is forgotten, so a lost end never holds it at 0. The
+ * one reading of "the app is quiet": a wake window's grants and the forced collection both ask it.
  */
 export function appRequestQuietMs(now: number = sleepLedgerNow()): number {
-  for (const [id, at] of appInFlight) {
-    if (now - at < APP_IN_FLIGHT_STALE_MS) return 0
-    appInFlight.delete(id)
-  }
+  dropStaleAppRequests(now)
+  if (appInFlight.size > 0) return 0
   return Math.max(0, now - Math.max(lastAppRequestAt, lastAppRequestEndAt))
 }
 
