@@ -177,6 +177,7 @@ async function saveStatusAnswer(
   taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn; bound?: TurnBound },
 ): Promise<boolean> {
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
+  const { withTakenCarried } = await import('../org/ask-taken-report.js');
   // A finished task reads Done whatever its session said, and a write to a COMPLETE row would
   // announce it as completed again (updateTaskRaw names the event by phase).
   const current = await getTask(taskId).catch(() => null);
@@ -229,7 +230,6 @@ async function saveStatusAnswer(
   let newerMeanwhile = false;
   // The ask a card took off the stored report goes on with this one while it asks nothing itself,
   // read against the report as stored at the write (org/ask-taken-report.ts withTakenCarried).
-  const { withTakenCarried } = await import('../org/ask-taken-report.js');
   await updateTaskRaw(taskId, (cur) => ({ status_report: withTakenCarried(report, cur.status_report) }), {
     emitEvent: true, source: 'status-report',
     // Checked again inside the write: a report put while the answer was being stored wins too.

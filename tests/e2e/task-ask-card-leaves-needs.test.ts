@@ -397,7 +397,7 @@ describe('a newer report of the task that leaves the question out', () => {
     const { askId, ask } = await questionOnHisRequest('19', id, sid, 'chard')
     const card = await cardTakesIt(id, sid, '19', 'chard', ask, askId)
     const compost = 'Shall I order two more bags of compost for the chard: yes or no?'
-    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: compost, ask_kind: 'single', ask_options: ['Yes', 'No'], user_kind: 'user_own', user_kind_why: 'It is his own money' }, sid)
+    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: compost, ask_more: 'The chard beds are half empty after the leeks went out, and two bags fill both. I recommend yes: the garden centre has them this week only.', ask_kind: 'single', ask_options: ['Yes', 'No'], user_kind: 'user_own', user_kind_why: 'It is his own money' }, sid)
     expect(set.status, message(set)).toBe(200)
     expect((await getTask(id)).status_report?.ask).toBe(compost)
     const off = await pending(id, card, sid)
