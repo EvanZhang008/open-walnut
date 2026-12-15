@@ -77,17 +77,17 @@ function SnoozeButton({ label, onPick }: { label: string; onPick: (until: string
     open: menu !== null, refs: [btn], exemptSelectors: ['.task-kebab-project-flyout'], trapFocus: false,
     onClose: (reason) => { setMenu(null); if (reason === 'escape') btn.current?.focus({ preventScroll: true }); },
   });
-  const point = () => { const r = btn.current?.getBoundingClientRect(); return { x: r ? r.left : 0, y: r ? r.bottom + 2 : 0 }; };
+  // The flyouts hang from the button and follow it as the page moves (no point read off its box).
   return (
     <>
       <button ref={btn} type="button" className="btn btn-sm action-needed-snooze" data-testid="action-snooze"
         aria-haspopup="dialog" aria-expanded={menu !== null} aria-label={`Snooze this ${label.toLowerCase()}`}
         onClick={() => setMenu(menu ? null : 'presets')}>Snooze <MenuCaret /></button>
       {menu === 'presets' && (
-        <SnoozeFlyout soon point={point()} anchorRef={btn} onSnooze={onPick} onPickDate={() => setMenu('date')} onClose={() => setMenu((m) => (m === 'presets' ? null : m))} />
+        <SnoozeFlyout soon anchorRef={btn} onSnooze={onPick} onPickDate={() => setMenu('date')} onClose={() => setMenu((m) => (m === 'presets' ? null : m))} />
       )}
       {menu === 'date' && (
-        <SnoozeDateFlyout point={point()} anchorRef={btn} onPick={(d) => { if (d) onPick(d.includes('T') ? new Date(d).toISOString() : new Date(`${d}T09:00:00`).toISOString()); }} onClose={() => setMenu(null)} />
+        <SnoozeDateFlyout anchorRef={btn} onPick={(d) => { if (d) onPick(d.includes('T') ? new Date(d).toISOString() : new Date(`${d}T09:00:00`).toISOString()); }} onClose={() => setMenu(null)} />
       )}
     </>
   );

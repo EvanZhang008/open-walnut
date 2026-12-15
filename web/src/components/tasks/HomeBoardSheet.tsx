@@ -288,9 +288,8 @@ export function HomeBoardSheet() {
   const onOpen = (task: Task) => { fullscreen.exitFullscreen(); openTask(task.id); };
   const onMove = (task: Task, origin: HTMLElement) => {
     if (moveInFlight.current) return;
-    const box = origin.getBoundingClientRect();
     const family = families.get(task.id);
-    if (family) picker.open(family, { x: box.left, y: box.bottom }, origin);
+    if (family) picker.openFrom(family, origin);
   };
   const onFold = (id: string) => {
     const toggle = (ids: string[]) => ids.includes(id) ? ids.filter(v => v !== id) : [...ids, id];
@@ -304,9 +303,8 @@ export function HomeBoardSheet() {
   const boardMode: HomeBoardMode = mode === 'status' ? 'status' : 'pin';
   const snoozeFromMenu = (task: Task, date: string | null) => { update(task.id, { start_date: date ?? '' }); };
   const onSnoozeCard = (task: Task, origin: HTMLElement) => {
-    const box = origin.getBoundingClientRect();
     picker.close();
-    snoozePicker.open(task, { x: box.left, y: box.bottom }, origin);
+    snoozePicker.openFrom(task, origin);
   };
   const onDoneCard = (task: Task) => {
     const write = setPhase(task.id, 'COMPLETE');
@@ -348,25 +346,25 @@ export function HomeBoardSheet() {
       <div className="home-board-columns">{columns.map(column => <BoardColumn key={column.id} column={column.id === 'done' ? { ...column, count: column.count + (query.trim() ? 0 : completedHidden) } : column} mode={boardMode} onOpen={onOpen} onMove={onMove} onSnooze={onSnoozeCard} onDone={onDoneCard} folded={visibleFolds} onFold={onFold} tierLabel={tierLabel} moving={moving} snoozed={snoozedNow} doneLimit={doneLimit} onMoreDone={() => { ensureAllTasks(); setDoneLimit(v => v + 30); }} />)}</div>
       <DragOverlay dropAnimation={null} modifiers={previewModifiers} style={{ pointerEvents: 'none' }}>{dragging && <div ref={previewRef} className="home-board-card home-board-drag-preview">{orgDisplayTitle(dragging.task)}</div>}</DragOverlay>
     </DndContext>}
-    {shown && picker.state && <OptionPickerFlyout anchorPoint={picker.state.point} anchorRef={picker.noTrigger} options={columns.map(c => ({ value: c.id, label: c.label }))} current={homeBoardTier(picker.state.payload.task, focus.customTiers)} ariaLabel="Move to pin tier" onPick={tier => move(picker.state!.payload, tier)} onClose={picker.close}
+    {shown && picker.state && <OptionPickerFlyout {...picker.anchor} options={columns.map(c => ({ value: c.id, label: c.label }))} current={homeBoardTier(picker.state.payload.task, focus.customTiers)} ariaLabel="Move to pin tier" onPick={tier => move(picker.state!.payload, tier)} onClose={picker.close}
       footer={(() => {
-        const { payload: family, point, origin } = picker.state!;
-        const task = family.task;
+        const open = picker.state!;
+        const task = open.payload.task;
         return <>
           <SnoozeRows onSnooze={date => { snoozeFromMenu(task, date); picker.close(); }}
-            onPickDate={() => { picker.close(); datePicker.open(task, point, origin); }}
+            onPickDate={() => { picker.close(); datePicker.openWith(open, task); }}
             onClear={snoozedNow(task) && task.start_date ? () => { snoozeFromMenu(task, null); picker.close(); } : undefined} />
           <button type="button" className="task-kebab-project-opt snooze-row board-move-done" data-board-done onClick={e => { e.stopPropagation(); setPhase(task.id, 'COMPLETE'); picker.close(); }}>
             <span className="task-kebab-project-opt-name wn-title">Mark done</span>
           </button>
         </>;
       })()} />}
-    {shown && snoozePicker.state && <SnoozeFlyout point={snoozePicker.state.point} anchorRef={snoozePicker.noTrigger}
+    {shown && snoozePicker.state && <SnoozeFlyout {...snoozePicker.anchor}
       onSnooze={date => snoozeFromMenu(snoozePicker.state!.payload, date)}
-      onPickDate={() => { const s = snoozePicker.state!; snoozePicker.close(); datePicker.open(s.payload, s.point, s.origin); }}
+      onPickDate={() => { const s = snoozePicker.state!; snoozePicker.close(); datePicker.openWith(s, s.payload); }}
       onClear={snoozedNow(snoozePicker.state.payload) && snoozePicker.state.payload.start_date ? () => snoozeFromMenu(snoozePicker.state!.payload, null) : undefined}
       onClose={snoozePicker.close} />}
-    {shown && datePicker.state && <SnoozeDateFlyout point={datePicker.state.point} anchorRef={datePicker.noTrigger} date={datePicker.state.payload.start_date}
+    {shown && datePicker.state && <SnoozeDateFlyout {...datePicker.anchor} date={datePicker.state.payload.start_date}
       onPick={date => snoozeFromMenu(datePicker.state!.payload, date)} onClose={datePicker.close} />}
   </section>, document.body)}</>;
 }

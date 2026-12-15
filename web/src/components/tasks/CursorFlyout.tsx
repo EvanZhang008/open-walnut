@@ -23,13 +23,34 @@ import { rowAnchorOf, scrollMovedRow, type RowAnchor } from '@/utils/cursor-menu
 /** A viewport point; `bottom` when the anchor is a line (a button): `y` is its top and a flyout flipped up clears it. */
 export interface CursorPoint { x: number; y: number; bottom?: number }
 
+/** An open picker: its target and anchor. The point is stable while open (it is state).
+ *  `follows`: a button opened it (openFrom), and it hangs against that button, not the point. */
+export interface CursorFlyoutState<T> { payload: T; point: CursorPoint; origin?: HTMLElement | null; follows?: boolean }
+
+/** Where a flyout hangs: spread on OptionPickerFlyout, SnoozeFlyout or SnoozeDateFlyout. */
+export interface FlyoutAnchor { anchorPoint?: CursorPoint; anchorRef: RefObject<HTMLElement | null> }
+
+/** How a flyout of a FlyoutAnchor is placed: its left edge at the point, or at its button's left
+ *  edge, following the button (and the boxes that hold it) as the page moves. */
+export function flyoutAnchoring(anchorPoint: CursorPoint | undefined) {
+  return anchorPoint ? { anchorPoint, align: 'left' as const } : { align: 'start' as const, followHolders: true };
+}
+
 export interface CursorFlyoutHandle<T> {
-  /** The open picker's target and anchor, or null. The point is stable while open (it is state). */
-  state: { payload: T; point: CursorPoint; origin?: HTMLElement | null } | null;
+  /** The open picker, or null. */
+  state: CursorFlyoutState<T> | null;
   /** `origin`: the row the menu was opened on, when the host has it (ContextMenu's `returnFocus`).
    *  Then only a scroll that moves that row closes the picker, and Escape puts focus back on it. */
   open: (payload: T, point: CursorPoint, origin?: HTMLElement | null) => void;
+  /** A picker a BUTTON opened (a card's ⋯ menu row): it hangs against the button wherever the page
+   *  moves it (OptionPickerFlyout with no `anchorPoint`), and no scroll closes it while the button
+   *  is on the page, the rule ContextMenu keeps for a button's menu. */
+  openFrom: (payload: T, button: HTMLElement) => void;
+  /** Opens where another picker of the host was, the way it was (a Snooze's "Pick a date"). */
+  openWith: (from: CursorFlyoutState<unknown>, payload: T) => void;
   close: () => void;
+  /** Where the open picker hangs: its button when one opened it, else its point. */
+  anchor: FlyoutAnchor;
   /** `useMenuPlacement` wants a trigger ref; a cursor anchor has none, so this stays empty by design. */
   noTrigger: RefObject<HTMLElement | null>;
 }
@@ -39,10 +60,13 @@ const insideFlyout = (target: EventTarget | null) =>
   !!(target as HTMLElement | null)?.closest?.(FLYOUT_SELECTOR);
 
 export function useCursorFlyout<T>(): CursorFlyoutHandle<T> {
-  const [state, setState] = useState<{ payload: T; point: CursorPoint; origin?: HTMLElement | null } | null>(null);
+  const [state, setState] = useState<CursorFlyoutState<T> | null>(null);
   const noTrigger = useRef<HTMLElement | null>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  trigger.current = state?.follows ? state.origin ?? null : null;
   const picking = state !== null;
   const origin = state?.origin ?? null;
+  const follows = !!state?.follows;
 
   // Escape and a press outside go through the one overlay stack (useOverlayLayer). The picker
   // element belongs to the host, so "inside" is its class, not a ref.
@@ -71,21 +95,38 @@ export function useCursorFlyout<T>(): CursorFlyoutHandle<T> {
     const arm = requestAnimationFrame(() => { armed = true; row = rowAnchorOf(origin); });
     const onScroll = (e: Event) => {
       if (!armed || insideFlyout(e.target)) return;
+      // Opened from a button: it follows the button (useMenuPlacement re-places it on every scroll),
+      // so a scroll heard while the button is on the page is the page laying itself out under it;
+      // the person's own scroll is his wheel (onWheel). 2026-12-15: a node's chat arrived after its
+      // Threads drew, every card took its Follow up box, the scroll keeper held the card under the
+      // pointer, and the Move under list closed under the hand (thread-layers.spec.ts on main CI).
+      if (follows && origin?.isConnected) return;
       if (scrollMovedRow(row, e.target)) close();
     };
+    // A wheel outside the list is the person scrolling away from it: it closes, as a button menu's
+    // backdrop closes ContextMenu on one.
+    const onWheel = (e: Event) => { if (armed && follows && !insideFlyout(e.target)) close(); };
     window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('wheel', onWheel, { capture: true, passive: true });
     window.addEventListener('resize', close);
     return () => {
       cancelAnimationFrame(arm);
       window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('wheel', onWheel, true);
       window.removeEventListener('resize', close);
     };
-  }, [picking, origin]);
+  }, [picking, origin, follows]);
 
   return {
     state,
     open: (payload, point, from) => setState({ payload, point, ...(from ? { origin: from } : {}) }),
+    openFrom: (payload, button) => {
+      const r = button.getBoundingClientRect();
+      setState({ payload, point: { x: r.left, y: r.top, bottom: r.bottom }, origin: button, follows: true });
+    },
+    openWith: (from, payload) => setState({ ...from, payload }),
     close: () => setState(null),
+    anchor: state?.follows ? { anchorRef: trigger } : { anchorPoint: state?.point, anchorRef: noTrigger },
     noTrigger,
   };
 }
@@ -104,7 +145,8 @@ const FILTER_PX = 44;
  * itself); a long title wraps in full.
  */
 export function OptionPickerFlyout<V extends string>({ anchorPoint, anchorRef, options, current, ariaLabel, onPick, onClose, footer, maxRows, filterFrom }: {
-  anchorPoint: CursorPoint;
+  /** The point it opens at; none: it hangs against `anchorRef` and follows it as the page moves. */
+  anchorPoint?: CursorPoint;
   anchorRef: RefObject<HTMLElement | null>;
   options: ReadonlyArray<FlyoutOption<V>>;
   current: V | undefined;
@@ -125,8 +167,7 @@ export function OptionPickerFlyout<V extends string>({ anchorPoint, anchorRef, o
   const shown = q ? options.filter((o) => o.label.toLowerCase().includes(q)) : options;
   const placement = useMenuPlacement(true, anchorRef, listRef, {
     minHeight: 120,
-    anchorPoint,
-    align: 'left',
+    ...flyoutAnchoring(anchorPoint),
     onAnchorLost: onClose,
     ...(maxRows ? { heightCap: maxRows * OPTION_ROW_PX + (filtering ? FILTER_PX : 0) + 8 } : {}),
   });

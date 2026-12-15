@@ -532,3 +532,73 @@ for (const width of [1440, 1100, 800]) {
     await expect.poll(async () => (await stored(request, leads.many)).find((t) => t.id === MANY[0])?.branchOf?.id, { timeout: 15_000 }).toBe(MANY[6])
   })
 }
+
+// The page lays itself out under an open list: a node's chat arriving after its Threads drew gives
+// every card its Follow up box, and the rail's scroll keeper holds the card under the pointer
+// (2026-12-15, main CI: the list hung 83 px off its button, or closed under the hand). The list
+// hangs from the ⋯ button and follows it; only his own wheel or a press outside closes it.
+test('the Move under list stays on its button while the card grows and the rail scrolls under it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, VIEW)
+  await loadHome(page)
+  await openLead(page, PROJECTS.many)
+  // A proof video (PW_VIDEO=1) holds each state long enough to see; a test run does not wait.
+  const hold = () => page.waitForTimeout(process.env.PW_VIDEO ? 900 : 0)
+  const list = await openPlaces(page, MANY[1])
+  const btn = card(page, MANY[1]).getByTestId('org-thread-layer-menu-btn')
+  const offset = async () => {
+    const b = (await btn.boundingBox())!
+    const l = (await list.boundingBox())!
+    return Math.min(Math.abs(l.y - (b.y + b.height)), Math.abs(b.y - (l.y + l.height)))
+  }
+  // The rail that scrolls the card. The pointer goes off it, so its scroll keeper holds nothing, and
+  // the browser's own scroll anchoring is off on it: growth above the button moves the button, with
+  // no scroll, as it does in a rail at its top.
+  const found = await card(page, MANY[1]).evaluate((el) => {
+    let pane = el.parentElement
+    while (pane && !(pane.scrollHeight > pane.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(pane).overflowY))) pane = pane.parentElement
+    if (!pane) return false
+    pane.setAttribute('data-test-pane', '')
+    pane.style.overflowAnchor = 'none'
+    return true
+  })
+  expect(found).toBe(true)
+  await page.mouse.move(2, 2)
+  await hold()
+  const before = (await btn.boundingBox())!.y
+  // The card grows above its button, as a late Follow up box makes it.
+  await card(page, MANY[1]).evaluate((el) => {
+    const grow = document.createElement('div')
+    grow.setAttribute('data-test-grow', '')
+    grow.style.height = '120px'
+    el.prepend(grow)
+  })
+  await expect.poll(async () => (await btn.boundingBox())!.y - before).toBeGreaterThan(100)
+  await expect(list).toBeVisible()
+  await expect.poll(offset).toBeLessThanOrEqual(16)
+  await hold()
+  // The rail scrolls under the open list, as its scroll keeper does: the button moves with it.
+  const scrolled = await page.locator('[data-test-pane]').evaluate((pane) => {
+    const from = pane.scrollTop
+    pane.scrollTop = from > 60 ? from - 60 : from + 60
+    return pane.scrollTop - from
+  })
+  expect(Math.abs(scrolled)).toBeGreaterThan(30)
+  await expect(list).toBeVisible()
+  await expect.poll(offset).toBeLessThanOrEqual(16)
+  await hold()
+  // His own wheel over the rail, away from the list, closes it.
+  const pane = (await page.locator('[data-test-pane]').boundingBox())!
+  const shown = (await list.boundingBox())!
+  const y = shown.y + shown.height < pane.y + pane.height - 40 ? pane.y + pane.height - 20 : pane.y + 20
+  await page.mouse.move(pane.x + 10, y)
+  await page.mouse.wheel(0, 100)
+  await expect(list).toHaveCount(0)
+  await hold()
+  await page.locator('[data-test-pane]').evaluate((pane) => {
+    pane.querySelector('[data-test-grow]')?.remove()
+    pane.style.overflowAnchor = ''
+    pane.removeAttribute('data-test-pane')
+  })
+})

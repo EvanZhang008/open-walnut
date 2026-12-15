@@ -149,3 +149,83 @@ describe('a menu a button opens is never closed by a scroll', () => {
     ]));
   });
 });
+
+/**
+ * A picker a BUTTON opens (useCursorFlyout's openFrom: a card's Move under list, a board card's
+ * Move or Snooze, Quick sort's filter chips) hangs against the button and follows it, and no scroll
+ * the page makes closes it while the button is on the page; the person's wheel does. Opened at a
+ * point read off the button's box instead, it stayed where the button had been: 2026-12-15, a
+ * node's chat arrived after its Threads drew, every card took its Follow up box (78 px each), the
+ * scroll keeper held the card under the pointer, its ⋯ button moved 81 px, and the Move under list
+ * either hung 83 px off it or closed under the hand (thread-layers.spec.ts "Move under", main CI).
+ */
+describe('a picker a button opens follows the button', () => {
+  const flyout = fs.readFileSync(path.join(ROOT, 'components/tasks/CursorFlyout.tsx'), 'utf8');
+  const onScroll = flyout.slice(flyout.indexOf('const onScroll = (e: Event) => {'));
+  const body = onScroll.slice(0, onScroll.indexOf('\n    };'));
+
+  it('a scroll keeps a followed picker before any row rule', () => {
+    const keep = body.indexOf('if (follows && origin?.isConnected) return;');
+    expect(keep).toBeGreaterThan(0);
+    for (const rule of ['scrollMovedRow(', 'close()']) expect(body.indexOf(rule), rule).toBeGreaterThan(keep);
+  });
+
+  it('a followed picker hangs against its button, not a point', () => {
+    expect(flyout).toMatch(/anchor: state\?\.follows \? \{ anchorRef: trigger \} :/);
+    expect(flyout).toMatch(/trigger\.current = state\?\.follows \? state\.origin/);
+  });
+
+  it('a followed picker is placed again when a box holding its button resizes', () => {
+    // Content growing above the button moves it with no scroll: only its holders' sizes change.
+    const placement = fs.readFileSync(path.join(ROOT, 'hooks/useMenuPlacement.ts'), 'utf8');
+    expect(flyout).toMatch(/anchorPoint \? \{ anchorPoint, align: 'left' as const \} : \{ align: 'start' as const, followHolders: true \}/);
+    const snooze = fs.readFileSync(path.join(ROOT, 'components/tasks/SnoozeChoices.tsx'), 'utf8');
+    expect(snooze).toMatch(/\.\.\.flyoutAnchoring\(anchorPoint\)/);
+    expect(flyout).toMatch(/useMenuPlacement\([^)]*\.\.\.flyoutAnchoring\(anchorPoint\)/s);
+    expect(placement).toMatch(/if \(followHolders && !anchorPoint\) \{\s*for \(let up = triggerRef\.current\?\.parentElement; up && up !== document\.body; up = up\.parentElement\) ro\.observe\(up\);/);
+  });
+
+  /** Each point `{ x: <box>.left ... }` built in a picker's host, `<box>` an element's getBoundingClientRect(). */
+  function pointsFromBoxes(text: string): string[] {
+    // `[^;\n{}]`: a declaration of its own, never one that opens a body holding another (`const point = () => { const r = ...`).
+    const boxes = [...text.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*[^;\n{}]*\.getBoundingClientRect\(\)/g)].map((m) => m[1]!);
+    const out: string[] = [];
+    for (const box of new Set(boxes)) {
+      const name = box.replace(/\$/g, '\\$');
+      for (const m of text.matchAll(new RegExp(String.raw`\bx:\s*(?:${name}\s*\?\s*)?${name}\??\.(?:left|right)\b`, 'g'))) {
+        out.push(text.slice(text.lastIndexOf('\n', m.index!) + 1, text.indexOf('\n', m.index!)).trim());
+      }
+    }
+    return out;
+  }
+
+  it('the scan finds a picker opened at a point off a button\'s box', () => {
+    expect(pointsFromBoxes([
+      'const rect = button()?.getBoundingClientRect();',
+      'if (rect) openPlaces.current(null, { x: rect.left, y: rect.top, bottom: rect.bottom + 4 }, button());',
+      'const box = from.getBoundingClientRect();',
+      'snooze.open(target, { x: box.left, y: box.bottom }, from);',
+      'const point = () => { const r = btn.current?.getBoundingClientRect(); return { x: r ? r.left : 0, y: r ? r.bottom + 2 : 0 }; };',
+      'const b = el.getBoundingClientRect();',
+      'return point.x >= b.left;',
+    ].join('\n'))).toEqual([
+      'if (rect) openPlaces.current(null, { x: rect.left, y: rect.top, bottom: rect.bottom + 4 }, button());',
+      'snooze.open(target, { x: box.left, y: box.bottom }, from);',
+      'const point = () => { const r = btn.current?.getBoundingClientRect(); return { x: r ? r.left : 0, y: r ? r.bottom + 2 : 0 }; };',
+    ]);
+  });
+
+  it('every host hangs a button\'s picker from the button', () => {
+    // A host keeps the picker (useCursorFlyout) or draws one of its flyouts itself.
+    const hosts = sources(ROOT)
+      .map((file) => ({ rel: path.relative(ROOT, file), text: fs.readFileSync(file, 'utf8') }))
+      .filter(({ rel, text }) => !['components/tasks/CursorFlyout.tsx', 'components/tasks/SnoozeChoices.tsx'].includes(rel)
+        && /useCursorFlyout|<(?:OptionPickerFlyout|SnoozeFlyout|SnoozeDateFlyout)\b/.test(text));
+    expect(hosts.map((h) => h.rel)).toEqual(expect.arrayContaining([
+      'components/org/ThreadLayerMenu.tsx', 'components/tasks/QuickSortFilter.tsx', 'components/actions/ActionNeeded.tsx',
+      'components/settings/sections/HostProfileDisclosure.tsx',
+    ]));
+    const found = hosts.flatMap(({ rel, text }) => pointsFromBoxes(text).map((line) => `${rel}: ${line}`));
+    expect(found, 'open it with openFrom(payload, button) and spread the handle\'s anchor, or pass the button as anchorRef with no point').toEqual([]);
+  });
+});

@@ -66,6 +66,12 @@ export interface MenuPlacementOptions {
    * should close the menu.
    */
   onAnchorLost?: () => void;
+  /**
+   * Re-place when any box that holds the trigger resizes (a picker that follows its button:
+   * useCursorFlyout's openFrom). Content growing above the trigger in its card or its list moves
+   * it with no scroll and no resize of its own. Off by default: it observes every ancestor.
+   */
+  followHolders?: boolean;
   /** Gap between the trigger and the menu. */
   gap?: number;
   /** Minimum gutter kept between the menu and the viewport edges. */
@@ -377,7 +383,7 @@ export function useMenuPlacement(
 ): MenuPlacement | null {
   const {
     gap = 2, margin = 8, minHeight = 180, anchorPoint = null, align = 'right', preferSide = 'down',
-    edgeOverflow = 'flip', verticalAnchorRef, onAnchorLost, boundsRef, beside = false, anchorKey, heightCap,
+    edgeOverflow = 'flip', verticalAnchorRef, onAnchorLost, boundsRef, beside = false, anchorKey, heightCap, followHolders = false,
   } = options;
   const bounds = options.bounds ?? (isPhoneLayout() ? 'visual' : 'layout');
   const [placement, setPlacement] = useState<MenuPlacement | null>(null);
@@ -597,6 +603,13 @@ export function useMenuPlacement(
       // check inside it would never get a chance to close the menu.
       if (triggerRef.current) ro.observe(triggerRef.current);
       if (verticalAnchorRef?.current) ro.observe(verticalAnchorRef.current);
+      // And every box that holds the trigger: content growing above it in its card or its list
+      // moves it with no scroll and no resize of its own, and a menu hung from it stayed where it
+      // had been (2026-12-15: a node's chat arrived after its Threads drew, every card took its
+      // Follow up box, and the Move under list hung 83 px off its button). A point is not a trigger.
+      if (followHolders && !anchorPoint) {
+        for (let up = triggerRef.current?.parentElement; up && up !== document.body; up = up.parentElement) ro.observe(up);
+      }
     }
     // Rows appearing/disappearing changes the child LIST, which no
     // ResizeObserver reports — re-observe the new children and re-place.
@@ -632,7 +645,7 @@ export function useMenuPlacement(
       document.removeEventListener('transitionend', onScrollOrResize, true);
       if (bounds === 'visual') window.visualViewport?.removeEventListener('resize', onScrollOrResize);
     };
-  }, [open, triggerRef, menuRef, gap, margin, minHeight, anchorPoint, align, preferSide, edgeOverflow, verticalAnchorRef, bounds, boundsRef, beside, anchorKey]);
+  }, [open, triggerRef, menuRef, gap, margin, minHeight, anchorPoint, align, preferSide, edgeOverflow, verticalAnchorRef, bounds, boundsRef, beside, anchorKey, followHolders]);
 
   return placement;
 }

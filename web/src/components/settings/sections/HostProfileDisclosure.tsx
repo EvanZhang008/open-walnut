@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { fetchHostProfile, updateHostProfile, type HostKind, type HostProfile } from '@/api/transfer';
 import { ApiError } from '@/api/client';
-import { OptionPickerFlyout, type CursorPoint } from '@/components/tasks/CursorFlyout';
+import { OptionPickerFlyout } from '@/components/tasks/CursorFlyout';
 import { hostKindLabel, HOST_KIND_OPTIONS } from '@/components/transfer/transfer-model';
 import { timeAgo } from '@/utils/time';
 import { AgentText } from '@/components/common/AgentText';
@@ -139,7 +139,8 @@ export function HostProfileDisclosure({ hp, alias, name }: { hp: HostProfileStat
   const notesForAgents = useExperimental('machine_descriptions');
   const noteRef = useRef<HTMLInputElement | null>(null);
   const noteMic = useRef<BoxMicHandle | null>(null);
-  const [picker, setPicker] = useState<CursorPoint | null>(null);
+  // The kind picker hangs from the Kind button and follows it as the page lays itself out.
+  const [picker, setPicker] = useState(false);
   const kindBtn = useRef<HTMLSpanElement>(null);
 
   // The kind picker closes on a press outside it or Escape; Escape and a pick give focus back
@@ -149,7 +150,7 @@ export function HostProfileDisclosure({ hp, alias, name }: { hp: HostProfileStat
   const backToKind = useCallback(() => {
     const kind = kindBtn.current?.querySelector('button');
     focusLanded(kind);
-    setPicker(null);
+    setPicker(false);
     requestAnimationFrame(() => {
       const a = document.activeElement;
       if (!a || a === document.body || !a.isConnected) focusLanded(kindBtn.current?.querySelector('button'));
@@ -157,7 +158,7 @@ export function HostProfileDisclosure({ hp, alias, name }: { hp: HostProfileStat
   }, []);
   useEffect(() => {
     if (!picker) return;
-    const close = (e: Event) => { if (!(e.target as HTMLElement | null)?.closest?.('.task-kebab-project-flyout')) setPicker(null); };
+    const close = (e: Event) => { if (!(e.target as HTMLElement | null)?.closest?.('.task-kebab-project-flyout')) setPicker(false); };
     // Escape here is the list's own: it does not also close the Details around it.
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); backToKind(); } };
     document.addEventListener('mousedown', close);
@@ -205,14 +206,11 @@ export function HostProfileDisclosure({ hp, alias, name }: { hp: HostProfileStat
                   <span ref={kindBtn}>
                   <SettingsButton
                     aria-haspopup="listbox"
-                    aria-expanded={picker !== null}
+                    aria-expanded={picker}
                     aria-label={`Kind of ${name}`}
                     disabled={busy === 'kind'}
                     holdFocus
-                    onClick={() => {
-                      const r = kindBtn.current?.getBoundingClientRect();
-                      if (r) setPicker({ x: r.left, y: r.bottom + 2 });
-                    }}
+                    onClick={() => setPicker(true)}
                   >
                     {hostKindLabel(profile.kind)}{profile.kindSetByUser ? '' : ' (automatic)'}
                     <MenuCaret />
@@ -277,7 +275,6 @@ export function HostProfileDisclosure({ hp, alias, name }: { hp: HostProfileStat
       </div>
       {picker && profile && (
         <OptionPickerFlyout
-          anchorPoint={picker}
           anchorRef={kindBtn}
           options={KIND_PICKS}
           current={currentPick}

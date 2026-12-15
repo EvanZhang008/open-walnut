@@ -240,8 +240,7 @@ export function QuickSortView({ query, tiers, onOpen, active }: {
 
   const onSnoozePick = (target: Target, date: string | null) => target.kind === 'task' ? taskSnooze(target.item, date) : projectSnooze(target.project, date);
   const openSnooze = (target: Target, from: HTMLElement) => {
-    const box = from.getBoundingClientRect();
-    snooze.open(target, { x: box.left, y: box.bottom }, from);
+    snooze.openFrom(target, from);
   };
   // A card's Snooze key is open while its flyout is, and while the date picker it leads to is.
   const snoozeOpenFor = (kind: Target['kind'], key: string) => {
@@ -380,11 +379,11 @@ export function QuickSortView({ query, tiers, onOpen, active }: {
     <div className="quick-sort-foot">
       {tallyRows.length > 0 && <div className="quick-sort-tally" data-testid="quick-sort-tally"><span>This round:</span>{tallyRows.map(([k, n]) => <span key={k}>{k === 'snoozed' ? 'Snoozed' : k === 'done' ? 'Done' : k === 'replied' ? 'Replied' : label(k)} {n}</span>)}</div>}
     </div>
-    {active && snooze.state && <SnoozeFlyout point={snooze.state.point} anchorRef={snooze.noTrigger}
+    {active && snooze.state && <SnoozeFlyout {...snooze.anchor}
       onSnooze={date => onSnoozePick(snooze.state!.payload, date)}
-      onPickDate={() => { const s = snooze.state!; snooze.close(); pickDate.open(s.payload, s.point, s.origin); }}
+      onPickDate={() => { const s = snooze.state!; snooze.close(); pickDate.openWith(s, s.payload); }}
       onClose={snooze.close} />}
-    {active && pickDate.state && <SnoozeDateFlyout point={pickDate.state.point} anchorRef={pickDate.noTrigger}
+    {active && pickDate.state && <SnoozeDateFlyout {...pickDate.anchor}
       onPick={date => onSnoozePick(pickDate.state!.payload, date)} onClose={pickDate.close} />}
   </div>;
 }

@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { DatePicker } from '@/components/common/DatePicker';
-import type { CursorPoint } from './CursorFlyout';
+import { flyoutAnchoring, type CursorPoint } from './CursorFlyout';
 import { snoozePresets, soonSnoozePresets, todayIso } from './quick-sort-model';
 import '@/styles/quick-sort.css';
 
@@ -41,17 +41,18 @@ export function SnoozeRows({ onSnooze, onPickDate, onClear, soon }: {
   );
 }
 
-/** A flyout placed at a viewport point, wearing the project flyout's class so every outside-press
+/** A flyout placed at a viewport point, or against its button when it has no point (it follows the
+ *  button as the page moves: useCursorFlyout's openFrom), wearing the project flyout's class so every outside-press
  *  and scroll closer already exempts it. Focus lands on its first button. It is an overlay layer of
  *  its own: Escape or a press outside closes it, focus going back to the anchor when it has one.
  *  A host's layer that opened in the same render sits above it and closes it first (useCursorFlyout
  *  puts focus back on the row); a flyout opened later from the host's (Pick a date) is the top. */
-function PointFlyout({ point, anchorRef, label, className, onClose, children }: {
-  point: CursorPoint; anchorRef: RefObject<HTMLElement | null>; label: string; className?: string;
+function PointFlyout({ anchorPoint, anchorRef, label, className, onClose, children }: {
+  anchorPoint?: CursorPoint; anchorRef: RefObject<HTMLElement | null>; label: string; className?: string;
   onClose: () => void; children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const placement = useMenuPlacement(true, anchorRef, ref, { minHeight: 120, anchorPoint: point, align: 'left', onAnchorLost: onClose });
+  const placement = useMenuPlacement(true, anchorRef, ref, { minHeight: 120, ...flyoutAnchoring(anchorPoint), onAnchorLost: onClose });
   useOverlayLayer({
     open: true,
     // The anchor counts as inside: a press on the trigger is the trigger's own toggle.
@@ -78,21 +79,21 @@ function PointFlyout({ point, anchorRef, label, className, onClose, children }: 
   );
 }
 
-export function SnoozeFlyout({ point, anchorRef, onSnooze, onPickDate, onClear, onClose, soon }: {
-  point: CursorPoint; anchorRef: RefObject<HTMLElement | null>;
+export function SnoozeFlyout({ anchorPoint, anchorRef, onSnooze, onPickDate, onClear, onClose, soon }: {
+  anchorPoint?: CursorPoint; anchorRef: RefObject<HTMLElement | null>;
   onSnooze: (date: string) => void; onPickDate: () => void; onClear?: () => void; onClose: () => void;
   soon?: boolean;
 }) {
-  return <PointFlyout point={point} anchorRef={anchorRef} label="Snooze until" className="wn-menu" onClose={onClose}>
+  return <PointFlyout anchorPoint={anchorPoint} anchorRef={anchorRef} label="Snooze until" className="wn-menu" onClose={onClose}>
     <SnoozeRows soon={soon} onSnooze={d => { onSnooze(d); onClose(); }} onPickDate={onPickDate} onClear={onClear ? () => { onClear(); onClose(); } : undefined} />
   </PointFlyout>;
 }
 
-export function SnoozeDateFlyout({ point, anchorRef, date, onPick, onClose }: {
-  point: CursorPoint; anchorRef: RefObject<HTMLElement | null>; date?: string | null;
+export function SnoozeDateFlyout({ anchorPoint, anchorRef, date, onPick, onClose }: {
+  anchorPoint?: CursorPoint; anchorRef: RefObject<HTMLElement | null>; date?: string | null;
   onPick: (date: string | null) => void; onClose: () => void;
 }) {
-  return <PointFlyout point={point} anchorRef={anchorRef} label="Snooze until a date" className="snooze-date-flyout" onClose={onClose}>
+  return <PointFlyout anchorPoint={anchorPoint} anchorRef={anchorRef} label="Snooze until a date" className="snooze-date-flyout" onClose={onClose}>
     <div className="snooze-rows-head wn-menu-heading">Snooze until</div>
     <DatePicker inline withTime date={date} minDate={todayIso()} onChange={d => { onPick(d); onClose(); }} />
   </PointFlyout>;

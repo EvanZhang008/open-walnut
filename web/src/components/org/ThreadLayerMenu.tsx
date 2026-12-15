@@ -44,22 +44,25 @@ export function layerMenuItems(t: OrgThread, all: readonly OrgThread[], run: (to
 export function ThreadLayerMenu({ t }: { t: OrgThread }) {
   const layers = useThreadLayers();
   const anchor = useRef<HTMLSpanElement>(null);
-  const button = useLeanCallback(() => anchor.current?.querySelector<HTMLButtonElement>('button') ?? null, []);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const button = useLeanCallback(() => buttonRef.current, []);
   const { menu, buttonProps, close } = useMenuButton(button);
   const move = useThreadLayerMove(layers?.state);
   const all = layers?.all;
   const places = useCursorFlyout<null>();
-  const openPlaces = useRef(places.open);
-  openPlaces.current = places.open;
+  const openPlaces = useRef(places.openFrom);
+  openPlaces.current = places.openFrom;
+  // The list hangs against the ⋯ button and follows it: the page lays out under an open list (a
+  // node's chat arriving gives every card its Follow up box), and the button moves with its card.
   const items = useMemo(() => (menu && all ? layerMenuItems(t, all, (to) => { void move(t, to); }, () => {
-    const rect = button()?.getBoundingClientRect();
-    if (rect) openPlaces.current(null, { x: rect.left, y: rect.top, bottom: rect.bottom + 4 }, button());
+    const el = button();
+    if (el) openPlaces.current(null, el);
   }) : []), [menu, all, t, move, button]);
   const options = useMemo(() => (all ? moveTargets(all, t.id).map((p) => ({ value: p.id, label: p.title })) : []), [all, t.id]);
   if (!layers || t.owner || t.closed) return null;
   return (
     <span ref={anchor} className="org-thread-layer-anchor" onPointerDown={(e) => e.stopPropagation()}>
-      <button type="button" className="btn btn-sm btn-ghost org-thread-layer-btn" aria-label={`Move "${t.title}" under a parent`} title="Move under a parent, or take out" data-testid="org-thread-layer-menu-btn" {...buttonProps}>
+      <button ref={buttonRef} type="button" className="btn btn-sm btn-ghost org-thread-layer-btn" aria-label={`Move "${t.title}" under a parent`} title="Move under a parent, or take out" data-testid="org-thread-layer-menu-btn" {...buttonProps}>
         {ICON_MORE}
       </button>
       {menu && (
@@ -76,8 +79,7 @@ export function ThreadLayerMenu({ t }: { t: OrgThread }) {
       )}
       {places.state && (
         <OptionPickerFlyout
-          anchorPoint={places.state.point}
-          anchorRef={places.noTrigger}
+          {...places.anchor}
           options={options}
           current={threadParents(layers.all).get(t.id)?.id}
           ariaLabel={`Put "${t.title}" under`}

@@ -55,7 +55,7 @@ export function QuickSortFilter({ filter, setFilter, tiers, counts, showProject 
   const total = tiers.reduce((n, t) => n + (counts[t.id] ?? 0), 0);
 
   const toggleTier = (id: string) => setFilter({ ...filter, tiers: filter.tiers.includes(id) ? filter.tiers.filter(t => t !== id) : [...filter.tiers, id] });
-  const openAt = (menu: typeof projectMenu, from: HTMLElement) => { const box = from.getBoundingClientRect(); menu.open(null, { x: box.left, y: box.bottom }, from); };
+  const openAt = (menu: typeof projectMenu, from: HTMLElement) => menu.openFrom(null, from);
   const projectOptions: FlyoutOption<string>[] = [{ value: ALL, label: 'All projects' }, ...projects.map(([k, l]) => ({ value: `p:${k}`, label: l }))];
   const folderOptions: FlyoutOption<string>[] = [{ value: ALL, label: 'All folders' }, ...folders.map(([id, l]) => ({ value: `f:${id}`, label: l }))];
 
@@ -75,7 +75,7 @@ export function QuickSortFilter({ filter, setFilter, tiers, counts, showProject 
           onClick={() => setFilter({ ...filter, idleDays: n })}>{n ? `${n}+ days` : 'Any time'}</Chip>)}
       </ChipGroup>
     </ChipGroup>
-    {projectMenu.state && <OptionPickerFlyout anchorPoint={projectMenu.state.point} anchorRef={projectMenu.noTrigger} options={projectOptions}
+    {projectMenu.state && <OptionPickerFlyout {...projectMenu.anchor} options={projectOptions}
       current={filter.project === null ? ALL : `p:${filter.project}`} ariaLabel="Sort which project"
       onPick={v => {
         const project = v === ALL ? null : v.slice(2);
@@ -83,7 +83,7 @@ export function QuickSortFilter({ filter, setFilter, tiers, counts, showProject 
         setFilter({ ...filter, project, folder: keepFolder ? filter.folder : null });
         projectMenu.close();
       }} onClose={projectMenu.close} />}
-    {folderMenu.state && <OptionPickerFlyout anchorPoint={folderMenu.state.point} anchorRef={folderMenu.noTrigger} options={folderOptions}
+    {folderMenu.state && <OptionPickerFlyout {...folderMenu.anchor} options={folderOptions}
       current={filter.folder === null ? ALL : `f:${filter.folder}`} ariaLabel="Sort which folder"
       onPick={v => { setFilter({ ...filter, folder: v === ALL ? null : v.slice(2) }); folderMenu.close(); }} onClose={folderMenu.close} />}
   </div>;
