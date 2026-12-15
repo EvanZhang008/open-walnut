@@ -64,11 +64,6 @@ const BASELINE: LoopBaseline = {
   'listTasksSlim task-manager.ts': [1, 'the slim list with the store cache cold (after another connection\'s commit): a full scan of every task row', { cpuMs: 300, readKb: 150_000 }],
   // Threads.
   'mutateNow threads-sync.ts': [3, 'each write parses the whole node and writes it in its transaction', { cpuMs: 190, readKb: 256 }],
-  // A search (query.ts), first driven 2026-12-12 on an index of the user's size: the search itself
-  // runs on the loop thread. The fix is a search worker: docs/plan/search-worker.md.
-  'runLane query.ts': [10, 'the bm25 lanes: a MATCH over common words ranks every doc holding them', { cpuMs: 600, readKb: 1_200 }],
-  'searchKeyword query.ts': [20, 'the df gate: a bounded MATCH count per word, up to 15% of the docs', { cpuMs: 90, readKb: 2_300 }],
-  'vocabCounts query.ts': [4, 'the exact doc counts of the query words and their forms', { cpuMs: 50, readKb: 9_400 }],
   // The applied-ops ledger, its prune driven as a start finds the file (first driven cold
   // 2026-12-12): its rows are read ahead on a worker (287 batches over the budget before, max 196 KB
   // from storage), and what is left is a batch's b-tree rebalancing, which fetches neighbour pages

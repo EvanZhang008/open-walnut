@@ -81,6 +81,9 @@ export default defineConfig({
     'src/session-server/index.ts',
     'src/workers/git-compaction-worker.ts',
     'src/lib/hybrid-search/embed-worker.ts',
+    // dist/lib/hybrid-search/search-worker.js: the thread every read of a search runs on
+    // (src/lib/hybrid-search/search-reader.ts searchWorkerEntry).
+    'src/lib/hybrid-search/search-worker.ts',
     // dist/lib/sqlite.js: what a worker thread loads to open SQLite on bun
     // (sqliteModuleFile in src/lib/sqlite.ts; the plugin database worker).
     'src/lib/sqlite.ts',

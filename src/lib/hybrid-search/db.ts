@@ -394,6 +394,29 @@ export function countDocs(db: SearchDb): { docs: number; byKind: Record<string, 
   return { docs, byKind };
 }
 
+/** A doc's stored text and meta (a hit's snippet, a rescore). */
+export interface StoredDoc {
+  kind: string;
+  ref: string;
+  title: string;
+  summary: string;
+  note: string;
+  meta: string;
+  updatedAt: number;
+}
+
+/** The stored doc `kind`/`ref`, or null when the index has none. */
+export function readStoredDoc(db: SearchDb, kind: string, ref: string): StoredDoc | null {
+  const row = db.prepare(
+    `SELECT kind, ref, title, summary, note, meta, updated_at FROM doc
+     WHERE kind = ? AND ref = ?`,
+  ).get(kind, ref) as
+    | { kind: string; ref: string; title: string; summary: string; note: string; meta: string; updated_at: number }
+    | undefined;
+  if (!row) return null;
+  return { kind: row.kind, ref: row.ref, title: row.title, summary: row.summary, note: row.note, meta: row.meta, updatedAt: row.updated_at };
+}
+
 export interface DocCard {
   id: number;
   kind: string;

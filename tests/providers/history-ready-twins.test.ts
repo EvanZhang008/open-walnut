@@ -50,7 +50,8 @@ describe("'history-ready-v1' in the daemon", () => {
     expect(compiles.length).toBe(3);
     for (const m of compiles) expect(m[1]).toContain('src/providers/history-ready-worker.ts');
     // The Walnut file runs the same daemon: its build compiles the worker entry in too.
-    expect(read('scripts/build-binary.mjs')).toMatch(/entrypoints: \[path\.join\(repo, 'src\/binary\/main\.ts'\), path\.join\(repo, 'src\/providers\/history-ready-worker\.ts'\)\]/);
+    // (Beside the file's other worker entries: the search worker, tests/lib/hybrid-search-search-worker.test.ts.)
+    expect(read('scripts/build-binary.mjs')).toMatch(/entrypoints: \[\s*path\.join\(repo, 'src\/binary\/main\.ts'\),\s*path\.join\(repo, 'src\/providers\/history-ready-worker\.ts'\),(?:\s*path\.join\(repo, 'src\/[\w/.-]+'\),)*\s*\]/);
     expect(standalone).toMatch(/const historyReadyExecutor = createReadyWorkerExecutor\(/);
     expect(standalone).toMatch(/executor: historyReadyExecutor/);
     expect(standalone).toMatch(/void historyReadyExecutor\.warm\(\)/);

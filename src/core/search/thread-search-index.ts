@@ -22,7 +22,7 @@ import { createSearchIndex, type SearchIndex } from '../../lib/hybrid-search/ind
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
-import { searchLaneOn, type SearchLaneOptions, type SearchV2Hit } from './search-lane.js';
+import { SEARCH_WORKER_WARM_AFTER_MS, searchLaneOn, type SearchLaneOptions, type SearchV2Hit } from './search-lane.js';
 import { THREAD_DOC_KIND } from './thread-docs.js';
 import { noteThreadIndexWritten } from './thread-index-written.js';
 
@@ -72,6 +72,8 @@ function open(): SearchIndex {
     kinds: THREAD_INDEX_KINDS,
     borrowEmbedder: shared,
     logger: (level, msg, data) => log.memory[level](msg, { ...data, index: 'threads' }),
+    // Opened by a sync before any thread search: its search worker is ready by then.
+    warmSearchWorkerAfterMs: SEARCH_WORKER_WARM_AFTER_MS,
   });
   lender = shared;
   handlePath = dbPath;

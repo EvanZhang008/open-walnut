@@ -57,6 +57,12 @@ export interface SearchOptions {
    * keeps) or `<node>/<thread>` (that thread alone). Absent: every thread. A filter, the same ranking.
    */
   threadsWithin?: readonly string[];
+  /**
+   * The caller no longer wants the answer (web/routes/search.ts: the browser dropped the request).
+   * The index lanes not yet asked are not asked, a read still waiting for the index's search
+   * worker leaves its queue, and the search rejects with the signal's reason (no fallback runs).
+   */
+  signal?: AbortSignal;
 }
 
 /** The values of the lines around content[start, end), for maskValuesIn: a label may sit just outside the cut. */
@@ -858,7 +864,8 @@ export async function search(
     }
     return results;
   } catch (err) {
-    failed = true;
+    // A request the browser dropped is no search failure.
+    failed = !options.signal?.aborted;
     throw err;
   } finally {
     const labels = { types: laneLabel, cached };
@@ -931,7 +938,7 @@ const personWordsMemo = new Map<string, { at: number; generation: number; words:
  * coverage of a descriptive query cannot see them, and in both places the extra weight moved other
  * searches (scripts/search-robustness-eval.mjs). Only the rows of this search are read.
  */
-async function personTextForSearch(taskIds: readonly string[]): Promise<Map<string, string>> {
+async function personTextForSearch(taskIds: readonly string[], signal?: AbortSignal): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   try {
     const [{ taskSearchGeneration }, { readPersonWords }, { getSearchV2Index }] = await Promise.all([
@@ -943,17 +950,19 @@ async function personTextForSearch(taskIds: readonly string[]): Promise<Map<stri
     const now = Date.now();
     if (personWordsMemo.size > PERSON_WORDS_MEMO_MAX) personWordsMemo.clear();
     const index = getSearchV2Index();
+    const written: Array<{ taskId: string; words: string }> = [];
     for (const taskId of new Set(taskIds)) {
       let hit = personWordsMemo.get(taskId);
       if (!hit || hit.generation !== generation || now - hit.at > PERSON_WORDS_TTL_MS) {
         hit = { at: now, generation, words: await readPersonWords(taskId) };
         personWordsMemo.set(taskId, hit);
       }
-      if (!hit.words) continue;
-      let meta = '';
-      try { meta = index.getDoc('task', taskId)?.meta ?? ''; } catch { /* closed or absent */ }
-      out.set(taskId, `${hit.words}\n${meta}`.toLowerCase());
+      if (hit.words) written.push({ taskId, words: hit.words });
     }
+    // Their metas in one read on the index's search worker, never on the loop; none when it cannot answer.
+    let docs: Array<{ meta: string } | null> = [];
+    try { docs = written.length > 0 ? await index.getDocs(written.map((w) => ({ kind: 'task', ref: w.taskId })), { signal }) : []; } catch { /* closed, or the worker could not answer */ }
+    written.forEach((w, i) => out.set(w.taskId, `${w.words}\n${docs[i]?.meta ?? ''}`.toLowerCase()));
   } catch {
     // No words or no index: coverage stays the index's.
   }
@@ -1000,18 +1009,33 @@ async function searchInner(
 
   const results: SearchResult[] = [];
   let laneFailure: unknown;
+  /** The request was dropped: a lane's failure is that, and no fallback runs for it. */
+  const dropped = (): boolean => options.signal?.aborted === true;
+  /** The index's search worker did not answer a lane in time (or cannot start): the lanes after it
+   *  in this request take their fallback at once rather than wait a deadline each. */
+  let workerMissed: unknown;
   const hybridLane = async (kinds: string[]) => {
+    if (dropped()) throw options.signal!.reason;
+    if (workerMissed) throw workerMissed;
     const searchV2Lane = await loadSearchV2Lane();
-    return searchV2Lane(normalizedQuery, {
-      kinds,
-      // The merge reorders the lane's rows (coverage tiers, his own words, his Recent touches),
-      // so it reads the same candidates whatever the caller's limit and cuts after: with the lane
-      // cut at limit 3, the task he wrote in never reached the merge that ranks it first, while
-      // the web's and the phone's limit 80 found it (2026-11-19).
-      limit: Math.max(limit, HYBRID_CANDIDATE_FLOOR),
-      semanticDeadlineMs: options.semanticDeadlineMs,
-      onSemantic: (state) => { if (INCOMPLETE_SEMANTIC.has(state)) run.semanticIncomplete = true; },
-    });
+    try {
+      return await searchV2Lane(normalizedQuery, {
+        ...(options.signal ? { signal: options.signal } : {}),
+        kinds,
+        // The merge reorders the lane's rows (coverage tiers, his own words, his Recent touches),
+        // so it reads the same candidates whatever the caller's limit and cuts after: with the lane
+        // cut at limit 3, the task he wrote in never reached the merge that ranks it first, while
+        // the web's and the phone's limit 80 found it (2026-11-19).
+        limit: Math.max(limit, HYBRID_CANDIDATE_FLOOR),
+        semanticDeadlineMs: options.semanticDeadlineMs,
+        onSemantic: (state) => { if (INCOMPLETE_SEMANTIC.has(state)) run.semanticIncomplete = true; },
+      });
+    } catch (err) {
+      // search-reader.ts SearchWorkerError, by name: a static import would load the index here.
+      const reason = (err as { name?: string; reason?: string } | null)?.name === 'SearchWorkerError' ? (err as { reason?: string }).reason : undefined;
+      if (reason === 'late' || reason === 'unavailable') workerMissed = err;
+      throw err;
+    }
   };
   // WALNUT_DISABLE_SEARCH=1 (and a cloud replica without its copy of the
   // primary's index): no index exists — the task and session lanes degrade to
@@ -1236,6 +1260,7 @@ async function searchInner(
         });
       }
     } catch (err) {
+      if (dropped()) throw err;
       // Index lane failed — fall back to BM25 keyword search.
       const msg = err instanceof Error ? err.message : String(err);
       log.agent.warn('hybrid task search failed — falling back to BM25 keyword search', { query: normalizedQuery, error: msg });
@@ -1336,6 +1361,7 @@ async function searchInner(
         });
       }
     } catch (err) {
+      if (dropped()) throw err;
       const msg = err instanceof Error ? err.message : String(err);
       log.agent.warn('hybrid session search failed — falling back to metadata keyword search', {
         query: normalizedQuery,
@@ -1365,6 +1391,7 @@ async function searchInner(
         });
       }
     } catch (err) {
+      if (dropped()) throw err;
       const msg = err instanceof Error ? err.message : String(err);
       log.agent.warn('hybrid memory search failed — no memory results', { query: normalizedQuery, error: msg });
       laneFailure ??= err;
@@ -1385,7 +1412,9 @@ async function searchInner(
         import('./search/wiring.js'),
       ]);
       if (await threadsSearchOn()) {
+        if (dropped()) throw options.signal!.reason;
         const lane = await threadSearchLane(normalizedQuery, {
+          ...(options.signal ? { signal: options.signal } : {}),
           ...(options.threadsWithin ? { refPrefixes: threadScopePrefixes(options.threadsWithin) } : {}),
           limit: Math.max(limit, HYBRID_CANDIDATE_FLOOR),
           semanticDeadlineMs: options.semanticDeadlineMs,
@@ -1411,6 +1440,7 @@ async function searchInner(
         }
       }
     } catch (err) {
+      if (dropped()) throw err;
       const msg = err instanceof Error ? err.message : String(err);
       log.agent.warn('hybrid thread search failed — no thread results', { query: normalizedQuery, error: msg });
       laneFailure ??= err;
@@ -1447,6 +1477,7 @@ async function searchInner(
     if (terms.length > 1) {
       const personText = await personTextForSearch(
         results.flatMap((r) => (r.type === 'task' && r.taskId ? [r.taskId] : [])),
+        options.signal,
       );
       for (const result of results) {
         // Whole-document hit count from the index lane when available; the

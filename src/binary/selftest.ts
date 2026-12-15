@@ -90,6 +90,26 @@ export async function runSelftest(): Promise<number> {
       },
     },
     {
+      // Every read of a search runs on the search worker (src/lib/hybrid-search/search-reader.ts),
+      // a second entry compiled into this file: it must start, open the index and answer a search.
+      name: 'search-worker', required: true, run: async () => {
+        const { createSearchIndex } = await import('../lib/hybrid-search/index.js')
+        const { _searchWorkersStartedForTesting } = await import('../lib/hybrid-search/search-reader.js')
+        const index = createSearchIndex({ dbPath: path.join(tmp, 'search-worker.sqlite'), kinds: { task: { weight: 1 } } })
+        try {
+          for (let i = 0; i < 12; i++) index.upsert({ kind: 'task', ref: `t-${i}`, title: `orchard ledger ${i}`, updatedAt: Date.now() })
+          index.upsert({ kind: 'task', ref: 'pick', title: 'Pear harvest crates', updatedAt: Date.now() })
+          const before = _searchWorkersStartedForTesting()
+          const hits = await index.searchSemantic('pear crates', { semanticDeadlineMs: 0 })
+          if (hits[0]?.ref !== 'pick') throw new Error(`search answered ${JSON.stringify(hits.map((h) => h.ref))}`)
+          if (_searchWorkersStartedForTesting() !== before + 1) throw new Error('the search did not run on a search worker')
+        } finally {
+          index.close()
+        }
+        return 'a keyword search answered on the search worker'
+      },
+    },
+    {
       name: 'plugin-database-worker', required: true, run: async () => {
         const { PluginDatabaseClient } = await import('../core/plugins/plugin-storage.js')
         const client = new PluginDatabaseClient(path.join(tmp, 'plugin', 'data.db'))

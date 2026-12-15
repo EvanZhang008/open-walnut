@@ -37,8 +37,7 @@
 
 import { foldWidth, tokenize } from './tokenizer.js';
 import { NAME_FIELD, docCards, type SearchDb } from './db.js';
-import { readFallback, readOffThread, type ReadQuery, type ReadRows } from '../sqlite-read-worker.js';
-import type { LogFn } from './index.js';
+import type { ReadQuery, ReadRows } from '../sqlite-read-worker.js';
 
 /**
  * FTS5 column weights per field. Sub-stream weights are DERIVED at 60% of the
@@ -218,8 +217,6 @@ export interface KeywordSearchOptions {
   noteOnlyCoverage?: Record<string, number>;
   /** Injected clock for deterministic tests. */
   now?: number;
-  /** Told when the coverage probes' worker read failed and they were read on the loop (throttled). */
-  log?: LogFn;
 }
 
 export interface KeywordHit {
@@ -869,64 +866,19 @@ function readProbesHere(db: SearchDb, probes: readonly ReadQuery[]): ReadRows[] 
   });
 }
 
-/** The keyword hits of `typed`, every read on this thread. */
+/**
+ * The keyword hits of `typed`, every read on `db`'s thread. A server's search runs it on the search
+ * worker (search-worker-core.ts), never on the loop: on a 22,000-doc index one search is 40 to 45
+ * statements in one synchronous run, 286 ms of CPU at the median (2026-12-15).
+ */
 export function keywordHits(db: SearchDb, typed: string, options: KeywordSearchOptions = {}): KeywordHit[] {
   const plan = searchKeyword(db, typed, options);
   return 'hits' in plan ? plan.hits : plan.finish(readProbesHere(db, plan.probes));
 }
 
 /**
- * A search's probes on a worker past this are read here instead (the slowest measured search had
- * about 20 probes of up to 43 ms each on the loop, under 1 s in all).
- */
-const PROBE_READ_DEADLINE_MS = 5_000;
-
-/** The probes' fallback (sqlite-read-worker.ts readFallback): its line, with the count since the last. */
-const probeFallback = readFallback();
-export function _resetProbeFallbackLogForTesting(): void { probeFallback.reset(); }
-
-/** Reads a search's probes off the loop thread, or rejects (they are then read here). */
-export type ProbeReader = (probes: readonly ReadQuery[], deadlineMs: number) => Promise<ReadRows[]>;
-
-const probeReads = { offThread: 0, here: 0 };
-/** For tests: the probe batches keywordHitsOffLoop read on the worker, and here after a worker failed. */
-export const _probeReadsForTesting = (): { offThread: number; here: number } => ({ ...probeReads });
-
-/**
- * The keyword hits of `typed`, its coverage probes read in one worker read (`read`):
- * on the loop thread, a MATCH per query word over 250 candidate ids held it up to 43 ms a probe, about
- * 20 probes a search (tests/core/loop-sqlite-budget.test.ts, a 22,000-doc index). The lanes and the
- * df gate before them still run on this thread (docs/plan/search-worker.md moves them). A worker
- * that fails or is late: the probes are read here, so the answer is always the synchronous one.
- */
-export async function keywordHitsOffLoop(
-  db: SearchDb,
-  typed: string,
-  options: KeywordSearchOptions = {},
-  /** The worker read: an index handle's kept reader (sqlite-read-worker.ts keptReader); else a one-shot worker. */
-  read: ProbeReader = (probes, deadlineMs) => readOffThread(db, probes, { deadlineMs }),
-): Promise<KeywordHit[]> {
-  const plan = searchKeyword(db, typed, options);
-  if ('hits' in plan) return plan.hits;
-  // The handle closed meanwhile (ReaderClosedError): the search ends as any search on a closed handle does.
-  const rows = await probeFallback.run(
-    async () => {
-      const answered = await read(plan.probes, PROBE_READ_DEADLINE_MS);
-      probeReads.offThread += 1;
-      return answered;
-    },
-    () => {
-      probeReads.here += 1;
-      return readProbesHere(db, plan.probes);
-    },
-    (error, failures) => options.log?.('warn', 'hybrid-search: a search\'s coverage probes could not be read on a worker; read on the loop instead', { error, failures }),
-  );
-  return plan.finish(rows);
-}
-
-/**
- * The search itself, up to its coverage probes (see KeywordPlan). Its name is what the loop's
- * blocking-call ledger names its own reads by (the df gate, the word forms).
+ * The search itself, up to its coverage probes (see KeywordPlan). Its name is what a blocking-call
+ * ledger names its own reads by (the df gate, the word forms).
  */
 function searchKeyword(
   db: SearchDb,

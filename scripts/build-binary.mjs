@@ -365,7 +365,13 @@ function buildOptions({ version, archivePath, id, daemonVersion, sourcemap }) {
     // The ready-view worker (src/providers/history-ready-worker.ts) is compiled in as a second
     // entry: a compiled file can start a Worker only from an entry of its own, at
     // /$bunfs/root/providers/history-ready-worker.ts here (history-ready-core.ts readyWorkerEntries).
-    entrypoints: [path.join(repo, 'src/binary/main.ts'), path.join(repo, 'src/providers/history-ready-worker.ts')],
+    // The search worker likewise, at /$bunfs/root/lib/hybrid-search/search-worker.ts
+    // (src/lib/hybrid-search/search-reader.ts searchWorkerEntry).
+    entrypoints: [
+      path.join(repo, 'src/binary/main.ts'),
+      path.join(repo, 'src/providers/history-ready-worker.ts'),
+      path.join(repo, 'src/lib/hybrid-search/search-worker.ts'),
+    ],
     // Whitespace and syntax only, identifiers kept: the file's names (class names, function
     // names in logs and stack traces) stay those of the source. Mangling them would be its own
     // change to what a release ships, checked on its own.

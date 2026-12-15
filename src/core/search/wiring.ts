@@ -56,7 +56,7 @@ import { backfillBatchLogFields, crossedProgressMilestone } from './backfill-log
 import { startThreadIndexing } from './thread-index.js';
 import { lendSharedSearchIndex } from './thread-search-index.js';
 import { setSearchFirstPassPending } from './first-pass.js';
-import { searchLaneOn, type SearchLaneOptions, type SearchV2Hit } from './search-lane.js';
+import { SEARCH_WORKER_WARM_AFTER_MS, searchLaneOn, type SearchLaneOptions, type SearchV2Hit } from './search-lane.js';
 
 /**
  * Per-kind scoring weight and passage layout.
@@ -314,6 +314,8 @@ function openSearchIndex(): SearchIndex {
     embedder,
     logger: (level, msg, data) => log.memory[level](msg, data),
     onDocChange: (docId) => { for (const listener of docChangeListeners) listener(docId); },
+    // A few seconds after the open, the search worker starts, so his first search does not pay for it.
+    warmSearchWorkerAfterMs: SEARCH_WORKER_WARM_AFTER_MS,
   });
   handleEmbeds = embedder !== undefined;
   handlePath = dbPath;

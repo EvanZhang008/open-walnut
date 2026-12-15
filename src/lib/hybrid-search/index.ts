@@ -20,7 +20,6 @@ import {
   collectStats,
   countDocs,
   deleteMeta,
-  docCards,
   getMeta,
   hasAnyDoc,
   REBUILD_PENDING_META,
@@ -28,8 +27,11 @@ import {
   setMeta,
   writeWithoutWaiting,
   optimizeIndex,
+  readStoredDoc,
+  type DocCard,
   type SearchDb,
   type IndexStats,
+  type StoredDoc,
 } from './db.js';
 import {
   createWriter,
@@ -56,9 +58,7 @@ import {
 } from './replica.js';
 import { TOKENIZER_VERSION, tokenize, type TokenStreams } from './tokenizer.js';
 import {
-  allowedDocIds,
   keywordHits,
-  keywordHitsOffLoop,
   DEFAULT_DF_THRESHOLD,
   RECENCY_HALF_LIFE_DAYS,
   W_RECENCY,
@@ -66,6 +66,7 @@ import {
 } from './query.js';
 import { forgetSpellingCorrections, spellingCorrections } from './stored-typos.js';
 import { keptReader, readFallback, ReaderClosedError } from '../sqlite-read-worker.js';
+import { searchReader as createSearchReader, SearchWorkerError } from './search-reader.js';
 import { isSqliteBusy } from '../sqlite.js';
 import { createEmbedder, embedFailureKind, RESCORE_BUDGET_MS, type Embedder, type RescoreStats } from './embedder.js';
 import { readMaxCosines } from './doc-vec-cosine.js';
@@ -168,6 +169,12 @@ export interface SearchIndexOptions {
   kinds?: Record<string, KindConfig>;
   /** Omit for a pure keyword engine (also the degraded/replica mode). */
   embedder?: EmbedderConfig;
+  /** The search worker gives back its page cache after this long without a request (search-reader.ts,
+   *  default SEARCH_WORKER_IDLE_MS; 0 never). */
+  searchWorkerIdleMs?: number;
+  /** Start the search worker this long after the open (unless a search started it first), so the
+   *  first search does not pay for its start (about 100 ms). Unset: on the first search. */
+  warmSearchWorkerAfterMs?: number;
   /** Embed with this other index's embedder instead of starting one (borrowed-embedder.ts):
    *  one model in memory for both, the same vector space, the lender's workers and lifecycle.
    *  Its recall lane is a capped scan of its own vectors (the newest BORROWED_RECALL_MAX_DOCS),
@@ -202,6 +209,9 @@ export interface SearchOptions {
   /** Told when the recall by meaning stopped at its time before reading every doc (a borrower's,
    *  borrowed-embedder.ts): the answer's by-meaning half is partial. */
   onRecallPartial?: () => void;
+  /** The caller no longer wants the answer (the browser dropped the request): a read still waiting
+   *  for a search worker leaves its queue, and the search rejects with the signal's reason. */
+  signal?: AbortSignal;
 }
 
 export interface BackfillVectorsResult {
@@ -252,15 +262,7 @@ export interface BackfillVectorsOptions {
   budgetMs?: number;
 }
 
-export interface StoredDoc {
-  kind: string;
-  ref: string;
-  title: string;
-  summary: string;
-  note: string;
-  meta: string;
-  updatedAt: number;
-}
+export type { StoredDoc } from './db.js';
 
 /** One scored hit with every component exposed — scores must stay explainable. */
 export interface ScoredHit {
@@ -342,6 +344,8 @@ export const SLOW_QUERY_LOG_MS = 500;
  * carrying how many lines it stands for and the worst total among them.
  */
 export const SLOW_QUERY_LOG_MIN_GAP_MS = 10_000;
+/** The search worker's miss line (logWorkerMiss): at most one per reason this often. */
+export const SEARCH_WORKER_LOG_GAP_MS = 10_000;
 /** Query text is unbounded (agents paste paragraphs); the log keeps a handle,
  *  not the payload. */
 const LOGGED_QUERY_CHARS = 80;
@@ -352,10 +356,11 @@ export interface SearchIndex {
   search(query: string, options?: SearchOptions): ScoredHit[];
   /** Async variant: keyword lanes + semantic rescore over the candidates when
    *  an embedder is configured. Degrades to the keyword order on deadline /
-   *  worker failure. The deadline bounds only the EMBEDDING step — the
-   *  keyword lanes before it run at their own (fast but unbounded) cost, and
-   *  database-level errors (closed handle, corruption) still reject: callers
-   *  on a request path should catch. */
+   *  worker failure. The deadline bounds only the EMBEDDING step; every index
+   *  read runs on the search worker (search-reader.ts), never on this thread.
+   *  A search worker that is late or fails rejects (SearchWorkerError), and so do
+   *  database-level errors (closed handle, corruption): callers on a request path
+   *  should catch. */
   searchSemantic(query: string, options?: SearchOptions): Promise<ScoredHit[]>;
   /** Embed one batch of vector-less docs (chunked kinds get per-passage
    *  vectors). Call repeatedly until drained, passing each result's `cursor`
@@ -367,6 +372,12 @@ export interface SearchIndex {
   backfillVectors(options?: BackfillVectorsOptions): Promise<BackfillVectorsResult>;
   /** Stored raw text of a doc (snippet extraction, rescoring). */
   getDoc(kind: string, ref: string): StoredDoc | null;
+  /** The same for each of `keys` (a search's hits), in order, read on the search worker
+   *  (search-reader.ts): rejects with SearchWorkerError when it could not answer. */
+  getDocs(keys: ReadonlyArray<{ kind: string; ref: string }>, opts?: { signal?: AbortSignal }): Promise<Array<StoredDoc | null>>;
+  /** Start the search worker and open its connection now, so the next search does not pay for it.
+   *  False with no worker (an in-memory index, a build without one, a closed handle). */
+  warmSearchWorker(): Promise<boolean>;
   /** The common spellings of the misspelled words in `text` (stored-typos.ts), for a caller to store
    *  beside it. Its vocabulary reads run on a worker thread; complete:false when they failed or did
    *  not finish (a call again looks again; the words it judged, `learned` of them this call, are
@@ -662,7 +673,6 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       dfThreshold: options.dfThreshold ?? DEFAULT_DF_THRESHOLD,
       kindWeights,
       noteOnlyCoverage,
-      log,
     };
   }
   /** Every read on this thread (the synchronous `search`). */
@@ -670,30 +680,56 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     return keywordHits(db, query, keywordOptions(searchOptions, limit));
   }
   /**
-   * The worker this handle reads off the loop on, kept between reads and ended in close(): its
-   * searches' coverage probes and, on a follower's copy, the copy's stamps (stampsOffLoop). One
-   * worker, so they share its failure and its 30 s backoff (KEPT_READER_COOLDOWN_MS): a probe read
-   * past its deadline sends the stamp reads to the loop for that long, and a stamp read past its
-   * own sends the searches' probes there.
+   * The workers every read of a search runs on (search-reader.ts): the keyword search whole (its
+   * lanes, df gate, word forms, cards and coverage probes, in one read), the recall docs' cards and
+   * the hits' texts. One, and a second while a read waits behind a busy one. Never the loop: a late
+   * or failed worker rejects, and the caller answers without the index. Ended in close().
    */
-  const probeReader = keptReader(db);
-  /** The coverage probes read on a worker (query.ts keywordHitsOffLoop): the same hits. */
-  function runKeywordOffLoop(query: string, searchOptions: SearchOptions, limit?: number): Promise<KeywordHit[]> {
-    return keywordHitsOffLoop(db, query, keywordOptions(searchOptions, limit), (probes, deadlineMs) => probeReader.read(probes, { deadlineMs }));
+  const searchReader = createSearchReader(db, options.searchWorkerIdleMs !== undefined ? { idleMs: options.searchWorkerIdleMs } : {});
+  const warmTimer = options.warmSearchWorkerAfterMs !== undefined
+    ? setTimeout(() => { if (!closed) void searchReader.warm(); }, options.warmSearchWorkerAfterMs)
+    : null;
+  warmTimer?.unref?.();
+  /** The keyword hits of `query`, read on the search worker; with `scope`, the scope's doc ids too. */
+  function keywordOffLoop(query: string, searchOptions: SearchOptions, limit: number, scope: boolean) {
+    return searchReader.read({ op: 'keyword', typed: query, options: keywordOptions(searchOptions, limit), scope }, { signal: searchOptions.signal });
   }
+  // A search the worker could not answer: one line per reason at most every SEARCH_WORKER_LOG_GAP_MS,
+  // with how many it stands for, so a day's log counts them.
+  const workerMissLog = new Map<string, { at: number; suppressed: number }>();
+  function logWorkerMiss(err: SearchWorkerError, what: string, query: string, searchOptions: SearchOptions): void {
+    const key = `${what}:${err.reason}`;
+    const seen = workerMissLog.get(key) ?? { at: -Infinity, suppressed: 0 };
+    const at = Date.now();
+    if (at - seen.at < SEARCH_WORKER_LOG_GAP_MS) { seen.suppressed++; workerMissLog.set(key, seen); return; }
+    log('warn', `hybrid-search: the search worker did not answer ${what}; answered without it`, {
+      reason: err.reason,
+      ms: Math.round(err.ms),
+      error: err.message,
+      kinds: searchOptions.kinds?.join(',') ?? 'all',
+      query: query.slice(0, LOGGED_QUERY_CHARS),
+      suppressed: seen.suppressed,
+    });
+    workerMissLog.set(key, { at, suppressed: 0 });
+  }
+  /**
+   * The copy's stamps' worker (stampsOffLoop), kept between reads and ended in close(). Started only
+   * by a follower's copy, whose stamps it reads: a leader's index never starts it.
+   */
+  const stampReader = keptReader(db);
 
-  /** The stamp reads' fallback (sqlite-read-worker.ts readFallback, the probes' policy). */
+  /** The stamp reads' fallback (sqlite-read-worker.ts readFallback). */
   const stampFallback = readFallback();
   /**
-   * A copy's stamps (replica.ts), read on the kept reader (probeReader, shared with the searches'
-   * probes): a host server reads them all after each start, when the copy's pages are out of the OS
+   * A copy's stamps (replica.ts), read on the kept reader (stampReader; a search reads on the search
+   * worker, never here): a host server reads them all after each start, when the copy's pages are out of the OS
    * cache, and on the loop that pass held a host's loop seconds in every 5 s (2026-12-13). Each read
    * is its own snapshot of committed rows, as a read here is. A worker that fails or is late (or
    * refuses during its backoff): read here, the same rows; the caller yields between its reads.
    */
   function stampsOffLoop(q: { sql: string; args: unknown[] }, here: () => ReplicaTagRow[] | Promise<ReplicaTagRow[]>): Promise<ReplicaTagRow[]> {
     return stampFallback.run(
-      async () => ((await probeReader.read([q], { deadlineMs: STAMP_READ_DEADLINE_MS }))[0] ?? []) as unknown as ReplicaTagRow[],
+      async () => ((await stampReader.read([q], { deadlineMs: STAMP_READ_DEADLINE_MS }))[0] ?? []) as unknown as ReplicaTagRow[],
       here,
       (error, failures) => log('warn', 'hybrid-search: a copy\'s stamps could not be read on a worker; read on the loop instead', { error, failures }),
     );
@@ -826,8 +862,17 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         }
         return hits;
       };
+      /** The keyword answer; a worker that could not answer rejects the search (logged). */
+      const keyword = async (poolLimit: number, scope: boolean) => {
+        try {
+          return await keywordOffLoop(query, searchOptions, poolLimit, scope);
+        } catch (err) {
+          if (err instanceof SearchWorkerError) logWorkerMiss(err, 'the keyword search', query, searchOptions);
+          throw err;
+        }
+      };
       if (!embedder || deadline <= 0) {
-        const hits = (await runKeywordOffLoop(query, searchOptions, limit))
+        const hits = (await keyword(limit, false)).hits
           .map((h) => toScored(h, embedder ? 'skipped' : 'disabled'));
         seg.keywordMs = performance.now() - t0;
         seg.poolSize = hits.length;
@@ -839,13 +884,12 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       // in the 40s of the keyword pool (coverage ~0.5, no rare-term bm25) —
       // a 30-deep pool never let the rescore see it. Never below the caller's
       // limit, so a large page is at worst unrescored, never truncated.
-      const pool = await runKeywordOffLoop(
-        query,
-        searchOptions,
-        Math.max(limit, Math.min(100, Math.max(60, limit * 3))),
-      );
+      const answer = await keyword(Math.max(limit, Math.min(100, Math.max(60, limit * 3))), !!searchOptions.refPrefixes);
+      const pool = answer.hits;
       seg.keywordMs = performance.now() - t0;
       seg.poolSize = pool.length;
+      // Dropped while the keyword search ran: no embedding for an answer nobody reads.
+      if (searchOptions.signal?.aborted) throw searchOptions.signal.reason;
       /** Keyword order, labelled why the rescore did not run. */
       const keywordOrder = (why: string) => pool.slice(0, Math.min(limit, seg.poolSize)).map((h) => toScored(h, why));
       // Closed while the probes were read: nothing below may touch the handle.
@@ -853,8 +897,8 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       const recallK = searchOptions.kinds?.length || searchOptions.refPrefixes ? RECALL_K_KIND_FILTERED : RECALL_K;
       // A scope (refPrefixes) small enough is recalled over its own docs (scoped-recall.ts), never
       // the index's nearest docs filtered after: the query embeds alone, without the index-wide recall.
-      const scopeIds = searchOptions.refPrefixes ? allowedDocIds(db, searchOptions.kinds, searchOptions.refPrefixes) : null;
-      const scoped = scopeIds && scopeIds.size <= SCOPED_RECALL_MAX_DOCS ? [...scopeIds] : null;
+      const scopeIds = answer.scopeIds;
+      const scoped = scopeIds && scopeIds.length <= SCOPED_RECALL_MAX_DOCS ? scopeIds : null;
       lastQueryAt = Date.now();
       const tEmbed = performance.now();
       const reply = await embedder.embedQuery(query, deadline, scoped ? undefined : recallK);
@@ -900,7 +944,15 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         });
         if (recallRank.size > 0) {
           const addIds = [...recallRank.keys()];
-          const rows = docCards(db, addIds);
+          let rows: DocCard[] = [];
+          try {
+            rows = await searchReader.read({ op: 'cards', ids: addIds }, { signal: searchOptions.signal });
+          } catch (err) {
+            // The pool is rescored without the recall docs: they need their cards to be shown.
+            if (!(err instanceof SearchWorkerError)) throw err;
+            logWorkerMiss(err, 'the recall docs\' cards', query, searchOptions);
+          }
+          if (closed) return publish('skipped', keywordOrder('skipped'));
           const allowedKinds = searchOptions.kinds?.length ? new Set(searchOptions.kinds) : null;
           const now = Date.now();
           const prefixes = searchOptions.refPrefixes;
@@ -1210,23 +1262,16 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       return { embedded, drained, cursor, ...shape() };
     },
     spellingCorrections: (text) => spellingCorrections(db, text, log),
-    getDoc: (kind, ref) => {
-      const row = db.prepare(
-        `SELECT kind, ref, title, summary, note, meta, updated_at FROM doc
-         WHERE kind = ? AND ref = ?`,
-      ).get(kind, ref) as
-        | { kind: string; ref: string; title: string; summary: string; note: string; meta: string; updated_at: number }
-        | undefined;
-      if (!row) return null;
-      return {
-        kind: row.kind,
-        ref: row.ref,
-        title: row.title,
-        summary: row.summary,
-        note: row.note,
-        meta: row.meta,
-        updatedAt: row.updated_at,
-      };
+    getDoc: (kind, ref) => readStoredDoc(db, kind, ref),
+    getDocs: async (keys, opts = {}) => {
+      if (keys.length === 0) return [];
+      try {
+        return await searchReader.read({ op: 'docs', keys: keys.map(({ kind, ref }) => ({ kind, ref })) }, opts);
+      } catch (err) {
+        // The caller answers without the texts (titles for snippets): counted in the log as the rest.
+        if (err instanceof SearchWorkerError) logWorkerMiss(err, 'the hits\' texts', '', {});
+        throw err;
+      }
     },
     rebuildAll: async (docs) => {
       const result = await writer.rebuildAll(docs, whenUnlocked);
@@ -1279,11 +1324,14 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       tags: (afterId, limit) => stampsOffLoop(replicaTagsQuery(db, afterId, limit), () => replicaTags(db, afterId, limit)),
       tagsOf: (ids) => (ids.length === 0 ? Promise.resolve([]) : stampsOffLoop(replicaTagsOfQuery(db, ids), () => stampsOfHere(ids))),
     },
+    warmSearchWorker: () => (closed ? Promise.resolve(false) : searchReader.warm()),
     close: () => {
       closed = true; // in-flight backfill/searches bail instead of touching a closed handle
-      // Asked to close before the file's own connection closes: the worker ends a read in flight,
+      // Asked to close before the file's own connection closes: each worker ends a read in flight,
       // closes its own connection and exits a moment later (a stuck one is ended after a grace).
-      probeReader.close();
+      if (warmTimer) clearTimeout(warmTimer);
+      searchReader.close();
+      stampReader.close();
       void embedder?.dispose();
       db.close();
     },

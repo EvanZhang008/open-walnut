@@ -281,10 +281,11 @@ describe('GET /api/search structured references', () => {
     // the merge's candidate depth (HYBRID_CANDIDATE_FLOOR, at least the caller's
     // limit), and no extra scoring knob (an in-process quality pass
     // here used to freeze every route in the app for seconds per query). The
-    // one callback only reports whether the semantic lane was complete.
+    // one callback only reports whether the semantic lane was complete. The signal is the route's:
+    // it drops the request's reads when the browser drops the request.
     expect(searchLaneMock).toHaveBeenCalledWith(
       'career accomplishments',
-      { kinds: ['task'], limit: HYBRID_CANDIDATE_FLOOR, onSemantic: expect.any(Function) },
+      { kinds: ['task'], limit: HYBRID_CANDIDATE_FLOOR, onSemantic: expect.any(Function), signal: expect.any(AbortSignal) },
     );
   });
 
@@ -310,6 +311,27 @@ describe('GET /api/search structured references', () => {
     ]);
   });
 
+  it('a search worker that did not answer one lane in time: the lanes after it take their fallback without asking it', async () => {
+    const { SearchWorkerError } = await import('../../../src/lib/hybrid-search/search-reader.js');
+    listSessionsMock.mockResolvedValue([{
+      claudeSessionId: 'session-fallback-id',
+      title: 'Authentication middleware investigation',
+      description: 'Debugged refresh token rotation',
+    }]);
+    searchLaneMock.mockRejectedValue(new SearchWorkerError('the search worker did not answer in 5000 ms', 'late', 5000));
+
+    const res = await request(server)
+      .get('/api/search')
+      .query({ q: 'refresh token', types: 'task,session' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.results).toEqual([
+      expect.objectContaining({ type: 'session', sessionId: 'session-fallback-id', matchField: 'description' }),
+    ]);
+    // The task lane waited its deadline; the session lane did not wait another.
+    expect(searchLaneMock).toHaveBeenCalledTimes(1);
+  });
+
   it('asks the index lane for the session kind on an ordinary interactive query', async () => {
     searchLaneMock.mockResolvedValue([laneHit({
       kind: 'session',
@@ -332,7 +354,7 @@ describe('GET /api/search structured references', () => {
     ]);
     expect(searchLaneMock).toHaveBeenCalledWith(
       'implementation discussion',
-      { kinds: ['session'], limit: HYBRID_CANDIDATE_FLOOR, onSemantic: expect.any(Function) },
+      { kinds: ['session'], limit: HYBRID_CANDIDATE_FLOOR, onSemantic: expect.any(Function), signal: expect.any(AbortSignal) },
     );
   });
 

@@ -1,6 +1,6 @@
 # A search worker: the keyword search off the event loop
 
-Status: proposed (2026-12-12). Not built yet.
+Status: built (2026-12-15), with the changes from this plan listed under "As built" at the end.
 
 ## Why
 
@@ -73,3 +73,34 @@ code) and every host use it alike; older clients and hosts see the same answers.
 Loop time per search from 50 to 420 ms down to under 5 ms (posting the query, the hit cards, the
 blend). Added latency about 1 to 2 ms a query (one message each way). The worker's CPU is what the
 loop spends today.
+
+## As built (2026-12-15)
+
+- **What runs there:** `keywordHits` whole (the lanes, df gate, word forms, identifier reads, cards
+  and the coverage probes, which no longer go to the kept reader), the scope's ids, the recall docs'
+  cards and the hits' texts (`getDocs`, for `searchLaneOn` and the person-words metas in
+  `src/core/search.ts`). Files: `src/lib/hybrid-search/search-reader.ts` (the loop's side),
+  `search-worker-core.ts` (the worker's), `search-worker.ts` (the entry: a tsup entry, and a
+  compiled-in entry of the binary as `history-ready-worker.ts` is).
+- **Workers per index handle:** one, started on the first search or by `warmSearchWorker()` (the
+  server warms it a few seconds after the open); after 10 minutes without a request
+  (`searchWorkerIdleMs`) it gives back its page cache and stays, since a start costs the next search
+  about 100 ms; a second only while a request waits
+  behind a busy one (he typed past a search still running), ended after a minute idle. Before, the
+  loop ran one search while the kept reader read another's probes, so one worker alone made three
+  requests 600 ms apart slower than before. The kept reader stays only for a follower copy's
+  stamps; a leader's index never starts it.
+- **Late, dead, failing to start:** never the loop, and no degraded title lane (a bm25 lane over a
+  common word is one native call that cannot be bounded). A worker that dies under a request is
+  replaced and the request sent once more; one past its deadline (5 s, the probes' deadline before,
+  from the call) is ended; one that cannot start, or is not open by a read's deadline, refuses
+  reads for 30 s. A read the worker answers with an error (a locked or bad page) is a failed read
+  too. The search rejects with `SearchWorkerError` (reason and time, one warn line per reason every
+  10 s with the count it stands for), and `src/core/search.ts` answers without the index as on any
+  index failure; after a late or unavailable worker, the request's later index lanes take their
+  fallback at once instead of waiting a deadline each.
+- **Cancellation:** a request the browser drops (`res` closes first, web/routes/search.ts) aborts
+  its signal: the lanes not yet asked are not asked, its reads still queued leave the queue, and a
+  read a worker has begun stops at its next statement (a shared flag the worker checks before
+  each one), its answer dropped. One statement is not cut: a bm25 lane runs to its end.
+

@@ -160,6 +160,13 @@ async function threadsMeaningPending(): Promise<PartialNote | null> {
 }
 
 async function searchHere(req: Request, res: Response, next: NextFunction, partial: PartialNote | null): Promise<void> {
+  // The search box drops the request it typed past (web/src/hooks/useTaskSearch.ts aborts it): its
+  // lanes not yet asked are not asked, and its reads still queued for the index's search worker leave
+  // the queue, so the request he types now does not wait behind them.
+  const dropped = new AbortController()
+  res.on('close', () => { if (!res.writableFinished) dropped.abort() })
+  // Gone already, while the route awaited what came before this (its imports, the thread switch).
+  if (res.destroyed && !res.writableFinished) dropped.abort()
   try {
     const q = (req.query.q as string) ?? ''
     // `type` (singular) is accepted as an alias: it was silently ignored for
@@ -196,7 +203,7 @@ async function searchHere(req: Request, res: Response, next: NextFunction, parti
 
     let recallCut = false
     const results = await search(q, {
-      types, limit, semanticDeadlineMs, onThreadsPartial: () => { recallCut = true },
+      types, limit, semanticDeadlineMs, onThreadsPartial: () => { recallCut = true }, signal: dropped.signal,
       ...(within ? { threadsWithin: within.items } : {}),
     })
     // A cut recall is news of this answer alone: it wins over "not indexed by meaning yet", never
@@ -205,6 +212,8 @@ async function searchHere(req: Request, res: Response, next: NextFunction, parti
     const note = recallCut && (!partial || partial === kept.THREADS_MEANING_PENDING) ? kept.THREADS_MEANING_PARTIAL : partial
     res.json({ results: slim ? await toSlimResults(results) : results, ...(note ? { partial: { ...note } } : {}) })
   } catch (err) {
+    // Nobody waits for it: nothing to answer.
+    if (dropped.signal.aborted) return
     next(err)
   }
 }
