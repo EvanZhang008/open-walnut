@@ -56,6 +56,8 @@ export const LAYOUT_FIELDS = {
   homeMinimized: `${LAYOUT_PREFIX}home-minimized`,
   /** The Recent end of that taskbar: sessions that left the strip without a Minimize, newest first. */
   homeRecent: `${LAYOUT_PREFIX}home-recent`,
+  /** Minimized sessions opened back onto Home's strip: a squeeze returns them to the chips. */
+  homeMinimizedOpen: `${LAYOUT_PREFIX}home-minimized-open`,
   /** The same on a phone-width window (its own strip: one column shows at a time). */
   phoneColumns: `${LAYOUT_PREFIX}phone-columns`,
   /** The panels opened beside the Org page (`task:<id>` / `session:<id>`), locks and order. */

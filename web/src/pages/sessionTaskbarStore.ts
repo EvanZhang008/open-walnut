@@ -7,20 +7,25 @@
 // from any panel (utils/taskbar-minimize.ts, heard here), the bar's own x, drag and open.
 
 import { useSyncExternalStore } from 'react';
-import { readLayoutField, writeLayoutField } from '@/utils/layout-record';
+import { readColumns, readLayoutField, writeLayoutField } from '@/utils/layout-record';
 import { onMinimizeToTaskbar } from '@/utils/taskbar-minimize';
 import {
-  minimizeOffStrip, moveChip, removeChip, restoreTaskbar, sameList, taskbarAfterStripChange, type TaskbarLists,
+  forgetMinimizedMark, minimizeOffStrip, moveChip, removeChip, restoreTaskbar, sameList, taskbarAfterStripChange, type TaskbarLists,
 } from './sessionTaskbar';
 import type { SessionSlot } from './sessionColumns';
 import { taskbarSettingsNow } from '@/hooks/useTaskbarSettings';
 
 let lists: TaskbarLists | null = null;
+
+/** The ids of Home's saved strip: a mark is kept only for a session on it. */
+function stripIds(): string[] {
+  return readColumns('homeColumns', { session: null }).map(s => s.id);
+}
 const listeners = new Set<() => void>();
 
 function current(): TaskbarLists {
   if (!lists) {
-    lists = restoreTaskbar(readLayoutField('homeMinimized'), readLayoutField('homeRecent'), readLayoutField('homeTaskbar'));
+    lists = restoreTaskbar(readLayoutField('homeMinimized'), readLayoutField('homeRecent'), readLayoutField('homeTaskbar'), readLayoutField('homeMinimizedOpen'), stripIds());
     persist(lists);
   }
   return lists;
@@ -35,6 +40,7 @@ function persist(next: TaskbarLists, prev?: TaskbarLists): void {
   // By content: the rules build a new array even when its ids stayed the same.
   if (!prev || !sameList(next.chips, prev.chips)) writeLayoutField('homeMinimized', next.chips);
   if (!prev || !sameList(next.recent, prev.recent)) writeLayoutField('homeRecent', next.recent.length > 0 ? next.recent : null);
+  if (!prev || !sameList(next.open, prev.open)) writeLayoutField('homeMinimizedOpen', next.open.length > 0 ? next.open : null);
 }
 
 function set(update: (prev: TaskbarLists) => TaskbarLists): void {
@@ -59,6 +65,25 @@ export function useTaskbarLists(): TaskbarLists {
 /** Home's strip went from `before` to `after`; `minimized` are the ids its Minimize took off. */
 export function applyStripChange(before: readonly SessionSlot[], after: readonly SessionSlot[], minimized: ReadonlySet<string>): void {
   set(prev => taskbarAfterStripChange(prev, before, after, minimized, taskbarSettingsNow().leaving));
+}
+
+/** Whether this session, open on Home's strip, carries the minimized mark. A close with an
+ *  Undo reads it first and keeps it in the Undo's own state (a reload's revive included). */
+export function isMinimizedMarked(sessionId: string): boolean {
+  return current().open.includes(sessionId);
+}
+
+/** The user closed this session's column (×, a completed task's close): its minimized mark goes,
+ *  so it leaves for Recent, never back to the chips. Called before the strip removes it. */
+export function forgetMinimized(sessionId: string): void {
+  set(prev => forgetMinimizedMark(prev, sessionId));
+}
+
+/** An Undo put back a closed column that was marked (isMinimizedMarked, read at its close): the
+ *  mark comes back with it. Called before the strip takes the column back, so the strip change
+ *  that follows finds it marked. */
+export function restoreMinimizedMark(sessionId: string): void {
+  set(prev => (prev.open.includes(sessionId) ? prev : { ...prev, open: [...prev.open, sessionId] }));
 }
 
 const closeListeners = new Set<(sessionId: string) => void>();
@@ -94,7 +119,7 @@ export function moveTaskbarChip(sessionId: string, toIndex: number): void {
 /** A session opened from the bar on a page that is not Home's strip: it leaves the bar. */
 export function takeFromTaskbar(sessionId: string): void {
   set(prev => (prev.chips.includes(sessionId) || prev.recent.includes(sessionId)
-    ? { chips: removeChip(prev.chips, sessionId), recent: removeChip(prev.recent, sessionId) }
+    ? { chips: removeChip(prev.chips, sessionId), recent: removeChip(prev.recent, sessionId), open: prev.open }
     : prev));
 }
 

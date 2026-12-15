@@ -8,6 +8,15 @@
 // column, a lower panel count). The strip stays the one place that decides what is
 // shown; the bar only watches it. A session that comes back onto the strip leaves
 // both lists, and no id is ever in both.
+//
+// A minimized session keeps that mark while it is open again (2026-12-15, the user: "if a task
+// is minimized and pop bakc up ... when they squeezed they are still go to minimized, more like
+// minimzied tag unless we explictly close them"). A chip opened back onto the strip is listed in
+// `open`; when it leaves the strip again by any way but the user's close (pushed out by another
+// column, a lower panel count, a strip put back by Back or Forward) it goes back to the chips,
+// not Recent; a column whose id changes in place hands the mark to its new id. Only a close (×
+// on its column, a completed task's close) takes the mark away (forgetMinimized), and an Undo of
+// that close gives it back (isMinimizedMarked read at the close, restoreMinimizedMark on Undo).
 
 import type { SessionSlot } from './sessionColumns';
 import { isPlaceholderColumnId } from '@/utils/column-ids';
@@ -63,6 +72,9 @@ export interface TaskbarLists {
   chips: string[];
   /** Left the strip some other way, newest first. */
   recent: string[];
+  /** Minimized sessions opened back onto the strip: they keep the mark, so a squeeze returns them
+   *  to the chips. Never in `chips` or `recent` at the same time. */
+  open: string[];
 }
 
 /**
@@ -82,27 +94,41 @@ export function taskbarAfterStripChange(
 ): TaskbarLists {
   const shown = new Set(after.map(c => c.id));
   // Only a slot this change wrote can name a swap; an older one's `from` is history.
-  const swappedAway = new Set(after.filter(c => c.from && !before.includes(c)).map(c => c.from!));
+  const swaps = after.filter(c => c.from && !before.includes(c));
+  const swappedAway = new Set(swaps.map(c => c.from!));
+  // A chip opened onto the strip keeps its mark; a swapped id hands the mark to its new id.
+  let open = [...lists.open, ...lists.chips.filter(id => shown.has(id) && !lists.open.includes(id))];
+  for (const c of swaps) {
+    if (open.includes(c.from!) && !open.includes(c.id)) open = open.map(id => (id === c.from ? c.id : id));
+  }
   const chips = lists.chips.filter(id => !shown.has(id));
   let recent = lists.recent.filter(id => !shown.has(id));
   for (const slot of before) {
     if (shown.has(slot.id) || !isRealSessionColumn(slot.id) || swappedAway.has(slot.id)) continue;
-    if (minimized.has(slot.id) || leaving === 'chips') {
+    // Minimized now, or minimized before and pushed out without a close: back to the chips.
+    if (minimized.has(slot.id) || open.includes(slot.id) || leaving === 'chips') {
       if (!chips.includes(slot.id)) chips.push(slot.id);
       recent = recent.filter(id => id !== slot.id);
     } else if (!chips.includes(slot.id)) {
       recent = [slot.id, ...recent.filter(id => id !== slot.id)];
     }
   }
+  open = open.filter(id => shown.has(id));
   recent = recent.slice(0, RECENT_MAX);
-  if (sameList(chips, lists.chips) && sameList(recent, lists.recent)) return lists;
-  return { chips, recent };
+  if (sameList(chips, lists.chips) && sameList(recent, lists.recent) && sameList(open, lists.open)) return lists;
+  return { chips, recent, open };
+}
+
+/** The user closed `id` (× on its column, a completed task's close): it loses its minimized mark,
+ *  so it leaves the strip to Recent like any other close. */
+export function forgetMinimizedMark(lists: TaskbarLists, id: string): TaskbarLists {
+  return lists.open.includes(id) ? { ...lists, open: lists.open.filter(o => o !== id) } : lists;
 }
 
 /** Put `id` on the chips from outside Home's strip (Minimize on another page's panel). */
 export function minimizeOffStrip(lists: TaskbarLists, id: string): TaskbarLists {
   if (!isRealSessionColumn(id) || lists.chips.includes(id)) return lists;
-  return { chips: [...lists.chips, id], recent: lists.recent.filter(r => r !== id) };
+  return { chips: [...lists.chips, id], recent: lists.recent.filter(r => r !== id), open: lists.open.filter(o => o !== id) };
 }
 
 export function sameList(a: readonly string[], b: readonly string[]): boolean {
@@ -139,14 +165,20 @@ export function parseChips(value: unknown): string[] {
  * since chips became Minimize-only; before that, the one `legacy` field mixed sessions the
  * user minimized with ones a full strip pushed out, and nothing tells them apart. So until
  * the chips' field exists, none of those is a chip: they go to Recent, newest first.
+ * `open` (the minimized marks of sessions on the strip) is its own field; an older release
+ * ignores it, so a mark is the only thing lost going back.
  */
-export function restoreTaskbar(minimized: unknown, recent: unknown, legacy: unknown): TaskbarLists {
+export function restoreTaskbar(minimized: unknown, recent: unknown, legacy: unknown, open?: unknown, strip?: readonly string[]): TaskbarLists {
   if (Array.isArray(minimized)) {
     const chips = parseChips(minimized);
-    return { chips, recent: parseRecent(recent, chips) };
+    const rest = parseRecent(recent, chips);
+    // Only a session still on the saved strip keeps its mark: one an older release (or another
+    // window) closed meanwhile is not on it any more.
+    const marks = parseChips(open).filter(id => !chips.includes(id) && !rest.includes(id) && (!strip || strip.includes(id)));
+    return { chips, recent: rest, open: marks };
   }
   const old = parseChips(legacy).reverse();
-  return { chips: [], recent: parseRecent([...parseChips(recent), ...old], []) };
+  return { chips: [], recent: parseRecent([...parseChips(recent), ...old], []), open: [] };
 }
 
 /** Stored Recent from any shape, without the chips, at most RECENT_MAX. */

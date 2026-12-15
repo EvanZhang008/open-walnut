@@ -24,6 +24,7 @@ const FIELDS: Record<keyof typeof LAYOUT_FIELDS, string> = {
   homeTaskbar: 'the old taskbar list: read once into homeRecent, then cleared',
   homeMinimized: 'taskbar chips only: a chip opens its column by a click, which shows the not-found card',
   homeRecent: 'taskbar Recent chips only: the same click as a minimized chip',
+  homeMinimizedOpen: 'taskbar marks only: kept for ids still on the saved homeColumns, whose gone column leaves by onRestoredGone',
   homeFocusedTask: 'a task id, focused only when tasks.find finds it',
   askSelected: 'a task id, re-resolved by AskWalnutSlot when the task is gone',
   askAgent: 'an agent id, not a session',

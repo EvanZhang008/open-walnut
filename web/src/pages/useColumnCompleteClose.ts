@@ -25,6 +25,7 @@ import { endCarry, lastTextBox, takeBackCarried } from './useHomeKeyboard';
 import { CLOSE_TICK_MS } from './hold-strip-animation';
 import type { AdvanceInfo, AdvanceResult } from './advance-after-complete';
 import { UNDO_WINDOW_MS } from '@/undo/undo-stack';
+import { isMinimizedMarked, restoreMinimizedMark } from './sessionTaskbarStore';
 
 /** How long a close is still answerable by the server's refusal. A write that fails is
  *  retried with backoff and then the list is re-read, which lands well after the column is
@@ -40,6 +41,8 @@ interface Entry {
    *  during the tick moves it). */
   slot: SessionSlot;
   index: number;
+  /** It carried the minimized mark when it closed: its Undo gives the mark back. */
+  marked?: boolean;
   undoKey: string;
   /** The Needs you queue (ids) as it was when the task was completed. */
   queueBefore: string[];
@@ -60,6 +63,7 @@ interface SavedColumnDone {
   before: PhaseSnapshot;
   slot: SessionSlot;
   index: number;
+  marked?: boolean;
 }
 
 /** The toast's word on where the keys went on to. */
@@ -126,6 +130,8 @@ export function useColumnCompleteClose(deps: Deps): ColumnCompleteClose {
   /** Put the column back: where it sat when there is room, otherwise as a normal open. */
   const restoreColumn = useCallback((entry: Entry) => {
     const u = latest.current;
+    // A minimized session's mark, which its close took away, comes back with it.
+    if (entry.marked) restoreMinimizedMark(entry.slot.id);
     if (u.sessionColumns.some((c) => c.id === entry.slot.id)) return;
     const count = u.triageOpenRef.current ? u.maxPanelsRef.current - 1 : u.maxPanelsRef.current;
     if (realColumnCount(u.sessionColumns) >= count) {
@@ -147,9 +153,9 @@ export function useColumnCompleteClose(deps: Deps): ColumnCompleteClose {
 
   /** Bring the completed column back and give it the caret once the strip has rendered
    *  without it. */
-  const bringBack = useCallback((sessionId: string, slot: SessionSlot, index: number, then?: () => void, withCaret = true) => {
+  const bringBack = useCallback((sessionId: string, place: Pick<Entry, 'slot' | 'index' | 'marked'>, then?: () => void, withCaret = true) => {
     afterStrip(() => !latest.current.sessionColumns.some((c) => c.id === sessionId), () => {
-      restoreColumn({ slot, index } as Entry);
+      restoreColumn(place as Entry);
       if (withCaret) latest.current.focusColumn?.(sessionId);
       then?.();
     });
@@ -188,7 +194,7 @@ export function useColumnCompleteClose(deps: Deps): ColumnCompleteClose {
       // before the close itself has rendered).
       advanced?.cancel();
       const went = !!advanced;
-      bringBack(sessionId, entry.slot, entry.index, () => {
+      bringBack(sessionId, entry, () => {
         // The advance selected the next task: the list follows the task that came back.
         if (went) latest.current.locateTask?.(entry.taskId);
       });
@@ -224,6 +230,7 @@ export function useColumnCompleteClose(deps: Deps): ColumnCompleteClose {
       // nowhere, when the person already went somewhere else during the tick.
       const quiet = latest.current.movedSince?.(entry.at) ?? false;
       const neighbour = cols[at + 1]?.id ?? cols[at - 1]?.id;
+      entry.marked = isMinimizedMarked(sessionId);
       latest.current.closeColumn(sessionId, { keepFocus: true, fade: true });
       entry.closedAt = performance.now();
       advanced = latest.current.advance?.({ taskId: entry.taskId, sessionId, queueBefore: entry.queueBefore, quiet }) ?? null;
@@ -246,13 +253,13 @@ export function useColumnCompleteClose(deps: Deps): ColumnCompleteClose {
       }
       entry.takeBack = (withCaret) => {
         advanced?.cancel();
-        bringBack(sessionId, entry.slot, entry.index, () => {
+        bringBack(sessionId, entry, () => {
           if (withCaret && advanced) latest.current.locateTask?.(entry.taskId);
         }, withCaret);
       };
       const next = advanced ? nextLine(advanced) : '';
       const body = [title, next].filter(Boolean).join('  \u00b7  ');
-      const saved: SavedColumnDone = { taskId: entry.taskId, from: entry.from, before: entry.before, slot: entry.slot, index: entry.index };
+      const saved: SavedColumnDone = { taskId: entry.taskId, from: entry.from, before: entry.before, slot: entry.slot, index: entry.index, ...(entry.marked ? { marked: true } : {}) };
       latest.current.undo?.push({
         key: entry.undoKey,
         result: 'hidden',
@@ -327,7 +334,7 @@ export function useColumnCompleteClose(deps: Deps): ColumnCompleteClose {
             latest.current.locateTask?.(saved.taskId);
             return;
           }
-          bringBack(sessionId, saved.slot, saved.index, () => latest.current.locateTask?.(saved.taskId));
+          bringBack(sessionId, { slot: saved.slot, index: saved.index, marked: saved.marked === true }, () => latest.current.locateTask?.(saved.taskId));
         },
       };
     });

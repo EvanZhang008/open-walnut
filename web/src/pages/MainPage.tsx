@@ -89,7 +89,7 @@ import { useQuickParseEnabled } from '@/hooks/useQuickParse';
 import { useUrlSync } from '@/hooks/useUrlSync';
 import { MAX_PANELS, useSessionPanelMode, type SessionPanelMode } from '@/hooks/useSessionPanelMode';
 import { resolveTaskSessionId, taskOfSession } from '@/utils/session-status';
-import { applyStripChange, onTaskbarClose } from './sessionTaskbarStore';
+import { applyStripChange, forgetMinimized, isMinimizedMarked, onTaskbarClose, restoreMinimizedMark } from './sessionTaskbarStore';
 import { isRealSessionColumn } from './sessionTaskbar';
 import { onMinimizeToTaskbar } from '@/utils/taskbar-minimize';
 import { FocusDock } from '@/components/dock/FocusDock';
@@ -660,11 +660,20 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // Its chips are only the sessions the user minimized (handleMinimizeSession, the one
   // writer of minimizedIdsRef here, or a Minimize on any other panel); any other real
   // session that leaves the strip (×, a sixth open, a lower panel count) goes to its
-  // Recent end. A desktop strip only: the phone's one-at-a-time strip has no taskbar.
+  // Recent end, except a minimized one opened back: pushed out, it returns to the chips,
+  // and only a close (noteUserClose) sends it to Recent. A desktop strip only: the phone's
+  // one-at-a-time strip has no taskbar.
   const minimizedIdsRef = useRef(new Set<string>());
   // Columns the user closed (×, a completed task's close, a restored one that was gone), read
-  // only by the regrow below.
+  // only by the regrow below. Written only by noteUserClose.
   const closedColumnIdsRef = useRef(new Set<string>());
+  /** The user closed this column: it never comes back by a widen (pendingRegrow), and a
+   *  minimized session loses its mark (it goes to Recent, not back to the chips). Every user
+   *  close of a real column on this strip goes through here (tests/web/session-taskbar-minimized-mark.test.ts). */
+  const noteUserClose = useLeanCallback((sessionId: string) => {
+    closedColumnIdsRef.current.add(sessionId);
+    forgetMinimized(sessionId);
+  }, []);
   // The columns the last capacity shrink closed, for the regrow (regrowColumns). One the user
   // closed or minimized since, or that came back on the strip some other way, is the user's
   // again, and never comes back by a widen (pendingRegrow).
@@ -2088,8 +2097,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       opener,
       taskId: task?.id,
     };
-    // A close the user made: the column never comes back by a widen (pendingRegrow).
-    closedColumnIdsRef.current.add(sessionId);
+    noteUserClose(sessionId);
     restoredColumnIdsRef.current.delete(sessionId);
     const fade = !!opts?.fade && !!columnElement(sessionId);
     if (fade && !prefersReducedMotion()) {
@@ -2111,7 +2119,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // A restored column whose session no longer exists: gone quietly, focus left where it is.
   const handleRestoredGone = useLeanCallback((sessionId: string) => {
     if (!restoredColumnIdsRef.current.delete(sessionId)) return;
-    closedColumnIdsRef.current.add(sessionId);
+    noteUserClose(sessionId);
     setSessionColumns(prev => removeSessionColumn(prev, sessionId));
   }, []);
 
@@ -2922,6 +2930,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     const caretCol = document.activeElement?.closest?.('.main-page-session-column[data-column-id]')?.getAttribute('data-column-id');
     const wasCurrent = currentColumnRef.current === slot.id || caretCol === slot.id;
     const at = performance.now();
+    const marked = isMinimizedMarked(slot.id);
     handleCloseSession(slot.id, { keepFocus: true });
     const neighbour = cols[index + 1]?.id ?? cols[index - 1]?.id;
     let cancelMove = () => {};
@@ -2934,6 +2943,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     }
     return (why) => {
       cancelMove();
+      // A minimized session's mark, which the close took away, comes back with it.
+      if (marked) restoreMinimizedMark(slot.id);
       if (sessionColumnsRef.current.some((c) => c.id === slot.id)) return;
       setSessionColumns((prev) => restoreSessionColumn(prev, slot, index, triageOpenRef.current, maxPanelsRef.current));
       // A refusal seconds later puts the column back but leaves the caret where the person is.

@@ -94,7 +94,10 @@ describe('guard: every close path leaves the regrow list', () => {
     expect(heard.length).toBe(1);
     expect(page.slice(heard[0], heard[0] + 200)).toMatch(/pendingRegrow\(resizeClosedRef\.current, \[\], new Set\(\[sessionId\]\)\)/);
     // Every other way off the strip without a close is a chip (Minimize, an eviction), which a widen may bring back.
-    const closes = [...page.matchAll(/closedColumnIdsRef\.current\.add\(/g)];
+    // A user close is recorded in one helper (noteUserClose), which the closes call.
+    expect([...page.matchAll(/closedColumnIdsRef\.current\.add\(/g)].length).toBe(1);
+    expect(page).toMatch(/const noteUserClose = useLeanCallback\(\(sessionId: string\) => \{\n\s+closedColumnIdsRef\.current\.add\(sessionId\);/);
+    const closes = [...page.matchAll(/\bnoteUserClose\(sessionId\)/g)];
     expect(closes.length).toBeGreaterThanOrEqual(2);
   });
 });

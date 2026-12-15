@@ -57,25 +57,25 @@ describe('taskbarView: every state of the two switches and the two lists', () =>
 });
 
 describe("leaving: 'chips' puts every session that leaves the strip on the chips, as before", () => {
-  const empty = { chips: [] as string[], recent: [] as string[] };
+  const empty = { chips: [] as string[], recent: [] as string[], open: [] };
   it('a close with ×', () => {
     const before = [slot('a'), slot('b')];
-    expect(taskbarAfterStripChange(empty, before, removeSessionColumn(before, 'a'), none, 'chips')).toEqual({ chips: ['a'], recent: [] });
+    expect(taskbarAfterStripChange(empty, before, removeSessionColumn(before, 'a'), none, 'chips')).toEqual({ chips: ['a'], recent: [], open: [] });
   });
   it('a sixth open pushing a column out', () => {
     const before = ['a', 'b', 'c', 'd', 'e'].map(slot);
     const next = addSessionColumn(before, 'f', false, 5);
     const evicted = before.find(s => !next.some(c => c.id === s.id))!;
-    expect(taskbarAfterStripChange(empty, before, next, none, 'chips')).toEqual({ chips: [evicted.id], recent: [] });
+    expect(taskbarAfterStripChange(empty, before, next, none, 'chips')).toEqual({ chips: [evicted.id], recent: [], open: [] });
   });
   it('a lower panel count, and a Minimize, in join order; a Recent entry that leaves becomes a chip', () => {
     const before = ['a', 'b', 'c'].map(slot);
-    expect(taskbarAfterStripChange({ chips: ['x'], recent: ['c'] }, before, trimUnlockedToMax(before, 2), none, 'chips'))
-      .toEqual({ chips: ['x', 'c'], recent: [] });
+    expect(taskbarAfterStripChange({ chips: ['x'], recent: ['c'], open: [] }, before, trimUnlockedToMax(before, 2), none, 'chips'))
+      .toEqual({ chips: ['x', 'c'], recent: [], open: [] });
   });
   it("'recent' (the default) keeps them off the chips", () => {
     const before = [slot('a'), slot('b')];
-    expect(taskbarAfterStripChange(empty, before, removeSessionColumn(before, 'a'), none)).toEqual({ chips: [], recent: ['a'] });
+    expect(taskbarAfterStripChange(empty, before, removeSessionColumn(before, 'a'), none)).toEqual({ chips: [], recent: ['a'], open: [] });
   });
 });
 

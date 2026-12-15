@@ -8,37 +8,37 @@ import { addSessionColumn, removeSessionColumn, replaceSessionColumn, trimUnlock
 
 const slot = (id: string, locked = false): SessionSlot => ({ id, locked });
 const none = new Set<string>();
-const empty: TaskbarLists = { chips: [], recent: [] };
+const empty: TaskbarLists = { chips: [], recent: [], open: [] };
 const after = (lists: TaskbarLists, before: SessionSlot[], next: SessionSlot[], minimized = none) =>
   taskbarAfterStripChange(lists, before, next, minimized);
 
 describe('sessionTaskbar: only an explicit Minimize makes a chip (2026-11-07, the user)', () => {
   it('a Minimize makes a chip', () => {
     const before = [slot('a'), slot('b')];
-    expect(after(empty, before, removeSessionColumn(before, 'a'), new Set(['a']))).toEqual({ chips: ['a'], recent: [] });
+    expect(after(empty, before, removeSessionColumn(before, 'a'), new Set(['a']))).toEqual({ chips: ['a'], recent: [], open: [] });
   });
 
   it('a close with × goes to Recent, never to a chip', () => {
     const before = [slot('a'), slot('b')];
-    expect(after({ chips: ['x'], recent: [] }, before, removeSessionColumn(before, 'a'))).toEqual({ chips: ['x'], recent: ['a'] });
+    expect(after({ chips: ['x'], recent: [], open: [] }, before, removeSessionColumn(before, 'a'))).toEqual({ chips: ['x'], recent: ['a'], open: [] });
   });
 
   it('a sixth open pushing a column out sends it to Recent, never to a chip', () => {
     const before = ['a', 'b', 'c', 'd', 'e'].map(id => slot(id));
     const next = addSessionColumn(before, 'f', false, 5);
     const evicted = before.find(s => !next.some(c => c.id === s.id))!;
-    expect(after(empty, before, next)).toEqual({ chips: [], recent: [evicted.id] });
+    expect(after(empty, before, next)).toEqual({ chips: [], recent: [evicted.id], open: [] });
   });
 
   it('a lower panel count trims to Recent, never to a chip', () => {
     const before = ['a', 'b', 'c'].map(id => slot(id));
-    expect(after(empty, before, trimUnlockedToMax(before, 2))).toEqual({ chips: [], recent: ['c'] });
+    expect(after(empty, before, trimUnlockedToMax(before, 2))).toEqual({ chips: [], recent: ['c'], open: [] });
   });
 
   it('no strip change without a Minimize ever adds a chip (every way the strip moves)', () => {
     const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
     let strip: SessionSlot[] = [];
-    let lists: TaskbarLists = { chips: ['z'], recent: [] };
+    let lists: TaskbarLists = { chips: ['z'], recent: [], open: [] };
     let seed = 7;
     const rand = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
     for (let step = 0; step < 400; step++) {
@@ -74,9 +74,9 @@ describe('sessionTaskbar: only an explicit Minimize makes a chip (2026-11-07, th
 
   it('a minimized session leaves Recent, and a chip is never also in Recent', () => {
     const before = [slot('a'), slot('b')];
-    expect(after({ chips: [], recent: ['a'] }, before, removeSessionColumn(before, 'a'), new Set(['a']))).toEqual({ chips: ['a'], recent: [] });
-    expect(minimizeOffStrip({ chips: [], recent: ['q'] }, 'q')).toEqual({ chips: ['q'], recent: [] });
-    expect(minimizeOffStrip({ chips: [], recent: [] }, 'draft:1')).toEqual({ chips: [], recent: [] });
+    expect(after({ chips: [], recent: ['a'], open: [] }, before, removeSessionColumn(before, 'a'), new Set(['a']))).toEqual({ chips: ['a'], recent: [], open: [] });
+    expect(minimizeOffStrip({ chips: [], recent: ['q'], open: [] }, 'q')).toEqual({ chips: ['q'], recent: [], open: [] });
+    expect(minimizeOffStrip({ chips: [], recent: [], open: [] }, 'draft:1')).toEqual({ chips: [], recent: [], open: [] });
   });
 
   it('a swap in place (plan -> exec, prefix -> full id) is not a session leaving', () => {
@@ -96,11 +96,11 @@ describe('sessionTaskbar: only an explicit Minimize makes a chip (2026-11-07, th
   });
 
   it('an older Walnut\'s mixed taskbar field is read into Recent, never into chips', () => {
-    expect(restoreTaskbar(null, null, ['old1', 'old2'])).toEqual({ chips: [], recent: ['old2', 'old1'] });
-    expect(restoreTaskbar(undefined, ['r'], ['old1'])).toEqual({ chips: [], recent: ['r', 'old1'] });
+    expect(restoreTaskbar(null, null, ['old1', 'old2'])).toEqual({ chips: [], recent: ['old2', 'old1'], open: [] });
+    expect(restoreTaskbar(undefined, ['r'], ['old1'])).toEqual({ chips: [], recent: ['r', 'old1'], open: [] });
     // Once the chips' own field exists (an empty list included), the old field is ignored.
-    expect(restoreTaskbar([], null, ['old1'])).toEqual({ chips: [], recent: [] });
-    expect(restoreTaskbar(['m'], ['m', 'r'], ['old1'])).toEqual({ chips: ['m'], recent: ['r'] });
+    expect(restoreTaskbar([], null, ['old1'])).toEqual({ chips: [], recent: [], open: [] });
+    expect(restoreTaskbar(['m'], ['m', 'r'], ['old1'])).toEqual({ chips: ['m'], recent: ['r'], open: [] });
   });
 
   it('drafts and launches on their way never become chips nor Recent', () => {
@@ -200,16 +200,16 @@ describe('the taskbar is global (2026-11-08, the user: "this should be global")'
 describe('sessionTaskbar: the chip list', () => {
   it('a chip opened back onto the strip leaves the taskbar', () => {
     const before = [slot('b')];
-    expect(after({ chips: ['a', 'c'], recent: [] }, before, addSessionColumn(before, 'a', false, 5)).chips).toEqual(['c']);
+    expect(after({ chips: ['a', 'c'], recent: [], open: [] }, before, addSessionColumn(before, 'a', false, 5)).chips).toEqual(['c']);
   });
 
   it('keeps join order and adds new chips at the end, once', () => {
     const before = [slot('a'), slot('b')];
-    expect(after({ chips: ['z', 'a'], recent: [] }, before, [], new Set(['a', 'b'])).chips).toEqual(['z', 'a', 'b']);
+    expect(after({ chips: ['z', 'a'], recent: [], open: [] }, before, [], new Set(['a', 'b'])).chips).toEqual(['z', 'a', 'b']);
   });
 
   it('returns the same lists when nothing changed', () => {
-    const lists = { chips: ['a'], recent: ['c'] };
+    const lists = { chips: ['a'], recent: ['c'], open: [] };
     const cols = [slot('b')];
     expect(after(lists, cols, cols)).toBe(lists);
   });
