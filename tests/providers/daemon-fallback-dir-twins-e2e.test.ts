@@ -109,7 +109,7 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
   }, 60_000)
 
   // 2026-12-14, clouddev: this file's first test left the real /tmp/open-walnut/sessions.json linked
-  // into its temp dir. Under bun os.userInfo().homedir answers $HOME, so the daemon took the faked
+  // into its temp dir. Under bun the userInfo home answers $HOME, so the daemon took the faked
   // home's ~/.cache/open-walnut for the account's own and kept the shared dir for older releases.
   // Read only: the shared dir is looked at, never written.
   it('a daemon under a faked HOME never touches the real shared dir: no registry link, no lock there', async () => {

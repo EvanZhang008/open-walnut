@@ -12,8 +12,8 @@
  * dir, so two workers sharing it let one test file's server adopt the daemon
  * another file's server spawned, with that file's env (2026-10-02).
  */
-import os from 'node:os'
 import path from 'node:path'
+import { accountInfo } from '../../src/lib/account.js'
 
 /** The production runtime dir in /tmp: the server's log dir, and the daemon's dir on an older install. */
 export const PROD_RUNTIME_DIR = '/tmp/open-walnut' // safe: comparison only
@@ -33,7 +33,8 @@ function absoluteHomes(homes: Array<string | undefined>): string[] {
 }
 
 function accountHome(): string | undefined {
-  try { return os.userInfo().homedir } catch { return undefined }
+  // accountInfo(): bun's os.userInfo().homedir answers $HOME, the faked one (src/lib/account.ts).
+  try { return accountInfo().homedir } catch { return undefined }
 }
 
 /** Marks a dir this harness created; the rest of the name is the owner's pid. */

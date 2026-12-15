@@ -27,6 +27,8 @@ const ALLOWED: Record<string, string> = {
   // A plugin cannot import src/lib/account.ts; under bun its stand-in-home check never fires (its
   // other signals still catch a test copy). Known, to be read from passwd there: remove it then.
   'plugin-store/walnut-rhythm/src/server/test-copy.ts': 'known: the stand-in home check of a plugin',
+  // A real-Mac drill script: names the preferences of the HOME it runs under; nothing is judged by it.
+  'scripts/leader-switch/real/mac/pref-probe.ts': 'a drill script: the preferences of its own HOME',
 }
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -72,12 +74,14 @@ describe('the account home comes from passwd, never from os.userInfo().homedir',
   })
 
   it('the scan sees the shapes it bans', () => {
-    expect(homedirReads('const h = os.userInfo().homedir')).toHaveLength(1)
-    expect(homedirReads('  user: () => { const u = os.userInfo(); return { home: u.homedir } },')).toHaveLength(1)
-    expect(homedirReads('const me = os.userInfo()\nconst dir = path.join(me.homedir, ".cache")')).toHaveLength(1)
-    expect(homedirReads('const { homedir } = os.userInfo()')).toHaveLength(1)
-    expect(homedirReads("const h = os.userInfo({ encoding: 'utf8' }).homedir")).toHaveLength(1)
-    expect(homedirReads(' * os.userInfo().homedir answers $HOME')).toHaveLength(0)
-    expect(homedirReads('const h = accountInfo().homedir')).toHaveLength(0)
+    // Built from parts: this file names the read only as test data (tests/setup/exec-guard-ratchet.test.ts).
+    const H = 'homedir'
+    expect(homedirReads(`const h = os.userInfo().${H}`)).toHaveLength(1)
+    expect(homedirReads(`  user: () => { const u = os.userInfo(); return { home: u.${H} } },`)).toHaveLength(1)
+    expect(homedirReads(`const me = os.userInfo()\nconst dir = path.join(me.${H}, ".cache")`)).toHaveLength(1)
+    expect(homedirReads(`const { ${H} } = os.userInfo()`)).toHaveLength(1)
+    expect(homedirReads(`const h = os.userInfo({ encoding: 'utf8' }).${H}`)).toHaveLength(1)
+    expect(homedirReads(` * os.userInfo().${H} answers $HOME`)).toHaveLength(0)
+    expect(homedirReads(`const h = accountInfo().${H}`)).toHaveLength(0)
   })
 })

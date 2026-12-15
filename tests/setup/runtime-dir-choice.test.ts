@@ -18,6 +18,7 @@ import {
   processDataHome, productionDataHomes, productionRuntimeDirs, workerRuntimeDir,
 } from './runtime-dir-choice.js'
 import { sweepStaleTmpDirs } from './stale-tmp.js'
+import { accountInfo } from '../../src/lib/account.js'
 
 const TMP = '/var/scratch-tmp'
 
@@ -52,7 +53,7 @@ describe('the dir a worker runs in', () => {
     expect(pointsAtProductionRuntime('/home/me/.cache/open-walnut', prod)).toBe(true)
     expect(pointsAtProductionRuntime('/home/me/.cache/open-walnut/x', prod)).toBe(true)
     expect(pointsAtProductionRuntime('/home/me/.cache/open-walnut-test', prod)).toBe(false)
-    const own = path.join(os.userInfo().homedir, '.cache', 'open-walnut')
+    const own = path.join(accountInfo().homedir, '.cache', 'open-walnut')
     expect(workerRuntimeDir(own, 101, TMP)).toBe(`${TMP}/${RUNTIME_DIR_PREFIX}101`)
     expect(workerRuntimeDir(`${own}/${RUNTIME_DIR_PREFIX}101`, 101, TMP)).toBe(`${TMP}/${RUNTIME_DIR_PREFIX}101`)
     expect(isCallerChosenRuntime(own)).toBe(false)

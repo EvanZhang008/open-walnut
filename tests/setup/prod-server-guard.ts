@@ -51,6 +51,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, expect, vi } from 'vitest'
+import { accountInfo } from '../../src/lib/account.js'
 
 /** The production server's port (scripts/dev-prod.sh). */
 export const PROD_SERVER_PORT = 3456
@@ -61,7 +62,8 @@ const realSetImmediate = setImmediate
 /** The production runtime dir, both spellings (macOS /tmp is /private/tmp). */
 /** The account's own runtime dir of a second user on the machine, by the passwd home (a test may fake HOME). */
 function accountRuntimeDir(): string[] {
-  try { return [path.join(os.userInfo().homedir, '.cache', 'open-walnut')] } catch { return [] }
+  // accountInfo(): bun's os.userInfo().homedir answers $HOME, the faked one (src/lib/account.ts).
+  try { return [path.join(accountInfo().homedir, '.cache', 'open-walnut')] } catch { return [] }
 }
 const PROD_RUNTIME_DIRS = ['/tmp/open-walnut', '/private/tmp/open-walnut', ...accountRuntimeDir()] // safe: comparison only
 

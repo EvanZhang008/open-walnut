@@ -19,11 +19,12 @@ import {
 import { assertNotProductionPath } from '../../src/constants.js'
 import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
+import { accountInfo } from '../../src/lib/account.js'
 
 const THIS_FILE = 'tests/setup/exec-guard.test.ts'
 
 function accountHome(): string | null {
-  try { return os.userInfo().homedir } catch { return null }
+  try { return accountInfo().homedir } catch { return null }
 }
 
 async function waitForHits(pred: (h: ExecGuardHit) => boolean, ms = 20_000): Promise<ExecGuardHit[]> {
