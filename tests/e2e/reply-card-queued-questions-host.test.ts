@@ -36,7 +36,7 @@ import { removeProcessed, type QueuedMessage } from '../../src/core/session-mess
 import { fencedWholeForTesting, forgetHostSession, heldOnHost, noteHeldOnHost, noteHostReportsLines, resetHostHeldForTesting, startHostHeldLines } from '../../src/core/org/host-held-lines.js'
 import { log } from '../../src/logging/index.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
+import { resolveThreadAnswers, turnEndRead } from '../../src/core/org/thread-answers.js'
 import { _setActiveLeaderSideForTesting } from '../../src/core/session-channel/leader-boot.js'
 import type { LeaderSide } from '../../src/core/session-channel/leader-side.js'
 import type { QueuedLine } from '../../src/core/session-channel/host-api.js'
@@ -243,9 +243,17 @@ describe('a host-run session through the leader\'s own hand: each line kept as t
     hostLineStarts([rows[0]!])
     for (const q of asks.slice(1)) { const r = await sayToHost(q, id); hostWrites(r); rows.push(r) }
     let was = applied()
-    await hostTurnEnds([rows[0]!], said(id, answers[0]!), { next: () => hostLineStarts([rows[1]!]) })
+    const ended = await hostTurnEnds([rows[0]!], said(id, answers[0]!), { next: () => hostLineStarts([rows[1]!]) })
     await carded(was)
-    expect(await answersOf(id, asks)).toEqual([undefined, undefined, undefined])
+    // Turn 1 ended with a line of the thread still on the host: its card lines are fenced whole, so
+    // they file no answer under any of his questions.
+    expect(await partsOf(id, asks)).toEqual([undefined, undefined, undefined])
+    // The chat's own read after a turn's end (thread-answers.ts, 1.5 s after the result) pairs q1 with
+    // the reply that follows it in the chat, as the Threads page's read does; it is done before what
+    // follows is checked, so that never depends on which of the two reads ran first. q2 and q3 have no
+    // reply in the chat yet.
+    await vi.waitFor(() => { expect(turnEndRead(flow.taskId, ended)).toBe(true) }, { timeout: 15_000, interval: 100 })
+    expect((await answersOf(id, asks)).slice(1)).toEqual([undefined, undefined])
     // He opens the Threads page: its read pairs q1 with the reply that follows it in the chat.
     await resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() })
     expect((await answersOf(id, asks))[0]).toContain(answers[0])

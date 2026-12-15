@@ -123,6 +123,8 @@ export default defineConfig({
       'tests/setup/file-time-budget.ts', 'tests/setup/load-timeout-scale.ts',
       // No serve of a local witness file outlives a test's cleanup: see the file.
       'tests/setup/witness-serves-end.ts',
+      // No chat read a turn's end armed in one test runs in the next: see the file.
+      'tests/setup/turn-end-reads-end.ts',
     ],
     include: ['tests/**/*.test.ts'],
     // notes-roundtrip runs under its own DOM-shimmed config (its deps live in
