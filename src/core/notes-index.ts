@@ -873,7 +873,7 @@ export function isPathExcluded(relPath: string, excludes: string[]): boolean {
 
 /**
  * Function words that carry no retrieval signal in a natural-language query
- * ("trying to have a baby", "is it worth breaking the mortgage"). Used by the
+ * ("trying to plant a garden", "is it worth repainting the fence"). Used by the
  * relaxed FTS pass and the token-wise folder leg — NEVER applied to note
  * content, only to the user's query tokens.
  */
@@ -907,7 +907,7 @@ function normalizeSeparators(s: string): string {
   return s.replace(/[-_]+/g, ' ')
 }
 
-/** Words of one path segment ("Should I break variable mortgage" → 5 words). */
+/** Words of one path segment ("Should I repaint wooden fence" → 5 words). */
 function segmentWords(seg: string): string[] {
   return normalizeSeparators(seg.toLowerCase()).split(/\s+/).filter(Boolean)
 }
@@ -1336,6 +1336,132 @@ export function searchFolders(q: string, limit = 5, options: StringSearchOptions
 export function stringSearch(q: string, limit: number, options: StringSearchOptions = {}): StringHit[] {
   const d = getNotesIndexDb()
   if (!d) return []
+  // The legs' statements are LIKE scans of the notes table (40 MB read for a word no note holds, on
+  // the guard's vault) and FTS reads: they are read off the loop. Which statements the legs read
+  // depends on the query alone, so a run of the legs over no rows names them, and they are read in one
+  // read; the run over their rows is the search. But the body fallback, which the legs read only when
+  // the others left room (a LIKE over every body for a phrase no note holds): the run over the first
+  // read's rows names it if it wants it, a second read brings its rows, and a last run is the search.
+  const first: ReadQuery[] = []
+  stringLegs(q, limit, options, (sql, args, o) => {
+    if (!o?.later) first.push({ sql, args, ...(o?.emptyOnError ? { emptyOnError: true } : {}) })
+    return []
+  })
+  const read = await readOffLoop(first)
+  if (!read) return []
+  const rowsOf = new Map(first.map((w, i) => [legKey(w.sql, w.args ?? []), read[i]!]))
+  let second: ReadQuery[] | null = []
+  const legRead: LegRead = (sql, args, o) => {
+    const rows = rowsOf.get(legKey(sql, args))
+    if (rows) return rows
+    if (o?.later && second) {
+      second.push({ sql, args })
+      return []
+    }
+    throw new UnnamedLegReadError(sql)
+  }
+  let legs = stringLegs(q, limit, options, legRead)
+  if (second.length > 0) {
+    const asked = second
+    second = null
+    const more = await readOffLoop(asked)
+    if (!more) return []
+    asked.forEach((w, i) => rowsOf.set(legKey(w.sql, w.args ?? []), more[i]!))
+    legs = stringLegs(q, limit, options, legRead)
+  }
+  return finishStringSearch(d, q, limit, options, legs, stringSearch)
+}
+
+/**
+ * Tests: the string search as it ran before its reads left the loop, the reference its answers are
+ * held to: each leg's statement read on the loop, one after another, as the leg asks for it.
+ */
+export async function _stringSearchOnLoopForTesting(q: string, limit: number, options: StringSearchOptions = {}): Promise<StringHit[]> {
+  const d = getNotesIndexDb()
+  if (!d) return []
+  const legs = stringLegs(q, limit, options, (sql, args, o) => {
+    try {
+      return d.prepare(sql).all(...(args as never[])) as unknown[]
+    } catch (err) {
+      if (o?.emptyOnError) return []
+      throw err
+    }
+  })
+  return finishStringSearch(d, q, limit, options, legs, _stringSearchOnLoopForTesting)
+}
+
+/** The string search after its legs: the fuzzy retry (through `search`, the same search again), then the order. */
+async function finishStringSearch(
+  d: DatabaseType, q: string, limit: number, options: StringSearchOptions,
+  legs: ReturnType<typeof stringLegs>, search: typeof stringSearch,
+): Promise<StringHit[]> {
+  const { byId, addHit, qContentTokens } = legs
+
+  // Fuzzy retry: when the legs above produced no structural hit, correct
+  // unknown query tokens toward the vault's own vocabulary and run the whole
+  // search once more ("glucoma" → "glaucoma"; "history" → the note's own typo
+  // "histroy"). Guardrails, each one a measured failure: (a) only keyword-ish
+  // queries — a stopword-heavy sentence is paraphrase territory and correction
+  // just invents junk ("trying to plant a garden" once became a folder full of
+  // stock notes); (b) "strong" means a structural band (≥0.87) — counting
+  // body/partial hits let 60 incidental rows suppress the retry; (c) corrected
+  // hits are remapped into [0.60, 0.80] (order-preserving) so a guessed word
+  // can never outrank ANY band the literal query earned, semantic included.
+  if (!options.noFuzzy && !hasCjk(q)) {
+    const allTokenCount = q.trim().split(/\s+/).filter(Boolean).length
+    const keywordish = qContentTokens.length * 2 >= allTokenCount
+    // ≥0.88 = whole-query title/folder bands only. Token-wise folder rows
+    // (0.873-0.8795) are one shared word of scoping evidence — "calory
+    // reference" pulling five reference/ rows must not convince us the query
+    // needs no spelling help.
+    let structuralHits = 0
+    for (const h of byId.values()) if (h.stringScore >= 0.88) structuralHits++
+    if (keywordish && structuralHits < 3) {
+      const corrected = await correctQueryTokens(q, d)
+      if (corrected && corrected !== q.trim().toLowerCase()) {
+        let added = 0
+        for (const h of await search(corrected, limit, { ...options, noFuzzy: true })) {
+          if (added >= 15) break
+          added++
+          // addHit max-merges, so a note the literal query only reached weakly
+          // (an unsupported partial) still gets its corrected-query band.
+          addHit({ ...h, stringScore: 0.6 + 0.2 * Math.min(1, h.stringScore), correctedQuery: corrected })
+        }
+      }
+    }
+  }
+
+  // Highest relevance first; EQUAL bands break by recency (newest first).
+  // Title-word queries routinely tie a whole family of notes at one band
+  // (a street name → 8 notes at .93) — without this, order degrades to SQL
+  // row order and the note touched yesterday sorts below years-old ones.
+  const out = [...byId.values()]
+  out.sort(
+    (a, b) => b.stringScore - a.stringScore || (b.modified ?? '').localeCompare(a.modified ?? ''),
+  )
+  return out.slice(0, Math.max(limit, 1) * 2)
+}
+
+/**
+ * A string search leg's read of one statement: its rows (`emptyOnError`: none when it fails, a
+ * malformed MATCH; `later`: a statement a leg reads only after the others, in a second read).
+ */
+type LegRead = (sql: string, args: readonly unknown[], opts?: { emptyOnError?: boolean; later?: boolean }) => unknown[]
+
+/** A leg read a statement its run over no rows did not name: the legs read something that depends on rows. */
+export class UnnamedLegReadError extends Error {
+  constructor(sql: string) {
+    super(`notes-index: a string search leg read a statement its run over no rows did not name: ${sql.replace(/\s+/g, ' ').slice(0, 120)}`)
+    this.name = 'UnnamedLegReadError'
+  }
+}
+
+function legKey(sql: string, args: readonly unknown[]): string {
+  return `${sql}\u0000${JSON.stringify(args)}`
+}
+
+/** The string search's legs over the rows `all` reads, up to its fuzzy retry: the hits by note id. */
+function stringLegs(q: string, limit: number, options: StringSearchOptions, all: LegRead): { byId: Map<string, StringHit>; addHit: (hit: StringHit) => void; qContentTokens: string[] } {
   // Max-merge bookkeeping: several legs can hit the SAME note, and leg order
   // is evidence order, not score order — the title leg's weak partial (0.75)
   // must not block the folder leg's 0.873 or the fuzzy retry's corrected title
@@ -1584,8 +1710,8 @@ export function stringSearch(q: string, limit: number, options: StringSearchOpti
       }
     }
     if (band == null && tokenWise && folderTokenHits < 12) {
-      // Word-WITHIN-segment match for sentence-named folders ("Should I break
-      // variable mortgage/"). Needs ≥2 query tokens hitting words of the SAME
+      // Word-WITHIN-segment match for sentence-named folders ("Should I repaint
+      // wooden fence/"). Needs ≥2 query tokens hitting words of the SAME
       // segment (inflection-tolerant) — a single shared word is noise. Band
       // sits just under the exact-segment token band.
       for (let i = segments.length - 1; i >= 0; i--) {
@@ -1654,7 +1780,7 @@ export function stringSearch(q: string, limit: number, options: StringSearchOpti
   }
 
   // Relaxed FTS pass: implicit-AND dies on natural-language queries — "trying
-  // to have a baby" demands "to"* AND "a"* AND … in one note, so the leg
+  // to plant a garden" demands "to"* AND "a"* AND … in one note, so the leg
   // returns nothing for exactly the phrasings humans type. Re-run with the
   // content tokens only, banded strictly BELOW the full-query FTS best (0.85)
   // so a full-phrase match always outranks its relaxation. A row whose TITLE
