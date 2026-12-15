@@ -37,7 +37,11 @@
  *    apple question's id), so such a pair merges only when the caller says they are one.
  *
  * A refusal names a call only once that call was tried with the same rule (mergeThreads `trial`),
- * so a refused pair is never told to merge a way that is refused too. Pure.
+ * so a refused pair is never told to merge a way that is refused too. His words on a card beside a
+ * card waiting on his decision (the join rule, thread-one-matter.ts joinRefusal) join it only with the
+ * caller's word that they are about that decision (`decision: "same"`); both refusals of such a pair
+ * name that merge (2026-12-15: his request card, the task's question taken off it, and the node's
+ * needs card for that question were refused both ways, plain and stated, naming no call). Pure.
  */
 import { isDecisionId, sameTaskDecision, type DecisionWords } from '../ask-decision.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
@@ -239,6 +243,11 @@ export function wayRefusal(from: OrgThread, into: OrgThread, tryWay: TryMerge, w
   const other = tryWay(into.id, from.id, say);
   if (other === null) {
     return { refusal: 'stays', message: `Thread ${from.id} holds ${held}, so it stays and ${into.id} goes under it with everything it holds: ${mergeCall(into.id, from.id, say)}.` };
+  }
+  // The way under it goes only with the caller's word that the two are one decision (his words on a
+  // card beside the card waiting on that decision, 2026-12-15): named, so the refusal names a call that goes.
+  if (!say && tryWay(into.id, from.id, true) === null) {
+    return { refusal: 'stays', message: `Thread ${from.id} holds ${held}, so it stays, and ${into.id} goes under it only as that decision: ${other} If ${into.id} is about that decision, say so in the merge: ${mergeCall(into.id, from.id, true)}; else keep both.` };
   }
   return { refusal: 'stays', message: `Thread ${from.id} holds ${held}, so it stays, and ${into.id} cannot go under it now either: ${other}` };
 }

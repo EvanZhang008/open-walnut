@@ -2533,8 +2533,16 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // A card that waits on him for the same decision is no loose words of his: it goes under the one that stays.
   // So is his request holding the task's own question (thread-merge-way.ts askPlaceOn): it gives way here
   // only once the way rule found the pair one decision for certain or as stated, and it stays then.
-  const apart = waitingOn(from).length ? null : joinRefusal(from, into, by, askedToCombine(file, opts.userWords));
-  if (apart) throw refuse('join', carryJoin(new ThreadError('bad_input', 409, apart), { from: fromId, into: intoId, by, ...(opts.replyTurn ? { turn: opts.replyTurn } : {}) }));
+  // The caller's word that his words there are that decision (`sameDecision`) lets them join it (2026-12-15:
+  // his request card, the task's question taken off it, and the node's needs card for that question were
+  // refused both ways, naming no call); the refusal names that merge whenever it goes.
+  const apart = waitingOn(from).length || stated ? null : joinRefusal(from, into, by, askedToCombine(file, opts.userWords));
+  if (apart) {
+    // Named only when that merge goes (a trial with the caller's word: nothing written).
+    const sayIt = !opts.trial && (() => { try { mergeThreads(file, fromId, intoId, by, at, { ...opts, trial: true, sameDecision: true }); return true; } catch { return false; } })();
+    const words = sayIt ? `${apart} If his words there are about that decision, say so in the merge: thread_update {"id":"${fromId}","merge_into":"${intoId}","decision":"same"}.` : apart;
+    throw refuse('join', carryJoin(new ThreadError('bad_input', 409, words), { from: fromId, into: intoId, by, ...(opts.replyTurn ? { turn: opts.replyTurn } : {}) }));
+  }
   // The decision `from` waits on him for goes onto the card that stays: its needs and the task's own question.
   into = carriedDecision(into, from, { certain: stated || shareDecisionId(from, into), stated });
   // The words the kept card carries (thread-merge-carry.ts). A moving card the node opened means both
