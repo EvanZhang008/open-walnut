@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi, type Mock } from 'vitest'
+import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -456,6 +457,27 @@ describe('processStartedAtMs', () => {
     expect(fromProc).toBeLessThanOrEqual(Date.now())
     expect(fromProc).toBeGreaterThan(Date.now() - (os.uptime() + 60) * 1000)
     expect(fromProc).not.toBe(Date.parse('Wed Sep 10 12:00:00 2026'))
+  })
+
+  // 2026-12-15: the /proc/<pid> directory's mtime was taken for the start. The kernel makes that
+  // inode anew whenever it has dropped it, so a long-lived process read as started minutes ago
+  // (754 of 758 processes older than an hour on one host), differently at every adopt.
+  it.skipIf(process.platform !== 'linux')('takes a Linux process\'s start from its recorded tick count and the boot time, the same at every read', () => {
+    const stat = fs.readFileSync('/proc/self/stat', 'utf8')
+    const ticks = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]!
+    const bootAt = Number(/^btime (\d+)$/m.exec(fs.readFileSync('/proc/stat', 'utf8'))![1]) * 1000
+    const started = processStartedAtMs(process.pid, ticks)
+    expect(started).toBe(bootAt + Number(ticks) * 10)
+    expect(processStartedAtMs(process.pid, ` ${ticks} `)).toBe(started)
+    expect(started).toBeLessThanOrEqual(Date.now())
+    // The tick count decides, not the directory: a process recorded one tick after the boot started then.
+    expect(processStartedAtMs(process.pid, '1')).toBe(bootAt + 10)
+    // A count that names a moment after now was not taken from this boot time: the directory's
+    // own time is read instead, as when no count was recorded (never older than the process).
+    const fromDirectory = processStartedAtMs(process.pid, String(Math.ceil((Date.now() - bootAt) / 10) + 360_000))
+    expect(fromDirectory).toBe(processStartedAtMs(process.pid, null))
+    expect(fromDirectory!).toBeGreaterThanOrEqual(started! - 1000)
+    expect(fromDirectory!).toBeLessThanOrEqual(Date.now())
   })
 
   it.skipIf(process.platform === 'linux')('has no /proc to read, so the recorded string is all there is', () => {

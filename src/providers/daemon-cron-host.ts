@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises'
-import { statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
@@ -15,18 +15,39 @@ export function cliEnvTrue(value: string | undefined): boolean {
   return ['1', 'true', 'yes', 'on'].includes(value?.trim().toLowerCase() ?? '')
 }
 
+/** When this boot began (Linux /proc/stat btime), in ms, read once; null where there is none. */
+let bootAtMs: number | null | undefined
+function linuxBootAtMs(): number | null {
+  if (bootAtMs === undefined) {
+    try {
+      const btime = /^btime (\d+)$/m.exec(readFileSync('/proc/stat', 'utf8'))
+      bootAtMs = btime ? Number(btime[1]) * 1000 : null
+    } catch { bootAtMs = null }
+  }
+  return bootAtMs
+}
+
 /**
  * Absolute wall-clock start of a live process, or null when the OS cannot say.
  *
- * Two sources, both already trusted elsewhere in the daemon. Linux publishes the
- * start as the /proc/<pid> directory's own mtime, stamped once when the process
- * is created (measured equal, to the second, to /proc/<pid>/stat field 22 plus
- * /proc/stat btime on a live CLI). macOS has no /proc, but the `ps -o lstart=`
- * string `defaultReadStartTime` records for pid identity IS an absolute date;
- * a Linux field-22 value is a bare tick count, so a digits-only string is
- * rejected rather than parsed into a nonsense year.
+ * Linux: the recorded `startTime` is /proc/<pid>/stat field 22, the process's start
+ * in clock ticks (1/100 s) after the boot, so the boot time (/proc/stat btime) plus
+ * it is the start, the same at every adopt. The /proc/<pid> directory's own mtime is
+ * NOT the start: it is the moment the kernel last made that directory's inode, which
+ * it makes anew whenever it has dropped it (2026-12-15, one host: of 758 processes
+ * older than an hour, 754 had an mtime more than 5 s after their start, a CLI of 68 h
+ * one of minutes ago). It was the source here until then, so an adopt found a
+ * long-lived process "started" just now and took its own cron lines for an older
+ * process's. It is still what is read when no tick count was recorded, and when the
+ * tick count names a moment after the directory was made or after now: a directory
+ * is never older than its process, so such a count was taken from another boot time
+ * than /proc/stat shows here (a container that is shown its own). macOS has no
+ * /proc, but the `ps -o lstart=` string `defaultReadStartTime` records for pid
+ * identity IS an absolute date; a tick count is no date, so a digits-only string is
+ * never parsed as one (it would be a nonsense year).
  *
- * `ps` reports whole seconds, so on macOS this floors the real start. Flooring is
+ * `ps` reports whole seconds, so on macOS this floors the real start; on Linux the
+ * boot time is in whole seconds, so the start is right to about one. Flooring is
  * the direction that keeps a job the process really created (a cron written in
  * the process's own first second still counts); the cost is that output written
  * by a PREVIOUS process inside that same second would be attributed here too.
@@ -38,7 +59,11 @@ export function processStartedAtMs(pid: number | null | undefined, startTime: st
   if (!pid || pid <= 1) return null
   const sane = (ms: number) => Number.isFinite(ms) && ms > 0 && ms <= Date.now() ? ms : null
   try {
-    const ms = sane(statSync(`/proc/${pid}`).mtimeMs)
+    const made = sane(statSync(`/proc/${pid}`).mtimeMs)
+    const ticks = startTime && /^\d+$/.test(startTime.trim()) ? Number(startTime.trim()) : null
+    const boot = ticks === null ? null : linuxBootAtMs()
+    const started = boot !== null && ticks !== null ? sane(boot + ticks * 10) : null
+    const ms = started !== null && (made === null || started <= made + 1000) ? started : made
     if (ms !== null) return ms
   } catch { /* not Linux, or the process is gone */ }
   return startTime && !/^\d+$/.test(startTime.trim()) ? sane(Date.parse(startTime)) : null
