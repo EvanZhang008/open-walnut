@@ -12,8 +12,8 @@
 import { LOOP_BUDGET_MS } from '../providers/loop-budget.js';
 import { readOffThread } from '../lib/sqlite-read-worker.js';
 import type { Database } from '../lib/sqlite.js';
-import { freezeCachedTask, STORE_FREEZE_ENABLED } from './task-cache-rows.js';
-import { storedRowFingerprint, type RowFingerprint, type RowShadow } from './task-row-shadow.js';
+import { freezeCachedTask, storedFingerprint, STORE_FREEZE_ENABLED } from './task-cache-rows.js';
+import { sameFingerprint, storedRowFingerprint, type RowFingerprint, type RowShadow } from './task-row-shadow.js';
 import { rowToTask } from './task-db.js';
 import type { Task } from './types.js';
 
@@ -25,7 +25,17 @@ export interface DecodedTaskRows {
   shadow: RowShadow | null;
   /** The registry tables' rows, when read with the rows (the worker's snapshot). */
   registry?: RegistryRows;
+  /** Tasks kept from `reuse` (their rows unchanged) rather than decoded again. */
+  reused?: number;
 }
+
+/**
+ * Cached task objects of an earlier snapshot by id (task-manager.ts droppedTasks): a row stored as
+ * one of them remembers (its stored fingerprint, task-cache-rows.ts) is that object, frozen and
+ * known to encode to the row, so it is kept and the row is not decoded again. Only with the shadow:
+ * the kept object's fingerprint is the shadow's, the identity writeStore's judgement compares.
+ */
+export type ReusableTasks = ReadonlyMap<string, Task>;
 
 /** The registry tables a load reads beside the rows (task-manager.ts registryOfRows). */
 export const REGISTRY_SQL = {
@@ -61,16 +71,23 @@ export async function readTaskRowsOffThread(db: Database, deadlineMs = BOOT_LOAD
   };
 }
 
-function decodeOne(row: TaskRow, fingerprints: Map<string, RowFingerprint> | null, order: string[] | null): Task {
-  const task = rowToTask(row);
-  if (fingerprints && order) {
-    // The cached object, decoded from this row a moment ago, is frozen and known to encode to it.
-    const id = String(row.id);
-    const fingerprint = storedRowFingerprint(row);
-    fingerprints.set(id, fingerprint);
-    order.push(id);
-    freezeCachedTask(task, fingerprint);
+/** One row's task, and whether it was kept from `reuse`. */
+function decodeOne(row: TaskRow, fingerprints: Map<string, RowFingerprint> | null, order: string[] | null, reuse: ReusableTasks | undefined, counts: { reused: number }): Task {
+  if (!fingerprints || !order) return rowToTask(row);
+  const id = String(row.id);
+  const fingerprint = storedRowFingerprint(row);
+  order.push(id);
+  const earlier = reuse?.get(id);
+  const known = earlier ? storedFingerprint(earlier) : undefined;
+  if (known !== undefined && sameFingerprint(known, fingerprint)) {
+    fingerprints.set(id, known);
+    counts.reused += 1;
+    return earlier!;
   }
+  // The cached object, decoded from this row a moment ago, is frozen and known to encode to it.
+  const task = rowToTask(row);
+  fingerprints.set(id, fingerprint);
+  freezeCachedTask(task, fingerprint);
   return task;
 }
 
@@ -78,13 +95,14 @@ function decodeOne(row: TaskRow, fingerprints: Map<string, RowFingerprint> | nul
  * The rows decoded in one step. `withShadow`: freeze each task with its row's fingerprint and keep
  * the shadow (the store cache's load; WALNUT_STORE_FREEZE=0 keeps none).
  */
-export function decodeTaskRows(rows: readonly TaskRow[], withShadow: boolean): DecodedTaskRows {
+export function decodeTaskRows(rows: readonly TaskRow[], withShadow: boolean, reuse?: ReusableTasks): DecodedTaskRows {
   const keep = withShadow && STORE_FREEZE_ENABLED;
   const fingerprints = keep ? new Map<string, RowFingerprint>() : null;
   const order = keep ? [] as string[] : null;
   const tasks = new Array<Task>(rows.length);
-  for (let i = 0; i < rows.length; i++) tasks[i] = decodeOne(rows[i]!, fingerprints, order);
-  return { tasks, shadow: fingerprints && order ? { fingerprints, order } : null };
+  const counts = { reused: 0 };
+  for (let i = 0; i < rows.length; i++) tasks[i] = decodeOne(rows[i]!, fingerprints, order, reuse, counts);
+  return { tasks, shadow: fingerprints && order ? { fingerprints, order } : null, reused: counts.reused };
 }
 
 /**
@@ -121,15 +139,16 @@ export const BOOT_DECODE_SLICE_MS = 8;
  * them a timer still waited for both (node 24: message, immediate, then the timer). Its objects are
  * no one's until applied.
  */
-export async function decodeTaskRowsInSlices(rows: readonly TaskRow[], withShadow: boolean, sliceMs = LOOP_BUDGET_MS): Promise<DecodedTaskRows> {
+export async function decodeTaskRowsInSlices(rows: readonly TaskRow[], withShadow: boolean, sliceMs = LOOP_BUDGET_MS, reuse?: ReusableTasks): Promise<DecodedTaskRows> {
   const keep = withShadow && STORE_FREEZE_ENABLED;
   const fingerprints = keep ? new Map<string, RowFingerprint>() : null;
   const order = keep ? [] as string[] : null;
   const tasks = new Array<Task>(rows.length);
+  const counts = { reused: 0 };
   let sliceAt = -Infinity;
   for (let i = 0; i < rows.length; i++) {
     if (performance.now() - sliceAt >= sliceMs) { await (i === 0 ? yieldPastTimersAndIo() : yieldTurn()); sliceAt = performance.now(); }
-    tasks[i] = decodeOne(rows[i]!, fingerprints, order);
+    tasks[i] = decodeOne(rows[i]!, fingerprints, order, reuse, counts);
   }
-  return { tasks, shadow: fingerprints && order ? { fingerprints, order } : null };
+  return { tasks, shadow: fingerprints && order ? { fingerprints, order } : null, reused: counts.reused };
 }

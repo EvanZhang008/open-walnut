@@ -14,11 +14,17 @@
  * thread by the test clocks (CPU, bytes read, bytes fetched from storage), and the longest turn of the
  * loop judged on the loop thread's CPU time (load elsewhere on the runner does not move it).
  *
+ * A server's reloads after the boot load go through the same worker (task-manager.ts reloadsOffLoop):
+ * 2026-12-12 to 12-15 on the Mac, 67 reloads read the table on the loop, 100 to 530 ms each, after
+ * another connection's commit or a write that dropped the cache. A leader's reload, warm, is judged
+ * here too: after a commit of one row, and after one that changed every row (nothing to keep).
+ *
  * Linux only: the clocks read /proc/thread-self/io, and the file is dropped from the OS cache with
  * posix_fadvise (tests/helpers/real-size-home.ts).
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
+import Database from '../../src/lib/sqlite.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-task-boot-load-budget'))
@@ -107,5 +113,40 @@ describe.skipIf(process.platform !== 'linux')('the task store\'s boot load, on a
     console.log(report)
     expect(problems).toEqual([])
     expect(cpuHoldMs, 'the loop thread\'s CPU between two of its turns during the load').toBeLessThan(BOOT_LOAD_CPU_HOLD_MS)
+  }, 300_000)
+
+  it('a leader\'s reload after another connection\'s commit, of one row and of every row: no SQLite call on the loop over the budget, no turn past the bound', async () => {
+    const tm = await import('../../src/core/task-manager.js')
+    const taskDb = await import('../../src/core/task-db.js')
+    // A leader's start and its boot load (judged cold above, on a replica).
+    taskDb.closeDb()
+    tm._resetForTesting()
+    tm.enterTaskStoreServerMode()
+    const id = (await tm.listTasks())[0]!.id
+    const other = (sql: string, ...args: unknown[]) => {
+      const db = new Database(taskDb.TASK_DB_PATH)
+      try { db.prepare(sql).run(...args) } finally { db.close() }
+    }
+    const reload = async (label: string) => {
+      const { result, holdMs, cpuHoldMs } = await longestLoopHold(() => drive(label, async () => (await tm.getTask(id)).title))
+      console.log(`[reload, ${label}] longest loop hold ${holdMs} ms wall, ${cpuHoldMs} ms of loop CPU, stats ${JSON.stringify(tm._storeStatsForTesting())}`)
+      return { result, cpuHoldMs }
+    }
+
+    other('UPDATE tasks SET title = ? WHERE id = ?', 'from another process', id)
+    const one = await reload('leader reload, one row')
+    // A commit that changed every row: every row is decoded again, in slices.
+    other("UPDATE tasks SET summary = summary || ' '")
+    const every = await reload('leader reload, every row')
+
+    expect(one.result).toBe('from another process')
+    expect(every.result).toBe('from another process')
+    expect(tm._storeStatsForTesting()).toMatchObject({ inPlaceLoads: 0, offThreadLoads: 3 })
+    const reloads = new Map([...seen].filter(([, o]) => o.family.startsWith('leader reload')))
+    const { problems, report } = loopVerdict(reloads, {})
+    console.log(report)
+    expect(problems).toEqual([])
+    expect(one.cpuHoldMs, 'the loop thread\'s CPU between two of its turns during the reload of one row').toBeLessThan(BOOT_LOAD_CPU_HOLD_MS)
+    expect(every.cpuHoldMs, 'the loop thread\'s CPU between two of its turns during the reload of every row').toBeLessThan(BOOT_LOAD_CPU_HOLD_MS)
   }, 300_000)
 })

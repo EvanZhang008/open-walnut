@@ -347,6 +347,23 @@ still starts at the step before listen. A leader's start reads every task at the
 waits for the load before listen, as before (`startup: task store prewarmed before listen`).
 With `WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0` every start loads in place on the loop before listen.
 
+**Every reload after the boot load reads off the loop too** (`task-manager.ts` `reloadsOffLoop`,
+set by `enterTaskStoreServerMode`). The cache empties when another connection commits (any process
+that opens the file through `task-db.ts` checkpoints its WAL with TRUNCATE at the open, which moves
+`data_version` with no row changed; the on-stop hook writes a task row), when a write section
+throws, or when one writes rows with SQL of its own and does not patch the cache. Before
+2026-12-15 each such reload read every task on the loop: 67 times on the Mac over 12-12 to 12-15,
+100 to 530 ms each. Now the reload goes through the boot load's worker and rules (one load for
+every reader and writer, read again when a commit lands under its read, one load in place after two
+that applied nothing), logged as `task store loaded off the loop thread` with `load: 'reload'`; a
+write section that finds the cache stale under its file lock starts it too and waits at most 5 s,
+then loads in place. A load keeps each cached task whose row is still stored as the task remembers
+(`reused` in that line), so it decodes only the rows that changed. A project's settings, a new
+project and a folder's or launch's project no longer empty the cache: the registry is read again
+into it (`registryWritten`). `WALNUT_TASK_RELOAD_OFF_LOOP=0` puts the reloads back on the loop
+(`tests/core/task-store-reload-off-loop.test.ts`); every place that still empties the cache is
+listed in `tests/core/task-store-cache-drops-ratchet.test.ts`.
+
 **A leader's start does the open's whole-file work off the loop too** (`task-db.ts` `openOffLoop`,
 set with the boot load by `task-manager.ts` `enterTaskStoreServerMode` at the top of `startServer`).
 Only the start's first open defers it; a reopen in a running server (`closeDb` then `getDb`, a
