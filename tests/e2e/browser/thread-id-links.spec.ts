@@ -1,0 +1,182 @@
+/**
+ * A thread id written in a reply is a link that opens that thread (experiment thread_id_links;
+ * web/src/utils/id-links.ts, utils/thread-link-open.ts, components/org/ThreadLinkOpener.tsx, route
+ * GET /api/v1/threads/:id/holder). The user saw an agent's reply name a task (a pill) and then the
+ * id of a thread on that task as plain text, and asked for the thread to be clickable too.
+ *
+ *  1. On: an agent reply names a thread of its own task, a closed thread of it, a thread of another
+ *     task and an id no thread has. Each id is a link (role link); a click on the own task's opens
+ *     that task's Threads view beside its chat at the card; the closed one opens too; the other
+ *     task's opens that task, its Threads view at that card. The unknown id says it was not found
+ *     and reads as text from then on. Enter on a focused link opens it like a click.
+ *  2. Off (the default): the same reply draws every id as plain text.
+ * The fixture is shared: this file makes its own tasks and threads, and puts the flag back.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const SHOTS = process.env.THREAD_LINK_SHOTS ?? `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots`
+const BEDS = `Tomato beds ${STAMP}`
+const COMPOST = `Compost bin ${STAMP}`
+const UNKNOWN = 'th-0000000bad00'
+const REPLY_MARK = `GARDEN_REPLY_${STAMP}`
+const ids = { beds: '', bedsSid: '', compost: '', compostSid: '', seedlings: '', mulch: '', turning: '' }
+const made: string[] = []
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(180_000)
+test.use({ video: 'on', viewport: { width: 1280, height: 800 } })
+
+async function post<T>(request: APIRequestContext, url: string, data: unknown): Promise<T> {
+  const res = await request.post(url, { data })
+  expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
+  return (await res.json()) as T
+}
+
+async function flag(request: APIRequestContext, on: boolean): Promise<void> {
+  const res = await request.put('/api/config', { data: { experimental: { thread_id_links: on } } })
+  expect(res.ok(), await res.text()).toBe(true)
+}
+
+async function removeTask(request: APIRequestContext, id: string): Promise<void> {
+  const task = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
+  if (task?.session_id) await request.post(`/api/v1/sessions/${task.session_id}/terminate`, { data: { force: true } })
+  for (let i = 0; i < 10; i++) {
+    const res = await request.delete(`/api/tasks/${id}?force=true`)
+    if (res.ok() || res.status() === 404) return
+    await new Promise((r) => setTimeout(r, 500))
+  }
+}
+
+async function taskWithThreads(request: APIRequestContext, title: string): Promise<string> {
+  const id = (await post<{ task: { id: string } }>(request, '/api/tasks', { title, project: `Garden ${STAMP}`, source: 'local' })).task.id
+  made.push(id)
+  const on = await request.patch(`/api/tasks/${id}`, { data: { threads_on: true } })
+  expect(on.ok(), await on.text()).toBe(true)
+  return id
+}
+
+async function thread(request: APIRequestContext, task: string, text: string): Promise<string> {
+  return (await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${task}/threads`, { text })).thread.id
+}
+
+async function session(request: APIRequestContext, task: string, words: string): Promise<string> {
+  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  await post(request, '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: `snapshot-clean-turn:${words} MOCK_PERSIST_TURNS`, taskId: task })
+  let sid = ''
+  await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  return sid
+}
+
+async function openTask(page: Page, title: string, sid: string): Promise<Locator> {
+  await page.locator('.todo-search-input').fill(title)
+  const row = page.locator('.todo-panel-item').filter({ hasText: title }).first()
+  await expect(row).toBeVisible({ timeout: 20_000 })
+  await row.locator('.todo-item-title').click()
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+  await expect(panel).toBeVisible({ timeout: 20_000 })
+  return panel
+}
+
+const reply = (panel: Locator) => panel.locator('.markdown-body').filter({ hasText: REPLY_MARK }).last()
+const link = (scope: Locator, id: string) => scope.locator(`a.thread-link[data-thread-link="${id}"]`).last()
+const card = (scope: Locator, id: string) => scope.getByTestId('session-threads-pane').locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
+
+async function shot(target: Page | Locator, name: string): Promise<void> {
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await target.screenshot({ path: `${SHOTS}/thread-id-links-${name}.png` })
+}
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(170_000)
+  ids.beds = await taskWithThreads(request, BEDS)
+  ids.compost = await taskWithThreads(request, COMPOST)
+  ids.seedlings = await thread(request, ids.beds, `When should the tomato seedlings go out? ${STAMP}`)
+  ids.mulch = await thread(request, ids.beds, `Is straw mulch fine for the beds? ${STAMP}`)
+  ids.turning = await thread(request, ids.compost, `How often should the compost be turned? ${STAMP}`)
+  const closed = await request.patch(`/api/v1/tasks/${ids.beds}/threads/${ids.mulch}`, { data: { close: 'acked' } })
+  expect(closed.ok(), await closed.text()).toBe(true)
+  // The agent's reply names a thread of its own task, a closed one, one of another task and one no thread has.
+  ids.bedsSid = await session(request, ids.beds, [
+    `${REPLY_MARK} The planting date is on its card (thread ${ids.seedlings}).`,
+    `The mulch question was settled in \`${ids.mulch}\`, and the compost task keeps [the turning card](thread:${ids.turning}).`,
+    `An old note pointed at ${UNKNOWN}.`,
+  ].join(' '))
+  ids.compostSid = await session(request, ids.compost, `Compost started ${STAMP}.`)
+})
+
+test.afterAll(async ({ request }) => {
+  await flag(request, false)
+  for (const id of made) await removeTask(request, id)
+})
+
+test('on: each thread id in a reply opens its thread where it is kept', async ({ page, request }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  let loads = 0
+  page.on('load', () => { loads++ })
+  await flag(request, true)
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  const loaded = loads
+  const panel = await openTask(page, BEDS, ids.bedsSid)
+  const words = reply(panel)
+  await expect(words).toBeVisible({ timeout: 60_000 })
+
+  // Every id is a link, announced as one; nothing was asked of the server just for drawing them.
+  for (const id of [ids.seedlings, ids.mulch, UNKNOWN]) await expect(words.getByRole('link', { name: id, exact: true })).toBeVisible()
+  await expect(words.getByRole('link', { name: 'the turning card', exact: true })).toHaveAttribute('data-thread-link', ids.turning)
+  await expect(link(words, ids.mulch).locator('xpath=ancestor::code')).toHaveCount(1)
+  await shot(words, '1-links-in-reply')
+
+  // 1. A thread of this task: its Threads view beside the chat, at that card.
+  await link(words, ids.seedlings).click()
+  await expect(card(panel, ids.seedlings)).toHaveAttribute('data-focused', 'true', { timeout: 20_000 })
+  await expect(card(panel, ids.seedlings)).toBeInViewport()
+  await shot(panel, '2-own-thread-opened')
+  // The hover now names the thread (its title, learned by that click).
+  await expect(link(words, ids.seedlings)).toHaveAttribute('title', /^Open thread: /)
+
+  // 2. A closed thread of this task opens too.
+  await link(words, ids.mulch).click()
+  await expect(card(panel, ids.mulch)).toHaveAttribute('data-focused', 'true', { timeout: 20_000 })
+
+  // 3. An id no thread has: a note says so, and the id reads as text from then on.
+  await link(words, UNKNOWN).click()
+  const note = page.getByTestId('thread-link-note')
+  await expect(note).toHaveText('No thread has this id.')
+  await expect(note).toHaveAttribute('role', 'status')
+  await expect(link(words, UNKNOWN)).toHaveClass(/thread-link-missing/)
+  await expect(link(words, UNKNOWN)).toHaveAttribute('aria-disabled', 'true')
+  await shot(page, '3-unknown-id')
+
+  // 4. By keyboard: Enter on the focused link of another task's thread opens that task, at the card.
+  await link(words, ids.turning).focus()
+  await page.keyboard.press('Enter')
+  const compost = page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.compostSid}"]`)
+  await expect(compost).toBeVisible({ timeout: 20_000 })
+  await expect(card(compost, ids.turning)).toHaveAttribute('data-focused', 'true', { timeout: 20_000 })
+  await shot(page, '4-other-task-thread-opened')
+
+  // No click loaded a page.
+  expect(loads).toBe(loaded)
+  expect(pageErrors).toEqual([])
+})
+
+test('off: the same reply draws every thread id as plain text', async ({ page, request }) => {
+  await flag(request, false)
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  const panel = await openTask(page, BEDS, ids.bedsSid)
+  const words = reply(panel)
+  await expect(words).toBeVisible({ timeout: 60_000 })
+  await expect(words).toContainText(ids.seedlings)
+  await expect(words).toContainText(ids.mulch)
+  await expect(words.locator('a.thread-link')).toHaveCount(0)
+  await shot(words, '5-off')
+})
