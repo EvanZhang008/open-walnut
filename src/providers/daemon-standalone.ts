@@ -2845,6 +2845,8 @@ const hostJournal = createHostJournal({
       timer.unref?.()
       return timer
     },
+    // Inside a server that write runs off the event loop (its thread is the web server's); on a host of its own, at once.
+    offLoopWrites: LISTEN ? undefined : { owns: ownsDaemonDir },
     isLive: (sid) => sessions.get(sid)?.state === 'running',
     turnActive: (sid) => sessions.get(sid)?.foldState.turnActive === true,
     pendingPrompt: (sid) => sessions.get(sid)?.pendingCtrl?.toolName ?? null,

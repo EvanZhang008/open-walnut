@@ -16,6 +16,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createHash, randomBytes } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLogAppender } from '../../src/providers/log-appender-core.js'
@@ -23,6 +24,9 @@ import { armFilePoolDeadline } from '../../src/providers/file-pool-deadline.js'
 import { createDaemonSessionCommands } from '../../src/providers/daemon-session-commands.js'
 import { createAcpDaemon } from '../../src/providers/acp-daemon.js'
 import { buildDeps, makeTestSession, createDaemonCore } from '../helpers/daemon-core-fixtures.js'
+import { createOfflineHost, type HostSlice, type OfflineHostDeps } from '../../src/providers/offline-host-core.js'
+import { createEnvelopeKit } from '../../src/core/peers/envelope-kit.js'
+import { createSendRules } from '../../src/core/sessions/send-rules.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 
@@ -191,6 +195,80 @@ describe('the process manager inside a server leaves the event loop free', () =>
         await vi.waitFor(() => expect(late).toBe(true))
         await vi.waitFor(() => expect(s.fifoFds()).toBe(before))
       } finally { fs.closeSync(s.reader); await s.ctx.cleanup() }
+    })
+  })
+
+  describe('a Walnut\'s copy (offline host slice)', () => {
+    const HOME = '/fixture/walnut-home'
+    const GAP_MS = 5 * 60_000
+    const slice = (n: number): HostSlice => ({
+      v: 1, home: HOME, hash: `h${n}`, asOf: Date.parse('2026-12-10T10:00:00Z') + n, host: 'devbox',
+      sessions: [], tasks: [{ id: 'mtaskaaa-0001', title: `Title ${n}`, phase: 'IN_PROGRESS', project: 'Acme' }], requests: [],
+    } as HostSlice)
+    function host(owns = () => true) {
+      const c = countingFs()
+      const clock = { now: Date.parse('2026-12-10T12:00:00Z') }
+      const timers: Array<{ at: number; run: () => void }> = []
+      const deps: OfflineHostDeps = {
+        fs: c.fs, path, dir: path.join(dir, 'offline'),
+        now: () => clock.now,
+        later: (run: () => void, ms: number) => { timers.push({ at: clock.now + ms, run }) },
+        offLoopWrites: { owns },
+        randomHex: (n) => randomBytes(n).toString('hex'),
+        keyOf: (home) => createHash('sha1').update(home).digest('hex').slice(0, 12),
+        kit: createEnvelopeKit(), rules: createSendRules(),
+        log: () => {}, isLive: () => false, turnActive: () => false, streamOffset: () => undefined,
+        deliver: async () => ({ ok: true }), onJournal: () => {},
+      } as OfflineHostDeps
+      const h = createOfflineHost(deps)
+      const advance = (ms: number) => {
+        clock.now += ms
+        for (const t of timers.splice(0).sort((a, b) => a.at - b.at)) { if (t.at <= clock.now) t.run(); else timers.push(t) }
+      }
+      const target = path.join(deps.dir, `slice-${deps.keyOf(HOME)}.json`)
+      const onDisk = (): string | null => { try { return (JSON.parse(fs.readFileSync(target, 'utf8')) as HostSlice).hash } catch { return null } }
+      const sliceSync = () => c.calls.filter((x) => x.arg.includes(`${path.sep}offline`) && !x.call.startsWith('read') && !x.call.startsWith('exists') && x.arg.includes('slice-'))
+      return { h, advance, onDisk, sliceSync, calls: c.calls }
+    }
+
+    it('is written off the loop, the newest copy last', async () => {
+      const t = host()
+      t.h.configure(slice(1))
+      expect(t.sliceSync(), 'sync writes of the copy').toEqual([])
+      await t.h.slicesWritten()
+      expect(t.onDisk()).toBe('h1')
+      t.advance(GAP_MS)
+      t.h.configure(slice(2))
+      t.advance(GAP_MS)
+      t.h.configure(slice(3))
+      await t.h.slicesWritten()
+      expect(t.onDisk()).toBe('h3')
+      expect(t.sliceSync(), 'sync writes of the copy').toEqual([])
+      expect(fs.readdirSync(path.join(dir, 'offline')).filter((n) => n.startsWith('slice-'))).toHaveLength(1)
+    })
+
+    it('a stop writes the newest copy at once, and a write still out never lands over it', async () => {
+      const t = host()
+      t.h.configure(slice(1))
+      // The first copy's write is out; the next one waits for its gap.
+      t.advance(1_000)
+      t.h.configure(slice(2))
+      expect(t.h.flushSlices()).toBe(1)
+      expect(t.onDisk()).toBe('h2')
+      await t.h.slicesWritten()
+      expect(t.onDisk()).toBe('h2')
+    })
+
+    it('a process that lost the dir lands nothing', async () => {
+      const t = host(() => false)
+      t.h.configure(slice(1))
+      await t.h.slicesWritten()
+      expect(t.onDisk()).toBeNull()
+    })
+
+    it('only the runtime inside a server writes its copies off the loop', () => {
+      const source = fs.readFileSync(path.join(REPO, 'src/providers/daemon-standalone.ts'), 'utf8')
+      expect(source).toMatch(/\n\s+offLoopWrites: LISTEN \? undefined : \{ owns: ownsDaemonDir \},/)
     })
   })
 })

@@ -381,7 +381,7 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/providers/log-appender-core.ts': { max: 3, why: 'the exit flush (flushSync), a wedged pool\'s writes and an urgent line of a process manager of its own (urgentSync), so a line is on disk before the process may end; inside a server an error line is queued (tests/providers/daemon-loop-free.test.ts)' },
   'src/providers/acp-daemon.ts': { max: 30, why: 'an ACP worker\'s start (its dirs, pipes, files and their modes), its journal replay to a subscriber and the startup repair: once per worker or per attach, left for its own change; the busy file is written off the loop' },
   'src/providers/daemon-session-commands.ts': { max: 2, why: 'attach\'s read of a session\'s pgid file and its check for a stream file another daemon left (once per attach); a status\'s stat is off the loop' },
-  'src/providers/offline-host-core.ts': { max: 5, why: 'writeAtomic (mkdir, write, rename) and the reads of the offline host\'s slices: left for its own change' },
+  'src/providers/offline-host-core.ts': { max: 5, why: 'writeAtomic (mkdir, write, rename) for a stop\'s flush and a process manager of its own, and the reads of the slices at start; inside a server a copy is written off the loop' },
   // Imported by a member by name: helpers a run, an adoption or a restore runs through.
   'src/core/hosts/door-daemon-link.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-answer-margin.ts': { max: 0, why: CLEAN },

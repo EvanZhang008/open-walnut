@@ -66,6 +66,7 @@ export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: stri
   writtenAsOf: { fold: 'dropped with from\'s copy (configure writes to\'s)' },
   sliceWrittenAt: { fold: 'dropped with from\'s copy: to\'s own write time stands' },
   sliceDue: { fold: 'dropped with from\'s copy: its file stays as it is, and configure writes to\'s' },
+  sliceWrites: { stays: 'keyed by a slice file, not a home: a write out finishes under its own file name, and a fold writes to\'s copy under to\'s' },
   heldClosesTaken: { fold: 'dropped: from\'s records move under new seqs, and to\'s next drain takes its held closes again' },
   journal: { fold: 'the journal store moves from\'s pending records, rows and settled copies into to\'s file (offline-journal-core.ts foldHome)' },
   hostStarted: { fold: 'sessions started here: merged into to\'s, to\'s row kept' },
@@ -423,6 +424,12 @@ export interface OfflineHostDeps {
    * absent, every changed copy is written at once.
    */
   later?: (run: () => void, ms: number) => unknown
+  /**
+   * Given: a home's copy is written off the event loop (writeSliceNow), and `owns` is asked before
+   * each write lands (a process that lost the dir writes nothing; the file is its successor's).
+   * A process manager inside its server gives it; one on a host of its own writes at once.
+   */
+  offLoopWrites?: { owns: () => boolean }
   randomHex: (bytes: number) => string
   /** Short stable file key for a home (a hash; homes are paths). */
   keyOf: (home: string) => string
@@ -546,6 +553,9 @@ export function escapeSenderWords(text: string): string {
   return text.replace(/(<|&(?:amp;)*lt;)(\/?)(system-reminder)/gi, (_m, open: string, slash: string, name: string) =>
     `${open === '<' ? '&lt;' : `&amp;${open.slice(1)}`}${slash}${name}`)
 }
+
+/** One slice file's writes off the event loop (offline-host-core.ts writeSliceNow). */
+interface SliceWrite { home: string; text: string | null; running: Promise<void> | null; flushes: number; flushed: HostSlice | null }
 
 export function createOfflineHostCore(deps: OfflineHostDeps) {
   /** The score dimensions a reply's `score` carries (peers/structured-reply.ts SCORE_DIMENSIONS). */
@@ -886,6 +896,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   /** When each home's copy was last written to its file, and the homes whose newer copy waits for its gap to end. */
   const sliceWrittenAt = new Map<string, number>()
   const sliceDue = new Set<string>()
+  /**
+   * The slice files being written off the event loop (`offLoopWrites`): per file, its home, the
+   * newest text waiting, the write out, and how many times a stop wrote it synchronously since.
+   */
+  const sliceWrites = new Map<string, SliceWrite>()
   const journal = deps.journal!
   const writes = new Map<string, number[]>()
   /** Rows the server is taking right now (drained, not yet acked): no notice from here. */
@@ -1120,14 +1135,64 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (!sliceDue.has(slice.home)) writeSliceNow(slice.home)
   }
 
-  /** The copy held for `home`, to its file now. */
-  function writeSliceNow(home: string): void {
+  /**
+   * The copy held for `home`, to its file now. With `offLoopWrites` (a process manager inside its
+   * server, whose thread is the web server's) it is written off the event loop, one write at a time
+   * per file, the newest copy waiting behind it (2026-12-15: a stall flight record of the Mac's
+   * server had 248 ms of one hold in this write's writeFileSync, writeAtomic < writeSliceNow). A
+   * stop (`sync`, flushSlices) writes synchronously, as does a runtime without it. The
+   * JSON.stringify of the copy still runs on this thread (about 1.2 MB on a busy Mac): not moved.
+   */
+  function writeSliceNow(home: string, sync = false): void {
     sliceDue.delete(home)
     const slice = slices.get(home)
     if (!slice) return
-    writeAtomic(file('slice', home), slice)
+    const target = file('slice', home)
+    const w = sliceWrites.get(target)
+    if (sync || !deps.offLoopWrites) {
+      writeAtomic(target, slice)
+      // A write out may land over this one: it writes this copy again when it does (pumpSlice).
+      if (w) { w.flushes++; w.flushed = slice; w.text = null }
+    } else {
+      const next = w ?? { home, text: null, running: null, flushes: 0, flushed: null }
+      sliceWrites.set(target, next)
+      next.text = JSON.stringify(slice)
+      if (!next.running) next.running = pumpSlice(target, next)
+    }
     sliceWrittenAt.set(home, deps.now())
     writtenAsOf.set(home, Number(slice.asOf ?? 0))
+  }
+
+  /** A slice file's writes off the loop, in order, the newest text each time: a temporary file renamed over it. */
+  async function pumpSlice(target: string, w: SliceWrite): Promise<void> {
+    const tmp = `${target}.${process.pid}.next.tmp`
+    try {
+      while (w.text !== null) {
+        const text = w.text
+        w.text = null
+        const flushes = w.flushes
+        try {
+          await fs.promises.mkdir(deps.dir, { recursive: true, mode: 0o700 })
+          await fs.promises.writeFile(tmp, text, { mode: 0o600 })
+          // A stop wrote a newer copy meanwhile, or the dir is no longer this process's: not put over it.
+          if (w.flushes !== flushes || !deps.offLoopWrites!.owns()) { await fs.promises.unlink(tmp).catch(() => {}); continue }
+          await fs.promises.rename(tmp, target)
+          // A stop wrote while the rename was out, so this older copy may be on top: the stop's copy again.
+          if (w.flushes !== flushes && w.flushed && w.text === null) writeAtomic(target, w.flushed)
+        } catch (err) {
+          deps.log('warn', 'offline host: persist failed', { file: target, error: (err as Error).message })
+        }
+      }
+    } finally {
+      w.running = null
+      w.flushed = null
+      if (sliceWrites.get(target) === w) sliceWrites.delete(target)
+    }
+  }
+
+  /** Resolves once no slice write is out (tests). */
+  async function slicesWritten(): Promise<void> {
+    for (let w = [...sliceWrites.values()].find((x) => x.running); w; w = [...sliceWrites.values()].find((x) => x.running)) await w.running
   }
 
   /**
@@ -1157,7 +1222,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   /** The copies still waiting for their gap, written now (a stop, an exit). Returns how many. */
   function flushSlices(): number {
     const homes = [...sliceDue]
-    for (const home of homes) writeSliceNow(home)
+    // A copy whose write off the loop is still out is written now too: the process may end next.
+    const out = [...sliceWrites.values()].map((w) => w.home).filter((h) => !sliceDue.has(h))
+    for (const home of [...homes, ...out]) writeSliceNow(home, true)
     return homes.length
   }
 
@@ -4773,6 +4840,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     reloadSlices: load,
     /** The copies whose file write waits for its gap (persistSlice), written now. */
     flushSlices,
+    /** Resolves once no slice write is out (tests). */
+    slicesWritten,
     configure, foldHome, holdsSlice, heldSlice, hasHome, ownerOf, runtimeOwnerOf, pendingHandover, hasRecords, drain, ack, noteSettings, noteStop, handle, handleLocal, handleFollower, holdWrite, holdOwnClose, withHeldClose, holdsOwnCloses,
     /** A same-host send handleLocal may take (its message id set on the payload): the gateway hands it to a follower that answers it. */
     localCandidate: (home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): boolean => localCall(home, rawCallerSid, capability, payload) !== null,
