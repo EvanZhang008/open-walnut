@@ -56,7 +56,7 @@ import { freezeReadForTests } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask } from './thread-task-ask.js';
 import { forgetPointerThreads } from './node-view-compute.js';
 import { askPlaceOf, placeOnThreads, type TaskAsk } from './thread-report-ask.js';
-import { fileAfterHisMessage } from './one-decision-answered.js';
+import { fileAfterHisMessage, standingAskOf } from './one-decision-answered.js';
 import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { replyTagNow } from './reply-card-switch.js';
@@ -597,6 +597,9 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
   let movedTo: string | undefined;
   let mergedThere: string | undefined;
   let answeredAsk = false;
+  // The task's own question as it stands before his message: his message answers it, and the needs
+  // cards that certainly ask it settle in the same write (one-decision-answered.ts). Only a filing that can be his.
+  const standing = !input.writer || input.writer === 'human' ? await standingAskOf(taskId) : null;
   const res = await mutateThreads(taskId, (cur) => {
     // The thread his words name as it is here now: an id a merge put under another thread names that one.
     const threadId = input.threadId ? threadIdNow(cur, input.threadId) : undefined;
@@ -611,7 +614,7 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
     // Joined to a thread that waited on him: his answer to it, whatever its words (review 2026-11-24).
     answeredAsk = was?.state === 'needs';
     // His own answer to a decision settles every other card that certainly asks it; no one else's (one-decision-answered.ts).
-    return { file: fileAfterHisMessage(input, r, was), out: r };
+    return { file: fileAfterHisMessage(input, r, was, standing), out: r };
   }, { heard: !input.writer ? true : input.writer === 'human' ? 'posted' : false });
   // Its answer is read in the chat of the node holding it (thread-answers.ts), never this node's.
   if (movedTo) { const { sid: _sid, filedLate, ...rest } = input; return fileThreadMessage(movedTo, { ...rest, ...(filedLate ? { filedLate: {} } : {}), ...(mergedThere ? { threadId: mergedThere } : {}), lang }, hops + 1); }

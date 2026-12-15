@@ -19,6 +19,21 @@
  * A card that only looks alike (another id, or an id given by words) stays as it is. A letter or a
  * Board choice answers through its own door: neither side here. No new field.
  *
+ * His answer to the task's own question where no card holds it (2026-12-15, a replay on the deployed
+ * build: the task's question stood in the decision box at the top of the chat, a needs card of the node
+ * stood beside it, he answered in the box and the card kept asking). Every way he answers a task's
+ * question reaches its session as his message, and the task's Threads file that message
+ * (hints/hint-send.ts captureThread for a send: the box, his chat words, the phone's route, his
+ * request card; org/thread-reply.ts for his press or reply on a card); his message after the report
+ * asked is his answer to it (user-status.ts askStands: the same fact that ends the task's question
+ * when he answers on the node's card instead, a card of the asking task's own Threads). So his own
+ * filing on any card of the task, after the question it stands on was asked (standingAskOf, read
+ * before the write), answers that question too: every open needs card that certainly asks it (its
+ * decision id, of the decision kind and the same key) settles as above. A card whose id was given by
+ * likeness of words (ask-id-words.ts), or one asking under an id of its own (`ak-`), is no certain tie
+ * and stays as it is. The place of the task's question is not moved for it: the task's status reads
+ * his message (it shows no ask then) and the card holding the place reads as stored.
+ *
  * Only HIS own answer settles (review 2026-12-15: a reply a session sent on a card through the reply
  * route, thread-reply.ts, came with no `writer`, its author kept as `delivery.by`, and settled the
  * other card: a decision he never answered was shown nowhere). Nor a press from a browser under
@@ -32,7 +47,8 @@ import { ambientTestRun } from '../test-run.js';
 import { repliedSinceAsk } from './ask-threads.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { askPlaceOn, decisionKey, sameKey, waitingOn, type DecisionKey } from './thread-merge-way.js';
-import type { FileMessageInput, FileMessageResult, OrgThread, ThreadsFile } from './threads-model.js';
+import type { FileMessageInput, FileMessageResult, OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
+import { isDecisionId } from '../ask-decision.js';
 
 /** A card whose needs belongs to a letter or a Board choice: answered by that item's own door. */
 const itemCard = (t: OrgThread): boolean => !!t.letter || !!t.choice;
@@ -43,6 +59,31 @@ const needsKeys = (t: OrgThread): DecisionKey[] =>
 
 /** The task's own question shows on `t` and he has not answered it there since it was put there. */
 const placeAsks = (t: OrgThread): boolean => askPlaceOn(t) !== null && !repliedSinceAsk(t, t.reportAsk!.at);
+
+/**
+ * The task's own question standing when his message is filed: its decision id and the time of the
+ * report that asks it (his message at or after it answers it: user-status.ts askStands).
+ */
+export interface StandingAsk { id: string; at: string }
+
+/** The question task `taskId` stands on now (thread-report-ask.ts taskAskNow), or null. Never throws. */
+export async function standingAskOf(taskId: string): Promise<StandingAsk | null> {
+  try {
+    const [{ getTask }, { taskAskNow }] = await Promise.all([import('../task-manager.js'), import('./thread-report-ask.js')]);
+    const task = await getTask(taskId).catch(() => null);
+    const ask = taskAskNow(task);
+    const at = task?.status_report?.at;
+    return ask && at && isDecisionId(ask.id) ? { id: ask.id, at } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The key of the task's own question his message `m` answers (it came at or after the report asked), or none. Pure. */
+export function answersStanding(standing: StandingAsk | null | undefined, m: Pick<ThreadMessage, 'at'>): DecisionKey | undefined {
+  if (!standing || Date.parse(m.at) < Date.parse(standing.at)) return undefined;
+  return decisionKey('report', standing.id);
+}
 
 /** The decisions `before` asked him that `after`, the same card with his message filed, asks no more. Pure. */
 export function answeredOn(before: OrgThread, after: OrgThread): DecisionKey[] {
@@ -62,15 +103,17 @@ const answers = (keys: readonly DecisionKey[], key: DecisionKey | undefined): bo
  * `file` with every other open card that certainly asks a decision he just answered on `after`
  * settled (above). `before`: that card as it was before his message. The same file when none. Pure.
  */
-export function settleSameDecision(file: ThreadsFile, before: OrgThread | undefined, after: OrgThread, at: string): ThreadsFile {
+export function settleSameDecision(file: ThreadsFile, before: OrgThread | undefined, after: OrgThread, at: string, task?: DecisionKey): ThreadsFile {
   const keys = before ? answeredOn(before, after) : [];
-  if (!keys.length) return file;
+  // The task's own question his message answered (answersStanding): only its needs cards settle, its place stays.
+  const needsOnly = task && !answers(keys, task) ? [task] : [];
+  if (!keys.length && !needsOnly.length) return file;
   let place: OrgThread['reportAsk'];
   let changed = false;
   const threads = file.threads.map((t) => {
     if (t.id === after.id || t.closed || t.movedTo || itemCard(t)) return t;
     let next = t;
-    if (t.state === 'needs' && needsKeys(t).some((k) => answers(keys, k))) {
+    if (t.state === 'needs' && needsKeys(t).some((k) => answers(keys, k) || answers(needsOnly, k))) {
       const { options: _options, ...rest } = next;
       next = { ...rest, state: 'working', updatedAt: at };
     }
@@ -110,10 +153,10 @@ export function hisAnswerSettles(input: Pick<FileMessageInput, 'writer'>, r: Pic
  * cards of the decision he answered settled when it is his own answer (hisAnswerSettles). A throw in
  * the settle never refuses the write of his message: his message is stored as filed, the failure logged.
  */
-export function fileAfterHisMessage(input: Pick<FileMessageInput, 'writer' | 'at'>, r: FileMessageResult, was: OrgThread | undefined): ThreadsFile {
+export function fileAfterHisMessage(input: Pick<FileMessageInput, 'writer' | 'at'>, r: FileMessageResult, was: OrgThread | undefined, standing?: StandingAsk | null): ThreadsFile {
   if (!hisAnswerSettles(input, r)) return r.file;
   try {
-    return settleSameDecision(r.file, was, r.thread, input.at);
+    return settleSameDecision(r.file, was, r.thread, input.at, answersStanding(standing, r.message));
   } catch (err) {
     log.task.warn('org threads: the other cards of the decision he answered were not settled', { threadId: r.thread.id, messageId: r.message.id, error: err instanceof Error ? err.message : String(err) });
     return r.file;

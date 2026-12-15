@@ -89,7 +89,11 @@ export interface ThreadReplyInput {
 export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessageResult & { node: string }> {
   const store = await import('./threads-store.js');
   const cur = (await store.readThreads(input.node)).threads.find((t) => t.id === input.threadId);
-  const stale = !!input.askId && (!cur || !!cur.closed || cur.state !== 'needs' || cur.askId !== input.askId);
+  // Current: the needs the card stores, or the task's own question it holds (its place: the card reads
+  // needs under that id, thread-report-ask.ts withHeldAsk). 2026-12-15: his press on his request card
+  // holding the question read as stale, and the needs card asking that question kept asking.
+  const asksNow = !!cur && !cur.closed && !cur.movedTo && ((cur.state === 'needs' && cur.askId === input.askId) || cur.reportAsk?.id === input.askId);
+  const stale = !!input.askId && !asksNow;
   const delivery: ThreadDelivery = { state: 'pending', at: input.at, via: input.viewer, ...(input.by !== 'human' ? { by: input.by } : {}) };
   const res = await store.fileThreadMessage(input.node, {
     text: input.text, images: input.images ?? [], via: 'follow-up', threadId: input.threadId, at: input.at,
