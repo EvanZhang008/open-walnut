@@ -34,6 +34,7 @@ import { computeHostLocalChanges } from '../../src/providers/session-changes-cor
 import { scanSessionCost } from '../../src/providers/session-cost-core.js'
 import { createWorkspaceCore, type WorkspaceCoreDeps } from '../../src/providers/workspace-core.js'
 import { createDaemonPorts } from '../../src/providers/port-scan-core.js'
+import { createMockHostReads, type MockHostReads } from './mock-daemon-host-reads.js'
 import { applyTriggersDelta } from '../../src/providers/trigger-check-core.js'
 import { applyHostSliceDelta, type SliceShape } from '../../src/providers/host-slice-delta-core.js'
 import zlib from 'node:zlib'
@@ -170,6 +171,15 @@ export class MockDaemon {
     // Its specs' fixture servers are plain python scripts no dev server names: dial them all.
     probeAny: true,
   })
+  /** host.vitals and host.facts (advertised): the real cores, on this machine (mock-daemon-host-reads.ts). */
+  private _hostReads: MockHostReads | null = null
+  private get hostReads(): MockHostReads {
+    return this._hostReads ??= createMockHostReads({
+      dir: this.tmpDir,
+      linked: () => (this.wss?.clients.size ?? 0) > 0,
+      running: () => { let n = 0; for (const s of this.sessions.values()) if (s.pid && s.exitCode === null) n++; return n },
+    })
+  }
   private tmpDir: string
   private _port = 0
   private _fault: string | null = null
@@ -744,6 +754,12 @@ export class MockDaemon {
         )
       }
       case 'host.slice': return this.cmdHostSlice(ws, id, cmd)
+      // A host's readings ('host-vitals-v1', 'host-facts-v1', advertised above): the REAL cores,
+      // measuring this machine, so the Hosts page reads the same machine whichever local daemon it asks.
+      case 'host.vitals': case 'host.facts': return void this.hostReads.answer(cmd)!.then(
+        (r) => this.sendOk(ws, id, r),
+        (err: Error) => this.sendError(ws, id, `${cmd.cmd} failed: ${err.message}`),
+      )
       case 'offline.drain': return this.sendOk(ws, id, { records: [], more: false })
       case 'offline.ack': return this.sendOk(ws, id, { remaining: 0 })
       default: return this.sendError(ws, id, `unknown command: ${cmd.cmd}`)
