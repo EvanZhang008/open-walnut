@@ -60,6 +60,19 @@ describe('focusOwnLabel: the label of the box he pressed', () => {
     expect(d.document.activeElement).toBe(d.$('label-b2'))
   })
 
+  it('an approval he answered, drawn anew as its held box: its label found by its approval id (review ov6 r3 B1)', () => {
+    const d = drawn()
+    d.$('c').insertAdjacentHTML('afterend', '<div id="ap" class="approval-thread-box" data-testid="thread-approval" data-approval-id="ap-seedtray1"><button id="approve">Approve</button></div>')
+    const pressed = d.$('ap')
+    d.set(d.$('approve'))
+    // At his press the live box goes and its held box is drawn (another element, greyed on its own, no data-entry).
+    pressed.outerHTML = '<div id="ap2" class="approval-thread-box" data-testid="thread-approval" data-approval-id="ap-seedtray1" data-approval-held="ap-seedtray1" data-ack-stay-box=""><span id="label-ap" class="thread-ack-stay-label" data-testid="thread-ack-stay-label" role="status">Approved</span></div>'
+    d.set(null)
+    focusOwnLabel(d.card, { pressed, from: null })
+    frame()
+    expect(d.document.activeElement, 'the held approval\'s own label, never the page').toBe(d.$('label-ap'))
+  })
+
   it('a card press: its own label, else nothing of a box greyed before', () => {
     const d = drawn()
     d.set(null)

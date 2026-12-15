@@ -415,7 +415,9 @@ for (const width of [1440, 800, 390]) {
       // The focus after a press that greys the card whole (the task owner, 2026-12-14; QA: on the page after his
       // Follow up): main's rule, on to the head of the next card he can act on (ack-stay-focus.ts focusOnward),
       // here only one in his view, else on this card's own label; never the page, never another card's field.
-      if (['option', 'reply', 'follow-up', 'acknowledge'].includes(a.name)) {
+      // An answered approval while the card's choice is still his: the same rule from its box, its own label
+      // the held box's (review ov6 r3 B1: the box drawn anew at his press left the focus on the page).
+      if (['approve', 'deny', 'stop-asking', 'option', 'reply', 'follow-up', 'acknowledge'].includes(a.name)) {
         const at = await focusPlace(page, PRESSED)
         expect(['own label', 'a head in view'], `the focus after his ${a.name}: ${at}`).toContain(at)
       }

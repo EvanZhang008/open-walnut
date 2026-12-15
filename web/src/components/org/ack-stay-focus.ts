@@ -131,9 +131,11 @@ function ownLabelOf(card: HTMLElement, part: HTMLElement | null): HTMLElement | 
  */
 export function focusOwnLabel(card: HTMLElement, at: HomeFrom = {}): void {
   if (typeof requestAnimationFrame === 'undefined') return;
-  const entry = at.pressed?.dataset.entry;
-  // The part he pressed, drawn anew since (a re-render): found by its key in the card.
-  const part = () => (at.pressed?.isConnected ? at.pressed : entry ? card.querySelector<HTMLElement>(`[data-entry="${cssValue(entry)}"]`) : null);
+  const key = partKey(at.pressed);
+  // The part he pressed, drawn anew since (a re-render): found by its key in the card. An approval's box is
+  // drawn anew as another element at his press (ThreadApprovals HeldApproval), found by its approval id
+  // (review ov6 r3 B1: no key found it, so his Approve, Deny or stop-asking left the focus on the page).
+  const part = () => (at.pressed?.isConnected ? at.pressed : key ? card.querySelector<HTMLElement>(`[${key[0]}="${cssValue(key[1])}"]`) : null);
   let frames = 0;
   const tick = () => {
     if (!card.isConnected || ++frames > OWN_LABEL_FRAMES) return;
@@ -144,6 +146,13 @@ export function focusOwnLabel(card: HTMLElement, at: HomeFrom = {}): void {
     if (a !== label) focusLabel(label);
   };
   requestAnimationFrame(tick);
+}
+/** The key a part of a card is found by once drawn anew: a box's `data-entry`, else an approval's `data-approval-id`. */
+function partKey(el: HTMLElement | undefined): [string, string] | null {
+  const entry = el?.dataset.entry;
+  if (entry) return ['data-entry', entry];
+  const approval = el?.dataset.approvalId;
+  return approval ? ['data-approval-id', approval] : null;
 }
 /** How many frames focusOwnLabel waits for the label to be drawn (the stay draws it a frame or two after his press). */
 const OWN_LABEL_FRAMES = 20;
