@@ -27,6 +27,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import { acquireTestSlot, releaseTestSlot } from './test-gate';
 import { assertTestRuntime } from './runtime-deps';
+import { assertNotOnWalnutDevHost } from './walnut-dev-host';
 import { assertNoMachineHold } from '../../src/lib/machine-hold';
 import { VITEST_PROJECT_TMP_RULE, sweepStaleTmpDirs } from './stale-tmp';
 // Shared with runtime-dir-isolation.ts (workers): one name, one sweep rule.
@@ -38,6 +39,9 @@ import { EXEC_GUARD_HOME_PREFIX, formatHit, unattributedHitsSince, unreadHitsOfR
 const RUN_STARTED_MS = Date.now();
 
 export async function setup(): Promise<void> {
+  // A walnut-dev host runs its tests in its container, never bare on the host (walnut-dev-host.ts).
+  assertNotOnWalnutDevHost();
+
   // A machine on hold, or in its quiet night, starts no test run (src/lib/machine-hold.ts):
   // every config with this setup, the ones that set no worker budget too (fleet, live).
   assertNoMachineHold();
