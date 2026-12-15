@@ -445,7 +445,13 @@ describe('S3, N1, N3: the hand-over\'s own checks', () => {
     kick()
     await vi.waitFor(() => expect(probe.calls).toBe(1))
     const restarts = (h.runner as unknown as { nativeSessionReinitializations: Map<string, Promise<void>> }).nativeSessionReinitializations
-    restarts.set(SID, new Promise<void>((r) => setTimeout(() => { restarts.delete(SID); r() }, 50)))
+    // The Restart ends once the delivery waits for it (awaitNativeReinitialization awaits it), never
+    // on a clock: one of 50 ms ended it before a loaded runner's decision read it, and the session
+    // went to the host (2026-12-15, a batch of 62 files at load 107).
+    let ends!: () => void
+    const ended = new Promise<void>((r) => { ends = () => { restarts.delete(SID); r() } })
+    const restart = { then: (ok: () => void, fail: (e: unknown) => void) => { ends(); return ended.then(ok, fail) } }
+    restarts.set(SID, restart as unknown as Promise<void>)
     open()
     await vi.waitFor(() => expect(h.resumes).toHaveLength(1), { timeout: 8000 })
     expect(sent).toEqual([])
