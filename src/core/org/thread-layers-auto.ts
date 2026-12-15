@@ -51,7 +51,6 @@ import {
   agreedGroups, agreedUnder, applyAutoPlans, fileCandidates, fileInput, groupInput, groupSet, LAYERS_AUTO_SYSTEM, markRead, mayAutoPlace, planFile, planGroups, readable, readFileAnswer, readGroupAnswer,
 } from './thread-layers-auto-rules.js';
 import type { OrgThread } from './threads-model.js';
-import { WALNUT_WRITER } from './thread-layers-view.js';
 import { marksOnly } from '../../lib/threads-change.js';
 
 export const layersAutoFlag = experimentCache('threads_layers_auto');
@@ -166,8 +165,7 @@ export async function fileUnderOpen(taskId: string, threadId: string, opts: { de
     const answer = read.agreed;
     const under = answer.under ? open[answer.under - 1]!.id : null;
     if (stoppedBeforeWrite(base)) return 'skipped';
-    // threads_followup_joins: his message's thread read as of an open thread's matter joins that thread (thread-followup-joins.ts); a refused join places it as before.
-    if (under && await followUpJoined(taskId, threadId, under)) return 'placed';
+    // A placement only, never a merge, threads_followup_joins on or off: this read is no word of the node's (thread-followup-joins.ts, 2026-12-15).
     const at = new Date().toISOString();
     // One write: the placement (planned again on the file as it is now) and the mark that this read
     // judged it, so the next sweep's group read does not read it a second time.
@@ -182,23 +180,6 @@ export async function fileUnderOpen(taskId: string, threadId: string, opts: { de
   } catch (err) {
     log.task.warn('thread layers auto: the read of a new thread failed, nothing placed', { taskId, threadId, error: err instanceof Error ? err.message : String(err) });
     return 'unread';
-  }
-}
-
-/** Read 1's placement of his message's thread made a join instead (thread-followup-joins.ts): true when joined. Never throws. */
-async function followUpJoined(taskId: string, threadId: string, under: string): Promise<boolean> {
-  const fj = await import('./thread-followup-joins.js');
-  if (!(await fj.followUpJoinsOn())) return false;
-  // Read on the file as it is now: a thread merged while the model read names the thread it went into (review r3, m2).
-  let into: string | undefined;
-  try {
-    into = fj.followUpJoinTarget(await (await import('./threads-store.js')).readThreads(taskId), threadId, under)?.id;
-    if (!into) return false;
-    await fj.joinFollowUp({ taskId, threadId, into, by: WALNUT_WRITER, door: 'walnut', when: (cur) => mayAutoPlace(cur, cur.threads.find((t) => t.id === threadId)) });
-    return true;
-  } catch (err) {
-    log.task.info('follow-up joins: Walnut\'s join was refused, the thread is placed as before', { taskId, threadId, into: into ?? under, error: err instanceof Error ? err.message : String(err) });
-    return false;
   }
 }
 

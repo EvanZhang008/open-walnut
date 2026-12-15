@@ -2,10 +2,11 @@
  * His follow-up on a matter an open thread holds joins that thread (experiment threads_followup_joins,
  * src/core/org/thread-followup-joins.ts), on a real threads store, each door that would hang his
  * message's thread under an open one: a card line's under= in the turn answering him (joinLines; the
- * whole turn end and thread_update branch_of: tests/e2e/thread-followup-joins.test.ts), the turn end's
- * judge reading BRANCH, and Walnut's own read of a new thread. A separate piece of work the session
- * names, a parent waiting on his decision, a later turn, his own move and another writer still branch;
- * with the switch off every door is as before. Invented garden data.
+ * whole turn end and thread_update branch_of: tests/e2e/thread-followup-joins.test.ts). A separate
+ * piece of work the session names, a parent waiting on his decision, a later turn, his own move and
+ * another writer still branch; with the switch off every door is as before. Walnut's own reads (the
+ * turn end's judge reading BRANCH, its read of a new thread) are no door: they never merge (2026-12-15).
+ * Invented garden data.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -19,7 +20,7 @@ import { setExperimentConfigReader } from '../../../src/core/experimental-cache.
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { mergeThread, patchThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { patchThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setThreadsLayers } from '../../../src/core/org/thread-layers-switch.js'
@@ -79,6 +80,15 @@ describe('which threads join (pure)', () => {
     expect(followUpThread(opened, opened.threads.find((t) => t.id === fresh))).toBe(false)
     const parent = { ...file, threads: [...file.threads, { ...file.threads.find((t) => t.id === hedge)!, id: 'th-0a1b2c3d4e5f', branchOf: { id: fresh, by: BY(taskId), at: at(41), via: 'said' as const } }] }
     expect(followUpJoinTarget(parent, fresh, hedge)).toBeNull()
+  })
+
+  it('a thread the node kept apart never joins, on every door\'s reader (2026-12-15)', async () => {
+    const { taskId, hedge, fresh } = await node()
+    const file = await readThreads(taskId)
+    const kept: ThreadsFile = { ...file, threads: file.threads.map((t) => (t.id === fresh ? { ...t, apart: { reason: 'the beech height, not the trim date', at: at(41), by: BY(taskId), from: [hedge] } } : t)) }
+    expect(followUpThread(kept, kept.threads.find((t) => t.id === fresh))).toBe(false)
+    expect(followUpJoinTarget(kept, fresh, hedge)).toBeNull()
+    expect(sessionBranchJoins(kept, { taskId, threadId: fresh, under: hedge, by: BY(taskId), separate: false })).toBeNull()
   })
 
   // QA r23 (child, switch on): a decision must stay one decision with its buttons. Every door reads its
@@ -247,7 +257,7 @@ describe('door 1: a card line\'s under= in the turn answering him', () => {
     expect(joinedRows(taskId).map((r) => r.into)).toEqual([hedge, hedge])
   })
 
-  it('a line given while an earlier end\'s judge still reads the thread: the line joins nothing, the judge\'s verdict is the one join', async () => {
+  it('a line given while an earlier end\'s judge still reads the thread: the line joins nothing, and the judge\'s BRANCH merges nothing either', async () => {
     let answer!: (text: string) => void
     setAuditReadOverride('join', () => new Promise<string>((r) => { answer = r }))
     const { taskId, hedge, fresh } = await node()
@@ -257,100 +267,63 @@ describe('door 1: a card line\'s under= in the turn answering him', () => {
     // The next turn (it began after the first one's end, minute 50) puts it under the hedge thread.
     expect([...await joinLines(taskId, lines(line(fresh, hedge)), { sid: SID, after: at(50), upTo: at(60) }, SID, () => {})]).toEqual([])
     answer('1. BRANCH: another question of the hedge work')
-    await vi.waitFor(async () => expect((await threadOf(taskId, fresh)).mergedInto?.id).toBe(hedge))
-    // The row is written once the merge returns: waited for, never read in the same tick.
-    await vi.waitFor(() => expect(joinedRows(taskId)).toEqual([expect.objectContaining({ door: 'judge' })]))
+    await vi.waitFor(async () => expect((await threadOf(taskId, fresh)).forNow).toBeUndefined())
+    expect((await threadOf(taskId, fresh)).mergedInto).toBeUndefined()
+    expect(joinedRows(taskId)).toEqual([])
   })
 })
 
-describe('door 2: the turn end\'s judge reading BRANCH', () => {
+describe('Walnut\'s own reads are no door: they never merge his message\'s thread (2026-12-15)', () => {
   const plain = (id: string) => `A foot above the ground.\n\n<walnut-card thread="${id}" state="answered" title="Beech height"/>`
-  it('the thread it would go under was merged while the judge read: his message joins the thread it went into', async () => {
-    let answer!: (text: string) => void
-    let asked = ''
-    setAuditReadOverride('join', (input) => { asked = input; return new Promise<string>((r) => { answer = r }) })
-    const { taskId, hedge, fresh } = await node()
-    const yew = fileMessage(await readThreads(taskId), { text: 'Where does the yew compost go?', via: 'chat', sid: SID, at: at(10) })
-    await writeThreadsFor(taskId, () => ({ file: { ...yew.file, threads: yew.file.threads.map((t) => (t.id === yew.thread.id ? { ...t, state: 'answered' as const, forNow: undefined } : t)) }, out: undefined }))
-    await settleForNow({ taskId, sessionId: SID, reply: plain(fresh), stopRan: true, after: at(30), turn, judge: true })
-    await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
-    // He combines the hedge thread into the yew one while the judge reads.
-    await mergeThread(taskId, hedge, yew.thread.id, 'human')
-    const hedgeFirst = asked.indexOf('beech hedge') < asked.indexOf('yew compost')
-    expect(asked.indexOf('beech hedge')).toBeGreaterThan(-1)
-    answer(hedgeFirst ? '1. BRANCH: another question of the hedge work\n2. DIFFERENT: compost' : '1. DIFFERENT: compost\n2. BRANCH: another question of the hedge work')
-    await vi.waitFor(async () => expect((await threadOf(taskId, fresh)).mergedInto?.id).toBe(yew.thread.id))
-    await vi.waitFor(() => expect(joinedRows(taskId)).toEqual([expect.objectContaining({ door: 'judge', into: yew.thread.id })]))
-  })
-
-  it('an answer already on his message\'s thread goes onto the hedge card with it (threads_merge_lossless off)', async () => {
+  it('the judge reading BRANCH, switch on or off: his thread stays its own card, its answer with it, and no join row', async () => {
     setAuditReadOverride('join', async () => '1. BRANCH: another question of the hedge work')
-    const { taskId, hedge, fresh } = await node(HEDGE_ANSWER)
-    await answerOn(taskId, fresh, 'A foot above the ground is fine for beech.', 41)
-    await settleForNow({ taskId, sessionId: SID, reply: plain(fresh), stopRan: true, after: at(30), turn, judge: true })
-    await vi.waitFor(async () => expect((await threadOf(taskId, fresh)).mergedInto?.id).toBe(hedge))
-    const card = JSON.stringify(await threadOf(taskId, hedge))
-    expect(card).toContain('A foot above the ground is fine for beech.')
-    expect(card).toContain('Trim the beech hedge in late August.')
+    for (const joins of [true, false]) {
+      switches = { threads_layers: true, threads_followup_joins: joins }
+      const x = await node(HEDGE_ANSWER)
+      await answerOn(x.taskId, x.fresh, 'A foot above the ground is fine for beech.', 41)
+      await settleForNow({ taskId: x.taskId, sessionId: SID, reply: plain(x.fresh), stopRan: true, after: at(30), turn, judge: true })
+      await vi.waitFor(async () => expect((await threadOf(x.taskId, x.fresh)).forNow).toBeUndefined())
+      const t = await threadOf(x.taskId, x.fresh)
+      expect(t.mergedInto, `joins ${joins}`).toBeUndefined()
+      expect(t.reply).toBe('A foot above the ground is fine for beech.')
+      expect(JSON.stringify(await threadOf(x.taskId, x.hedge))).not.toContain('A foot above the ground is fine for beech.')
+      expect(joinedRows(x.taskId)).toEqual([])
+    }
   })
 
-  it('on: another question of the hedge thread\'s matter joins it; off: it stays its own card', async () => {
-    setAuditReadOverride('join', async () => '1. BRANCH: another question of the hedge work')
-    const on = await node()
-    await settleForNow({ taskId: on.taskId, sessionId: SID, reply: plain(on.fresh), stopRan: true, after: at(30), turn, judge: true })
-    await vi.waitFor(async () => expect((await threadOf(on.taskId, on.fresh)).mergedInto?.id).toBe(on.hedge))
-    // The row is written once the merge returns: waited for, never read in the same tick (a loaded run read it too early).
-    await vi.waitFor(() => expect(joinedRows(on.taskId)).toEqual([expect.objectContaining({ door: 'judge' })]))
-
-    switches = { threads_layers: true, threads_followup_joins: false }
-    const off = await node()
-    await settleForNow({ taskId: off.taskId, sessionId: SID, reply: plain(off.fresh), stopRan: true, after: at(30), turn, judge: true })
-    await vi.waitFor(async () => expect((await threadOf(off.taskId, off.fresh)).forNow).toBeUndefined())
-    expect((await threadOf(off.taskId, off.fresh)).mergedInto).toBeUndefined()
-    expect(joinedRows(off.taskId)).toEqual([])
+  it('Walnut\'s read of a new thread, switch on or off: it hangs under the thread it was read under, never merged into it', async () => {
+    for (const joins of [true, false]) {
+      switches = { threads_layers: true, threads_layers_auto: true, threads_followup_joins: joins }
+      const x = await node()
+      await writeThreadsFor(x.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, forNow: undefined })) }, out: undefined }))
+      setAuditReadOverride('file', async () => '{"under":1,"why":"a question of the hedge work"}')
+      expect(await fileUnderOpen(x.taskId, x.fresh)).toBe('placed')
+      const t = await threadOf(x.taskId, x.fresh)
+      expect(t.branchOf, `joins ${joins}`).toMatchObject({ id: x.hedge, via: 'walnut' })
+      expect(t.mergedInto).toBeUndefined()
+      expect(joinedRows(x.taskId)).toEqual([])
+      resetLayersAutoForTests()
+    }
   })
-})
 
-describe('door 3: Walnut\'s own read of a new thread', () => {
-  /** His follow-up's thread placed by its turn (mark gone), read by Walnut against the hedge thread. */
-  async function placed(): Promise<{ taskId: string; hedge: string; fresh: string }> {
+  it('the node\'s later apart on a thread Walnut placed after its turn takes the placement off and keeps the no', async () => {
     const x = await node()
     await writeThreadsFor(x.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, forNow: undefined })) }, out: undefined }))
     setAuditReadOverride('file', async () => '{"under":1,"why":"a question of the hedge work"}')
-    return x
-  }
-  it('the thread it was read under merged while the model read: his message joins the thread it went into, with its answer', async () => {
-    const x = await node(HEDGE_ANSWER)
-    const yew = fileMessage(await readThreads(x.taskId), { text: 'Where does the yew compost go?', via: 'chat', sid: SID, at: at(10) })
-    await writeThreadsFor(x.taskId, () => ({ file: { ...yew.file, threads: yew.file.threads.map((t) => ({ ...t, forNow: undefined, ...(t.id === yew.thread.id ? { state: 'answered' as const } : {}) })) }, out: undefined }))
-    await answerOn(x.taskId, x.fresh, 'A foot above the ground is fine for beech.', 41)
-    let merged = false
-    setAuditReadOverride('file', async (input) => {
-      if (!merged) { merged = true; await mergeThread(x.taskId, x.hedge, yew.thread.id, 'human') }
-      // The hedge thread's number in the list the read was given.
-      const n = /^T(\d+) [^\n]*beech hedge/m.exec(input)?.[1]
-      return `{"under":${n ?? 1},"why":"a question of the hedge work"}`
-    })
     expect(await fileUnderOpen(x.taskId, x.fresh)).toBe('placed')
+    expect((await threadOf(x.taskId, x.fresh)).branchOf?.via).toBe('walnut')
+    const apart = `It goes to a foot.\n\n<walnut-card thread="${x.fresh}" state="answered" apart="how low the beech is cut, not when to trim it"/>`
+    await settleForNow({ taskId: x.taskId, sessionId: SID, reply: apart, stopRan: true, after: at(50), turn: { sid: SID, after: at(50), upTo: at(60) }, judge: true })
     const t = await threadOf(x.taskId, x.fresh)
-    expect(t.mergedInto?.id).toBe(yew.thread.id)
     expect(t.branchOf).toBeUndefined()
-    expect(JSON.stringify(await threadOf(x.taskId, yew.thread.id))).toContain('A foot above the ground is fine for beech.')
-    expect(joinedRows(x.taskId)).toEqual([expect.objectContaining({ door: 'walnut', into: yew.thread.id })])
-  })
-
-  it('on: his message\'s thread joins the thread it was read under; off: it hangs under it, as before', async () => {
-    const on = await placed()
-    expect(await fileUnderOpen(on.taskId, on.fresh)).toBe('placed')
-    expect((await threadOf(on.taskId, on.fresh)).mergedInto?.id).toBe(on.hedge)
-    expect(joinedRows(on.taskId)).toEqual([expect.objectContaining({ door: 'walnut', writer: 'agent' })])
-
-    switches = { threads_layers: true, threads_layers_auto: true, threads_followup_joins: false }
-    const off = await placed()
-    expect(await fileUnderOpen(off.taskId, off.fresh)).toBe('placed')
-    const t = await threadOf(off.taskId, off.fresh)
-    expect(t.branchOf).toMatchObject({ id: off.hedge, via: 'walnut' })
-    expect(t.mergedInto).toBeUndefined()
+    expect(t.apart).toMatchObject({ reason: 'how low the beech is cut, not when to trim it', by: BY(x.taskId), from: [x.hedge] })
+    expect(t.branchRefused?.apart).toContain(x.hedge)
+    // A placement of the session's own is its word: a later apart line leaves it alone.
+    const y = await node()
+    await patchThread(y.taskId, y.fresh, { branch_of: y.hedge, separate_reason: 'the height is its own question' }, BY(y.taskId))
+    await writeThreadsFor(y.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, forNow: undefined })) }, out: undefined }))
+    await settleForNow({ taskId: y.taskId, sessionId: SID, reply: apart.replace(x.fresh, y.fresh), stopRan: true, after: at(50), turn: { sid: SID, after: at(50), upTo: at(60) }, judge: true })
+    expect((await threadOf(y.taskId, y.fresh)).branchOf?.id).toBe(y.hedge)
   })
 })
 

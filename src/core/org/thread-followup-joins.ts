@@ -23,13 +23,18 @@
  *   would drop his follow-up's answer, reply-card-merged.ts linesAfterMerges); (g) is told.
  *
  * Each door reads the branch as the merge it means, where the session's merge goes (so every check a
- * merge meets holds: the Stop check, the turn end's settle, the judge, a restart), only while the
- * switch is on (off: as before):
+ * merge meets holds: the Stop check, the turn end's settle, a restart), only while the switch is on
+ * (off: as before). Only the session's own word is a door:
  *   1. a card line's under="th-..." (reply-card.ts writeCards: joinLines, right before the turn's
  *      merge lines are written; the line's words then move to the target, reply-card-merged.ts);
- *   2. thread_update branch_of (the PATCH route, as its merge_into: branchOfJoin);
- *   3. the turn end's judge reading BRANCH (thread-for-now.ts judgeEach);
- *   4. Walnut's own read of a new thread (thread-layers-auto.ts fileUnderOpen).
+ *   2. thread_update branch_of (the PATCH route, as its merge_into: branchOfJoin).
+ * Walnut's own reads are no door (2026-12-15: the turn end's judge reading BRANCH and Walnut's file
+ * read of a new thread made this join too; one merged his question into an unrelated open thread
+ * before the node's line placed it apart, and that line then landed on the thread it was merged
+ * into). Neither read is the node's word, and "another question of that matter" is no "same": a
+ * Walnut read places a branch at most (thread-layers-auto.ts), which the node's apart takes off. A
+ * thread the node kept apart (`apart`) never joins by any door. Guard:
+ * tests/core/org/thread-followup-joins-doors-guard.test.ts.
  * The session is told once, on its next message (status-riding.ts rideLine), with the thread_split
  * that undoes it. Each join writes one log row FOLLOW_UP_JOINED_LOG (node, thread, into, door).
  */
@@ -55,17 +60,18 @@ export async function followUpJoinsOn(): Promise<boolean> {
 /** The row each join of this rule writes (real use is counted by it). */
 export const FOLLOW_UP_JOINED_LOG = 'follow-up joins: his message\'s thread joined the card it is about';
 
-/** Which door asked for the branch the join replaced. */
-export type JoinDoor = 'session' | 'judge' | 'walnut';
+/** Which door asked for the branch the join replaced: only the node's own session (its line's under=, its branch_of). */
+export type JoinDoor = 'session';
 
 /**
  * The thread Walnut opened for his chat message, as this rule reads it: open, opened by his words
  * (no opener of the node's), none of them a choice, no sub-thread under it, not itself waiting on
- * his decision. Pure.
+ * his decision, not kept apart by the node. Pure.
  */
 export function followUpThread(file: Pick<ThreadsFile, 'threads'>, t: OrgThread | undefined): t is OrgThread {
   // A card split out (splitOut) is its own matter by someone's word: the told undo (thread_split) rests on it never joining again.
-  if (!t || t.closed || t.movedTo || t.mergedInto || t.foldedUnder || t.opener || t.splitOut || !t.messages.length) return false;
+  // One the node kept apart (`apart`, its line's apart="..." or the check's DIFFERENT) is another matter by that word: never joined.
+  if (!t || t.closed || t.movedTo || t.mergedInto || t.foldedUnder || t.opener || t.splitOut || t.apart || !t.messages.length) return false;
   if (t.messages.some((m) => m.chose) || waitsOnHisDecision(t)) return false;
   return !hasOpenSubCard(file.threads, t.id);
 }
