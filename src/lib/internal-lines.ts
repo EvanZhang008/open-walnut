@@ -72,6 +72,8 @@ const TAG_NAME = /<(walnut-[a-z0-9-]+)/iu;
 const WRAPPER_NAME = /<\/?([a-z][a-z0-9-]*)/iu;
 /** While a reply streams in, a last line that is so far a tag of Walnut's still coming in (no ">" yet). */
 const TAG_SO_FAR = /^\s{0,3}<\/?(?:w(?:a(?:l(?:n(?:u(?:t(?:-[^>\n]*)?)?)?)?)?)?)?$/iu;
+/** With the list hidden, any tag's start on a line of its own as far as it has come (a made-up wrapper may be one). */
+const LIST_TAG_SO_FAR = /^\s{0,3}<\/?(?:[A-Za-z][A-Za-z0-9-]*)?\r?$/u;
 /**
  * The tags whose starts another layer holds while a reply streams in: turn-end-marker.ts TAGS (it
  * imports this file, so they are written out here; tests/lib/internal-lines.test.ts keeps them
@@ -161,7 +163,7 @@ function threadStateOf(line: string): string | null {
 
 /**
  * What the thread list rule cuts off the start of a list line it keeps without its id
- * (thread-list-lines.ts withoutId: `th-...: ` before the state): a hidden piece of its own, right
+ * (thread-list-lines.ts listLineWords: `th-...: ` before the state): a hidden piece of its own, right
  * before the line it was cut from (replySteps). Only the id, with what may stand before and after it.
  */
 const isCutThreadId = (line: string) => {
@@ -336,7 +338,15 @@ export interface ReportView extends ListView { text: string }
 function reportView(text: string, streaming: boolean, opts: StripOptions): ReportView {
   const hideList = opts.listHidden === true;
   const dropKeptWrappers = opts.keptBlockWrappers === 'drop';
-  const as = (t: string): ReportView => ({ text: t, removed: 0, onlyList: false, kept: [] });
+  const as = (t: string): ReportView => ({ text: t, removed: 0, onlyList: false, kept: [], keptAs: [] });
+  // With the list hidden, while it streams in, a last line that is a tag as far as it has come (`<`,
+  // `</thread-sta`) is read as not there yet: it never shows, and the lines above it read as they will
+  // once it is whole (listkept 2026-12-15: a list he asked for went for the frame its wrapper's closing
+  // tag took to come in, a trailing block while a tag of Walnut's may be coming, and came back).
+  if (hideList && streaming) {
+    const cut = text.lastIndexOf('\n');
+    if (LIST_TAG_SO_FAR.test(text.slice(cut + 1))) return cut < 0 ? as('') : reportView(text.slice(0, cut + 1), streaming, opts);
+  }
   // With the list hidden, a last line that may still become a list line ("1", "- Thread") waits too.
   if (!text.includes('FOR_USER_') && !text.includes('[v') && !text.includes('th-') && !(dropKeptWrappers && text.includes('</')) && !(streaming && (streamingTailMayHold(text)
     || (hideList && listLineSoFar(text.slice(text.lastIndexOf('\n') + 1).replace(/\r$/u, '')))))) return as(text);
@@ -528,7 +538,7 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
   let kept = start < 0 ? head : [...head, ...out.slice(start).filter((l, j) => !wrapperGone.has(start + j) && keepTag(bare(l), start + j))];
   if (streaming && kept.length > 1 && FIELD_START.test(bare(kept[kept.length - 1])) && kept[kept.length - 1].trim().length >= 4) kept = kept.slice(0, -1);
   const joined = kept.join('\n');
-  return { text: joined === text ? text : joined.replace(TRAILING_SPACE, ''), removed: list?.removed ?? 0, onlyList: list?.onlyList ?? false, kept: list?.kept ?? [] };
+  return { text: joined === text ? text : joined.replace(TRAILING_SPACE, ''), removed: list?.removed ?? 0, onlyList: list?.onlyList ?? false, kept: list?.kept ?? [], keptAs: list?.keptAs ?? [] };
 }
 
 /** A line as two texts are compared: its trailing white space (and a `\r`) does not count. */

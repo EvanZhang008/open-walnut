@@ -4,7 +4,7 @@
  * thread card's part. Pure and shared with the web client.
  */
 import { threadListView } from './internal-lines.js';
-import { isThreadListLine, withoutId } from './thread-list-lines.js';
+import { hideListLines } from './thread-list-lines.js';
 
 /**
  * The one rule the Stop hook sends a reply back by (core/sessions/thread-list-stop.ts): with the switch
@@ -26,22 +26,40 @@ export function onlyThreadList(text: string, streaming = false, listHidden = fal
 
 /**
  * A thread card's part that is only an agent's own thread list (onlyThreadList), as the whole reply's
- * hide leaves it: the list lines the whole reply keeps (proof it holds nowhere else, a list he asked
- * for, the reply's only words), without their ids, and '' when it keeps none; null when the part is
- * not only a list (or the switch is off): it draws as today. Pure.
+ * hide leaves it (listPiecesAsShown), and '' when it keeps no line of it; null when the part is not only
+ * a list (or the switch is off): it draws as today. Pure.
  */
 export function threadListPart(part: string, whole: string, streaming = false, listHidden = false): string | null {
   if (!onlyThreadList(part, streaming, listHidden)) return null;
-  const kept = [...threadListView(whole, streaming).kept];
-  const lines = part.split('\n').map((l) => l.replace(/\r$/u, ''));
-  let any = false;
-  const out = lines.flatMap((line) => {
-    if (!isThreadListLine(line)) return [line];
-    const at = kept.indexOf(line);
-    if (at < 0) return [];
-    kept.splice(at, 1);
-    any = true;
-    return [withoutId(line)];
+  return listPiecesAsShown([part], whole, streaming, listHidden)[0] ?? part;
+}
+
+const FENCE_LINE = /^\s{0,3}(?:`{3,}|~{3,})/u;
+/** Which lines of a piece are code: inside a fence, or indented four spaces. */
+const codeOf = (lines: readonly string[]): boolean[] => {
+  let open = false;
+  return lines.map((l) => {
+    if (FENCE_LINE.test(l)) { open = !open; return true; }
+    return open || /^(?: {4}|\t)/u.test(l);
   });
-  return any ? out.join('\n').replace(/\n{3,}/gu, '\n\n').trim() : '';
+};
+
+/**
+ * The pieces a reply is cut into (a thread card's part, the words between them: card-chat-pieces.ts),
+ * each with its list lines as the WHOLE reply's hide reads them, with the switch on: a line it keeps as
+ * its words (listLineWords), every other one out, with a heading over them and a made-up wrapper around
+ * them. A piece hidden on its own read otherwise (review listkept, 2026-12-15: a list after a card read
+ * as that piece's whole answer and showed, and a part that became a list's card at its end line took
+ * its words away). null for a piece the hide leaves as it is (or the switch off). Pure.
+ */
+export function listPiecesAsShown(pieces: readonly string[], whole: string, streaming = false, listHidden = false): Array<string | null> {
+  if (!listHidden || !whole.includes('th-')) return pieces.map(() => null);
+  const view = threadListView(whole, streaming);
+  const pool = { kept: [...view.kept], keptAs: [...view.keptAs] };
+  return pieces.map((text) => {
+    if (!text.includes('th-')) return null;
+    const lines = text.split('\n');
+    const out = hideListLines(lines, codeOf(lines), -1, false, pool).lines.join('\n');
+    return out === text ? null : out.replace(/\n{3,}/gu, '\n\n').trim();
+  });
 }

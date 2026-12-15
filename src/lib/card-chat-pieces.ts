@@ -40,7 +40,7 @@ import { openingsAlone } from './card-open-inline.js';
 import { plainStateLine } from './card-merge-line.js';
 import { CARD_STREAM_READ } from './card-stream.js';
 import { stripTurnMarker } from './turn-end-marker.js';
-import { threadListPart } from './thread-list-hide.js';
+import { listPiecesAsShown } from './thread-list-hide.js';
 
 /** One drawn piece of a reply: words as the chat draws them, or one thread's part in its card. */
 export type ChatPiece =
@@ -187,14 +187,16 @@ export function chatCardPieces(raw: string, streaming = false, listHidden = fals
   }
   const pieces: ChatPiece[] = [];
   let drawnCard = false;
-  for (const p of out) {
+  // threads_list_hidden: each piece keeps only the list lines the WHOLE reply's hide keeps (its proof, the
+  // list he asked for), as words (thread-list-hide.ts listPiecesAsShown); an ended part left with none: no card.
+  const said = out.map((p) => blankTrimmed(p.lines));
+  const asShown = listPiecesAsShown(said, raw, streaming, listHidden);
+  for (const [k, p] of out.entries()) {
     const part = p.owner ? parts.get(p.owner) : undefined;
-    // threads_list_hidden: a part that is only an agent's own thread list (thread-list-lines.ts) keeps only
-    // the lines the whole reply's hide keeps (its proof, the list he asked for), without ids; none: no card.
-    const words = blankTrimmed(p.lines);
-    const listPart = part?.ended && words ? threadListPart(words, raw, streaming, listHidden) : null;
-    if (listPart === '') continue;
-    const text = listPart ?? words;
+    const words = said[k];
+    const listed = asShown[k];
+    if (part?.ended && listed === '') continue;
+    const text = listed ?? words;
     if (!part) {
       if (!text) continue;
       const prev = pieces[pieces.length - 1];

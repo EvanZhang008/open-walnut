@@ -14,7 +14,7 @@ import { listLineSoFar } from '../../src/lib/thread-list-lines.js'
 import * as listHide from '../../src/lib/thread-list-hide.js'
 import { holdsThreadList, onlyThreadList, threadListPart } from '../../src/lib/thread-list-hide.js'
 import { stripTurnMarker } from '../../src/lib/turn-end-marker.js'
-import { chatCardPieces } from '../../src/lib/card-chat-pieces.js'
+import { chatCardPieces, chatCards } from '../../src/lib/card-chat-pieces.js'
 import { CARD_TAG_NAME } from '../../src/lib/card-tag.js'
 
 interface Case { label: string; text: string; shown: string; off: string }
@@ -176,18 +176,18 @@ describe('threads_list_hidden: a card part that is only the list keeps its proof
   const B = 'th-00000000aa02'
   const end = (id: string, state = 'answered') => `<${CARD_TAG_NAME} thread="${id}" state="${state}" latest="Seeds are in"/>`
 
-  it('a part whose list line holds a link the reply keeps nowhere else: its card keeps the line, without its id', () => {
+  it('a part whose list line holds a link the reply keeps nowhere else: its card keeps the line, as words', () => {
     const reply = `The seeds are in, ordered from the shop.\n${end(A)}\n- th-1a2b3c4d: done | merged https://example.com/pr/1 | unknown\n${end(B, 'done')}`
     const pieces = chatCardPieces(reply, false, true)
     expect(pieces?.map((p) => (p.kind === 'card' ? `${p.thread}:${p.text}` : 'words'))).toEqual([
-      `${A}:The seeds are in, ordered from the shop.`, `${B}:- done | merged https://example.com/pr/1`,
+      `${A}:The seeds are in, ordered from the shop.`, `${B}:- merged https://example.com/pr/1`,
     ])
     expect(stripInternalLines(reply, false, { listHidden: true })).toContain('https://example.com/pr/1')
   })
 
-  it('a reply that is only list parts: each card keeps its list, without ids', () => {
+  it('a reply that is only list parts: each card keeps its list, as words', () => {
     const reply = `- th-1a2b3c4d: done | x | unknown\n${end(A)}\n- th-5e6f7a8b: needs | y | unknown\n${end(B, 'done')}`
-    expect(chatCardPieces(reply, false, true)?.map((p) => (p.kind === 'card' ? `${p.thread}:${p.text}` : 'words'))).toEqual([`${A}:- done | x`, `${B}:- needs | y`])
+    expect(chatCardPieces(reply, false, true)?.map((p) => (p.kind === 'card' ? `${p.thread}:${p.text}` : 'words'))).toEqual([`${A}:- x`, `${B}:- y`])
   })
 
   it('threadListPart: null for a part with words of its own or with the switch off', () => {
@@ -195,4 +195,131 @@ describe('threads_list_hidden: a card part that is only the list keeps its proof
     expect(threadListPart('- th-1a2b3c4d: done | x | unknown', 'Done.\n- th-1a2b3c4d: done | x | unknown', false, false)).toBeNull()
     expect(threadListPart('- th-1a2b3c4d: done | x | unknown', 'Done.\n- th-1a2b3c4d: done | x | unknown', false, true)).toBe('')
   })
+})
+
+describe('threads_list_hidden: a list line that stays reads as words (listLineWords; the lead, 2026-12-15)', () => {
+  const on = (t: string) => stripInternalLines(t, false, { listHidden: true })
+  const LEAD = 'Here is where they stand:\n\n'
+  // One line of each form, after a lead-in (a list he asked for: it stays).
+  const FORMS: Array<[string, string, string]> = [
+    ['id first', 'th-00000000ac01: answered | the compost bin is emptied | known', 'the compost bin is emptied'],
+    ['a bullet', '- th-00000000ac01: working | the hose is mended | unknown', '- the hose is mended'],
+    ['a number', '2. th-00000000ac01: waiting | the lid is on order', '2. the lid is on order'],
+    ['bold id', '- **th-00000000ac01**: answered | the beds are raked | known', '- the beds are raked'],
+    ['code id', '- `th-00000000ac01`: working | the gate is oiled | unknown', '- the gate is oiled'],
+    ['title first', '- Rain barrel (th-00000000ac01): waiting | the lid is on order | known', '- Rain barrel: the lid is on order'],
+    ['a title in quotes', '- th-00000000ac01 "Rain barrel": waiting | the lid is on order | known', '- Rain barrel: the lid is on order'],
+    ['a title field', '- th-00000000ac01: answered | title Rain barrel | the lid is on | unknown', '- Rain barrel: the lid is on'],
+    ['middle dots', '- th-00000000ac01 \u00b7 working \u00b7 the mulch is spread \u00b7 known', '- the mulch is spread'],
+    ['two sentences', '- th-00000000ac01: answered | the beds are raked | the edging is cut | known', '- the beds are raked; the edging is cut'],
+    ['trailing known twice', '- th-00000000ac01: answered | the beds are raked | known | unknown', '- the beds are raked'],
+    ['a Chinese state', '- th-00000000ac01: \u5df2\u56de\u7b54 | the beds are raked | known', '- the beds are raked'],
+  ]
+  for (const [form, line, words] of FORMS) {
+    it(`${form}: after a lead-in, the line reads as its words`, () => {
+      expect(listLines.isThreadListLine(line)).toBe(true)
+      expect(on(LEAD + line)).toBe(LEAD + words)
+      expect(listLines.listLineWords(line)).toBe(words)
+    })
+    it(`${form}: the whole answer, the line reads as its words`, () => {
+      expect(on(line)).toBe(words)
+    })
+  }
+
+  it('a line with only its id and state goes; a heading over only such lines goes with them', () => {
+    expect(on(`${LEAD}- th-00000000ac01: answered | known\n- th-00000000ac02: working | the hose is mended`)).toBe(`${LEAD}- the hose is mended`)
+    expect(on(`${LEAD}Thread status:\n- th-00000000ac01: answered | known\n- th-00000000ac02: done | unknown`)).toBe('Here is where they stand:')
+    expect(listLines.listLineWords('- th-00000000ac01: answered | known')).toBe('')
+    expect(listLines.listLineWords('- th-00000000ac01: answered | title Rain barrel | known')).toBe('- Rain barrel')
+  })
+
+  it('a made-up wrapper tag around a kept list never shows, nor counts as a lead-in or words of its own', () => {
+    const inner = '- th-00000000ac01: answered | the trellis wood is cut | known\n- th-00000000ac02: working | the seeds soak overnight | unknown'
+    // A lead-in over the wrapper: the list he asked for stays, as words, without the tags.
+    expect(on(`${LEAD}<thread-status>\n${inner}\n</thread-status>`)).toBe(`${LEAD}- the trellis wood is cut\n- the seeds soak overnight`)
+    // The wrapper and the list are the whole reply: the list stays, as words.
+    expect(on(`<thread-status>\n${inner}\n</thread-status>`)).toBe('- the trellis wood is cut\n- the seeds soak overnight')
+    // After words of the reply's own: the tag is no lead-in ("thread" in its name), so the list goes with it.
+    expect(on(`The beds are dug.\n\n<thread-status>\n${inner}\n</thread-status>`)).toBe('The beds are dug.')
+    expect(holdsThreadList(`The beds are dug.\n\n<thread-status>\n${inner}\n</thread-status>`)).toBe(true)
+    // With attributes, and nested with a blank line.
+    expect(on(`<open-threads kind="garden">\n\n${inner}\n\n</open-threads>`)).toBe('- the trellis wood is cut\n- the seeds soak overnight')
+    // A tag that wraps no list line, or one in code, is the reply's own and stays.
+    expect(on('<garden-notes>\nThe beds are dug.\n</garden-notes>')).toBe('<garden-notes>\nThe beds are dug.\n</garden-notes>')
+    // Off: today's rule.
+    expect(stripInternalLines(`${LEAD}<thread-status>\n${inner}\n</thread-status>`, false, { listHidden: false })).toBe(stripInternalLines(`${LEAD}<thread-status>\n${inner}\n</thread-status>`))
+  })
+
+  it('a card part that is only a wrapped list keeps its lines as words, without the tags', () => {
+    const part = '<thread-status>\n- th-00000000ac01: answered | the trellis wood is cut | known\n</thread-status>'
+    expect(threadListPart(part, part, false, true)).toBe('- the trellis wood is cut')
+  })
+
+  it('guard: no line he reads of any shape holds a state word as a field, a field separator or known/unknown', () => {
+    const STATE = new RegExp(`(?:^|[\\s|\u00b7:])(?:${listLines.STATE_WORDS.join('|')})(?:$|[\\s|\u00b7])`, 'iu')
+    const shapes = [
+      ...cases.filter((c) => !c.label.includes('code') && !c.label.includes('prose') && !c.label.includes('sentence')).map((c) => c.text),
+      ...FORMS.flatMap(([, line]) => [line, LEAD + line]),
+    ]
+    for (const text of shapes) {
+      for (const line of on(text).split('\n')) {
+        expect(STATE.test(line), `${line}\n  of: ${text}`).toBe(false)
+        expect(/[|\u00b7]/u.test(line), `${line}\n  of: ${text}`).toBe(false)
+        expect(/(?<![A-Za-z])(?:un)?known(?![A-Za-z])/iu.test(line), `${line}\n  of: ${text}`).toBe(false)
+      }
+    }
+  })
+
+  it('while it streams in, a kept line\'s last field waits, so nothing it shows is taken back or changes at the end', () => {
+    for (const text of [
+      `${LEAD}- th-00000000ac01: answered | the trellis wood is cut | known\n- th-00000000ac02: working | title Seeds | they soak overnight | unknown`,
+      '- Rain barrel (th-00000000ac01): waiting | the lid is on order | unknown\n- th-00000000ac02 \u00b7 working \u00b7 the mulch is spread \u00b7 known',
+      `${LEAD}<thread-status>\n- th-00000000ac01: answered | the trellis wood is cut | known\n</thread-status>`,
+    ]) {
+      const final = stripTurnMarker(text, false, true)
+      let prev = ''
+      for (let n = 1; n <= text.length; n++) {
+        const shown = stripTurnMarker(text.slice(0, n), true, true)
+        expect(final.startsWith(shown.trimEnd()), `prefix ${n}: ${JSON.stringify(shown)} is no start of ${JSON.stringify(final)}`).toBe(true)
+        expect(shown.startsWith(prev.trimEnd()), `prefix ${n}: ${JSON.stringify(prev)} -> ${JSON.stringify(shown)}`).toBe(true)
+        prev = shown
+      }
+      expect(stripTurnMarker(text, true, true)).toBe(final)
+    }
+  })
+})
+
+describe('threads_list_hidden: a card part and the words between parts keep the whole reply\'s list lines, and nothing drawn is taken back (listkept, 2026-12-15)', () => {
+  const A = 'th-00000000ad01'
+  const B = 'th-00000000ad02'
+  const LIST = `<thread-status>\n- ${A}: answered | the trellis wood is cut | known\n- ${B}: working | the seeds soak overnight | unknown\n- th-00000000ad03: waiting | the lid is on order | known\n</thread-status>`
+  const end = (id: string, state = 'answered') => `<${CARD_TAG_NAME} thread="${id}" state="${state}" latest="wood cut"/>`
+  const SHAPES: Record<string, string> = {
+    'a list he asked for after a card': `The trellis wood is cut and stacked by the shed.\n${end(A)}\n\nHere is where they stand:\n\n${LIST}`,
+    'an agent\'s own list after an opened card': `<${CARD_TAG_NAME} open="${A}"/>\nThe trellis wood is cut and stacked by the shed.\n${end(A)}\n\n${LIST}`,
+    'a list he asked for inside a card\'s part': `The trellis wood is cut.\n\nHere is where they stand:\n\n${LIST}\n${end(A)}`,
+    'a part that is only the list, between two end lines': `The trellis wood is cut.\n${end(A)}\n${LIST}\n${end(B, 'working')}`,
+  }
+  /** What the chat draws of a reply in cards mode: each piece's words as it draws them, in order. */
+  const drawn = (raw: string, streaming: boolean) => {
+    const c = chatCards(raw, streaming, true)
+    if (!c) return stripTurnMarker(raw, streaming, true)
+    return c.pieces.map((p, i) => stripTurnMarker(p.text, streaming && i === c.tail, true)).filter((t) => t.trim()).join('\n\n')
+  }
+  for (const [name, raw] of Object.entries(SHAPES)) {
+    it(`${name}: the pieces read as the whole reply's hide, with no id, field or wrapper`, () => {
+      const lines = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean)
+      expect(lines(drawn(raw, false))).toEqual(lines(stripTurnMarker(raw, false, true)))
+      expect(drawn(raw, false)).not.toMatch(/th-[0-9a-f]|[|·]|known|<\/?thread-status/u)
+    })
+    it(`${name}: while it streams in, nothing drawn is taken back, and its end changes nothing`, () => {
+      let prev = ''
+      for (let n = 1; n <= raw.length; n++) {
+        const now = drawn(raw.slice(0, n), true)
+        expect(now.startsWith(prev.trimEnd()), `prefix ${n}: ${JSON.stringify(prev)} -> ${JSON.stringify(now)}`).toBe(true)
+        prev = now
+      }
+      expect(drawn(raw, false)).toBe(prev.trimEnd())
+    })
+  }
 })

@@ -10,9 +10,10 @@
  * wherever it stands outside code, with a heading right over a run of them and the blank lines
  * around it folded into one. A sentence that names a thread is prose and stays, a single
  * `th-...: answered, <words>` too. Never into nothing, never proof: a list line holding a URL or path
- * the reply keeps nowhere else stays without its id, and when taking the lines out would leave no
- * words of the reply's own (he asked for the list: nothing else, or only a lead-in ending in a colon),
- * every list line stays without its id and its trailing `| unknown`.
+ * the reply keeps nowhere else stays, and when taking the lines out would leave no words of the
+ * reply's own (he asked for the list: nothing else, or only a lead-in ending in a colon), every list
+ * line stays. A line that stays reads as words (listLineWords: its mark, title and sentence, never the
+ * id, a state word, a field separator or `known`), and a made-up wrapper tag around the list goes.
  *
  * Pure and shared with the web client; the patterns it shares with the strip are thread-line-patterns.ts,
  * and the readers that need the strip's own view of a reply (the Stop check, a card's part) are
@@ -45,25 +46,56 @@ function afterIdOf(line: string): string | null {
 }
 const LIST_FIELDS = /^\s*[|\u00b7]/u;
 const LIST_MARK = /^\s{0,3}(?:(?:[-*+]|[0-9]+[.)])\s+)?/u;
-const UNKNOWN_FIELDS = /(?:\s*[|\u00b7]\s*unknown)+\s*$/iu;
 const TITLE_OPEN = /\s*[(\uff08]$/u;
+/** The separators between a list line's fields. */
+const FIELD_SEPARATOR = /\s*[|\u00b7]\s*/u;
+/** A title written in quotes or brackets right after an id-first line's id (THREAD_AFTER_ID's title). */
+const TITLE_AFTER_ID = /"([^"\n]{0,160})"|\u201c([^\u201d\n]{0,160})\u201d|\u300c([^\u300d\n]{0,160})\u300d|\uff08([^\uff09\n]{0,160})\uff09|\(([^)\n]{0,160})\)/u;
+/** A field that is a title (`title Seed order`). */
+const TITLE_FIELD = /^title\s+(\S[^\n]*)$/iu;
+/** A field he never reads: whether the thread was known before (`known`, `unknown`, `new?`). */
+const KNOWN_FIELD = /^(?:un)?known\??$/iu;
 /**
- * A list line as he may read it: its list mark (and a title written before the id), then its state and
- * fields, without the id or a trailing `| unknown`.
+ * A list line as he reads it (the lead, 2026-12-15: "answered | one sentence | known" is the format he
+ * complains about): its list mark, its title if it has one, and its sentence, as words. Never the id,
+ * a state word, a `|` or `\u00b7` between fields, or a trailing `known`/`unknown`. '' for a line with
+ * no words beyond its id and state: it goes. `open`: the line still streams in, so its last field may
+ * still grow into one of those (`unkn`): it waits until a separator or the line's end comes. Only for a
+ * line isThreadListLine says is one. Pure.
  */
-export function withoutId(line: string): string {
+export function listLineWords(line: string, open = false): string {
   const m = THREAD_ID.exec(line)!;
   const before = line.slice(0, m.index);
   const rest = line.slice(m.index + m[0].length);
-  if (!ID_FIRST.test(before)) {
-    const close = TITLE_ID_CLOSE.exec(rest)!;
-    return `${before.replace(TITLE_OPEN, '')}: ${rest.slice(close[0].length).replace(UNKNOWN_FIELDS, '')}`;
+  const mark = LIST_MARK.exec(line)![0];
+  let title = '';
+  let after: string;
+  if (ID_FIRST.test(before)) {
+    const sep = THREAD_AFTER_ID.exec(rest)?.[0] ?? '';
+    const t = TITLE_AFTER_ID.exec(sep);
+    if (t) title = (t.slice(1).find((g) => g !== undefined) ?? '').trim();
+    after = rest.slice(sep.length);
+  } else {
+    title = before.slice(mark.length).replace(TITLE_OPEN, '').trim();
+    after = rest.slice(TITLE_ID_CLOSE.exec(rest)![0].length);
   }
-  return LIST_MARK.exec(line)![0] + rest.slice(THREAD_AFTER_ID.exec(rest)?.[0].length ?? 0).replace(UNKNOWN_FIELDS, '');
+  const state = THREAD_STATE.exec(after);
+  const fields = (state ? after.slice(state[0].length) : after).split(FIELD_SEPARATOR).map((f) => f.trim());
+  if (open) fields.pop();
+  const said: string[] = [];
+  for (const field of fields) {
+    if (!field || KNOWN_FIELD.test(field) || STATE_WORDS.includes(field.toLowerCase())) continue;
+    const named = TITLE_FIELD.exec(field);
+    if (named && !title) title = named[1].trim();
+    else said.push(field);
+  }
+  const words = said.join('; ');
+  if (!words) return title && !open ? mark + title : '';
+  return mark + (title ? `${title}: ${words}` : words);
 }
 
-/** THREAD_STATE's words, lowercase, for a state still coming in. */
-const STATE_WORDS = ['working', 'waiting', 'answered', 'done', 'needs', 'pending', 'new', 'closed', '\u5904\u7406\u4e2d',
+/** THREAD_STATE's words, lowercase: for a state still coming in, and a field that is only one. */
+export const STATE_WORDS = ['working', 'waiting', 'answered', 'done', 'needs', 'pending', 'new', 'closed', '\u5904\u7406\u4e2d',
   '\u8fdb\u884c\u4e2d', '\u7b49\u5f85\u4e2d', '\u5df2\u56de\u7b54', '\u7b49\u4f60\u51b3\u5b9a', '\u7b49\u4f60\u5b9a',
   '\u5df2\u5b8c\u6210', '\u5b8c\u6210', '\u5df2\u5173\u95ed'];
 /** After the id while it streams in: closing marks, then a title in brackets or quotes not closed yet. */
@@ -133,60 +165,80 @@ const LIST_EVIDENCE = new RegExp(`${EVIDENCE.source}|(?<![A-Za-z0-9._~/:@-])(?:\
 const listEvidenceIn = (line: string) => [...line.matchAll(LIST_EVIDENCE)].map((m) => m[0].replace(EVIDENCE_TAIL, ''));
 
 /**
- * What the hide did to a reply: list lines taken out, whether it was only a list, and the list lines
- * it kept (shown without their ids), as written.
+ * What the hide did to a reply: list lines taken out, whether it was only a list, the list lines it
+ * kept, as written, and each of them as he reads it (`keptAs`, listLineWords; '' for one that goes).
  */
-export interface ListView { removed: number; onlyList: boolean; kept: string[] }
+export interface ListView { removed: number; onlyList: boolean; kept: string[]; keptAs: string[] }
+
+/**
+ * The list lines a whole reply's hide kept, as written and as he reads them (ListView `kept`, `keptAs`):
+ * a piece of the reply (a thread card's part) keeps those and no others, so each piece reads as the whole
+ * reply does. Taken from as they are used.
+ */
+export interface ListPool { kept: string[]; keptAs: string[] }
 
 /**
  * With the switch on, the list lines of the lines a reply shows (`code`: which are code, by index;
  * `holdAt`: while it streams in, the index of its last line, which waits while it may still become a
- * list line; -1 for none; `streaming`: it streams in). The rule is at the top of this file.
+ * list line; -1 for none; `streaming`: it streams in). The rule is at the top of this file. `pool`: the
+ * lines are a piece of a reply, whose hide decided which list lines stay (ListPool).
  */
-export function hideListLines(all: readonly string[], code: readonly boolean[], holdAt: number, streaming = false): ListView & { lines: string[] } {
+export function hideListLines(all: readonly string[], code: readonly boolean[], holdAt: number, streaming = false, pool?: ListPool): ListView & { lines: string[] } {
   const b = (l: string) => l.replace(/\r$/u, '');
   const from = holdAt >= 0 && holdAt < all.length && !code[holdAt] ? waitsFrom(b(all[holdAt])) : -1;
   const head = from < 0 ? all : from === 0 ? all.slice(0, holdAt) : [...all.slice(0, holdAt), all[holdAt].slice(0, from)];
   const list = head.map((l, i) => !code[i] && isThreadListLine(b(l)));
-  if (!list.some(Boolean)) return { lines: [...head], removed: 0, onlyList: false, kept: [] };
+  if (!list.some(Boolean)) return { lines: streaming ? withoutWrapperSoFar([...head], (k) => code[k] === true) : [...head], removed: 0, onlyList: false, kept: [], keptAs: [] };
   const next = (i: number) => { let j = i + 1; while (j < head.length && !head[j].trim()) j++; return j; };
   const headingOver = (i: number) => !code[i] && THREAD_HEADING.test(b(head[i])) && list[next(i)] === true;
-  const onlyList = head.every((l, i) => list[i] || !l.trim() || headingOver(i));
-  // Words of the reply's own: a line that is no list line, heading, rule, tag of Walnut's or lead-in.
+  const wrapper = madeUpWrappers(head.map(b), code, list);
+  const onlyList = head.every((l, i) => list[i] || !l.trim() || headingOver(i) || wrapper[i]);
+  // Words of the reply's own: a line that is no list line, heading, rule, tag of Walnut's, made-up
+  // wrapper around the list or lead-in (`<thread-status>` read as a lead-in naming threads).
   const own = head.some((l, i) => {
     const line = b(l);
-    if (list[i] || !line.trim()) return false;
+    if (list[i] || wrapper[i] || !line.trim()) return false;
     if (code[i]) return true;
     return !THREAD_HEADING.test(line) && !RULE_LINE.test(line) && !WALNUT_TAG_LINE.test(line) && !isLeadIn(line);
   });
   // A run of list lines a lead-in introduces (the nearest line above it, past blank lines, a heading
-  // over it, a rule and tags of Walnut's) is a list he asked for: it stays, without its ids.
-  const passOver = (j: number) => list[j] || !head[j].trim() || headingOver(j) || (!code[j] && (RULE_LINE.test(b(head[j])) || WALNUT_TAG_LINE.test(b(head[j]))));
+  // over it, a rule, tags of Walnut's and a made-up wrapper) is a list he asked for: it stays, as words.
+  const passOver = (j: number) => list[j] || wrapper[j] || !head[j].trim() || headingOver(j) || (!code[j] && (RULE_LINE.test(b(head[j])) || WALNUT_TAG_LINE.test(b(head[j]))));
   const introduced = head.map((_l, i) => {
     if (!list[i]) return false;
     let j = i - 1;
     while (j >= 0 && passOver(j)) j--;
     return j >= 0 && !code[j] && isLeadIn(b(head[j]));
   });
-  if (!own) {
+  if (!own && streaming && !pool) {
     // While it streams in, a list no lead-in introduces may still get words of the reply's own after it,
     // and then it goes (review r3: it showed without ids, then vanished once the prose came): it waits,
     // with the heading over it.
-    let wait = streaming ? list.findIndex((l, i) => l && !introduced[i]) : -1;
+    let wait = list.findIndex((l, i) => l && !introduced[i]);
     if (wait >= 0) {
-      while (wait > 0 && (!head[wait - 1].trim() || headingOver(wait - 1))) wait--;
-      return { lines: head.slice(0, wait), removed: 0, onlyList, kept: [] };
+      while (wait > 0 && (!head[wait - 1].trim() || headingOver(wait - 1) || wrapper[wait - 1])) wait--;
+      return { lines: head.slice(0, wait), removed: 0, onlyList, kept: [], keptAs: [] };
     }
-    return { lines: head.map((l, i) => (list[i] ? withoutId(l) : l)), removed: 0, onlyList, kept: head.filter((_l, i) => list[i]).map(b) };
   }
-  // Proof a list line holds that no other line keeps: that line stays, without its id.
+  // The reply's only words, or proof a list line holds that no other line keeps: that line stays, as words.
   const elsewhere = head.filter((_l, i) => !list[i]).join('\n');
-  const keep = head.map((l, i) => list[i] && (introduced[i] || listEvidenceIn(b(l)).some((e) => !elsewhere.includes(e))));
-  const gone = (i: number) => list[i] && !keep[i];
+  const fromPool = (l: string) => {
+    const at = pool!.kept.indexOf(b(l));
+    if (at < 0) return null;
+    const [as] = pool!.keptAs.splice(at, 1);
+    pool!.kept.splice(at, 1);
+    return as;
+  };
+  const pooled = pool ? head.map((l, i) => (list[i] ? fromPool(l) : null)) : [];
+  const keep = head.map((l, i) => list[i] && (pool ? pooled[i] !== null : !own || introduced[i] || listEvidenceIn(b(l)).some((e) => !elsewhere.includes(e))));
+  // A kept line as he reads it (listLineWords); while it streams in, its last line's last field waits.
+  const open = streaming && from < 0 && holdAt === all.length - 1;
+  const words = head.map((l, i) => (!keep[i] ? '' : pool ? pooled[i]! : listLineWords(b(l), open && i === holdAt)));
+  const gone = (i: number) => list[i] && !words[i];
   // A heading goes when the run of list lines under it goes whole.
   const headingGoes = (i: number) => {
     if (!headingOver(i)) return false;
-    for (let j = next(i); j < head.length && (list[j] || !head[j].trim()); j++) if (keep[j]) return false;
+    for (let j = next(i); j < head.length && (list[j] || !head[j].trim()); j++) if (words[j]) return false;
     return true;
   };
   const lines: string[] = [];
@@ -194,15 +246,62 @@ export function hideListLines(all: readonly string[], code: readonly boolean[], 
   let removed = 0;
   let gap = false;
   head.forEach((l, i) => {
-    if (gone(i) || headingGoes(i)) { if (gone(i)) removed++; gap = true; return; }
+    // A kept line with no words beyond its id and state goes too, but it was no line taken out of the
+    // reply: the Stop check (holdsThreadList) never sends a list he asked for back.
+    if (gone(i) || headingGoes(i) || wrapper[i]) { if (gone(i) && !keep[i]) removed++; gap = true; return; }
     const blank = !l.trim();
     // The blank lines around what went fold into one, and none is left at the start.
     if (blank && gap && (!lines.length || !lines[lines.length - 1].trim())) return;
     if (!blank) gap = false;
-    lines.push(keep[i] ? withoutId(l) : l);
+    lines.push(keep[i] ? words[i] : l);
     at.push(i);
   });
-  return { lines: withoutEmptiedWrappers(lines, at, gone), removed, onlyList, kept: head.filter((_l, i) => keep[i]).map(b) };
+  const shown = withoutEmptiedWrappers(lines, at, gone);
+  return { lines: streaming ? withoutWrapperSoFar(shown, (k) => code[at[k]] === true) : shown, removed, onlyList, kept: head.filter((_l, i) => keep[i]).map(b), keptAs: words.filter((_w, i) => keep[i]) };
+}
+
+/**
+ * A wrapper tag a session made up around its list (`<thread-status>`, `</open-threads>`: a name with a
+ * hyphen on a line of its own, which no Markdown or HTML a reply uses has; never one of Walnut's own).
+ * Kept, it starts a raw-HTML block the sanitizer empties of its tag, so the lines under it read as one
+ * paragraph (the lead, 2026-12-15: QA saw it around a kept list).
+ */
+export const MADE_UP_WRAPPER_LINE = /^\s{0,3}<\/?(?!walnut-)[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+(?:\s[^<>]*)?>\s*$/u;
+/** While it streams in, an opening tag as far as it has come (no `>` yet): it may still become such a wrapper. */
+const TAG_SO_FAR = /^\s{0,3}<\/?(?!walnut-)[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?$/u;
+/**
+ * While it streams in, `lines` without a made-up wrapper (or a tag as far as it has come) at their end:
+ * it may open a list that goes with it, and kept it starts a raw-HTML block that draws the lines after
+ * it as one paragraph until it goes (QA 2026-12-15: a row changed height once the list under it came).
+ * It shows once a line of the reply's own follows. `isCode`: whether the line at an index is code.
+ */
+function withoutWrapperSoFar(lines: string[], isCode: (k: number) => boolean): string[] {
+  let end = lines.length;
+  while (end > 0 && !lines[end - 1].trim()) end--;
+  let cut = end;
+  const waits = (k: number) => {
+    const line = lines[k].replace(/\r$/u, '');
+    return !isCode(k) && ((MADE_UP_WRAPPER_LINE.test(line) && !CLOSING_TAG.test(line)) || TAG_SO_FAR.test(line));
+  };
+  while (cut > 0 && (!lines[cut - 1].trim() || waits(cut - 1))) cut--;
+  while (cut < end && !lines[cut].trim()) cut++;
+  return cut < end ? lines.slice(0, cut) : lines;
+}
+
+/**
+ * Which lines are such a wrapper around list lines: an opening one with a list line below it, a closing
+ * one with a list line above it, past blank lines, headings and other such tags. It goes with the list.
+ */
+function madeUpWrappers(lines: readonly string[], code: readonly boolean[], list: readonly boolean[]): boolean[] {
+  const tag = lines.map((l, i) => !code[i] && MADE_UP_WRAPPER_LINE.test(l));
+  const reaches = (i: number, step: number) => {
+    for (let j = i + step; j >= 0 && j < lines.length; j += step) {
+      if (list[j]) return true;
+      if (code[j] || !(tag[j] || !lines[j].trim() || THREAD_HEADING.test(lines[j]))) return false;
+    }
+    return false;
+  };
+  return lines.map((l, i) => tag[i] && reaches(i, CLOSING_TAG.test(l) ? -1 : 1));
 }
 
 const tagName = (line: string) => /^\s{0,3}<\/?(walnut-[a-z0-9-]+)/iu.exec(line)?.[1].toLowerCase();
