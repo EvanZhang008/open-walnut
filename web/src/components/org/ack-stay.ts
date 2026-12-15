@@ -137,6 +137,19 @@ export const NO_BOXES: ReadonlySet<string> = new Set();
 const held = (row: OrgThread, whole: boolean, boxes: ReadonlySet<string>): Stay => ({ row, base: readBase(row), filed: false, done: false, whole, boxes });
 
 /**
+ * The one place a press of his is recorded (every stay* press writer ends here): its end under its key
+ * (pressKey), the timer started again at it, and his card no longer waiting on an Undo's answer
+ * (`undoOut`), so a refusal of that Undo leaves this press as it is (undoRefused; review ov6 r1 M1, r2 M1:
+ * his Approve after an Undo was put back to the grey from before it). Guard:
+ * tests/web/stay-undo-refused.test.ts runs every exported stay* writer. Edits `stays`. Pure otherwise.
+ */
+function recordPress(m: AckStays, stays: Map<string, Stay>, id: string, key: string, deadline: number): AckStays {
+  const s = stays.get(id);
+  if (s?.undoOut) { const { undoOut: _o, ...rest } = s; stays.set(id, rest); }
+  return { stays, deadline, presses: new Map(m.presses).set(key, deadline) };
+}
+
+/**
  * His Acknowledge of `row` (as the list drew it): it greys whole, as drawn now, and the timer starts
  * again at `now`. A card held by his choice (`said`) stays drawn as at his choice, saying what he
  * chose: the card's own Acknowledge greys it whole, nothing else (2026-12-09 review M1:
@@ -145,9 +158,8 @@ const held = (row: OrgThread, whole: boolean, boxes: ReadonlySet<string>): Stay 
 export function stayAcked(m: AckStays, row: OrgThread, now: number): AckStays {
   const stays = new Map(m.stays);
   const was = stays.get(row.id);
-  stays.set(row.id, !was ? held(row, true, NO_BOXES) : was.whole ? was : was.said ? { ...withoutChoseWord(pressedAgain(was)), whole: true } : { ...withoutWord(pressedAgain(was)), row, base: readBase(row), whole: true });
-  const deadline = now + ACK_STAY_MS;
-  return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id), deadline) };
+  stays.set(row.id, !was ? held(row, true, NO_BOXES) : was.whole ? was : was.said ? { ...withoutChoseWord(was), whole: true } : { ...withoutWord(was), row, base: readBase(row), whole: true });
+  return recordPress(m, stays, row.id, pressKey(row.id), now + ACK_STAY_MS);
 }
 
 /** The `pressWords` of a stay after a press filing `words` (none: a press that files none, an Approve, a Snooze), on the stay `was` had. Pure. */
@@ -157,8 +169,6 @@ export function pressWordsWith(was: Stay | undefined, words?: string): { pressWo
   return pressWords.length ? { pressWords } : {};
 }
 
-/** A stay he presses on again: no longer waiting on his Undo's answer (undoRefused leaves it as it is then: review ov6 r1 M1). */
-const pressedAgain = (s: Stay): Stay => { if (!s.undoOut) return s; const { undoOut: _o, ...rest } = s; return rest; };
 const withoutWord = (s: Stay): Stay => { const { word: _w, said: _s, ...rest } = s; return rest; };
 /** `s` after his Acknowledge on a card his choice greyed: his last press says the card ("Acknowledged", counted so: ThreadGroupHead), his filed choice still no news (`said`; 2026-12-10 review m5). */
 const withoutChoseWord = (s: Stay): Stay => { const { word: _w, ...rest } = s; return rest; };
@@ -177,13 +187,13 @@ export function stayChose(m: AckStays, row: OrgThread, now: number, word: string
   const pressed = pressWordsWith(was, words);
   if (!owed) {
     stays.set(row.id, { ...held(row, true, was?.boxes ?? NO_BOXES), word, said: true, ...pressed });
-    return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id), deadline) };
+    return recordPress(m, stays, row.id, pressKey(row.id), deadline);
   }
   // Drawn as at his choice, never as at an earlier box press (2026-12-09 review M2): the boxes he
   // greyed before it, as he saw them, stay greyed; what came on the card since is in `row`.
-  const base: Stay = was ? { ...pressedAgain(was), ...held(row, false, was.boxes) } : held(row, false, NO_BOXES);
+  const base: Stay = was ? { ...was, ...held(row, false, was.boxes) } : held(row, false, NO_BOXES);
   stays.set(row.id, { ...base, boxes: new Set([...base.boxes, DECISION_BOX]), kept: true, word, said: true, ...pressed });
-  return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, [DECISION_BOX]), deadline) };
+  return recordPress(m, stays, row.id, pressKey(row.id, [DECISION_BOX]), deadline);
 }
 
 /** The box an approval drawn on a card stands in (ThreadApprovals.tsx), for a stay that greys it alone. */
@@ -206,7 +216,7 @@ export function stayApproved(m: AckStays, row: OrgThread, now: number, approvalI
   const base = was ?? held(row, false, NO_BOXES);
   const answered = new Map(was?.answered ?? []).set(approvalId, word);
   stays.set(row.id, was?.whole ? was : { ...base, boxes: new Set([...base.boxes, box]), kept: true, answered });
-  return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, [box]), deadline) };
+  return recordPress(m, stays, row.id, pressKey(row.id, [box]), deadline);
 }
 
 /** The approvals he answered on the card `id` in its stay (stayApproved with `owed`), by approval id, also once the card greys whole after it. Pure. */
@@ -294,10 +304,9 @@ export function stayBoxes(m: AckStays, row: OrgThread, ackIds: readonly string[]
   const boxes = new Set([...(was?.boxes ?? []), ...ackIds]);
   const said = followed ? new Set([...(was?.followed ?? []), ...ackIds]) : was?.followed;
   const seen = at ? new Map([...(was?.seen ?? []), ...ackIds.filter((id) => at[id] !== undefined).map((id) => [id, at[id]!] as const)]) : was?.seen;
-  const next: Stay = was ? { ...pressedAgain(was), boxes } : held(row, false, boxes);
+  const next: Stay = was ? { ...was, boxes } : held(row, false, boxes);
   stays.set(row.id, { ...next, ...(said?.size ? { followed: said } : {}), ...(seen?.size ? { seen } : {}) });
-  const deadline = now + ACK_STAY_MS;
-  return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, ackIds), deadline) };
+  return recordPress(m, stays, row.id, pressKey(row.id, ackIds), now + ACK_STAY_MS);
 }
 
 /**

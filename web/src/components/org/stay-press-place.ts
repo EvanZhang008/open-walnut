@@ -10,8 +10,8 @@
 import { CARD_ROWS } from './leave-motion-names';
 import { viewOf, type Box } from '@/utils/clip-ancestors';
 
-/** His last press on a card: its key's place from the card's top left, the key, and the card then. */
-export interface PressPlace { dy: number; dx: number; key: HTMLElement; card: HTMLElement }
+/** His last press on a card: its key's place from the card's top left, the key, the card then, the box it was in (its `data-entry`) and the section. */
+export interface PressPlace { dy: number; dx: number; key: HTMLElement; card: HTMLElement; entry?: string; list?: ParentNode }
 
 export interface StayPresses {
   /** His press (a pointer down, or Enter or Space) on `target`: kept by the card it is in. */
@@ -25,6 +25,9 @@ export interface StayPresses {
 }
 
 const KEYS = 'button, a[href], input, textarea, select, [role="button"]';
+/** The old cards' section (request-view-old-cards.tsx): where a card drawn anew is looked up. */
+const SECTION = '[data-testid="org-request-old"]';
+const quoted = (v: string): string => v.replace(/["\\]/g, '\\$&');
 
 /** A new store: one per section and node (a press on one node's card is never read on another's). */
 export function stayPresses(): StayPresses {
@@ -39,15 +42,18 @@ export function stayPresses(): StayPresses {
       const key = target.closest<HTMLElement>(KEYS) ?? (target as HTMLElement);
       const c = card.getBoundingClientRect();
       const k = key.getBoundingClientRect();
-      places.set(id, { dy: k.top - c.top, dx: k.left - c.left, key, card });
+      const entry = key.closest<HTMLElement>('[data-entry]')?.dataset.entry;
+      places.set(id, { dy: k.top - c.top, dx: k.left - c.left, key, card, ...(entry !== undefined ? { entry } : {}), list: card.parentElement?.closest(SECTION) ?? card.ownerDocument });
     },
     placeOf: (id) => places.get(id),
     pressedIn(id, rows) {
       const p = places.get(id);
       if (!p) return null;
-      // The key drawn anew since (a re-render): the card as drawn now, by its id.
-      const at = p.key.isConnected ? p.key : p.card.isConnected ? p.card : null;
-      return at?.closest<HTMLElement>(rows) ?? null;
+      if (p.key.isConnected) return p.key.closest<HTMLElement>(rows);
+      // The key drawn anew since (a re-render): the card as drawn now, by its id in the section, and the box by its key (review ov6 r2 m5).
+      const card = p.card.isConnected ? p.card : p.list?.querySelector<HTMLElement>(`${CARD_ROWS}[data-thread-id="${quoted(id)}"]:not([data-copy])`) ?? null;
+      const box = card && p.entry !== undefined ? card.querySelector<HTMLElement>(`[data-entry="${quoted(p.entry)}"]`) : null;
+      return (box ?? card)?.closest<HTMLElement>(rows) ?? null;
     },
     settle(ids) {
       for (const id of held) if (!ids.has(id)) places.delete(id);

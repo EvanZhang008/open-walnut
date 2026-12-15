@@ -62,7 +62,10 @@ const GROUP_HEAD = '[data-testid="org-thread-group-head"]';
  * is entered by. `seen`: only a key or head in his view takes it, else `home` (the card he greyed) does.
  * `pressedIn`: the part of a card his last press was in, kept by the list (focusOnward).
  */
-export interface FocusOnward { keys: string; list: string; cards: string; head: string; seen?: boolean; home?: (card: HTMLElement) => void; pressedIn?: (threadId: string, rows: string) => HTMLElement | null }
+export interface FocusOnward { keys: string; list: string; cards: string; head: string; seen?: boolean; home?: (card: HTMLElement, at?: HomeFrom) => void; pressedIn?: (threadId: string, rows: string) => HTMLElement | null }
+
+/** Where `home` takes the focus from: the part of the card he pressed (a box: its own label first), and the key that held the focus at his press (it may be taken). */
+export interface HomeFrom { pressed?: HTMLElement; from?: Element | null }
 
 /**
  * The focus's way on from `pressed` (a box or a whole card he greyed, inside `card`), the one rule of
@@ -81,54 +84,85 @@ export function focusOnwardFrom(pressed: HTMLElement, card: HTMLElement, o: Focu
   const live = Array.from(card.closest(o.list)?.querySelectorAll<HTMLElement>(o.cards) ?? []).filter((c) => c !== card && !card.contains(c) && !c.hasAttribute('data-ack-stay') && (!o.seen || seen(c.querySelector<HTMLElement>(o.head))));
   const next = live.find((c) => card.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ?? live.at(-1);
   const head = next?.querySelector<HTMLElement>(o.head);
-  if (head) head.focus({ preventScroll: true }); else o.home?.(card);
+  if (head) head.focus({ preventScroll: true }); else o.home?.(card, { ...(pressed !== card ? { pressed } : {}), from: document.activeElement });
 }
 
 /** What on a greyed card's own label takes the focus: its Undo or Reopen key, else the label, else "Undone" once his Undo took. */
 const OWN_LABEL = ['[data-testid="thread-ack-stay-undo"], [data-testid="thread-stay-reopen"]', '[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"], [data-testid="thread-stay-undone"]'];
+/** A label's own key (its Undo or Reopen): the first OWN_LABEL takes. */
+export const OWN_KEY = OWN_LABEL[0]!;
+const OWN_ANY = OWN_LABEL.join(', ');
+
+/** What of `root` (a label, or a part holding one) takes the focus, by OWN_LABEL's order; `root` itself counts. Pure over the DOM. */
+export function ownLabelIn(root: HTMLElement): HTMLElement | null {
+  for (const q of OWN_LABEL) { const el = root.matches(q) ? root : root.querySelector<HTMLElement>(q); if (el) return el; }
+  return null;
+}
+
+/** The focus on `el`, a card's own label: a key as it is; a label with a role and its words as its name, never a scroll. */
+export function focusLabel(el: HTMLElement): void {
+  if (!el.matches('button')) {
+    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+    if (!el.getAttribute('role')) el.setAttribute('role', 'status');
+    el.setAttribute('aria-label', (el.textContent ?? '').trim());
+  }
+  el.focus({ preventScroll: true });
+}
 
 /**
- * The focus on the greyed card's own label once the stay draws it, while it is still nowhere or in that
- * card (a few frames at most), never the page: its Undo key (a button: named, Enter acts), else the label
- * itself, a status named by its words (its press has no key to act on). Never scrolls.
+ * The label of the part he pressed (`part`: a box), else the card's own: never the label of another box he
+ * greyed before (review ov6 r2 M3: box A's Undo took the focus his press on box B left, so a second Enter
+ * undid A). Pure over the DOM.
  */
-export function focusOwnLabel(card: HTMLElement): void {
+function ownLabelOf(card: HTMLElement, part: HTMLElement | null): HTMLElement | null {
+  const mine = part ? ownLabelIn(part) : null;
+  if (mine) return mine;
+  for (const q of OWN_LABEL) {
+    const el = Array.from(card.querySelectorAll<HTMLElement>(q)).find((l) => { const box = l.closest('[data-ack-stay-box]'); return !box || (!!part && box.contains(part)); });
+    if (el) return el;
+  }
+  return null;
+}
+
+/**
+ * The focus on the greyed card's own label (ownLabelOf) once the stay draws it, placed once, never a
+ * scroll: its Undo key (a button: named, Enter acts), else the label itself, a status named by its words.
+ * Taken only from the page, from the key he pressed (`at.from`) or from the card's own label; a focus he
+ * moved anywhere else ends it (review ov6 r2 m7a: a field he clicked into after his Undo). The label keeps
+ * the focus itself when it is drawn anew (stay-label.tsx StayLabel), so nothing here holds it.
+ */
+export function focusOwnLabel(card: HTMLElement, at: HomeFrom = {}): void {
   if (typeof requestAnimationFrame === 'undefined') return;
+  const entry = at.pressed?.dataset.entry;
+  // The part he pressed, drawn anew since (a re-render): found by its key in the card.
+  const part = () => (at.pressed?.isConnected ? at.pressed : entry ? card.querySelector<HTMLElement>(`[data-entry="${cssValue(entry)}"]`) : null);
   let frames = 0;
-  let placed = false;
   const tick = () => {
+    if (!card.isConnected || ++frames > OWN_LABEL_FRAMES) return;
     const a = document.activeElement;
-    const lost = !a || a === document.body;
-    const label = OWN_LABEL.map((q) => card.querySelector<HTMLElement>(q)).find((el) => !!el);
-    // His own move of the focus ends it (elsewhere, or off the label once placed); so does the end of the frames it is kept for.
-    if ((!lost && a !== label && (placed || !card.contains(a))) || ++frames > OWN_LABEL_FRAMES || !card.isConnected) return;
-    if (label && a !== label) {
-      if (!label.matches('button')) {
-        if (!label.hasAttribute('tabindex')) label.setAttribute('tabindex', '-1');
-        if (!label.getAttribute('role')) label.setAttribute('role', 'status');
-        label.setAttribute('aria-label', (label.textContent ?? '').trim());
-      }
-      label.focus({ preventScroll: true });
-      placed = true;
-    }
-    // Kept a few frames: a label drawn anew at his press (stay-label.tsx: a new element in the card's root) drops the focus to the page.
-    requestAnimationFrame(tick);
+    if (!(!a || a === document.body || a === at.from || (card.contains(a) && !!a.closest(OWN_ANY)))) return;
+    const label = ownLabelOf(card, part());
+    if (!label) { requestAnimationFrame(tick); return; }
+    if (a !== label) focusLabel(label);
   };
   requestAnimationFrame(tick);
 }
-/** How many frames the focus is kept on the card's own label (a label drawn at his press comes a frame or two after the stay). */
+/** How many frames focusOwnLabel waits for the label to be drawn (the stay draws it a frame or two after his press). */
 const OWN_LABEL_FRAMES = 20;
+const cssValue = (v: string): string => (typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(v) : v.replace(/["\\]/g, '\\$&'));
 
 /**
- * The focus after his Undo on a list that makes the card live at once (useAckStay `liveUndo`): the key he
- * pressed goes in that frame, so the focus stays on the card's own label (home), never the page. Only
- * when it was in that card or nowhere.
+ * The focus after his Undo on a list that makes the card live at once (useAckStay `liveUndo`), and after its
+ * refusal: the key he pressed goes in that frame, so the focus stays on the card's own label (home), never the
+ * page. Only while it is on that card's own label (his Undo key, "Undone") or nowhere: a key or field of the
+ * card he moved to meanwhile keeps it (review ov6 r2 m7a).
  */
 export function focusAfterUndo(threadId: string, o: FocusOnward | undefined): void {
   if (typeof document === 'undefined' || !o?.home) return;
   const a = document.activeElement;
-  const card = a && a !== document.body ? a.closest<HTMLElement>(CARD_ROWS) : o.pressedIn?.(threadId, CARD_ROWS);
-  if (card?.dataset.threadId === threadId) o.home(card);
+  const lost = !a || a === document.body;
+  const card = lost ? o.pressedIn?.(threadId, CARD_ROWS) : a.closest(OWN_ANY) ? a.closest<HTMLElement>(CARD_ROWS) : null;
+  if (card?.dataset.threadId === threadId) o.home(card, { from: null });
 }
 
 /** A box's own Acknowledge. */

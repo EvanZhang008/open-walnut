@@ -21,7 +21,7 @@ const VIEW = { top: RAIL.top, bottom: RAIL.top + RAIL.height, left: 0, right: 39
 const inside = (b: DOMRect, v: { top: number; bottom: number; left: number; right: number }) => b.top >= v.top && b.bottom <= v.bottom && b.left >= v.left && b.right <= v.right
 
 /** The rail, the card (its root positioned), the held field's box (overflow clip), the label with its Undo, and his key. */
-function draw(layout: { card: Box; key: Box; usual: Box; margin: number; field: Box }) {
+function draw(layout: { card: Box; key: Box; usual: Box; margin: number; field: Box; late?: number }) {
   const { window, document } = parseHTML('<html><body><div id="rail"><li id="card" data-testid="org-thread" data-thread-id="th-pot"><div id="over"><span id="usual"></span></div><span id="slot"><button id="undo">Undo</button></span><button id="key">Snooze</button></li></div></body></html>')
   const $ = (id: string) => document.getElementById(id) as unknown as HTMLElement
   const [rail, card, over, slot, key, undo] = ['rail', 'card', 'over', 'slot', 'key', 'undo'].map($) as HTMLElement[]
@@ -40,13 +40,19 @@ function draw(layout: { card: Box; key: Box; usual: Box; margin: number; field: 
   Object.assign(over, { clientTop: 0, clientLeft: 0, clientHeight: layout.field.height, clientWidth: layout.field.width })
   at(key, () => layout.key)
   // The label: at its usual place until drawn at his press, then from the card's padding box where its style puts it, below its key's margin.
-  const drawn = (): Box => slot.style.position !== 'absolute' ? layout.usual
-    : { left: layout.card.left + 1 + parseFloat(slot.style.left), top: layout.card.top + 1 + parseFloat(slot.style.top) + layout.margin, width: layout.usual.width, height: layout.usual.height }
+  // `late`: once moved from where its style first put it, the layout draws it this much lower than asked (a
+  // re-wrap, a font landing). `snapped`: the paint after it puts its top on a whole pixel, past what was read.
+  let snapped = false
+  const drawn = (): Box => {
+    if (slot.style.position !== 'absolute') return layout.usual
+    const top = layout.card.top + 1 + parseFloat(slot.style.top) + layout.margin + (layout.late && parseFloat(slot.style.top) ? layout.late : 0)
+    return { left: layout.card.left + 1 + parseFloat(slot.style.left), top: snapped ? Math.ceil(top) : top, width: layout.usual.width, height: layout.usual.height }
+  }
   at(slot, drawn)
   Object.defineProperty(slot, 'getClientRects', { value: () => [rectOf(drawn())] })
   at(undo, () => { const s = drawn(); return { left: s.left + s.width - 60, top: s.top + 4, width: 55, height: s.height - 8 } })
   const toPress = () => Object.assign(slot.style, { position: 'absolute', top: '0px', left: '0px' })
-  return { card, slot, key, undo, over, toPress }
+  return { card, slot, key, undo, over, toPress, snap: () => { snapped = true } }
 }
 
 describe('placeAtPress: a label out of his view is drawn wholly in it, in its card, where his press was', () => {
@@ -82,6 +88,28 @@ describe('placeAtPress: a label out of his view is drawn wholly in it, in its ca
     expect(d.slot.style.position, 'never fixed to the window').toBe('absolute')
   })
 
+  it('drawn lower than asked once moved: read back and moved again, so it lands inside (one pass would leave it 6 px out)', () => {
+    const card: Box = { left: 16, top: 151.5, width: 358, height: 314 }
+    const d = draw({ card, key: { left: 300, top: 420, width: 100, height: 44 }, usual: { left: 27, top: 407.5, width: 252, height: 52 }, margin: 0, late: 6, field: { left: 0, top: 0, width: 0, height: 0 } })
+    const presses = stayPresses()
+    presses.note(d.key)
+    d.toPress()
+    placeAtPress(d.slot, d.card, presses.placeOf('th-pot')!)
+    expect(inside(d.slot.getBoundingClientRect(), VIEW), JSON.stringify(d.slot.getBoundingClientRect())).toBe(true)
+    expect(outOfView(d.slot)).toBe(false)
+  })
+
+  it('kept off his view\'s fractional edge, so the paint\'s snap to a whole pixel after it never cuts it (EDGE)', () => {
+    const card: Box = { left: 16, top: 151.5, width: 358, height: 314 }
+    const d = draw({ card, key: { left: 300, top: 420, width: 100, height: 44 }, usual: { left: 27, top: 407.5, width: 252, height: 52 }, margin: 0, field: { left: 0, top: 0, width: 0, height: 0 } })
+    const presses = stayPresses()
+    presses.note(d.key)
+    d.toPress()
+    placeAtPress(d.slot, d.card, presses.placeOf('th-pot')!)
+    d.snap()
+    expect(inside(d.slot.getBoundingClientRect(), VIEW), JSON.stringify(d.slot.getBoundingClientRect())).toBe(true)
+  })
+
   it('a label in his view stays where its layout drew it', () => {
     const d = draw({ card: { left: 16, top: 190, width: 358, height: 200 }, key: { left: 300, top: 300, width: 60, height: 44 }, usual: { left: 27, top: 300, width: 200, height: 44 }, margin: 0, field: { left: 0, top: 0, width: 0, height: 0 } })
     expect(outOfView(d.slot)).toBe(false)
@@ -100,6 +128,13 @@ describe('stayPresses: a card\'s press is kept while its stay lasts', () => {
     expect(presses.pressedIn('th-a', '[data-entry][data-ack-id]')?.dataset.entry, 'the box his press was in').toBe('e1')
     presses.settle(new Set(['th-a']))
     presses.note(b)
+    // The card drawn anew since his press (review ov6 r2 m5): its box found by its key in the card as drawn now.
+    const old = a.closest('li')!
+    const again = old.cloneNode(true) as HTMLElement
+    old.replaceWith(again)
+    expect(a.isConnected, 'his key drawn anew').toBe(false)
+    expect(presses.pressedIn('th-a', '[data-entry][data-ack-id]'), 'the box his press was in, as drawn now').toBe(again.querySelector('[data-entry="e1"]'))
+    expect(presses.pressedIn('th-a', '[data-testid="org-thread"]'), 'the card as drawn now').toBe(again)
     // th-a's stay ends; th-b's press has no stay yet (it begins at his click): only th-a's goes.
     presses.settle(new Set())
     expect(presses.placeOf('th-a')).toBeUndefined()

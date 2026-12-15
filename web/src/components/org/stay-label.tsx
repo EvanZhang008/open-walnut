@@ -15,6 +15,7 @@ import { nodeCloseWords } from './node-close-stay';
 import type { Writers } from './closed-reason';
 import { STAY_GREYED, STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '@/utils/stay-live';
 import { outOfView, placeAtPress, type StayPresses } from './stay-press-place';
+import { OWN_KEY, focusLabel, ownLabelIn } from './ack-stay-focus';
 
 /**
  * A box of a card (an answer with its own Acknowledge) he acknowledged while the card stays for him:
@@ -146,8 +147,13 @@ export function DecisionStayLabel({ threadId }: { threadId: string }) {
   // His Undo of the whole card took: its one label says so, as AckStayLabel does (a decision's card draws no other).
   if (undoneLive(m, threadId) && !boxGreyed(m, threadId, DECISION_BOX)) return <UndoneWord />;
   const word = choseWordOf(m, threadId, DECISION_BOX);
-  return <StayLabel on={boxGreyed(m, threadId, DECISION_BOX)} scope={ENTRY_ROWS} place="start" clear={clear} final={pressFinal(m, threadId, DECISION_BOX)} {...(word ? { word } : {})} />;
+  return <StayLabel on={boxGreyed(m, threadId, DECISION_BOX)} scope={ENTRY_ROWS} roots={DECISION_ROOTS} place="start" clear={clear} final={pressFinal(m, threadId, DECISION_BOX)} {...(word ? { word } : {})} />;
 }
+
+/** The root of a decision box (thread-decision-box.tsx DecisionBox), whose slot its label is drawn in at his press. */
+export const DECISION_ROWS = '[data-decision-box]';
+/** A decision's label at his press: in its box's slot, else (a card not drawn as boxes: thread-card-answer.tsx) the card's (review ov6 r2 m4). */
+const DECISION_ROOTS = [DECISION_ROWS, CARD_ROWS] as const;
 
 /**
  * "Acknowledged" while `on`, drawn in the row of controls it stands in for (a card's, or a box's
@@ -165,9 +171,13 @@ export function DecisionStayLabel({ threadId }: { threadId: string }) {
  * as FoldStayHead is drawn at the card's top (the task owner, 2026-12-14: "no change just grey out
  * overlay"; stay-press-place.ts placeAtPress). Never a portal: React takes a portal's children out of
  * the card as the card goes, before the close motion copies it, so the copy would leave without it.
- * `head`: at the card's top right, where his x was (FoldStayHead).
+ * `head`: at the card's top right, where his x was (FoldStayHead). `roots`: the roots whose slot it is drawn in,
+ * the first drawn around it (default: `scope`'s). A label with none around it there is marked `data-stay-rootless`,
+ * a fault the stay look guard notes (tests/e2e/browser/stay-look-guard.ts; review ov6 r2 m4: a decision box had none).
+ * The label is one element whether its keys are drawn or not, and carries the focus it holds into the slot, so
+ * the focus on it (ack-stay-focus.ts focusOwnLabel) is never dropped to the page by a redraw (review ov6 r2 M2).
  */
-export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, went = false, clear, final = false }: { on: boolean; scope: string; place: 'start' | 'end' | 'tools' | 'head'; word?: string; undo?: () => void; reopen?: () => void; went?: boolean; clear: StayClear | null | undefined; final?: boolean }) {
+export function StayLabel({ on, scope, roots, place, word = ACK_WORD, undo, reopen, went = false, clear, final = false }: { on: boolean; scope: string; roots?: readonly string[]; place: 'start' | 'end' | 'tools' | 'head'; word?: string; undo?: () => void; reopen?: () => void; went?: boolean; clear: StayClear | null | undefined; final?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const presses = useContext(StayKeysInViewContext);
   useLayoutEffect(() => {
@@ -176,22 +186,42 @@ export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, wen
   }, [on, scope]);
   // A press no Undo takes back says so in words where the Undo would be.
   const noted = !!presses && final && !undo && !reopen;
-  // Drawn as a slot of keys, or as its word alone: the element drawn changes when its Undo comes.
+  // Drawn as a slot of keys, or as its word alone, in one element either way (draw).
   const keyed = !!(undo || reopen || clear || noted);
   // Once its usual place is out of his view: drawn in the slot of the root of the card or box it greys (AtPressRoot), at his press.
-  const slot = useContext(AtPressSlotsContext)[scope];
+  const slots = useContext(AtPressSlotsContext);
+  const root = (roots ?? [scope]).find((r) => !!slots[r]) ?? roots?.[0] ?? scope;
+  const slot = slots[root];
   const id = useId();
   const [moved, setMoved] = useState(false);
   // The label as the slot draws it (a callback ref: the slot draws it after this label's own effects ran).
   const [at, setAt] = useState<HTMLSpanElement | null>(null);
   const atPress = on && !!presses && !!slot;
   if (!atPress && moved) setMoved(false);
+  // The render that moves it into the slot, while the label in place still stands: whether it holds the focus, which the slot's then takes.
+  const carry = useRef(false);
+  const drawnMoved = useRef(false);
+  if (moved && !drawnMoved.current && typeof document !== 'undefined') carry.current = !!ref.current?.contains(document.activeElement);
+  useLayoutEffect(() => { drawnMoved.current = moved; });
+  useLayoutEffect(() => {
+    if (!moved || !at || !carry.current) return;
+    carry.current = false;
+    const a = document.activeElement;
+    const target = !a || a === document.body ? ownLabelIn(at) : null;
+    if (target) focusLabel(target);
+  }, [moved, at]);
+  // Its Undo came while the focus is on the label itself: on to the Undo, the key it names (ack-stay-focus.ts OWN_LABEL).
+  useLayoutEffect(() => {
+    const el = moved ? at : ref.current;
+    if (!presses || !keyed || !el || document.activeElement !== el) return;
+    el.querySelector<HTMLElement>(OWN_KEY)?.focus({ preventScroll: true });
+  }, [presses, keyed, moved, at]);
   useLayoutEffect(() => {
     const drawnNow = () => (moved ? at : ref.current);
     const card = atPress ? drawnNow()?.closest<HTMLElement>(CARD_ROWS) : null;
     const press = card?.dataset.threadId ? () => presses!.placeOf(card.dataset.threadId!) : null;
     if (!card || !press) return;
-    const host = moved ? at!.closest<HTMLElement>(scope) : null;
+    const host = moved ? at!.closest<HTMLElement>(root) : null;
     // At his press: placed before it is painted, then again when its size or its host's changes (its Undo comes, a font).
     const place = () => { const p = press(); if (host && at && p) placeAtPress(at, host, p); };
     if (host) place();
@@ -202,7 +232,7 @@ export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, wen
       frame = 0;
       const el = drawnNow();
       if (host) place();
-      else if (el && press() && el.closest(scope) && outOfView(el)) setMoved(true);
+      else if (el && press() && el.closest(root) && outOfView(el)) setMoved(true);
     }); };
     if (!host) read();
     const watch = host || typeof MutationObserver === 'undefined' ? null : new MutationObserver(read);
@@ -212,18 +242,24 @@ export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, wen
     if (el) sized?.observe(el);
     if (host) sized?.observe(host);
     return () => { watch?.disconnect(); sized?.disconnect(); if (frame) cancelAnimationFrame(frame); };
-  }, [atPress, moved, at, presses, scope, keyed]);
+  }, [atPress, moved, at, presses, root, keyed]);
   const note = noted ? <span className="thread-ack-stay-final" data-testid="thread-ack-stay-final">{NO_UNDO_WORDS}</span> : null;
+  const rootless = on && !!presses && !slot;
   const draw = (r: Ref<HTMLSpanElement>, held: boolean): ReactNode => {
-    const label = <StayWord innerRef={keyed ? undefined : r} {...(held && !keyed ? AT_PRESS : {})} className={`thread-ack-stay-label is-${place}${went ? ' is-went' : ''}`} testId="thread-ack-stay-label" {...(went ? { title: word } : {})}>{went ? <span className="thread-ack-stay-word">{word}</span> : <>{ICON_CHECK}{word}</>}</StayWord>;
-    if (!keyed) return label;
+    const cls = `thread-ack-stay-label is-${place}${went ? ' is-went' : ''}`;
+    const words = went ? <span className="thread-ack-stay-word">{word}</span> : <>{ICON_CHECK}{word}</>;
+    const marks = { ...(held ? AT_PRESS : {}), ...(rootless ? { 'data-stay-rootless': '' } : {}) };
+    // Its word alone: the same element (a span here) as the slot of keys below, so when its Undo comes React keeps
+    // the element, and the focus on it (review ov6 r2 M2: a component here was replaced, the focus fell to the page).
+    if (!keyed) return <span ref={r} {...marks} className={cls} data-testid="thread-ack-stay-label" role="status" {...(went ? { title: word } : {})}>{words}</span>;
+    const label = <StayWord className={cls} testId="thread-ack-stay-label" {...(went ? { title: word } : {})}>{words}</StayWord>;
     // His Undo of the press that greyed it (or Reopen of a card its node closed), beside the word, then his
     // Clear all, on the side away from the row's edge: the keys in it that work (quietControls lets the label's own through).
     const key = reopen
       ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-stay-reopen" onClick={reopen}>{REOPEN_WORD}</button>
       : undo ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button> : note;
     const all = clear ? <ClearKey clear={clear} /> : null;
-    return <span ref={r} {...(held ? AT_PRESS : {})} className={`thread-ack-stay-label is-slot is-${place}${went ? ' is-went' : ''}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{all}{key}{label}</> : place === 'head' ? <>{all}{label}{key}</> : <>{label}{key}{all}</>}</span>;
+    return <span ref={r} {...marks} className={`thread-ack-stay-label is-slot is-${place}${went ? ' is-went' : ''}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{all}{key}{label}</> : place === 'head' ? <>{all}{label}{key}</> : <>{label}{key}{all}</>}</span>;
   };
   // Drawn at his press: put in its root's slot after every draw (its words, its Undo), taken out when it goes.
   const held = on && moved ? draw(setAt, true) : null;
@@ -291,8 +327,8 @@ export const StayKeysInViewContext = createContext<StayPresses | null>(null);
  * "Undone" once his Undo put it back live, hidden from sight (D4: no word drawn, no key moves). A line,
  * not a card: it clears with the stay, so it has no × (tests/web/notice-close-guard.test.ts records it).
  */
-function StayWord({ className, testId, title, innerRef, style, 'data-at-press': atPress, children }: { className: string; testId: string; title?: string; innerRef?: Ref<HTMLSpanElement>; style?: CSSProperties; 'data-at-press'?: ''; children: ReactNode }) {
-  return <span ref={innerRef} className={className} data-testid={testId} role="status" {...(title ? { title } : {})} {...(style ? { style, 'data-at-press': atPress } : {})}>{children}</span>;
+function StayWord({ className, testId, title, children }: { className: string; testId: string; title?: string; children: ReactNode }) {
+  return <span className={className} data-testid={testId} role="status" {...(title ? { title } : {})}>{children}</span>;
 }
 
 /**
@@ -322,14 +358,15 @@ const AtPressSlotsContext = createContext<Readonly<Record<string, AtPressSlot>>>
 
 /**
  * Inside a card's or box's root element (the one its labels' `scope` names): its slot for a label drawn at
- * his press, drawn after its children, as BoxStayLabelContext carries a box's label to its row. Draws
+ * his press, drawn before its children, as BoxStayLabelContext carries a box's label to its row. Draws
  * nothing unless a label in it is out of his view in a list that keeps the stay's keys in sight.
  */
 export function AtPressRoot({ scope, children }: { scope: string; children: ReactNode }) {
   const around = useContext(AtPressSlotsContext);
   const [slot] = useState(atPressSlot);
   const slots = useMemo(() => ({ ...around, [scope]: slot }), [around, scope, slot]);
-  return <AtPressSlotsContext.Provider value={slots}>{children}<AtPressDrawn slot={slot} /></AtPressSlotsContext.Provider>;
+  // The slot first: drawn absolutely it takes no room, and the root's own `:last-child` rules still see its last child (review ov6 r2 m6).
+  return <AtPressSlotsContext.Provider value={slots}><AtPressDrawn slot={slot} />{children}</AtPressSlotsContext.Provider>;
 }
 
 function AtPressDrawn({ slot }: { slot: AtPressSlot }) {
