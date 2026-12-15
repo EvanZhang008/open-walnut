@@ -34,6 +34,12 @@ const ms = (iso: string | undefined) => (iso ? Date.parse(iso) : Number.NaN);
 
 export const REPLY_WORDS = 'Reply';
 export const WAITING_WORDS = 'Waiting for an answer';
+/**
+ * His last Reply under the card was answered: said where "Waiting for an answer" stood, in its room, so
+ * the card keeps the size it took at his Enter when the answer comes (2026-12-14: the wait line left at
+ * the answer, and the card moved by its room, 32 to 35 px).
+ */
+export const ANSWERED_WORDS = 'Answered';
 /** A second Enter on a card whose Reply the server has not taken yet: said on the field's "Not sent" line (FollowUpRefused). */
 export const STILL_SENDING = 'Not sent: your last Reply from this card is still on its way.';
 /** Who his undelivered Reply was on its way to, in the Threads list's words for it (ThreadSentWords deliveryNote): the card names no task. */
@@ -231,6 +237,8 @@ export function pendingShown(p: PendingReply | undefined, replies: readonly Sent
 let sends: ReadonlyMap<string, string> = new Map();
 /** Each card's Reply on its way (PendingReply), while the page lives. */
 let pending: ReadonlyMap<string, PendingReply> = new Map();
+/** The cards whose Reply went with no id (chatReplies.went), while the page lives. */
+let wentBare: ReadonlySet<string> = new Set();
 const listeners = new Set<() => void>();
 const tell = () => { for (const fn of [...listeners]) fn(); };
 
@@ -262,7 +270,15 @@ export const chatReplies = {
    * The send from card `key` went. Taken with no id (a resend of a send still waiting, a redirect
    * followed, an answer naming no message: useSessionSend says true without onAnswer), the card has
    * nothing to match it by, so it stops drawing it: the stored thread shows what was filed on its
-   * next read (2026-12-13 review: such a Reply said "Sending" until a reload, or showed twice).
+   * next read (2026-12-13 review: such a Reply said "Sending" until a reload, or showed twice). The
+   * card stays greyed all the same (wentFrom): it went, and the grey taken at his Enter never comes off.
    */
-  went(key: string, at?: string): void { const p = pending.get(key); if (p && !p.id) this.failed(key, at); },
+  went(key: string, at?: string): void {
+    const p = pending.get(key);
+    if (!p || p.id || (at !== undefined && p.at !== at)) return;
+    wentBare = new Set([...wentBare, key]);
+    this.failed(key, at);
+  },
+  /** Every card whose Reply went with no id to match it by (went), while the page lives: a new set after each. */
+  wentAll(): ReadonlySet<string> { return wentBare; },
 };

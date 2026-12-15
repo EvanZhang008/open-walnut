@@ -12,7 +12,7 @@
  * node's chat), never imported by the chat history: the composer's tree reads the router and holds
  * menus of its own, which the chat history keeps out (tests/web/route-location-readers-ratchet.test.ts).
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ImageAttachment } from '@/api/chat';
 import { useStoreTask } from '@/contexts/TasksContext';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -27,6 +27,11 @@ import { REPLY_WORDS, STILL_SENDING, chatReplies, sendingFrom, type ChatCardRepl
 
 export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, onClose }: ChatCardReplyFieldProps) {
   const ref = useRef<HTMLDivElement>(null);
+  // His Reply on its way from this row: the row leaves the card at his Enter (kept mounted, so a refused
+  // send brings it back with his words and its "Not sent" line), as his words are drawn under the card.
+  // So the card takes its size once, at the Enter, and nothing moves again at the server's accept
+  // (2026-12-14: the row closed only at the accept, 52 to 88 px a moment after the card had grown).
+  const [away, setAway] = useState(false);
   const owner = useStoreTask(chat) ?? undefined;
   const sessionId = owner ? resolveTaskSessionId(owner) : null;
   const { send } = useSessionSend(sessionId, { sendOnly: true });
@@ -34,7 +39,12 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, onClose }: C
   const boxInput = useExperimental('threads_box_input');
   const re = boxInput ? target.re : null;
   // The focus goes to the field when it opens (the composer never takes it by itself).
-  useEffect(() => { ref.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { fieldIn(ref.current)?.focus({ preventScroll: true }); }, []);
+  // The row leaves at his Enter: the focus goes to the card's Reply key first, so it never drops to the page.
+  const leave = () => {
+    ref.current?.closest('[data-testid="chat-thread-card"]')?.querySelector<HTMLButtonElement>('[data-testid="chat-thread-card-reply"]')?.focus({ preventScroll: true });
+    setAway(true);
+  };
   const onSend = useLeanCallback(async (text: string, images?: ImageAttachment[]) => {
     if (!sessionId) return false;
     log.info('chat-thread-card', 'reply sent from the chat card', { taskId: chat, sessionId, threadId: target.threadId, boxId: re ?? '' });
@@ -47,15 +57,17 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, onClose }: C
     // `at` names this send: the late answer of an earlier one (SENDING_HOLD_MS let this one through) never touches it.
     const at = now.toISOString();
     chatReplies.sending(cardKey, text, at);
+    leave();
+    const back = () => { chatReplies.failed(cardKey, at); setAway(false); requestAnimationFrame(() => fieldIn(ref.current)?.focus({ preventScroll: true })); };
     const ok = await threadFollowUp(send, sessionId)(target.threadId, text, images, re ? { re } : undefined, (id) => chatReplies.add(cardKey, id, at))
-      .catch((e: unknown) => { chatReplies.failed(cardKey, at); throw e; });
+      .catch((e: unknown) => { back(); throw e; });
     if (ok) { chatReplies.went(cardKey, at); onClose(); }
-    else chatReplies.failed(cardKey, at);
+    else back();
     if (!ok) log.warn('chat-thread-card', 'reply from the chat card not sent', { taskId: chat, sessionId, threadId: target.threadId });
     return ok;
   }, [sessionId, send, target.threadId, re, cardKey, chat, onClose]);
   return (
-    <div ref={ref} className="chat-thread-card-reply-row" data-testid="chat-thread-card-reply-row" data-stay-live=""
+    <div ref={ref} className="chat-thread-card-reply-row" data-testid="chat-thread-card-reply-row" data-stay-live="" hidden={away}
       onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <FollowUp threadId={target.threadId} title={t.title} owner={owner} placeholder={`${REPLY_WORDS}\u2026`} box={{ key: re ?? 'card', name: t.title }}
         draft={chatCardDraftKey(target.threadId, rowAt)} onSend={onSend} />
@@ -63,3 +75,6 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, onClose }: C
     </div>
   );
 }
+
+/** The row's text field. */
+const fieldIn = (row: HTMLElement | null) => row?.querySelector<HTMLTextAreaElement>('textarea') ?? null;

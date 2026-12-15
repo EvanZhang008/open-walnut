@@ -17,7 +17,7 @@
  *
  * Derived from the thread's own data (his replies as stored: chat-card-reply-model.ts sentRepliesOf),
  * so the card is greyed the same after a reload and in another window; his Reply on its way counts
- * from the moment the server took it (its id), never before, so a send that failed greys nothing.
+ * from his Enter, and a send that is refused or fails takes the grey off again.
  */
 import type { PartFoot } from './chat-thread-card-model';
 import { READ_WORD } from './chat-thread-card-model';
@@ -50,13 +50,19 @@ export const REPLIED_SEATS: Record<ChatCardKind, 'foot' | 'line' | 'row'> = {
 };
 
 /**
- * His replies from the card count once one of his own is stored and on its way or delivered, or the
- * server took the one on its way (its id). His own: the server's one reading (thread-answer-facts.ts
- * hisOwnMessage), so a message another task or an agent filed on the thread (`delivery.by`), which the
- * card still draws, never greys it, nor one whose delivery ended for good (2026-12-14 review). Pure.
+ * His replies from the card count once one of his own is stored and on its way or delivered, or from
+ * his Enter on the card's Reply (`going`, its words on their way: chatReplies.sending), before the
+ * server answers, and once it took one with no id to match (`went`: chatReplies.went). A send that is
+ * refused or fails takes `going` away, and the card is live again. His own: the server's one reading
+ * (thread-answer-facts.ts hisOwnMessage), so a message another task or an agent filed on the thread
+ * (`delivery.by`), which the card still draws, never greys it, nor one whose delivery ended for good
+ * (2026-12-14 review). Pure.
+ *
+ * 2026-12-14: the grey waited for the server's id, and on a busy machine the card stayed white with its
+ * Acknowledge for 4.8 s after his Enter. Guard: tests/web/chat-card-own-action-final.test.ts.
  */
-export function repliedOn(replies: readonly Pick<SentReply, 'm'>[], going: { id?: string | undefined } | null | undefined): boolean {
-  return replies.some((r) => hisOwnMessage(r.m)) || !!going?.id;
+export function repliedOn(replies: readonly Pick<SentReply, 'm'>[], going: object | null | undefined, went = false): boolean {
+  return replies.some((r) => hisOwnMessage(r.m)) || !!going || went;
 }
 
 /**
@@ -65,13 +71,27 @@ export function repliedOn(replies: readonly Pick<SentReply, 'm'>[], going: { id?
  */
 export interface CardGrey { seat: 'foot' | 'line' | 'row'; word: string | undefined; replied: boolean; labelled: boolean }
 
+/** What greys a card: what he did on it here, and what the store records of it. */
+export interface CardGreyState { replied: boolean; pressed: boolean; read: boolean; acknowledged: boolean }
+
+/**
+ * Each action of his on a chat card, and the input of cardGreyOf it sets the moment he takes it, before
+ * any answer of the server (his Reply: chatReplies.sending at his Enter; his Acknowledge: chatPresses at
+ * his press); a refused one takes it off again. The other inputs (STORED_FACTS) are read from the stored
+ * thread. No state he causes by his own action waits for the server to show (2026-12-14: the grey of his
+ * Reply waited for the server, up to 4.8 s). Guard: tests/web/chat-card-own-action-final.test.ts, which
+ * fails on an input that is neither, and on an action whose state right after it is not the final one.
+ */
+export const OWN_ACTIONS = { reply: 'replied', acknowledge: 'pressed' } as const satisfies Record<string, keyof CardGreyState>;
+export const STORED_FACTS = ['read', 'acknowledged'] as const satisfies readonly (keyof CardGreyState)[];
+
 /**
  * Whether the card of `kind` is greyed and how: his Reply first (it is the newest thing he did on it),
  * else his Acknowledge here (`pressed`) or a read the store records (`read`, said "Acknowledged" where
  * his Acknowledge read it). A light card asks nothing of him: always greyed, labelled only by his Reply.
  * Null: live. Pure.
  */
-export function cardGreyOf(kind: ChatCardKind | null, s: { replied: boolean; pressed: boolean; read: boolean; acknowledged: boolean }): CardGrey | null {
+export function cardGreyOf(kind: ChatCardKind | null, s: CardGreyState): CardGrey | null {
   if (s.replied && kind) return { seat: REPLIED_SEATS[kind], word: REPLIED_WORD, replied: true, labelled: true };
   if (kind === 'light') return { seat: 'row', word: undefined, replied: false, labelled: false };
   if (!(s.pressed || s.read)) return null;

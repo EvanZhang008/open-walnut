@@ -45,6 +45,8 @@
    Cancel wraps under the field whole. His words sent from the card, in the list's bubble with the grey
    wait line, sit between the card's words and its foot. */
 .chat-thread-card-reply-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+/* His Reply on its way: the row leaves at his Enter, kept for a refused send to bring back (chat-card-reply-row.tsx). */
+.chat-thread-card-reply-row[hidden] { display: none; }
 .chat-thread-card-reply-row > .org-thread-follow { flex: 1 1 220px; min-width: 0; margin: 0; }
 .chat-thread-card-reply-row > .btn { flex: none; margin-left: auto; }
 .chat-thread-card-sent { display: grid; gap: 4px; justify-items: end; min-width: 0; }

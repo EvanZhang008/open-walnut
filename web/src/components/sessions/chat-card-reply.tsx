@@ -6,12 +6,15 @@
  * field the panel hosting the chat gives (ReplyThreadHost.replyField, chat-card-reply-row.tsx). Escape,
  * Cancel or a send that went closes it and puts the focus back on the key. Then his words, in the
  * list's own bubble, and "Waiting for an answer" until the thread holds an answer to them (`sent`:
- * SentReplies, read from the stored threads, so the same after a reload and in a second window), drawn
+ * SentReplies, read from the stored threads, so the same after a reload and in a second window), then
+ * "Answered" in the same line's room (ANSWERED_WORDS), drawn
  * between the card's words and its foot, as a conversation reads: the foot stays the card's last line.
  *
  * On a greyed card it stays live ([data-stay-live], stay-label.tsx): a greyed card stays greyed, and
  * a second Reply from it is sent as the first. `replied`: his words from this card count (repliedOn),
- * which greys the card (chat-thread-card-grey.ts).
+ * which greys the card (chat-thread-card-grey.ts) from his Enter on; the row leaves at that Enter too
+ * (chat-card-reply-row.tsx), so the card takes its final size once and keeps it through the server's
+ * accept, and comes back with his words when the send is refused.
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { OrgThread } from '@/api/org-threads';
@@ -20,7 +23,7 @@ import { jumpTo } from '@/hooks/scroll-jump';
 import { Bubble } from '@/components/org/thread-bubble';
 import { deliveryNote } from '@/components/org/ThreadSentWords';
 import { SENDING_WORD } from '@/components/org/stay-words-sent';
-import { REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, nextCardAtOf, pendingBubbleOf, pendingShown, sentRepliesOf, type ChatCardReplyFieldProps, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
+import { ANSWERED_WORDS, REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, nextCardAtOf, pendingBubbleOf, pendingShown, sentRepliesOf, type ChatCardReplyFieldProps, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
 import { repliedOn } from './chat-thread-card-grey';
 
 /** Each thread's card rows in the chat, oldest first (cardTimesOf), given by the chat history: a card's Reply span ends at its thread's next card. */
@@ -49,7 +52,7 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   const holdAtCard = useContext(ChatCardHoldContext);
   const nextAt = useMemo(() => nextCardAtOf(times, t ? [t.id, partThread] : [partThread], rowAt), [times, t?.id, partThread, rowAt]);
   const [replying, setReplying] = useState(false);
-  const { replies, going } = useSentReplies(t, threads, { at: rowAt, turnAt, box, nextAt }, cardKey);
+  const { replies, going, went } = useSentReplies(t, threads, { at: rowAt, turnAt, box, nextAt }, cardKey);
   const keyRef = useRef<HTMLButtonElement>(null);
   // The hold's release (holdAtCard): given back once the closed row is gone (the next frame), so a chat
   // still near its end follows it again.
@@ -86,17 +89,20 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
       aria-expanded={replying} onClick={(e) => { e.stopPropagation(); if (replying) close(); else onOpen(); }}>{REPLY_WORDS}</button>
   );
   const row = replying ? <Field t={t} chat={chat} target={target} rowAt={rowAt} cardKey={cardKey} onClose={onClose} /> : null;
-  return { key, sent, row, replied: repliedOn(replies, going) };
+  // Greyed from his Enter (going), never only once the server answered (chat-thread-card-grey.ts repliedOn).
+  return { key, sent, row, replied: repliedOn(replies, going, went) };
 }
 
 /** His words sent from the card `cardKey`, read from the stored threads, and the one on its way until they hold it. */
-function useSentReplies(t: OrgThread | undefined, threads: readonly OrgThread[] | null | undefined, row: { at: string; turnAt: string | undefined; box: string | null; nextAt: string | undefined }, cardKey: string): { replies: SentReply[]; going: PendingReply | null } {
+function useSentReplies(t: OrgThread | undefined, threads: readonly OrgThread[] | null | undefined, row: { at: string; turnAt: string | undefined; box: string | null; nextAt: string | undefined }, cardKey: string): { replies: SentReply[]; going: PendingReply | null; went: boolean } {
   const sends = useSyncExternalStore(chatReplies.subscribe, chatReplies.all);
   const { at, turnAt, box, nextAt } = row;
   const replies = useMemo(() => (t ? sentRepliesOf(t, { at, turnAt, box, nextAt }, cardKey, sends, threads ?? undefined) : []), [t, threads, at, turnAt, box, nextAt, cardKey, sends]);
   // His words on their way from this card, until the stored thread holds them (chatReplies.sending).
   const p = useSyncExternalStore(chatReplies.subscribe, () => chatReplies.pendingAll().get(cardKey));
-  return { replies, going: pendingShown(p, replies) ? p : null };
+  // A Reply that went with nothing to match it by (chatReplies.went): the card keeps the grey his Enter gave it.
+  const went = useSyncExternalStore(chatReplies.subscribe, () => chatReplies.wentAll().has(cardKey));
+  return { replies, going: pendingShown(p, replies) ? p : null, went };
 }
 
 /** His words sent from this card, each in the list's own bubble, and the grey line while the last waits. */
@@ -113,7 +119,9 @@ function SentReplies({ t, replies, going, cardKey }: { t: OrgThread; replies: re
       /* Its way ended for good: said as the Threads list says it (ThreadSentWords), never "Waiting for an answer". */
       : !last ? null : last.undelivered
         ? <p className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-undelivered">{deliveryNote(last.m, UNDELIVERED_OWNER)}</p>
-        : last.waits && <p className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-waits">{WAITING_WORDS}</p>}
+        : last.waits ? <p className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-waits">{WAITING_WORDS}</p>
+        /* Answered: said in the wait line's room, so nothing moves when the answer comes. */
+        : <p className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-answered">{ANSWERED_WORDS}</p>}
     </div>
   );
 }

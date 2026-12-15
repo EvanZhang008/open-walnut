@@ -1,7 +1,8 @@
 /**
  * When a chat thread card is greyed and what it says (web/src/components/sessions/chat-thread-card-grey.ts):
- * his Reply greys any kind once the server took it or the stored thread holds it; a send that failed or
- * was never delivered greys nothing; his Acknowledge and a stored read grey as before; a light card
+ * his Reply greys any kind from his Enter (its words on their way, before the server answers), once the
+ * server took it, and once the stored thread holds it; a send that failed or was refused takes the grey
+ * off again, and one never delivered greys nothing; his Acknowledge and a stored read grey as before; a light card
  * (it asks nothing of him) is always greyed, labelled only by his Reply.
  */
 import { describe, expect, it } from 'vitest'
@@ -30,7 +31,12 @@ describe('repliedOn: only his own words grey a card', () => {
     expect(greys(followUp())).toBe(true)
     expect(greys(followUp({ state: 'pending', at: at(10), by: 'human' }))).toBe(true)
     expect(greys(followUp({ state: 'delivered', at: at(10) }))).toBe(true)
-    expect(repliedOn([], { id: 'tm-1' })).toBe(true)
+    expect(repliedOn([], { text: 'Add the leaf mould next week.', at: at(10), id: 'tm-1' })).toBe(true)
+  })
+  it('his Reply greys the card from his Enter, with the send still pending (2026-12-14: it waited for the server, up to 4.8 s)', () => {
+    expect(repliedOn([], { text: 'Add the leaf mould next week.', at: at(10) })).toBe(true)
+    // Taken with no id to match it by: the grey his Enter gave stays.
+    expect(repliedOn([], null, true)).toBe(true)
   })
   it('a message another task or an agent filed on the thread never does (2026-12-14 review), though the card still draws it', () => {
     for (const by of ['task:t-00000000ee77', 'agent']) {
@@ -39,9 +45,9 @@ describe('repliedOn: only his own words grey a card', () => {
       expect(greys(m)).toBe(false)
     }
   })
-  it('never counts words still on their way, a refused send, nor a reply whose delivery ended for good', () => {
-    expect(repliedOn([], { id: undefined })).toBe(false)
+  it('never counts a refused or failed send (nothing on its way), nor a reply whose delivery ended for good', () => {
     expect(repliedOn([], null)).toBe(false)
+    expect(repliedOn([], undefined)).toBe(false)
     expect(greys(followUp({ state: 'dropped', at: at(10) }))).toBe(false)
   })
 })
