@@ -14,7 +14,7 @@
  * of a thing, substrings of other words) pass. Every example is made up.
  */
 import { describe, it, expect, afterAll, afterEach } from 'vitest'
-import { SHELLS, removeReadbackRoot, session, settles } from './readback-session.js'
+import { SHELLS, removeReadbackRoot, session, settles, listEntries } from './readback-session.js'
 import { QUIET_NOTE, HELD_NOTE } from '../../src/providers/readback-guard-hook.js'
 import { INTERIM_HOLD_MAX, STILL_LOOKING, WAITS_ON, LOOK_AFTER, CORRECTS, SAID_EARLIER, CALLED_WRONG } from '../../src/lib/readback-interim.js'
 import { NO_ACTION_TAG, OWN_WAIT_TURN_END } from '../../src/lib/turn-end-marker.js'
@@ -186,23 +186,6 @@ function afterOne(shell?: string) {
   s.ask(NOTE)
   return s
 }
-/** The alternatives of a list, as it joins them. */
-function entries(list: string): RegExp[] {
-  const body = list.slice(1, -1)
-  const out: string[] = []
-  let depth = 0
-  let from = 0
-  for (let i = 0; i < body.length; i++) {
-    const c = body[i]
-    if (c === '\\') i++
-    else if (c === '[') { while (body[i] !== ']') i++ }
-    else if (c === '(') depth++
-    else if (c === ')') depth--
-    else if (c === '|' && depth === 0) { out.push(body.slice(from, i)); from = i + 1 }
-  }
-  out.push(body.slice(from))
-  return out.map((e) => new RegExp(e, 'u'))
-}
 
 describe('readback check: a run of updates before the looking is done (class guard)', () => {
   it('its note is the held note\'s opening, and a turn\'s reply is held for it twice at most', () => {
@@ -258,7 +241,7 @@ describe('readback check: a run of updates before the looking is done (class gua
       ['CORRECTS', CORRECTS, corrections], ['SAID_EARLIER', SAID_EARLIER, corrections], ['CALLED_WRONG', CALLED_WRONG, corrections],
     ]
     for (const [name, list, examples] of lists) {
-      const all = entries(list)
+      const all = listEntries(list)
       expect(all.length, name).toBeGreaterThan(2)
       const bare = all.filter((re) => !examples.some((x) => re.test(x))).map((re) => `${name}: ${re.source}`)
       expect(bare).toEqual([])

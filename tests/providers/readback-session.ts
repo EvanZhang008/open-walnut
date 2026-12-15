@@ -86,3 +86,21 @@ export function settles(s: { stop: (text: string, opts?: { active?: boolean }) =
   expect(r.reason, text).toMatch(/less than half as long as the reply held before it/)
   expect(s.stop(text, { active: true }), text).toBeNull()
 }
+
+/** The alternatives of a word list of the check, as it joins them: a class guard walks them, so a new one with no example fails. */
+export function listEntries(list: string): RegExp[] {
+  const body = list.slice(1, -1)
+  const out: string[] = []
+  let depth = 0
+  let from = 0
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i]
+    if (c === '\\') i++
+    else if (c === '[') { while (body[i] !== ']') i++ }
+    else if (c === '(') depth++
+    else if (c === ')') depth--
+    else if (c === '|' && depth === 0) { out.push(body.slice(from, i)); from = i + 1 }
+  }
+  out.push(body.slice(from))
+  return out.map((e) => new RegExp(e, 'u'))
+}

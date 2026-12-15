@@ -53,6 +53,7 @@ import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
 import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_READBACK } from '../lib/hidden-from-chat.js'
 import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
+  NUMBER_SOURCE_WHO, NUMBER_SOURCE_SAYS, NUMBER_SOURCE_ASK, NOTICE_NUMBER_KEYS_MAX, NOTICE_CLAIM_NUMBERS_MAX, NOTICE_BARE_NUMBERS_MAX,
   WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 import { STILL_LOOKING, WAITS_ON, LOOK_AFTER, TO_READER, CORRECTS, SAID_EARLIER, CALLED_WRONG, INTERIM_HOLD_MAX } from '../lib/readback-interim.js'
@@ -223,7 +224,7 @@ function load(   line, f) {
     else if (f[1] == "x") TOLD[f[2], f[3]] = 1
     else if (f[1] == "t") { if (f[2] + 0 > LR) LR = f[2] + 0; RA = 1; RV = 1; RN = 1; hread() }
     else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; PA = 1; PK = 1; LE = 0; HL = 0; HLA = 0; IH = 0; RUN = 0; delete CT["s"]; delete CT["p"]; hzero() }
-    else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) RN = RV; NA = 1; if (length(NT) < 3000) NT = NT f[3] " " } }
+    else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) RN = RV; NA = 1; if (length(NT) < NTMAX) NT = NT f[3] " " } }
     else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT) ("n" in CT); EIH = IH; IH = 0; delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
     else if (f[1] == "c") CT[f[2]] = 1
     else if (f[1] == "h") { HC[f[2]] = f[4] + 0; RH[f[2]] = f[5] + 0; HS[f[2]] = f[6] + 0; HW[f[2]] = f[7] }
@@ -382,15 +383,18 @@ function nkey(m,   c, d, out) {
   }
   return c ":" out
 }
-# The numbers a text carries, as keys: each number it states, and every run of digits as a bare one.
+# The numbers a text carries, as keys: each number it states, and runs of digits as bare ones. The stated ones
+# first: they are what a relay is checked against (2026-12-15: a fleet report of some hundred shares kept the
+# first 60, behind 60 runs of digits of its timestamps). A key cut at the end is left out.
 # (nkey runs match() itself: each loop keeps its place first.)
 function nums(t,   out, n, r, k, a, b) {
   out = ""; n = 0; r = t
+  while (n < NCLAIMS && match(r, NUMRE)) { a = RSTART; b = RLENGTH; k = nkey(numtext(r, a, b)); r = substr(r, a + b); if (!index(out " ", " " k " ")) out = out " " k; n++ }
   # (A share's digits are no bare number: "40% off" carries no "$40".)
-  while (n < 60 && match(r, /[0-9][0-9.,]*/)) { a = RSTART; b = RLENGTH; k = nkey(substr(r, a, b)); r = substr(r, a + b); if (r !~ /^ ?(%|percent)/ && !index(out " ", " " k " ")) out = out " " k; n++ }
-  r = t
-  while (n < 120 && match(r, NUMRE)) { a = RSTART; b = RLENGTH; k = nkey(numtext(r, a, b)); r = substr(r, a + b); if (!index(out " ", " " k " ")) out = out " " k; n++ }
-  return substr(out, 2, 3000)
+  n = 0; r = t
+  while (n < NBARE && match(r, /[0-9][0-9.,]*/)) { a = RSTART; b = RLENGTH; k = nkey(substr(r, a, b)); r = substr(r, a + b); if (r !~ /^ ?(%|percent)/ && !index(out " ", " " k " ")) out = out " " k; n++ }
+  if (length(out) > NTMAX) { out = substr(out, 1, NTMAX); sub(/ [^ ]*$/, "", out) }
+  return substr(out, 2)
 }
 # A number the notices carried: the same, or money given as bare digits there ("copay 30" -> "$30").
 function carried(k) { return index(NT, " " k " ") || (k ~ /^[$]:[0-9.]+$/ && index(NT, " " substr(k, 2) " ")) }
@@ -480,6 +484,9 @@ function both(p, are, bre, rd,   r, off, a, b, s, c) {
   return ""
 }
 # The first SHOW bytes of t for a hold's words, without the characters a word's "(^|[^a-z])" took.
+# A sentence of the text names the source of its numbers: who read them or where the original is, and says so.
+# (Fenced code is none; a path in a code span is.)
+function sourced(low) { return both(cut(low, "\140\140\140", "\140\140\140"), SRCWHORE, SRCSAYSRE, 0) != "" }
 function shown(t) {
   sub(/^[ \t\r\n.!?:;*>-]+/, "", t)
   t = whole(substr(t, 1, SHOW)); gsub(/[\t\n\r"\\]/, " ", t); return t
@@ -582,22 +589,23 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
       HC[site] = 1; HW[site] = m; print "h\t" site "\t" NOW "\t1\t0\t0\t" m >> F
       return "Walnut readback: " who " gives a cause (\"" m "\"), and nothing was read at the source " (PK ? (PA ? "since the person's last message" : "since the message that started this turn") : "for " int(READSECS / 60) " min") ". " (PA || !PK ? "The person reads" : "Whoever reads it takes") " it as checked. Read the source now (log, code, the service's own state) and " (site == "s" ? "write your reply again, whole, from what you read; or write it again without that cause, saying the cause is not known yet and who looks into it" : again ", or call it again without the cause, or saying only that the cause is not known yet") ". It is sent back until one of them, at most " HOLDMAX " times."
     }
-    else if (match(prose, NUMRE)) why = "gives a number (\"" numtext(prose, RSTART, RLENGTH) "\")"
+    # (A number whose source one sentence names is passed on, not told from memory: lib/readback-kinds.ts NUMBER_SOURCE_WHO.)
+    else if (!sourced(low) && match(prose, NUMRE)) why = "gives a number (\"" numtext(prose, RSTART, RLENGTH) "\")"
     else if (prose ~ ${re(PHONE_NUMBER)}) why = "gives a phone number"
     if (why != "") {
       print "c\t" site >> F; CT[site] = 1
-      return "Walnut readback: " who " " why ", and nothing was read at the source " (PK ? "since the person's last message" : "for " int(READSECS / 60) " min") ". Read the source now (log, code, note, official page) and " again ", or say whose word it is and why you cannot read it now. Asked once."
+      return "Walnut readback: " who " " why ", and nothing was read at the source " (PK ? "since the person's last message" : "for " int(READSECS / 60) " min") ". Read the source now (log, code, note, official page) and " again ", or " (why ~ /^gives a number/ ? SRCASK : "say whose word it is and why you cannot read it now") ". Asked once."
     }
   }
   # Started only by notices (another task's report, a trigger): a number they carried is relayed, one
   # they did not came from somewhere else, and nothing was read since them.
-  else if (PK && !PA && NA && !RV && !(site in CT)) {
+  else if (PK && !PA && NA && !RV && !(site in CT) && !sourced(low)) {
     prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140"); r = prose
     while (match(r, NUMRE)) {
       a = RSTART; b = RLENGTH; w = numtext(r, a, b); k = nkey(w)
       if (!carried(k)) {
         print "c\t" site >> F; CT[site] = 1
-        return "Walnut readback: " who " gives a number (\"" w "\") the message it answers did not carry, and nothing was read since. Read its source now and " again ", or say whose word it is and why you cannot read it now. Asked once."
+        return "Walnut readback: " who " gives a number (\"" w "\") the message it answers did not carry, and nothing was read since. Read its source now and " again ", or " SRCASK ". Asked once."
       }
       r = substr(r, a + b)
     }
@@ -611,7 +619,7 @@ function compact(   i, N, k, x) {
   # the lines. Only this turn's own message is kept: the next one starts after the "e".
   if (PA) { if (LR && !RA) print "t\t" LR > N; print "u\t" LU > N; if (LR && RA) print "t\t" LR > N }
   # (A read after the turn's first notice and none after its last: a notice before it keeps that order.)
-  else if (NA) { if (LR && !RN) print "t\t" LR > N; if (RN && !RV) { print "v\t" LV > N; print "t\t" LR > N } print "v\t" LV "\t" substr(NT, 2, 3000) > N; if (LR && RV) print "t\t" LR > N }
+  else if (NA) { if (LR && !RN) print "t\t" LR > N; if (RN && !RV) { print "v\t" LV > N; print "t\t" LR > N } print "v\t" LV "\t" substr(NT, 2, NTMAX) > N; if (LR && RV) print "t\t" LR > N }
   else if (LR) print "t\t" LR > N
   if ("s" in CT) print "c\ts" > N
   if ("p" in CT) print "c\tp" > N
@@ -712,6 +720,12 @@ ${PATTERNS}
   OPENSECS = ${OPEN_WRITE_MINUTES * 60}
   READSECS = ${SOURCE_READ_MINUTES * 60}
   NUMRE = ${str(NUMBER_CLAIM)}
+  SRCWHORE = ${str(NUMBER_SOURCE_WHO)}
+  SRCSAYSRE = ${str(NUMBER_SOURCE_SAYS)}
+  SRCASK = ${str(NUMBER_SOURCE_ASK)}
+  NTMAX = ${NOTICE_NUMBER_KEYS_MAX}
+  NCLAIMS = ${NOTICE_CLAIM_NUMBERS_MAX}
+  NBARE = ${NOTICE_BARE_NUMBERS_MAX}
   CAUSERE = ${str(CAUSE_CLAIM)}
   SAIDBACKRE = ${str(CAUSE_SAID_BACK)}
   TOOKRE = ${str(CAUSE_TAKEN_BACK)}

@@ -638,6 +638,54 @@ export const NUMBER_CLAIM = alt([
   `${alt(ZH_NUMERALS)}+ ?${alt(ZH_MONEY)}`,
 ])
 
+/**
+ * A number passed on with its source named is no number told from memory: one sentence that names who read it or
+ * where the original is, and says so, lets the numbers of a text go with nothing read (2026-12-15: a lead that
+ * only leads opened 51 notes one night with every number of the note listed as "not read by me" and why it could
+ * not read them, as the hold's words asked of each number it met). The source is one a reader can go to: a task or
+ * session by its id, a script, trigger, cron job, subagent or dashboard, a file path, a link. "The vendor says" is
+ * none: a number such a sentence adds to what the notice carried is still held.
+ * NUMBER_SOURCE_WHO: a short task id (8 characters, a dash, 4 hex digits; a full id starts with one), "task" (session,
+ * subtask, worker, lead, reviewer; ren wu, hui hua) and 8 hex digits, a task-ref tag, script, trigger, cron, subagent,
+ * dashboard (jiao ben, chu fa qi, ding shi ren wu, zi dai li, kan ban, jian kong), a path of two parts or more, a link.
+ */
+const ID8 = '[0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z]'
+const HEX4 = '[0-9a-f][0-9a-f][0-9a-f][0-9a-f]'
+export const NUMBER_SOURCE_WHO = alt([
+  `(^|[^0-9a-z])${ID8}-${HEX4}`,
+  `(task|session|subtask|worker|lead|reviewer|\u4efb\u52a1|\u4f1a\u8bdd) ?${HEX4}${HEX4}`,
+  '<task-ref ',
+  ...['script', 'trigger', 'cron', 'subagent', 'dashboard'].map((w) => `(^|[^a-z])${w}`),
+  '\u811a\u672c', '\u89e6\u53d1\u5668', '\u5b9a\u65f6\u4efb\u52a1', '\u5b50\u4ee3\u7406', '\u770b\u677f', '\u76d1\u63a7',
+  '(^|[^a-z0-9_.~/-])(~|[.])?/[a-z0-9_.-]+/[a-z0-9_.-]', 'https?://[a-z0-9]',
+])
+
+/**
+ * What says the numbers are that source's, in the same sentence: read by (it, them, from, off), reported, reports,
+ * measured, counted, says, said, gave, gives, according to, per, from, source, original, recorded in, written in,
+ * uses, set by; du de, du dao, du chu, bao de, bao lai, bao gao, hui bao, gei de, gei chu, ce de, ce dao, ce chu,
+ * cha de, cha dao, tong ji, suan de, suan chu, lai zi, chu zi, lai yuan, yuan wen, chu chu, gen ju, yi ju, yong de,
+ * ding de, she de, ji zai, xie zai, shuo de, zhuan shu.
+ */
+export const NUMBER_SOURCE_SAYS = alt([
+  ...['read (by|it|them|from|off)', 'reported', 'reports', 'measured', 'counted', 'says', 'said', 'gave', 'gives', 'according to', 'per', 'from', 'source', 'original', 'recorded in', 'written in', 'uses', 'set by']
+    .map((w) => `(^|[^a-z])${w}([^a-z]|$)`),
+  '\u8bfb\u7684', '\u8bfb\u5230', '\u8bfb\u51fa', '\u62a5\u7684', '\u62a5\u6765', '\u62a5\u544a', '\u56de\u62a5', '\u7ed9\u7684', '\u7ed9\u51fa',
+  '\u6d4b\u7684', '\u6d4b\u5230', '\u6d4b\u51fa', '\u67e5\u7684', '\u67e5\u5230', '\u7edf\u8ba1', '\u7b97\u7684', '\u7b97\u51fa',
+  '\u6765\u81ea', '\u51fa\u81ea', '\u6765\u6e90', '\u539f\u6587', '\u51fa\u5904', '\u6839\u636e', '\u4f9d\u636e', '\u7528\u7684', '\u5b9a\u7684', '\u8bbe\u7684',
+  '\u8bb0\u5728', '\u5199\u5728', '\u8bf4\u7684', '\u8f6c\u8ff0',
+])
+
+/** What the number holds ask for instead of a read, in their own words. */
+export const NUMBER_SOURCE_ASK = 'say in one sentence whose word it is: who read it (a task or session by its id, a script or a trigger) or where the original is (a file path or a link). '
+  + 'One such sentence covers every number from that source: list no number one by one, and give no account of why you did not read it'
+
+/** How many characters of number keys a turn's notices carry (the readback check's state line). */
+export const NOTICE_NUMBER_KEYS_MAX = 6000
+/** How many numbers told as a price, a share or a ratio one notice carries, and how many bare runs of digits beside them. */
+export const NOTICE_CLAIM_NUMBERS_MAX = 400
+export const NOTICE_BARE_NUMBERS_MAX = 60
+
 /** What makes a number money, for telling "$40" from "40%" (the readback check's number keys). */
 export const CURRENCY_WORD = alt(['\\$', '\u00a5', '\u20ac', '\u00a3', 'dollar', 'usd', 'buck', 'cent', ...ZH_MONEY, '\u5200'])
 
