@@ -581,12 +581,16 @@ describe('the UI shards of the iOS job', () => {
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
-  it('has a measured time for most of the classes it runs', () => {
+  it('has a measured time for every class it runs', () => {
     const timed = new Set(fs.readFileSync(path.join(ROOT, 'ios-native/tests/ui/ci-shard-times.tsv'), 'utf8')
       .split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('\t')[0]))
-    const placed = [...new Set(shardPlan(uiShards()).legs.flatMap((l) => l.classes).map((c) => c.split('/')[0]!))]
-    // An untimed class counts 60 s a test; refresh with `ci-shard.py record <job log>`.
-    expect(placed.filter((c) => timed.has(c)).length / placed.length).toBeGreaterThan(0.6)
+    // An untimed class counts 60 s a test (DEFAULT_SECONDS_PER_TEST), which can put far more on
+    // a shard than its step holds: 16 classes had no row, ThreadsListPerfUITests counted 180 s
+    // and took about 1,000 (2026-12-15: its shard, planned at 1,393 s, ran 1,700 to 1,900 and hit
+    // its 45-minute step in runs 49228833944 and 49458555368). A class IOS_CI_SKIP_UI leaves out
+    // never runs on CI, so it has no time to record.
+    const untimed = uiClassesWithTests().filter((c) => !skips().includes(c) && !timed.has(c))
+    expect(untimed, 'UI classes CI runs with no row in ios-native/tests/ui/ci-shard-times.tsv: run them (on CI, or on a Mac simulator through run-ui-tests.sh) and add the measured times with `python3 ios-native/tests/ui/ci-shard.py record <job log>`').toEqual([])
   })
 
   it('holds two macOS runners on main, as one UI leg did, and every leg on a pull request', () => {
