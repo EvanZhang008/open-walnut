@@ -71,6 +71,37 @@ async function frameTextRects(view: Locator, needle: string) {
   return rects!.map((b) => ({ ...b, left: b.left + frameBox.x, right: b.right + frameBox.x, top: b.top + frameBox.y }))
 }
 
+/**
+ * Scroll the view's HTML page to `needle` the way a reader does: the wheel over the page, until
+ * the passage sits in the middle half of the frame and holds still. A script's scroll is not the
+ * reader's: a page that put its place back keeps going back to it for its first 5 s unless the
+ * reader turns the wheel, presses a key or the pointer (preview-dom-state-script.ts, CHASE_MS).
+ * A test earlier in the worker that left this file elsewhere is that place, and the built app
+ * gets here inside those 5 s (2026-12-15: the passage sat 2000px below the view at the drag).
+ */
+async function wheelFrameTo(page: Page, view: Locator, needle: string): Promise<void> {
+  let last = Number.NaN
+  let still = 0
+  for (let i = 0; i < 60 && still < 3; i++) {
+    // Read again each turn: a wheel the page cannot take any further scrolls the pane around it.
+    const fb = (await view.locator('.fv-html-preview').boundingBox())!
+    const vh = page.viewportSize()!.height
+    const top = Math.max(fb.y, 0)
+    const mid = (top + Math.min(fb.y + fb.height, vh)) / 2
+    await page.mouse.move(fb.x + fb.width / 2, mid)
+    const q = (await frameTextRects(view, needle))[0]
+    const off = q.top + q.height / 2 - mid
+    if (Math.abs(off) < (Math.min(fb.y + fb.height, vh) - top) / 4) still = Math.abs(q.top - last) < 1 ? still + 1 : 0
+    else {
+      still = 0
+      await page.mouse.wheel(0, Math.max(-1200, Math.min(1200, Math.round(off))))
+    }
+    last = q.top
+    await page.waitForTimeout(100)
+  }
+  expect(still, `"${needle}" holds still in the middle of the page's view`).toBeGreaterThanOrEqual(3)
+}
+
 /** Viewport rects of `needle` inside `root` (the top document). */
 async function textRects(root: Locator, needle: string) {
   const rects = await root.evaluate((el, phrase) => {
@@ -493,9 +524,7 @@ test.describe('Questions about a file passage (Files tab)', () => {
     const view = await openSessionFile(panel, LONG_FILE)
     const frame = view.frameLocator('.fv-html-preview')
     await expect(frame.locator('body')).toContainText(LONG_PASSAGE, { timeout: 15_000 })
-    await frame.locator('body').evaluate((el, phrase) => {
-      Array.from(el.querySelectorAll('td')).find((t) => t.textContent === phrase)!.scrollIntoView({ block: 'center' })
-    }, LONG_PASSAGE)
+    await wheelFrameTo(page, view, LONG_PASSAGE)
     // The page at rest: its report of the place is what the console then keeps (a size change
     // while a scroll has not come to rest keeps nothing, preview-bridge-script.ts).
     await expect.poll(() => page.evaluate((name) => Object.entries(JSON.parse(localStorage.getItem('open-walnut-file-view-scroll') ?? '{}') as Record<string, { top: number }>)
@@ -532,10 +561,7 @@ test.describe('Questions about a file passage (Files tab)', () => {
     const view = await openSessionFile(panel, LONG_FILE)
     const frame = view.frameLocator('.fv-html-preview')
     await expect(frame.locator('body')).toContainText(LONG_PASSAGE, { timeout: 15_000 })
-    await frame.locator('body').evaluate((el, phrase) => {
-      Array.from(el.querySelectorAll('td')).find((t) => t.textContent === phrase)!.scrollIntoView({ block: 'center' })
-    }, LONG_PASSAGE)
-    await page.waitForTimeout(300)
+    await wheelFrameTo(page, view, LONG_PASSAGE)
     await dragSelect(page, await frameTextRects(view, LONG_PASSAGE))
     await page.locator('[data-testid="file-ask-here"]').click()
     const card = fileCard(view)
@@ -550,6 +576,26 @@ test.describe('Questions about a file passage (Files tab)', () => {
     const vb = (await view.boundingBox())!
     expect((await frameTextRects(view, LONG_PASSAGE))[0].top, 'scrolled away').toBeGreaterThan(vb.y + vb.height)
     const rail = fileRail(view)
+    // The rail keeps its place under the toolbar in the very event the pane around the
+    // view scrolls in, not a frame later: its open list had moved 43px under the pointer
+    // between a press on a row and its release, which went to the page under it, and the
+    // row never opened (2026-12-15). Read in the pane's own scroll listener, which runs
+    // after the layer's (a capture listener on the document).
+    const paneScroll = await view.evaluate((el) => new Promise<{ scrolled: number; moved: number }>((resolve) => {
+      const pane = el.closest('.session-file-explorer-preview') as HTMLElement
+      const chip = el.querySelector('.fv-file-rail') as HTMLElement
+      const from = pane.scrollTop
+      const room = pane.scrollHeight - pane.clientHeight
+      if (room < 1) { resolve({ scrolled: 0, moved: 0 }); return }
+      const before = chip.getBoundingClientRect().top
+      pane.addEventListener('scroll', () => {
+        resolve({ scrolled: pane.scrollTop - from, moved: chip.getBoundingClientRect().top - before })
+        pane.scrollTop = from
+      }, { once: true })
+      pane.scrollTop = from > 0 ? 0 : Math.min(40, room)
+    }))
+    expect(Math.abs(paneScroll.scrolled), 'the pane around the view scrolls').toBeGreaterThan(0)
+    expect(Math.abs(paneScroll.moved), `the rail stays put as the pane scrolls ${paneScroll.scrolled}px`).toBeLessThan(1)
     await rail.locator('.thread-map-rail').click()
     await rail.locator('.thread-map-overlay .thread-map-row').click()
     await expect(card).toBeVisible()

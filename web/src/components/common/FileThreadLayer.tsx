@@ -248,11 +248,16 @@ export const FileThreadLayer = forwardRef<FileThreadLayerHandle, FileThreadLayer
   // block taller than its pane) its bottom moves relative to the view while this
   // box, which is the view's size, does not: re-measure on every scroll in the
   // document, not only on resize, or the rail slides up under the toolbar.
+  // A scroll of a box around the view moves the rail with the text until it is
+  // measured again, so that scroll is measured and drawn in its own event, before the
+  // frame paints: a frame later the open list had moved under the pointer between a
+  // press on a row and its release, which then went to the page under it and the row
+  // never opened (2026-12-15, the pane scrolled 43px as a row was pressed).
   const [railBox, setRailBox] = useState({ top: 4, room: 0 });
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const measure = () => {
+    const measure = (now = false) => {
       const bar = stickyBarOf(root, argsRef.current.surface);
       const rootBox = root.getBoundingClientRect();
       // A toolbar scrolled away (static in fullscreen) leaves the rail at the view's top.
@@ -260,18 +265,28 @@ export const FileThreadLayer = forwardRef<FileThreadLayerHandle, FileThreadLayer
       const top = Math.round(barBottom - rootBox.top + 4);
       const visibleBottom = Math.min(rootBox.bottom, window.innerHeight);
       const room = Math.max(0, Math.round(visibleBottom - rootBox.top - top - 8));
-      setRailBox((prev) => (prev.top === top && prev.room === room ? prev : { top, room }));
+      const set = () => setRailBox((prev) => (prev.top === top && prev.room === room ? prev : { top, room }));
+      if (now) flushSync(set);
+      else set();
     };
     let raf = 0;
     const later = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; measure(); }); };
     measure();
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later);
     ro?.observe(root);
-    document.addEventListener('scroll', later, true);
+    // A box the view sits in moves the view against the rail: measured now. Any other scroll
+    // (one inside the view moves a toolbar that has not stuck yet, as in the diff's file pane)
+    // is measured on the next frame, as before.
+    const onScroll = (e: Event) => {
+      const t = e.target;
+      if (t === document || (t instanceof Node && t !== root && t.contains(root))) measure(true);
+      else later();
+    };
+    document.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', later);
     return () => {
       ro?.disconnect();
-      document.removeEventListener('scroll', later, true);
+      document.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', later);
       if (raf) cancelAnimationFrame(raf);
     };
