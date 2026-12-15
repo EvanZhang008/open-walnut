@@ -50,7 +50,10 @@ describe('hook shells', () => {
       const rel = path.relative(ROOT, f)
       if (!(rel in NOT_HOOKS) && /\bSHELLS\s*=\s*\[[^\]]*'\/bin\/zsh'/.test(text)) own.push(rel)
       if (!/helpers\/hook-shells\.js'/.test(text)) continue
-      for (const m of text.matchAll(/\b(?:spawnSync|spawn|execFileSync|execFile)\(\s*(?:shell|SHELLS\[\d+\]!?)\s*,/g)) raw.push(`${rel}: ${m[0]}`)
+      // Any shell-like first argument (shell, sh, SHELLS[0], HOOK_SHELLS[i], aShell...) not wrapped in asSh().
+      for (const m of text.matchAll(/\b(?:spawnSync|spawn|execFileSync|execFile)\(\s*([A-Za-z_$][\w$]*)(?:\[[^\]]*\])?!?\s*,/g)) {
+        if (/shell/i.test(m[1]!) || m[1] === 'sh') raw.push(`${rel}: ${m[0]}`)
+      }
     }
     expect(own, 'a list of shells of its own: use HOOK_SHELLS from tests/helpers/hook-shells.ts').toEqual([])
     expect(raw, 'a hook shell started by its own path: start asSh(shell)').toEqual([])
