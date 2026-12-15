@@ -558,6 +558,26 @@ export function withTakenAskBack(r: StatusReport): StatusReport {
   return { ...rest, ...taken.ask, state: 'needs' };
 }
 
+/**
+ * The ask a card took off the report, asked again as it was (ask-taken.ts askAgainIfCardLeft decides
+ * when: the card stopped asking and no word of his came), in one write that checks the report is
+ * still the one the card took it from, asking nothing of its own. Throws only what the write throws;
+ * true when the report changed.
+ */
+export async function askTakenBack(taskId: string, was: StatusReport): Promise<boolean> {
+  const taken = askTakenOf(was);
+  if (!taken) return false;
+  const { updateTaskRaw } = await import('../task-manager.js');
+  const { changed } = await updateTaskRaw(taskId, (cur) => {
+    const now = cur.status_report;
+    // Another report, or this one asking or changed meanwhile: that one stands as it is.
+    if (cur.phase === 'COMPLETE' || cur.status === 'done' || !now || now.at !== was.at || askTakenOf(now)?.at !== taken.at || asksOwnAsk(now)) return null;
+    return { status_report: withTakenAskBack(now) };
+  }, { emitEvent: true, source: 'status-report' });
+  return changed;
+}
+const asksOwnAsk = (r: StatusReport): boolean => asksOwn(r);
+
 /** Whether a report asks him a decision of the task's own (never one it folded under another task's). */
 export const asksOwn = (r: StatusReport | null | undefined): r is StatusReport => !!r && r.state === 'needs' && !!r.ask?.trim() && !r.same_as && !r.decision_owner;
 

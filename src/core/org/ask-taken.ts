@@ -31,13 +31,12 @@
  * e2e: tests/e2e/task-ask-card-leaves-needs.test.ts.
  */
 import type { Task } from '../types.js';
-import type { StatusReport } from '../user-status.js';
 import type { OrgThread } from './threads-model.js';
 import type { DecisionWords } from '../ask-decision.js';
 import { log } from '../../logging/index.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
-import { askTakenOf, asksOwn, closedOnHisWord, needsThreadOf, withTakenAskBack, type AskTaken } from './thread-report-ask.js';
+import { askTakenBack, askTakenOf, asksOwn, closedOnHisWord, needsThreadOf, type AskTaken } from './thread-report-ask.js';
 
 /** Why the ask a card took is not asked again now (takenAskHeld). */
 export type TakenHeld = 'none' | 'ended' | 'asks' | 'carried' | 'moved' | 'his_close' | 'his_word';
@@ -63,11 +62,11 @@ export function takenAskHeld(task: TakenTask, threads: readonly OrgThread[]): Ta
   const taken = askTakenOf(r);
   if (!r || !taken) return 'none';
   if (task.phase === 'COMPLETE' || task.status === 'done') return 'ended';
+  const since = Date.parse(r.at);
   if (asksOwn(r)) return 'asks';
   const card = threads.find((t) => t.id === taken.thread);
   if (needsThreadOf(threads, takenWords(taken)) || pointsAway(card)) return 'carried';
   if (card && closedOnHisWord(card) && !card.movedTo) return 'his_close';
-  const since = Date.parse(r.at);
   if (threads.some((t) => t.messages.some((m) => hisOwnMessage(m) && Date.parse(m.at) >= since))) return 'his_word';
   return card?.movedTo ? 'moved' : null;
 }
@@ -90,8 +89,8 @@ async function heSpokeSince(taskId: string, at: string): Promise<boolean> {
 
 /**
  * The ask a card took off the task's report asked again when nothing holds it off (takenAskHeld),
- * in one write that checks the report is still the one the card took it from. Never throws; true
- * when the report changed.
+ * through thread-report-ask.ts askTakenBack (the one writer of the report on this side). Never
+ * throws; true when the report changed.
  */
 export async function askAgainIfCardLeft(task: TakenTask, threads?: readonly OrgThread[]): Promise<boolean> {
   const was = task.status_report;
@@ -103,14 +102,8 @@ export async function askAgainIfCardLeft(task: TakenTask, threads?: readonly Org
     if (held === 'moved') held = (await movedCarries(list.find((t) => t.id === taken.thread)!, taken)) ? 'carried' : null;
     if (held === null && await heSpokeSince(task.id, was.at)) held = 'his_word';
     if (held !== null) return false;
-    const { updateTaskRaw } = await import('../task-manager.js');
-    const { changed } = await updateTaskRaw(task.id, (cur) => {
-      const now = cur.status_report as StatusReport | undefined;
-      // Another report, or this one asking or changed meanwhile: that one stands as it is.
-      if (cur.phase === 'COMPLETE' || cur.status === 'done' || !now || now.at !== was.at || asksOwn(now) || askTakenOf(now)?.at !== taken.at) return null;
-      return { status_report: withTakenAskBack(now) };
-    }, { emitEvent: true, source: 'status-report' });
-    if (changed) log.task.info('task ask: the card that took its question stopped asking without his answer, asked again on the task', { taskId: task.id, threadId: taken.thread, askId: taken.ask.ask_id });
+    const changed = await askTakenBack(task.id, was);
+    if (changed) log.task.info('task ask: the card that took its question stopped asking without his answer, asked again on the task', { taskId: task.id, threadId: taken.thread, decision: taken.ask.ask_id });
     return changed;
   } catch (err) {
     rethrowFrozenWrite(err);
