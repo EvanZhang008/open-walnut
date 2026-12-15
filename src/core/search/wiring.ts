@@ -372,7 +372,9 @@ export async function upsertSearchV2File(
   try {
     const [raw, stat] = await Promise.all([fsp.readFile(absPath, 'utf8'), fsp.stat(absPath)]);
     upsertDoc(index, markdownToDoc(kind, absPath, raw, stat.mtimeMs));
-  } catch {
+  } catch (err) {
+    // Refused at BEGIN for another connection's lock: the file is there, and the sweep writes it.
+    if (isSqliteBusy(err)) throw err;
     index.remove(kind, absPath);
   }
 }
@@ -809,10 +811,11 @@ function createDocBatch(index: SearchIndex, limits = { docs: SWEEP_BATCH_DOCS, b
     batchBytes = 0;
     let done: Doc[] = docs;
     try {
-      index.db.transaction(() => { for (const doc of docs) index.upsert(doc); })();
+      // Refused at BEGIN for another connection's lock (hybrid-search db.ts), nothing was written:
+      // the batch goes again a moment later, off the loop, until the lock is free.
+      await index.whenUnlocked(() => index.db.transaction(() => { for (const doc of docs) index.upsert(doc); })());
     } catch (err) {
-      // Refused at BEGIN for another connection's lock (hybrid-search db.ts): nothing was written,
-      // and one at a time would only be refused again; the next sweep takes them all.
+      // Busy only once the index closed: its sweep ends with it.
       if (isSqliteBusy(err)) throw err;
       done = [];
       for (const doc of docs) {
@@ -870,8 +873,10 @@ export async function sweepSearchV2Files(): Promise<{ changed: number; removed: 
     for (let at = 0; at < stale.length; at += SWEEP_BATCH_REMOVALS) {
       const refs = stale.slice(at, at + SWEEP_BATCH_REMOVALS);
       try {
-        index.db.transaction(() => { for (const ref of refs) index.remove(kind, ref); })();
-      } catch {
+        // Refused at BEGIN for the lock: again a moment later, off the loop (as createDocBatch).
+        await index.whenUnlocked(() => index.db.transaction(() => { for (const ref of refs) index.remove(kind, ref); })());
+      } catch (err) {
+        if (isSqliteBusy(err)) throw err;
         for (const ref of refs) index.remove(kind, ref);
       }
       removed += refs.length;
@@ -1318,49 +1323,62 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
       const builtMeanwhile = backfillState.running || fullBuilds !== buildsAtStart;
       let builtNow = builtMeanwhile;
       try {
-        backfillState.running = true;
-        backfillState.error = null;
-        // Empty now, or empty when this wiring started: the few documents written in the delay (an
-        // event, a saved note) are no build. Until 2026-12-10 one such document sent this pass to
-        // the file sweep, and the index never got its tasks and sessions. rebuildAll reads every
-        // source again, those few included; an index that started empty has no vectors to keep.
-        if (!builtMeanwhile && (startedEmpty || !index.hasDocs())) {
-          log.memory.info('search-v2 backfill starting (empty index)', { startedEmpty });
-          const t0 = Date.now();
-          const { inserted } = await index.rebuildAll(iterateAllDocs({ fileNamesOf: (sid) => ledgerNamesOf(index, sid) }));
-          fullBuilds++;
-          builtNow = true;
-          await requeuePersonWordsTasks();
-          // Same reason as rebuildSearchIndex: docs came back with their own
-          // timestamps and zero vectors, so the first pass must walk everything.
-          vectorPass.requireFullPass();
-          log.memory.info('search-v2 backfill complete', { inserted, ms: Date.now() - t0 });
-        } else {
-          const swept = await sweepSearchV2Files();
-          if (swept.changed || swept.removed) {
-            log.memory.info('search-v2 file sweep', swept);
+        try {
+          backfillState.running = true;
+          backfillState.error = null;
+          // Empty now, or empty when this wiring started: the few documents written in the delay (an
+          // event, a saved note) are no build. Until 2026-12-10 one such document sent this pass to
+          // the file sweep, and the index never got its tasks and sessions. rebuildAll reads every
+          // source again, those few included; an index that started empty has no vectors to keep.
+          if (!builtMeanwhile && (startedEmpty || !index.hasDocs())) {
+            log.memory.info('search-v2 backfill starting (empty index)', { startedEmpty });
+            const t0 = Date.now();
+            const { inserted } = await index.rebuildAll(iterateAllDocs({ fileNamesOf: (sid) => ledgerNamesOf(index, sid) }));
+            fullBuilds++;
+            builtNow = true;
+            await requeuePersonWordsTasks();
+            // Same reason as rebuildSearchIndex: docs came back with their own
+            // timestamps and zero vectors, so the first pass must walk everything.
+            vectorPass.requireFullPass();
+            log.memory.info('search-v2 backfill complete', { inserted, ms: Date.now() - t0 });
+          } else {
+            const swept = await sweepSearchV2Files();
+            if (swept.changed || swept.removed) {
+              log.memory.info('search-v2 file sweep', swept);
+            }
           }
-        }
-        // The thread index takes every thread now (switch on) or is deleted (off).
-        await sweepThreads(true);
-        // Every session's whole transcript once, for the files it touched: its body keeps only the end.
-        if (!stopped && !ledgerWalk) {
-          const walkRow = (s: Readonly<WalkSession>): WalkSession => ({ claudeSessionId: s.claudeSessionId, host: s.host, cwd: s.cwd, lastActiveAt: s.lastActiveAt, startedAt: s.startedAt });
-          ledgerWalk = createLedgerWalk({
-            index: () => getSearchV2Index(),
-            // The fields a read needs, off the store's own rows (no copy of every record).
-            sessions: async () => (await sessionStoreView()).map(walkRow),
-            sessionOf: async (sid) => { const [s] = await listSessionsForTasks(new Set(), new Set([sid])); return s ? walkRow(s) : null; },
-            indexed: (sid) => getSearchV2Index().db.prepare(`SELECT 1 FROM doc WHERE kind = 'session' AND ref = ?`).get(sid) !== undefined,
-            resync: (sid) => sessionQueue.enqueue(sid, 'sync'),
-            pauseMs: () => (memoryPressureShedding() ? 60_000 : 1_000),
+        } catch (err) {
+          backfillState.error = err instanceof Error ? err.message : String(err);
+          log.memory.warn('search-v2 backfill/sweep failed', {
+            error: err instanceof Error ? err.message : String(err),
           });
         }
-      } catch (err) {
-        backfillState.error = err instanceof Error ? err.message : String(err);
-        log.memory.warn('search-v2 backfill/sweep failed', {
-          error: err instanceof Error ? err.message : String(err),
-        });
+        // Each of these runs whatever became of the build or sweep above: a sweep that failed
+        // (another connection's lock past the index's close, a full disk) cost this process its ledger
+        // walk until 2026-12-15, and the thread index its first sweep.
+        try {
+          // The thread index takes every thread now (switch on) or is deleted (off).
+          await sweepThreads(true);
+        } catch (err) {
+          log.memory.warn('search-v2 thread sweep failed', { error: err instanceof Error ? err.message : String(err) });
+        }
+        try {
+          // Every session's whole transcript once, for the files it touched: its body keeps only the end.
+          if (!stopped && !ledgerWalk) {
+            const walkRow = (s: Readonly<WalkSession>): WalkSession => ({ claudeSessionId: s.claudeSessionId, host: s.host, cwd: s.cwd, lastActiveAt: s.lastActiveAt, startedAt: s.startedAt });
+            ledgerWalk = createLedgerWalk({
+              index: () => getSearchV2Index(),
+              // The fields a read needs, off the store's own rows (no copy of every record).
+              sessions: async () => (await sessionStoreView()).map(walkRow),
+              sessionOf: async (sid) => { const [s] = await listSessionsForTasks(new Set(), new Set([sid])); return s ? walkRow(s) : null; },
+              indexed: (sid) => getSearchV2Index().db.prepare(`SELECT 1 FROM doc WHERE kind = 'session' AND ref = ?`).get(sid) !== undefined,
+              resync: (sid) => sessionQueue.enqueue(sid, 'sync'),
+              pauseMs: () => (memoryPressureShedding() ? 60_000 : 1_000),
+            });
+          }
+        } catch (err) {
+          log.memory.warn('search-v2 ledger walk failed to start', { error: err instanceof Error ? err.message : String(err) });
+        }
       } finally {
         backfillState.running = false;
         setSearchFirstPassPending(false);

@@ -28,7 +28,7 @@
 
 import { createHash } from 'node:crypto';
 import { tokenize } from './tokenizer.js';
-import { FTS_DDL, NAME_FIELD, type SearchDb } from './db.js';
+import { FTS_DDL, NAME_FIELD, REBUILD_PENDING_META, deleteMeta, type SearchDb } from './db.js';
 import { isSqliteBusy, type Statement } from '../sqlite.js';
 import { createSpareStore, createVectorReuse, type PassagesOf } from './vector-reuse.js';
 import {
@@ -86,8 +86,14 @@ export interface Writer {
   remove(kind: string, ref: string): boolean;
   /** Wipe + re-feed everything. Accepts an async source so a large corpus can
    *  stream (docs are batched into transactions, never all held in memory);
-   *  call optimize() (via the index handle) afterwards. */
-  rebuildAll(docs: Iterable<Doc> | AsyncIterable<Doc>): Promise<{ inserted: number }>;
+   *  call optimize() (via the index handle) afterwards. Each batch goes
+   *  through `whenFree` (SearchIndex.whenUnlocked: again while another
+   *  connection holds the lock); a rebuild that stops halfway (a throw, a
+   *  crash) leaves REBUILD_PENDING_META set, so the next start builds again. */
+  rebuildAll(
+    docs: Iterable<Doc> | AsyncIterable<Doc>,
+    whenFree?: (write: () => void) => Promise<void>,
+  ): Promise<{ inserted: number }>;
   /** Re-tokenize doc_fts from the stored doc rows (tokenizer/FTS version bump
    *  path — no source re-read needed). Assumes doc_fts is freshly empty. */
   reindexFtsFromDocs(): { reindexed: number };
@@ -151,7 +157,7 @@ export interface Writer {
   ): MissingVecPage;
 }
 
-/** A rebuild's batch refused at BEGIN for the lock goes again this often, this many times. */
+/** A re-tokenize batch (at the open) refused at BEGIN for the lock goes again this often, this many times. */
 const LOCKED_RETRY_MS = 50;
 const LOCKED_TRIES = 100;
 
@@ -323,8 +329,13 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
 
   async function rebuildAll(
     docs: Iterable<Doc> | AsyncIterable<Doc>,
+    whenFree: (write: () => void) => Promise<void> = async (write) => write(),
   ): Promise<{ inserted: number }> {
+    // Set before the wipe and cleared after the last batch: an index that holds this marker is
+    // half built, and hasDocs() reads it as empty (index.ts), so the next start builds it again.
     db.exec(`
+      INSERT INTO meta(key, value) VALUES ('${REBUILD_PENDING_META}', '1')
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value;
       DELETE FROM ident;
       DELETE FROM doc_vec;
       DELETE FROM vec_spare;
@@ -342,14 +353,9 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
         inserted++;
       }
     });
-    // A batch refused at BEGIN for another connection's lock (db.ts SEARCH_BEGIN_WAIT_MS) is tried
-    // again a moment later, off the loop.
-    const insertWhenFree = async (items: Doc[]): Promise<void> => {
-      for (let tries = 1; ; tries++) {
-        try { insertBatch(items); return; } catch (err) { if (!isSqliteBusy(err) || tries >= LOCKED_TRIES) throw err; }
-        await new Promise((resolve) => setTimeout(resolve, LOCKED_RETRY_MS));
-      }
-    };
+    // A batch refused at BEGIN for another connection's lock (db.ts SEARCH_BEGIN_WAIT_MS) goes
+    // again through whenFree, off the loop.
+    const insertWhenFree = (items: Doc[]): Promise<void> => whenFree(() => { insertBatch(items); });
     for await (const doc of docs) {
       batch.push(doc);
       if (batch.length >= REBUILD_BATCH) {
@@ -358,6 +364,7 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
       }
     }
     if (batch.length > 0) await insertWhenFree(batch);
+    await whenFree(() => deleteMeta(db, REBUILD_PENDING_META));
     return { inserted };
   }
 

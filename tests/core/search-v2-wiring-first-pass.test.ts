@@ -9,6 +9,9 @@
  *   - emptiness is read when the wiring starts: an index that started empty gets every source
  *   - a sweep writes its changed files a batch a transaction, the same documents as one at a time
  *   - a document the index refuses is left out and takes none of its batch with it
+ *   - a first sweep that meets another connection's lock writes its files once the lock is free, and
+ *     the steps after it (the thread sweep, the ledger walk) run all the same (2026-12-15: a write
+ *     refused at BEGIN failed the sweep, and the process went without its ledger walk)
  *
  * A home of its own (mocked constants): the tests clear the index and count its transactions,
  * which another test file's writes to a shared home would break.
@@ -21,10 +24,26 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-search-first-pass'));
 
+/** The ledger walks the wiring made, and how many times one read the session list (it ran). */
+const walks = vi.hoisted(() => ({ made: 0, sessionsRead: 0, last: null as null | { idle(): Promise<void> } }));
+vi.mock('../../src/core/search/session-ledger-walk.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/search/session-ledger-walk.js')>();
+  return {
+    ...real,
+    createLedgerWalk: (opts: Parameters<typeof real.createLedgerWalk>[0]) => {
+      walks.made++;
+      const walk = real.createLedgerWalk({ ...opts, sessions: async () => { walks.sessionsRead++; return opts.sessions(); } });
+      walks.last = walk;
+      return walk;
+    },
+  };
+});
+
 import { EventBus, EventNames } from '../../src/core/event-bus.js';
 import { MEMORY_DIR } from '../../src/constants.js';
 import { addTask } from '../../src/core/task-manager.js';
 import { searchFirstPassPending } from '../../src/core/search/first-pass.js';
+import Database from '../../src/lib/sqlite.js';
 import {
   FIRST_PASS_DELAY_MS,
   SWEEP_BATCH_DOCS,
@@ -122,6 +141,49 @@ describe('the first pass of an index that started empty', () => {
     } finally {
       rebuilds.mockRestore();
     }
+  }, 60_000);
+});
+
+describe('a first pass that meets another connection\'s lock', () => {
+  let wiring: SearchV2Wiring | null = null;
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    await wiring?.stop();
+    wiring = null;
+  });
+
+  it('writes its files once the lock is free, and the ledger walk starts and runs', async () => {
+    const index = getSearchV2Index();
+    await index.rebuildAll([]);
+    // Not empty: the first pass sweeps the files (an index that started empty is rebuilt instead).
+    index.upsert({ kind: 'task', ref: 'lock-seed', title: 'Stack the hay bales', updatedAt: 1 });
+    const files = await writeFiles(path.join(MEMORY_DIR, 'locked-sweep'), 3, 'bucket');
+    const madeBefore = walks.made;
+    const refusedBefore = index.beginBusyRefusals();
+    const holder = new Database(searchV2IndexPath());
+    try {
+      holder.exec('BEGIN IMMEDIATE');
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      wiring = startSearchV2Wiring(new EventBus());
+      await vi.advanceTimersByTimeAsync(FIRST_PASS_DELAY_MS);
+      // The sweep's batch was refused at BEGIN, and waits for the lock.
+      await vi.waitFor(() => expect(index.beginBusyRefusals()).toBeGreaterThan(refusedBefore), { timeout: 20_000 });
+      expect(index.getDoc('memory', files[0]!)).toBeNull();
+      holder.exec('COMMIT');
+      // Its next try is a timer away.
+      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.waitFor(() => expect(searchFirstPassPending()).toBe(false), { timeout: 20_000 });
+    } finally {
+      if (holder.inTransaction) holder.exec('COMMIT');
+      holder.close();
+    }
+    expect(walks.made).toBe(madeBefore + 1);
+    for (const [n, f] of files.entries()) expect(index.getDoc('memory', f)?.title).toBe(`bucket ${n}`);
+    vi.useRealTimers();
+    await walks.last!.idle();
+    expect(walks.sessionsRead).toBeGreaterThan(0);
+    await fsp.rm(path.join(MEMORY_DIR, 'locked-sweep'), { recursive: true, force: true });
   }, 60_000);
 });
 

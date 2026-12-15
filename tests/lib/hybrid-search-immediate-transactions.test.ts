@@ -27,7 +27,7 @@ import { Worker } from 'node:worker_threads';
 import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
 import { createWriter } from '../../src/lib/hybrid-search/writer.js';
 import { LOOP_SQLITE_BUDGET_MS } from '../../src/core/sqlite-loop-budget.js';
-import { timeBase, workClockMs } from '../helpers/wall-clock-cures.js';
+import { eventually, loopHoldMs, timeBase, workClockMs } from '../helpers/wall-clock-cures.js';
 import { drainBackfill, expectedRows, makeTempDir, openTextIndex, paragraphs, passagesOfDoc, vecRows, type TextIndexHandle } from './text-embed-index.js';
 
 const HOLD_MS = 1_500;
@@ -203,23 +203,42 @@ describe('a search index write while another connection holds the write lock', (
       // its last passage), waited on by the work, not a clock.
       for (let i = 0; i < 800 && h.embedded().length < 1; i++) await new Promise((r) => setTimeout(r, 25));
       const lock = await holdWriteLock(h.dbPath);
+      const hold = loopHoldMs();
+      // Held until the batch's write was refused at BEGIN more than 30 times (seen from this loop,
+      // which turns while the write waits), then HOLD_MS more: past the 30 tries (3 s) after which the
+      // batch used to fail and the vectors it had computed were thrown away, and never past the
+      // window on a slow machine.
+      await eventually('a vector write refused at BEGIN 31 times', () => h.index.beginBusyRefusals() > 30);
       aboutToWrite(lock);
-      // The loop keeps turning while the batch waits for the lock.
-      let ticks = 0;
-      const tick = setInterval(() => { ticks++; }, 10);
       await lock.released;
-      const ticksWhileHeld = ticks;
       await run;
-      clearInterval(tick);
+      const heldMost = hold.stop();
       await lock.worker.terminate();
-      expect(h.index.beginBusyRefusals()).toBeGreaterThan(0);
-      expect(ticksWhileHeld).toBeGreaterThan(10);
+      // No turn of the loop held it for the loop budget: the wait for the lock was between turns.
+      expect(heldMost).toBeLessThan(LOOP_SQLITE_BUDGET_MS); // wall-clock-ok: loopHoldMs reads the loop thread's CPU clock
       expect(vecRows(h.index, docId)).toEqual(expectedRows(passagesOfDoc(doc)));
       // Each passage was embedded once: nothing computed was thrown away for the lock.
       expect(h.embedded()).toHaveLength(passagesOfDoc(doc).length);
     } finally {
       await h.close();
     }
+  });
+
+  it('a busy error inside the body, after the BEGIN went through, is the body\'s: not counted as refused at BEGIN', async () => {
+    const { index } = open();
+    // Another file, locked by a worker: the body's write to it fails with "database is locked".
+    const other = open();
+    holder = await holdWriteLock(other.file);
+    other.index.db.pragma('busy_timeout = 0');
+    const run = index.db.transaction(() => {
+      index.db.prepare(`UPDATE doc SET title = 'after' WHERE ref = 'n1'`).run();
+      other.index.db.prepare(`UPDATE doc SET title = 'after' WHERE ref = 'n1'`).run();
+    });
+    expect(run).toThrow(/database is locked/);
+    expect(index.beginBusyRefusals()).toBe(0);
+    expect(title(index)).toBe('before');
+    // The body ran with the connection's own busy timeout, and it is still that.
+    expect(Number(index.db.pragma('busy_timeout', { simple: true }))).toBe(5000);
   });
 
   it('self-check: a deferred transaction is refused halfway there (after its read), the failure this change moves to BEGIN', async () => {

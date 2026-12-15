@@ -797,8 +797,6 @@ class SqliteDatabase {
   /** Options.beginBusyTimeoutMs and onBeginBusy. */
   private readonly beginBusyTimeoutMs: number | undefined
   private readonly onBeginBusy: (() => void) | undefined
-  /** The statements a capped BEGIN runs (read the busy timeout, set it), compiled once each. */
-  private readonly busyStmts = new Map<string, ReturnType<BunDatabase['prepare']>>()
 
   constructor(filename = ':memory:', options: Options = {}) {
     const bun = bunSqlite()
@@ -934,12 +932,9 @@ class SqliteDatabase {
     // beginBusyTimeoutMs: the BEGIN of an outermost transaction waits at most that long, and the
     // connection's own busy timeout is back before the body's first statement runs.
     let restore: number | null = null
-    const busyStmt = (source: string) => {
-      let stmt = this.busyStmts.get(source)
-      if (!stmt) { stmt = this.handle().prepare(source); this.busyStmts.set(source, stmt) }
-      return stmt
-    }
-    const setBusy = (ms: number): void => { busyStmt(`PRAGMA busy_timeout = ${ms}`).run() }
+    // Run as it is written each time: a PRAGMA busy_timeout takes effect when it is compiled, so a
+    // statement kept and run again would not set it again.
+    const setBusy = (ms: number): void => { this.handle().exec(`PRAGMA busy_timeout = ${ms}`) }
     const putBack = (): void => {
       if (restore === null) return
       const was = restore
@@ -952,7 +947,9 @@ class SqliteDatabase {
       const cap = this.beginBusyTimeoutMs
       const handle = this.handle()
       if (cap === undefined || handle.inTransaction) return run(...args)
-      const now = Number((busyStmt('PRAGMA busy_timeout').values()[0] ?? [this.busyTimeout])[0])
+      const read = handle.prepare('PRAGMA busy_timeout')
+      let now: number
+      try { now = Number((read.values()[0] ?? [this.busyTimeout])[0]) } finally { read.finalize() }
       // Already shorter (writeWithoutWaiting): left as it is.
       if (now <= cap) return run(...args)
       restore = now
@@ -1013,8 +1010,6 @@ class SqliteDatabase {
       this.isOpen = false
       for (const ref of this.statements) ref.deref()?.finalize()
       this.statements.clear()
-      for (const stmt of this.busyStmts.values()) stmt.finalize()
-      this.busyStmts.clear()
       this.db.close()
     }
     return this

@@ -205,6 +205,9 @@ export interface OpenResult {
   vectorsWiped: boolean;
 }
 
+/** Set while rebuildAll runs (writer.ts): an index holding it is half built, and reads as empty. */
+export const REBUILD_PENDING_META = 'rebuild_pending';
+
 export function getMeta(db: SearchDb, key: string): string | undefined {
   const row = db.prepare(`SELECT value FROM meta WHERE key = ?`).get(key) as
     | { value: string }
@@ -324,8 +327,10 @@ export function openSearchDb(options: OpenOptions): OpenResult {
     needsReindex = true;
   }
   setMeta(db, 'schema_version', wantSchema);
-  setMeta(db, 'tokenizer_version', wantTokenizer);
-  setMeta(db, 'fts_version', wantFts);
+  // With a re-tokenize to do, the versions are stamped once it is done (stampFtsVersions): one that
+  // stops halfway (the lock, a crash) leaves the old stamps, and the next open drops and re-tokenizes
+  // again, where a stamp written first left the full-text layer short for good.
+  if (!needsReindex) stampFtsVersions(db, options.tokenizerVersion);
 
   let vectorsWiped = false;
   if (options.embedModel !== undefined) {
@@ -417,6 +422,13 @@ export function docStampsOfKind(db: SearchDb, kind: string): Map<string, number>
 /** One row read, where COUNT(*) walks the table. Plain prepare().get() with a
  *  falsy check: the same on every SQLite driver (a missing row is undefined in
  *  one and null in another). */
+/** The tokenizer and FTS layout the full-text layer is written in (openSearchDb, or the caller once
+ *  its re-tokenize is done). */
+export function stampFtsVersions(db: SearchDb, tokenizerVersion: number): void {
+  setMeta(db, 'tokenizer_version', String(tokenizerVersion));
+  setMeta(db, 'fts_version', String(FTS_VERSION));
+}
+
 export function hasAnyDoc(db: SearchDb): boolean {
   return Boolean(db.prepare(`SELECT 1 AS one FROM doc LIMIT 1`).get());
 }

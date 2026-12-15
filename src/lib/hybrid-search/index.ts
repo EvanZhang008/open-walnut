@@ -23,6 +23,8 @@ import {
   docCards,
   getMeta,
   hasAnyDoc,
+  REBUILD_PENDING_META,
+  stampFtsVersions,
   setMeta,
   writeWithoutWaiting,
   optimizeIndex,
@@ -411,6 +413,10 @@ export interface SearchIndex {
   /** Write transactions refused at BEGIN because another connection held the lock (each is put
    *  off to its caller's next try, db.ts SEARCH_BEGIN_WAIT_MS), since the index opened. */
   beginBusyRefusals(): number;
+  /** `write` now, and while another connection holds the write lock (it was refused at BEGIN),
+   *  again a moment later off the loop, until it goes through; it throws what `write` threw for
+   *  any other failure, or once the index is closed. */
+  whenUnlocked<T>(write: () => T): Promise<T>;
   /** The semantic lane's model for a caller's own short texts, not docs of the index, on its
    *  workers ONLY while they already run: neither call ever starts one (a model copy is about
    *  2 GB). `running()` says which lane runs now; `query` answers a vector within `deadlineMs`
@@ -480,22 +486,14 @@ export function storedColdLoads(raw: string | null, host: string): number[] {
 
 /** At most one line a minute for the writes refused at BEGIN (createSearchIndex's onBeginBusy). */
 const BEGIN_BUSY_LOG_EVERY_MS = 60_000;
-/** A backfill vector write refused at BEGIN for the lock is tried again this often, this many times,
- *  between turns of the event loop (never waiting on it), before the batch fails. */
-const BACKFILL_WRITE_RETRY_MS = 100;
-const BACKFILL_WRITE_TRIES = 30;
-
-/** `write` again, a moment later and off the loop, while another connection holds the lock. */
-async function whenUnlocked<T>(write: () => T): Promise<T> {
-  for (let tries = 1; ; tries++) {
-    try {
-      return write();
-    } catch (err) {
-      if (!isSqliteBusy(err) || tries >= BACKFILL_WRITE_TRIES) throw err;
-    }
-    await new Promise((resolve) => setTimeout(resolve, BACKFILL_WRITE_RETRY_MS));
-  }
-}
+/** A write refused at BEGIN for the lock (SearchIndex.whenUnlocked) goes again after this long,
+ *  and after WRITE_RETRY_SLOW_MS once it has waited WRITE_RETRY_SLOW_AFTER_MS: between turns of the
+ *  event loop, never waiting on it, and with no count that gives up. A lock held for minutes (a
+ *  backup, a stuck process) costs a timer a second; giving up would throw away the work the write
+ *  carries (a big doc's vectors are minutes of inference). Only the index's close ends the wait. */
+const WRITE_RETRY_MS = 100;
+const WRITE_RETRY_SLOW_MS = 1_000;
+const WRITE_RETRY_SLOW_AFTER_MS = 5_000;
 
 export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   const log = options.logger ?? noopLog;
@@ -568,6 +566,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     // Synchronous by design — an open index must be queryable-consistent.
     // (~0.5ms/doc; on a huge corpus open the index off the hot path.)
     const { reindexed } = writer.reindexFtsFromDocs();
+    stampFtsVersions(db, TOKENIZER_VERSION);
     log('info', 'hybrid-search: re-tokenized FTS from stored docs', { reindexed });
   }
 
@@ -595,6 +594,18 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       db.prepare('SELECT id FROM doc WHERE id IN (SELECT doc_id FROM doc_vec WHERE seq = 0) ORDER BY updated_at DESC LIMIT ?')
         .all(max) as Array<{ id: number }>).map((r) => r.id)) : null;
   let closed = false;
+  const whenUnlocked = async <T>(write: () => T): Promise<T> => {
+    const since = Date.now();
+    for (;;) {
+      try {
+        return write();
+      } catch (err) {
+        if (!isSqliteBusy(err) || closed) throw err;
+      }
+      const waitMs = Date.now() - since < WRITE_RETRY_SLOW_AFTER_MS ? WRITE_RETRY_MS : WRITE_RETRY_SLOW_MS;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  };
   /** stopEmbedder() was called (the host is shutting down): the workers are
    *  gone for good, which is no doc's fault. */
   let embedderStopped = false;
@@ -1218,14 +1229,15 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       };
     },
     rebuildAll: async (docs) => {
-      const result = await writer.rebuildAll(docs);
+      const result = await writer.rebuildAll(docs, whenUnlocked);
       forgetSpellingCorrections(db);
       optimizeIndex(db);
       return result;
     },
     stats: () => collectStats(db),
     docCounts: () => countDocs(db),
-    hasDocs: () => hasAnyDoc(db),
+    // A rebuild that stopped halfway (writer.ts rebuildAll) is no index yet: the next start builds it.
+    hasDocs: () => hasAnyDoc(db) && getMeta(db, REBUILD_PENDING_META) === undefined,
     readHostMeta: (key) => getMeta(db, hostMetaKey(key)) ?? null,
     writeHostMeta: (key, value) => {
       if (value === null) deleteMeta(db, hostMetaKey(key));
@@ -1235,6 +1247,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     stopEmbedder: async () => { embedderStopped = true; await embedder?.dispose(); },
     rescoreStats: () => embedder?.rescoreStats?.() ?? null,
     beginBusyRefusals: () => beginBusy,
+    whenUnlocked,
     suspendEmbedder: async () => { await embedder?.suspend(); },
     releasePassageWorker: async () => (embedder ? embedder.releasePassageWorker() : false),
     resumeEmbedder: () => { embedder?.resume(); },
