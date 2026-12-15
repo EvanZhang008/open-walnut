@@ -179,14 +179,14 @@ describe('a start answered with no row on the leader', () => {
 })
 
 describe('the leader\'s channels start', () => {
-  it('every open owed-rows item an earlier run left is recovered; other items and resolved ones are left', async () => {
+  it('every open owed-rows item an earlier run left is recovered; items of another kind are left', async () => {
     const item = (key: string) => ({ kind: 'operation-error', severity: 'warning', title: 't', body: 'b', dedupKey: key, recoveryKey: key, category: 'Sessions', host: HOST }) as never
     await upsertNotification(item(`host-session-rows:${HOST}`))
     await upsertNotification(item('host-session-rows:farbox'))
     await upsertNotification(item(`host-session-ownership:${HOST}`))
     await recoverOwedRowItemsAtBoot()
     expect(recoveredAtBoot).toHaveLength(1)
-    expect([...recoveredAtBoot[0]!].sort()).toEqual([`host-session-rows:${HOST}`, 'host-session-rows:farbox'])
+    expect([...recoveredAtBoot[0]!].sort()).toEqual(['host-session-rows:farbox', `host-session-rows:${HOST}`])
   })
 
   it('a host a watch of this run already said late is left to that watch', async () => {
