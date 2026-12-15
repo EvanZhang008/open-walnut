@@ -28,11 +28,22 @@ export function cutOf<B extends CutBox>(boxes: readonly B[], slack: number, last
   let any = false;
   for (const b of boxes) {
     let cut: boolean;
-    if (b.getClientRects().length === 0) cut = last.get(b) ?? false;
+    if (notDrawn(b)) cut = last.get(b) ?? false;
     else { cut = b.scrollHeight > b.clientHeight + slack; last.set(b, cut); }
     if (cut) any = true;
   }
   return any;
+}
+
+/**
+ * Only a box that really is not drawn: it has no rects AND reads 0 high (display: none reads
+ * both). A box that measures cut is drawn, whatever its rects say, and a DOM with no layout
+ * (a test DOM, no getClientRects) is read by its heights alone: the first version called
+ * getClientRects unconditionally and threw there, taking the whole card down (2026-12-15).
+ */
+function notDrawn(b: CutBox): boolean {
+  if (typeof b.getClientRects !== 'function') return false;
+  return b.getClientRects().length === 0 && b.scrollHeight === 0 && b.clientHeight === 0;
 }
 
 export function useCutOff(root: RefObject<HTMLElement | null>, { parts, whole, slack = 1 }: {

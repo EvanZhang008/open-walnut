@@ -50,4 +50,22 @@ describe('cutOf: whether a text cut to its lines hides some of itself', () => {
   it('a box never drawn counts as whole', () => {
     expect(cutOf([box(0, 0, false)], 1, new WeakMap())).toBe(false)
   })
+
+  it('a box that measures cut is cut whatever came before, even with no rects', () => {
+    const last = new WeakMap<CutBox, boolean>()
+    const b = box(40, 40)
+    expect(cutOf([b], 1, last)).toBe(false)
+    // A DOM that reports no rects for a box it still sizes (a test DOM, a layout in flux).
+    b.drawn = false
+    b.scrollHeight = 90
+    expect(cutOf([b], 1, last)).toBe(true)
+  })
+
+  it('a DOM with no layout (no getClientRects) is read by its heights and never throws', () => {
+    const bare = (scrollHeight: number, clientHeight: number) => ({ scrollHeight, clientHeight }) as unknown as CutBox
+    const last = new WeakMap<CutBox, boolean>()
+    expect(cutOf([bare(90, 40)], 1, last)).toBe(true)
+    expect(cutOf([bare(40, 40)], 1, last)).toBe(false)
+    expect(cutOf([bare(0, 0)], 1, last)).toBe(false)
+  })
 })
