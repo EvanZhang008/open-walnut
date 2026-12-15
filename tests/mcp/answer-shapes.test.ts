@@ -147,6 +147,22 @@ describe('host_exec_read that finds nothing new answers in a sentence', () => {
     expect(a.nextOffset).toBe(at)
   })
 
+  it('goes on where its read ended, never back (2026-12-15: a host said outputBytes 0, the answer said nextOffset 0) nor past it', () => {
+    const args = { ...readArgs, offset: 4 }
+    for (const body of [
+      running({ output: '', offset: 4, nextOffset: 4, outputBytes: 0 }),
+      // Bytes counted but still on their way into the log: the read goes on where it ended, never past them.
+      running({ output: '', offset: 4, nextOffset: 4, outputBytes: 8 }),
+      running({ output: '', offset: 4, nextOffset: 4, outputBytes: undefined }),
+      running({ output: '', offset: undefined, nextOffset: undefined, outputBytes: undefined }),
+    ]) {
+      const a = answerOf('host_exec_read', args, mapped('host_exec_read', body, args))
+      expect(a.outcome).toMatch(/printed nothing new after offset 4\.$/)
+      expect(a.nextOffset).toBe(4)
+      expect(String(a.next)).toContain('"offset":4,')
+    }
+  })
+
   it('a job being stopped or a wait_for read keeps its own words', () => {
     const stopping = running({ noNewOutput: { sinceMs: 5_000 }, stopAsked: true })
     expect(String(answerOf('host_exec_read', readArgs, mapped('host_exec_read', stopping, readArgs)).outcome)).not.toContain('nothing new')

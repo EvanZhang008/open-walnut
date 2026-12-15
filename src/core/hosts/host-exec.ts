@@ -500,7 +500,11 @@ export async function jobAnswer(host: string, jobId: string, reply: Record<strin
   // What it left running that was stopped, named by ps on the host: hidden like the output (an
   // argument may carry a token the line took from the environment).
   const left = Array.isArray(reply.leftCommands) ? (await redact(reply.leftCommands.filter((c) => typeof c === 'string').join('\n'))).text.split('\n').filter(Boolean) : []
-  const more = opts.fromOffset === true && typeof reply.nextOffset === 'number' && typeof reply.outputBytes === 'number' && reply.nextOffset < reply.outputBytes
+  // The log is at least as long as where this read ended: a host from before 2026-12-15 answers a
+  // running detached run's outputBytes as 0 (providers/host-exec-core.ts view), and a reader
+  // told to go on from it went back to the log's start.
+  const outputBytes = typeof reply.outputBytes === 'number' && typeof reply.nextOffset === 'number' ? Math.max(reply.outputBytes, reply.nextOffset) : reply.outputBytes
+  const more = opts.fromOffset === true && typeof reply.nextOffset === 'number' && typeof outputBytes === 'number' && reply.nextOffset < outputBytes
   const blocked = reply.blocked && typeof reply.blocked === 'object' ? reply.blocked : null
   return {
     host, jobId, running: reply.running === true, exitCode: reply.exitCode ?? null, signal: reply.signal ?? null,
@@ -510,7 +514,7 @@ export async function jobAnswer(host: string, jobId: string, reply: Record<strin
     truncated: opts.fromOffset === true ? false : offset !== undefined ? offset > 0 : reply.truncated === true,
     ...(more ? { more: true } : {}),
     offset: reply.offset, nextOffset: reply.nextOffset,
-    outputBytes: reply.outputBytes, logFile: reply.logFile, ...(blocked ? { blocked } : {}), ...(redacted ? { redactedLines: redacted } : {}), ...(keyToEnd ? { redactedToEnd: true } : {}),
+    outputBytes, logFile: reply.logFile, ...(blocked ? { blocked } : {}), ...(redacted ? { redactedLines: redacted } : {}), ...(keyToEnd ? { redactedToEnd: true } : {}),
     // Processes it left running in the background were stopped when the shell exited (host-exec-group.ts);
     // `outputCut`: one outside its group held its output, and still runs.
     ...(reply.leftBehind === true ? { leftBehind: true, ...(left.length ? { leftCommands: left } : {}) } : {}),

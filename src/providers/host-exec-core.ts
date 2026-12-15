@@ -252,7 +252,18 @@ export function createHostExec(deps: HostExecDeps) {
     return ensureTaskDir(deps.taskDirRoot, taskId, home, new Date(now()))
   }
 
-  const view = (j: Job): JobView => jobView(j, now())
+  /**
+   * The job as an answer tells it. A detached run writes its own log, so nothing here counts its
+   * bytes as they come (job.bytes is only set at its end): while it runs, its log's size is read
+   * here, so `outputBytes` is never behind what a read of the same answer showed. 2026-12-15: a
+   * detached run answered outputBytes 0 while it ran, and a read at its log's end told the reader
+   * to go on from offset 0, which printed the whole output again. Every answer goes through here
+   * (ratchet: tests/providers/host-exec-live-bytes.test.ts).
+   */
+  async function view(j: Job): Promise<JobView> {
+    if (j.detached && j.endedAt === null) j.bytes = Math.max(j.bytes, await logSize(j.logFile))
+    return jobView(j, now())
+  }
 
   /** `daemon`: this daemon is going (endForUpdate); `atOnce` sends SIGKILL at once (a run that only waits). */
   function stop(j: Job, why: 'timeout' | 'asked' | 'blocked' | 'daemon', atOnce = false): void {
@@ -456,7 +467,8 @@ export function createHostExec(deps: HostExecDeps) {
     }
 
     if (!background) await finished
-    return { ...view(job), ...(await replyTail(job)) }
+    const tail = await replyTail(job)
+    return { ...(await view(job)), ...tail }
   }
 
   /** The output a run's answer carries: the last bytes kept in memory, or (a detached run) read from its log. */
@@ -605,7 +617,8 @@ export function createHostExec(deps: HostExecDeps) {
     const partialHit = waitedFor?.matched === 'output' && waitedFor.unfinished === true
     const after = typeof req.afterBytes === 'number' && req.afterBytes > 0 ? req.afterBytes : undefined
     const lines = readLogLines(j.logFile, offset, max, j.endedAt === null && !partialHit, after)
-    return { ...view(j), ...lines, ...(waitedFor ? { waitedFor } : {}) }
+    // The view after the read: the log's size it names is at least where this read ends.
+    return { ...(await view(j)), ...lines, ...(waitedFor ? { waitedFor } : {}) }
   }
 
   async function stopJob(req: { jobId?: unknown; taskId?: unknown }): Promise<JobView | ExecError> {
@@ -614,7 +627,7 @@ export function createHostExec(deps: HostExecDeps) {
     const j = await own(req.jobId, req.taskId)
     if (!j) return bad(`no job ${String(req.jobId)} on this host`, 'unknown_job')
     stop(j, 'asked')
-    return view(j)
+    return await view(j)
   }
 
   /** Every job here, or one task's (`taskId`), newest first. */
@@ -625,7 +638,7 @@ export function createHostExec(deps: HostExecDeps) {
     const ours = (id: string) => jobs.has(id) || [...pendingRuns].some((p) => p.id === id)
     // Filtered again after the read: a run recorded while it ran is listed once, as this daemon's.
     const earlier = (await recall.list(ours)).filter((j) => !ours(j.id))
-    return [...jobs.values(), ...earlier].filter((j) => task === null || j.taskId === task).sort((a, b) => b.startedAt - a.startedAt).map(view)
+    return Promise.all([...jobs.values(), ...earlier].filter((j) => task === null || j.taskId === task).sort((a, b) => b.startedAt - a.startedAt).map(view))
   }
 
   /**
