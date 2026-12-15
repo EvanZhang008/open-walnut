@@ -195,8 +195,8 @@ for (const boxed of [true, false]) {
   })
 }
 
-/** The width of Home's columns now: the Ask Walnut slot's first. */
-const columnsOf = (page: Page) => page.evaluate(() => [...document.querySelectorAll('[data-testid="ask-walnut-session"], .main-page-session-column')]
+/** The width of Home's columns now: the Ask Walnut slot's first (its box, shown or empty), then the chats. */
+const columnsOf = (page: Page) => page.evaluate(() => [...document.querySelectorAll('.main-page-chat:not(.collapsed), .main-page-session-column')]
   .map((el) => Math.round(el.getBoundingClientRect().width)))
 
 /** A press on the middle of `key` lands on it. */
@@ -238,7 +238,8 @@ test('cards mode on, Home at 1180 px with the Ask Walnut slot and three chats: t
   await expect.poll(async () => (await columnsOf(page)).length, { timeout: 30_000 }).toBe(4)
   const columns = await columnsOf(page)
   console.log(`[top-fit] 1180 px Home: columns ${JSON.stringify(columns)}`)
-  const chats = columns.slice(1)
+  const chats = await page.evaluate(() => [...document.querySelectorAll('.main-page-session-column')].map((el) => Math.round(el.getBoundingClientRect().width)))
+  expect(chats).toHaveLength(3)
   expect(Math.max(...chats), 'Home draws its three chat columns under the 280 px floor at 1180 px').toBeLessThan(280)
   const own = async () => Math.round((await panel.boundingBox())!.width)
   expect(Math.abs((await own()) - chats[0]!)).toBeLessThanOrEqual(2)
