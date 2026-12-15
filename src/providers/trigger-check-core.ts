@@ -17,7 +17,7 @@
 
 import { UNSENT_CHECKS_MAX } from './trigger-unsent-checks.js';
 import { spawn } from 'node:child_process';
-import type { ChildProcessUse } from './daemon-child-spawn.js';
+import type { ChildProcessUse, OffLoopChild, OffLoopSpawnOptions } from './daemon-child-spawn.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import {
@@ -1441,14 +1441,17 @@ export function runCheckProcess(
       });
       return;
     }
-    let child: ReturnType<typeof spawn>;
+    let child: OffLoopChild;
     try {
-      child = (opts.childProcess?.spawn ?? spawn)('/bin/sh', ['-c', spec.run], {
+      // Started off the event loop where the runtime can (daemon-child-spawn.ts offLoop): its pid comes at 'spawn'.
+      const options: OffLoopSpawnOptions = {
         cwd: spec.cwd || undefined,
         detached: true,
         stdio: ['pipe', 'pipe', 'pipe'],
         env: templateCheckEnv(spec.run, { ...(opts.childProcess?.env ?? process.env), ...(opts.env ?? {}) }, opts.templateShimDir, opts.walnutFirst === true),
-      });
+        ...(opts.childProcess?.spawn ? { offLoop: true as const } : {}),
+      };
+      child = (opts.childProcess?.spawn ?? spawn)('/bin/sh', ['-c', spec.run], options) as OffLoopChild;
     } catch (err) {
       resolve({
         exitCode: null, signal: null, stdout: '', stderrTail: '', timedOut: false, stdoutOverflow: false,
@@ -1457,16 +1460,28 @@ export function runCheckProcess(
       return;
     }
 
-    // Only ever the child's own group: a pid of 0/-1/1 would broadcast.
+    // Only ever the child's own group: a pid of 0/-1/1 would broadcast. One started off the loop is
+    // signalled by the pool's thread, which knows its pid first (and calls off a start still queued).
+    const offLoop = typeof child.killGroup === 'function' && child.pid === undefined;
     const killGroup = () => {
+      if (offLoop) { try { child.killGroup!('SIGKILL'); } catch { /* gone */ } return; }
       const pid = child.pid;
       if (typeof pid !== 'number' || pid <= 1) return;
       try { process.kill(-pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } }
     };
-    const childPid = typeof child.pid === 'number' && child.pid > 1 ? child.pid : null;
-    if (childPid !== null) opts.children?.add(childPid);
+    let childPid: number | null = null;
     const onAbort = () => { killGroup(); };
-    if (opts.signal && childPid !== null) opts.signal.addEventListener('abort', onAbort, { once: true });
+    // Joins the live pids at its spawn (on return from node's spawn; at 'spawn' off the loop).
+    const joined = () => {
+      if (childPid !== null || typeof child.pid !== 'number' || child.pid <= 1) return;
+      childPid = child.pid;
+      opts.children?.add(childPid);
+      if (opts.signal && !offLoop) opts.signal.addEventListener('abort', onAbort, { once: true });
+    };
+    // Off the loop the abort reaches it from the call on, its start still queued too.
+    if (offLoop && opts.signal) opts.signal.addEventListener('abort', onAbort, { once: true });
+    joined();
+    if (childPid === null) child.once('spawn', joined);
     const gone = () => {
       if (childPid !== null) opts.children?.delete(childPid);
       opts.signal?.removeEventListener('abort', onAbort);

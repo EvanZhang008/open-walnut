@@ -149,6 +149,11 @@ const emitError = (target: EventEmitter, error: Error) => { if (target.listenerC
 /** How often a lost child (see followLost) is checked for its end. */
 export const LOST_POLL_MS = 1000
 
+/** A thread that ends this often within the window is not trusted for a while (SpawnPool.available). */
+export const POOL_DEATHS_TO_TRIP = 3
+export const POOL_DEATH_WINDOW_MS = 60_000
+export const POOL_TRIPPED_MS = 5 * 60_000
+
 /**
  * Linux: has `pid` ended? Its /proc stat says Z (a zombie: ended, not reaped) or X, or is gone; a
  * different start time than first seen is a new process under a reused pid. `null`: unknown.
@@ -178,6 +183,12 @@ export interface SpawnPool {
   /** Children still followed. */
   readonly pending: number
   /**
+   * False while the pool's thread keeps ending (POOL_DEATHS_TO_TRIP deaths within
+   * POOL_DEATH_WINDOW_MS, then for POOL_TRIPPED_MS): a caller that has a start of its own on its
+   * thread uses that meanwhile. Told to onError once a trip (POOL_TRIPPED).
+   */
+  readonly available: boolean
+  /**
    * Closes the pool: what still waits is answered POOL_CLOSED, helpers are killed, detached children
    * run on (no longer followed; the next runtime adopts them by pid). The thread stays, holding
    * nothing open (unref'd), only to reap those children as they end, then closes itself: ended
@@ -205,6 +216,9 @@ export interface SpawnPoolOptions {
 export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): SpawnPool {
   let worker: Worker | null = null
   let nextId = 0
+  /** The thread's recent deaths, and until when it is not trusted (available). */
+  let deaths: number[] = []
+  let trippedUntil = 0
   const pending = new Map<number, Pending>()
   const send: Send = (msg) => { worker?.postMessage(msg) }
   const report = (err: unknown) => { try { opts.onError?.(err) } catch { /* the reporter's own */ } }
@@ -411,13 +425,27 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
     const error = poolError(`the spawn pool's thread ended (${why}); the next call starts a new one`, 'POOL_WORKER_DIED')
     // Told first: a caller that starts again from its error callback meets a reporter that already knows.
     report(error)
+    const at = Date.now()
+    deaths = [...deaths.filter((t) => at - t < POOL_DEATH_WINDOW_MS), at]
+    if (deaths.length >= POOL_DEATHS_TO_TRIP) {
+      deaths = []
+      trippedUntil = at + POOL_TRIPPED_MS
+      report(poolError(`the spawn pool's thread ended ${POOL_DEATHS_TO_TRIP} times in ${POOL_DEATH_WINDOW_MS / 1000} s; callers start on their own thread for ${POOL_TRIPPED_MS / 60_000} min`, 'POOL_TRIPPED'))
+    }
     for (const [id, p] of [...pending]) inScope(p, () => { try { giveUp(id, p, error) } catch (err) { report(err) } })
   }
 
   const ensure = () => {
     if (worker) return
-    workerUrl ??= URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'application/javascript' }))
-    const w = new Worker(workerUrl)
+    let w: Worker
+    try {
+      workerUrl ??= URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'application/javascript' }))
+      w = new Worker(workerUrl)
+    } catch (err) {
+      // Thrown on to the call; told here, so a caller that then starts on its own thread is not silent.
+      report(poolError(`the spawn pool could not start its thread: ${err instanceof Error ? err.message : String(err)}`, 'POOL_START_FAILED'))
+      throw err
+    }
     ;(w as unknown as { unref?: () => void }).unref?.()
     held = false
     w.onmessage = onMessage
@@ -530,9 +558,13 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       })
     },
     get pending() { return pending.size },
+    get available() { return Date.now() >= trippedUntil },
     close() {
       const w = worker
       worker = null
+      // The streamed children let go of (unref'd) run on; every other streamed child and helper the
+      // thread started ends with the pool, the ones whose start this side has not heard of yet too.
+      const keep = [...unrefd].filter((id) => pending.get(id)?.streamed)
       const error = poolError('the spawn pool closed', 'POOL_CLOSED')
       for (const [id, p] of [...pending]) inScope(p, () => { try { giveUp(id, p, error, true) } catch { /* the caller's own */ } })
       for (const child of [...lost.keys()]) unfollow(child)
@@ -541,7 +573,7 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       held = false
       // Nothing it says is heard any more (worker is null: died() ignores its close).
       w.onmessage = null
-      try { w.postMessage({ op: 'retire' }) } catch { try { w.terminate() } catch { /* gone */ } }
+      try { w.postMessage({ op: 'retire', keep }) } catch { try { w.terminate() } catch { /* gone */ } }
     },
     __terminateWorkerForTest() { worker?.terminate() },
   }

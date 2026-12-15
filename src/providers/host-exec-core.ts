@@ -53,7 +53,7 @@ import { createScriptRunner } from './host-exec-script.js'
 import { createDetachedScripts } from './host-script-detached.js'
 import { detachedChild, exitFileOf, removeExitFile, wrapperArgv } from './detached-run.js'
 import { ROLLBACK_NOTE, processStart as psStart, settleAdoption, type DetachedKind } from './detached-registry.js'
-import type { ChildProcessUse } from './daemon-child-spawn.js'
+import type { ChildProcessUse, OffLoopChild, OffLoopSpawnOptions } from './daemon-child-spawn.js'
 
 export type { JobView, RunReply, RunRequest } from './host-exec-job.js'
 
@@ -86,6 +86,20 @@ export const WAITS_PER_HOST = 32
 /** A job's id: the caller may choose it (`hx-<uuid>`), so a call whose answer was lost can still read the run. */
 export const JOB_ID_RE = /^hx-[A-Za-z0-9_-]{4,64}$/
 const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
+
+/**
+ * A child started off the loop (daemon-child-spawn.ts offLoop) whose pid is not known yet: settles at
+ * its 'spawn' (null) or with the error of a start that failed. Null for any other child.
+ */
+function offLoopStart(child: ChildProcess): Promise<Error | null> | null {
+  if (child.pid !== undefined || typeof (child as OffLoopChild).killGroup !== 'function') return null
+  return new Promise((resolve) => {
+    const spawned = () => { child.off('error', failed); resolve(null) }
+    const failed = (err: Error) => { child.off('spawn', spawned); resolve(err) }
+    child.once('spawn', spawned)
+    child.once('error', failed)
+  })
+}
 
 export interface HostExecDeps {
   spawn: (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess
@@ -148,7 +162,15 @@ export const HOST_EXEC_VERSION = 7
  * `ended`: an update or a rollback ended the runs of its kind while it was still pending, so it
  * never spawns (start refuses it, daemon_going), as a run already recorded is stopped.
  */
-interface PendingRun { id: string; kind: 'holds' | 'resumable' | 'detached'; settled: Promise<void>; ended?: true }
+interface PendingRun {
+  id: string; kind: 'holds' | 'resumable' | 'detached'; settled: Promise<void>; ended?: true
+  /**
+   * Past its spawn call, its pid still to come (a start off the loop): an end asked for now is one
+   * of a running run, done once it is recorded (whenRecorded), never "it never spawns".
+   */
+  spawning?: true
+  whenRecorded?: Array<(j: Job) => void>
+}
 /** The log a run with pipes has this daemon write: its descriptor, and the writes still under way. */
 interface RunLogWrites { fd: number; written: () => Promise<void> }
 /** Output of a run with pipes queued for its log past this pauses its pipes until the queue drains. */
@@ -263,6 +285,11 @@ export function createHostExec(deps: HostExecDeps) {
   async function view(j: Job): Promise<JobView> {
     if (j.detached && j.endedAt === null) j.bytes = Math.max(j.bytes, await logSize(j.logFile))
     return jobView(j, now())
+  }
+  /** The group's `ps` at a run's end (host-exec-group.ts) reads only its output: started off the loop where the runtime can. */
+  const psOffLoop = (cmd: string, args: string[], opts: SpawnOptions): ChildProcess => {
+    const options: OffLoopSpawnOptions = { ...opts, offLoop: true }
+    return deps.spawn(cmd, args, options)
   }
 
   /** `daemon`: this daemon is going (endForUpdate); `atOnce` sends SIGKILL at once (a run that only waits). */
@@ -406,14 +433,20 @@ export function createHostExec(deps: HostExecDeps) {
     }
 
     let child: ChildProcess
+    // From the call on, an end of this run is a running run's (whenRecorded), its start off the loop awaited.
+    o.pending.spawning = true
     try {
       // The env never carries the daemon's own WALNUT_* (the twins strip them); these two are the run's.
       const env = { ...deps.env, ...plan.env, WALNUT_HOST_EXEC_JOB: id, ...(taskDir ? { WALNUT_TASK_DIR: taskDir } : {}) }
+      // Started off the event loop where the runtime can (daemon-child-spawn.ts offLoop); the log's
+      // descriptor stays open until its 'spawn' or 'error' (closeLog below).
       if (job.detached) {
         const w = wrapperArgv(login, plan.args, job.detached.exitFile)
-        child = deps.spawn(w.cmd, w.args, { cwd, detached: true, stdio: ['ignore', fd, fd], env })
+        const options: OffLoopSpawnOptions = { cwd, detached: true, stdio: ['ignore', fd, fd], env, offLoop: true }
+        child = deps.spawn(w.cmd, w.args, options)
       } else {
-        child = deps.spawn(login, plan.args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env })
+        const options: OffLoopSpawnOptions = { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env, offLoop: true }
+        child = deps.spawn(login, plan.args, options)
       }
     } catch (err) {
       void closeFd(fd)
@@ -421,6 +454,10 @@ export function createHostExec(deps: HostExecDeps) {
       await audit({ event: 'end', jobId: id, ...who, error: (err as Error).message })
       return bad(`could not start the shell: ${(err as Error).message}`, 'spawn_failed')
     }
+    // Off the loop its pid comes with 'spawn', or its start fails: it is recorded with what it got
+    // (still held as starting meanwhile), as when node's spawn returned with it.
+    const offLoop = offLoopStart(child)
+    const startError = offLoop ? await offLoop : null
     job.pid = typeof child.pid === 'number' ? child.pid : null
     jobs.set(id, job)
     o.recorded()
@@ -432,6 +469,8 @@ export function createHostExec(deps: HostExecDeps) {
       const closeLog = () => { if (!closed) { closed = true; void closeFd(fd) } }
       child.once('spawn', closeLog)
       child.once('error', closeLog)
+      // Off the loop both were told while it was awaited.
+      if (offLoop) closeLog()
       if (job.pid !== null) {
         // Both asked for in the spawn's own turn (a daemon that dies right after it still leaves the
         // run's pid in the audit or the registry), then awaited: a later daemon adopts the run by them.
@@ -466,6 +505,11 @@ export function createHostExec(deps: HostExecDeps) {
       finished = follow(job, child, who, req.endGroup === true, line, { fd, written: () => written }, allowPrompts)
     }
 
+    // An end asked for while its start was awaited, now that it is a running run.
+    if (job.pid !== null) for (const end of o.pending.whenRecorded ?? []) end(job)
+    // A start that failed off the loop told its 'error' while it was awaited: told again, now that
+    // the run's end follows it, as node's comes after spawn returned.
+    if (startError) child.emit('error', startError)
     if (!background) await finished
     const tail = await replyTail(job)
     return { ...(await view(job)), ...tail }
@@ -501,7 +545,7 @@ export function createHostExec(deps: HostExecDeps) {
     // stopped (a terminal closing does the same), and the answer names it (host-exec-group.ts).
     const finished = new Promise<void>((resolve) => {
       const watch = watchShellEnd(child, {
-        pgid: job.pid, line, endGroup, killGroup: deps.killGroup, spawn: deps.spawn,
+        pgid: job.pid, line, endGroup, killGroup: deps.killGroup, spawn: psOffLoop,
         // Its deadline is the shell's: one that exited by itself is never "stopped at its deadline".
         onExit: () => { job.shellExitedAt = now(); if (job.timer) { clearTimeout(job.timer); job.timer = null } },
         onEnd: (ended) => { void endOf(ended) },
@@ -653,22 +697,26 @@ export function createHostExec(deps: HostExecDeps) {
     // A run of these kinds still pending never spawns (start refuses it); a detached one is the next daemon's.
     for (const p of pendingRuns) {
       if (p.ended || p.kind === 'detached' || (only === 'resumable' && p.kind !== 'resumable')) continue
-      p.ended = true
+      if (p.spawning) (p.whenRecorded ??= []).push((j) => { endOneForUpdate(j, note, only) })
+      else p.ended = true
       n++
     }
-    for (const j of jobs.values()) {
-      // Ended, asked to stop, or noted already (a forced update, then the stop): one line per run.
-      // A detached run outlives this daemon and the next one follows it (endForRollback ends it).
-      if (j.endedAt !== null || j.killed || j.noted || j.detached || (only === 'resumable' && !j.resumable)) continue
-      j.noted = true
-      try { fs.appendFileSync(j.logFile, `\n[walnut] ${note}\n`) } catch { /* the log is gone */ }
-      void audit({ event: 'ended-by-update', jobId: j.id, taskId: j.taskId })
-      stop(j, 'daemon', only === 'resumable')
-      n++
-    }
+    for (const j of jobs.values()) if (endOneForUpdate(j, note, only)) n++
     // A plugin's script keeps no log: it is only stopped (its answer says timedOut).
     if (only !== 'resumable') n += scripts.stopAll()
     return n
+  }
+
+  /** endForUpdate's end of one running job; false for one it leaves. */
+  function endOneForUpdate(j: Job, note: string, only?: 'resumable'): boolean {
+    // Ended, asked to stop, or noted already (a forced update, then the stop): one line per run.
+    // A detached run outlives this daemon and the next one follows it (endForRollback ends it).
+    if (j.endedAt !== null || j.killed || j.noted || j.detached || (only === 'resumable' && !j.resumable)) return false
+    j.noted = true
+    try { fs.appendFileSync(j.logFile, `\n[walnut] ${note}\n`) } catch { /* the log is gone */ }
+    void audit({ event: 'ended-by-update', jobId: j.id, taskId: j.taskId })
+    stop(j, 'daemon', only === 'resumable')
+    return true
   }
 
   /**
@@ -681,18 +729,22 @@ export function createHostExec(deps: HostExecDeps) {
     // A detached run still pending never spawns: the daemon after this one could not follow it.
     for (const p of pendingRuns) {
       if (p.ended || p.kind !== 'detached') continue
-      p.ended = true
+      if (p.spawning) (p.whenRecorded ??= []).push((j) => { endOneForRollback(j) })
+      else p.ended = true
       n++
     }
-    for (const j of jobs.values()) {
-      if (j.endedAt !== null || !j.detached || j.endedBy === 'rollback') continue
-      j.endedBy = 'rollback'
-      try { fs.appendFileSync(j.logFile, `\n[walnut] ${ROLLBACK_NOTE}\n`) } catch { /* the log is gone */ }
-      void audit({ event: 'ended-by-update', jobId: j.id, taskId: j.taskId, reason: 'rollback' })
-      stop(j, 'daemon')
-      n++
-    }
+    for (const j of jobs.values()) if (endOneForRollback(j)) n++
     return n + (scripts.endForRollback?.() ?? 0)
+  }
+
+  /** endForRollback's end of one running detached job; false for one it leaves. */
+  function endOneForRollback(j: Job): boolean {
+    if (j.endedAt !== null || !j.detached || j.endedBy === 'rollback') return false
+    j.endedBy = 'rollback'
+    try { fs.appendFileSync(j.logFile, `\n[walnut] ${ROLLBACK_NOTE}\n`) } catch { /* the log is gone */ }
+    void audit({ event: 'ended-by-update', jobId: j.id, taskId: j.taskId, reason: 'rollback' })
+    stop(j, 'daemon')
+    return true
   }
 
   /** Running jobs (the server's per-host cap reads the host's own count after a restart). */

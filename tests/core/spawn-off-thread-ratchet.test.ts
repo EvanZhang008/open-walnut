@@ -15,6 +15,9 @@
  * part of that build; the in-process runtime's execFile already goes through its own pool), or a
  * program that is not the server. The numbers may only fall: a new short child imports from
  * src/lib/spawn-off-thread.ts instead.
+ *
+ * The second block (RUNTIME_SPAWN_BASELINE, at the end) holds the process manager modules' calls of
+ * the spawn the runtime hands them: one that does not pass `offLoop: true` starts on the loop.
  */
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
@@ -243,3 +246,145 @@ const PM_BASELINE: Record<string, number> = {
   'src/providers/trigger-check-core.ts': 1,
   'src/providers/vscode-server-core.ts': 2,
 }
+
+/**
+ * The process manager's modules take their spawn from the runtime (daemon-child-spawn.ts): inside
+ * a server's process a call with `offLoop: true` starts on the spawn pool's thread, any other on the
+ * server's loop. 2026-12-15, one Linux host: 59,068 starts on its loop in 19 h held it 4,339 s, the
+ * trigger checks (trigger-check-core.ts) and the host_exec runs (host-exec-core.ts) nearly all of
+ * it; both now pass `offLoop`. Counted here per module: each call of a spawn (`spawn(`, `x.spawn(`,
+ * `(x.spawn ?? spawn)(`, `bunSpawn(`) whose arguments do not ask for `offLoop` (in the call, or in
+ * an options object of the file it names). The numbers may only fall: a new start passes
+ * `offLoop: true` (its pid then comes at 'spawn'; see daemon-child-spawn.ts), or is listed here
+ * with why it stays.
+ */
+const RUNTIME_SPAWN_MECHANISM = new Set(['src/providers/daemon-child-spawn.ts', 'src/providers/spawn-pool.ts', 'src/providers/spawn-pool-worker.ts'])
+const PASSES = "passes its caller's spawn on: the caller's options decide"
+const LONG_RT = 'a long-lived child (an agent CLI, an engine, a server, a terminal, a watcher, the next process manager)'
+const SHORT = 'a short child left on the loop: under 1% of its start time on 2026-12-15 (may move with offLoop)'
+const RUNTIME_SPAWN_BASELINE: Record<string, [number, string]> = {
+  'src/providers/daemon-standalone.ts': [6, `${PASSES}, and the terminal's Bun.spawn`],
+  'src/providers/daemon-host-transfer.ts': [1, PASSES],
+  'src/providers/daemon-host-services.ts': [1, PASSES],
+  'src/providers/host-exec-core.ts': [1, `${PASSES} (detached-registry.ts settleAdoption)`],
+  'src/providers/follower-entry-core.ts': [1, 'not a child start: a session start named spawn'],
+  'src/providers/clock-host-start-core.ts': [1, 'not a child start: a session start named spawn'],
+  'src/data/pi/transcript-guard-extension.ts': [1, "runs inside pi's own process"],
+  'src/providers/daemon-session-start.ts': [1, `${LONG_RT}: a session's CLI without a pool (the process manager program)`],
+  'src/providers/acp-daemon.ts': [1, LONG_RT],
+  'src/providers/acp-engine-sign-in.ts': [1, LONG_RT],
+  'src/providers/acp-engine-install.ts': [1, LONG_RT],
+  'src/providers/codex-model-probe.ts': [1, LONG_RT],
+  'src/providers/acp-worker/worker.ts': [1, `${LONG_RT}: in the ACP worker's own process`],
+  'src/providers/codex-app-server/rpc.ts': [1, LONG_RT],
+  'src/providers/host-exec-matcher.ts': [1, `${LONG_RT}: one matcher for every wait_for`],
+  'src/providers/host-mcp-core.ts': [1, LONG_RT],
+  'src/providers/net-core.ts': [2, LONG_RT],
+  'src/providers/daemon-spawn-barrier.ts': [1, LONG_RT],
+  'src/providers/daemon-boot-proof.ts': [1, LONG_RT],
+  'src/providers/daemon-service-cron-host.ts': [1, LONG_RT],
+  'src/providers/host-server-core.ts': [1, LONG_RT],
+  'src/providers/daemon-standby-watch.ts': [1, LONG_RT],
+  'src/providers/plugin-jobs-core.ts': [1, LONG_RT],
+  'src/providers/pty-stream-core.ts': [1, LONG_RT],
+  'src/providers/oneshot-core.ts': [1, LONG_RT],
+  'src/providers/desktop-update-core.ts': [1, LONG_RT],
+  'src/providers/workspace-core.ts': [2, `${SHORT}; and a workspace's long-lived shell`],
+  'src/providers/host-exec-clt.ts': [1, SHORT],
+  'src/providers/host-exec-group.ts': [1, `${SHORT}; host-exec-core.ts hands it an offLoop spawn`],
+  'src/providers/host-script-core.ts': [1, SHORT],
+  'src/providers/host-script-detached.ts': [1, `${SHORT}; its fourth descriptor cannot cross to the pool`],
+  'src/providers/detached-registry.ts': [1, SHORT],
+  'src/providers/net-control.ts': [1, SHORT],
+  'src/providers/git-commit-core.ts': [1, SHORT],
+  'src/providers/transfer-core.ts': [1, SHORT],
+  'src/providers/transfer-pack-core.ts': [1, SHORT],
+  'src/core/vault/pass-cli.ts': [1, SHORT],
+}
+
+/** The text from `open` (the index of a `(` or `{`) to its match. */
+function balanced(code: string, open: number): string {
+  const close = code[open] === '(' ? ')' : '}'
+  let depth = 0
+  for (let i = open; i < code.length; i++) {
+    if (code[i] === code[open]) depth++
+    else if (code[i] === close && --depth === 0) return code.slice(open, i + 1)
+  }
+  return code.slice(open)
+}
+
+/** Each call of a spawn in one file: its line, and whether it asks to start off the loop. */
+export function runtimeSpawnCalls(text: string): Array<{ line: number; offLoop: boolean }> {
+  const code = stripComments(text)
+  const out: Array<{ line: number; offLoop: boolean }> = []
+  const re = /(?<![\w$])(?:spawn|bunSpawn)\s*(?:\?\.)?\(|\.(?:spawn|bunSpawn)\s*(?:\?\.)?\(|\.spawn\s*\?\?\s*[\w$]+\s*\)\s*\(/g
+  for (const m of code.matchAll(re)) {
+    const lineStart = code.lastIndexOf('\n', m.index!) + 1
+    const lineEnd = code.indexOf('\n', m.index!)
+    const lineText = code.slice(lineStart, lineEnd < 0 ? undefined : lineEnd)
+    if (/function\s*\*?\s*$/.test(code.slice(Math.max(0, m.index! - 12), m.index))) continue
+    // A method of an interface or a type (`spawn(command: string): Child`), not a call.
+    if (/^\s*(?:readonly\s+)?(?:spawn|bunSpawn)\??\s*\([^)]*\)\s*:\s*[\w<{(]/.test(lineText)) continue
+    const args = balanced(code, m.index! + m[0].length - 1)
+    let offLoop = /\boffLoop\b/.test(args)
+    for (const id of offLoop ? [] : new Set(args.match(/[A-Za-z_$][\w$]*/g) ?? [])) {
+      const decl = new RegExp(`(?:const|let|var)\\s+${id.replace(/\$/g, '\\$')}\\s*(?::[^=\\n]+)?=\\s*\\{`).exec(code)
+      if (decl && /\boffLoop\b/.test(balanced(code, decl.index + decl[0].length - 1))) { offLoop = true; break }
+    }
+    out.push({ line: code.slice(0, m.index).split('\n').length, offLoop })
+  }
+  return out
+}
+
+describe('process manager modules: the runtime\'s child starts', () => {
+  const onLoop = () => {
+    const out = new Map<string, number[]>()
+    for (const f of processManagerSources()) {
+      if (RUNTIME_SPAWN_MECHANISM.has(f) || !fs.existsSync(path.join(repoRoot, f))) continue
+      const lines = runtimeSpawnCalls(fs.readFileSync(path.join(repoRoot, f), 'utf8')).filter((c) => !c.offLoop).map((c) => c.line)
+      if (lines.length) out.set(f, lines)
+    }
+    return out
+  }
+
+  it('no new start on the server\'s loop (pass offLoop: true to the runtime\'s spawn)', () => {
+    const problems: string[] = []
+    for (const [file, lines] of onLoop()) {
+      const allowed = RUNTIME_SPAWN_BASELINE[file]?.[0] ?? 0
+      if (lines.length > allowed) {
+        problems.push(`${file}: ${lines.length} spawn call(s) on the server's loop (lines ${lines.join(', ')}), allowed ${allowed}. `
+          + 'A start holds the thread that makes it (100 to 400 ms a start on a loaded Linux host): pass `offLoop: true` '
+          + "(its pid then comes at 'spawn', see daemon-child-spawn.ts), or list it here with why it stays.")
+      }
+    }
+    expect(problems, problems.join('\n\n')).toEqual([])
+  })
+
+  it('every allowance is still used in full (the numbers only fall)', () => {
+    const counts = onLoop()
+    const stale = Object.entries(RUNTIME_SPAWN_BASELINE)
+      .filter(([file, [allowed]]) => (counts.get(file)?.length ?? 0) < allowed)
+      .map(([file, [allowed]]) => `${file}: allowed ${allowed} but ${counts.get(file)?.length ?? 0} remain: lower it.`)
+    expect(stale, stale.join('\n')).toEqual([])
+  })
+
+  it('the trigger checks and the host_exec runs start off the loop', () => {
+    for (const file of ['src/providers/trigger-check-core.ts', 'src/providers/host-exec-core.ts']) {
+      expect(runtimeSpawnCalls(fs.readFileSync(path.join(repoRoot, file), 'utf8')).filter((c) => c.offLoop).length, file).toBeGreaterThan(0)
+    }
+  })
+
+  it('the counter sees each shape of a call, and an options object that asks', () => {
+    const calls = runtimeSpawnCalls([
+      "deps.spawn('sh', [], { stdio: 'pipe' })",
+      "(opts.childProcess?.spawn ?? spawn)('/bin/sh', ['-c', run], options)",
+      'const options = {\n  detached: true,\n  ...(x ? { offLoop: true as const } : {}),\n}',
+      "spawn('git', ['status'], { offLoop: true })",
+      'interface D {\n  spawn(cmd: string, args: string[]): Child\n}',
+      'function spawn(cmd) { return null }',
+      "// spawn('commented', [])",
+      "x.bunSpawn(['sh'])",
+    ].join('\n'))
+    expect(calls.map((c) => c.offLoop)).toEqual([false, true, true, false])
+  })
+})

@@ -9,6 +9,9 @@ const cp = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const children = new Map()
+// The children that end with the pool (a helper, a streamed child: 'one', or 'group' when it leads
+// its own group); a detached start is not in it.
+const ends = new Map()
 // A streamed child's output streams ('<id>:<fd>'), and how much of each crossed unacked.
 const flows = new Map()
 const OUT_WINDOW = 1024 * 1024
@@ -169,6 +172,14 @@ const handle = (m) => {
     retiring = true
     lines.clear()
     queued.clear()
+    // A helper or a streamed child ends with the pool (the pool ends the ones it heard of; this
+    // reaches one whose start it has not heard of yet), unless its caller let it go (keep). A
+    // detached start (spawnDetached) runs on, for the next runtime to adopt.
+    const keep = new Set(m.keep || [])
+    for (const [id, child] of children) {
+      if (!ends.has(id) || keep.has(id) || child.exitCode !== null || child.signalCode !== null) continue
+      try { if (ends.get(id) === 'group' && child.pid > 1) process.kill(-child.pid, 'SIGTERM'); else child.kill('SIGTERM') } catch {}
+    }
     retireIfIdle()
   }
 }
@@ -191,11 +202,13 @@ const start = (m) => {
       const [file, args] = umasked(m.umask, m.file, m.args, m.options)
       child = cp.execFile(file, args, m.options, (err, stdout, stderr) => {
         children.delete(m.id)
+        ends.delete(m.id)
         postMessage({ op: 'done', id: m.id, error: errorOf(err), stdout, stderr, exitCode: child.exitCode, signalCode: child.signalCode, spawnFailed: !child.pid })
         retireIfIdle()
       })
     } catch (err) { postMessage({ op: 'done', id: m.id, error: errorOf(err), stdout: '', stderr: '', spawnFailed: true }); return }
     children.set(m.id, child)
+    ends.set(m.id, 'one')
     guard(m.id, child)
     if (child.pid) postMessage({ op: 'spawn', id: m.id, pid: child.pid })
   } else if (m.op === 'spawn') {
@@ -203,10 +216,12 @@ const start = (m) => {
     let child
     try { const [file, args] = umasked(m.umask, m.command, m.args, m.options); child = cp.spawn(file, args, m.options) } catch (err) {
       postMessage({ op: 'error', id: m.id, error: errorOf(err) })
-      postMessage({ op: 'child-close', id: m.id, code: null, signal: null })
+      // As node's: a start that failed closes with the negative errno as its code.
+      postMessage({ op: 'child-close', id: m.id, code: typeof err.errno === 'number' ? err.errno : null, signal: null })
       return
     }
     children.set(m.id, child)
+    ends.set(m.id, m.options && m.options.detached ? 'group' : 'one')
     guard(m.id, child)
     // A compact copy, moved (never cloned): a chunk's view may sit in a larger slab.
     // Back-pressure by a window: at most OUT_WINDOW bytes of a stream cross that the caller has not
@@ -226,7 +241,7 @@ const start = (m) => {
     if (child.pid) postMessage({ op: 'spawn', id: m.id, pid: child.pid })
     child.on('error', (err) => postMessage({ op: 'error', id: m.id, error: errorOf(err) }))
     child.on('exit', (code, signal) => postMessage({ op: 'child-exit', id: m.id, code, signal }))
-    child.on('close', (code, signal) => { children.delete(m.id); flows.delete(m.id + ':1'); flows.delete(m.id + ':2'); postMessage({ op: 'child-close', id: m.id, code, signal }); retireIfIdle() })
+    child.on('close', (code, signal) => { children.delete(m.id); ends.delete(m.id); flows.delete(m.id + ':1'); flows.delete(m.id + ':2'); postMessage({ op: 'child-close', id: m.id, code, signal }); retireIfIdle() })
   } else if (m.op === 'spawnDetached') {
     let child
     try { const [file, args] = umasked(m.umask, m.command, m.args, m.options); child = cp.spawn(file, args, m.options) } catch (err) { postMessage({ op: 'failed', id: m.id, error: errorOf(err) }); return }
