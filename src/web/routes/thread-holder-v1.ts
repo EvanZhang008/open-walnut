@@ -17,6 +17,7 @@ import { followerName, isFollower } from '../../core/server-role.js'
 import { THREAD_ID_RE } from '../../core/org/threads-model.js'
 import { withDeadline } from '../../lib/with-deadline.js'
 import { log } from '../../logging/index.js'
+import { sendLinkFailure } from '../middleware/link-failure-answer.js'
 import { sendV1Error } from './v1-control-relay.js'
 
 export const HOLDER_DEADLINE_MS = 3_000
@@ -43,6 +44,8 @@ threadHolderV1Router.get('/threads/:id/holder', (req: Request, res: Response) =>
       res.json({ thread_id: id, task_id: hit.node, title: hit.thread.title, closed: !!hit.thread.closed })
     })
     .catch((err: unknown) => {
+      // A host away (a read that met a link failure) is the 503 every host outage is, never a 500 card.
+      if (sendLinkFailure(req, res, err)) return
       log.web.warn('thread holder lookup failed', { threadId: id, error: err instanceof Error ? err.message : String(err) })
       sendV1Error(res, 500, 'internal', err instanceof Error ? err.message : String(err))
     })

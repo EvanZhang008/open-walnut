@@ -1,7 +1,8 @@
 /**
  * GET /api/v1/threads/:id/holder: where a thread lives by its id alone, for a thread id link in text
  * (experiment thread_id_links; src/web/routes/thread-holder-v1.ts). Found, closed, unknown, a bad id,
- * a replica, and a lookup past its deadline, which answers 503 busy instead of pinning the request.
+ * a replica, a lookup past its deadline, which answers 503 busy instead of pinning the request, and
+ * a lookup that met a host link failure, which is the 503 every host outage is, never a 500.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import express from 'express'
@@ -16,7 +17,8 @@ const state = vi.hoisted(() => ({
 vi.mock('../../../src/core/server-role.js', () => ({ isFollower: () => state.follower, followerName: () => 'The companion' }))
 vi.mock('../../../src/core/org/thread-popup.js', () => ({ locateThread: (id: string) => state.locate(id) }))
 
-const { threadHolderV1Router, HOLDER_DEADLINE_MS } = await import('../../../src/web/routes/thread-holder-v1.js')
+const { threadHolderV1Router } = await import('../../../src/web/routes/thread-holder-v1.js')
+const { markLinkFailure } = await import('../../../src/providers/link-failure.js')
 const app = express().use('/api/v1', threadHolderV1Router)
 
 const ID = 'th-3fa9c01b7e22'
@@ -51,15 +53,20 @@ describe('GET /api/v1/threads/:id/holder', () => {
   })
 
   it('a lookup past the deadline answers 503 busy and does not hold the request', async () => {
+    // The lookup never settles: only the deadline can answer, so without it this test times out.
     state.locate = () => new Promise(() => { /* never settles */ })
-    const started = Date.now()
     const res = await request(app).get(`/api/v1/threads/${ID}/holder`).expect(503)
     expect(res.body.error.code).toBe('busy')
-    expect(Date.now() - started).toBeLessThan(HOLDER_DEADLINE_MS + 2_000)
   })
 
   it('a lookup that throws answers 500, never hangs', async () => {
     state.locate = async () => { throw new Error('store unreadable') }
     expect((await request(app).get(`/api/v1/threads/${ID}/holder`).expect(500)).body.error.code).toBe('internal')
+  })
+
+  it('a lookup that met a host link failure answers 503 host_reconnecting, not a 500', async () => {
+    state.locate = async () => { throw markLinkFailure(new Error('daemon command timeout: threads.read (5000ms)'), 'no-answer') }
+    const res = await request(app).get(`/api/v1/threads/${ID}/holder`).expect(503)
+    expect(res.body.error.code).toBe('host_reconnecting')
   })
 })
