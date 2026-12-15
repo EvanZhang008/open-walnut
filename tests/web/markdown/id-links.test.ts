@@ -20,13 +20,22 @@ describe('letter ids in rendered agent text', () => {
   it('a bare id in prose, CJK prose and a code span becomes the letter link', () => {
     expect(renderMarkdownWithRefs(`The video is in letter ${ID}.`)).toContain(LINK);
     // U+89C6 U+9891 ... : CJK prose around the id.
-    expect(renderMarkdownWithRefs(`视频在信 ${ID} 里`)).toContain(LINK);
+    expect(renderMarkdownWithRefs(`\u89c6\u9891\u5728\u4fe1 ${ID} \u91cc`)).toContain(LINK);
     expect(renderMarkdownWithRefs(`see \`${ID}\``)).toContain(LINK);
   });
 
   it('[words](letter:<id>) is a link with those words', () => {
     const html = renderMarkdownWithRefs(`[the letter](letter:${ID})`);
     expect(html).toContain(`<a class="letter-link" data-letter-id="${ID}" href="#" title="Open this letter">the letter</a>`);
+  });
+
+  it('a raw <a href="letter:..."> is drawn as before the shared maker: no title of ours, the author\'s kept', () => {
+    const plain = /<a [^>]*>the report<\/a>/.exec(renderMarkdownWithRefs(`<p>in <a href="letter:${ID}">the report</a></p>`))?.[0] ?? '';
+    for (const attr of ['href="#"', 'class="letter-link"', `data-letter-id="${ID}"`]) expect(plain).toContain(attr);
+    expect(plain).not.toContain('title=');
+    const titled = /<a [^>]*>the report<\/a>/.exec(renderMarkdownWithRefs(`<p>in <a href="letter:${ID}" title="Spring planting">the report</a></p>`))?.[0] ?? '';
+    expect(titled).toContain('title="Spring planting"');
+    expect(titled).toContain('class="letter-link"');
   });
 
   it('a longer token, a path segment or an id inside a link stays as it is', () => {
@@ -54,7 +63,7 @@ describe('thread ids in rendered agent text (thread_id_links)', () => {
     expect(renderMarkdownWithRefs(`The tomato bed is on its card (thread ${TH}).`)).toContain(threadLink(TH));
     expect(renderMarkdownWithRefs(`held as ${TH_LONG}`)).toContain(threadLink(TH_LONG));
     // U+756A U+8304 ... : CJK prose around the id.
-    expect(renderMarkdownWithRefs(`番茄在 ${TH} 里`)).toContain(threadLink(TH));
+    expect(renderMarkdownWithRefs(`\u756a\u8304\u5728 ${TH} \u91cc`)).toContain(threadLink(TH));
   });
 
   it('[words](thread:<id>) is a link with those words, markdown inside kept', () => {
@@ -68,6 +77,10 @@ describe('thread ids in rendered agent text (thread_id_links)', () => {
     const html = renderMarkdownWithRefs(`<p>look at <a href="thread:${TH}">the compost card</a></p>`);
     const a = /<a [^>]*>the compost card<\/a>/.exec(html)?.[0] ?? '';
     for (const attr of ['href="#"', 'class="thread-link"', `data-thread-link="${TH}"`, 'title="Open this thread"']) expect(a).toContain(attr);
+    // An author's own title is kept.
+    const titled = /<a [^>]*>the compost card<\/a>/.exec(renderMarkdownWithRefs(`<p><a href="thread:${TH}" title="Turned weekly">the compost card</a></p>`))?.[0] ?? '';
+    expect(titled).toContain('title="Turned weekly"');
+    expect(titled).not.toContain('Open this thread');
   });
 
   it('inline code holding the id links in place, code font kept; a fenced block links the id inside it', () => {

@@ -31,9 +31,6 @@ import { BoundedCache } from '../../../src/lib/bounded-cache';
 import { rangeIndex } from './range-index';
 import { anchorRanges, escapedTagAttrRanges, linkBareTaskIds, splitHtml, type BareTaskIdMode, type BareTaskIdRenderer } from './bare-task-ids';
 import { idAnchor, idHref, linkAgentIds, type IdLinkKinds } from './id-links';
-
-/** The Board's page text: its frame opens letters, not yet threads (utils/id-links.ts). */
-const BOARD_ID_KINDS: IdLinkKinds = ['letter'];
 import { ensureReadableText, withReadableInk } from './html-contrast';
 import { taskPath } from './task-path';
 import { beginCodeBlockRender, highlightCodeBlocks, renderCodeBlockFrame } from './code-block';
@@ -41,6 +38,9 @@ import { projectDisplayName } from './project-display';
 import { normalizeTaskAnchorHtml } from './task-anchor-html';
 import '@/styles/rich-ink.css';
 import '@/styles/code-block.css';
+
+/** The Board's page text: its frame opens letters, not yet threads (utils/id-links.ts). */
+const BOARD_ID_KINDS: IdLinkKinds = ['letter'];
 
 /**
  * GFM `del` retuned to require DOUBLE tildes — shared by EVERY renderer here.
@@ -1964,6 +1964,8 @@ function linkHtmlDestinations(html: string, cwd: string | undefined, inlineImage
       ref.innerHTML = idAnchor(named!.kind, named!.id, '');
       for (const attr of ref.content.firstElementChild!.attributes) {
         if (attr.name === 'class') for (const c of attr.value.split(/\s+/)) anchor.classList.add(c);
+        // The author's own title is kept, and a letter's anchor gets none of the maker's (as before it was shared).
+        else if (attr.name === 'title' && (anchor.hasAttribute('title') || named!.kind === 'letter')) continue;
         else anchor.setAttribute(attr.name, attr.value);
       }
     }

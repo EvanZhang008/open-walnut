@@ -61,6 +61,8 @@ export const ID_LINK_KINDS = {
 
 export type IdLinkKindName = keyof typeof ID_LINK_KINDS;
 const KINDS = Object.entries(ID_LINK_KINDS) as Array<[IdLinkKindName, IdLinkKind]>;
+/** Each kind's shape without the global flag: one test, no lastIndex carried between calls. */
+const PROBES = new Map(KINDS.map(([kind, k]) => [kind, new RegExp(k.id.source)]));
 
 /** The anchor for an id of `kind`; `label` is HTML (the markdown form's words), else the id. */
 export function idAnchor(kind: IdLinkKindName, id: string, label?: string): string {
@@ -88,7 +90,8 @@ export function idHref(href: string, only?: IdLinkKinds): { kind: IdLinkKindName
 
 /** The bare-id pass on rendered HTML: every id of a kind that links now becomes its anchor. */
 export function linkAgentIds(html: string, only?: IdLinkKinds): string {
-  const kinds = KINDS.filter(([kind, k]) => takes(only, kind, k) && html.includes(k.mark));
+  // The cheap checks first (as the letter pass did alone): text with no id is returned before the split.
+  const kinds = KINDS.filter(([kind, k]) => takes(only, kind, k) && html.includes(k.mark) && PROBES.get(kind)!.test(html));
   if (!kinds.length) return html;
   const parts = splitHtml(html);
   const anchors = anchorRanges(html);
