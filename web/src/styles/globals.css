@@ -22099,15 +22099,6 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   border-radius: var(--radius-xs);
 }
 .session-diff-ai-text.is-error { color: var(--fg-muted); }
-.session-diff-ai-retry {
-  border: none;
-  background: none;
-  color: var(--accent-text);
-  cursor: pointer;
-  font-size: var(--font-size-md);
-  padding: 0;
-}
-.session-diff-ai-retry:hover:not(:disabled) { text-decoration: underline; }
 /* Loading shimmer: three fading bars standing in for the sentence lines. */
 .session-diff-ai-skeleton { display: flex; flex-direction: column; gap: 5px; flex: 1; padding: 3px 0; }
 .session-diff-ai-skeleton span {

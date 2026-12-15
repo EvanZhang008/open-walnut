@@ -514,6 +514,17 @@
     max-width: 100%;
     overflow-x: auto;
   }
+
+  /* The AI summary's error line ends in Retry, a link in a sentence: a finger wide and tall here
+     (buttons.css). The words and the key share one row with the mark at its middle, so the pinned
+     strip is one key tall; left to wrap, the key took a second line under the words (81 px). */
+  :is(.app-shell-navigation, .is-phone-layer) .session-diff-ai-summary.is-error { align-items: center; }
+  :is(.app-shell-navigation, .is-phone-layer) .session-diff-ai-text.is-error {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  :is(.app-shell-navigation, .is-phone-layer) .session-diff-ai-text.is-error > .btn { flex: none; }
 }
 
 /* The composer's own palettes open upward from it: never under the top bar,

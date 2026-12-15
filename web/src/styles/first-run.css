@@ -54,15 +54,8 @@
 
 .fr-hosts-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .fr-hosts-foot .fr-add-all.btn { margin-top: 10px; }
-.fr-link {
-  margin-top: 10px; padding: 2px 0; border: none; background: none; cursor: pointer;
-  font-size: var(--font-size-md); color: var(--accent-text);
-}
-.fr-link:hover { text-decoration: underline; }
-.fr-link:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
-  outline-offset: 2px;
-}
+/* "Add a machine that is not listed": the family's link key (buttons.css); only its place is here. */
+.fr-link { margin-top: 10px; }
 
 .fr-foot { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 .fr-later { flex: 1; min-width: 0; font-size: var(--font-size-sm); color: var(--fg-muted); }

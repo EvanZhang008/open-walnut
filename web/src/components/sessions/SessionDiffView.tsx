@@ -807,7 +807,7 @@ function AiFileSummary({ sessionId, change }: { sessionId: string; change: Sessi
       {state === 'error' && (
         <span className="session-diff-ai-text is-error">
           AI summary unavailable ·{' '}
-          <button type="button" className="session-diff-ai-retry" onClick={() => setRetryTick((t) => t + 1)}>Retry</button>
+          <button type="button" className="btn btn-link btn-link-inline" onClick={() => setRetryTick((t) => t + 1)}>Retry</button>
         </span>
       )}
     </div>

@@ -193,7 +193,7 @@ test('failed generation shows a quiet error with a working Retry', async ({ page
 
   const strip = panel.locator('.session-diff-ai-summary')
   await expect(strip).toContainText('AI summary unavailable', { timeout: 10_000 })
-  await strip.locator('.session-diff-ai-retry').click()
+  await strip.getByRole('button', { name: 'Retry' }).click()
   await expect(strip).toContainText('Recovered summary.', { timeout: 10_000 })
 })
 
