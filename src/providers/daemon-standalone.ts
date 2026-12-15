@@ -6288,7 +6288,8 @@ function readRemoteHistory(dir: string, sid: string, rel: string, offset: number
       if (typeof data !== 'string') return reject(new RemoteHistoryError('the server answered no bytes for ' + rel + ' of ' + sid))
       resolve(Buffer.from(data, 'base64'))
     }
-    relayToPrimary(target, home, 'history.read', EXTERNAL_CALLER_SID, { dir, sessionId: sid, rel, offset, length }, respond, false, Date.now() + HISTORY_READ_MS, undefined, 'own')
+    const deadline = Date.now() + HISTORY_READ_MS
+    relayToPrimary(target, home, 'history.read', EXTERNAL_CALLER_SID, { dir, sessionId: sid, rel, offset, length }, respond, false, deadline, undefined, 'own')
   })
 }
 setRemoteReader(readRemoteHistory)
