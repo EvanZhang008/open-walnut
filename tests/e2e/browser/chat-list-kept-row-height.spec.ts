@@ -3,8 +3,9 @@
  * streams into a lead's chat inside a made-up wrapper tag (`<garden-status>`), between a thread card's opening and
  * end lines. With chat cards on and off, and hidden parts on and off, the row's height is sampled on every frame
  * from the first token to 15 s after the turn's end:
- *   - after the turn ends, the row never gets shorter by more than 2 px (QA 2026-12-15: rows shrank 38 to 76 px
- *     some seconds after the turn);
+ *   - the row never gets shorter by more than 2 px, while it streams or after the turn ends (QA 2026-12-15: rows
+ *     shrank 38 to 76 px some seconds after the turn; review listkept r1 H2: a shrink while streaming is a take-back
+ *     of what it drew);
  *   - no frame of the row shows a `|` field list, a thread id or a `known` field, and the wrapper tag never shows
  *     as text;
  *   - the kept list reads as words; with cards on the reply draws as its card.
@@ -66,10 +67,26 @@ const WRITTEN_QA = [
   `${T2}: answered | Garden notes (three things this week) | known`,
 ].join('\n')
 
-interface Shape { name: string; written: string; streamedTo: string; reads: string[]; cardIds: string[] }
+/**
+ * Review listkept r1 H1: a title-first list after the reply's own words, with no lead-in, goes whole; while it
+ * streamed, its titles showed and were taken back.
+ */
+const WRITTEN_H1 = [
+  `<walnut-card open="${T}"/>`,
+  'LK_WORDS I fixed the pump by the shed, and it holds pressure now.',
+  '',
+  '- Hose reel (th-00000000af14): waiting | the bracket | unknown',
+  '- Seed tray (th-00000000af15): done | ordered | known',
+  '',
+  'Also, the tomato beds are dug and watered.',
+  `<walnut-card thread="${T}" state="answered" latest="Pump fixed"/>`,
+].join('\n')
+
+interface Shape { name: string; written: string; streamedTo: string; reads: string[]; cardIds: string[]; never?: string[] }
 const SHAPES: Shape[] = [
   { name: 'a kept list in a made-up wrapper', written: WRITTEN, streamedTo: 'the lid is on order', reads: ['Rain barrel: the lid is on order', 'the trellis wood is cut'], cardIds: [T] },
   { name: 'QA: an unwrapped status list after two cards', written: WRITTEN_QA, streamedTo: 'check the leaves for spots', reads: ['more often when the fruit sets', 'check the leaves for spots'], cardIds: [T, T2] },
+  { name: 'H1: a title-first list after the reply\'s own words', written: WRITTEN_H1, streamedTo: 'dug and watered', reads: ['it holds pressure now', 'Also, the tomato beds are dug and watered.'], cardIds: [T], never: ['Hose reel', 'Seed tray'] },
 ]
 
 test.describe.configure({ mode: 'serial' })
@@ -115,11 +132,14 @@ async function openChat(page: Page, rows: unknown[], written: string) {
   return { hist, errors, panel: page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`) }
 }
 
-interface Sample { t: number; h: number; bad: string[] }
+interface Sample { t: number; h: number; bad: string[]; text: string }
 
-/** Samples the reply's row on every frame (its height, and what of a raw list line it shows) until `stop`. */
-async function startSampling(page: Page): Promise<void> {
-  await page.evaluate(() => {
+/**
+ * Samples the reply's row on every frame (its height, its words, and what of a raw list line or of `never` it
+ * shows) until `stop`.
+ */
+async function startSampling(page: Page, never: string[]): Promise<void> {
+  await page.evaluate((never) => {
     const w = window as unknown as { __lk: { samples: Sample[]; end: number | null; stop: boolean } }
     w.__lk = { samples: [], end: null, stop: false }
     const tick = () => {
@@ -128,14 +148,14 @@ async function startSampling(page: Page): Promise<void> {
       const row = rows[rows.length - 1] as HTMLElement | undefined
       if (row) {
         const text = row.innerText
-        const bad = ['|', 'th-', '<garden-status', '</garden-status'].filter((s) => text.includes(s))
+        const bad = ['|', 'th-', '<garden-status', '</garden-status', ...never].filter((s) => text.includes(s))
         if (/(?<![A-Za-z])(?:un)?known(?![A-Za-z])/u.test(text)) bad.push('known')
-        w.__lk.samples.push({ t: performance.now(), h: row.getBoundingClientRect().height, bad })
+        w.__lk.samples.push({ t: performance.now(), h: row.getBoundingClientRect().height, bad, text })
       }
       requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
-  })
+  }, never)
 }
 
 const reply = (hist: Locator) => hist.locator('.session-msg', { hasText: 'LK_WORDS' }).last()
@@ -155,7 +175,7 @@ for (const { shape, cards, hiddenParts } of RUNS) {
       await pickMode(page, panel, cards ? 'cards' : 'on')
       await closeMenus(page)
       await waitForStream(page)
-      await startSampling(page)
+      await startSampling(page, shape.never ?? [])
 
       // The reply streams in, a few characters a token.
       for (let i = 0; i < written.length; i += 6) {
@@ -192,10 +212,15 @@ for (const { shape, cards, hiddenParts } of RUNS) {
         if (s.h < tallest - 2) shrinks.push(`${Math.round(s.t - end)} ms after the end: ${s.h.toFixed(1)} px, was ${tallest.toFixed(1)} px`)
         tallest = Math.max(tallest, s.h)
       }
-      // While it streams: every time the row got shorter, said (a take-back of what it drew).
+      // While it streams: the row never got shorter either (a take-back of what it drew), and each time it did,
+      // what it read before and after.
       const midStream: string[] = []
-      for (let k = 1; k < before.length; k++) if (before[k].h < before[k - 1].h - 2) midStream.push(`${Math.round(before[k].t - end)} ms: ${before[k - 1].h.toFixed(1)} -> ${before[k].h.toFixed(1)} px`)
+      const tail = (t: string) => JSON.stringify(t.replace(/\s+/gu, ' ').slice(-90))
+      for (let k = 1; k < before.length; k++) {
+        if (before[k].h < before[k - 1].h - 2) midStream.push(`${Math.round(before[k].t - end)} ms: ${before[k - 1].h.toFixed(1)} -> ${before[k].h.toFixed(1)} px, ${tail(before[k - 1].text)} -> ${tail(before[k].text)}`)
+      }
       console.log(`LISTKEPT ${shape.name} cards=${cards} hiddenParts=${hiddenParts}: ${samples.length} frames, height at the end ${tallest.toFixed(1)} px; mid-stream shrinks: ${midStream.length ? midStream.join('; ') : 'none'}; after the end: ${shrinks.length ? shrinks.join('; ') : 'none'}`)
+      expect(midStream).toEqual([])
       expect(shrinks).toEqual([])
 
       // What the row reads as: the list as words, the card when cards are on.
@@ -203,7 +228,7 @@ for (const { shape, cards, hiddenParts } of RUNS) {
       for (const id of shape.cardIds) await expect(row.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)).toHaveCount(cards ? 1 : 0)
       fs.mkdirSync(SHOTS, { recursive: true })
       const box = await row.boundingBox()
-      if (box) await page.screenshot({ path: `${SHOTS}/row-${shape.cardIds.length > 1 ? 'qa-' : ''}cards-${cards ? 'on' : 'off'}-hidden-${hiddenParts ? 'on' : 'off'}.png`, clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: Math.min(1264, box.width + 16), height: box.height + 16 } })
+      if (box) await page.screenshot({ path: `${SHOTS}/row-${shape.cardIds.length > 1 ? 'qa-' : shape.never ? 'h1-' : ''}cards-${cards ? 'on' : 'off'}-hidden-${hiddenParts ? 'on' : 'off'}.png`, clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: Math.min(1264, box.width + 16), height: box.height + 16 } })
       expect(errors).toEqual([])
     })
   }
