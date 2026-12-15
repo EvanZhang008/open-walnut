@@ -10,7 +10,7 @@
  */
 
 import fs from 'node:fs';
-import fsp from 'node:fs/promises';
+import fsp, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import * as constants from '../constants.js';
 import { LOG_DIR, LOG_PREFIX } from '../constants.js';
@@ -116,16 +116,66 @@ function writePathSync(): string {
   return scratch;
 }
 
+/**
+ * The day's file, held open for appending between flushes. Why (2026-12-15): an append that opens
+ * and closes the file writes the file's last 16 KB page to disk at the close on macOS (measured: a
+ * 7 KB append every 2 s cost 21 KB a flush), so the server's flush every FLUSH_INTERVAL_MS wrote
+ * about 0.9 GB a day for 0.15 GB of lines; held open, the kernel writes the page when it flushes it,
+ * once for many appends. A flush checks that the path still names the held file (the same device
+ * and inode, through the link): a new day, a link made again after a reboot, a file pruned or moved
+ * by another writer each open the file the path names now.
+ */
+let held: { file: string; handle: FileHandle; dev: number; ino: number } | null = null;
+
+async function heldHandle(file: string): Promise<FileHandle> {
+  const now = await fsp.stat(file).catch(() => null);
+  if (held && held.file === file && now && now.dev === held.dev && now.ino === held.ino) return held.handle;
+  await closeHeldLog();
+  const handle = await fsp.open(file, 'a');
+  try {
+    const st = await handle.stat();
+    held = { file, handle, dev: st.dev, ino: st.ino };
+  } catch (err) {
+    await handle.close().catch(() => {});
+    throw err;
+  }
+  return handle;
+}
+
+/** Close the held file (the exit handlers and tests; the next flush opens it again). */
+export async function closeHeldLog(): Promise<void> {
+  const was = held;
+  held = null;
+  await was?.handle.close().catch(() => {});
+}
+
+async function appendHeld(file: string, text: string): Promise<void> {
+  const handle = await heldHandle(file);
+  try {
+    // Whole: a write may take part of a buffer (O_APPEND puts each part at the end).
+    const bytes = Buffer.from(text, 'utf-8');
+    for (let at = 0; at < bytes.length;) {
+      const { bytesWritten } = await handle.write(bytes, at, bytes.length - at);
+      if (!(bytesWritten > 0)) throw new Error('the log file took no bytes');
+      at += bytesWritten;
+    }
+  } catch (err) {
+    // A handle that broke under us is let go: the next flush opens the file again.
+    if (held?.handle === handle) await closeHeldLog();
+    throw err;
+  }
+}
+
 /** A link whose kept file was removed (by hand, or its folder): make the folder again for the append. */
 async function appendLogBatch(text: string): Promise<void> {
   const file = await writePath();
   try {
-    await fsp.appendFile(file, text, 'utf-8');
+    await appendHeld(file, text);
   } catch (err) {
     const kept = keptServerDir();
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT' || !kept) throw err;
     await fsp.mkdir(kept, { recursive: true, mode: 0o700 });
-    await fsp.appendFile(file, text, 'utf-8');
+    await appendHeld(file, text);
   }
 }
 

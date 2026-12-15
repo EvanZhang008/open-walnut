@@ -15,19 +15,48 @@ const kept = vi.hoisted(() => {
 })
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-logger-kept', { SERVER_LOG_DIR: kept }))
 
-import { flushLogBuffer, logFilePath, todayFileName, writeLogEntry } from '../../src/logging/logger.js'
+import { closeHeldLog, flushLogBuffer, logFilePath, todayFileName, writeLogEntry } from '../../src/logging/logger.js'
+import fsp from 'node:fs/promises'
 import { keepServerLogs } from '../../src/core/observability/kept-logs.js'
 import { LOG_DIR, LOG_PREFIX } from '../../src/constants.js'
 
 const entry = (message: string) => ({ time: new Date().toISOString(), level: 'info' as const, subsystem: 'test', message })
 
-beforeEach(() => {
+beforeEach(async () => {
+  await closeHeldLog()
   fs.rmSync(LOG_DIR, { recursive: true, force: true })
   fs.rmSync(kept, { recursive: true, force: true })
 })
 afterAll(() => { fs.rmSync(kept, { recursive: true, force: true }) })
 
 describe('the server log lives in the kept folder', () => {
+  it('holds the day file open between flushes: many flushes open it once and never append by path', async () => {
+    // 2026-12-15: an append that opens and closes the file writes its last 16 KB page at the close
+    // on macOS, so a flush every 2 s cost about 0.9 GB a day for 0.15 GB of lines.
+    const open = vi.spyOn(fsp, 'open')
+    const append = vi.spyOn(fsp, 'appendFile')
+    try {
+      for (let i = 0; i < 6; i++) {
+        writeLogEntry(entry(`line ${i}`))
+        await flushLogBuffer()
+      }
+      expect(open.mock.calls.filter((c) => String(c[0]).endsWith(todayFileName()))).toHaveLength(1)
+      expect(append).not.toHaveBeenCalled()
+    } finally { open.mockRestore(); append.mockRestore() }
+    const lines = fs.readFileSync(logFilePath(), 'utf8').trim().split('\n').map((l) => JSON.parse(l).message)
+    expect(lines).toEqual(['line 0', 'line 1', 'line 2', 'line 3', 'line 4', 'line 5'])
+  })
+
+  it('a held file removed under it (pruned by hand) is made again at the next flush, never written unseen', async () => {
+    writeLogEntry(entry('before'))
+    await flushLogBuffer()
+    fs.rmSync(path.join(kept, todayFileName()))
+    writeLogEntry(entry('after'))
+    await flushLogBuffer()
+    expect(fs.readFileSync(logFilePath(), 'utf8')).toContain('"message":"after"')
+    expect(fs.readFileSync(path.join(kept, todayFileName()), 'utf8')).not.toContain('"message":"before"')
+  })
+
   it('writes the kept file and links it from LOG_DIR, where readers look', async () => {
     writeLogEntry(entry('first'))
     await flushLogBuffer()
