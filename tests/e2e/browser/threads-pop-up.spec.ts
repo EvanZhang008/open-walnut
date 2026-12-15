@@ -576,6 +576,23 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
         await page.setViewportSize({ width: 1280, height })
         await expect.poll(() => room.getAttribute('data-room'), { timeout: 5_000 }).toMatch(/^(full|snug|lean|min|box)$/)
         await page.waitForTimeout(250)
+        // Settled, it holds its level for 2 s at every height: a part the level itself drops or
+        // draws (Show more, useCutOff) flipped the top between lean and full every few frames at
+        // 1280 x 800 (2026-12-15). Read once a frame, what is drawn: a fit tries the levels in turn
+        // within one task, which no frame shows.
+        const flips = await room.evaluate((el) => new Promise<string[]>((done) => {
+          const seen: string[] = []
+          let was = el.getAttribute('data-room')
+          const end = performance.now() + 2_000
+          const frame = () => {
+            const now = el.getAttribute('data-room')
+            if (now !== was) { seen.push(now ?? ''); was = now }
+            if (performance.now() < end) requestAnimationFrame(frame)
+            else done(seen)
+          }
+          requestAnimationFrame(frame)
+        }))
+        expect(flips, `the top of the chat changed its level at ${height} px`).toEqual([])
         if ((await room.getAttribute('data-room')) === want) return height
       }
       throw new Error(`the top of the chat never reached the ${want} room`)
