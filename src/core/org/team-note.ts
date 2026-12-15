@@ -506,10 +506,11 @@ let writing: Promise<unknown> = Promise.resolve();
 function writeState(leadId: string, state: TeamNoteState): Promise<void> {
   const run = writing.then(async () => {
     const { writeFileAtomic } = await import('../config-manager.js');
-    const { listTasks } = await import('../task-manager.js');
+    const { taskStoreSnapshot } = await import('../task-manager.js');
     const all = await readAll();
     // A lead that is gone (completed, deleted) keeps nothing here; read now, not when the note was built.
-    const live = new Set((await listTasks()).filter((t) => t.org_role === 'lead' && t.phase !== 'COMPLETE').map((t) => t.id));
+    // The store's own rows, read only: a copy of every task per note recorded (2026-12-15).
+    const live = new Set((await taskStoreSnapshot()).filter((t) => t.org_role === 'lead' && t.phase !== 'COMPLETE').map((t) => t.id));
     for (const id of Object.keys(all)) if (id !== leadId && !live.has(id)) delete all[id];
     all[leadId] = state;
     await fs.mkdir(path.dirname(NOTES_FILE), { recursive: true });
@@ -595,8 +596,9 @@ export async function pendingTeamNote(lead: Task, sessionId: string, nowMs = Dat
   claims.set(lead.id, nowMs);
   let handedOut = false;
   try {
-    const { listTasks } = await import('../task-manager.js');
-    const tasks = await listTasks();
+    // The store's own rows, read only: every send into a lead copied the whole board here (2026-12-15).
+    const { taskStoreSnapshot } = await import('../task-manager.js');
+    const tasks = await taskStoreSnapshot();
     const prev = validState((await readAll())[lead.id]);
     const { led, projectById, open, completed } = teamOf(lead, tasks, prev?.seen);
     const { pendingTeamAsks, clearTeamAsks, answeredUserAsks } = await import('./team-asks.js');
@@ -668,8 +670,8 @@ export async function pendingTeamNote(lead: Task, sessionId: string, nowMs = Dat
  */
 export async function teamSnapshotText(lead: Task, nowMs = Date.now()): Promise<string> {
   try {
-    const { listTasks } = await import('../task-manager.js');
-    const tasks = await listTasks();
+    const { taskStoreSnapshot } = await import('../task-manager.js');
+    const tasks = await taskStoreSnapshot();
     const { led, projectById, open } = teamOf(lead, tasks);
     const { pendingTeamAsks, answeredUserAsks } = await import('./team-asks.js');
     const pending = await pendingTeamAsks(lead.id);

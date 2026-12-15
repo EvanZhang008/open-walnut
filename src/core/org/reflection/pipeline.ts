@@ -587,7 +587,7 @@ export async function rememberDeletedGuidance(nodeId: string, nowMs: number): Pr
 
 /** What confirmSend reads, so its rules are tested without a server. */
 export interface ConfirmLookups {
-  getTask: (id: string) => Promise<Task | null>; orgTasks: () => Promise<Task[]>; orgEnabled: () => Promise<boolean>; dutyOn: (t: Task, id: string) => boolean;
+  getTask: (id: string) => Promise<Task | null>; orgTasks: () => Promise<readonly Task[]>; orgEnabled: () => Promise<boolean>; dutyOn: (t: Task, id: string) => boolean;
   /** The session a send reaches now (session-send-core.ts currentSessionOfTask). */
   currentSession?: (t: Task) => Promise<string>;
 }

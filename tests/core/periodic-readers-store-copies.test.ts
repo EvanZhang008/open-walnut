@@ -113,7 +113,7 @@ describe('the passes that run every few seconds', () => {
 
 /**
  * Whole-store copies left in the modules of those passes: counts only fall. A new
- * listTasks() / listSessions() / orgTasks() here is a new copy of every row per pass; read
+ * listTasks() / listSessions() here is a new copy of every row per pass (orgTasks() no longer is); read
  * taskStoreSnapshot, orgTaskView or sessionStoreView instead, or a filtered helper that hands out
  * only the rows it returns (listSessionsForTasks).
  */
@@ -126,8 +126,8 @@ const LEFT: Record<string, number> = {
   'src/core/org/team-asks.ts': 0,
   'src/core/sessions/start-queue.ts': 0,
   'src/core/sessions/reply-routing.ts': 0,
-  // A hand-off on a send and an org move: on demand, never periodic.
-  'src/core/org/thread-follow.ts': 2,
+  // Its hand-off reads orgTasks, the store's own rows (no copy since 2026-12-15).
+  'src/core/org/thread-follow.ts': 0,
   'src/core/org/thread-ack.ts': 1,
   'src/core/org/threads-store.ts': 1,
 }
@@ -136,7 +136,7 @@ describe('whole-store copies in the periodic passes', () => {
   for (const [file, max] of Object.entries(LEFT)) {
     it(`${file} has at most ${max}`, async () => {
       const text = await fs.readFile(path.join(process.cwd(), file), 'utf8')
-      expect((text.match(/\b(listTasks|listSessions|orgTasks)\(/g) ?? []).length).toBeLessThanOrEqual(max)
+      expect((text.match(/\b(listTasks|listSessions)\(/g) ?? []).length).toBeLessThanOrEqual(max)
     })
   }
 })

@@ -31,6 +31,16 @@ const HOT_FUNCTIONS: Record<string, string[]> = {
   'src/core/boards/board-team.ts': ['teamSnapshot'],
   'src/web/terminal/dtach-lifecycle.ts': ['reapOrphanDtach'],
   'src/core/usage/collection.ts': ['collect'],
+  // 2026-12-15, the sample after the read-only views landed: orgTasks itself (every org read), the
+  // start sweep, a lead's team note, the turn end's handed asks and the thread audit, 32 copies of
+  // the whole task store a sample each. orgTasks is the store's own rows now (no copy of any row).
+  'src/core/org/org-store.ts': ['orgTasks'],
+  'src/core/org/org-autostart.ts': ['sweepOrgStarts'],
+  'src/core/org/team-note.ts': ['pendingTeamNote', 'teamSnapshotText', 'writeState'],
+  'src/core/org/lead-waits.ts': ['tellLead', 'scan'],
+  'src/core/handed-asks.ts': ['handedAsksOf'],
+  'src/core/org/thread-audit.ts': ['auditNode', 'runThreadAuditPass', 'runThreadAuditSoon'],
+  'src/core/sessions/status-question.ts': ['turnEndReport'],
 }
 /** Hot route handlers (unnamed, so found by their declaration): file -> the line that opens each. */
 const HOT_ROUTES: Record<string, string[]> = {
@@ -52,8 +62,9 @@ const bodyOf = (src: string, fn: string): string => {
   return src.slice(start, next < 0 ? undefined : start + 1 + next)
 }
 const strip = (src: string) => src.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
-/** Every reader that hands out a copy of a whole store. */
-const WHOLE_STORE_COPIES = ['listSessions', 'listTasks', 'listTasksSlim', 'orgTasks']
+/** Every reader that hands out a copy of a whole store. orgTasks is not one: it hands out the
+ *  store's own rows, read only (org-store.ts; tests/core/org-readers-store-copies.test.ts). */
+const WHOLE_STORE_COPIES = ['listSessions', 'listTasks', 'listTasksSlim']
 /** The same copy in other words: a filter that keeps every row, or a copy of each row of a view. */
 const WHOLE_COPY_SHAPES: Record<string, RegExp> = {
   'listSessionsWhere(() => true)': /\blistSessionsWhere\(\s*\(\s*\w*\s*\)\s*=>\s*true\s*\)/,

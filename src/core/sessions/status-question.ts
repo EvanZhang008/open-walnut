@@ -161,8 +161,8 @@ async function turnEndReport(
   report = admitted;
   if (report.same_as) {
     const { bindDecisionOwnerNow } = await import('../decision-owner.js');
-    const { listTasks } = await import('../task-manager.js');
-    const bound = await bindDecisionOwnerNow(current, report, await listTasks());
+    const { taskStoreSnapshot } = await import('../task-manager.js');
+    const bound = await bindDecisionOwnerNow(current, report, await taskStoreSnapshot());
     if (bound) report = bound;
     else {
       // An invalid pointer cannot hide an ask. Keep the task's words without the reference.

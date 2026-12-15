@@ -111,10 +111,11 @@ export async function tellLead(leadId: string, nowMs = Date.now()): Promise<bool
     // The org is off (org-enabled.ts): no VP is woken.
     const { isOrgEnabled } = await import('./org-enabled.js');
     if (!(await isOrgEnabled())) return false;
-    const { getTask, listTasks } = await import('../task-manager.js');
+    const { getTask, taskStoreSnapshot } = await import('../task-manager.js');
     const lead = await getTask(leadId).catch(() => undefined);
     if (!lead || lead.org_role !== 'lead' || lead.phase === 'COMPLETE') return false;
-    const waiting = (await listTasks()).filter((t) => t.parent_task_id === lead.id && leadsWork(t)
+    // The store's own rows, read only: each wake check copied the whole board (2026-12-15).
+    const waiting = (await taskStoreSnapshot()).filter((t) => t.parent_task_id === lead.id && leadsWork(t)
       && (bootedAt === null || waitBegan(t) >= bootedAt));
     if (!waiting.length) return false;
     const { leadSession } = await import('./org-store.js');
@@ -177,8 +178,8 @@ export async function tellLead(leadId: string, nowMs = Date.now()): Promise<bool
 
 async function scan(): Promise<void> {
   try {
-    const { listTasks } = await import('../task-manager.js');
-    const tasks = await listTasks();
+    const { taskStoreSnapshot } = await import('../task-manager.js');
+    const tasks = await taskStoreSnapshot();
     const leads = new Set(tasks.filter((t) => t.org_role === 'lead' && t.phase !== 'COMPLETE').map((t) => t.id));
     for (const t of tasks) if (leadsWork(t) && leads.has(t.parent_task_id!)) schedule(t.parent_task_id!);
   } catch (err) {

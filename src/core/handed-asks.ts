@@ -77,7 +77,8 @@ export async function handedAsksOf(taskId: string, everything?: readonly Task[],
   try {
     const { listAllSessionRequests } = await import('./session-requests.js');
     const { getSessionsForTask } = await import('./session-tracker.js');
-    const tasks = everything ?? await (await import('./task-manager.js')).listTasks();
+    // The store's own rows, read only: every turn end's status question copied the whole board here (2026-12-15).
+    const tasks = everything ?? await (await import('./task-manager.js')).taskStoreSnapshot();
     const byId = new Map(tasks.map((t) => [t.id, t] as const));
     const task = byId.get(taskId);
     if (!task || task.org_role) return [];

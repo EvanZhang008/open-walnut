@@ -49,33 +49,30 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 
 // The cached store, not a SQL scan: a fresh scan parses every row's payload on the event loop.
 /**
- * The tasks the org reads. A test run's tasks (src/core/test-run.ts) are in it only for a
- * test run's own request, unmarked: a person's contact never reuses a hidden test lead, and a
- * test window's Org works on what it made.
- */
-export async function orgTasks(): Promise<Task[]> {
-  const { listTasks } = await import('../task-manager.js');
-  const { ambientTestRun, isTestRunTask, unmarkForTestViewer } = await import('../test-run.js');
-  const tasks = await listTasks();
-  return ambientTestRun() !== undefined ? tasks.map(unmarkForTestViewer) : tasks.filter((t) => !isTestRunTask(t));
-}
-
-/**
- * orgTasks for a reader that never edits or keeps a row: the store's own rows, the same list until
- * the store changes (taskStoreSnapshot), so a memo keyed by the list (task-tree-index.ts's tree index)
- * holds across calls. 2026-11-24 on the Mac: the threads and status passes copied the whole board
- * (6.5k rows) about once a second through orgTasks. A test run's own request gets orgTasks' copies.
+ * The tasks the org reads: the store's own rows, read only (frozen: a change throws), the same list
+ * until the store changes (taskStoreSnapshot), so a memo keyed by the list (task-tree-index.ts's
+ * tree index) holds across calls. Copy a row before changing it. A test run's tasks
+ * (src/core/test-run.ts) are in it only for a test run's own request, unmarked: a person's contact
+ * never reuses a hidden test lead, and a test window's Org works on what it made.
+ *
+ * 2026-11-24 on the Mac: the threads and status passes copied the whole board (6.5k rows) about
+ * once a second through orgTasks. 2026-12-15: the memory sample still named orgTasks (the boot and
+ * turn sweeps, contacts, the digest) among the top whole-store copiers; no caller edits a row.
  */
 const orgViews = new WeakMap<readonly Task[], readonly Task[]>();
-export async function orgTaskView(): Promise<readonly Task[]> {
-  const { ambientTestRun, isTestRunTask } = await import('../test-run.js');
-  if (ambientTestRun() !== undefined) return orgTasks();
+export async function orgTasks(): Promise<readonly Task[]> {
+  const { ambientTestRun, isTestRunTask, unmarkForTestViewer } = await import('../test-run.js');
   const { taskStoreSnapshot } = await import('../task-manager.js');
   const all = await taskStoreSnapshot();
+  // A test run's own request: its tasks unmarked, a list of its own (rare, never cached).
+  if (ambientTestRun() !== undefined) return Object.freeze(all.map(unmarkForTestViewer));
   let view = orgViews.get(all);
   if (!view) orgViews.set(all, view = Object.freeze(all.filter((t) => !isTestRunTask(t))));
   return view;
 }
+
+/** orgTasks under the name the read-only readers already use: the same list. */
+export const orgTaskView: () => Promise<readonly Task[]> = orgTasks;
 
 export async function getOrgTree(): Promise<OrgTree> {
   return buildOrgTree(await orgTasks());

@@ -37,8 +37,9 @@ const SRC = path.join(ROOT, 'src')
 const CLONE_OF_ONE = ['getTask', 'findTaskByExtId']
 /** Accessors of a list of them. */
 const CLONE_LISTS = ['listTasks', 'getChildTasks', 'listTasksSlim', 'queryTasksSlim', 'queryTasks', 'listTasksByIds']
-/** Accessors that hand out the frozen cached objects themselves (a watcher's `deps.openTasks()` is listOpenTaskViews). */
-const FROZEN_LISTS = ['listOpenTaskViews', 'taskStoreSnapshot', 'openTasks']
+/** Accessors that hand out the frozen cached objects themselves (a watcher's `deps.openTasks()` is listOpenTaskViews;
+ *  the org's orgTasks and orgTaskView are taskStoreSnapshot's rows, since 2026-12-15). */
+const FROZEN_LISTS = ['listOpenTaskViews', 'taskStoreSnapshot', 'openTasks', 'orgTasks', 'orgTaskView']
 const MUTATORS = 'push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin'
 /** How far after its binding a value is followed (a function body, about). */
 const REACH = 6000

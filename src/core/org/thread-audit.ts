@@ -154,7 +154,7 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
   if (!lockNode(taskId)) return idle(taskId, 'busy');
   try {
     const now = opts.now ?? Date.now();
-    const all = opts.tasks ?? await (await import('../task-manager.js')).listTasks();
+    const all = opts.tasks ?? await (await import('../task-manager.js')).taskStoreSnapshot();
     const task = all.find((t) => t.id === taskId);
     const { keepsThreads } = await import('./keeps-threads.js');
     if (!task || !keepsThreads(task)) return idle(taskId, 'no_task');
@@ -309,8 +309,8 @@ export async function runThreadAuditPass(now = Date.now()): Promise<string[]> {
       import('../server-role.js'), import('../cheap-model.js'), import('./org-enabled.js'),
     ]);
     if (isFollower() || backgroundAiDisabled() || !(await threadAuditOn()) || !(await isOrgEnabled())) return done;
-    const { listTasks } = await import('../task-manager.js');
-    const all = await listTasks();
+    const { taskStoreSnapshot } = await import('../task-manager.js');
+    const all = await taskStoreSnapshot();
     // The nodes Walnut's background reads look at (thread-read-nodes.ts): a stopped team's are not checked, as the re-check leaves them alone.
     const { nodesWalnutReads } = await import('./thread-read-nodes.js');
     const last = (await readAudit()).nodes;
@@ -401,7 +401,8 @@ export async function runThreadAuditSoon(taskId: string, now: number = Date.now(
     ]);
     // Background AI off: no model to compare the cards with (a test's judge seam stands in for it).
     if (isFollower() || homeWritesStopped() || (!auditSeamSet() && backgroundAiDisabled()) || !(await threadAuditOn()) || !(await isOrgEnabled())) return null;
-    const all = await (await import('../task-manager.js')).listTasks();
+    // The store's own rows, read only: each turn's soon read copied the whole board (2026-12-15).
+    const all = await (await import('../task-manager.js')).taskStoreSnapshot();
     const task = all.find((t) => t.id === taskId);
     const { keepsThreads } = await import('./keeps-threads.js');
     if (!task || !keepsThreads(task) || task.phase === 'COMPLETE' || task.plugin_only) return null;
