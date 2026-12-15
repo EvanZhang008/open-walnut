@@ -294,7 +294,9 @@ test('on: a reply still being written has its closed line from its first hidden 
   await expect(live.getByTestId('hidden-thread-run')).toHaveCount(1);
   await expect(live.locator('.markdown-body[data-kept="yes"]')).toHaveCount(1);
   await page.screenshot({ path: `${SHOTS}/hidden-parts-live.png`, clip: (await hist.boundingBox())! }).catch(() => {});
-  const liveHeight = (await live.boundingBox())!.height;
+  // The reply's content (its words and its closed line): the row's line of actions under it is no hidden line.
+  const heightOf = async (row: ReturnType<Page['locator']>) => ({ content: (await row.locator('.session-msg-content').boundingBox())!.height, row: (await row.boundingBox())!.height });
+  const liveHeight = await heightOf(live);
 
   // The turn ends: the saved row takes the reply over. The raw read for it is held back: the
   // lines stay where they stood while it streamed, never first after the words and then in place.
@@ -309,22 +311,24 @@ test('on: a reply still being written has its closed line from its first hidden 
   await expect(hist.locator('[data-msg-index] .session-msg', { hasText: 'HP_LIVE' })).toHaveCount(1, { timeout: 30_000 });
   const inPlace = ['words:HP_LIVE the ', LINES_AND_END];
   // 2026-12-15: the last closed line of a reply came about 1.5 s after the turn ended, the row 55 px taller.
-  const heights: number[] = [liveHeight];
+  const heights = [liveHeight];
   for (let n = 0; n < 8; n++) {
     expect(await sequence(saved)).toEqual(inPlace);
-    heights.push((await saved.boundingBox())!.height);
+    heights.push(await heightOf(saved));
     await page.waitForTimeout(200);
   }
   await expect(saved.locator('.markdown-body[data-kept="yes"]')).toHaveCount(1);
   release();
   for (let n = 0; n < 6; n++) {
     await page.waitForTimeout(150);
-    heights.push((await saved.boundingBox())!.height);
+    heights.push(await heightOf(saved));
   }
   expect(await sequence(saved)).toEqual(inPlace);
   // The row's height at the turn's end, before and after the raw read answers: within 2 px of the live row's.
-  expect(Math.max(...heights) - Math.min(...heights), heights.join(', ')).toBeLessThanOrEqual(2);
-  console.log(`[onefold] row height through the turn's end: ${heights.map((h) => h.toFixed(1)).join(', ')}`);
+  const said = heights.map((h) => `${h.content.toFixed(1)}/${h.row.toFixed(1)}`).join(', ');
+  console.log(`[onefold] content/row height through the turn's end (live first): ${said}`);
+  const content = heights.map((h) => h.content);
+  expect(Math.max(...content) - Math.min(...content), said).toBeLessThanOrEqual(2);
   expect(errors).toEqual([]);
 });
 
