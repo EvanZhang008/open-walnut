@@ -8,8 +8,8 @@
  *
  * With the switch on the refusal still refuses, but it carries the join it refused (carryJoin), and
  * the store's locked write that meets it keeps it on the moving thread (`joinAfter`, written by
- * thread-join-due.ts markJoinLater), answering in words that say Walnut makes the join itself once
- * the decision is made. The first write after which the target no longer waits makes it, in that same
+ * thread-join-due.ts markJoinLater), answering in words that say Walnut makes the join itself after
+ * his decision, once the card shows him something again, and that nothing is lost. The first write after which the target no longer waits makes it, in that same
  * write (thread-join-due.ts joinsDue, run by threads-store.ts mutateThreads).
  *
  * This module is the part the model needs: the mark's shape and reader, and the refusal's payload.
@@ -69,8 +69,17 @@ export function refusedJoinOf(err: unknown): RefusedJoin | null {
   return j && isStr(j.from) && isStr(j.into) && isStr(j.by) ? j : null;
 }
 
-/** The refusal's words once the join is remembered: it is refused now, Walnut makes it later, nothing to ask again. */
+/**
+ * The refusal's words once the join is remembered: it is refused now, Walnut makes it later and
+ * when (thread-join-due.ts joinsDue: after his decision, at the first write after which the kept
+ * card shows him something again, usually the node's answer there), nothing is lost, nothing to ask
+ * again. 2026-12-15 review: the words said "once that decision is made", and an agent waiting for
+ * the join right after his answer read it as not made. The hours are JOIN_LATER_MAX_MS
+ * (tests/core/org/thread-join-later.test.ts holds them equal).
+ */
 export function joinLaterWords(from: string, into: string): string {
-  return `Thread ${into} waits on his decision, so his words in ${from} do not join it now: Walnut joins them by itself once that decision is made, unless either thread is closed or ${from} is placed apart by then. `
-    + `Give ${from} its own line for now and do not ask the join again; if his words answer that decision, say so on ${into}.`;
+  return `Thread ${into} waits on his decision, so his words in ${from} do not join it now. `
+    + `Walnut has kept this join and makes it by itself, with nothing more from you: after he answers on ${into}, at the first write after which ${into} shows him something again (usually your answer to him there). `
+    + `Nothing is lost meanwhile: his words stay in ${from}. If either thread is closed, ${from} is placed apart or gets a new message of his, or 72 hours pass first, the join is given up and the two stay apart. `
+    + `Do not ask the join again. Give ${from} its own line for now; if his words answer that decision, say so on ${into}.`;
 }

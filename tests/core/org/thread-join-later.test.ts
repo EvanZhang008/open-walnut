@@ -309,3 +309,16 @@ describe('an older build and the switch going off', () => {
     expect(normalizeThreads(JSON.parse(JSON.stringify(back)), 'node-bakery')).toEqual(kept)
   })
 })
+
+describe('the refusal says what happens and when', () => {
+  // 2026-12-15 review: "joins them once that decision is made" promised the join at his answer; the
+  // join waits until the kept card shows him something again (the node's answer there, joinsDue).
+  it('names the decision, when the join is made, that nothing is lost, when it is given up, and not to ask again', () => {
+    const words = joinLaterWords(HIS, DEC)
+    expect(words).toContain(`after he answers on ${DEC}, at the first write after which ${DEC} shows him something again`)
+    expect(words).toContain(`Nothing is lost meanwhile: his words stay in ${HIS}.`)
+    expect(words).toContain(`${JOIN_LATER_MAX_MS / 3600_000} hours pass first, the join is given up`)
+    expect(words).toContain('Do not ask the join again.')
+    expect(words).not.toMatch(/once that decision is made/)
+  })
+})

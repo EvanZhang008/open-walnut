@@ -251,7 +251,7 @@ describe('the replay\'s shape: the node opens a needs card for the task\'s quest
   })
 
   it('with threads_join_later on (as production runs), the plain merge under the node\'s card is kept, and Walnut makes it once he decides', async () => {
-    // The replay's switch set (2026-12-15): the refusal says Walnut joins them itself once he decides.
+    // The replay's switch set (2026-12-15): the refusal says Walnut makes the join itself, when, and that nothing is lost.
     // Held true here: the join is made by a write after his answer (thread-join-due.ts joinsDue).
     await setSwitches({ threads_join_later: true })
     try {
@@ -262,7 +262,8 @@ describe('the replay\'s shape: the node opens a needs card for the task\'s quest
       await cardTook(id, card, request, askId)
       const plain = await call(`/tasks/${id}/threads/${request}`, 'PATCH', { merge_into: card }, sid)
       expect(plain.status, message(plain)).toBe(409)
-      expect(message(plain)).toContain(`Walnut joins them by itself once that decision is made`)
+      expect(message(plain)).toContain(`Walnut has kept this join and makes it by itself, with nothing more from you: after he answers on ${card}`)
+      expect(message(plain)).toContain('Do not ask the join again')
       expect((await stored(id, request)).joinAfter?.into).toBe(card)
       // The other way is no join of his words: it names the stated merge, as with the switch off.
       const other = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { merge_into: request }, sid)

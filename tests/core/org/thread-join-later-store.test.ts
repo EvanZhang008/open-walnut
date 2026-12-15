@@ -108,7 +108,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a j
 
   it('switch off on a file written while it was on: the mark stays as stored, nothing joins; on again, the next write joins', async () => {
     const { his, dec } = await setUp()
-    await expect(store.mergeThread(NODE, his, dec, BY())).rejects.toThrow(/Walnut joins them by itself/)
+    await expect(store.mergeThread(NODE, his, dec, BY())).rejects.toThrow(/Walnut has kept this join and makes it by itself/)
     const mark = (await one(his)).joinAfter
     setJoinLater(false)
     // Today's refusal words, and no second mark written.
@@ -125,7 +125,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a j
 
   it('switch off, days pass, on again: a mark older than 72 hours is given up, the cards stay apart', async () => {
     const { his, dec } = await setUp()
-    await expect(store.mergeThread(NODE, his, dec, BY())).rejects.toThrow(/Walnut joins them by itself/)
+    await expect(store.mergeThread(NODE, his, dec, BY())).rejects.toThrow(/Walnut has kept this join and makes it by itself/)
     setJoinLater(false)
     await answer(dec)
     // The mark as an earlier run wrote it, four days ago (written with the switch off, so as stored).
