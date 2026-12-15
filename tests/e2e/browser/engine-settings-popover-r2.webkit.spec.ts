@@ -110,7 +110,7 @@ test('webkit: the saved sentence and a long error stay inside the box; focus lan
   const more = dialog.getByTestId('engine-settings-status-more')
   if (clipped) {
     await expect(more).toBeVisible()
-    await expectInside(more, dialog, 'More')
+    await expectInside(more, dialog, 'Show more')
     await more.click()
   } else {
     await expect(more).toHaveCount(0)

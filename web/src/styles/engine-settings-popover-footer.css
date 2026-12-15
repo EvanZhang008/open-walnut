@@ -83,7 +83,7 @@
    may take up to three (the footer grows from the BOTTOM, the rows' top and
    every control above stay put), which is what "saved to this project (local),
    <cwd> only, created <file>, kept out of git" needs with a 48-character cwd;
-   a longer one is clamped there with a visible More/Less control. The whole
+   a longer one is clamped there with a visible Show more / Show less. The whole
    text rides in `title` too. */
 .engine-settings-status-slot {
   display: flex;
@@ -120,21 +120,8 @@
   min-height: 18px;
 }
 
-.engine-settings-status-more {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0 4px;
-  border: 0;
-  background: transparent;
-  color: var(--accent-text);
-  font-size: var(--font-size-sm);
-  line-height: 1.45;
-  cursor: pointer;
-}
-
-.engine-settings-status-more:hover { text-decoration: underline; }
+/* Show more / Show less is the one fold's toggle (DisclosureButton); only its place is here. */
+.engine-settings-status-more { flex: 0 0 auto; }
 
 /* The link and the Files disclosure on ONE line. The details spans both
    columns (its list, when open, wraps under both); its summary is right-aligned

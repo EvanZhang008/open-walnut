@@ -338,20 +338,58 @@ test.describe('engine settings popover: nitpick fixes', () => {
     expect((await rect(rowsArea(dialog))).top).toBeCloseTo(rowsProject.top, 0)
     expect(rowsProject.bottom - (await rect(rowsArea(dialog))).bottom).toBeLessThanOrEqual(2 * 17.4 + 2)
     await expect(line).toHaveAttribute('title', (await line.textContent())!)
-    // The whole sentence is on screen, or a visible More control unfolds it.
+    // The whole sentence is on screen, or a visible Show more unfolds it.
     const clipped = await line.evaluate((el) => el.scrollHeight > el.clientHeight + 1)
     const more = dialog.getByTestId('engine-settings-status-more')
     if (clipped) {
       await expect(more).toBeVisible()
       await more.click()
       expect(await line.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
-      await expect(more).toHaveText(/Less/)
+      await expect(more).toHaveText('Show less')
       await shot(page, 'fix-saved-expanded')
       await more.click()
     } else {
       await expect(more).toHaveCount(0)
     }
     // Clean up the project file through the UI (Reset), and check 's sentence once more here.
+    await dialog.getByTestId('engine-setting-reset-outputStyle').click()
+    await expect(savedLine(dialog)).toHaveText('Removed Output style from this project (local); the user settings value applies again.')
+    await page.keyboard.press('Escape')
+  })
+
+  // The fixture's sentence fits three lines, so the fold above never shows here. A one-line clamp in
+  // a narrow slot stands in for a long path: any saved sentence then needs more than it shows, on
+  // every engine, whether or not this save made the file.
+  test('a saved sentence longer than its lines folds, and the fold\'s key keeps the keyboard through Show more and Show less', async ({ page }) => {
+    const [panel] = await openPanels(page, [sidA])
+    const dialog = await openPopover(page, panel)
+    await waitForRows(dialog)
+    await page.addStyleTag({ content: '.engine-settings-status-slot { max-width: 240px; } .engine-settings-status-slot:not(.is-expanded) .engine-settings-saved { -webkit-line-clamp: 1; }' })
+    await scopeOption(dialog, 'project').click()
+    await expect(scopeOption(dialog, 'project')).toHaveAttribute('aria-checked', 'true')
+    await waitForRows(dialog)
+    await rowControl(dialog, 'claude', 'outputStyle').selectOption('Learning')
+    const line = savedLine(dialog)
+    await expect(line).toHaveText(new RegExp(`^${savedProjectBase(repoA).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+    const whole = () => line.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)
+    const more = dialog.getByTestId('engine-settings-status-more')
+    // The one fold (common/TextFold.tsx): its words and its chevron, no drawing of the key's own.
+    await expect(more).toHaveText('Show more')
+    await expect(more).toHaveAttribute('aria-expanded', 'false')
+    await expect(more.locator('.wn-disclosure-chevron')).toHaveCount(1)
+    await expect(more.locator('svg')).toHaveCount(1)
+    expect(await whole()).toBe(false)
+    await more.focus()
+    await page.keyboard.press('Enter')
+    await expect(more).toHaveText('Show less')
+    await expect(more).toHaveAttribute('aria-expanded', 'true')
+    expect(await whole()).toBe(true)
+    await expect(more).toBeFocused()
+    // Show less took the key out for one paint and put a new one back: the focus fell to the page.
+    await page.keyboard.press('Enter')
+    await expect(more).toHaveText('Show more')
+    await expect(more).toBeFocused()
+    expect(await whole()).toBe(false)
     await dialog.getByTestId('engine-setting-reset-outputStyle').click()
     await expect(savedLine(dialog)).toHaveText('Removed Output style from this project (local); the user settings value applies again.')
     await page.keyboard.press('Escape')

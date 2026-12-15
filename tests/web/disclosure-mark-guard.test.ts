@@ -207,19 +207,34 @@ function lineRuns(tag: string): number[][][] | null {
 
 /**
  * An inline `<svg>` whose one shape is an open line of two equal arms (or a pair of them, a select's
- * up-and-down chevrons): a chevron drawn by hand.
+ * up-and-down chevrons): a chevron drawn by hand. So is one picked by state, two drawings of the
+ * one mark: `{open ? <path up /> : <path down />}`, a pair of `&&`, or `d={open ? 'up' : 'down'}`.
  */
 export function findDrawnChevrons(src: string): number[] {
   const text = stripComments(src)
   const out: number[] = []
   for (const m of text.matchAll(/<svg\b[^>]*>([\s\S]*?)<\/svg>/g)) {
     const shapes = m[1]!.match(/<(?:path|polyline|polygon|line|circle|rect|ellipse|g|use)\b[^>]*>/g) ?? []
-    if (shapes.length !== 1 || !/^<(?:path|polyline)\b/.test(shapes[0]!)) continue
-    const runs = lineRuns(shapes[0]!)
-    if (!runs || runs.length > 2) continue
     const arm = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!)
     // A check mark has one short arm; a chevron's two are the same length.
     const chevron = (p: number[][]) => p.length === 3 && arm(p[0]!, p[1]!) / arm(p[1]!, p[2]!) > 0.85 && arm(p[0]!, p[1]!) / arm(p[1]!, p[2]!) < 1.18
+    const lone = (tag: string) => { const r = lineRuns(tag); return !!r && r.length === 1 && chevron(r[0]!) }
+    const here = () => out.push(text.slice(0, m.index).split('\n').length)
+    // Two shapes, one drawn at a time (a ternary or a pair of `&&` around them, not inside a tag):
+    // each a lone chevron.
+    if (shapes.length === 2 && /\?|&&/.test(shapes.reduce((rest, s) => rest.replace(s, ''), m[1]!))) {
+      if (shapes.every(lone)) here()
+      continue
+    }
+    if (shapes.length !== 1 || !/^<(?:path|polyline)\b/.test(shapes[0]!)) continue
+    // One shape whose line is picked by state: `d={open ? 'up' : 'down'}`.
+    const picked = /\b(d|points)=\{[^}]*\?\s*(['"`])([^'"`]+)\2\s*:\s*(['"`])([^'"`]+)\4\s*\}/.exec(shapes[0]!)
+    if (picked) {
+      if ([picked[3]!, picked[5]!].every((v) => lone(picked[1] === 'd' ? `<path d="${v}" />` : `<polyline points="${v}" />`))) here()
+      continue
+    }
+    const runs = lineRuns(shapes[0]!)
+    if (!runs || runs.length > 2) continue
     // A pair counts when it is stacked (a select's up and down); side by side it is the code icon's < >.
     const stacked = runs.length === 1 || Math.abs(runs[0]![1]![0]! - runs[1]![1]![0]!) < 0.5
     if (runs.every(chevron) && stacked) out.push(text.slice(0, m.index).split('\n').length)
@@ -257,6 +272,14 @@ describe('one chevron: the shared fold and menu caret, never one a file draws it
     expect(findDrawnChevrons("<svg viewBox=\"0 0 12 12\">\n  <path d='M3 4.5l3 3 3-3' />\n</svg>")).toEqual([1])
     expect(findDrawnChevrons('<svg {...S}><path d="m6 9 6 6 6-6" /></svg>')).toEqual([1])
     expect(findDrawnChevrons('<svg viewBox="0 0 10 14"><path d="M2 5l3-3 3 3M2 9l3 3 3-3" fill="none" /></svg>')).toEqual([1])
+    // A chevron picked by state (2026-12-15: a More key's up and down paths passed as "two shapes").
+    expect(findDrawnChevrons('<svg viewBox="0 0 16 16">\n  {open ? <path d="M3 10l5-5 5 5" /> : <path d="M3 6l5 5 5-5" />}\n</svg>')).toEqual([1])
+    expect(findDrawnChevrons('<svg viewBox="0 0 16 16">{on ? <path d="M3 8.5l3.2 3.2L13 4.8" /> : <path d="M3 8h10" />}</svg>')).toEqual([])
+    expect(findDrawnChevrons('<svg viewBox="0 0 16 16">\n  {open ? (\n    <path d="M3 10l5-5 5 5" />\n  ) : (\n    <polyline points="3 6 8 11 13 6" />\n  )}\n</svg>')).toEqual([1])
+    expect(findDrawnChevrons('<svg viewBox="0 0 16 16">{open && <path d="M3 10l5-5 5 5" />}{!open && <path d="M3 6l5 5 5-5" />}</svg>')).toEqual([1])
+    expect(findDrawnChevrons("<svg viewBox=\"0 0 16 16\"><path d={open ? 'M3 10l5-5 5 5' : 'M3 6l5 5 5-5'} /></svg>")).toEqual([1])
+    // Two chevrons drawn at once (the code icon's pair) stay, whatever one of their own attributes picks.
+    expect(findDrawnChevrons('<svg viewBox="0 0 24 24"><path d="M8 6l-5 6 5 6" strokeWidth={bold ? 2 : 1.5} /><path d="M16 6l5 6-5 6" /></svg>')).toEqual([])
     expect(findDrawnChevrons('<svg viewBox="0 0 16 16"><path d="M3 8h10M8 3v10" /></svg>')).toEqual([])
     expect(findDrawnChevrons('<svg viewBox="0 0 24 24"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" /></svg>')).toEqual([])
     expect(findDrawnChevrons('<svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8" /></svg>')).toEqual([])

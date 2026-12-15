@@ -64,7 +64,7 @@ function BudgetRow({ sessionId }: { sessionId: string }) {
         <strong data-testid="session-cost-budget-summary">{data ? budgetSummary(data) : <span className="session-cost-muted">{usage.error}</span>}</strong>
       </span>
       {data && open && (
-        <button type="button" className="session-cost-budget-edit" onClick={() => open(sessionId)}>
+        <button type="button" className="btn btn-link btn-sm" onClick={() => open(sessionId)}>
           {data.budget.limitUsd === null ? 'Set budget' : 'Change'}
         </button>
       )}

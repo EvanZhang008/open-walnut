@@ -179,13 +179,13 @@ test.describe('engine settings popover: review round two', () => {
     expect(lineBox.height).toBeLessThanOrEqual(3 * LINE + 1)
     expect(await line.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
     expect((await rect(rowsArea(dialog))).top).toBeCloseTo(rowsBefore.top, 0)
-    // The whole sentence is on screen, or a VISIBLE More control unfolds it.
+    // The whole sentence is on screen, or a VISIBLE Show more unfolds it.
     const clipped = await line.evaluate((el) => el.scrollHeight > el.clientHeight + 1)
     const more = dialog.getByTestId('engine-settings-status-more')
     test.info().annotations.push({ type: 'observation', description: `saved sentence ${Math.round(lineBox.height)}px tall, clipped=${clipped}` })
     if (clipped) {
       await expect(more).toBeVisible()
-      await expectInside(more, dialog, 'More')
+      await expectInside(more, dialog, 'Show more')
       await more.click()
       expect(await fits(line)).toBe(true)
     } else {

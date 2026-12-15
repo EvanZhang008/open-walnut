@@ -10,7 +10,8 @@
  * the row's wrapper so the shared component stays untouched.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { DisclosureChevron } from '@/components/controls';
+import { DisclosureButton, DisclosureChevron } from '@/components/controls';
+import { FOLD_LABELS } from '@/components/common/TextFold';
 import { EmptyState, UnavailableState } from '@/components/common/EmptyState';
 import type { EngineSettingView, EngineSettingsView, EngineSettingsWriteScope } from '@/api/engine-settings';
 import type { EngineSettingsHook, EngineSettingsLastWrite } from '@/hooks/useEngineSettings';
@@ -370,8 +371,8 @@ function copyPath(path: string) {
  * bottom, so the rows' top and every control above stay put; three is what the
  * project sentence needs with a 48-character cwd, and the created-file and git
  * answer in it is the one the user most wants to read). A longer sentence is
- * clamped there with the whole text in `title` and a VISIBLE "More" control
- * that unfolds it. A failed save's sentence is never clamped: the server's
+ * clamped there with the whole text in `title` and a VISIBLE "Show more"
+ * (the one fold's toggle, common/TextFold.tsx) that unfolds it. A failed save's sentence is never clamped: the server's
  * words take the lines they need.
  */
 function StatusSlot({ banner, onDismissBanner, saved }: {
@@ -382,10 +383,11 @@ function StatusSlot({ banner, onDismissBanner, saved }: {
   const textRef = useRef<HTMLParagraphElement>(null);
   const current = banner ?? saved ?? '';
   useEffect(() => { setExpanded(false); }, [current]);
-  // Measured after paint: the clamp hides text only when the sentence needs a fourth line.
+  // Measured after paint, while folded: the clamp hides text only when the sentence needs a fourth
+  // line. Open, the last answer stands, so Show less finds its key still there, the focus on it.
   useLayoutEffect(() => {
     const el = textRef.current;
-    setClipped(!!el && !expanded && el.scrollHeight > el.clientHeight + 1);
+    if (!expanded) setClipped(!!el && el.scrollHeight > el.clientHeight + 1);
   }, [current, expanded]);
   const cls = `engine-settings-status-slot${expanded ? ' is-expanded' : ''}`;
   if (banner) {
@@ -402,18 +404,15 @@ function StatusSlot({ banner, onDismissBanner, saved }: {
     <div className={cls}>
       <p ref={textRef} className="engine-settings-saved" aria-live="polite" data-testid="engine-settings-saved" title={saved ?? undefined}>{saved ?? ''}</p>
       {saved && (clipped || expanded) && (
-        <button
-          type="button"
+        <DisclosureButton
+          inline
+          expanded={expanded}
           className="engine-settings-status-more"
           data-testid="engine-settings-status-more"
-          aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
         >
-          {expanded ? 'Less' : 'More'}
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            {expanded ? <path d="M3 10l5-5 5 5" /> : <path d="M3 6l5 5 5-5" />}
-          </svg>
-        </button>
+          {expanded ? FOLD_LABELS.less : FOLD_LABELS.more}
+        </DisclosureButton>
       )}
     </div>
   );
