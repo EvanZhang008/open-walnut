@@ -140,13 +140,16 @@ function filedOf(t: Record<string, unknown>, how: 'words' | 'ack' | 'snooze'): R
 }
 
 /** The lead's Threads with three popped threads; each write to PRESSED answered as filed, and read so from then on. */
-async function serve(page: Page, kind: Kind, opts: { refuse?: number; alone?: boolean; undo?: { refuse?: true } } = {}): Promise<{ writes: () => number; arrive: () => Promise<void>; settle: () => Promise<void>; answerUndo: () => void }> {
+async function serve(page: Page, kind: Kind, opts: { refuse?: number; alone?: boolean; undo?: { refuse?: true }; lateMs?: number } = {}): Promise<{ writes: () => number; arrive: () => Promise<void>; settle: () => Promise<void>; answerUndo: () => void; answerPress: () => void }> {
   const approves = kind === 'approval' || kind === 'approval-only'
   let pressed = approves ? waitsOnApproval(PRESSED, 'Basil seedlings', 4, kind === 'approval-only') : popped(PRESSED, 'Basil seedlings', kind, 4)
   let writes = 0
   // `undo`: his Undo's write is answered only once the test lets it (answerUndo), as on a host busy for longer than the test looks.
   let answerUndo = () => {}
   const undoHeld = new Promise<void>((r) => { answerUndo = r })
+  // `lateMs`: his press's own write is answered that late (QA measured 2.5 s on a busy host), or once the test lets it go (answerPress, its cleanup).
+  let answerPress = () => {}
+  const pressHeld = new Promise<void>((r) => { answerPress = r })
   // The invented approvals as a server would list them, each until he answers it in the page.
   const listed = approves ? [APPROVAL_ID] : []
   // His answer is answered here as a server files it (the test server never sees the approval or the answer).
@@ -214,12 +217,13 @@ async function serve(page: Page, kind: Kind, opts: { refuse?: number; alone?: bo
       }
       // Taken back: the thread as it was before his press (the server's answer to an Undo, thread-ack-undo.ts).
       if (undoes) { pressed = popped(PRESSED, 'Basil seedlings', kind, 4); return route.fulfill({ json: { thread: pressed } }) }
+      if (opts.lateMs) await Promise.race([pressHeld, new Promise((r) => setTimeout(r, opts.lateMs))])
       pressed = filedOf(pressed, data && 'snooze' in data ? 'snooze' : 'ack')
       return route.fulfill({ json: { thread: pressed } })
     }
     return route.continue()
   })
-  return { writes: () => writes, arrive, settle, answerUndo }
+  return { writes: () => writes, arrive, settle, answerUndo, answerPress }
 }
 
 async function openLeadThreads(page: Page, width: number): Promise<Locator> {
@@ -360,6 +364,26 @@ const focusPlace = (page: Page, id: string): Promise<string> => page.evaluate((i
   return `elsewhere: ${el.dataset.testid ?? el.tagName}`
 }, id)
 
+/**
+ * Where the focus settles after a press on the card `id` (focusPlace): read every other frame until it holds the
+ * same place, not the page, for 5 reads in a row. A focus left on the page never settles, so the poll fails with it.
+ */
+const settledFocus = async (page: Page, id: string): Promise<string> => {
+  let last = ''
+  let same = 0
+  await expect.poll(async () => {
+    const at = await focusPlace(page, id)
+    same = at === last ? same + 1 : 0
+    last = at
+    await framesDrawn(page, 2)
+    return same >= 5 && at !== 'the page' ? 'settled' : `${at} (${same + 1} reads)`
+  }, { message: 'the focus settles on one place, never the page', timeout: 30_000 }).toBe('settled')
+  return last
+}
+
+/** The card's own label (ack-stay-focus.ts OWN_LABEL): its Undo or Reopen, its slot, its word, "Undone". */
+const OWN_LABEL = '[data-testid="thread-ack-stay-undo"], [data-testid="thread-stay-reopen"], [data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"], [data-testid="thread-stay-undone"]'
+
 for (const width of [1440, 800, 390]) {
   for (const a of ACTS) {
     test(`on, ${width} px: ${a.name} on an old card greys it in place for the stay, then it leaves`, async ({ page }) => {
@@ -496,7 +520,7 @@ for (const width of [1440, 800, 390]) {
     await card.getByTestId('thread-approval').getByTestId('approval-approve').click()
     await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
     await expect(card.getByTestId('thread-ack-stay-label')).toContainText('Approved')
-    expect(served.writes()).toBe(2)
+    await expect.poll(served.writes, { timeout: 10_000 }).toBe(2)
     expect((await placeOf(card)).top).toBe(was.top)
     await still(page, `${width}-refused-2-approved`)
   })
@@ -640,7 +664,7 @@ for (const width of [1440, 800, 390]) {
     await still(page, `${width}-arrives-on-grey-1-live`)
     await later.getByTestId('approval-approve').click()
     await expect(card, 'his Approve of it greys the card again').toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
-    expect(served.writes()).toBe(2)
+    await expect.poll(served.writes, { timeout: 10_000 }).toBe(2)
     expect(await order()).toEqual(placed)
     await still(page, `${width}-arrives-on-grey-2-approved`)
   })
@@ -897,7 +921,7 @@ for (const [width, how] of [[1440, 'snooze'], [800, 'acknowledge']] as const) {
     await expect.poll(served.writes, { timeout: 10_000 }).toBe(2)
     expect(write.answer, 'the Undo\'s write still out').toBeUndefined()
     // His Undo key went with the grey: the focus stays on the card's own label, never the page (review ov6 r1 m1).
-    await expect.poll(() => card.evaluate((el) => { const a = document.activeElement; return !!a && a !== document.body && el.contains(a) }), 'the focus in the card after his Undo').toBe(true)
+    await expect.poll(() => card.evaluate((el, own) => { const a = document.activeElement; return !!a && a !== document.body && el.contains(a) && !!a.closest(own) }, OWN_LABEL), 'the focus on the card\'s own label after his Undo').toBe(true)
     if (how === 'snooze') await expect(card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' })).not.toHaveAttribute('aria-disabled', 'true')
     else await expect(card.getByTestId('org-thread-ack')).toBeEnabled()
     expect(await placeOf(card), 'whole, in its place, while it is out').toEqual(was)
@@ -932,6 +956,32 @@ for (const [width, how] of [[1440, 'snooze'], [800, 'acknowledge']] as const) {
     await expect(card.getByTestId('thread-ack-stay-label')).toContainText(how === 'snooze' ? 'Snoozed' : 'Acknowledged')
     await expect(card.locator('[role="alert"]').first(), 'the failure said on the card').toBeVisible({ timeout: 5_000 })
     expect((await placeOf(card)).top, 'in its place').toBe(was.top)
+  })
+}
+
+// Review ov6 r2 M2: the server files his press late (QA measured 2.5 s on a busy host), so its Undo comes after the
+// focus was placed on the card's label. The label is one element with or without its keys and carries its focus into
+// the slot at his press (stay-label.tsx StayLabel), so the focus stays on it and goes on to its Undo, never the page.
+for (const width of [800, 390]) {
+  test(`on, ${width} px: his Acknowledge filed 2.5 s late: the focus stays on the card's own label, then on its Undo once it comes`, async ({ page }) => {
+    const served = await serve(page, 'carries', { lateMs: 2_500 })
+    try {
+      const view = await openLeadThreads(page, width)
+      const card = oldCard(view, PRESSED)
+      await expect(card).toBeVisible({ timeout: 30_000 })
+      await card.scrollIntoViewIfNeeded()
+      await card.getByTestId('org-thread-ack').scrollIntoViewIfNeeded()
+      await card.getByTestId('org-thread-ack').click()
+      await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
+      const undo = card.getByTestId('thread-ack-stay-undo')
+      expect(await undo.count(), 'no Undo yet: the server has not filed his press').toBe(0)
+      const before = await settledFocus(page, PRESSED)
+      console.log(`LATE ${width}: the focus before the server filed it: ${before}; Undo drawn then: ${await undo.count()}`)
+      expect(before, 'the focus while the server has not filed his press').toBe('own label')
+      await expect(undo, 'its Undo once the server filed it').toBeVisible({ timeout: 10_000 })
+      expect(await settledFocus(page, PRESSED), 'the focus once it filed it').toBe('own label')
+      await expect(undo, 'on to its Undo').toBeFocused()
+    } finally { served.answerPress() }
   })
 }
 
@@ -988,30 +1038,33 @@ test('on, 800 px: after his choice the focus is on the card\'s own label, never 
   expect(head.top, 'the head of the card below is out of his view').toBeGreaterThanOrEqual(head.bottom)
   await option.click()
   await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
-  // Read once it settled, as the press cases read it: a frame of the focus nowhere while the label is drawn is not its place.
-  await page.waitForTimeout(1_500)
-  const at = await focusPlace(page, PRESSED)
+  // Read once it settled: a frame of the focus nowhere while the label is drawn is not its place.
+  await expect(card.getByTestId('thread-ack-stay-label')).toBeVisible()
+  const at = await settledFocus(page, PRESSED)
   console.log(`FOCUS-PROOF 800 option, an approval card below: ${at}`)
   expect(['own label', 'a head in view'], `the focus after his choice: ${at}`).toContain(at)
 })
 
 // The guard's own check (the owner, 2026-12-14): the kept room of the keys a label drawn at his press stands over counts
 // as drawn, and nothing else does. A still page of invented cards, on a page of its own (the case's page stays clean).
-test('the stay look guard: hidden keys under a label drawn at his press are drawn; a card without it, or with room below, is a gap', async ({ browser }) => {
+test('the stay look guard: hidden keys under a label drawn at his press are drawn; a card without it, or with room below, is a gap; a label with no root slot is a fault', async ({ browser }) => {
   const still = await browser.newPage()
   try {
-    const card = (id: string, o: { label: 'at-press' | 'none'; height?: number }) => `<li class="org-thread" data-testid="org-thread" data-thread-id="${id}" data-ack-stay=""
+    const card = (id: string, o: { label: 'at-press' | 'none' | 'rootless'; height?: number }) => `<li class="org-thread" data-testid="org-thread" data-thread-id="${id}" data-ack-stay=""
       style="position:relative;display:block;padding:8px;width:420px;box-sizing:border-box;${o.height ? `height:${o.height}px;` : ''}">
       <p style="margin:0">Water the tomatoes</p>
       <div style="visibility:hidden"><button type="button" style="height:60px">Acknowledge</button></div>
       ${o.label === 'at-press' ? '<span class="thread-ack-stay-label" data-at-press="" style="position:absolute;top:8px;right:8px">Acknowledged</span>' : ''}
+      ${o.label === 'rootless' ? '<span class="thread-ack-stay-label" data-stay-rootless="" role="status">Chose Clay pots</span>' : ''}
     </li>`
-    await still.setContent(`<ul style="list-style:none;margin:0;padding:0">${card('th-guard-at', { label: 'at-press' })}${card('th-guard-left', { label: 'none' })}${card('th-guard-room', { label: 'at-press', height: 300 })}</ul>`)
+    await still.setContent(`<ul style="list-style:none;margin:0;padding:0">${card('th-guard-at', { label: 'at-press' })}${card('th-guard-left', { label: 'none' })}${card('th-guard-room', { label: 'at-press', height: 300 })}${card('th-guard-noroot', { label: 'rootless' })}</ul>`)
     await armStayLookGuardNow(still)
-    await expect.poll(async () => (await stayLookFaults(still)).length, { timeout: 5_000 }).toBeGreaterThanOrEqual(2)
+    await expect.poll(async () => (await stayLookFaults(still)).length, { timeout: 5_000 }).toBeGreaterThanOrEqual(3)
     const faults = await stayLookFaults(still)
     expect(faults.filter((f) => f.includes('th-guard-at')), 'the label at his press over its hidden keys: no gap').toEqual([])
     expect(faults.some((f) => /^empty gap of \d+ px in greyed card th-guard-left$/.test(f)), `the copy that lost its label: a gap (${faults.join('; ')})`).toBe(true)
     expect(faults.some((f) => /^empty gap of \d+ px in greyed card th-guard-room$/.test(f)), `room below the last thing drawn: a gap (${faults.join('; ')})`).toBe(true)
+    // A label with no root slot around it (review ov6 r2 m4: the decision box drew none).
+    expect(faults, 'a label with no root slot is a fault').toContain('a stay label with no root slot in card th-guard-noroot')
   } finally { await still.close() }
 })
