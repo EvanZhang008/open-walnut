@@ -51,19 +51,31 @@ async function resetTasks(page: Page) {
 }
 
 /** Hold the tick between the click and the close until the test releases it. Call BEFORE the
- *  page loads. (The tick is the 400ms timer set from the hook's module, told apart by its stack.) */
+ *  page loads. (The tick is the hook's 400ms timer, told apart by what it runs: the close that
+ *  files a `column-done` Undo. A stack names the hook's module only on the dev server; a build's
+ *  frames are its chunks, and its own words survive minifying.) */
 async function holdTick(page: Page) {
   await page.addInitScript(() => {
     const w = window as unknown as { __tickHeld: Array<() => void> }
     w.__tickHeld = []
-    const original = window.setTimeout.bind(window)
-    window.setTimeout = ((fn: TimerHandler, delay?: number, ...args: unknown[]) => {
-      if (typeof fn === 'function' && delay === 400 && (new Error().stack ?? '').includes('useColumnCompleteClose')) {
-        w.__tickHeld.push(() => { original(fn, 0, ...args) })
+    const native = window.setTimeout.bind(window)
+    // The console wraps every timer's callback to time it (web/src/utils/trace-dispatchers.ts sets
+    // window.setTimeout as it loads): this one stays outside that wrapper, so the callback it sees
+    // is the one the code passed, and the wrapper's own call to the timer it wrapped goes through.
+    let app: ((...a: unknown[]) => number) | null = null
+    let inApp = 0
+    const ours = ((fn: TimerHandler, delay?: number, ...args: unknown[]) => {
+      if (inApp > 0) return native(fn, delay, ...args)
+      // `begin` in useColumnCompleteClose.ts names the `column-done` Undo it files.
+      if (typeof fn === 'function' && delay === 400 && /column-done/.test(String(fn))) {
+        w.__tickHeld.push(() => { native(fn, 0, ...args) })
         return -1 as unknown as number
       }
-      return original(fn, delay, ...args)
+      if (!app) return native(fn, delay, ...args)
+      inApp++
+      try { return app(fn, delay, ...args) } finally { inApp-- }
     }) as typeof window.setTimeout
+    Object.defineProperty(window, 'setTimeout', { configurable: true, get: () => ours, set: (v) => { app = v } })
   })
 }
 const waitTickHeld = (page: Page) => page.waitForFunction(

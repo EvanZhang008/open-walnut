@@ -120,13 +120,26 @@ function installReleaseWatch() {
     if (held.delete(id)) { watch.heldCancelled++; watch.heldCount = held.size; return; }
     origCancel(id);
   };
-  // The hook's own 1.5 s wait, told apart from other timers of that length by its module in
-  // the stack (the fixture serves the source modules).
+  // The hook's own 1.5 s waits, told apart from other timers of that length by what they run: a
+  // 'drawn' or a 'settled' pass (release-offscreen-layers.ts, its two waits of that length). A
+  // stack names the module only on the dev server; a build's frames are its chunks, and the
+  // callback's own words survive minifying.
+  // The console wraps every timer's callback to time it (web/src/utils/trace-dispatchers.ts sets
+  // window.setTimeout as it loads): this one stays outside that wrapper, so the callback it sees
+  // is the one the code passed, and the wrapper's own call to the timer it wrapped goes through.
   const origSetTimeout = window.setTimeout.bind(window);
   const origClearTimeout = window.clearTimeout.bind(window);
   const ours = new Map<number, any>();
-  (window as any).setTimeout = (fn: TimerHandler, ms?: number, ...args: unknown[]) => {
-    if (ms !== 1500 || typeof fn !== 'function' || !/release-offscreen-layers/.test(new Error().stack ?? '')) return origSetTimeout(fn, ms, ...args);
+  let appSetTimeout: ((...a: unknown[]) => number) | null = null;
+  let inApp = 0;
+  const passOn = (fn: TimerHandler, ms?: number, ...args: unknown[]): number => {
+    if (!appSetTimeout) return origSetTimeout(fn, ms, ...args);
+    inApp++;
+    try { return appSetTimeout(fn, ms, ...args); } finally { inApp--; }
+  };
+  const outer = (fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+    if (inApp > 0) return origSetTimeout(fn, ms, ...args);
+    if (ms !== 1500 || typeof fn !== 'function' || !/\.current\(['"](?:drawn|settled)['"]\)/.test(String(fn))) return passOn(fn, ms, ...args);
     const rec: any = { at: performance.now() };
     watch.timers.push(rec);
     // `__relHoldWait`: the test holds the wait's end until it has set up what the pass must meet
@@ -143,6 +156,7 @@ function installReleaseWatch() {
     ours.set(id, rec);
     return id;
   };
+  Object.defineProperty(window, 'setTimeout', { configurable: true, get: () => outer, set: (v) => { appSetTimeout = v; } });
   (window as any).clearTimeout = (id?: number) => {
     const rec = id === undefined ? undefined : ours.get(id);
     if (rec && rec.firedAt === undefined && rec.clearedAt === undefined) rec.clearedAt = performance.now();

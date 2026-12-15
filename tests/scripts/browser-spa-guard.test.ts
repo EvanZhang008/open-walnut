@@ -6,7 +6,8 @@
  *   - a run would start on the dev server without PW_DEV_SPA=1;
  *   - a browser test file not listed in dev-spa-specs.ts reaches what only the dev server has: a
  *     source module imported or fetched by its /src/ address, Vite's own /@vite/, /@fs/, /@id/ or
- *     /node_modules/.vite/ addresses (page-modules.ts is the way to the app's modules on both);
+ *     /node_modules/.vite/ addresses (page-modules.ts is the way to the app's modules on both),
+ *     or a module's or function's name in a stack;
  *   - a spec names a module page-modules.ts does not offer;
  *   - the web code gates something on `import.meta.env.DEV` outside the dev server's own
  *     mechanics (a test hook so gated is missing from the build the specs run on: use TEST_HOOKS,
@@ -53,6 +54,10 @@ export function devServerReaches(text: string): number[] {
     /\b\w*(?:base|origin|url|host)\w*\s*\+\s*['"`]\/(?:src|@vite|@fs|@id)\//i,
     // the dev server's pre-bundled dependencies
     /['"`]\/node_modules\/\.vite\/deps\//,
+    // code told apart by the stack it runs on: a stack names a module or a function only on the
+    // dev server (a build's frames are its chunks, its names minified); what a callback runs is
+    // in its own text on both (column-complete-close.spec.ts). A stack only printed is fine.
+    /\bnew Error\(\)\.stack\b[^\n]*\)\s*\.(?:includes|match|indexOf|startsWith)\(|\.test\([^\n]*\bnew Error\(\)\.stack\b/,
   ]
   const hits: number[] = []
   text.split('\n').forEach((line, i) => {
@@ -182,6 +187,18 @@ describe('the browser specs run on a build of this tree', () => {
     expect(found, 'name it in scripts/test-hook-markers.mjs').toEqual([])
   })
 
+  it('a spec that reads a timer\'s callback keeps its timer outside the console\'s own wrapper', () => {
+    // The console wraps every timer's callback (web/src/utils/trace-dispatchers.ts): a timer an
+    // init script set by assignment sees the wrapper's text, never the code's callback.
+    const found: string[] = []
+    for (const file of browserFiles()) {
+      const text = fs.readFileSync(file, 'utf8')
+      if (!/\bsetTimeout\b/.test(text) || !/\bString\((?:fn|cb)\)|\b(?:fn|cb)\.toString\(\)/.test(text)) continue
+      if (!/defineProperty\(window, 'setTimeout'/.test(text)) found.push(path.relative(BROWSER, file))
+    }
+    expect(found, 'define window.setTimeout with a getter and a setter (column-complete-close.spec.ts holdTick)').toEqual([])
+  })
+
   it('dev-spa-specs.ts lists no file: no project runs one on the dev server', () => {
     // A listed spec would run on the build with every other one and meet none of what it needs.
     expect(Object.keys(DEV_SPA_SPECS)).toEqual([])
@@ -200,8 +217,10 @@ describe('the browser specs run on a build of this tree', () => {
       "  await page.goto('/src/main.tsx')",
       "  await page.addScriptTag({ url: '/@vite/client', type: 'module' })",
       "  const res = await page.request.get(base + '/src/api/ws.ts')",
+      "      if (typeof fn === 'function' && delay === 400 && (new Error().stack ?? '').includes('useColumnCompleteClose')) {",
+      "    if (ms !== 1500 || typeof fn !== 'function' || !/release-offscreen-layers/.test(new Error().stack ?? '')) return orig(fn, ms)",
     ].join('\n')
-    expect(devServerReaches(old)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+    expect(devServerReaches(old)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
     const now = [
       "    const client = await window.__walnutPageModules['/src/api/client.ts']()",
       "  expect(scripts).toContain(moduleUrl('/src/pages/NotesPage.tsx'))",
@@ -209,6 +228,8 @@ describe('the browser specs run on a build of this tree', () => {
       "  // import('/src/api/client.ts') reached only the dev server",
       "  await page.goto('/')",
       "  expect(await page.locator('script[src*=\"/@vite/client\"]').count()).toBe(0)",
+      "        held.push({ cb, at: (new Error().stack ?? '').split('\\n').slice(2, 4).join(' <- ').trim() })",
+      "      if (typeof fn === 'function' && delay === 400 && /column-done/.test(String(fn))) {",
       "  await page.route((url) => url.pathname.endsWith('/src/main.tsx') || /^\\/assets\\/index-[\\w-]+\\.js$/.test(url.pathname), hold)",
     ].join('\n')
     expect(devServerReaches(now)).toEqual([])

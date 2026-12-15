@@ -170,11 +170,25 @@ function build(attempt = 1): string {
   }
   fs.writeFileSync(path.join(tmp, BUILD_INPUTS), JSON.stringify(inputs))
   fs.writeFileSync(path.join(tmp, BUILD_STAMP), JSON.stringify({ root: REPO_ROOT, build: name }))
+  linkDownloads(tmp)
   const dir = path.join(CACHE, name)
   fs.renameSync(tmp, dir)
   prune(dir)
   console.log(`[test-spa] built in ${Math.round((Date.now() - started) / 1000)} s: ${path.relative(REPO_ROOT, dir)}`)
   return dir
+}
+
+/**
+ * The rest of what the product's static folder holds besides the front end: the browser
+ * extension's zips (`downloads/`, scripts/build-extension.mjs), which `web:build` writes into
+ * dist/web/static and a spec may build there itself (extension-setup.spec.ts). The build links to
+ * that folder, as the dev server's static folder is it, so the server finds them in both modes.
+ */
+function linkDownloads(dir: string): void {
+  // Another run reusing the same build may make it at the same moment: one made is all it needs.
+  try { fs.symlinkSync(path.join(REPO_ROOT, 'dist', 'web', 'static', 'downloads'), path.join(dir, 'downloads')) } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+  }
 }
 
 /** Keeps the newest KEEP builds; a half-written one older than an hour goes too. */
@@ -210,6 +224,8 @@ export function prepareTestSpa(argv: string[] = process.argv, env: NodeJS.Proces
   // A reused build is the newest again, so pruning keeps it.
   if (kept) fs.utimesSync(kept, new Date(), new Date())
   const dir = kept ?? build()
+  // A build kept from before the link was made gets it too.
+  linkDownloads(dir)
   if (kept) console.log(`[test-spa] this tree's front end is built already: ${path.relative(REPO_ROOT, kept)}`)
   env.PW_BUILT_SPA = '1'
   env.WALNUT_WEB_STATIC_DIR = dir
