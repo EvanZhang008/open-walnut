@@ -652,7 +652,11 @@ describe('useReaderAnchor', () => {
     const wrapper = noBox();
     c.box.insertBefore(wrapper, c.rows[1]!);
     wrapper.appendChild(c.rows[1]!);
+    // Told apart by its class: a style asked right after the commit has the browser work out all
+    // the commit changed (2026-12-14, WebKit, Org > Home: one forced layout per row added).
+    const styled = vi.spyOn(globalThis, 'getComputedStyle');
     page.changed(c.box, [wrapper], [c.rows[1]!]);
+    expect(styled).not.toHaveBeenCalled();
     expect(page.watched(wrapper)).toBe(false);
     expect(page.watched(c.rows[1]!)).toBe(true);
     c.above[1] = 45;
@@ -662,6 +666,23 @@ describe('useReaderAnchor', () => {
     wrapper.remove();
     page.changed(c.box, [], [wrapper]);
     expect(page.watched(c.rows[1]!)).toBe(false);
+  });
+
+  it('a live row\'s wrapper added empty is a wrapper too: the row drawn into it later is watched', async () => {
+    const c = sixRows();
+    const { put } = await mount(c);
+    const wrapper = noBox();
+    c.box.insertBefore(wrapper, c.rows[1]!);
+    page.changed(c.box, [wrapper]);
+    expect(page.watched(wrapper)).toBe(false);
+    c.rows[1]!.remove();
+    page.changed(c.box, [], [c.rows[1]!]);
+    wrapper.appendChild(c.rows[1]!);
+    page.changed(wrapper, [c.rows[1]!]);
+    expect(page.watched(c.rows[1]!)).toBe(true);
+    c.above[1] = 45;
+    page.resized(c.rows[1]!);
+    expect(put).toEqual([[45, 'resize']]);
   });
 
   it('rows the layer release has out come back before a commit is measured; a row that only changed size does not end its pass', async () => {

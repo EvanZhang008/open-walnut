@@ -4,6 +4,7 @@
  * observers and frames run by hand, and a clock the test moves.
  */
 import { parseHTML } from 'linkedom';
+import { LIVE_ROW_CLASS } from '../../web/src/components/sessions/reader-anchor';
 
 export const RELEASE = 'data-layer-release';
 export const LINE = 100;
@@ -105,9 +106,11 @@ export function drawAgain(c: Chat, i: number, words: string[] = c.lines[i]!.map(
   }
 }
 
-/** A wrapper that draws no box of its own (the wrapper of a live row). */
+/** A wrapper that draws no box of its own: the wrapper of a live row, by its class (the anchor
+ *  tells it so) and by its style (`data-no-box`: what reading a place asks, reader-place.ts). */
 export function noBox(): HTMLElement {
   const el = document.createElement('div');
+  el.classList.add(LIVE_ROW_CLASS);
   el.setAttribute('data-no-box', '');
   el.getBoundingClientRect = () => ({ ...rect(0, 0), right: 0, width: 0 }) as DOMRect;
   return el;

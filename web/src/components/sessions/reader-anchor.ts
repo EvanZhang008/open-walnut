@@ -60,6 +60,17 @@ export const SEND_HOLD_MS = 30_000;
 export const JUMP_MS = 10_000;
 /** The keys that scroll the box. */
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+/**
+ * The class of a live row's wrapper (SessionChatHistory.tsx), which draws no box of its own
+ * (globals.css: `display: contents`): the rows in it are watched, not it. Told by its class, never
+ * by its style: a row added under the chat is looked at right after the commit that added it, and
+ * asking its style there has the browser work out the style of all that commit changed, before the
+ * frame does (2026-12-14, WebKit, Org > Home: 'getComputedStyle div.session-msg-bare' and
+ * '... div.session-msg--threaded', a forced layout in the switch for each row added).
+ * tests/web/live-row-wrapper.test.ts holds this name, the chat's wrapper and the stylesheet's rule
+ * for it to one source.
+ */
+export const LIVE_ROW_CLASS = 'session-live-row';
 export interface ReaderAnchorArgs {
   boxRef: RefObject<HTMLElement | null>;
   /** The chat this box draws: a place never crosses to another chat. */
@@ -338,19 +349,17 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       if (entries.every((e) => e.target.hasAttribute(LAYER_RELEASE_ATTR))) return;
       settle('resize');
     });
-    /** The wrappers with no box of their own, watched by their children. */
-    const wrappers = new WeakSet<Element>();
     const rows = sizes && typeof MutationObserver !== 'undefined' ? new MutationObserver((records) => {
       for (const r of records) {
         for (const n of r.removedNodes) if (n instanceof Element) unwatch(n);
         for (const n of r.addedNodes) if (n instanceof Element) watch(n);
       }
     }) : null;
-    /** Watch a row's size; a wrapper with no box of its own (a live row) is watched by its children. */
+    /** Watch a row's size; a live row's wrapper, with no box of its own, is watched by its children,
+     *  those it has and those it gets. */
     const watch = (el: Element) => {
       if (!sizes) return;
-      if (el.firstElementChild && getComputedStyle(el).display === 'contents') {
-        wrappers.add(el);
+      if (el.classList.contains(LIVE_ROW_CLASS)) {
         rows?.observe(el, { childList: true });
         for (const child of el.children) watch(child);
       } else sizes.observe(el);
@@ -358,7 +367,7 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
     /** A row that left the chat is let go of, with what a wrapper was watched by: an observer keeps its targets. */
     const unwatch = (el: Element) => {
       if (!sizes) return;
-      if (wrappers.has(el)) for (const child of el.children) unwatch(child);
+      if (el.classList.contains(LIVE_ROW_CLASS)) for (const child of el.children) unwatch(child);
       else sizes.unobserve(el);
     };
     rows?.observe(box, { childList: true });

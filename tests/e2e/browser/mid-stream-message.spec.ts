@@ -23,6 +23,30 @@ import { sessionComposer } from './session-composer';
 
 const SESSION_ID = 'pw-normal-session';
 
+/**
+ * The chat's rows as the browser draws them (the stylesheet as it applies): a row of the chat with no
+ * box of its own is a live row's wrapper, told by its class (reader-anchor.ts LIVE_ROW_CLASS, which
+ * watches such a row's children, never it), and no row in a wrapper is without a box of its own.
+ * tests/web/live-row-wrapper.test.ts holds the class, the chat and the stylesheet's rule to one name.
+ */
+async function expectWrappersByClass(page: Page): Promise<void> {
+  const rows = await page.locator('.session-history').first().evaluate((box) => {
+    const name = (el: Element) => [el.tagName.toLowerCase(), ...[...el.classList].slice(0, 2)].join('.');
+    const off: string[] = [];
+    let wrappers = 0;
+    for (const row of box.children) {
+      const noBox = getComputedStyle(row).display === 'contents';
+      const wrapper = row.classList.contains('session-live-row');
+      if (wrapper) wrappers++;
+      if (noBox !== wrapper) off.push(`${name(row)}: ${noBox ? 'no box of its own, and not a live row' : 'a live row with a box of its own'}`);
+      if (wrapper) for (const child of row.children) if (getComputedStyle(child).display === 'contents') off.push(`${name(child)}, in a live row: no box of its own`);
+    }
+    return { off, wrappers };
+  });
+  expect(rows.wrappers, 'a live row is drawn').toBeGreaterThan(0);
+  expect(rows.off).toEqual([]);
+}
+
 // ── Helpers ──
 
 /** Inject a fake WS event by dispatching a MessageEvent on the captured WebSocket. */
@@ -296,6 +320,7 @@ test.describe('Mid-stream user message persistence', () => {
     const userMsgText = midStreamText;
     const userMsgLocator = page.locator('.session-history').getByText(userMsgText);
     await expect(userMsgLocator).toBeVisible({ timeout: 2000 });
+    await expectWrappersByClass(page);
 
     // Take screenshots for debugging
     await page.screenshot({ path: 'test-results/mid-stream-before.png' });

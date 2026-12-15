@@ -50,20 +50,21 @@ type Switch = 'home>org' | 'org>home'
  * file). A reader not on it fails, and so does a switch with more forced layouts than its `most`, or
  * a reader with more than its own. The list may only shrink, and ends empty.
  *
- * Home > Org made exactly 42 in every round of every run, in both engines (38 before style reads
- * stopped hiding the box read after them: the open measurement's visibility check then its box, the
- * thread map's padding then its height): its `most` is exact, and a switch with fewer fails until it
- * is lowered. Which of the chat's own readers pays for a given layout moves with the order of the
- * writes (its width read, or its scroll height read before it), so those have no count of their own.
+ * Home > Org made exactly 41 in every round of every run, in both engines (2026-12-15, 30 rounds
+ * each; 42 while the reader anchor asked the first row's style to tell a live row's wrapper, and 38
+ * before style reads stopped hiding the box read after them: the open measurement's visibility
+ * check then its box, the thread map's padding then its height): its `most` is exact, and a switch
+ * with fewer fails until it is lowered. Which of the chat's own readers pays for a given layout moves
+ * with the order of the writes (its width read, or its scroll height read before it), so those have
+ * no count of their own.
  *
  * Org > Home makes exactly one every round, the home list's anchor. Its other readers come in some
  * rounds only (`sometimes`, held to their own most and left out of the switch's count): a read that
- * runs when a scroll the press set off marked the chat's place to keep (as the Org page leaves), when
- * a highlight is registered right after a commit, or when a row the chat adds is looked at. `whole`
- * caps a switch with all of them (5, the most seen, in WebKit). Their key is a read and an element,
- * so that read of that element from another file is let through up to its most: a new reader of the
- * same key past the most fails, one that takes another's place does not. A row read is named by the
- * row's element: another first row fails as not on the list.
+ * runs when a scroll the press set off marked the chat's place to keep (as the Org page leaves), or
+ * when a highlight is registered right after a commit. `whole` caps a switch with all of them (5,
+ * the most seen, in WebKit). Their key is a read and an element, so that read of that element from
+ * another file is let through up to its most: a new reader of the same key past the most fails, one
+ * that takes another's place does not.
  */
 /** A reader that comes in some runs only: held to its own `most`, outside the switch's count beyond
  *  the `every` it makes in every round (another reader of the same read and element). */
@@ -74,7 +75,7 @@ type Reader = { at: string; most?: number; exact?: boolean; sometimes?: undefine
 interface Allowed { most: number; exact?: boolean; whole?: number; readers: Record<string, Reader> }
 const READERS: Record<Switch, Allowed> = {
   'home>org': {
-    most: 42,
+    most: 41,
     exact: true,
     readers: {
       // The row measures its items in its commit (readWhole) and itself in its layout effect, the
@@ -93,10 +94,8 @@ const READERS: Record<Switch, Allowed> = {
       // (tests/web/session-open-latency.test.ts, "an offscreen panel revealed later").
       'checkVisibility div.session-panel': { at: 'session-open-latency.ts' },
       'getBoundingClientRect div.session-panel': { at: 'session-open-latency.ts' },
-      // The chat's reader anchor takes its box's size in its layout effect, and looks at the first
-      // row added under it, the thread map (a mutation observer, run right after the commit).
+      // The chat's reader anchor takes its box's size in its layout effect.
       'clientWidth div.session-history': { at: 'reader-anchor.ts' },
-      'getComputedStyle nav.thread-map': { at: 'reader-anchor.ts', most: 1 },
       // The thread map's room (its box's padding, then its height) every switch, and the chat's place
       // step as its window grows (stepFromTopOfAll) when that growth lands in the switch's commit.
       'getComputedStyle div.session-history': { at: 'ThreadMap.tsx' },
@@ -119,9 +118,6 @@ const READERS: Record<Switch, Allowed> = {
       // WebKit: a highlight registered right after a commit checks its words are drawn
       // (hiddenByVisibility: WebKit paints hidden words' marks across), a paragraph of a message.
       'checkVisibility p': { at: 'highlight-visibility.ts', most: 2, sometimes: true },
-      // WebKit: the chat's reader anchor looks at a row added under it (a mutation observer, run
-      // right after the commit).
-      'getComputedStyle div.session-msg-bare': { at: 'reader-anchor.ts', most: 1, sometimes: true },
       // WebKit: the home list's filter bar looks for the list's scroller after it renders
       // (listScroller), when it renders as Home comes back.
       'scrollHeight div.home-navigation-scroll': { at: 'FilterBar.tsx', most: 1, sometimes: true },

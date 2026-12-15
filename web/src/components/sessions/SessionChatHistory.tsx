@@ -66,7 +66,7 @@ import { useWindowEnd, useWindowEndCommit } from './useWindowEnd';
 import { useExperimental } from '@/hooks/useExperimental';
 import { placeAfterScroll, placeIn, placeToPut, putPlaceBack, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
 import { useLateDrawHold } from './late-draw-hold';
-import { useReaderAnchor } from './reader-anchor';
+import { LIVE_ROW_CLASS, useReaderAnchor } from './reader-anchor';
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, isHistorySentRow, isHistoryUserTurn, isQuestionTurnRow, questionTurnIds, type HistoryRowIds } from '@open-walnut/history-turn-window';
 import { parseHistoryUnavailable, visibleHistoryUnavailable } from './history-unavailable';
 import { shouldRefetchForTurnPrompt, turnPromptMissing, PROMPT_REFETCH_RETRY_DELAYS_MS } from './turn-prompt-refetch';
@@ -7176,7 +7176,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // The history rows and the live turn are ONE keyed list, so a reply row
   // stays the same element when its persisted twin takes its place. Every
   // other live item is a row of that list too, in a `display: contents`
-  // wrapper keyed by the item (`.session-live-row`): a person's message saved
+  // wrapper keyed by the item (LIVE_ROW_CLASS): a person's message saved
   // mid-turn, a block absorbed, a reply landing never moves a live row into
   // another parent, which would build it again and fold an open tool card shut
   // (2026-11-01, the user: "no flash, no change of format").
@@ -7186,7 +7186,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const item = timeline[i];
     if (streamTopLevel.has(i) && item.kind === 'block') { streamRows.push(node); return; }
     const key = isValidElement(node) && node.key != null ? node.key : `at${i}`;
-    streamRows.push(<div key={`live:${key}`} className="session-live-row">{node}</div>);
+    streamRows.push(<div key={`live:${key}`} className={LIVE_ROW_CLASS}>{node}</div>);
   });
   const bodyRows = [...pageRows, boundaryEl, ...streamRows];
 
