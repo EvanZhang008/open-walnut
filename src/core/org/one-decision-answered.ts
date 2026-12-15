@@ -15,11 +15,18 @@
  *    the task's ask reads as answered there (repliedSinceAsk) and the place rule keeps it there
  *    (thread-report-ask.ts placeAsk keeps a held place) instead of drawing it again on the other card.
  * A card that only looks alike (another id, or an id given by words) stays as it is. A letter or a
- * Board choice answers through its own door: neither side here. No new field. Pure.
+ * Board choice answers through its own door: neither side here. No new field.
+ *
+ * Only HIS own answer settles (review 2026-12-15: a reply a session sent on a card through the reply
+ * route, thread-reply.ts, came with no `writer`, its author kept as `delivery.by`, and settled the
+ * other card: a decision he never answered was shown nowhere). hisAnswerSettles below; every caller
+ * of fileThreadMessage is listed with its author in tests/core/org/one-decision-answered-authors-guard.test.ts.
  */
+import { log } from '../../logging/index.js';
 import { repliedSinceAsk } from './ask-threads.js';
+import { hisOwnMessage } from './thread-answer-facts.js';
 import { askPlaceOn, decisionKey, sameKey, waitingOn, type DecisionKey } from './thread-merge-way.js';
-import type { OrgThread, ThreadsFile } from './threads-model.js';
+import type { FileMessageInput, FileMessageResult, OrgThread, ThreadsFile } from './threads-model.js';
 
 /** A card whose needs belongs to a letter or a Board choice: answered by that item's own door. */
 const itemCard = (t: OrgThread): boolean => !!t.letter || !!t.choice;
@@ -74,4 +81,31 @@ export function settleSameDecision(file: ThreadsFile, before: OrgThread | undefi
   // The task's ask now sits where he answered it, read as answered there (repliedSinceAsk).
   const given = place && !after.reportAsk ? place : undefined;
   return { ...file, threads: given ? threads.map((t) => (t.id === after.id ? { ...t, reportAsk: given } : t)) : threads };
+}
+
+/**
+ * The filing is his own answer, the only one that settles other cards: no writer but him, the message
+ * as filed his own (thread-answer-facts.ts hisOwnMessage: no session's or agent's `delivery.by`, never
+ * a session's import as his, never a reply that never went), not the same send again, and not a stale
+ * press (`answers.stale`: he pressed a button the card had since replaced, so it answers no id the
+ * cards ask now). A filing whose author is not certainly he settles nothing: the other card keeps
+ * asking him, which he can still answer; a wrong settle would hide a decision. Pure.
+ */
+export function hisAnswerSettles(input: Pick<FileMessageInput, 'writer'>, r: Pick<FileMessageResult, 'duplicate' | 'message'>): boolean {
+  return !r.duplicate && (!input.writer || input.writer === 'human') && hisOwnMessage(r.message) && !r.message.answers?.stale;
+}
+
+/**
+ * The file fileThreadMessage writes for the filing `r` (`was`: its card before it): with the other
+ * cards of the decision he answered settled when it is his own answer (hisAnswerSettles). A throw in
+ * the settle never refuses the write of his message: his message is stored as filed, the failure logged.
+ */
+export function fileAfterHisMessage(input: Pick<FileMessageInput, 'writer' | 'at'>, r: FileMessageResult, was: OrgThread | undefined): ThreadsFile {
+  if (!hisAnswerSettles(input, r)) return r.file;
+  try {
+    return settleSameDecision(r.file, was, r.thread, input.at);
+  } catch (err) {
+    log.task.warn('org threads: the other cards of the decision he answered were not settled', { threadId: r.thread.id, messageId: r.message.id, error: err instanceof Error ? err.message : String(err) });
+    return r.file;
+  }
 }
