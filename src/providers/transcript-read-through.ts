@@ -43,7 +43,8 @@ import { clearRemoteFailure, noteRemoteFailure, recentRemoteFailure } from './tr
 import type { FsLsEntry } from './fs-ls-core.js'
 
 /**
- * How much of a compressed object one request to remote storage brings into memory. As base64
+ * How much of a compressed object one request to remote storage brings into memory: what the
+ * reader asks for and the most the server answers (transcript-offload.ts), one constant. As base64
  * it is a third larger, and one process manager frame carries at most 16 MB (daemon-frame-cap.ts).
  */
 export const REMOTE_READ_PART_BYTES = 4 * 1024 * 1024
@@ -321,9 +322,17 @@ const fetching = new Map<string, Promise<Buffer>>()
 /**
  * The compressed object of one archive file that only remote storage holds, as its parts in
  * order: each comes into memory when the decompression reaches it, so what is held is a few
- * parts whatever the object's size. The whole object's hash is checked when its last part is
- * in, before that part is handed on (a part cannot be checked alone; gzip's own check covers
- * what was decompressed before).
+ * parts whatever the object's size.
+ *
+ * What is checked, and when. Every part: its length (remotePart), under a key that holds the
+ * object's content hash. The whole object: its sha256 against the manifest's, once the last
+ * part is in and before that part is handed on. So a read that reaches the end of the file
+ * (a whole read, a tail) answers only after the hash held, and an object of one part is always
+ * checked. A read that stops before the last part of a larger object answers bytes whose hash
+ * was NOT checked: gzip's own check is in the stream's trailer, which such a read never
+ * reaches. It fails closed on what it can see: a part of the wrong length, or bytes that do
+ * not inflate, fail the read. A hash that does not match is remembered as that file's read
+ * failure, so the parts are not downloaded again by every read that follows.
  */
 async function* remoteParts(dir: string, sid: string, rf: RemoteFile): AsyncGenerator<Buffer> {
   const h = createHash('sha256')
@@ -331,10 +340,11 @@ async function* remoteParts(dir: string, sid: string, rf: RemoteFile): AsyncGene
   for (let offset = 0; offset < rf.gzSize; offset += step) {
     const part = await remotePart(dir, sid, rf, offset, Math.min(step, rf.gzSize - offset))
     await feed(h, part)
-    // Checked before the last part is handed on: an object of one part is never answered unchecked.
     if (offset + step >= rf.gzSize && h.digest('hex') !== rf.gzSha256) {
+      const msg = `${rf.key} in remote storage does not match what was uploaded`
       forgetParts(path.join(dir, rf.rel) + ':' + rf.gzSha256)
-      throw new RemoteHistoryError(`${rf.key} in remote storage does not match what was uploaded`)
+      noteRemoteFailure(readRetryKey(dir, rf.rel), msg)
+      throw new RemoteHistoryError(msg)
     }
     yield part
   }
@@ -488,12 +498,22 @@ export interface ReadHandle {
   close(): Promise<void>
 }
 
+/**
+ * The original set aside answered the look and was gone at the open: a restore renamed it back
+ * to the plain path in between, so the plain file is there now. Look again.
+ */
+const asideGone = (e: unknown, at: string, asked: string): boolean => at !== asked && (e as NodeJS.ErrnoException | null)?.code === 'ENOENT'
+
 /** Open `p` for reading, archived or not. Throws as `open` does when there is no such file. */
 export async function openForRead(p: string): Promise<ReadHandle> {
   for (let tries = 0; ; tries++) {
     const r = await readThrough(p)
     if (!r.archived) {
-      const fh = await fsp.open(r.at, 'r')
+      let fh: fsp.FileHandle
+      try { fh = await fsp.open(r.at, 'r') } catch (e) {
+        if (asideGone(e, r.at, p) && tries < 2) continue
+        throw e
+      }
       return {
         archived: false,
         stat: async () => plainStat(await fh.stat(), r.at === p),
@@ -529,7 +549,10 @@ export async function streamForRead(p: string): Promise<Readable> {
   for (let tries = 0; ; tries++) {
     const r = await readThrough(p)
     if (!r.archived) {
-      await fsp.stat(r.at)
+      try { await fsp.stat(r.at) } catch (e) {
+        if (asideGone(e, r.at, p) && tries < 2) continue
+        throw e
+      }
       return fs.createReadStream(r.at)
     }
     try {
@@ -544,8 +567,16 @@ export async function streamForRead(p: string): Promise<Readable> {
 
 /** A stat of `p`, archived or not. Throws as `stat` does when there is no such file. */
 export async function statForRead(p: string): Promise<ReadStat> {
-  const r = await readThrough(p)
-  return r.archived ? archivedStat(r.archived) : plainStat(await fsp.stat(r.at), r.at === p)
+  for (let tries = 0; ; tries++) {
+    const r = await readThrough(p)
+    if (r.archived) return archivedStat(r.archived)
+    try {
+      return plainStat(await fsp.stat(r.at), r.at === p)
+    } catch (e) {
+      if (asideGone(e, r.at, p) && tries < 2) continue
+      throw e
+    }
+  }
 }
 
 /** The names in `dir` as if its archived files were plain. Throws as `readdir` does when there is no such folder. */

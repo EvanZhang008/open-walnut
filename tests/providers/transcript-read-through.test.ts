@@ -17,11 +17,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import fsp from 'node:fs/promises'
 import { gunzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDaemonFsRead } from '../../src/providers/daemon-fs-read.js'
 import { MANIFEST_SUFFIX, archiveTranscripts, restoreForStart, setArchiveInfo, type Manifest } from '../../src/providers/transcript-archive.js'
-import { RemoteReadUnsupportedError, openForRead, readThrough, readdirPlain, resetReadThrough, setRemotePartBytes, setRemoteReader, statForRead } from '../../src/providers/transcript-read-through.js'
+import { RemoteReadUnsupportedError, openForRead, readThrough, readdirPlain, resetReadThrough, setRemotePartBytes, setRemoteReader, statForRead, streamForRead } from '../../src/providers/transcript-read-through.js'
 import { readRemoteArchiveFile, type FetchStore } from '../../src/providers/transcript-offload.js'
 import { recentRemoteFailure, resetRemoteFailures } from '../../src/providers/transcript-remote-retry.js'
 import { computeHostLocalChanges, encodeProjectPathCore, resolveJsonlPathHostLocal } from '../../src/providers/session-changes-core.js'
@@ -267,6 +268,29 @@ describe('a read of an archived session answers from the archive and restores no
     expect(read.error).not.toMatch(/ENOENT/)
   })
 
+  it('an object whose hash does not match is remembered: the reads that follow do not download its parts again', async () => {
+    makeSession()
+    await archive()
+    const remote = offloadByHand()
+    setRemotePartBytes(16 * 1024)
+    // The bytes inflate, and are not what the manifest says was uploaded.
+    const m = manifestOf()
+    m.remote!.files.find((f) => f.rel === `${SID}.jsonl`)!.gzSha256 = '0'.repeat(64)
+    fs.writeFileSync(path.join(proj, SID + MANIFEST_SUFFIX), JSON.stringify(m))
+    const main = path.join(proj, `${SID}.jsonl`)
+    const first = await run('fs.read', { path: main, encoding: 'utf-8' })
+    expect(first.ok).toBe(false)
+    expect(first.error).toMatch(/does not match what was uploaded/)
+    const asked = remote.asked.length
+    expect(asked).toBeGreaterThan(3)
+    const again = await run('fs.read', { path: main, encoding: 'utf-8' })
+    expect(again.ok).toBe(false)
+    expect(again.error).toMatch(/does not match what was uploaded/)
+    expect(remote.asked.length).toBe(asked)
+    // The read's own memo, by file: a restore's (by session) knows nothing of it.
+    expect(recentRemoteFailure(path.join(proj, SID))).toBeNull()
+  })
+
   it('one file that cannot be read stops neither the reads of the others nor a restore', async () => {
     const body = makeSession()
     await archive()
@@ -398,6 +422,36 @@ describe('a read of an archived session answers from the archive and restores no
     expect(probe!.lineCount).toBeGreaterThan(3001)
     expect(snapshot()).toEqual(before)
     expect(restores).toEqual([])
+  })
+
+  it('a restore renames the original back between a read\'s look and its open: the read answers the plain file', async () => {
+    const body = makeSession()
+    expect((await archiveTranscripts([madeUp], OLD)).sessions).toBe(1)
+    const main = path.join(proj, `${SID}.jsonl`)
+    const aside = main + '.walnut-orig'
+    // What a restore does to the set-aside original, done by hand in the gap: it is the plain file again.
+    const putBack = () => { if (fs.existsSync(aside)) fs.renameSync(aside, main) }
+    const setAside = () => fs.renameSync(main, aside)
+
+    const realOpen = fsp.open.bind(fsp)
+    vi.spyOn(fsp, 'open').mockImplementationOnce(((p: string, flags?: string) => { putBack(); return realOpen(p, flags) }) as typeof fsp.open)
+    const fh = await openForRead(main)
+    try {
+      const buf = Buffer.alloc(64)
+      expect((await fh.read(buf, 0, 64, 0)).bytesRead).toBe(64)
+      expect(buf.toString('utf8')).toBe(body.main.slice(0, 64))
+    } finally { await fh.close() }
+
+    setAside()
+    const realStat = fsp.stat.bind(fsp)
+    vi.spyOn(fsp, 'stat').mockImplementationOnce(((p: string) => { putBack(); return realStat(p) }) as typeof fsp.stat)
+    expect(await statForRead(main)).toMatchObject({ archived: false, direct: true, size: Buffer.byteLength(body.main) })
+
+    setAside()
+    vi.spyOn(fsp, 'stat').mockImplementationOnce(((p: string) => { putBack(); return realStat(p) }) as typeof fsp.stat)
+    const chunks: Buffer[] = []
+    for await (const c of await streamForRead(main)) chunks.push(c as Buffer)
+    expect(Buffer.concat(chunks).toString('utf8')).toBe(body.main)
   })
 
   it('a plain file a writer put there always wins over the archive', async () => {

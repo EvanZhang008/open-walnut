@@ -29,6 +29,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { pipeline } from 'node:stream/promises'
 import { Writable } from 'node:stream'
+import { REMOTE_READ_PART_BYTES } from './transcript-read-through.js'
 import { ARCHIVE_SUFFIX, MANIFEST_SUFFIX, RemoteHistoryError, archiveInternals as A, type Manifest, type RemoteAuth, type RemoteFile } from './transcript-archive.js'
 
 /** How long uploaded files stay here too before a later pass removes them. */
@@ -245,10 +246,8 @@ export async function fetchRemoteArchive(dir: string, sid: string, store: FetchS
  * `dir`, read from remote storage into memory: for a read of a file only remote storage holds
  * (transcript-read-through.ts), which asks part by part so an object of any size is read with
  * one part held. Nothing is written here, and no lock is taken. At most
- * REMOTE_READ_PART_MAX_BYTES a call, shorter at the object's end.
+ * REMOTE_READ_PART_BYTES a call (the reader's own part size), shorter at the object's end.
  */
-/** The most one call answers: as base64 it stays well under one process manager frame (daemon-frame-cap.ts, 16 MB). */
-export const REMOTE_READ_PART_MAX_BYTES = 8 * 1024 * 1024
 
 export async function readRemoteArchiveFile(dir: string, sid: string, rel: string, store: FetchStore, offset: number, length: number): Promise<Buffer> {
   if (!A.SID_RE.test(sid)) throw new RemoteHistoryError(`not a session id: ${sid}`)
@@ -259,7 +258,7 @@ export async function readRemoteArchiveFile(dir: string, sid: string, rel: strin
   if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length <= 0 || offset >= rf.gzSize) {
     throw new RemoteHistoryError(`no bytes ${offset} to ${offset + length} in ${rel} of ${sid} (${rf.gzSize} bytes compressed)`)
   }
-  const want = Math.min(length, REMOTE_READ_PART_MAX_BYTES, rf.gzSize - offset)
+  const want = Math.min(length, REMOTE_READ_PART_BYTES, rf.gzSize - offset)
   try {
     const data = await store.getBytes(m.remote, rf.key, offset, want)
     // A part cannot be hashed alone: its length is checked here, the whole object's hash by the reader that joins the parts.

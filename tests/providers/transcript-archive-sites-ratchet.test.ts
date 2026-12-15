@@ -207,9 +207,20 @@ const RESTORING_EXPORTS: Record<string, string> = {
 /** Outside the archive: the sender of the command that restores on another host. */
 const REMOTE_RESTORER = 'restoreTranscriptOn'
 const RESTORE_COMMAND = "'transcript.restore'"
+/**
+ * What brings history back from remote storage TO DISK (a restore's download): the fetcher the
+ * archive calls, what sets it, and the server's and the process manager's ends of it. A read
+ * takes bytes into memory through `history.read` and never one of these.
+ */
+const DOWNLOADERS = ['remoteFetcher', 'setRemoteFetcher', 'fetchLocalArchive', 'fetchRemoteArchive', 'fetchRemoteHistory']
+const FETCH_COMMAND = "'history.fetch'"
 /** Gone for good: they restored for reads. */
 const REMOVED = ['restoreForRead', 'ensurePlain', 'firstHeldOrRestored', 'restoreSessionAnywhere']
-/** `<file>::<the function the call is written in>::<what it calls>` → how many calls, and why they may. */
+/**
+ * `<file>::<the function the use is written in>::<what it names>` → how many uses, and why they
+ * may. A use is a call or the function handed on as a value (`.then(restoreForStart)`); only
+ * its declaration and import or export lists are not uses.
+ */
 const MAY_RESTORE: Record<string, { calls: number; why: string }> = {
   [`${ARCHIVE}::archiveTranscripts::restoreLocked`]: { calls: 3, why: 'the pass undoes its own work on a session that was written or opened under it' },
   [`${ARCHIVE}::restoreSessionNow::restoreLocked`]: { calls: 1, why: 'restoreSession, under the session\'s lock' },
@@ -226,10 +237,21 @@ const MAY_RESTORE: Record<string, { calls: number; why: string }> = {
   'src/core/sessions/folder-gone.ts::restoreToMove::restoreTranscriptOn': { calls: 1, why: 'the same move, of a session on another host' },
   'src/core/sessions/session-extras.ts::executeCompactSession::restoreArchivedAt': { calls: 1, why: 'execute-compact adds a line to the transcript and resumes the session from it' },
   [`src/core/transfer/daemon-transfer-client.ts::restoreTranscriptOn::${RESTORE_COMMAND}`]: { calls: 1, why: 'the one sender of `transcript.restore`, for a move on another host' },
+  // The download to disk: only a restore reaches it.
+  [`${ARCHIVE}::restoreLocked::remoteFetcher`]: { calls: 2, why: 'a restore fetches the files only remote storage holds (asked whether one is set, then called)' },
+  [`${ARCHIVE}::setRemoteFetcher::remoteFetcher`]: { calls: 1, why: 'the host sets how it fetches' },
+  'src/core/history-remote/service.ts::installServerFetcher::setRemoteFetcher': { calls: 1, why: 'the server fetches with the storage\'s credentials' },
+  'src/core/history-remote/service.ts::installServerFetcher::fetchLocalArchive': { calls: 1, why: 'the server\'s fetcher, for its own restores' },
+  'src/core/history-remote/service.ts::fetchLocalArchive::fetchRemoteArchive': { calls: 1, why: 'the download itself' },
+  'src/core/peers/capability-router.ts::handleHistoryFetch::fetchLocalArchive': { calls: 1, why: '`history.fetch`: a process manager\'s restore asks its server' },
+  'src/providers/daemon-standalone.ts::fetchRemoteHistory::setRemoteFetcher': { calls: 1, why: 'the process manager fetches through its server' },
+  'src/providers/daemon-standalone.ts::fetchRemoteHistory::fetchRemoteHistory': { calls: 1, why: 'handed to setRemoteFetcher as the fetcher (written just after its declaration)' },
+  [`src/providers/daemon-standalone.ts::fetchRemoteHistory::${FETCH_COMMAND}`]: { calls: 1, why: 'the one sender of `history.fetch`' },
 }
 /** Files that name a restoring function without calling it. */
 const NAMES_ONLY: Record<string, string> = {
   'src/providers/task-dir-core.ts': 're-exports restoreForStart and archiveTranscripts to the process manager\'s modules, whose calls are pinned above',
+  'src/providers/transcript-offload.ts': 'declares fetchRemoteArchive, the download itself; its one caller is pinned above',
 }
 const USE_READ_THROUGH = 'A read must never restore an archived session (2026-12-14: 664 sessions, 7.6 GB written in a morning). '
   + 'Read it through the archive instead: the process manager\'s fs.* commands answer an archived file\'s real bytes, and code on the host uses '
@@ -276,25 +298,28 @@ describe('transcript archive: only a start, transcript.restore and a change of t
     expect(restoringInArchive().filter((n) => exported.has(n)).sort(), USE_READ_THROUGH).toEqual(Object.keys(RESTORING_EXPORTS).sort())
   })
 
-  it('every call of a restore is pinned by the function it is written in', () => {
+  it('every use of a restore or of a download to disk is pinned by the function it is written in', () => {
     const inArchive = restoringInArchive()
-    const names = [...new Set([...inArchive, REMOTE_RESTORER])]
+    const names = [...new Set([...inArchive, REMOTE_RESTORER, ...DOWNLOADERS])]
     const found: Record<string, number> = {}
     const count = (key: string) => { found[key] = (found[key] ?? 0) + 1 }
     for (const f of files) {
-      const code = codeOf(f)
+      // Import and export lists name a function without using it (the test after this one covers them).
+      const code = codeOf(f).split('\n').map((l) => (/^\s*import\b|\}\s*=\s*await import\(|^\s*export \{/.test(l) ? '' : l)).join('\n')
       for (const fn of names) {
         // Inside the archive every restoring function counts; outside it, only what it exports can be reached.
         if (f !== ARCHIVE && inArchive.includes(fn) && !(fn in RESTORING_EXPORTS)) continue
-        for (const m of code.matchAll(new RegExp(`(?<!function\\*? )(?<!\\w)${fn}\\(`, 'g'))) count(`${f}::${enclosing(code, m.index!)}::${fn}`)
+        // Every use, called or handed on as a value; not the declaration itself.
+        for (const m of code.matchAll(new RegExp(`(?<!function\\*? |let |const )(?<![\\w'])\\b${fn}\\b`, 'g'))) count(`${f}::${enclosing(code, m.index!)}::${fn}`)
       }
       for (const m of code.matchAll(/(?<!case )['"`]transcript\.restore['"`]/g)) count(`${f}::${enclosing(code, m.index!)}::${RESTORE_COMMAND}`)
+      for (const m of code.matchAll(/(?<!case )['"`]history\.fetch['"`]/g)) count(`${f}::${enclosing(code, m.index!)}::${FETCH_COMMAND}`)
     }
     expect(found, USE_READ_THROUGH).toEqual(Object.fromEntries(Object.entries(MAY_RESTORE).map(([k, v]) => [k, v.calls])))
   })
 
   it('a file that names a restoring function calls it at a pinned site, or is listed as naming it only', () => {
-    const names = [...Object.keys(RESTORING_EXPORTS), REMOTE_RESTORER]
+    const names = [...Object.keys(RESTORING_EXPORTS), REMOTE_RESTORER, ...DOWNLOADERS]
     const naming = files.filter((f) => f !== ARCHIVE && names.some((n) => new RegExp(`\\b${n}\\b`).test(codeOf(f))))
     const calling = new Set(Object.keys(MAY_RESTORE).map((k) => k.split('::')[0]))
     expect(naming.filter((f) => !calling.has(f) && !(f in NAMES_ONLY)), USE_READ_THROUGH).toEqual([])

@@ -18,6 +18,24 @@ vi.mock('../../../src/core/session-file-reader.js', async (importOriginal) => ({
   findLocalJsonlPath: vi.fn(),
 }))
 
+// Another host, made up: what its Walnut server answers to the move's calls.
+const host = { restore: null as string | null, plainThere: false, renamed: [] as string[][] }
+const HOST_FOUND = '/made-up/transcripts/-made-up-old/s-move.jsonl'
+vi.mock('../../../src/core/transfer/daemon-transfer-client.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../src/core/transfer/daemon-transfer-client.js')>(),
+  restoreTranscriptOn: vi.fn(async () => host.restore),
+  realpathOn: vi.fn(async (_h: string, p: string) => p),
+}))
+vi.mock('../../../src/core/daemon-file-reader.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../src/core/daemon-file-reader.js')>(),
+  DaemonFileReader: class {
+    findSessionPath = async () => HOST_FOUND
+    stat = async (p: string) => (p === HOST_FOUND && host.plainThere ? { mtimeMs: 1, size: 1 } : null)
+    ensureDir = async () => {}
+    renamePath = async (a: string, b: string) => { host.renamed.push([a, b]) }
+  },
+}))
+
 import { moveConversation } from '../../../src/core/sessions/folder-gone.js'
 import { encodeProjectPath, findLocalJsonlPath } from '../../../src/core/session-file-reader.js'
 import { MANIFEST_SUFFIX, archiveTranscripts, setRemoteFetcher } from '../../../src/providers/transcript-archive.js'
@@ -85,5 +103,17 @@ describe('a move of an archived conversation', () => {
 
     expect(fs.readdirSync(proj).filter((n) => !n.startsWith('.'))).toEqual([SID + MANIFEST_SUFFIX])
     expect(fs.existsSync(path.join(madeUp, encodeProjectPath(to), `${SID}.jsonl`))).toBe(false)
+  })
+
+  it('on a host whose older Walnut server answers a failed restore with no path: refused, nothing renamed', async () => {
+    const remote = { claudeSessionId: SID, cwd: '/made-up/old', host: 'made-up-box', taskId: 'task-1' } as unknown as SessionRecord
+    Object.assign(host, { restore: null, plainThere: false, renamed: [] })
+    await expect(moveConversation(remote, '/made-up/new')).rejects.toMatchObject({ statusCode: 503, extra: { code: 'history_not_restored' } })
+    expect(host.renamed).toEqual([])
+
+    // No path is also the answer for a conversation that was never archived: its plain file is there, and it moves.
+    Object.assign(host, { restore: null, plainThere: true, renamed: [] })
+    expect(await moveConversation(remote, '/made-up/new')).toBe('moved')
+    expect(host.renamed.map((r) => r[0])).toEqual([HOST_FOUND])
   })
 })

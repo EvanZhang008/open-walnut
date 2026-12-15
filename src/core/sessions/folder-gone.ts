@@ -455,8 +455,14 @@ async function restoreToMove(at: string | undefined, found: string, sid: string)
     return
   }
   try {
-    await (await import('../transfer/daemon-transfer-client.js')).restoreTranscriptOn(at!, sid)
+    const back = await (await import('../transfer/daemon-transfer-client.js')).restoreTranscriptOn(at!, sid)
+    if (back) return
+    // No path: nothing was archived there, or an older Walnut server on that host could not bring
+    // it back (it answers no path where a newer one answers the failure). The plain file tells which.
+    const plain = await new (await import('../daemon-file-reader.js')).DaemonFileReader(at!).stat(found).catch(() => null)
+    if (!plain) throw notBack('its host answered no file')
   } catch (err) {
+    if (err instanceof SessionControlError) throw err
     // A host whose Walnut server is older has no such command, and its lookup restored already.
     if (err instanceof (await import('../daemon-file-reader.js')).DaemonNeedsUpgradeError) return
     log.session.warn('folder gone: could not bring archived history back before the move', { sessionId: sid, host: at, error: err instanceof Error ? err.message : String(err) })

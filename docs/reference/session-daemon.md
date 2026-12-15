@@ -745,7 +745,8 @@ A file only remote storage holds is read into memory, never to disk: the process
 server (capability `history.read`; only the server holds the storage's credentials) for the
 compressed object a part at a time (`offset`, `length`; 4 MB, `REMOTE_READ_PART_BYTES`, so one
 answer fits a process manager frame), decompresses the parts as they arrive and checks the whole
-against the manifest's hash when the last one is in. An object of any size is read this way with a
+against the manifest's hash when the last one is in (a read that stops before the last part of a
+larger object answers bytes checked by length and by inflating only). An object of any size is read this way with a
 few parts held. With the storage out of reach the read fails with the reason in words; it never
 answers "missing". A failed read is remembered for a minute or more, per file, so a refusing
 storage is not asked on every read; that memory is the read's own, so it holds back neither the
