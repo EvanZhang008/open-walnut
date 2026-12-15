@@ -11,7 +11,8 @@
  * It holds while the box's order is the order its rows are laid out in, top to bottom: no
  * column-reverse and no `order` across rows (tests/web/scroll-anchor-order-ratchet.test.ts reads
  * every stylesheet's rules for these boxes and rows), and no rule set on a later node that moves an
- * earlier one (a `:has()` of a later row restyling an earlier one: none today, and no test reads it).
+ * earlier one (a `:has()` of a later node restyling an earlier one: the same test lists each, none
+ * moving a row).
  *
  * Why: the keeper corrected on every commit of its owner, and the read it made there laid the whole
  * page out inside the commit, before the frame did (2026-12-14, WebKit, Home at the user's page
