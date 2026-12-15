@@ -112,7 +112,7 @@ const NOT_A_FORM: Record<string, string> = {
   reportView: 'the strip itself, read again without a last line that is a tag as far as it has come',
   withoutWrapperSoFar: 'a made-up wrapper or a tag as far as it has come at the end while streaming: held back, never drawn',
   fromPool: 'reads which list lines the whole reply kept, for a piece of it: decides whether a list line stays',
-  madeUpWrappers: 'a wrapper tag a session made up around its list (`<thread-status>`), which goes with it: not a form of THREAD_LINE_FORMS yet (that list is the fold the lead is changing), so with hidden parts shown it reads as a mark',
+  madeUpWrappers: 'decides which tags a session made up around its list (`<thread-status>`) go with it; each such line is the form wrapper (MADE_UP_WRAPPER_LINE)',
   titleBeforeId: 'the title of a title-first list line, kept on screen while the line waits to show what it is: words he reads, never hidden',
   withoutEmptiedWrappers: 'takes out a wrapper pair the hide emptied: the form wrapper',
   tagName: 'reads a wrapper\'s name, to pair it: the form wrapper',
@@ -160,6 +160,16 @@ describe('every thread line Walnut hides is folded, never drawn bare (experiment
       expect(threadLineForm(sample), form).toBe(form)
       expect(hiddenRuns([sample]), form).toEqual([{ folded: true, items: [sample] }])
     }
+  })
+
+  it('a wrapper a session made up around its list, and a tag still being written, fold as the form wrapper', () => {
+    // QA 2026-12-15: with hidden parts shown, `<garden-status>` and its start while it streamed drew as raw text in the row.
+    for (const line of ['<garden-status>', '</garden-status>', '<garden-sta', '</garden', '<']) {
+      expect(threadLineForm(line), line).toBe('wrapper')
+      expect(hiddenRuns([line]), line).toEqual([{ folded: true, items: [line] }])
+    }
+    // Markdown and HTML a reply uses stay no thread line.
+    for (const line of ['<details>', '<br/>', '- a plain item', 'The beds are dug.']) expect(threadLineForm(line), line).toBeNull()
   })
 
   it('over the shared cases, every hidden line is folded or is one of Walnut\'s other lines', () => {

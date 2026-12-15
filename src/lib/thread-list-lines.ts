@@ -19,8 +19,8 @@
  * and the readers that need the strip's own view of a reply (the Stop check, a card's part) are
  * thread-list-hide.ts.
  */
-import { CLOSING_TAG, ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, isWrapperOpen, LEAD_IN, LIST_ID_SO_FAR, RULE_LINE, TABLE_OR_QUOTE,
-  THREAD_AFTER_ID, THREAD_HEADING, THREAD_ID, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, WALNUT_TAG_LINE } from './thread-line-patterns.js';
+import { CLOSING_TAG, ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, isWrapperOpen, LEAD_IN, LIST_ID_SO_FAR, MADE_UP_WRAPPER_LINE,
+  RULE_LINE, TABLE_OR_QUOTE, THREAD_AFTER_ID, THREAD_HEADING, THREAD_ID, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, WALNUT_TAG_LINE } from './thread-line-patterns.js';
 
 /**
  * A line of an agent's own thread list: a thread's id first (or a short title, the id in brackets and
@@ -278,14 +278,7 @@ export function hideListLines(all: readonly string[], code: readonly boolean[], 
   return { lines: streaming ? withoutWrapperSoFar(shown, (k) => code[at[k]] === true) : shown, removed, onlyList, kept: head.filter((_l, i) => keep[i]).map(b), keptAs: words.filter((_w, i) => keep[i]) };
 }
 
-/**
- * A wrapper tag a session made up around its list (`<thread-status>`, `</open-threads>`: a name with a
- * hyphen on a line of its own, which no Markdown or HTML a reply uses has; never one of Walnut's own).
- * Kept, it starts a raw-HTML block the sanitizer empties of its tag, so the lines under it read as one
- * paragraph (the lead, 2026-12-15: QA saw it around a kept list).
- */
-export const MADE_UP_WRAPPER_LINE = /^\s{0,3}<\/?(?!walnut-)[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+(?:\s[^<>]*)?>\s*$/u;
-/** While it streams in, an opening tag as far as it has come (no `>` yet): it may still become such a wrapper. */
+/** While it streams in, an opening tag as far as it has come (no `>` yet): it may still become a made-up wrapper (MADE_UP_WRAPPER_LINE). */
 const TAG_SO_FAR = /^\s{0,3}<\/?(?!walnut-)[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?$/u;
 /**
  * While it streams in, `lines` without a made-up wrapper (or a tag as far as it has come) at their end:

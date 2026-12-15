@@ -8,6 +8,9 @@
  *   - no frame of the row shows a `|` field list, a thread id or a `known` field, and the wrapper tag never shows
  *     as text;
  *   - the kept list reads as words; with cards on the reply draws as its card.
+ * QA's shape on production (2026-12-15, cards mode): two thread cards, then an agent's own status list with no
+ * wrapper and no lead-in, which goes whole in plain mode; under the cards it showed as `answered | ... | known`
+ * lines, and the row's height jumped for seconds after the turn ended (319 -> 423 -> 367 -> 346 px).
  *
  * The chat's rows and stream are mocked (mock-session-harness.ts) over a real lead task, whose threads file is
  * written before its first read; the saved row is what the server's split serves (splitInternalLines, list
@@ -29,6 +32,7 @@ const SHOTS = process.env.WALNUT_TASK_DIR ? `${process.env.WALNUT_TASK_DIR}/list
 const made: string[] = []
 const lead = { task: '' }
 const T = 'th-00000000af01'
+const T2 = 'th-00000000af02'
 const FLAGS = ['threads_chat_cards', 'threads_modes', 'reply_thread_line', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_list_hidden']
 
 const now = Date.now()
@@ -49,8 +53,24 @@ const WRITTEN = [
   '</garden-status>',
   `<walnut-card thread="${T}" state="answered" latest="Trellis wood cut"/>`,
 ].join('\n')
-/** The saved row the history read serves for it, with the list switch on (the server's split). */
-const SAVED = splitInternalLines(WRITTEN, true)
+/** QA's shape: two cards, then the agent's own status list, unwrapped, with no lead-in (it goes whole). */
+const WRITTEN_QA = [
+  `<walnut-card open="${T}"/>`,
+  'LK_WORDS Water the tomatoes every two to three days, more often when the fruit sets.',
+  `<walnut-card thread="${T}" state="answered" latest="Watering every two to three days"/>`,
+  `<walnut-card open="${T2}"/>`,
+  'This week: thin the seedlings, update the bed notes, and check the leaves for spots.',
+  `<walnut-card thread="${T2}" state="answered" latest="Three things this week"/>`,
+  '',
+  `${T}: answered | Tomato watering, answered every two to three days | known`,
+  `${T2}: answered | Garden notes (three things this week) | known`,
+].join('\n')
+
+interface Shape { name: string; written: string; streamedTo: string; reads: string[]; cardIds: string[] }
+const SHAPES: Shape[] = [
+  { name: 'a kept list in a made-up wrapper', written: WRITTEN, streamedTo: 'the lid is on order', reads: ['Rain barrel: the lid is on order', 'the trellis wood is cut'], cardIds: [T] },
+  { name: 'QA: an unwrapped status list after two cards', written: WRITTEN_QA, streamedTo: 'check the leaves for spots', reads: ['more often when the fruit sets', 'check the leaves for spots'], cardIds: [T, T2] },
+]
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -66,6 +86,9 @@ test.beforeAll(async ({ request }) => {
   const threads = [{
     id: T, title: `Trellis ${STAMP}`, titled: true, state: 'answered', createdAt: at(5), updatedAt: at(4),
     messages: [{ id: 'tm-00000000af21', at: at(5), text: ASK, via: 'chat', sid: MOCK_SESSION_ID }],
+  }, {
+    id: T2, title: `Garden notes ${STAMP}`, titled: true, state: 'answered', createdAt: at(5), updatedAt: at(4),
+    messages: [{ id: 'tm-00000000af22', at: at(5), text: ASK, via: 'chat', sid: MOCK_SESSION_ID }],
   }]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
@@ -76,14 +99,14 @@ test.afterAll(async ({ request }) => {
 })
 
 /** The chat over the mocked rows, the raw read answering the reply as written; the session is the lead's. */
-async function openChat(page: Page, rows: unknown[]) {
+async function openChat(page: Page, rows: unknown[], written: string) {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await mockSession(page, rows, 'idle', undefined, { taskId: lead.task, project: PROJECT })
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     const url = new URL(route.request().url())
     if (url.searchParams.get('raw') !== '1') return route.fallback()
-    const messages = (rows as Array<{ msgId?: string }>).map((r) => ({ ...r, ...(r.msgId === 'lk-1' ? { rawText: WRITTEN } : {}) }))
+    const messages = (rows as Array<{ msgId?: string }>).map((r) => ({ ...r, ...(r.msgId === 'lk-1' ? { rawText: written } : {}) }))
     await route.fulfill({ json: { messages, cursor: rows.length, delta: false } })
   })
   const hist = await open(page)
@@ -117,29 +140,33 @@ async function startSampling(page: Page): Promise<void> {
 
 const reply = (hist: Locator) => hist.locator('.session-msg', { hasText: 'LK_WORDS' }).last()
 
-for (const cards of [true, false]) {
-  for (const hiddenParts of [false, true]) {
-    test(`a kept list in a made-up wrapper: the row never shrinks after the turn and shows no field list (cards ${cards ? 'on' : 'off'}, hidden parts ${hiddenParts ? 'on' : 'off'})`, async ({ page }) => {
+// QA's shape is a cards-mode report: it runs with cards on.
+const RUNS = SHAPES.flatMap((shape) => [true, false].filter((c) => c || shape.cardIds.length === 1).flatMap((cards) => [false, true].map((hiddenParts) => ({ shape, cards, hiddenParts }))))
+for (const { shape, cards, hiddenParts } of RUNS) {
+  {
+    const { written } = shape
+    const saved = splitInternalLines(written, true)
+    test(`${shape.name}: the row never shrinks after the turn and shows no field list (cards ${cards ? 'on' : 'off'}, hidden parts ${hiddenParts ? 'on' : 'off'})`, async ({ page }) => {
       const on = hiddenParts ? [...FLAGS, 'chat_hidden_parts'] : FLAGS
       const off = hiddenParts ? ['top_thread'] : ['top_thread', 'chat_hidden_parts']
       await pinPageFlags(page, on, off, { show_hidden_lines: hiddenParts })
       const rows: unknown[] = [...ROWS]
-      const { hist, errors, panel } = await openChat(page, rows)
+      const { hist, errors, panel } = await openChat(page, rows, written)
       await pickMode(page, panel, cards ? 'cards' : 'on')
       await closeMenus(page)
       await waitForStream(page)
       await startSampling(page)
 
       // The reply streams in, a few characters a token.
-      for (let i = 0; i < WRITTEN.length; i += 6) {
-        await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: WRITTEN.slice(i, i + 6), msgId: 'lk-1' })
+      for (let i = 0; i < written.length; i += 6) {
+        await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: written.slice(i, i + 6), msgId: 'lk-1' })
         await page.waitForTimeout(20)
       }
       const row = reply(hist)
-      await expect(row).toContainText('the lid is on order', { timeout: 30_000 })
+      await expect(row).toContainText(shape.streamedTo, { timeout: 30_000 })
 
       // The turn ends: the saved row, as the server's split serves it, takes over.
-      rows.push({ role: 'assistant', text: SAVED.text, hidden: SAVED.hidden, timestamp: new Date().toISOString(), msgId: 'lk-1' })
+      rows.push({ role: 'assistant', text: saved.text, hidden: saved.hidden, timestamp: new Date().toISOString(), msgId: 'lk-1' })
       await page.evaluate(() => { (window as unknown as { __lk: { end: number } }).__lk.end = performance.now() })
       await setMockStream(page, { blocks: [], isStreaming: false })
       await injectEvent(page, 'session:result', { sessionId: MOCK_SESSION_ID, result: 'done', isError: false })
@@ -168,16 +195,15 @@ for (const cards of [true, false]) {
       // While it streams: every time the row got shorter, said (a take-back of what it drew).
       const midStream: string[] = []
       for (let k = 1; k < before.length; k++) if (before[k].h < before[k - 1].h - 2) midStream.push(`${Math.round(before[k].t - end)} ms: ${before[k - 1].h.toFixed(1)} -> ${before[k].h.toFixed(1)} px`)
-      console.log(`LISTKEPT cards=${cards} hiddenParts=${hiddenParts}: ${samples.length} frames, height at the end ${tallest.toFixed(1)} px; mid-stream shrinks: ${midStream.length ? midStream.join('; ') : 'none'}; after the end: ${shrinks.length ? shrinks.join('; ') : 'none'}`)
+      console.log(`LISTKEPT ${shape.name} cards=${cards} hiddenParts=${hiddenParts}: ${samples.length} frames, height at the end ${tallest.toFixed(1)} px; mid-stream shrinks: ${midStream.length ? midStream.join('; ') : 'none'}; after the end: ${shrinks.length ? shrinks.join('; ') : 'none'}`)
       expect(shrinks).toEqual([])
 
       // What the row reads as: the list as words, the card when cards are on.
-      await expect(row).toContainText('Rain barrel: the lid is on order')
-      await expect(row).toContainText('the trellis wood is cut')
-      await expect(row.locator(`[data-testid="chat-thread-card"][data-thread-id="${T}"]`)).toHaveCount(cards ? 1 : 0)
+      for (const words of shape.reads) await expect(row).toContainText(words)
+      for (const id of shape.cardIds) await expect(row.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)).toHaveCount(cards ? 1 : 0)
       fs.mkdirSync(SHOTS, { recursive: true })
       const box = await row.boundingBox()
-      if (box) await page.screenshot({ path: `${SHOTS}/row-cards-${cards ? 'on' : 'off'}-hidden-${hiddenParts ? 'on' : 'off'}.png`, clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: Math.min(1264, box.width + 16), height: box.height + 16 } })
+      if (box) await page.screenshot({ path: `${SHOTS}/row-${shape.cardIds.length > 1 ? 'qa-' : ''}cards-${cards ? 'on' : 'off'}-hidden-${hiddenParts ? 'on' : 'off'}.png`, clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: Math.min(1264, box.width + 16), height: box.height + 16 } })
       expect(errors).toEqual([])
     })
   }

@@ -336,6 +336,10 @@ describe('threads_list_hidden: a card part and the words between parts keep the 
     'an agent\'s own list after an opened card': `<${CARD_TAG_NAME} open="${A}"/>\nThe trellis wood is cut and stacked by the shed.\n${end(A)}\n\n${LIST}`,
     'a list he asked for inside a card\'s part': `The trellis wood is cut.\n\nHere is where they stand:\n\n${LIST}\n${end(A)}`,
     'a part that is only the list, between two end lines': `The trellis wood is cut.\n${end(A)}\n${LIST}\n${end(B, 'working')}`,
+    // QA on production (cards mode, 2026-12-15): an agent's own status list, unwrapped and with no lead-in, after two
+    // opened cards went whole into the fold in plain mode but showed under the cards as `answered | ... | known` lines.
+    'QA: an unwrapped status list after two opened cards': `<${CARD_TAG_NAME} open="${A}"/>\nWater the tomatoes every two to three days.\n${end(A)}\n<${CARD_TAG_NAME} open="${B}"/>\nThis week: thin the seedlings.\n${end(B)}\n\n${A}: answered | Tomato watering, every two to three days | known\n${B}: answered | Garden notes (three things this week) | known`,
+    'QA: an unwrapped bulleted status list after a card with no opening': `Water the tomatoes every two to three days.\n${end(A)}\n\n- ${A}: answered | Tomato watering | known\n- ${B}: working | Garden notes | unknown`,
   }
   /** What the chat draws of a reply in cards mode: each piece's words as it draws them, in order. */
   const drawn = (raw: string, streaming: boolean) => {

@@ -190,7 +190,7 @@ export const THREAD_LINE_FORMS = {
   id: isCutThreadId,
   status: isThreadStatusLine,
   item: (line: string) => THREAD_ITEM.test(line),
-  wrapper: (line: string) => isWrapper(line) || isMadeUpWrapper(line),
+  wrapper: (line: string) => isWrapper(line) || isMadeUpWrapper(line) || LIST_TAG_SO_FAR.test(line),
   heading: (line: string) => THREAD_HEADING.test(line),
   rule: (line: string) => RULE_LINE.test(line),
 } as const;

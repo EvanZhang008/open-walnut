@@ -74,11 +74,12 @@ export const WALNUT_WRAPPER_LINE = /^\s{0,3}<\/?walnut-[a-z0-9-]+(?![A-Za-z0-9_]
 export const SELF_CLOSING = /\/>\s*$/u;
 /**
  * A line that is only an opening or closing tag a session made up, its name with a hyphen as a custom
- * element's (`<thread-status>`): no element of HTML has one, so it is never markup he meant. Around a
- * thread block it is a wrapper too (internal-lines.ts, 2026-12-15 QA: kept, it opened a raw-HTML
- * block and glued the block's lines into one paragraph).
+ * element's (`<thread-status>`, `</open-threads>`): no element of HTML has one, so it is never markup he
+ * meant, and never one of Walnut's own (WALNUT_WRAPPER_LINE). Around a thread block it is a wrapper too
+ * (internal-lines.ts), and around a kept list it goes with the list (thread-list-lines.ts): kept, it
+ * opened a raw-HTML block and glued the block's lines into one paragraph (2026-12-15 QA).
  */
-export const MADE_UP_WRAPPER_LINE = /^\s{0,3}<\/?[a-z][a-z0-9]*(?:-[a-z0-9]+)+(?:\s[^<>]*)?>\s*$/iu;
+export const MADE_UP_WRAPPER_LINE = /^\s{0,3}<\/?(?!walnut-)[a-z][a-z0-9]*(?:-[a-z0-9]+)+(?:\s[^<>]*)?>\s*$/iu;
 export const CLOSING_TAG = /^\s*<\//u;
 /** An opening wrapper tag of Walnut's, never its closing one or a self-closing tag. */
 export const isWrapperOpen = (line: string): boolean => WALNUT_WRAPPER_LINE.test(line) && !SELF_CLOSING.test(line) && !CLOSING_TAG.test(line);
