@@ -42,7 +42,8 @@ describe('what a turn\'s reads tell (readRefusals)', () => {
   const open = `<walnut-card open="${FENCE}"/>`
   const lines = (...l: string[]) => l.join('\n')
   it('an earlier message\'s words on no card are told once; its other errors are not', () => {
-    const lost = lines(open, 'The fence is up.', `<walnut-card thread="${FENCE}" state="working"/>`, `<walnut-card thread="${FENCE}" state="answered"/>`)
+    // A working line and a close of one thread refuse both (two plain state lines no longer do: the first is read).
+    const lost = lines(open, 'The fence is up.', `<walnut-card thread="${FENCE}" state="working"/>`, `<walnut-card thread="${FENCE}" state="done"/>`)
     const reads = readCardTurn([lost, lost.replace(FENCE, SHED).replace(FENCE, SHED).replace(FENCE, SHED), 'More.'], { reply: true, mergeCloses: true })
     const told = readRefusals(reads)
     expect(told.map((r) => [r.kind, r.thread])).toEqual([['unread', FENCE], ['unread', SHED]])
@@ -51,6 +52,21 @@ describe('what a turn\'s reads tell (readRefusals)', () => {
     expect(readRefusals(readCardTurn([lost, lost], { reply: true, mergeCloses: true })).map((r) => r.thread)).toEqual([FENCE])
     // An earlier message's unknown attribute is the Stop check's to tell, not the turn end's.
     expect(readRefusals(readCardTurn([lines(`<walnut-card thread="${FENCE}" state="answered" colour="red"/>`), 'More.'], { reply: true }))).toEqual([])
+  })
+  // Review dupline r1, m2: two plain state lines of one thread in an earlier message read one of them (card-merge-line.ts
+  // plainLineRead). Only a later line's own words are told lost, and the session is never asked for the read line's again.
+  it('an earlier message\'s two plain lines of one thread: nothing told when the later has no words, its own words told when it has', () => {
+    const working = `<walnut-card thread="${FENCE}" state="working"/>`
+    const answered = `<walnut-card thread="${FENCE}" state="answered"/>`
+    // The old input: the later line has no words of its own, the first's are filed; nothing to tell.
+    const plain = lines(open, 'The fence is up.', working, answered)
+    expect(readRefusals(readCardTurn([plain, 'More.'], { reply: true, mergeCloses: true }))).toEqual([])
+    // Its own words above it went on no card: told once, as those words only.
+    const worded = lines('The fence is up.', working, 'The gate is hung.', answered)
+    const told = readRefusals(readCardTurn([worded, 'More.'], { reply: true, mergeCloses: true }))
+    expect(told.map((r) => [r.kind, r.thread])).toEqual([['unread', FENCE]])
+    expect(told[0].reason).toBe(`2 card lines name ${FENCE}: one line per thread: the first was read, the later one was not; the words above the later line went on no card`)
+    expect(told[0].reason).not.toContain('give them again')
   })
   it('a refused merge says where its words went', () => {
     expect(refusal.merge(card({ merge: SHED }), new Error('his own question'), { on: SHED }).reason).toBe(`his own question; the words above its merge line were filed as ${SHED}'s answer, not ${FENCE}'s`)

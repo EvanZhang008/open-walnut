@@ -201,9 +201,10 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
     // The words after the previous tag only: a closed pair of another thread before them keeps its own.
     const after = readCardTurn([msgs[0], reply(cardOpenLine(B), 'Tulips in November.', end(B), 'The fence is up.', end(A))], { reply: true })
     expect(after[1].cards.map((c) => [c.thread, c.part])).toEqual([[B, 'Tulips in November.'], [A, 'The fence is up.']])
-    // In the same message as its pair, a second line is no start over (two lines name it, as before).
+    // In the same message as its pair, a second line is no start over: two lines name it, the first is read, the later refused (2026-12-15).
     const same = readCardTags(reply(cardOpenLine(A), 'One.', end(A), 'Two.', end(A)), { reply: true })
-    expect(same.errors).toEqual([expect.stringMatching(/2 card lines name/)])
+    expect(same.errors).toEqual([`2 card lines name ${A}: one line per thread: the first was read, the later one was not`])
+    expect(same.cards.map((c) => [c.thread, c.part])).toEqual([[A, 'One.']])
     // Live: the earlier words until the line comes, then the words above it.
     expect(cardStreamParts([msgs[0], 'Checked the gauge.'])).toEqual([{ thread: A, words: 'Still looking.', closed: true }])
     expect(cardStreamParts(msgs)).toEqual([{ thread: A, words: 'Checked the gauge.\nThe fence is up.', closed: true }])

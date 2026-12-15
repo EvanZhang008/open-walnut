@@ -11,12 +11,14 @@
  *    writer puts the decision only when the merge went through (reply-card-merged.ts writeMerges). The words above
  *    the line are the decision's, so his decision is one card with its buttons where his message goes.
  *  - the same line twice in one message is one line (sameLine), so one line per thread holds and its words land once.
+ *    Two plain state lines of one thread are two lines: one is read (plainLineRead), the others refused alone (onePerThread).
  *    A merge line saying state="answered" and one carrying a decision (state="needs") for the same merge are not the same
  *    line: the reply says two things of the thread, so both, and the decision with them, are refused, told once.
  * Without it (the live card, until the phone's port reads these forms: ios-native CardLineCheck.swift) a merge goes
  * alone, with words and state="answered" only, as before. Pure, shared with the web client.
  */
 import type { CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
+import { stripAboutTag } from '../core/org/message-about.js';
 
 /** What a merge line may carry beside thread, merge and words, with `mergeRides`: the reply's state and the card's details. */
 export const MERGE_DETAILS = ['state', 'latest', 'title'] as const;
@@ -79,9 +81,10 @@ export function sameLine(a: CardTag, b: CardTag): boolean {
 /**
  * A line read off a reply's tail (card-tag.ts readCardTags): its card, the spans it stands on (the same line written again
  * stands on each: sameLine), the spans whose words are its own (a decision merge line's are its decision's), the decision
- * merge lines it is a half of (`units`, by span) and what it said that is not written.
+ * merge lines it is a half of (`units`, by span), what it said that is not written and whether it has no words of its
+ * own (`bare`: setParts).
  */
-export interface TailLine { card: CardTag; at: number[]; words: number[]; units: number[]; notes: string[]; said?: MergeSaid }
+export interface TailLine { card: CardTag; at: number[]; words: number[]; units: number[]; notes: string[]; said?: MergeSaid; bare?: true }
 
 /**
  * The read of span `n` added to `read`: a decision merge line as its two halves, one unit; the same line again folded in.
@@ -112,9 +115,11 @@ const halvesOf = (read: readonly TailLine[], e: TailLine) => read.filter((o) => 
 /**
  * Each line's part (CardReadOptions `reply`): the words of its spans (`parts`, by span), each once. A decision takes the words above
  * its line, else those of its merge written again; its merge keeps only other words, which the writer tells
- * (reply-card-merged.ts), so no words are filed twice and none are lost unsaid.
+ * (reply-card-merged.ts), so no words are filed twice and none are lost unsaid. `ownWords` (by span, no opening line:
+ * card-tag.ts partRanges): whether words stand above the span itself; a line none of whose spans has any is `bare`, its
+ * part only shared with the line before it, another thread's too (plainLineRead).
  */
-export function setParts(read: readonly TailLine[], parts: ReadonlyArray<string | undefined>): void {
+export function setParts(read: readonly TailLine[], parts: ReadonlyArray<string | undefined>, ownWords?: readonly boolean[]): void {
   // Every span's own words, once each, in order: a line written twice above other words keeps both.
   const wordsOf = (e: TailLine, but = '') => [...new Set(e.words.map((n) => parts[n] ?? '').filter((p) => p.trim() && p !== but))].join('\n\n');
   const decided = new Map(read.flatMap((d) => (d.card.rides ? [[d, wordsOf(d) || halvesOf(read, d).map((m) => wordsOf(m)).find(Boolean) || '']] as const : [])));
@@ -122,6 +127,7 @@ export function setParts(read: readonly TailLine[], parts: ReadonlyArray<string 
     const own = decided.get(e);
     e.card = { ...e.card, part: own ?? wordsOf(e, halvesOf(read, e).map((d) => decided.get(d)).find((w) => w !== undefined)) };
   }
+  if (ownWords) for (const e of read) if (!e.words.some((n) => ownWords[n])) e.bare = true;
 }
 
 /** The states of a line that carries the answer (an update line reads as working: lib/card-tag.ts). */
@@ -161,24 +167,66 @@ const asSlot = (e: TailLine): SlotLine => ({ thread: e.card.thread, ...(e.card.m
 /** The slots a line of one message takes, by the ids as written (slotsAmong). Pure. */
 const slotsOf = (read: readonly TailLine[], e: TailLine): string[] => slotsAmong(asSlot(e), read.map(asSlot));
 
-const timesOf = (read: readonly TailLine[]) => {
-  const times = new Map<string, number>();
-  for (const e of read) for (const k of slotsOf(read, e)) times.set(k, (times.get(k) ?? 0) + 1);
-  return times;
+/** Each slot of one message with the lines that take it, in the order written (slotsOf). */
+const slotLines = (read: readonly TailLine[]): Map<string, TailLine[]> => {
+  const of = new Map<string, TailLine[]>();
+  for (const e of read) for (const k of slotsOf(read, e)) of.set(k, [...(of.get(k) ?? []), e]);
+  for (const lines of of.values()) lines.sort((a, b) => Math.min(...a.at) - Math.min(...b.at));
+  return of;
 };
 
-/** Whether `e` shares a slot with another line of `read` (timesOf). */
-const twiceIn = (read: readonly TailLine[], times: ReadonlyMap<string, number>, e: TailLine): boolean => slotsOf(read, e).some((k) => times.get(k)! > 1);
+/** A slot only plain state lines take (no merge, no decision unit): one of them is read (plainLineRead), only the others are not (onePerThread). */
+const plainSlot = (lines: readonly TailLine[]): boolean => lines.every((e) => !e.card.merge && !e.units.length && plainStateLine(e.card));
+
+/** Words a line's part holds that a card shows: the tasks line (message-about.ts) is none. */
+const hasWords = (part: string | undefined): boolean => !!part && !!stripAboutTag(part).trim();
 
 /**
- * One line per thread (per slot: slotsOf): which lines are read. A slot two lines take refuses both, and a decision
- * merge line is one unit, so one half refused refuses the other: never half applied. Pure.
+ * Of the plain state lines one thread's slot holds, in the order written, the one read: the first that carries words
+ * above it, else the first (review dupline r1, M1: a working line written ahead of the answer kept no words and refused
+ * the answered line that held them). The one rule: the reply's read keeps it (onePerThread, so the turn's end and the
+ * live card, card-stream.ts, read it), and the chat draws the words of the others as words (card-chat-pieces.ts, by
+ * CardRead `plainRefused`), so its card is this line's. `partOf`: a line's OWN words above it: a line with only blank
+ * lines between it and the line before has none, though it shares that line's part (review dupline r2, R1: a working
+ * line right after another thread's line borrowed that thread's words and refused the answered line). Pure.
+ */
+export function plainLineRead<T>(lines: readonly T[], partOf: (line: T) => string | undefined): T | undefined {
+  return lines.find((l) => hasWords(partOf(l))) ?? lines[0];
+}
+
+/** The line a plain slot reads (plainLineRead): by its own words once the parts are set (setParts: a `bare` line has none), by position before. */
+const keptOf = (lines: readonly TailLine[]): TailLine | undefined => plainLineRead(lines, (e) => (e.bare ? '' : e.card.part));
+
+/** Whether `e` loses a slot it shares with another line of `read`: any line of a shared slot, but the one a plain slot reads (keptOf). */
+const twiceIn = (read: readonly TailLine[], slots: ReadonlyMap<string, readonly TailLine[]>, e: TailLine): boolean =>
+  slotsOf(read, e).some((k) => { const on = slots.get(k)!; return on.length > 1 && !(plainSlot(on) && keptOf(on) === e); });
+
+/**
+ * One line per thread (per slot: slotsOf): which lines are read. A slot only plain state lines take keeps one, the first
+ * with words above it, else the first (plainLineRead), and refuses the others (the org's rule, 2026-12-15: a conflicting
+ * line drops only itself; QA saw a reply's second working line for its thread, with title and apart, drop the first and
+ * the thread it opened with it). Any other slot two lines take refuses both, and a decision merge line is one unit, so
+ * one half refused refuses the other: never half applied. Ask it once the parts are set (setParts): before, a plain slot
+ * reads its first line. Pure.
  */
 export function onePerThread(read: readonly TailLine[]): (e: TailLine) => boolean {
-  const times = timesOf(read);
-  const off = new Set(read.flatMap((e) => (twiceIn(read, times, e) ? e.units : [])));
-  return (e) => !twiceIn(read, times, e) && !e.units.some((u) => off.has(u));
+  const slots = slotLines(read);
+  const off = new Set(read.flatMap((e) => (twiceIn(read, slots, e) ? e.units : [])));
+  return (e) => !twiceIn(read, slots, e) && !e.units.some((u) => off.has(u));
 }
+
+/** The lines a plain slot refuses (onePerThread): another plain state line of their thread was read in their place. Pure. */
+export function plainRefused(read: readonly TailLine[]): TailLine[] {
+  const slots = slotLines(read);
+  return read.filter((e) => { const on = slots.get(`state:${e.card.thread}`); return !e.card.merge && !!on && on.length > 1 && plainSlot(on) && keptOf(on) !== e; });
+}
+
+/**
+ * The end of a plain slot's error when a line it refused had words of its own (review dupline r1, m1): only those went on
+ * no card, the read line's are filed, so the session is never asked for them again. readRefusals tells it for every
+ * message of the turn, as WORDS_ON_NO_CARD (core/org/reply-card-told.ts).
+ */
+export const LATER_WORDS_ON_NO_CARD = '; the words above the later line went on no card';
 
 /**
  * What the session is told of the threads two lines name (onePerThread), once each: a decision merge line's other half
@@ -187,11 +235,23 @@ export function onePerThread(read: readonly TailLine[]): (e: TailLine) => boolea
 export function namedTwice(read: readonly TailLine[], lostEnd: string): { errors: string[]; unread: CardUnread[] } {
   const errors: string[] = [];
   const unread: CardUnread[] = [];
-  const times = timesOf(read);
+  const slots = slotLines(read);
   // Each thread once, with every line of it that shares a slot with another (a plain merge line beside one plain state line shares none).
   const twice = new Map<string, TailLine[]>();
-  for (const e of read) if (twiceIn(read, times, e)) twice.set(e.card.thread, [...(twice.get(e.card.thread) ?? []), e]);
+  for (const e of read) if (twiceIn(read, slots, e)) twice.set(e.card.thread, [...(twice.get(e.card.thread) ?? []), e]);
   for (const [id, of] of twice) {
+    // Only plain state lines of it, one read (onePerThread): the others are told, the thread was read.
+    const slot = slots.get(`state:${id}`);
+    const kept = slot && plainSlot(slot) && of.every((e) => slot.includes(e)) ? keptOf(slot) : undefined;
+    if (kept) {
+      const others = of.length;
+      // A refused line with no words of its own shares those of the line before it (card-tag.ts partRanges): filed already.
+      const filed = new Set(read.filter((e) => !twiceIn(read, slots, e)).map((e) => e.card.part));
+      const lost = !!lostEnd && of.some((e) => hasWords(e.card.part) && !filed.has(e.card.part));
+      const which = kept === slot![0] ? `the first was read, the later ${others > 1 ? 'ones were' : 'one was'} not` : `the first with words above it was read, the ${others > 1 ? 'others were' : 'other was'} not`;
+      errors.push(`${others + 1} card lines name ${id}: one line per thread: ${which}${lost ? LATER_WORDS_ON_NO_CARD : ''}`);
+      continue;
+    }
     const n = of.length;
     const halves = of.flatMap((e) => halvesOf(read, e)).filter((h) => h.card.thread !== id);
     // A merge said answered and the same merge carrying a decision (addTailLines keeps them apart): the reply says both.

@@ -118,6 +118,8 @@ const NOT_A_READER: Record<string, string> = {
   'card-merge-line.ts onePerThread': 'says which lines read are kept',
   'card-merge-line.ts slotsAmong': 'says which slots a line read takes among its lines (the one slot rule): no text for a screen',
   'card-merge-line.ts namedTwice': 'says why a thread two lines name was not read',
+  'card-merge-line.ts plainLineRead': 'says which of a thread\'s plain lines read is kept, by whether its part (already cut, no tag in it) has words: no text for a screen',
+  'card-merge-line.ts plainRefused': 'says which lines read a plain line of their thread was kept in place of',
   'card-said-places.ts saidPlaces': 'reads one tag\'s continues and replaces',
   'card-tag.ts partRanges': 'says which line numbers each tag\'s own words hold (the rule partsOf reads): no text for a screen',
   'card-stream.ts cardStreamParts': 'gives each thread\'s words for the live card, through readCardTurn (part 7): no tag in them',
@@ -222,6 +224,7 @@ describe('2. every call of a raw tasks-line reader is given text with the card l
     ['src/core/history-parse.ts', 'const tag = readAboutTag(row.text);', 'row.text is splitInternalLines\' text (the same pass, above)'],
     // The two parsers that give a row the history parse's text from another file (2026-12-12).
     ['src/core/sessions/reply-as-read.ts', 'const tag = readAboutTag(reply.text)', 'reply is splitInternalLines\' answer (the line above): the tail of a stream file'],
+    ['src/lib/card-merge-line.ts', 'const hasWords = (part: string | undefined): boolean => !!part && !!stripAboutTag(part).trim();', 'a part readCardTags cut, no tag in it: only whether words are left'],
     ['src/providers/acp-journal-projector.ts', 'const tag = readAboutTag(reply.text)', 'reply is splitInternalLines\' answer (the line above): an ACP engine\'s rows'],
   ]
   const calls = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)]
@@ -545,6 +548,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/card-chat-pieces.ts', 'cardSpans', 'lines', 'the same lines cut before a tag still being written'],
     ['src/lib/card-chat-pieces.ts', 'readCardTags', 'tagOf', 'one whole tag, every line cardSpans gave it (each end line alone: the whole reply\'s read decides no card)'],
     ['src/lib/card-chat-pieces.ts', 'readCardTags', 'lines.join', 'the whole reply as written, cut before a tag still being written: only for the merges it keeps (replyMerges), which fold its cards'],
+    ['src/lib/card-chat-pieces.ts', 'readCardTags', 'lines.join', 'the whole reply as written, cut before a tag still being written: only for the plain lines it refuses (plainRefused), whose words stay words'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'hasCardLine', 'item', 'one hidden item, a tag whole (hiddenItems): is it a card line, for the run of thread lines it folds into?'],
   ]
   const READER_CALL = /\b(readCardTags|readCardTurn|cardLinesOf|cardSpans|hasCardLine|stripCardTags)\(\s*([A-Za-z_$][\w$]*(?:\.[\w$]+)*)/g

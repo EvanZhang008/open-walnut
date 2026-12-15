@@ -137,8 +137,6 @@ const inputs: Array<{ label: string; texts: string[] }> = [
   { label: 'a later message\'s line after a closed pair, no words above it: the earlier words stay', texts: [lines(cardOpenLine(A), WORDS, end(A)), end(A)] },
   { label: 'a later message\'s line after a closed pair takes its words back to the tag before them', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(cardOpenLine(B), HOSE, end(B), MORE, end(A))] },
   { label: 'a later message\'s line inside another thread\'s pair starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(cardOpenLine(B), HOSE, end(A), end(B))] },
-  { label: 'a later message\'s second line for one thread starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(MORE, end(A), HOSE, end(A))] },
-  { label: 'a line for a pair closed in the same message starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A), MORE, end(A))] },
   { label: 'a later message\'s line after a malformed opening starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines('<walnut-card open="bed"/>', MORE, end(A))] },
   { label: 'a later message\'s line after a closed pair, still streaming its words', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(MORE, '<walnut-card thread="th-0a')] },
   // Which end lines are card lines is the server's reader's (card-tag.ts parseCardLine): a line it refuses adds no words and counts for no thread.
@@ -197,14 +195,49 @@ export function cardStreamCases(): CardStreamCase[] {
   return inputs.map((c) => ({ ...c, parts: cardStreamParts(c.texts) }))
 }
 
-/** The file as written: every non-ASCII character as an escape, so it diffs and greps plainly. */
+/** Cases as a file: every non-ASCII character as an escape, so it diffs and greps plainly. */
+const escapedJson = (cases: CardStreamCase[]): string =>
+  JSON.stringify(cases, null, 2).replace(/[\u007f-\uffff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`) + '\n'
+
+/** The file as written (escapedJson). */
 export function casesJson(): string {
-  return JSON.stringify(cardStreamCases(), null, 2).replace(/[\u007f-\uffff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`) + '\n'
+  return escapedJson(cardStreamCases())
 }
 
 export const CASES_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'cases.json')
 
+/**
+ * Two plain state lines of one thread in one message (2026-12-15, review dupline r1 N2): the reader keeps one, the first
+ * with words above it, else the first (src/lib/card-merge-line.ts plainLineRead), where it refused both before. A file of
+ * their own until the phone's port follows (ios-native CardPairs.swift `pieces` still drops every line of a slot two
+ * lines take); then these join `inputs` and cases.json, which CardStreamCasesTests reads.
+ */
+const plainTwiceInputs: Array<{ label: string; texts: string[] }> = [
+  // Two cases of cases.json until 2026-12-15, moved here with the rule they read (both lines were refused there).
+  { label: 'a later message\'s second line for one thread starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(MORE, end(A), HOSE, end(A))] },
+  { label: 'a line for a pair closed in the same message starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A), MORE, end(A))] },
+  { label: 'a working line, the tasks line, a second working line with title and apart: the first is read', texts: [lines(cardOpenLine(A), WORDS, cardTagLine(A, 'working'), '<walnut-about tasks="task-garden1"/>', `<walnut-card thread="${A}" state="working" title="Raised bed" apart="the hose is another matter"/>`)] },
+  { label: 'a working line, words after the pair, an answered line: the first is read, the words after are no card\'s', texts: [lines(cardOpenLine(A), WORDS, cardTagLine(A, 'working'), MORE, end(A))] },
+  { label: 'the same, in a later message of the turn', texts: [lines(cardOpenLine(A), 'Let me measure.', cardTagLine(A, 'working')), lines(cardOpenLine(A), WORDS, cardTagLine(A, 'working'), MORE, end(A))] },
+  { label: 'an end line with no words, then another: the first is read, empty', texts: [lines(cardOpenLine(A), cardTagLine(A, 'working'), MORE, end(A))] },
+  { label: 'two plain lines of one thread beside another thread\'s pair', texts: [lines(cardOpenLine(B), HOSE, end(B), cardOpenLine(A), WORDS, cardTagLine(A, 'waiting'), end(A))] },
+]
+
+/** The plain-twice cases, their parts read now. Pure. */
+export function plainTwiceCases(): CardStreamCase[] {
+  return plainTwiceInputs.map((c) => ({ ...c, parts: cardStreamParts(c.texts) }))
+}
+
+/** The plain-twice file as written (escapedJson). */
+export function plainTwiceJson(): string {
+  return escapedJson(plainTwiceCases())
+}
+
+export const PLAIN_TWICE_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'cases-plain-twice.json')
+
 if (import.meta.main) {
   fs.writeFileSync(CASES_FILE, casesJson())
   console.log(`wrote ${cardStreamCases().length} cases to ${CASES_FILE}`)
+  fs.writeFileSync(PLAIN_TWICE_FILE, plainTwiceJson())
+  console.log(`wrote ${plainTwiceCases().length} cases to ${PLAIN_TWICE_FILE}`)
 }

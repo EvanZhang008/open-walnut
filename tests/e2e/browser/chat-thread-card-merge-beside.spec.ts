@@ -65,6 +65,28 @@ const QA_ROWS = [
   { role: 'user', text: `QA_ASK which pot for the seedlings? ${STAMP}`, timestamp: at(10), msgId: 'qa-u1' },
   { role: 'assistant', text: stripTurnMarker(QA_REPLY), timestamp: QA_AT, msgId: 'qa-1' },
 ]
+// QA's 2026-12-15 shape: the opening, a sentence, a working line, the tasks line, a second working line of the same
+// thread with title and apart. The store reads the first line and refuses only the later one (lib/card-merge-line.ts
+// onePerThread), so the thread is made and its card is in the chat: one card, no raw tag.
+const COMPOST = 'th-00000000ee21'
+const DUP_WORDS = 'DUP_LINE The compost bins are turned and the beds are mulched.'
+const DUP_REPLY = [`<${CARD_TAG_NAME} open="${COMPOST}"/>`, DUP_WORDS, tag(`thread="${COMPOST}" state="working"`), '<walnut-about tasks="task-garden1"/>',
+  tag(`thread="${COMPOST}" state="working" title="Compost bins" apart="the shed roof is another matter"`)].join('\n')
+const DUP_ROWS = [
+  { role: 'user', text: `DUP_ASK are the compost bins turned? ${STAMP}`, timestamp: at(6), msgId: 'dup-u1' },
+  { role: 'assistant', text: stripTurnMarker(stripCardTags(DUP_REPLY)), timestamp: at(5), msgId: 'dup-1' },
+]
+// Review dupline r1, N1: no opening, a working line under its words, more words, then an answered line of the same thread.
+// The store files the first line's words and refuses the later line (lib/card-merge-line.ts plainLineRead): the later
+// words went on no card, so the chat draws them as words below the card, never inside it.
+const NETS = 'th-00000000ee22'
+const NETS_FIRST = 'NETS_LINE The beans are staked.'
+const NETS_LATER = 'NETS_LATER The peas are netted.'
+const NETS_REPLY = [NETS_FIRST, tag(`thread="${NETS}" state="working"`), NETS_LATER, tag(`thread="${NETS}" state="answered"`)].join('\n')
+const NETS_ROWS = [
+  { role: 'user', text: `NETS_ASK are the beans staked? ${STAMP}`, timestamp: at(4), msgId: 'nets-u1' },
+  { role: 'assistant', text: stripTurnMarker(stripCardTags(NETS_REPLY)), timestamp: at(3), msgId: 'nets-1' },
+]
 /** The row's words with the agent's list still in them: the server hid nothing (an older daemon, a row cached while off). */
 const ROWS = rowsWith(stripCardTags(REPLY))
 
@@ -83,7 +105,7 @@ test.beforeAll(async ({ request }) => {
   const watering = { id: WATERING, title: `Watering ${STAMP}`, titled: true, state: 'answered', createdAt: at(60), updatedAt: QA_FILED, by: 'agent', was: [OWN, TOMATO],
     messages: [{ id: 'tm-00000000ee11', at: at(60), text: 'How often do I water?', via: 'chat', sid: MOCK_SESSION_ID, readAt: at(58), answer: { at: at(59), text: 'Every other day.', part: true, sid: MOCK_SESSION_ID } }],
     reply: QA_WORDS, replyAt: QA_FILED }
-  const threads = [thread(BEDS, 'Tomato beds', 'answered'), thread(TRELLIS, 'Trellis', 'working'), thread(SEEDS, 'Seed order', 'answered'), watering]
+  const threads = [thread(BEDS, 'Tomato beds', 'answered'), thread(TRELLIS, 'Trellis', 'working'), thread(SEEDS, 'Seed order', 'answered'), watering, thread(COMPOST, 'Compost bins', 'working'), thread(NETS, 'Bean netting', 'working')]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
 })
@@ -165,6 +187,68 @@ test('QA\'s shape: an answer, its merge and one more merge into the same thread 
   await expect(row.getByTestId('chat-thread-card-reply')).toHaveCount(1)
   await expect(row).not.toContainText(`<${CARD_TAG_NAME}`)
   await expect(row).not.toContainText('walnut-about')
+  expect(errors).toEqual([])
+})
+
+test('QA\'s 12-15 shape: two working lines of one thread, the tasks line between them, draw one card and no raw tag', async ({ page }) => {
+  await pinPageFlags(page, FLAGS, ['top_thread', 'chat_hidden_parts'])
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await mockSession(page, DUP_ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+  await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('raw') !== '1') return route.fallback()
+    const messages = DUP_ROWS.map((r) => (r.msgId === 'dup-1' ? { ...r, rawText: DUP_REPLY } : r))
+    await route.fulfill({ json: { messages, cursor: DUP_ROWS.length, delta: false } })
+  })
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('DUP_LINE', { timeout: 60_000 })
+  await pickCards(page, page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`))
+
+  const row = reply(hist, 'DUP_LINE')
+  const card = row.getByTestId('chat-thread-card')
+  await expect(card.first()).toBeVisible({ timeout: 30_000 })
+  await expect(card.first()).toHaveAttribute('data-thread-id', COMPOST)
+  await expect(card.first().getByTestId('chat-thread-card-words')).toContainText('The compost bins are turned')
+  await expect(card).toHaveCount(1)
+  // A working card: its Reply, no Acknowledge (nothing waits on him yet), each once.
+  await expect(row.getByTestId('chat-thread-card-reply')).toHaveCount(1)
+  await expect(row.getByTestId('chat-thread-card-ack')).toHaveCount(0)
+  await expect(row).not.toContainText(`<${CARD_TAG_NAME}`)
+  await expect(row).not.toContainText('walnut-about')
+  await expect(row).not.toContainText('shed roof')
+  expect(errors).toEqual([])
+})
+
+test('a later plain line of the same thread: its words are drawn below the card, not inside it', async ({ page }) => {
+  await pinPageFlags(page, FLAGS, ['top_thread', 'chat_hidden_parts'])
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await mockSession(page, NETS_ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+  await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('raw') !== '1') return route.fallback()
+    const messages = NETS_ROWS.map((r) => (r.msgId === 'nets-1' ? { ...r, rawText: NETS_REPLY } : r))
+    await route.fulfill({ json: { messages, cursor: NETS_ROWS.length, delta: false } })
+  })
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('NETS_LINE', { timeout: 60_000 })
+  await pickCards(page, page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`))
+
+  const row = reply(hist, 'NETS_LINE')
+  const card = row.getByTestId('chat-thread-card')
+  await expect(card.first()).toBeVisible({ timeout: 30_000 })
+  await expect(card).toHaveCount(1)
+  await expect(card.first()).toHaveAttribute('data-thread-id', NETS)
+  await expect(card.first().getByTestId('chat-thread-card-words')).toContainText('The beans are staked.')
+  // The refused line's words: in the row, below the card, never inside it.
+  await expect(card.first()).not.toContainText('NETS_LATER')
+  await expect(row).toContainText('NETS_LATER The peas are netted.')
+  const [cardBox, laterBox] = [await card.first().boundingBox(), await row.getByText('NETS_LATER', { exact: false }).boundingBox()]
+  expect(laterBox!.y).toBeGreaterThanOrEqual(cardBox!.y + cardBox!.height - 1)
+  await expect(row).not.toContainText(`<${CARD_TAG_NAME}`)
   expect(errors).toEqual([])
 })
 

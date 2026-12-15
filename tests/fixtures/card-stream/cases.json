@@ -1186,33 +1186,6 @@
     ]
   },
   {
-    "label": "a later message's second line for one thread starts nothing over",
-    "texts": [
-      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>",
-      "Two parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\nA 15 m hose reaches the bed from the tap.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
-    ],
-    "parts": [
-      {
-        "thread": "th-0a1b2c3d4e5f",
-        "words": "The raised bed takes 40 cm of soil.",
-        "closed": true
-      }
-    ]
-  },
-  {
-    "label": "a line for a pair closed in the same message starts nothing over",
-    "texts": [
-      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\nTwo parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
-    ],
-    "parts": [
-      {
-        "thread": "th-0a1b2c3d4e5f",
-        "words": "",
-        "closed": true
-      }
-    ]
-  },
-  {
     "label": "a later message's line after a malformed opening starts nothing over",
     "texts": [
       "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>",

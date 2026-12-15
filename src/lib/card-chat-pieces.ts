@@ -31,7 +31,8 @@
  * an opened part whose end line the reader refuses alone (an attribute it does not know) stays its
  * thread's card, with no line of its own (2026-12-11, the user, paraphrased: a card turned into plain
  * text all of a sudden). With no opening a refused line names no part, so its words stay words, as
- * they were while written. Pure, shared with the web client.
+ * they were while written; so does a plain state line the whole reply's read refuses for another line of
+ * its thread (one line per thread: card-merge-line.ts plainLineRead). Pure, shared with the web client.
  */
 import { CARD_TAG_NAME, cardSpans, partRanges, readCardTags, type CardReadOptions, type CardSpan, type CardTag } from './card-tag.js';
 import { cardPairs, emptyCarry, openingOf } from './card-pairs.js';
@@ -153,12 +154,16 @@ export function chatCardPieces(raw: string, streaming = false, listHidden = fals
     for (const n of agains) place(n, () => true, true);
   } else {
     const ranges = partRanges(lines, spans);
+    // A plain state line the whole reply's read refuses for another of its thread (card-merge-line.ts plainLineRead, the
+    // rule the turn's end files by) names no part, as a refused line: its words went on no card and stay words, below the
+    // card of the line read (review dupline r1, N1: folded into that card, they read as filed there).
+    const refused = new Set(readCardTags(lines.join('\n'), REPLY_READ).plainRefused ?? []);
     spans.forEach((_s, n) => {
       const c = lineOf(n);
       const r = ranges[n];
       // No opening: a line with words of its own is its thread's card, a merge line too (the store files
       // those words once, as the answer on the thread it merges into); a line with none draws nothing.
-      if (!c || !r.own) return;
+      if (!c || !r.own || refused.has(n)) return;
       const key = `${n}`;
       parts.set(key, { thread: c.thread, ended: true, tag: c });
       owner.fill(key, r.from, r.to);

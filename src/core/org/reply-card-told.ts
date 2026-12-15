@@ -37,6 +37,7 @@
 import { log } from '../../logging/index.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { WORDS_ON_NO_CARD, type CardRead, type CardTag } from '../../lib/card-tag.js';
+import { LATER_WORDS_ON_NO_CARD } from '../../lib/card-merge-line.js';
 import { CardLineLacks, closeKey, needsKey, type CardLack } from './reply-card-decision.js';
 import { THREAD_REPLY_MAX } from './threads-model.js';
 import { TITLE_KEPT } from './thread-latest-write.js';
@@ -209,13 +210,14 @@ export const threadIn = (error: string): string | undefined => /\bth-[0-9a-f]{6,
 /**
  * What a turn's reads tell (reply-card.ts applyReplyCards): the last message's lines that could not be read and its
  * placeholders where a thread id belongs, as the Stop check reads them; and an earlier message's line whose words went
- * on no card (WORDS_ON_NO_CARD), which no check reads there (review answer-once r2, M1), each once. Pure.
+ * on no card (WORDS_ON_NO_CARD; a later plain line's, LATER_WORDS_ON_NO_CARD), which no check reads there (review
+ * answer-once r2, M1), each once. Pure.
  */
 export function readRefusals(reads: readonly Pick<CardRead, 'errors' | 'unread' | 'unnamed'>[]): LineRefusal[] {
   const last = reads[reads.length - 1];
   if (!last) return [];
   const of = (r: Pick<CardRead, 'unread'>, e: string): LineRefusal => refusal.unread(e, r.unread.find((u) => u.error === e)?.thread ?? threadIn(e));
-  const lost = reads.slice(0, -1).flatMap((r) => r.errors.filter((e) => e.endsWith(WORDS_ON_NO_CARD) && !last.errors.includes(e)).map((e) => of(r, e)));
+  const lost = reads.slice(0, -1).flatMap((r) => r.errors.filter((e) => (e.endsWith(WORDS_ON_NO_CARD) || e.endsWith(LATER_WORDS_ON_NO_CARD)) && !last.errors.includes(e)).map((e) => of(r, e)));
   return [...last.errors.map((e) => of(last, e)), ...[...new Set(last.unnamed)].map(refusal.unnamed), ...lost.filter((x, i) => lost.findIndex((y) => y.key === x.key) === i)];
 }
 

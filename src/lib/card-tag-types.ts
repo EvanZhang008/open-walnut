@@ -134,6 +134,11 @@ export interface CardRead {
   notes?: CardFault[];
   /** Read by pairs: the message's text outside every thread's words, its tags left out (card-turn.ts turnTextOutsidePairs). */
   outside?: string;
+  /**
+   * The tags (by cardSpans index) of plain state lines another plain line of their thread was read in place of
+   * (card-merge-line.ts plainLineRead): their words went on no card, so the chat draws them as words. Absent when none.
+   */
+  plainRefused?: number[];
   /** With CardReadOptions `carry`: the state for the turn's next message. */
   carry?: PairCarry;
   /** The opening tags written inline, moved to lines of their own first (card-open-inline.ts): their ids, '' for one naming none. Absent when none. */

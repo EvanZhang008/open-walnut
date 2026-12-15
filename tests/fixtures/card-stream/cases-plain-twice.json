@@ -1,0 +1,100 @@
+[
+  {
+    "label": "a later message's second line for one thread starts nothing over",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "Two parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\nA 15 m hose reaches the bed from the tap.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.\n\nTwo parts topsoil, one part compost.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a line for a pair closed in the same message starts nothing over",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\nTwo parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a working line, the tasks line, a second working line with title and apart: the first is read",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"working\"/>\n<walnut-about tasks=\"task-garden1\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"working\" title=\"Raised bed\" apart=\"the hose is another matter\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a working line, words after the pair, an answered line: the first is read, the words after are no card's",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"working\"/>\nTwo parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "the same, in a later message of the turn",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nLet me measure.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"working\"/>",
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"working\"/>\nTwo parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "an end line with no words, then another: the first is read, empty",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"working\"/>\nTwo parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "two plain lines of one thread beside another thread's pair",
+    "texts": [
+      "<walnut-card open=\"th-1b2c3d4e5f60\"/>\nA 15 m hose reaches the bed from the tap.\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"waiting\"/>\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-1b2c3d4e5f60",
+        "words": "A 15 m hose reaches the bed from the tap.",
+        "closed": true
+      },
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  }
+]

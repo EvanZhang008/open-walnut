@@ -77,7 +77,7 @@ import { outsideFence } from '../core/org/message-about.js';
 import { openingOf, cardPairs, carryActive } from './card-pairs.js';
 import { openingStartsAt, openingsAlone } from './card-open-inline.js';
 import { CONTINUES_MAX, saidPlaces } from './card-said-places.js';
-import { addTailLines, mergeLine, namedTwice, onePerThread, setParts, type LineRead, type TailLine } from './card-merge-line.js';
+import { addTailLines, mergeLine, namedTwice, onePerThread, plainRefused, setParts, type LineRead, type TailLine } from './card-merge-line.js';
 import type { CardFault, CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
 
 export type { CardFault, CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
@@ -329,7 +329,8 @@ function withoutCards(lines: readonly string[], card: readonly boolean[]): strin
  * Read the card lines off a reply's text. A card line is a tag on lines of its own outside a code
  * fence (cardSpans); the ones that count are among the reply's last lines (at most CARD_TAIL_LINES
  * other lines after each, a tag counting as one). A thread named twice (a plain merge line beside one
- * plain state line of its thread is not: card-merge-line.ts slotsAmong), more than CARD_MAX lines, a
+ * plain state line of its thread is not: card-merge-line.ts slotsAmong; of two plain state lines one
+ * is read: plainLineRead), more than CARD_MAX lines, a
  * line that cannot be read or one further up gives a reason and no card for it. `text` holds no card
  * line, wherever it stood: a line that showed until more of the reply came would flash up while it
  * streams. Pure.
@@ -399,7 +400,8 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
     pairs = pairsOf(noClaim);
   }
   const parts = pairs ? pairs.parts : opts.reply ? partsOf(lines, spans) : null;
-  if (parts) setParts(read, parts);
+  // No opening: which spans have words of their own above them (the chat's test, card-chat-pieces.ts), so a plain slot reads by them.
+  if (parts) setParts(read, parts, !pairs && opts.reply ? partRanges(lines, spans).map((r) => r.own) : undefined);
   // A claim granted by its target's reopening in this message: the words of its line are interim words (card-pairs.ts held).
   for (const x of pairs?.carry.claims ?? []) {
     const e = x.msg === here && x.held ? read.find((y) => y.words.includes(x.span)) : undefined;
@@ -408,9 +410,12 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   const twice = namedTwice(read, opts.mergeCloses ? WORDS_ON_NO_CARD : '');
   errors.push(...twice.errors);
   unread.push(...twice.unread);
-  let cards = read.filter(kept).map((e) => e.card);
+  // Asked again with the parts set: a plain slot reads its first line with words (card-merge-line.ts plainLineRead).
+  const keptNow = onePerThread(read);
+  const refusedPlain = plainRefused(read).flatMap((e) => e.at);
+  let cards = read.filter(keptNow).map((e) => e.card);
   // What a line read said that is not written (card-merge-line.ts): told once after the turn.
-  let notes = [...new Map(read.filter(kept).flatMap((e) => e.notes.map((note) => [note, { thread: e.card.thread, error: note }] as const))).values()];
+  let notes = [...new Map(read.filter(keptNow).flatMap((e) => e.notes.map((note) => [note, { thread: e.card.thread, error: note }] as const))).values()];
   if (tail.length > CARD_MAX) {
     errors.push(`a reply holds at most ${CARD_MAX} card lines, not ${tail.length}`);
     cards = [];
@@ -432,7 +437,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   });
   const card = owner.map((n) => n >= 0);
   const opens = [...new Set(opening.flatMap((o) => (o && 'thread' in o ? [o.thread] : [])))];
-  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(notes.length ? { notes } : {}), ...(opts.carry ? { carry: pairs?.carry ?? opts.carry } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
+  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(notes.length ? { notes } : {}), ...(refusedPlain.length ? { plainRefused: refusedPlain } : {}), ...(opts.carry ? { carry: pairs?.carry ?? opts.carry } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
 }
 
 /** Which of these lines are card lines, every line of a tag that runs over several (cardSpans; for a reader that goes line by line too: the Brief). Pure. */

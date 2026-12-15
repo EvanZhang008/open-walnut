@@ -95,8 +95,10 @@ describe('the forms a card line takes', () => {
     // Written twice above other words each: one line, and both its words, once each, in order (none lost unsaid).
     const spread = readCardTags(`Posts first.\n\n<walnut-card thread="${SEEDS}" merge="${FENCE}"/>\n\n${WORDS}\n\n<walnut-card thread="${SEEDS}" merge="${FENCE}" state="answered"/>`, RIDES)
     expect(spread.cards).toEqual([{ thread: SEEDS, merge: FENCE, part: `Posts first.\n\n${WORDS}` }])
-    // Any other line of a thread written twice is still two lines, refused as before.
-    expect(readCardTags(`${WORDS}\n\n${cardTagLine(FENCE)}\n${cardTagLine(FENCE)}`, RIDES).errors[0]).toMatch(/2 card lines name/)
+    // A plain state line of a thread written twice is two lines: the first is read, the later one refused alone (2026-12-15).
+    const plainTwice = readCardTags(`${WORDS}\n\n${cardTagLine(FENCE)}\n${cardTagLine(FENCE)}`, RIDES)
+    expect(plainTwice.errors).toEqual([`2 card lines name ${FENCE}: one line per thread: the first was read, the later one was not`])
+    expect(plainTwice.cards).toEqual([{ thread: FENCE, state: 'answered', part: WORDS }])
   })
 
   // 2026-12-14, a real reply: its body, the thread's answered line (title, no latest), a few lines of the agent's own,
@@ -309,6 +311,23 @@ describe('a wrong line is not read, and says why in one line', () => {
     expect(read.cards).toEqual([{ thread: SEEDS, state: 'working' }])
     expect(read.errors).toEqual([`2 card lines name ${FENCE}: one line per thread`])
     expect(read.unread).toEqual([{ thread: FENCE, needs: false, error: `2 card lines name ${FENCE}: one line per thread` }])
+  })
+
+  // 2026-12-15, QA (3 of 3 runs, a real session, cards on): one reply opened its thread, said a sentence, wrote the working
+  // line, the tasks line, then a second working line for the same thread with title and apart. Both lines were refused, so
+  // no card was drawn and the thread the opening named was never made. The org's rule: a conflicting line drops only itself.
+  it('a second plain state line for one thread drops only itself: the first is read, one error names the later one', () => {
+    const said = 'The compost bins are turned and the beds are mulched.'
+    const shape = [`<walnut-card open="${SEEDS}"/>`, said, cardTagLine(SEEDS, 'working'), '<walnut-about tasks="task-garden1"/>',
+      `<walnut-card thread="${SEEDS}" state="working" title="Compost bins" apart="the shed roof is another matter"/>`].join('\n')
+    for (const opts of [{ ...RIDES, mergeCloses: true, under: true, said: true, underApart: true }, RIDES, { reply: true }]) {
+      const read = readCardTags(shape, opts)
+      expect(read.cards, JSON.stringify(opts)).toEqual([{ thread: SEEDS, state: 'working', part: said }])
+      expect(read.errors, JSON.stringify(opts)).toEqual([`2 card lines name ${SEEDS}: one line per thread: the first was read, the later one was not`])
+      expect(read.unread, JSON.stringify(opts)).toEqual([])
+      expect(read.opens).toEqual([SEEDS])
+      expect(read.text).not.toContain('<walnut-card')
+    }
   })
 
   it(`more than ${CARD_MAX} lines is a status list: none is read, all leave the text`, () => {
