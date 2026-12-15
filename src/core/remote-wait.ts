@@ -23,6 +23,19 @@
  * CPU floor of slowTickVerdict does not catch them either. Such a tick logs at info with its
  * remoteWaitMs and phases, so it stays findable; the event-loop monitor still catches a loop
  * that is held.
+ *
+ * Strands: work that runs several things at once and awaits them all (the session hooks of one
+ * edge, remoteWaitStrands) waits on another machine only while EVERY one of them does (or is
+ * done): a hook still running its own code beside another's host call is the work's own time.
+ * A strand that started others waits on them, not on its own calls. Work that never splits is one
+ * strand, the meter's root, so a tick counts exactly as before.
+ *
+ * The same stretches are what a bus handler's memory row leaves out of its own growth
+ * (observability/bus-handler-memory.ts): a meter given a footprint reader (`mb`) also sums what
+ * the process grew inside them (remoteWaitMb). Every call that waits on another machine's
+ * Walnut server reports here: DaemonConnection.send and openStream, requestOver (each request
+ * over a relayed stream), the host-dialed door's call and the companion listener's call, and a
+ * read joined to another's call in flight. Ratchet: tests/core/remote-wait-callers-ratchet.test.ts.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -43,6 +56,16 @@ export interface RemoteWaitFacts {
   remoteHosts: Record<string, RemoteWaitHost>
 }
 
+/** One strand of a meter's work: its own code, its calls to other machines, the strands it started and awaits. */
+export class RemoteWaitStrand {
+  remote = 0
+  children = 0
+  done = false
+  constructor(readonly parent: RemoteWaitStrand | null) {}
+  /** Running its own code: not done, awaiting no strand of its own and no call to another machine. */
+  get busy(): boolean { return !this.done && this.children === 0 && this.remote === 0 }
+}
+
 /** Calls started inside one lane; giving it up stops counting all of them. */
 export class RemoteWaitLane {
   private readonly ends = new Set<(givenUp?: boolean) => void>()
@@ -59,7 +82,8 @@ export class RemoteWaitLane {
 
   /** Run `fn` with its commands in this lane. */
   run<T>(fn: () => T): T {
-    return store.run({ meter: this.meter, lane: this }, fn)
+    const cur = store.getStore()
+    return store.run({ meter: this.meter, lane: this, strand: cur?.meter === this.meter ? cur.strand : null }, fn)
   }
 
   /** The work stopped waiting: its calls still pending stop counting, later ones never start. */
@@ -89,27 +113,40 @@ export class RemoteWaitMeter {
   private waitedMs = 0
   private closed = false
   private readonly hosts = new Map<string, RemoteWaitHost>()
+  /** Every host a call went to, answered or not yet (a call still open when the work ends is named too). */
+  private readonly asked = new Set<string>()
+  private readonly root = new RemoteWaitStrand(null)
+  /** Strands running their own code (the root, until it awaits). */
+  private busy = 1
+  /** The footprint when the current stretch began, and what the process grew in the stretches before (a meter given `mb`). */
+  private sinceMb: number | null = null
+  private waitedMb = 0
 
-  constructor(private readonly now: () => number = Date.now) {}
+  /**
+   * `mb`: the process's footprint in MB (null: unreadable), read only when a stretch truly begins
+   * and ends: a call starting or ending inside one never splits it.
+   */
+  constructor(private readonly now: () => number = Date.now, private readonly mb?: () => number | null) {}
 
   /** A command to `host` starts; call the returned function once when it settles (or is given up). */
-  begin(host: string): (givenUp?: boolean) => void {
+  begin(host: string, strand: RemoteWaitStrand = this.root): (givenUp?: boolean) => void {
     if (this.closed) return () => {}
     const isLocal = host === LOCAL_HOST_KEY
     const t0 = this.now()
-    this.settle(t0)
-    if (isLocal) this.local++
-    else this.remote++
-    this.reopen(t0)
+    if (!isLocal) this.asked.add(host)
+    this.shift(t0, () => {
+      if (isLocal) this.local++
+      else { this.remote++; this.change(strand, () => { strand.remote++ }) }
+    })
     let done = false
     return (givenUp = false) => {
       if (done || this.closed) { done = true; return }
       done = true
       const t1 = this.now()
-      this.settle(t1)
-      if (isLocal) this.local--
-      else {
+      this.shift(t1, () => {
+        if (isLocal) { this.local--; return }
         this.remote--
+        this.change(strand, () => { strand.remote-- })
         const h = this.hosts.get(host) ?? { calls: 0, slowestMs: 0 }
         if (givenUp) h.givenUp = (h.givenUp ?? 0) + 1
         else {
@@ -117,9 +154,30 @@ export class RemoteWaitMeter {
           h.slowestMs = Math.max(h.slowestMs, t1 - t0)
         }
         this.hosts.set(host, h)
-      }
-      this.reopen(t1)
+      })
     }
+  }
+
+  /** `parent` (the root when null) runs `n` strands and awaits them: it is busy again once they are all done. */
+  split(parent: RemoteWaitStrand | null, n: number): RemoteWaitStrand[] {
+    const p = parent ?? this.root
+    const strands = Array.from({ length: n }, () => new RemoteWaitStrand(p))
+    if (this.closed || n === 0) return strands
+    this.shift(this.now(), () => {
+      this.change(p, () => { p.children += n })
+      this.busy += n
+    })
+    return strands
+  }
+
+  /** A strand of split() settled: its later calls keep counting, its own code no longer runs. */
+  strandDone(s: RemoteWaitStrand): void {
+    if (this.closed || s.done) { s.done = true; return }
+    this.shift(this.now(), () => {
+      this.change(s, () => { s.done = true })
+      const p = s.parent
+      if (p) this.change(p, () => { p.children-- })
+    })
   }
 
   /** Remote-only time so far (a stretch still running counts up to now). */
@@ -127,10 +185,24 @@ export class RemoteWaitMeter {
     return this.waitedMs + (this.since !== null && !this.closed ? this.now() - this.since : 0)
   }
 
+  /**
+   * What the process grew inside remote-only stretches so far, in MB, signed: a collection inside
+   * one (other work's memory freed) counts against it, so it never inflates the work's own growth
+   * outside them. 0 for a meter without `mb`.
+   */
+  waitMb(): number {
+    if (this.since === null || this.closed || this.sinceMb === null || !this.mb) return this.waitedMb
+    const mb = this.mb()
+    return this.waitedMb + (mb === null ? 0 : mb - this.sinceMb)
+  }
+
+  /** The hosts a call went to, its calls still open included. */
+  askedHosts(): string[] { return [...this.asked] }
+
   /** Freeze the meter: later begins and settles change nothing. */
   close(): RemoteWaitFacts {
     if (!this.closed) {
-      this.settle(this.now())
+      if (this.since !== null) this.closeStretch(this.now())
       this.closed = true
     }
     return this.facts()
@@ -140,16 +212,41 @@ export class RemoteWaitMeter {
     return { remoteWaitMs: this.waitMs(), remoteHosts: Object.fromEntries(this.hosts) }
   }
 
-  private settle(at: number): void {
-    if (this.since !== null) { this.waitedMs += at - this.since; this.since = null }
+  /** `fn` changes `s`; the count of busy strands follows. */
+  private change(s: RemoteWaitStrand, fn: () => void): void {
+    const was = s.busy
+    fn()
+    if (was !== s.busy) this.busy += s.busy ? 1 : -1
   }
 
-  private reopen(at: number): void {
-    if (this.remote > 0 && this.local === 0) this.since = at
+  /** Only waiting on other machines: one at least pending, none to this machine, no strand running its own code. */
+  private waiting(): boolean {
+    return this.remote > 0 && this.local === 0 && this.busy === 0
+  }
+
+  /** Apply `fn`; a stretch begins or ends only when it turns waiting() on or off. */
+  private shift(at: number, fn: () => void): void {
+    const was = this.since !== null
+    fn()
+    const is = this.waiting()
+    if (!was && is) {
+      this.since = at
+      this.sinceMb = this.mb?.() ?? null
+    } else if (was && !is) this.closeStretch(at)
+  }
+
+  private closeStretch(at: number): void {
+    this.waitedMs += at - this.since!
+    this.since = null
+    if (this.mb && this.sinceMb !== null) {
+      const mb = this.mb()
+      if (mb !== null) this.waitedMb += mb - this.sinceMb
+    }
+    this.sinceMb = null
   }
 }
 
-const store = new AsyncLocalStorage<{ meter: RemoteWaitMeter; lane: RemoteWaitLane | null }>()
+const store = new AsyncLocalStorage<{ meter: RemoteWaitMeter; lane: RemoteWaitLane | null; strand?: RemoteWaitStrand | null }>()
 
 /** Run `fn` under `meter` (a new one by default); the meter is closed when `fn` settles. */
 export async function withRemoteWaitMeter<T>(fn: (meter: RemoteWaitMeter) => Promise<T>, meter = new RemoteWaitMeter()): Promise<T> {
@@ -175,7 +272,7 @@ export function openRemoteWaitLane(): RemoteWaitLane | null {
 export async function meterRemoteWait<T>(host: string, run: () => Promise<T>): Promise<T> {
   const cur = store.getStore()
   if (!cur || cur.lane?.isGivenUp) return run()
-  const end = cur.meter.begin(host)
+  const end = cur.meter.begin(host, cur.strand ?? undefined)
   const tracked = cur.lane ? cur.lane.track(end) : end
   try {
     return await run()
@@ -183,3 +280,40 @@ export async function meterRemoteWait<T>(host: string, run: () => Promise<T>): P
     tracked()
   }
 }
+
+/**
+ * Run `fn` (its own code and every await under it) under `meter`, which the caller closes: a bus
+ * handler's measurement (observability/bus-handler-memory.ts). Unlike withRemoteWaitMeter it
+ * returns what `fn` returns as it is (a sync handler stays sync).
+ */
+export function runUnderRemoteWaitMeter<T>(meter: RemoteWaitMeter, fn: () => T): T {
+  return store.run({ meter, lane: null, strand: null }, fn)
+}
+
+/**
+ * Run `fn` outside any meter: a handler of an event emitted inside some work (a tick's reap, a
+ * handler's own emit) is no part of that work, which never awaits it, so neither its calls nor its
+ * strands may land in that work's meter. (bus-handler-memory.ts runMeasured, for an unmeasured handler.)
+ */
+export function outsideRemoteWait<T>(fn: () => T): T {
+  return store.getStore() ? store.exit(fn) : fn()
+}
+
+/**
+ * Start each of `fns` as a strand of the current work, which awaits them all: the work waits on
+ * another machine only while every one of them does. Their promises, in order; outside a meter,
+ * just their calls.
+ */
+export function remoteWaitStrands<T>(fns: ReadonlyArray<() => Promise<T>>): Promise<T>[] {
+  const start = (fn: () => Promise<T>): Promise<T> => { try { return fn() } catch (err) { return Promise.reject(err) } }
+  const cur = store.getStore()
+  if (!cur) return fns.map(start)
+  const strands = cur.meter.split(cur.strand ?? null, fns.length)
+  return fns.map((fn, i) => store.run({ ...cur, strand: strands[i] }, () => start(fn)).finally(() => cur.meter.strandDone(strands[i])))
+}
+
+/** The host a stream reaches (DaemonConnection.openStream names it), for the meter of a request over it. */
+const streamHosts = new WeakMap<object, string>()
+export function nameStreamHost<S extends object>(stream: S, host: string): S { streamHosts.set(stream, host); return stream }
+/** Another machine's server, named when its opener did ('a host' otherwise: never this machine's daemon). */
+export function streamHostOf(stream: object): string { return streamHosts.get(stream) ?? 'a host' }

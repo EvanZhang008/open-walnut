@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { BootWindow } from './event-bus-boot-window.js';
 import { log } from '../logging/index.js';
 import type { EventPayloadMap } from './event-types.js';
-import { endHandlerMark, startHandlerMark } from './observability/bus-handler-memory.js';
+import { endHandlerMark, runMeasured, startHandlerMark, type HandlerMark } from './observability/bus-handler-memory.js';
 export type { EventPayloadMap } from './event-types.js';
 export { eventData } from './event-types.js';
 
@@ -570,11 +570,14 @@ export class EventBus {
   /** Run one subscriber's handler on one event, its failures logged and counted. */
   private invoke(subscriber: Subscriber, event: BusEvent, outside: (<T>(run: () => T) => T) | null): void {
     const name = event.name;
+    let mark: HandlerMark | null = null;
     try {
       log.bus.debug('event delivered', { name, subscriber: subscriber.name, traceId: event.traceId });
-      // What the process grew while this handler's work ran (turn and task events only).
-      const mark = startHandlerMark(subscriber.name, name, event);
-      const result = outside ? outside(() => subscriber.handler(event)) : subscriber.handler(event);
+      // What the process grew while this handler's work ran (turn and task events only), less what
+      // grew while it only waited on another host (its waits report into its mark: runMeasured).
+      mark = startHandlerMark(subscriber.name, name, event);
+      const call = () => runMeasured(mark, () => subscriber.handler(event));
+      const result = outside ? outside(call) : call();
       // If handler returns a promise, catch async errors too
       if (result && typeof result.then === 'function') {
         const run: Promise<void> = result.then(
@@ -603,6 +606,8 @@ export class EventBus {
         noteBusSubscriberSuccess(subscriber.name, name);
       }
     } catch (err) {
+      // A sync throw ends its measurement too (endHandlerMark ends a mark once).
+      endHandlerMark(mark);
       noteBusSubscriberFailure(subscriber.name, name);
       log.bus.error(`subscriber "${subscriber.name}" threw on event "${name}"`, {
         eventName: name,

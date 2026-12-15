@@ -20,11 +20,21 @@
  * memory burst lines of the Mac's starts, 2026-12-10 to 12-12), so its row is marked `boot` and
  * logs no line of its own; the burst line still shows it. 2026-12-12 12:05Z: session-request-watch
  * awaited 4 s from second 4 of a start, and its row read +381 MB, what that start grew anyway.
+ *
+ * What grew while a handler only waited on another machine's Walnut server is not its own: each
+ * handler runs under a remote-wait meter (core/remote-wait.ts) that every call to another host
+ * reports into, and which reads the footprint when such a stretch begins and ends. A row's
+ * `growMb` is its own growth (the total less what grew inside those stretches, never below 0),
+ * what ranks it and what its warn and its steps go by; `totalMb`, `awaitedMs` and `awaitedMb`
+ * keep the rest in sight. 2026-12-15 18:30Z: session-request-watch's 6.1 s on a task's phase
+ * edge were one transcript read on clouddev (6,106 ms over the link) while other work grew the
+ * process 377 MB, and its row warned as if the hook had.
  */
 
 import { log } from '../../logging/index.js';
 import { physFootprintMb } from './footprint.js';
 import { registerBurstContext } from './memory-ledger.js';
+import { RemoteWaitMeter, outsideRemoteWait, runUnderRemoteWaitMeter } from '../remote-wait.js';
 
 /** The events that end, start or move a turn or a task: what runs right before a jump. */
 export const MEASURED_EVENTS: ReadonlySet<string> = new Set([
@@ -45,7 +55,14 @@ const RECENT_MS = 30_000;
 /** A handler that starts this soon after the process did runs inside the boot ramp (event-loop-sections.ts BOOT_SECTION_MS for stalls). */
 export const BOOT_RAMP_S = 120;
 
-export interface HandlerGrowth { subscriber: string; event: string; at: number; ms: number; growMb: number; startMb: number; steps?: string; boot?: true }
+/**
+ * `growMb`: the handler's own growth. With a wait on another host: `totalMb` (all that grew while it
+ * ran), `awaitedMs` and `awaitedMb` (inside those waits), `awaitedOn` (the hosts it waited on).
+ */
+export interface HandlerGrowth {
+  subscriber: string; event: string; at: number; ms: number; growMb: number; startMb: number; steps?: string; boot?: true
+  totalMb?: number; awaitedMs?: number; awaitedMb?: number; awaitedOn?: string
+}
 
 const ring: HandlerGrowth[] = [];
 const READ_REUSE_MS = 2;
@@ -58,11 +75,18 @@ function footprintNow(): number | null {
   return lastRead.mb;
 }
 let lastWarnAt = 0;
+let lastWaitedLineAt = 0;
 let now = (): number => Date.now();
 let uptimeS = (): number => process.uptime();
 
 /** A started measurement: null for an event that is not measured or a footprint that cannot be read. */
-export interface HandlerMark { subscriber: string; event: string; startedAt: number; startMb: number; steps: string[]; lastMb: number; stepped?: true; payload?: object; boot?: true }
+export interface HandlerMark {
+  subscriber: string; event: string; startedAt: number; startMb: number; steps: string[]; lastMb: number; stepped?: true; payload?: object; boot?: true
+  /** The handler's waits on other hosts, and what grew inside them by its last step. */
+  waits: RemoteWaitMeter; lastAwaitedMb: number
+  /** Ended already: a second end is nothing. */
+  ended?: true
+}
 
 /** A step of a handler that grew this much (MB) is named on its row. */
 const STEP_KEEP_MB = 20;
@@ -76,6 +100,7 @@ export function startHandlerMark(subscriber: string, event: string, payload?: ob
   if (startMb === null) return null;
   const mark: HandlerMark = {
     subscriber, event, startedAt: now(), startMb, steps: [], lastMb: startMb,
+    waits: new RemoteWaitMeter(() => now(), footprintNow), lastAwaitedMb: 0,
     ...(payload ? { payload } : {}), ...(uptimeS() < BOOT_RAMP_S ? { boot: true as const } : {}),
   };
   if (payload) {
@@ -84,6 +109,24 @@ export function startHandlerMark(subscriber: string, event: string, payload?: ob
     byName.set(subscriber, mark);
   }
   return mark;
+}
+
+/**
+ * Run a bus handler: a measured one (its own code and every await under it) so its waits on other
+ * hosts report into its mark; any other outside every meter, never in the emitter's (a tick that
+ * emits a reap would else take its hooks for strands of its own work).
+ */
+export function runMeasured<T>(mark: HandlerMark | null, fn: () => T): T {
+  return mark ? runUnderRemoteWaitMeter(mark.waits, fn) : outsideRemoteWait(fn);
+}
+
+/** What a mark grew since its last step that is its own: the growth less what grew inside its host waits meanwhile. */
+function ownSinceStep(mark: HandlerMark, mb: number): number {
+  const awaited = mark.waits.waitMb();
+  const own = Math.max(0, mb - mark.lastMb - Math.max(0, awaited - mark.lastAwaitedMb));
+  mark.lastMb = mb;
+  mark.lastAwaitedMb = awaited;
+  return own;
 }
 
 /**
@@ -101,13 +144,14 @@ export function handlerStep(payload: object, subscriber: string, label: string):
     const mb = footprintNow();
     if (mb === null) return;
     mark.stepped = true;
-    if (mb - mark.lastMb >= STEP_KEEP_MB) mark.steps.push(`${label}+${mb - mark.lastMb}`);
-    mark.lastMb = mb;
+    const own = ownSinceStep(mark, mb);
+    if (own >= STEP_KEEP_MB) mark.steps.push(`${label}+${own}`);
   } catch { /* a measurement lost, nothing else */ }
 }
 
 export function endHandlerMark(mark: HandlerMark | null): void {
-  if (!mark) return;
+  if (!mark || mark.ended) return;
+  mark.ended = true;
   // Never a throw into the bus's dispatch: it would read as the subscriber's failure.
   try {
     if (mark.payload) running.get(mark.payload)?.delete(mark.subscriber);
@@ -118,20 +162,34 @@ export function endHandlerMark(mark: HandlerMark | null): void {
     // step grew: a row whose whole growth came after its last step otherwise named no step at all
     // (2026-12-12 02:11Z, seven rows of 61 to 244 MB, none with a step). A handler that names none
     // gets no `rest`: it would only repeat its growth.
-    if (mark.stepped && endMb - mark.lastMb >= STEP_KEEP_MB) mark.steps.push(`rest+${endMb - mark.lastMb}`);
+    const rest = ownSinceStep(mark, endMb);
+    if (mark.stepped && rest >= STEP_KEEP_MB) mark.steps.push(`rest+${rest}`);
+    const waited = mark.waits.close();
+    const totalMb = endMb - mark.startMb;
+    const awaitedMb = mark.lastAwaitedMb;
     const row: HandlerGrowth = {
-      subscriber: mark.subscriber, event: mark.event, at, ms: at - mark.startedAt, growMb: endMb - mark.startMb, startMb: mark.startMb,
+      subscriber: mark.subscriber, event: mark.event, at, ms: at - mark.startedAt, growMb: Math.max(0, totalMb - awaitedMb), startMb: mark.startMb,
       ...(mark.steps.length ? { steps: mark.steps.join(' ') } : {}),
       ...(mark.boot ? { boot: true as const } : {}),
+      ...(waited.remoteWaitMs > 0 || awaitedMb > 0
+        ? { totalMb, awaitedMs: waited.remoteWaitMs, awaitedMb, awaitedOn: mark.waits.askedHosts().join(',') }
+        : {}),
     };
     // A slow handler that grew nothing (one that awaits a host) would push the rows that matter out.
-    if (row.growMb < KEEP_MB && !(row.ms >= KEEP_MS && row.growMb >= SLOW_KEEP_MB)) return;
+    // Kept by all it grew, so a row whose growth came inside its host waits still shows.
+    if (totalMb < KEEP_MB && !(row.ms >= KEEP_MS && totalMb >= SLOW_KEEP_MB)) return;
     ring.push(row);
     if (ring.length > RING) ring.shift();
+    // Only its own growth warns: what grew while it waited on another host was other work's.
     // The boot ramp's growth is the start's, not the handler's: no line of its own (BOOT_RAMP_S).
     if (row.growMb >= WARN_MB && !row.boot && at - lastWarnAt >= WARN_EVERY_MS) {
       lastWarnAt = at;
       log.obs.warn('memory grew while a bus handler ran', { ...row });
+    } else if ((row.totalMb ?? 0) >= WARN_MB && !row.boot && at - lastWaitedLineAt >= WARN_EVERY_MS) {
+      // Grown inside its host waits: likely other work's, but a big answer it parsed before the wait
+      // ended, or its own work beside a call, count there too. Findable, never an alarm.
+      lastWaitedLineAt = at;
+      log.obs.info('memory grew while a bus handler waited on another host', { ...row });
     }
   } catch { /* a measurement lost, nothing else */ }
 }
@@ -144,18 +202,27 @@ export function endHandlerMark(mark: HandlerMark | null): void {
  */
 export async function measuredWork<T>(subscriber: string, event: string, work: () => Promise<T>): Promise<T> {
   const mark = startHandlerMark(subscriber, event);
-  try { return await work(); } finally { endHandlerMark(mark); }
+  try { return await runMeasured(mark, work); } finally { endHandlerMark(mark); }
 }
 
-/** The kept rows of the last half minute, the most growth first: what the burst line carries. */
+/**
+ * The kept rows of the last half minute, the most total growth first: what the burst line carries.
+ * By all a row grew, not its own: growth inside a host wait may still be its (an answer it parsed,
+ * its own work beside a call), and such a row must not drop out of the eight.
+ */
 export function recentHandlerGrowth(): HandlerGrowth[] {
   const since = now() - RECENT_MS;
-  return ring.filter((r) => r.at >= since).sort((a, b) => b.growMb - a.growMb).slice(0, 8);
+  const all = (r: HandlerGrowth): number => r.totalMb ?? r.growMb;
+  return ring.filter((r) => r.at >= since).sort((a, b) => all(b) - all(a)).slice(0, 8);
 }
 
-/** The burst line's `busHandlers`: one short row per kept handler, `boot` on one that started in the ramp. */
+/**
+ * The burst line's `busHandlers`: one short row per kept handler, its own growth first; `awaited`
+ * what grew inside its waits on other hosts, and how long it waited; `boot` on one that started in the ramp.
+ */
 export function burstHandlerRows(): string[] {
-  return recentHandlerGrowth().map((r) => `${r.subscriber}<${r.event} +${r.growMb}MB ${r.ms}ms${r.steps ? ` [${r.steps}]` : ''}${r.boot ? ' boot' : ''}`);
+  return recentHandlerGrowth().map((r) => `${r.subscriber}<${r.event} +${r.growMb}MB ${r.ms}ms${r.steps ? ` [${r.steps}]` : ''}`
+    + `${r.awaitedOn !== undefined ? ` awaited +${r.awaitedMb}MB ${r.awaitedMs}ms on ${r.awaitedOn}` : ''}${r.boot ? ' boot' : ''}`);
 }
 
 registerBurstContext('busHandlers', burstHandlerRows);
@@ -165,6 +232,7 @@ export function _resetHandlerGrowthForTesting(clock?: () => number, uptime?: () 
   uptimeS = uptime ?? (clock ? (): number => BOOT_RAMP_S + 1 : (): number => process.uptime());
   ring.length = 0;
   lastWarnAt = 0;
+  lastWaitedLineAt = 0;
   lastRead = { at: -Infinity, mb: null };
   now = clock ?? ((): number => Date.now());
   let step = 0;

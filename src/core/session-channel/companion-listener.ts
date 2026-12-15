@@ -40,6 +40,7 @@ import type { LiveState } from './host-api.js'
 import type { SessionRecord } from '../types.js'
 import { cutRowFields, type FactRecord } from './fact-log.js'
 import { noteSessionContentChanged } from '../../web/ws/bridge-read-history.js'
+import { meterRemoteWait } from '../remote-wait.js'
 
 /** What the listener door hands this module: the welcomed socket. */
 export interface ListenerSocket {
@@ -353,7 +354,8 @@ export function callListenedHost(alias: string, path: string, body: unknown, tim
   const v = views.get(alias)
   const sock = v?.sock
   if (!v || !sock) return Promise.reject(new ListenerNotLinked(alias))
-  return new Promise((resolve, reject) => {
+  // A wait on the host (core/remote-wait.ts): what its caller's work grows meanwhile is not its own.
+  return meterRemoteWait(alias, () => new Promise<{ status: number; body: unknown }>((resolve, reject) => {
     const id = crypto.randomBytes(9).toString('hex')
     const timer = setTimeout(() => { v.pending.delete(id); reject(new Error(`the host ${alias} did not answer ${path} in ${timeoutMs} ms`)) }, Math.max(1, timeoutMs))
     timer.unref?.()
@@ -364,7 +366,7 @@ export function callListenedHost(alias: string, path: string, body: unknown, tim
       clearTimeout(timer)
       reject(err instanceof Error ? err : new Error(String(err)))
     }
-  })
+  }))
 }
 
 /** Tests only. */

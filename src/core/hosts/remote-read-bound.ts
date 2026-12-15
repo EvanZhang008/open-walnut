@@ -53,6 +53,7 @@ import { linkFailureKind } from '../../providers/link-failure.js'
 import { isSelfHost } from '../../replica/self-host.js'
 import { isHostAwayError, saysHostAway } from './remote-read-error.js'
 import { joinCeilingOf } from './polled-read-wait.js'
+import { meterRemoteWait } from '../remote-wait.js'
 
 /** How long a request waits on a dial it started itself. */
 export const HOST_READ_DIAL_CAP_MS = 5_000
@@ -688,6 +689,11 @@ function sharedHostRead<T>(host: string, key: string, read: () => Promise<T>, de
   const entry = sharedEntry(fullKey, read)
   entry.holders++
   const join = (): Promise<T> => {
+    // The read runs in the context of the request that starts it: its daemon commands report into
+    // that request's remote-wait meter (core/remote-wait.ts), also after that request was cut and
+    // stopped waiting (the meter is closed then: they count nowhere). A request that joins a read
+    // already started waits on the host all the same, so its wait is metered here.
+    if (entry.started) return meterRemoteWait(host, () => entry.work as Promise<T>)
     entry.start()
     return entry.work as Promise<T>
   }

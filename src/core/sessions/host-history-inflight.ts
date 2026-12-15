@@ -19,6 +19,7 @@
 import { bus, EventNames, type BusEvent } from '../event-bus.js'
 import { countForPage, currentReadAsk } from '../hosts/read-progress.js'
 import { slowJoinWaitMs } from '../hosts/polled-read-wait.js'
+import { meterRemoteWait } from '../remote-wait.js'
 
 const inflight = new Map<string, Promise<unknown>>()
 /** When each host read in flight began, by its promise (joinRead). */
@@ -175,9 +176,10 @@ export async function sharedHostRead<T>(key: string, host: string, start: () => 
   const shared = inFlight && (sid === undefined || (inflightSeq.get(inFlight) ?? -1) >= historyChangeSeq(sid, host)) ? inFlight : undefined
   if (shared) {
     // A page that waits on another's read asked no host itself: its wait is counted apart (PageTally).
+    // It waits on that host all the same (core/remote-wait.ts): the call is the other read's.
     const joinedAt = Date.now()
     try {
-      return finish(await joinRead(shared, host))
+      return finish(await meterRemoteWait(host, () => joinRead(shared, host)))
     } finally {
       countForPage((t) => { t.joins++; t.joinMs += Date.now() - joinedAt })
     }

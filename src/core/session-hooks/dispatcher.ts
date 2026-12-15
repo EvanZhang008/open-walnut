@@ -40,6 +40,7 @@ import { deriveTaskHookPoints, buildTaskContext } from './derive/task.js';
 import { log } from '../../logging/index.js';
 import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
 import { handlerStep } from '../observability/bus-handler-memory.js';
+import { remoteWaitStrands } from '../remote-wait.js';
 import { isSideThreadLane } from '../sessions/side-thread-fork.js';
 import { sessionOfEvent, taskSideOnLeader } from '../sessions/judge-of.js';
 
@@ -305,12 +306,8 @@ export class HookDispatcher {
       // Filter hooks by session criteria
       const filtered = matching.filter(h => this.matchesFilter(h, payload));
 
-      // Dispatch all matching hooks in parallel with timeout
-      // Each hook as it settles names what grew since the last one on this subscriber's memory row
-      // (observability/bus-handler-memory.ts handlerStep), so a long row says which hook grew.
-      await Promise.allSettled(
-        filtered.map(h => this.dispatchHook(h, hookPoint, payload).finally(() => handlerStep(event, 'session-hooks', h.id))),
-      );
+      // Dispatch all matching hooks in parallel with timeout (runHooks)
+      await this.runHooks(event, filtered, hookPoint, payload);
     }
   }
 
@@ -329,15 +326,23 @@ export class HookDispatcher {
       const payload: TaskHookContext = { ...context, ...extraPayload };
       const filtered = matching.filter(h => this.matchesFilter(h, payload));
 
-      // Each hook as it settles names what grew since the last one on this subscriber's memory row
-      // (observability/bus-handler-memory.ts handlerStep), so a long row says which hook grew.
-      await Promise.allSettled(
-        filtered.map(h => this.dispatchHook(h, hookPoint, payload).finally(() => handlerStep(event, 'session-hooks', h.id))),
-      );
+      await this.runHooks(event, filtered, hookPoint, payload);
     }
   }
 
   // ── Hook dispatch ──
+
+  /**
+   * The matching hooks of one edge, in parallel, each a strand of this subscriber's work
+   * (core/remote-wait.ts remoteWaitStrands): the handler only waits on another host while every
+   * hook still running does, so one hook's host read never hides another's own growth. Each hook
+   * as it settles names what grew since the last one on this subscriber's memory row
+   * (observability/bus-handler-memory.ts handlerStep), so a long row says which hook grew.
+   */
+  private runHooks(event: BusEvent, hooks: SessionHookDefinition[], hookPoint: HookPoint, payload: HookContext): Promise<PromiseSettledResult<void>[]> {
+    const runs = remoteWaitStrands(hooks.map(h => () => this.dispatchHook(h, hookPoint, payload)));
+    return Promise.allSettled(runs.map((run, i) => run.finally(() => handlerStep(event, 'session-hooks', hooks[i].id))));
+  }
 
   private async dispatchHook(
     hook: SessionHookDefinition,

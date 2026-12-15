@@ -35,6 +35,7 @@ import { WebSocketServer, type WebSocket } from '#ws'
 import { closeGoingAway } from '../../lib/ws-going-away.js'
 import { selectWsProtocol } from '../../lib/ws-bearer-protocol.js'
 import { HostRequestNotSent, type ChannelSocket } from './leader-links.js'
+import { meterRemoteWait } from '../remote-wait.js'
 import { doorKeysOf, hostCredentialName, hostCredentialOf, MACHINE_ID_RE, type DoorKey } from './host-credentials.js'
 import { hostRevokedNow } from './revoked-hosts.js'
 import { setDoorDialedIn } from '../hosts/host-transports.js'
@@ -340,7 +341,8 @@ export function linkDoorSocket(ws: WebSocket, link: { hostKey: string; name: str
     close: (why) => close(why === 'replaced' ? DOOR_CLOSE.replaced : 1000, why ?? 'closed'),
     onMessage: (fn) => { onText = fn; for (const t of held.splice(0)) fn(t) },
     onClose: (fn) => { onGone = fn; if (closed) fn() },
-    call: (method, route, body, timeoutMs) => new Promise((resolve, reject) => {
+    // A wait on the host (core/remote-wait.ts): what its caller's work grows meanwhile is not its own.
+    call: (method, route, body, timeoutMs) => meterRemoteWait(hostKey, () => new Promise<{ status: number; body: unknown }>((resolve, reject) => {
       if (closed || ws.readyState !== ws.OPEN) { reject(new HostRequestNotSent(hostKey, new Error('the host-dialed link is closed'))); return }
       const id = crypto.randomBytes(9).toString('hex')
       const timer = setTimeout(() => { calls.delete(id); reject(new Error(`the host did not answer ${route} in ${timeoutMs} ms`)) }, timeoutMs)
@@ -352,7 +354,7 @@ export function linkDoorSocket(ws: WebSocket, link: { hostKey: string; name: str
         clearTimeout(timer)
         reject(new HostRequestNotSent(hostKey, err))
       }
-    }),
+    })),
   }
   // name is host-<machineId> (host-credentials.ts hostCredentialName): a caller may name the machine.
   const callKeys = [hostKey, `machine:${name.replace(/^host-/, '')}`]

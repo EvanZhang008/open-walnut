@@ -12,6 +12,8 @@ import {
 } from '../../../src/core/observability/bus-handler-memory.js'
 import { log } from '../../../src/logging/index.js'
 import { EventBus } from '../../../src/core/event-bus.js'
+import { meterRemoteWait, remoteWaitStrands } from '../../../src/core/remote-wait.js'
+import { LOCAL_HOST_KEY } from '../../../src/core/host-model-catalog.js'
 
 const MB = 1048576
 let footprintMb = 1000
@@ -87,8 +89,14 @@ describe('memory grown while a bus handler ran', () => {
     const dispatcher = fs.readFileSync(path.join(root, 'session-hooks/dispatcher.ts'), 'utf8')
     expect(dispatcher).toMatch(/bus\.subscribe\('session-hooks', \(event\) => \{[\s\S]{0,400}?return this\.handleEvent\(event\)/)
     const answers = fs.readFileSync(path.join(root, 'org/thread-answers.ts'), 'utf8')
-    expect(dispatcher.match(/\.finally\(\(\) => handlerStep\(event, 'session-hooks', h\.id\)\)/g)).toHaveLength(2)
+    // Both edges run their hooks as strands of the handler's wait meter, each naming its step as it settles.
+    expect(dispatcher.match(/await this\.runHooks\(event, filtered, hookPoint, payload\)/g)).toHaveLength(2)
+    expect(dispatcher).toMatch(/remoteWaitStrands\(hooks\.map\(h => \(\) => this\.dispatchHook\(h, hookPoint, payload\)\)\)/)
+    expect(dispatcher).toMatch(/run\.finally\(\(\) => handlerStep\(event, 'session-hooks', hooks\[i\]\.id\)\)/)
     expect(answers).toMatch(/measuredWork\('org-thread-answers', 'session:result', \(\) => answersForSession\(/)
+    // Every handler runs under its mark's meter, so its waits on other hosts report into it.
+    const eventBus = fs.readFileSync(path.join(root, 'event-bus.ts'), 'utf8')
+    expect(eventBus).toMatch(/runMeasured\(mark, \(\) => subscriber\.handler\(event\)\)/)
   })
 
   it('names an async handler of a turn event that grew, with its growth and time, and not a quiet one beside it', async () => {
@@ -202,5 +210,164 @@ describe('memory grown while a bus handler ran', () => {
     bus.emit('session:result', {}, ['*'])
     expect(ran).toBe(1)
     expect(recentHandlerGrowth()).toEqual([])
+  })
+
+  // 2026-12-15 18:30:04Z, the Mac: session-request-watch ran 6,117 ms on a task's phase edge, 6,106 ms
+  // of it one transcript read on clouddev, while other work (a 1.4 GB local transcript's bounded tail,
+  // other host reads) grew the process; its row read +377 MB and warned.
+  describe('what grew while a handler only waited on another host', () => {
+    const warns = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter((c) => c[0] === 'memory grew while a bus handler ran')
+    const tick = () => new Promise((r) => setTimeout(r, 0))
+
+    it('is not its own: no warn, no step named, and the total and the wait stay on the row', async () => {
+      const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => undefined)
+      const info = vi.spyOn(log.obs, 'info').mockImplementation(() => undefined)
+      try {
+        const bus = new EventBus()
+        let answer!: () => void
+        bus.subscribe('session-hooks', async (event) => {
+          await meterRemoteWait('clouddev', () => new Promise<void>((resolve) => { answer = resolve }))
+          handlerStep(event, 'session-hooks', 'session-request-watch')
+        }, { global: true })
+        bus.emit('task:phase-changed', { taskId: 't1' }, ['*'])
+        // Other work grows the process 400 MB while the read is on the link.
+        footprintMb += 400
+        clock += 6_106
+        answer()
+        await tick()
+        expect(recentHandlerGrowth().map((r) => [r.growMb, r.totalMb, r.awaitedMb, r.awaitedMs, r.awaitedOn, r.steps]))
+          .toEqual([[0, 400, 400, 6_106, 'clouddev', undefined]])
+        expect(burstHandlerRows()).toEqual(['session-hooks<task:phase-changed +0MB 6106ms awaited +400MB 6106ms on clouddev'])
+        expect(warns(warn)).toHaveLength(0)
+        // Still findable: one info line with its total and its wait.
+        expect(info.mock.calls.filter((c) => c[0] === 'memory grew while a bus handler waited on another host').map((c) => c[1]))
+          .toMatchObject([{ growMb: 0, totalMb: 400, awaitedMb: 400 }])
+      } finally { warn.mockRestore(); info.mockRestore() }
+    })
+
+    it('a handler that grows on its own still warns, and so does its own growth after a host wait', async () => {
+      const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => undefined)
+      try {
+        const bus = new EventBus()
+        let answer: (() => void) | null = null
+        bus.subscribe('grows', async () => {
+          if (answer === null) { footprintMb += 400; return }
+          await meterRemoteWait('clouddev', () => new Promise<void>((resolve) => { answer = resolve }))
+          footprintMb += 400
+        }, { global: true })
+        bus.emit('session:result', { sessionId: 's1' }, ['*'])
+        await tick()
+        expect(recentHandlerGrowth().map((r) => [r.growMb, r.awaitedMs])).toEqual([[400, undefined]])
+        expect(warns(warn)).toHaveLength(1)
+        // Past the line's minute: a host wait that grew 50 MB, then 400 MB of the handler's own.
+        clock += 61_000
+        answer = () => undefined
+        bus.emit('session:result', { sessionId: 's1' }, ['*'])
+        footprintMb += 50
+        answer()
+        await tick()
+        expect(recentHandlerGrowth()[0]).toMatchObject({ growMb: 400, totalMb: 450, awaitedMb: 50 })
+        expect(warns(warn)).toHaveLength(2)
+      } finally { warn.mockRestore() }
+    })
+
+    it('two handlers at once each keep their own meter: one\'s host wait never counts for the other', async () => {
+      const bus = new EventBus()
+      let answer!: () => void
+      let done!: () => void
+      bus.subscribe('waits', () => meterRemoteWait('clouddev', () => new Promise<void>((resolve) => { answer = resolve })), { global: true })
+      // Its own await (a local file read): no wait on another host.
+      bus.subscribe('works', () => new Promise<void>((resolve) => { done = resolve }), { global: true })
+      bus.emit('session:result', { sessionId: 's1' }, ['*'])
+      footprintMb += 400
+      clock += 3_000
+      done()
+      answer()
+      await tick()
+      const by = Object.fromEntries(recentHandlerGrowth().map((r) => [r.subscriber, [r.growMb, r.awaitedMb, r.awaitedMs]]))
+      expect(by).toEqual({ works: [400, undefined, undefined], waits: [0, 400, 3_000] })
+    })
+
+    it('a wait on this machine\'s own daemon beside the host wait is the handler\'s own (its work runs in this process)', async () => {
+      const bus = new EventBus()
+      let answer!: () => void
+      let local!: () => void
+      bus.subscribe('both', () => Promise.all([
+        meterRemoteWait('clouddev', () => new Promise<void>((resolve) => { answer = resolve })),
+        meterRemoteWait(LOCAL_HOST_KEY, () => new Promise<void>((resolve) => { local = resolve })),
+      ]), { global: true })
+      bus.emit('session:result', { sessionId: 's1' }, ['*'])
+      footprintMb += 300
+      local()
+      await tick()
+      footprintMb += 100
+      answer()
+      await tick()
+      expect(recentHandlerGrowth().map((r) => [r.growMb, r.totalMb, r.awaitedMb])).toEqual([[300, 400, 100]])
+    })
+
+    it('hooks run as strands: one hook\'s host read never hides another hook\'s own growth', async () => {
+      await measuredWork('session-hooks', 'task:phase-changed', async () => {
+        let answer!: () => void
+        let done!: () => void
+        const runs = remoteWaitStrands([
+          () => meterRemoteWait('clouddev', () => new Promise<void>((resolve) => { answer = resolve })),
+          () => new Promise<void>((resolve) => { done = resolve }),
+        ])
+        // Grown while the second hook still runs its own code: the handler's.
+        footprintMb += 300
+        clock += 1_000
+        done()
+        await runs[1]
+        // Grown while only the first hook waits on the host: not the handler's.
+        footprintMb += 200
+        clock += 2_000
+        answer()
+        await Promise.allSettled(runs)
+      })
+      expect(recentHandlerGrowth().map((r) => [r.growMb, r.totalMb, r.awaitedMb, r.awaitedMs])).toEqual([[300, 500, 200, 2_000]])
+    })
+
+    it('other work\'s memory freed inside the wait never hides the handler\'s own growth', async () => {
+      const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => undefined)
+      try {
+        const bus = new EventBus()
+        let answer!: () => void
+        bus.subscribe('grows', async () => {
+          footprintMb += 400
+          await meterRemoteWait('clouddev', () => new Promise<void>((resolve) => { answer = resolve }))
+        }, { global: true })
+        bus.emit('session:result', { sessionId: 's1' }, ['*'])
+        // A collection frees 300 MB of other work's while the handler waits.
+        footprintMb -= 300
+        clock += 1_000
+        answer()
+        await tick()
+        expect(recentHandlerGrowth().map((r) => [r.growMb, r.totalMb, r.awaitedMb])).toEqual([[400, 100, -300]])
+        expect(warns(warn)).toHaveLength(1)
+      } finally { warn.mockRestore() }
+    })
+
+    it('the burst line ranks rows by all they grew, so one that grew inside its waits stays in the eight', async () => {
+      const bus = new EventBus()
+      let answer!: () => void
+      bus.subscribe('waits', () => meterRemoteWait('clouddev', () => new Promise<void>((resolve) => { answer = resolve })), { global: true })
+      bus.emit('session:result', { sessionId: 's1' }, ['*'])
+      footprintMb += 350
+      clock += 1_000
+      answer()
+      await tick()
+      const own = new EventBus()
+      own.subscribe('own', () => { footprintMb += 100 }, { global: true })
+      own.emit('task:updated', { taskId: 't1' }, ['*'])
+      expect(recentHandlerGrowth().map((r) => r.subscriber)).toEqual(['waits', 'own'])
+    })
+
+    it('a handler that throws at once still ends its measurement', () => {
+      const bus = new EventBus()
+      bus.subscribe('throws', () => { footprintMb += 120; throw new Error('sync boom') }, { global: true })
+      bus.emit('task:updated', { taskId: 't1' }, ['*'])
+      expect(recentHandlerGrowth().map((r) => [r.subscriber, r.growMb])).toEqual([['throws', 120]])
+    })
   })
 })

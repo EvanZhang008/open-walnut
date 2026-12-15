@@ -46,7 +46,7 @@ import type { RangeBytesAnswer } from './daemon-fs-read.js'
 import net from 'node:net'
 import type { Duplex } from 'node:stream'
 import { log } from '../logging/index.js'
-import { meterRemoteWait } from '../core/remote-wait.js'
+import { meterRemoteWait, nameStreamHost } from '../core/remote-wait.js'
 import { doorsClosed, leaderPermitActive, onceOutwardDoorsOpened, outwardDoorRefusal } from '../core/leader/switch/doors.js'
 import { ownBridgeHeld } from '../core/leader/own-bridge-hold.js'
 import { BridgePushRetry } from './bridge-push-retry.js'
@@ -5342,6 +5342,12 @@ export class DaemonConnection {
    * its daemon (lib/link-stream.ts; the daemon's half is stream-relay-core.ts).
    */
   async openStream(to: 'follower', purpose?: string): Promise<Duplex> {
+    // A wait on the host (core/remote-wait.ts), and so is every request over the stream (requestOver
+    // meters each under the host named here).
+    return nameStreamHost(await meterRemoteWait(this.hostKey, () => this.openStreamNow(to, purpose)), this.hostKey)
+  }
+
+  private async openStreamNow(to: 'follower', purpose?: string): Promise<Duplex> {
     // On the lane, waiting for it while it dials again: the bytes stay off the
     // connection the sessions share. The session link only when it cannot come up.
     const lane = this.lane

@@ -20,6 +20,7 @@
  */
 import http from 'node:http'
 import type { Duplex } from 'node:stream'
+import { meterRemoteWait, streamHostOf } from '../remote-wait.js'
 
 /** A request body's piece: the unit of movement the idle bound sees. */
 const PIECE = 64 * 1024
@@ -30,9 +31,14 @@ export const TOTAL_FACTOR = 10
 /**
  * One HTTP request to the host server over a stream, answered as a fetch Response. `headers`: the
  * request's own (a plugin route forwarded as it was asked, core/plugins/backend-forward.ts); absent,
- * a body is JSON.
+ * a body is JSON. Its whole time, the answer's body included, is a wait on that host (core/remote-wait.ts),
+ * under the host its opener named (DaemonConnection.openStream).
  */
 export function requestOver(stream: Duplex, method: string, route: string, body: Buffer | null, timeoutMs: number, headers?: Record<string, string>): Promise<Response> {
+  return meterRemoteWait(streamHostOf(stream), () => requestOverNow(stream, method, route, body, timeoutMs, headers))
+}
+
+function requestOverNow(stream: Duplex, method: string, route: string, body: Buffer | null, timeoutMs: number, headers?: Record<string, string>): Promise<Response> {
   return new Promise((resolve, reject) => {
     let settled = false
     let timer: ReturnType<typeof setTimeout> | null = null
