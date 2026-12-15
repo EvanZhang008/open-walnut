@@ -7,13 +7,14 @@ import { createDaemonCommandDrain } from '../../src/providers/daemon-command-dra
 import { EventEmitter } from 'node:events'
 import { createOneShotCore, type OneShotChild } from '../../src/providers/oneshot-core.js'
 import os from 'node:os'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import ts from 'typescript'
 import { createHostJournal } from '../../src/providers/host-journal-core.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 import { forEachBounded } from '../../src/providers/fs-find-core.js'
 import { LIST_READ_WINDOW } from '../../src/providers/daemon-session-state.js'
 import { compileExtracted, offPath } from '../helpers/extracted-free-names.js'
+import { createDaemonLeftoverGroup, exitSeenOf, hostBootTimeSec, psGroupMembers } from '../../src/providers/daemon-leftover-group.js'
 
 const ROOT = '/fixture/share/open-walnut-demo'
 const GEN = 'gen-1'
@@ -257,7 +258,7 @@ setTimeout(() => process.exit(0), 60000)
   // The whole runtime: daemon-standalone.ts and its area modules (isProcessGroupAlive is daemon-process-groups.ts).
   const daemonText = daemonRuntimeText()
 
-  it('alive while fenced, unchanged unfenced, stop refused, quiet once the child exits', async () => {
+  it('alive while fenced, unchanged unfenced, stop leaves the unproven group unsignalled, quiet once the child exits', async () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wq-group-')))
     const release = path.join(dir, 'release')
     let childPid = 0
@@ -278,14 +279,22 @@ setTimeout(() => process.exit(0), 60000)
       const fenced = { fenced: false }
       const sessions = new Map<string, Record<string, unknown>>([['memory-row', { state: 'dead', pid: leaderPid, exitCode: 0 }]])
       const replies: Array<{ id: number; ok: boolean; data: Record<string, unknown> }> = []
-      const off = offPath(['cancelTurnRetry', 'clearTurnRetryStreak', 'killProcessGroup', 'leaderGoneWithGroup', 'persistRegistryDurable', 'pidNowRunsAnotherProgram', 'readStartTimeAsync', 'wsId'])
+      const off = offPath(['cancelTurnRetry', 'clearTurnRetryStreak', 'killProcessGroup', 'leaderGoneWithGroup', 'pidNowRunsAnotherProgram', 'readStartTimeAsync', 'wsId'])
+      // The leftover group's proof, real but for its signal: the row has no pgid file, so nothing proves the group ours.
+      const groupAnswers = (pgid: number) => { try { process.kill(-pgid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH' } }
+      const leftoverGroup = createDaemonLeftoverGroup({
+        isProcessGroupAlive: groupAnswers, killProcessGroup: off.env.killProcessGroup as (pid: number, signal: NodeJS.Signals) => unknown,
+        groupMembers: (pgid, ms) => psGroupMembers(pgid, execFile, process.env, ms), bootTimeSec: () => hostBootTimeSec(),
+        readPgidFile: async (file) => (fs.existsSync(String(file)) ? parseInt(fs.readFileSync(file, 'utf8'), 10) : null), setTimeout, logMsg: () => {},
+      })
       const env: Record<string, unknown> = {
         fs, path, forEachBounded, LIST_READ_WINDOW, STREAMS_DIR: streams, sessions, demoQuiesce: fenced,
         followerReads: { ownRows: (_h: unknown, rows: unknown) => rows }, followerHomeOf: () => '',
         sendOk: (_ws: unknown, id: number, data: Record<string, unknown>) => replies.push({ id, ok: true, data }),
         sendError: (_ws: unknown, id: number, error: string) => replies.push({ id, ok: false, data: { error } }),
         cronRuntime: null, daemonBootId: undefined, SERVICE_MODE: false, logMsg: () => {},
-        reapSession: () => {}, persistRegistry: () => {}, recordMissingStartTime: () => {},
+        reapSession: () => {}, persistRegistry: () => {}, persistRegistryDurable: async () => {}, recordMissingStartTime: () => {},
+        leftoverGroup, exitSeenOf,
         // A stop that goes ahead (killing the group, its retry state, its start time) is not this run's.
         ...off.env,
       }
@@ -305,7 +314,8 @@ setTimeout(() => process.exit(0), 60000)
       fenced.fenced = true
       expect(await list(2)).toEqual({ 'pgid-row': true, 'memory-row': true })
       await daemon.stopSessionProcess({}, 3, 'memory-row')
-      expect(replies.find((r) => r.id === 3)).toMatchObject({ ok: false, data: { error: expect.stringMatching(/process group still exists/) } })
+      // Answered (a restart goes ahead), the child named and left running: the group is not proven the session's own.
+      expect(replies.find((r) => r.id === 3)).toMatchObject({ ok: true, data: { stopped: true, noop: true, reason: 'leftover_group_not_proven', detail: 'pgid_file_mismatch', leftoverPids: [childPid] } })
       expect(alive(childPid)).toBe(true)
 
       fs.writeFileSync(release, '')

@@ -144,6 +144,7 @@ import { createDaemonTriggerCommands } from './daemon-trigger-commands.js'
 import { createDaemonHostTransfer } from './daemon-host-transfer.js'
 import { createDaemonHostServices } from './daemon-host-services.js'
 import { createDaemonProcessGroups } from './daemon-process-groups.js'
+import { createDaemonLeftoverGroup, hostBootTimeSec, psGroupMembers } from './daemon-leftover-group.js'
 import { settleAnswer, fail, type Answer, type AnswerFn, type Answers } from './daemon-module-deps.js'
 import { Worker as ThreadWorker } from 'node:worker_threads'
 import { createHistoryReady, createReadyWorkerExecutor, readyWorkerEntries, type ReadyWorkerLike } from './history-ready-core.js'
@@ -6595,6 +6596,10 @@ const { cmdAttach, cmdLineFate, cmdSend, sendSessionMessage, cmdSendRaw, cmdAppe
 const sessionStop = createDaemonSessionStop({ SERVICE_MODE, SESSION_IDLE_WARNING_MS: () => SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS: () => SESSION_IDLE_KILL_MS,
   sessions, cliArgvFiles, cronRuntime: () => cronRuntime, daemonBootId: () => daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds,
   walnutOfHome, servedStopRefusal, isProcessGroupAlive, killProcessGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable,
+  // A CLI's group left without its leader: proven the session's own and ended, or left unsignalled (daemon-leftover-group.ts).
+  leftoverGroup: createDaemonLeftoverGroup({ isProcessGroupAlive, killProcessGroup, setTimeout, logMsg, bootTimeSec: () => hostBootTimeSec(),
+    groupMembers: (pgid, timeoutMs) => psGroupMembers(pgid, childUse.execFile, daemonEnv, timeoutMs),
+    readPgidFile: (file) => fs.promises.readFile(file, 'utf-8').then((text) => parseInt(text.trim(), 10), () => null) }),
   acpRuntimeOwner, acp: { heldBy: (sid) => acp.heldBy(sid), acpStop: (sid, opts) => acp.acpStop(sid, opts) },
   deriveSessionProtection: (session, sid, now) => deriveSessionProtection(session, sid, now),
   hasRecentSchedulerFiring: (sid, withinMs) => hasRecentSchedulerFiring(sid, withinMs),

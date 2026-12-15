@@ -32,6 +32,7 @@ import readline from 'node:readline'
 import { mergeAcpSpawnEnv, type AcpMcpServer } from './acp-worker/protocol.js'
 import { ACP_FRAME_LINE_PREFIX, appendJournalLines, journalOpenState, journalOpenStateSync, type JournalOpenState } from './acp-worker/journal.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
+import { psGroupMembers } from './daemon-leftover-group.js'
 import { probeCodexModels } from './codex-model-probe.js'
 import { findThreadToRestore } from './acp-thread-restore.js'
 import { CODEX_TRANSPORT_ENV, codexHomeOf, planCodexResume } from './codex-thread-provider.js'
@@ -195,21 +196,6 @@ function psField(pid: number, field: string, run: typeof execFile): Promise<stri
   })
 }
 
-/** The members of one process group, each with its start (ps lstart, C locale) and command line; null when ps gives no answer. */
-function psGroupMembers(pgid: number, run: typeof execFile = execFile, env: NodeJS.ProcessEnv = process.env): Promise<AcpGroupMember[] | null> {
-  return new Promise((resolve) => {
-    run('ps', ['-A', '-ww', '-o', 'pgid=', '-o', 'lstart=', '-o', 'command='], { timeout: 5_000, maxBuffer: 16 << 20, env: { ...env, LC_ALL: 'C' } }, (error, stdout) => {
-      if (error) return resolve(null)
-      const out: AcpGroupMember[] = []
-      for (const line of String(stdout).split('\n')) {
-        const m = /^\s*(\d+)\s+(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d+)\s+(.*)$/.exec(line)
-        if (m && Number(m[1]) === pgid) out.push({ start: m[2]!.replace(/\s+/g, ' '), command: m[3]! })
-      }
-      resolve(out)
-    })
-  })
-}
-
 export async function psProcessInfo(pid: number, run: typeof execFile = execFile): Promise<AcpProcessInfo> {
   const start = await psField(pid, 'lstart', run)
   if (start === undefined) return { state: 'unknown' }
@@ -275,7 +261,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
   const processInfo = deps.processInfo ?? ((pid: number) => psProcessInfo(pid, use.execFile))
   // Every request id of this daemon life is at least this (acp-survive.ts firstRpcId): a lower one is an earlier life's.
   const lifeFirstRpcId = firstRpcId()
-  const groupMembers = deps.groupMembers ?? ((pgid: number) => psGroupMembers(pgid, use.execFile, baseEnv))
+  const groupMembers = deps.groupMembers ?? ((pgid: number) => psGroupMembers(pgid, use.execFile ?? execFile, baseEnv))
   const groupCommands = deps.groupCommands ?? (async (pgid: number) => (await groupMembers(pgid))?.map((m) => m.command) ?? null)
   const boot = deps.bootMinute ?? bootMinute
   const registryDir = deps.registryDir ?? path.join(daemonDir, 'detached')

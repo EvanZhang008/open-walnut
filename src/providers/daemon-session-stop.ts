@@ -11,6 +11,7 @@
  */
 import fs from 'node:fs'
 import { argvNamesSession, clearTurnRetryStreak } from './daemon-core.js'
+import { exitSeenOf, type createDaemonLeftoverGroup } from './daemon-leftover-group.js'
 import type { createCliArgvFiles } from './cli-argv-files-core.js'
 import type { SessionData, SessionGate, DaemonCronRuntime } from './daemon-session-types.js'
 import type { DaemonLog, DaemonReplies } from './daemon-module-deps.js'
@@ -40,6 +41,8 @@ export interface DaemonSessionStopDeps<W extends object> extends DaemonReplies<W
   servedStopRefusal: (sid: string, home: string) => { reason: string; detail?: string } | null
   isProcessGroupAlive: (pgid: number) => boolean
   killProcessGroup: (pid: number, signal: NodeJS.Signals) => unknown
+  /** A leaderless group's proof and end (daemon-leftover-group.ts). */
+  leftoverGroup: ReturnType<typeof createDaemonLeftoverGroup>
   /** The process's start time (daemon-core createAsyncStartTimeReader): ASYNC, a `ps` on macOS must never hold the loop. */
   readStartTimeAsync: (pid: number) => Promise<string | null>
   /** A live process's command line, or null when it cannot be read. ASYNC for the same reason. */
@@ -65,7 +68,7 @@ interface StopAnswerTo {
 }
 
 export function createDaemonSessionStop<W extends object>(deps: DaemonSessionStopDeps<W>) {
-  const { SERVICE_MODE, SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, sessions, cliArgvFiles, cronRuntime, daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds, walnutOfHome, acpRuntimeOwner, acp, servedStopRefusal, isProcessGroupAlive, killProcessGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable, deriveSessionProtection, hasRecentSchedulerFiring, cancelTurnRetry, wsId, setTimeout, logMsg, sendOk: sendOkFrame, sendError: sendErrorFrame } = deps
+  const { SERVICE_MODE, SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, sessions, cliArgvFiles, cronRuntime, daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds, walnutOfHome, acpRuntimeOwner, acp, servedStopRefusal, isProcessGroupAlive, killProcessGroup, leftoverGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable, deriveSessionProtection, hasRecentSchedulerFiring, cancelTurnRetry, wsId, setTimeout, logMsg, sendOk: sendOkFrame, sendError: sendErrorFrame } = deps
 
   // The answers of a stop the daemon asked itself (stopInHandedOverHome), by its stand-in socket; every other goes out.
   const ownAnswers = new WeakMap<object, StopAnswerTo>()
@@ -415,16 +418,26 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     if (SERVICE_MODE && session.bootId && session.bootId !== daemonBootId()) {
       return sendOk(ws, id, { ...extra, stopped: true, noop: true, reason: 'previous_boot' })
     }
+    // The registry written, then the stop answered as done: { stopped: true, ...fields }.
+    const answerStopped = (fields: Record<string, unknown>): Promise<void> => persistRegistryDurable().then(
+      () => sendOk(ws, id, { ...extra, stopped: true, ...fields }),
+      (failure) => sendError(ws, id, `stop: registry persistence failed: ${String(failure)}`, extra),
+    )
+    const endLeftover = async (): Promise<void> => {
+      const answer = await leftoverGroup.endLeftoverGroup({ sid, pid, startTime: session.startTime, pgidPath: session.pgidPath, exitSeen: () => exitSeenOf(session), isCurrent: () => sessions.get(sid) === session })
+      if (sessions.get(sid) === session) reapSession(sid, 0, 'stop-confirmed', true)
+      return answerStopped(answer)
+    }
     // The process is gone (ESRCH): answered as already exited, once; null: it is there (or its liveness cannot be told, refused).
     const goneAnswer = (): Promise<void> | void | null => {
       try { process.kill(pid, 0) } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return sendError(ws, id, 'stop: process liveness is unknown; refusing to signal', extra)
-        if (isProcessGroupAlive(pid)) return sendError(ws, id, 'stop: process group still exists without its original leader; stop confirmation is pending', extra)
+        // The CLI is gone and its group lives on (an MCP server, a background shell): ended when it is
+        // proven the session's own, else left unsignalled with the stop answered, so a restart goes ahead
+        // (2026-12-14: refused for good here, and every restart of the session with it).
+        if (isProcessGroupAlive(pid)) return endLeftover()
         reapSession(sid, 0, 'stop-confirmed', true)
-        return persistRegistryDurable().then(
-          () => sendOk(ws, id, { ...extra, stopped: true, noop: true, reason: 'already_exited' }),
-          (failure) => sendError(ws, id, `stop: registry persistence failed: ${String(failure)}`, extra),
-        )
+        return answerStopped({ noop: true, reason: 'already_exited' })
       }
       return null
     }
@@ -458,10 +471,7 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
       logMsg('info', 'cmdStop: the recorded process is gone; its pid runs another program now (not signalled)', {
         sid, pid, recordedStartTime: originalStartTime ?? null, state: session.state,
       })
-      return persistRegistryDurable().then(
-        () => sendOk(ws, id, { ...extra, stopped: true, noop: true, reason: 'pid_reused' }),
-        (failure) => sendError(ws, id, `stop: registry persistence failed: ${String(failure)}`, extra),
-      )
+      return answerStopped({ noop: true, reason: 'pid_reused' })
     }
     if (!identified) {
       logMsg('warn', 'cmdStop: process identity is unknown; refusing to signal', {

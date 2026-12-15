@@ -90,6 +90,7 @@ SOURCES=(
   src/providers/daemon-stream-compaction.ts
   src/providers/daemon-cloud-bridge-dial.ts
   src/providers/daemon-process-groups.ts
+  src/providers/daemon-leftover-group.ts
   src/providers/daemon-core.ts
   src/providers/daemon-fold.ts
   src/providers/fold-checkpoint-core.ts
