@@ -150,6 +150,27 @@ export function capReached(owner: string, host: string, waitOnly: boolean): Cap 
   return null
 }
 
+/**
+ * A refusal at `cap` that is the caller's own pace, not a place it was owed: its own places (`task`)
+ * are full of its own live runs and the run could never go beside them (a wait, or a run neither
+ * short nor quick: placeFor). It may run once one of its own runs ends; the host.busy alarm counts
+ * it apart (`host.busy.paced`, core/hosts/busy-count.ts), never in the alarm. 2026-12-15: the CI
+ * task's helpers started 40 to 120 minute test runs, a 10 minute command and a 150 s wait while its
+ * four places held test runs of 6 to 19 minutes, 30 calls in an hour, and
+ * host.busy{cap=task,host=clouddev} opened a fix task for the brake doing its work; its short
+ * commands all ran beside.
+ *
+ * A holder silent for STUCK_QUIET_MS or more may be hung (2026-12-09: test runs silent for two
+ * hours held their places to their deadline): the refusal then counts in the alarm again, so a task
+ * stuck behind its own hung runs is still seen. A short or quick run refused at its own cap counts
+ * (it was meant to find a place beside), and so does every other cap, host_copy's, host_http's and
+ * host_mcp_call's own per-task caps included: they have no places beside to tell the two apart.
+ */
+export const STUCK_QUIET_MS = 30 * 60_000
+export function ownPace(cap: Cap, waitOnly: boolean, short: boolean, quick: boolean, holders: Pick<Holder, 'quietMs'>[]): boolean {
+  return cap === 'task' && (waitOnly || !(short || quick)) && holders.every((h) => (h.quietMs ?? 0) < STUCK_QUIET_MS)
+}
+
 /** The longest deadline a run beside a cap may have: a foreground run's default, so a place beside frees within it. */
 export const BESIDE_MAX_MS = 2 * 60_000
 

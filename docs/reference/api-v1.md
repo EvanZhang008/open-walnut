@@ -2600,7 +2600,7 @@ A task's session runs one command on ANOTHER host (ops `host_exec`, `host_exec_r
   hosts together, 8 per host, and apart from those up to 32 `resumable` runs per host; a call at a cap waits for a slot first (up to 20 s, less
   through a host's gateway), and every cap's refusal names the runs that hold it,
   `running: [{ jobId, host, taskId, waitOnly, ranMs?, quietMs? }]` (`host_copy`'s caps: `copying: [{ copyId, taskId, fromHost, toHost, ranMs }]`); a task reads or stops only its own runs (another task's job id: `409 job_id_taken`); a run that waited a second or
-  more for its slot adds `slotWaitMs`), `409 daemon_upgrade`, `503 host_offline`, `400 cwd_missing`. The grant and the host's
+  more for its slot adds `slotWaitMs`; `cap` names the full cap, and `ownPace: true` marks a long run or a wait refused at its own task's cap while that task's runs are live, which only it can free), `409 daemon_upgrade`, `503 host_offline`, `400 cwd_missing`. The grant and the host's
   hard stop are read again right before the run is sent: a revoke or a stop while the call
   waited for a slot or the host answers `403 exec_grant_revoked` or `403 exec_host_closed`
   with nothing run (also for `host_mcp`, `host_http`, `host_copy` and `host_daemon_update`).

@@ -13,27 +13,34 @@
  * A call is counted once, whichever attempt meets the cap: the host's gateway asks a waiting call
  * again every few seconds under the same op or run id (`callId`), and each ask is refused again.
  * `cap` says which cap was full (the task's own places, the host's, its waits, the host's own...),
- * so a task that starved itself is its own alarm, never read as a full host.
+ * so a task that starved itself is its own alarm, never read as a full host. A refusal that is its
+ * caller's own pace (host-exec-slots.ts ownPace, a long run or a wait at its own full places, all
+ * live) counts under HOST_BUSY_PACED_METRIC instead, which no alarm reads.
  */
 import { count } from '../observability/metrics.js'
 
 export const HOST_BUSY_METRIC = 'host.busy'
+/**
+ * The refusals that are their caller's own pace (host-exec-slots.ts ownPace): a long run or a wait
+ * at its own full places, all live. Kept as a series of their own for an investigation; no alarm reads it.
+ */
+export const HOST_BUSY_PACED_METRIC = 'host.busy.paced'
 
 const KEEP_MS = 60 * 60_000
 const MAX = 4_000
 const counted = new Map<string, number>()
 
-/** A call to `host` refused busy at `cap`: counted once per `callId` within the hour (no id: each refusal). */
-export function countBusyCall(host: string, cap: string, callId?: string, now = Date.now()): void {
+/** A call to `host` refused busy at `cap`: counted once per `callId` within the hour (no id: each refusal); `paced` apart (ownPace). */
+export function countBusyCall(host: string, cap: string, callId?: string, now = Date.now(), paced = false): void {
   if (callId) {
-    const key = `${host}\u0000${cap}\u0000${callId}`
+    const key = `${host}\u0000${cap}\u0000${paced ? 'paced\u0000' : ''}${callId}`
     const at = counted.get(key)
     if (at !== undefined && now - at < KEEP_MS) return
     counted.delete(key)
     counted.set(key, now)
     while (counted.size > MAX) counted.delete(counted.keys().next().value!)
   }
-  count(HOST_BUSY_METRIC, 1, { host, cap })
+  count(paced ? HOST_BUSY_PACED_METRIC : HOST_BUSY_METRIC, 1, { host, cap })
 }
 
 /** Tests: forget the calls counted. */

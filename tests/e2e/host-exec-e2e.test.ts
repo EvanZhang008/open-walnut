@@ -460,6 +460,9 @@ describe('host_exec', () => {
     expect(full.body.error).toMatch(/already runs 4 host_exec commands, the most it may run at once on all hosts together, and no slot came free in time for this call; nothing ran\. Held by: hx-[^ ]+ on macbox \(this task, running \d+ s\);.* To free one: stop one of this task's with host_exec_stop \(or wait for it with host_exec_read\)\./)
     expect(full.body.running.map((h: any) => h.jobId).sort()).toEqual([a, c, d, e].map((r) => r.body.jobId).sort())
     expect(Date.now() - t0).toBeGreaterThan(2_000)
+    // A long run (a background one's deadline is long) at its own full places is its own pace: the
+    // refusal says so, and the host.busy alarm leaves it out (2026-12-15 host.busy{cap=task}).
+    expect(full.body.ownPace).toBe(true)
     // 2026-12-14 host.busy{cap=task,host=clouddev}: a task's four long runs refused its own polls
     // of their logs 81 times in four hours. Foreground calls run beside them, two at once.
     const polls = await Promise.all([0, 1].map((i) => api('POST', '/api/v1/hosts/macbox/exec', { command: `echo poll-${i}` }, SID)))
@@ -470,6 +473,10 @@ describe('host_exec', () => {
     const long = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true', timeout_ms: 300_000 }, SID)
     expect(long).toMatchObject({ status: 429, body: { code: 'busy' } })
     expect(long.body.error).toMatch(/already runs 4 host_exec commands, the most/)
+    expect(long.body.ownPace).toBe(true)
+    // A wait is never beside either: its own pace too.
+    const wait = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true', resumable: true, timeout_ms: 60_000 }, SID)
+    expect(wait).toMatchObject({ status: 429, body: { code: 'busy', cap: 'task', ownPace: true } })
     // A short background run (its deadline 2 minutes or less) goes beside as a foreground one does:
     // the deadline bounds the place, not the call waiting on it (2026-12-14 host.busy{cap=host}).
     const beside = [
@@ -483,6 +490,8 @@ describe('host_exec', () => {
       expect(late).toMatchObject({ status: 429, body: { code: 'busy' } })
       expect(late.body.error).toMatch(/already runs 4 host_exec commands and 2 short ones beside them, the most it may run at once on all hosts together/)
       expect(late.body.running).toHaveLength(6)
+      // A short run is meant to find a place beside: its refusal counts in the alarm, its own places full or not.
+      expect(late.body.ownPace).toBeUndefined()
     }
     for (const job of beside) expect((await api('POST', `/api/v1/hosts/macbox/exec/${job.body.jobId}/stop`, undefined, SID)).status).toBe(200)
     // A stop while a call waits: it takes the freed slot and runs.

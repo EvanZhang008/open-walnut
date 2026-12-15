@@ -11,7 +11,12 @@
  *   - B3: the web layer's refusal mark counts each busy answer, once per op or run id;
  *   - B4 (class guard): every busy a host call answers in src/core/hosts names its cap, the
  *     host's own busy included, and only the refusal mark counts the metric;
- *   - B5: the counter is collected for the health monitor and a built-in alarm reads it per host and cap.
+ *   - B5: the counter is collected for the health monitor and a built-in alarm reads it per host and cap;
+ *   - B6 (class guard): a long run or a wait refused at its caller's own full places, all live, is that
+ *     caller's pace (ownPace), counted apart (host.busy.paced); a short or quick one there, a holder
+ *     silent STUCK_QUIET_MS (maybe hung), and every other cap still count in the alarm.
+ *     2026-12-15: the CI task's helpers started 40 to 120 minute runs behind its own four, 30 calls
+ *     an hour, and host.busy{cap=task,host=clouddev} opened a fix task for the brake doing its work.
  * A plugin's file push (plugins/plugin-host-push.ts) is the plugin's own cap, not a host route: not counted.
  */
 import { readdirSync, readFileSync } from 'node:fs'
@@ -19,13 +24,14 @@ import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import type { Request, Response } from 'express'
 import { afterEach, describe, expect, it } from 'vitest'
-import { HOST_BUSY_METRIC, countBusyCall, resetBusyCountForTest } from '../../../src/core/hosts/busy-count.js'
+import { HOST_BUSY_METRIC, HOST_BUSY_PACED_METRIC, countBusyCall, resetBusyCountForTest } from '../../../src/core/hosts/busy-count.js'
 import { resetMetrics, snapshot } from '../../../src/core/observability/metrics.js'
 import { BUILTIN_ALARMS } from '../../../src/core/health-monitor/alarms.js'
 import { healthSeriesNamesOf } from '../../../src/core/health-monitor/collect.js'
 import { parseSeriesKey } from '../../../src/core/health-monitor/evaluate.js'
 import { markHostRefusalRepeat } from '../../../src/web/middleware/handled-failure.js'
 import { resetFinalAnswersForTest } from '../../../src/core/hosts/repeat-answers.js'
+import { STUCK_QUIET_MS, ownPace, type Cap } from '../../../src/core/hosts/host-exec-slots.js'
 
 const ROOT = join(__dirname, '..', '..', '..')
 
@@ -34,14 +40,14 @@ const busyFor = (host: string, cap: string) => snapshot().series.find((s) => s.n
 afterEach(() => { resetBusyCountForTest(); resetMetrics(); resetFinalAnswersForTest() })
 
 /** One busy answer of a host route through the web layer's refusal mark. */
-function refuse(path: string, cap: string | undefined, headers: Record<string, string> = {}, body: unknown = { command: 'true' }): void {
+function refuse(path: string, cap: string | undefined, headers: Record<string, string> = {}, body: unknown = { command: 'true' }, extra: Record<string, unknown> = {}): void {
   const res = new EventEmitter() as unknown as Response
   const sent: Record<string, string> = {}
   ;(res as unknown as Record<string, unknown>).setHeader = (n: string, v: string) => { sent[n.toLowerCase()] = v; return res }
   ;(res as unknown as Record<string, unknown>).getHeader = (n: string) => sent[n.toLowerCase()]
   const host = path.split('/')[4]
   const req = { method: 'POST', path, originalUrl: path, params: { host }, headers, body } as unknown as Request
-  markHostRefusalRepeat(req, res, { status: 429, code: 'busy', data: cap ? { cap } : {} })
+  markHostRefusalRepeat(req, res, { status: 429, code: 'busy', data: { ...(cap ? { cap } : {}), ...extra } })
 }
 
 describe('host.busy: refused calls counted', () => {
@@ -121,5 +127,39 @@ describe('host.busy: refused calls counted', () => {
     expect(key.labels).toEqual({ cap: '*', host: '*' })
     expect(def!.kind).toBe('counter')
     expect(def!.action.then).toBe('fix-task')
+  })
+
+  it('B6: a long run or a wait at its caller\'s own full places, all live, is its own pace and counts apart; a short or quick one, a silent holder or another cap counts (the class)', () => {
+    // Every kind of run at every cap: only the caller's own cap, for a run that may never go beside it.
+    const live = [{ quietMs: 60_000 }, {}]
+    const caps: Cap[] = ['task', 'host', 'host-waits']
+    const said: string[] = []
+    for (const cap of caps) for (const waitOnly of [false, true]) for (const short of [false, true]) for (const quick of [false, true]) {
+      if (ownPace(cap, waitOnly, short, quick, live)) said.push([cap, ...(waitOnly ? ['wait'] : []), ...(short ? ['short'] : []), ...(quick ? ['quick'] : [])].join(' '))
+    }
+    expect(said.sort()).toEqual(['task', 'task wait', 'task wait quick', 'task wait short', 'task wait short quick'])
+    // A holder silent for STUCK_QUIET_MS may be hung: the refusal counts in the alarm again.
+    expect(ownPace('task', false, false, false, [...live, { quietMs: STUCK_QUIET_MS }])).toBe(false)
+    expect(ownPace('task', true, false, false, [{ quietMs: STUCK_QUIET_MS - 1 }])).toBe(true)
+    // The refusal mark counts what the refusal calls ownPace apart, once per call, and the same cap without it in the alarm.
+    for (let i = 0; i < 3; i++) refuse('/api/v1/hosts/clouddev/exec', 'task', {}, { command: 'sleep 3600', job_id: 'hx-long-1', background: true, timeout_ms: 3_600_000 }, { ownPace: true })
+    expect(busyFor('clouddev', 'task')).toBe(0)
+    expect(snapshot().series.find((x) => x.name === HOST_BUSY_PACED_METRIC && x.labels?.host === 'clouddev' && x.labels?.cap === 'task')?.count).toBe(1)
+    refuse('/api/v1/hosts/clouddev/exec', 'task', {}, { command: 'true', job_id: 'hx-short-1' })
+    expect(busyFor('clouddev', 'task')).toBe(1)
+    // The paced series is collected, and no built-in alarm reads it.
+    expect(healthSeriesNamesOf(HOST_BUSY_PACED_METRIC)).toContain(HOST_BUSY_PACED_METRIC)
+    expect(BUILTIN_ALARMS.filter((d) => parseSeriesKey(d.metric).name === HOST_BUSY_PACED_METRIC)).toEqual([])
+    // Only host_exec's own refusal sets it, and only the refusal mark reads it: no other route's refusals leave the alarm.
+    const users: string[] = []
+    const walk = (d: string): void => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const p = join(d, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (p.endsWith('.ts') && /\bownPace\s*(?:\(|:|===|!==)|\.ownPace\b/.test(readFileSync(p, 'utf8'))) users.push(p.slice(ROOT.length + 1))
+      }
+    }
+    walk(join(ROOT, 'src'))
+    expect(users.sort()).toEqual(['src/core/hosts/host-exec-slots.ts', 'src/core/hosts/host-exec.ts', 'src/web/middleware/handled-failure.ts'])
   })
 })

@@ -107,7 +107,7 @@ function requestPrint(body: unknown): string {
  *    run ids: 39) and 2026-12-11 (clouddev's eight places full at load 90: 33 calls from the Mac's
  *    CLI in an hour, each a new call that waited 20 s) each rang the log-spike alarm. The cap refusal's own info line names who
  *    held the places (host-exec.ts takeSlot), and every busy refusal is counted here, once per
- *    call, for the host.busy alarm (core/hosts/busy-count.ts), so this quieting hides nothing from Health. Any other 429 stays a warn each;
+ *    call, for the host.busy alarm (core/hosts/busy-count.ts; a caller's own pace apart, host.busy.paced), so this quieting hides nothing from Health. Any other 429 stays a warn each;
  *  - any other refusal (may_prompt, makes_sound, cwd_missing, a grant refusal...): Walnut decided it
  *    from the request alone, so the same caller sending the same request (its body, less the run id
  *    each call picks) gets the same answer. 2026-11-30: a session's wait loop on another Mac asked
@@ -133,7 +133,9 @@ export function markHostRefusalRepeat(req: HostCallRequest, res: Response, err: 
   }
   if (err.code === 'busy') {
     const cap = typeof err.data.cap === 'string' && err.data.cap ? err.data.cap : 'unnamed'
-    countBusyCall(hostOfCall(req), cap, busyCallId(req))
+    // A long run or a wait at its caller's own full places is that caller's pace, not a place it
+    // was owed (host-exec-slots.ts ownPace): counted apart, so the alarm reads only the calls a cap should have served.
+    countBusyCall(hostOfCall(req), cap, busyCallId(req), Date.now(), err.data.ownPace === true)
     const repeats = noteFinalAnswer(busyKey(req, cap))
     if (repeats > 0) { err.data.repeats = repeats; markRepeatAnswer(res) }
     return

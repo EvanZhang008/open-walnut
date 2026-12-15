@@ -66,7 +66,7 @@ export { HostExecError, callerOf, hostAwayError, hostLostError, hostName, sameMa
 export { assertStillGranted, grantFor, isOwnHost }
 
 // The places the caps count (host-exec-slots.ts): a run that only waits takes none of its host's.
-import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, BESIDE_MAX_MS, besideMarks, besideSaid, capPlaces, placeFor, type Place, capRefusalTail, holdersOf, holdersSaid, ownerSaid, placeOwner, lookGeneration, noteSeen, refreshHostOnce, release, resetRefreshesForTest, running, slotFreed, wakeWaiters, type Slot } from './host-exec-slots.js'
+import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, BESIDE_MAX_MS, besideMarks, besideSaid, capPlaces, ownPace, placeFor, type Place, capRefusalTail, holdersOf, holdersSaid, ownerSaid, placeOwner, lookGeneration, noteSeen, refreshHostOnce, release, resetRefreshesForTest, running, slotFreed, wakeWaiters, type Slot } from './host-exec-slots.js'
 export { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST }
 /** The longest a call waits at a cap for a slot (less for a relayed call, budgetLeft). */
 const SLOT_WAIT_MAX_MS = 20_000
@@ -438,13 +438,15 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
       // and how to free one (2026-12-09: 471 refusals of a full clouddev named none, and three of
       // its eight places were held for two hours by test runs that had hung).
       const holders = holdersOf(capPlaces(full, owner, host), jobId)
-      const data: Record<string, unknown> = { cap: full, ...(holders.length ? { running: holders } : {}) }
+      // A long run or a wait at its caller's own full places, all live, is told so (ownPace): the alarm counts it apart.
+      const paced = ownPace(full, waitOnly, short, quick, holders) ? { ownPace: true } : undefined
+      const data: Record<string, unknown> = { cap: full, ...paced, ...(holders.length ? { running: holders } : {}) }
       // The request log's 429 line names neither the caller's task nor who held the places, and
       // its repeats log at info (handled-failure.ts busyKey): this line keeps both for the
       // investigation (2026-12-11: a full clouddev's refusals could not be traced to their holders).
       const ownerField = owner !== caller.taskId ? { owner } : undefined
       log.session.info('host exec: cap full, nothing ran', {
-        taskId: caller.taskId, ...ownerField, host, jobId, cap: full, waitedMs: Date.now() - t0,
+        taskId: caller.taskId, ...ownerField, host, jobId, cap: full, ...paced, waitedMs: Date.now() - t0,
         holders: holders.slice(0, 12).map((h) => `${h.jobId} ${h.taskId} on ${h.host}${h.waitOnly ? ' waits' : ''}${h.ranMs !== undefined ? ` ${Math.round(h.ranMs / 1000)}s` : ''}`),
         ...(holders.length > 12 ? { moreHolders: holders.length - 12 } : {}),
       })
