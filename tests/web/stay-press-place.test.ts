@@ -41,12 +41,13 @@ function draw(layout: { card: Box; key: Box; usual: Box; margin: number; field: 
   at(key, () => layout.key)
   // The label: at its usual place until drawn at his press, then from the card's padding box where its style puts it, below its key's margin.
   // `late`: once moved from where its style first put it, the layout draws it this much lower than asked (a
-  // re-wrap, a font landing). `snapped`: the paint after it puts its top on a whole pixel, past what was read.
+  // re-wrap, a font landing). `snapped`: the paint after it draws it one pixel lower than what was read (a snap
+  // to a device pixel; the view's edge, read through its clientHeight, is a whole pixel).
   let snapped = false
   const drawn = (): Box => {
     if (slot.style.position !== 'absolute') return layout.usual
     const top = layout.card.top + 1 + parseFloat(slot.style.top) + layout.margin + (layout.late && parseFloat(slot.style.top) ? layout.late : 0)
-    return { left: layout.card.left + 1 + parseFloat(slot.style.left), top: snapped ? Math.ceil(top) : top, width: layout.usual.width, height: layout.usual.height }
+    return { left: layout.card.left + 1 + parseFloat(slot.style.left), top: snapped ? top + 1 : top, width: layout.usual.width, height: layout.usual.height }
   }
   at(slot, drawn)
   Object.defineProperty(slot, 'getClientRects', { value: () => [rectOf(drawn())] })
