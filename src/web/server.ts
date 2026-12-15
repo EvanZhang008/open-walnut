@@ -643,6 +643,9 @@ export interface ServerOptions {
   /** After a wake, background jobs take turns (core/background-turns.ts): on in every server but a
    *  vitest one, whose fake clocks read as sleeps; a test of the turns turns them on here. */
   wakeTurns?: boolean
+  /** When the search wiring's first pass runs (SearchV2WiringOptions.firstPassDelayMs; default 15 s): a test
+   *  that writes into the server's index directly names null, so no pass rebuilds it under the test. */
+  searchFirstPassDelayMs?: number | null
 }
 
 let httpServer: HttpServer | null = null
@@ -4779,7 +4782,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     try {
       const wiring = await import('../core/search/wiring.js')
       if (wiring.isSearchV2Enabled()) {
-        searchV2WiringHandle = wiring.startSearchV2Wiring(bus)
+        searchV2WiringHandle = wiring.startSearchV2Wiring(bus, options.searchFirstPassDelayMs === undefined ? {} : { firstPassDelayMs: options.searchFirstPassDelayMs })
         log.memory.info('search-v2 wiring started')
         // A locked note's index wipe that did not finish before this start runs again (locked-note-residue.ts).
         void import('../core/notes/locked-note-residue.js').then((m) => m.resumePendingWipe()).catch(() => undefined)

@@ -1332,6 +1332,8 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
   let firstPassRun: Promise<void> | null = null;
   const firstPass = (): Promise<void> => {
     if (backfillTimer) clearTimeout(backfillTimer);
+    // A stopped wiring starts no first pass: what it leaves running (a sweep timer, a vector pass) would outlive it.
+    if (stopped) return firstPassRun ?? Promise.resolve();
     if (!firstPassRun) firstPassRun = (async () => {
       // A manual rebuild under way, or finished since the start, is the full build already.
       const builtMeanwhile = backfillState.running || fullBuilds !== buildsAtStart;
@@ -1397,6 +1399,8 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
         backfillState.running = false;
         setSearchFirstPassPending(false);
       }
+      // Stopped while it ran (a server shutting down mid-build): no sweep timer and no vector pass outlive it.
+      if (stopped) return;
       sweepTimer = setInterval(() => {
         void sweepSearchV2Files().then(() => sweepThreads(false)).catch((err) => {
           log.memory.warn('search-v2 file sweep failed', {

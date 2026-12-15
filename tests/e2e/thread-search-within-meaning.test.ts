@@ -58,7 +58,9 @@ const file = async (node: string, text: string) =>
 
 beforeAll(async () => {
   await fs.mkdir(WALNUT_HOME, { recursive: true })
-  server = await startServer({ port: 0, dev: true })
+  // Its documents below are written into the thread index directly: no first pass (its forced sweep of every
+  // node the index holds) runs under the test on the server's 15 s clock.
+  server = await startServer({ port: 0, dev: true, searchFirstPassDelayMs: null })
   port = (server.address() as { port: number }).port
   const put = await fetch(`http://127.0.0.1:${port}/api/config`, {
     method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_search: true } }),
