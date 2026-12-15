@@ -216,7 +216,7 @@ final class PeerMessagePresentationTests: XCTestCase {
     func testImageSendAfterEnvelopeStillSplitsIntoImageAndCaption() {
         let raw = envelope("app-state") + "\n\n[Images attached]\n- /tmp/fixture/photo.png\n\nNormal caption"
         let message = ChatMessage(id: "image", role: "user", text: raw, createdAt: "", kind: nil)
-        let rows = TimelineRowBuilder().rows(for: message, width: 393, expandedRowIDs: [])
+        let rows = TimelineRowBuilder().rows(for: message, width: 393, expandedRowIDs: [], listHidden: false)
         XCTAssertEqual(rows.map(\.content.reuseKind), ["peerMessage", "image", "bubble"])
         if case .userBubble(let text, _, _, _, _) = rows.last?.content { XCTAssertEqual(text.string, "Normal caption") }
         else { XCTFail("Expected caption bubble") }

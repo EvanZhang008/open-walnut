@@ -61,10 +61,17 @@ final class InternalLinesTests: XCTestCase {
     func testTheMustShowShapesShowWhole() throws {
         let marked = try cases().filter { $0.mustShow == true }
         XCTAssertGreaterThanOrEqual(marked.count, 45)
+        // A block that stays in a tag a session made up: the screen draws it without the tag's own
+        // lines (keptBlockWrappers .drop), every word kept, as the server's internal-lines.test.ts reads it.
+        let wrapped: Set<String> = ["must show: a decision of his on a waiting thread, in a made-up tag (escaped)"]
+        let wrapperLine = try NSRegularExpression(pattern: #"^</?walnut-turn-status>\z"#)
+        func isWrapper(_ l: Substring) -> Bool { wrapperLine.firstMatch(in: String(l), range: NSRange(location: 0, length: (String(l) as NSString).length)) != nil }
+        XCTAssertEqual(wrapped.filter { label in marked.contains { $0.label == label } }.count, wrapped.count)
         for c in marked {
             XCTAssertEqual(c.shown, c.text, c.label)
             XCTAssertEqual(InternalLines.strip(c.text, listHidden: false), c.text, c.label)
-            XCTAssertEqual(TimelineTurnMarker.strip(c.text, listHidden: false), c.text, c.label)
+            let drawn = wrapped.contains(c.label) ? c.text.split(separator: "\n", omittingEmptySubsequences: false).filter { !isWrapper($0) }.joined(separator: "\n") : c.text
+            XCTAssertEqual(TimelineTurnMarker.strip(c.text, listHidden: false), drawn, c.label)
         }
     }
 
