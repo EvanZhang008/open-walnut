@@ -17,6 +17,20 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-health-monitor'))
 
+/** While `on`, a message into a session is recorded and not delivered (no CLI resumes in this file). */
+const fakeSend = vi.hoisted(() => ({ on: false, sent: [] as Array<{ sid: string; text: string; source?: string }> }))
+vi.mock('../../src/core/session-message-queue.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/session-message-queue.js')>()
+  return {
+    ...real,
+    sendMessageToSession: ((sid: string, text: string, opts?: { source?: string }, ...rest: unknown[]) => {
+      if (!fakeSend.on) return (real.sendMessageToSession as (...a: unknown[]) => unknown)(sid, text, opts, ...rest)
+      fakeSend.sent.push({ sid, text, source: opts?.source })
+      return Promise.resolve({ id: `qm-fake-${fakeSend.sent.length}` })
+    }) as typeof real.sendMessageToSession,
+  }
+})
+
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { BUILTIN_ALARMS } from '../../src/core/health-monitor/alarms.js'
@@ -24,7 +38,7 @@ import { runningHealthMonitor } from '../../src/core/health-monitor/index.js'
 import { MinuteCollector } from '../../src/core/health-monitor/collect.js'
 import { HealthMonitor } from '../../src/core/health-monitor/engine.js'
 import { HealthStore } from '../../src/core/health-monitor/store.js'
-import { openFixTask, isTaskOpen, FIX_PROJECT } from '../../src/core/health-monitor/fix-task.js'
+import { openFixTask, isTaskOpen, reopenFixTask, FIX_PROJECT } from '../../src/core/health-monitor/fix-task.js'
 import { executeOp } from '../../src/ops/index.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { addTask, completeTask, getTask } from '../../src/core/task-manager.js'
@@ -156,6 +170,31 @@ describe('what an alarm does, and who owns it', () => {
     expect((await getQueue(sid)).length).toBe(before)
   })
 
+  it('a finished fix task is reopened for its alarm coming back: the note on it, its session back in its slot and told', async () => {
+    const { task } = await addTask({ title: 'Fix: Host calls wait for a free place (devbox)', project: 'Walnut' })
+    const sid = 'health-reopen-0000-4000-8000-000000000002'
+    await createSessionRecord(sid, task.id, 'Walnut', WALNUT_HOME)
+    await updateSessionRecord(sid, { process_status: 'stopped' } as never)
+    await completeTask(task.id)
+    expect((await getTask(task.id)).phase).toBe('COMPLETE')
+    fakeSend.on = true
+    try {
+      const r = await reopenFixTask({ taskId: task.id, text: 'Recurred: the alarm "Host calls wait" came back. Reading then: 30. Reading now: 32.', start: true })
+      expect(r).toMatchObject({ delivered: true })
+      expect(r.detail).toMatch(/^reopened its earlier fix task/)
+      const back = await getTask(task.id)
+      expect(back.phase).not.toBe('COMPLETE')
+      expect(JSON.stringify(back)).toContain('Reading now: 32')
+      expect(fakeSend.sent.map((m) => [m.sid, m.source])).toEqual([[sid, 'health-alarm']])
+      expect(fakeSend.sent[0]!.text).toContain('Recurred:')
+    } finally {
+      fakeSend.on = false
+      fakeSend.sent.length = 0
+    }
+    // a task deleted meanwhile is "gone": the monitor files a new one
+    expect(await reopenFixTask({ taskId: 'no-such-task-0000', text: 'x', start: true })).toMatchObject({ gone: true })
+  })
+
   it("Main's Brief read carries Walnut's health beside its lists", async () => {
     const { task: main } = await addTask({ title: 'Main', project: 'Walnut', source: 'local', org_role: 'main' } as never)
     const body = await (await fetch(`${base}/api/v1/tasks/${main.id}/brief`)).json()
@@ -179,7 +218,7 @@ describe('a fix task on the real task store', () => {
     const m = new HealthMonitor({
       store: new HealthStore(dir), collector, pid: 1, now: () => now, exitTraceFile: null,
       fixMode: async () => 'record', autoFix: async () => ({ ok: true, detail: 'ran' }),
-      openFixTask, isTaskOpen, tellTask,
+      openFixTask, isTaskOpen, reopenFixTask, tellTask,
     })
     await m.start({ clock: false })
     try {
@@ -203,6 +242,21 @@ describe('a fix task on the real task store', () => {
       expect(m.alarms['session.hung'].state).toBe('ALARM')
       expect(m.alarms['session.hung'].fixTaskId).toBe(inst.fixTaskId)
       expect(m.alarms['session.hung'].actions.find((a) => a.kind === 'fix-task')?.detail).toBe('its fix task is still open')
+      // its task finished; the alarm clears, then comes back: that task is reopened, told it
+      // recurred with both readings, and no second task is filed (one problem, one task)
+      await completeTask(inst.fixTaskId!)
+      collector.setGauge('session.hung', 0)
+      for (let i = 0; i < 70; i++) { now += 60_000; await m.tick() }
+      collector.setGauge('session.hung', 6)
+      for (let i = 0; i < 16; i++) { now += 60_000; await m.tick() }
+      expect(m.alarms['session.hung'].state).toBe('ALARM')
+      expect(m.alarms['session.hung'].fixTaskId).toBe(inst.fixTaskId)
+      const back = await getTask(inst.fixTaskId!)
+      expect(back.phase).toBe('TODO')
+      expect(JSON.stringify(back)).toContain('Recurred:')
+      expect(JSON.stringify(back)).toMatch(/Reading now \([^)]*\): 6\b/)
+      const { listTasks } = await import('../../src/core/task-manager.js')
+      expect((await listTasks()).filter((t) => t.title === 'Fix: Sessions look hung')).toHaveLength(1)
     } finally {
       m.stop()
       await m.flushed()

@@ -113,6 +113,7 @@ describe('every caller of a task note writer is known for what it is', () => {
     'src/core/pull-requests/pr-watch.ts': ['walnut'],
     'src/core/plugins/plugin-walnut-writes.ts': ['keeps', 'entry'],
     'src/core/session-hooks/builtins.ts': ['summary'],
+    'src/core/health-monitor/fix-task.ts': ['entry', 'entry'],
   }
   /** A sync plugin's own updateNote (a push outward) is another function of the same name. */
   const OUTWARD = /\bsync\.updateNote\(|\basync updateNote\(|\bupdateNote\(task: Task/

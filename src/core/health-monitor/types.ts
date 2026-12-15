@@ -124,8 +124,10 @@ export interface AlarmInstanceState {
   history: AlarmHistoryEntry[]
   /** Actions of the current ALARM episode (cleared on the next episode). */
   actions: AlarmActionRecord[]
-  /** The fix task opened for it, kept across episodes while it stays open. */
+  /** The fix task opened for it (or the owner task told), kept across episodes. */
   fixTaskId?: string
+  /** `fixTaskId` is the owner task that was told, never a fix task to reopen (fix-tasks.ts lastFixOf). */
+  fixTaskIsOwner?: boolean
   /** The signature a log alarm watches, for display. */
   signature?: string
   /** When it last went from ALARM back to OK (a quick return must cross one more period). */
@@ -183,6 +185,11 @@ export interface EngineDeps {
   autoFix: (id: string, labels?: Record<string, string>) => Promise<{ ok: boolean; detail: string }>
   openFixTask: (input: FixTaskInput) => Promise<{ taskId: string; started: boolean }>
   isTaskOpen: (taskId: string) => Promise<boolean>
+  /**
+   * Reopen a finished fix task for its alarm coming back, with the note (fix-task.ts): `start` runs
+   * it again, else it goes back to the board. `gone`: no such task any more, so a new one is filed.
+   */
+  reopenFixTask: (input: TellTaskInput) => Promise<TellTaskResult & { gone?: boolean }>
   /** Tell a task about its alarm: into its session, or (`start`) a new one when it has none. */
   tellTask: (input: TellTaskInput) => Promise<TellTaskResult>
   notify?: (alarmId: string, title: string, body: string) => void

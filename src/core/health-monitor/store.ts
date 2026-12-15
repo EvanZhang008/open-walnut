@@ -53,6 +53,12 @@ export interface StateFile {
   events: ServerEvent[]
   /** Fix tasks opened, for the daily cap. */
   fixes: Array<{ at: number; alarmId: string; taskId?: string }>
+  /**
+   * Per alarm instance, the task that fixed it last, kept after the alarm itself is forgotten, so
+   * the alarm coming back goes to that task (reopened when it finished), never a second one
+   * (fix-tasks.ts). `value` is the reading when it was given the task. Absent in older files.
+   */
+  lastFix?: Record<string, { taskId: string; at: number; value: number | null }>
 }
 
 export function emptyState(): StateFile {

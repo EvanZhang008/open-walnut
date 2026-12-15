@@ -95,6 +95,53 @@ export async function tellTask(input: TellTaskInput): Promise<TellTaskResult> {
   return { delivered: false, started: false, detail: `its task ${name} has no running session to tell` }
 }
 
+/**
+ * The finished fix task of an alarm that came back takes it up again (fix-tasks.ts), reopened the
+ * way a message with more work reopens a task. With `start` it runs again (its session resumed with
+ * the session slot put back, or one started); else it goes back to the board as To do. The recurred
+ * note goes on the task once it took it up. A start that fails puts the task back as it was and
+ * throws, so the next try reopens it again (never a task left In progress with nothing running).
+ */
+export async function reopenFixTask(input: TellTaskInput): Promise<TellTaskResult & { gone?: boolean }> {
+  const { listTasksByIds, updateTask, addNote } = await import('../task-manager.js')
+  const [task] = await listTasksByIds([input.taskId])
+  if (!task) return { delivered: false, started: false, gone: true, detail: 'its earlier fix task is gone' }
+  const name = `"${task.title}"`
+  const wasComplete = task.phase === 'COMPLETE'
+  if (wasComplete) {
+    if (input.start) {
+      const [{ applySessionPhase }, { getSessionsForTask }, { pickDeliverySession }] = await Promise.all([
+        import('../phase.js'), import('../session-tracker.js'), import('../routines/session-target.js'),
+      ])
+      // The session it had goes back in its slot (completing cleared it), so a later start reuses it.
+      const session = pickDeliverySession(await getSessionsForTask(task.id).catch(() => []))
+      await applySessionPhase(task.id, 'session:input', FIX_SEND_SOURCE, {
+        reopenTerminal: true, ...(session ? { sessionId: session.claudeSessionId } : {}),
+      })
+    } else {
+      // A deliberate reopen (the terminal guard lets only a deliberate source move a task out of
+      // COMPLETE): the monitor decided it, the way an agent's own task_update would.
+      await updateTask(task.id, { phase: 'TODO' }, { source: 'agent' })
+    }
+    const [now] = await listTasksByIds([task.id])
+    if (!now || now.phase === 'COMPLETE') throw new Error(`its earlier fix task ${name} stayed closed`)
+  }
+  if (!input.start) {
+    await addNote(task.id, input.text)
+    return { delivered: false, started: false, detail: `reopened its earlier fix task ${name}: the alarm recurred` }
+  }
+  let r: TellTaskResult
+  try {
+    r = await tellTask(input)
+    if (!r.delivered && !r.started) throw new Error(r.detail)
+  } catch (err) {
+    if (wasComplete) await updateTask(task.id, { phase: 'COMPLETE' }, { source: 'agent' }).catch(() => undefined)
+    throw new Error(`reopening its earlier fix task ${name} failed: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  await addNote(task.id, input.text).catch(() => undefined)
+  return { ...r, detail: `reopened its earlier fix task ${name} and ${r.started ? 'started it' : 'told it'}: the alarm recurred` }
+}
+
 export async function isTaskOpen(taskId: string): Promise<boolean> {
   const { listTasksByIds } = await import('../task-manager.js')
   const [t] = await listTasksByIds([taskId])

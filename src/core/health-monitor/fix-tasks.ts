@@ -1,0 +1,227 @@
+/**
+ * What an alarm in ALARM does about its fix: tell the task that owns the problem, reuse its open
+ * fix task, reopen the one that fixed it before, or file a new one under the daily caps.
+ *
+ * One problem, one task (2026-12-15, the user's rule through Walnut VP: a host alarm that came back
+ * after its fix task closed got a second task with the same title, and two tasks fixed one thing).
+ * Every alarm kind reaches a new fix task only through `fixTask` below, and it first looks for the
+ * task that fixed this alarm last (`StateFile.lastFix`, kept after the alarm itself is forgotten),
+ * open or finished: an open one hears the new episode, a finished one is reopened and told it
+ * recurred, with the reading when it was filed and the reading now. Only an alarm no task ever
+ * fixed, or whose task is gone, gets a new one. Ratchet: tests/core/health-monitor/fix-recurrence.test.ts.
+ */
+
+import { log } from '../../logging/index.js'
+import { fixBrief, recurredNote, ringAgainNote, type BriefInput } from './brief.js'
+import type { StateFile } from './store.js'
+import type { AlarmActionRecord, AlarmDef, AlarmInstanceState, EngineDeps, FixMode, TellTaskResult } from './types.js'
+
+/** New fix tasks a day for the built-in alarms (disk, memory, host links, ...). */
+export const FIX_TASKS_PER_DAY = 5
+/**
+ * New fix tasks a day for investigations: log alarms and Walnut Health's own errors. A pool
+ * of their own, because they are open-ended and come in bursts: on 2026-11-20 five log
+ * spikes filled one shared cap, and the disk alarm rang for 9.5 hours with no fix task.
+ */
+export const INVESTIGATION_FIX_TASKS_PER_DAY = 5
+/** The share of the investigations Walnut Health's own errors may take (alarm `health.errors`, one per category). */
+export const HEALTH_ERRORS_FIX_TASKS_PER_DAY = 3
+const HEALTH_ERRORS_FIX_PREFIX = 'health.errors'
+const LOG_ALARM_PREFIX = 'log.'
+
+/** A `health.errors` instance (`health.errors{category=...}`), by its alarm id. */
+const isHealthErrors = (alarmId: string): boolean => alarmId.startsWith(`${HEALTH_ERRORS_FIX_PREFIX}{`)
+
+/** Is this alarm (instance or definition id) an investigation, counted in its own pool? */
+export function isInvestigation(alarmId: string): boolean {
+  return alarmId.startsWith(LOG_ALARM_PREFIX) || alarmId === HEALTH_ERRORS_FIX_PREFIX || isHealthErrors(alarmId)
+}
+
+/** A fix task that closed while its alarm stays on is reopened after this (its fix may take a while to show). */
+const REOPEN_AFTER_MS = 6 * 3_600_000
+/** A failed fix-task step is tried again after this. */
+const RETRY_MS = 30 * 60_000
+/** The alarms whose last fix task is remembered, newest kept. */
+const LAST_FIX_MAX = 500
+
+export type LastFix = NonNullable<StateFile['lastFix']>[string]
+
+export class FixTasks {
+  constructor(
+    private readonly deps: EngineDeps,
+    private readonly state: () => StateFile,
+    private readonly briefInput: (def: AlarmDef, inst: AlarmInstanceState, reason: string, now: number) => BriefInput,
+  ) {}
+
+  record(inst: AlarmInstanceState, prev: AlarmActionRecord | undefined, r: Omit<AlarmActionRecord, 'at' | 'kind'>, now: number): void {
+    inst.actions = inst.actions.filter((a) => a !== prev)
+    inst.actions.push({ at: now, kind: 'fix-task', ...r })
+    this.deps.onChange?.()
+  }
+
+  /** True once the owner task has it (told now or earlier this episode); false sends it the usual way. */
+  async toOwner(def: AlarmDef, inst: AlarmInstanceState, owner: string, reason: string, now: number): Promise<boolean> {
+    const done = inst.actions.find((a) => a.kind === 'fix-task' && a.taskId === owner)
+    // A closed owner (it finished, the alarm rings on) hands over to the fix-task path, which
+    // reopens the alarm's own fix task or files one, and never reopens the owner.
+    if (!(await this.deps.isTaskOpen(owner).catch(() => !!done?.ok))) return false
+    if (done?.ok) return true
+    if (done && now - done.at < RETRY_MS) return true
+    const mode = await this.deps.fixMode()
+    if (mode === 'off') return false
+    const r = await this.deps.tellTask({ taskId: owner, text: ringAgainNote(this.briefInput(def, inst, reason, now), true), start: mode === 'start' })
+      .catch((err) => ({ delivered: false, started: false, detail: `could not reach its owner task: ${err instanceof Error ? err.message : String(err)}` }))
+    inst.fixTaskId = owner
+    inst.fixTaskIsOwner = true
+    this.record(inst, done, { ok: r.delivered || r.started, detail: r.detail, taskId: owner, started: r.delivered || r.started }, now)
+    log.obs.info('health monitor: sent to its owner task', { alarm: inst.id, taskId: owner, delivered: r.delivered, started: r.started })
+    return true
+  }
+
+  /** The task that fixed this alarm last, open or finished; never the task that owns it (that one is told, never reopened). */
+  lastFixOf(inst: AlarmInstanceState, owner: string | undefined): LastFix | undefined {
+    const kept = this.state().lastFix?.[inst.id]
+    // The task on the instance wins when the two differ (a fix filed before lastFix was kept, or by a
+    // release that does not keep it), unless it is an owner that was told: never a fix task.
+    const onInst = inst.fixTaskId && !inst.fixTaskIsOwner ? inst.fixTaskId : undefined
+    const last = onInst && onInst !== kept?.taskId ? { taskId: onInst, ...earlierRing(inst) } : kept
+    return last && last.taskId !== owner ? last : undefined
+  }
+
+  /** This alarm's fix task from now on: on the instance, and kept in lastFix for when it comes back. */
+  private adopt(inst: AlarmInstanceState, taskId: string, now: number): void {
+    inst.fixTaskId = taskId
+    delete inst.fixTaskIsOwner
+    this.remember(inst, taskId, now)
+  }
+
+  private remember(inst: AlarmInstanceState, taskId: string, now: number): void {
+    const s = this.state()
+    const all = (s.lastFix ??= {})
+    all[inst.id] = { taskId, at: now, value: inst.value }
+    const ids = Object.keys(all)
+    if (ids.length > LAST_FIX_MAX) {
+      ids.sort((a, b) => all[a]!.at - all[b]!.at)
+      for (const id of ids.slice(0, ids.length - LAST_FIX_MAX)) delete all[id]
+    }
+  }
+
+  async fixTask(def: AlarmDef, inst: AlarmInstanceState, reason: string, now: number, owner?: string): Promise<void> {
+    const done = inst.actions.find((a) => a.kind === 'fix-task')
+    const open = async (id: string) => this.deps.isTaskOpen(id).catch(() => true)
+    if (done?.ok && done.taskId) {
+      // Filed while fix tasks only recorded, and they start now: start it (once).
+      if (!done.started && await open(done.taskId) && (await this.deps.fixMode()) === 'start') {
+        await this.tellReused(def, inst, done, done.taskId, reason, now, 'start')
+        return
+      }
+      // Its task closed and the alarm is still on hours later: the fix did not hold, so it is reopened below.
+      if (now - done.at < REOPEN_AFTER_MS || await open(done.taskId)) return
+    } else if (done && now - done.at < RETRY_MS) {
+      // A failed try (over the cap, a launch error, fix tasks off) is tried again at most every 30 minutes.
+      return
+    }
+    const mode = await this.deps.fixMode()
+    // Not a done action: switching fix tasks back on files one at the next retry.
+    if (mode === 'off') { this.record(inst, done, { ok: false, detail: 'fix tasks are off (health_monitor.fix_tasks)' }, now); return }
+    const last = this.lastFixOf(inst, owner)
+    // A read that fails proves nothing: never a second task on a guess, tried again after RETRY_MS.
+    const lastOpen = last ? await this.deps.isTaskOpen(last.taskId).catch(() => null) : false
+    if (last && lastOpen === null) {
+      this.record(inst, done, { ok: false, detail: 'could not read its earlier fix task; tries again in 30 minutes', taskId: last.taskId }, now)
+      return
+    }
+    if (last && lastOpen) {
+      this.adopt(inst, last.taskId, now)
+      await this.tellReused(def, inst, done, last.taskId, reason, now, mode)
+      return
+    }
+    const full = this.capFull(inst, now)
+    if (full) { this.record(inst, done, { ok: false, detail: full }, now); return }
+    if (last && await this.reopen(def, inst, done, last, reason, now, mode)) return
+    try {
+      const { taskId, started } = await this.deps.openFixTask({
+        alarmId: inst.id, title: fixTitle(def, inst), brief: fixBrief(this.briefInput(def, inst, reason, now)), mode,
+      })
+      this.state().fixes.push({ at: now, alarmId: inst.id, taskId })
+      this.adopt(inst, taskId, now)
+      this.record(inst, done, { ok: true, detail: started ? 'opened a fix task and started it' : 'filed a fix task', taskId, started }, now)
+      log.obs.info('health monitor: fix task opened', { alarm: inst.id, taskId, started })
+    } catch (err) {
+      this.record(inst, done, { ok: false, detail: `could not open a fix task: ${err instanceof Error ? err.message : String(err)}` }, now)
+    }
+  }
+
+  /** Why no fix task may start now (the daily caps), or null. A reopen counts like a new one: it starts work again. */
+  private capFull(inst: AlarmInstanceState, now: number): string | null {
+    const s = this.state()
+    s.fixes = s.fixes.filter((f) => f.at > now - 86_400_000)
+    // A task counts once however often it was reopened: one flapping alarm reopening its own task
+    // never uses up a pool the disk alarm needs.
+    const tasks = (keep: (alarmId: string) => boolean) => new Set(s.fixes.filter((f) => keep(f.alarmId)).map((f) => f.taskId ?? `${f.alarmId}@${f.at}`)).size
+    // Walnut Health's own errors take at most a share of the day's fix tasks, so a burst of
+    // categories never leaves the disk or a restart alarm without one.
+    const background = tasks(isHealthErrors)
+    if (inst.defId === HEALTH_ERRORS_FIX_PREFIX && background >= HEALTH_ERRORS_FIX_TASKS_PER_DAY) {
+      return `waiting: ${HEALTH_ERRORS_FIX_TASKS_PER_DAY} background error investigations were already opened in the last 24 hours`
+    }
+    // Each pool is counted on its own: investigations never use up the built-in alarms' room.
+    const investigation = isInvestigation(inst.id)
+    const cap = investigation ? INVESTIGATION_FIX_TASKS_PER_DAY : FIX_TASKS_PER_DAY
+    if (tasks((id) => isInvestigation(id) === investigation) >= cap) {
+      const what = investigation ? 'investigations of log alarms and background errors' : 'fix tasks for built-in alarms'
+      return `waiting: ${cap} ${what} were already opened in the last 24 hours`
+    }
+    return null
+  }
+
+  /** The finished task that fixed it last takes it up again. False when that task is gone (a new one is filed). */
+  private async reopen(
+    def: AlarmDef, inst: AlarmInstanceState, done: AlarmActionRecord | undefined, last: LastFix, reason: string, now: number, mode: FixMode,
+  ): Promise<boolean> {
+    let r: TellTaskResult & { gone?: boolean }
+    try {
+      r = await this.deps.reopenFixTask({ taskId: last.taskId, text: recurredNote(this.briefInput(def, inst, reason, now), last), start: mode === 'start' })
+    } catch (err) {
+      this.record(inst, done, { ok: false, detail: `its earlier fix task is closed; reopening it failed: ${err instanceof Error ? err.message : String(err)}`, taskId: last.taskId }, now)
+      return true
+    }
+    if (r.gone) return false
+    this.state().fixes.push({ at: now, alarmId: inst.id, taskId: last.taskId })
+    this.adopt(inst, last.taskId, now)
+    this.record(inst, done, { ok: true, detail: r.detail, taskId: last.taskId, started: r.delivered || r.started }, now)
+    log.obs.info('health monitor: fix task reopened', { alarm: inst.id, taskId: last.taskId, started: r.started, delivered: r.delivered })
+    return true
+  }
+
+  /** Its open fix task gets the new episode (and a session, when fix tasks start). */
+  async tellReused(
+    def: AlarmDef, inst: AlarmInstanceState, done: AlarmActionRecord | undefined, taskId: string, reason: string, now: number, mode: FixMode,
+  ): Promise<void> {
+    let r: TellTaskResult
+    try {
+      r = await this.deps.tellTask({ taskId, text: ringAgainNote(this.briefInput(def, inst, reason, now), false), start: mode === 'start' })
+    } catch (err) {
+      // A failed send or start (a full host, say) is tried again after RETRY_MS, never every minute.
+      this.record(inst, done, { ok: false, detail: `its fix task is open; telling it failed: ${err instanceof Error ? err.message : String(err)}`, taskId }, now)
+      return
+    }
+    this.record(inst, done, { ok: true, detail: r.delivered || r.started ? r.detail : 'its fix task is still open', taskId, started: r.delivered || r.started }, now)
+  }
+}
+
+/** When this alarm last rang before the current episode, and its reading then (its history). */
+function earlierRing(inst: AlarmInstanceState): { at: number; value: number | null } {
+  for (let i = inst.history.length - 1; i >= 0; i--) {
+    const h = inst.history[i]!
+    if (h.to === 'ALARM' && h.at < inst.since) return { at: h.at, value: h.value }
+  }
+  return { at: 0, value: null }
+}
+
+export function fixTitle(def: AlarmDef, inst: AlarmInstanceState): string {
+  const what = inst.signature ? `${def.id === 'log.spike' ? 'spike of' : 'constant'} "${inst.signature}"` : def.title
+  const host = inst.labels?.host ? ` (${inst.labels.host})` : ''
+  const t = `Fix: ${what}${host}`
+  return t.length > 80 ? t.slice(0, 79) + '…' : t
+}

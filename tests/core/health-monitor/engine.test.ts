@@ -34,6 +34,7 @@ interface Harness {
   /** Tasks with a live session (a tell reaches them). */
   live: Set<string>
   told: TellTaskInput[]
+  reopened: TellTaskInput[]
   notified: string[]
   recovered: string[]
   disk: { free: number; usedPct: number }
@@ -74,7 +75,7 @@ async function harness(opts: { pid?: number; exitTrace?: string; now?: number; b
     rssBytes: () => 500 * 1024 * 1024,
   })
   const h: Harness = {
-    clock, collector, disk, fixes: [], open: new Set(), autoFixes: [], autoFixLabels: [], live: new Set(), told: [], notified: [], recovered: [], mode: { v: 'record' },
+    clock, collector, disk, fixes: [], open: new Set(), autoFixes: [], autoFixLabels: [], live: new Set(), told: [], reopened: [], notified: [], recovered: [], mode: { v: 'record' },
     m: undefined as unknown as HealthMonitor,
   }
   let n = 0
@@ -95,6 +96,11 @@ async function harness(opts: { pid?: number; exitTrace?: string; now?: number; b
       return { taskId: id, started: input.mode === 'start' }
     },
     isTaskOpen: async (id) => h.open.has(id),
+    reopenFixTask: async (input) => {
+      h.reopened.push(input); h.open.add(input.taskId)
+      if (input.start) h.live.add(input.taskId)
+      return { delivered: false, started: input.start, detail: `reopened ${input.taskId}` }
+    },
     tellTask: async (input) => {
       h.told.push(input)
       if (h.failTell) throw new Error('409 hosts_full')
@@ -146,6 +152,14 @@ describe('health monitor engine', () => {
     expect(h.m.alarms['host.link{host=devbox}'].state).toBe('ALARM')
     expect(h.fixes).toHaveLength(1)
     expect(h.m.alarms['host.link{host=devbox}'].actions.find((x) => x.kind === 'fix-task')?.detail).toContain('still open')
+    // its task finished; calm, then drops again: that host's task is reopened, still no second one
+    h.open.delete('task-1')
+    await minutes(h, 125)
+    await minutes(h, 125 + 61, (i) => { if (i % 6 === 0) count('host.link.lost', 1, { host: 'devbox' }) })
+    expect(h.m.alarms['host.link{host=devbox}'].state).toBe('ALARM')
+    expect(h.fixes).toHaveLength(1)
+    expect(h.reopened.map((r) => r.taskId)).toEqual(['task-1'])
+    expect(h.reopened[0]!.text).toContain('host.link{host=devbox}')
   })
 
   it('disk: the auto-fix runs first; after its grace the user gets the card AND a task is filed to free space', async () => {
@@ -340,6 +354,26 @@ describe('health monitor engine', () => {
     expect(Object.keys(h2.m.alarms).filter((id) => id.startsWith('log.spike:old'))).toEqual([])
   })
 
+  it('a log alarm forgotten after it cleared still goes back to its task when the line spikes again', async () => {
+    const sig = signatureKey('session', 'relay dropped a frame')
+    const id = `log.spike:${signatureId(sig)}`
+    // Its alarm record is gone (forgotten a week after it cleared); its last fix task is kept.
+    await fs.writeFile(path.join(dir, 'state.json'), JSON.stringify({
+      version: 1, alarms: {}, overrides: {}, events: [], fixes: [],
+      lastFix: { [id]: { taskId: 'old-fix', at: START - 9 * DAY_MS, value: 41 } },
+    }))
+    const hours: Record<string, Record<string, number>> = {}
+    for (let d = 1; d <= 3; d++) hours[String(hourStart(START + 30 * 60_000) - d * DAY_MS)] = {}
+    await fs.writeFile(path.join(dir, 'log-hours.json'), JSON.stringify({ version: 1, hours, meta: {} }))
+    const h = await harness()
+    const logger = createSubsystemLogger('session')
+    await minutes(h, 20, () => { for (let k = 0; k < 3; k++) logger.error('relay dropped a frame') })
+    expect(h.m.alarms[id]?.state).toBe('ALARM')
+    expect(h.fixes.map((f) => f.alarmId)).not.toContain(id)
+    expect(h.reopened.map((r) => r.taskId)).toEqual(['old-fix'])
+    expect(h.reopened[0]!.text).toMatch(/: 41\b/)
+  })
+
   it('a kind of line another alarm judges (logLines) never raises a log alarm; one raised before goes back to OK', async () => {
     // 2026-11-16: 30 "probe late" lines an hour against a normal of 4 rang the log spike
     // while the stall alarm, which judges each of those holds, read OK.
@@ -409,6 +443,26 @@ describe('health monitor engine', () => {
     collectorHung(h, 4)
     await minutes(h, 20)
     expect(h.fixes.map((f) => f.alarmId)).toEqual(['session.hung'])
+  })
+
+  it('an alarm that comes back after its fix task finished reopens that task, never a second one', async () => {
+    const h = await harness()
+    h.mode.v = 'start'
+    collectorHung(h, 4)
+    await minutes(h, 16)
+    expect(h.fixes).toHaveLength(1)
+    const taskId = h.m.alarms['session.hung'].fixTaskId!
+    collectorHung(h, 0)
+    await minutes(h, 3)
+    h.open.delete(taskId); h.live.delete(taskId) // its task finished
+    await minutes(h, 120)
+    collectorHung(h, 7)
+    await minutes(h, 16)
+    expect(h.m.alarms['session.hung'].state).toBe('ALARM')
+    expect(h.fixes).toHaveLength(1)
+    expect(h.reopened.map((r) => [r.taskId, r.start])).toEqual([[taskId, true]])
+    expect(h.reopened[0]!.text).toMatch(/^Recurred:[\s\S]*Reading now \([^)]*\): 7\b/)
+    expect(h.m.alarms['session.hung'].fixTaskId).toBe(taskId)
   })
 
   it('a fix task filed while fix tasks only recorded is started once they start; told again on the next episode; told when OK', async () => {

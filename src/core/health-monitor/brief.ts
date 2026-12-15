@@ -92,6 +92,24 @@ export function ringAgainNote(b: BriefInput, owner: boolean): string {
   return [head, '', ...evidence(b), '', ...doneMeans(b.inst.id)].filter((l) => l !== '').join('\n')
 }
 
+/** A reading with its unit, or "not recorded" (a fix task filed before readings were kept). */
+function reading(v: number | null | undefined, unit: string): string {
+  return typeof v === 'number' ? `${v}${unit ? ` ${unit}` : ''}` : 'not recorded'
+}
+
+/** For the finished task that fixed this alarm last, reopened because the alarm recurred. */
+export function recurredNote(b: BriefInput, last: { at: number; value: number | null }): string {
+  return [
+    `Recurred: the alarm "${b.def.title}" (${b.inst.id}) this task fixed is in ALARM again, so Walnut reopened this task instead of filing a second one.`,
+    `Reading when this task last had it${last.at ? ` (${new Date(last.at).toISOString()})` : ''}: ${reading(last.value, b.def.unit)}. Reading now (${new Date(b.now).toISOString()}): ${reading(b.inst.value, b.def.unit)}.`,
+    'Your earlier fix did not hold, or a new cause gives the same alarm: read your note for what you changed, then find why it came back.',
+    '',
+    ...evidence(b),
+    '',
+    ...doneMeans(b.inst.id),
+  ].filter((l) => l !== '').join('\n')
+}
+
 /** The alarm is back to OK: the task decides whether its work is done. */
 export function recoveredNote(def: AlarmDef, inst: AlarmInstanceState, now: number): string {
   return [

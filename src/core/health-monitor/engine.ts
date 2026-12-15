@@ -4,7 +4,8 @@
  * card for what only the user can do). State and history live in store.ts.
  *
  * Rules that keep it quiet:
- *  - one fix task per alarm: while its task is open, a new episode reuses it;
+ *  - one fix task per alarm: a new episode goes to the task that fixed it last, reopened when
+ *    it finished (fix-tasks.ts);
  *  - at most `FIX_TASKS_PER_DAY` new fix tasks in 24 hours for the built-in alarms, and
  *    as many again for investigations (log alarms and Walnut Health's own errors), each
  *    pool counted on its own so a day of log spikes never starves the disk alarm;
@@ -22,44 +23,23 @@ import {
   chronicDays, chronicVerdict, hourStart, logDef, signatureId, spikeBaseline, spikeThreshold, spikeVerdict, HOUR_MS,
 } from './log-alarms.js'
 import { HealthStore, MEMORY_MINUTES, pruneLogHours, type LogHoursFile, type StateFile } from './store.js'
-import type { AlarmActionRecord, AlarmDef, AlarmInstanceState, AlarmOverride, AlarmState, EngineDeps, FixMode, MinuteRow, RouteAlarmResult, TellTaskResult } from './types.js'
-import { fixBrief, recoveredNote, ringAgainNote, type BriefInput } from './brief.js'
+import type { AlarmDef, AlarmInstanceState, AlarmOverride, AlarmState, EngineDeps, MinuteRow, RouteAlarmResult } from './types.js'
+import { fixBrief, recoveredNote, type BriefInput } from './brief.js'
+import { FixTasks } from './fix-tasks.js'
 import { bootOnSameBuild, plannedStopBefore, shutdownBailsSince, unplannedRestart } from './exit-trace.js'
 import { effectiveOverride, overrideHolds, ownerOf, patchOverride, type OverridePatch } from './overrides.js'
 
 export { effectiveOverride, overrideHolds } from './overrides.js'
 export { bootOnSameBuild, DEPLOY_TAKES_MS, plannedStopBefore, unplannedRestart } from './exit-trace.js'
 
-/** New fix tasks a day for the built-in alarms (disk, memory, host links, ...). */
-export const FIX_TASKS_PER_DAY = 5
-/**
- * New fix tasks a day for investigations: log alarms and Walnut Health's own errors. A pool
- * of their own, because they are open-ended and come in bursts: on 2026-11-20 five log
- * spikes filled one shared cap, and the disk alarm rang for 9.5 hours with no fix task.
- */
-export const INVESTIGATION_FIX_TASKS_PER_DAY = 5
-/** The share of the investigations Walnut Health's own errors may take (alarm `health.errors`, one per category). */
-export const HEALTH_ERRORS_FIX_TASKS_PER_DAY = 3
-const HEALTH_ERRORS_FIX_PREFIX = 'health.errors'
-const LOG_ALARM_PREFIX = 'log.'
+export { FIX_TASKS_PER_DAY, HEALTH_ERRORS_FIX_TASKS_PER_DAY, INVESTIGATION_FIX_TASKS_PER_DAY, isInvestigation } from './fix-tasks.js'
 
-/** A `health.errors` instance (`health.errors{category=...}`), by its alarm id. */
-const isHealthErrors = (alarmId: string): boolean => alarmId.startsWith(`${HEALTH_ERRORS_FIX_PREFIX}{`)
-
-/** Is this alarm (instance or definition id) an investigation, counted in its own pool? */
-export function isInvestigation(alarmId: string): boolean {
-  return alarmId.startsWith(LOG_ALARM_PREFIX) || alarmId === HEALTH_ERRORS_FIX_PREFIX || isHealthErrors(alarmId)
-}
 const HISTORY_MAX = 50
 const EVENTS_KEEP_MS = 7 * 86_400_000
 /** An OK log alarm with no open fix task is forgotten after this. */
 const LOG_ALARM_FORGET_MS = 7 * 86_400_000
 /** Most log alarm instances kept at once. */
 const MAX_LOG_ALARMS = 60
-/** A fix task that closed while its alarm stays on gets a successor after this. */
-const REOPEN_AFTER_MS = 6 * 3_600_000
-/** A failed fix-task step is tried again after this. */
-const RETRY_MS = 30 * 60_000
 /**
  * After a start, how long a gauge another module sets (collect.ts setGauge: real use's bad-argument
  * shares, a host staying down) may still be missing because its owner has not told it yet: real use
@@ -88,8 +68,11 @@ export class HealthMonitor {
   private saveChain: Promise<void> = Promise.resolve()
   readonly now: () => number
 
+  private readonly fixes: FixTasks
+
   constructor(private readonly deps: EngineDeps) {
     this.now = deps.now ?? Date.now
+    this.fixes = new FixTasks(deps, () => this.state, (def, inst, reason, now) => this.briefInput(def, inst, reason, now))
   }
 
   /** Load, record this boot, and start the minute clock (`clock: false` in tests that drive tick()). */
@@ -405,9 +388,9 @@ export class HealthMonitor {
     if (def.action.card) this.card(def, inst, reason, now)
     // A task that owns the problem hears it instead of a new fix task (the user's card still goes out).
     const owner = ownerOf(effectiveOverride(this.state.overrides, inst.id, inst.defId), def.ownerTask)
-    if (owner && await this.toOwner(def, inst, owner, reason, now) && then === 'fix-task') return
+    if (owner && await this.fixes.toOwner(def, inst, owner, reason, now) && then === 'fix-task') return
     if (then === 'notify') { this.card(def, inst, reason, now); return }
-    await this.fixTask(def, inst, reason, now)
+    await this.fixes.fixTask(def, inst, reason, now, owner)
   }
 
   /** A real-use alarm to its target's owner, once per episode; with nobody to tell, the fix-task way. */
@@ -416,12 +399,12 @@ export class HealthMonitor {
     const r = await this.deps.route({ def, inst, reason, now })
       .catch((err): RouteAlarmResult => ({ handled: false, fallback: false, detail: `could not route it: ${err instanceof Error ? err.message : String(err)}` }))
     if (r.handled) {
-      this.record(inst, undefined, { ok: true, detail: r.detail, taskId: r.taskId, started: r.delivered }, now)
+      this.fixes.record(inst, undefined, { ok: true, detail: r.detail, taskId: r.taskId, started: r.delivered }, now)
       return
     }
-    if (r.fallback) { await this.fixTask(def, inst, reason, now); return }
+    if (r.fallback) { await this.fixes.fixTask(def, inst, reason, now); return }
     // Off, or the route failed: the Health row says so; nothing else is sent.
-    this.record(inst, inst.actions.find((a) => a.kind === 'fix-task'), { ok: false, detail: r.detail }, now)
+    this.fixes.record(inst, inst.actions.find((a) => a.kind === 'fix-task'), { ok: false, detail: r.detail }, now)
   }
 
   /** The user's card in the notification center, once per episode. */
@@ -435,97 +418,6 @@ export class HealthMonitor {
 
   private briefInput(def: AlarmDef, inst: AlarmInstanceState, reason: string, now: number): BriefInput {
     return { def, inst, reason, now, rows: this.rows, hours: this.logHours.hours, ...(inst.signature ? { sample: this.signatureSample(inst.signature) } : {}) }
-  }
-
-  private record(inst: AlarmInstanceState, prev: AlarmActionRecord | undefined, r: Omit<AlarmActionRecord, 'at' | 'kind'>, now: number): void {
-    inst.actions = inst.actions.filter((a) => a !== prev)
-    inst.actions.push({ at: now, kind: 'fix-task', ...r })
-    this.deps.onChange?.()
-  }
-
-  /** True once the owner task has it (told now or earlier this episode); false sends it the usual way. */
-  private async toOwner(def: AlarmDef, inst: AlarmInstanceState, owner: string, reason: string, now: number): Promise<boolean> {
-    const done = inst.actions.find((a) => a.kind === 'fix-task' && a.taskId === owner)
-    // A closed owner (it finished, the alarm rings on) hands over to the fix-task path, which
-    // files a new task after its usual delay (REOPEN_AFTER_MS) and never reopens the owner.
-    if (!(await this.deps.isTaskOpen(owner).catch(() => !!done?.ok))) return false
-    if (done?.ok) return true
-    if (done && now - done.at < RETRY_MS) return true
-    const mode = await this.deps.fixMode()
-    if (mode === 'off') return false
-    const r = await this.deps.tellTask({ taskId: owner, text: ringAgainNote(this.briefInput(def, inst, reason, now), true), start: mode === 'start' })
-      .catch((err) => ({ delivered: false, started: false, detail: `could not reach its owner task: ${err instanceof Error ? err.message : String(err)}` }))
-    inst.fixTaskId = owner
-    this.record(inst, done, { ok: r.delivered || r.started, detail: r.detail, taskId: owner, started: r.delivered || r.started }, now)
-    log.obs.info('health monitor: sent to its owner task', { alarm: inst.id, taskId: owner, delivered: r.delivered, started: r.started })
-    return true
-  }
-
-  private async fixTask(def: AlarmDef, inst: AlarmInstanceState, reason: string, now: number): Promise<void> {
-    const done = inst.actions.find((a) => a.kind === 'fix-task')
-    const open = async (id: string) => this.deps.isTaskOpen(id).catch(() => true)
-    if (done?.ok && done.taskId) {
-      // Filed while fix tasks only recorded, and they start now: start it (once).
-      if (!done.started && await open(done.taskId) && (await this.deps.fixMode()) === 'start') {
-        await this.tellReused(def, inst, done, done.taskId, reason, now, 'start')
-        return
-      }
-      // Its task closed and the alarm is still on hours later: the fix did not hold, so a new one.
-      if (now - done.at < REOPEN_AFTER_MS || await open(done.taskId)) return
-      inst.fixTaskId = undefined
-    } else if (done && now - done.at < RETRY_MS) {
-      // A failed try (over the cap, a launch error, fix tasks off) is tried again at most every 30 minutes.
-      return
-    }
-    const mode = await this.deps.fixMode()
-    // Not a done action: switching fix tasks back on files one at the next retry.
-    if (mode === 'off') { this.record(inst, done, { ok: false, detail: 'fix tasks are off (health_monitor.fix_tasks)' }, now); return }
-    if (inst.fixTaskId && await this.deps.isTaskOpen(inst.fixTaskId).catch(() => false)) {
-      await this.tellReused(def, inst, done, inst.fixTaskId, reason, now, mode)
-      return
-    }
-    this.state.fixes = this.state.fixes.filter((f) => f.at > now - 86_400_000)
-    // Walnut Health's own errors take at most a share of the day's fix tasks, so a burst of
-    // categories never leaves the disk or a restart alarm without one.
-    const background = this.state.fixes.filter((f) => isHealthErrors(f.alarmId)).length
-    if (inst.defId === HEALTH_ERRORS_FIX_PREFIX && background >= HEALTH_ERRORS_FIX_TASKS_PER_DAY) {
-      this.record(inst, done, { ok: false, detail: `waiting: ${HEALTH_ERRORS_FIX_TASKS_PER_DAY} background error investigations were already opened in the last 24 hours` }, now)
-      return
-    }
-    // Each pool is counted on its own: investigations never use up the built-in alarms' room.
-    const investigation = isInvestigation(inst.id)
-    const cap = investigation ? INVESTIGATION_FIX_TASKS_PER_DAY : FIX_TASKS_PER_DAY
-    if (this.state.fixes.filter((f) => isInvestigation(f.alarmId) === investigation).length >= cap) {
-      const what = investigation ? 'investigations of log alarms and background errors' : 'fix tasks for built-in alarms'
-      this.record(inst, done, { ok: false, detail: `waiting: ${cap} ${what} were already opened in the last 24 hours` }, now)
-      return
-    }
-    try {
-      const { taskId, started } = await this.deps.openFixTask({
-        alarmId: inst.id, title: fixTitle(def, inst), brief: this.brief(def, inst, reason, now), mode,
-      })
-      inst.fixTaskId = taskId
-      this.state.fixes.push({ at: now, alarmId: inst.id, taskId })
-      this.record(inst, done, { ok: true, detail: started ? 'opened a fix task and started it' : 'filed a fix task', taskId, started }, now)
-      log.obs.info('health monitor: fix task opened', { alarm: inst.id, taskId, started })
-    } catch (err) {
-      this.record(inst, done, { ok: false, detail: `could not open a fix task: ${err instanceof Error ? err.message : String(err)}` }, now)
-    }
-  }
-
-  /** Its open fix task gets the new episode (and a session, when fix tasks start). */
-  private async tellReused(
-    def: AlarmDef, inst: AlarmInstanceState, done: AlarmActionRecord | undefined, taskId: string, reason: string, now: number, mode: FixMode,
-  ): Promise<void> {
-    let r: TellTaskResult
-    try {
-      r = await this.deps.tellTask({ taskId, text: ringAgainNote(this.briefInput(def, inst, reason, now), false), start: mode === 'start' })
-    } catch (err) {
-      // A failed send or start (a full host, say) is tried again after RETRY_MS, never every minute.
-      this.record(inst, done, { ok: false, detail: `its fix task is open; telling it failed: ${err instanceof Error ? err.message : String(err)}`, taskId }, now)
-      return
-    }
-    this.record(inst, done, { ok: true, detail: r.delivered || r.started ? r.detail : 'its fix task is still open', taskId, started: r.delivered || r.started }, now)
   }
 
   /** The fix task's description: everything needed to start without asking. */
@@ -588,11 +480,4 @@ export class HealthMonitor {
     return next
   }
 
-}
-
-function fixTitle(def: AlarmDef, inst: AlarmInstanceState): string {
-  const what = inst.signature ? `${def.id === 'log.spike' ? 'spike of' : 'constant'} "${inst.signature}"` : def.title
-  const host = inst.labels?.host ? ` (${inst.labels.host})` : ''
-  const t = `Fix: ${what}${host}`
-  return t.length > 80 ? t.slice(0, 79) + '…' : t
 }

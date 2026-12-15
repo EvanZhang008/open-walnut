@@ -53,6 +53,7 @@ async function harness(written: { bytes: number | null; taken?: number }, clock 
     autoFix: async (id) => ({ ok: true, detail: `${id} ran` }),
     openFixTask: async (input) => { fixes.push(input); return { taskId: `task-${fixes.length}`, started: false } },
     isTaskOpen: async () => true,
+    reopenFixTask: async () => ({ delivered: false, started: false, gone: true, detail: 'gone' }),
     tellTask: async () => ({ delivered: false, started: false, detail: 'no running session' }),
     notify: () => {}, recover: () => {},
   })

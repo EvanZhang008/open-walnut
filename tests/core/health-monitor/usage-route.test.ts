@@ -41,6 +41,7 @@ async function harness(route: (input: RouteAlarmInput) => Promise<RouteAlarmResu
     autoFix: async () => ({ ok: true, detail: '' }),
     openFixTask: async (input) => { fixes.push(input); return { taskId: `fix-${fixes.length}`, started: false } },
     isTaskOpen: async () => true,
+    reopenFixTask: async () => ({ delivered: false, started: false, gone: true, detail: 'gone' }),
     tellTask: async () => ({ delivered: false, started: false, detail: '' }),
     route,
   })

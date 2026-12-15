@@ -50,6 +50,7 @@ async function monitor(clock: { now: number }, recovered: string[]): Promise<{ m
     autoFix: async () => ({ ok: true, detail: 'ran' }),
     openFixTask: async () => ({ taskId: 'task-1', started: false }),
     isTaskOpen: async () => true,
+    reopenFixTask: async () => ({ delivered: false, started: false, gone: true, detail: 'gone' }),
     tellTask: async () => ({ delivered: true, started: false, detail: 'told' }),
     notify: () => {},
     recover: (id) => { recovered.push(id) },
