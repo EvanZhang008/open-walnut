@@ -8,6 +8,7 @@
  * opening each go to their own row. And a reply cut per question (`[Qn]`, tagged-reply-split.ts)
  * draws no cards, so nothing is drawn twice (writtenIsShown). Invented garden data.
  */
+import { replySeen } from '../../src/core/org/card-seen'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AWAY_FOOTS, GONE_WORDS, LIGHT_STATES, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, lightBadgeOf, lightPartOf, partAnswerOf, plainOneLine, partStandingOf, writtenIsShown, type AwayFoot, type FootLook, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
 import { BARE_HOLD_MAX, bareHold, setHoldingAckRead } from '../../src/core/org/thread-answer-facts'
@@ -22,7 +23,7 @@ import { stripTurnMarker } from '../../src/lib/turn-end-marker'
 import { CARD_STATES, cardOpenLine, type CardTag } from '../../src/lib/card-tag'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { GROUP_DOT, threadBadge } from '../../web/src/components/org/thread-badge'
-import { NOTHING_WORD, REPLIED_SEATS, SEEN_BY, cardAckOf, cardGreyOf, type ChatCardKind } from '../../web/src/components/sessions/chat-thread-card-grey'
+import { EARLIER_WORD, NOTHING_WORD, REPLIED_SEATS, SEEN_BY, cardAckOf, cardGreyOf, type ChatCardKind } from '../../web/src/components/sessions/chat-thread-card-grey'
 import { replyTargetOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import { HUMAN_BY } from '../../src/core/org/card-seen'
 import { groupLabel } from '../../src/core/org/thread-groups'
@@ -280,6 +281,17 @@ describe('a part found by its words when no answer was filed at its row (2026-12
     expect(got.foot).toBe('replaced')
   })
 
+  it('a box he read anywhere (the Threads list too) stays read once newer words replace it: never white again (review r2 M1)', () => {
+    const NEWER_AT = new Date(Date.parse(ROW_AT) + 20_000).toISOString()
+    const READ_AT = new Date(Date.parse(ROW_AT) + 10_000).toISOString()
+    const t = summarized({ reply: LATER, replyAt: NEWER_AT, replyEarlier: SUMMARY, replyKey: replyKeyOf(LATER), ackedAt: READ_AT } as Extra)
+    const got = partStandingOf(t, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))
+    expect(got.foot).toBe('read')
+    expect(got.how).toBe('acknowledged')
+    // The one rule the Threads page calls says the same of this reply.
+    expect(replySeen(t, { box: { id: 'description', filedAt: Date.parse(ROW_AT), open: false } })).toBe('acknowledged')
+  })
+
   it('a part whose words no box holds, with a newer summary: updated since', () => {
     const t = summarized({ reply: LATER, replyAt: at(5) })
     const got = partStandingOf(t, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))
@@ -446,6 +458,9 @@ describe('every white card can be marked seen (class guard, 2026-12-14)', () => 
     // His press greyed an `ack` card (the box read, and his mark beside it); newer words then replaced its box: his mark keeps it grey.
     expect(cardGreyOf('ack', { ...unseen('ack'), pressed: true, mark: HIS })).toMatchObject({ seat: 'foot', word: undefined, labelled: true, byMark: false })
     expect(cardGreyOf('replaced', { ...unseen('replaced'), mark: HIS })).toMatchObject({ seat: 'line', word: undefined, replied: false, labelled: true, byMark: true })
+    // Drawn before the store began (the upgrade): grey "Earlier", no Undo; a card with a box keeps the box's truth.
+    for (const k of ['replaced', 'updated', 'kept', 'missing'] as const) expect(cardGreyOf(k, { ...unseen(k), earlier: true }), k).toMatchObject({ seat: 'line', word: EARLIER_WORD, labelled: true, byMark: false })
+    expect(cardGreyOf('ack', { ...unseen('ack'), earlier: true })).toBeNull()
     // Without his mark, the replaced card is white again with the mark's Acknowledge.
     expect(cardAckOf('replaced', cardGreyOf('replaced', unseen('replaced')))).toBe('mark')
     for (const k of kindsOfSource() as ChatCardKind[]) {

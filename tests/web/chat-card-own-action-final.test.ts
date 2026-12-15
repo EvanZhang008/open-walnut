@@ -15,11 +15,17 @@
  * Invented garden data only. Read from the source with its comments left out (tests/helpers/greyable-files.ts codeOf).
  */
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { codeOf } from '../helpers/greyable-files'
+
+// The seen mark's write: each POST answers as the walk says.
+const posts = vi.hoisted(() => ({ next: (): Promise<unknown> => new Promise(() => {}) }))
+vi.mock('@/api/client', () => ({ apiGet: async () => ({ marks: [] }), apiPost: () => posts.next(), apiDelete: async () => ({}) }))
 import { OWN_ACTIONS, STORED_FACTS, cardGreyOf, repliedOn, type CardGrey } from '../../web/src/components/sessions/chat-thread-card-grey'
 import { chatReplies, pendingShown, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import { chatPresses, pressKey } from '../../web/src/components/sessions/chat-thread-card-model'
+import { _cardSeenMarksForTesting, markCardSeenHere } from '../../web/src/components/sessions/chat-card-seen'
+import { seenMarkOf } from '../../src/core/org/card-seen'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
@@ -43,7 +49,8 @@ function greyOf(t: OrgThread, card: string): CardGrey | null {
  * Each action's walk: the grey right after the action with the send pending, the grey it ends with
  * once the server took it and the store holds it, and the grey after a refusal (null: live).
  */
-const WALKS: Record<keyof typeof OWN_ACTIONS, () => { pending: CardGrey | null; final: CardGrey | null; refused: CardGrey | null }> = {
+type Walk = { pending: CardGrey | null; final: CardGrey | null; refused: CardGrey | null }
+const WALKS: Record<keyof typeof OWN_ACTIONS, () => Walk | Promise<Walk>> = {
   reply: () => {
     const card = 'card-tulip-reply'
     const sentAt = at(10)
@@ -72,6 +79,25 @@ const WALKS: Record<keyof typeof OWN_ACTIONS, () => { pending: CardGrey | null; 
     chatPresses.set(card, { failed: { how: 'ack', why: 'Not saved.', box: 'description' } as never })
     return { pending, final, refused: greyOf(thread([ASKED]), card) }
   },
+  seenMark: async () => {
+    // His press of a quiet line's Acknowledge (a card whose box newer words replaced): his mark at once.
+    const chat = 'task-tulip-bed'
+    const card = { thread: 'th-00000000ef01', row: 'msg-tulip-1' }
+    const greyNow = (c: typeof card) => cardGreyOf('replaced', { replied: false, pressed: false, read: false, acknowledged: false, mark: seenMarkOf(_cardSeenMarksForTesting(chat), c), earlier: false })
+    let answer: (v: unknown) => void = () => {}
+    const posted = new Promise((res) => { answer = res })
+    posts.next = () => posted
+    const going = markCardSeenHere(chat, card)
+    const pending = greyNow(card)
+    answer({ mark: { ...card, how: 'acknowledged', at: at(0), by: 'human' } })
+    await going
+    const final = greyNow(card)
+    // Refused: the mark comes off.
+    const other = { ...card, row: 'msg-tulip-2' }
+    posts.next = () => Promise.reject(Object.assign(new Error('Not saved.'), { status: 500 }))
+    await markCardSeenHere(chat, other).catch(() => undefined)
+    return { pending, final, refused: greyNow(other) }
+  },
 }
 
 describe('every input of the card\'s grey is his action or a stored fact', () => {
@@ -95,8 +121,8 @@ describe('every input of the card\'s grey is his action or a stored fact', () =>
 })
 
 describe.each(Object.keys(OWN_ACTIONS) as Array<keyof typeof OWN_ACTIONS>)('his %s', (action) => {
-  it('greys the card right after it, with the send pending, as it ends; a refusal makes it live again', () => {
-    const { pending, final, refused } = WALKS[action]()
+  it('greys the card right after it, with the send pending, as it ends; a refusal makes it live again', async () => {
+    const { pending, final, refused } = await WALKS[action]()
     expect(pending, 'greyed before the server answered').not.toBeNull()
     expect(pending).toEqual(final)
     expect(refused).toBeNull()

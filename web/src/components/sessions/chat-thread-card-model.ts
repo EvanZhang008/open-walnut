@@ -23,6 +23,7 @@
  * A part spread over several messages gets it only on the row the store filed it at: a lost button,
  * never an acknowledgement of words he did not see (2026-12-11 review).
  */
+import { boxReadByHim } from '../../../../src/core/org/card-seen';
 import { cardView } from '@open-walnut/thread-view';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { OrgThread } from '@/api/org-threads';
@@ -127,7 +128,7 @@ export function partAnswerOf(t: OrgThread, shared: ReadonlySet<string>, now: num
  *   read     its box, read by him as the store records it (an answer's known mark, the summary's read):
  *            greyed, said "Acknowledged" where his Acknowledge read it (`how`), else "Read"
  *   replaced its box sits behind Earlier only because newer words replaced it (an earlier update,
- *            `history`): no record he read it, so never "Read" (amendment 1 of 2026-12-11); its
+ *            `history`) with no record he read it, so never "Read" (amendment 1 of 2026-12-11; his Acknowledge of it before, here or in the Threads list, makes it `read`); its
  *            Acknowledge is the card's own seen mark (src/core/org/card-seen.ts), as for kept,
  *            updated and missing (chat-thread-card-grey.ts SEEN_BY)
  *   kept     its box, open with nothing to press and no read of his recorded (a card closed another way, an
@@ -258,21 +259,8 @@ export function awayFootOf(row: PartRow, part: { closed: boolean }, at: { node?:
 /** The stay's label on a box read another way than by his Acknowledge. */
 export const READ_WORD = 'Read';
 
-/**
- * His Acknowledge read the box `ackId` filed at `at`: a press of his on it in reach of its Undo, his
- * Acknowledge of the card after it, or his own close of the card after it (a press that closes the card
- * stores only the close (`closed`, its how 'acked' and by 'human'), with no read of the box nor `ackedAt`:
- * thread-answer-ack.ts; its Undo record lasts 15 minutes, review 1 M1). His new message reopens the
- * card, taking the close off. Pure.
- */
-function ackRead(t: OrgThread, ackId: string, at: number): boolean {
-  if (t.ackUndo?.some((r) => r.boxes.includes(ackId))) return true;
-  // A close Walnut recorded from his reaction (`reacted`: a follow-up, a split) is no press of his.
-  const c = t.closed;
-  if (c?.how === 'acked' && c.by === 'human' && !c.reacted && Number.isFinite(at) && Date.parse(c.at) >= at) return true;
-  const acked = t.ackedAt ? Date.parse(t.ackedAt) : Number.NaN;
-  return Number.isFinite(acked) && Number.isFinite(at) && acked >= at;
-}
+/** His Acknowledge read the box `ackId` filed at `at`: the one rule of every surface (src/core/org/card-seen.ts boxReadByHim). */
+const ackRead = (t: OrgThread, ackId: string, at: number): boolean => boxReadByHim(t, ackId, at);
 
 /** Where the part `words` of `row` stands on `t`'s card (PartStanding). Pure. */
 export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: number, row: PartRow, part: { words: string; closed: boolean }): PartStanding {
@@ -288,9 +276,15 @@ export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: n
     const seen = hit.b.seen ? { id: hit.b.seen.id, at: hit.b.seen.at } : null;
     const answer: PartAnswer = { box: hit.b.key, ack: hit.open ? hit.b.ack ?? seen : null };
     if (answer.ack) return { answer, foot: 'ack' };
-    // Behind Earlier only because newer words replaced it: no record he read it.
-    if (!hit.open && hit.b.history) return { answer, foot: 'replaced' };
     const acked = ackRead(t, hit.b.ackId, filedAt(hit.b));
+    // Behind Earlier only because newer words replaced it: white unless he read it, here or in the
+    // Threads list (review r2 M1: a box read anywhere is never asked of him again). A carried earlier
+    // note keeps no time of its own: read where his Acknowledge came after this row drew it.
+    if (!hit.open && hit.b.history) {
+      const filed = filedAt(hit.b);
+      const read = Number.isFinite(filed) ? acked : ackRead(t, hit.b.ackId, Date.parse(row.at));
+      return read ? { answer, foot: 'read', how: 'acknowledged' } : { answer, foot: 'replaced' };
+    }
     if (!hit.open) return { answer, foot: 'read', how: acked ? 'acknowledged' : 'read' };
     // Open with nothing to press: read where the store records his read of it (his press, which may
     // close the card; an answer's known mark), else its words are on the card with no key.

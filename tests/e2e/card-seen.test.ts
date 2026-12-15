@@ -104,11 +104,24 @@ describe('a card\'s seen mark', () => {
     expect((await api('GET', seenPath())).json.marks.map((m: { row: string }) => m.row)).toEqual(['msg-garden-1', 'msg-garden-2'])
   })
 
+  it('a session\'s mark of his card is kept beside his, and its Undo takes off only its own (review r2 S1)', async () => {
+    const r = await api('POST', seenPath(), { thread: threadId, row: 'msg-garden-1' }, LEAD_SID)
+    expect(r.status).toBe(201)
+    const both = (await api('GET', seenPath())).json.marks.filter((m: { row: string }) => m.row === 'msg-garden-1').map((m: { by: string }) => m.by)
+    expect(both.sort()).toEqual(['human', `task:${leadId}`].sort())
+    const undo = await api('DELETE', undoPath(threadId, 'msg-garden-1'), undefined, LEAD_SID)
+    expect(undo.status).toBe(200)
+    expect(undo.json.mark.by).toBe(`task:${leadId}`)
+    expect((await api('GET', seenPath())).json.marks.filter((m: { row: string }) => m.row === 'msg-garden-1').map((m: { by: string }) => m.by)).toEqual(['human'])
+  })
+
   it('his Undo takes the mark off that card alone; again, no_mark', async () => {
     const r = await api('DELETE', undoPath(threadId, 'msg-garden-1'))
     expect(r.status).toBe(200)
     expect(r.json.mark).toMatchObject({ thread: threadId, row: 'msg-garden-1' })
     expect((await api('GET', seenPath())).json.marks.map((m: { row: string }) => m.row)).toEqual(['msg-garden-2'])
+    // The session's mark of msg-garden-2 is its own: his Undo of that card finds none of his.
+    expect((await api('DELETE', undoPath(threadId, 'msg-garden-2'))).json.error.code).toBe('no_mark')
     const again = await api('DELETE', undoPath(threadId, 'msg-garden-1'))
     expect(again.status).toBe(404)
     expect(again.json.error.code).toBe('no_mark')
@@ -120,7 +133,7 @@ describe('a card\'s seen mark', () => {
     const old = new Date(Date.now() - SEEN_UNDO_MS - 60_000).toISOString()
     for (const m of file.marks) if (m.row === 'msg-garden-2') m.at = old
     await fs.writeFile(cardSeenFile(), JSON.stringify(file))
-    const r = await api('DELETE', undoPath(threadId, 'msg-garden-2'))
+    const r = await api('DELETE', undoPath(threadId, 'msg-garden-2'), undefined, LEAD_SID)
     expect(r.status).toBe(409)
     expect(r.json.error.code).toBe('undo_gone')
     expect((await api('GET', seenPath())).json.marks).toEqual([expect.objectContaining({ row: 'msg-garden-2', at: old })])
@@ -144,7 +157,7 @@ describe('a card\'s seen mark', () => {
     expect((await api('GET', seenPath())).json.marks).toEqual(before)
   })
 
-  it('a thread merged away: a mark under its old id is stored and read under the thread it went into', async () => {
+  it('a thread merged away: a mark keeps the id its card named and is read while that id lives in the thread it went into', async () => {
     const beans = await newThread('Are the beans climbing the netting yet?')
     const peas = await newThread('Did the peas come up along the fence?')
     const early = await api('POST', seenPath(), { thread: beans, row: 'msg-beans-1' })
@@ -153,15 +166,15 @@ describe('a card\'s seen mark', () => {
 
     const r = await api('POST', seenPath(), { thread: beans, row: 'msg-beans-2' })
     expect(r.status).toBe(201)
-    expect(r.json.mark.thread).toBe(peas)
+    expect(r.json.mark.thread).toBe(beans)
     const stored = JSON.parse(await fs.readFile(cardSeenFile(), 'utf8')).marks as Array<{ thread: string; row: string; node: string }>
-    expect(stored.find((m) => m.row === 'msg-beans-2')).toMatchObject({ thread: peas, node: leadId })
+    expect(stored.find((m) => m.row === 'msg-beans-2')).toMatchObject({ thread: beans, node: leadId })
     const read = (await api('GET', seenPath())).json.marks as Array<{ thread: string; row: string }>
-    expect(read.filter((m) => m.row.startsWith('msg-beans')).map((m) => `${m.thread}/${m.row}`)).toEqual([`${peas}/msg-beans-1`, `${peas}/msg-beans-2`])
-    // His Undo by the old id finds the same card.
+    expect(read.filter((m) => m.row.startsWith('msg-beans')).map((m) => `${m.thread}/${m.row}`)).toEqual([`${beans}/msg-beans-1`, `${beans}/msg-beans-2`])
+    // His Undo by the id the card named finds the same card.
     const undo = await api('DELETE', undoPath(beans, 'msg-beans-1'))
     expect(undo.status).toBe(200)
-    expect(undo.json.mark.thread).toBe(peas)
+    expect(undo.json.mark.thread).toBe(beans)
   })
 
   it.each([

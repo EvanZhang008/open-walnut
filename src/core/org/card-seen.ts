@@ -9,11 +9,18 @@
  * and another browser read it too. It names ONE card by stable ids, never by its words: the thread
  * (`thread`, as it is now: the server resolves a merged id to the thread it lives in when it writes
  * and when it reads, and a moved thread keeps its id, so its new node reads it) and the chat row that
- * drew it (`row`: the reply row's own message id). A reply of the request layer records that row
- * (thread-requests.ts ThreadReply.msgId, when known), so the Threads page finds the same mark from a
- * reply (replySeenMarkOf). It records only his Acknowledge: his choice and his reply come from their own
- * stores (SeenFacts), never from a caller's word. Every mark records its writer (`by`): a session may
- * write one too (agent parity), and only his own (`by` human) greys his card.
+ * drew it (`row`: the reply row's own message id). The thread is the one the card names (the reply's
+ * own, as it was when drawn): two cards of one row stay two after a later merge (review r2 L3); the
+ * server keeps it only while that id is one of the node's threads or in one's `was`. A reply of the
+ * request layer records that row (thread-requests.ts ThreadReply.msgId, when known), so the Threads
+ * page finds the same mark from a reply (replySeenMarkOf, by the thread's ids). It records only his
+ * Acknowledge: his choice and his reply come from their own stores (SeenFacts), never from a caller's
+ * word. Every mark records its writer (`by`): a session may write one too (agent parity), kept beside
+ * his, never in place of it; only his own (`by` human) greys his card.
+ *
+ * A reply is seen by one rule on every surface (replySeen): the chat card and the Threads page both
+ * read his recorded read of the reply's box (boxReadByHim), even once newer words replaced that box,
+ * so a box he read anywhere is never asked of him again (review r2 M1).
  *
  * Pure, no imports: the web calls it as the server does.
  */
@@ -60,13 +67,17 @@ export function normalizeSeenMark(v: unknown): SeenMark | null {
   return { ...ref, how: 'acknowledged', at: x.at, by: x.by };
 }
 
-/** The mark of the card `c` among `marks` (its thread as it is now, its row), the newest; null: none. Pure. */
+/** One string for a card's mark by one writer: a card keeps one mark per writer. Pure. */
+export const seenWriterKeyOf = (m: CardRef & { by: string }): string => `${seenKeyOf(m)}\n${m.by}`;
+
+/** Of two marks of one card, the one that answers for it: his own first, else the newer. Pure. */
+const better = (a: SeenMark, b: SeenMark | null): boolean =>
+  !b || ((a.by === HUMAN_BY) !== (b.by === HUMAN_BY) ? a.by === HUMAN_BY : Date.parse(a.at) > Date.parse(b.at));
+
+/** The mark of the card `c` among `marks`: his own when there is one, else the newest; null: none. Pure. */
 export function seenMarkOf(marks: readonly SeenMark[] | null | undefined, c: CardRef): SeenMark | null {
   let best: SeenMark | null = null;
-  for (const m of marks ?? []) {
-    if (m.thread !== c.thread || m.row !== c.row) continue;
-    if (!best || Date.parse(m.at) > Date.parse(best.at)) best = m;
-  }
+  for (const m of marks ?? []) if (m.thread === c.thread && m.row === c.row && better(m, best)) best = m;
   return best;
 }
 
@@ -74,8 +85,15 @@ export function seenMarkOf(marks: readonly SeenMark[] | null | undefined, c: Car
  * The mark of the card a reply of the request layer was drawn on in the chat (its `msgId`, the chat
  * row's message id, when the store knows it); null: none, or no row known (never matched by words). Pure.
  */
-export function replySeenMarkOf(marks: readonly SeenMark[] | null | undefined, thread: string, reply: { msgId?: string | undefined }): SeenMark | null {
-  return reply.msgId ? seenMarkOf(marks, { thread, row: reply.msgId }) : null;
+export function replySeenMarkOf(marks: readonly SeenMark[] | null | undefined, thread: { id: string; was?: readonly string[] | undefined }, reply: { msgId?: string | undefined }): SeenMark | null {
+  if (!reply.msgId) return null;
+  let best: SeenMark | null = null;
+  // The card named the thread as it was then: its id now, or one merged into it since.
+  for (const id of [thread.id, ...(thread.was ?? [])]) {
+    const m = seenMarkOf(marks, { thread: id, row: reply.msgId });
+    if (m && better(m, best)) best = m;
+  }
+  return best;
 }
 
 /** What a surface knows of one card, each from its own store; absent: not so. */
@@ -95,10 +113,12 @@ export interface SeenFacts {
   read?: 'acknowledged' | 'read' | null | undefined;
   /** The card asks nothing of him: its words only say the work goes on. */
   nothingForHim?: boolean | undefined;
+  /** The card has no box to read and was drawn before the seen-mark store began (its `since`): an upgrade never turns it white. */
+  earlier?: boolean | undefined;
 }
 
-/** How a seen card was seen; `read`: a read the thread's store records another way than by his press. */
-export type Seen = SeenHow | 'read';
+/** How a seen card was seen; `read`: a read the thread's store records another way than by his press; `earlier`: before the store began. */
+export type Seen = SeenHow | 'read' | 'earlier';
 
 /**
  * Is this card seen, and how: null is white (not seen), anything else grey. His reply first (the
@@ -110,6 +130,42 @@ export function cardSeen(f: SeenFacts): Seen | null {
   if (f.chose) return 'chose';
   if (f.mark && f.mark.by === HUMAN_BY && !f.boxToRead) return 'acknowledged';
   if (f.read) return f.read;
+  if (f.earlier && !f.boxToRead) return 'earlier';
   if (f.nothingForHim) return 'nothing';
   return null;
+}
+
+/** What a thread's store records of his reads (OrgThread's own fields, by shape: this module imports nothing). */
+export interface ThreadReads {
+  ackUndo?: ReadonlyArray<{ boxes: readonly string[] }> | undefined;
+  closed?: { how?: string | undefined; by?: string | undefined; reacted?: unknown; at: string } | undefined;
+  ackedAt?: string | undefined;
+}
+
+/**
+ * His Acknowledge read the box `boxId` filed at `filedAt` (ms): a press of his on it in reach of its
+ * Undo, his Acknowledge of the card after it, or his own close of the card after it (a press that
+ * closes the card stores only the close: `closed`, how 'acked', by 'human', with no read of the box
+ * nor `ackedAt`: thread-answer-ack.ts). A close Walnut recorded from his reaction (`reacted`) is no
+ * press of his. Whether the box is open now or newer words replaced it does not matter: he read it.
+ * Pure.
+ */
+export function boxReadByHim(t: ThreadReads, boxId: string, filedAt: number): boolean {
+  if (t.ackUndo?.some((r) => r.boxes.includes(boxId))) return true;
+  const c = t.closed;
+  if (c?.how === 'acked' && c.by === HUMAN_BY && !c.reacted && Number.isFinite(filedAt) && Date.parse(c.at) >= filedAt) return true;
+  const acked = t.ackedAt ? Date.parse(t.ackedAt) : Number.NaN;
+  return Number.isFinite(acked) && Number.isFinite(filedAt) && acked >= filedAt;
+}
+
+/**
+ * Is this reply (one card of a thread) seen, and how: the one rule the chat card
+ * (chat-thread-card-model.ts, chat-thread-card-grey.ts) and the Threads page and its counts call. `box`:
+ * the reply's box on the thread's card (its ack id, when its words were filed, and whether it is still
+ * there to read: `open`); absent, no box holds its words. His recorded read of that box counts wherever
+ * he made it (the Threads list too), replaced or not; a mark counts only where no box is to read. Pure.
+ */
+export function replySeen(t: ThreadReads, f: Omit<SeenFacts, 'read' | 'boxToRead'> & { box?: { id: string; filedAt: number; open: boolean } | null | undefined }): Seen | null {
+  const read = f.box && boxReadByHim(t, f.box.id, f.box.filedAt) ? 'acknowledged' : null;
+  return cardSeen({ ...f, boxToRead: !!f.box?.open, read });
 }
