@@ -1006,7 +1006,8 @@ function logMsg(level: string, msg: string, data?: Record<string, unknown>) {
   })
   // In a try: a line logged before this module's state exists (its first lines) is dropped, as before.
   try {
-    if (!logAppender) logAppender = createLogAppender({ fs, file: LOG_FILE, armDeadline: LISTEN ? armFilePoolDeadline : (o) => armFilePoolDeadline({ ...o, probeMs: SERVER_POOL_PROBE_MS }) })
+    // In a server's process an error line is queued like any other (log-appender-core.ts urgentSync): its thread is the web server's.
+    if (!logAppender) logAppender = createLogAppender({ fs, file: LOG_FILE, urgentSync: LISTEN, armDeadline: LISTEN ? armFilePoolDeadline : (o) => armFilePoolDeadline({ ...o, probeMs: SERVER_POOL_PROBE_MS }) })
     logAppender.append(entry + '\n', level === 'error')
   } catch {}
   if (level === 'error') console.error(msg, data || '')

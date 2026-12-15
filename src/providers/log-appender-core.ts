@@ -9,7 +9,8 @@
  *
  *   - `append(line, urgent)`: queued; at most one write in flight, in order. An urgent line (an
  *     error) is written synchronously at once when no write is in flight, else right after the
- *     one in flight lands: never ahead of the lines before it.
+ *     one in flight lands: never ahead of the lines before it. Not in a server's process
+ *     (`urgentSync: false`): there it is queued like any other line.
  *   - `flushSync()`: the exit paths (a crash guard, the exit cleanup, a server's shutdown bail):
  *     the batch still in flight, then what is queued, written now, synchronously, so the last
  *     words of a dying process are on disk in order. The batch in flight may land a second time
@@ -35,6 +36,14 @@ export interface LogAppenderDeps {
   deadlineMs?: number
   /** The deadline rule (file-pool-deadline.ts armFilePoolDeadline), shared with the registry writer. */
   armDeadline: typeof import('./file-pool-deadline.js').armFilePoolDeadline
+  /**
+   * Whether an urgent line is written synchronously (default true). false: it is queued like any
+   * other line. A runtime inside a server's process passes false (daemon-standalone.ts): its
+   * thread is the web server's, and 2026-12-15 a stall flight record of the Mac's server had
+   * 917 ms of one hold in this appendFileSync (writeQueuedSync < append < logMsg < errorFrame).
+   * The exit paths (flushSync) and a wedged pool still write synchronously.
+   */
+  urgentSync?: boolean
 }
 
 export interface LogAppender {
@@ -51,6 +60,7 @@ export function createLogAppender(deps: LogAppenderDeps): LogAppender {
   let queuedBytes = 0
   let dropped = 0
   const deadlineMs = typeof deps.deadlineMs === 'number' && deps.deadlineMs > 0 ? deps.deadlineMs : 2000
+  const urgentSync = deps.urgentSync !== false
   let inFlight: Promise<void> | null = null
   /** The append in flight went past its deadline with the pool wedged: lines are written here until it ends. */
   let stuck = false
@@ -125,7 +135,7 @@ export function createLogAppender(deps: LogAppenderDeps): LogAppender {
     if (queuedBytes + size > max) { dropped++; return }
     queue.push(line)
     queuedBytes += size
-    if (urgent) {
+    if (urgent && urgentSync) {
       if (!free()) { urgentQueued = true; return }
       writeQueuedSync()
       return

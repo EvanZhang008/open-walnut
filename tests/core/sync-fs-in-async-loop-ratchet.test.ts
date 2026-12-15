@@ -375,7 +375,7 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/core/config-file-io.ts': { max: 0, why: CLEAN },
   // Process manager modules (both version hash lists): each sync call is weighed for order and crash safety before it moves.
   'src/providers/daemon-core.ts': { max: 29, why: 'a session\'s stream file, line records and FIFO (open, append, close) and the restore of its files at start: their order against the CLI and on a crash is to be weighed first, left for its own change' },
-  'src/providers/log-appender-core.ts': { max: 3, why: 'the logger\'s flush in this turn: a stuck queue, an urgent line and the exit path, so a line is on disk before the process may end; left for its own change' },
+  'src/providers/log-appender-core.ts': { max: 3, why: 'the exit flush (flushSync), a wedged pool\'s writes and an urgent line of a process manager of its own (urgentSync), so a line is on disk before the process may end; inside a server an error line is queued (tests/providers/daemon-loop-free.test.ts)' },
   'src/providers/offline-host-core.ts': { max: 5, why: 'writeAtomic (mkdir, write, rename) and the reads of the offline host\'s slices: left for its own change' },
   // Imported by a member by name: helpers a run, an adoption or a restore runs through.
   'src/core/hosts/door-daemon-link.ts': { max: 0, why: CLEAN },
