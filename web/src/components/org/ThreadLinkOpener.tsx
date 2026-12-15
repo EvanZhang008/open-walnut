@@ -12,6 +12,7 @@ import { raiseAppWindow } from '@/utils/open-anywhere';
 import { OPEN_THREAD_CHANNEL, OPEN_THREAD_EVENT, type ThreadOpenRequest } from '@/utils/thread-link-open';
 import { THREAD_ID_EXACT_SRC } from '../../../../src/lib/thread-id-shape';
 import { useOpenThread } from './open-thread';
+import { shownThreadsPane } from './threads-pane-shown';
 import { ThreadLinksSwitch } from './ThreadLinksSwitch';
 
 /** The ids a link is drawn for (src/lib/thread-id-shape.ts): a request for any other is not one of ours. */
@@ -29,8 +30,9 @@ export function ThreadLinkOpener() {
     const req = validRequest(x);
     if (!req) return;
     // That task's Threads already on screen beside its chat: the card is brought into view there and
-    // nothing else opens (opening the task again would put its chat back over the view).
-    const shown = document.querySelector(`[data-testid="session-threads-pane"][data-threads-node="${CSS.escape(req.node)}"]`);
+    // nothing else opens (opening the task again would put its chat back over the view). A pane
+    // mounted in a hidden column is not on screen: the task opens (threads-pane-shown.ts).
+    const shown = shownThreadsPane(req.node);
     openThread(req.node, req.threadId, shown ? req.node : undefined);
   }, [openThread]);
   useEffect(() => {
