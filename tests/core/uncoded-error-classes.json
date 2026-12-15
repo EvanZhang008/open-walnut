@@ -207,6 +207,7 @@
   "RemoteCommandError",
   "RemoteHistoryError",
   "RemoteReadError",
+  "RemoteReadUnsupportedError",
   "RemoteRefusal",
   "RemoteShellNoiseError",
   "RepoError",

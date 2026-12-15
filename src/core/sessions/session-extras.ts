@@ -527,7 +527,6 @@ export async function executeCompactSession(
   const projectDir = jsonlPath.slice(0, jsonlPath.lastIndexOf('/'));
   // False is also the answer for a session that was never archived: only one still archived afterwards failed.
   if (!(await restoreArchivedAt(projectDir, actualPlanSessionId, 'a compact before a resume')) && await isArchivedAt(projectDir, actualPlanSessionId)) {
-    log.web.warn('execute-compact: archived history could not be brought back', { planSessionId: actualPlanSessionId });
     throw new SessionControlError('This session\'s history is archived and could not be brought back now. Try again, or use /execute instead.', 503);
   }
 
