@@ -139,9 +139,8 @@ export const disclosureIds = {
   hints: (messageId: string | undefined): string | undefined => (messageId ? `hints-${messageId}` : undefined),
   /** A reply: the one before it that was sent back for its language (HiddenPartFold, experiment chat_hidden_parts). */
   sentBack: (msgId: string | undefined): string | undefined => (msgId ? `sentback-${msgId}` : undefined),
-  /** A reply: a run of the thread lines Walnut hid from it, by its first line (HiddenMarks, experiment chat_hidden_parts). */
-  threadLines: (msgId: string | undefined, first: string | undefined): string | undefined =>
-    (msgId && first ? `threadlines-${msgId}-${first.trim().slice(0, 96)}` : undefined),
+  /** A reply: the one closed line of Walnut's own lines hidden from it (ReplyOwnLines, experiment chat_hidden_parts), one per reply. */
+  ownLines: (msgId: string | undefined): string | undefined => (msgId ? `ownlines-${msgId}` : undefined),
   /** A hidden line that stands beside a row (HiddenAsides, experiment chat_hidden_parts): `at` is its row and its place among that row's lines. */
   aside: (at: string | undefined): string | undefined => (at ? `aside-${at}` : undefined),
   /** A person's message: what Walnut added to it. */

@@ -136,8 +136,8 @@ export function hiddenItems(text: string): string[] {
 
 /**
  * Hidden items cut into runs (experiment chat_hidden_parts): items in a row that are Walnut's own
- * lines are one run, drawn as one closed fold line that opens in place to them, so no bare tag stands
- * in a reply (2026-12-10: an opening card line at the top of every reply and three merge lines at the
+ * lines are one folded run, which replyDrawn gathers with every other folded run of the reply into
+ * its one closed line, so no bare tag stands in a reply (2026-12-10: an opening card line at the top of every reply and three merge lines at the
  * end of one read as raw text; 2026-12-14: a status block a session wrote, its wrapper tag and the
  * card lines after it, each a pink line of its own; 2026-12-15: the tasks line drawn raw between two
  * folded card lines). Folded: a thread line, which is a card tag (whole, refused or still being
@@ -174,6 +174,61 @@ export function hiddenRuns(items: readonly string[]): HiddenRun[] {
   }
   return out;
 }
+
+/** A part of a reply drawn with its hidden parts shown (replyDrawn): its words, or marks where they were written. */
+export type DrawnPart =
+  | { kind: 'words'; text: string; key: string; n: number }
+  | { kind: 'marks'; items: string[]; key: string };
+
+/** A reply as drawn with its hidden parts shown: its parts in order, then the one closed line of Walnut's own lines. */
+export interface ReplyDrawn { parts: DrawnPart[]; fold: string[] }
+
+/**
+ * A reply cut where Walnut hides something (internal-lines.ts replyPartsOf), as the chat draws it
+ * with hidden parts shown (experiment chat_hidden_parts). Everything Walnut hid of its own lines
+ * (every run hiddenRuns folds: thread lines in every form, the ids cut off kept list lines, Walnut's
+ * tags of every kind), wherever in the reply it was written, is gathered into ONE closed line at
+ * the reply's end, its items in the order written (2026-12-15: a reply that updated two threads
+ * drew six closed lines, a kept list of four lines eight rows, the last one jumped in at the turn's
+ * end). Every other hidden item (the status report, a version tag) stays a mark where it was
+ * written. Words with only Walnut's own lines between them are one part, their runs joined by a
+ * line break, so the words read as they do with hidden parts off and a line hidden mid-stream never
+ * cuts the words it stands in. `after`: lines drawn after the words (SessionMessage hiddenAfter),
+ * their marks last, their own lines into the same closed line. Words parts are counted `n` in
+ * order (the first keeps the reply's scope). Pure.
+ */
+export function replyDrawn(parts: readonly { hidden: boolean; text: string }[], after = ''): ReplyDrawn {
+  const out: DrawnPart[] = [];
+  const fold: string[] = [];
+  let words = 0;
+  let marks = 0;
+  const take = (text: string) => {
+    for (const run of hiddenRuns(hiddenItems(text))) {
+      if (run.folded) { fold.push(...run.items); continue; }
+      const last = out[out.length - 1];
+      if (last?.kind === 'marks') last.items.push(...run.items);
+      else out.push({ kind: 'marks', items: [...run.items], key: `m${marks++}` });
+    }
+  };
+  for (const p of parts) {
+    if (p.hidden) { take(p.text); continue; }
+    const last = out[out.length - 1];
+    if (last?.kind === 'words') last.text += `\n${p.text}`;
+    else out.push({ kind: 'words', text: p.text, key: '', n: -1 });
+  }
+  if (after.trim()) take(after);
+  // Blank words are no part; the rest are counted in order.
+  const drawn = out.filter((p) => p.kind === 'marks' || p.text.trim()).map((p) => (p.kind === 'words' ? { ...p, key: `w${words}`, n: words++ } : p));
+  return { parts: drawn, fold };
+}
+
+/** Of hidden text, only Walnut's own lines (the runs hiddenRuns folds), as one text: they wait for nothing to be drawn, since the one closed line holding them stands at the reply's end. Pure. */
+export function ownLinesOf(text: string): string {
+  return hiddenRuns(hiddenItems(text)).filter((r) => r.folded).flatMap((r) => r.items).join('\n');
+}
+
+/** A text still being written, up to its last finished line (all of it when it ends with a line break). Pure. */
+export const finishedLines = (text: string): string => (text.endsWith('\n') ? text : text.slice(0, text.lastIndexOf('\n') + 1));
 
 /** What a folded line is, for the words of its fold line. */
 export type FoldKind = 'thread' | 'tasks' | 'turn' | 'tag';

@@ -8,7 +8,8 @@
  *      has words of its own in FOLD_TAG_KINDS, or is listed below with why it is no line of a reply;
  *   2. every named tag has samples here, and each, written in the shapes a session writes a reply
  *      (alone, after words, between card lines, before the turn-end marker), goes the way the chat
- *      takes it (the server's split, the client's strip, the cut into parts) and is hidden and folded,
+ *      takes it (the server's split, the client's strip, the cut into parts, replyDrawn) and is hidden and
+ *      in the reply's one closed line,
  *      never a mark, under its own words, never "other Walnut lines";
  *   3. the tags the shared patterns read by form, whatever their name (a wrapper around a thread
  *      block, a self-closing tag), fold too.
@@ -18,7 +19,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { hiddenLinesOf, replyPartsOf, splitInternalLines } from '../../src/lib/internal-lines'
 import { LEGACY_NO_ACTION_TAG, NO_ACTION_TAG, stripTurnMarker } from '../../src/lib/turn-end-marker'
-import { FOLD_TAG_KINDS, foldKindOf, foldWords, hiddenItems, hiddenRuns, walnutTagOf } from '../../web/src/components/sessions/hidden-card-lines-model'
+import { FOLD_TAG_KINDS, foldKindOf, foldWords, hiddenRuns, replyDrawn, walnutTagOf } from '../../web/src/components/sessions/hidden-card-lines-model'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
@@ -59,16 +60,20 @@ const SHAPES: Record<Place, Array<(tag: string) => string>> = {
 
 /**
  * A reply as the chat draws its hidden lines in place (SessionMessage.tsx hiddenParts and
- * hiddenAfter): the server's split, the client's own strip, the reply cut where they hide something.
- * Each drawn run, and the lines drawn after the words when no written copy places them.
+ * replyDrawnParts): the server's split, the client's own strip, the reply cut where they hide
+ * something, drawn by replyDrawn. Each drawn run: the marks where they were written, unfolded, and the
+ * reply's one closed line, folded; and the same for the lines drawn after the words when no written
+ * copy places them (HiddenMarks given text).
  */
 function drawnRuns(raw: string) {
   const shown = stripTurnMarker(raw)
   const known = [splitInternalLines(raw).hidden ?? '', hiddenLinesOf(raw, shown)].join('\n').split('\n').map((l) => l.trim()).filter(Boolean)
   const parts = replyPartsOf(raw, shown, (line) => known.includes(line.trim()))
-  const inPlace = parts.filter((p) => p.hidden).map((p) => hiddenRuns(hiddenItems(p.text)))
-  const after = hiddenRuns(hiddenItems(known.join('\n')))
-  return { shown, runs: [...inPlace.flat(), ...after] }
+  const runsOf = (d: ReturnType<typeof replyDrawn>) => [
+    ...d.parts.flatMap((p) => (p.kind === 'marks' ? [{ folded: false, items: p.items }] : [])),
+    ...(d.fold.length ? [{ folded: true, items: d.fold }] : []),
+  ]
+  return { shown, runs: [...runsOf(replyDrawn(parts)), ...runsOf(replyDrawn([{ hidden: true, text: known.join('\n') }]))] }
 }
 
 describe('no line that is one of Walnut\'s tags is drawn raw in a reply (experiment chat_hidden_parts)', () => {

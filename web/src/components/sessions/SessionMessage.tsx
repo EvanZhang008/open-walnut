@@ -65,7 +65,8 @@ import { useShowWalnutAdditions } from '@/hooks/useShowWalnutAdditions';
 import { showHintTagsAsTyped } from '@/utils/hint-display';
 import { hiddenLinesOf, replyPartsOf, stripTurnMarker } from '@/utils/turn-end-marker';
 import { useExperimental } from '@/hooks/useExperimental';
-import { FiledThreadLine, HiddenCardLines, HiddenMarks } from './hidden-card-lines';
+import { FiledThreadLine, HiddenCardLines, HiddenMarks, ReplyOwnLines } from './hidden-card-lines';
+import { finishedLines, ownLinesOf, replyDrawn } from './hidden-card-lines-model';
 import type { AsideItem } from './hidden-asides-model';
 import { useWrittenReply } from './written-replies';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
@@ -1445,7 +1446,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   // lines the server's parse took out (message.hidden), then those this view takes out of the text.
   const showHidden = useShowHiddenLines();
   // With hidden parts drawn in place (experiment chat_hidden_parts) the same lines stand where
-  // they were written, so the fold is not drawn (replyParts, below).
+  // they were written, so the fold is not drawn (replyDrawnParts, below).
   const inPlace = useWrittenReply(message.msgId);
   const hiddenInPlace = inPlace.on && !noHiddenLines && role === 'assistant';
   // The reply as written: a reply still arriving carries it on its row, a saved one has it from
@@ -1613,37 +1614,42 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   const hiddenParts = useMemo(() => {
     if (!knownHidden || laterPart) return null;
     const raw = written ?? rawText ?? bodyText ?? '';
-    const taken = hiddenLinesOf(raw, stripTurnMarker(stripQuestionTag(raw), false, listHidden)).split('\n').map((l) => l.trim()).filter(Boolean);
-    const hidden = new Set([...knownHidden, ...taken]);
+    const takenOf = (t: string) => hiddenLinesOf(t, stripTurnMarker(stripQuestionTag(t), false, listHidden)).split('\n').map((l) => l.trim()).filter(Boolean);
+    // A reply still arriving is read as its finished lines stand too: a next line still being
+    // written (held back from the words) keeps the block above it Walnut's, so its closed line
+    // never goes and comes back while that line streams in.
+    const live = message.rawText !== undefined && !raw.endsWith('\n') ? takenOf(finishedLines(raw)) : [];
+    const hidden = new Set([...knownHidden, ...takenOf(raw), ...live]);
     return replyPartsOf(raw, bodyText ?? '', (line) => hidden.has(line.trim()));
-  }, [knownHidden, laterPart, written, rawText, bodyText, listHidden]);
+  }, [knownHidden, laterPart, written, rawText, bodyText, listHidden, message.rawText]);
   // Drawn in place only where the reply is plain words (the branch below that draws RichMarkdown):
   // blank shown runs are not drawn; the first shown run keeps the reply's scope.
   const plainReply = !isUser && !!bodyText && !searchAnswer && !useSegments;
   // Thread cards in the chat (experiment threads_chat_cards, chat-cards.tsx): the parts of the reply that answer threads as their cards.
   const cardPieces = useChatCardPieces(message, written, bodyText, plainReply && !laterPart);
   const cardIds = useCardThreadIds(cardPieces, rowThreadsOf(message));
-  const replyParts = useMemo(() => {
-    if (!hiddenParts || !plainReply) return null;
-    let words = 0;
-    return hiddenParts.filter((p) => p.hidden || p.text.trim()).map((p, i) => (p.hidden
-      ? { ...p, key: `h${i}`, scope: undefined }
-      : { ...p, key: `w${words}`, scope: words++ === 0 ? message.msgId : `${message.msgId ?? ''}:w${words - 1}` }));
-  }, [hiddenParts, plainReply, message.msgId]);
   // Every hidden line not drawn in place goes after the words, once: the row is no plain reply
   // (a suggest card, a search answer, no words at all), no written reply places it yet, or a later
-  // message's card lines joined the row since it was read. Lines only the row knows (no written
-  // reply holds them) wait for the chat's raw read: shown here first they would jump into place.
+  // message's card lines joined the row since it was read. Walnut's own lines among them go into the
+  // reply's one closed line at once (it stands at the reply's end, wherever they were written: no
+  // line that waits for the raw read jumps in after the turn ends); its other lines (the status
+  // report) wait for the chat's raw read, as shown first after the words they would jump into place.
   const hiddenAfter = useMemo(() => {
     if (!hiddenParts || !knownHidden) return '';
-    const drawn = new Set((replyParts ?? []).flatMap((p) => (p.hidden ? p.text.split('\n').map((l) => l.trim()) : [])));
+    const drawn = new Set(plainReply ? hiddenParts.flatMap((p) => (p.hidden ? p.text.split('\n').map((l) => l.trim()) : [])) : []);
     const placed = hiddenParts.flatMap((p) => (p.hidden ? p.text.split('\n').map((l) => l.trim()).filter(Boolean) : []));
-    const rest = message.rawText !== undefined || inPlace.ready ? knownHidden.filter((l) => !placed.includes(l)) : [];
+    const left = knownHidden.filter((l) => !placed.includes(l));
+    const rest = message.rawText !== undefined || inPlace.ready ? left : ownLinesOf(left.join('\n')).split('\n').filter(Boolean);
     return [...new Set([...placed, ...rest])].filter((l) => !drawn.has(l)).join('\n');
-  }, [hiddenParts, knownHidden, replyParts, message.rawText, inPlace.ready]);
-  // Lines drawn after the words right after a hidden run that ends the reply (a cards-only reply
-  // joined to this row, behind its status block) are one run with it: one fold line, never two.
-  const afterJoins = !!hiddenAfter && !cardPieces && !!replyParts?.length && replyParts[replyParts.length - 1].hidden;
+  }, [hiddenParts, knownHidden, plainReply, message.rawText, inPlace.ready]);
+  // The reply as drawn in place: its words, the marks where they were written, and everything Walnut
+  // hid of its own lines as ONE closed line at its end (replyDrawn). Words parts keep the reply's
+  // scope for the first, so nothing of it is built again when a hidden line arrives.
+  const replyDrawnParts = useMemo(() => {
+    if (!hiddenParts || !plainReply) return null;
+    const drawn = replyDrawn(hiddenParts, hiddenAfter);
+    return { fold: drawn.fold, parts: drawn.parts.map((p) => (p.kind === 'words' ? { ...p, scope: p.n === 0 ? message.msgId : `${message.msgId ?? ''}:w${p.n}` } : p)) };
+  }, [hiddenParts, plainReply, hiddenAfter, message.msgId]);
   // A reply still arriving hands its written text to its saved row, which then needs no read to
   // keep its hidden lines where they stand (written-replies.tsx).
   const rememberWritten = inPlace.remember;
@@ -1775,17 +1781,19 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
           </>
         ) : cardPieces ? (
           <ChatCardPieces pieces={cardPieces} msgId={message.msgId} rowAt={timestamp ?? ''} rowThreads={rowThreadsOf(message)} streaming={message.rawText !== undefined} md={{ cwd: sessionCwd, host: imageHost, inlineImages: imagesKnown }} />
-        ) : replyParts ? (
-          // Hidden parts in place: the words between them are drawn as the reply's words always
-          // are, the first under the reply's own scope, so nothing of it is built again when a
-          // hidden line arrives after it.
-          replyParts.map((part, i) => (part.hidden
-            ? <HiddenMarks key={part.key} text={afterJoins && i === replyParts.length - 1 ? `${part.text}\n${hiddenAfter}` : part.text} at={message.msgId} />
-            : <RichMarkdown key={part.key} text={part.text} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} scope={part.scope} />))
+        ) : replyDrawnParts ? (
+          // Hidden parts in place: the words drawn as the reply's words always are, the first under
+          // the reply's own scope; marks where they were written; Walnut's own lines one closed line last.
+          <>
+            {replyDrawnParts.parts.map((part) => (part.kind === 'marks'
+              ? <HiddenMarks key={part.key} whole={part.items} />
+              : <RichMarkdown key={part.key} text={part.text} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} scope={part.scope} />))}
+            <ReplyOwnLines items={replyDrawnParts.fold} at={message.msgId} />
+          </>
         ) : (
           <RichMarkdown text={bodyText} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} scope={message.msgId} />
         ))}
-        {hiddenAfter && !cardPieces && !afterJoins && <HiddenMarks text={hiddenAfter} at={message.msgId} />}
+        {hiddenAfter && !cardPieces && !replyDrawnParts && <HiddenMarks text={hiddenAfter} at={message.msgId} />}
         {hiddenText && <HiddenLinesFold text={hiddenText} disclosureId={disclosureIds.hidden(message.msgId)} />}
         {bodyText && (lined && !isUser
           ? (

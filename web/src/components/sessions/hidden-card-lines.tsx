@@ -12,7 +12,7 @@ import { ThreadIdMark } from '@/components/org/ThreadIdMark';
 import { ReplyThreadContext, ReplyThreadsContext, ThreadOpenLink, useOpenReplyThread } from './reply-thread-line';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import type { AsideItem } from './hidden-asides-model';
-import { FILED_WORDS, filedRow, foldWords, hiddenItems, hiddenPieces, hiddenRuns, tagNameRuns, threadNow } from './hidden-card-lines-model';
+import { FILED_WORDS, filedRow, foldWords, hiddenPieces, replyDrawn, tagNameRuns, threadNow } from './hidden-card-lines-model';
 import { disclosureIds } from './row-disclosure';
 // Used at render time only, as hidden-asides.tsx does: SessionMessage imports this file too.
 import { HiddenPartFold } from './SessionMessage';
@@ -44,28 +44,18 @@ function HiddenPieces({ text, unbroken }: { text: string; unbroken?: boolean }) 
  * The lines Walnut hid from a reply, drawn where they were written (experiment chat_hidden_parts;
  * 2026-12-05, the user, translated: the hidden things show in the right place, in a special colour,
  * so he can test): one tinted line per item (hiddenItems), in the hidden-mark colour, each as wide
- * as its words. The text is the session's own, a card line's thread id a link, as in the fold. A run
- * of Walnut's own lines (card lines, a status block and its wrapper, the tasks line, the turn-end
- * marker: hiddenRuns) is one closed fold line instead, that says what it holds (foldWords) and opens
- * in place to them; its open state is kept by its row (`at`) and its first line, so a rerender, the
- * saved twin of a live row and a reload keep it.
+ * as its words. The text is the session's own, a card line's thread id a link, as in the fold.
+ * Given `text`, Walnut's own lines in it (card lines, a status block and its wrapper, the tasks line,
+ * the turn-end marker: replyDrawn) are the reply's one closed line instead, after its marks
+ * (ReplyOwnLines, kept open or closed by its row `at`).
  */
 export function HiddenMarks({ text, whole, at }: { text?: string; whole?: readonly (string | AsideItem)[]; at?: string }) {
-  // `whole`: items given as they are (a hint of several lines is one item), else the lines of `text`,
-  // where Walnut's own lines in a row are one closed fold line (hiddenRuns): never a bare tag.
-  const runs = useMemo(() => (whole ? null : hiddenRuns(hiddenItems(text ?? ''))), [text, whole]);
-  if (runs) {
+  const drawn = useMemo(() => (whole ? null : replyDrawn([{ hidden: true, text: text ?? '' }])), [text, whole]);
+  if (drawn) {
     return (
       <>
-        {runs.map((run, i) => {
-          if (!run.folded) return <HiddenMarks key={i} whole={run.items} />;
-          const words = foldWords(run.items);
-          return (
-            <div key={i} className="chat-hidden-threads" data-testid="hidden-thread-run" data-find-skip="">
-              <HiddenPartFold label={words.label} about={words.about} items={run.items} disclosureId={disclosureIds.threadLines(at, run.items[0])} testId="hidden-thread-fold" />
-            </div>
-          );
-        })}
+        {drawn.parts.map((p) => (p.kind === 'marks' ? <HiddenMarks key={p.key} whole={p.items} /> : null))}
+        <ReplyOwnLines items={drawn.fold} at={at} />
       </>
     );
   }
@@ -84,6 +74,23 @@ export function HiddenMarks({ text, whole, at }: { text?: string; whole?: readon
             {item.text && <HiddenPieces text={item.text} unbroken />}
           </div>
         )))}
+    </div>
+  );
+}
+
+/**
+ * Everything Walnut hid of its own lines in one reply (replyDrawn's fold), as ONE closed line at the
+ * end of the reply's text: it says what it holds, counted by kind (foldWords), and opens in place to
+ * its about sentence and then every line as written, in the order written. One per reply: its open
+ * state is kept by the reply's id (`at`), so a rerender, the saved twin of a live row and a reload
+ * keep it. Nothing when the reply hid none.
+ */
+export function ReplyOwnLines({ items, at }: { items: readonly string[]; at?: string }) {
+  if (!items.length) return null;
+  const words = foldWords(items);
+  return (
+    <div className="chat-hidden-threads" data-testid="hidden-thread-run" data-find-skip="">
+      <HiddenPartFold label={words.label} about={words.about} items={items} disclosureId={disclosureIds.ownLines(at)} testId="hidden-thread-fold" />
     </div>
   );
 }

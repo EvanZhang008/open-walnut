@@ -11,7 +11,7 @@
  * The browser flow is tests/e2e/browser/hidden-card-lines.spec.ts.
  */
 import { describe, expect, it } from 'vitest'
-import { FILED_WORDS, FOR_NOW_MAX_MS, THREAD_RUN_ABOUT, filedRow, foldWords, hiddenItems, hiddenRuns, hiddenPieces, tagNameRuns, threadLinesCount, threadNow, type HiddenPiece, type LiveThread } from '../../web/src/components/sessions/hidden-card-lines-model'
+import { FILED_WORDS, FOR_NOW_MAX_MS, THREAD_RUN_ABOUT, filedRow, finishedLines, foldWords, hiddenItems, hiddenRuns, hiddenPieces, ownLinesOf, replyDrawn, tagNameRuns, threadLinesCount, threadNow, type HiddenPiece, type LiveThread } from '../../web/src/components/sessions/hidden-card-lines-model'
 
 const A = 'th-a1b2c3d4e5f6'
 const B = 'th-0f9e8d7c6b5a'
@@ -256,5 +256,51 @@ describe('Walnut\'s own lines in place are one closed fold per run, never a bare
     // A tag of Walnut's no reader names yet still folds, under words that claim nothing about it.
     expect(foldWords(['<walnut-pond depth="2"/>']).label).toBe('Walnut hid 1 other Walnut line')
     for (const w of [mixed, foldWords([ACK]), foldWords(['<walnut-pond depth="2"/>'])]) expect(w.label).not.toMatch(/<|th-|\|/u)
+  })
+})
+
+// 2026-12-15: a reply that updated two threads drew six closed lines, a kept list of four lines
+// eight rows (each cut-off id a closed line between its lines).
+describe('everything Walnut hid of its own lines in one reply is one closed line at its end (experiment chat_hidden_parts)', () => {
+  const ABOUT = '<walnut-about tasks="abc-123"/>'
+  const ACK = '<walnut-turn status="agent-ack"/>'
+  const REPORT = 'FOR_USER_STATE: working'
+  const open = (id: string) => line(`open="${id}"`)
+  const end = (id: string) => line(`thread="${id}" state="answered"`)
+  it('runs written apart are one closed line, in the order written; the words between them are one part', () => {
+    const parts = [
+      { hidden: true, text: open(A) }, { hidden: false, text: 'The beds are dug.' }, { hidden: true, text: end(A) },
+      { hidden: false, text: '' }, { hidden: true, text: open(B) }, { hidden: false, text: 'The hedge is cut.' }, { hidden: true, text: `${end(B)}\n${ABOUT}\n${ACK}` },
+    ]
+    const drawn = replyDrawn(parts)
+    expect(drawn.fold).toEqual([open(A), end(A), open(B), end(B), ABOUT, ACK])
+    expect(drawn.parts).toEqual([{ kind: 'words', text: 'The beds are dug.\n\nThe hedge is cut.', key: 'w0', n: 0 }])
+    expect(foldWords(drawn.fold).label).toBe('Walnut hid 4 thread lines, 1 task line and 1 turn-end line')
+  })
+  it('a kept list with its ids cut off reads as its lines, one part, the ids in the closed line', () => {
+    const ids = [A, B, C].map((id) => `${id}:`)
+    const parts = ids.flatMap((id, i) => [{ hidden: true, text: id }, { hidden: false, text: `waiting | the seed order ${i} | known` }])
+    const drawn = replyDrawn(parts)
+    expect(drawn.fold).toEqual(ids)
+    expect(drawn.parts).toHaveLength(1)
+    expect(drawn.parts[0]).toMatchObject({ kind: 'words', text: 'waiting | the seed order 0 | known\nwaiting | the seed order 1 | known\nwaiting | the seed order 2 | known' })
+  })
+  it('the status report stays a mark where it was written, and cuts the words there; lines after the words join the closed line', () => {
+    const drawn = replyDrawn([{ hidden: false, text: 'The beds are dug.' }, { hidden: true, text: `${open(A)}\n${REPORT}` }, { hidden: false, text: 'More soon.' }], `${end(A)}\n${ACK}`)
+    expect(drawn.parts.map((p) => p.kind)).toEqual(['words', 'marks', 'words'])
+    expect(drawn.parts[1]).toEqual({ kind: 'marks', items: [REPORT], key: 'm0' })
+    expect(drawn.parts.filter((p) => p.kind === 'words').map((p) => (p as { n: number }).n)).toEqual([0, 1])
+    expect(drawn.fold).toEqual([open(A), end(A), ACK])
+  })
+  it('a reply of Walnut\'s lines alone is the closed line alone; nothing hidden is none', () => {
+    expect(replyDrawn([{ hidden: true, text: `${end(A)}\n${ACK}` }])).toEqual({ parts: [], fold: [end(A), ACK] })
+    expect(replyDrawn([{ hidden: false, text: 'The beds are dug.' }])).toEqual({ parts: [{ kind: 'words', text: 'The beds are dug.', key: 'w0', n: 0 }], fold: [] })
+  })
+  it('of hidden lines, only Walnut\'s own wait for nothing; a text still being written is read to its last finished line', () => {
+    expect(ownLinesOf(`${REPORT}\n${end(A)}\n${ACK}`)).toBe(`${end(A)}\n${ACK}`)
+    expect(ownLinesOf(REPORT)).toBe('')
+    expect(finishedLines('a\nb\nc')).toBe('a\nb\n')
+    expect(finishedLines('a\nb\n')).toBe('a\nb\n')
+    expect(finishedLines('a')).toBe('')
   })
 })
