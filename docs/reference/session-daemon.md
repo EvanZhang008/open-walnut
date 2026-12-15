@@ -272,11 +272,12 @@ journal names them for), and send no stop at all to a daemon without `owner-home
 
 A stop that finds the CLI gone while its process group lives on (an MCP server, a background shell, a
 tool's child) ends that group only when it is proven the session's own (`daemon-leftover-group.ts`):
-the `.pgid` file names it, no member is older than the CLI, and one member started no later than the
-exit the daemon watched as it happened (`exitWatchedAt`, set only by the child's exit and the orphan
-poll, never by a death found late or a stop's own reap), so the group never emptied and its id cannot
-have been reused. Start times are zone-free epoch times (/proc, libproc), ps's lstart only as a last
-resort and never within an hour of a daylight saving change. Then SIGTERM, the proof read again,
+the `.pgid` file names it, no member holds the CLI's own pid, no member is older than the CLI, and one
+member started a whole second before the exit the daemon watched as it happened (`exitWatchedAt`, set
+only by the child's exit and the orphan poll, never by a death found late or a stop's own reap), so the
+group never emptied and its id cannot have been reused. Start times come from the daemon's async reader
+(Linux clock ticks; elsewhere ps's lstart, never within an hour of a daylight saving change), whole
+seconds rounded down, hence the second; a member gone since the listing is skipped. Then SIGTERM, the proof read again,
 SIGKILL, all within 8 s of the stop's arrival, and `{ stopped: true, reason: 'leftover_group_ended' }`.
 A group it cannot prove is not signalled, and the stop still answers (`noop`, `leftover_group_not_proven`,
 `leftoverPids`), so a restart goes ahead; the leader logs it in one line and the restart's answer

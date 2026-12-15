@@ -286,6 +286,7 @@ setTimeout(() => process.exit(0), 60000)
         isProcessGroupAlive: groupAnswers, killProcessGroup: off.env.killProcessGroup as (pid: number, signal: NodeJS.Signals) => unknown,
         groupMembers: (pgid, ms) => psGroupMembers(pgid, execFile, process.env, ms), bootTimeSec: () => hostBootTimeSec(),
         readPgidFile: (file) => readPgidFile(String(file)), setTimeout, logMsg: () => {},
+        readStartTimeAsync: off.env.readStartTimeAsync as (pid: number) => Promise<string | null>,
       })
       const env: Record<string, unknown> = {
         fs, path, forEachBounded, LIST_READ_WINDOW, STREAMS_DIR: streams, sessions, demoQuiesce: fenced,

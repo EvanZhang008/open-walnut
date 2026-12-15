@@ -9,7 +9,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  createDaemonLeftoverGroup, exitSeenOf, leftoverGroupVerdict, lstartMs, nearZoneChange, parsePgid, psGroupMembers, ticksToMs,
+  cliStartMs, createDaemonLeftoverGroup, exitSeenOf, leftoverGroupVerdict, lstartMs, memberStartMs, nearZoneChange, parsePgid, psGroupMembers, ticksToMs,
   type GroupMember, type LeftoverSession,
 } from '../../src/providers/daemon-leftover-group.js'
 import { formatLstart } from '../../src/providers/proc-start-time.js'
@@ -27,6 +27,14 @@ describe('leftoverGroupVerdict', () => {
 
   it('refuses a group of the same id made after the exit: the id was reused (2026-12-11, a CLI pid that led a kubectl group two days later)', () => {
     expect(leftoverGroupVerdict([at('2026-12-14T18:30:00Z')], CLI_START, EXIT)).toEqual({ ours: false, why: 'no_member_from_before_exit' })
+  })
+
+  // Round 2: starts are whole seconds rounded down and the orphan poll stamps the exit up to a second
+  // late, so a member read a hair before the exit may have started just after it (a reused id).
+  it('counts a member only a whole second before the watched exit', () => {
+    expect(leftoverGroupVerdict([EXIT - 1_000], CLI_START, EXIT)).toEqual({ ours: true })
+    expect(leftoverGroupVerdict([EXIT - 999], CLI_START, EXIT)).toEqual({ ours: false, why: 'no_member_from_before_exit' })
+    expect(leftoverGroupVerdict([EXIT], CLI_START, EXIT)).toEqual({ ours: false, why: 'no_member_from_before_exit' })
   })
 
   it('refuses a member older than the CLI', () => {
@@ -61,6 +69,18 @@ describe('start times', () => {
     expect(ticksToMs('123456', null)).toBeNull()
     expect(ticksToMs('thread-of-77', 1)).toBeNull()
   })
+  it('a member start from the async reader: Linux ticks, else the listing\'s lstart text', async () => {
+    const m: GroupMember = { pid: 501, start: formatLstart(CLI_START / 1000), startText: '', command: 'x' }
+    expect(await memberStartMs(m, 1_797_000_000, async () => '123456')).toBe(1_797_000_000_000 + 1_234_560)
+    expect(await memberStartMs(m, null, async () => formatLstart(CLI_START / 1000))).toBe(CLI_START)
+    expect(await memberStartMs(m, null, async () => null)).toBeNull()
+  })
+  it('the CLI start: the spawn time, else its recorded start (an adopted session on macOS keeps lstart text)', () => {
+    expect(cliStartMs(CLI_START, 'ignored', null)).toBe(CLI_START)
+    expect(cliStartMs(undefined, '123456', 1_797_000_000)).toBe(1_797_000_000_000 + 1_234_560)
+    expect(cliStartMs(undefined, formatLstart(CLI_START / 1000), null)).toBe(CLI_START)
+    expect(cliStartMs(undefined, null, null)).toBeNull()
+  })
   it('lstart text only in its own shape (Date.parse reads a year into anything)', () => {
     expect(lstartMs(formatLstart(CLI_START / 1000))).toBe(CLI_START)
     expect(lstartMs('thread-of-77')).toBeNull()
@@ -86,16 +106,25 @@ describe('start times', () => {
 })
 
 describe('psGroupMembers', () => {
-  it('keeps the members of the asked group, with pid, start and command, ps asked in this zone', async () => {
+  it('keeps the members of the asked group, with pid, start (and as printed) and command, ps asked in this zone', async () => {
     const out = '  501   500 Mon Dec 14 18:28:13 2026 sleep 117\n  502   777 Mon Dec 14 18:28:13 2026 other\n  503   500 Mon Dec  4 08:00:00 2026 /bin/sh -c x\n'
     let env: Record<string, string> = {}
     const run = ((_f: string, _a: string[], o: { env: Record<string, string> }, cb: (e: Error | null, out: string) => void) => { env = o.env; cb(null, out) }) as never
     expect(await psGroupMembers(500, run, { TZ: 'Elsewhere/Zone' })).toEqual([
-      { pid: 501, start: 'Mon Dec 14 18:28:13 2026', command: 'sleep 117' },
-      { pid: 503, start: 'Mon Dec 4 08:00:00 2026', command: '/bin/sh -c x' },
+      { pid: 501, start: 'Mon Dec 14 18:28:13 2026', startText: 'Mon Dec 14 18:28:13 2026', command: 'sleep 117' },
+      { pid: 503, start: 'Mon Dec 4 08:00:00 2026', startText: 'Mon Dec  4 08:00:00 2026', command: '/bin/sh -c x' },
     ])
     expect(env.TZ).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
     expect(env.LC_ALL).toBe('C')
+  })
+  // The budget pause writes this text to disk, and an older server read back after a rollback compares it as is.
+  it('envZone keeps the env\'s own zone, for the budget pause\'s recorded text', async () => {
+    let env: Record<string, string | undefined> = {}
+    const run = ((_f: string, _a: string[], o: { env: Record<string, string> }, cb: (e: Error | null, out: string) => void) => { env = o.env; cb(null, '') }) as never
+    await psGroupMembers(500, run, { TZ: 'Elsewhere/Zone' }, 5_000, { envZone: true })
+    expect(env.TZ).toBe('Elsewhere/Zone')
+    await psGroupMembers(500, run, {}, 5_000, { envZone: true })
+    expect(env.TZ).toBeUndefined()
   })
   it('null when ps gives no answer', async () => {
     const run = ((_f: string, _a: string[], _o: unknown, cb: (e: Error | null, out: string) => void) => { cb(new Error('timeout'), '') }) as never
@@ -107,17 +136,34 @@ describe('endLeftoverGroup', () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(EXIT + 400) })
   afterEach(() => { vi.useRealTimers() })
 
-  const member = (pid: number): GroupMember => ({ pid, start: 'ignored', command: 'sleep 117' })
-  function world(o: { members?: GroupMember[] | null; pgid?: number | null; diesOn?: 'SIGTERM' | 'SIGKILL' | 'never'; starts?: Record<number, number | null> } = {}) {
+  const member = (pid: number): GroupMember => ({ pid, start: 'ignored', startText: 'ignored', command: 'sleep 117' })
+  // Starts come as Linux ticks since BOOT, as the daemon's async reader gives them there.
+  const BOOT = 1_797_000_000
+  const ticksOf = (ms: number) => String((ms - BOOT * 1000) / 10)
+  function world(o: {
+    members?: GroupMember[] | null; pgid?: number | null; diesOn?: 'SIGTERM' | 'SIGKILL' | 'never'
+    starts?: Record<number, number | null>; gone?: number[]; diesOnTerm?: number[]
+  } = {}) {
     let alive = true
     const signals: string[] = []
     const logs: string[] = []
+    const starts: Record<number, number | null> = { ...o.starts }
+    const gone = new Set(o.gone ?? [])
     const leftover = createDaemonLeftoverGroup({
       isProcessGroupAlive: () => alive,
-      killProcessGroup: (_pid, signal) => { signals.push(signal); if (o.diesOn === signal || (!o.diesOn && signal === 'SIGTERM')) alive = false },
+      killProcessGroup: (_pid, signal) => {
+        signals.push(signal)
+        if (o.diesOn === signal || (!o.diesOn && signal === 'SIGTERM')) alive = false
+        // A member that dies on the SIGTERM but the next listing still names it (ps raced its exit).
+        if (signal === 'SIGTERM') for (const pid of o.diesOnTerm ?? []) { starts[pid] = null; gone.add(pid) }
+      },
       groupMembers: async () => (o.members === undefined ? [member(501)] : o.members),
-      startOf: (m) => (o.starts && m.pid in o.starts ? o.starts[m.pid]! : at('2026-12-14T18:28:13Z')),
-      bootTimeSec: async () => null,
+      readStartTimeAsync: async (pid) => {
+        const ms = pid in starts ? starts[pid]! : at('2026-12-14T18:28:13Z')
+        return ms === null ? null : ticksOf(ms)
+      },
+      pidGone: (pid) => gone.has(pid),
+      bootTimeSec: async () => BOOT,
       readPgidFile: async () => (o.pgid === undefined ? 33310 : o.pgid),
       setTimeout: (fn, ms) => setTimeout(fn, ms),
       logMsg: (_level, msg) => { logs.push(msg) },
@@ -138,6 +184,34 @@ describe('endLeftoverGroup', () => {
     const w = world({ diesOn: 'SIGKILL' })
     expect(await w.run()).toEqual({ reason: 'leftover_group_ended', endedPids: [501] })
     expect(w.signals).toEqual(['SIGTERM', 'SIGKILL'])
+  })
+
+  // Round 2: a member that exits between the listing and the read failed the whole proof.
+  it('a TERM-ignoring member beside a sibling that died on the SIGTERM still gets SIGKILL', async () => {
+    const w = world({ members: [member(501), member(502)], diesOn: 'SIGKILL', diesOnTerm: [502] })
+    expect(await w.run()).toEqual({ reason: 'leftover_group_ended', endedPids: [501, 502] })
+    expect(w.signals).toEqual(['SIGTERM', 'SIGKILL'])
+  })
+
+  it('a member gone before the first read is skipped; a live one unread still fails the proof', async () => {
+    const skipped = world({ members: [member(501), member(502)], starts: { 502: null }, gone: [502] })
+    expect(await skipped.run()).toEqual({ reason: 'leftover_group_ended', endedPids: [501, 502] })
+    const live = world({ members: [member(501), member(502)], starts: { 502: null } })
+    expect(await live.run()).toMatchObject({ reason: 'leftover_group_not_proven', detail: 'member_start_unread' })
+    expect(live.signals).toEqual([])
+  })
+
+  it('a member under the CLI\'s own pid leads a reused group: not signalled', async () => {
+    const w = world({ members: [member(33310), member(501)] })
+    expect(await w.run()).toMatchObject({ reason: 'leftover_group_not_proven', detail: 'leader_pid_reused' })
+    expect(w.signals).toEqual([])
+  })
+
+  it('an adopted session with no spawn time is proven against its recorded lstart start', async () => {
+    const w = world()
+    w.s.spawnTs = undefined
+    w.s.startTime = formatLstart(CLI_START / 1000)
+    expect(await w.run()).toEqual({ reason: 'leftover_group_ended', endedPids: [501] })
   })
 
   it('a group that outlives SIGKILL too is answered as survived, naming its pids', async () => {

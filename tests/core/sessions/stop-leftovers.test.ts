@@ -23,7 +23,13 @@ describe('stop leftovers', () => {
   })
 
   it('says it in one plain line naming the pids', () => {
-    expect(stopLeftoverLine({ pids: [501] })).toBe('The old CLI was gone, but one process it started is still running (pid 501): the host could not prove it this session\'s own, so it left it alone')
-    expect(stopLeftoverLine({ pids: [501, 502] })).toContain('2 processes it started are still running (pid 501, 502)')
+    expect(stopLeftoverLine({ reason: 'leftover_group_not_proven', pids: [501] })).toBe('The old CLI was gone, but one process it started is still running (pid 501): the host could not prove it this session\'s own, so it left it alone')
+    expect(stopLeftoverLine({ reason: 'leftover_group_not_proven', pids: [501, 502] })).toContain('2 processes it started are still running (pid 501, 502)')
+  })
+
+  it('says a proven group that outlived its signals was signalled, not left alone', () => {
+    const line = stopLeftoverLine({ reason: 'leftover_group_survived', pids: [501] })
+    expect(line).toContain('signalled it to stop, but it did not exit in time')
+    expect(line).not.toContain('left it alone')
   })
 })

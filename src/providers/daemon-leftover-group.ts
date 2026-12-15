@@ -14,9 +14,10 @@
  *    where the exit was seen as it happened: never by a death found late, nor by a stop). That member
  *    was in the group then, and a group id is not reused while it has a member, so the group never
  *    emptied since: a group of the same id made later (the id reused) has only later members.
- * Start times are epoch times with no time zone in them where the host can give one (Linux /proc,
- * macOS libproc); ps's lstart text is the last resort, printed in this process's own zone and refused
- * within an hour of a daylight saving change. Then SIGTERM, a bounded wait, the proof read again,
+ * Start times come from the daemon's async start-time reader (Linux clock ticks, zone-free) or from
+ * ps's lstart text printed in this process's own zone, refused within an hour of a daylight saving
+ * change. Both are whole seconds rounded down, so the member that predates the exit must predate it
+ * by a whole second. Then SIGTERM, a bounded wait, the proof read again,
  * SIGKILL, a bounded wait, all before a deadline set when the stop arrived, under the server's 10 s
  * wait for the answer.
  *
@@ -27,8 +28,6 @@
 import fs from 'node:fs'
 import type { execFile } from 'node:child_process'
 import type { DaemonLog } from './daemon-module-deps.js'
-import { readProcStartTime } from './daemon-core.js'
-import { libprocStartEpochSec } from './proc-start-time.js'
 import { psProgram } from '../utils/ps-program.js'
 
 /** A `.pgid` file's text: the group id the daemon wrote at spawn, or null when it holds none. */
@@ -42,15 +41,22 @@ export function readPgidFile(file: string): Promise<number | null> {
   return fs.promises.readFile(file, 'utf-8').then(parsePgid, () => null)
 }
 
-/** One member of a process group: its pid, its start (ps lstart, C locale, spaces collapsed) and command line. */
-export interface GroupMember { pid: number; start: string; command: string }
+/**
+ * One member of a process group: its pid, its start (ps lstart, C locale, spaces collapsed), the same
+ * text as ps printed it (`startText`, the budget pause's recorded form) and its command line.
+ */
+export interface GroupMember { pid: number; start: string; startText: string; command: string }
 
 /** This process's own time zone, which ps is asked to print in so its lstart reads back here. */
 const ownZone = (): string | undefined => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined } catch { return undefined } }
 
-/** The members of one process group; null when ps gives no answer. `run` and `env`: the runtime's own (daemon-child-spawn.ts). */
-export function psGroupMembers(pgid: number, run: typeof execFile, env: NodeJS.ProcessEnv, timeoutMs = 5_000): Promise<GroupMember[] | null> {
-  const zone = ownZone()
+/**
+ * The members of one process group; null when ps gives no answer. `run` and `env`: the runtime's own
+ * (daemon-child-spawn.ts). ps prints in this process's own zone, so `start` reads back here, unless
+ * `envZone` keeps the env's (the budget pause's recorded text, which an older server compares as is).
+ */
+export function psGroupMembers(pgid: number, run: typeof execFile, env: NodeJS.ProcessEnv, timeoutMs = 5_000, opts: { envZone?: boolean } = {}): Promise<GroupMember[] | null> {
+  const zone = opts.envZone ? undefined : ownZone()
   const psEnv = { ...env, LANG: 'C', LC_ALL: 'C', ...(zone ? { TZ: zone } : {}) }
   return new Promise((resolve) => {
     run(psProgram(env), ['-A', '-ww', '-o', 'pid=', '-o', 'pgid=', '-o', 'lstart=', '-o', 'command='], { timeout: timeoutMs, maxBuffer: 16 << 20, env: psEnv }, (error, stdout) => {
@@ -58,7 +64,7 @@ export function psGroupMembers(pgid: number, run: typeof execFile, env: NodeJS.P
       const out: GroupMember[] = []
       for (const line of String(stdout).split('\n')) {
         const m = /^\s*(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d+)\s+(.*)$/.exec(line)
-        if (m && Number(m[2]) === pgid && Number(m[1]) > 1) out.push({ pid: Number(m[1]), start: m[3]!.replace(/\s+/g, ' '), command: m[4]! })
+        if (m && Number(m[2]) === pgid && Number(m[1]) > 1) out.push({ pid: Number(m[1]), start: m[3]!.replace(/\s+/g, ' '), startText: m[3]!, command: m[4]! })
       }
       resolve(out)
     })
@@ -91,13 +97,21 @@ export function lstartMs(text: string): number | null {
   return Number.isFinite(at) && !nearZoneChange(at) ? at : null
 }
 
-/** A member's start in epoch ms: /proc, then libproc, then ps's lstart text; null when none can say. */
-export function memberStartMs(m: GroupMember, bootTimeSec: number | null): number | null {
-  const proc = readProcStartTime(fs, m.pid)
-  if (proc !== undefined) return ticksToMs(proc, bootTimeSec)
-  const sec = libprocStartEpochSec(m.pid)
-  if (sec !== undefined) return sec === null ? null : sec * 1000
-  return lstartMs(m.start)
+/**
+ * A member's start in epoch ms from the daemon's async start-time reader (`read`): Linux clock ticks
+ * against the boot time; elsewhere the lstart text ps printed in this process's zone. null: unread.
+ */
+export async function memberStartMs(m: GroupMember, bootTimeSec: number | null, read: (pid: number) => Promise<string | null>): Promise<number | null> {
+  const t = await read(m.pid)
+  if (t === null) return null
+  return /^\d+$/.test(t) ? ticksToMs(t, bootTimeSec) : lstartMs(m.start)
+}
+
+/** The CLI's start in epoch ms: the daemon's own spawn time, else its recorded start (ticks or lstart text). */
+export function cliStartMs(spawnTs: number | undefined, startTime: string | null | undefined, bootTimeSec: number | null): number | null {
+  if (typeof spawnTs === 'number') return spawnTs
+  if (!startTime) return null
+  return /^\d+$/.test(startTime) ? ticksToMs(startTime, bootTimeSec) : lstartMs(startTime)
 }
 
 /** Whether members with these starts are provably the leftover of a CLI started at `startMs` and seen exit at `goneMs`. Pure. */
@@ -108,8 +122,10 @@ export function leftoverGroupVerdict(starts: Array<number | null>, startMs: numb
   if (starts.some((at) => at === null)) return { ours: false, why: 'member_start_unread' }
   const known = starts as number[]
   if (known.some((at) => at < startMs - 2_000)) return { ours: false, why: 'member_older_than_cli' }
-  // No slack here: lstart and libproc truncate to whole seconds, which only moves a start earlier.
-  if (!known.some((at) => at <= goneMs)) return { ours: false, why: 'no_member_from_before_exit' }
+  // Every start here is whole seconds rounded down (lstart; Linux ticks over a whole-second boot
+  // time), so a start may read up to a second early: a member that started just after the exit (a
+  // reused id) could read as before it. It counts only a whole second before the watched exit.
+  if (!known.some((at) => at + 1_000 <= goneMs)) return { ours: false, why: 'no_member_from_before_exit' }
   return { ours: true }
 }
 
@@ -127,8 +143,10 @@ export interface LeftoverGroupDeps {
   killProcessGroup: (pid: number, signal: NodeJS.Signals) => unknown
   groupMembers: (pgid: number, timeoutMs: number) => Promise<GroupMember[] | null>
   bootTimeSec: () => Promise<number | null>
-  /** Default memberStartMs (tests stub it). */
-  startOf?: (m: GroupMember, bootTimeSec: number | null) => number | null
+  /** The daemon's async start-time reader (daemon-core createAsyncStartTimeReader). */
+  readStartTimeAsync: (pid: number) => Promise<string | null>
+  /** Whether `pid` is gone (kill 0: ESRCH); a member gone since the listing is skipped. */
+  pidGone?: (pid: number) => boolean
   readPgidFile: (file: string) => Promise<number | null>
   setTimeout: (fn: () => void, ms: number) => unknown
   logMsg: DaemonLog
@@ -143,7 +161,7 @@ export type LeftoverAnswer =
 export interface LeftoverSession {
   sid: string
   pid: number
-  /** The recorded start (Linux clock ticks), and the daemon's own spawn time where it spawned it this life. */
+  /** The recorded start (Linux clock ticks, or lstart text elsewhere), and the daemon's own spawn time where it spawned it this life. */
   startTime: string | null | undefined
   spawnTs?: number
   pgidPath: string
@@ -156,8 +174,8 @@ export interface LeftoverSession {
 export const LEFTOVER_STOP_BUDGET_MS = 8_000
 
 export function createDaemonLeftoverGroup(deps: LeftoverGroupDeps) {
-  const { isProcessGroupAlive, killProcessGroup, groupMembers, bootTimeSec, readPgidFile, setTimeout, logMsg } = deps
-  const startOf = deps.startOf ?? memberStartMs
+  const { isProcessGroupAlive, killProcessGroup, groupMembers, bootTimeSec, readPgidFile, readStartTimeAsync, setTimeout, logMsg } = deps
+  const pidGone = deps.pidGone ?? ((pid: number) => { try { process.kill(pid, 0); return false } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH' } })
   const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
 
   /** End the leaderless group of `s` when it is proven the session's own, before `deadline`; never signal it otherwise. */
@@ -187,12 +205,21 @@ export function createDaemonLeftoverGroup(deps: LeftoverGroupDeps) {
       if (!isProcessGroupAlive(s.pid)) return 'gone'
       if (members === null) return 'members_unread'
       lastPids = members.map((m) => m.pid)
+      // A process under the CLI's own pid leads a group of that id again: not the CLI's leftover.
+      if (members.some((m) => m.pid === s.pid)) return 'leader_pid_reused'
       if (await readPgidFile(s.pgidPath) !== s.pid) return 'pgid_file_mismatch'
-      if (!s.isCurrent()) return 'record_changed'
       const boot = await bootTimeSec()
+      const starts: Array<number | null> = []
+      for (const m of members) {
+        const at = await memberStartMs(m, boot, readStartTimeAsync)
+        // Gone since the listing (it died on the SIGTERM): it is no member to judge. A live one unread fails.
+        if (at === null && pidGone(m.pid)) continue
+        starts.push(at)
+      }
+      if (!s.isCurrent()) return 'record_changed'
+      if (!isProcessGroupAlive(s.pid)) return 'gone'
       const seen = s.exitSeen()
-      const cliStart = typeof s.spawnTs === 'number' ? s.spawnTs : ticksToMs(s.startTime, boot)
-      const verdict = leftoverGroupVerdict(members.map((m) => startOf(m, boot)), cliStart, typeof seen === 'number' ? seen : null)
+      const verdict = leftoverGroupVerdict(starts, cliStartMs(s.spawnTs, s.startTime, boot), typeof seen === 'number' ? seen : null)
       return verdict.ours ? 'ours' : verdict.why
     }
     if (left() <= 0) return notProven('leftover_group_not_proven', 'out_of_time')

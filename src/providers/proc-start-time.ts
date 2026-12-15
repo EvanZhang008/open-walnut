@@ -120,18 +120,6 @@ export function libprocStartTime(pid: number, env?: NodeJS.ProcessEnv): LibprocS
   }
 }
 
-/** The start of `pid` in epoch seconds, with no time zone in it; null, gone; undefined, this reader cannot say. */
-export function libprocStartEpochSec(pid: number): number | null | undefined {
-  if (!Number.isSafeInteger(pid) || pid <= 0 || !libprocStartReady() || !raw) return undefined
-  try {
-    const got = raw(pid)
-    if (got) return got.pid === pid && got.sec > 0 ? got.sec : undefined
-    return gone(pid) ? null : undefined
-  } catch {
-    return undefined
-  }
-}
-
 /** Tests only: read with this instead (null: none; undefined: load again). */
 export function _setLibprocRawForTesting(fn: RawRead | null | undefined): void {
   raw = fn

@@ -1,7 +1,8 @@
 /**
  * Processes a host's stop left running: the CLI was gone, its process group lived on, and the host
  * could not prove the group the session's own (daemon-leftover-group.ts), so it signalled nothing and
- * answered the stop so a restart could go ahead. The stop (remote-session-manager.ts) notes it here;
+ * answered the stop so a restart could go ahead; or it proved the group, signalled it, and some of it
+ * outlived the signals (leftover_group_survived). The stop (remote-session-manager.ts) notes it here;
  * the restart that asked for that stop (session-lifecycle.ts restartSession) takes the note and says
  * it in its answer, so the asker reads that old processes may still run.
  *
@@ -38,8 +39,11 @@ export function takeStopLeftover(sessionId: string, since: number, now = Date.no
 }
 
 /** One plain line for a person or an agent. */
-export function stopLeftoverLine(note: Pick<StopLeftover, 'pids' | 'detail'>): string {
+export function stopLeftoverLine(note: Pick<StopLeftover, 'pids' | 'detail' | 'reason'>): string {
   const n = note.pids.length
   const which = n ? ` (pid ${note.pids.join(', ')})` : ''
-  return `The old CLI was gone, but ${n === 1 ? 'one process it started is' : `${n || 'some'} processes it started are`} still running${which}: the host could not prove ${n === 1 ? 'it' : 'them'} this session's own, so it left ${n === 1 ? 'it' : 'them'} alone`
+  const it = n === 1 ? 'it' : 'them'
+  const head = `The old CLI was gone, but ${n === 1 ? 'one process it started is' : `${n || 'some'} processes it started are`} still running${which}`
+  if (note.reason === 'leftover_group_survived') return `${head}: the host proved ${it} this session's own and signalled ${it} to stop, but ${it} did not exit in time`
+  return `${head}: the host could not prove ${it} this session's own, so it left ${it} alone`
 }

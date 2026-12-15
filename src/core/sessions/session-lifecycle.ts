@@ -963,7 +963,7 @@ export async function restartSession(sessionId: string, opts: { byWalnut?: boole
   const { stopLeftoverLine, takeStopLeftover } = await import('./stop-leftovers.js');
   const left = takeStopLeftover(sessionId, restartAt);
   const leftover = left ? { pids: left.pids, reason: left.reason, note: stopLeftoverLine(left) } : undefined;
-  if (leftover) log.session.warn(`session restart: restarted. ${leftover.note}`, { sessionId, ...leftover });
+  // Logged once, at the stop that left it (remote-session-manager.ts); here it only joins the answer.
 
   // Only now the old CLI's in-flight rows go back to 'pending' to re-deliver on the fresh
   // one: a row still 'processing' under the same try count. One a delivery took again after

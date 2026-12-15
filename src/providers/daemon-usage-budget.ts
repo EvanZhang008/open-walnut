@@ -92,20 +92,22 @@ export function createDaemonUsageBudget<W extends object>(deps: DaemonUsageBudge
     budgetStopWrites = work
     return work
   }
-  /** The group's members with their ps start text (daemon-leftover-group.ts psGroupMembers, the one reader). */
+  /**
+   * The group's members with their ps start text (daemon-leftover-group.ts psGroupMembers, the one
+   * reader), recorded as ps printed it (padding kept) in the env's own zone: the proof is written to
+   * disk, and an older server read back after a rollback compares this exact text.
+   */
   async function budgetGroupMembers(pgid: number): Promise<Array<{ pid: number; startTime: string }>> {
-    const members = await psGroupMembers(pgid, execFile, daemonEnv)
+    const members = await psGroupMembers(pgid, execFile, daemonEnv, 5_000, { envZone: true })
     if (members === null) throw new Error('budget pause: ps gave no answer about the process group')
-    return members.map((m) => ({ pid: m.pid, startTime: m.start }))
+    return members.map((m) => ({ pid: m.pid, startTime: m.startText }))
   }
-  // A proof an older daemon wrote kept ps's padding ("Dec  4"); the reader collapses it.
-  const sameStart = (a: string, b: string): boolean => a.replace(/\s+/g, ' ') === b.replace(/\s+/g, ' ')
   async function continueBudgetGroupStop(sid: string, proof: BudgetStopProof): Promise<void> {
     if (!isProcessGroupAlive(proof.pid)) return
     const boot = await budgetBoot
     if (!boot || boot !== proof.bootId) throw new Error('budget pause: process group boot identity is unknown')
     const current = await budgetGroupMembers(proof.pid)
-    const confirmed = current.some(member => proof.members?.some(old => old.pid === member.pid && sameStart(old.startTime, member.startTime)))
+    const confirmed = current.some(member => proof.members?.some(old => old.pid === member.pid && old.startTime === member.startTime))
     if (!confirmed) throw new Error('budget pause: no surviving owned process group member is confirmed')
     // The original leader may have exited on interrupt. A same-group birth proof still owns the remaining group.
     killProcessGroup(proof.pid, 'SIGTERM')

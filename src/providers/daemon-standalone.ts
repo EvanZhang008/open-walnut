@@ -6598,7 +6598,7 @@ const sessionStop = createDaemonSessionStop({ SERVICE_MODE, SESSION_IDLE_WARNING
   walnutOfHome, servedStopRefusal, isProcessGroupAlive, killProcessGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable,
   // A CLI's group left without its leader: proven the session's own and ended, or left unsignalled (daemon-leftover-group.ts).
   leftoverGroup: createDaemonLeftoverGroup({ isProcessGroupAlive, killProcessGroup, setTimeout, logMsg, bootTimeSec: () => hostBootTimeSec(),
-    groupMembers: (pgid, timeoutMs) => psGroupMembers(pgid, childUse.execFile, daemonEnv, timeoutMs),
+    readStartTimeAsync, groupMembers: (pgid, timeoutMs) => psGroupMembers(pgid, childUse.execFile, daemonEnv, timeoutMs),
     readPgidFile }),
   acpRuntimeOwner, acp: { heldBy: (sid) => acp.heldBy(sid), acpStop: (sid, opts) => acp.acpStop(sid, opts) },
   deriveSessionProtection: (session, sid, now) => deriveSessionProtection(session, sid, now),

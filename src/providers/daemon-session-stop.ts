@@ -436,8 +436,11 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
       }, arrivedAt + LEFTOVER_STOP_BUDGET_MS)
       // Reaped with no group signal either way; only an ended group reads as a confirmed stop. A group
       // left running is no exit this daemon watched, so a later stop proves nothing against this one.
-      const ended = answer.reason === 'leftover_group_ended' || answer.reason === 'already_exited'
-      if (sessions.get(sid) === session) reapSession(sid, 0, ended ? 'stop-confirmed' : 'stop-left-group', true)
+      // Each reason literal, so the reap-reason ratchet (daemon-settled-exit.test.ts) classifies both.
+      if (sessions.get(sid) === session) {
+        if (answer.reason === 'leftover_group_ended' || answer.reason === 'already_exited') reapSession(sid, 0, 'stop-confirmed', true)
+        else reapSession(sid, 0, 'stop-left-group', true)
+      }
       return answerStopped(answer)
     }
     // The process is gone (ESRCH): answered as already exited, once; null: it is there (or its liveness cannot be told, refused).

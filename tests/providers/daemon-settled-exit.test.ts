@@ -229,7 +229,7 @@ describe('the pieces the verdict and the stderr mark stand on', () => {
   it('every reap reason is a death watched as it happened or one found late, and only the found-late ones judge at the last write', () => {
     // Watched: the child's exit, the 1 s poll of an adopted pid, a send that met no reader, a stop.
     const WATCHED = ['proc-exit', 'orphan-poll-dead', 'pid-recycled', 'send-enxio', 'send-partial-write', 'send-precheck-dead',
-      'sendRaw-enxio', 'sendRaw-partial-write', 'sendRaw-precheck-dead', 'stop-confirmed', 'budget-stop-confirmed']
+      'sendRaw-enxio', 'sendRaw-partial-write', 'sendRaw-precheck-dead', 'stop-confirmed', 'stop-left-group', 'budget-stop-confirmed']
     const src = fs.readdirSync(path.join(ROOT, 'src/providers')).filter((f) => f.endsWith('.ts'))
       .map((f) => fs.readFileSync(path.join(ROOT, 'src/providers', f), 'utf-8')).join('\n')
     const reasons = new Set([...src.matchAll(/reapSession\(sid, [^,]+, '([a-zA-Z-]+)'/g)].map((m) => m[1]!))

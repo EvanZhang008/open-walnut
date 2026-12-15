@@ -67,11 +67,12 @@ async function boot() {
 /**
  * The stand-in CLI: a shell that starts `sleep 117` in its own group (no job control: same group,
  * stdio away from the daemon's files), writes its pid, and exits 1 once `go` exists, as a resume
- * that fails does. The child ends by itself after 117 s.
+ * that fails does, two seconds later: start times read in whole seconds, so the proof counts a
+ * member only a whole second before the exit. The child ends by itself after 117 s.
  */
 function leavingCli(childFile: string, go: string): string[] {
   const q = JSON.stringify
-  const sh = `sleep 117 </dev/null >/dev/null 2>&1 & echo $! > ${q(childFile)}.tmp && mv ${q(childFile)}.tmp ${q(childFile)}; while [ ! -e ${q(go)} ]; do sleep 0.05; done; exit 1`
+  const sh = `sleep 117 </dev/null >/dev/null 2>&1 & echo $! > ${q(childFile)}.tmp && mv ${q(childFile)}.tmp ${q(childFile)}; while [ ! -e ${q(go)} ]; do sleep 0.05; done; sleep 2; exit 1`
   return ['/bin/sh', '-c', sh, 'sh', '--session-id', SID]
 }
 
