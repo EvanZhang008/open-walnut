@@ -55,7 +55,8 @@ describe('the rows a short tail must hold (endHeld)', () => {
 })
 
 describe('turnEndTranscript', () => {
-  it('readers that ask together share one build of the short tail', async () => {
+  it('readers that ask together after the noted turn end share one build of the short tail', async () => {
+    noteTurnEnd('s1', Date.now() - 1_000); noteTurnEnd('s2', Date.now() - 1_000)
     const got = await Promise.all([turnEndTranscript('s1'), turnEndTranscript('s1'), turnEndTranscript('s1'), turnEndTranscript('s2')])
     expect(builds).toEqual([{ sid: 's1', tailBytes: TURN_END_SHORT_BYTES }, { sid: 's2', tailBytes: TURN_END_SHORT_BYTES }])
     expect(got[0]!.messages).toEqual(HELD)
@@ -115,6 +116,63 @@ describe('turnEndTranscript', () => {
     expect((await a).messages).toEqual((await b).messages)
   })
 
+  it('a session with no turn end noted (a chat lane, an embedded or taskless session) never joins without a floor of its own', async () => {
+    let release!: (t: SessionTranscript) => void
+    answer = () => new Promise((r) => { release = r })
+    // An approval's asker, mid-turn, before the turn's summary was written.
+    const asker = turnEndTranscript('s7', { notBefore: Date.now() })
+    answer = async () => transcript(HELD, true)
+    // The turn's end: its triage noted nothing, so no floor is known.
+    const atEnd = turnEndTranscript('s7')
+    expect(builds).toHaveLength(2)
+    expect((await atEnd).messages).toEqual(HELD)
+    release(transcript([], false))
+    await asker
+  })
+
+  it('a reader of the last row takes the short read; a reader of the turn never joins it, but it joins the turn\'s', async () => {
+    // The short tail holds the last row, not the reply before the turn: a turn reader reads the 4 MB tail.
+    answer = async (_sid, tailBytes) => transcript(tailBytes ? HELD.slice(-2) : HELD, true)
+    noteTurnEnd('s8', Date.now() - 1_000)
+    expect((await turnEndTranscript('s8', { need: 'last' })).messages).toEqual(HELD.slice(-2))
+    expect(builds).toEqual([{ sid: 's8', tailBytes: TURN_END_SHORT_BYTES }])
+    builds.length = 0
+    let release!: (t: SessionTranscript) => void
+    answer = () => new Promise((r) => { release = r })
+    const last = turnEndTranscript('s8', { need: 'last' })
+    answer = async (_sid, tailBytes) => transcript(tailBytes ? HELD.slice(-2) : HELD, true)
+    // A turn reader beside the last-row build in flight: a build of its own (its short read, then its wide one).
+    const turn = turnEndTranscript('s8')
+    expect(builds).toHaveLength(2)
+    // A last-row reader joins a whole-turn build in flight.
+    const again = turnEndTranscript('s8', { need: 'last' })
+    expect(builds).toHaveLength(2)
+    expect((await turn).messages).toEqual(HELD)
+    expect(builds).toEqual([{ sid: 's8', tailBytes: TURN_END_SHORT_BYTES }, { sid: 's8', tailBytes: TURN_END_SHORT_BYTES }, { sid: 's8' }])
+    expect((await again).messages).toEqual(HELD)
+    release(transcript(HELD.slice(-2), true))
+    expect((await last).messages).toEqual(HELD.slice(-2))
+  })
+
+  it('readLastTurn and readLastTurnWroteWords pass their floor: a phase edge mid-turn never quotes a build begun before it', async () => {
+    const { readLastTurn, readLastTurnWroteWords } = await import('../../../src/core/sessions/session-request-notify.js')
+    noteTurnEnd('s9', Date.now() - 60_000)
+    let release!: (t: SessionTranscript) => void
+    answer = () => new Promise((r) => { release = r })
+    // A build begun earlier in the turn, before the agent wrote its summary and set its phase.
+    const early = turnEndTranscript('s9', { notBefore: Date.now() })
+    const begun = Date.now()
+    const withSummary = [...HELD, said('Summary: beds 1 to 4 are done.')]
+    answer = async () => transcript(withSummary, true)
+    const edge = readLastTurn('s9', { notBefore: begun + 1 })
+    const wrote = readLastTurnWroteWords('s9', { notBefore: begun + 1 })
+    expect((await edge)?.words?.text).toBe('Summary: beds 1 to 4 are done.')
+    expect(await wrote).toBe(true)
+    expect(builds.length).toBeGreaterThanOrEqual(2)
+    release(transcript(HELD, true))
+    await early
+  })
+
   it('a build that answered is not kept: the next reader builds anew (a Stop check reads a rewritten reply)', async () => {
     await turnEndTranscript('s1')
     await turnEndTranscript('s1')
@@ -133,6 +191,7 @@ describe('turnEndTranscript', () => {
     expect((await second).messages).toEqual(HELD)
     await first
     builds.length = 0
+    noteTurnEnd('s4', Date.now() - 1_000)
     answer = async () => { throw new Error('host gone') }
     await expect(turnEndTranscript('s4')).rejects.toThrow('host gone')
     answer = async () => transcript(HELD, true)
@@ -173,6 +232,24 @@ describe('ratchet: who builds a tail projection', () => {
     for (const f of LAST_WORDS_READERS) {
       const src = fs.readFileSync(path.join(ROOT, f), 'utf8')
       expect(src, `${f} reads the turn end's shared read`).toMatch(/\bturnEndTranscript\(/)
+    }
+  })
+})
+
+/**
+ * Ratchet: the edge readers that run in the middle of a turn, or for sessions whose triage notes no end,
+ * name their floor. A call of readLastTurn, readLastWords or readLastTurnWroteWords in these modules
+ * without `notBefore` fails here (2026-12-15 review: a phase edge from task_update could join a build an
+ * approval's asker began earlier in the turn and quote words from before the summary just written).
+ */
+const FLOORED = ['src/core/session-hooks/builtins.ts', 'src/core/sessions/report-phase.ts']
+describe('ratchet: edge readers pass notBefore', () => {
+  it('every last-words read in the edge hooks names its floor', () => {
+    for (const f of FLOORED) {
+      const src = fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/^\s*(\*|\/\/).*$/gm, '')
+      const calls = [...src.matchAll(/\b(readLastTurn|readLastWords|readLastTurnWroteWords)\(([^;]*?)\);?\n/g)]
+      expect(calls.length, f).toBeGreaterThan(0)
+      for (const c of calls) expect(c[2], `${f}: ${c[0].trim()}`).toMatch(/notBefore/)
     }
   })
 })

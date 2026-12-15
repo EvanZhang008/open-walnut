@@ -734,11 +734,11 @@ export interface BuildTranscriptOptions {
    */
   tailBytes?: number
   /**
-   * Told what the rows were built from: how many history messages the read held, whether it was a
-   * cut window, and the TRANSCRIPT_TAIL the rows keep of them. A reader of a short tail tells by it a
-   * read whose rows are the wide read's too (more messages than the tail keeps). Never serialized.
+   * Told what the rows were built from: how many history messages the read held, and the
+   * TRANSCRIPT_TAIL the rows keep of them. A reader of a short tail tells by it a read whose rows are
+   * the wide read's too (more messages than the tail keeps). Never serialized.
    */
-  onHistory?: (shape: { messages: number; windowed: boolean; tail: number }) => void
+  onHistory?: (shape: { messages: number; tail: number }) => void
 }
 
 /** A message a reader sees as text, the unit `visible` counts. */
@@ -947,7 +947,7 @@ async function buildSessionTranscriptNow(
     // `beforeId`): the stamp is not applied again, which would drop a row stamped out of order.
     bounds = transcriptSliceBounds(history, { ...opts!, before: undefined, beforeId: undefined })
   }
-  opts?.onHistory?.({ messages: history.length, windowed, tail: TRANSCRIPT_TAIL })
+  opts?.onHistory?.({ messages: history.length, tail: TRANSCRIPT_TAIL })
   const window = opts?.full
     ? history
     : bounds ? history.slice(bounds.start, bounds.end) : history.slice(-TRANSCRIPT_TAIL)

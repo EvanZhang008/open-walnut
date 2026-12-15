@@ -2420,6 +2420,10 @@ export const sessionRequestWatchHook: SessionHookDefinition = {
   handler: async (payload) => {
     const isPhaseEdge = 'domain' in payload && (payload as unknown as TaskHookContext).domain === 'task';
     const ctx = payload as unknown as TaskHookContext;
+    // When the edge happened, for its transcript read (below): a phase edge now; a turn edge when its
+    // turn ended (never later than now: a host's clock may run ahead).
+    const endedMs = isPhaseEdge ? NaN : Date.parse((payload as unknown as Partial<OnTurnCompletePayload>).timestamp ?? '');
+    const readFloorAt = Number.isFinite(endedMs) ? Math.min(endedMs, Date.now()) : Date.now();
     // The PARENT side of a completion: a task that completes hears nothing
     // more from its own subtasks (they keep running), and a reopen undoes that.
     if (isPhaseEdge && ctx.taskId && ctx.oldPhase !== ctx.newPhase) {
@@ -2655,9 +2659,13 @@ export const sessionRequestWatchHook: SessionHookDefinition = {
       return;
     }
 
-    // One transcript read serves every notice of this edge.
+    // One transcript read serves every notice of this edge. It shares no build begun before the edge:
+    // a phase edge comes in the middle of a turn (task_update), after the words it quotes, so a build
+    // begun earlier in the turn (an approval's asker) lacks them; a turn edge, when its turn ended,
+    // whether or not its triage noted that end (a chat lane, an embedded or taskless session).
     const notify = await import('../sessions/session-request-notify.js');
-    const lastTurn = lastMessage || (undelivered && speakNow.length === 0) ? undefined : await notify.readLastTurn(sessionId ?? record?.claudeSessionId);
+    const lastTurn = lastMessage || (undelivered && speakNow.length === 0) ? undefined
+      : await notify.readLastTurn(sessionId ?? record?.claudeSessionId, { notBefore: readFloorAt });
     await judgeAfterReport(lastTurn?.words);
     // One message per asker, however many requests it has open to this task.
     await notify.notifyRequesterGroup(speakNow, outcome, { phase, lastMessage, lastWords: lastTurn?.words });

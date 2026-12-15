@@ -204,7 +204,8 @@ export async function clockWakeOnlyAcked(task: Pick<Task, 'id'>, sessionId: stri
     const { triggerHoldsPark } = await import('../task-wait-wake.js');
     if ((await triggersWatching(task.id)).some((t) => t.state === 'armed' && triggerHoldsPark(t))) return false;
     const { readLastTurn } = await import('./session-request-notify.js');
-    const turn = await readLastTurn(sessionId);
+    // The turn that ended then: no build begun before its end answers it.
+    const turn = await readLastTurn(sessionId, { notBefore: turnEndedAt });
     if (!turn?.openedBy?.text.includes(`from="${WAIT_WAKE_FROM}"`)) return false;
     return turn.words?.ack === true && !turn.words.text.trim();
   } catch {

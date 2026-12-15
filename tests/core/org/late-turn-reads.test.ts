@@ -13,7 +13,8 @@
  * what each end hands its filing is what it hands when the ends come one by one, and one session's
  * ends are still handed on in the order they ended. 2026-12-15: an end reads a short tail first and
  * the wide one only for a turn the short one does not hold whole with EDGE_ROWS rows before it (the
- * same answer either way), the two share one deadline, and a wait in line is still no degraded answer.
+ * same answer either way), the two share one deadline (a wide read that fails or is not begun leaves
+ * the turn unread, its streamed replies kept), and a wait in line is still no degraded answer.
  * The reads are a fake in the history reader's
  * place (_setTranscriptReadForTesting: counted, held or hung at will); the rows are the parser's
  * own. Invented garden data.
@@ -287,11 +288,15 @@ describe('late turn ends heard together', () => {
     for (const k of [0, 1, 2]) fake.near.set(sid(k), 3)
     const asked = (k: number) => fake.reads.filter((r) => r.sid === sid(k)).map((r) => r.bytes)
     const run = async (k: number, ms: number) => { const p = lateOf(k, 2); await step(ms); return p }
-    // A short read that leaves the wide one 400 ms: it is not begun, the short read's rows answer, told unread before.
+    // A short read that leaves the wide one 400 ms: it is not begun, and the turn reads as unread: the
+    // filing keeps every reply that streamed (the short rows may lack the turn's earlier ones) and
+    // reads its row itself.
     fake.delayMs = TURN_READ_MS - 400
-    const cut = await run(0, TURN_READ_MS + 100)
+    const streamed = { replies: ['Bed 2 first needs compost.', words(0, 2)], replyIds: ['m-0-2x', 'm-0-2'] }
+    const cutRun = lateTurnMessages({ sessionId: sid(0), task, result: words(0, 2), ...streamed }, endMs(1), endMs(2))
+    await step(TURN_READ_MS + 100)
     expect(asked(0)).toEqual([LATE_FIRST_READ_BYTES])
-    expect(cut).toMatchObject({ replies: [expect.any(String), words(0, 2)], earlierUnread: true })
+    expect(await cutRun).toEqual({ ...streamed, earlierUnread: true, replyRow: { unread: true } })
     // A short read of 5 s leaves 3 s: a wide read of 4 s runs out of it, never the 8 s of a deadline of its own.
     fake.delayMs = 5_000; fake.wideDelayMs = 4_000
     const p = lateOf(1, 2)
@@ -300,7 +305,7 @@ describe('late turn ends heard together', () => {
     await step(TURN_READ_MS + 20)
     expect(asked(1)).toEqual([LATE_FIRST_READ_BYTES, TAIL_READ_BYTES])
     expect(settled).toHaveBeenCalled()
-    expect(await p).toMatchObject({ earlierUnread: true })
+    expect(await p).toMatchObject({ earlierUnread: true, replyRow: { unread: true } })
     // Within what is left: the wide read answers whole.
     fake.wideDelayMs = 2_000
     const whole = await run(2, TURN_READ_MS)

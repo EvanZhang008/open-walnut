@@ -70,6 +70,7 @@ await import(path.join(ROOT, 'src/core/config-manager.ts'));
 const { createSessionRecord } = await import(path.join(ROOT, 'src/core/session-tracker.ts'));
 const { addTask } = await import(path.join(ROOT, 'src/core/task-manager.ts'));
 const notify = await import(path.join(ROOT, 'src/core/sessions/session-request-notify.ts'));
+const { noteTurnEnd } = await import(path.join(ROOT, 'src/core/sessions/turn-ends.ts'));
 
 const encoded = CWD.replace(/[^a-zA-Z0-9]/g, '-');
 const fileOf = (k: number) => path.join(home, '.claude', 'projects', encoded, `${sid(k)}.jsonl`);
@@ -117,6 +118,8 @@ if (MODE === 'one') {
   const got = await notify.readLastTurn(sid(k));
   out.words = got?.words?.text?.slice(0, 40);
 } else {
+  // The readers of one turn end run after its triage noted that end (session-hooks/builtins.ts noteTurnEnd).
+  noteTurnEnd(sid(k), Date.now() - 1_000);
   const got = await Promise.all([notify.readLastTurn(sid(k)), notify.readLastTurn(sid(k)), notify.readLastWords(sid(k)), notify.readLastTurnWroteWords(sid(k))]);
   out.words = (got[0] as { words?: { text?: string } } | undefined)?.words?.text?.slice(0, 40);
   out.wrote = got[3];

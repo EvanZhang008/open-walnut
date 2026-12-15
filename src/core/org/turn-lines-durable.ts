@@ -159,7 +159,7 @@ export const LATE_FIRST_READ_BYTES = TURN_END_SHORT_BYTES;
 /** The wide tail (session-history.ts readSessionHistoryTail's own default). */
 export const TAIL_READ_BYTES = 4 * 1024 * 1024;
 
-/** A wide read given less than this of its end's deadline is not begun: the short read answers, not provably whole. */
+/** A wide read given less than this of its end's deadline is not begun: the turn reads as unread. */
 const WIDE_READ_MIN_MS = 500;
 
 /**
@@ -167,9 +167,10 @@ const WIDE_READ_MIN_MS = 500;
  * row for the message ids `rowIds` adds to the turn's own (lateReplyRow). The first LATE_FIRST_READ_BYTES
  * of the tail answer when they hold the turn whole with EDGE_ROWS rows before it (the turn rule judged
  * its opening against the rows before, not against the window's edge); else the wide tail is read, as
- * every end read it before, within what the short read left of the one TURN_READ_MS (a wide read that
- * fails or is not begun leaves the short read's rows, not provably whole). Null: the read failed or
- * timed out, or it holds no message of the turn. Never throws.
+ * every end read it before, within what the short read left of the one TURN_READ_MS. Null: the read
+ * failed or timed out (the wide one too, or it was not begun: the short read's rows may lack the turn's
+ * earlier replies, and the filing keeps what streamed rather than lose them), or it holds no message
+ * of the turn. Never throws.
  */
 export async function turnFromTranscript(sessionId: string, end: TurnEndKnown, rowIds: readonly string[] = []): Promise<(TurnFromTranscript & { replyRow: LateReplyRow }) | null> {
   try {
@@ -180,8 +181,9 @@ export async function turnFromTranscript(sessionId: string, end: TurnEndKnown, r
     const nearWhole = first.whole && first.from !== null && first.from >= EDGE_ROWS;
     const leftMs = TURN_READ_MS - near.readMs;
     const wide = nearWhole || leftMs < WIDE_READ_MIN_MS ? null : (await lateRows(sessionId, end.untilMs, TAIL_READ_BYTES, leftMs)).rows;
-    const rows = nearWhole || !wide ? near.rows : wide;
-    const { from: _from, ...turn } = nearWhole ? first : wide ? turnSpan(wide, end) : { ...first, whole: false };
+    if (!nearWhole && !wide) return null;
+    const rows = nearWhole ? near.rows : wide!;
+    const { from: _from, ...turn } = nearWhole ? first : turnSpan(rows, end);
     if (!turn.texts.length) return null;
     const ids = [...new Set([...rowIds, ...turn.ids])];
     return { ...turn, replyRow: lateReplyRow(rows, { ids, ...(end.words?.trim() ? { words: end.words } : {}), untilMs: end.untilMs }) };

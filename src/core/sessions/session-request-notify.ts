@@ -139,11 +139,14 @@ export function lastTurnWroteWords(
   return acked || !tools ? false : undefined;
 }
 
-/** {@link lastTurnWroteWords} of the session's live transcript, bounded; undefined when it could not be read. */
-export async function readLastTurnWroteWords(sessionId: string, opts: { compactedAt?: string } = {}): Promise<boolean | undefined> {
+/**
+ * {@link lastTurnWroteWords} of the session's live transcript, bounded; undefined when it could not be
+ * read. `notBefore`: the earliest build in flight it shares (turn-end-transcript.ts turnEndTranscript).
+ */
+export async function readLastTurnWroteWords(sessionId: string, opts: { compactedAt?: string; notBefore?: number } = {}): Promise<boolean | undefined> {
   try {
     // The turn end's one shared read of the tail (turn-end-transcript.ts).
-    const read = turnEndTranscript(sessionId);
+    const read = turnEndTranscript(sessionId, opts.notBefore !== undefined ? { notBefore: opts.notBefore } : {});
     read.catch(() => undefined);
     const live = await withinReadBudget(read);
     return live === TIMED_OUT ? undefined : lastTurnWroteWords(live?.messages, opts);
@@ -346,13 +349,21 @@ export async function targetWaitsUntil(
  * first (the turn that just ended is already in the JSONL), bounded, because a
  * remote host can be slow or gone; then the cached projection. Never throws.
  */
-export async function readLastWords(sessionId: string | undefined): Promise<NoticeLastMessage | undefined> {
-  return (await readLastTurn(sessionId))?.words;
+export async function readLastWords(sessionId: string | undefined, opts: LastTurnReadOptions = {}): Promise<NoticeLastMessage | undefined> {
+  return (await readLastTurn(sessionId, opts))?.words;
 }
+
+/**
+ * `notBefore`: the earliest start of a build in flight the read shares (turn-end-transcript.ts
+ * turnEndTranscript): an edge in the middle of a turn (a phase set by task_update) passes now, a turn
+ * edge when its turn ended, so no build begun earlier in the turn answers it.
+ */
+export interface LastTurnReadOptions { notBefore?: number }
 
 /** {@link readLastWords} plus who opened that last turn ({@link turnStarterOf} reads the row). */
 export async function readLastTurn(
   sessionId: string | undefined,
+  opts: LastTurnReadOptions = {},
 ): Promise<LastTurnRead | undefined> {
   if (!sessionId) return undefined;
   const projection = await import('../session-projection.js');
@@ -361,7 +372,7 @@ export async function readLastTurn(
   // a second build beside it read the same window again (2026-12-15: 322 MB on one phase change).
   let unread: NoticeWordsUnread | undefined;
   try {
-    const first = turnEndTranscript(sessionId);
+    const first = turnEndTranscript(sessionId, opts.notBefore !== undefined ? { notBefore: opts.notBefore } : {});
     first.catch(() => undefined);
     let live = await withinReadBudget(first);
     if (live === TIMED_OUT) live = await withinReadBudget(first);
