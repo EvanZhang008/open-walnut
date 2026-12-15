@@ -151,11 +151,16 @@ export function initMainThreadTracer(): void {
   // Background-tab guard: browsers throttle hidden-tab timers to 1/min or less, so a
   // backgrounded tab reports fake "blocks" of 30-200+s (2026-07-24: 42 bogus
   // >30s reports, worst 211s, all at page-age 70+min: the tab was just hidden).
-  // Skip reporting while hidden AND for one tick after becoming visible (the
-  // first wakeup still carries the throttled gap).
-  let visibleSince = document.visibilityState === 'visible' ? 0 : Infinity;
+  // A wakeup is skipped when the page was hidden at any moment since it was armed:
+  // the first wakeup after the page shows again still carries the throttled gap,
+  // however late it runs. It used to be skipped only when it ran within 350 ms of the
+  // page showing, and the page's own work on coming back (every panel subscribing to
+  // its stream again, the reads held while hidden) can hold that wakeup longer: on
+  // 2026-12-15 Chrome reported a 34,040 ms "block" 214 ms after the page re-subscribed
+  // its panels, while the page had logged lines inside that span.
+  let hiddenUntil = document.visibilityState === 'visible' ? -Infinity : Infinity;
   document.addEventListener('visibilitychange', () => {
-    visibleSince = document.visibilityState === 'visible' ? performance.now() : Infinity;
+    hiddenUntil = document.visibilityState === 'visible' ? performance.now() : Infinity;
   });
 
   const tick = (): void => {
@@ -167,7 +172,8 @@ export function initMainThreadTracer(): void {
     const plainTimers = !visible || (!hasFocus() && now - lastInputAt() > IDLE_PLAIN_TIMER_MS);
     alignment.keepPhaseAcrossRuns(visible && plainTimers); // alignment is expected only then
 
-    if (!visible || now - visibleSince < SAMPLE_INTERVAL_MS + REPORT_THRESHOLD_MS) {
+    // blockStart is when this wakeup was armed (rearm sets expectedAt one interval on).
+    if (!visible || hiddenUntil >= blockStart) {
       alignment.onTime(); // a held wakeup is reported, a run ends: nothing pairs across a gap
     } else if (lateBy < REPORT_THRESHOLD_MS) {
       alignment.onTime();
