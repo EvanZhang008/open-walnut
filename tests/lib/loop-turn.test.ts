@@ -11,13 +11,26 @@ import { createTurnClock, type TurnTiming } from '../../src/lib/loop-turn.js'
 
 const SHARE_MS = 6
 
-/** A clock the pieces advance by what they cost, and turns the test ends by hand. */
+/** A clock the pieces advance by what they cost, and a loop the test turns by hand. */
 function handTiming() {
   let now = 0
   let end: (() => void) | null = null
-  const timing: TurnTiming = { now: () => now, atTurnEnd: (run) => { expect(end, 'one end asked a turn').toBeNull(); end = run } }
+  const looks: Array<() => void> = []
+  const timing: TurnTiming = {
+    now: () => now,
+    atTurnEnd: (run) => { expect(end, 'one end asked a turn').toBeNull(); end = run },
+    afterPiece: (look) => { looks.push(look) },
+  }
   /** Every promise job that is due, run. */
-  const settle = async () => { for (let i = 0; i < 50; i++) await Promise.resolve() }
+  const drain = async () => { for (let i = 0; i < 50; i++) await Promise.resolve() }
+  /** What the loop runs before its next timers phase: the promise jobs, then each look with the jobs it leaves due. */
+  const settle = async () => {
+    await drain()
+    while (looks.length > 0) {
+      looks.shift()!()
+      await drain()
+    }
+  }
   return {
     timing,
     work: (ms: number) => { now += ms },
@@ -100,6 +113,54 @@ describe('the turn clock', () => {
     await hand.nextTurn()
     expect(await hand.nextTurn()).toBe(false)
     expect(clock.spent()).toBe(false)
+  })
+
+  it('a wait inside async calls: the one behind goes only after the whole piece ran, at any depth', async () => {
+    // The share is 6 and a piece 4: a turn holds two pieces, 8 ms. Let go on a microtask, the one
+    // behind went before the piece ran once the wait sat inside an async call (16 ms one call
+    // deep, 24 ms three deep: the review of 2026-12-15).
+    for (const depth of [0, 1, 3]) {
+      const hand = handTiming()
+      const clock = createTurnClock(SHARE_MS, hand.timing)
+      const share = async (calls: number): Promise<void> => {
+        if (calls > 0) return share(calls - 1)
+        if (clock.spent()) await clock.next()
+      }
+      // Each waits first, so no piece runs before a turn of its own lets it go.
+      const jobs = Array.from({ length: 12 }, async () => {
+        await clock.next()
+        for (let i = 0; i < 3; i++) {
+          hand.work(4)
+          await share(depth)
+        }
+      })
+      const perTurn = await turnsOf(hand, jobs)
+      expect({ depth, total: perTurn.reduce((a, b) => a + b, 0) }).toEqual({ depth, total: 144 })
+      expect({ depth, longest: Math.max(...perTurn) }).toEqual({ depth, longest: 8 })
+    }
+  })
+
+  it('a share of 0 still lets one waiter go each turn, so the job ends', async () => {
+    const hand = handTiming()
+    const clock = createTurnClock(0, hand.timing)
+    const jobs = Array.from({ length: 3 }, async () => { for (let i = 0; i < 4; i++) { if (clock.spent()) await clock.next(); hand.work(1) } })
+    const perTurn = await turnsOf(hand, jobs)
+    expect(perTurn.reduce((a, b) => a + b, 0)).toBe(12)
+    expect(Math.max(...perTurn)).toBe(1)
+  })
+
+  it('a wait asked in a turn ends in a later one, even while that turn has share left', async () => {
+    const hand = handTiming()
+    const clock = createTurnClock(SHARE_MS, hand.timing)
+    const went: string[] = []
+    const a = clock.next().then(() => { went.push('a'); void clock.next().then(() => { went.push('a again') }) })
+    await hand.settle()
+    await hand.nextTurn()
+    // 'a' went in this turn and asked again in it: nothing was used, and its second wait still stays.
+    expect(went).toEqual(['a'])
+    await hand.nextTurn()
+    expect(went).toEqual(['a', 'a again'])
+    await a
   })
 
   it('next() asked with no turn open waits one turn', async () => {
