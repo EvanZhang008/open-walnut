@@ -59,6 +59,17 @@ export interface FoldCheckpointDeps {
   log?: (level: 'info' | 'warn', msg: string, meta: Record<string, unknown>) => void
   /** Streams smaller than this fold fast enough; skip the write. */
   minBytes?: number
+  /**
+   * What a loaded fold becomes before the caller resumes from it: the daemon bounds the cron jobs
+   * its stream's carry line names by that line (daemon-fold.ts boundCarriedCrons), so a date an
+   * older daemon's checkpoint gave a carried job at first sight cannot outlive the job. `head`
+   * reads the stream file's first line (null when there is none to read); `epoch` is the
+   * checkpoint's stream identity (dev:ino:birthtimeMs). Run once per checkpoint: a checkpoint this
+   * writer wrote is marked `adjusted` (its fold came through here or from byte 0), and one it
+   * adjusted is written back so, marked, with the result (the next load reads no first line).
+   * Absent: the fold as it was written, and no mark.
+   */
+  onLoad?: (fold: unknown, head: () => string | null, epoch: string) => unknown
 }
 
 export function createFoldCheckpoint(deps: FoldCheckpointDeps) {
@@ -67,6 +78,9 @@ export function createFoldCheckpoint(deps: FoldCheckpointDeps) {
   const TAIL_BYTES = 4096
   const MIN_BYTES = typeof deps.minBytes === 'number' ? deps.minBytes : 8 * 1024 * 1024
   const log = deps.log || function () {}
+
+  /** At most this much of the file's start is read for its first line (a carry line is far shorter). */
+  const HEAD_BYTES = 64 * 1024
 
   const pathFor = (jsonlPath: string): string => jsonlPath + '.fold'
   const nextPathFor = (jsonlPath: string): string => jsonlPath + '.fold.next'
@@ -105,7 +119,7 @@ export function createFoldCheckpoint(deps: FoldCheckpointDeps) {
       // The fold must describe THIS file: a recreated stream restarts offsets at 0.
       if (expectedEpoch && expectedEpoch !== epoch) return false
       if (st.size < boundary) return false
-      const payload = JSON.stringify({ v: FORMAT, epoch, boundary, tail: tailHash(fd, boundary), fold, task })
+      const payload = JSON.stringify({ v: FORMAT, epoch, boundary, tail: tailHash(fd, boundary), fold, task, ...(deps.onLoad ? { adjusted: true } : {}) })
       fs.writeFileSync(tmp, payload, { mode: 0o600 })
       fs.renameSync(tmp, target)
       return true
@@ -125,17 +139,51 @@ export function createFoldCheckpoint(deps: FoldCheckpointDeps) {
   function load<F extends { v: number }, T>(jsonlPath: string): { boundary: number; fold: F; task: T | null } | null {
     const main = loadFrom<F, T>(jsonlPath, pathFor(jsonlPath))
     const next = loadFrom<F, T>(jsonlPath, nextPathFor(jsonlPath))
-    if (main && next) return next.boundary > main.boundary ? next : main
-    return main || next
+    const ck = main && next ? (next.boundary > main.boundary ? next : main) : main || next
+    if (!ck) return null
+    let fold = ck.fold
+    if (deps.onLoad && !ck.adjusted) {
+      let read = false
+      try {
+        const out = deps.onLoad(fold, () => { read = true; return headLine(jsonlPath, ck.boundary) }, ck.epoch) as F
+        // Only a fold of the same position: anything else is no fold of this checkpoint.
+        if (out && typeof out === 'object' && out.v === ck.boundary) fold = out
+      } catch { /* the fold as it was written */ }
+      // Written back, marked, to the file it came from: the corrected dates hold at the next load
+      // and no first line is read again. A failed write only means the next load does this again.
+      if (fold !== ck.fold || read) write(jsonlPath, fold, ck.task, ck.epoch, { next: ck === next })
+    }
+    return { boundary: ck.boundary, fold, task: ck.task }
   }
 
-  function loadFrom<F extends { v: number }, T>(jsonlPath: string, ckPath: string): { boundary: number; fold: F; task: T | null } | null {
+  /** The stream file's first line, read within the folded bytes; null when it has none there. */
+  function headLine(jsonlPath: string, boundary: number): string | null {
+    let fd: number
+    try { fd = fs.openSync(jsonlPath, 'r') } catch { return null }
+    try {
+      const buf = Buffer.alloc(Math.min(HEAD_BYTES, boundary))
+      let got = 0
+      while (got < buf.length) {
+        const n = fs.readSync(fd, buf, got, buf.length - got, got)
+        if (n <= 0) break
+        got += n
+      }
+      const nl = buf.subarray(0, got).indexOf(10)
+      return nl > 0 ? buf.subarray(0, nl).toString('utf-8') : null
+    } catch {
+      return null
+    } finally {
+      try { fs.closeSync(fd) } catch { /* already closed */ }
+    }
+  }
+
+  function loadFrom<F extends { v: number }, T>(jsonlPath: string, ckPath: string): { boundary: number; fold: F; task: T | null; epoch: string; adjusted: boolean } | null {
     let raw: string
     try { raw = fs.readFileSync(ckPath, 'utf-8') } catch { return null }
     let fd: number | null = null
     try {
       const ck = JSON.parse(raw) as {
-        v?: unknown; epoch?: unknown; boundary?: unknown; tail?: unknown; fold?: { v?: unknown }; task?: unknown
+        v?: unknown; epoch?: unknown; boundary?: unknown; tail?: unknown; fold?: { v?: unknown }; task?: unknown; adjusted?: unknown
       }
       if (!ck || ck.v !== FORMAT || typeof ck.epoch !== 'string' || typeof ck.tail !== 'string') return null
       const boundary = ck.boundary
@@ -148,7 +196,7 @@ export function createFoldCheckpoint(deps: FoldCheckpointDeps) {
         log('warn', 'fold checkpoint does not match its stream file; folding from the start', { jsonlPath, ckPath, boundary })
         return null
       }
-      return { boundary, fold: ck.fold as F, task: ck.task && typeof ck.task === 'object' ? ck.task as T : null }
+      return { boundary, fold: ck.fold as F, task: ck.task && typeof ck.task === 'object' ? ck.task as T : null, epoch: ck.epoch, adjusted: ck.adjusted === true }
     } catch {
       return null
     } finally {

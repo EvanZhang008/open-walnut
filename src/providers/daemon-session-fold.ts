@@ -11,7 +11,7 @@
  */
 import fs from 'node:fs'
 import crypto from 'node:crypto'
-import { foldLine, initialFoldState, type FoldState } from './daemon-fold.js'
+import { boundCarriedCrons, foldLine, initialFoldState, streamBirthMs, type FoldState } from './daemon-fold.js'
 import { createFoldCheckpoint } from './fold-checkpoint-core.js'
 import type { SessionData, TaskState, TaskStateEntry } from './daemon-session-types.js'
 import type { DaemonEnv, DaemonLog } from './daemon-module-deps.js'
@@ -138,9 +138,12 @@ export function createDaemonSessionFold(deps: DaemonSessionFoldDeps) {
   // Fold checkpoints (fold-checkpoint-core.ts): both rebuilds below resume from
   // one, so a restart does not replay a whale stream from byte 0 before the
   // daemon listens.
+  // Every load bounds the cron jobs the stream's carry line names by that line: an older daemon's
+  // checkpoint holds such a job undated, and a date given it at first sight would outlive it.
   const foldCheckpoint = createFoldCheckpoint({
     fs, createHash: crypto.createHash, pid: process.pid,
     log: (level, msg, meta) => logMsg(level, msg, meta),
+    onLoad: (fold, head, epoch) => boundCarriedCrons(fold as FoldState, head, streamBirthMs(epoch)),
   })
   // A live session re-checkpoints after this much growth (see checkpointFolds).
   const FOLD_CHECKPOINT_EVERY_BYTES = 32 * 1024 * 1024

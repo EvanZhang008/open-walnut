@@ -147,6 +147,34 @@ describe('the stream the runner reads live', () => {
     old.feed(JSON.stringify({ type: 'system', subtype: 'walnut_fold_carry', cron_ids: ['a'] }))
     expect(old.s.cronArmed).toBe(true)
   })
+
+  it('a carry line\'s jobs are held until the daemon\'s snapshot answers for them', () => {
+    // 2026-12-15: the daemon's fold reads the same line with the stream file's birth, which dates a
+    // job an older daemon carried with no end; a date from now kept here would outlive its answer.
+    const { s, feed } = runner('carry-answered')
+    feed(JSON.stringify({ type: 'system', subtype: 'walnut_fold_carry', cron_ids: ['a'] }))
+    expect(s.cronArmed).toBe(true)
+    // The daemon found the job ended (born more than a lifetime ago): its snapshot names none.
+    s.setCronArmedFromSnapshot({ cronActive: false, cronUntil: null, cronJobs: null })
+    expect(s.cronArmed).toBe(false)
+    // A carried job the daemon still holds stays armed until the end it names.
+    const live = runner('carry-live')
+    live.feed(JSON.stringify({ type: 'system', subtype: 'walnut_fold_carry', cron_ids: ['b'], cron_until: { b: Date.now() + DAY } }))
+    live.s.setCronArmedFromSnapshot({ cronActive: true, cronUntil: Date.now() + DAY, cronJobs: { b: Date.now() + DAY } })
+    expect(live.s.cronArmed).toBe(true)
+  })
+
+  it('a carry line replayed after a snapshot was applied adds nothing; one read live still arms', () => {
+    const { s } = runner('carry-replayed')
+    const handle = (line: string, v: number) => (s as unknown as { handleStreamLine(l: string, v?: number): void }).handleStreamLine(line, v)
+    ;(s as unknown as { _consumedOffset: number })._consumedOffset = 10_000
+    s.setCronArmedFromSnapshot({ cronActive: false, cronUntil: null, cronJobs: null })
+    handle(JSON.stringify({ type: 'system', subtype: 'walnut_fold_carry', cron_ids: ['a'] }), 200)
+    expect(s.cronArmed).toBe(false)
+    // A rotated file's carry read live (past the watermark) arms until the next snapshot answers.
+    handle(JSON.stringify({ type: 'system', subtype: 'walnut_fold_carry', cron_ids: ['b'], cron_until: { b: Date.now() + DAY } }), 20_000)
+    expect(s.cronArmed).toBe(true)
+  })
 })
 
 describe('a daemon snapshot', () => {

@@ -1,7 +1,7 @@
 /**
  * A cron job of unknown end keeps the date this daemon first gave it across a restart; one an older
  * daemon's carry line names with no end keeps the date its stream file's birth gives, checkpoint or
- * not.
+ * not (with a checkpoint: tests/providers/cron-carry-bound.test.ts).
  *
  * settleCronAges (daemon-fold.ts) dates such a job (an older daemon's fold holds `1` for every job)
  * where the daemon assembles a snapshot, with no new byte of stream: the checkpoint, keyed on the
@@ -52,10 +52,12 @@ describe('a dated cron job survives a restart with an unchanged stream', () => {
   it('the first sight\'s date is checkpointed, and the next daemon keeps it', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-cron-settle-'))
     const jsonl = path.join(dir, 's.jsonl')
-    // A rotated stream an older daemon started: its carry line names the job with no end. Past the
+    // A stream whose job an older daemon folded from its create with no date (it stored `1` for every
+    // job), and no carry line: nothing in the file bounds it, so first sight dates it. (A carried
+    // job is bounded by its carry line instead: tests/providers/cron-carry-bound.test.ts.) Past the
     // checkpoint's minimum size, so it is checkpointed at all.
     const filler = JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'x'.repeat(500) } } }) + '\n'
-    const content = JSON.stringify({ type: 'system', subtype: 'walnut_fold_carry', cron_ids: ['job-old'] }) + '\n' + filler.repeat(Math.ceil(9 * 1024 * 1024 / filler.length))
+    const content = filler.repeat(Math.ceil(9 * 1024 * 1024 / filler.length))
     fs.writeFileSync(jsonl, content)
 
     // The older daemon's checkpoint: the job as 1 (it folded every job so).

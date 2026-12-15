@@ -20,7 +20,7 @@ import type { SpawnedArgv } from './cli-argv-files-core.js'
 import { dirname, join as pathJoin } from 'node:path'
 import { userLineContent } from './user-line-images-core.js'
 import { networkCausedAuthError } from './network-cause-core.js'
-import { settledTurnEnd, type FoldState } from './daemon-fold.js'
+import { settledTurnEnd, streamBirthMs, type FoldState } from './daemon-fold.js'
 import { createRegistryWriter } from './registry-writer-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
 import { lineFateScan, lineFateVerdict, lineReachedSession, lineTornEnd, lineWriteBegun, lineWriteCut, lineWrittenPart, transcriptLineScan, transcriptLineVerdict, type LineFate, type LineFateKind, type LineFateScan, type LineReached, type LineWritten, type TranscriptLineScan } from './line-fate-core.js'
@@ -136,6 +136,10 @@ export interface CoreSessionData {
   /** The daemon's fold of this session's stream (daemon-fold.ts): a death is judged by it
    *  (settledTurnEnd). Every daemon session has one; a record without one never reads clean. */
   foldState?: FoldState
+  /** The stream file's identity (dev:ino:birthtimeMs; daemon-session-types.ts), filled lazily: a
+   *  reap reads the birth from the file itself and falls back to this. It dates a carried cron job
+   *  of unknown end, as the snapshot does. */
+  streamEpoch?: string | null
   /** Bytes the `.err` held before the read that brought this process's last non-error result
    *  (the tailer sets it; the spawn sets it to stderrStartOffset): what the CLI wrote to stderr
    *  before its last finished turn is never the cause of its death. */
@@ -899,7 +903,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     // long after (2026-12-12 review: a /loop session's 270 s wakeup, past by the time the new
     // daemon reaps, read as nothing pending and the loop stopped silently). Such a death is judged
     // at that write (settledTurnEnd lastWriteMs).
-    const statOf = (file: string): { size: number; mtimeMs: number } | null => { try { return fs.statSync(file) } catch { return null } }
+    const statOf = (file: string): { size: number; mtimeMs: number; birthtimeMs: number } | null => { try { return fs.statSync(file) } catch { return null } }
     const outStat = statOf(session.jsonlPath)
     const errPath = session.jsonlPath + '.err'
     const errStat = statOf(errPath)
@@ -918,7 +922,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     // daemon session carries a fold (daemon-session-types.ts); a record without one is judged
     // not clean, the cautious reading.
     const cleanExit = !!session.foldState
-      && settledTurnEnd(session.foldState, { fromOffset: session.outputStartOffset ?? 0, pendingCtrl: session.pendingCtrl, nowMs: now, lastWriteMs })
+      && settledTurnEnd(session.foldState, { fromOffset: session.outputStartOffset ?? 0, pendingCtrl: session.pendingCtrl, nowMs: now, bornMs: outStat ? Math.floor(outStat.birthtimeMs) : streamBirthMs(session.streamEpoch), lastWriteMs })
     // An exit code that says what happened (0, or a CLI's own 1 with its message) is kept: only an
     // unknown one (-1: nobody saw it) or a signal's (128 + n) is replaced by the clean verdict.
     const codeSaysNothing = code === -1 || (code > 128 && code < 160)

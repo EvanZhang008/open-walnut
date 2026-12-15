@@ -12,7 +12,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { foldLine, initialFoldState, liveCronJobs, type FoldState } from './daemon-fold.js'
+import { datedCarryLine, foldLine, initialFoldState, liveCronJobs, streamBirthMs, type FoldState } from './daemon-fold.js'
 import { createStreamCompact } from './stream-compact-core.js'
 import { eachInBatches } from './daemon-core.js'
 import { createStreamFold } from './stream-fold-core.js'
@@ -141,6 +141,9 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
     const prepared = await streamCompact.compact(jsonlPath, {
       aborted: () => !streamWriterGone(sid),
       minDropBytes: streamCompact.minBytes / 4,
+      // An older daemon's carry line names its jobs with no end, dated from the birth of the file it
+      // opened: the copy, born now, carries them dated from that birth instead.
+      rewriteFirstLine: (line, epoch) => datedCarryLine(line, streamBirthMs(epoch)),
       // The same steps as rebuildFoldStateFromJsonl and rebuildTaskStateFromJsonl.
       onKeptLine: (buf, v) => {
         const line = buf.toString('utf-8')

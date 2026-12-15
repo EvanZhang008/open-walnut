@@ -6972,7 +6972,7 @@ function sendFrame(ws: ServerWebSocket<WsData>, frame: Record<string, unknown>, 
 if (IS_PROD_DAEMON_DIR) void readSleepsFrom(path.join(HOME_DIR, '.open-walnut', 'cache', 'sleep-ledger.json'))
 const idleScan = createDaemonIdleScan({ daemonEnv, HOME_DIR, SERVICE_MODE, STREAMS_DIR, sessions, core, cliOwner, codeServer, cronRuntime: () => cronRuntime, daemonCommands,
   isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTimeAsync, commandLineOf, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl,
-  startOrphanPoll, logMsg })
+  startOrphanPoll, streamEpochOf, logMsg })
 const { SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, SESSION_SCAN_INTERVAL_MS, SESSION_IDLE_SCAN_MS, hasRecentSchedulerFiring, deriveSessionProtection,
   scanIdleSessions, recordAdoptedOwners, cleanupOrphanedProcessGroups } = idleScan
 

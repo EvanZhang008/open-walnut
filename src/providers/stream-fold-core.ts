@@ -44,8 +44,8 @@ export interface StreamFoldDeps<F extends { v: number }, T> {
   path: typeof import('node:path')
   foldLine: (state: F, line: string, v: number) => F
   initialFoldState: (v: number) => F
-  /** daemon-fold.ts liveCronJobs: the jobs that can still fire, each with until when. */
-  liveCronJobs: (cronIds: Record<string, number> | undefined, nowMs: number) => Record<string, number>
+  /** daemon-fold.ts liveCronJobs: the jobs that can still fire, each with until when (`bornMs`: the stream file's birth). */
+  liveCronJobs: (cronIds: Record<string, number> | undefined, nowMs: number, bornMs: number) => Record<string, number>
   emptyTaskState: () => T
   applyTaskEvent: (task: T, parsed: Record<string, unknown>, v: number, now: number) => unknown
   checkpoint: StreamFoldCheckpoint<F, T>
@@ -231,15 +231,18 @@ export function createStreamFold<F extends SpanningFold, T>(deps: StreamFoldDeps
   /**
    * The line a fresh file starts with, so its fold knows what the old one had
    * armed: the cron jobs that can still fire, with until when each can
-   * (`cron_until`; one of unknown end is dated now, so a rotation never restarts
-   * its lifetime), and a wakeup still to fire. Null when nothing is armed.
+   * (`cron_until`), and a wakeup still to fire. Null when nothing is armed. A
+   * job of unknown end is dated as the old file's snapshot dates it: one its own
+   * carry line named with no end from `bornMs`, the old file's birth (it was
+   * created before that), never from now, so a rotation never restarts a job's
+   * lifetime; any other from now (first sight).
    * No uuid and no session_id: history readers and the session's init handling
    * pass it by.
    */
-  function carryLine(fold: F | null | undefined): string | null {
+  function carryLine(fold: F | null | undefined, bornMs = 0): string | null {
     if (!fold) return null
     const now = deps.now()
-    const cronUntil = deps.liveCronJobs(fold.cronIds, now)
+    const cronUntil = deps.liveCronJobs(fold.cronIds, now, bornMs)
     const cronIds = Object.keys(cronUntil)
     const wakeupAt = typeof fold.wakeupAt === 'number' && fold.wakeupAt > now ? fold.wakeupAt : 0
     if (cronIds.length === 0 && wakeupAt === 0) return null
@@ -252,6 +255,9 @@ export function createStreamFold<F extends SpanningFold, T>(deps: StreamFoldDeps
    * are removed with it (checkpoints, compaction mark).
    */
   function rotate(jsonlPath: string, sidecars: readonly string[], fold?: F | null): boolean {
+    // The old file's birth, which dates the jobs its own carry line named with no end.
+    let bornMs = 0
+    try { bornMs = Math.floor(fs.statSync(jsonlPath).birthtimeMs) } catch { /* unknown: dated from now */ }
     try { fs.unlinkSync(jsonlPath) } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
         log('warn', 'stream rotation failed', { jsonlPath, error: (err as Error).message })
@@ -259,7 +265,7 @@ export function createStreamFold<F extends SpanningFold, T>(deps: StreamFoldDeps
       }
     }
     for (const f of sidecars) { try { fs.unlinkSync(f) } catch { /* none */ } }
-    const carry = carryLine(fold)
+    const carry = carryLine(fold, bornMs)
     try { fs.writeFileSync(jsonlPath, carry ? carry + '\n' : '', { mode: 0o600 }) } catch { /* the spawn's open creates it */ }
     if (carry) log('info', 'stream rotation carried armed work', { jsonlPath, carry })
     return true

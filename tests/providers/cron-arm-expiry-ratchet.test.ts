@@ -27,7 +27,7 @@ const ALLOWED: Record<string, Array<[fragment: string, why: string]>> = {
     ['private _cronArmedUntil = 0', 'the initial state: not armed'],
     ['if (until > this._cronArmedUntil) this._cronArmedUntil = until', '_armCron, the one arm: an epoch-ms expiry'],
     ['this._cronArmedUntil = 0', 'a dis-arm (the last CronDelete, a rejected create)'],
-    ['for (const id of ids) this._cronJobIds.set(id, cronEndOf(ends[id], now))', 'a carried job, until its carried end (none: one lifetime from now)'],
+    ['for (const id of ids) if (!this._cronDeletedIds.has(id)) this._cronSnapshotJobs.set(id, cronEndOf(ends[id], now))', 'a carried job, until its carried end (none: one lifetime from now), as the daemon\'s own answer the next snapshot replaces'],
     ['this._cronToolUseIds.set(block.id, { createdAt, recurring:', 'a create awaiting its result: its end comes from its createdAt and kind (cronJobUntil in _cronEnd)'],
     ['this._cronJobIds.set(jobId, cronJobUntil(', 'a confirmed create, until the end its facts give'],
     ["if (!this._cronDeletedIds.has(id) && typeof end === 'number' && end > now) this._cronSnapshotJobs.set(id, end)", 'a job a daemon snapshot names, until the end it names'],
@@ -41,6 +41,85 @@ const ALLOWED: Record<string, Array<[fragment: string, why: string]>> = {
       'a durable job on disk, with no cronUntil: the server arms it for one lifetime from each snapshot that says so (snapshotCronUntil)'],
   ],
 }
+
+/** The argument texts of every call of `name(` in `text` (top-level commas, nested brackets kept). */
+function callArgs(text: string, name: string): string[][] {
+  const out: string[][] = []
+  const re = new RegExp(`(?<![\\w$])${name}\\(`, 'g')
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    // A declaration, not a call.
+    if (/function\s+$/.test(text.slice(Math.max(0, m.index - 12), m.index))) continue
+    const args: string[] = []
+    let depth = 0, cur = '', i = m.index + m[0].length
+    for (; i < text.length; i++) {
+      const c = text[i]
+      if (c === '(' || c === '[' || c === '{') depth++
+      else if (c === ')' || c === ']' || c === '}') { if (depth === 0) break; depth-- }
+      else if (c === ',' && depth === 0) { args.push(cur.trim()); cur = ''; continue }
+      cur += c
+    }
+    if (cur.trim()) args.push(cur.trim())
+    out.push(args)
+  }
+  return out
+}
+
+/**
+ * 2026-12-15: a job an older daemon carried with no end was dated from now at a resume (its
+ * checkpoint held it as `1`), though the stream file's birth bounds it: the session was held 8 days
+ * past a job last created 3.5 months before. Every place that turns a stored cron value into an end
+ * passes what bounds it. Behaviour: tests/providers/cron-carry-bound.test.ts.
+ */
+describe('no cron job is dated from now where an older bound is known', () => {
+  const SRC = ['src/providers/daemon-fold.ts', 'src/providers/stream-fold-core.ts', 'src/providers/daemon-idle-scan.ts',
+    'src/providers/daemon-session-snapshot.ts', 'src/providers/daemon-core.ts', 'src/providers/daemon-stream-compaction.ts']
+
+  it('every reading of the fold\'s cron jobs passes the stream file\'s birth', () => {
+    let calls = 0
+    for (const f of SRC) {
+      const text = code(f).join('\n')
+      for (const name of ['liveCronJobs', 'cronLiveUntil', 'settleCronAges']) {
+        for (const args of callArgs(text, name)) {
+          calls++
+          expect(args.length, `${f}: ${name}(${args.join(', ')}) without the stream file's birth`).toBe(3)
+          expect(args[2], `${f}: ${name}(${args.join(', ')})`).not.toMatch(/^0$/)
+        }
+      }
+      for (const args of callArgs(text, 'settledTurnEnd')) expect(args.join(', '), f).toMatch(/bornMs: /)
+    }
+    expect(calls).toBeGreaterThanOrEqual(6)
+    // The rotation's carry line reads the old file's birth before it leaves the file.
+    const rotate = read('src/providers/stream-fold-core.ts')
+    expect(rotate).toMatch(/bornMs = Math\.floor\(fs\.statSync\(jsonlPath\)\.birthtimeMs\)/)
+    expect(rotate).toContain('const carry = carryLine(fold, bornMs)')
+  })
+
+  it('every checkpoint the daemon loads is bounded by its stream\'s carry line', () => {
+    const calls = SRC.concat(['src/providers/daemon-session-fold.ts', 'src/providers/daemon-session-state.ts'])
+      .flatMap((f) => callArgs(code(f).join('\n'), 'createFoldCheckpoint').map((args) => ({ f, args: args.join(', ') })))
+    expect(calls.map((c) => c.f)).toEqual(['src/providers/daemon-session-fold.ts'])
+    expect(calls[0].args).toContain('onLoad: (fold, head, epoch) => boundCarriedCrons(fold as FoldState, head, streamBirthMs(epoch))')
+  })
+
+  it('a compaction dates an undated carry line from the original file\'s birth', () => {
+    const calls = callArgs(code('src/providers/daemon-stream-compaction.ts').join('\n'), 'streamCompact.compact')
+    expect(calls).toHaveLength(1)
+    expect(calls[0].join(', ')).toContain('rewriteFirstLine: (line, epoch) => datedCarryLine(line, streamBirthMs(epoch))')
+  })
+
+  it('the idle scan and the reap read the stream file\'s birth, not only the lazily filled epoch', () => {
+    expect(read('src/providers/daemon-idle-scan.ts')).toContain('streamBirthMs(streamEpochOf ? streamEpochOf(session) : session.streamEpoch)')
+    expect(read('src/providers/daemon-standalone.ts')).toMatch(/createDaemonIdleScan\(\{[\s\S]{0,800}?\bstreamEpochOf, logMsg \}\)/)
+    expect(read('src/providers/daemon-core.ts')).toContain('bornMs: outStat ? Math.floor(outStat.birthtimeMs) : streamBirthMs(session.streamEpoch)')
+  })
+
+  it('the runner holds a carried job as the daemon\'s, which its next snapshot replaces', () => {
+    const lines = code('src/providers/claude-code-session.ts')
+    const carry = lines.filter((l) => /cronEndOf\(ends\[id\]/.test(l))
+    expect(carry).toHaveLength(1)
+    expect(carry[0]).toContain('this._cronSnapshotJobs.set(id, cronEndOf(ends[id], now))')
+  })
+})
 
 describe('every cron arm records when it ends', () => {
   for (const [file, allowed] of Object.entries(ALLOWED)) {

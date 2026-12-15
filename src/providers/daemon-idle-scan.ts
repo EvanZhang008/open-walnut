@@ -13,7 +13,7 @@ import path from 'node:path'
 import { hasDiskCronInterest, lockLiveFifo, pgidProcessIsSession, type DaemonCore } from './daemon-core.js'
 import { Subscribers, type SessionData, type TaskState, type DaemonCronRuntime } from './daemon-session-types.js'
 import type { CliOwner } from './cli-owner-core.js'
-import { cronLiveUntil, type FoldState } from './daemon-fold.js'
+import { cronLiveUntil, streamBirthMs, type FoldState } from './daemon-fold.js'
 import type { DaemonEnv, DaemonLog } from './daemon-module-deps.js'
 import { awakeBetween } from '../lib/sleep-ledger.js'
 
@@ -50,11 +50,14 @@ export interface DaemonIdleScanDeps<W extends object> {
   rebuildFoldStateFromJsonl: (jsonlPath: string) => { boundary: number; state: FoldState }
   rebuildTaskStateFromJsonl: (jsonlPath: string, now: number) => TaskState
   startOrphanPoll: (sid: string) => void
+  /** The stream file's identity, read when the session has none yet (daemon-session-snapshot.ts):
+   *  its birth dates a carried cron job of unknown end. Absent: the session's own, if any. */
+  streamEpochOf?: (session: SessionData<W>) => string | null
   logMsg: DaemonLog
 }
 
 export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<W>) {
-  const { daemonEnv, HOME_DIR, SERVICE_MODE, STREAMS_DIR, sessions, core, cliOwner, codeServer, cronRuntime, daemonCommands, isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTimeAsync, commandLineOf, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl, startOrphanPoll, logMsg } = deps
+  const { daemonEnv, HOME_DIR, SERVICE_MODE, STREAMS_DIR, sessions, core, cliOwner, codeServer, cronRuntime, daemonCommands, isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTimeAsync, commandLineOf, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl, startOrphanPoll, streamEpochOf, logMsg } = deps
 
   // ── Session idle scanner ──
   // Runs every 60s, kills orphaned sessions per the decision tree:
@@ -152,8 +155,9 @@ export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<
     if (supervised?.enabled && supervised.state !== 'inactive') {
       return { source: 'cron', killMs: Number.MAX_SAFE_INTEGER, detail: 'supervision:' + supervised.state }
     }
-    // Only a job that can still fire (CRON_JOB_LIFETIME_MS from its create, daemon-fold.ts).
-    if (supervised?.state !== 'inactive' && cronLiveUntil(session.foldState.cronIds, now) > 0) {
+    // Only a job that can still fire (CRON_JOB_LIFETIME_MS from its create, daemon-fold.ts); a carried
+    // job of unknown end from the stream file's birth, as the snapshot dates it.
+    if (supervised?.state !== 'inactive' && cronLiveUntil(session.foldState.cronIds, now, streamBirthMs(streamEpochOf ? streamEpochOf(session) : session.streamEpoch)) > 0) {
       return { source: 'cron', killMs: SESSION_CRON_IDLE_KILL_MS, detail: 'fold' }
     }
     if (session.cwd) {

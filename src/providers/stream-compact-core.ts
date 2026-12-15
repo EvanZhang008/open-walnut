@@ -19,7 +19,8 @@
  *   - counts what would go first, read-only, and stops there when it is too
  *     little or the disk could not hold the copy;
  *   - copies every other line byte for byte, in order, to a temp file beside it
- *     (same mtime as the original), and reports each kept line with its end
+ *     (same mtime as the original; the first line only as the caller's
+ *     rewriteFirstLine gives it, when it gives one), and reports each kept line with its end
  *     offset in the NEW file (the tailer's `v`), so the caller can fold it;
  *   - `commit` swaps the copy in with a rename (a new inode, so a new
  *     streamEpoch, which tells every consumer that offsets restarted) only when
@@ -74,6 +75,14 @@ export interface StreamCompactOptions {
   aborted?: () => boolean
   /** Skip when fewer bytes than this would go. */
   minDropBytes?: number
+  /**
+   * The file's first line as the copy holds it, given the line (no newline) and the identity
+   * (dev:ino:birthtimeMs) of the file it first opened: this file's, or the one a compaction it is
+   * still exactly the output of replaced (the mark's `from`). Null keeps its bytes. The daemon dates
+   * a carry line an older daemon wrote with no end here (daemon-fold.ts datedCarryLine): the copy is
+   * born now, and the line's undated jobs would be dated from that birth.
+   */
+  rewriteFirstLine?: (line: string, epoch: string) => string | null
 }
 
 export function createStreamCompact(deps: StreamCompactDeps) {
@@ -251,7 +260,23 @@ export function createStreamCompact(deps: StreamCompactDeps) {
       // whole, and reports what it actually dropped.
       droppedBytes = 0
       droppedLines = 0
+      const rewriteFirst = opts && opts.rewriteFirstLine
+      const firstEpoch = rewriteFirst ? rewrittenFrom(jsonlPath, st) || epochOf(st) : ''
+      let first = true
       const copied = await eachLine(src, size, keepFrom, aborted, async (chunk, start, end, drop) => {
+        const isFirst = first
+        first = false
+        if (isFirst && rewriteFirst && !drop) {
+          const text = rewriteFirst(chunk.toString('utf-8', start, end - 1), firstEpoch)
+          if (text !== null) {
+            const line = Buffer.from(text + '\n', 'utf-8')
+            pending.push(line)
+            pendingBytes += line.length
+            newV += line.length
+            if (onKept) onKept(line.subarray(0, line.length - 1), newV)
+            return
+          }
+        }
         if (drop) {
           try {
             JSON.parse(chunk.toString('utf-8', start, end - 1))

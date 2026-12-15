@@ -594,13 +594,14 @@ export function detachedBgIdsOf(s: Pick<FoldState, 'bgTasks'> | null | undefined
  * armed cron or wakeup, no permission prompt open. Then the death lost nothing and is no crash,
  * whatever ended the process. Anything else may have lost work (2026-12-12 review: a turn that
  * backgrounded a command ends in result and idle while the command still runs; its CLI dying
- * takes the command, and any cron, with it).
+ * takes the command, and any cron, with it). `bornMs`, the stream file's birth, dates a carried job
+ * of unknown end as the snapshot does.
  */
-export function settledTurnEnd(s: FoldState, o: { fromOffset: number; pendingCtrl: unknown; nowMs: number; lastWriteMs?: number }): boolean {
+export function settledTurnEnd(s: FoldState, o: { fromOffset: number; pendingCtrl: unknown; nowMs: number; bornMs?: number; lastWriteMs?: number }): boolean {
   if (s.turnActive || !s.lastResult || s.lastResult.isError || s.lastResult.endOffset <= o.fromOffset) return false
   if (o.pendingCtrl || s.teamActive || s.settledCommandFailure) return false
   for (const id of Object.keys(s.bgTasks)) if (bgInFlight(s.bgTasks[id]!)) return false
-  if (cronLiveUntil(s.cronIds, o.nowMs) > 0 || Object.keys(s.pendingCronCreates).length > 0) return false
+  if (cronLiveUntil(s.cronIds, o.nowMs, o.bornMs ?? 0) > 0 || Object.keys(s.pendingCronCreates).length > 0) return false
   // A death found late (`lastWriteMs`: the CLI's last write to its stream or stderr) is judged at
   // that write, not at the reap: the wakeup is pending when it was due after it. A wakeup that
   // fired wrote its turn's lines, so its time lies before the last write (wakeupAt is never
@@ -853,6 +854,77 @@ export function settleCronAges(state: FoldState, nowMs: number, bornMs = 0): Fol
   const liveIds = Object.keys(live)
   if (liveIds.length === ids.length && liveIds.every((id) => state.cronIds[id] === live[id])) return state
   return { ...state, cronIds: live }
+}
+
+/** The jobs a carry line names, as the fold reads it (foldLine, the one parser of the line): each
+ *  with its carried end, or CRON_CARRIED_UNDATED. Null when `line` is no carry line. */
+function carriedJobs(line: string | null): { cronIds: Record<string, number>; wakeupAt: number } | null {
+  if (!line || !line.includes('"walnut_fold_carry"')) return null
+  const read = foldLine(initialFoldState(0), line, 0)
+  return Object.keys(read.cronIds).length > 0 || read.wakeupAt > 0 ? { cronIds: read.cronIds, wakeupAt: read.wakeupAt } : null
+}
+
+/** Until when a job a carry line names can fire at the latest: its carried end, else (an older
+ *  daemon's line, no end) one recurring lifetime after `bornMs`, the birth of the file the line
+ *  opened, since the job was created before that; 0 when neither is known. */
+function carriedBound(v: number, bornMs: number): number {
+  if (v >= CRON_KNOWN_AGE_MIN_MS) return v
+  const born = timeMsOf(bornMs)
+  return born ? born + CRON_JOB_LIFETIME_MS + CRON_FINAL_FIRE_GRACE_MS : 0
+}
+
+/**
+ * The fold with each job its stream file's carry line names bounded by that line (carriedBound):
+ * never later than its carried end, or than one recurring lifetime after `bornMs`, the file's birth
+ * (the CLI revives a job on `--resume` with its original createdAt and only within that lifetime).
+ * `headLine` reads the file's first line, where a rotation writes the carry; it is read only when
+ * the fold holds a job. A fold checkpoint an older daemon wrote loads through this
+ * (daemon-session-fold.ts): it holds `1` for a carried job, and the fold logic before this bound
+ * dated that at first sight (2026-12-15: a job last created 3.5 months earlier was held 8 days past
+ * the resume of a stream born 10 days before). Only ever shortens. The same object when nothing changed.
+ */
+export function boundCarriedCrons(state: FoldState, headLine: () => string | null, bornMs: number): FoldState {
+  if (!state.cronIds || Object.keys(state.cronIds).length === 0) return state
+  let carried: Record<string, number>
+  try {
+    const read = carriedJobs(headLine())
+    if (!read) return state
+    carried = read.cronIds
+  } catch { return state }
+  let out: Record<string, number> | null = null
+  for (const id of Object.keys(carried)) {
+    if (!Object.prototype.hasOwnProperty.call(state.cronIds, id)) continue
+    const stored = state.cronIds[id]
+    const bound = carriedBound(carried[id], bornMs)
+    // A mark takes the bound (none known: the carry's own mark, which the settle dates).
+    const next = stored < CRON_KNOWN_AGE_MIN_MS ? bound || CRON_CARRIED_UNDATED : bound && bound < stored ? bound : stored
+    if (next === stored) continue
+    if (!out) out = { ...state.cronIds }
+    out[id] = next
+  }
+  return out ? { ...state, cronIds: out } : state
+}
+
+/**
+ * A carry line with every job it names dated (cron_until), for a copy of its file under a new birth
+ * (a stream compaction, daemon-stream-compaction.ts): a job an older daemon's line names with no
+ * end would be dated from the copy's birth, later than the original's. `bornMs` is the birth of the
+ * file the line opened (0: unknown, the job stays undated). A job the line dates keeps its date.
+ * Null when `line` is no carry line or nothing in it changes (the copy keeps its bytes).
+ */
+export function datedCarryLine(line: string, bornMs: number): string | null {
+  const read = carriedJobs(line)
+  if (!read) return null
+  const ids = Object.keys(read.cronIds)
+  const until: Record<string, number> = {}
+  let changed = false
+  for (const id of ids) {
+    const end = carriedBound(read.cronIds[id], bornMs)
+    if (end) until[id] = end
+    if (end && read.cronIds[id] < CRON_KNOWN_AGE_MIN_MS) changed = true
+  }
+  if (!changed) return null
+  return JSON.stringify({ type: 'system', subtype: 'walnut_fold_carry', cron_ids: ids, cron_until: until, ...(read.wakeupAt > 0 ? { wakeup_at: read.wakeupAt } : {}) })
 }
 
 /**

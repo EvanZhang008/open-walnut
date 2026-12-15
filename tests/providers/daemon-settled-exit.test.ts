@@ -375,7 +375,8 @@ describe('guard: a clean verdict never hides work, and it is the fold', () => {
     expect(body).toMatch(/!!session\.foldState\s*&&\s*settledTurnEnd\(session\.foldState/)
     // Judged at the CLI's last sign of life when a reconcile finds it dead (item: wakeup across a restart).
     expect(body).toMatch(/lastWriteMs = FOUND_LATE\.test\(reason\)/)
-    expect(body).toMatch(/nowMs: now, lastWriteMs \}/)
+    // The stream file's birth dates a carried cron job as the snapshot does (cron-carry-bound.test.ts).
+    expect(body).toMatch(/nowMs: now, bornMs: outStat \? Math\.floor\(outStat\.birthtimeMs\) : streamBirthMs\(session\.streamEpoch\), lastWriteMs \}/)
     // Drained before the verdict, after the state is dead.
     expect(body.indexOf("session.state = 'dead'")).toBeLessThan(body.indexOf('drainFoldFn(session)'))
     expect(body.indexOf('drainFoldFn(session)')).toBeLessThan(body.indexOf('settledTurnEnd('))

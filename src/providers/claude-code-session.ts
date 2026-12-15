@@ -1931,8 +1931,11 @@ export class ClaudeCodeSession {
    *  them still, and must not arm them again (snapshotCronUntil `ignore`). Bounded. */
   private _cronDeletedIds = new Set<string>()
   /** The jobs the last daemon snapshot that names jobs (cronJobs) holds, with their ends, less the
-   *  ones this runner saw deleted: a CronDelete of one job leaves the others armed. */
+   *  ones this runner saw deleted: a CronDelete of one job leaves the others armed. A rotated file's
+   *  carry line (the daemon's own line) adds its jobs here too, until the next snapshot answers. */
   private _cronSnapshotJobs = new Map<string, number>()
+  /** A daemon snapshot's cron arm was applied: a carry line replayed after it adds nothing. */
+  private _cronSnapshotApplied = false
   /** Until when the session's cron jobs can fire, whoever saw them (0: none). */
   private _cronEnd(now: number): number {
     let end = this._cronArmedUntil
@@ -1991,6 +1994,7 @@ export class ClaudeCodeSession {
       this._armCron(snapshotCronUntil(snapshot, now, this._cronDeletedIds))
     }
     this._cronUnknownUntil = 0
+    this._cronSnapshotApplied = true
   }
 
   /** Fire time (epoch ms) of the latest confirmed ScheduleWakeup — the harness
@@ -8394,8 +8398,13 @@ export class ClaudeCodeSession {
           const ids = Array.isArray(sys.cron_ids) ? sys.cron_ids.filter((x): x is string => typeof x === 'string' && x.length > 0) : []
           const ends = sys.cron_until && typeof sys.cron_until === 'object' ? sys.cron_until as Record<string, unknown> : {}
           const now = Date.now()
-          // Each job until its carried end; an older daemon's carry names none: one lifetime from now.
-          for (const id of ids) this._cronJobIds.set(id, cronEndOf(ends[id], now))
+          // The line is the daemon's: its full fold reads the same line, with the file's birth that
+          // dates a job an older daemon's carry names with no end. So each job is held as one a daemon
+          // snapshot names, until its carried end (none: one lifetime from now), and the next snapshot
+          // replaces it with the daemon's answer, never a date from now that outlives it.
+          // A replayed line once a snapshot was applied: that snapshot's full fold already answered for it.
+          const answered = this._cronSnapshotApplied && this._isHistoryLine()
+          if (!answered) for (const id of ids) if (!this._cronDeletedIds.has(id)) this._cronSnapshotJobs.set(id, cronEndOf(ends[id], now))
           if (typeof sys.wakeup_at === 'number' && sys.wakeup_at > this._wakeupAt) this._wakeupAt = sys.wakeup_at
           break
         }
