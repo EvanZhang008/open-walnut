@@ -229,6 +229,45 @@ describe('the replay\'s shape: the node opens a needs card for the task\'s quest
     expect(await waiting(id)).toEqual([card])
   })
 
+  it('with threads_join_later on (as production runs), the plain merge under the node\'s card is kept, and Walnut makes it once he decides', async () => {
+    // The replay's switch set (2026-12-15): the refusal says Walnut joins them itself once he decides.
+    // Held true here: the join is made by a write after his answer (thread-join-due.ts joinsDue).
+    await setSwitches({ threads_join_later: true })
+    try {
+      const sid = 'askanswer-joinlater-14'
+      const id = await taskWithSession('Squash beds 14', sid)
+      const { request, ask } = await questionOnHisRequest('14', id, sid, 'courgettes')
+      const card = await nodeCard(id, sid, '14', 'courgettes', ask)
+      await vi.waitFor(async () => expect((await getTask(id)).status_report?.ask).toBeFalsy(), { timeout: 5000 })
+      const plain = await call(`/tasks/${id}/threads/${request}`, 'PATCH', { merge_into: card }, sid)
+      expect(plain.status, message(plain)).toBe(409)
+      expect(message(plain)).toContain(`Walnut joins them by itself once that decision is made`)
+      expect((await stored(id, request)).joinAfter?.into).toBe(card)
+      // The other way is no join of his words: it names the stated merge, as with the switch off.
+      const other = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { merge_into: request }, sid)
+      expect(other.status, message(other)).toBe(409)
+      expect(message(other)).toContain(`thread_update {"id":"${request}","merge_into":"${card}","decision":"same"}`)
+      // His answer on the node's card: the decision is made. The join waits until the card shows him
+      // again (thread-join-due.ts joinsDue: never into a card his view would not show), so the node's
+      // answer on it is the write that makes it.
+      const r = await call(`/tasks/${leadId}/threads`, 'POST', { text: 'South bed', thread: card, ask_id: (await stored(id, card)).askId })
+      expect(r.status, message(r)).toBeLessThan(300)
+      console.log(`join later, after his answer: ${JSON.stringify({ card: (await stored(id, card)).state, mark: (await stored(id, request)).joinAfter?.into ?? null, merged: (await stored(id, request)).mergedInto?.id ?? null })}`)
+      // The node reads his reply (thread_get), then answers on the card.
+      const read = await fetch(`${base}/api/v1/tasks/${id}/threads/${card}`, { headers: { 'x-walnut-caller-sid': sid } })
+      expect(read.status).toBe(200)
+      const answered = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { state: 'answered', reply: 'The courgettes go in the south bed this week.' }, sid)
+      expect(answered.status, message(answered)).toBe(200)
+      await vi.waitFor(async () => {
+        const req = await stored(id, request)
+        expect(req?.mergedInto?.id, JSON.stringify(req)).toBe(card)
+      }, { timeout: 5000 })
+      expect((await stored(id, card)).messages.some((m) => m.text === 'Please plant out the courgettes this week.')).toBe(true)
+    } finally {
+      await setSwitches({ threads_join_later: false })
+    }
+  })
+
   it("a needs card another session put up for the question leaves the report asking it", async () => {
     // Review 2026-12-15: the report asks nothing once a card takes the question, so a card the lead's
     // session then took out of needs without his answer would leave the decision nowhere: the task's
