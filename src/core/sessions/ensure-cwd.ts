@@ -41,7 +41,7 @@ export async function ensureCwd(cwd: string, host?: string): Promise<void> {
     throw new QuickStartError(`Unknown host: ${host}`, 400)
   }
 
-  const { link } = await import('../hosts/link.js')
+  const { linkWithin } = await import('../hosts/link-within.js')
   const { boundHostRead, HostReconnectingError, HOST_RECONNECTING } = await import('../hosts/remote-read-bound.js')
   const { linkFailureKind } = await import('../../providers/link-failure.js')
   const { hostDisplayName, inHostTerms } = await import('../hosts/host-display-name.js')
@@ -50,19 +50,12 @@ export async function ensureCwd(cwd: string, host?: string): Promise<void> {
   // internal alias in front of the user twice.
   const name = hostDisplayName(host, hostDef.label)
   const reconnecting = (message: string) => new QuickStartError(message, 503, { code: HOST_RECONNECTING, host })
-  let timeoutId: ReturnType<typeof setTimeout>
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timeoutId = setTimeout(() => reject(new HostReconnectingError(host, name)), 15_000)
-  })
   // The mkdir was asked of the host: from then on a lost link may have let it happen.
   let sent = false
   try {
     // A user action, not a background read: it waits for a dial already under way
     // (15s at most), so a send right after the picker started a first connect goes through.
-    const conn = await Promise.race([
-      link(host),
-      timeoutPromise,
-    ]).finally(() => clearTimeout(timeoutId!))
+    const conn = await linkWithin(host, 15_000, () => new HostReconnectingError(host, name))
     // The mkdir rides the host-read liveness rule: a connected link that stopped
     // answering held it for the daemon's 30s command timeout.
     sent = true

@@ -97,20 +97,12 @@ const realDeps: SessionCommitDeps = {
     if (conns.length === 0) {
       // Nobody dialed this host yet: dial it, with a deadline (the route's own
       // deadline sits above this one).
-      {
-        let timer: NodeJS.Timeout | undefined
-        // An unknown host rejects here and reads as not connected, below.
-        const dial = (await import('./hosts/link.js')).link(key)
-        dial.catch(() => { /* the pool caches the failure */ })
-        try {
-          const conn = await Promise.race([
-            dial,
-            new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('dial timeout')), 20_000) }),
-          ])
-          conns = pick()
-          if (conns.length === 0 && conn.connected) conns = [conn]
-        } catch { /* reported below */ } finally { clearTimeout(timer) }
-      }
+      // An unknown host rejects here and reads as not connected, below.
+      try {
+        const conn = await (await import('./hosts/link-within.js')).linkWithin(key, 20_000)
+        conns = pick()
+        if (conns.length === 0 && conn.connected) conns = [conn]
+      } catch { /* reported below */ }
     }
     if (conns.length === 0) throw new SessionCommitError(`Walnut is not connected to ${hostWords(host)} right now.`, 503, 'host-offline')
     const able = firstWithCapability(conns, GIT_COMMIT_CAPABILITY)

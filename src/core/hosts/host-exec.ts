@@ -41,6 +41,7 @@ import { randomUUID } from 'node:crypto'
 import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js'
 import { sleepLedgerNow, sleptBetween } from '../../lib/sleep-ledger.js'
 import { log } from '../../logging/index.js'
+import { markLinkFailure } from '../../providers/link-failure.js'
 import { ambientAnswerBy } from '../../lib/answer-by.js'
 import { JOB_ID_RE, shellQuote } from '../../providers/host-exec-core.js'
 import type { RunShape } from './host-exec-legacy.js'
@@ -186,7 +187,7 @@ async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, ho
       open(host),
       // Counted awake (lib/awake-deadline.ts): a dial that began before this machine slept still has
       // its time after the wake, for the link to come back (2026-11-28: `dial timeout` at a dark wake).
-      new Promise<never>((_, reject) => { timer = setAwakeTimeout(() => reject(new Error('dial timeout')), Math.max(1, Math.min(within, DIAL_MS))) }),
+      new Promise<never>((_, reject) => { timer = setAwakeTimeout(() => reject(markLinkFailure(new Error('dial timeout'), 'no-link')), Math.max(1, Math.min(within, DIAL_MS))) }),
     ])
     if (!needCapability(conn, capability)) {
       throw new HostExecError(`The Walnut server on ${await hostName(host)} needs an update before it can ${what} for other hosts (it updates on its next connect).`, 409, 'daemon_upgrade')

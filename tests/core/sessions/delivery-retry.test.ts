@@ -23,6 +23,13 @@ vi.mock('../../../src/constants.js', async (importOriginal) => {
   return { ...actual, ...createMockConstants('walnut-delivery-retry') };
 });
 
+/** Sessions whose host-run lines are on host-judged-send's own redelivery clock (scripted). */
+const redelivering = vi.hoisted(() => new Set<string>());
+vi.mock('../../../src/providers/host-judged-send.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/providers/host-judged-send.js')>();
+  return { ...actual, redeliveryScheduled: (sid: string) => redelivering.has(sid) };
+});
+
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { sessionRunner } from '../../../src/providers/claude-code-session.js';
 import { bus, EventNames } from '../../../src/core/event-bus.js';
@@ -52,6 +59,7 @@ beforeEach(async () => {
   _resetSessionTrackerForTesting();
   stopDeliveryRetry();
   running.clear();
+  redelivering.clear();
   sends = [];
   vi.spyOn(sessionRunner, 'isTurnRunning').mockImplementation((sid: string) => running.has(sid));
   await createSessionRecord(SID, 't-retry', 'Acme', '/tmp', { initialProcessStatus: 'idle' });
@@ -178,6 +186,20 @@ describe('pending rows nothing sends are asked for again', () => {
     expect(sends).toEqual([SID]);
     await sweepDeliveryRetries(at + STUCK_PENDING_MS + RETRY_BACKOFF_MS[0]);
     expect(sends).toEqual([SID, SID]);
+  });
+
+  it('never while its host-run lines are on their own redelivery clock: one clock per row', async () => {
+    // 2026-12-15: both clocks tried one session about 20 times an hour while its host was off.
+    const row = await enqueueMessage(SID, 'waits for its host');
+    const at = Date.parse(row.enqueuedAt);
+    redelivering.add(SID);
+    await sweepDeliveryRetries(at + STUCK_PENDING_MS);
+    await sweepDeliveryRetries(at + STUCK_PENDING_MS + RETRY_EVERY_MS);
+    expect(sends).toEqual([]);
+    // Its clock settled (the host took them, or nothing judges it there): the sweep asks again.
+    redelivering.delete(SID);
+    await sweepDeliveryRetries(at + STUCK_PENDING_MS + RETRY_EVERY_MS);
+    expect(sends).toEqual([SID]);
   });
 });
 

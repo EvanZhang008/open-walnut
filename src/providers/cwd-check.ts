@@ -16,6 +16,8 @@
 import fs from 'node:fs';
 import type { SshTarget } from './session-io.js';
 import { log } from '../logging/index.js';
+import { linkFailureFields, markLinkFailure } from './link-failure.js';
+import { setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js';
 
 export interface CwdCheckResult {
   ok: boolean;
@@ -68,23 +70,24 @@ export async function checkCwdExists(
     }
   }
 
-  // Remote — ask the daemon
+  // Remote — ask the daemon, within one budget for the dial and the read. Both bounds are the link
+  // failures they are (linkWithin: no link; send's own deadline: no answer), so the warn below is
+  // told once per host outage, not on every try of a retried send (2026-12-15: 165 "cwd check timed
+  // out" warns in a day for one host that was away, a log.spike alarm).
   try {
-    const { link } = await import('../core/hosts/link.js');
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      setTimeout(
-        () => reject(new Error('cwd check timed out')),
-        REMOTE_TIMEOUT_MS,
-      );
-    });
-    const conn = await Promise.race([
-      link(host),
-      timeoutPromise,
-    ]);
+    const { linkWithin } = await import('../core/hosts/link-within.js')
+    const started = Date.now()
+    const conn = await linkWithin(host, REMOTE_TIMEOUT_MS)
+    const left = Math.max(1_000, REMOTE_TIMEOUT_MS - (Date.now() - started))
+    // The send's own deadline does not cover a wait at its gates (a service set hold): bounded here
+    // too, as the no answer it is.
+    let timer: AwakeTimer | undefined
     const result = await Promise.race([
-      conn.send('fs.ls', { path: cwd }),
-      timeoutPromise,
-    ]);
+      conn.send('fs.ls', { path: cwd }, left),
+      new Promise<never>((_, reject) => {
+        timer = setAwakeTimeout(() => reject(markLinkFailure(new Error(`cwd check: ${host} did not answer in ${Math.round(left / 1000)} s`), 'no-answer')), left).unref()
+      }),
+    ]).finally(() => timer?.clear())
     if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {
       // Distinguish "path missing" (ENOENT) from transient daemon errors.
       const errMsg = typeof result.error === 'string' ? result.error : '';
@@ -104,12 +107,9 @@ export async function checkCwdExists(
     }
     return { ok: true };
   } catch (err) {
-    // Daemon unreachable / timeout — don't block the user.
-    log.session.warn('remote cwd check failed, allowing spawn', {
-      cwd,
-      host,
-      err: err instanceof Error ? err.message : String(err),
-    });
+    // Daemon unreachable / timeout — don't block the user. A link failure carries `linkDown`, so the
+    // logger tells it once per host outage (src/logging/outage-repeat.ts); the spawn says the rest.
+    log.session.warn('remote cwd check failed, allowing spawn', { cwd, host, ...linkFailureFields(err) });
     return { ok: true };
   }
 }

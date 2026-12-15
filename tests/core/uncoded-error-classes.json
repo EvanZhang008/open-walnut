@@ -141,6 +141,7 @@
   "LeaderBootRefused",
   "LibraryConflictError",
   "LinkClosed",
+  "LinkWaitTimeout",
   "LinkedCheckoutError",
   "ListenerNotLinked",
   "LockBusyError",

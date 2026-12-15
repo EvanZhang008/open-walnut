@@ -53,16 +53,10 @@ async function realConnection(host: string): Promise<WorkspaceConn> {
       const def = (await getConfig()).hosts?.[host]
       if (!def || def.enabled === false) throw new WorkspaceError(`Unknown host: ${host}`, 400, 'unknown-host')
     }
-    let timer: NodeJS.Timeout | undefined
     try {
-      conn = await Promise.race([
-        (await import('../hosts/link.js')).link(host),
-        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('dial timeout')), DIAL_MS) }),
-      ])
+      conn = await (await import('../hosts/link-within.js')).linkWithin(host, DIAL_MS)
     } catch (err) {
       throw new WorkspaceError(`Walnut is not connected to ${hostLabel(host)} right now (${err instanceof Error ? err.message : String(err)}).`, 503, 'host-offline')
-    } finally {
-      clearTimeout(timer)
     }
   }
   return conn

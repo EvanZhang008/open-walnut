@@ -331,26 +331,19 @@ async function hostLink(hosts: readonly string[]): Promise<AttachmentLink | null
     const up = getConnectedDaemonConnection(h)
     if (up) return up
   }
-  const { link } = await import('../core/hosts/link.js')
+  const { linkWithin, LinkWaitTimeout } = await import('../core/hosts/link-within.js')
   // Each name its share of the one wait, so a first name that hangs leaves the second its turn.
   const each = Math.ceil(HOST_LINK_WAIT_MS / hosts.length)
   for (const h of hosts) {
     const left = each
     if ((noLinkUntil.get(h) ?? 0) > Date.now()) continue
-    let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      const dial = link(h)
-      dial.catch(() => { /* answered below, or the pool keeps the failure */ })
-      const conn = await Promise.race([
-        dial,
-        new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), left); timer.unref?.() }),
-      ])
+      // Its wait running out is the next name, unlogged (the dial goes on in the pool).
+      const conn = await linkWithin(h, left).catch((err: unknown) => { if (err instanceof LinkWaitTimeout) return null; throw err })
       if (conn?.connected) { noLinkUntil.delete(h); return conn }
     } catch (err) {
       // A name this server does not dial (a host id, a host reached only through its door) answers at once: the next name.
       log.session.info('attachments: no command link to the host', { host: h, error: err instanceof Error ? err.message : String(err) })
-    } finally {
-      if (timer) clearTimeout(timer)
     }
     noLinkUntil.set(h, Date.now() + NO_LINK_MEMO_MS)
   }

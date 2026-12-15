@@ -163,13 +163,9 @@ export async function probeHost(host: string | null | undefined, ms = HOST_LOST_
   const held = memo.get(key);
   if (held && Date.now() - held.at < HOST_LOST_MEMO_MS) return { reachable: false, error: held.error, ...(held.downSince ? { downSince: held.downSince } : {}) };
   let error: string;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const { link } = await import('../hosts/link.js');
-    const conn = await Promise.race([
-      link(key),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer within ${Math.round(ms / 1000)} s`)), ms); }),
-    ]);
+    const { linkWithin } = await import('../hosts/link-within.js');
+    const conn = await linkWithin(key, ms, () => new Error(`no answer within ${Math.round(ms / 1000)} s`));
     if (conn.connected) {
       memo.delete(key);
       return { reachable: true };
@@ -177,8 +173,6 @@ export async function probeHost(host: string | null | undefined, ms = HOST_LOST_
     error = 'its Walnut server did not answer';
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
-  } finally {
-    if (timer) clearTimeout(timer);
   }
   const lost = dc.daemonLinkLostSince(key);
   const downSince = lost != null ? new Date(lost).toISOString() : undefined;

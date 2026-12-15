@@ -39,14 +39,10 @@ export async function requestHostDaemonUpdate(raw: string, callerSid: string | u
     }
   }
   const name = await hostName(host)
-  const { link } = await import('./link.js')
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const conn = await Promise.race([
-    link(host),
-    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('dial timeout')), DIAL_MS) }),
-  ]).catch(async (err) => {
+  const { linkWithin } = await import('./link-within.js')
+  const conn = await linkWithin(host, DIAL_MS).catch(async (err) => {
     throw hostAwayError(`Walnut cannot reach ${name} right now (${err instanceof Error ? err.message : String(err)}).`)
-  }).finally(() => clearTimeout(timer))
+  })
   // The dial took time: a revoke or the host's stop since the grant starts no update.
   let gate: (() => void) | undefined
   if (granted) {

@@ -76,15 +76,9 @@ async function defaultResolver(host: string): Promise<TransferConn[]> {
   const pick = (): TransferConn[] => (dc.listConnectedDaemonsByHost().get(host) ?? []) as unknown as TransferConn[]
   const conns = pick()
   if (conns.length > 0) return conns
-  let timer: NodeJS.Timeout | undefined
   // An unknown host rejects and reads as offline (the catch below).
-  const dial = (await import('../hosts/link.js')).link(host)
-  dial.catch(() => { /* the pool keeps the failure */ })
   try {
-    const conn = await Promise.race([
-      dial,
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('dial timeout')), DIAL_WAIT_MS) }),
-    ])
+    const conn = await (await import('../hosts/link-within.js')).linkWithin(host, DIAL_WAIT_MS)
     const after = pick()
     return after.length > 0 ? after : conn.connected ? [conn as unknown as TransferConn] : []
   } catch (err) {
@@ -93,8 +87,6 @@ async function defaultResolver(host: string): Promise<TransferConn[]> {
     // A door host has no link of this Walnut's to come back: its sentence now, never a wait for one.
     if (err instanceof DoorOnlyHostError) throw err
     return []
-  } finally {
-    clearTimeout(timer)
   }
 }
 

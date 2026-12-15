@@ -83,18 +83,16 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
   // A host service's link to the daemon runtime in its own process.
   'src/core/link/follower-link-direct.ts': { 'createDirectFollowerLink timer': 'local', 'createDirectFollowerLink timer #2': 'local', 'createDirectFollowerLink timer #3': 'local' },
   'src/core/routines/trigger-api.ts': { 'relinkTriggerDaemon timer': 'call' },
-  'src/core/session-commit.ts': { 'connection timer': 'call', 'publish timer': 'call', 'askModel timer': 'call' },
-  'src/core/sessions/ensure-cwd.ts': { 'ensureCwd timer': 'call' },
+  'src/core/session-commit.ts': { 'publish timer': 'call', 'askModel timer': 'call' },
   // The host's answer of one door call (door-daemon.ts): its deadline, cleared when the daemon answers.
   'src/core/session-channel/door-daemon.ts': { 'within timer': 'call' },
   // The standby host's heartbeat into its apply's status file.
   'src/core/standby/apply-status.ts': { 'withStatus interval': 'no-send' },
   'src/core/standby/remote-apply.ts': { 'sleep timer': 'call' },
   'src/core/standby/remote-transport.ts': { 'sleep timer': 'call', 'conn dial': 'link' },
-  'src/core/transfer/daemon-transfer-client.ts': { 'defaultResolver timer': 'call', 'call timer': 'call' },
+  'src/core/transfer/daemon-transfer-client.ts': { 'call timer': 'call' },
   'src/core/transfer/part-retry.ts': { 'partRetry timer': 'call', 'partRetry timer #2': 'call' },
   'src/core/turn-snapshots/service.ts': { 'dial timer': 'call' },
-  'src/core/workspaces/daemon-client.ts': { 'realConnection timer': 'call' },
   // `later`: a workspace's recheck after the call that asked for it (cleanup.ts).
   'src/core/workspaces/manager.ts': { 'later timer': 'spent', 'mergeRecheckOn timer': 'call', 'removalPreview timer': 'call' },
   // The loopback server of a port forward over the link: its only server caller is
@@ -155,7 +153,6 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
     'stopDaemon timer': 'local', 'spawnDaemonWithEnv process': 'local', 'spawnDaemonWithEnv process #2': 'local', 'waitForPortFile timer': 'local',
   },
   // The wait for a host's command link before a message's attachments are copied: cleared before it returns.
-  'src/providers/outbound-attachments.ts': { 'hostLink timer': 'call' },
   'src/providers/remote-session-manager.ts': {
     'ensureCloudLink dial': 'outside', 'connectTransport dial': 'link', 'connectTransport dial #2': 'link', 'confirmSend timer': 'call',
   },

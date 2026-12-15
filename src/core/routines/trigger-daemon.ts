@@ -77,16 +77,10 @@ export async function findTriggerDaemon(host: string): Promise<TriggerDaemon | n
   const dc = await import('../../providers/daemon-connection.js');
   const pooled = dc.getConnectedDaemonConnection(host);
   if (pooled || host !== '__local__') return pooled;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([
-      (await import('../hosts/link.js')).link('__local__'),
-      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), LOCAL_WARM_TIMEOUT_MS); }),
-    ]);
+    return await (await import('../hosts/link-within.js')).linkWithin('__local__', LOCAL_WARM_TIMEOUT_MS);
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 

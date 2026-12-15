@@ -306,12 +306,8 @@ export function reconcileHost(host: string): Promise<void> {
     if (!relevant.length) return
     const results: Record<string, HostCopy> = {}
     try {
-      const [{ link }, { WALNUT_HOME }] = await Promise.all([import('../hosts/link.js'), import('../../constants.js')])
-      let timer: ReturnType<typeof setTimeout> | undefined
-      const conn = await Promise.race([
-        link(h),
-        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('the host did not answer')), PUSH_MS) }),
-      ]).finally(() => clearTimeout(timer))
+      const [{ linkWithin }, { WALNUT_HOME }] = await Promise.all([import('../hosts/link-within.js'), import('../../constants.js')])
+      const conn = await linkWithin(h, PUSH_MS, () => new Error('the host did not answer'))
       if (!needCapability(conn, 'secrets-v1')) throw new Error('its Walnut server needs an update (it updates on its next connect)')
       const listed = await conn.send('secrets.list', {}) as { ok?: boolean; secrets?: Array<{ name: string; version: number }>; error?: string }
       if (!listed.ok) throw new Error(listed.error ?? 'the host could not list its secrets')

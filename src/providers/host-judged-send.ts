@@ -472,6 +472,15 @@ export async function redeliverWaitingFor(host: string): Promise<number> {
   return n
 }
 
+/**
+ * Whether the waiting lines of `sid` are on this module's redelivery clock (and go to its host at
+ * its next link, redeliverWaitingFor): something sends them, so the queue sweep's stuck-pending kick
+ * leaves them to it (core/sessions/delivery-retry.ts kickStuckPending).
+ */
+export function redeliveryScheduled(sid: string): boolean {
+  return !!waiting.get(sid)?.timer
+}
+
 /** Tests: is a redelivery of `sid` scheduled, and how many sessions wait. */
 export function _waitingForTesting(sid?: string): { sessions: number; scheduled: boolean; attempt: number; refusals: number } {
   const w = sid ? waiting.get(sid) : undefined

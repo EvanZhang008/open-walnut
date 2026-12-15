@@ -73,8 +73,8 @@ async function ownDirOn(taskId: string, host: string, ask: boolean): Promise<str
   if (!attempt || Date.now() - attempt.at > ROOT_ASK_REUSE_MS) {
     const done = (async () => {
       try {
-        const { link } = await import('../hosts/link.js')
-        await Promise.race([link(host), new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), ROOT_ASK_MS).unref?.())])
+        const { linkWithin } = await import('../hosts/link-within.js')
+        await linkWithin(host, ROOT_ASK_MS)
       } catch { /* the answer below says it is unknown */ }
     })()
     attempt = { at: Date.now(), done }

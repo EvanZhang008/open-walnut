@@ -13,7 +13,8 @@
  * Two more say why neither applies: `local` (only this machine's own daemon: a loopback socket
  * survives a sleep) and `no-send` (takes or warms a link and sends nothing on it).
  *
- * Counted over the TypeScript AST, per file: calls of `link()` (src/core/hosts/link.ts), of
+ * Counted over the TypeScript AST, per file: calls of `link()` (src/core/hosts/link.ts, and its
+ * bounded form `linkWithin()`, src/core/hosts/link-within.ts), of
  * `dial()` (src/core/hosts/host-exec.ts), and every use of the pool's lookups (LOOKUPS). A new call
  * fails here until its file is listed (or its count raised) with a kind and a reason that still
  * hold. Removing one? Lower the count: the list only shrinks.
@@ -26,6 +27,8 @@ import ts from 'typescript'
 
 const repoRoot = path.resolve(__dirname, '../../..')
 const LINK_MODULE = 'src/core/hosts/link.ts'
+/** link() waited for at most so long: a link taking like link() itself. */
+const LINK_WITHIN_MODULE = 'src/core/hosts/link-within.ts'
 const DIAL_MODULE = 'src/core/hosts/host-exec.ts'
 /** The pool's ways to a connection (src/providers/daemon-connection.ts), dialling or not. */
 const LOOKUPS = new Set([
@@ -36,7 +39,7 @@ const LOOKUPS = new Set([
 ])
 
 /** The transport and the link layer themselves: they hand links out, they send no work of their own. */
-const EXEMPT = new Set(['src/providers/daemon-connection.ts', LINK_MODULE, 'src/providers/local-daemon-dial.ts'])
+const EXEMPT = new Set(['src/providers/daemon-connection.ts', LINK_MODULE, LINK_WITHIN_MODULE, 'src/providers/local-daemon-dial.ts'])
 
 type Kind = 'checks' | 'wake-recheck' | 'local' | 'no-send'
 const SENDERS: Record<string, { calls: number; kind: Kind; why: string }> = {
@@ -170,11 +173,12 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 
 /** Link takings in `text` (the file at repo path `rel`): link(), dial() and the pool's lookups. */
 function scan(rel: string, text: string): number {
-  if (!/\blink\(|\bdial(Daemon)?\(|Connection\b|DaemonsByHost/.test(text)) return 0
+  if (!/\blink(Within)?\(|\bdial(Daemon)?\(|Connection\b|DaemonsByHost/.test(text)) return 0
   const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, rel.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const resolves = (spec: string, target: string) =>
     spec.startsWith('.') && path.posix.join(path.posix.dirname(rel), spec).replace(/\.js$/, '.ts') === target
   let linkModule = false
+  let linkWithinModule = false
   let dialModule = rel === DIAL_MODULE
   const imports = (n: ts.Node): void => {
     const spec = (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier && ts.isStringLiteralLike(n.moduleSpecifier)
@@ -183,6 +187,7 @@ function scan(rel: string, text: string): number {
         ? n.arguments[0].text : null
     if (spec !== null) {
       if (resolves(spec, LINK_MODULE)) linkModule = true
+      if (resolves(spec, LINK_WITHIN_MODULE)) linkWithinModule = true
       if (resolves(spec, DIAL_MODULE)) dialModule = true
     }
     ts.forEachChild(n, imports)
@@ -202,6 +207,7 @@ function scan(rel: string, text: string): number {
       const callee = node.expression
       const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : null
       if (name === 'link' && linkModule) n++
+      if (name === 'linkWithin' && linkWithinModule) n++
       if ((name === 'dial' || name === 'dialDaemon') && dialModule && ts.isIdentifier(callee)) n++
     }
     ts.forEachChild(node, visit)
