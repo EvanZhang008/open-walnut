@@ -11,7 +11,7 @@
  * The browser flow is tests/e2e/browser/hidden-card-lines.spec.ts.
  */
 import { describe, expect, it } from 'vitest'
-import { FILED_WORDS, FOR_NOW_MAX_MS, filedRow, hiddenItems, hiddenRuns, hiddenPieces, tagNameRuns, threadLinesCount, threadNow, type HiddenPiece, type LiveThread } from '../../web/src/components/sessions/hidden-card-lines-model'
+import { FILED_WORDS, FOR_NOW_MAX_MS, THREAD_RUN_ABOUT, filedRow, foldWords, hiddenItems, hiddenRuns, hiddenPieces, tagNameRuns, threadLinesCount, threadNow, type HiddenPiece, type LiveThread } from '../../web/src/components/sessions/hidden-card-lines-model'
 
 const A = 'th-a1b2c3d4e5f6'
 const B = 'th-0f9e8d7c6b5a'
@@ -202,37 +202,59 @@ describe('a line whose tangent left its card opens the card it went to (experime
   })
 })
 
-describe('thread lines in place are one closed fold per run, never a bare line (experiment chat_hidden_parts)', () => {
+describe('Walnut\'s own lines in place are one closed fold per run, never a bare line (experiment chat_hidden_parts)', () => {
   const ABOUT = '<walnut-about tasks="abc-123"/>'
   const ACK = '<walnut-turn status="agent-ack"/>'
-  it('card tags in a row are one run; other items are marks', () => {
+  const REPORT = 'FOR_USER_STATE: working'
+  it('card tags and Walnut\'s other tags in a row are one run; any other item is a mark', () => {
     const items = [line(`open="${A}"`), ABOUT, line(`thread="${A}" state="answered"`), line(`thread="${B}" merge="${A}"`), line(`thread="${C}" merge="${A}"`)]
-    expect(hiddenRuns(items)).toEqual([
-      { threads: true, items: [items[0]] },
-      { threads: false, items: [ABOUT] },
-      { threads: true, items: items.slice(2) },
+    expect(hiddenRuns(items)).toEqual([{ folded: true, items }])
+    expect(hiddenRuns([line(`open="${A}"`), REPORT, ABOUT, ACK])).toEqual([
+      { folded: true, items: [line(`open="${A}"`)] },
+      { folded: false, items: [REPORT] },
+      { folded: true, items: [ABOUT, ACK] },
     ])
+  })
+  // 2026-12-15: a reply's tasks line was drawn raw between two folded card lines.
+  it('a tasks line between card lines joins their run; alone it is a run of its own', () => {
+    const end = line(`thread="${A}" state="working" latest="seeds next"`)
+    const next = line(`thread="${B}" state="answered"`)
+    expect(hiddenRuns([end, ABOUT, next])).toEqual([{ folded: true, items: [end, ABOUT, next] }])
+    expect(hiddenRuns([ABOUT])).toEqual([{ folded: true, items: [ABOUT] }])
+    expect(hiddenRuns([ACK])).toEqual([{ folded: true, items: [ACK] }])
   })
   it('a refused line and one still being written are card lines too', () => {
     const refused = line(`thread="${A}" merge="${B}" title="Beds" summary="dug"`)
     const writing = `<walnut-card thread="${B}" sta`
-    expect(hiddenRuns([refused, writing])).toEqual([{ threads: true, items: [refused, writing] }])
+    expect(hiddenRuns([refused, writing])).toEqual([{ folded: true, items: [refused, writing] }])
   })
-  it('a status block a session wrote, its wrapper tag and the card lines after it are one run', () => {
+  it('a status block a session wrote, its wrapper tag, the card lines and the marker after it are one run', () => {
     const block = ['<walnut-turn-status>', `${A}: waiting | the seed order is placed | known`, `${B}: done | the hedge is cut | known`, '</walnut-turn-status>']
     const cards = [line(`thread="${B}" merge="${A}"`), line(`thread="${A}" state="waiting" title="Seed order"`)]
-    expect(hiddenRuns([...block, ...cards])).toEqual([{ threads: true, items: [...block, ...cards] }])
-    expect(hiddenRuns([...block, ACK])).toEqual([{ threads: true, items: block }, { threads: false, items: [ACK] }])
+    expect(hiddenRuns([...block, ...cards])).toEqual([{ folded: true, items: [...block, ...cards] }])
+    expect(hiddenRuns([...block, ACK])).toEqual([{ folded: true, items: [...block, ACK] }])
   })
   it('a heading, a rule, an item naming a thread and a line carried on under it are thread lines too', () => {
     const items = ['---', 'Thread status:', `- ${A} (Seed order): placed with the nursery`, '  the bulbs come next week']
-    expect(hiddenRuns(items)).toEqual([{ threads: true, items }])
-    // An indented line with no thread line before it is no thread line.
-    expect(hiddenRuns(['  the bulbs come next week'])).toEqual([{ threads: false, items: ['  the bulbs come next week'] }])
+    expect(hiddenRuns(items)).toEqual([{ folded: true, items }])
+    // An indented line with no thread line right before it is no thread line.
+    expect(hiddenRuns(['  the bulbs come next week'])).toEqual([{ folded: false, items: ['  the bulbs come next week'] }])
+    expect(hiddenRuns([ABOUT, '  the bulbs come next week'])).toEqual([{ folded: true, items: [ABOUT] }, { folded: false, items: ['  the bulbs come next week'] }])
   })
-  it('the fold line counts its lines, and never shows a tag, an id or a bar', () => {
+  it('the fold line counts its lines by kind, true for each, and never shows a tag, an id or a bar', () => {
     expect(threadLinesCount(1)).toBe('1 thread line')
     expect(threadLinesCount(6)).toBe('6 thread lines')
-    expect(threadLinesCount(6)).not.toMatch(/<|th-|\|/)
+    const end = line(`thread="${A}" state="working"`)
+    const next = line(`thread="${B}" state="answered"`)
+    expect(foldWords([end, next])).toEqual({ label: 'Walnut hid 2 thread lines', about: THREAD_RUN_ABOUT })
+    const mixed = foldWords([end, ABOUT, next])
+    expect(mixed.label).toBe('Walnut hid 2 thread lines and 1 task line')
+    expect(mixed.about).toMatch(/card lines.*; the line that names the tasks the reply is about\.$/u)
+    expect(foldWords([ABOUT]).label).toBe('Walnut hid 1 task line')
+    expect(foldWords([ACK]).label).toBe('Walnut hid 1 turn-end line')
+    expect(foldWords(['<walnut-turn-status>', `${A}: done | the hedge is cut | known`, '</walnut-turn-status>', ABOUT, ACK]).label).toBe('Walnut hid 3 thread lines, 1 task line and 1 turn-end line')
+    // A tag of Walnut's no reader names yet still folds, under words that claim nothing about it.
+    expect(foldWords(['<walnut-pond depth="2"/>']).label).toBe('Walnut hid 1 other Walnut line')
+    for (const w of [mixed, foldWords([ACK]), foldWords(['<walnut-pond depth="2"/>'])]) expect(w.label).not.toMatch(/<|th-|\|/u)
   })
 })

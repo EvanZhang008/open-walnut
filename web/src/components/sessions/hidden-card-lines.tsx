@@ -12,7 +12,7 @@ import { ThreadIdMark } from '@/components/org/ThreadIdMark';
 import { ReplyThreadContext, ReplyThreadsContext, ThreadOpenLink, useOpenReplyThread } from './reply-thread-line';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import type { AsideItem } from './hidden-asides-model';
-import { FILED_WORDS, THREAD_RUN_ABOUT, filedRow, hiddenItems, hiddenPieces, hiddenRuns, tagNameRuns, threadLinesCount, threadNow } from './hidden-card-lines-model';
+import { FILED_WORDS, filedRow, foldWords, hiddenItems, hiddenPieces, hiddenRuns, tagNameRuns, threadNow } from './hidden-card-lines-model';
 import { disclosureIds } from './row-disclosure';
 // Used at render time only, as hidden-asides.tsx does: SessionMessage imports this file too.
 import { HiddenPartFold } from './SessionMessage';
@@ -45,24 +45,27 @@ function HiddenPieces({ text, unbroken }: { text: string; unbroken?: boolean }) 
  * 2026-12-05, the user, translated: the hidden things show in the right place, in a special colour,
  * so he can test): one tinted line per item (hiddenItems), in the hidden-mark colour, each as wide
  * as its words. The text is the session's own, a card line's thread id a link, as in the fold. A run
- * of thread lines (card lines, a status block and its wrapper: hiddenRuns) is one closed fold line
- * instead, that opens in place to them; its open state is kept by its row (`at`) and its first line,
- * so a rerender, the saved twin of a live row and a reload keep it.
+ * of Walnut's own lines (card lines, a status block and its wrapper, the tasks line, the turn-end
+ * marker: hiddenRuns) is one closed fold line instead, that says what it holds (foldWords) and opens
+ * in place to them; its open state is kept by its row (`at`) and its first line, so a rerender, the
+ * saved twin of a live row and a reload keep it.
  */
 export function HiddenMarks({ text, whole, at }: { text?: string; whole?: readonly (string | AsideItem)[]; at?: string }) {
   // `whole`: items given as they are (a hint of several lines is one item), else the lines of `text`,
-  // where thread lines in a row are one closed fold line (hiddenRuns): never a bare thread line.
+  // where Walnut's own lines in a row are one closed fold line (hiddenRuns): never a bare tag.
   const runs = useMemo(() => (whole ? null : hiddenRuns(hiddenItems(text ?? ''))), [text, whole]);
   if (runs) {
     return (
       <>
-        {runs.map((run, i) => (run.threads
-          ? (
+        {runs.map((run, i) => {
+          if (!run.folded) return <HiddenMarks key={i} whole={run.items} />;
+          const words = foldWords(run.items);
+          return (
             <div key={i} className="chat-hidden-threads" data-testid="hidden-thread-run" data-find-skip="">
-              <HiddenPartFold label={`Walnut hid ${threadLinesCount(run.items.length)}`} about={THREAD_RUN_ABOUT} items={run.items} disclosureId={disclosureIds.threadLines(at, run.items[0])} testId="hidden-thread-fold" />
+              <HiddenPartFold label={words.label} about={words.about} items={run.items} disclosureId={disclosureIds.threadLines(at, run.items[0])} testId="hidden-thread-fold" />
             </div>
-          )
-          : <HiddenMarks key={i} whole={run.items} />))}
+          );
+        })}
       </>
     );
   }

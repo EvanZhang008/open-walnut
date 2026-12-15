@@ -135,41 +135,96 @@ export function hiddenItems(text: string): string[] {
 }
 
 /**
- * Hidden items cut into runs (experiment chat_hidden_parts): items in a row that are thread lines are
- * one run, drawn as one closed fold line that opens in place to them, so no bare thread line stands in
- * a reply (2026-12-10: an opening card line at the top of every reply and three merge lines at the end
- * of one read as raw text; 2026-12-14: a status block a session wrote, its wrapper tag and the card
- * lines after it, each a pink line of its own). A thread line is a card tag (whole, refused or still
- * being written: the parser's own hasCardLine says so) or a line of a thread block the strip takes
- * out with it (internal-lines.ts threadLineForm: a thread's status line, a list item naming one, the
- * wrapper tag around them, their heading or a rule, and with threads_list_hidden on a line of an
- * agent's own thread list or the id cut off one it keeps); a line indented under one carries it on. Every
- * other item (the tasks line, the turn-end marker, the status report) is a run of marks, as before.
- * Pure.
+ * Hidden items cut into runs (experiment chat_hidden_parts): items in a row that are Walnut's own
+ * lines are one run, drawn as one closed fold line that opens in place to them, so no bare tag stands
+ * in a reply (2026-12-10: an opening card line at the top of every reply and three merge lines at the
+ * end of one read as raw text; 2026-12-14: a status block a session wrote, its wrapper tag and the
+ * card lines after it, each a pink line of its own; 2026-12-15: the tasks line drawn raw between two
+ * folded card lines). Folded: a thread line, which is a card tag (whole, refused or still being
+ * written: the parser's own hasCardLine says so) or a line of a thread block the strip takes out with
+ * it (internal-lines.ts threadLineForm: a thread's status line, a list item naming one, the wrapper
+ * tag around them, their heading or a rule, and with threads_list_hidden on a line of an agent's own
+ * thread list or the id cut off one it keeps), a line indented under one, and every other line that
+ * is one of Walnut's tags (`<walnut-...>`: the tasks line, the turn-end marker). Every other item (the
+ * status report, a version tag) is a run of marks, as before. Pure.
  */
-export interface HiddenRun { threads: boolean; items: string[] }
+export interface HiddenRun { folded: boolean; items: string[] }
 
 const CARRIED_ON = /^\s+\S/u;
+/** A hidden item that is one of Walnut's tags, by its name (`<walnut-about`, `</walnut-turn-status`). */
+const WALNUT_TAG = /^\s*<\/?(walnut-[a-z0-9-]+)/iu;
 
-/** Whether one hidden item is a thread line (hiddenRuns), past a run that `after` says was one. */
+/** Whether one hidden item is a thread line (hiddenRuns), past a thread line when `after`. */
 export const isThreadLine = (item: string, after = false): boolean =>
   hasCardLine(item) || threadLineForm(item) !== null || (after && CARRIED_ON.test(item));
 
+/** The name of the Walnut tag a hidden item is (`walnut-about`), or null for any other line. */
+export const walnutTagOf = (item: string): string | null => WALNUT_TAG.exec(item)?.[1]?.toLowerCase() ?? null;
+
 export function hiddenRuns(items: readonly string[]): HiddenRun[] {
   const out: HiddenRun[] = [];
+  let afterThread = false;
   for (const item of items) {
     const last = out[out.length - 1];
-    const threads = isThreadLine(item, last?.threads);
-    if (last && last.threads === threads) last.items.push(item);
-    else out.push({ threads, items: [item] });
+    const thread = isThreadLine(item, afterThread);
+    const folded = thread || walnutTagOf(item) !== null;
+    afterThread = thread;
+    if (last && last.folded === folded) last.items.push(item);
+    else out.push({ folded, items: [item] });
   }
   return out;
 }
 
+/** What a folded line is, for the words of its fold line. */
+export type FoldKind = 'thread' | 'tasks' | 'turn' | 'tag';
+
+/**
+ * Each tag the server reads from a reply, by name, as its fold line counts it. A tag of Walnut's not
+ * named here still folds, counted as "other Walnut lines"; tests/web/hidden-walnut-tags-guard.test.ts
+ * fails for a tag the server reads that is not named here, so each has words of its own.
+ */
+export const FOLD_TAG_KINDS: Readonly<Record<string, FoldKind>> = {
+  'walnut-card': 'thread',
+  'walnut-about': 'tasks',
+  'walnut-turn': 'turn',
+};
+
+/** What one folded item counts as: a thread line (or one carried on under it), else its tag's kind. */
+export function foldKindOf(item: string): FoldKind {
+  if (hasCardLine(item) || threadLineForm(item) !== null) return 'thread';
+  const tag = walnutTagOf(item);
+  return tag === null ? 'thread' : FOLD_TAG_KINDS[tag] ?? 'tag';
+}
+
+/** Each kind's name in the fold line, one and many, and what it is in the about sentence. */
+const KIND_WORDS: Readonly<Record<FoldKind, { one: string; many: string; about: string }>> = {
+  thread: { one: 'thread line', many: 'thread lines', about: 'card lines, status lines, and the tags, headings, rules and thread ids around them' },
+  tasks: { one: 'task line', many: 'task lines', about: 'the line that names the tasks the reply is about' },
+  turn: { one: 'turn-end line', many: 'turn-end lines', about: 'the line that tells Walnut the turn brought nothing for you' },
+  tag: { one: 'other Walnut line', many: 'other Walnut lines', about: 'other lines for Walnut alone' },
+};
+const KIND_ORDER: readonly FoldKind[] = ['thread', 'tasks', 'turn', 'tag'];
+
 /** The fold line's count of a run of thread lines (HiddenMarks: "Walnut hid 6 thread lines"): never a tag, an id or a `|`. */
-export const threadLinesCount = (n: number): string => `${n} thread ${n === 1 ? 'line' : 'lines'}`;
-/** True of every line a run holds (THREAD_LINE_FORMS and card lines): none of them is said to be read by Walnut. */
-export const THREAD_RUN_ABOUT = 'Lines the agent wrote about its threads that Walnut keeps out of the reply: card lines, status lines, and the tags, headings, rules and thread ids around them.';
+export const threadLinesCount = (n: number): string => `${n} ${n === 1 ? KIND_WORDS.thread.one : KIND_WORDS.thread.many}`;
+/** True of every line a run of thread lines holds (THREAD_LINE_FORMS and card lines): none of them is said to be read by Walnut. */
+export const THREAD_RUN_ABOUT = `Lines the agent wrote about its threads that Walnut keeps out of the reply: ${KIND_WORDS.thread.about}.`;
+
+const listed = (words: readonly string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+
+/**
+ * The words of a folded run's line, true for every line it holds (HiddenMarks): "Walnut hid 6 thread
+ * lines", or with other kinds among them each counted under its own name ("Walnut hid 2 thread lines
+ * and 1 task line"), and the sentence said first once it is open. Never a tag, an id or a `|`. Pure.
+ */
+export function foldWords(items: readonly string[]): { label: string; about: string } {
+  const counts = new Map<FoldKind, number>();
+  for (const kind of items.map(foldKindOf)) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  const kinds = KIND_ORDER.filter((k) => counts.has(k));
+  const label = `Walnut hid ${listed(kinds.map((k) => { const n = counts.get(k)!; return `${n} ${n === 1 ? KIND_WORDS[k].one : KIND_WORDS[k].many}`; }))}`;
+  if (kinds.length === 1 && kinds[0] === 'thread') return { label, about: THREAD_RUN_ABOUT };
+  return { label, about: `Lines the agent wrote for Walnut that Walnut keeps out of the reply: ${kinds.map((k) => KIND_WORDS[k].about).join('; ')}.` };
+}
 
 /** A tag name of Walnut's in raw text (`<walnut-turn`, `</walnut-message`): it never breaks at its hyphen. */
 const TAG_NAME = /<\/?walnut-[a-z0-9-]+/gu;

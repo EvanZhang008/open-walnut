@@ -12,13 +12,14 @@
  *   3. over the shared cases both clients run (tests/fixtures/internal-lines/cases.json) and the list
  *      rule's cases (list-hidden-cases.json), made-up replies, each split as the server serves it with
  *      the list switch off and on, and the card line forms, every hidden line is folded or is one of
- *      Walnut's other lines (the status report, its own self-closing tags), which stay marks as before.
+ *      Walnut's other lines (the status report, a version tag), which stay marks as before; a line that is
+ *      one of Walnut's own tags always folds (tests/web/hidden-walnut-tags-guard.test.ts).
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { THREAD_LINE_FORMS, hiddenLinesOf, isStatusReportLine, splitInternalLines, stripInternalLines, threadLineForm, type ThreadLineForm } from '../../src/lib/internal-lines'
-import { hiddenItems, hiddenRuns } from '../../web/src/components/sessions/hidden-card-lines-model'
+import { hiddenItems, hiddenRuns, walnutTagOf } from '../../web/src/components/sessions/hidden-card-lines-model'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
@@ -53,7 +54,7 @@ const NOT_A_FORM: Record<string, string> = {
   STATUS_FIELD_LINE: 'the status report (isField): a mark, as before',
   FIELD_START: 'a field name still coming in: held back, never drawn',
   BRIEF_FIELD: 'the Brief, a field of the status report',
-  WALNUT_TAG_LINE: 'Walnut\'s own self-closing tags (the turn-end marker, the tasks line): marks, as before; a wrapper among them is a form',
+  WALNUT_TAG_LINE: 'Walnut\'s own self-closing tags (the turn-end marker, the tasks line): folded as tags (hiddenRuns walnutTagOf, hidden-walnut-tags-guard); a wrapper among them is a form',
   TAG_SO_FAR: 'a tag still coming in: held back, never drawn',
   CONTINUATION: 'a line carrying a field or a thread item on: hiddenRuns folds one under a thread line',
   LIST_ITEM: 'used with THREAD_ITEM and CONTINUATION only, never alone',
@@ -147,7 +148,7 @@ describe('every thread line Walnut hides is folded, never drawn bare (experiment
     expect(Object.keys(SAMPLES).sort()).toEqual(Object.keys(THREAD_LINE_FORMS).sort())
     for (const [form, sample] of Object.entries(SAMPLES)) {
       expect(threadLineForm(sample), form).toBe(form)
-      expect(hiddenRuns([sample]), form).toEqual([{ threads: true, items: [sample] }])
+      expect(hiddenRuns([sample]), form).toEqual([{ folded: true, items: [sample] }])
     }
   })
 
@@ -169,11 +170,13 @@ describe('every thread line Walnut hides is folded, never drawn bare (experiment
       // From the Brief's field on, everything is the Brief, the status report (stripReportLines).
       const brief = hidden.includes('FOR_USER_BRIEF')
       for (const run of hiddenRuns(hiddenItems(hidden))) {
-        if (run.threads) { folded += run.items.length; continue }
+        if (run.folded) { folded += run.items.length; continue }
         for (const item of run.items) {
+          // A line that is one of Walnut's tags always folds, the Brief's lines too.
+          expect(walnutTagOf(item), `a tag of Walnut's drawn bare: ${item}\n  of: ${text.slice(0, 120)}`).toBeNull()
           if (brief) continue
-          // Walnut's other lines: the status report and what carries it on, its own self-closing tags, a version tag.
-          const other = isStatusReportLine(item) || /^\s+\S|^\s{0,3}(?:[-*+]|[0-9]+[.)])\s/u.test(item) || /^\s{0,3}<walnut-[a-z-]+[^>]*\/>\s*$/u.test(item) || /^\s*\[v[0-9a-f]{8}\]/u.test(item)
+          // Walnut's other lines: the status report and what carries it on, a version tag.
+          const other = (isStatusReportLine(item) || /^\s+\S|^\s{0,3}(?:[-*+]|[0-9]+[.)])\s/u.test(item) || /^\s*\[v[0-9a-f]{8}\]/u.test(item))
           expect(other, `${item}\n  of: ${text.slice(0, 120)}`).toBe(true)
         }
       }

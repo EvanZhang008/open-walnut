@@ -60,7 +60,7 @@
 /* Opened above a reply's words, its last item is 8 px from them, as any hidden line is. */
 .session-msg-content > .process-fold--hidden[data-open="true"] { margin-bottom: 8px; }
 
-/* A run of thread lines in a reply (hiddenRuns): one closed fold line where they were written, 8 px from the words. */
+/* A run of Walnut's own lines in a reply (hiddenRuns): one closed fold line where they were written, 8 px from the words. */
 .chat-hidden-threads { margin: 8px 0; }
 .session-msg-content > .chat-hidden-threads:first-child { margin-top: 0; }
 
