@@ -113,6 +113,8 @@ final class ServerClientSettings {
         let readFrom = OrgHoldingAck.readMoment(onAt: experimentalOn)
         if heldReadFrom != readFrom { heldReadFrom = readFrom }
         if drivesRules, OrgHoldingAck.readFrom != readFrom { OrgHoldingAck.readFrom = readFrom }
+        // A thread id in text links to its thread (web id-links.ts): every rendered id redraws on a flip.
+        if drivesRules { ThreadLinkFacts.shared.setLinksOn(isOn(ThreadMentionLink.experimentID)) }
     }
 
     /// The server takes a Follow up's box (`threadRe`, `threadReAt`: server box-ref.ts THREAD_BOX_CAP).

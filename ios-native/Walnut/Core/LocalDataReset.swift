@@ -215,6 +215,7 @@ enum LocalDataReset {
         OrgTreeStore.shared.eraseLocalState()
         OrgBriefSeen.shared.eraseAll()
         OrgNodeLink.shared.forgetPreviews()
+        ThreadLinkFacts.shared.forgetMissing()
         LetterReplyStore.shared.eraseAll()
         InboxItemStore.shared.eraseAll()
         AttachmentLoader.shared.eraseAll()

@@ -126,6 +126,8 @@ const KNOWN: KnownHide[] = [
   k('Core/DuplexSpeaker.swift', 'self.synthesizing = false', 'a watchdog that ends a voice piece whose synthesis never finished; nothing shown goes'),
   k('Core/SpeechOutput.swift', 'self.switchOff = nil', 'the audio session switching off a moment after the voice ran dry, so the next sentence does not wait to switch it on again; nothing shown goes'),
   k('Stores/PasswordsStore.swift', 'since at', 'Passwords lock after the app sat in the background; a lock, not a passing thing'),
+  k('Markdown/ThreadLinkFacts.swift', 'since $0', 'a thread id no thread has is drawn as text for 30 s, then may link again; a lookup memory, nothing on screen leaves'),
+  k('Markdown/ThreadLinkFacts.swift', 'self.missing[id] = nil', 'the same 30 s lookup memory running out: the id links again, nothing on screen leaves'),
   k('Core/OrgNodeLink.swift', 'since since', BUDGET),
   k('Core/SendAttemptIds.swift', 'since $0.value.at', 'a retry\'s message id is forgotten after a week; nothing shown goes'),
   k('Core/RouteSelector.swift', 'since last', AGAIN),

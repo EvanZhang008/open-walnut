@@ -81,6 +81,11 @@ struct FilePathLinkHandling: ViewModifier {
                     letterTarget = LetterOpenTarget(id: letterID)
                     return .handled
                 }
+                // A thread id (`walnut-thread://`, or the web's `thread:`): its task's Threads, at the card.
+                if let threadID = ThreadMentionLink.threadID(from: url) {
+                    ThreadLinkOpener.shared.open(threadID)
+                    return .handled
+                }
                 if let taskID = TaskMentionLink.taskID(from: url) {
                     taskTarget = TaskOpenTarget(
                         id: taskID, title: TaskMentionResolver.shared.title(for: taskID))

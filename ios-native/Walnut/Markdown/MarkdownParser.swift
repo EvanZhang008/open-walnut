@@ -115,7 +115,8 @@ enum MarkdownParser {
         // CURRENT title, so a render made before a rename or before the list loaded must
         // never be served after it. Read BEFORE the parse, so a parse that saw a newer
         // table can only ever be filed under an older (dead) key, never the reverse.
-        let key = "\(TaskMentionResolver.shared.version)\u{1}\(content)" as NSString
+        // The thread id links' facts too (`ThreadLinkFacts`): whether an id links is part of the render.
+        let key = "\(TaskMentionResolver.shared.version)\u{1}\(ThreadLinkFacts.shared.version)\u{1}\(content)" as NSString
         if let hit = cache.object(forKey: key) { return hit.blocks }
         let blocks = parseUncached(content)
         cache.setObject(Parsed(blocks), forKey: key, cost: key.length)
@@ -383,6 +384,7 @@ enum MarkdownParser {
         linkifyPreviewableFilePaths(&attributed)
         // Last: an id inside a link one of the passes above made stays that link's.
         linkifyLetterIDs(&attributed)
+        linkifyThreadIDs(&attributed)
         return attributed
     }
 
@@ -398,13 +400,14 @@ enum MarkdownParser {
     /// so the drawn text is the code and its measured size still holds.
     static func literalCode(_ text: String, resolver: TaskMentionResolver = .shared) -> AttributedString {
         let shared = resolver === TaskMentionResolver.shared
-        let key = "\(resolver.version)\u{1}\(text)" as NSString
+        let key = "\(resolver.version)\u{1}\(ThreadLinkFacts.shared.version)\u{1}\(text)" as NSString
         if shared, let hit = literalCodeCache.object(forKey: key) { return hit.text }
         var attributed = AttributedString(text)
         TaskMentions.apply(&attributed, resolver: resolver, inPlace: true)
         linkifyBareURLs(&attributed)
         linkifyPreviewableFilePaths(&attributed)
         linkifyLetterIDs(&attributed)
+        linkifyThreadIDs(&attributed)
         if shared { literalCodeCache.setObject(LiteralCode(attributed), forKey: key, cost: key.length) }
         return attributed
     }
@@ -416,14 +419,42 @@ enum MarkdownParser {
     /// web's `linkLetterIds` does. Never inside a run that is already a link (a
     /// markdown link's text, a URL, a path, a task mention).
     static func linkifyLetterIDs(_ attributed: inout AttributedString) {
-        guard let regex = LetterMentionLink.tokenRegex else { return }
+        linkifyIDs(&attributed, regex: LetterMentionLink.tokenRegex, prefix: "lt-", url: LetterMentionLink.url(for:))
+    }
+
+    /// A thread id an agent writes (`th-3fa9c01b7e22`) becomes a `walnut-thread://` link that opens
+    /// that thread (`ThreadMentionLink`, opened by `ThreadLinkOpener`), while the server's switch
+    /// thread_id_links is on (`ThreadLinkFacts`). Linked as a letter id is: in place, inline code
+    /// too, never inside a run that is already a link. An id a lookup found no thread for stays
+    /// text for a while, as the web's id-links.ts draws it.
+    /// A thread link the text wrote itself (the web's `[words](thread:th-...)`) is read the same
+    /// way: with the switch off, or for an id no thread has, it is its words alone.
+    static func linkifyThreadIDs(_ attributed: inout AttributedString, facts: ThreadLinkFacts = .shared) {
+        let on = facts.linksOn
+        let now = Date()
+        for run in attributed.runs {
+            guard let url = run.link, let id = ThreadMentionLink.threadID(from: url),
+                  !on || facts.isMissing(id, now: now) else { continue }
+            attributed[run.range].link = nil
+        }
+        guard on else { return }
+        linkifyIDs(&attributed, regex: ThreadMentionLink.tokenRegex, prefix: "th-") { id in
+            facts.isMissing(id, now: now) ? nil : ThreadMentionLink.url(for: id)
+        }
+    }
+
+    /// Every match of `regex` (an id that starts with `prefix`) linked to `url(id)`, where that is
+    /// not nil and the run is not a link already.
+    private static func linkifyIDs(_ attributed: inout AttributedString, regex: NSRegularExpression?, prefix: String,
+                                   url makeURL: (String) -> URL?) {
+        guard let regex else { return }
         let plain = String(attributed.characters)
-        // O(1)-ish pre-check: every letter id starts with this.
-        guard plain.contains("lt-") else { return }
+        // O(1)-ish pre-check: every such id starts with this.
+        guard plain.contains(prefix) else { return }
         let ns = plain as NSString
         var hits: [(offset: Int, length: Int, url: URL)] = []
         for match in regex.matches(in: plain, range: NSRange(location: 0, length: ns.length)) {
-            guard let url = LetterMentionLink.url(for: ns.substring(with: match.range)),
+            guard let url = makeURL(ns.substring(with: match.range)),
                   let range = Range(match.range, in: plain) else { continue }
             hits.append((plain.distance(from: plain.startIndex, to: range.lowerBound),
                          plain.distance(from: range.lowerBound, to: range.upperBound), url))

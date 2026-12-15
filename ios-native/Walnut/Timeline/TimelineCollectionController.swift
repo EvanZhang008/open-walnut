@@ -683,6 +683,9 @@ extension TimelineCollectionController: TimelineCellActionDelegate {
             // opens that letter in a sheet over the timeline.
             if let letterID = LetterMentionLink.letterID(from: url) {
                 onAction(.openLetter(id: letterID))
+            } else if let threadID = ThreadMentionLink.threadID(from: url) {
+                // A thread id (walnut-thread://): its task's Threads, at the card (ThreadLinkOpener).
+                ThreadLinkOpener.shared.open(threadID)
             } else if let taskID = TaskMentionLink.taskID(from: url) {
                 onAction(.openTask(id: taskID))
             } else if let ref = FilePreviewLink.reference(from: url) {

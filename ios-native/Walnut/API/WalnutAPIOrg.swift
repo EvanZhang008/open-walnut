@@ -294,3 +294,20 @@ extension WalnutAPI {
         }
     }
 }
+
+// MARK: - Thread id links
+
+extension WalnutAPI {
+    /// Where a thread lives (`GET /threads/:id/holder`): the task that holds it now.
+    struct ThreadHolder: Decodable {
+        let thread_id: String
+        let task_id: String
+        let title: String?
+        let closed: Bool?
+    }
+
+    /// Asked once per tap (the opener holds it to `ThreadLinkOpener.deadlineSeconds`).
+    func threadHolder(_ threadId: String) async throws -> ThreadHolder {
+        try await send("GET", "/threads/\(escape(threadId))/holder", body: nil as [String: String]?, timeout: 5)
+    }
+}

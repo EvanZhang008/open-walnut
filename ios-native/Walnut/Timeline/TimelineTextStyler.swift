@@ -355,6 +355,8 @@ enum TimelineTextStyler {
             // A letter id opens the letter; the timeline owns the tap
             // (TimelineCollectionController → TimelineRowAction.openLetter).
             MarkdownParser.linkifyLetterIDs(&attributed)
+            // A thread id opens its thread (thread_id_links; ThreadLinkOpener owns the tap).
+            MarkdownParser.linkifyThreadIDs(&attributed)
             let style = paragraphStyle(spacing: 0, lineSpacing: 3)
             return styledInline(attributed, font: font, color: color, paragraph: style)
         }

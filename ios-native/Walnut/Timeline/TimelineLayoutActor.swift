@@ -112,7 +112,8 @@ actor TimelineLayoutActor {
         // access, so a live Dynamic Type change has to reach the styler before any
         // measurement in this build reads a font.
         TimelineTextStyler.adopt(input.sizeCategory)
-        let mentionsVersion = TaskMentionResolver.shared.version
+        // The thread id links' facts change what a row draws as much as a task title does.
+        let mentionsVersion = TaskMentionResolver.shared.version &* 31 &+ ThreadLinkFacts.shared.version
         if input.width != cacheWidth || input.sizeCategory != cacheSizeCategory
             || mentionsVersion != cacheMentionsVersion || input.showMessageAbout != cacheShowAbout
             || input.showHiddenLines != cacheShowHiddenLines || input.listHidden != cacheListHidden {
