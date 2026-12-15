@@ -128,21 +128,33 @@ export class StartBundles {
   }
 
   /**
-   * The hand a born row of task `taskId` echoes (none: a row with no task): the running start's own
-   * (a read inside `run`) when it is for that task, else the newest start in flight for that task.
-   * The leader admits a row only under a hand of exactly its task (handed-sessions.ts
-   * handForNewSession), so a row with no task matches only a start with none; and since every
-   * subagent lane is such a start, outside `run` it takes a hand only when one such start is in
-   * flight (two would be a guess). Undefined when none carries one.
+   * The hand the born row of session `sid`, of task `taskId` (none: a row with no task), echoes:
+   * the running start's own (a read inside `run`) when it is for that task. Outside a start, a row
+   * of a task takes the newest start in flight for that task; a row with no task takes only its own
+   * start's hand (the start's id or its bundle's session is `sid`, a seeded start): every subagent
+   * lane is a start with no task, so any other pick would hand a lane's hand to another session,
+   * and the lane's own row would be refused. Undefined when none is its (the start's answer then
+   * makes the leader ask for the row, answered-rows.ts). The leader admits a row only under a hand
+   * of exactly its task (handed-sessions.ts handForNewSession).
    */
-  handFor(taskId: string | null | undefined): string | undefined {
+  handFor(taskId: string | null | undefined, sid?: string): string | undefined {
     const want = taskId ?? ''
     const mine = this.current.getStore()
     const own = mine ? this.hands.get(mine) : undefined
     if (own && own.taskId === want) return own.hand
-    const of = [...this.hands.values()].filter((h) => h.taskId === want)
-    if (want === '' && of.length !== 1) return undefined
-    return of[of.length - 1]?.hand
+    if (want === '') {
+      if (!sid) return undefined
+      const byId = this.hands.get(sid)
+      if (byId && byId.taskId === '') return byId.hand
+      for (const [id, e] of this.byStart) {
+        const h = e.sid === sid ? this.hands.get(id) : undefined
+        if (h && h.taskId === '') return h.hand
+      }
+      return undefined
+    }
+    let found: string | undefined
+    for (const h of this.hands.values()) if (h.taskId === want) found = h.hand
+    return found
   }
 
   /** The start ended: only its own entry goes. */

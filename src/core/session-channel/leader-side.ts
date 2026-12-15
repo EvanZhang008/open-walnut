@@ -174,7 +174,8 @@ export function createLeaderSide(deps: LeaderSideDeps) {
   /** Ask the host for these rows whole (rate-limited per session). */
   function askResync(hostId: string, sids: readonly string[]): void {
     const s = hosts.get(hostId)
-    if (!s?.channel || sids.length === 0) return noteDroppedRecords({ where: 'leader-resync', reason: s ? 'no_channel' : 'unknown_host', hostId, sids, level: 'warn' })
+    if (sids.length === 0) return
+    if (!s?.channel) return noteDroppedRecords({ where: 'leader-resync', reason: s ? 'no_channel' : 'unknown_host', hostId, sids, level: 'warn' })
     const at = Date.now()
     const due = sids.filter((sid) => at - (s.resyncAt.get(sid) ?? 0) >= RESYNC_EVERY_MS)
     if (due.length === 0) return

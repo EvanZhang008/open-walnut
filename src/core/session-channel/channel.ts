@@ -427,7 +427,7 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
         })
       } else if (frame.op === 'rows') {
         serial(async () => {
-          if (!cursor || frame.logId !== cursor.logId) return dropped(cursor ? 'rows_of_another_log' : 'rows_before_position', frame.rows.map((r) => r.claudeSessionId), 'warn', { logId: frame.logId })
+          if (!cursor || frame.logId !== cursor.logId) return dropped(cursor ? 'rows_of_another_log' : 'rows_before_position', Array.isArray(frame.rows) ? frame.rows.map((r) => r?.claudeSessionId ?? '') : [], 'warn', { logId: frame.logId })
           const next = { logId: cursor.logId, seq: frame.upTo }
           const gone = Array.isArray(frame.gone) ? frame.gone.filter((x): x is string => typeof x === 'string' && x !== '') : []
           await o.applyRows(hostId, frame.rows, next, { at: Number(frame.rowsAt) || frame.upTo, gone })

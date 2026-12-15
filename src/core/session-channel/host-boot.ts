@@ -186,7 +186,7 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
     // The line the runner handles right now, and whether an earlier read said its facts (host-judged-lines.ts readingLine).
     lineOf: (sid) => lineBeingRead(sid),
     onOwnRow: (sid) => gone.forget(sid),
-    handOf: (row) => bundles.handFor(row.taskId),
+    handOf: (row) => bundles.handFor(row.taskId, row.claudeSessionId),
     onLog: say,
   })
   emitterRef = emitter

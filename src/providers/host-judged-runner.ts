@@ -23,7 +23,8 @@ import { sessionTaskAndEngineInStore } from '../core/session-db.js'
 import { isAcpEngine } from '../core/agents/engine-registry.js'
 import { remoteJudgedSession, type RemoteJudgedSession } from './remote-judged-session.js'
 import type { HostCallTarget } from '../core/session-channel/host-calls.js'
-import type { StartBody, StartBundle } from '../core/session-channel/host-api.js'
+import type { StartBody } from '../core/session-channel/host-api.js'
+import { startBundle, type StartData } from './host-start-bundle.js'
 import { claimHostStarted, hostStartedSaid, noteHostSessionStarted } from '../core/session-channel/leader-tasks.js'
 import { _resetHostJudgedSendForTesting, confirmHostDisowns, forwardSend, inOrder } from './host-judged-send.js'
 import { HostCallError, hostHoldsNone, hostHoldsNoneErr } from '../core/session-channel/host-api.js'
@@ -174,54 +175,6 @@ export function startGoesToHost(host: string | undefined): boolean {
   return judgeOfStart(host) === 'host'
 }
 
-interface StartData {
-  taskId: string
-  message: string
-  host?: string
-  cwd?: string
-  mode?: string
-  engine?: import('../core/types.js').SessionEngine
-  profile?: import('../core/types.js').SessionProfile
-  appendSystemPromptExact?: string | null
-  largePromptFile?: { localPath: string; originalLength: number }
-}
-
-/**
- * The leader's data a host needs to assemble this start (host-api.ts StartBundle): the task, its
- * project's metadata, the session context the leader builds, the place, the profile. A part that
- * fails is left out; the host then answers it from its own copies.
- */
-async function startBundle(data: StartData): Promise<StartBundle> {
-  const bundle: StartBundle = {
-    hintsApplied: true,
-    ...(data.cwd ? { place: { cwd: data.cwd, ...(data.host ? { host: data.host } : {}) } } : {}),
-    ...(data.profile ? { profile: data.profile } : {}),
-  }
-  if (data.taskId) {
-    try {
-      const { getTask, getProjectMetadata } = await sessionPort().tasks.loadTaskManager()
-      const task = await getTask(data.taskId)
-      if (task) {
-        bundle.task = task
-        if (task.project) bundle.projectMetadata = (await getProjectMetadata(task.project)) as Record<string, unknown> | null
-      }
-    } catch (err) {
-      log.session.warn('host start: the task was left out of the start bundle', { taskId: data.taskId, error: err instanceof Error ? err.message : String(err) })
-    }
-  }
-  const native = !isAcpEngine(data.engine)
-  if (native && !data.profile?.slim && data.appendSystemPromptExact === undefined) {
-    try {
-      const { buildSessionContext } = await sessionPort().launch.loadSessionContext()
-      const ctx = await buildSessionContext(data.taskId ?? '', data.cwd, data.host)
-      if (ctx.systemPrompt) bundle.sessionContext = { systemPrompt: ctx.systemPrompt }
-    } catch (err) {
-      log.session.warn('host start: the session context was left out of the start bundle', { taskId: data.taskId, error: err instanceof Error ? err.message : String(err) })
-    }
-  }
-  return bundle
-}
-
 /**
  * Start a session on the host whose service runs it. `data` already carries its start hints;
  * `commit` is their commit (hint-send.ts), run once the host named the session. `source`: the bus
@@ -320,9 +273,6 @@ export async function startOnJudgingHost<T extends StartData>(
     })
     : null
   const foreign = settled?.ok === false
-  // No row here yet: a born row that came before this answer (a host that does not echo the hand)
-  // was refused, so its row is asked for whole now, and again until it lands (answered-rows.ts).
-  if (settled?.ok && !settled.row) (await import('../core/session-channel/answered-rows.js')).watchOwedRow(host, a.sessionId as string, { ask: (h, sids) => side.resyncNow(h, sids) })
   if (foreign) {
     const { noteRefusedSessions } = await import('../core/session-channel/refused-sessions.js')
     noteRefusedSessions(host, [a.sessionId as string], 'answer')
@@ -335,6 +285,9 @@ export async function startOnJudgingHost<T extends StartData>(
     throw new Error(`the host ${host} did not start the session: ${a.error ?? 'no reason given'}${a.why ? ` (${String(a.why)})` : ''}`)
   }
   noteHostJudged(a.sessionId, host)
+  // Its row not here yet (a born row refused before this answer, one lost on the way, a seed the
+  // host has not filled): asked for whole now, and again until it lands (answered-rows.ts).
+  await (await import('../core/session-channel/answered-rows.js')).watchAnsweredStart(host, a.sessionId)
   if (typeof seeded === 'string' && seeded) handOverAnswered(seeded)
   kinds.set(a.sessionId, isAcpEngine(data.engine) ? 'acp' : 'native')
   detach(commit(a.sessionId))

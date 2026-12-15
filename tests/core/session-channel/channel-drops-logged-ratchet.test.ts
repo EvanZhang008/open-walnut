@@ -6,10 +6,11 @@
  *
  * 2026-12-15: a session ran to its end on a host and never showed on the leader. Its rows were lost
  * on one of these paths, and none of the exits they could have left by logged anything, so the logs
- * of both machines could not say which. The class: a `continue` or a bare `return` (or one that
- * returns a drop note) in one of those functions. Each passes when its statement reports the drop
- * (a log line, noteDroppedRecords, or a list the function logs or answers with: skipped, refused,
- * resync, stale), else its line must be named below with why; a named line that is gone fails too.
+ * of both machines could not say which. The class: every `continue` and every `return` (of
+ * anything: nothing, null, [], an object) in one of those functions. Each passes only when its
+ * statement calls one of its file's drop reporters (REPORTERS: noteDroppedRecords, a wrapper of it,
+ * a session log line, or a list the batch logs after its commit), else its line must be named below
+ * with why. A reporter's sink (SINKS) or a named line that is gone fails too.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -28,25 +29,47 @@ const TARGETS: Array<[string, string]> = [
 
 /** Exits that drop no record of a session, or one said elsewhere: [file, a piece of the line, why]. */
 const NAMED_ON_PURPOSE: Array<[string, string, string]> = [
+  ['src/core/session-tracker.ts', 'return raw ? decodeSessionRow(raw, out) : null;', 'the batch\'s row read: no row is no record'],
+  ['src/core/session-tracker.ts', 'return { written, skipped, gone: [...gone], after, resync: [...resync]', 'the batch\'s answer, which names what it left out'],
   ['src/core/session-tracker.ts', 'if (named.has(id) || keep?.has(id) || leaderDroppedIn(handle, id)) continue;', 'a rows frame\'s sweep of rows it does not name: a row kept, no record dropped'],
   ['src/core/session-tracker.ts', 'if (te.seq <= after || gone.has(te.sid)) continue;', 'a turn end\'s mark of a record applied before or of a deleted session: the record itself is said by the step loop (applied_before, leader_deleted)'],
   ['src/core/session-tracker.ts', 'if (g.seq <= after || gone.has(g.sid)) continue;', 'the same for a held row\'s gone mark'],
   ['src/core/session-channel/channel.ts', 'if (typeof hostNow !== \'number\' || !Number.isFinite(hostNow)) return', 'a clock reading, no record'],
   ['src/core/session-channel/channel.ts', 'if (helloHead === null || !cursor || cursor.seq < helloHead) return', 'the caught-up note, no record'],
   ['src/core/session-channel/channel.ts', 'if (ackTimer || !cursor) return', 'an ack timer, no record'],
+  ['src/core/session-channel/channel.ts', 'return {', 'the link\'s handlers (attachLeaderChannel\'s answer)'],
+  ['src/core/session-channel/channel.ts', 'return { ...r, late: at - happenedAt > lateMs, happenedAt }', 'each record kept, with its time on this leader\'s clock'],
   ['src/core/session-channel/channel.ts', 'if (!open) return', 'a frame after this link closed: the host replays from the applied position on the next link, nothing is lost'],
   ['src/core/session-channel/channel.ts', 'if (waiting && waiting.length < COALESCE_MAX_FRAMES) { waiting.push(frame); return }', 'a facts frame joins the batch queued before it: applied with it, not dropped'],
   ['src/core/session-channel/channel.ts', 'if (fresh.length === 0) return', 'every record of the batch was at or below the position: said by the line before (at_or_below_position)'],
   ['src/core/session-channel/channel.ts', 'if (sids.length === 0) return', 'an ask for nothing'],
+  ['src/core/session-channel/leader-side.ts', 'if (sids.length === 0) return', 'an ask for nothing'],
   ['src/core/session-channel/leader-side.ts', 'if (due.length === 0) return', 'every session was asked for within RESYNC_EVERY_MS: the ask stands (answered-rows.ts asks past it)'],
   ['src/core/session-channel/host-emitter.ts', 'if (want.size === 0) return', 'an ask for nothing'],
   ['src/core/session-channel/host-emitter.ts', 'if (!want.delete(row.claudeSessionId)) continue', 'a row of the host the leader did not ask for'],
 ]
 
-/** A drop's statement reports it. */
-const REPORTS = /\b(?:log\.session\.(?:warn|info)|deps\.log|onLog|noteDroppedRecords|dropped|drop|warn)\(|\bonLog\?\.\(|\b(?:skipped|refused)\.push\(|\b(?:resync|refused)\.add\(|\bstale = true\b|\bnoteRefusedSessions\(/
-/** A `continue`, a bare `return`, or a `return` of a drop note. */
-const EXIT = /\bcontinue\b|\breturn(?=\s*(?:;|\}|$)|\s+(?:dropped|noteDroppedRecords)\()/gm
+/** The calls that report a drop, per file: a statement reports one only through these. */
+const REPORTERS: Record<string, RegExp[]> = {
+  'src/core/session-tracker.ts': [/(?<![.\w])drop\(/, /(?<![.\w])skipped\.push\(/, /(?<![.\w])refused\.push\(/, /(?<![.\w])resync\.add\(/, /(?<![.\w])stale = true\b/, /(?<![.\w])log\.session\.(?:warn|info)\(/],
+  'src/core/session-channel/channel.ts': [/(?<![.\w])dropped\(/, /(?<![.\w])noteDroppedRecords\(/, /(?<![.\w])o\.onLog\?\.\(/],
+  'src/core/session-channel/leader-side.ts': [/(?<![.\w])noteDroppedRecords\(/],
+  'src/core/session-channel/host-emitter.ts': [/(?<![.\w])noteDroppedRecords\(/],
+}
+
+/** What the reporters above stand on: [file, a piece that must still be there, why]. */
+const SINKS: Array<[string, string, string]> = [
+  ['src/core/session-tracker.ts', "const drop = (reason: string, sid: string): void => { const l = dropped.get(reason);", 'drop() collects a reason and a session'],
+  ['src/core/session-tracker.ts', "for (const [reason, sids] of dropped) noteDroppedRecords({ where: 'leader-batch'", 'and the batch says them after its commit'],
+  ['src/core/session-tracker.ts', "if (skipped.length > 0) log.session.warn(", 'skipped changes are said'],
+  ['src/core/session-tracker.ts', "if (refused.length > 0) noteRefusedSessions(hostId, refused, 'row');", 'refused sessions are said and raised'],
+  ['src/core/session-tracker.ts', "resync: [...resync]", 'the batch answers with the rows to ask for; leader-apply.ts asks the host for each'],
+  ['src/core/session-tracker.ts', "if (stale) log.session.info(", 'a stale rows frame is said'],
+  ['src/core/session-channel/channel.ts', "noteDroppedRecords({ where: 'leader-channel', reason, hostId, sids, level", 'dropped() is noteDroppedRecords'],
+]
+
+/** Every `continue` and every `return`. */
+const EXIT = /\bcontinue\b|\breturn\b/gm
 
 /** `text` with comments and string contents blanked, newlines and offsets kept. */
 function codeOf(text: string): string {
@@ -133,7 +156,8 @@ function unreportedExits(): { bad: Exit[]; all: Exit[] } {
       const line = code.slice(0, pos).split('\n').length
       const exit = { file, line, text: lines[line - 1]!.trim() }
       all.push(exit)
-      if (REPORTS.test(statementOf(code, start, pos))) continue
+      const statement = statementOf(code, start, pos)
+      if ((REPORTERS[file] ?? []).some((re) => re.test(statement))) continue
       bad.push(exit)
     }
   }
@@ -154,6 +178,11 @@ describe('every exit that drops a host\'s record on the way to the leader says s
     const named = (e: Exit) => NAMED_ON_PURPOSE.some(([f, piece]) => f === e.file && e.text.includes(piece))
     const offenders = bad.filter((e) => !named(e)).map((e) => `${e.file}:${e.line}  ${e.text}`)
     expect(offenders, 'a new exit drops a record without a word: log it (dropped-records.ts noteDroppedRecords) or name it in NAMED_ON_PURPOSE with why').toEqual([])
+  })
+
+  it('every reporter\'s sink is still in its file', () => {
+    const gone = SINKS.filter(([f, piece]) => !fs.readFileSync(path.join(ROOT, f), 'utf8').includes(piece))
+    expect(gone.map(([f, piece]) => `${f}: ${piece}`)).toEqual([])
   })
 
   it('every line named on purpose is still there, as an exit that does not report', () => {

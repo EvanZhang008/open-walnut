@@ -34,6 +34,7 @@ import type { SessionRecord } from '../../../src/core/types.js'
 
 const HOST = 'marina-box'
 const SID = 'acp-0f0e0d0c0b0a'
+const STRAY = 'acp-5a5a5a5a5a5a'
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
 async function until(cond: () => boolean, what: string, ms = 5000): Promise<void> {
@@ -64,7 +65,7 @@ async function linked(bundles: StartBundles): Promise<void> {
   emitter = createHostEmitter({
     log, channel: host, hostKey: HOST, ownRows: async () => [], bus: new EventBus(),
     rowListener: (fn) => { rowFn = fn }, liveListener: () => {},
-    handOf: (r) => bundles.handFor(r.taskId),
+    handOf: (r) => bundles.handFor(r.taskId, r.claudeSessionId),
   })
   await emitter.start()
   const deps = {
@@ -138,20 +139,36 @@ describe('a task-less host start whose born row beats the start\'s answer', () =
     expect(await settleAnswer(HOST, SID, hand, { taskId: '' })).toEqual({ ok: true, row: true })
   })
 
-  it('a task-less row written outside any start takes the hand only when one task-less start is in flight', () => {
+  it('an unrelated task-less born row while a lane start is in flight does not take the lane\'s hand; the lane\'s row still lands at once', async () => {
+    const hand = await handStart(HOST, null, { taskId: '' })
+    const bundles = new StartBundles()
+    bundles.putHand('start-lane-2', '', hand)
+    await linked(bundles)
+    // Another session with no task, written outside the lane's start: no echo, so it is refused, and the hand stays.
+    rowFn!(row(STRAY))
+    await until(() => results.some((r) => (r.refused ?? []).includes(STRAY)), 'the stray row refused')
+    expect(sessionJudgeInStore(STRAY)).toBeNull()
+    expect(handsNow()).toEqual([{ host: HOST, sid: null }])
+    await bundles.run('start-lane-2', async () => { rowFn!(row(SID)) })
+    await until(() => sessionJudgeInStore(SID) !== null, 'the lane\'s born row on the leader')
+    expect(results.flatMap((r) => r.refused ?? [])).toEqual([STRAY])
+    expect(handsNow()).toEqual([])
+  })
+
+  it('outside a start, a task-less row takes only its own start\'s hand (its id); a row of a task takes its task\'s newest', () => {
     const bundles = new StartBundles()
     bundles.putHand('start-a', '', 'aa'.repeat(9))
-    expect(bundles.handFor(undefined)).toBe('aa'.repeat(9))
-    expect(bundles.handFor('')).toBe('aa'.repeat(9))
-    // A row of a task never takes a task-less start's hand, nor the reverse.
-    expect(bundles.handFor('task-1')).toBeUndefined()
-    bundles.putHand('start-t', 'task-1', 'bb'.repeat(9))
-    expect(bundles.handFor('task-1')).toBe('bb'.repeat(9))
-    // Two task-less starts in flight: outside a start, which one is a guess, so none.
-    bundles.putHand('start-b', '', 'cc'.repeat(9))
+    expect(bundles.handFor(undefined, SID)).toBeUndefined()
+    expect(bundles.handFor('', SID)).toBeUndefined()
     expect(bundles.handFor('')).toBeUndefined()
-    bundles.clear('start-a')
-    expect(bundles.handFor('')).toBe('cc'.repeat(9))
+    // A seeded task-less start: its start id is its session's.
+    bundles.putHand(SID, '', 'dd'.repeat(9))
+    expect(bundles.handFor('', SID)).toBe('dd'.repeat(9))
+    // A row of a task never takes a task-less start's hand, nor the reverse.
+    expect(bundles.handFor('task-1', 'x')).toBeUndefined()
+    bundles.putHand('start-t', 'task-1', 'bb'.repeat(9))
+    expect(bundles.handFor('task-1', 'x')).toBe('bb'.repeat(9))
+    expect(bundles.handFor('', 'start-t')).toBeUndefined()
   })
 
   it('inside a start, its own hand answers for a row of its task (none or one), never for another task', async () => {
@@ -159,9 +176,9 @@ describe('a task-less host start whose born row beats the start\'s answer', () =
     bundles.putHand('start-a', '', 'aa'.repeat(9))
     bundles.putHand('start-b', '', 'cc'.repeat(9))
     bundles.putHand('start-t', 'task-1', 'bb'.repeat(9))
-    expect(await bundles.run('start-a', async () => bundles.handFor(undefined))).toBe('aa'.repeat(9))
-    expect(await bundles.run('start-b', async () => bundles.handFor(''))).toBe('cc'.repeat(9))
-    expect(await bundles.run('start-a', async () => bundles.handFor('task-1'))).toBe('bb'.repeat(9))
-    expect(await bundles.run('start-t', async () => bundles.handFor(''))).toBeUndefined()
+    expect(await bundles.run('start-a', async () => bundles.handFor(undefined, SID))).toBe('aa'.repeat(9))
+    expect(await bundles.run('start-b', async () => bundles.handFor('', SID))).toBe('cc'.repeat(9))
+    expect(await bundles.run('start-a', async () => bundles.handFor('task-1', SID))).toBe('bb'.repeat(9))
+    expect(await bundles.run('start-t', async () => bundles.handFor('', SID))).toBeUndefined()
   })
 })

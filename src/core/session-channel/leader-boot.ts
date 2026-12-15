@@ -101,6 +101,8 @@ export function sayHostFact(name: string, data: unknown, opts: { late: boolean; 
 
 export async function startLeaderSessionChannels(): Promise<() => void> {
   if (active) return () => {}
+  // No watch of an earlier run is left to clear its owed-rows Health items (answered-rows.ts).
+  void import('./answered-rows.js').then((m) => m.recoverOwedRowItemsAtBoot(), () => {})
   const [{ applyHostChannelBatch, loadChannelCursor }, hostServer, { hostLeaderStates }, { getInstanceId }, remote, { saidHereAlready, hostStartsInFlight, noteHostStartBorn, attemptStartedOn }, { permitHolderId }, { cleanDoorUrls }, { sessionTaskAndEngineInStore }] = await Promise.all([
     import('../session-tracker.js'),
     import('../host-server/index.js'),

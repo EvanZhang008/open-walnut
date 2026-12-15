@@ -3,7 +3,9 @@
  * leader asks the host for that row at the answer and again (1 s, 3 s, 10 s, 30 s, then each
  * minute) until it lands; still missing at 30 s, a warn names the host and the session and one
  * Walnut Health item per host is raised, recovered once the row lands. Nothing more is asked once
- * the row is here or nothing is owed (no hand names it).
+ * the row is here or nothing is owed (no hand names it). At the 15-minute bound it is checked once
+ * more, then Walnut gives up: a warn, and the item stays saying so. An item an earlier run left is
+ * recovered when the leader's channels start.
  *
  * 2026-12-15: a session ran to its end on a host and never showed on the leader: the one ask at the
  * answer brought no row back, nobody asked again, and nothing said so. Real here: the hands and rows
@@ -14,12 +16,14 @@ import fsp from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-answered-rows'))
-const raised: Array<{ key: string; title: string; host?: string; needsYou?: unknown }> = []
+const raised: Array<{ key: string; title: string; body: string; host?: string; needsYou?: unknown }> = []
 const recovered: string[] = []
+const recoveredAtBoot: string[][] = []
 vi.mock('../../../src/core/notifications/health-items.js', () => ({
   hostLabel: async (k: string) => k,
+  recoverHealthItems: async (keys: string[]) => { recoveredAtBoot.push(keys); return true },
   healthConditions: () => ({
-    raise: async (key: string, item: () => Promise<{ title: string; host?: string; needsYou?: unknown }>) => { const i = await item(); raised.push({ key, title: i.title, host: i.host, needsYou: i.needsYou }) },
+    raise: async (key: string, item: () => Promise<{ title: string; body: string; host?: string; needsYou?: unknown }>) => { const i = await item(); raised.push({ key, title: i.title, body: i.body, host: i.host, needsYou: i.needsYou }) },
     recover: async (key: string) => { recovered.push(key) },
     reset: () => {},
   }),
@@ -29,7 +33,8 @@ import { _resetSessionTrackerForTesting, applyHostChannelBatch } from '../../../
 import { closeDb } from '../../../src/core/session-db.js'
 import { dropHand, handStart, settleAnswer } from '../../../src/core/session-channel/handed-sessions.js'
 import { _resetRefusedSessionsForTesting } from '../../../src/core/session-channel/refused-sessions.js'
-import { _resetOwedRowsForTesting, owedRowsNow, watchOwedRow } from '../../../src/core/session-channel/answered-rows.js'
+import { GIVE_UP_MS, _resetOwedRowsForTesting, owedRowsNow, recoverOwedRowItemsAtBoot, watchOwedRow } from '../../../src/core/session-channel/answered-rows.js'
+import { upsertNotification } from '../../../src/core/notifications/store.js'
 import { log } from '../../../src/logging/index.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 
@@ -81,6 +86,7 @@ beforeEach(async () => {
   asks = []
   raised.length = 0
   recovered.length = 0
+  recoveredAtBoot.length = 0
 })
 afterEach(() => {
   _resetOwedRowsForTesting()
@@ -140,13 +146,55 @@ describe('a start answered with no row on the leader', () => {
     expect(raised).toEqual([])
   })
 
-  it('a host that never sends it: Walnut stops asking at the give-up bound and says so', async () => {
+  it('a host that never sends it: checked once more at the bound, then Walnut gives up; a warn, and the item stays saying so', async () => {
     const warn = vi.spyOn(log.session, 'warn')
+    const info = vi.spyOn(log.session, 'info')
     await answered('acp-owed-4')
     watchOwedRow(HOST, 'acp-owed-4', deps())
     advanceTo(60 * 60_000)
     expect(owedRowsNow()).toEqual([])
-    expect(asks.at(-1)!.at).toBeLessThanOrEqual(15 * 60_000)
-    expect(warn.mock.calls.some(([m]) => String(m).includes('stopped asking'))).toBe(true)
+    expect(asks.at(-1)!.at).toBeLessThan(GIVE_UP_MS)
+    const gaveUp = warn.mock.calls.find(([m]) => String(m).includes('stopped asking'))
+    expect(gaveUp?.[1]).toMatchObject({ hostId: HOST, sessionId: 'acp-owed-4', waitedMs: GIVE_UP_MS })
+    await until(() => raised.length === 2, 'the item raised again')
+    expect(raised[1]!.body).toContain('Walnut stopped asking')
+    expect(raised[1]!.body).toContain('not shown')
+    await tick()
+    expect(recovered).toEqual([])
+    expect(info.mock.calls.some(([m]) => String(m).includes('no longer owed'))).toBe(false)
+  })
+
+  it('a row that lands between the last ask and the bound is found by the last check: no give-up', async () => {
+    const warn = vi.spyOn(log.session, 'warn')
+    await answered('acp-owed-5')
+    watchOwedRow(HOST, 'acp-owed-5', deps())
+    advanceTo(GIVE_UP_MS - 1)
+    expect(owedRowsNow()).toHaveLength(1)
+    expect((await bornRow('acp-owed-5')).written).toEqual(['acp-owed-5'])
+    advanceTo(GIVE_UP_MS)
+    expect(owedRowsNow()).toEqual([])
+    expect(warn.mock.calls.some(([m]) => String(m).includes('stopped asking'))).toBe(false)
+    await until(() => recovered.length === 1, 'the recovery')
+  })
+})
+
+describe('the leader\'s channels start', () => {
+  it('every open owed-rows item an earlier run left is recovered; other items and resolved ones are left', async () => {
+    const item = (key: string) => ({ kind: 'operation-error', severity: 'warning', title: 't', body: 'b', dedupKey: key, recoveryKey: key, category: 'Sessions', host: HOST }) as never
+    await upsertNotification(item(`host-session-rows:${HOST}`))
+    await upsertNotification(item('host-session-rows:farbox'))
+    await upsertNotification(item(`host-session-ownership:${HOST}`))
+    await recoverOwedRowItemsAtBoot()
+    expect(recoveredAtBoot).toHaveLength(1)
+    expect([...recoveredAtBoot[0]!].sort()).toEqual([`host-session-rows:${HOST}`, 'host-session-rows:farbox'])
+  })
+
+  it('a host a watch of this run already said late is left to that watch', async () => {
+    await answered('acp-owed-6')
+    watchOwedRow(HOST, 'acp-owed-6', deps())
+    advanceTo(30_000)
+    await upsertNotification({ kind: 'operation-error', severity: 'warning', title: 't', body: 'b', dedupKey: `host-session-rows:${HOST}`, recoveryKey: `host-session-rows:${HOST}`, category: 'Sessions', host: HOST } as never)
+    await recoverOwedRowItemsAtBoot()
+    expect(recoveredAtBoot).toEqual([])
   })
 })
