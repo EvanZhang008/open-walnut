@@ -13,8 +13,9 @@
  *  2. A picture above the reader that loads late: (a) above the view, (b) in view above the line read.
  *  3. Any late growth: a taller min-height set by the test on (a) a row above the view, (b) a row in
  *     view above the line read, (c) a row under the line read.
- *  4. A jump to a message from the outline (a pin): hidden lines land late inside the target, between
- *     its top and the middle of the box. The target stays where the jump put it.
+ *  4. A jump to a message from the outline (a pin): hidden lines (a status report) land late inside the
+ *     target, between its top and the middle of the box, and its one closed line of Walnut's own lines
+ *     counts one more. The target stays where the jump put it.
  *  5. Where a jump puts its target (no experiment): in the room the chat shows rows in, the box less
  *     what lies over its top. A message that fits lands in the room's middle; one taller than the
  *     room lands with its start at the room's top (2026-12-13, the user's chat: a thread's card 445 px
@@ -251,18 +252,27 @@ const OPEN_A = cardOpenLine('th-00000000ee01')
 const END_A = '<walnut-card thread="th-00000000ee01" state="answered" latest="the first part"/>'
 const OPEN_B = cardOpenLine('th-00000000ee02')
 const END_B = '<walnut-card thread="th-00000000ee02" state="working"/>'
+/** A status report: hidden lines that stay marks where they were written, drawn once the raw read answers. */
+const REPORT = ['FOR_USER_STATE: working', 'FOR_USER_NOW: LG the second bed is next', 'FOR_USER_ASK: none']
+const ACK = '<walnut-turn status="agent-ack"/>'
 
+// Card lines are Walnut's own: with hidden parts shown they go into the reply's ONE closed line at its
+// end, wherever they were written (hidden-card-lines-model.ts replyDrawn), and that line is there
+// before the raw read answers. What still lands late between the target's top and the middle is a
+// hidden line that is no line of Walnut's own (the status report, drawn as marks where written); the
+// closed line's count grows late too, by a turn-end line only the reply as written holds.
 test('after a jump to a message from the outline, hidden lines that land late between its top and the middle leave the target where the jump put it', async ({ page }, info) => {
   await pinExperiment(page, true)
   const said = Array.from({ length: 10 }, (_, n) => `LG_T ${n} the target answer, line ${n}.`)
   const rows = [
     ...fillerRows(6),
     { role: 'user', text: 'LG_TARGET_ASK where is it?', timestamp: at(40), msgId: 'lg-tu' },
-    { role: 'assistant', timestamp: at(41), msgId: 'lg-target', text: said.join('\n\n'), hidden: [END_A, OPEN_B, END_B].join('\n') },
+    { role: 'assistant', timestamp: at(41), msgId: 'lg-target', text: said.join('\n\n'), hidden: [...REPORT, END_A, OPEN_B, END_B].join('\n') },
     ...fillerRows(6, 12).map((r) => ({ ...r, timestamp: at(50 + Number(String(r.msgId).slice(4))) })),
   ]
-  // As written: two lines after its second paragraph (above the middle once the jump centres it), one at its end.
-  const written = { 'lg-target': [said[0], '', said[1], END_A, '', OPEN_B, said.slice(2).join('\n\n'), END_B].join('\n') }
+  // As written: the report and two card lines after its second paragraph (above the middle once the
+  // jump centres it), a card line and the turn-end line at its end.
+  const written = { 'lg-target': [said[0], '', said[1], ...REPORT, END_A, '', OPEN_B, said.slice(2).join('\n\n'), END_B, ACK].join('\n') }
   let land!: () => void
   const hold = { wait: new Promise<void>((done) => { land = done }) }
   const pin = { msgId: 'lg-target', label: 'LG_T target', role: 'assistant', timestamp: at(41), pinnedAt: at(60) }
@@ -293,10 +303,20 @@ test('after a jump to a message from the outline, hidden lines that land late be
     return [...el.querySelectorAll('[data-message-id="lg-target"] [data-testid="hidden-mark"]')].filter((m) => { const r = m.getBoundingClientRect(); return r.height > 0 && r.bottom <= p.top + 1 }).reduce((s, m) => s + m.getBoundingClientRect().height, 0)
   }, middle.text)
   const marksBefore = await marksAbove()
+  // The reply's one closed line is there already, with the card lines the row was served with; no mark yet.
+  const target = hist.locator('[data-message-id="lg-target"]')
+  const closedLabel = target.getByTestId('hidden-thread-fold').locator('.tool-run-label')
+  await expect(target.getByTestId('hidden-thread-run')).toHaveCount(1)
+  await expect(closedLabel).toHaveText('Walnut hid 3 thread lines')
+  await expect(target.getByTestId('hidden-mark')).toHaveCount(0)
   land()
-  await expect.poll(() => hist.locator('[data-message-id="lg-target"] [data-testid="hidden-mark"]').count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(3)
-  // The lines landed between the target's top and the middle line.
+  await expect.poll(() => target.getByTestId('hidden-mark').count(), { timeout: 15_000 }).toBe(REPORT.length)
+  await expect(target.getByTestId('hidden-mark')).toHaveText(REPORT)
+  // The report's lines landed between the target's top and the middle line.
   await expect.poll(marksAbove, { timeout: 15_000 }).toBeGreaterThan(marksBefore + 10)
+  // The closed line stays one, at the reply's end, and now counts the turn-end line too.
+  await expect(closedLabel).toHaveText('Walnut hid 3 thread lines and 1 turn-end line', { timeout: 15_000 })
+  await expect(target.getByTestId('hidden-thread-run')).toHaveCount(1)
   const { worst, signed, final, seen } = await worstDrift(page, hist, top, before.line)
   const mid = await worstDrift(page, hist, middle.text, (await readingAt(hist, middle.text))!.line)
   const after = (await readingAt(hist, top))!
