@@ -66,7 +66,8 @@ enum TimelineTurnMarker {
     static func strip(_ text: String, listHidden: Bool) -> String {
         // Walnut's own lines go first, as in the history parse: a report after the tasks
         // line would push it out of the last lines its read looks at.
-        let text = MessageAboutTag.strip(InternalLines.strip(text, listHidden: listHidden))
+        // A kept thread block's wrapper tag goes too (`keptBlockWrappers`): kept, it ran the block's lines together.
+        let text = MessageAboutTag.strip(InternalLines.strip(text, listHidden: listHidden, keptBlockWrappers: .drop))
         let reading = read(text)
         return reading.ack ? reading.text : text
     }
@@ -75,7 +76,7 @@ enum TimelineTurnMarker {
     /// START of the marker is held back too, so the tag never flashes up character
     /// by character (`stripTurnMarker(text, true)` on the web).
     static func stripLive(_ text: String, listHidden: Bool) -> String {
-        let text = MessageAboutTag.strip(InternalLines.strip(text, streaming: true, listHidden: listHidden), streaming: true)
+        let text = MessageAboutTag.strip(InternalLines.strip(text, streaming: true, listHidden: listHidden, keptBlockWrappers: .drop), streaming: true)
         let reading = read(text)
         if reading.ack { return reading.text }
         let cut = text.lastIndex(of: "\n")

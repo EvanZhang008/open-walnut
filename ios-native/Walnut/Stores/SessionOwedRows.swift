@@ -84,8 +84,9 @@ enum SessionOwedRows {
     /// ends, and a saved row is read this way when a read is asked whether it holds that
     /// reply (`SessionConversationStore.carried`): the leader's parse took those lines
     /// out of the row, a replica reading a host's stream file left them in. With threads_list_hidden
-    /// on (`listHidden`, the caller reads it), the leader's parse takes an agent's own thread list out too.
+    /// on (`listHidden`, the caller reads it), the leader's parse takes an agent's own thread list out too,
+    /// and the wrapper tag around a thread block a reply keeps (`keptBlockWrappers`), as the page does.
     static func words(_ raw: String, listHidden: Bool) -> MessageAboutTag.Reading {
-        MessageAboutTag.read(InternalLines.strip(raw, listHidden: listHidden))
+        MessageAboutTag.read(InternalLines.strip(raw, listHidden: listHidden, keptBlockWrappers: .drop))
     }
 }

@@ -154,11 +154,20 @@ enum InternalLines {
     /// never flashes up. A reply's thread card lines (`CardTagLines`) go before and after the
     /// report, as on the server: either may stand last. `listHidden` (experiment threads_list_hidden,
     /// `ThreadListLines`): an agent's own thread list goes too; off, the rule above byte for byte.
-    static func strip(_ text: String, streaming: Bool = false, listHidden: Bool) -> String {
-        CardTagLines.strip(stripReport(CardTagLines.strip(text, streaming: streaming), streaming: streaming, listHidden: listHidden), streaming: streaming)
+    /// `keptBlockWrappers` (the server's StripOptions of the same name): `.drop`, when a thread block
+    /// stays (the keep rules below), the wrapper tag lines around it (a `<walnut-...>` open or close
+    /// tag on a line of its own, one a session made up) go all the same; the text every screen draws
+    /// a reply from (`TimelineTurnMarker`, the server's stripTurnMarker) drops them. Kept, the tag
+    /// started a raw HTML block on the web and the block's lines read as one paragraph. The shared
+    /// cases keep the default, `.keep`.
+    static func strip(_ text: String, streaming: Bool = false, listHidden: Bool, keptBlockWrappers: KeptBlockWrappers = .keep) -> String {
+        CardTagLines.strip(stripReport(CardTagLines.strip(text, streaming: streaming), streaming: streaming, listHidden: listHidden, wrappers: keptBlockWrappers), streaming: streaming)
     }
 
-    private static func stripReport(_ text: String, streaming: Bool, listHidden: Bool) -> String {
+    /// What becomes of the wrapper tag lines around a thread block that stays (`strip`).
+    enum KeptBlockWrappers { case keep, drop }
+
+    private static func stripReport(_ text: String, streaming: Bool, listHidden: Bool, wrappers: KeptBlockWrappers) -> String {
         // With the list hidden, a last line that may still become a list line ("1", "- Thread") waits too.
         guard has(text, "FOR_USER_") || has(text, "[v") || has(text, "th-")
             || (streaming && (tailMayHold(text) || (listHidden && ThreadListLines.listLineSoFar(bare(lastLine(text)))))) else { return text }
@@ -306,6 +315,8 @@ enum InternalLines {
         }
         var start = block.start
         var threads = block.threads
+        // The wrapper tag lines of a block that stays, when they go too (`wrappers` .drop).
+        var wrapperGone = Set<Int>()
         if threads {
             let words = out[..<start].map(bare).filter { !trimmed($0).isEmpty && !test(P.walnutTag, $0) }
             let lead = words.last ?? ""
@@ -322,7 +333,11 @@ enum InternalLines {
             let blockLines = (start..<out.count).map { bare(out[$0]) }
             let keeps = evidenceIn(blockLines).contains { !has(shown, $0) } || blockLines.contains(where: asksHim)
             // They stay then, and only the report's field lines after them go.
+            // With `wrappers` .drop, the wrapper tag lines around them go too.
             if isTheAnswer || tailOfList || keeps {
+                if wrappers == .drop {
+                    for i in start..<out.count where !code[i] && !inThreadTag[i] && isWrapper(bare(out[i])) { wrapperGone.insert(i) }
+                }
                 let fieldsOnly = reportStart(nil)
                 start = fieldsOnly.start
                 threads = fieldsOnly.threads
@@ -340,12 +355,17 @@ enum InternalLines {
             let l = bare(out[i])
             return test(P.walnutTag, l) && (!threads || (!inThreadTag[i] && !isWrapper(l) && !(streaming && i == end && tagComing(l))))
         }
+        // What shows before the report: a kept block's wrapper tag lines out first (`wrappers` .drop), so
+        // the list rule below reads the lines he would read (their indexes in `out`: shownAt; nil when none went).
+        let before = start < 0 ? out.count : start
+        let shownAt: [Int]? = wrapperGone.isEmpty ? nil : (0..<before).filter { !wrapperGone.contains($0) }
+        let shownLines = shownAt.map { $0.map { out[$0] } } ?? Array(out[..<before])
         // threads_list_hidden: the list lines of what shows go; while it streams in, its last line waits
         // while it may still become a list line (the end is in what shows).
-        let before = start < 0 ? out.count : start
-        let head = !listHidden ? Array(out[..<before]) : ThreadListLines.hide(Array(out[..<before]), code: code,
-            holdAt: streaming && end >= 0 && end >= first && end < before ? end : -1, streaming: streaming)
-        var kept = start < 0 ? head : head + (start..<out.count).filter(keepTag).map { out[$0] }
+        let holdAt = streaming && end >= 0 && end >= first && end < before ? (shownAt.map { $0.firstIndex(of: end) ?? -1 } ?? end) : -1
+        let head = !listHidden ? shownLines : ThreadListLines.hide(shownLines, code: shownAt.map { $0.map { code[$0] } } ?? code,
+            holdAt: holdAt, streaming: streaming)
+        var kept = start < 0 ? head : head + (start..<out.count).filter { !wrapperGone.contains($0) && keepTag($0) }.map { out[$0] }
         if streaming, kept.count > 1, let tail = kept.last, test(fieldStart, bare(tail)), trimmed(tail).utf16.count >= 4 {
             kept.removeLast()
         }
