@@ -11,7 +11,8 @@
  * The browser flow is tests/e2e/browser/hidden-card-lines.spec.ts.
  */
 import { describe, expect, it } from 'vitest'
-import { replyPartsOf, splitInternalLines } from '../../src/lib/internal-lines'
+import { splitInternalLines } from '../../src/lib/internal-lines'
+import { replyPartsOf } from '../../src/lib/reply-parts'
 import { FILED_WORDS, FOR_NOW_MAX_MS, THREAD_RUN_ABOUT, filedRow, finishedLines, foldWords, hiddenItems, hiddenRuns, hiddenPieces, ownLinesOf, replyDrawn, tagNameRuns, threadLinesCount, threadNow, type HiddenPiece, type LiveThread } from '../../web/src/components/sessions/hidden-card-lines-model'
 
 const A = 'th-a1b2c3d4e5f6'

@@ -2,12 +2,13 @@
  * The lines Walnut hides from a reply travel beside it, so a developer's chat can show them folded
  * (Settings > Advanced, `ui.show_hidden_lines`; 2026-11-25, the user asked for a developer switch
  * that shows what Walnut hides, on by default for him, off for everyone else, folded when shown).
- * src/lib/internal-lines.ts hiddenLinesOf / splitInternalLines.
+ * src/lib/reply-parts.ts hiddenLinesOf, src/lib/internal-lines.ts splitInternalLines.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { hiddenLinesOf, replyPartsOf, splitInternalLines } from '../../src/lib/internal-lines.js'
+import { splitInternalLines } from '../../src/lib/internal-lines.js'
+import { hiddenLinesOf, replyPartsOf } from '../../src/lib/reply-parts.js'
 import { stripTurnMarker, NO_ACTION_TAG } from '../../src/lib/turn-end-marker.js'
 import { getHeadHiddenLines, joinParsedRows, parseSessionMessages, type SessionHistoryMessage } from '../../src/core/history-parse.js'
 import { shownAcpMessages } from '../../src/providers/acp-journal-projector.js'
@@ -42,6 +43,12 @@ describe('hiddenLinesOf', () => {
   })
   it('everything, when nothing is shown', () => {
     expect(hiddenLinesOf('A\nB', '')).toBe('A\nB')
+  })
+
+  // Review listkept r2 L2: a kept list line whose words end it folds as its id and state, with no `|` left hanging.
+  it('a kept list line whose words end the line folds as the list line it lost, its separator off', () => {
+    expect(splitInternalLines('th-00000000aa01: waiting | needs a pump', true)).toEqual({ text: 'needs a pump', hidden: 'th-00000000aa01: waiting' })
+    expect(splitInternalLines('th-00000000aa01: waiting | needs a pump | known', true)).toEqual({ text: 'needs a pump', hidden: 'th-00000000aa01: waiting | known' })
   })
   it('a long rewrite in the middle still answers (compared by set past the table size)', () => {
     const shown = Array.from({ length: 600 }, (_, i) => `kept ${i}`)

@@ -39,7 +39,8 @@ import path from 'node:path'
 import { CARD_SHOW_READ, cardOpenLine, cardTagLine, hasCardLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
 import { CARD_STREAM_READ, cardStreamParts } from '../../src/lib/card-stream.js'
 import { readCardTurn, turnTextOutsidePairs } from '../../src/lib/card-turn.js'
-import { hiddenLinesOf, splitInternalLines, stripInternalLines, threadListView } from '../../src/lib/internal-lines.js'
+import { splitInternalLines, stripInternalLines, threadListView } from '../../src/lib/internal-lines.js'
+import { hiddenLinesOf } from '../../src/lib/reply-parts.js'
 import { NO_ACTION_TAG, readTurnMarker, stripTurnMarker } from '../../src/lib/turn-end-marker.js'
 import { hasWordsBeyondControl, withoutWalnutControl } from '../../src/lib/walnut-control-text.js'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
@@ -153,19 +154,16 @@ const NOT_A_READER: Record<string, string> = {
   'internal-lines.ts isStatusReportLine': 'judges one line',
   'internal-lines.ts threadLineForm': 'judges one line (which form of a thread block it is)',
   'internal-lines.ts hasVersionTag': 'judges one line',
-  'thread-list-hide.ts holdsThreadList': 'answers yes or no (experiment threads_list_hidden), through the strip\'s own view (threadListView)',
   'thread-list-hide.ts threadListSendBack': 'answers which send-back, if any (experiment threads_list_hidden), through the strip\'s own view (threadListView)',
   'internal-lines.ts codeLinesOf': 'says which lines are code, shows none',
-  'thread-list-hide.ts onlyThreadList': 'answers yes or no, through the strip\'s own view (threadListView)',
   'thread-list-hide.ts listPiecesAsShown': 'the pieces of a reply with their list lines as the whole reply\'s hide reads them, through the strip\'s own view (threadListView)',
-  'thread-list-hide.ts threadListPart': 'a card part as the whole reply\'s hide leaves it, through the strip\'s own view (threadListView)',
   'thread-list-lines.ts isThreadListLine': 'judges one line',
   'thread-list-lines.ts listLineSoFar': 'judges one line',
   'thread-list-lines.ts listLineWords': 'one list line as words, a line the hide already judged',
   'thread-list-lines.ts listLineCut': 'one list line as words and what it loses for them, a line the hide already judged',
   'thread-list-lines.ts hideListLines': 'the lines of what a reply shows, which the strip (internal-lines.ts reportView) gives it with the card line already off',
-  'internal-lines.ts hiddenLinesOf': 'gives the lines a strip took out, for the developer\'s fold: the card line belongs there',
-  'internal-lines.ts replyPartsOf': 'cuts a reply where a strip took lines out, for a chat that draws them in place (experiment chat_hidden_parts): the card line is one of those runs',
+  'reply-parts.ts hiddenLinesOf': 'gives the lines a strip took out, for the developer\'s fold: the card line belongs there',
+  'reply-parts.ts replyPartsOf': 'cuts a reply where a strip took lines out, for a chat that draws them in place (experiment chat_hidden_parts): the card line is one of those runs',
   'turn-end-marker.ts turnStartsOf': 'reads rows through readTurnMarker',
   'turn-end-marker.ts noActionRows': 'reads rows through readTurnMarker',
   'turn-end-marker.ts lastWordRow': 'reads row roles and kinds, never their words',
@@ -177,7 +175,7 @@ const NOT_A_READER: Record<string, string> = {
   'message-about.ts sentToTasks': 'reads a tool call',
   'message-about.ts messageAbout': 'reads rows the history parse already stripped (part 2 covers its caller)',
 }
-const MODULES = ['src/lib/card-tag.ts', 'src/lib/card-merge-line.ts', 'src/lib/card-said-places.ts', 'src/lib/card-pairs.ts', 'src/lib/card-open-inline.ts', 'src/lib/card-stream.ts', 'src/lib/card-turn.ts', 'src/lib/internal-lines.ts', 'src/lib/thread-list-lines.ts', 'src/lib/thread-list-hide.ts', 'src/lib/turn-end-marker.ts', 'src/lib/walnut-control-text.ts', 'src/core/org/message-about.ts']
+const MODULES = ['src/lib/card-tag.ts', 'src/lib/card-merge-line.ts', 'src/lib/card-said-places.ts', 'src/lib/card-pairs.ts', 'src/lib/card-open-inline.ts', 'src/lib/card-stream.ts', 'src/lib/card-turn.ts', 'src/lib/internal-lines.ts', 'src/lib/reply-parts.ts', 'src/lib/thread-list-lines.ts', 'src/lib/thread-list-hide.ts', 'src/lib/turn-end-marker.ts', 'src/lib/walnut-control-text.ts', 'src/core/org/message-about.ts']
 
 describe('1. every reader of the shared text modules drops the card line, or is a raw tasks-line reader', () => {
   it('every exported function of those modules is classified', () => {

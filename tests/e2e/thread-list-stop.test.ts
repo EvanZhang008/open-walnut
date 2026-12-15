@@ -142,6 +142,16 @@ describe('a reply that holds the agent\'s own thread list, at the turn end', () 
     sessionStreamBuffer.markDone(SID)
   })
 
+  // Review listkept r2 H1 (the owner, 2026-12-15): words of the reply's own do not change it: a list whose every kept
+  // line is only an id and a state reads as nothing under its lead-in, and goes back the same way.
+  it('words of its own, then a list he asked for of only ids and states: it goes back once the same way', async () => {
+    turn('I fixed the hose.\n\nHere is where they stand:\n- th-00000000bb01: waiting | known\n- th-00000000bb02: done | unknown')
+    const held = await stop()
+    expect(held.decision).toBe('block')
+    expect(held.reason).toBe(THREAD_LIST_BARE_REASON)
+    sessionStreamBuffer.markDone(SID)
+  })
+
   it('the transcript with the note: the send-back adds no row, and the rewrite shows without its list', async () => {
     turn(`${FIRST}\n\n${LIST}`)
     const note = (await stop()).reason!

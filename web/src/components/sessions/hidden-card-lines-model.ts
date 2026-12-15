@@ -202,7 +202,7 @@ export type DrawnPart =
 export interface ReplyDrawn { parts: DrawnPart[]; fold: string[] }
 
 /**
- * A reply cut where Walnut hides something (internal-lines.ts replyPartsOf), as the chat draws it
+ * A reply cut where Walnut hides something (reply-parts.ts replyPartsOf), as the chat draws it
  * with hidden parts shown (experiment chat_hidden_parts). Everything Walnut hid of its own lines
  * (every run hiddenRuns folds: thread lines in every form, the ids cut off kept list lines, Walnut's
  * tags of every kind), wherever in the reply it was written, is gathered into ONE closed line at

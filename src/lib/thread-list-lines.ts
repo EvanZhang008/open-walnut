@@ -14,9 +14,9 @@
  * for the list: nothing else, or only a lead-in ending in a colon), every list line stays. A line that
  * stays reads as words (listLineWords: its mark, title and sentence, never the id, a state word, a
  * field separator or `known`), and a made-up wrapper tag around the list goes. A line that is only an
- * id and a state has no words: it goes even then, and a reply left with nothing of its own that way
- * (`bare`) is sent back once a turn by the Stop check to say in words what each thread is; held a
- * second time, it shows as the hide leaves it (the lead, 2026-12-15).
+ * id and a state has no words: it goes even then, and a list he asked for left with nothing to read
+ * that way (`bare`, words of the reply's own or not) is sent back once a turn by the Stop check to say
+ * in words what each thread is; held a second time, it shows as the hide leaves it (the lead, 2026-12-15).
  *
  * Pure and shared with the web client; the patterns it shares with the strip are thread-line-patterns.ts,
  * and the readers that need the strip's own view of a reply (the Stop check, a card's part) are
@@ -80,7 +80,7 @@ export function listLineWords(line: string, open = false): string {
  * A kept list line read once (listLineWords): its words, and what it loses for them (`lost`: its id,
  * its state and every field he never reads, as one thread list line, `th-...: waiting | known`), so a
  * chat that draws hidden parts in place shows the line once as words and once as what Walnut took
- * (internal-lines.ts replySteps). A field still streaming in that waits is neither. Pure.
+ * (reply-parts.ts replySteps). A field still streaming in that waits is neither. Pure.
  */
 export function listLineCut(line: string, open = false): { words: string; lost: string } {
   const m = THREAD_ID.exec(line)!;
@@ -199,8 +199,9 @@ const listEvidenceIn = (line: string) => [...line.matchAll(LIST_EVIDENCE)].map((
 /**
  * What the hide did to a reply: list lines taken out, whether it was only a list, the list lines it
  * kept, as written, and each of them as he reads it (`keptAs`, listLineWords; '' for one that goes).
- * `bare`: the reply has no words of its own and every list line it kept is only an id and a state, so
- * he reads nothing of it (the Stop check sends it back once: thread-list-hide.ts threadListSendBack).
+ * `bare`: every list line it kept is only an id and a state, so he reads nothing of the list, whatever
+ * words the reply has elsewhere (review listkept r2 H1: a lead-in over it pointed at nothing). The Stop
+ * check sends it back once: thread-list-hide.ts threadListSendBack.
  */
 export interface ListView { removed: number; onlyList: boolean; kept: string[]; keptAs: string[]; bare: boolean }
 
@@ -215,16 +216,21 @@ export interface ListPool { kept: string[]; keptAs: string[] }
  * Which of a reply's lines (`code`: which are code) are list lines, a heading over them and a made-up
  * wrapper around them, and whether a lead-in introduces line `i`: the nearest line above it, past
  * blank lines, list lines, a heading over them, a rule, tags of Walnut's and a made-up wrapper, is a
- * lead-in. `asList`: a line read as a list line (a last line still coming in, as it would be once whole);
- * `items`: every list item reads as one too.
+ * lead-in. A list item right over the next line (one list, no blank line between) is passed over too:
+ * a list line in a list under a lead-in is under it, and a kept list line already drawn as its words (a
+ * card's piece drawn again while it streams) is still under the lead-in that kept it. The stream and the
+ * final read pass over the same lines, so a title shown while it streams is never taken back (review
+ * listkept r2 M1: "- Buy seeds" let it reach "- Rain barrel (" while streaming, not at the end).
+ * `asList`: a line read as a list line (a last line still coming in, as it would be once whole).
  */
-function shapeOf(head: readonly string[], code: readonly boolean[], asList = -1, items = false) {
+function shapeOf(head: readonly string[], code: readonly boolean[], asList = -1) {
   const b = (l: string) => l.replace(/\r$/u, '');
-  const list = head.map((l, i) => i === asList || (!code[i] && (isThreadListLine(b(l)) || (items && LIST_ITEM_LINE.test(l)))));
+  const list = head.map((l, i) => i === asList || (!code[i] && isThreadListLine(b(l))));
+  const itemOver = (j: number) => !code[j] && LIST_ITEM_LINE.test(head[j]) && j + 1 < head.length && head[j + 1].trim() !== '';
   const next = (i: number) => { let j = i + 1; while (j < head.length && !head[j].trim()) j++; return j; };
   const headingOver = (i: number) => !code[i] && THREAD_HEADING.test(b(head[i])) && list[next(i)] === true;
   const wrapper = madeUpWrappers(head.map(b), code, list);
-  const passOver = (j: number) => list[j] || wrapper[j] || !head[j].trim() || headingOver(j) || (!code[j] && (RULE_LINE.test(b(head[j])) || WALNUT_TAG_LINE.test(b(head[j]))));
+  const passOver = (j: number) => list[j] || itemOver(j) || wrapper[j] || !head[j].trim() || headingOver(j) || (!code[j] && (RULE_LINE.test(b(head[j])) || WALNUT_TAG_LINE.test(b(head[j]))));
   const introduced = (i: number) => {
     let j = i - 1;
     while (j >= 0 && passOver(j)) j--;
@@ -248,10 +254,8 @@ export function hideListLines(all: readonly string[], code: readonly boolean[], 
   // whole (none yet), so what showed of it would be taken back (review listkept r1 H1: "- Rain barrel"
   // showed, then went with the list). A line with no list mark is any prose so far: its words before
   // the bracket show (review r3: "I merged it into the login thread (" took its sentence back).
-  // The items above it in its run count as list lines here: a kept list line already drawn as its words
-  // (a card's piece drawn again while it streams) is still under the lead-in that kept it.
   if (hold !== null && from !== 0 && TITLE_ITEM_SO_FAR.test(from > 0 ? hold.slice(0, from) : hold)
-    && !shapeOf(all.slice(0, holdAt + 1), code, holdAt, true).introduced(holdAt)) from = 0;
+    && !shapeOf(all.slice(0, holdAt + 1), code, holdAt).introduced(holdAt)) from = 0;
   const head = from < 0 ? all : from === 0 ? all.slice(0, holdAt) : [...all.slice(0, holdAt), all[holdAt].slice(0, from)];
   const { list, next, headingOver, wrapper, introduced: introducedAt } = shapeOf(head, code);
   if (!list.some(Boolean)) return { lines: streaming ? withoutWrapperSoFar([...head], (k) => code[k] === true) : [...head], removed: 0, onlyList: false, kept: [], keptAs: [], bare: false };
@@ -313,7 +317,7 @@ export function hideListLines(all: readonly string[], code: readonly boolean[], 
   });
   const shown = withoutEmptiedWrappers(lines, at, gone);
   const keptAs = words.filter((_w, i) => keep[i]);
-  const bare = !own && keptAs.length > 0 && keptAs.every((w) => !w);
+  const bare = keptAs.length > 0 && keptAs.every((w) => !w);
   return { lines: streaming ? withoutWrapperSoFar(shown, (k) => code[at[k]] === true) : shown, removed, onlyList, kept: head.filter((_l, i) => keep[i]).map(b), keptAs, bare };
 }
 
@@ -349,10 +353,22 @@ function madeUpWrappers(lines: readonly string[], code: readonly boolean[], list
     }
     return false;
   };
-  return lines.map((l, i) => tag[i] && reaches(i, CLOSING_TAG.test(l) ? -1 : 1));
+  const goes = lines.map((l, i) => tag[i] && reaches(i, CLOSING_TAG.test(l) ? -1 : 1));
+  // A closing tag goes or stays with its opening one (review listkept r2 L1: an opening tag over a lead-in
+  // stayed, its closing one went, and the lone opening tag ran the lines under it into one raw-HTML
+  // paragraph). The opening decides: it shows while the reply streams in, so it is never taken back.
+  const open: number[] = [];
+  lines.forEach((l, i) => {
+    if (!tag[i]) return;
+    if (!CLOSING_TAG.test(l)) { open.push(i); return; }
+    const at = open.map((k) => wrapperName(lines[k])).lastIndexOf(wrapperName(l));
+    if (at >= 0) goes[i] = goes[open.splice(at)[0]];
+  });
+  return goes;
 }
+/** A tag line's name, to pair it with its other end (a made-up wrapper, or a wrapper of Walnut's). */
+const wrapperName = (line: string) => /^\s*<\/?([A-Za-z][A-Za-z0-9-]*)/u.exec(line)?.[1].toLowerCase();
 
-const tagName = (line: string) => /^\s{0,3}<\/?(walnut-[a-z0-9-]+)/iu.exec(line)?.[1].toLowerCase();
 /**
  * `lines` (each from line `at[k]` of the reply) without a wrapper tag pair of Walnut's the hide left
  * with nothing between it, and a blank line after it that the fold no longer needs (review r3: an
@@ -366,7 +382,7 @@ function withoutEmptiedWrappers(lines: string[], at: number[], gone: (i: number)
     let m = k + 1;
     while (m < lines.length && !lines[m].trim()) m++;
     const close = m < lines.length ? lines[m].replace(/\r$/u, '') : '';
-    if (!CLOSING_TAG.test(close) || tagName(close) !== tagName(line)) continue;
+    if (!CLOSING_TAG.test(close) || wrapperName(close) !== wrapperName(line)) continue;
     let emptied = false;
     for (let i = at[k] + 1; i < at[m] && !emptied; i++) emptied = gone(i);
     if (!emptied) continue;

@@ -18,7 +18,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { THREAD_LINE_FORMS, hiddenLinesOf, isStatusReportLine, splitInternalLines, stripInternalLines, threadLineForm, type ThreadLineForm } from '../../src/lib/internal-lines'
+import { THREAD_LINE_FORMS, isStatusReportLine, splitInternalLines, stripInternalLines, threadLineForm, type ThreadLineForm } from '../../src/lib/internal-lines'
+import { hiddenLinesOf } from '../../src/lib/reply-parts'
 import { hiddenItems, hiddenRuns, walnutTagOf } from '../../web/src/components/sessions/hidden-card-lines-model'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
@@ -114,10 +115,11 @@ const NOT_A_FORM: Record<string, string> = {
   madeUpWrappers: 'decides which tags a session made up around its list (`<thread-status>`) go with it; each such line is the form wrapper (MADE_UP_WRAPPER_LINE)',
   shapeOf: 'reads which lines are list lines, a heading over them and a made-up wrapper (the forms list, heading, wrapper), and whether a lead-in is over one',
   LIST_ITEM_LINE: 'reads a list item above a list line as part of its run, to find its lead-in: never a line it hides',
+  itemOver: 'a list item right over the next line, passed over to find a list line\'s lead-in: never a line it hides',
   introduced: 'walks the lines above a list line to its lead-in: decides whether it stays, never a line it hides',
   introducedAt: 'walks the lines above a list line to its lead-in: decides whether it stays, never a line it hides',
   withoutEmptiedWrappers: 'takes out a wrapper pair the hide emptied: the form wrapper',
-  tagName: 'reads a wrapper\'s name, to pair it: the form wrapper',
+  wrapperName: 'reads a wrapper\'s name, to pair it: the form wrapper',
   headingOver: 'a heading over list lines: the form heading',
   headingGoes: 'a heading over list lines: the form heading',
   gone: 'a list line that goes: the form list',

@@ -266,6 +266,7 @@ SOURCES=(
   src/lib/internal-lines.ts
   src/lib/thread-line-patterns.ts
   src/lib/thread-list-lines.ts
+  src/lib/reply-parts.ts
   src/lib/card-tag.ts
   src/lib/card-only-reply.ts
   src/lib/card-tag-types.ts

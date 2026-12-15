@@ -315,7 +315,7 @@ describe('one card per thread a reply stands on', () => {
   });
 });
 
-// threads_list_hidden beside the fold (src/lib/thread-list-hide.ts threadListPart, foldCardPieces): on, a part that is
+// threads_list_hidden beside the fold (src/lib/thread-list-hide.ts listPiecesAsShown, foldCardPieces): on, a part that is
 // only the agent's own thread list is gone before the fold, so it joins no card and leaves no empty one; off, main's fold
 // draws the list inside the thread's one card, unchanged by the switch's argument.
 describe('chatCards with threads_list_hidden: the list-only part and the fold', () => {

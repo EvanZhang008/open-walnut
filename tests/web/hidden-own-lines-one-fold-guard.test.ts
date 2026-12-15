@@ -19,6 +19,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { splitInternalLines } from '../../src/lib/internal-lines'
 import { foldWords, hiddenRuns, walnutTagOf, type ReplyDrawn } from '../../web/src/components/sessions/hidden-card-lines-model'
 import { threadLineForm } from '../../src/lib/internal-lines'
 import { drawReply, trimmed } from './hidden-draw-reply'

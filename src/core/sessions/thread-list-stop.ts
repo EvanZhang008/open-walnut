@@ -5,15 +5,15 @@
  * with raw ids, which he read as a duplicate card.
  *
  * Two parts, so the result holds whether or not the session obeys, both on ONE rule
- * (lib/thread-list-hide.ts holdsThreadList: the hide takes a list line out of what he reads):
+ * (lib/thread-list-hide.ts threadListSendBack: the hide takes a list line out of what he reads):
  *   - at the Stop hook (GET /api/v1/me/open?hook=stop, beside the threads reminder's hold), a reply
  *     whose list lines the hide would take out (on the buffered reply: the hook's shape holds no
  *     words) goes back ONCE a turn, with a note that opens with HIDDEN_FROM_CHAT_MARK and carries
  *     SENT_BACK_FOR_THREAD_LIST: the route takes the reply out of the live chat (reply-sent-back.ts)
  *     and every history reader drops it (lib/hidden-from-chat.ts sentBackReply), so the rewrite takes
  *     its place and the send-back adds no line to his chat. A line today's rule hides already, or a
- *     list that is the whole answer (he asked for it: kept, without ids), sends nothing back, unless
- *     every line of it is only an id and a state (nothing left to read: THREAD_LIST_BARE_REASON). The
+ *     list he asked for (kept, without ids) sends nothing back, unless every line of it is only an id
+ *     and a state (nothing of it left to read: THREAD_LIST_BARE_REASON). The
  *     hook's second stop (`again`) never runs this check, and one that does not send `again` finds
  *     the turn already held;
  *   - a rewrite that still holds the list shows without it: every reader passes the switch to the
@@ -42,13 +42,14 @@ export const THREAD_LIST_REASON = `${HIDDEN_FROM_CHAT_MARK} Your reply ${SENT_BA
   + 'without those list lines. Write no word about this note.';
 
 /**
- * What the session reads when its reply was only lines of a thread id and a state (lib/thread-list-hide.ts
- * threadListSendBack `bare`): the hide drops each, so he would read nothing. One short line, the same mark
+ * What the session reads when every line its reply's list kept is only a thread id and a state, words of
+ * its own or not (lib/thread-list-hide.ts threadListSendBack `bare`): the hide drops each, so he would read
+ * nothing of the list (review listkept r2 H1: a lead-in pointed at nothing). One short line, the same mark
  * and words as THREAD_LIST_REASON (the route takes the reply out of the live chat), the same once-a-turn
  * hold: held again, it shows as the hide leaves it (the lead, 2026-12-15).
  */
 export const THREAD_LIST_BARE_REASON = `${HIDDEN_FROM_CHAT_MARK} Your reply ${SENT_BACK_FOR_THREAD_LIST}: `
-  + 'it is only thread ids and states. Say in words what each one is, in the language he writes in. Write no word about this note.';
+  + 'that list is only thread ids and states. Say in words what each one is, in the language he writes in. Write no word about this note.';
 
 /** Sessions held, by the turn (its lines and the previous turn's end): a turn is held once. */
 const held = turnOnce();
