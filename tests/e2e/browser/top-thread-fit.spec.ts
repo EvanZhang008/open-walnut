@@ -1,0 +1,272 @@
+/**
+ * The top of a chat fits the room it is given (2026-12-15, a walk on the deployed build, Chromium and
+ * WebKit, both cases below):
+ *
+ *  A. Cards mode off, a 1280 x 720 window: the top at lean, paging to a decision with two choices
+ *     showed the first whole and the second cut by the fade at the end of the block that held it.
+ *     Every choice the top keeps is whole, inside the top and the window, under no fade and pressable
+ *     where it is drawn; with two choices and with five, a boxed card (threads_card_boxes) and a
+ *     plain one. (web/src/styles/top-thread.css, SessionActionStrip.tsx useTopRoom.)
+ *  B. Cards mode on, Home in a 1180 px window with the Ask Walnut slot and three chats: each column is
+ *     well under the 280 px the row was built for, and the row ran 66 px past it with Show all out of
+ *     sight. At that width and at 160, 220, 252 and 280 px the row never runs past its column, Show
+ *     all and a key that pages stay whole and pressable, and the one key the pager folds into still
+ *     pages. (web/src/components/org/top-row-fit.ts, TopThreadRow.tsx.)
+ *
+ * The setup is top-thread-row.spec.ts's: the chat's rows and stream are mocked
+ * (mock-session-harness.ts) over a real lead task whose threads file is written before its first read.
+ * TOPROW_FIT_SHOTS=<dir> writes the pictures there.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { pinPageFlags } from './page-flags'
+import { removeTask, send } from './thread-reply-card-helpers'
+import { answerTaskList } from './task-list-stub'
+import { heightOf, rowFits, widths } from './top-thread-row-helpers'
+import { closeMenus, pickCards, pickMode } from './chat-cards-mode-helpers'
+import { loadHome, openChatOnLoad, seedColumns } from './draft-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Top fit ${STAMP}`
+const SHOTS = process.env.TOPROW_FIT_SHOTS
+const made: string[] = []
+const lead = { task: '' }
+const FLAGS = ['top_thread', 'threads_one_card', 'threads_chat_cards', 'threads_modes', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays', 'chat_glass_edges']
+
+const now = Date.now()
+const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+const TWO = 'th-00000000ff01'
+const FIVE = 'th-00000000ff02'
+const HEDGE = 'th-00000000ff03'
+const SEEDS = 'th-00000000ff04'
+const LONG = `Which hedge goes along the north fence, before the spring planting and the new gate ${STAMP}`
+const WHY = 'Hornbeam keeps its leaves through winter and takes hard pruning; beech is slower and dearer; privet is the cheapest and needs cutting three times a year. '
+const ROWS = Array.from({ length: 16 }, (_v, n) => ({
+  role: n % 2 === 0 ? 'user' : 'assistant', msgId: `tf-${n}`, timestamp: at(90 - n),
+  text: n % 2 === 0 ? `TF_ASK ${n}: how do the beds stand?` : `The soil in row ${n} is damp; the seedlings stand straight. TF_LAST`,
+}))
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(240_000)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Beds ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
+  lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead.task)
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  const decision = (id: string, title: string, minAgo: number, options: Array<{ id: string; label: string; detail?: string; recommended?: boolean }>) => ({
+    id, title, titled: true, state: 'needs', reply: `Pick one for the ${title.toLowerCase()}. ${WHY.repeat(4)}`, replyAt: at(minAgo), options,
+    createdAt: at(minAgo + 20), updatedAt: at(minAgo),
+    messages: [{ id: `tm-${id.slice(3)}`, at: at(minAgo + 20), text: `What do we plant for the ${title.toLowerCase()}?`, via: 'chat', sid: MOCK_SESSION_ID }],
+  })
+  const answered = (id: string, title: string, minAgo: number) => ({
+    id, title, titled: true, state: 'answered', reply: `${title}: done for this week.`, createdAt: at(minAgo + 10), updatedAt: at(minAgo),
+    messages: [{ id: `tm-${id.slice(3)}`, at: at(minAgo + 5), text: 'How is it going?', via: 'chat', sid: MOCK_SESSION_ID, answer: { text: 'It is done for this week.', at: at(minAgo) } }],
+  })
+  const threads = [
+    decision(TWO, LONG, 4, [{ id: 'hornbeam', label: 'Hornbeam', detail: 'Keeps its leaves in winter', recommended: true }, { id: 'beech', label: 'Beech', detail: 'Slower, dearer' }]),
+    decision(FIVE, `Path edging for the herb bed ${STAMP}`, 6, ['Brick', 'Slate', 'Oak board', 'Steel strip', 'Box hedge'].map((label, k) => ({ id: `edge-${k}`, label, detail: `Option ${k + 1} of five`, ...(k === 0 ? { recommended: true } : {}) }))),
+    answered(HEDGE, `Tomato beds: summer watering plan ${STAMP}`, 8), answered(SEEDS, `Spring seed order ${STAMP}`, 12),
+  ]
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+})
+
+test.afterAll(async ({ request }) => {
+  for (const id of made) await removeTask(request, id)
+})
+
+async function chatOnLead(page: Page, off: readonly string[] = []): Promise<void> {
+  await pinPageFlags(page, FLAGS.filter((f) => !off.includes(f)), off)
+  await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+}
+
+async function shot(page: Page, scope: Locator, name: string, height = 620): Promise<void> {
+  if (!SHOTS) return
+  fs.mkdirSync(SHOTS, { recursive: true })
+  const box = (await scope.boundingBox())!
+  await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: box.x, y: box.y, width: Math.min(box.width, 1280), height: Math.min(height, box.height) } })
+}
+
+/**
+ * Each choice the top shows, read where it is drawn: inside the top and the window, inside every box
+ * that clips it, under no fade (a mask on it or a box around it), and the choice itself where a press
+ * lands on its middle and near its end. Answers the faults found, none when every choice is whole.
+ */
+function choiceFaults(top: Locator): Promise<string[]> {
+  return top.evaluate((root) => {
+    const faults: string[] = []
+    const room = root.closest('.session-top') as HTMLElement
+    const roomBox = room.getBoundingClientRect()
+    const options = [...root.querySelectorAll<HTMLElement>('[data-testid="org-answer-option"]')].filter((o) => o.getClientRects().length > 0)
+    for (const o of options) {
+      const r = o.getBoundingClientRect()
+      const name = (o.textContent ?? '').trim().slice(0, 20)
+      if (r.top < roomBox.top - 1 || r.bottom > roomBox.bottom + 1) faults.push(`${name}: outside the top (${Math.round(r.top)}..${Math.round(r.bottom)} in ${Math.round(roomBox.top)}..${Math.round(roomBox.bottom)})`)
+      if (r.bottom > window.innerHeight + 1) faults.push(`${name}: below the window`)
+      for (let el = o.parentElement; el && el !== room.parentElement; el = el.parentElement) {
+        const cs = getComputedStyle(el)
+        const mask = cs.maskImage || (cs as unknown as { webkitMaskImage?: string }).webkitMaskImage || 'none'
+        if (mask !== 'none') faults.push(`${name}: under the fade of ${el.className}`)
+        if (cs.overflowY !== 'visible') {
+          const b = el.getBoundingClientRect()
+          if (r.top < b.top - 1 || r.bottom > b.bottom + 1) faults.push(`${name}: cut by ${el.className} (${Math.round(r.bottom)} > ${Math.round(b.bottom)})`)
+        }
+      }
+      for (const y of [r.top + r.height / 2, r.bottom - 3]) {
+        const hit = document.elementFromPoint(r.left + r.width / 2, y)
+        if (!hit || !o.contains(hit)) faults.push(`${name}: a press at ${Math.round(y)} lands on ${hit?.className ?? 'nothing'}`)
+      }
+    }
+    return faults
+  })
+}
+
+for (const boxed of [true, false]) {
+  test(`cards mode off, 1280 x 720, ${boxed ? 'a boxed card' : 'a plain card'}: every choice the top keeps is whole, with two and with five`, async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    await chatOnLead(page, boxed ? [] : ['threads_card_boxes'])
+    const hist = await open(page)
+    await waitForWs(page)
+    await expect(hist).toContainText('TF_LAST', { timeout: 60_000 })
+    const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+    await pickMode(page, panel, 'on')
+    await closeMenus(page)
+    const top = panel.getByTestId('top-thread')
+    // The shared fixture may keep the top folded from another spec: Show brings the card back.
+    const show = top.getByTestId('top-thread-show')
+    if (await show.isVisible().catch(() => false)) await show.click()
+    await expect(top).toHaveAttribute('data-form', 'card', { timeout: 30_000 })
+    const room = panel.getByTestId('session-top')
+    const levels: string[] = []
+    for (const [id, count] of [[TWO, 2], [FIVE, 5]] as const) {
+      await page.setViewportSize({ width: 1280, height: 720 })
+      for (let i = 0; i < 4 && (await top.getAttribute('data-thread-id')) !== id; i++) await top.getByTestId('top-thread-next').click()
+      await expect(top).toHaveAttribute('data-thread-id', id)
+      const card = top.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
+      // 720 first (the walk's window), then shorter windows, which fold the top by levels (lean, min).
+      for (const height of [720, 660, 600, 540]) {
+        await page.setViewportSize({ width: 1280, height })
+        await page.waitForTimeout(400)
+        const level = (await room.getAttribute('data-room')) ?? ''
+        const share = await room.evaluate((el) => Math.round((el.getBoundingClientRect().height / el.parentElement!.getBoundingClientRect().height) * 100))
+        console.log(`[top-fit] ${boxed ? 'boxed' : 'plain'} ${count} choices at 1280x${height}: room ${level}, the top ${share}% of the body`)
+        levels.push(level)
+        // Nothing of the top runs past it over the chat, at any level.
+        expect(await room.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
+        // The box he types in stays in sight.
+        const field = card.locator('textarea').first()
+        await expect(field).toBeVisible()
+        await expect(field).toBeInViewport()
+        if (height === 720) {
+          // The levels that keep the choices (full, snug, lean) keep them all.
+          expect(level).toMatch(/^(full|snug|lean)$/)
+          await shot(page, panel, `card-${boxed ? 'boxed' : 'plain'}-${count}-choices-1280x720`, 560)
+        }
+        if (/^(full|snug|lean)$/.test(level)) {
+          await expect(card.getByTestId('org-answer-option')).toHaveCount(count)
+          for (const o of await card.getByTestId('org-answer-option').all()) await expect(o).toBeVisible()
+        }
+        // Whatever the level shows of them, whole: never cut, faded or out of reach.
+        expect(await choiceFaults(top), `at 1280 x ${height}, ${level}`).toEqual([])
+      }
+    }
+    console.log(`[top-fit] ${boxed ? 'boxed' : 'plain'} levels seen: ${levels.join(' ')}`)
+    expect(errors).toEqual([])
+  })
+}
+
+type TaskRow = Record<string, unknown> & { id: string }
+
+/** The lead's task read as Main with the mocked session, so Home's chat slot (Ask Walnut) shows this chat. */
+async function leadAsMain(page: Page, request: APIRequestContext): Promise<void> {
+  const res = await request.get('/api/tasks')
+  expect(res.ok(), await res.text()).toBe(true)
+  const rows = ((await res.json()) as { tasks: TaskRow[] }).tasks.map((t) => t.id === lead.task
+    ? { ...t, org_role: 'main', session_id: MOCK_SESSION_ID, session_ids: [MOCK_SESSION_ID] }
+    : t.org_role === 'main' ? { ...t, org_role: 'lead' } : t)
+  await answerTaskList(page, () => rows)
+}
+
+/** Holds the panel at `px` wide in its column, as a column that narrow draws it. */
+async function holdWidth(panel: Locator, px: number): Promise<number> {
+  await panel.evaluate((el, w) => { el.style.flex = 'none'; el.style.width = `${w}px`; el.style.minWidth = `${w}px`; el.style.maxWidth = `${w}px` }, px)
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBeLessThanOrEqual(px + 2)
+  return Math.round((await panel.boundingBox())!.width)
+}
+
+/** A press on the middle of `key` lands on it. */
+async function pressable(key: Locator): Promise<void> {
+  expect(await key.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    return !!hit && el.contains(hit)
+  }), 'a press on its middle lands on it').toBe(true)
+}
+
+test('cards mode on, Home at 1180 px with the Ask Walnut slot and three chats: the row fits its column at every width', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.setViewportSize({ width: 1180, height: 800 })
+  await chatOnLead(page)
+  await leadAsMain(page, request)
+  const sides = ['pw-side-a', 'pw-side-b', 'pw-side-c']
+  for (const side of sides) {
+    await page.route(`**/api/sessions/${side}/history**`, (route) => route.fulfill({ json: { messages: [], cursor: 0, delta: false } }))
+    await page.route(`**/api/sessions/${side}`, (route) => route.fulfill({ json: { session: { claudeSessionId: side, project: 'Walnut', process_status: 'idle', mode: 'bypass', startedAt: '2026-01-01T00:00:00.000Z', lastActiveAt: new Date().toISOString(), messageCount: 0, title: `Side ${side}` } } }))
+  }
+  await seedColumns(page, sides)
+  await openChatOnLoad(page)
+  await loadHome(page)
+  const slot = page.getByTestId('ask-walnut-session')
+  await expect(slot).toHaveAttribute('data-session-id', MOCK_SESSION_ID, { timeout: 60_000 })
+  const panel = slot.locator('.session-panel').first()
+  await expect(panel.locator('.session-history')).toContainText('TF_LAST', { timeout: 60_000 })
+  await pickCards(page, panel)
+  const top = panel.getByTestId('top-thread')
+  await expect(top).toHaveAttribute('data-form', 'row', { timeout: 30_000 })
+  const row = top.getByTestId('top-thread-row')
+  await expect(row.getByTestId('top-thread-pos')).toHaveText('1 / 4')
+  const rowHeight = await heightOf(row)
+  const columns = await page.evaluate(() => [...document.querySelectorAll('[data-testid="ask-walnut-session"], .main-page-session-column')].map((el) => Math.round(el.getBoundingClientRect().width)))
+  const natural = Math.round((await panel.boundingBox())!.width)
+  console.log(`[top-fit] 1180 px Home: columns ${JSON.stringify(columns)}, the slot's panel ${natural} px`)
+  expect(natural, 'the window draws columns under the old 280 px floor').toBeLessThan(280)
+  const check = async (label: string) => {
+    console.log(`[top-fit] ${label}: ${JSON.stringify(await widths(row))}`)
+    await rowFits(row, panel)
+    await pressable(row.getByTestId('top-thread-whole'))
+    const one = row.getByTestId('top-thread-pager-one')
+    await pressable(await one.isVisible() ? one : row.getByTestId('top-thread-next'))
+    expect(await heightOf(row)).toBe(rowHeight)
+    // No sideways scroll anywhere in the column.
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'the column does not scroll sideways').toBe(true)
+  }
+  await check(`natural ${natural}`)
+  await shot(page, panel, `row-${natural}-natural`, 160)
+  for (const px of [280, 252, 220, 187, 160]) {
+    const w = await holdWidth(panel, px)
+    await page.waitForTimeout(200)
+    await check(`held ${w}`)
+    await shot(page, panel, `row-${px}`, 160)
+  }
+  // At the narrowest the one key still pages, through every thread and round to the first.
+  const one = row.getByTestId('top-thread-pager-one')
+  await expect(one).toBeVisible()
+  await expect(one).toContainText('1 / 4')
+  await one.click()
+  await expect(one).toContainText('2 / 4')
+  await expect(top).toHaveAttribute('data-thread-id', FIVE)
+  for (let i = 0; i < 3; i++) await one.click()
+  await expect(one).toContainText('1 / 4')
+  // Show all opens the thread whole, from the narrowest row too.
+  await row.getByTestId('top-thread-whole').click()
+  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${TWO}"]`).first()).toBeVisible({ timeout: 30_000 })
+  expect(errors).toEqual([])
+})

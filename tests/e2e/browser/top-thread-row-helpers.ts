@@ -25,9 +25,14 @@ export async function inside(el: Locator, within: Locator): Promise<void> {
 /** The row inside its panel, every key of it whole, nothing past its edge. */
 export async function rowFits(row: Locator, panel: Locator): Promise<void> {
   await inside(row, panel)
-  for (const id of ['top-thread-prev', 'top-thread-pos', 'top-thread-next', 'top-thread-row-title', 'top-thread-elsewhere', 'top-thread-whole']) {
-    if (await row.getByTestId(id).count()) await inside(row.getByTestId(id), row)
+  // The parts its level shows (top-row-fit.ts: a narrow row folds the pager into one key, and so on).
+  for (const id of ['top-thread-prev', 'top-thread-pos', 'top-thread-next', 'top-thread-pager-one', 'top-thread-row-title', 'top-thread-elsewhere', 'top-thread-whole']) {
+    const part = row.getByTestId(id)
+    if (await part.count() && await part.isVisible()) await inside(part, row)
   }
+  // Show all, and a key that pages, always there.
+  await expect(row.getByTestId('top-thread-whole')).toBeVisible()
+  expect(await row.getByTestId('top-thread-next').isVisible() || await row.getByTestId('top-thread-pager-one').isVisible(), 'a key that pages').toBe(true)
   expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'nothing overflows the row').toBe(true)
   // Show all is never cut: its words fit its own box.
   expect(await row.getByTestId('top-thread-whole').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
@@ -36,5 +41,5 @@ export async function rowFits(row: Locator, panel: Locator): Promise<void> {
 /** What each part of the row takes, for the log (how it gives way as it narrows). */
 export const widths = (row: Locator) => row.evaluate((el) => {
   const w = (sel: string) => { const x = el.querySelector(sel); return x ? Math.round(x.getBoundingClientRect().width) : null }
-  return { row: Math.round(el.getBoundingClientRect().width), pager: w('.top-row-pager'), title: w('.top-row-title'), words: w('.top-row-title-words'), counts: w('.top-row-counts'), key: w('.top-thread-elsewhere'), whole: w('.top-row-whole') }
+  return { row: Math.round(el.getBoundingClientRect().width), fit: el.getAttribute('data-fit'), pager: w('.top-row-pager'), pagerOne: w('.top-row-pager-one'), title: w('.top-row-title'), words: w('.top-row-title-words'), counts: w('.top-row-counts'), key: w('.top-thread-elsewhere'), whole: w('.top-row-whole') }
 })

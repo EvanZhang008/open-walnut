@@ -7,20 +7,19 @@
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg);
   font-size: var(--font-size-sm); color: var(--fg-muted); white-space: nowrap;
 }
-.top-row-pager { flex: none; display: inline-flex; align-items: center; gap: 2px; padding-right: 8px; border-right: 1px solid var(--border); }
-/* As the row narrows, what gives way, in order: the title first (cut with an ellipsis; its whole
-   words are the card it opens), down to its least (72 px: about five letters of its words beside
-   its dot and chevron); then the decision key takes its short form, the dot and the arrow
-   (TopThreadRow.tsx useShortKey: measured, since its words vary); then the counts, cut at their end,
-   down to nothing; only then the title below its least, to a floor, so a wider pager ("10 / 12")
-   never pushes a key out of the row. The pager, the key and Show all never shrink. The title grows
-   from its least into the room the others leave (up to its own words' width) and barely shrinks,
-   so the counts give way before it; the counts' basis is their words. Measured in Chromium
-   (tests/e2e/browser/top-thread-row.spec.ts): at the narrowest column (280 px) the words of the
-   key pushed it and Show all 80 px out of the row, and a title held at 64 px kept 23 px of words. */
+.top-row-pager, .top-row-pager-one { flex: none; display: inline-flex; align-items: center; gap: 2px; padding-right: 8px; border-right: 1px solid var(--border); }
+/* As the row narrows, what gives way, in order (components/org/top-row-fit.ts, the levels its
+   data-fit names; TopThreadRow.tsx measures the parts whole and picks the first level that fits):
+   the title's words, cut with an ellipsis down to a floor of about six letters (its whole words are
+   the card it opens); then the decision key's words (its dot and arrow stay, its words its name);
+   then the counts, whole or gone ("1 / N" says them); then the title's words, its dot and chevron
+   left; then the pager folds into one key that steps on through every thread; then the decision
+   key (that key reaches its thread too); last the title. The
+   pager, the key and Show all never shrink, and nothing runs past the row at any width (2026-12-15:
+   at 1180 px, with the Ask Walnut slot and three chats, a 187 px column pushed Show all 66 px out). */
 /* Layout only: its look is the shared disclosure (choice-controls.css .wn-disclosure). */
-.wn-disclosure.top-row-title { flex: 1 0.01 72px; min-width: 56px; max-width: max-content; margin: 0; }
-.top-row-title > .wn-disclosure-label { display: inline-flex; align-items: center; gap: 6px; }
+.wn-disclosure.top-row-title { flex: 0 1 auto; min-width: 0; margin: 0; }
+.top-row-title > .wn-disclosure-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .top-row-title-words {
   min-width: 0; overflow: hidden;
   text-overflow: ellipsis; /* meta: one-line chrome above the chat, its least room fixed by the pager and Show all; the card it opens shows the whole title */
@@ -28,13 +27,25 @@
 .top-row-title .top-thread-dot { flex: none; }
 /* What comes after the title sits at the row's end. */
 .top-row-title + * { margin-left: auto; }
-.top-row-counts { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.top-row-counts { flex: none; }
 .top-row-counts > .top-thread-left:first-child { margin-left: 0; }
 /* Layout only: Show all and the decision key are the shared .btn-link. */
 .top-row-key { flex: none; display: inline-flex; }
 /* The row's gap spaces the key: the bar's own margin would take 8 px a narrow row has not. */
 .top-row-key > .top-thread-elsewhere { margin-left: 0; }
-.top-row-key + .top-row-key { margin-left: -4px; }
+/* The one key the pager folds into (TopThread.tsx TopPagerOne): its count and arrow. */
+.top-thread-step-one { gap: 2px; }
+/* The levels (top-row-fit.ts ROW_LEVELS), each hiding what the one before it hid and one thing
+   more. "measure": every part whole, none shrinking, read in the pass that sets the level, never
+   painted. */
+.top-thread-row[data-fit="measure"] > * { flex: none; }
+.top-thread-row:not([data-fit="measure"], [data-fit="full"]) .top-thread-elsewhere-words,
+.top-thread-row:is([data-fit="no-count"], [data-fit="no-words"], [data-fit="one-pager"], [data-fit="no-key"], [data-fit="no-title"]) > .top-row-counts,
+.top-thread-row:is([data-fit="no-words"], [data-fit="one-pager"], [data-fit="no-key"], [data-fit="no-title"]) .top-row-title-words,
+.top-thread-row:is([data-fit="one-pager"], [data-fit="no-key"], [data-fit="no-title"]) > .top-row-pager,
+.top-thread-row:not([data-fit="measure"], [data-fit="one-pager"], [data-fit="no-key"], [data-fit="no-title"]) > .top-row-pager-one,
+.top-thread-row:is([data-fit="no-key"], [data-fit="no-title"]) > .top-row-key:not(.top-row-whole),
+.top-thread-row[data-fit="no-title"] > .top-row-title { display: none; }
 
 /* The card it floats over the chat: the top's card, whole, scrolling inside its own box. */
 .top-row-float {

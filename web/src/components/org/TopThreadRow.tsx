@@ -18,18 +18,21 @@ import { useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import type { OrgThread } from '@/api/org-threads';
+import { ROW_LEVELS, rowLevel } from './top-row-fit';
 import '@/styles/top-thread-row.css';
 
 interface TopThreadRowProps {
   t: OrgThread;
   /** TopPager: the arrows and "1 / N", the bar's own. */
   pager: ReactNode;
-  /** TopLeft: "N more · M working" (nothing when there is none). */
+  /** The one key the pager folds into where the row has no room for it (top-row-fit.ts one-pager). */
+  pagerOne: ReactNode;
+  /** TopLeft: "N more, M working" (nothing when there is none). */
   counts: ReactNode;
   /** The key to a decision held on another thread, when there is one: drawn short when its words leave no room. */
   elsewhere?: (short: boolean) => ReactNode;
-  /** What the row holds besides the title (its page, counts and the key's words): a change measures the key again. */
-  fit?: string;
+  /** What the row holds besides the title (its page, counts and the key's words): a change fits the row again. */
+  fit: string;
   /** What the card's Show all opens today: the thread whole in the Threads view. */
   onShowAll: () => void;
   /** Whether its card floats now: held by the top, which closes it when the row has no thread to name. */
@@ -39,25 +42,28 @@ interface TopThreadRowProps {
   card: ReactNode;
 }
 
-export function TopThreadRow({ t, pager, counts, elsewhere, fit, onShowAll, open, onOpen, card }: TopThreadRowProps) {
+export function TopThreadRow({ t, pager, pagerOne, counts, elsewhere, fit, onShowAll, open, onOpen, card }: TopThreadRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLButtonElement>(null);
   const floatId = useId();
-  const short = useShortKey(rowRef, elsewhere ? fit ?? '' : undefined);
+  const level = useRowFit(rowRef, `${fit}/${t.title}/${counts ? 1 : 0}`);
+  // The parts a level hides are hidden by the CSS (data-fit); the level names the keys that lose their words.
+  const wordless = level >= ROW_LEVELS.indexOf('no-words');
   return (
     <>
-      <div className="top-thread-row" data-testid="top-thread-row" ref={rowRef}>
+      <div className="top-thread-row" data-testid="top-thread-row" ref={rowRef} data-fit={ROW_LEVELS[level]}>
         <span className="top-row-pager">{pager}</span>
+        <span className="top-row-pager-one">{pagerOne}</span>
         {/* A disclosure (standard.md, Choice controls): the card it shows floats right under it. No
             aria-haspopup: that is a menu key's mark, whose open look is the accent pill. */}
         <DisclosureButton ref={titleRef} expanded={open} className="top-row-title" data-testid="top-thread-row-title"
-          {...(open ? { 'aria-controls': floatId } : {})} onClick={() => onOpen(!open)}>
+          {...(open ? { 'aria-controls': floatId } : {})} {...(wordless ? { 'aria-label': t.title } : {})} onClick={() => onOpen(!open)}>
           <i className={`top-thread-dot${decidesHere(t) ? ' is-needs' : ''}`} aria-hidden="true" />
           <span className="top-row-title-words">{t.title}</span>
         </DisclosureButton>
-        {/* The counts give way after the title, before anything else; the keys after them never do. */}
+        {/* What gives way as the row narrows, and in which order: top-row-fit.ts. */}
         {counts && <span className="top-row-counts">{counts}</span>}
-        {elsewhere && <span className="top-row-key">{elsewhere(short)}</span>}
+        {elsewhere && <span className="top-row-key">{elsewhere(level >= ROW_LEVELS.indexOf('key-short'))}</span>}
         <button type="button" className="btn btn-link btn-sm top-row-key top-row-whole" data-testid="top-thread-whole"
           onClick={() => { onOpen(false); onShowAll(); }} title="Open it whole in the Threads view">Show all</button>
       </div>
@@ -67,40 +73,61 @@ export function TopThreadRow({ t, pager, counts, elsewhere, fit, onShowAll, open
 }
 
 /**
- * Whether the decision key takes its short form (the dot and the arrow): with its words the row runs
- * past its end, cuts the counts or holds the title under its least (2026-12-15 review: at the
- * narrowest column the words pushed the key and Show all 80 px out of the row). The words are
- * measured where they stand; the key stays short until the row is as wide as they needed, and is
- * measured again when what the row holds changes (`fit`). Undefined `fit`: no key, nothing to do.
+ * The level the row stands at in its column (top-row-fit.ts): its parts measured whole, then the
+ * first level whose parts fit. Measured in one pass before the paint: the row shows every part with
+ * nothing cut (`data-fit="measure"`, top-thread-row.css), each part is read, and the level is set.
+ * Again when the row's width changes, when what it holds changes (`fit`, its title) and once its
+ * fonts have loaded. Its geometry is the CSS's, by `data-fit`; the level answered names the keys
+ * that lose their words (their words become their names).
  */
-function useShortKey(rowRef: RefObject<HTMLDivElement | null>, fit: string | undefined): boolean {
-  const [short, setShort] = useState(false);
-  const need = useRef<number | null>(null);
-  useLayoutEffect(() => { need.current = null; setShort(false); }, [fit]);
+function useRowFit(rowRef: RefObject<HTMLDivElement | null>, fit: string): number {
+  const [level, setLevel] = useState(0);
   useLayoutEffect(() => {
     const row = rowRef.current;
-    if (!row || fit === undefined) return;
+    if (!row) return;
+    let gone = false;
     const check = () => {
-      const width = row.clientWidth;
-      if (!short) {
-        const counts = row.querySelector<HTMLElement>('.top-row-counts');
-        const title = row.querySelector<HTMLElement>('.top-row-title');
-        const words = title?.querySelector<HTMLElement>('.top-row-title-words');
-        // A cut title under its least (its flex basis, top-thread-row.css) counts as room the key took.
-        const least = title && words && words.scrollWidth > words.clientWidth + 1
-          ? Math.max(0, (parseFloat(getComputedStyle(title).flexBasis) || 0) - title.getBoundingClientRect().width) : 0;
-        const over = Math.max(0, row.scrollWidth - width) + least
-          + (counts ? Math.max(0, counts.scrollWidth - counts.clientWidth) : 0);
-        if (over > 1) { need.current = width + over; setShort(true); }
-      } else if (need.current !== null && width >= need.current) setShort(false);
+      if (gone) return;
+      const at = measureRow(row);
+      row.dataset.fit = ROW_LEVELS[at];
+      setLevel(at);
     };
     check();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(check);
-    ro.observe(row);
-    return () => ro.disconnect();
-  }, [rowRef, fit, short]);
-  return short;
+    void document.fonts?.ready.then(check);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check);
+    ro?.observe(row);
+    return () => { gone = true; ro?.disconnect(); };
+  }, [rowRef, fit]);
+  return level;
+}
+
+/** The row's parts at their whole width (data-fit="measure" shows each, none shrinking), and its level. */
+function measureRow(row: HTMLElement): number {
+  const was = row.dataset.fit;
+  row.dataset.fit = 'measure';
+  const width = (sel: string) => {
+    const el = row.querySelector<HTMLElement>(sel);
+    return el ? el.getBoundingClientRect().width : 0;
+  };
+  const cs = getComputedStyle(row);
+  const px = (v: string) => parseFloat(v) || 0;
+  const words = width('.top-row-title-words');
+  const key = width('.top-row-key:not(.top-row-whole)');
+  const parts = {
+    pad: px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth),
+    gap: px(cs.columnGap),
+    pager: width('.top-row-pager'),
+    pagerOne: width('.top-row-pager-one'),
+    chrome: Math.max(0, width('.top-row-title') - words - px(getComputedStyle(row.querySelector('.top-row-title > .wn-disclosure-label') ?? row).columnGap)),
+    words,
+    counts: width('.top-row-counts'),
+    key,
+    keyShort: key ? Math.max(0, key - width('.top-row-key .top-thread-elsewhere-words') - px(getComputedStyle(row.querySelector('.top-row-key .top-thread-elsewhere') ?? row).columnGap)) : 0,
+    whole: width('.top-row-whole'),
+  };
+  const at = rowLevel(parts, row.getBoundingClientRect().width);
+  if (was !== undefined) row.dataset.fit = was;
+  return at;
 }
 
 /** The most the floating card takes of the window's height: it never fills the screen (rule 8). */

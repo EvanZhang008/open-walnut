@@ -81,17 +81,16 @@ describe('the row and its floating card (source guard)', () => {
     expect(row).not.toMatch(/MenuCaret/)
   })
 
-  it('as the row narrows the title gives way first, then the decision key goes short, then the counts; the keys never shrink', () => {
+  it('as the row narrows its parts give way by levels (top-row-fit.ts); the keys never shrink', () => {
     const css = read('web/src/styles/top-thread-row.css')
-    // The title grows from its least (72 px, a readable part) into the room the others leave and
-    // barely shrinks, so the counts give way before it; a floor below for a wider pager.
-    expect(css).toMatch(/\.wn-disclosure\.top-row-title \{[^}]*flex: 1 0\.01 72px;[^}]*min-width: 56px;[^}]*max-width: max-content/)
-    // The key takes its short form by measure (its words vary), the dot and the arrow, its words its name.
-    expect(row).toMatch(/elsewhere\(short\)/)
+    // The title alone shrinks (its words cut, down to a floor the levels keep), every other part is whole or gone.
+    expect(css).toMatch(/\.wn-disclosure\.top-row-title \{[^}]*flex: 0 1 auto;[^}]*min-width: 0/)
+    // The key takes its short form by its level, the dot and the arrow, its words its name.
+    expect(row).toMatch(/elsewhere\(level >= ROW_LEVELS\.indexOf\('key-short'\)\)/)
     expect(read('web/src/components/org/TopThread.tsx')).toMatch(/'aria-label': elsewhereWords, 'data-short': 'true'/)
-    expect(css).toMatch(/\.top-row-counts \{[^}]*flex: 0 1 auto;[^}]*min-width: 0/)
+    expect(css).toMatch(/\.top-row-counts \{[^}]*flex: none/)
     expect(css).toMatch(/\.top-row-key \{[^}]*flex: none/)
-    expect(css).toMatch(/\.top-row-pager \{[^}]*flex: none/)
+    expect(css).toMatch(/\.top-row-pager, \.top-row-pager-one \{[^}]*flex: none/)
     // Show all is the row's own child, never inside a box that shrinks (it was cut 8 px in a 421 px column).
     expect(row).not.toMatch(/top-row-end/)
     expect(row).toMatch(/className="btn btn-link btn-sm top-row-key top-row-whole"/)
