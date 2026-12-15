@@ -5,6 +5,11 @@
  *  - a key in sight in it looks pressable: its ground or words are not the family's off look (a key of
  *    the same classes, aria-disabled, drawn outside any card: buttons.css), or it is not marked off;
  *  - it leaves an empty gap: the card's box runs on more than GAP_PX below the last thing drawn in it;
+ *  - a greyed box of any kind (an entry, a decision, an approval: [data-ack-stay-box], or a box [data-entry] or
+ *    an approval held in a card greyed whole) holding the stay's label, in its flow or drawn at his press over
+ *    it, runs on more than BOX_GAP_PX below the last thing drawn in it, where a hidden key counts as drawn only
+ *    where the label stands over it (QA 1215e item 4: an approval's hidden "Approve, and stop asking me" left
+ *    37 px under "Approved", which the card's foot never showed);
  *  - a label of a list that keeps the stay's keys in sight stands in no root that holds a slot for it
  *    (`data-stay-rootless`: drawn at his press it would have nowhere to go);
  *  - once its stay ended (the card let go, or live again) and no copy is leaving, its list shows no
@@ -20,6 +25,8 @@ import { expect, type Page } from '@playwright/test'
 
 /** More empty room than this below the last drawn thing of a greyed card is a gap. */
 export const GAP_PX = 24
+/** More empty room than this inside a greyed box, below the last drawn thing, its label's included: a blank under the label. */
+export const BOX_GAP_PX = 12
 /** A list after a stay's end showing no card this long (or scrolled past its content) is blank. */
 export const LIST_BLANK_MS = 1_000
 /** How long after a stay's end its list is read for a blank view. */
@@ -34,10 +41,10 @@ export async function armStayLookGuardNow(page: Page): Promise<void> {
   await page.evaluate(guardOver, GUARD_ARGS)
 }
 
-const GUARD_ARGS = { gap: GAP_PX, blankMs: LIST_BLANK_MS, watchMs: STAY_END_WATCH_MS }
+const GUARD_ARGS = { gap: GAP_PX, boxGap: BOX_GAP_PX, blankMs: LIST_BLANK_MS, watchMs: STAY_END_WATCH_MS }
 
 /** The guard itself, run in the page. */
-function guardOver({ gap, blankMs, watchMs }: typeof GUARD_ARGS): void {
+function guardOver({ gap, boxGap, blankMs, watchMs }: typeof GUARD_ARGS): void {
   const w = window as unknown as { __stayFaults?: string[] }
   w.__stayFaults = []
   const seen = new Set<string>()
@@ -69,6 +76,30 @@ function guardOver({ gap, blankMs, watchMs }: typeof GUARD_ARGS): void {
   const scrollBoxOf = (el: Element): HTMLElement | null => {
     for (let s = el.parentElement; s; s = s.parentElement) if (/auto|scroll/.test(getComputedStyle(s).overflowY)) return s
     return null
+  }
+  // A greyed box holding the stay's label (in it, or the card's drawn at his press over it): the room under its last
+  // drawn thing. A hidden part counts as drawn only where the label stands over it (its rows overlap the label's).
+  const readBox = (b: HTMLElement) => {
+    const r = b.getBoundingClientRect()
+    if (r.height <= 0 || r.width <= 0) return
+    const labels = Array.from(b.querySelectorAll<HTMLElement>('.thread-ack-stay-label'))
+    const host = b.parentElement?.closest('[data-ack-stay]')
+    const pressed = host?.querySelector<HTMLElement>(':scope > .thread-ack-stay-label[data-at-press]')
+    if (pressed) { const p = pressed.getBoundingClientRect(); if (p.height > 0 && p.top >= r.top - 0.5 && p.bottom <= r.bottom + 0.5) labels.push(pressed) }
+    const drawn = labels.map((l) => l.getBoundingClientRect()).filter((l) => l.height > 0 && l.width > 0)
+    if (!drawn.length) return
+    const top = Math.min(...drawn.map((l) => l.top))
+    let bottom = Math.max(...drawn.map((l) => l.bottom))
+    for (const el of Array.from(b.querySelectorAll('*'))) {
+      if (el.closest('.thread-ack-stay-label')) continue
+      const er = el.getBoundingClientRect()
+      if (er.height <= 0 || er.width <= 0) continue
+      if (getComputedStyle(el).visibility === 'hidden' && !(er.bottom > top + 0.5 && er.top < bottom - 0.5)) continue
+      bottom = Math.max(bottom, er.bottom)
+    }
+    const cs = getComputedStyle(b)
+    const empty = r.bottom - (parseFloat(cs.borderBottomWidth) || 0) - (parseFloat(cs.paddingBottom) || 0) - bottom
+    if (empty > boxGap) note(`empty gap of ${Math.round(empty)} px under the last thing drawn in a greyed box (${b.getAttribute('data-testid') ?? b.className}) of card ${nameOf(b)}`)
   }
   let stays = new Map<Element, HTMLElement | null>()
   const ended = new Map<HTMLElement, { at: number; blank: number | null }>()
@@ -102,6 +133,7 @@ function guardOver({ gap, blankMs, watchMs }: typeof GUARD_ARGS): void {
     // A label of a list that keeps the stay's keys in sight with no root slot around it: drawn at his press it
     // would have nowhere to go (stay-label.tsx StayLabel `data-stay-rootless`; review ov6 r2 m4, the decision box).
     for (const el of Array.from(document.querySelectorAll('[data-stay-rootless]'))) note(`a stay label with no root slot in card ${nameOf(el)}`)
+    for (const b of Array.from(document.querySelectorAll<HTMLElement>('[data-ack-stay-box], [data-ack-stay] :is([data-entry], [data-approval-held])'))) readBox(b)
     for (const host of Array.from(document.querySelectorAll('[data-ack-stay], [data-ack-stay-box]'))) {
       for (const k of Array.from(host.querySelectorAll<HTMLElement>('.btn'))) {
         if (k.closest('.thread-ack-stay-key, .thread-stay-went-link, [data-stay-live], [data-testid="thread-stay-reopen"]')) continue

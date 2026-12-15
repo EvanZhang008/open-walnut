@@ -163,7 +163,8 @@ function ThreadApprovalList({ t, list, whole, boxed, answered }: { t: OrgThread;
             {s.errors[a.id] ? <div className="approval-error">{s.errors[a.id]}</div> : null}
           </div>
         ) : (
-          <div key={a.id} className="approval-thread-box" data-testid="thread-approval" data-approval-id={a.id}>
+          // A press anywhere in it puts a label drawn at his press over its Approve and Deny row (stay-press-place.ts spotOf).
+          <div key={a.id} className="approval-thread-box" data-testid="thread-approval" data-approval-id={a.id} data-stay-press-at=".approval-actions">
             <ApprovalBody a={s.items.get(a.id)!} s={s} now={now} onOpen={() => openApproval(a.id)} />
           </div>
         );

@@ -295,8 +295,11 @@
 
 /* The box that scrolls a Threads list holds its card in view by hand (useThreadsHold.ts, both
    engines: WebKit has no CSS scroll anchoring), so Chromium's own anchoring stays out of it: two
-   corrections of one move undo each other. */
-.org-rail-body:has(> .org-threads), .session-threads-body:has(> .org-threads), .threads-only-view:has(> .org-threads) { overflow-anchor: none; }
+   corrections of one move undo each other. The new Threads screen's (.org-requests) too, so it behaves
+   alike in both engines: Chromium's anchoring there scrolled with a growth above a pressed card, which
+   WebKit would show as a move (QA 1215e item 2). */
+.org-rail-body:has(> .org-threads), .session-threads-body:has(> .org-threads), .threads-only-view:has(> .org-threads),
+.org-rail-body:has(> .org-requests), .session-threads-body:has(> .org-requests), .threads-only-view:has(> .org-requests) { overflow-anchor: none; }
 
 /* A card's × (NoticeClose, thread-fold.tsx) at its top right, over the end of its state line, which
    leaves it room: it folds the card to one line in its list. */

@@ -10,7 +10,7 @@
 import { CARD_ROWS } from './leave-motion-names';
 import { viewOf, type Box } from '@/utils/clip-ancestors';
 
-/** His last press on a card: its key's place from the card's top left, the key, the card then, the box it was in (its `data-entry`) and the section. */
+/** His last press on a card: its row's top (spotOf) and its key's left, from the card's top left, the key, the card then, the box it was in (its `data-entry`) and the section. */
 export interface PressPlace { dy: number; dx: number; key: HTMLElement; card: HTMLElement; entry?: string; list?: ParentNode }
 
 export interface StayPresses {
@@ -29,6 +29,18 @@ const KEYS = 'button, a[href], input, textarea, select, [role="button"]';
 const SECTION = '[data-testid="org-request-old"]';
 const quoted = (v: string): string => v.replace(/["\\]/g, '\\$&');
 
+/**
+ * The row a label drawn at a press on `key` stands in (across, it stands at the key): the key's own, or the part
+ * its box names (`data-stay-press-at`, a selector inside that box). An approval names its Approve and Deny row, so
+ * his "Approve, and stop asking me" or its title (the dialog's Approve) puts the label over that row, never over
+ * the link it keeps in sight under it (QA 1215e item 4: the link's hidden room left 37 px blank under "Approved").
+ */
+function spotOf(key: HTMLElement): HTMLElement {
+  const box = key.closest<HTMLElement>('[data-stay-press-at]');
+  const at = box?.dataset.stayPressAt;
+  return (at && box.querySelector<HTMLElement>(at)) || key;
+}
+
 /** A new store: one per section and node (a press on one node's card is never read on another's). */
 export function stayPresses(): StayPresses {
   const places = new Map<string, PressPlace>();
@@ -42,8 +54,9 @@ export function stayPresses(): StayPresses {
       const key = target.closest<HTMLElement>(KEYS) ?? (target as HTMLElement);
       const c = card.getBoundingClientRect();
       const k = key.getBoundingClientRect();
+      const row = spotOf(key).getBoundingClientRect();
       const entry = key.closest<HTMLElement>('[data-entry]')?.dataset.entry;
-      places.set(id, { dy: k.top - c.top, dx: k.left - c.left, key, card, ...(entry !== undefined ? { entry } : {}), list: card.parentElement?.closest(SECTION) ?? card.ownerDocument });
+      places.set(id, { dy: row.top - c.top, dx: k.left - c.left, key, card, ...(entry !== undefined ? { entry } : {}), list: card.parentElement?.closest(SECTION) ?? card.ownerDocument });
     },
     placeOf: (id) => places.get(id),
     pressedIn(id, rows) {

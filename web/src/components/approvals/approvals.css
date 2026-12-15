@@ -528,13 +528,19 @@ button.approval-line-more { border: 0; cursor: pointer; font: inherit; font-size
 .approval-thread-box .approval-what-open { color: var(--accent-text); font-size: var(--font-size-md); }
 /* An approval he answered while the rest of its card is still his (ThreadApprovals.tsx HeldApproval):
    greyed as a box of the card is (thread-ack-stay.css [data-ack-stay-box]), drawn as at his press,
-   what he answered standing over its hidden keys, their room kept. */
+   what he answered standing over its hidden Approve and Deny, their room kept. Its "Approve, and stop
+   asking me" under them stays in sight as a key that is off (the family's off look; quietControls marks
+   it), as a decision's choices do: hidden, its row was a blank under the label (QA 1215e item 4: 37 px at
+   800 px). A label drawn at his press stands over the Approve and Deny row too, whichever key he pressed
+   (stay-press-place.ts spotOf), so it never covers the link. */
 .approval-thread-box[data-ack-stay-box] .approval-actions { position: relative; }
-.approval-thread-box[data-ack-stay-box] :is(.approval-actions > button, .approval-stop-asking) { visibility: hidden; }
+.approval-thread-box[data-ack-stay-box] .approval-actions > button { visibility: hidden; }
 /* The same on a card greyed whole by his answer: the keys of the approval drawn as at his press are
    hidden, their room kept, so it never reads as not taken yet; the card's label says what he answered
-   (2026-12-10 review L-d). */
+   (2026-12-10 review L-d). Where that label is drawn at his press, over this approval's Approve and Deny,
+   the link under them stays in sight, off, as on an approval greyed alone. */
 [data-ack-stay] .approval-thread-box[data-approval-held] :is(.approval-actions > button, .approval-stop-asking) { visibility: hidden; }
+[data-ack-stay]:has(> .thread-ack-stay-label[data-at-press]) .approval-thread-box[data-approval-held] .approval-stop-asking { visibility: visible; }
 /* A box he answered no longer asks: its "Approve?" mark (its dot) and its time left, frozen at his press,
    are hidden, their room kept, so it never reads as waiting beside "Approved" (QA review 2026-12-10 r3). */
 .approval-thread-box[data-approval-held] .approval-head :is(.approval-kicker, .approval-clock) { visibility: hidden; }

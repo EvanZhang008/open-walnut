@@ -118,6 +118,26 @@ describe('placeAtPress: a label out of his view is drawn wholly in it, in its ca
 })
 
 describe('stayPresses: a card\'s press is kept while its stay lasts', () => {
+  it('a press in a box that names its key row (an approval: data-stay-press-at) is read at that row, across at his key (QA 1215e item 4)', () => {
+    // An invented approval: its Approve and Deny row, its "Approve, and stop asking me" link under it, its title above.
+    const { document } = parseHTML('<html><body><li data-testid="org-thread" data-thread-id="th-ap"><div data-stay-press-at=".approval-actions"><button id="what">Send the seed order</button><div class="approval-actions"><button id="approve">Approve</button></div><button id="stop">Approve, and stop asking me</button></div><button id="x">Snooze</button></li></body></html>')
+    vi.stubGlobal('Element', (document.defaultView as unknown as { Element: unknown }).Element)
+    const $ = (id: string) => document.getElementById(id) as unknown as HTMLElement
+    const card = $('approve').closest('li') as HTMLElement
+    const row = card.querySelector('.approval-actions') as unknown as HTMLElement
+    const boxes: Array<[HTMLElement, Box]> = [[card, { left: 10, top: 100, width: 360, height: 300 }], [$('what'), { left: 22, top: 150, width: 200, height: 39 }], [row, { left: 22, top: 230, width: 336, height: 28 }], [$('approve'), { left: 280, top: 230, width: 78, height: 28 }], [$('stop'), { left: 110, top: 266, width: 170, height: 18 }], [$('x'), { left: 300, top: 360, width: 50, height: 28 }]]
+    for (const [el, b] of boxes) Object.defineProperty(el, 'getBoundingClientRect', { value: () => rectOf(b) })
+    const presses = stayPresses()
+    for (const [id, dx] of [['approve', 270], ['stop', 100], ['what', 12]] as const) {
+      presses.note($(id))
+      expect(presses.placeOf('th-ap'), `his ${id}: the row's top, his key's left`).toMatchObject({ dy: 130, dx, key: $(id) })
+    }
+    // A key outside such a box: its own row.
+    presses.note($('x'))
+    expect(presses.placeOf('th-ap')).toMatchObject({ dy: 260, dx: 290 })
+    vi.unstubAllGlobals()
+  })
+
   it('read where he pressed, let go once the card\'s stay ends, kept for a press whose stay has not begun', () => {
     const { document } = parseHTML('<html><body><li data-testid="org-thread" data-thread-id="th-a"><div data-entry="e1" data-ack-id="e1"><button id="a">Acknowledge</button></div></li><li data-testid="org-thread" data-thread-id="th-b"><button id="b">Snooze</button></li></body></html>')
     vi.stubGlobal('Element', (document.defaultView as unknown as { Element: unknown }).Element)

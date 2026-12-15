@@ -1105,7 +1105,7 @@ test('on, 800 px: after his choice the focus is on the card\'s own label, never 
 
 // The guard's own check (the owner, 2026-12-14): the kept room of the keys a label drawn at his press stands over counts
 // as drawn, and nothing else does. A still page of invented cards, on a page of its own (the case's page stays clean).
-test('the stay look guard: hidden keys under a label drawn at his press are drawn; a card without it, or with room below, is a gap; a label with no root slot is a fault', async ({ browser }) => {
+test('the stay look guard: hidden keys under a label drawn at his press are drawn; a card without it, or with room below, is a gap; a box with a hidden row under its label is a gap; a label with no root slot is a fault', async ({ browser }) => {
   const still = await browser.newPage()
   try {
     const card = (id: string, o: { label: 'at-press' | 'none' | 'rootless'; height?: number }) => `<li class="org-thread" data-testid="org-thread" data-thread-id="${id}" data-ack-stay=""
@@ -1115,10 +1115,28 @@ test('the stay look guard: hidden keys under a label drawn at his press are draw
       ${o.label === 'at-press' ? '<span class="thread-ack-stay-label" data-at-press="" style="position:absolute;top:8px;right:8px">Acknowledged</span>' : ''}
       ${o.label === 'rootless' ? '<span class="thread-ack-stay-label" data-stay-rootless="" role="status">Chose Clay pots</span>' : ''}
     </li>`
-    await still.setContent(`<ul style="list-style:none;margin:0;padding:0">${card('th-guard-at', { label: 'at-press' })}${card('th-guard-left', { label: 'none' })}${card('th-guard-room', { label: 'at-press', height: 300 })}${card('th-guard-noroot', { label: 'rootless' })}</ul>`)
+    // A box shaped as an approval's (QA 1215e item 4): its label over its hidden key row, and under it a second row
+    // ("Approve, and stop asking me") hidden or in sight; greyed alone in its card, or held in a card greyed whole
+    // whose label is drawn at his press over the box.
+    const row2 = (shown: boolean) => `<div style="margin-top:8px;height:18px;${shown ? '' : 'visibility:hidden'}">Approve, and stop asking me</div>`
+    const keys = '<div style="position:relative;margin-top:8px"><button type="button" style="visibility:hidden;height:28px">Approve</button>'
+    const box = (id: string, o: { row2: boolean; whole?: boolean }) => o.whole
+      ? `<li class="org-thread" data-testid="org-thread" data-thread-id="${id}" data-ack-stay="" style="position:relative;display:block;padding:8px;width:420px;box-sizing:border-box">
+          <div data-approval-held="ap-${id}" style="padding:10px;border:1px solid">Send the seed order${keys}</div>${row2(o.row2)}</div>
+          <span class="thread-ack-stay-label" data-at-press="" style="position:absolute;top:44px;left:20px;height:28px">Approved</span>
+        </li>`
+      : `<li class="org-thread" data-testid="org-thread" data-thread-id="${id}" style="display:block;padding:8px;width:420px;box-sizing:border-box">
+          <div data-ack-stay-box="" data-testid="thread-approval" style="padding:10px;border:1px solid">Send the seed order${keys}<span class="thread-ack-stay-label" style="position:absolute;top:0;right:0;height:28px">Approved</span></div>${row2(o.row2)}</div>
+        </li>`
+    await still.setContent(`<ul style="list-style:none;margin:0;padding:0">${card('th-guard-at', { label: 'at-press' })}${card('th-guard-left', { label: 'none' })}${card('th-guard-room', { label: 'at-press', height: 300 })}${card('th-guard-noroot', { label: 'rootless' })}${box('th-guard-box-hid', { row2: false })}${box('th-guard-box-off', { row2: true })}${box('th-guard-whole-hid', { row2: false, whole: true })}${box('th-guard-whole-off', { row2: true, whole: true })}</ul>`)
     await armStayLookGuardNow(still)
-    await expect.poll(async () => (await stayLookFaults(still)).length, { timeout: 5_000 }).toBeGreaterThanOrEqual(3)
+    await expect.poll(async () => (await stayLookFaults(still)).length, { timeout: 5_000 }).toBeGreaterThanOrEqual(5)
     const faults = await stayLookFaults(still)
+    const boxGap = (id: string) => faults.some((f) => new RegExp(`^empty gap of \\d+ px under the last thing drawn in a greyed box \\(.*\\) of card ${id}$`).test(f))
+    expect(boxGap('th-guard-box-hid'), `a box greyed alone, a hidden row under its label: a gap (${faults.join('; ')})`).toBe(true)
+    expect(boxGap('th-guard-whole-hid'), `a box under a label drawn at his press, a hidden row under it: a gap (${faults.join('; ')})`).toBe(true)
+    expect(boxGap('th-guard-box-off'), 'the row in sight under the label: no gap').toBe(false)
+    expect(boxGap('th-guard-whole-off'), 'the row in sight under the label drawn at his press: no gap').toBe(false)
     expect(faults.filter((f) => f.includes('th-guard-at')), 'the label at his press over its hidden keys: no gap').toEqual([])
     expect(faults.some((f) => /^empty gap of \d+ px in greyed card th-guard-left$/.test(f)), `the copy that lost its label: a gap (${faults.join('; ')})`).toBe(true)
     expect(faults.some((f) => /^empty gap of \d+ px in greyed card th-guard-room$/.test(f)), `room below the last thing drawn: a gap (${faults.join('; ')})`).toBe(true)

@@ -50,7 +50,8 @@ describe('the held order of a Threads list', () => {
     const css = fs.readFileSync(`${process.cwd()}/web/src/styles/org-threads.css`, 'utf8')
     // Every box that holds an OrgThreads and scrolls: the Org rail, the pane beside a chat, Threads only.
     const rule = css.match(/([^{}]*)\{ overflow-anchor: none; \}/)?.[1] ?? ''
-    for (const box of ['.org-rail-body', '.session-threads-body', '.threads-only-view']) expect(rule, box).toContain(`${box}:has(> .org-threads)`)
+    // The new Threads screen's list (.org-requests) too, so it behaves alike in both engines (QA 1215e item 2).
+    for (const box of ['.org-rail-body', '.session-threads-body', '.threads-only-view']) for (const list of ['.org-threads', '.org-requests']) expect(rule, box).toContain(`${box}:has(> ${list})`)
   })
 })
 
