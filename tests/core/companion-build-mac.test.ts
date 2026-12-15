@@ -44,6 +44,14 @@ vi.mock('../../src/core/companion-build/package.js', async (importOriginal) => {
       if (!h.mine) throw new Error(h.mineWhy)
       return h.mine
     },
+    // The held flow keeps a build the way a send builds one, for this fake: both land in h.cache.
+    keepCompanionBuild: async () => {
+      h.builds++
+      if (h.pkgThrows) throw new Error(h.pkgThrows)
+      const commit = /-([0-9a-f]{7,40})$/.exec(h.mine)?.[1] ?? null
+      if (!h.cache.some((c) => c.id === h.mine)) h.cache.unshift({ id: h.mine, commit, tgz: h.tgz })
+      return 'kept'
+    },
     buildCompanionPackage: async () => {
       h.builds++
       if (h.pkgThrows) throw new Error(h.pkgThrows)

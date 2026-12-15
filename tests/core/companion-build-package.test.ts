@@ -21,7 +21,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-companion-pa
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import {
-  boxRunsPackage, buildCompanionPackage, cachedCompanionPackage, cachedCompanionPackages, commitOfBuildId, companionBuildId, companionTarget, EMPTY_DEPS_HASH,
+  _setCompanionCloneForTesting, boxRunsPackage, buildCompanionPackage, cachedCompanionPackage, cachedCompanionPackages, commitOfBuildId, companionBuildId, companionTarget, EMPTY_DEPS_HASH, keepCompanionBuild,
 } from '../../src/core/companion-build/package.js'
 import { COMPANION_SHIM_JS } from '../../src/core/companion-build/shim.js'
 import { buildIdOf, installRequestProblem } from '../../src/core/companion-build/wire.js'
@@ -107,6 +107,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  _setCompanionCloneForTesting(null)
   fs.rmSync(root, { recursive: true, force: true })
   fs.rmSync(cacheDir(), { recursive: true, force: true })
 })
@@ -261,6 +262,80 @@ describe('the companion package', () => {
   it('the build id is the walnut file source\'s, and its error says why there is none', async () => {
     expect(await companionBuildId(fakeSource())).toBe('0.7.0-abc1234')
     await expect(companionBuildId(fakeSource({ fail: 'This server runs from source, not from a build' }))).rejects.toThrow(/runs from source/)
+  })
+})
+
+describe('a build kept while the update gate holds it', () => {
+  /** A source whose file lies beside the build on disk, as a compiled server's sibling does (host-file.ts plainFile). */
+  function plainSource(id: string, commit: string, body = FAKE_WALNUT): HostFileSource & { asked: HostFileTarget[] } {
+    const plain = path.join(root, `walnut-linux-arm64-${commit}`)
+    fs.writeFileSync(plain, body, { mode: 0o755 })
+    const inner = fakeSource({ id, commit, body })
+    return { ...inner, async file(target, say) { return { ...(await inner.file(target, say)), plainFile: plain } } }
+  }
+  const box = { platform: 'linux', arch: 'arm64' }
+
+  it('writes no package: the walnut file is cloned, and packed only when a send picks it', async () => {
+    // 2026-12-15: while the gate held, each start of the Mac's server packed its new build (an 87 MB
+    // archive, 22 starts a day, about 2 GB written) and none of them was sent in two days.
+    const clones: Array<[string, string]> = []
+    _setCompanionCloneForTesting(async (from, to) => { clones.push([from, to]); fs.copyFileSync(from, to) })
+    // Each keep a second later than the one before: the cache orders kept builds by that time.
+    let clock = Date.now() - 60_000
+    const utimes = fs.promises.utimes.bind(fs.promises)
+    const spaced = vi.spyOn(fs.promises, 'utimes').mockImplementation(async (f, a, m) => {
+      clock += 1000
+      return utimes(f, m instanceof Date ? new Date(clock) : m, m instanceof Date ? new Date(clock) : m)
+    })
+    const stream = vi.spyOn(fs, 'createWriteStream')
+    try {
+      for (let i = 1; i <= 5; i++) {
+        expect(await keepCompanionBuild(box, { source: plainSource(`0.7.0-eee000${i}`, `eee000${i}`), keep: ['0.7.0-eee0001'] })).toBe('kept')
+      }
+      // No archive was written for any of them.
+      expect(stream).not.toHaveBeenCalled()
+    } finally { stream.mockRestore(); spaced.mockRestore() }
+    expect(clones).toHaveLength(5)
+    expect(fs.readdirSync(cacheDir()).filter((n) => n.endsWith('.tgz'))).toEqual([])
+    // Listed as kept builds, newest first; the cache keeps the newest two and the ones `keep` names.
+    expect((await cachedCompanionPackages(box)).map((c) => c.id)).toEqual(['0.7.0-eee0005', '0.7.0-eee0004', '0.7.0-eee0001'])
+    // A second keep of a kept build clones nothing.
+    expect(await keepCompanionBuild(box, { source: plainSource('0.7.0-eee0005', 'eee0005') })).toBe('kept')
+    expect(clones).toHaveLength(5)
+
+    // A send picks one: packed now, once, the same package buildCompanionPackage makes.
+    const pkg = await cachedCompanionPackage('0.7.0-eee0004', box)
+    expect(pkg).toMatchObject({ id: '0.7.0-eee0004', version: '0.7.0', commit: 'eee0004', fileSha256: crypto.createHash('sha256').update(FAKE_WALNUT).digest('hex') })
+    expect(await listTgz(pkg!.tgz)).toEqual(['package/dist/cli.js', 'package/walnut'])
+    const dir = await untar(pkg!.tgz)
+    expect(fs.readFileSync(path.join(dir, 'package', 'walnut'), 'utf8')).toBe(FAKE_WALNUT)
+    const names = fs.readdirSync(cacheDir())
+    expect(names).toContain('0.7.0-eee0004-companion-linux-arm64.tgz')
+    expect(names).not.toContain('0.7.0-eee0004-companion-linux-arm64.walnut')
+    expect((await cachedCompanionPackages(box)).map((c) => c.id)).toContain('0.7.0-eee0004')
+    expect((await cachedCompanionPackage('0.7.0-eee0004', box))!.tgz.equals(pkg!.tgz)).toBe(true)
+  })
+
+  it('is packed as before where no clone can be made', async () => {
+    _setCompanionCloneForTesting(async () => { throw Object.assign(new Error('clones not supported'), { code: 'ENOTSUP' }) })
+    expect(await keepCompanionBuild(box, { source: plainSource('0.7.0-fff0001', 'fff0001') })).toBe('packed')
+    expect(fs.readdirSync(cacheDir()).sort()).toEqual(['0.7.0-fff0001-companion-linux-arm64.tgz', '0.7.0-fff0001-companion-linux-arm64.tgz.json'])
+    // And a file beside the build written again since it was read: its clone is not the build's file.
+    _setCompanionCloneForTesting(async (_from, to) => { fs.writeFileSync(to, '#!/bin/sh\necho another build\n') })
+    expect(await keepCompanionBuild(box, { source: plainSource('0.7.0-fff0003', 'fff0003') })).toBe('packed')
+    expect(fs.readdirSync(cacheDir()).filter((n) => n.includes('fff0003')).sort()).toEqual(['0.7.0-fff0003-companion-linux-arm64.tgz', '0.7.0-fff0003-companion-linux-arm64.tgz.json'])
+    // And a file from the cache (no plain file beside the build) too.
+    expect(await keepCompanionBuild(box, { source: fakeSource({ id: '0.7.0-fff0002', commit: 'fff0002' }) })).toBe('packed')
+    expect((await cachedCompanionPackages(box)).map((c) => c.id).sort()).toEqual(['0.7.0-fff0002', '0.7.0-fff0003'])
+  })
+
+  it('clones for real on a file system that has clones, and leaves nothing behind where it has none', async () => {
+    const source = plainSource('0.7.0-aab0001', 'aab0001')
+    const how = await keepCompanionBuild(box, { source })
+    const names = fs.readdirSync(cacheDir()).sort()
+    if (how === 'kept') expect(names).toEqual(['0.7.0-aab0001-companion-linux-arm64.walnut', '0.7.0-aab0001-companion-linux-arm64.walnut.json'])
+    else expect(names).toEqual(['0.7.0-aab0001-companion-linux-arm64.tgz', '0.7.0-aab0001-companion-linux-arm64.tgz.json'])
+    expect(await listTgz((await cachedCompanionPackage('0.7.0-aab0001', box))!.tgz)).toEqual(['package/dist/cli.js', 'package/walnut'])
   })
 })
 

@@ -25,7 +25,7 @@ import { log } from '../../logging/index.js'
 import { bootPolicy } from '../boot-policy.js'
 import { cloudSessionEndpoint, recoverCloudSessionCredential } from '../cloud-ingest.js'
 import {
-  boxRunsPackage, buildCompanionPackage, cachedCompanionPackage, cachedCompanionPackages, commitOfBuildId, companionBuildId, type CachedPackage, type CompanionPackage,
+  boxRunsPackage, buildCompanionPackage, cachedCompanionPackage, cachedCompanionPackages, commitOfBuildId, companionBuildId, keepCompanionBuild, type CachedPackage, type CompanionPackage,
 } from './package.js'
 import { getCloudBoxState } from '../hosts/cloud-box-host.js'
 import { isLoopbackDomain } from '../hosts/cloud-box-probe.js'
@@ -504,7 +504,8 @@ async function heldPick(ctx: Ctx, status: BoxBuildStatus, held: Held): Promise<b
   let cached = await cachedCompanionPackages(box).catch(() => [] as CachedPackage[])
   if (!cached.some((c) => c.id === own)) {
     try {
-      await buildCompanionPackage(box, { keep: keptWhileHeld(cached, held.passed, own, ctx.theirs, held.keep) })
+      // Kept, not packed: most held builds are never sent (package.ts keepCompanionBuild).
+      await keepCompanionBuild(box, { keep: keptWhileHeld(cached, held.passed, own, ctx.theirs, held.keep) })
       cached = await cachedCompanionPackages(box)
     } catch (err) {
       log.session.info('companion build: could not keep this build\'s package while it is held', { id: own, why: err instanceof Error ? err.message : String(err) })

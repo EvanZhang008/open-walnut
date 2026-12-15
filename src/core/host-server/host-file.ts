@@ -82,6 +82,12 @@ export interface HostFile {
   sha256: string
   /** sha256 of `gz` (the upload checks it, and skips a gz already on the host). */
   gzSha256: string
+  /**
+   * The plain file `gz` was made from, when it is the one beside the running build (it stays there
+   * while this build runs): a caller that keeps the build for later clones it instead of writing it
+   * again (companion-build/package.ts keepCompanionBuild). Absent for a file from the cache.
+   */
+  plainFile?: string
 }
 
 export interface HostFileSource {
@@ -418,7 +424,7 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
       sinceTurn += part.length
       if (sinceTurn >= GZ_COPY_STEP_BYTES) { sinceTurn = 0; await new Promise<void>((resolve) => setImmediate(resolve)) }
     }
-    return { id, version: info.version, commit: info.commit, target, gz, sha256: fileHash.digest('hex'), gzSha256: gzHash.digest('hex') }
+    return { id, version: info.version, commit: info.commit, target, gz, sha256: fileHash.digest('hex'), gzSha256: gzHash.digest('hex'), plainFile: file }
   }
 
   /** `others`: how many builds besides `keepId` stay (newest first). */

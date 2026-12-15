@@ -48,7 +48,12 @@ export interface CompanionPackage {
 
 /** The package in use and the one before it: about 85 MB each. */
 const KEEP_PACKAGES = 2
-const PACKAGE_FILE = /-companion-[a-z0-9]+-[a-z0-9]+\.tgz$/
+/**
+ * A stored build: its package (`.tgz`), or the build kept but not packed (`.walnut`, keepCompanionBuild:
+ * the plain walnut file, a copy-on-write clone of the one beside the running build, packed only when
+ * a send picks it, cachedCompanionPackage).
+ */
+const STORED_FILE = /-companion-[a-z0-9]+-[a-z0-9]+\.(?:tgz|walnut)$/
 
 /** The one dependency set of every file package: nothing. */
 export const EMPTY_DEPS_HASH = crypto.createHash('sha256').update(JSON.stringify([[], []])).digest('hex').slice(0, 16)
@@ -127,21 +132,26 @@ const PART_KEEP_MS = 60 * 60_000
 async function pruneCache(dir: string, keep: readonly string[] = []): Promise<void> {
   const all = await fs.promises.readdir(dir)
   // A server stopped while packing leaves `<package>.tmp` (up to the package's size), under a build
-  // id no later pack writes over.
-  for (const n of all.filter((name) => PACKAGE_FILE.test(name.replace(/\.tmp$/, '')) && name.endsWith('.tmp'))) {
+  // id no later pack writes over; one stopped while keeping a build leaves `<kept file>.tmp`.
+  for (const n of all.filter((name) => STORED_FILE.test(name.replace(/\.tmp$/, '')) && name.endsWith('.tmp'))) {
     const at = (await fs.promises.stat(path.join(dir, n)).catch(() => null))?.mtimeMs
     if (at !== undefined && Date.now() - at > PART_KEEP_MS) await fs.promises.rm(path.join(dir, n), { force: true })
   }
-  const names = all.filter((n) => PACKAGE_FILE.test(n))
-  const aged = await Promise.all(names.map(async (n) => {
-    try { return { n, t: (await fs.promises.stat(path.join(dir, n))).mtimeMs } } catch { return null }
+  // Per build: its package, its kept file, or both (a kept build packed when it was sent).
+  const newest = new Map<string, number>()
+  await Promise.all(all.filter((n) => STORED_FILE.test(n)).map(async (n) => {
+    const t = (await fs.promises.stat(path.join(dir, n)).catch(() => null))?.mtimeMs
+    const id = n.replace(STORED_FILE, '')
+    if (t !== undefined) newest.set(id, Math.max(newest.get(id) ?? 0, t))
   }))
-  const present = aged.filter((a): a is { n: string; t: number } => a !== null).sort((a, b) => b.t - a.t)
   const kept = new Set(keep)
-  for (const { n } of present.slice(KEEP_PACKAGES)) {
-    if (kept.has(n.replace(PACKAGE_FILE, ''))) continue
-    await fs.promises.rm(path.join(dir, n), { force: true })
-    await fs.promises.rm(path.join(dir, `${n}.json`), { force: true })
+  const byAge = [...newest].sort((a, b) => b[1] - a[1]).map(([id]) => id)
+  for (const id of byAge.slice(KEEP_PACKAGES)) {
+    if (kept.has(id)) continue
+    for (const n of all.filter((name) => STORED_FILE.test(name) && name.replace(STORED_FILE, '') === id)) {
+      await fs.promises.rm(path.join(dir, n), { force: true })
+      await fs.promises.rm(path.join(dir, `${n}.json`), { force: true })
+    }
   }
 }
 
@@ -164,33 +174,146 @@ export interface CachedPackage { id: string; commit: string | null }
  */
 export async function cachedCompanionPackages(box: { platform: string; arch: string }): Promise<CachedPackage[]> {
   const dir = cacheDir()
-  const tail = `-companion-${box.platform}-${box.arch}.tgz`
+  const tail = `-companion-${box.platform}-${box.arch}`
   let names: string[]
-  try { names = (await fs.promises.readdir(dir)).filter((n) => n.endsWith(tail)) } catch { return [] }
+  try { names = (await fs.promises.readdir(dir)).filter((n) => n.endsWith(`${tail}.tgz`) || n.endsWith(`${tail}.walnut`)) } catch { return [] }
   const found = await Promise.all(names.map(async (n) => {
     try {
-      // Kept whole: its facts are written last (buildCompanionPackage). Ordered as pruneCache orders.
+      // Kept whole: its facts are written last (buildCompanionPackage, keepCompanionBuild). Ordered as pruneCache orders.
       await fs.promises.access(path.join(dir, `${n}.json`))
       const t = (await fs.promises.stat(path.join(dir, n))).mtimeMs
-      const id = n.slice(0, -tail.length)
+      const id = n.slice(0, n.lastIndexOf(tail))
       return { id, commit: commitOfBuildId(id), t }
     } catch { return null }
   }))
-  return found.filter((f): f is CachedPackage & { t: number } => f !== null).sort((a, b) => b.t - a.t).map(({ id, commit }) => ({ id, commit }))
+  // A build kept in both forms (packed when a send picked it) is one build.
+  const newest = new Map<string, CachedPackage & { t: number }>()
+  for (const f of found) if (f && (newest.get(f.id)?.t ?? -1) < f.t) newest.set(f.id, f)
+  return [...newest.values()].sort((a, b) => b.t - a.t).map(({ id, commit }) => ({ id, commit }))
 }
 
-/** A kept package (cachedCompanionPackages), read whole; null when it is gone or was never kept whole. */
+interface PackageMeta { fileSha256?: string; version?: string; commit?: string | null }
+
+/**
+ * A kept package (cachedCompanionPackages), read whole; null when it is gone or was never kept
+ * whole. A build kept as its plain file (keepCompanionBuild) is packed now, once: a send picked it.
+ */
 export async function cachedCompanionPackage(id: string, box: { platform: string; arch: string }): Promise<CompanionPackage | null> {
   const cached = path.join(cacheDir(), `${id}-companion-${box.platform}-${box.arch}.tgz`)
-  try {
-    const meta = JSON.parse(await fs.promises.readFile(`${cached}.json`, 'utf8')) as { fileSha256?: string; version?: string; commit?: string | null }
+  const facts = (meta: PackageMeta): Omit<CompanionPackage, 'tgz'> | null => {
     if (typeof meta.fileSha256 !== 'string') return null
     const version = meta.version ?? id.replace(/-[^-]+$/, '')
     const commit = meta.commit !== undefined ? meta.commit : commitOfBuildId(id)
-    return { ...packageFacts(id, version, commit, meta.fileSha256), tgz: await fs.promises.readFile(cached) }
+    return packageFacts(id, version, commit, meta.fileSha256)
+  }
+  try {
+    const known = facts(JSON.parse(await fs.promises.readFile(`${cached}.json`, 'utf8')) as PackageMeta)
+    if (!known) return null
+    return { ...known, tgz: await fs.promises.readFile(cached) }
+  } catch { /* not packed: kept as its plain file? */ }
+  const kept = keptFileOf(id, box)
+  try {
+    const meta = JSON.parse(await fs.promises.readFile(`${kept}.json`, 'utf8')) as PackageMeta
+    const known = facts(meta)
+    if (!known) return null
+    const keptAt = (await fs.promises.stat(kept)).mtime
+    const walnut = await fs.promises.readFile(kept)
+    // The bytes the facts name, or no package: the box checks only the archive's own sum.
+    if (crypto.createHash('sha256').update(walnut).digest('hex') !== meta.fileSha256) return null
+    const tgz = await packInto(`${cached}.tmp`, walnut)
+    await fs.promises.rename(`${cached}.tmp`, cached)
+    // Its place among the kept builds stays the one it had (they are ordered by this time, mac.ts
+    // newestPassedPackage); set after the rename, so a stale-part sweep never takes it for one.
+    await fs.promises.utimes(cached, keptAt, keptAt)
+    await fs.promises.writeFile(`${cached}.json.tmp`, JSON.stringify(meta))
+    await fs.promises.rename(`${cached}.json.tmp`, `${cached}.json`)
+    // The package holds the file now: one form of a build is enough.
+    await fs.promises.rm(`${kept}.json`, { force: true })
+    await fs.promises.rm(kept, { force: true })
+    return { ...known, tgz }
   } catch {
     return null
+  } finally {
+    await fs.promises.rm(`${cached}.tmp`, { force: true }).catch(() => {})
   }
+}
+
+const keptFileOf = (id: string, box: { platform: string; arch: string }): string =>
+  path.join(cacheDir(), `${id}-companion-${box.platform}-${box.arch}.walnut`)
+
+/** Tests only: how a kept build's plain file is cloned (default: a copy-on-write clone, never a copy of the bytes). */
+let cloneFile = (from: string, to: string): Promise<void> => fs.promises.copyFile(from, to, fs.constants.COPYFILE_FICLONE_FORCE)
+export function _setCompanionCloneForTesting(fn: ((from: string, to: string) => Promise<void>) | null): void {
+  cloneFile = fn ?? ((from, to) => fs.promises.copyFile(from, to, fs.constants.COPYFILE_FICLONE_FORCE))
+}
+
+/** sha256 of a file, read as a stream (nothing is written). */
+async function fileSha256(file: string): Promise<string> {
+  const hash = crypto.createHash('sha256')
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk as Buffer)
+  return hash.digest('hex')
+}
+
+/**
+ * `plain` cloned to `kept` with its facts; false (nothing left behind) where no clone can be made,
+ * or the clone is not the file `facts` names (the file beside the build was written again since it
+ * was read).
+ */
+async function cloneKept(plain: string, kept: string, facts: { sha256: string; version: string; commit: string | null }): Promise<boolean> {
+  try {
+    await fs.promises.mkdir(path.dirname(kept), { recursive: true })
+    await fs.promises.rm(`${kept}.tmp`, { force: true })
+    await cloneFile(plain, `${kept}.tmp`)
+    // A clone keeps the file's own times: it takes the time it was kept, as a package takes the time it was packed.
+    const now = new Date()
+    await fs.promises.utimes(`${kept}.tmp`, now, now)
+    if (await fileSha256(`${kept}.tmp`) !== facts.sha256) throw new Error('the file changed since it was read')
+    await fs.promises.rename(`${kept}.tmp`, kept)
+    await fs.promises.writeFile(`${kept}.json.tmp`, JSON.stringify({ fileSha256: facts.sha256, version: facts.version, commit: facts.commit }))
+    await fs.promises.rename(`${kept}.json.tmp`, `${kept}.json`)
+    return true
+  } catch {
+    for (const f of [`${kept}.tmp`, kept, `${kept}.json.tmp`, `${kept}.json`]) await fs.promises.rm(f, { force: true }).catch(() => {})
+    return false
+  }
+}
+
+/**
+ * Keep this Mac's build for a box of `platform`-`arch` so a later send can pick it (mac.ts: the
+ * update gate holds this build, and a later pipeline stage may pass it): as a copy-on-write clone of
+ * the walnut file beside the running build, which writes no data, packed only if a send picks it.
+ * Where no clone can be made (no plain file beside the build, a file system without clones) it is
+ * packed as buildCompanionPackage packs it.
+ *
+ * Why (2026-12-15): while the gate held, every start of the Mac's server packed its new build, an
+ * 87 MB archive written to disk 22 times a day (about 2 GB, the largest writer of a start), and
+ * none of them was sent in two days: the companion took only builds the gate named.
+ */
+export async function keepCompanionBuild(
+  box: { platform: string; arch: string },
+  opts: { source?: HostFileSource; keep?: readonly string[] } = {},
+): Promise<'kept' | 'packed'> {
+  const { platform, arch } = box
+  const source = opts.source ?? await defaultSource()
+  const file = await source.file(companionTarget(platform, arch))
+  const dir = cacheDir()
+  const kept = keptFileOf(file.id, box)
+  const packed = path.join(dir, `${file.id}-companion-${platform}-${arch}.tgz`)
+  const hasMeta = async (f: string): Promise<boolean> => {
+    try { return (JSON.parse(await fs.promises.readFile(`${f}.json`, 'utf8')) as PackageMeta).fileSha256 === file.sha256 } catch { return false }
+  }
+  if (await hasMeta(packed) || await hasMeta(kept)) {
+    if (opts.keep) await pruneCache(dir, opts.keep)
+    return (await hasMeta(packed)) ? 'packed' : 'kept'
+  }
+  if (file.plainFile && await cloneKept(file.plainFile, kept, file)) {
+    await pruneCache(dir, opts.keep)
+    return 'kept'
+  }
+  // The file already read is the one packed: no second gzip of it.
+  const once: HostFileSource = { buildId: () => source.buildId(), file: async () => file, published: (t) => source.published(t) }
+  await buildCompanionPackage(box, { source: once, keep: opts.keep })
+  return 'packed'
 }
 
 function packageFacts(id: string, version: string, commit: string | null, fileSha256: string): Omit<CompanionPackage, 'tgz'> {
