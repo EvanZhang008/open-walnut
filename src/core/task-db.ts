@@ -1792,6 +1792,47 @@ const REWRITE_INDEX_WARMUP = [
   ['tasks_updated_at_id', 'updated_at, id'], ['tasks_phase_updated_at_id', 'phase, updated_at, id'],
 ].map(([index, cols]) => ({ sql: `SELECT COUNT(*) AS n FROM (SELECT ${cols} FROM tasks INDEXED BY ${index} ORDER BY ${cols})`, emptyOnError: true }));
 
+/**
+ * The freelist trunk pages readFreelistTrunks reads at most, a bound on a chain that loops in a
+ * corrupt file. The rewrite reads the first trunk, and the next only once the first lists no free
+ * page (each lists about 1,000): 1,551 rows re-laid on the measured store used one, then grew the file.
+ */
+const FREELIST_TRUNKS_READ = 8;
+const SQLITE_FILE_MAGIC = 'SQLite format 3\0';
+
+/**
+ * The file's freelist trunk pages, read on the thread pool (an async read, never the loop thread)
+ * after the warm-up's SQL reads. A rewritten record that changes size gets a new overflow chain, so
+ * the first batch reads the freelist's first trunk page to allocate and to free pages, and no SQL
+ * read of the rows or the indexes reads a free page. 2026-12-15, the measured store, the first
+ * batch's only fetches from storage on the loop (pages seen entering the OS cache, mincore): with
+ * the WAL under the threshold (tests/core/task-store-leader-boot-budget.test.ts) the trunk itself,
+ * cold, 4 KB; with the WAL over it (-wal.test.ts) the warm-up's readahead had cached the trunk, and
+ * the loop's read of it set off the kernel's next readahead window, 5 pages, 20 KB (CI's slow tier
+ * fetched 84 KB in a batch there, its pages not measured). So the read matters even for a page
+ * already cached: it is the first touch, and it is off the loop. Read from the database file: with
+ * a WAL left behind (its truncation before the open was busy) a newer copy of these pages may be in
+ * the WAL, which the rewrite reads and this does not warm.
+ */
+async function readFreelistTrunks(file: string): Promise<void> {
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    const header = Buffer.alloc(100);
+    if ((await fh.read(header, 0, 100, 0)).bytesRead < 100 || header.toString('latin1', 0, 16) !== SQLITE_FILE_MAGIC) return;
+    const raw = header.readUInt16BE(16);
+    const pageSize = raw === 1 ? 65_536 : raw;
+    if (pageSize < 512 || (pageSize & (pageSize - 1)) !== 0) return;
+    const page = Buffer.alloc(pageSize);
+    let trunk = header.readUInt32BE(32);
+    for (let n = 0; trunk > 0 && n < FREELIST_TRUNKS_READ; n++) {
+      if ((await fh.read(page, 0, pageSize, (trunk - 1) * pageSize)).bytesRead < 4) return;
+      trunk = page.readUInt32BE(0);
+    }
+  } finally {
+    await fh.close();
+  }
+}
+
 /** Run `fn` under the task store's write lock (this process's and the cross-process file lock): task-manager.ts. */
 export type RepairLock = <T>(fn: () => Promise<T>) => Promise<T>;
 
@@ -1834,6 +1875,12 @@ export async function repairOwedRows(lock: RepairLock): Promise<{ timestamps: nu
     ], { deadlineMs: START_WORKER_DEADLINE_MS });
   } catch (err) {
     log.task.warn('task-db: the row repairs\' warm-up read failed off the loop; the rewrite reads its pages on the loop', { error: err instanceof Error ? err.message : String(err) });
+  }
+  // After the SQL reads, whose readahead may have cached a trunk without touching it (readFreelistTrunks).
+  try {
+    await readFreelistTrunks(TASK_DB_PATH);
+  } catch (err) {
+    log.task.warn('task-db: the freelist trunk read before the row repairs failed off the loop; the rewrite reads it on the loop', { error: err instanceof Error ? err.message : String(err) });
   }
   repairStats.rewrites += 1;
   // Its commits never checkpoint on the loop: a commit that crosses wal_autocheckpoint (1,000 pages)
