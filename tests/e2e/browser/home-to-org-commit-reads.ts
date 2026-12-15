@@ -209,8 +209,9 @@ export async function idle(page: Page): Promise<void> {
 }
 
 /**
- * The guard, defined in the spec file that calls this: home-to-org-commit-reads.spec.ts, in the
- * engine of the project that runs it (CI's: Chromium).
+ * The guard, defined in the spec file that calls this: home-to-org-commit-reads.spec.ts in the engine
+ * of the project that runs it (CI's: Chromium), home-to-org-commit-reads.webkit.spec.ts in WebKit
+ * (the Mac app's engine) wherever it runs.
  */
 export function defineCommitReadsTest({ rounds = ROUNDS }: { rounds?: number } = {}): void {
   test.use({ viewport: { width: 1312, height: 790 } })
