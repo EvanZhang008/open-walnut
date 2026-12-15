@@ -56,6 +56,7 @@ import { freezeReadForTests } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask } from './thread-task-ask.js';
 import { forgetPointerThreads } from './node-view-compute.js';
 import { askPlaceOf, placeOnThreads, type TaskAsk } from './thread-report-ask.js';
+import { settleSameDecision } from './one-decision-answered.js';
 import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { replyTagNow } from './reply-card-switch.js';
@@ -606,9 +607,12 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
       return { file: cur, out: null };
     }
     const r = fileMessage(cur, { ...input, ...(threadId ? { threadId } : {}), lang });
+    const was = cur.threads.find((t) => t.id === r.thread.id);
     // Joined to a thread that waited on him: his answer to it, whatever its words (review 2026-11-24).
-    answeredAsk = cur.threads.find((t) => t.id === r.thread.id)?.state === 'needs';
-    return { file: r.file, out: r };
+    answeredAsk = was?.state === 'needs';
+    // His own answer to a decision settles every other card that certainly asks it (one-decision-answered.ts).
+    const hisOwn = !r.duplicate && (!input.writer || input.writer === 'human');
+    return { file: hisOwn ? settleSameDecision(r.file, was, r.thread, input.at) : r.file, out: r };
   }, { heard: !input.writer ? true : input.writer === 'human' ? 'posted' : false });
   // Its answer is read in the chat of the node holding it (thread-answers.ts), never this node's.
   if (movedTo) { const { sid: _sid, filedLate, ...rest } = input; return fileThreadMessage(movedTo, { ...rest, ...(filedLate ? { filedLate: {} } : {}), ...(mergedThere ? { threadId: mergedThere } : {}), lang }, hops + 1); }

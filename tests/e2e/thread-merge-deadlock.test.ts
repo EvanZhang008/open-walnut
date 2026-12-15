@@ -495,3 +495,81 @@ describe('two decisions with the same generic choices (review 2)', () => {
   })
 })
 
+/**
+ * His answer to a decision settles every card that certainly asks it (2026-12-15: after he pressed
+ * the choice on one of two cards of one decision, the other still read Needs you with live buttons).
+ * Certainly: the same decision id of one kind, not given by likeness of words (thread-merge-way.ts).
+ * A card that only looks alike, under an id of its own, stays as it is.
+ */
+describe('his answer settles every card that certainly asks the same decision', () => {
+  /** His press on a card's choice: the phone's send, filed under that card (threadId). */
+  async function press(sid: string, threadId: string, words: string): Promise<void> {
+    const res = await fetch(`${base}/api/v1/sessions/${sid}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: words, threadId }) })
+    expect(res.status, await res.clone().text()).toBeLessThan(300)
+  }
+  /** A card of the node that only looks like the decision: the same words and choices, under an id of its own. */
+  const lookAlike = (id: string, cid: string, ask: string): OrgThread => ({
+    id: cid, title: ask, titled: true, ask, state: 'needs', askId: `ask-${cid.slice(3)}`,
+    options: BEDS.map((label, i) => ({ id: `o${i + 1}`, label })), needsAt: ago(79), createdAt: ago(80), updatedAt: ago(79), by: `task:${id}`,
+    reply: `${ask} I recommend the south bed.`, replyAt: ago(79), reply_by: `task:${id}`, opener: { text: 'Another bed question.', at: ago(80), from: 'node', by: `task:${id}` }, messages: [],
+  } as OrgThread)
+
+  for (const where of PLACES) for (const [n, on] of [[1, 'the card in needs'], [2, 'the card the task\'s question sits on']] as const) {
+    it(`his press on ${on} settles the other card of that decision id (the question on ${PLACE_NAMES[where]})`, async () => {
+      const k = `${PLACES.indexOf(where)}${n}`
+      const SID = `merge-deadlock-settle-${k}`
+      const id = await taskWithSession(`Bean beds ${k}`, SID)
+      const ask = `Which bed do the broad beans of row ${k} go in: the south bed or the east bed?`
+      const { place, card, askId } = await (async () => {
+        const p = await pairOf(where, id, SID, { ask, options: BEDS },
+          { id: `th-75a75a${k}`, ask: `Which bed do the broad beans of row ${k} go in, the south bed or the east bed?`, options: BEDS, minAgo: 90, opened: true, sameId: true })
+        return { ...p, askId: p.place.reportAsk!.id }
+      })()
+      expect(card.askId).toBe(askId)
+      const alike = lookAlike(id, `th-75b75b${k}`, `Which bed do the broad beans of row ${k} go in, the south bed or the east bed?`)
+      await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, alike] }, out: null }))
+      await derive(id)
+      // Before: both cards of the decision id wait on him with live buttons, and so does the look-alike.
+      const before = await listed(id)
+      expect(before.filter((t) => t.state === 'needs' && !t.closed).map((t) => t.id).sort()).toEqual([place.id, card.id, alike.id].sort())
+      const target = n === 1 ? card : place
+      const other = n === 1 ? place : card
+      const words = `Answer to "${n === 1 ? card.ask : ask}": South bed`
+      await press(SID, target.id, words)
+      await vi.waitFor(async () => expect((await readThreads(id)).threads.find((t) => t.id === target.id)!.messages.filter((m) => m.text === words)).toHaveLength(1), { timeout: 5000 })
+      await derive(id)
+      const after = await listed(id)
+      // The decision he answered waits on him nowhere: not the card he pressed, not the other card of its id.
+      expect(after.filter((t) => t.state === 'needs' && !t.closed).map((t) => t.id), JSON.stringify(after.map((t) => [t.id, t.state, t.askId]))).toEqual([alike.id])
+      // (The card Walnut opened for the question, left with nothing, may be closed and out of the list.)
+      for (const t of [target, other]) {
+        const shown = after.find((x) => x.id === t.id)
+        expect(shown?.heldAsk, t.id).toBeUndefined()
+        expect(shown?.options, t.id).toBeUndefined()
+      }
+      expect(askItem(await getTask(id))?.threadId).toBeUndefined()
+      // The look-alike stays as it is: its own decision, its own buttons.
+      expect(after.find((t) => t.id === alike.id)).toMatchObject({ state: 'needs', askId: alike.askId })
+      expect(after.find((t) => t.id === alike.id)!.options?.map((o) => o.label)).toEqual(BEDS)
+      // His answer reaches the task once.
+      expect((await getQueue(SID)).filter((m) => m.message.includes(words))).toHaveLength(1)
+    })
+  }
+
+  it('two needs cards of one decision id: his press on one settles the other, and a look-alike stays', async () => {
+    const SID = 'merge-deadlock-settle-two'
+    const id = await taskWithSession('Pea beds', SID)
+    const ask = 'Which bed do the sugar peas go in, the south bed or the east bed?'
+    const a = { ...lookAlike(id, 'th-76a76a76', ask), askId: 'ask-76a76a76' } as OrgThread
+    const b = { ...lookAlike(id, 'th-76b76b76', ask), askId: 'ask-76a76a76', createdAt: ago(70) } as OrgThread
+    const alike = lookAlike(id, 'th-76c76c76', ask)
+    await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, a, b, alike] }, out: null }))
+    const words = `Answer to "${ask}": South bed`
+    await press(SID, a.id, words)
+    await vi.waitFor(async () => expect((await readThreads(id)).threads.find((t) => t.id === a.id)!.messages.filter((m) => m.text === words)).toHaveLength(1), { timeout: 5000 })
+    const after = await listed(id)
+    expect(after.filter((t) => t.state === 'needs' && !t.closed).map((t) => t.id)).toEqual([alike.id])
+    expect(after.find((t) => t.id === b.id)!.options).toBeUndefined()
+    expect(after.find((t) => t.id === alike.id)!.options?.map((o) => o.label)).toEqual(BEDS)
+  })
+})
