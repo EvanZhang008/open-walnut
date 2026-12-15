@@ -8,9 +8,11 @@
  * replies as written (written-replies.tsx, which reads for this mode too); a row it holds no text
  * for yet, a part of a reply cut per question, or one that is no plain reply is drawn as today; so is
  * every reply until the chat has read its threads, so a card is drawn whole (chat-cards-threads.tsx).
+ * While an end line streams in, its part is its card once the line names its thread (chat-cards-held.ts).
  */
 import { useContext, useEffect, useMemo } from 'react';
-import { chatCards, type ChatCards } from '../../../../src/lib/card-chat-pieces';
+import type { ChatCards } from '../../../../src/lib/card-chat-pieces';
+import { chatCardsWhileWritten } from './chat-cards-held';
 import { RichMarkdown } from '@/components/chat/RichBlocks';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { SessionHistoryMessage } from '@/types/session';
@@ -44,7 +46,7 @@ export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' |
   useEffect(() => {
     if (on && message.msgId && message.rawText !== undefined) remember?.(message.msgId, message.rawText);
   }, [on, remember, message.msgId, message.rawText]);
-  return useMemo(() => (on && settled && eligible && written && writtenIsShown(written, shown ?? '', streaming, listHidden) ? chatCards(written, streaming, listHidden) : null), [on, settled, eligible, written, shown, streaming, listHidden]);
+  return useMemo(() => (on && settled && eligible && written && writtenIsShown(written, shown ?? '', streaming, listHidden) ? chatCardsWhileWritten(written, streaming, listHidden) : null), [on, settled, eligible, written, shown, streaming, listHidden]);
 }
 
 /** The ids, as they are now, of the threads this reply draws as cards: their lines under the reply are not drawn again. */

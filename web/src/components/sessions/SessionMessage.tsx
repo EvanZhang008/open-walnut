@@ -67,6 +67,7 @@ import { hiddenLinesOf, replyPartsOf, stripTurnMarker } from '@/utils/turn-end-m
 import { useExperimental } from '@/hooks/useExperimental';
 import { FiledThreadLine, HiddenCardLines, HiddenMarks, ReplyOwnLines } from './hidden-card-lines';
 import { finishedLines, ownLinesOf, replyDrawn } from './hidden-card-lines-model';
+import { withoutHeldCardLine } from '../../../../src/lib/card-lines-out';
 import type { AsideItem } from './hidden-asides-model';
 import { useWrittenReply } from './written-replies';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
@@ -382,8 +383,10 @@ function FoldLine({ label, open, onToggle, testId, live, after, afterIds, hidden
  * like "Thinking", closed at first, the lines as the session wrote them once opened (the thread
  * ids of its card lines are links: hidden-card-lines.tsx).
  */
-export function HiddenLinesFold({ text, disclosureId }: { text: string; disclosureId?: string }) {
+export function HiddenLinesFold({ text: hidden, disclosureId, streaming = false }: { text: string; disclosureId?: string; streaming?: boolean }) {
   const [open, setOpen] = useRowDisclosure(disclosureId, false);
+  // A reply still arriving: a card line still being written is held back until it closes.
+  const text = streaming ? withoutHeldCardLine(hidden) : hidden;
   if (!text.trim()) return null;
   return (
     <FoldLine label="Hidden by Walnut" open={open} onToggle={() => setOpen((p) => !p)} testId="hidden-lines-fold">
@@ -1794,7 +1797,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
           <RichMarkdown text={bodyText} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} scope={message.msgId} />
         ))}
         {hiddenAfter && !cardPieces && !replyDrawnParts && <HiddenMarks text={hiddenAfter} at={message.msgId} />}
-        {hiddenText && <HiddenLinesFold text={hiddenText} disclosureId={disclosureIds.hidden(message.msgId)} />}
+        {hiddenText && <HiddenLinesFold text={hiddenText} disclosureId={disclosureIds.hidden(message.msgId)} streaming={message.rawText !== undefined} />}
         {bodyText && (lined && !isUser
           ? (
             <>

@@ -491,3 +491,15 @@ function stripped(text: string, streaming: boolean): string {
   return outside[outside.length - 1] ? out.slice(0, Math.max(0, cut)) : out;
 }
 
+/**
+ * Whether a line starts as a card tag, whatever follows the tag's name (words after its close too, a ">" alone, an
+ * attribute the parser does not know): the line split hides such a line whole, so a drawer of hidden lines takes it
+ * for one (src/lib/card-lines-out.ts). At most three spaces in, as every card line. Pure.
+ */
+export function startsAsCardLine(line: string): boolean {
+  const l = bare(line);
+  return CARD_LEAD.test(l) && CARD_START.test(l.trimStart());
+}
+
+/** The attribute and thread-naming patterns themselves, for a reader of a line still written (card-held-line.ts): one rule, not a copy. */
+export { ATTRIBUTE as CARD_ATTRIBUTE, NAMED_THREAD as CARD_NAMED_THREAD };

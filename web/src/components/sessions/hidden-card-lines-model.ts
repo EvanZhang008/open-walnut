@@ -15,7 +15,8 @@
  * lines too): its `threads` hint, read by the shared reply-thread.ts, becomes "New thread" or
  * "Filed under", then the thread. A message he sent ON a thread has its thread line already.
  */
-import { CARD_SHOW_READ, cardSpans, hasCardLine, readCardTags } from '@open-walnut/card-tag';
+import { CARD_SHOW_READ, cardSpans, readCardTags } from '@open-walnut/card-tag';
+import { isCardLinesOnly } from '../../../../src/lib/card-lines-out';
 import { threadLineForm } from '@open-walnut/turn-end-marker';
 import { apartOutTo, sentOnThread, threadOfHintText, type ReplyThread } from '@open-walnut/reply-thread';
 import { TRIAGE_MAX_MS } from '@open-walnut/thread-groups';
@@ -141,7 +142,9 @@ export function hiddenItems(text: string): string[] {
  * end of one read as raw text; 2026-12-14: a status block a session wrote, its wrapper tag and the
  * card lines after it, each a pink line of its own; 2026-12-15: the tasks line drawn raw between two
  * folded card lines). Folded: a thread line, which is a card tag (whole, refused or still being
- * written: the parser's own hasCardLine says so) or a line of a thread block the strip takes out with
+ * written, any id, one Walnut never gave too, or a line that starts as one with words after its
+ * close: the shared parser's rule, src/lib/card-lines-out.ts isCardLinesOnly, says so) or a line of
+ * a thread block the strip takes out with
  * it (internal-lines.ts threadLineForm: a thread's status line, a list item naming one, the wrapper
  * tag around them, their heading or a rule, and with threads_list_hidden on a line of an agent's own
  * thread list or the id cut off one it keeps), a line indented under one, and every other line that
@@ -156,7 +159,7 @@ const WALNUT_TAG = /^\s*<\/?(walnut-[a-z0-9-]+)/iu;
 
 /** Whether one hidden item is a thread line (hiddenRuns), past a thread line when `after`. */
 export const isThreadLine = (item: string, after = false): boolean =>
-  hasCardLine(item) || threadLineForm(item) !== null || (after && CARRIED_ON.test(item));
+  isCardLinesOnly(item) || threadLineForm(item) !== null || (after && CARRIED_ON.test(item));
 
 /** The name of the Walnut tag a hidden item is (`walnut-about`), or null for any other line. */
 export const walnutTagOf = (item: string): string | null => WALNUT_TAG.exec(item)?.[1]?.toLowerCase() ?? null;
@@ -237,7 +240,7 @@ export type FoldKind = 'thread' | 'tasks' | 'turn' | 'tag';
  * Each tag the server reads from a reply, by name, as its fold line counts it. A tag of Walnut's not
  * named here still folds, counted as "other Walnut lines"; tests/web/hidden-walnut-tags-guard.test.ts
  * fails for a tag the server reads that is not named here, so each has words of its own. The card
- * line is none of them: the shared parser reads it (hasCardLine), and it counts as a thread line.
+ * line is none of them: the shared parser reads it (isCardLinesOnly), and it counts as a thread line.
  */
 export const FOLD_TAG_KINDS: Readonly<Record<string, FoldKind>> = {
   'walnut-about': 'tasks',

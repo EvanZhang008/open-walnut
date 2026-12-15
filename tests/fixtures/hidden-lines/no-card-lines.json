@@ -1,0 +1,144 @@
+{
+  "about": "A reply's hidden lines with every card line taken out (web: src/lib/card-lines-out.ts hiddenWithoutCardLines(hidden, streaming); the phone's port takes that name too, never its private CardTagLines.withoutCardLines). Both clients use it as the one card-line test of the hidden view: with hidden parts shown, a hidden item of which nothing is left (isCardLinesOnly) is a thread line, inside the one closed fold line of its run; a reply sent back is drawn with them out; while a reply streams, a card line still being written is drawn nowhere until it closes (withoutHeldCardLine). `streaming`: the text ends where a reply still arrives (absent: false). `held`: a reply whose end line still streams, read as that line written so far (src/lib/card-held-line.ts heldEndLine(raw).text, null for none): the chat's cards draw the words in that thread's card from then on. Invented garden data.",
+  "cases": [
+    {
+      "name": "a state line among other hidden lines",
+      "hidden": "FOR_USER_STATE: working\n<walnut-card thread=\"th-00000000be01\" state=\"answered\"/>\n<walnut-turn status=\"agent-ack\"/>",
+      "drawn": "FOR_USER_STATE: working\n<walnut-turn status=\"agent-ack\"/>"
+    },
+    {
+      "name": "an opening and a merge line",
+      "hidden": "<walnut-card open=\"th-00000000be01\"/>\n<walnut-card thread=\"th-00000000be02\" merge=\"th-00000000be01\"/>\n<walnut-turn status=\"agent-ack\"/>",
+      "drawn": "<walnut-turn status=\"agent-ack\"/>"
+    },
+    {
+      "name": "a made-up id",
+      "hidden": "<walnut-card open=\"th-1\"/>\n<walnut-card thread=\"th-1\" state=\"answered\"/>",
+      "drawn": ""
+    },
+    {
+      "name": "a tag over several lines",
+      "hidden": "FOR_USER_STATE: working\n<walnut-card\n  thread=\"th-00000000be01\"\n  state=\"answered\"\n/>",
+      "drawn": "FOR_USER_STATE: working"
+    },
+    {
+      "name": "an opening written inline after words",
+      "hidden": "The beds are dug. <walnut-card open=\"th-00000000be01\"/>\nFOR_USER_STATE: working",
+      "drawn": "FOR_USER_STATE: working"
+    },
+    {
+      "name": "a line still streaming",
+      "hidden": "FOR_USER_STATE: working\n<walnut-card thread=\"th-00000000be01\" sta",
+      "streaming": true,
+      "drawn": "FOR_USER_STATE: working"
+    },
+    {
+      "name": "a start of the tag's head while streaming",
+      "hidden": "FOR_USER_STATE: working\n<walnut-c",
+      "streaming": true,
+      "drawn": "FOR_USER_STATE: working"
+    },
+    {
+      "name": "a lone < while streaming",
+      "hidden": "FOR_USER_STATE: working\n<",
+      "streaming": true,
+      "drawn": "FOR_USER_STATE: working"
+    },
+    {
+      "name": "a tag still open over lines while streaming",
+      "hidden": "FOR_USER_STATE: working\n<walnut-card\n  thread=\"th-00000000be01\"\n  summary=\"Beds",
+      "streaming": true,
+      "drawn": "FOR_USER_STATE: working"
+    },
+    {
+      "name": "other Walnut tags stay",
+      "hidden": "<walnut-about tasks=\"garden-01\"/>\n<walnut-turn status=\"agent-ack\"/>",
+      "drawn": "<walnut-about tasks=\"garden-01\"/>\n<walnut-turn status=\"agent-ack\"/>"
+    },
+    {
+      "name": "a start that never closes, the text whole: its line alone",
+      "hidden": "FOR_USER_STATE: working\n<walnut-card thread=\"th-00000000be01\" summary=\"Beds\n<walnut-turn status=\"agent-ack\"/>",
+      "drawn": "FOR_USER_STATE: working\n<walnut-turn status=\"agent-ack\"/>"
+    },
+    {
+      "name": "a start that never closes while streaming: all after it",
+      "hidden": "FOR_USER_STATE: working\n<walnut-card thread=\"th-00000000be01\" summary=\"Beds\n<walnut-turn status=\"agent-ack\"/>",
+      "streaming": true,
+      "drawn": "FOR_USER_STATE: working"
+    },
+    {
+      "name": "a half line not last while streaming stays",
+      "hidden": "compare a<w\nnext",
+      "streaming": true,
+      "drawn": "compare a<w\nnext"
+    },
+    {
+      "name": "a line ending in < stays once whole",
+      "hidden": "FOR_USER_STATE: working\nvalue a <",
+      "drawn": "FOR_USER_STATE: working\nvalue a <"
+    },
+    {
+      "name": "a line ending in < is held while it is the last streaming",
+      "hidden": "FOR_USER_STATE: working\nvalue a <",
+      "streaming": true,
+      "drawn": "FOR_USER_STATE: working"
+    },
+    {
+      "name": "a quote of the tag mid-sentence stays, and the lines after it",
+      "hidden": "x <walnut-card is quoted\nline two\n<walnut-turn status=\"agent-ack\"/>",
+      "drawn": "x <walnut-card is quoted\nline two\n<walnut-turn status=\"agent-ack\"/>"
+    },
+    {
+      "name": "a card line in a fenced code block stays",
+      "hidden": "```\n<walnut-card thread=\"th-00000000be01\" state=\"answered\"/>\n```",
+      "drawn": "```\n<walnut-card thread=\"th-00000000be01\" state=\"answered\"/>\n```"
+    },
+    {
+      "name": "one thread named twice around a tasks line",
+      "hidden": "<walnut-card open=\"th-00000000be01\"/>\n<walnut-card thread=\"th-00000000be01\" state=\"working\"/>\n<walnut-about tasks=\"garden-01\"/>\n<walnut-card thread=\"th-00000000be01\" state=\"working\" title=\"Tomato beds\" apart=\"the hose\"/>",
+      "drawn": "<walnut-about tasks=\"garden-01\"/>"
+    }
+  ],
+  "held": [
+    {
+      "name": "thread and state written: the line so far",
+      "raw": "The tomato beds are dug.\n\n<walnut-card thread=\"th-00000000be01\" state=\"answered\" summary=\"Beds d",
+      "line": "The tomato beds are dug.\n\n<walnut-card thread=\"th-00000000be01\" state=\"answered\"/>"
+    },
+    {
+      "name": "a start of a known attribute's name",
+      "raw": "The tomato beds are dug.\n\n<walnut-card thread=\"th-00000000be01\" state=\"done\" su",
+      "line": "The tomato beds are dug.\n\n<walnut-card thread=\"th-00000000be01\" state=\"done\"/>"
+    },
+    {
+      "name": "a start of a known state",
+      "raw": "The tomato beds are dug.\n\n<walnut-card thread=\"th-00000000be01\" state=\"ans",
+      "line": "The tomato beds are dug.\n\n<walnut-card thread=\"th-00000000be01\"/>"
+    },
+    {
+      "name": "a start of no attribute's name",
+      "raw": "The tomato beds are dug.\n\n<walnut-card thread=\"th-00000000be01\" col",
+      "line": null
+    },
+    {
+      "name": "a start of no state",
+      "raw": "The tomato beds are dug.\n\n<walnut-card thread=\"th-00000000be01\" state=\"fin",
+      "line": null
+    },
+    {
+      "name": "the thread's id not closed yet",
+      "raw": "The tomato beds are dug.\n\n<walnut-card thread=\"th-00000000b",
+      "line": null
+    },
+    {
+      "name": "a made-up id",
+      "raw": "The tomato beds are dug.\n\n<walnut-card thread=\"th-1\" state=\"answered",
+      "line": null
+    },
+    {
+      "name": "a closed line is no held line",
+      "raw": "The tomato beds are dug.\n\n<walnut-card thread=\"th-00000000be01\" state=\"done\"/>",
+      "line": null
+    }
+  ]
+}

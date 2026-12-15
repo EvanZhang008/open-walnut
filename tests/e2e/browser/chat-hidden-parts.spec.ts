@@ -332,7 +332,7 @@ test('on: a reply still being written has its closed line from its first hidden 
   expect(errors).toEqual([]);
 });
 
-test('on: a line still being written is never drawn as hidden; a card line is one closed fold line as soon as it reads as one', async ({ page }) => {
+test('on: a line still being written is never drawn as hidden; a card line is one closed fold line once it closes, never before', async ({ page }) => {
   await pinExperiment(page, true);
   const { hist, errors } = await openChat(page, [...ROWS]);
   await waitForStream(page);
@@ -354,14 +354,45 @@ test('on: a line still being written is never drawn as hidden; a card line is on
   await step('\nThreads:\n- HP_ITEM first point of a list\n', 'HP_BOLD');
   await step('- second point\n\nHP_AFTER the list.\n', 'HP_AFTER');
   await expect(live).toContainText('HP_ITEM first point of a list');
+  // A card line still being written is held back: never drawn, not as a mark, not as a fold line, until it closes
+  // (2026-12-15, the owner: no half card line, not even a fold line that appears then changes). Every frame from its
+  // first character until words sent after it are drawn is sampled, and which frames came before its close was sent.
+  await page.evaluate(() => {
+    const w = window as unknown as { __hp: { bad: string[]; early: number; closeSent: boolean; frames: number; stop: boolean } };
+    w.__hp = { bad: [], early: 0, closeSent: false, frames: 0, stop: false };
+    const tick = () => {
+      if (w.__hp.stop) return;
+      w.__hp.frames++;
+      const row = [...document.querySelectorAll('.session-msg')].find((r) => r.textContent?.includes('HP_PART'));
+      const text = row?.textContent ?? '';
+      const marked = row?.querySelectorAll('[data-testid="hidden-mark"]').length ?? 0;
+      if (marked || /<walnut-c|walnut-card/.test(text)) w.__hp.bad.push(`${marked} marks: ${text.slice(-80)}`);
+      if (!w.__hp.closeSent && row?.querySelector('[data-testid="hidden-thread-run"]')) w.__hp.early++;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  /** Ten frames drawn from now: a delta sent before has had its draw. */
+  const frames = () => page.evaluate(() => new Promise<void>((done) => {
+    const w = window as unknown as { __hp: { frames: number } };
+    const until = w.__hp.frames + 10;
+    const f = () => (w.__hp.frames >= until ? done() : requestAnimationFrame(f));
+    requestAnimationFrame(f);
+  }));
   await step('<walnut-ca', 'HP_AFTER');
-  // Once it reads as a card line it is one: a closed fold line at its place, never the tag, never among the words...
   await send('rd thread="th-9c41d07ab2e3" sta');
-  await expect(live.getByTestId('hidden-thread-run')).toHaveCount(1);
+  await frames();
+  await expect(live.getByTestId('hidden-thread-run')).toHaveCount(0);
   await expect(marks).toHaveCount(0);
-  await expect(hist).not.toContainText('<walnut-card');
-  // ...and still one when it ends.
+  await page.evaluate(() => { (window as unknown as { __hp: { closeSent: boolean } }).__hp.closeSent = true; });
+  // ...and once it closes, one closed fold line at its place, never the tag, never among the words.
   await send('te="working"/>');
+  await expect(live.getByTestId('hidden-thread-run')).toHaveCount(1);
+  await send('\nHP_LATER the beds are watered.');
+  await expect(live.locator('.markdown-body').last()).toContainText('HP_LATER');
+  const seen = await page.evaluate(() => { const w = window as unknown as { __hp: { bad: string[]; early: number; stop: boolean } }; w.__hp.stop = true; return { bad: w.__hp.bad, early: w.__hp.early }; });
+  expect(seen.bad, 'a frame drew the card line or a mark').toEqual([]);
+  expect(seen.early, 'frames that drew a fold line before the card line closed').toBe(0);
   expect(await sequence(live.last())).toContain(ONE_LINE);
   await expect(hist).not.toContainText('<walnut-card');
   expect(errors).toEqual([]);
@@ -427,6 +458,29 @@ test('on: a reply sent back for its language is one line above its rewrite that 
   await expect(noteFold.getByTestId('hidden-mark')).toHaveText([note]);
   await reply.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/hidden-sent-back-open.png`, clip: (await hist.boundingBox())! }).catch(() => {});
+  expect(errors).toEqual([]);
+});
+
+test('on: a reply sent back holding its card line opens to its words, never the line (review rawline r1 M1)', async ({ page }) => {
+  await pinExperiment(page, true);
+  const words = 'HP_HELD_CARD the beds are dug.\nThe mulch goes on next week.';
+  const held = `${words}\n<walnut-card thread="th-9c41d07ab2e3" state="answered" title="Tomato beds"/>`;
+  const rows = [
+    ...ROWS.slice(0, 2),
+    { role: 'user', text: 'HP_ASK7 and the beds?', timestamp: at(2) },
+    { role: 'assistant', timestamp: at(3), msgId: 'hp-rc', text: 'HP_REWRITE_CARD the rewritten answer.', sentBack: held, hidden: `${held}\n${ACK}` },
+  ];
+  const { hist, errors } = await openChat(page, rows, { ...WRITTEN, 'hp-rc': ['HP_REWRITE_CARD the rewritten answer.', ACK].join('\n') }, {},
+    { 'hp-rc': [{ who: 'walnut', kind: 'note', text: '[Walnut note for you only: the user never sees it] HP_NOTE_CARD write it again.' }] });
+  const row = hist.locator('[data-message-id="hp-rc"]');
+  const fold = row.getByTestId('hidden-sent-back-fold');
+  await expect(fold).toHaveAttribute('data-open', 'false', { timeout: 30_000 });
+  await fold.getByRole('button', { name: /Walnut: reply sent back/ }).click();
+  await expect(fold).toHaveAttribute('data-open', 'true');
+  // Opened: the reply's words, one item, its line break kept; its card line nowhere.
+  await expect(fold.getByTestId('hidden-mark')).toHaveText([words]);
+  await expect(fold).not.toContainText('walnut-card');
+  await expect(hist).not.toContainText('walnut-card');
   expect(errors).toEqual([]);
 });
 

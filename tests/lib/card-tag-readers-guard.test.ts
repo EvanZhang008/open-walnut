@@ -143,6 +143,7 @@ const NOT_A_READER: Record<string, string> = {
   'card-tag.ts hasCardLine': 'answers yes or no',
   'card-tag.ts cardLinesOf': 'says which lines are card lines, shows none',
   'card-tag.ts cardSpans': 'says which lines each card tag holds, shows none',
+  'card-tag.ts startsAsCardLine': 'answers yes or no',
   'card-open-inline.ts openingsAlone': 'puts each opening written inline on a line of its own, for the readers that read it (part 8)',
   'card-open-inline.ts openingsIn': 'says where one line\'s openings stand, for a reader that keeps each line\'s place (the Brief)',
   'card-open-inline.ts openingStartsAt': 'says where an opening still being written starts, for the streaming strip',
@@ -549,7 +550,8 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/card-chat-pieces.ts', 'readCardTags', 'tagOf', 'one whole tag, every line cardSpans gave it (each end line alone: the whole reply\'s read decides no card)'],
     ['src/lib/card-chat-pieces.ts', 'readCardTags', 'lines.join', 'the whole reply as written, cut before a tag still being written: only for the merges it keeps (replyMerges), which fold its cards'],
     ['src/lib/card-chat-pieces.ts', 'readCardTags', 'lines.join', 'the whole reply as written, cut before a tag still being written: only for the plain lines it refuses (plainRefused), whose words stay words'],
-    ['web/src/components/sessions/hidden-card-lines-model.ts', 'hasCardLine', 'item', 'one hidden item, a tag whole (hiddenItems): is it a card line, for the run of thread lines it folds into?'],
+    ['src/lib/card-lines-out.ts', 'cardSpans', 'lines', 'every line of a reply\'s hidden text, whole or still streaming (cardLineMarks: which are card lines, which one is still written)'],
+    ['src/lib/card-held-line.ts', 'cardSpans', 'lines', 'every line of the reply as written so far, its inline openings moved first (heldEndLine)'],
   ]
   const READER_CALL = /\b(readCardTags|readCardTurn|cardLinesOf|cardSpans|hasCardLine|stripCardTags)\(\s*([A-Za-z_$][\w$]*(?:\.[\w$]+)*)/g
   const calls = files.flatMap((f) => codeLines(f).flatMap(([, l]) => [...l.matchAll(READER_CALL)].map((m) => [f, m[1], m[2]] as const)))
@@ -650,6 +652,7 @@ describe('8. an opening written inline is read as one by every reader of card li
     'src/lib/walnut-control-text.ts': 'its self-closing pattern takes any one-line Walnut tag out wherever it stands (DROPS above runs it on every inline shape)',
     'src/core/sessions/reply-language-count.ts': 'counts words only, never shows text: a line naming a Walnut tag is skipped, as its awk twin on the host does',
     'web/src/components/sessions/hidden-card-lines-model.ts': 'the developer\'s fold shows the hidden text as written; its tags come from hiddenLinesOf, which a moved opening reaches whole',
+    'src/lib/card-lines-out.ts': 'it moves no opening: a line holding one openingsAlone would move is a card line whole (its words are the reply\'s, drawn by it)',
   }
   const lineReaders = files.filter((f) => codeLines(f).some(([, l]) => /\b(?:cardSpans|cardLinesOf)\(/.test(l)))
 

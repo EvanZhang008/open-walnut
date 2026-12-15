@@ -50,7 +50,9 @@ describe('the chat\'s thread cards read a reply with the shared readers only', (
 
   it('the web client cuts a reply for its cards in one place, and draws it in the chat\'s message row', () => {
     const callers = WEB.filter((f) => codeOf(f).some((l) => /\bchatCard(?:Piece)?s\(/.test(l)))
-    expect(callers).toEqual(['web/src/components/sessions/chat-cards.tsx'])
+    // Its model (chat-cards-held.ts, which also reads the cards while an end line still streams in), used by chat-cards.tsx alone.
+    expect(callers).toEqual(['web/src/components/sessions/chat-cards-held.ts'])
+    expect(WEB.filter((f) => /from '\.\/chat-cards-held'/.test(read(f)))).toEqual(['web/src/components/sessions/chat-cards.tsx'])
     expect(read('web/src/components/sessions/SessionMessage.tsx')).toContain('useChatCardPieces(message, written,')
   })
 })

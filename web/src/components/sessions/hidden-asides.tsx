@@ -14,6 +14,7 @@
 import { Fragment, useMemo } from 'react';
 import { HiddenMarks } from './hidden-card-lines';
 import { asideLines, sentBackPlace } from './hidden-asides-model';
+import { replyWithoutCardLines } from '../../../../src/lib/card-lines-out';
 import { WALNUT_NAME, sentBackAbout } from './hidden-line-words';
 import { disclosureIds } from './row-disclosure';
 import { HiddenPartFold } from './SessionMessage';
@@ -37,7 +38,8 @@ export function HiddenAsides({ ids, after = false, sentBack }: {
     const rows = [...new Set(key.split('|'))].flatMap((id) => { const list = asides.get(id); return list ? [{ id, asides: list }] : []; });
     return asideLines(rows, { after, engine, engineName });
   }, [asides, key, after, engine, engineName]);
-  const sentBackItems = useMemo(() => (sentBack ? [sentBack] : null), [sentBack]);
+  // The reply as written, never a card line in it (review rawline r1 M1): the card, or the thread, is where it shows.
+  const sentBackItems = useMemo(() => { if (!sentBack) return null; const shown = replyWithoutCardLines(sentBack); return shown.trim() ? [shown] : []; }, [sentBack]);
   if (!held || (!lines.length && !sentBackItems)) return null;
   const sentBackAt = sentBackItems ? sentBackPlace(lines) : -1;
   const sentBackFold = sentBackItems && (
