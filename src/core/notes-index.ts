@@ -1349,7 +1349,7 @@ export function escapeFts(q: string): string {
   return tokens.map((t) => `"${t.replace(/"/g, '""')}"*`).join(' ')
 }
 
-// ── Fuzzy correction: typo in the QUERY ("glucoma") or in the NOTE ("Bevar") ──
+// ── Fuzzy correction: typo in the QUERY ("recieve") or in the NOTE ("Gardn") ──
 
 // Both caches are keyed by the DB INSTANCE as well as the TTL: a close/reopen
 // (index rebuild, schema bump, vault switch) makes a new instance, and serving
@@ -1438,7 +1438,7 @@ async function correctQueryTokens(q: string, d: DatabaseType): Promise<string | 
     const tokCount = vocab.counts.get(tok) ?? 0
     if (tokCount > 0) {
       // The token IS a vault word — but the vault may hold both a typo'd and a
-      // correct spelling ("glucoma" in one old note, "glaucoma" everywhere
+      // correct spelling ("recieve" in one old note, "receive" everywhere
       // else). Only a distance-1 neighbour that clearly DOMINATES the token's
       // own count may add its results; anything weaker leaves the query alone.
       let best: string | null = null
@@ -1647,7 +1647,7 @@ async function finishStringSearch(
 
   // Fuzzy retry: when the legs above produced no structural hit, correct
   // unknown query tokens toward the vault's own vocabulary and run the whole
-  // search once more ("glucoma" → "glaucoma"; "history" → the note's own typo
+  // search once more ("recieve" → "receive"; "history" → the note's own typo
   // "histroy"). Guardrails, each one a measured failure: (a) only keyword-ish
   // queries — a stopword-heavy sentence is paraphrase territory and correction
   // just invents junk ("trying to plant a garden" once became a folder full of
