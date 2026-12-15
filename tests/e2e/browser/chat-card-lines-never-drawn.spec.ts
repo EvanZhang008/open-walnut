@@ -256,8 +256,8 @@ for (const hiddenParts of [false, true]) {
     const text = await reply.evaluate((el) => (el as HTMLElement).innerText);
     expect(text).not.toContain('<walnut-');
     expect(text).not.toContain('</walnut-');
-    // With hidden parts shown, the wrapper's lines are closed thread lines where they were written.
-    if (hiddenParts) await expect(reply.getByTestId('hidden-thread-run')).toHaveCount(2, { timeout: 30_000 });
+    // With hidden parts shown, the wrapper's two lines are the reply's one closed line, after its words.
+    if (hiddenParts) await expect(reply.getByTestId('hidden-thread-run')).toHaveCount(1, { timeout: 30_000 });
     else await expect(reply.getByTestId('hidden-thread-run')).toHaveCount(0);
     await reply.screenshot({ path: `${SHOTS}/kept-block-lines-${hiddenParts ? 'hidden-on' : 'plain'}.png` }).catch(() => {});
     expect(errors).toEqual([]);
@@ -265,7 +265,7 @@ for (const hiddenParts of [false, true]) {
 }
 
 // 2026-12-15: a reply's tasks line stood raw between two closed card lines, and raw after a reply of one sentence.
-test('on: the tasks line is never drawn bare: next to card lines it joins their closed line, alone it is one of its own', async ({ page }) => {
+test('on: the tasks line is never drawn bare: with card lines it is in the reply\'s one closed line, alone it is that line', async ({ page }) => {
   const NEXT = `<walnut-card thread="${SHED}" state="working" latest="the shed door is primed"/>`;
   const ABOUT = '<walnut-about tasks="tk-garden-1"/>';
   const raws: Record<string, string> = {
@@ -285,8 +285,8 @@ test('on: the tasks line is never drawn bare: next to card lines it joins their 
   const { hist, errors } = await openOn(page, rows, raws);
   const cards = hist.locator('.session-msg', { hasText: 'RF_CARDS' });
   const one = hist.locator('.session-msg', { hasText: 'RF_ONE' });
-  // The opening line before the words, and one closed line for the three lines after them.
-  await expect.poll(() => sequence(cards), { timeout: 30_000 }).toEqual(['threads:Walnut hid 1 thread line', 'words:RF_CARDS the', 'threads:Walnut hid 2 thread lines and 1 task line']);
+  // The opening line before the words and the three lines after them: one closed line, after the words.
+  await expect.poll(() => sequence(cards), { timeout: 30_000 }).toEqual(['words:RF_CARDS the', 'threads:Walnut hid 3 thread lines and 1 task line']);
   await expect.poll(() => sequence(one)).toEqual(['words:RF_ONE the h', 'threads:Walnut hid 1 task line']);
   await expect(hist.getByTestId('hidden-mark')).toHaveCount(0);
   expect(await bare(page)).toEqual([]);
@@ -294,10 +294,10 @@ test('on: the tasks line is never drawn bare: next to card lines it joins their 
   await cards.screenshot({ path: `${SHOTS}/about-cards-closed.png` }).catch(() => {});
   await one.screenshot({ path: `${SHOTS}/about-one-closed.png` }).catch(() => {});
 
-  // Opened, each closed line shows its lines as written and says what each kind is.
-  const last = cards.getByTestId('hidden-thread-fold').nth(1);
+  // Opened, the closed line shows its lines as written, in the order written, and says what each kind is.
+  const last = cards.getByTestId('hidden-thread-fold');
   await last.locator('.tool-run-toggle').click();
-  await expect(last.getByTestId('hidden-mark')).toHaveText([`<walnut-card thread="${BED}" state="working" latest="seeds next"/>`, ABOUT, NEXT]);
+  await expect(last.getByTestId('hidden-mark')).toHaveText([OPEN, `<walnut-card thread="${BED}" state="working" latest="seeds next"/>`, ABOUT, NEXT]);
   await expect(last.getByTestId('hidden-about')).toContainText('card lines');
   await expect(last.getByTestId('hidden-about')).toContainText('the line that names the tasks the reply is about');
   const alone = one.getByTestId('hidden-thread-fold');
