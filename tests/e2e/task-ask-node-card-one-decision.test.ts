@@ -10,7 +10,8 @@
  *      shows once, on the node's card (thread-report-ask.ts keepAskOnThread runs askNowOnThread for a
  *      card whatever door put it in needs): the report asks nothing of its own, the card carries the
  *      question's decision id (given by its words, so no certain tie for a merge), his request card
- *      holds no place; his answer on the card leaves nothing asking.
+ *      holds no place; his answer on the card leaves nothing asking. Only a card the task's own session
+ *      put up takes the question: one another session (the lead's) put up leaves the report asking.
  *   2. The merges: a plain merge of his request card and the node's card names the stated merge
  *      (`decision: "same"`) both ways; the stated merge of his request card under the node's card
  *      goes, the other way names it (threads-model.ts mergeThreads, thread-merge-way.ts wayRefusal).
@@ -18,6 +19,9 @@
  *      certain) beside the question itself (threads_reply_tag off, so nothing moves the question onto
  *      the card): his own answer, by every way he answers it, settles that card in the same write
  *      (one-decision-answered.ts answersStanding); a card whose id was given by likeness of words stays.
+ *      His remark on another matter settles it as well (as the task's status reads any message of his)
+ *      and the question keeps its place for the next ask; a session's send, a test run's, or his stale
+ *      press settles nothing.
  *      The ways are listed from the source in tests/core/org/task-ask-answer-ways-guard.test.ts.
  *
  * Invented garden data.
@@ -216,6 +220,20 @@ describe('the replay\'s shape: the node opens a needs card for the task\'s quest
     expect(kept.messages.some((m) => m.text === 'Please plant out the pumpkins this week.')).toBe(true)
     expect(await waiting(id)).toEqual([card])
   })
+
+  it("a needs card another session put up for the question leaves the report asking it", async () => {
+    // Review 2026-12-15: the report asks nothing once a card takes the question, so a card the lead's
+    // session then took out of needs without his answer would leave the decision nowhere: the task's
+    // own session, the only one whose next status answer asks it again, never saw it go.
+    const sid = 'askanswer-lead-card'
+    const id = await taskWithSession('Squash beds 14', sid)
+    const { askId, ask } = await questionOnHisRequest('14', id, sid, 'courgettes')
+    const card = await nodeCard(id, LEAD_SID, '14', 'courgettes', ask)
+    expect((await stored(id, card)).reply_by).toBe(`task:${leadId}`)
+    const task = await getTask(id)
+    expect(task.status_report?.ask).toBe(ask)
+    expect(askItem(task)).toMatchObject({ id: askId })
+  })
 })
 
 /**
@@ -295,5 +313,51 @@ describe('a needs card that certainly asks the task\'s question, beside the ques
     expect((await stored(id, card)).messages).toEqual([])
     expect(await stored(id, card)).toMatchObject({ state: 'needs', askId })
     expect((await stored(id, card)).options?.map((o) => o.label)).toEqual(BEDS)
+  })
+
+  it('his remark on another matter settles the card too, and the question keeps its place for the next ask', async () => {
+    // As the task's status reads it (user-status.ts askStands): any message of his after the ask is
+    // his turn, and the session's next status answer asks again what still waits. That ask comes back
+    // where its place is, his request card, so the decision shows once.
+    const sid = 'askanswer-remark-10'
+    const id = await taskWithSession('Bean beds 10', sid)
+    const { request, askId } = await questionOnHisRequest('10', id, sid, 'chard')
+    const card = 'th-8a8a8a8a'
+    await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, needsCard(id, card, askId)] }, out: null }))
+    const r = await rpc('session:send', { sessionId: sid, message: 'Also order two more bags of compost, please.', userUuid: randomUUID() })
+    expect(r.ok, r.error).toBe(true)
+    await vi.waitFor(async () => expect((await stored(id, card)).state).toBe('working'), { timeout: 5000 })
+    expect((await stored(id, request)).reportAsk?.id).toBe(askId)
+  })
+
+  it('a send that is no person\'s, or a test run\'s, settles nothing', async () => {
+    const sends = {
+      "a session's send": { 'x-walnut-caller-sid': LEAD_SID },
+      'a test run': { 'x-walnut-test-run': 'askanswer-probe' },
+    }
+    for (const [n, [what, headers]] of Object.entries(sends).entries()) {
+      const sid = `askanswer-notperson-${n}`
+      const id = await taskWithSession(`Bean beds 1${n + 1}`, sid)
+      const { askId } = await questionOnHisRequest(`1${n + 1}`, id, sid, 'kale')
+      const card = `th-8b${n}8b${n}8b`
+      await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, needsCard(id, card, askId)] }, out: null }))
+      const res = await fetch(`${base}/api/v1/sessions/${sid}/messages`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ text: 'South bed' }) })
+      expect(res.status, `${what}: ${await res.clone().text()}`).toBeLessThan(300)
+      await new Promise((r) => setTimeout(r, 300))
+      expect(await stored(id, card), what).toMatchObject({ state: 'needs', askId })
+      expect((await stored(id, card)).options?.map((o) => o.label), what).toEqual(BEDS)
+    }
+  })
+
+  it('his press with the id of an older question on his request card stays stale and settles nothing', async () => {
+    const sid = 'askanswer-stale-13'
+    const id = await taskWithSession('Bean beds 13', sid)
+    const { request, askId } = await questionOnHisRequest('13', id, sid, 'leeks')
+    const card = 'th-8c8c8c8c'
+    await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, needsCard(id, card, askId)] }, out: null }))
+    const r = await call(`/tasks/${leadId}/threads`, 'POST', { text: 'South bed', thread: request, ask_id: 'ask-older13' })
+    expect(r.status, message(r)).toBeLessThan(300)
+    expect((await stored(id, request)).messages.at(-1)?.answers).toEqual({ ask_id: 'ask-older13', stale: true })
+    expect(await stored(id, card)).toMatchObject({ state: 'needs', askId })
   })
 })

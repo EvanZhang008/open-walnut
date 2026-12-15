@@ -36,8 +36,9 @@
  *
  * Only HIS own answer settles (review 2026-12-15: a reply a session sent on a card through the reply
  * route, thread-reply.ts, came with no `writer`, its author kept as `delivery.by`, and settled the
- * other card: a decision he never answered was shown nowhere). Nor a press from a browser under
- * automation or a test run, which the reply route files as his (second review, 2026-12-15).
+ * other card: a decision he never answered was shown nowhere). Nor a test run's press, which the reply
+ * route files as his, nor one from a browser under automation, which it files as an agent's (second
+ * review, 2026-12-15).
  * hisAnswerSettles below; every caller of fileThreadMessage is listed with its author in
  * tests/core/org/one-decision-answered-authors-guard.test.ts.
  */
@@ -66,11 +67,17 @@ const placeAsks = (t: OrgThread): boolean => askPlaceOn(t) !== null && !repliedS
  */
 export interface StandingAsk { id: string; at: string }
 
-/** The question task `taskId` stands on now (thread-report-ask.ts taskAskNow), or null. Never throws. */
+/**
+ * The question task `taskId` stands on now (thread-report-ask.ts taskAskNow), or null. Only a task
+ * whose ask lives on its Threads (status-threads.ts placesAskOnThread): Main's and a lead's Threads
+ * hold many subjects and their own asks never go on them, so his word on one of their cards is no
+ * answer to the node's own question (review 2026-12-15). Never throws.
+ */
 export async function standingAskOf(taskId: string): Promise<StandingAsk | null> {
   try {
-    const [{ getTask }, { taskAskNow }] = await Promise.all([import('../task-manager.js'), import('./thread-report-ask.js')]);
+    const [{ getTask }, { taskAskNow }, { placesAskOnThread }] = await Promise.all([import('../task-manager.js'), import('./thread-report-ask.js'), import('../sessions/status-threads.js')]);
     const task = await getTask(taskId).catch(() => null);
+    if (!placesAskOnThread(task)) return null;
     const ask = taskAskNow(task);
     const at = task?.status_report?.at;
     return ask && at && isDecisionId(ask.id) ? { id: ask.id, at } : null;

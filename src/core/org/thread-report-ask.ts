@@ -125,6 +125,9 @@ function askBegan(r: StatusReport): string | undefined {
 /** A thread of the task that waits on him for a decision of its own (never a pointer to another task's ask). */
 export const asksHim = (t: OrgThread): boolean => !t.closed && !t.movedTo && t.state === 'needs' && !t.askOwner;
 
+/** The task's own session wrote what thread `t` asks (its summary's writer, else its last writer). Pure. */
+export const putUpByTask = (t: Pick<OrgThread, 'reply_by' | 'by'>, taskId: string): boolean => (t.reply_by ?? t.by) === `task:${taskId}`;
+
 /** The decision a thread waits on him for, as the task's own ask is compared with it. */
 const threadWords = (t: OrgThread): DecisionWords => ({ id: t.askId, ask: threadAskText(t), ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}) });
 
@@ -470,11 +473,15 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     const list = threads ?? (await store.readThreads(task.id)).threads;
     // One a thread in needs already carries keeps no place (needsThreadOf): it clears like none.
     const carried = ask ? needsThreadOf(list, taskAskWords(ask)) : null;
-    // And the report stops asking it, whatever door put that thread in needs (2026-12-15, a replay:
-    // a node's thread_create into needs took the place off his request card, but only a card line
-    // ran askNowOnThread, so the task's ask stood on in the box at the top of the chat beside the
-    // card: one decision in two places). True: the report changed, its places went with it.
-    if (carried && await askNowOnThread(task.id)) return true;
+    // And the report stops asking it, whatever door the task's own session used to put that thread in
+    // needs (2026-12-15, a replay: its thread_create into needs took the place off his request card, but
+    // only a card line ran askNowOnThread, so the task's ask stood on in the box at the top of the chat
+    // beside the card: one decision in two places). Only a card the task's own session put up: the
+    // report asks nothing afterwards, so a card that leaves needs without his answer leaves the decision
+    // nowhere unless the session's next status answer asks it again, which only its own turn gives. A
+    // card another session put up (a lead's) leaves the report asking (review 2026-12-15). True: the
+    // report changed, its places went with it.
+    if (carried && putUpByTask(carried, task.id) && await askNowOnThread(task.id, (t) => putUpByTask(t, task.id))) return true;
     const placed = ask && !carried ? ask : null;
     // ask_threads (ask-threads.ts): the same rule, run on the file as read, says whether anything moves.
     const scope = askScopeOf(task, task.status_report?.at);
@@ -536,13 +543,15 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
  * on him, on the thread that asks it, so none of his words can go unread (sessions/user-spoke.ts).
  * Never throws; true when the report changed.
  */
-export async function askNowOnThread(taskId: string): Promise<boolean> {
+export async function askNowOnThread(taskId: string, only?: (t: OrgThread) => boolean): Promise<boolean> {
   if (!(await replyTagOn())) return false;
   try {
     const [{ getTask, updateTaskRaw }, store] = await Promise.all([import('../task-manager.js'), import('./threads-store.js')]);
     const task = await getTask(taskId).catch(() => null);
     if (!task || !placesAskOnThread(task) || !asksOwn(task.status_report)) return false;
-    const held = needsThreadOf((await store.readThreads(taskId)).threads, reportWords(task.status_report, task.status_report.ask_id));
+    // `only`: the threads that may take it (keepAskOnThread: a card the task's own session put up).
+    const threads = (await store.readThreads(taskId)).threads;
+    const held = needsThreadOf(only ? threads.filter(only) : threads, reportWords(task.status_report, task.status_report.ask_id));
     if (!held) return false;
     const was = task.status_report;
     const { changed } = await updateTaskRaw(taskId, (cur) => {
