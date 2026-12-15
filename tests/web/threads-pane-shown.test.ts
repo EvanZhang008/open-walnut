@@ -41,6 +41,27 @@ describe('the Threads pane a thread link may use', () => {
     expect(shownThreadsPane('task-beds', doc)).toBeNull()
   })
 
+  it('a pane in Home while another page shows is hidden, though its style reads visible', () => {
+    doc.body.innerHTML = ''
+    const away = doc.createElement('div')
+    away.className = 'main-page-wrapper main-page-wrapper-hidden'
+    doc.body.appendChild(away)
+    const el = pane('task-compost', true)
+    away.appendChild(el)
+    expect(shownThreadsPane('task-compost', doc)).toBeNull()
+    away.className = 'main-page-wrapper'
+    expect(shownThreadsPane('task-compost', doc)).toBe(el)
+  })
+
+  it('visibility: hidden counts as hidden (a full screen sheet whose page is away)', () => {
+    doc.body.innerHTML = ''
+    const el = pane('task-compost', true)
+    const asked: unknown[] = []
+    Object.assign(el, { checkVisibility: (o?: { visibilityProperty?: boolean }) => { asked.push(o); return !o?.visibilityProperty } })
+    expect(shownThreadsPane('task-compost', doc)).toBeNull()
+    expect(asked).toEqual([expect.objectContaining({ visibilityProperty: true })])
+  })
+
   it('without checkVisibility, a pane with no boxes is hidden', () => {
     doc.body.innerHTML = ''
     const el = pane('task-compost', true)
@@ -48,5 +69,12 @@ describe('the Threads pane a thread link may use', () => {
     expect(shownThreadsPane('task-compost', doc)).toBeNull()
     Object.assign(el, { getClientRects: () => [{ width: 300, height: 400 }] })
     expect(shownThreadsPane('task-compost', doc)).toBe(el)
+    // Boxes, but `visibility: hidden` (an older engine reading a sheet whose page is away).
+    let visibility = 'hidden'
+    Object.defineProperty(doc, 'defaultView', { configurable: true, value: { getComputedStyle: () => ({ visibility }) } })
+    expect(shownThreadsPane('task-compost', doc)).toBeNull()
+    visibility = 'visible'
+    expect(shownThreadsPane('task-compost', doc)).toBe(el)
+    delete (doc as unknown as Record<string, unknown>).defaultView
   })
 })
