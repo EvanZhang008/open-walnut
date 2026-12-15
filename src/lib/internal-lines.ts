@@ -32,7 +32,7 @@ import { stripCardTags } from './card-tag.js';
 import { ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, LEAD_IN, RULE_LINE, TABLE_OR_QUOTE, THREAD_AFTER_ID,
   THREAD_HEADING, THREAD_ID, THREAD_ID_SO_FAR, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, TITLE_ITEM_SO_FAR, WALNUT_TAG_LINE,
   WALNUT_WRAPPER_LINE, SELF_CLOSING, CLOSING_TAG, MADE_UP_WRAPPER_LINE, isWrapperOpen, TAG_START_SO_FAR } from './thread-line-patterns.js';
-import { hideListLines, isThreadListLine, listLineSoFar, type ListView } from './thread-list-lines.js';
+import { hideListLines, isThreadListLine, listLineCut, listLineSoFar, type ListView } from './thread-list-lines.js';
 
 /**
  * Where a thread's line goes, named by every text that asks for one or says Walnut writes threads from
@@ -563,8 +563,9 @@ interface ReplyStep { hidden: boolean; line: string }
  * it stands (so the kept lines, joined, are `shown` again), and between them the lines of `raw`
  * that `shown` leaves out. Any hiding works, since it only compares the two texts: a line is
  * hidden when no line of `shown` stands for it in the longest run they share. A line whose start
- * alone was cut (a `[Q4]:` tag before the words, an old version tag) gives that start as a hidden
- * line right before the line it was cut from.
+ * alone was cut (a `[Q4]:` tag before the words, an old version tag, a kept list line's id) or a
+ * kept list line drawn as its words (listLineCut) gives what it lost as a hidden line right before
+ * the line it was cut from, so the words are drawn once and the cut part folds as a thread line.
  */
 function replySteps(raw: string, shown: string): ReplyStep[] {
   const rawLines = raw.split('\n');
@@ -582,8 +583,25 @@ function replySteps(raw: string, shown: string): ReplyStep[] {
   const midB = b.slice(head, b.length - tail);
   const steps: ReplyStep[] = [];
   for (let j = 0; j < head; j++) steps.push(kept(j));
-  // A shown line stands for a raw line that ends with it: the hiding cut only its start.
-  const stands = (r: string, sh: string) => r === sh || (!!sh.trim() && r.endsWith(sh));
+  // What a raw line loses when a shown line stands for it ('' for nothing), null when it does not:
+  // the same line, one the hiding cut only the start of, or a kept list line as its words (the last
+  // line of a reply still streaming in may be its open form). The list reading is once per raw line.
+  const cuts = new Map<string, { words: string[]; lost: string[] } | null>();
+  const listCut = (r: string) => {
+    if (!cuts.has(r)) {
+      const forms = isThreadListLine(r) ? [listLineCut(r), listLineCut(r, true)] : null;
+      cuts.set(r, forms && { words: forms.map((f) => lineKey(f.words)), lost: forms.map((f) => f.lost) });
+    }
+    return cuts.get(r)!;
+  };
+  const standsFor = (r: string, sh: string): string | null => {
+    if (r === sh) return '';
+    if (sh.trim() && r.endsWith(sh)) return r.slice(0, r.length - sh.length).trim();
+    const list = sh.trim() ? listCut(r) : null;
+    const at = list ? list.words.indexOf(sh) : -1;
+    return at < 0 ? null : list!.lost[at];
+  };
+  const stands = (r: string, sh: string) => standsFor(r, sh) !== null;
   if (midB.length === 0) for (const l of midA) steps.push(left(l));
   else if (midA.length * midB.length > DIFF_CELLS_MAX) {
     // Too long for the exact walk. Hiding only takes lines out, so the kept lines are raw's own
@@ -592,8 +610,8 @@ function replySteps(raw: string, shown: string): ReplyStep[] {
     const walked: ReplyStep[] = [];
     let j = 0;
     for (const l of midA) {
-      if (j < midB.length && stands(l, midB[j])) {
-        const cut = l.slice(0, l.length - midB[j].length).trim();
+      const cut = j < midB.length ? standsFor(l, midB[j]) : null;
+      if (cut !== null) {
         if (cut) walked.push(left(cut));
         walked.push(kept(head + j++));
       } else walked.push(left(l));
@@ -615,8 +633,8 @@ function replySteps(raw: string, shown: string): ReplyStep[] {
     }
     let i = 0, j = 0;
     while (i < n) {
-      if (j < m && stands(midA[i], midB[j])) {
-        const cut = midA[i].slice(0, midA[i].length - midB[j].length).trim();
+      const cut = j < m ? standsFor(midA[i], midB[j]) : null;
+      if (cut !== null) {
         if (cut) steps.push(left(cut));
         steps.push(kept(head + j));
         i++; j++;

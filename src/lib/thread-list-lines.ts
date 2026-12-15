@@ -74,6 +74,15 @@ const KNOWN_FIELD = /^(?:(?:un)?known|new)\??$/iu;
  * line isThreadListLine says is one. Pure.
  */
 export function listLineWords(line: string, open = false): string {
+  return listLineCut(line, open).words;
+}
+/**
+ * A kept list line read once (listLineWords): its words, and what it loses for them (`lost`: its id,
+ * its state and every field he never reads, as one thread list line, `th-...: waiting | known`), so a
+ * chat that draws hidden parts in place shows the line once as words and once as what Walnut took
+ * (internal-lines.ts replySteps). A field still streaming in that waits is neither. Pure.
+ */
+export function listLineCut(line: string, open = false): { words: string; lost: string } {
   const m = THREAD_ID.exec(line)!;
   const before = line.slice(0, m.index);
   const rest = line.slice(m.index + m[0].length);
@@ -93,15 +102,18 @@ export function listLineWords(line: string, open = false): string {
   const fields = (state ? after.slice(state[0].length) : after).replace(FIRST_SEPARATOR, '').split(FIELD_SEPARATOR).map((f) => f.trim());
   if (open && mayStillHide(fields[fields.length - 1])) fields.pop();
   const said: string[] = [];
+  const dropped: string[] = state ? [state[0]] : [];
   for (const field of fields) {
-    if (!field || KNOWN_FIELD.test(field) || STATE_WORDS.includes(field.toLowerCase())) continue;
+    if (!field) continue;
+    if (KNOWN_FIELD.test(field) || STATE_WORDS.includes(field.toLowerCase())) { dropped.push(field); continue; }
     const named = TITLE_FIELD.exec(field);
     if (named && !title) title = named[1].trim();
     else said.push(field);
   }
+  const lost = `${m[0]}: ${dropped.join(' | ')}`.trimEnd();
   const words = said.join('; ');
-  if (!words) return title ? mark + title : '';
-  return mark + (title ? `${title}: ${words}` : words);
+  if (!words) return { words: title ? mark + title : '', lost };
+  return { words: mark + (title ? `${title}: ${words}` : words), lost };
 }
 /**
  * A last field still streaming in that may yet grow into one he never reads as written: nothing yet,

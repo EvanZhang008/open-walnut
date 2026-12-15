@@ -162,6 +162,7 @@ const NOT_A_READER: Record<string, string> = {
   'thread-list-lines.ts isThreadListLine': 'judges one line',
   'thread-list-lines.ts listLineSoFar': 'judges one line',
   'thread-list-lines.ts listLineWords': 'one list line as words, a line the hide already judged',
+  'thread-list-lines.ts listLineCut': 'one list line as words and what it loses for them, a line the hide already judged',
   'thread-list-lines.ts hideListLines': 'the lines of what a reply shows, which the strip (internal-lines.ts reportView) gives it with the card line already off',
   'internal-lines.ts hiddenLinesOf': 'gives the lines a strip took out, for the developer\'s fold: the card line belongs there',
   'internal-lines.ts replyPartsOf': 'cuts a reply where a strip took lines out, for a chat that draws them in place (experiment chat_hidden_parts): the card line is one of those runs',

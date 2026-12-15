@@ -11,6 +11,7 @@
  * The browser flow is tests/e2e/browser/hidden-card-lines.spec.ts.
  */
 import { describe, expect, it } from 'vitest'
+import { replyPartsOf, splitInternalLines } from '../../src/lib/internal-lines'
 import { FILED_WORDS, FOR_NOW_MAX_MS, THREAD_RUN_ABOUT, filedRow, finishedLines, foldWords, hiddenItems, hiddenRuns, hiddenPieces, ownLinesOf, replyDrawn, tagNameRuns, threadLinesCount, threadNow, type HiddenPiece, type LiveThread } from '../../web/src/components/sessions/hidden-card-lines-model'
 
 const A = 'th-a1b2c3d4e5f6'
@@ -284,6 +285,24 @@ describe('everything Walnut hid of its own lines in one reply is one closed line
     expect(drawn.fold).toEqual(ids)
     expect(drawn.parts).toHaveLength(1)
     expect(drawn.parts[0]).toMatchObject({ kind: 'words', text: 'waiting | the seed order 0 | known\nwaiting | the seed order 1 | known\nwaiting | the seed order 2 | known' })
+  })
+  // 2026-12-15: a kept line served as its words (listLineWords) lined up with no raw line, so each raw
+  // line was hidden whole, its words drawn again after the closed line. Both forms of a kept line
+  // (main's id cut off, and its words) line up with their raw line: one part of words, then the fold.
+  it('a kept list, its ids cut off or read as words, lines up with the written list: one part of words, one closed line after it', () => {
+    const ID = ['th-0a1b2c3d4e5f', 'th-1b2c3d4e5f60', 'th-2c3d4e5f6071']
+    const written = ['Where the beds stand:', '', ...ID.map((id, i) => `${id}: waiting | the seed order ${i} is placed | known`)].join('\n')
+    const idCut = written.replace(/^th-[0-9a-f]{12}: /gmu, '')
+    const words = splitInternalLines(written, true)
+    expect(words.text).toBe(['Where the beds stand:', '', ...ID.map((_id, i) => `the seed order ${i} is placed`)].join('\n'))
+    for (const [shown, fold] of [[idCut, ID.map((id) => `${id}:`)], [words.text, ID.map((id) => `${id}: waiting | known`)]] as const) {
+      const drawn = replyDrawn(replyPartsOf(written, shown))
+      expect(drawn.parts).toEqual([{ kind: 'words', text: shown, key: 'w0', n: 0 }])
+      expect(drawn.fold).toEqual(fold)
+      expect(foldWords(drawn.fold).label).toBe('Walnut hid 3 thread lines')
+    }
+    // What the server hides beside the row is the same cut: never a kept line's words again.
+    expect(words.hidden).toBe(ID.map((id) => `${id}: waiting | known`).join('\n'))
   })
   it('the status report stays a mark where it was written, and cuts the words there; lines after the words join the closed line', () => {
     const drawn = replyDrawn([{ hidden: false, text: 'The beds are dug.' }, { hidden: true, text: `${open(A)}\n${REPORT}` }, { hidden: false, text: 'More soon.' }], `${end(A)}\n${ACK}`)

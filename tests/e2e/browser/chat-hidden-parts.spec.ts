@@ -20,6 +20,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForStream, waitForWs } from './mock-session-harness';
 import { pinHiddenLines, serveRawReplies } from './hidden-lines-helpers';
+import { splitInternalLines } from '../../../src/lib/internal-lines';
 
 const SHOTS = process.env.HIDDEN_PARTS_SHOTS ?? `${process.env.WALNUT_TASK_DIR ?? '/tmp'}/shots`;
 
@@ -168,7 +169,7 @@ test('on: a reply for two threads draws its words whole and one closed line afte
   await page.screenshot({ path: `${SHOTS}/onefold-two-threads-closed.png`, clip: (await two.boundingBox())! }).catch(() => {});
 });
 
-/** A kept status list: the keep rules leave its four lines in the reply, each line's thread id cut off (a path the words lack). */
+/** A kept status list: the keep rules leave its four lines in the reply (a path the words lack), each read as its words (its id, state and `known` cut off). */
 const KEPT_LIST = [
   'HP_LIST where things stand:',
   '',
@@ -177,11 +178,12 @@ const KEPT_LIST = [
   'th-2c3d4e5f6071: working | the pond liner is in /srv/garden/pond.txt | known',
   'th-3d4e5f607182: waiting | the bulbs, /srv/garden/bulbs.txt | known',
 ].join('\n');
-const KEPT_SHOWN = KEPT_LIST.replace(/^th-[0-9a-f]{12}: /gmu, '');
+/** The row as the server's own parse serves it (threads_list_hidden on): its words in `text`, what it cut in `hidden`. */
+const KEPT_ROW = splitInternalLines(KEPT_LIST, true);
 
 test('on: a kept status list reads as its four lines, one block, and its cut-off ids are one closed line after them', async ({ page }) => {
   await pinExperiment(page, true, true, undefined, { threads_list_hidden: true });
-  const rows = [...ROWS.slice(0, 2), { role: 'user', text: 'HP_ASK6 where do things stand?', timestamp: at(2) }, { role: 'assistant', timestamp: at(3), msgId: 'hp-list', text: KEPT_SHOWN }];
+  const rows = [...ROWS.slice(0, 2), { role: 'user', text: 'HP_ASK6 where do things stand?', timestamp: at(2) }, { role: 'assistant', timestamp: at(3), msgId: 'hp-list', text: KEPT_ROW.text, hidden: KEPT_ROW.hidden }];
   const { hist, errors } = await openChat(page, rows, { ...WRITTEN, 'hp-list': KEPT_LIST });
   const reply = hist.locator('.session-msg', { hasText: 'HP_LIST' });
   await expect(reply.getByTestId('hidden-thread-run')).toHaveCount(1, { timeout: 30_000 });
@@ -194,7 +196,9 @@ test('on: a kept status list reads as its four lines, one block, and its cut-off
   await page.screenshot({ path: `${SHOTS}/onefold-kept-list-closed.png`, clip: (await reply.boundingBox())! }).catch(() => {});
   const fold = reply.getByTestId('hidden-thread-fold');
   await fold.locator('.tool-run-toggle').click();
-  await expect(fold.getByTestId('hidden-mark')).toHaveText(['th-0a1b2c3d4e5f:', 'th-1b2c3d4e5f60:', 'th-2c3d4e5f6071:', 'th-3d4e5f607182:']);
+  // One mark per kept line: its id and what the line lost for its words, never the words again.
+  await expect(fold.getByTestId('hidden-mark')).toHaveText(['th-0a1b2c3d4e5f: waiting | known', 'th-1b2c3d4e5f60: done | known', 'th-2c3d4e5f6071: working | known', 'th-3d4e5f607182: waiting | known']);
+  await expect(fold).not.toContainText('/srv/garden/');
   await page.screenshot({ path: `${SHOTS}/onefold-kept-list-open.png`, clip: (await reply.boundingBox())! }).catch(() => {});
   expect(errors).toEqual([]);
 });
