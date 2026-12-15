@@ -1,0 +1,65 @@
+/**
+ * GET /api/v1/threads/:id/holder: where a thread lives by its id alone, for a thread id link in text
+ * (experiment thread_id_links; src/web/routes/thread-holder-v1.ts). Found, closed, unknown, a bad id,
+ * a replica, and a lookup past its deadline, which answers 503 busy instead of pinning the request.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import express from 'express'
+import request from 'supertest'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants())
+const state = vi.hoisted(() => ({
+  follower: false,
+  locate: (async () => null) as (id: string) => Promise<unknown>,
+}))
+vi.mock('../../../src/core/server-role.js', () => ({ isFollower: () => state.follower, followerName: () => 'The companion' }))
+vi.mock('../../../src/core/org/thread-popup.js', () => ({ locateThread: (id: string) => state.locate(id) }))
+
+const { threadHolderV1Router, HOLDER_DEADLINE_MS } = await import('../../../src/web/routes/thread-holder-v1.js')
+const app = express().use('/api/v1', threadHolderV1Router)
+
+const ID = 'th-3fa9c01b7e22'
+
+afterEach(() => {
+  state.follower = false
+  state.locate = async () => null
+  vi.useRealTimers()
+})
+
+describe('GET /api/v1/threads/:id/holder', () => {
+  it('a found thread names its task and title; a closed one says so', async () => {
+    state.locate = async (id) => ({ node: 'task-garden-1', thread: { id, title: 'Tomato seedlings' } })
+    expect((await request(app).get(`/api/v1/threads/${ID}/holder`).expect(200)).body)
+      .toEqual({ thread_id: ID, task_id: 'task-garden-1', title: 'Tomato seedlings', closed: false })
+    state.locate = async (id) => ({ node: 'task-garden-1', thread: { id, title: 'Straw mulch', closed: { how: 'acked', at: '2026-12-01T00:00:00Z' } } })
+    expect((await request(app).get(`/api/v1/threads/${ID}/holder`).expect(200)).body.closed).toBe(true)
+  })
+
+  it('an id no thread has is 404 no_thread; a malformed one is 400 and never looked up', async () => {
+    expect((await request(app).get(`/api/v1/threads/${ID}/holder`).expect(404)).body.error.code).toBe('no_thread')
+    let asked = 0
+    state.locate = async () => { asked++; return null }
+    await request(app).get('/api/v1/threads/th-zz/holder').expect(400)
+    await request(app).get('/api/v1/threads/lt-abc-defg/holder').expect(400)
+    expect(asked).toBe(0)
+  })
+
+  it('a replica answers 503 primary_only (the threads live on the leader)', async () => {
+    state.follower = true
+    expect((await request(app).get(`/api/v1/threads/${ID}/holder`).expect(503)).body.error.code).toBe('primary_only')
+  })
+
+  it('a lookup past the deadline answers 503 busy and does not hold the request', async () => {
+    state.locate = () => new Promise(() => { /* never settles */ })
+    const started = Date.now()
+    const res = await request(app).get(`/api/v1/threads/${ID}/holder`).expect(503)
+    expect(res.body.error.code).toBe('busy')
+    expect(Date.now() - started).toBeLessThan(HOLDER_DEADLINE_MS + 2_000)
+  })
+
+  it('a lookup that throws answers 500, never hangs', async () => {
+    state.locate = async () => { throw new Error('store unreadable') }
+    expect((await request(app).get(`/api/v1/threads/${ID}/holder`).expect(500)).body.error.code).toBe('internal')
+  })
+})

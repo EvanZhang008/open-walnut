@@ -3581,6 +3581,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/v1', (await import('./routes/org-threads-v1.js')).orgThreadsV1Router)
   // Named parents of a node's Threads (experiment threads_layers, core/org/thread-parents.ts).
   app.use('/api/v1', (await import('./routes/thread-parents-v1.js')).threadParentsV1Router)
+  // Where a thread lives by its id alone, for a thread id link in text (experiment thread_id_links).
+  app.use('/api/v1', (await import('./routes/thread-holder-v1.js')).threadHolderV1Router)
   // Topics: group chats of tasks, org nodes and people (core/topics/; experiment topics, 404 while off).
   app.use('/api', (await import('./routes/topics-v1.js')).topicsV1Router)
   // Private tasks: make a synced task local, send a local one to its project's service (core/private-tasks/).
