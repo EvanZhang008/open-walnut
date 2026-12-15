@@ -129,7 +129,7 @@ describe('host.busy: refused calls counted', () => {
     expect(def!.action.then).toBe('fix-task')
   })
 
-  it('B6: a long run or a wait at its caller\'s own full places, all live, is its own pace and counts apart; a short or quick one, a silent holder or another cap counts (the class)', () => {
+  it('B6: a long run or a wait at its caller\'s own full places, or a long run at its host\'s, all live, is the brake\'s pace and counts apart; a short or quick one, a silent holder or another cap counts (the class)', () => {
     // Every kind of run at every cap: only the caller's own cap, for a run that may never go beside it.
     const live = [{ quietMs: 60_000 }, {}]
     const caps: Cap[] = ['task', 'host', 'host-waits']
@@ -137,10 +137,15 @@ describe('host.busy: refused calls counted', () => {
     for (const cap of caps) for (const waitOnly of [false, true]) for (const short of [false, true]) for (const quick of [false, true]) {
       if (ownPace(cap, waitOnly, short, quick, live)) said.push([cap, ...(waitOnly ? ['wait'] : []), ...(short ? ['short'] : []), ...(quick ? ['quick'] : [])].join(' '))
     }
-    expect(said.sort()).toEqual(['task', 'task wait', 'task wait quick', 'task wait short', 'task wait short quick'])
+    expect(said.sort()).toEqual(['host', 'task', 'task wait', 'task wait quick', 'task wait short', 'task wait short quick'])
     // A holder silent for STUCK_QUIET_MS may be hung: the refusal counts in the alarm again.
     expect(ownPace('task', false, false, false, [...live, { quietMs: STUCK_QUIET_MS }])).toBe(false)
     expect(ownPace('task', true, false, false, [{ quietMs: STUCK_QUIET_MS - 1 }])).toBe(true)
+    // The host's places: a long run behind live runs is the brake's pace; behind a silent one it counts.
+    expect(ownPace('host', false, false, false, [...live, { quietMs: STUCK_QUIET_MS }])).toBe(false)
+    for (let i = 0; i < 3; i++) refuse('/api/v1/hosts/clouddev/exec', 'host', {}, { command: 'bun run test', job_id: 'hx-long-h1', timeout_ms: 600_000 }, { ownPace: true })
+    expect(busyFor('clouddev', 'host')).toBe(0)
+    expect(snapshot().series.find((x) => x.name === HOST_BUSY_PACED_METRIC && x.labels?.host === 'clouddev' && x.labels?.cap === 'host')?.count).toBe(1)
     // The refusal mark counts what the refusal calls ownPace apart, once per call, and the same cap without it in the alarm.
     for (let i = 0; i < 3; i++) refuse('/api/v1/hosts/clouddev/exec', 'task', {}, { command: 'sleep 3600', job_id: 'hx-long-1', background: true, timeout_ms: 3_600_000 }, { ownPace: true })
     expect(busyFor('clouddev', 'task')).toBe(0)

@@ -438,7 +438,7 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
       // and how to free one (2026-12-09: 471 refusals of a full clouddev named none, and three of
       // its eight places were held for two hours by test runs that had hung).
       const holders = holdersOf(capPlaces(full, owner, host), jobId)
-      // A long run or a wait at its caller's own full places, all live, is told so (ownPace): the alarm counts it apart.
+      // A long run or a wait at its caller's own full places, or a long run at its host's, all live, is told so (ownPace): the alarm counts it apart.
       const paced = ownPace(full, waitOnly, short, quick, holders) ? { ownPace: true } : undefined
       const data: Record<string, unknown> = { cap: full, ...paced, ...(holders.length ? { running: holders } : {}) }
       // The request log's 429 line names neither the caller's task nor who held the places, and
