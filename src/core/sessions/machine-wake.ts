@@ -8,7 +8,11 @@
  * room again Walnut wakes each such task here, so nobody has to remember it.
  *
  * Who is woken: an open task whose current status report (the one of its latest turn) says it waits
- * on the machine, and that is parked or handed back (a running task hears nothing extra). One
+ * on the machine, and that is parked or handed back (a running task hears nothing extra), and whose
+ * wait is on this cause (WAITS_ON): for the disk, a session of it had a write refused with the 507
+ * in this episode, or its report names the disk. "The machine" is any machine: a host down, a reader
+ * to reconnect (2026-12-12 and 12-15: a WeChat task waiting on its reader was woken by the disk's
+ * recovery twice). One
  * message each, through the normal queue, a few seconds apart; the source is not an interruption
  * (task-wait-resume.ts), so the wait ends with it as it ends with a trigger's fire.
  */
@@ -31,7 +35,24 @@ const RECOVERED_WORDS: Record<MachineRecovery, string> = {
   disk: 'The Walnut server\'s data disk has room again, and writes work (no more 507).',
 };
 
-/** The open tasks whose latest turn reported it waits on the machine. Pure, for tests. */
+/**
+ * The report names the Walnut server's own disk: the 507, its status text, its guard's words, or the
+ * wording the 507's hint asks for (ops/executor.ts DISK_FULL_HINT: "free disk on the Walnut server").
+ * Never a bare "disk": another host's full disk is not this one (review 2026-12-15).
+ */
+const NAMES_DISK = /\b507\b|insufficient storage|writes (?:are )?paused|data disk|disk on the walnut server|walnut server'?s? (?:data )?disk|数据盘|服务器(?:的)?(?:数据)?(?:磁盘|硬盘)/i;
+
+/** Evidence a task waits on this cause, for each cause: a new cause must say how it knows. */
+const WAITS_ON: Record<MachineRecovery, (task: Task, sessionIds: readonly string[], refused: ReadonlySet<string>) => boolean> = {
+  disk: (task, sessionIds, refused) => sessionIds.some((sid) => refused.has(sid)) || NAMES_DISK.test(task.status_report?.waiting_on ?? ''),
+};
+
+/** Whether `task` waits on `cause` (WAITS_ON). Pure, for tests. */
+export function waitsOnCause(cause: MachineRecovery, task: Task, sessionIds: readonly string[], refused: ReadonlySet<string>): boolean {
+  return WAITS_ON[cause](task, sessionIds, refused);
+}
+
+/** The open tasks whose latest turn reported it waits on the machine (any machine). Pure, for tests. */
 export function machineWaiters(tasks: readonly Task[], nowMs: number): Task[] {
   return tasks.filter((t) => {
     if (t.phase !== 'WAITING' && t.phase !== 'NEED_ACTION') return false;
@@ -71,16 +92,27 @@ export async function wakeMachineWaiters(cause: MachineRecovery, nowMs = Date.no
   const woken: string[] = [];
   try {
     const { role } = await import('../server-role.js');
-    if (role() !== 'leader') return woken;
+    const { diskRefusedSessions, endDiskRefusedEpisode } = await import('./disk-refused.js');
+    // Not the leader: nobody is woken here, and this episode's refusals end with it.
+    if (role() !== 'leader') { endDiskRefusedEpisode(); return woken; }
     const { listTasks } = await import('../task-manager.js');
     const { getSessionsForTask } = await import('../session-tracker.js');
     const { pickDeliverySession } = await import('../routines/session-target.js');
     const { sendMessageToSession } = await import('../session-message-queue.js');
-    const waiters = machineWaiters(await listTasks(), nowMs);
+    const refused = diskRefusedSessions(nowMs);
+    const candidates = machineWaiters(await listTasks(), nowMs);
+    const sessionsOf = new Map<string, Awaited<ReturnType<typeof getSessionsForTask>>>();
+    const waiters: Task[] = [];
+    for (const task of candidates) {
+      const sessions = await getSessionsForTask(task.id).catch(() => []);
+      sessionsOf.set(task.id, sessions);
+      if (waitsOnCause(cause, task, sessions.map((s) => s.claudeSessionId), refused)) waiters.push(task);
+      else log.task.info('machine fixed: a task waits on another machine, left alone', { taskId: task.id, cause, waitingOn: task.status_report?.waiting_on?.slice(0, 120) });
+    }
     const text = machineWakeText(cause);
     for (const task of waiters.slice(0, MAX_WAKES)) {
       try {
-        const target = pickDeliverySession(await getSessionsForTask(task.id).catch(() => []));
+        const target = pickDeliverySession(sessionsOf.get(task.id) ?? []);
         // A turn running now reads its own failure and needs no extra message.
         if (!target || target.process_status === 'running') continue;
         if (woken.length) await sleep(STAGGER_MS);
@@ -96,6 +128,8 @@ export async function wakeMachineWaiters(cause: MachineRecovery, nowMs = Date.no
       }
     }
     if (waiters.length > MAX_WAKES) log.task.warn('machine fixed: more waiters than one recovery wakes', { cause, waiters: waiters.length, woken: woken.length });
+    // Read through: this episode's refusals are spent (a pass that threw keeps them for the next).
+    endDiskRefusedEpisode(nowMs);
   } catch (err) {
     log.task.warn('machine fixed: wake pass failed', { cause, error: err instanceof Error ? err.message : String(err) });
   }

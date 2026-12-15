@@ -55,6 +55,18 @@ describe('diskGuardMiddleware while the disk is critically full', () => {
     }
   });
 
+  it('notes the session it refused: only its waits are woken when the disk has room again (machine-wake.ts)', async () => {
+    const { diskRefusedSessions, endDiskRefusedEpisode } = await import('../../../src/core/sessions/disk-refused.js');
+    endDiskRefusedEpisode();
+    expect((await request(app).post('/api/tasks').set('x-walnut-caller-sid', 'sid-writer').send({})).status).toBe(507);
+    expect((await request(app).post('/api/tasks').send({})).status).toBe(507);
+    expect([...diskRefusedSessions()]).toEqual(['sid-writer']);
+    // A write it let through refuses nobody.
+    expect((await request(app).post('/api/browser-logs').set('x-walnut-caller-sid', 'sid-logs').send({})).status).toBe(204);
+    expect(diskRefusedSessions().has('sid-logs')).toBe(false);
+    endDiskRefusedEpisode();
+  });
+
   it('keeps refusing an ordinary mutating route, and keeps the carve-outs open', async () => {
     expect((await request(app).post('/api/tasks').send({})).status).toBe(507);
     expect((await request(app).post('/api/browser-logs').send({})).status).toBe(204);

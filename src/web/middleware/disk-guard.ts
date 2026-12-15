@@ -42,6 +42,7 @@
 
 import type { Request, Response, NextFunction } from 'express';
 import { isDiskWriteBlocked, getDiskWatermarkState } from '../../core/disk-watermark.js';
+import { noteDiskRefused } from '../../core/sessions/disk-refused.js';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -71,7 +72,7 @@ export function refuseWhenDiskFull(req: Request, res: Response): boolean {
   if (!MUTATING_METHODS.has(req.method.toUpperCase()) || !isDiskWriteBlocked()) return false;
   const rel = (req.originalUrl.split('?')[0] ?? '').replace(/^\/api(?=\/)/, '');
   if (EXEMPT_PREFIXES.some((p) => rel.startsWith(p)) || EXEMPT_ROUTES.some((r) => r.test(rel))) return false;
-  sendDiskFull(res);
+  sendDiskFull(req, res);
   return true;
 }
 
@@ -89,10 +90,13 @@ export function diskGuardMiddleware(req: Request, res: Response, next: NextFunct
     next();
     return;
   }
-  sendDiskFull(res);
+  sendDiskFull(req, res);
 }
 
-function sendDiskFull(res: Response): void {
+/** The 507, and the session it refused (the only waiters the disk's recovery wakes: machine-wake.ts). */
+function sendDiskFull(req: Request, res: Response): void {
+  const sid = req.headers?.['x-walnut-caller-sid'];
+  noteDiskRefused(typeof sid === 'string' ? sid.trim() || undefined : undefined);
   const { usedPct, inodeUsedPct } = getDiskWatermarkState();
   const files = inodeUsedPct !== null && inodeUsedPct > usedPct ? `, ${inodeUsedPct}% of its file slots` : '';
   res.status(507).json({
