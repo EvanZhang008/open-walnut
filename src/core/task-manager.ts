@@ -390,7 +390,7 @@ function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: De
 }
 
 // ── The change log: a reload reads only the rows changed since the cache's position ──
-// task-db.ts TASK_CHANGE_LOG_SQL keeps, by triggers every writer of the file fires, the ids of the
+// task-db.ts taskChangeLogStatements keeps, by triggers every writer of the file fires, the ids of the
 // task rows changed. Measured 2026-12-15 on 8,853 tasks (evidence/task-reload/reload-breakdown.txt):
 // a reload that reads every row costs its reader the SQL read alone (160 to 240 ms, on a worker or
 // on the loop), and through a worker also the rows' transfer (about 300 ms more). Reading the
@@ -454,11 +454,6 @@ interface CatchUpPlan {
   baseById: Map<string, Task>;
   /** The rowids of the rows to read again: logged since the position, or not kept with their stored row. */
   toRead: number[];
-  /** The snapshot was dropped (not stale) when planned. */
-  dropped: boolean;
-  /** When the plan's reads began and ended (performance.now()). */
-  startedAt: number;
-  plannedAt: number;
 }
 
 /**
@@ -468,6 +463,43 @@ interface CatchUpPlan {
 const CATCH_UP_STATEMENT_ROWS = 16;
 /** A catch-up reads and decodes rows for about this long in one turn of the loop, then lets it run. */
 const CATCH_UP_TURN_MS = 8;
+/**
+ * More rows to read again than this, and the reload reads every row in place on the loop instead, as
+ * before the change log: its reader waits no longer than it did then (the catch-up reads the rows a
+ * few at a time over many turns, which costs more in all than one scan). Measured 2026-12-15 on the
+ * 8,853-task store, the two ways alternating (evidence/task-reload/crossover-summary.txt); set at
+ * the most rows at which the catch-up's reader still waited no longer than the load in place.
+ */
+export const CATCH_UP_IN_PLACE_ABOVE_ROWS = 2_000;
+let catchUpInPlaceAbove = CATCH_UP_IN_PLACE_ABOVE_ROWS;
+/** Tests and the crossover bench: the threshold (no argument restores it). */
+export function _setCatchUpInPlaceAboveForTesting(rows?: number): void { catchUpInPlaceAbove = rows ?? CATCH_UP_IN_PLACE_ABOVE_ROWS; }
+
+/**
+ * One server reload, measured for its log line (`task store reloaded`): when it began, and the loop's
+ * time in its own steps (the plan, each turn of reading and decoding, the apply): the longest and
+ * in all. `why`: why it took the way it took.
+ */
+interface ReloadMeter { startedAt: number; longestTurnMs: number; loopMs: number; why: string; entries: number | null }
+let reloadMeter: ReloadMeter | null = null;
+/** A reload that will read in place (joinBootLoad found too many rows changed): its meter, for loadStore. */
+let inPlaceReload: ReloadMeter | null = null;
+function meterTurn(meter: ReloadMeter | null, ms: number): void {
+  if (!meter) return;
+  meter.loopMs += ms;
+  if (ms > meter.longestTurnMs) meter.longestTurnMs = ms;
+}
+/**
+ * The reload's one line: which way it went (`change log`, `in place`, `worker`), why, the rows it
+ * read and the rows that changed (decoded anew, not kept), and the reader's wait and the loop's time
+ * (ms). Never a task's content.
+ */
+function logReload(meter: ReloadMeter, path: 'change log' | 'in place' | 'worker', counts: { rowsRead: number; rowsChanged: number; tasks: number }): void {
+  log.task.info('task store reloaded', {
+    path, why: meter.why, ...(meter.entries !== null ? { entries: meter.entries } : {}), ...counts,
+    waitMs: Math.round(performance.now() - meter.startedAt), longestTurnMs: Math.round(meter.longestTurnMs), loopMs: Math.round(meter.loopMs),
+  });
+}
 
 /**
  * The plan, or null when the log cannot answer: no position, another handle or schema, the triggers
@@ -481,7 +513,6 @@ function planCatchUp(): CatchUpPlan | null {
   if (!base || !from || from.gen !== dbGeneration()) return null;
   const db = getDb();
   if (!db) return null;
-  const startedAt = performance.now();
   try {
     const version = readDataVersion(db);
     const mark = readChangeLogMark(db);
@@ -508,7 +539,7 @@ function planCatchUp(): CatchUpPlan | null {
       const kept = baseById.get(id);
       if (changed.has(id) || kept === undefined || storedFingerprint(kept) === undefined) toRead.push(r);
     }
-    return { version, mark, entries: span, order, baseById, toRead, dropped: taskStoreCache === null, startedAt, plannedAt: performance.now() };
+    return { version, mark, entries: span, order, baseById, toRead };
   } catch (err) {
     log.task.warn('task store catch-up from the change log failed; the reload reads every row', { error: err instanceof Error ? err.message : String(err) });
     return null;
@@ -546,8 +577,8 @@ function decodeCaughtUp(plan: CatchUpPlan, id: string, row: Record<string, any>)
   return { task, fingerprint, kept: false };
 }
 
-/** The plan's snapshot applied: its rows (`read`), the kept ones, the registry read with them, at `version`. False when a row it needs is missing. */
-function applyCatchUp(db: NonNullable<ReturnType<typeof getDb>>, plan: CatchUpPlan, read: Map<string, CaughtUpRow>, registry: RegistryRows): boolean {
+/** The plan's snapshot applied: its rows (`read`), the kept ones, the registry read with them, at `version`. The rows decoded anew; -1 when a row it needs is missing. */
+function applyCatchUp(db: NonNullable<ReturnType<typeof getDb>>, plan: CatchUpPlan, read: Map<string, CaughtUpRow>, registry: RegistryRows): number {
   const tasks: Task[] = new Array(plan.order.length);
   const fingerprints = new Map<string, RowFingerprint>();
   let reused = 0;
@@ -563,17 +594,13 @@ function applyCatchUp(db: NonNullable<ReturnType<typeof getDb>>, plan: CatchUpPl
     // Not logged and kept: still stored as its object remembers.
     const kept = plan.baseById.get(id);
     const known = kept ? storedFingerprint(kept) : undefined;
-    if (kept === undefined || known === undefined) return false;
+    if (kept === undefined || known === undefined) return -1;
     tasks[i] = kept; fingerprints.set(id, known); reused += 1;
   }
   applyLoadedStore(db, { tasks, shadow: { fingerprints, order: plan.order }, registry, reused, logMark: plan.mark }, 'caught up', plan.version);
   storeStats.caughtUpRows += plan.toRead.length;
-  log.task.info('task store caught up from the change log', {
-    from: plan.dropped ? 'dropped' : 'stale', entries: plan.entries, rowsRead: plan.toRead.length, decoded,
-    tasks: plan.order.length, planMs: Math.round(plan.plannedAt - plan.startedAt), ms: Math.round(performance.now() - plan.startedAt),
-  });
   noteChangeLogSize(plan.mark.seq);
-  return true;
+  return decoded;
 }
 
 function readRegistryRows(db: NonNullable<ReturnType<typeof getDb>>): RegistryRows {
@@ -600,16 +627,27 @@ async function catchUp(plan: CatchUpPlan, mark: StoreMark): Promise<boolean> {
   let at = 0;
   while (at < plan.toRead.length) {
     await yieldLoopTurn();
+    const turnAt = performance.now();
     if (!markHolds(mark)) return false;
-    const turnEnds = performance.now() + CATCH_UP_TURN_MS;
+    const turnEnds = turnAt + CATCH_UP_TURN_MS;
     do {
       for (const row of rowsOf(plan.toRead.slice(at, at + CATCH_UP_STATEMENT_ROWS))) read.set(String(row.id), decodeCaughtUp(plan, String(row.id), row));
       at += CATCH_UP_STATEMENT_ROWS;
     } while (at < plan.toRead.length && performance.now() < turnEnds);
+    meterTurn(reloadMeter, performance.now() - turnAt);
   }
   await yieldLoopTurn();
+  const applyAt = performance.now();
   if (!markHolds(mark) || taskStoreCache !== null) return false;
-  return applyCatchUp(db, plan, read, readRegistryRows(db));
+  const decoded = applyCatchUp(db, plan, read, readRegistryRows(db));
+  if (decoded < 0) return false;
+  if (reloadMeter) {
+    meterTurn(reloadMeter, performance.now() - applyAt);
+    reloadMeter.entries = plan.entries;
+    logReload(reloadMeter, 'change log', { rowsRead: plan.toRead.length, rowsChanged: decoded, tasks: plan.order.length });
+    reloadMeter = null;
+  }
+  return true;
 }
 
 /**
@@ -624,9 +662,10 @@ async function catchUpOrLoad(plan: CatchUpPlan, mark: StoreMark, kind: 'boot' | 
     if (again && db && again.version === readDataVersion(db) && await catchUp(again, storeMark(db))) return 'applied';
   } catch (err) {
     log.task.warn('task store catch-up from the change log failed; the reload reads every row', { error: err instanceof Error ? err.message : String(err) });
+    if (reloadMeter) reloadMeter.why = 'the catch-up failed';
     return loadOffThread(bootLoadEndsAt, kind);
   }
-  log.task.warn('task store catch-up applied nothing: a commit landed under each plan; the reload reads every row', { load: kind });
+  if (reloadMeter) reloadMeter.why = 'a commit landed under each plan';
   return loadOffThread(bootLoadEndsAt, kind);
 }
 
@@ -775,9 +814,16 @@ function joinBootLoad(): Promise<void> | null {
   if (storeViewCurrent()) { bootLoadArmed = false; return null; }
   // A reload of the rows changed since the cache's position only, read on the loop a few at a time,
   // as the load in flight below (catchUpOrLoad). Where the log cannot answer, every row through the worker.
+  const startedAt = performance.now();
   let plan = reload ? planCatchUp() : null;
   // A commit landed between the plan's reads (they are not one state): one more plan.
   if (plan && plan.version !== readDataVersion(getDb()!)) plan = planCatchUp();
+  const planMs = performance.now() - startedAt;
+  // Too many rows changed for a catch-up to beat one scan: the reader loads in place, as before.
+  if (plan && plan.toRead.length > catchUpInPlaceAbove) {
+    inPlaceReload = { startedAt, longestTurnMs: 0, loopMs: 0, why: `more than ${catchUpInPlaceAbove} rows changed`, entries: plan.entries };
+    return null;
+  }
   // Inside a write section the file lock is held. The boot load (its file cold: seconds) never starts
   // there: the section loads in place, as before. A reload does, its pages warm: the section waits for
   // it as for one in flight, at most its bound, then loads in place. Either way the rows it gets are
@@ -797,6 +843,7 @@ function joinBootLoad(): Promise<void> | null {
   let outcome = 'failed' as BootLoadOutcome;
   // Taken after the drop above, with the plan's reads: nothing ran between them.
   const first = plan && plan.version === readDataVersion(getDb()!) ? { plan, mark: storeMark(getDb()!) } : null;
+  reloadMeter = reload ? { startedAt, longestTurnMs: planMs, loopMs: planMs, why: first ? 'rows changed since the position' : 'the change log cannot answer', entries: null } : null;
   const load = first ? catchUpOrLoad(first.plan, first.mark, kind) : loadOffThread(bootLoadEndsAt, kind);
   const run = load.then((o) => { outcome = o; }, (err) => {
     log.task.warn('task store boot load failed off the loop thread', { load: kind, error: err instanceof Error ? err.message : String(err) });
@@ -948,7 +995,8 @@ async function loadOffThread(endsAt: number, kind: 'boot' | 'reload'): Promise<B
     const readMs = Date.now() - startedAt;
     reads.push(readMs);
     // A commit already landed under the read: no decode of rows that will not be applied.
-    const decoded = markHolds(mark) ? { ...(await decodeTaskRowsInSlices(rows, true, BOOT_DECODE_SLICE_MS, reuse)), registry, logMark } : null;
+    const meter = kind === 'reload' ? reloadMeter : null;
+    const decoded = markHolds(mark) ? { ...(await decodeTaskRowsInSlices(rows, true, BOOT_DECODE_SLICE_MS, reuse, (ms) => meterTurn(meter, ms))), registry, logMark } : null;
     // Checked and applied in one step: nothing runs between.
     if (taskStoreCache !== null) return 'skipped';
     if (decoded === null || !markHolds(mark)) {
@@ -964,7 +1012,13 @@ async function loadOffThread(endsAt: number, kind: 'boot' | 'reload'): Promise<B
     const appliedAt = performance.now();
     applyLoadedStore(db, decoded, 'off thread');
     const applyMs = Math.round(performance.now() - appliedAt);
-    log.task.info('task store loaded off the loop thread', { load: kind, tasks: rows.length, reused: decoded.reused, readMs, decodeMs: Date.now() - startedAt - readMs - applyMs, applyMs, attempt });
+    if (kind === 'reload' && reloadMeter) {
+      meterTurn(reloadMeter, applyMs);
+      logReload(reloadMeter, 'worker', { rowsRead: rows.length, rowsChanged: rows.length - (decoded.reused ?? 0), tasks: rows.length });
+      reloadMeter = null;
+    } else {
+      log.task.info('task store loaded off the loop thread', { load: kind, tasks: rows.length, reused: decoded.reused, readMs, decodeMs: Date.now() - startedAt - readMs - applyMs, applyMs, attempt });
+    }
     return 'applied';
   }
   return 'stale';
@@ -1190,6 +1244,9 @@ export function _resetForTesting(): void {
   changeLogOn = false;
   changeLogPrunedThrough = -1;
   changeLogPrunedGen = -1;
+  catchUpInPlaceAbove = CATCH_UP_IN_PLACE_ABOVE_ROWS;
+  reloadMeter = null;
+  inPlaceReload = null;
   changeLogPruning = false;
   changeLogKeep = CHANGE_LOG_KEEP;
   changeLogPruneAt = CHANGE_LOG_PRUNE_AT;
@@ -1763,19 +1820,31 @@ async function loadStore(): Promise<TaskStore> {
       if (cacheUnstoredGen !== unstoredGeneration()) { taskStoreCache = withUnstored(taskStoreCache); taskStoreIndex = null; taskStoreGen += 1; }
       return taskStoreCache;
     }
-    log.task.warn('task store cache dropped: another connection wrote the DB, or it was reopened', {
+    // A server's reload says so in its own line, below.
+    if (!(reloadsOffLoop && storeLoadedOnce)) log.task.warn('task store cache dropped: another connection wrote the DB, or it was reopened', {
       cachedDataVersion: taskStoreCacheDataVersion, currentDataVersion: current,
     });
     invalidateTaskStoreCache();
   }
   const db = getDb()!;
+  const loadAt = performance.now();
+  const meter: ReloadMeter | null = reloadsOffLoop && storeLoadedOnce
+    ? inPlaceReload ?? { startedAt: loadAt, longestTurnMs: 0, loopMs: 0, why: inPlaceLoadOwed ? 'the loads through the worker failed' : 'a write section loads in place', entries: null }
+    : null;
+  inPlaceReload = null;
   // Before the rows: the snapshot is no older than this data_version and complete through at least
   // this position of the change log. Read after the decode, a commit landed meanwhile would make the
   // older rows read as current, and their changes never read again.
   const version = readDataVersion(db) ?? undefined;
   const logMark = readChangeLogMark(db);
   const taskRows = db.prepare('SELECT * FROM tasks').all() as Record<string, any>[];
-  return applyLoadedStore(db, { ...decodeTaskRows(taskRows, STORE_CACHE_ENABLED, reusableTasks()), logMark }, 'in place', version);
+  const decoded = decodeTaskRows(taskRows, STORE_CACHE_ENABLED, reusableTasks());
+  const store = applyLoadedStore(db, { ...decoded, logMark }, 'in place', version);
+  if (meter) {
+    meterTurn(meter, performance.now() - loadAt);
+    logReload(meter, 'in place', { rowsRead: taskRows.length, rowsChanged: taskRows.length - (decoded.reused ?? 0), tasks: taskRows.length });
+  }
+  return store;
 }
 
 /**

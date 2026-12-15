@@ -354,26 +354,33 @@ with TRUNCATE at the open, which moves `data_version` with no row changed; the o
 task row), when a write section throws, or when one writes rows with SQL of its own and does not
 patch the cache. Before 2026-12-15 each such reload read every task on the loop: 67 times on the Mac
 over 12-12 to 12-15, 100 to 530 ms each. Now triggers on `tasks` (`task-db.ts`
-`TASK_CHANGE_LOG_SQL`, made at every open that is not a host replica's, so an older build's process
-still writing the file fires them too) append each changed row's id to `task_row_changes`, numbered
-without gaps. The cache remembers the number it is complete through; a reload (`planCatchUp`,
+`taskChangeLogStatements`, made or mended at every open that is not a host replica's, so an older
+build's process still writing the file fires them too) append each changed row's id to
+`task_row_changes`, numbered without gaps by its rowid (no delete removes the newest entry, so no
+number is given twice). A task write never fails for the log: `sqlite.ts` runs a write that failed
+with these triggers once more without them, and the next open makes them again. The cache remembers the number it is complete through; a reload (`planCatchUp`,
 `catchUp`) reads the ids logged since, the table's ids from its id index (a REPLACE that deletes a
 row on another unique key logs no delete), and only those rows by rowid (a run of them as a range),
-16 a statement and about
-8 ms a turn of the loop, then applies them with the registry while no commit landed meanwhile
-(else one more plan, then every row through the worker), logged as `task store caught up from the
-change log`. The position moves only with a load or a catch-up, so a catch-up reads the server's
+16 a statement and about 8 ms a turn of the loop, then applies them with the registry while no
+commit landed meanwhile (else one more plan, then every row through the worker). More rows to read
+again than `CATCH_UP_IN_PLACE_ABOVE_ROWS`, and the reload reads every row in place on the loop as
+before the log, so its reader never waits longer than it did then (the threshold is the measured
+crossover, `evidence/task-reload/crossover-summary.txt`). Every server reload says in one line
+(`task store reloaded`) its `path` (`change log`, `in place`, `worker`), `why`, `rowsRead`,
+`rowsChanged`, `waitMs` (the reader that started it), `longestTurnMs` and `loopMs` (the loop's
+time in its own steps), and never a task's content. The position moves only with a load or a catch-up, so a catch-up reads the server's
 own rows written since too (kept when still stored as cached): a cached row gone wrong is read again.
 The server prunes the log to its newest 10,000 entries once 20,000 more have come (never past its own
 position; a reader further behind finds the gap), and every insert drops the entry 100,000 before it,
-so the log stays small with no server running (an older build put back, a CLI alone). A bulk delete logs one entry a row; more than 20,000 entries since the position, a
+so the log stays small with no server running (an older build put back, a CLI alone). A bulk
+delete logs one entry a row; more than 20,000 entries since the position, a
 pruned gap, a changed schema (an older build that rebuilt the table drops the triggers) or missing
 triggers reload every row through the boot load's worker and rules (one load for every reader and
 writer, read again when a commit lands under its read, one load in place after two that applied
-nothing), logged as `task store loaded off the loop thread` with `load: 'reload'`. A write section
+nothing), `path: 'worker'` in that line. A write section
 that finds the cache stale under its file lock starts the reload too and waits at most 1.5 s, then
 loads in place. A load keeps each cached task whose row is still stored as the task remembers
-(`reused` in that line). A project's settings, a new project and a folder's or launch's project no
+(`rowsChanged` counts the others). A project's settings, a new project and a folder's or launch's project no
 longer empty the cache: the registry is read again into it (`registryWritten`).
 `WALNUT_TASK_CHANGE_LOG=0` reloads every row through the worker; `WALNUT_TASK_RELOAD_OFF_LOOP=0`
 puts the reloads back on the loop (`tests/core/task-store-reload-off-loop.test.ts`); every place that

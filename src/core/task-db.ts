@@ -11,7 +11,7 @@
  * validation all live in task-manager.ts on top of these helpers.
  */
 
-import Database, { walCheckpointsOffLoopOn, type Database as DatabaseType } from '../lib/sqlite.js';
+import Database, { onOptionalTriggersDropped, TASK_CHANGE_LOG_TRIGGERS, walCheckpointsOffLoopOn, type Database as DatabaseType } from '../lib/sqlite.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -276,9 +276,9 @@ function openShared(): DatabaseType {
     handle.exec(SCHEMA_SQL);
     // Self-gated on user_version: a copy file this code already knows is left as it is.
     runOneTimeMigrations(handle);
-    // The task rows' change log (TASK_CHANGE_LOG_SQL), after any migration that rebuilds the table.
+    // The task rows' change log (ensureTaskChangeLog), after any migration that rebuilds the table.
     // Not on a host replica: its file is a copy, written only by the follower's apply connection.
-    if (!isHostReplica()) handle.exec(TASK_CHANGE_LOG_SQL);
+    if (!isHostReplica()) ensureTaskChangeLog(handle);
     // A host replica's file is a copy of the Mac's rows, kept byte for byte by the
     // follower apply connection (docs/plan/walnut-replica-servers-impl.md, section 4:
     // "the replica skips its own store migrations on copy files"). The Mac ran these
@@ -658,9 +658,12 @@ const TASK_PROJECTS_DDL = `
  * rows changed since its cache's position (task-manager.ts planCatchUp) instead of every
  * task: on the Mac 67 such reloads read all ~9,000 rows, 100 to 530 ms each (2026-12-12 to 12-15).
  *
- * `seq` is AUTOINCREMENT, so committed entries are numbered without gaps (a rolled-back insert gives
- * its number back) and sqlite_sequence holds the highest ever: a reader that finds fewer entries
- * after its position than numbers knows some were pruned and reads every row instead. The server
+ * `seq` is the rowid: each insert takes the highest number plus one, so committed entries are
+ * numbered without gaps (a rolled-back insert gives its number back), and no delete ever removes the
+ * highest (task_row_changes_keep_newest skips it), so a number is never given twice: a reader that
+ * finds fewer entries after its position than numbers knows some were pruned and reads every row
+ * instead. Not AUTOINCREMENT: its sqlite_sequence write on each insert made a write of every row
+ * 2 to 3 times as slow (evidence/task-reload/trigger-cost-probe-2.log). The server
  * prunes (the oldest, past what it has read and a margin for another reader); every insert also drops
  * the entry TASK_CHANGE_LOG_CAP before it, so the table stays small with no server running (an older
  * build back in place, a CLI alone): last_insert_rowid() inside a trigger is the trigger's own insert.
@@ -669,33 +672,78 @@ const TASK_PROJECTS_DDL = `
  * trigger (recursive_triggers is off), so the reader takes the table's ids from its index; a schema
  * change (an older build rebuilding the table drops these triggers) moves schema_version, and the
  * reader then reads every row. An older build ignores the table; its writes still log. Idempotent:
- * every open runs it (no PRAGMA user_version bump).
+ * every open checks it (ensureTaskChangeLog; no PRAGMA user_version bump). A write never fails for
+ * it: sqlite.ts runs a write that failed with these triggers once more without them.
  */
 export const TASK_CHANGE_LOG_TABLE = 'task_row_changes';
-export const TASK_CHANGE_LOG_TRIGGERS = ['task_row_changes_insert', 'task_row_changes_update', 'task_row_changes_delete'] as const;
+// Kept in sqlite.ts: every connection there writes on without them when they fail (the hook's own too).
+export { TASK_CHANGE_LOG_TRIGGERS };
 /** Entries the log keeps at most with no server pruning it (about 5 MB). */
 export const TASK_CHANGE_LOG_CAP = 100_000;
-/** The log's table and triggers; `cap`: TASK_CHANGE_LOG_CAP (a test makes a smaller one). */
-export function taskChangeLogSql(cap: number = TASK_CHANGE_LOG_CAP): string {
+/** The log's table, then each trigger, as one statement each; `cap`: TASK_CHANGE_LOG_CAP (a test makes a smaller one). */
+export function taskChangeLogStatements(cap: number = TASK_CHANGE_LOG_CAP): { table: string; triggers: Record<(typeof TASK_CHANGE_LOG_TRIGGERS)[number], string> } {
   const trim = `DELETE FROM task_row_changes WHERE seq <= last_insert_rowid() - ${Math.max(1, Math.floor(cap))};`;
-  return `
-  CREATE TABLE IF NOT EXISTS task_row_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL);
-  CREATE TRIGGER IF NOT EXISTS task_row_changes_insert AFTER INSERT ON tasks BEGIN
-    INSERT INTO task_row_changes (id) VALUES (NEW.id);
-    ${trim}
-  END;
-  CREATE TRIGGER IF NOT EXISTS task_row_changes_update AFTER UPDATE ON tasks BEGIN
-    INSERT INTO task_row_changes (id) VALUES (NEW.id);
-    INSERT INTO task_row_changes (id) SELECT OLD.id WHERE OLD.id IS NOT NEW.id;
-    ${trim}
-  END;
-  CREATE TRIGGER IF NOT EXISTS task_row_changes_delete AFTER DELETE ON tasks BEGIN
-    INSERT INTO task_row_changes (id) VALUES (OLD.id);
-    ${trim}
-  END;
-`;
+  return {
+    table: 'CREATE TABLE IF NOT EXISTS task_row_changes (seq INTEGER PRIMARY KEY, id TEXT NOT NULL)',
+    triggers: {
+      task_row_changes_keep_newest: 'CREATE TRIGGER IF NOT EXISTS task_row_changes_keep_newest BEFORE DELETE ON task_row_changes WHEN OLD.seq >= (SELECT MAX(seq) FROM task_row_changes) BEGIN SELECT RAISE(IGNORE); END',
+      task_row_changes_insert: `CREATE TRIGGER IF NOT EXISTS task_row_changes_insert AFTER INSERT ON tasks BEGIN INSERT INTO task_row_changes (id) VALUES (NEW.id); ${trim} END`,
+      task_row_changes_update: `CREATE TRIGGER IF NOT EXISTS task_row_changes_update AFTER UPDATE ON tasks BEGIN INSERT INTO task_row_changes (id) VALUES (NEW.id); INSERT INTO task_row_changes (id) SELECT OLD.id WHERE OLD.id IS NOT NEW.id; ${trim} END`,
+      task_row_changes_delete: `CREATE TRIGGER IF NOT EXISTS task_row_changes_delete AFTER DELETE ON tasks BEGIN INSERT INTO task_row_changes (id) VALUES (OLD.id); ${trim} END`,
+    },
+  };
 }
-const TASK_CHANGE_LOG_SQL = taskChangeLogSql();
+/** The whole log as one script (a test makes one with a smaller cap). */
+export function taskChangeLogSql(cap: number = TASK_CHANGE_LOG_CAP): string {
+  const { table, triggers } = taskChangeLogStatements(cap);
+  return [table, ...Object.values(triggers)].map((sql) => `${sql};`).join('\n');
+}
+/** SQLite keeps a CREATE's text without IF NOT EXISTS (sqlite_schema); compared with spaces folded. */
+const schemaText = (sql: string): string => sql.replace(/\bIF NOT EXISTS\s+/i, '').replace(/\s+/g, ' ').replace(/;\s*$/, '').trim();
+
+onOptionalTriggersDropped((file, error) => {
+  log.task.warn('task change log triggers dropped: a task write failed with them, and ran without (readers read every row until the next open makes them again)', { file, error });
+});
+
+/**
+ * The change log made at an open, or mended: its table must be the one taskChangeLogStatements makes and
+ * each trigger the text it writes. Anything else under those names (a view, other columns, a
+ * trigger of other text: a smaller cap, a hand edit) is dropped and made again, which moves
+ * schema_version (a reader at an older position then reads every row). Never fails the open: on an
+ * error the triggers are dropped, so task writes go on without them and readers read every row.
+ */
+export function ensureTaskChangeLog(handle: DatabaseType): void {
+  const want = taskChangeLogStatements();
+  try {
+    const have = handle.prepare(`SELECT type, name, sql FROM sqlite_master WHERE name IN (?, ${TASK_CHANGE_LOG_TRIGGERS.map(() => '?').join(', ')})`)
+      .all(TASK_CHANGE_LOG_TABLE, ...TASK_CHANGE_LOG_TRIGGERS) as { type: string; name: string; sql: string | null }[];
+    const byName = new Map(have.map((o) => [o.name, o]));
+    const table = byName.get(TASK_CHANGE_LOG_TABLE);
+    const tableBad = table !== undefined && (table.type !== 'table' || schemaText(table.sql ?? '') !== schemaText(want.table));
+    const badTriggers = TASK_CHANGE_LOG_TRIGGERS.filter((name) => {
+      const t = byName.get(name);
+      return t !== undefined && (tableBad || t.type !== 'trigger' || schemaText(t.sql ?? '') !== schemaText(want.triggers[name]));
+    });
+    const missing = table === undefined || TASK_CHANGE_LOG_TRIGGERS.some((name) => !byName.has(name));
+    if (!tableBad && badTriggers.length === 0 && !missing) return;
+    handle.transaction(() => {
+      for (const name of badTriggers) handle.exec(`DROP TRIGGER IF EXISTS ${name}`);
+      if (tableBad) {
+        for (const name of TASK_CHANGE_LOG_TRIGGERS) handle.exec(`DROP TRIGGER IF EXISTS ${name}`);
+        handle.exec(table!.type === 'view' ? `DROP VIEW ${TASK_CHANGE_LOG_TABLE}` : `DROP TABLE ${TASK_CHANGE_LOG_TABLE}`);
+      }
+      handle.exec(want.table);
+      for (const name of TASK_CHANGE_LOG_TRIGGERS) handle.exec(want.triggers[name]);
+    })();
+    // A file that had the log and lost part of it (a fresh file, or one an older build made, has none).
+    if (tableBad || badTriggers.length > 0 || table !== undefined) {
+      log.task.warn('task change log mended at open', { table: tableBad, changed: badTriggers, missing: TASK_CHANGE_LOG_TRIGGERS.filter((name) => !byName.has(name)) });
+    }
+  } catch (err) {
+    log.task.warn('task change log could not be made at open; task writes go on without it', { error: err instanceof Error ? err.message : String(err) });
+    try { for (const name of TASK_CHANGE_LOG_TRIGGERS) handle.exec(`DROP TRIGGER IF EXISTS ${name}`); } catch { /* the writes' own fallback (sqlite.ts) still holds */ }
+  }
+}
 
 const SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS tasks (

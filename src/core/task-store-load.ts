@@ -32,15 +32,15 @@ export interface DecodedTaskRows {
 }
 
 /**
- * The change log's position a load's rows are complete through (task-db.ts TASK_CHANGE_LOG_SQL), and
- * the schema it was read under: `seq` the highest entry number ever (sqlite_sequence), `schema`
+ * The change log's position a load's rows are complete through (task-db.ts taskChangeLogStatements), and
+ * the schema it was read under: `seq` the highest entry number (never deleted: task-db.ts), `schema`
  * PRAGMA schema_version. Read in the same snapshot as the rows, or before them (then the rows are
  * complete through at least it, and a catch-up only reads some rows again).
  */
 export interface ChangeLogMark { seq: number; schema: number }
 
 /** The log position and schema, as one row: null seq when the log was never written. */
-export const CHANGE_LOG_MARK_SQL = "SELECT (SELECT seq FROM sqlite_sequence WHERE name = 'task_row_changes') AS seq, (SELECT schema_version FROM pragma_schema_version) AS schema";
+export const CHANGE_LOG_MARK_SQL = 'SELECT (SELECT MAX(seq) FROM task_row_changes) AS seq, (SELECT schema_version FROM pragma_schema_version) AS schema';
 /** The mark from its row (CHANGE_LOG_MARK_SQL, read only when the log is in the file): null without one. */
 export function changeLogMarkOf(row: { seq: number | null; schema: number } | undefined): ChangeLogMark | null {
   if (!row) return null;
@@ -162,7 +162,7 @@ export const BOOT_DECODE_SLICE_MS = 8;
  * them a timer still waited for both (node 24: message, immediate, then the timer). Its objects are
  * no one's until applied.
  */
-export async function decodeTaskRowsInSlices(rows: readonly TaskRow[], withShadow: boolean, sliceMs = LOOP_BUDGET_MS, reuse?: ReusableTasks): Promise<DecodedTaskRows> {
+export async function decodeTaskRowsInSlices(rows: readonly TaskRow[], withShadow: boolean, sliceMs = LOOP_BUDGET_MS, reuse?: ReusableTasks, onSlice?: (ms: number) => void): Promise<DecodedTaskRows> {
   const keep = withShadow && STORE_FREEZE_ENABLED;
   const fingerprints = keep ? new Map<string, RowFingerprint>() : null;
   const order = keep ? [] as string[] : null;
@@ -170,8 +170,13 @@ export async function decodeTaskRowsInSlices(rows: readonly TaskRow[], withShado
   const counts = { reused: 0 };
   let sliceAt = -Infinity;
   for (let i = 0; i < rows.length; i++) {
-    if (performance.now() - sliceAt >= sliceMs) { await (i === 0 ? yieldPastTimersAndIo() : yieldTurn()); sliceAt = performance.now(); }
+    if (performance.now() - sliceAt >= sliceMs) {
+      if (i > 0) onSlice?.(performance.now() - sliceAt);
+      await (i === 0 ? yieldPastTimersAndIo() : yieldTurn());
+      sliceAt = performance.now();
+    }
     tasks[i] = decodeOne(rows[i]!, fingerprints, order, reuse, counts);
   }
+  if (rows.length > 0) onSlice?.(performance.now() - sliceAt);
   return { tasks, shadow: fingerprints && order ? { fingerprints, order } : null, reused: counts.reused };
 }

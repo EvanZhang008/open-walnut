@@ -10,7 +10,7 @@
  * not re-seed the cache (a project's settings, a new project), whose drop the lock's finally made.
  *
  * Two ways a server reloads, both driven here:
- *  - from the change log (task-db.ts TASK_CHANGE_LOG_SQL, task-manager.ts planCatchUp, catchUpOffThread):
+ *  - from the change log (task-db.ts taskChangeLogStatements, task-manager.ts planCatchUp, catchUp):
  *    the rows changed since the cache's position, by id, on the loop when they are few, else on a worker;
  *  - every row through the worker (reloadsOffLoop), where the log cannot answer, and with
  *    WALNUT_TASK_CHANGE_LOG=0.
@@ -254,7 +254,7 @@ describe('a server\'s reload from the change log', () => {
     expect((await tm.getTask(ids[4]!)).summary).toBe('not in the cache');
     expect((await tm.getTask(ids[1]!)).title).toBe('own one');
     expect((await tm.getTask(ids[3]!)).title).toBe('own bulk');
-    const line = info.mock.calls.find((c) => c[0] === 'task store caught up from the change log')?.[1] as { rowsRead: number; decoded: number };
+    const line = info.mock.calls.find((c) => c[0] === 'task store reloaded')?.[1] as { rowsRead: number; rowsChanged: number };
     expect(line.rowsRead).toBe(5);
   });
 
@@ -310,7 +310,7 @@ describe('a server\'s reload from the change log', () => {
     expect(one.summary).toBe('every row');
     expect(all.every((t) => t.summary === 'every row')).toBe(true);
     expect(reloadsSince(before)).toEqual({ caughtUp: 1, offThread: 0, inPlace: 0 });
-    expect(info.mock.calls.filter((c) => c[0] === 'task store caught up from the change log').map((c) => c[1])).toEqual([expect.objectContaining({ rowsRead: 620, decoded: 620 })]);
+    expect(info.mock.calls.filter((c) => c[0] === 'task store reloaded').map((c) => c[1])).toEqual([expect.objectContaining({ path: 'change log', rowsRead: 620, rowsChanged: 620 })]);
     // The rows are read by rowid, consecutive ones as a range, the statement prepared once; the reads span more than one turn.
     expect(seen.filter((sql) => sql.startsWith('SELECT * FROM tasks WHERE'))).toEqual(['SELECT * FROM tasks WHERE rowid >= ? AND rowid <= ?']);
     expect(turns).toBeGreaterThanOrEqual(2);
@@ -335,6 +335,38 @@ describe('a server\'s reload from the change log', () => {
     expect(tasks.every((t) => t.summary === 'once more')).toBe(true);
     expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 1, inPlace: 0 });
     expect(fullScans(seen)).toBe(0);
+  });
+
+  it('more rows changed than CATCH_UP_IN_PLACE_ABOVE_ROWS: the reload reads in place, as before the log; up to it, from the log; each says its way in one line, with no task content', async () => {
+    const ids = await seed(30);
+    await serverStart();
+    tm._setCatchUpInPlaceAboveForTesting(10);
+    const seen = statementsOnTheLoop();
+    const info = vi.spyOn(log.task, 'info');
+    const lines = () => info.mock.calls.filter((c) => c[0] === 'task store reloaded').map((c) => c[1] as Record<string, unknown>);
+
+    otherConnection((db) => { db.prepare("UPDATE tasks SET summary = 'ten' WHERE rowid <= 10").run(); });
+    let before = tm._storeStatsForTesting();
+    expect((await tm.listTasks()).filter((t) => t.summary === 'ten')).toHaveLength(10);
+    expect(reloadsSince(before)).toEqual({ caughtUp: 1, offThread: 0, inPlace: 0 });
+    expect(fullScans(seen)).toBe(0);
+
+    otherConnection((db) => { db.prepare("UPDATE tasks SET summary = 'eleven' WHERE rowid <= 11").run(); });
+    before = tm._storeStatsForTesting();
+    expect((await tm.listTasks()).filter((t) => t.summary === 'eleven')).toHaveLength(11);
+    expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 0, inPlace: 1 });
+    expect(fullScans(seen)).toBe(1);
+
+    const [byLog, inPlace] = lines();
+    expect(Object.keys(byLog!).sort()).toEqual(['entries', 'longestTurnMs', 'loopMs', 'path', 'rowsChanged', 'rowsRead', 'tasks', 'waitMs', 'why'].sort());
+    expect(byLog).toMatchObject({ path: 'change log', rowsRead: 10, rowsChanged: 10, tasks: 30, entries: 10 });
+    expect(inPlace).toMatchObject({ path: 'in place', why: 'more than 10 rows changed', rowsRead: 30, rowsChanged: 11, tasks: 30, entries: 11 });
+    for (const line of [byLog!, inPlace!]) {
+      for (const key of ['waitMs', 'longestTurnMs', 'loopMs']) expect(typeof line[key]).toBe('number');
+      expect(line.longestTurnMs as number).toBeLessThanOrEqual(line.loopMs as number);
+      expect(JSON.stringify(line)).not.toMatch(/Task \d|eleven|ten/);
+    }
+    expect(lines()).toHaveLength(2);
   });
 
   it('rows changed apart from each other: read by a list of rowids, sixteen a statement, prepared once', async () => {
@@ -376,8 +408,9 @@ describe('a server\'s reload from the change log', () => {
     const seen = statementsOnTheLoop();
     let before = tm._storeStatsForTesting();
 
-    // Another reader pruned the entries this server has not read yet.
+    // Another reader pruned entries this server has not read yet (all but the newest, which no delete removes).
     otherTitle(ids[1]!, 'after the prune');
+    otherTitle(ids[2]!, 'the newest entry');
     otherConnection((db) => { db.prepare('DELETE FROM task_row_changes').run(); });
     before = tm._storeStatsForTesting();
     expect((await tm.getTask(ids[1]!)).title).toBe('after the prune');
@@ -415,7 +448,7 @@ describe('a server\'s reload from the change log', () => {
   it('every writer of the file logs: the table and its triggers are in it after an open', async () => {
     await seed(1);
     const names = (db: InstanceType<typeof Database>) => (db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'task_row_changes%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-    expect(names(taskDb.getDb()!)).toEqual(['task_row_changes', 'task_row_changes_delete', 'task_row_changes_insert', 'task_row_changes_update']);
+    expect(names(taskDb.getDb()!)).toEqual(['task_row_changes', 'task_row_changes_delete', 'task_row_changes_insert', 'task_row_changes_keep_newest', 'task_row_changes_update']);
   });
 });
 
