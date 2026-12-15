@@ -202,7 +202,10 @@ export function startHostDialer(o: HostDialerOptions): HostDialer {
           pinger.unref?.()
           handlers = channel.attach({
             send: (f) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(f)) },
+            sendText: (text) => { if (ws.readyState === ws.OPEN) ws.send(text) },
+            buffered: () => ws.bufferedAmount,
             close: (why) => close(why ?? 'closed'),
+            role: 'leader',
           })
           done('welcomed')
           return

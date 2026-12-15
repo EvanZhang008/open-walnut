@@ -296,8 +296,8 @@ export function linkDoorSocket(ws: WebSocket, link: { hostKey: string; name: str
   }, d.recheckMs ?? DOOR_RECHECK_MS) : null
   recheck?.unref?.()
 
-  let onText: ((text: string) => void) | null = null
-  const held: string[] = []
+  let onText: ((text: string, parsed?: unknown) => void) | null = null
+  const held: Array<{ text: string; frame: unknown }> = []
   let onGone: (() => void) | null = null
   let closed = false
   const calls = new Map<string, { resolve(v: { status: number; body: unknown }): void; reject(err: Error): void; timer: ReturnType<typeof setTimeout> }>()
@@ -316,8 +316,10 @@ export function linkDoorSocket(ws: WebSocket, link: { hostKey: string; name: str
       }
       return
     }
-    if (onText) onText(text)
-    else held.push(text)
+    // The frame goes on parsed: the leader side reads it as it is (a 38 MB rows frame of an older
+    // host was parsed here and again there, 2026-12-15).
+    if (onText) onText(text, frame)
+    else held.push({ text, frame })
   })
   ws.on('close', () => {
     closed = true
@@ -339,7 +341,7 @@ export function linkDoorSocket(ws: WebSocket, link: { hostKey: string; name: str
     kind: 'host-dialed',
     send: (t) => { if (ws.readyState === ws.OPEN) ws.send(t) },
     close: (why) => close(why === 'replaced' ? DOOR_CLOSE.replaced : 1000, why ?? 'closed'),
-    onMessage: (fn) => { onText = fn; for (const t of held.splice(0)) fn(t) },
+    onMessage: (fn) => { onText = fn; for (const h of held.splice(0)) fn(h.text, h.frame) },
     onClose: (fn) => { onGone = fn; if (closed) fn() },
     // A wait on the host (core/remote-wait.ts): what its caller's work grows meanwhile is not its own.
     call: (method, route, body, timeoutMs) => meterRemoteWait(hostKey, () => new Promise<{ status: number; body: unknown }>((resolve, reject) => {

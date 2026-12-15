@@ -4303,7 +4303,30 @@ export interface HostChannelBatch {
    * deleted only when the host names it in `gone`, else kept (session-channel/rows-snapshot.ts).
    * `keep`: starts in flight whose born row has not come yet. Its records carry no seq.
    */
-  snapshot?: { keep?: ReadonlySet<string>; at?: number; gone?: readonly string[] };
+  snapshot?: {
+    keep?: ReadonlySet<string>;
+    at?: number;
+    gone?: readonly string[];
+    /** The rows the host named (a send in parts: every part's rows, `rows` empty); absent: `rows`' own. */
+    named?: ReadonlySet<string>;
+    /**
+     * Stop once the transaction ran this long (ms) with unnamed rows left: the result says `more`,
+     * the position and the stale mark wait, and the next batch (the same `seen`) goes on from there.
+     */
+    sliceMs?: number;
+    /** Stop, as at `sliceMs`, once this many unnamed rows were settled in this batch. */
+    maxRows?: number;
+    /** The unnamed rows settled by earlier batches of the same end (filled here). */
+    seen?: Set<string>;
+  };
+  /**
+   * A part of a rows send (session-channel/channel.ts rows-part): its rows applied as a rows frame's,
+   * as of record `at` of the cursor's log, and skipped whole when stale. The position is never
+   * written (only the send's end moves it: a part that kept it would make a log the leader never
+   * knew read known), and no row the part does not name is touched. `sliceMs`: stop taking rows
+   * once the transaction ran this long; the result's `taken` says how many went.
+   */
+  part?: { at: number; sliceMs?: number };
 }
 
 /** What one batch did: the rows it wrote, those it left out, and where the stored position stood. */
@@ -4336,6 +4359,10 @@ export interface HostChannelBatchResult {
   taskKept?: string[];
   /** The renames this batch applied (a rename's `to` can be in `written` for another reason: its born row). */
   renamed?: Array<{ from: string; to: string }>;
+  /** A part's batch cut by its `sliceMs`: the rows taken, in order (the rest go in the next batch). */
+  taken?: number;
+  /** A snapshot cut by its `sliceMs`: unnamed rows are left, the position is not written yet. */
+  more?: boolean;
 }
 
 /**
@@ -4395,6 +4422,8 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
   const renamed: Array<{ from: string; to: string }> = [];
   let stale = false;
   let after = 0;
+  let taken = steps.length;
+  let more = false;
   // Deleted on the leader, its host not done yet: none of its rows comes back, none of its facts is said.
   const gone = new Set<string>();
   // Records left out for a reason no list above says (applied before, deleted here): said after the commit (dropped-records.ts).
@@ -4415,12 +4444,18 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
       // link dropped, and the next link resumed below it) is never applied, or said, twice.
       const stored = readChannelCursor(handle, hostId);
       after = stored && stored.logId === batch.cursor.logId ? stored.seq : 0;
-      // A rows frame of a link a newer one replaced: its rows are older than what is applied.
-      if (batch.snapshot && snapshotIsStale(hostId, batch.cursor.logId, batch.snapshot.at ?? batch.cursor.seq, stored)) { stale = true; return; }
+      // A rows frame (or part) of a link a newer one replaced: its rows are older than what is applied.
+      const frameAt = batch.part ? batch.part.at : batch.snapshot ? batch.snapshot.at ?? batch.cursor.seq : null;
+      if (frameAt !== null && snapshotIsStale(hostId, batch.cursor.logId, frameAt, stored)) { stale = true; return; }
+      const startedAt = performance.now();
+      const sliceOver = (ms: number | undefined): boolean => ms !== undefined && performance.now() - startedAt >= ms;
       for (const sid of new Set([...batch.rows.map((r) => r.sid), ...batch.renames.map((r) => r.to), ...(batch.check ?? [])])) {
         if (leaderDroppedIn(handle, sid)) gone.add(sid);
       }
-      for (const step of steps) {
+      for (let n = 0; n < steps.length; n++) {
+        // A part's slice is spent: the rest go in the caller's next batch (one row at least each).
+        if (n > 0 && sliceOver(batch.part?.sliceMs)) { taken = n; break; }
+        const step = steps[n];
         if (step.seq > 0 && step.seq <= after) { drop('applied_before', step.row?.sid ?? step.rename!.to); continue; }
         if (step.rename) {
           const { from, to } = step.rename;
@@ -4500,27 +4535,34 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
       }
       if (batch.snapshot) {
         // The host's rows here it no longer names: deleted only on the host's word (rows-snapshot.ts).
-        const named = new Set(batch.rows.map((r) => r.sid));
+        const named = batch.snapshot.named ?? new Set(batch.rows.map((r) => r.sid));
         const keep = batch.snapshot.keep;
+        const seen = batch.snapshot.seen;
+        const goneOnes = new Set(batch.snapshot.gone ?? []);
+        const logKnown = !!stored && stored.logId === batch.cursor.logId;
+        const at = new Date().toISOString();
         // Only the rows the host judges (judgedByHost), found in SQL: a host's legacy rows the leader
         // judges are most of its rows (5,010 of a host's rows, 824 its own, 2026-12-11), and reading
         // each whole only to drop it was 4,186 row reads (about 19 MB of row text) per frame, and a
         // frame comes at every wake of the leader (tests/core/session-channel/rows-frame-reads.test.ts).
+        // One row at a time, so a sliced end stops between two (each settled row is in `seen`; a row
+        // marked stopped reads at rest and is not marked again, a deleted one is gone).
         const ids = ownSessionIdsInStore(hostId, handle);
-        const unnamed: SessionRecord[] = [];
+        let settled = 0;
         for (const id of ids) {
-          if (named.has(id) || keep?.has(id) || leaderDroppedIn(handle, id)) continue;
+          if (named.has(id) || keep?.has(id) || seen?.has(id) || leaderDroppedIn(handle, id)) continue;
+          // One row at least a batch, so a slice spent before its first row still moves on.
+          if (settled > 0 && (sliceOver(batch.snapshot.sliceMs) || settled >= (batch.snapshot.maxRows ?? Infinity))) { more = true; break; }
+          settled++;
+          seen?.add(id);
           const row = read(id);
-          if (row && judgedByHost(row)) unnamed.push(row);
-        }
-        const plan = planSnapshot({ unnamed, gone: new Set(batch.snapshot.gone ?? []), logKnown: !!stored && stored.logId === batch.cursor.logId });
-        for (const id of plan.remove) { deleteSessionRowSqlite(handle, id); removed.push(id); }
-        const at = new Date().toISOString();
-        for (const id of plan.orphan) {
-          const before = read(id)!;
-          const next = orphanedRow(before, at);
+          if (!row || !judgedByHost(row)) continue;
+          const plan = planSnapshot({ unnamed: [row], gone: goneOnes, logKnown });
+          if (plan.remove.length) { deleteSessionRowSqlite(handle, id); removed.push(id); continue; }
+          if (!plan.orphan.length) continue;
+          const next = orphanedRow(row, at);
           writeSessionRowSqlite(handle, next, {});
-          if (before.pendingPermission) endedPrompts.push({ sid: id, taskId: before.taskId, requestId: before.pendingPermission.requestId });
+          if (row.pendingPermission) endedPrompts.push({ sid: id, taskId: row.taskId, requestId: row.pendingPermission.requestId });
           orphaned.push(id);
           announce.push({ record: next, status: true, content: false });
         }
@@ -4542,11 +4584,12 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
           if (row && hostOwns(row.host, hostId) && judgedByHost(row)) noteHeldGoneIn(handle, g.sid, g.ids, at);
         }
       }
-      // Never back: a batch an earlier link already passed keeps the position where it is.
-      if (!(stored && stored.logId === batch.cursor.logId && stored.seq > batch.cursor.seq)) writeChannelCursor(handle, hostId, batch.cursor);
+      // Never back: a batch an earlier link already passed keeps the position where it is. A part,
+      // or an end with rows left to settle, keeps none.
+      if (!batch.part && !more && !(stored && stored.logId === batch.cursor.logId && stored.seq > batch.cursor.seq)) writeChannelCursor(handle, hostId, batch.cursor);
     }));
     if (lockWait instanceof Promise) await lockWait;
-    if (batch.snapshot && !stale) noteSnapshotApplied(hostId, batch.cursor.logId, batch.snapshot.at ?? batch.cursor.seq);
+    if (batch.snapshot && !stale && !more) noteSnapshotApplied(hostId, batch.cursor.logId, batch.snapshot.at ?? batch.cursor.seq);
   });
   for (const ended of endedPrompts) expirePermissionNotificationOnDeath(ended.sid, ended.taskId, ended.requestId);
   if (stale) log.session.info('host channel: a rows frame older than what is applied was skipped', { hostId, at: batch.snapshot?.at });
@@ -4571,7 +4614,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
     log.session.warn('host channel: rows the host no longer has were removed', { hostId, sessionIds: removed.slice(0, 20), count: removed.length });
     try { bus.emit(EventNames.SESSION_DELETED, { sessionIds: removed }, ['*'], { source: 'host-channel', urgency: 'normal' }); } catch { /* announced best-effort */ }
   }
-  return { written, skipped, gone: [...gone], after, resync: [...resync], removed, orphaned, ...(handOversEnded.length ? { handOversEnded } : {}), ...(stale ? { stale } : {}), ...(refused.length ? { refused } : {}), ...(taskKept.length ? { taskKept } : {}), renamed };
+  return { written, skipped, gone: [...gone], after, resync: [...resync], removed, orphaned, ...(handOversEnded.length ? { handOversEnded } : {}), ...(stale ? { stale } : {}), ...(refused.length ? { refused } : {}), ...(taskKept.length ? { taskKept } : {}), renamed, ...(batch.part ? { taken: stale ? 0 : taken } : {}), ...(more ? { more } : {}) };
 }
 
 export { loadChannelCursor } from './session-db.js';

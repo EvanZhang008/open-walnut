@@ -16,6 +16,7 @@ vi.mock('../../../src/web/routes/events-v1.js', () => ({ handleBridgeMobileEvent
 
 import { aliasOfBridgeToken, attachListenerSocket, handleHostListenUpgrade, type ListenerCredential } from '../../../src/core/session-channel/listener-door.js'
 import { _resetCompanionListenerForTesting, listenedRow, listenerLinked } from '../../../src/core/session-channel/companion-listener.js'
+import { READS_ROWS_PARTS } from '../../../src/core/session-channel/channel.js'
 
 const WALNUT = 'ab'.repeat(16)
 let server: http.Server | null = null
@@ -100,7 +101,7 @@ describe('the listener door', () => {
       }
     })
     expect(r.frames[0]).toEqual({ ch: 'door', op: 'welcome', role: 'listener', walnutId: WALNUT })
-    expect(r.frames[1]).toEqual({ ch: 'sf', op: 'listen', walnutId: WALNUT })
+    expect(r.frames[1]).toEqual({ ch: 'sf', op: 'listen', walnutId: WALNUT, reads: [READS_ROWS_PARTS] })
     // Nothing else: no resume, no ack, no resync.
     expect(r.frames.map((f) => f.op)).toEqual(['welcome', 'listen'])
     // Read as the socket closes: the row stays for the grace (its live state is unknown once the close is taken, review L2).

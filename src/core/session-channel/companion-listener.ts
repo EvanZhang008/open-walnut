@@ -32,7 +32,7 @@
  */
 import crypto from 'node:crypto'
 import { log } from '../../logging/index.js'
-import { isChannelFrame } from './channel.js'
+import { isChannelFrame, READS_ROWS_PARTS } from './channel.js'
 import { channelClassOf } from './event-classes.js'
 import { isListenerFrame, LISTEN_CLOSE, type ListenerFrame } from './listener-wire.js'
 import { judgedByHost, mergeHostFacts } from '../sessions/session-row-owner.js'
@@ -233,6 +233,24 @@ export function attachHostListener(alias: string, walnutId: string, sock: Listen
     chain = chain.then(fn).catch((err: unknown) => log.web.warn('companion listener: applying a host frame failed', { host: alias, error: err instanceof Error ? err.message : String(err) }))
   }
   log.web.info('companion listener: a host linked', { host: alias })
+  /** The host's own rows, whole: the view is replaced by them (a rows frame, or a send's parts at its end). */
+  const replaceView = (rows: unknown[]): void => serial(async () => {
+    const before = new Map(view.rows)
+    for (const sid of before.keys()) release(view, sid)
+    const kept = await admit(view, rows.filter((r): r is SessionRecord => ownShape(alias, r)))
+    view.rows = new Map(kept.map((r) => [r.claudeSessionId, r]))
+    for (const sid of [...view.live.keys()]) if (!view.rows.has(sid)) view.live.delete(sid)
+    for (const row of view.rows.values()) await told(view, row, before.get(row.claudeSessionId))
+  })
+  /** A send in parts (channel.ts rows-part): its rows held until its rows-end, then the view replaced at once. */
+  let parts: { rid: string; next: number; rows: unknown[] } | null = null
+  /** A fault on the ordered link (channel.ts header): closed, and the host's next link sends its rows again. */
+  const broken = (why: string): void => {
+    log.web.warn('companion listener: the host broke a rows send; the link is closed', { host: alias, why })
+    open = false
+    parts = null
+    sock.close(1002, why)
+  }
   return {
     onText(text) {
       if (!open) return
@@ -250,17 +268,25 @@ export function attachHostListener(alias: string, walnutId: string, sock: Listen
       if (!isChannelFrame(frame)) return
       if (frame.op === 'hello') {
         if (frame.walnutId !== walnutId) { sock.close(LISTEN_CLOSE.mismatch, 'walnut_mismatch'); return }
-        sock.send(JSON.stringify({ ch: 'sf', op: 'listen', walnutId }))
+        sock.send(JSON.stringify({ ch: 'sf', op: 'listen', walnutId, reads: [READS_ROWS_PARTS] }))
+      } else if (parts && frame.op !== 'rows-part' && frame.op !== 'rows-end' && frame.op !== 'refuse') {
+        broken('rows_send_open')
       } else if (frame.op === 'rows') {
-        const rows = Array.isArray(frame.rows) ? frame.rows : []
-        serial(async () => {
-          const before = new Map(view.rows)
-          for (const sid of before.keys()) release(view, sid)
-          const kept = await admit(view, rows.filter((r): r is SessionRecord => ownShape(alias, r)))
-          view.rows = new Map(kept.map((r) => [r.claudeSessionId, r]))
-          for (const sid of [...view.live.keys()]) if (!view.rows.has(sid)) view.live.delete(sid)
-          for (const row of view.rows.values()) await told(view, row, before.get(row.claudeSessionId))
-        })
+        replaceView(Array.isArray(frame.rows) ? frame.rows : [])
+      } else if (frame.op === 'rows-part') {
+        if (!Array.isArray(frame.rows) || typeof frame.rid !== 'string') return broken('rows_part_shape')
+        if (!parts) {
+          if (frame.k !== 0) return broken('rows_part_gap')
+          parts = { rid: frame.rid, next: 0, rows: [] }
+        }
+        if (frame.rid !== parts.rid || frame.k !== parts.next) return broken('rows_part_gap')
+        parts.next++
+        for (const r of frame.rows) parts.rows.push(r)
+      } else if (frame.op === 'rows-end') {
+        const p = parts
+        if (!p ? frame.parts !== 0 || frame.count !== 0 : frame.rid !== p.rid || frame.parts !== p.next || frame.count !== p.rows.length) return broken('rows_end_mismatch')
+        parts = null
+        replaceView(p?.rows ?? [])
       } else if (frame.op === 'facts') {
         const recs = Array.isArray(frame.recs) ? frame.recs : []
         serial(async () => { for (const r of recs) await applyRecord(view, r) })

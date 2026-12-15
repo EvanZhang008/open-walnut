@@ -478,7 +478,12 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
   function attach(ws: WebSocket, channel: HostChannel): void {
     const handlers = channel.attach({
       send: (frame) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame)) },
+      sendText: (text) => { if (ws.readyState === ws.OPEN) ws.send(text) },
+      buffered: () => ws.bufferedAmount,
       close: (why) => { try { ws.close(1000, (why ?? '').slice(0, 120)) } catch { ws.terminate() } },
+      // The leader dialed it: its ws client sets no maxPayload (leader-links.ts dialOverStream), so ws's 100 MiB.
+      peerMaxBytes: 100 * 1024 * 1024,
+      role: 'leader',
     })
     ws.on('message', (raw) => {
       let frame: unknown

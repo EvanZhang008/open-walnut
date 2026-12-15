@@ -24,7 +24,8 @@ export type SessionLinkKind = typeof SESSION_LINK_KINDS[number]
 export interface ChannelSocket {
   send(text: string): void
   close(why?: string): void
-  onMessage(fn: (text: string) => void): void
+  /** Each text frame; `parsed`: its JSON, when the socket parsed it already (host-door.ts), so it is not parsed twice. */
+  onMessage(fn: (text: string, parsed?: unknown) => void): void
   onClose(fn: () => void): void
   /** Which side opened it (leader-dialed when absent). */
   kind?: SessionLinkKind

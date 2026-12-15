@@ -32,6 +32,7 @@ import path from 'node:path'
 import { FactLog } from './fact-log.js'
 import { GoneRows } from './gone-rows.js'
 import { HostChannel, READS_HELD_TURN_ENDS } from './channel.js'
+import { noteRowsCap } from './rows-cap-health.js'
 import { SESSION_COMPLETE_STOP_CAP, SESSION_HOST_CHECKS_CAP, SESSION_HISTORY_CAP, SESSION_JUDGE_CAP, SESSION_RESUME_ACP_CAP, SESSION_RESUME_CAP, SESSION_TASK_ROWS_CAP, SESSION_LINE_ROWS_CAP, SESSION_RESTART_RECOVERY_CAP, SESSION_QUIET_NOTES_CAP } from './switch.js'
 import { HOST_DOOR_CAP } from './door-wire.js'
 import { startHostDialer, type HostDialer } from './host-dialer.js'
@@ -176,6 +177,8 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   let standDownRef: StandDownSide | null = null
   const channel = new HostChannel({
     log, walnutId: o.walnutId, hostId: o.hostKey, ownRows: () => ownSessionRows(o.hostKey), onLog: say,
+    // Rows past an older reader's one-frame cap: a Health item until a send goes whole again.
+    onRowsCap: noteRowsCap,
     onResync: (sids) => { void emitterRef?.resync(sids).catch((err: unknown) => say('warn', 'host sessions: a resync failed', { error: err instanceof Error ? err.message : String(err) })) },
     goneRows: () => gone.list(),
     // A leader keeps the live state only in memory: each link gets it again.

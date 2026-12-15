@@ -170,7 +170,10 @@ export function startCompanionDialer(o: CompanionDialerOptions): CompanionDialer
           say('info', 'companion listener: linked to the companion', { door: link.url })
           handlers = channel.attach({
             send: (f) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(f)) },
+            sendText: (text) => { if (ws.readyState === ws.OPEN) ws.send(text) },
+            buffered: () => ws.bufferedAmount,
             close: (why) => close(why ?? 'closed'),
+            role: 'listener',
           })
           done('welcomed')
           return

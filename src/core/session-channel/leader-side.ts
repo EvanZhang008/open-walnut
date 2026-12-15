@@ -186,7 +186,7 @@ export function createLeaderSide(deps: LeaderSideDeps) {
     s.channel.resync(due)
   }
 
-  const { applyRecs, applyRows, onFlow, stop: stopApply } = createLeaderApply(deps, { askResync, refuseRevoked, isRevoked, taskOf })
+  const { applyRecs, applyRows, applyRowsPart, applyRowsEnd, onFlow, stop: stopApply } = createLeaderApply(deps, { askResync, refuseRevoked, isRevoked, taskOf })
 
   function schedule(hostKey: string, s: HostState): void {
     if (!wanted(s) || s.timer || s.socket || s.dialing) return
@@ -263,15 +263,18 @@ export function createLeaderSide(deps: LeaderSideDeps) {
       loadCursor: deps.loadCursor,
       apply: applyRecs,
       applyRows,
+      applyRowsPart,
+      applyRowsEnd,
       onFlow: (hostId, sid, name, data, to) => onFlow(hostId || hostKey, sid, name, data, to),
       onCaughtUp: (hostId) => deps.onCaughtUp?.(hostId || hostKey),
       onLog: deps.log,
     })
     s.channel = channel
-    sock.onMessage((text) => {
-      let frame: unknown
+    sock.onMessage((text, parsed) => {
+      let frame: unknown = parsed
       noteFrameParsed('channel')
-      try { frame = JSON.parse(text) } catch { return }
+      // A host-dialed socket parsed the text already (host-door.ts, for its door frames): not again.
+      if (frame === undefined) try { frame = JSON.parse(text) } catch { return }
       noteWireText('channel-in', `${hostKey} ${(frame as { op?: unknown } | null)?.op ?? 'frame'}`, text.length)
       if (!isChannelFrame(frame)) return
       if (frame.op === 'hello') {

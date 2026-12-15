@@ -46,6 +46,7 @@ const upserts = k.upserts
 
 import { EventEmitter } from 'node:events'
 import { attachSse, closeAllSseChannels } from '../../../src/web/sse-channels.js'
+import { READS_ROWS_PARTS } from '../../../src/core/session-channel/channel.js'
 import { _resetCompanionListenerForTesting, attachHostListener, forgetHostListener, LINK_GRACE_MS, listenedRow, standingRow, standingRows } from '../../../src/core/session-channel/companion-listener.js'
 import { _resetSavedPicturesForTesting, checkMacAway, hostOperated, hostRoute, interruptViaHost, joinListenedRows, listenedDetail, modeViaHost, permissionViaHost, SEND_AFTER_PICTURES_FLOOR_MS, sendViaHost, stopViaHost, streamedByListener } from '../../../src/core/session-channel/companion-host-ops.js'
 
@@ -118,9 +119,45 @@ describe('what a host\'s listener link tells', () => {
     l.frame({ ch: 'sf', op: 'hello', walnutId: WALNUT, hostId: 'devbox', logId: 'L', floor: 1, head: 2 })
     l.frame({ ch: 'sf', op: 'rows', rows: [row('s1'), row('s2', { host: 'otherbox' }), row('s3', { judge: undefined }), row('../x')], upTo: 2, rowsAt: 2, logId: 'L' })
     await settle()
-    expect(l.sent).toEqual([{ ch: 'sf', op: 'listen', walnutId: WALNUT }])
+    // It reads rows in parts, and says so: a host sends it no one frame of every row (channel.ts).
+    expect(l.sent).toEqual([{ ch: 'sf', op: 'listen', walnutId: WALNUT, reads: [READS_ROWS_PARTS] }])
     expect((await standingRows()).map((r) => r.row.claudeSessionId)).toEqual(['s1'])
     expect(upserts.map((u) => u.id)).toEqual(['s1'])
+  })
+
+  it('takes the rows of a send in parts at its end, the view replaced whole as a rows frame replaces it', async () => {
+    const l = link()
+    l.frame({ ch: 'sf', op: 'rows', rows: [row('s1'), row('zz')], upTo: 1, rowsAt: 1, logId: 'L' })
+    await settle()
+    l.frame({ ch: 'sf', op: 'rows-part', rid: 'r1', k: 0, logId: 'L', rowsAt: 4, rows: [row('s1')] })
+    l.frame({ ch: 'sf', op: 'rows-part', rid: 'r1', k: 1, logId: 'L', rowsAt: 4, rows: [row('b1'), row('s2', { host: 'otherbox' })] })
+    await settle()
+    // Nothing of the send before its end: the view still holds zz.
+    expect(listenedRow('zz')?.row.claudeSessionId).toBe('zz')
+    expect(listenedRow('b1')).toBeNull()
+    l.frame({ ch: 'sf', op: 'rows-end', rid: 'r1', parts: 2, count: 3, upTo: 4, rowsAt: 4, logId: 'L' })
+    await settle()
+    expect((await standingRows()).map((r) => r.row.claudeSessionId).sort()).toEqual(['b1', 's1'])
+    expect(listenedRow('zz')).toBeNull()
+    expect(l.closed).toEqual([])
+  })
+
+  it('closes the link on a send that is not whole: a part out of order, an end that does not match, a fact inside a send', async () => {
+    const gap = link('gapbox')
+    gap.frame({ ch: 'sf', op: 'rows-part', rid: 'r1', k: 0, logId: 'L', rowsAt: 4, rows: [row('s1', { host: 'gapbox' })] })
+    gap.frame({ ch: 'sf', op: 'rows-part', rid: 'r1', k: 2, logId: 'L', rowsAt: 4, rows: [row('b1', { host: 'gapbox' })] })
+    gap.frame({ ch: 'sf', op: 'rows-end', rid: 'r1', parts: 3, count: 2, upTo: 4, rowsAt: 4, logId: 'L' })
+    await settle()
+    expect(gap.closed).toEqual([[1002, 'rows_part_gap']])
+    expect(listenedRow('s1')).toBeNull()
+    const count = link('countbox')
+    count.frame({ ch: 'sf', op: 'rows-part', rid: 'r1', k: 0, logId: 'L', rowsAt: 4, rows: [row('s1', { host: 'countbox' })] })
+    count.frame({ ch: 'sf', op: 'rows-end', rid: 'r1', parts: 1, count: 2, upTo: 4, rowsAt: 4, logId: 'L' })
+    expect(count.closed).toEqual([[1002, 'rows_end_mismatch']])
+    const fact = link('factbox')
+    fact.frame({ ch: 'sf', op: 'rows-part', rid: 'r1', k: 0, logId: 'L', rowsAt: 4, rows: [row('s1', { host: 'factbox' })] })
+    fact.frame({ ch: 'sf', op: 'facts', recs: [{ seq: 5, sid: 's1', name: 'row', data: { patch: { process_status: 'running' } } }] })
+    expect(fact.closed).toEqual([[1002, 'rows_send_open']])
   })
 
   it('closes a link whose channel names another Walnut', () => {

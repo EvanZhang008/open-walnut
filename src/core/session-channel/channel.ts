@@ -21,8 +21,9 @@
  *                         so a host says a record again only to one that waits (stand-down-held.ts)
  *                         The host refuses a pair lower than the highest it has seen (a leader
  *                         that lost its permit replays nothing and trims nothing)
- *   listener -> host listen {walnutId}        a reader that never confirms (the cloud companion):
- *                         it gets this host's own rows as they are now, then everything live
+ *   listener -> host listen {walnutId, reads}  a reader that never confirms (the cloud companion):
+ *                         it gets this host's own rows as they are now, then everything live;
+ *                         `reads` as a resume's (absent: an older listener that reads none)
  *   host -> reader  rows  {rows, upTo, rowsAt} the host's own rows as of record `rowsAt`, standing for
  *                         every record up to `upTo`: for a leader below what the log keeps, `upTo` is
  *                         the last record the log no longer has, and the records after it still come
@@ -30,7 +31,19 @@
  *                         leader skips those); for a listener both are the head. `gone`: the
  *                         rows this host removed (gone-rows.ts), the only rows of this host a
  *                         leader deletes for not being named (rows-snapshot.ts); `rowsAt` is the
- *                         frame's position, so a frame of a replaced link is skipped whole
+ *                         frame's position, so a frame of a replaced link is skipped whole. Sent
+ *                         this way only to a reader that does not read rows-parts-v1, and refused
+ *                         with `rows_over_cap` when it passes what the link takes (rows over the cap)
+ *   host -> reader  rows-part {rid, k, logId, rowsAt, rows}  the same rows in parts, to a reader that
+ *                         reads READS_ROWS_PARTS: `rid` one id per send, `k` 0, 1, 2 ... with no gap;
+ *                         each part is about ROWS_PART_BYTES (UTF-8) or ROWS_PART_ROWS rows, a row is
+ *                         never cut. A part's rows are applied whole as they come; nothing is
+ *                         deleted, marked stopped or moved past before the end
+ *   host -> reader  rows-end {rid, parts, count, upTo, rowsAt, logId, gone}  the send is whole: as the
+ *                         rows frame's fields after its rows. Nothing else goes to the reader between
+ *                         a send's first part and its end; on the ordered link any surprise (a part
+ *                         out of order, another rid, an end whose parts or count differ, any other
+ *                         frame while a send is open) is a fault, and the reader closes the link
  *   host -> reader  facts {recs, replay?, sentAt} records in seq order; `replay`: read back from the
  *                         log, not live; `now`/`sentAt`: the host's clock, so the leader can tell
  *                         how old a record is on its own clock (late facts, below); to a leader
@@ -54,18 +67,22 @@
  * frame that waited only makes it larger, so the smallest is the best), so a host whose clock is
  * off reads neither late nor fresh by mistake.
  */
+import crypto from 'node:crypto'
 import type { FactLog, FactRecord } from './fact-log.js'
 import { FlowMerger } from './flow-merge.js'
 import { noteDroppedRecords } from './dropped-records.js'
 import { hostLean, leaderLean, noteLeanRebuildFailed, sampleRecordSizes, type LeanRecordRebuild, type LeanRecordRules, type LeanRecordShaper } from './lean-records.js'
+import { startLoopBudget } from './start-budget.js'
 import type { SessionRecord } from '../types.js'
 import { comparePermit, permitOfResume, type PermitPair } from './permit-pair.js'
 
 export type ChannelFrame =
   | { ch: 'sf'; op: 'hello'; walnutId: string; hostId: string; logId: string; floor: number; head: number; now?: number }
   | { ch: 'sf'; op: 'resume'; walnutId: string; hostId: string; permitNumber: number; epoch?: number; logId: string; after: number; reads?: string[] }
-  | { ch: 'sf'; op: 'listen'; walnutId: string }
+  | { ch: 'sf'; op: 'listen'; walnutId: string; reads?: string[] }
   | { ch: 'sf'; op: 'rows'; rows: SessionRecord[]; upTo: number; rowsAt: number; logId: string; gone?: string[] }
+  | { ch: 'sf'; op: 'rows-part'; rid: string; k: number; logId: string; rowsAt: number; rows: SessionRecord[] }
+  | { ch: 'sf'; op: 'rows-end'; rid: string; parts: number; count: number; upTo: number; rowsAt: number; logId: string; gone?: string[] }
   | { ch: 'sf'; op: 'facts'; recs: FactRecord[]; replay?: true; sentAt?: number; lean?: number }
   | { ch: 'sf'; op: 'flow'; sid: string; name: string; data: unknown; to?: string[] }
   | { ch: 'sf'; op: 'ack'; logId: string; upTo: number }
@@ -75,6 +92,14 @@ export type ChannelFrame =
 export interface ChannelLink {
   send(frame: ChannelFrame): void
   close(why?: string): void
+  /** A frame whose JSON is made already (a rows part, made row by row): sent as it is. Absent: parsed back and sent with `send`. */
+  sendText?(text: string): void
+  /** The bytes this link holds that its socket has not written yet (ws bufferedAmount). Absent: 0. */
+  buffered?(): number
+  /** The largest frame the far side takes (its ws maxPayload). Absent: ROWS_LINK_CAP_BYTES. */
+  peerMaxBytes?: number
+  /** Who dials or answers on the far side, when the transport knows it: rows over the cap hold off that role's next links. */
+  role?: 'leader' | 'listener'
 }
 
 export function isChannelFrame(v: unknown): v is ChannelFrame {
@@ -84,13 +109,65 @@ export function isChannelFrame(v: unknown): v is ChannelFrame {
 
 /** A leader reads the `standDownHeld` mark on a turn end: it says nothing of one and waits for the host to say it again (stand-down-held.ts). */
 export const READS_HELD_TURN_ENDS = 'stand-down-held-v1'
+/** A reader takes a host's rows as rows-part frames and a rows-end (channel header), never the one rows frame. */
+export const READS_ROWS_PARTS = 'rows-parts-v1'
+/** What this build's leader names on its resume (`reads`): rows-parts-v1 only when it applies parts (LeaderChannelOptions). */
+export const LEADER_READS: readonly string[] = [READS_HELD_TURN_ENDS, READS_ROWS_PARTS]
 
-/** Records per facts frame when the log is read back, and about the most bytes one frame holds. */
+/** Records per facts frame when the log is read back, and about the most UTF-8 bytes one frame holds. */
 const REPLAY_BATCH = 256
 const REPLAY_FRAME_BYTES = 4 * 1024 * 1024
 
+/**
+ * One rows part: about this many UTF-8 bytes or this many rows, whichever comes first (a row larger
+ * alone is a part of its own, never cut). At the busy dev host's 20 KB spawn prompts one part is
+ * about 25 rows, a ws send of about 3 ms and a parse of about 2 ms on the far side, where the one
+ * frame of its 872 rows was 38.2 MB: 406 to 444 ms of the host's loop to send and 115 to 126 ms to
+ * parse (2026-12-15, restart/c17-frame.log).
+ */
+export const ROWS_PART_BYTES = 512 * 1024
+export const ROWS_PART_ROWS = 64
+/** A send waits before its next part while the link holds more than this unwritten (the far side reads slower than the host makes parts). */
+export const ROWS_SEND_HIGH_BYTES = 1024 * 1024
+/** The far side's frame cap when the link does not name one: every ws link of the channel takes 64 MB (host-dialer.ts, host-door.ts, listener-door.ts). */
+export const ROWS_LINK_CAP_BYTES = 64 * 1024 * 1024
+/** Room a frame keeps under the far side's cap (its fields other than the rows, the ws header). */
+const ROWS_CAP_MARGIN_BYTES = 1024 * 1024
+/**
+ * After rows passed the cap of a reader that takes only the one frame, links of the same role are
+ * refused for this long before the host says its hello, doubling at each refusal to the most below:
+ * a leader-dialed link of an older leader starts its backoff over at every hello (leader-side.ts),
+ * so a refusal after the hello would bring it back at once, again and again.
+ */
+export const ROWS_CAP_HOLD_MS = 30_000
+export const ROWS_CAP_HOLD_MAX_MS = 10 * 60_000
+
+type ReaderRole = 'leader' | 'listener'
+
 /** `lean`: what this reader was sent, for a leader that reads lean records (lean-records.ts); null: whole records. */
-interface Reader { link: ChannelLink; leader: boolean; caughtUp: boolean; sentUpTo: number; alive: boolean; reads: ReadonlySet<string>; lean: LeanRecordShaper | null }
+interface Reader { link: ChannelLink; leader: boolean; caughtUp: boolean; sentUpTo: number; alive: boolean; reads: ReadonlySet<string>; lean: LeanRecordShaper | null; started: boolean }
+
+/** The marks a resume or listen names, as a set (anything but strings left out). */
+function readsOf(v: unknown): ReadonlySet<string> {
+  return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+}
+
+/**
+ * A later turn of the loop, with the timers and I/O due before it run first: two immediates, since
+ * one set from a timer or I/O callback runs in the same iteration's check phase, before any timer
+ * (2026-12-15, bun 1.4.4: a send's slices after a socket's message or a drain wait ran back to back,
+ * 17 to 20 ms of the loop with no timer between them).
+ */
+export const nextTurn = (): Promise<void> => new Promise<void>((resolve) => { setImmediate(() => { setImmediate(resolve) }) })
+
+/** A frame's JSON, made already, on `link` (a link with no sendText takes the frame). */
+function sendTextOn(link: ChannelLink, text: string): void {
+  if (link.sendText) link.sendText(text)
+  else link.send(JSON.parse(text) as ChannelFrame)
+}
+
+/** Rows that passed what a reader's link takes (channel header, rows over the cap). */
+export interface RowsOverCap { role: ReaderRole; rows: number; bytes: number; capBytes: number; holdMs: number }
 
 export interface HostChannelOptions {
   log: FactLog
@@ -108,6 +185,11 @@ export interface HostChannelOptions {
   flowMergeMs?: number
   /** The rules this end leans by (default this build's; a test plays an end of another build). */
   leanRules?: LeanRecordRules
+  /**
+   * Rows passed the cap of a reader that takes only the one rows frame (it was refused and closed),
+   * or, with null, a rows send to that role went whole again: a Health item says so (rows-cap-health.ts).
+   */
+  onRowsCap?(role: ReaderRole, over: RowsOverCap | null): void
   now?: () => number
   onLog?: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 }
@@ -117,6 +199,8 @@ export class HostChannel {
   private readers = new Set<Reader>()
   private leaderReader: Reader | null = null
   private readonly flows: FlowMerger
+  /** Per role, after rows over the cap: links refused before the hello until `until` (ROWS_CAP_HOLD_MS). */
+  private readonly capHolds = new Map<ReaderRole, { until: number; ms: number }>()
 
   constructor(private readonly o: HostChannelOptions) {
     this.flows = new FlowMerger((sid, name, data, to) => this.sendFlow(sid, name, data, to), o.flowMergeMs)
@@ -125,8 +209,17 @@ export class HostChannel {
 
   /** A new link (either direction). Returns the frame handler and the close handler for it. */
   attach(link: ChannelLink): { onFrame(frame: ChannelFrame): void; onClose(): void } {
-    const reader: Reader = { link, leader: false, caughtUp: false, sentUpTo: 0, alive: true, reads: new Set(), lean: null }
+    const reader: Reader = { link, leader: false, caughtUp: false, sentUpTo: 0, alive: true, reads: new Set(), lean: null, started: false }
     const log = this.o.log
+    // Rows of this role passed its cap a moment ago: refused before the hello, so a leader that
+    // starts its backoff over at each hello (an older leader-side.ts) backs off instead of dialing
+    // again at once; after the hold the next link tries the rows again.
+    const hold = link.role ? this.capHolds.get(link.role) : undefined
+    if (hold && hold.until > this.now()) {
+      try { link.send({ ch: 'sf', op: 'refuse', why: 'rows_over_cap' }) } catch { /* closing anyway */ }
+      link.close('rows_over_cap')
+      return { onFrame: () => {}, onClose: () => {} }
+    }
     // The head is every record this host holds now, a buffered one too: the leader is caught up
     // (onCaughtUp) only once it has them all, and a buffered one reaches it live after its flush.
     // With the durable head, a record appended just before the link opened and not flushed yet was
@@ -140,9 +233,16 @@ export class HostChannel {
     return {
       onFrame: (frame) => {
         if (!reader.alive) return
+        if (frame.op === 'resume' || frame.op === 'listen') {
+          // One resume or listen a link: a second would start a second send of rows beside the first.
+          if (reader.started) return refuse(`${frame.op}_again`)
+          reader.started = true
+        }
         if (frame.op === 'resume') void this.resume(reader, frame, refuse)
         else if (frame.op === 'listen') {
           if (frame.walnutId !== this.o.walnutId) return refuse('walnut_mismatch')
+          // What the listener reads decides how its rows go, so it is read before they go.
+          reader.reads = readsOf(frame.reads)
           this.readers.add(reader)
           void this.sendRows(reader, false).catch((err) => this.fail(reader, err))
         } else if (frame.op === 'ack') {
@@ -201,7 +301,7 @@ export class HostChannel {
       this.readers.delete(old)
     }
     reader.leader = true
-    reader.reads = new Set(Array.isArray(f.reads) ? f.reads.filter((x): x is string => typeof x === 'string') : [])
+    reader.reads = readsOf(f.reads)
     reader.lean = hostLean(reader.reads, this.o.leanRules)
     this.leaderReader = reader
     this.readers.add(reader)
@@ -223,6 +323,9 @@ export class HostChannel {
   }
 
   private async sendRows(reader: Reader, leader: boolean): Promise<void> {
+    // Nothing live reaches the reader while its rows go (live() and flows wait for caughtUp): a
+    // send in parts takes many turns, and a fact between two parts would be applied before the end.
+    reader.caughtUp = false
     const log = this.o.log
     await log.flush()
     const rowsAt = log.head
@@ -231,9 +334,118 @@ export class HostChannel {
     // A leader still gets every fact the log keeps; a listener starts at the head.
     const upTo = leader ? Math.min(rowsAt, Math.max(0, log.floor - 1)) : rowsAt
     const gone = leader ? (this.o.goneRows?.() ?? []) : []
-    reader.link.send({ ch: 'sf', op: 'rows', rows, upTo, rowsAt, logId: log.logId, ...(gone.length ? { gone } : {}) })
+    const end = { upTo, rowsAt, logId: log.logId, gone }
+    const role: ReaderRole = leader ? 'leader' : 'listener'
+    const sent = reader.reads.has(READS_ROWS_PARTS) ? await this.sendRowsInParts(reader, rows, end, role) : await this.sendRowsWhole(reader, rows, end, role)
+    if (!sent || !reader.alive) return
+    if (this.capHolds.delete(role)) this.tellRowsCap(role, null)
     reader.sentUpTo = upTo
     await this.replay(reader)
+  }
+
+  /** The largest frame `link`'s far side takes, less the room the rest of a frame needs. */
+  private capOf(link: ChannelLink): number {
+    return (link.peerMaxBytes ?? ROWS_LINK_CAP_BYTES) - ROWS_CAP_MARGIN_BYTES
+  }
+
+  /** Each row's JSON and its UTF-8 size, made under the session side's budget (start-budget.ts), a turn between slices. */
+  private async rowText(reader: Reader, row: SessionRecord): Promise<{ text: string; bytes: number } | null> {
+    if (startLoopBudget.over()) await nextTurn()
+    if (!reader.alive) return null
+    const text = JSON.stringify(row)
+    return { text, bytes: Buffer.byteLength(text) }
+  }
+
+  /** Until the link has written all but ROWS_SEND_HIGH_BYTES (true), or the reader is gone (false). */
+  private async drained(reader: Reader): Promise<boolean> {
+    let waitMs = 2
+    while (reader.alive && (reader.link.buffered?.() ?? 0) > ROWS_SEND_HIGH_BYTES) {
+      await new Promise<void>((resolve) => setTimeout(resolve, waitMs))
+      waitMs = Math.min(waitMs * 2, 100)
+    }
+    return reader.alive
+  }
+
+  /** The rows as rows-part frames and a rows-end, a part at a time as the link writes them (channel header). */
+  private async sendRowsInParts(reader: Reader, rows: readonly SessionRecord[], end: { upTo: number; rowsAt: number; logId: string; gone: string[] }, role: ReaderRole): Promise<boolean> {
+    const rid = crypto.randomBytes(8).toString('hex')
+    const head = `{"ch":"sf","op":"rows-part","rid":"${rid}","logId":${JSON.stringify(end.logId)},"rowsAt":${end.rowsAt},"k":`
+    const cap = this.capOf(reader.link)
+    let k = 0
+    let part: string[] = []
+    let bytes = 0
+    const put = async (): Promise<boolean> => {
+      // Each part's send (its text joined, then ws.send: about 3 ms of mask for 512 KB) starts a
+      // turn of its own and counts in that turn's budget, so the rows made after it stop in time.
+      await nextTurn()
+      if (!(await this.drained(reader))) return false
+      startLoopBudget.over()
+      sendTextOn(reader.link, `${head}${k},"rows":[${part.join(',')}]}`)
+      k++
+      part = []
+      bytes = 0
+      return reader.alive
+    }
+    for (const row of rows) {
+      const one = await this.rowText(reader, row)
+      if (!one) return false
+      // One row past what the link takes: no part can carry it.
+      if (one.bytes > cap) { this.refuseOverCap(reader, role, rows.length, one.bytes, cap); return false }
+      if (part.length > 0 && (part.length >= ROWS_PART_ROWS || bytes + one.bytes > ROWS_PART_BYTES) && !(await put())) return false
+      part.push(one.text)
+      bytes += one.bytes
+    }
+    if (part.length > 0 && !(await put())) return false
+    if (!(await this.drained(reader))) return false
+    reader.link.send({ ch: 'sf', op: 'rows-end', rid, parts: k, count: rows.length, upTo: end.upTo, rowsAt: end.rowsAt, logId: end.logId, ...(end.gone.length ? { gone: end.gone } : {}) })
+    return reader.alive
+  }
+
+  /**
+   * The rows as the one rows frame, to a reader that reads no parts (an older leader or companion).
+   * Its text is made row by row under the budget; past what the link takes it is never sent (the far
+   * side would close the link on it, at every link after it): the reader is refused (rows over the cap).
+   */
+  private async sendRowsWhole(reader: Reader, rows: readonly SessionRecord[], end: { upTo: number; rowsAt: number; logId: string; gone: string[] }, role: ReaderRole): Promise<boolean> {
+    const head = `{"ch":"sf","op":"rows","upTo":${end.upTo},"rowsAt":${end.rowsAt},"logId":${JSON.stringify(end.logId)}${end.gone.length ? `,"gone":${JSON.stringify(end.gone)}` : ''},"rows":[`
+    const cap = this.capOf(reader.link)
+    const texts: string[] = []
+    let bytes = Buffer.byteLength(head) + 2
+    for (const row of rows) {
+      const one = await this.rowText(reader, row)
+      if (!one) return false
+      texts.push(one.text)
+      bytes += one.bytes + 1
+      if (bytes > cap) { this.refuseOverCap(reader, role, rows.length, bytes, cap); return false }
+    }
+    // One ws send of the whole text (its mask about 200 ms of the loop for 38 MB, restart/c17-frame.log),
+    // in a turn of its own: only a reader that reads no parts gets it.
+    await nextTurn()
+    if (!reader.alive) return false
+    sendTextOn(reader.link, `${head}${texts.join(',')}]}`)
+    return reader.alive
+  }
+
+  /**
+   * Rows over the cap of a reader that takes the one frame: refused and closed (never facts alone,
+   * which would move a leader past rows it never got, and never rows without their prompts, which
+   * would lose the prompts of rows it lacks); its role's next links wait a growing hold.
+   */
+  private refuseOverCap(reader: Reader, role: ReaderRole, rows: number, bytes: number, capBytes: number): void {
+    const before = this.capHolds.get(role)
+    const ms = before ? Math.min(before.ms * 2, ROWS_CAP_HOLD_MAX_MS) : ROWS_CAP_HOLD_MS
+    this.capHolds.set(role, { until: this.now() + ms, ms })
+    this.o.onLog?.('warn', 'session channel: this host\'s rows pass what the reader\'s link takes in one frame, and the reader reads no rows parts; refused until it is updated', { role, rows, bytes, capBytes, holdMs: ms })
+    this.tellRowsCap(role, { role, rows, bytes, capBytes, holdMs: ms })
+    reader.alive = false
+    this.readers.delete(reader)
+    if (this.leaderReader === reader) this.leaderReader = null
+    try { reader.link.send({ ch: 'sf', op: 'refuse', why: 'rows_over_cap' }) } catch { /* closing anyway */ }
+    reader.link.close('rows_over_cap')
+  }
+
+  private tellRowsCap(role: ReaderRole, over: RowsOverCap | null): void {
+    try { this.o.onRowsCap?.(role, over) } catch (err) { this.o.onLog?.('warn', 'session channel: telling rows over the cap failed', { error: err instanceof Error ? err.message : String(err) }) }
   }
 
   /** Read the log back from `sentUpTo` until this reader holds the durable head, then go live. */
@@ -284,13 +496,13 @@ export class HostChannel {
   }
 }
 
-/** Records in order, cut into facts frames of at most REPLAY_BATCH records and about REPLAY_FRAME_BYTES each (one record at least). */
+/** Records in order, cut into facts frames of at most REPLAY_BATCH records and about REPLAY_FRAME_BYTES of UTF-8 each (one record at least). */
 export function replayFrames(recs: readonly FactRecord[], maxRecs = REPLAY_BATCH, maxBytes = REPLAY_FRAME_BYTES): FactRecord[][] {
   const out: FactRecord[][] = []
   let cur: FactRecord[] = []
   let bytes = 0
   for (const r of recs) {
-    const size = JSON.stringify(r).length
+    const size = Buffer.byteLength(JSON.stringify(r))
     if (cur.length > 0 && (cur.length >= maxRecs || bytes + size > maxBytes)) { out.push(cur); cur = []; bytes = 0 }
     cur.push(r)
     bytes += size
@@ -323,6 +535,14 @@ export interface LeaderChannelOptions {
    * and keep `next`. `gone`: the rows the host says it removed (rows-snapshot.ts).
    */
   applyRows(hostId: string, rows: SessionRecord[], next: ChannelCursor, frame: { at: number; gone: string[] }): Promise<void>
+  /**
+   * One rows part (rows-part): its rows applied whole, as a rows frame's, as of record `at` of log
+   * `logId`; skipped when stale (rows-snapshot.ts); the position is NOT kept, and no row it does not
+   * name is touched. Given with applyRowsEnd, this leader's resume names READS_ROWS_PARTS.
+   */
+  applyRowsPart?(hostId: string, rows: SessionRecord[], frame: { logId: string; at: number }): Promise<void>
+  /** A send's end (rows-end): the rows its parts did not name, as a rows frame's unnamed rows, then `next` kept. */
+  applyRowsEnd?(hostId: string, named: ReadonlySet<string>, next: ChannelCursor, frame: { at: number; gone: string[] }): Promise<void>
   onFlow?(hostId: string, sid: string, name: string, data: unknown, to?: string[]): void
   /**
    * Once per link: what the host's log held at its hello is applied here (the position reached its
@@ -341,6 +561,15 @@ export interface LeaderChannelOptions {
 
 /** At most this many facts frames apply in one call on the leader (a bound on one transaction). */
 const COALESCE_MAX_FRAMES = 64
+
+/** Is `v` a rows-part frame of the shape the leader takes (its rows a list, its numbers whole)? */
+function partShaped(f: Extract<ChannelFrame, { op: 'rows-part' }>): boolean {
+  return typeof f.rid === 'string' && f.rid !== '' && Number.isSafeInteger(f.k) && typeof f.logId === 'string' && Number.isSafeInteger(f.rowsAt) && Array.isArray(f.rows)
+}
+
+function endShaped(f: Extract<ChannelFrame, { op: 'rows-end' }>): boolean {
+  return typeof f.rid === 'string' && f.rid !== '' && Number.isSafeInteger(f.parts) && Number.isSafeInteger(f.count) && Number.isSafeInteger(f.upTo) && Number.isSafeInteger(f.rowsAt) && typeof f.logId === 'string'
+}
 
 /** The leader's end of one link to one host. */
 export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions): { onFrame(frame: ChannelFrame): void; onClose(): void; resync(sids: string[]): void; idle(): Promise<void> } {
@@ -378,6 +607,18 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
    * in order, the position the last one's. Any other frame queued after them closes the batch.
    */
   let waiting: Array<Extract<ChannelFrame, { op: 'facts' }>> | null = null
+  /** This leader applies rows in parts (and says so on its resume). */
+  const readsParts = !!o.applyRowsPart && !!o.applyRowsEnd
+  const reads = LEADER_READS.filter((m) => m !== READS_ROWS_PARTS || readsParts)
+  /** The rows send open now (its first part came, its end not yet): the next part's k, the rows so far and the ids they named. */
+  let parts: { rid: string; next: number; count: number; logId: string; rowsAt: number; named: Set<string> } | null = null
+  /** A fault on the ordered link (channel header): nothing more of it is applied, and the next link starts from the stored position. */
+  const broken = (why: string, data?: Record<string, unknown>): void => {
+    o.onLog?.('warn', 'session channel: the host broke the rows send; the link is closed and resumes from the last applied record', { hostId, why, ...data })
+    open = false
+    parts = null
+    link.close(why)
+  }
   const serial = (fn: () => Promise<void>): void => {
     if (waiting) waiting = null
     chain = chain.then(() => (open ? fn() : undefined)).catch((err: unknown) => {
@@ -411,10 +652,56 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
           const after = known || !c ? cursor.seq : -1
           const leanEnd = leaderLean(hostId, o.leanRules, now())
           lean = leanEnd.rebuild
-          link.send({ ch: 'sf', op: 'resume', walnutId: o.walnutId, hostId, permitNumber: p.permitNumber, epoch: p.epoch, logId, after, reads: [READS_HELD_TURN_ENDS, ...leanEnd.reads] })
+          link.send({ ch: 'sf', op: 'resume', walnutId: o.walnutId, hostId, permitNumber: p.permitNumber, epoch: p.epoch, logId, after, reads: [...reads, ...leanEnd.reads] })
           helloHead = Number.isFinite(frame.head) ? frame.head : 0
           // A rows frame comes first when the leader asked for them (-1), whatever the position.
           if (after >= 0) noteCaughtUp()
+        })
+      } else if (parts && frame.op !== 'rows-part' && frame.op !== 'rows-end' && frame.op !== 'refuse') {
+        // Nothing comes between a send's parts and its end: a fact here would apply before the end
+        // and move the position past rows the end never settled.
+        broken('rows_send_open', { op: frame.op })
+      } else if (frame.op === 'rows-part') {
+        if (!readsParts) return
+        if (!partShaped(frame)) return broken('rows_part_shape')
+        if (!cursor || frame.logId !== cursor.logId) return broken('rows_part_log')
+        if (!parts) {
+          if (frame.k !== 0) return broken('rows_part_gap', { k: frame.k, next: 0 })
+          parts = { rid: frame.rid, next: 0, count: 0, logId: frame.logId, rowsAt: frame.rowsAt, named: new Set() }
+        }
+        const p = parts
+        if (frame.rid !== p.rid) return broken('rows_part_rid')
+        if (frame.k !== p.next) return broken('rows_part_gap', { k: frame.k, next: p.next })
+        if (frame.logId !== p.logId || frame.rowsAt !== p.rowsAt) return broken('rows_part_position')
+        p.next++
+        p.count += frame.rows.length
+        for (const r of frame.rows) if (r && typeof r.claudeSessionId === 'string') p.named.add(r.claudeSessionId)
+        const rows = frame.rows
+        serial(async () => {
+          // A turn of its own: parts that waited behind a held write lock never apply back to back in one turn.
+          await nextTurn()
+          await o.applyRowsPart!(hostId, rows, { logId: p.logId, at: p.rowsAt })
+        })
+      } else if (frame.op === 'rows-end') {
+        if (!readsParts) return
+        if (!endShaped(frame)) return broken('rows_end_shape')
+        if (!cursor || frame.logId !== cursor.logId) return broken('rows_end_log')
+        const p = parts
+        // An end with no part: a host with no rows of its own (parts 0, count 0).
+        if (!p ? frame.parts !== 0 || frame.count !== 0 : frame.rid !== p.rid || frame.parts !== p.next || frame.count !== p.count || frame.rowsAt !== p.rowsAt) {
+          return broken('rows_end_mismatch', { parts: frame.parts, count: frame.count, ...(p ? { got: p.next, rows: p.count } : {}) })
+        }
+        parts = null
+        const named: ReadonlySet<string> = p?.named ?? new Set()
+        const gone = Array.isArray(frame.gone) ? frame.gone.filter((x): x is string => typeof x === 'string' && x !== '') : []
+        serial(async () => {
+          await nextTurn()
+          const next = { logId: frame.logId, seq: frame.upTo }
+          await o.applyRowsEnd!(hostId, named, next, { at: frame.rowsAt, gone })
+          cursor = next
+          rowsAt = Math.max(rowsAt, frame.rowsAt)
+          scheduleAck()
+          noteCaughtUp()
         })
       } else if (frame.op === 'rows') {
         serial(async () => {
