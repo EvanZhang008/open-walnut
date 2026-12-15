@@ -23,12 +23,6 @@ const B = '(^|[^a-z])'
 /** An apostrophe, straight or curly. */
 const AP = '(.|\u2019)'
 
-/**
- * The line that ends a turn with nothing for its reader (lib/turn-end-marker.ts NO_ACTION_TAG, kept as a literal:
- * the hook program is built where that module's imports are not wanted; a test holds the two equal).
- */
-export const QUIET_TURN_LINE = '<walnut-turn status="agent-ack"/>'
-
 /** How often one turn's reply is held for this; then it goes as it is. */
 export const INTERIM_HOLD_MAX = 2
 

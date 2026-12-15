@@ -55,7 +55,8 @@ import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
   WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, PERSON_PICTURE_INLINE, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OWN_REASON, CAUSE_OWN_CANNOT, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_BY_END, CAUSE_BY_ASKS, CAUSE_BY_UNKNOWN_AFTER, CAUSE_BY_OR_UNKNOWN, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, HELD_REPLY_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
-import { STILL_LOOKING, WAITS_ON, LOOK_AFTER, TO_READER, CORRECTS, SAID_EARLIER, CALLED_WRONG, QUIET_TURN_LINE, INTERIM_HOLD_MAX } from '../lib/readback-interim.js'
+import { STILL_LOOKING, WAITS_ON, LOOK_AFTER, TO_READER, CORRECTS, SAID_EARLIER, CALLED_WRONG, INTERIM_HOLD_MAX } from '../lib/readback-interim.js'
+import { NO_ACTION_TAG, OWN_WAIT_TURN_END } from '../lib/turn-end-marker.js'
 
 /** An ERE as an awk regex literal. */
 const re = (src: string): string => `/${src.replace(/\//g, '\\/')}/`
@@ -678,7 +679,7 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
       else {
         IH++; print "i\t" IH >> F; NOTE = QUIETNOTE
         r = "Walnut readback: one more " (IK == "l" ? "update before the looking is done" : "correction of what was told before") " (\"" m "\"), after " x " in a row in turns the person did not start. Its reader gets a run of them and cannot tell which is the latest. "
-        if (IK == "l") r = r "If this reply holds something finished or something its reader must act on (a result read at its source, a decision, a risk with a deadline), write only that, whole, with its thread card lines: what is not known is said once as not known, with no account of who is checking what. If all it says is that the work goes on, end the turn with only the line " ACKLINE " (your status says what runs)."
+        if (IK == "l") r = r "If this reply holds something finished or something its reader must act on (a result read at its source, a decision, a risk with a deadline), write only that, whole, with its thread card lines: what is not known is said once as not known, with no account of who is checking what. If all it says is that the work goes on, " OWNWAIT " (that line is " ACKLINE ")."
         else r = r "Write it once as the state now, whole and latest first: what holds now, then one line on what was wrong, with its thread card lines; leave out what is still being checked."
         r = r " Held " IH " of " IHMAX "."
       }
@@ -757,7 +758,8 @@ ${PATTERNS}
   HELDMIN = ${HELD_REPLY_MIN_BYTES}
   HELDNOTE = ${str(HELD_NOTE)}
   QUIETNOTE = ${str(QUIET_NOTE)}
-  ACKLINE = ${str(QUIET_TURN_LINE)}
+  ACKLINE = ${str(NO_ACTION_TAG)}
+  OWNWAIT = ${str(OWN_WAIT_TURN_END)}
   IHMAX = ${INTERIM_HOLD_MAX}
   LOOKINGRE = ${str(STILL_LOOKING)}
   WAITSRE = ${str(WAITS_ON)}

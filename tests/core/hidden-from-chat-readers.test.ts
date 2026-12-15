@@ -20,7 +20,7 @@ import { HIDDEN_FROM_CHAT_MARK, readbackHoldKind } from '../../src/lib/hidden-fr
 import { withWholeAssistantRawText, withoutAssistantRawText } from '../../src/lib/raw-reply.js'
 import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
 import { HELD_NOTE, QUIET_NOTE } from '../../src/providers/readback-guard-hook.js'
-import { QUIET_TURN_LINE } from '../../src/lib/readback-interim.js'
+import { NO_ACTION_TAG } from '../../src/lib/turn-end-marker.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 
@@ -119,7 +119,7 @@ describe('a note for the model alone is in no chat', () => {
     const held = 'It went out at ten and the check passed.'
     const reason = `${QUIET_NOTE}Walnut readback: one more update before the looking is done ("still checking the deploy"), after 1 in a row in turns the person did not start.`
     const lines = transcript(reason).split('\n')
-    lines[3] = JSON.stringify({ type: 'assistant', uuid: 'a2', parentUuid: 'f1', timestamp: '2026-11-30T10:00:03.000Z', message: { role: 'assistant', content: [{ type: 'text', text: QUIET_TURN_LINE }] } })
+    lines[3] = JSON.stringify({ type: 'assistant', uuid: 'a2', parentUuid: 'f1', timestamp: '2026-11-30T10:00:03.000Z', message: { role: 'assistant', content: [{ type: 'text', text: NO_ACTION_TAG }] } })
     const rows = parseSessionMessages(lines.join('\n'))
     expect(rows.some((r) => r.role === 'assistant' && r.text?.includes(held))).toBe(false)
     const phone = transcriptFromJsonl('s1', lines.join('\n')) as { messages: Array<{ text: string }> }

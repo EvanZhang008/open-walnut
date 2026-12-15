@@ -16,8 +16,8 @@
 import { describe, it, expect, afterAll, afterEach } from 'vitest'
 import { SHELLS, removeReadbackRoot, session, settles } from './readback-session.js'
 import { QUIET_NOTE, HELD_NOTE } from '../../src/providers/readback-guard-hook.js'
-import { QUIET_TURN_LINE, INTERIM_HOLD_MAX, STILL_LOOKING, WAITS_ON, LOOK_AFTER, CORRECTS, SAID_EARLIER, CALLED_WRONG } from '../../src/lib/readback-interim.js'
-import { NO_ACTION_TAG } from '../../src/lib/turn-end-marker.js'
+import { INTERIM_HOLD_MAX, STILL_LOOKING, WAITS_ON, LOOK_AFTER, CORRECTS, SAID_EARLIER, CALLED_WRONG } from '../../src/lib/readback-interim.js'
+import { NO_ACTION_TAG, OWN_WAIT_TURN_END } from '../../src/lib/turn-end-marker.js'
 import { readbackHoldKind } from '../../src/lib/hidden-from-chat.js'
 
 // Every hook run is a spawnSync: a macrotask between tests lets the worker answer vitest (readback-guard-hook.test.ts).
@@ -205,8 +205,7 @@ function entries(list: string): RegExp[] {
 }
 
 describe('readback check: a run of updates before the looking is done (class guard)', () => {
-  it('the line it asks for is the one that ends a turn quietly, and its note is the held note\'s opening', () => {
-    expect(QUIET_TURN_LINE).toBe(NO_ACTION_TAG)
+  it('its note is the held note\'s opening, and a turn\'s reply is held for it twice at most', () => {
     expect(HELD_NOTE.startsWith(QUIET_NOTE.slice(0, -2))).toBe(true)
     expect(INTERIM_HOLD_MAX).toBe(2)
   })
@@ -223,7 +222,7 @@ describe('readback check: a run of updates before the looking is done (class gua
     expect(r.startsWith(QUIET_NOTE)).toBe(true)
     // What is finished or needs its reader comes first; the quiet line only when all it says is that work goes on.
     expect(r.indexOf('write only that, whole')).toBeGreaterThan(0)
-    expect(r.indexOf('write only that, whole')).toBeLessThan(r.indexOf(`end the turn with only the line ${QUIET_TURN_LINE}`))
+    expect(r.indexOf('write only that, whole')).toBeLessThan(r.indexOf(`${OWN_WAIT_TURN_END} (that line is ${NO_ACTION_TAG})`))
     expect(s.state()).toMatch(/^i\t1$/m)
     expect(s.state()).not.toMatch(/^l\t/m)
     expect(held(s.stop(LOOKING[1]!, { active: true }))).toMatch(/Held 2 of 2\.$/)
@@ -246,7 +245,7 @@ describe('readback check: a run of updates before the looking is done (class gua
       const r = held(afterOne().stop(text))
       expect(r, text).toMatch(CORRECTS_HOLD)
       expect(r, text).toContain('Write it once as the state now, whole and latest first')
-      expect(r, text).not.toContain(QUIET_TURN_LINE)
+      expect(r, text).not.toContain(NO_ACTION_TAG)
       expect(readbackHoldKind(`Stop hook feedback:\n${r}`), text).toBe('one more correction of what was told before')
     }
   })
@@ -267,14 +266,14 @@ describe('readback check: a run of updates before the looking is done (class gua
   })
 
   it('a build that still runs, a finished report, a decision put to its reader, a fix of a thing and a card line are not held', () => {
-    for (const text of [...PASSES, ...ZH_PASSES, QUIET_TURN_LINE]) expect(afterOne().stop(text), text).toBeNull()
+    for (const text of [...PASSES, ...ZH_PASSES, NO_ACTION_TAG]) expect(afterOne().stop(text), text).toBeNull()
   })
 
   it('a reply that tells something else ends the row; the quiet line does not', () => {
     const s = afterOne()
     expect(held(s.stop(LOOKING[0]!))).toMatch(LOOKING_HOLD)
     // The held turn ends quietly: the row stands.
-    expect(s.stop(QUIET_TURN_LINE, { active: true })).toBeNull()
+    expect(s.stop(NO_ACTION_TAG, { active: true })).toBeNull()
     s.ask(NOTE)
     expect(held(s.stop(LOOKING[0]!))).toMatch(/after 1 in a row/)
     // It tells what is finished instead: the row is over, and the next update is the first of a new one.
@@ -319,7 +318,7 @@ describe('readback check: a run of updates before the looking is done (class gua
     s.ask(NOTE)
     expect(held(s.stop(LOOKING[0]!))).toMatch(/after 1 in a row/)
     // The same after a hold of this check: the turn goes on with what it was held.
-    expect(s.stop(QUIET_TURN_LINE, { active: true })).toBeNull()
+    expect(s.stop(NO_ACTION_TAG, { active: true })).toBeNull()
     expect(held(s.stop(LOOKING[0]!, { active: true }))).toMatch(/Held 2 of 2/)
   })
 
