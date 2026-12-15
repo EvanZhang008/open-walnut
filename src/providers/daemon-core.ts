@@ -200,6 +200,8 @@ export interface DaemonCoreDeps<S extends CoreSessionData = CoreSessionData> {
   setIntervalFn?: typeof setInterval
   clearIntervalFn?: typeof clearInterval
   setTimeoutFn?: typeof setTimeout
+  /** A FIFO write's wait for its open off the thread (FIFO_OPEN_WAIT_MS); tests shorten it. */
+  fifoOpenWaitMs?: number
   streamsDir: string
   /** Walnut's picture folders on this host (`<daemon dir>/images/`, `<daemon dir>-images/`):
    *  a user line's pictures there go as image blocks (user-line-images-core.ts). */
@@ -339,6 +341,14 @@ export const LIVE_FIFO_MODE = 0o200
 /** send-boot-wait-v1: how long after its spawn a booting CLI may take to start
  *  reading a boot-wait send. */
 export const FIFO_BOOT_WRITE_DEADLINE_MS = 120_000
+
+/**
+ * How long a FIFO write waits for its open on the file pool (writeFifoFullyAsync) before it opens
+ * on this thread as before. 2026-12-15: a stall flight record of the Mac's server had 490 ms of one
+ * hold in this openSync. A pool that does not answer (wedged by other work) never fails a send and
+ * never holds it to the write's deadline: past this wait the send opens synchronously.
+ */
+export const FIFO_OPEN_WAIT_MS = 750
 /**
  * How long after its spawn a CLI that has not shown its init may hold part of a
  * line before the write gives up and reaps it (the boot hold). Past the boot
@@ -792,6 +802,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
   const fifoWriteDeadlineMs = deps.fifoWriteDeadlineMs ?? 20_000
   const fifoBootWriteDeadlineMs = deps.fifoBootWriteDeadlineMs ?? FIFO_BOOT_WRITE_DEADLINE_MS
   const fifoBootHoldMaxMs = deps.fifoBootHoldMaxMs ?? FIFO_BOOT_HOLD_MAX_MS
+  const fifoOpenWaitMs = deps.fifoOpenWaitMs ?? FIFO_OPEN_WAIT_MS
 
   /** send-boot-wait-v1: the deadline of a boot-wait send into a CLI that has not
    *  taken its first line since this daemon spawned it, else none (the plain
@@ -1868,8 +1879,18 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     const writeCap = deadline + fifoBootWriteDeadlineMs
     let drainedAt = clock()
     let fd: number
+    /** The fd came from the pool: it is closed there too. */
+    let pooled = false
     try {
-      fd = fs.openSync(pipePath, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK)
+      const opened = await openFifoOffThread(pipePath)
+      if (opened === 'ENXIO') return 'ENXIO'
+      if (opened === null) {
+        // The pool did not answer in time: the open on this thread, as before.
+        fd = fs.openSync(pipePath, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK)
+      } else {
+        fd = opened
+        pooled = true
+      }
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code
       if (code === 'ENXIO') return 'ENXIO'
@@ -1931,8 +1952,36 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
       }
       return 'ok'
     } finally {
-      try { fs.closeSync(fd) } catch {}
+      if (pooled) fs.close(fd, () => { /* a close that fails leaves nothing to do */ })
+      else try { fs.closeSync(fd) } catch {}
     }
+  }
+
+  /**
+   * The FIFO's open for writing, on the file pool: its fd, 'ENXIO' when no reader holds it, or
+   * null when the pool did not answer within fifoOpenWaitMs (the caller opens on this thread). An
+   * open that answers after that is closed at once, so no descriptor is left behind. O_NONBLOCK:
+   * the open never waits for a reader, so it cannot hold a pool thread the way a blocking FIFO
+   * open did (file-pool-deadline.ts, 2026-08-15).
+   */
+  function openFifoOffThread(pipePath: string): Promise<number | 'ENXIO' | null> {
+    return new Promise((resolve, reject) => {
+      let settled = false
+      // The process's own timer, not setTimeoutFn: that one is the write's retry clock (tests watch it).
+      const wait = setTimeout(() => { if (!settled) { settled = true; resolve(null) } }, fifoOpenWaitMs)
+      wait.unref?.()
+      fs.open(pipePath, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK, (err, fd) => {
+        if (settled) {
+          if (!err) fs.close(fd, () => { /* the late one: nothing else holds it */ })
+          return
+        }
+        settled = true
+        clearTimeout(wait)
+        if (!err) return resolve(fd)
+        if ((err as NodeJS.ErrnoException).code === 'ENXIO') return resolve('ENXIO')
+        reject(err)
+      })
+    })
   }
 
   return {

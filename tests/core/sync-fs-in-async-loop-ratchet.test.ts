@@ -377,7 +377,7 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/core/config-store.ts': { max: 0, why: CLEAN },
   'src/core/config-file-io.ts': { max: 0, why: CLEAN },
   // Process manager modules (both version hash lists): each sync call is weighed for order and crash safety before it moves.
-  'src/providers/daemon-core.ts': { max: 29, why: 'a session\'s stream file, line records and FIFO (open, append, close) and the restore of its files at start: their order against the CLI and on a crash is to be weighed first, left for its own change' },
+  'src/providers/daemon-core.ts': { max: 29, why: 'a session\'s stream file, line records and the restore of its files at start: their order against the CLI and on a crash is to be weighed first, left for its own change; a send\'s FIFO opens on the file pool, and opens here only when the pool does not answer within FIFO_OPEN_WAIT_MS' },
   'src/providers/log-appender-core.ts': { max: 3, why: 'the exit flush (flushSync), a wedged pool\'s writes and an urgent line of a process manager of its own (urgentSync), so a line is on disk before the process may end; inside a server an error line is queued (tests/providers/daemon-loop-free.test.ts)' },
   'src/providers/acp-daemon.ts': { max: 30, why: 'an ACP worker\'s start (its dirs, pipes, files and their modes), its journal replay to a subscriber and the startup repair: once per worker or per attach, left for its own change; the busy file is written off the loop' },
   'src/providers/daemon-session-commands.ts': { max: 2, why: 'attach\'s read of a session\'s pgid file and its check for a stream file another daemon left (once per attach); a status\'s stat is off the loop' },

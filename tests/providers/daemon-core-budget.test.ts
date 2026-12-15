@@ -11,6 +11,9 @@ function fixture(allow: () => Promise<BudgetGate>) {
   const fakeFs = {
     constants: fs.constants,
     openSync: vi.fn(() => 10),
+    // A send opens its FIFO on the file pool first (daemon-core.ts openFifoOffThread).
+    open: vi.fn((_path: string, _flags: number, cb: (err: NodeJS.ErrnoException | null, fd: number) => void) => { cb(null, 10) }),
+    close: vi.fn((_fd: number, cb?: (err: NodeJS.ErrnoException | null) => void) => { cb?.(null) }),
     writeSync: vi.fn((_fd: number, buffer: Buffer, offset: number, length: number) => {
       writes.push(buffer.subarray(offset, offset + length).toString())
       return length
@@ -154,6 +157,7 @@ describe('owning daemon budget FIFO gate', () => {
     expect(await f.core.handleSendCommand('sid', 'continue', undefined, [{ message: 'continue', messageId: 'message-1' }]))
       .toEqual({ ok: false, reason: 'budget_paused' })
     expect(f.fakeFs.openSync).not.toHaveBeenCalled()
+    expect(f.fakeFs.open).not.toHaveBeenCalled()
     expect(f.fakeFs.writeSync).not.toHaveBeenCalled()
     expect(f.fakeFs.appendFileSync).not.toHaveBeenCalled()
     expect(f.groupSignal).not.toHaveBeenCalled()

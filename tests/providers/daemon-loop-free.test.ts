@@ -16,11 +16,13 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLogAppender } from '../../src/providers/log-appender-core.js'
 import { armFilePoolDeadline } from '../../src/providers/file-pool-deadline.js'
 import { createDaemonSessionCommands } from '../../src/providers/daemon-session-commands.js'
 import { createAcpDaemon } from '../../src/providers/acp-daemon.js'
+import { buildDeps, makeTestSession, createDaemonCore } from '../helpers/daemon-core-fixtures.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 
@@ -144,5 +146,51 @@ describe('the process manager inside a server leaves the event loop free', () =>
     expect(writeFileSync.mock.calls.filter(([p]) => String(p).includes('acp-busy')), 'writeFileSync of the busy file').toEqual([])
     // Written beside and renamed over: nothing but the busy file is left.
     expect(fs.readdirSync(daemonDir).filter((n) => n.startsWith('acp-busy'))).toEqual(['acp-busy.json'])
+  })
+
+  describe('a send into a session\'s FIFO', () => {
+    const batch = [{ message: 'hello', messageId: 'qm-loop' }]
+    async function fifoSession(open?: (p: string, flags: number, cb: (err: NodeJS.ErrnoException | null, fd: number) => void) => void) {
+      const ctx = await buildDeps()
+      const fifo = path.join(ctx.tmpDir, 'loop.pipe')
+      execFileSync('mkfifo', [fifo])
+      const jsonlPath = path.join(ctx.tmpDir, 'loop.jsonl')
+      fs.writeFileSync(jsonlPath, '')
+      const reader = fs.openSync(fifo, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK)
+      const c = countingFs()
+      ctx.deps.fs = open ? new Proxy(c.fs, { get: (t, p, r) => (p === 'open' ? open : Reflect.get(t, p, r)) }) : c.fs
+      ;(ctx.deps as { fifoOpenWaitMs?: number }).fifoOpenWaitMs = 100
+      ctx.sessions.set('sid', makeTestSession({ pid: 962, pipePath: fifo, jsonlPath }))
+      vi.spyOn(process, 'kill').mockImplementation(() => { throw new Error('Unexpected process signal in a FIFO test') })
+      const readLine = () => { const buf = Buffer.alloc(65536); const n = fs.readSync(reader, buf, 0, buf.length, null); return buf.subarray(0, n).toString('utf8') }
+      /** The descriptors of this process open on the FIFO. */
+      const fifoFds = () => fs.readdirSync('/proc/self/fd').filter((n) => { try { return fs.readlinkSync(`/proc/self/fd/${n}`) === fifo } catch { return false } }).length
+      return { ctx, fifo, reader, calls: c.calls, readLine, fifoFds, core: createDaemonCore(ctx.deps) }
+    }
+
+    it('opens it off the loop: no sync open, the line arrives whole', async () => {
+      const s = await fifoSession()
+      try {
+        expect(await s.core.handleSendCommand('sid', 'hello', 'u-1', batch)).toMatchObject({ ok: true })
+        expect(s.readLine()).toContain('"hello"')
+        expect(s.calls.filter((x) => x.call === 'openSync' && x.arg === s.fifo), 'sync opens of the FIFO').toEqual([])
+      } finally { fs.closeSync(s.reader); await s.ctx.cleanup() }
+    })
+
+    it.skipIf(process.platform !== 'linux')('a file pool that does not answer: the send opens on the thread and arrives, and the late open is closed', async () => {
+      const g = gate()
+      let late = false
+      const s = await fifoSession((p, flags, cb) => { void g.wait.then(() => fs.open(p, flags, (err, fd) => { late = true; cb(err, fd) })) })
+      try {
+        const before = s.fifoFds()
+        expect(await s.core.handleSendCommand('sid', 'hello', 'u-1', batch)).toMatchObject({ ok: true })
+        expect(s.readLine()).toContain('"hello"')
+        expect(s.calls.filter((x) => x.call === 'openSync' && x.arg === s.fifo)).toHaveLength(1)
+        // The pool answers at last: that descriptor is closed, none is left open on the FIFO.
+        g.open()
+        await vi.waitFor(() => expect(late).toBe(true))
+        await vi.waitFor(() => expect(s.fifoFds()).toBe(before))
+      } finally { fs.closeSync(s.reader); await s.ctx.cleanup() }
+    })
   })
 })
