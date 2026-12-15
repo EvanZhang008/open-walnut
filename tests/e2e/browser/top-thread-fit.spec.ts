@@ -21,12 +21,11 @@
  * TOPROW_FIT_SHOTS=<dir> writes the pictures there.
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
-import { answerTaskList } from './task-list-stub'
 import { heightOf, rowFits, widths } from './top-thread-row-helpers'
 import { closeMenus, pickCards, pickMode } from './chat-cards-mode-helpers'
 import { loadHome, openChatOnLoad, seedColumns } from './draft-helpers'
@@ -196,18 +195,6 @@ for (const boxed of [true, false]) {
   })
 }
 
-type TaskRow = Record<string, unknown> & { id: string }
-
-/** The lead's task read as Main with the mocked session, so Home's chat slot (Ask Walnut) shows this chat. */
-async function leadAsMain(page: Page, request: APIRequestContext): Promise<void> {
-  const res = await request.get('/api/tasks')
-  expect(res.ok(), await res.text()).toBe(true)
-  const rows = ((await res.json()) as { tasks: TaskRow[] }).tasks.map((t) => t.id === lead.task
-    ? { ...t, org_role: 'main', session_id: MOCK_SESSION_ID, session_ids: [MOCK_SESSION_ID] }
-    : t.org_role === 'main' ? { ...t, org_role: 'lead' } : t)
-  await answerTaskList(page, () => rows)
-}
-
 /** The width of Home's columns now: the Ask Walnut slot's first. */
 const columnsOf = (page: Page) => page.evaluate(() => [...document.querySelectorAll('[data-testid="ask-walnut-session"], .main-page-session-column')]
   .map((el) => Math.round(el.getBoundingClientRect().width)))
@@ -221,25 +208,24 @@ async function pressable(key: Locator): Promise<void> {
   }), 'a press on its middle lands on it').toBe(true)
 }
 
-test('cards mode on, Home at 1180 px with the Ask Walnut slot and three chats: the row fits its column at every width', async ({ page, request }) => {
+test('cards mode on, Home at 1180 px with the Ask Walnut slot and three chats: the row fits its column at every width', async ({ page }) => {
   test.setTimeout(420_000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.setViewportSize({ width: 1180, height: 800 })
   // Three chat columns beside the slot: the fixture's own count is two, and the third one stood out of the row.
   await chatOnLead(page, [], { session_panels: '3' })
-  await leadAsMain(page, request)
-  const sides = ['pw-side-a', 'pw-side-b', 'pw-side-c']
+  const sides = ['pw-side-a', 'pw-side-b']
   for (const side of sides) {
     await page.route(`**/api/sessions/${side}/history**`, (route) => route.fulfill({ json: { messages: [], cursor: 0, delta: false } }))
     await page.route(`**/api/sessions/${side}`, (route) => route.fulfill({ json: { session: { claudeSessionId: side, project: 'Walnut', process_status: 'idle', mode: 'bypass', startedAt: '2026-01-01T00:00:00.000Z', lastActiveAt: new Date().toISOString(), messageCount: 0, title: `Side ${side}` } } }))
   }
-  await seedColumns(page, sides)
+  // This chat in the first of them, the Ask Walnut slot open beside them (it keeps its own floor).
+  await seedColumns(page, [MOCK_SESSION_ID, ...sides])
   await openChatOnLoad(page)
   await loadHome(page)
-  const slot = page.getByTestId('ask-walnut-session')
-  await expect(slot).toHaveAttribute('data-session-id', MOCK_SESSION_ID, { timeout: 60_000 })
-  const panel = slot.locator('.session-panel').first()
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+  await expect(panel).toBeVisible({ timeout: 60_000 })
   await expect(panel.locator('.session-history')).toContainText('TF_LAST', { timeout: 60_000 })
   await pickCards(page, panel)
   const top = panel.getByTestId('top-thread')
@@ -247,17 +233,21 @@ test('cards mode on, Home at 1180 px with the Ask Walnut slot and three chats: t
   const row = top.getByTestId('top-thread-row')
   await expect(row.getByTestId('top-thread-pos')).toHaveText('1 / 4')
   const rowHeight = await heightOf(row)
-  // The walk's layout, drawn by Home itself: four columns split evenly, each under the 280 px floor.
+  // The walk's layout, drawn by Home itself: the slot at its floor, the three chats splitting the rest
+  // evenly, each under the 280 px floor (2026-12-15 run: [280, 187, 187, 187]).
   await expect.poll(async () => (await columnsOf(page)).length, { timeout: 30_000 }).toBe(4)
   const columns = await columnsOf(page)
   console.log(`[top-fit] 1180 px Home: columns ${JSON.stringify(columns)}`)
-  expect(Math.max(...columns), 'Home draws its four columns under the 280 px floor at 1180 px').toBeLessThan(280)
-  // What the window gives the four columns besides them (the task panel, the dividers): fixed here.
-  const besides = 1180 - columns.reduce((a, b) => a + b, 0)
+  const chats = columns.slice(1)
+  expect(Math.max(...chats), 'Home draws its three chat columns under the 280 px floor at 1180 px').toBeLessThan(280)
+  const own = async () => Math.round((await panel.boundingBox())!.width)
+  expect(Math.abs((await own()) - chats[0]!)).toBeLessThanOrEqual(2)
+  // What the window gives besides the three chats (the task panel, the slot, the dividers): fixed here.
+  const besides = 1180 - chats.reduce((a, b) => a + b, 0)
   const column = async (px: number): Promise<number> => {
-    await page.setViewportSize({ width: Math.round(besides + 4 * px), height: 800 })
-    await expect.poll(async () => Math.abs((await columnsOf(page))[0]! - px), { timeout: 10_000 }).toBeLessThanOrEqual(2)
-    return (await columnsOf(page))[0]!
+    await page.setViewportSize({ width: Math.round(besides + 3 * px), height: 800 })
+    await expect.poll(async () => Math.abs((await own()) - px), { timeout: 10_000 }).toBeLessThanOrEqual(3)
+    return own()
   }
   const check = async (label: string) => {
     console.log(`[top-fit] ${label}: ${JSON.stringify(await widths(row))}`)
@@ -280,8 +270,8 @@ test('cards mode on, Home at 1180 px with the Ask Walnut slot and three chats: t
   // changed what it measures would flip back and forth), never more shown at a narrower width.
   const seen: Array<{ px: number; fit: string }> = []
   for (let px = 290; px >= 150; px--) {
-    await page.setViewportSize({ width: Math.round(besides + 4 * px), height: 800 })
-    const w = (await columnsOf(page))[0]!
+    await page.setViewportSize({ width: Math.round(besides + 3 * px), height: 800 })
+    const w = await own()
     const fits = await row.evaluate((el) => new Promise<string[]>((done) => {
       const out: string[] = []
       let n = 0

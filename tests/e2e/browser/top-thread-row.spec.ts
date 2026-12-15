@@ -321,7 +321,7 @@ for (const two of [false, true]) {
       // The key still says a decision waits elsewhere: its dot, its words as its name and tooltip when short.
       await expect(key.locator('.top-thread-dot.is-needs')).toBeVisible()
       expect(await full()).toMatch(words)
-      if (await key.getAttribute('data-short')) expect(await key.getAttribute('title')).toContain((await full()))
+      if (await key.getAttribute('data-short')) expect(await key.getAttribute('data-hover-tip')).toContain((await full()))
       else await expect(key).toHaveText(words)
       // The title keeps a readable part.
       expect(parts.words ?? 0, 'the part of the title left').toBeGreaterThanOrEqual(30)
