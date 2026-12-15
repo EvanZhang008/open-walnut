@@ -23,9 +23,9 @@
  *                         `born` row a leader would read as a new start
  *
  * An event of a session whose row is not known here yet (the CLI's first lines can beat the
- * record) waits up to `pendingMs` for its row: once the row is this host's own the events go after
- * its `born` record, in order; else they are dropped (a session that is not this host's never
- * reaches the log). Events re-emitted by the channel itself (`source: 'host-channel'`) are skipped.
+ * record) waits up to `pendingMs` for its row, or, during the start, until the start's rows went:
+ * once the row is this host's own the events go after its record, in order; else they are dropped (a
+ * session that is not this host's never reaches the log). Events re-emitted by the channel itself (`source: 'host-channel'`) are skipped.
  *
  * A runner that attaches again (a restart of the service or of its daemon, a rehydrate) reads its
  * CLI's output on from the told line (fact-log.ts toldLine), which can sit well before lines whose
@@ -45,6 +45,7 @@ import { setOwnLiveListener, setOwnRowListener } from './row-hook.js'
 import { rowOwnedHere, sessionFieldOwner } from '../sessions/session-row-owner.js'
 import type { SessionRecord } from '../types.js'
 import type { BusEvent, SubscribeOptions, SubscriberHandler } from '../event-bus.js'
+import { sharedLoopBudget } from '../../providers/loop-budget.js'
 
 export const HOST_EMITTER_SUBSCRIBER = 'host-session-channel'
 const CHANNEL_SOURCE = 'host-channel'
@@ -142,7 +143,7 @@ export interface HostEmitter {
   resync(sids: Iterable<string>): Promise<void>
 }
 
-interface Pending { events: { name: string; data: unknown; at: number; to: string[]; judgedBy?: 'leader' }[]; timer: ReturnType<typeof setTimeout> }
+interface Pending { events: { name: string; data: unknown; at: number; to: string[]; judgedBy?: 'leader'; src?: number }[]; timer: ReturnType<typeof setTimeout>; due?: boolean }
 
 export { sessionIdOf } from './event-classes.js'
 
@@ -172,6 +173,15 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
   const pendingMs = o.pendingMs ?? 5_000
   const own = new Set<string>()
   const lastRows = new Map<string, SessionRecord>()
+  // Each own row's last write the listener took, by a count of writes: a row read before it is older
+  // than the copy in lastRows (wholeRows below gives the loop back between rows).
+  let rowWrites = 0
+  /** The start's whole rows are going (wholeRows): a held event waits for them. */
+  let startRowsGoing = false
+  /** The start's rows still to go, by session, and the count of changes when they were read. */
+  const startRows = new Map<string, SessionRecord>()
+  let startReadAt = 0
+  const rowWriteOf = new Map<string, number>()
   const pending = new Map<string, Pending>()
   const liveTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const lastLive = new Map<string, { key: string; full: string; at: number }>()
@@ -204,6 +214,52 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
       warn('session channel: a record was not kept', { sessionId: sid, name, error: err instanceof Error ? err.message : String(err) })
       return false
     }
+  }
+
+  /**
+   * Each row of `rows` whole, the loop given back once a turn's budget is spent: 872 own rows held a
+   * host replica's loop 116 to 123 ms in one turn at its start (2026-12-14, the host fixture of
+   * tests/core/session-channel/host-start-loop.test.ts). `readAt`: the count of changes when the rows
+   * were read. A session changed since (a write, a hand-back, a drop, a rename: `changed`) never goes
+   * as the copy read: as the listener's newer copy while it is this host's own, else not at all.
+   * `held`: the start's rows (startRows), whose sessions' events were held until their record went.
+   */
+  async function wholeRows(rows: SessionRecord[], readAt: number, take: (row: SessionRecord) => boolean, held = false): Promise<void> {
+    if (held) for (const read of rows) if (take(read)) startRows.set(read.claudeSessionId, read)
+    for (const read of rows) {
+      if (sharedLoopBudget.over()) await sharedLoopBudget.yieldTurn()
+      if (!started) return
+      const sid = read.claudeSessionId
+      // The start's row went already (a rename or a drop brought it forward), or was never its.
+      if (held && !startRows.delete(sid)) continue
+      let row = read
+      if ((rowWriteOf.get(sid) ?? 0) > readAt) {
+        const newer = own.has(sid) ? lastRows.get(sid) : undefined
+        if (!newer) continue
+        row = newer
+      }
+      if (!take(row)) continue
+      appendWhole(row)
+      // The start's: the events of this session that came while the rows went, after its record.
+      if (held) takeOwn(sid)
+    }
+  }
+
+  /** A session changed here after a read of the rows: wholeRows never sends that read's copy. */
+  function changed(sid: string): void {
+    rowWriteOf.set(sid, ++rowWrites)
+  }
+
+  /**
+   * A row of the start's still to go, sent now: a rename or a drop of it says it after its record,
+   * as it would have once the start's rows went.
+   */
+  function bringForward(sid: string): void {
+    const row = startRows.get(sid)
+    if (!row || (rowWriteOf.get(sid) ?? 0) > startReadAt) return
+    startRows.delete(sid)
+    appendWhole(row)
+    takeOwn(sid)
   }
 
   /**
@@ -268,12 +324,16 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
     if (!p) return
     clearTimeout(p.timer)
     pending.delete(sid)
-    for (const e of p.events) append(sid, e.name, e.data, { at: e.at, to: e.to, ...(e.judgedBy ? { judgedBy: e.judgedBy } : {}) })
+    for (const e of p.events) append(sid, e.name, e.data, { at: e.at, to: e.to, ...(e.judgedBy ? { judgedBy: e.judgedBy } : {}), ...(e.src !== undefined ? { src: e.src } : {}) })
   }
 
   function rename(from: string, to: string): void {
     expected.delete(to)
-    if (!own.has(from) || from === to) return
+    if (from === to) return
+    bringForward(from)
+    changed(from)
+    changed(to)
+    if (!own.has(from)) return
     append(to, 'rename', { from, to }, { continueFrom: from })
     own.delete(from)
     own.add(to)
@@ -289,6 +349,8 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
   function onRow(row: SessionRecord): void {
     const sid = row?.claudeSessionId
     if (!sid) return
+    // Any write, this host's or not (a row handed back): a read of the rows before it is older.
+    changed(sid)
     if (!rowOwnedHere(row, o.hostKey)) return
     try { o.onOwnRow?.(sid) } catch { /* the list logs its own */ }
     // A rename the port announced: the record first, then this write as the old row's patch.
@@ -311,19 +373,27 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
     scheduleLive(sid)
   }
 
-  function hold(sid: string, name: string, data: unknown, to: string[], judgedBy: 'leader' | undefined): void {
+  /**
+   * A held session's wait is over: its events are dropped, unless the start's rows are still going
+   * (this session's may be among them), when it is marked due and dropped once they went (start).
+   */
+  function dropHeld(sid: string): void {
+    const gone = pending.get(sid)
+    if (!gone) return
+    if (startRowsGoing) { gone.due = true; return }
+    pending.delete(sid)
+    if (gone.events.length) o.onLog?.('info', 'session channel: events of a session that is not this host\'s were not kept', { sessionId: sid, events: gone.events.length })
+  }
+
+  function hold(sid: string, name: string, data: unknown, to: string[], judgedBy: 'leader' | undefined, src: number | undefined): void {
     let p = pending.get(sid)
     if (!p) {
-      const timer = setTimeout(() => {
-        const gone = pending.get(sid)
-        pending.delete(sid)
-        if (gone && gone.events.length) o.onLog?.('info', 'session channel: events of a session that is not this host\'s were not kept', { sessionId: sid, events: gone.events.length })
-      }, pendingMs)
+      const timer = setTimeout(() => dropHeld(sid), pendingMs)
       timer.unref?.()
       p = { events: [], timer }
       pending.set(sid, p)
     }
-    if (p.events.length < PENDING_MAX) p.events.push({ name, data, at: now(), to, ...(judgedBy ? { judgedBy } : {}) })
+    if (p.events.length < PENDING_MAX) p.events.push({ name, data, at: now(), to, ...(judgedBy ? { judgedBy } : {}), ...(src !== undefined ? { src } : {}) })
   }
 
   const onEvent = (event: BusEvent): void => {
@@ -346,13 +416,14 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
       try { data = o.stamp(event.name, event.data) } catch (err) { warn('session channel: a fact was kept without its stamp', { sessionId: sid, name: event.name, error: err instanceof Error ? err.message : String(err) }) }
     }
     const judgedBy = o.judgedByLeaderNow?.() ? 'leader' as const : undefined
+    // The line it is read from is the one being read now (readFor), so it is asked here, held or not.
+    const read = readFor(sid, event.name)
+    if (read.said) return
     if (own.has(sid)) {
-      const read = readFor(sid, event.name)
-      if (read.said) return
       append(sid, event.name, data, { to: event.destinations, ...(judgedBy ? { judgedBy } : {}), ...(read.src !== undefined ? { src: read.src } : {}) })
       scheduleLive(sid)
     } else {
-      hold(sid, event.name, data, event.destinations, judgedBy)
+      hold(sid, event.name, data, event.destinations, judgedBy, read.src)
     }
   }
 
@@ -360,22 +431,29 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
     async start() {
       if (started) return
       started = true
-      // The listener first, then the rows as they are: a write between the two is seen by the
+      // The listeners first, then the rows as they are: a write between the two is seen by the
       // listener, and each own row goes whole once (a `resync` record, applied idempotently), so a
       // write made before this start (boot, a record lost in the last flush window of a killed
-      // process) reaches the leader too.
+      // process) reaches the leader too. An event of a row not gone whole yet waits for it (hold),
+      // and goes right after its record (takeOwn), as an event that beats a new row's record does.
       rowListener = o.rowListener ?? setOwnRowListener
       rowListener(onRow)
       // A live change no row write or event shows (an ACP attach): its live record goes again.
       liveListener = o.liveListener ?? setOwnLiveListener
       liveListener(scheduleLive)
-      for (const row of await o.ownRows()) {
-        if (!rowOwnedHere(row, o.hostKey) || lastRows.has(row.claudeSessionId)) continue
-        appendWhole(row)
-      }
       if (o.bus !== undefined) busRef = o.bus
       else busRef = (await import('../event-bus.js')).bus
       busRef.subscribe(HOST_EMITTER_SUBSCRIBER, onEvent, { global: true, interest: ['session:', 'transfer:'] })
+      const readAt = rowWrites
+      startReadAt = readAt
+      startRowsGoing = true
+      try {
+        await wholeRows(await o.ownRows(), readAt, (row) => rowOwnedHere(row, o.hostKey) && !lastRows.has(row.claudeSessionId), true)
+      } finally {
+        startRowsGoing = false
+        startRows.clear()
+        for (const [sid, p] of [...pending]) if (p.due) dropHeld(sid)
+      }
     },
     stop() {
       if (!started) return
@@ -391,7 +469,7 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
     },
     noteRename(from, to) { rename(from, to) },
     expectRename(from, to) {
-      if (from && to && from !== to && own.has(from)) expected.set(to, from)
+      if (from && to && from !== to && (own.has(from) || startRows.has(from))) expected.set(to, from)
     },
     cancelRename(from, to) {
       if (expected.get(to) === from) expected.delete(to)
@@ -414,6 +492,8 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
     },
     disown(sids) {
       for (const sid of sids) {
+        changed(sid)
+        startRows.delete(sid)
         own.delete(sid)
         lastRows.delete(sid)
         lastLive.delete(sid)
@@ -424,6 +504,8 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
     },
     noteDrop(sids, opts) {
       for (const sid of sids) {
+        bringForward(sid)
+        changed(sid)
         if (!own.has(sid) && !opts?.answer) continue
         append(sid, 'drop', { sid })
         own.delete(sid)
@@ -453,9 +535,8 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
     async resync(sids) {
       const want = new Set(sids)
       if (want.size === 0) return
-      for (const row of await o.ownRows()) {
-        if (want.has(row.claudeSessionId) && rowOwnedHere(row, o.hostKey)) appendWhole(row)
-      }
+      const readAt = rowWrites
+      await wholeRows(await o.ownRows(), readAt, (row) => want.has(row.claudeSessionId) && rowOwnedHere(row, o.hostKey))
     },
   }
 }

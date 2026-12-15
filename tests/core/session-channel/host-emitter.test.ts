@@ -15,6 +15,7 @@ import { createHostEmitter, rowPatch, sessionIdOf, type HostEmitter } from '../.
 import type { LiveState } from '../../../src/core/session-channel/host-api.js'
 import type { SessionRecord } from '../../../src/core/types.js'
 import { noteSessionLiveChanged } from '../../../src/core/session-channel/row-hook.js'
+import { sharedLoopBudget } from '../../../src/providers/loop-budget.js'
 
 const HOST = 'marina-box'
 const OWN = '11111111-1111-4111-8111-111111111111'
@@ -76,6 +77,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   emitter?.stop()
+  vi.restoreAllMocks()
   await log.close()
   await fsp.rm(dir, { recursive: true, force: true })
 })
@@ -164,6 +166,154 @@ describe('the emitter', () => {
     // The leader asks again for a row it could not apply: the same whole row, own rows only.
     await emitter.resync([OWN, FOREIGN])
     expect((await records()).map((r) => [r.sid, r.name, (r.data as { resync?: unknown }).resync])).toEqual([[OWN, 'row', true]])
+  })
+
+  // The start's rows go a slice a turn (host-emitter.ts wholeRows): what comes while they are read
+  // or go is neither lost nor sent older than it is.
+  it('an event of a session that comes while the start reads its rows goes right after that row\'s record', async () => {
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    emitter = createHostEmitter({
+      log, channel: null, hostKey: HOST, bus, rowListener: (fn) => { rowFn = fn }, liveListener: () => {},
+      ownRows: async () => { await gate; return [row(OWN)] }, pendingMs: 50,
+    })
+    const started = emitter.start()
+    await sleep(0)
+    // The hold's own time passes (a fake clock for its timer only) while the start's rows are still read.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      bus.emit('session:result', { sessionId: OWN, result: 'done' }, ['x'])
+      vi.advanceTimersByTime(120)
+    } finally { vi.useRealTimers() }
+    release()
+    await started
+    expect((await records(0)).map((r) => [r.sid, r.name])).toEqual([[OWN, 'row'], [OWN, 'session:result']])
+  })
+
+  it('a row written while the leader\'s resync reads the rows goes whole as written, never as the older copy read', async () => {
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let reads = 0
+    // The start reads the row as it is; the resync's read is the same row, read before the write below.
+    emitter = createHostEmitter({
+      log, channel: null, hostKey: HOST, bus, rowListener: (fn) => { rowFn = fn }, liveListener: () => {},
+      ownRows: async () => { if (reads++ > 0) await gate; return [row(OWN, { messageCount: 1 })] },
+    })
+    await emitter.start()
+    await log.flush()
+    startHead = log.head
+    const asked = emitter.resync([OWN])
+    await sleep(0)
+    rowFn!(row(OWN, { messageCount: 7 }))
+    release()
+    await asked
+    const recs = (await records()).map((r) => r.data as { resync?: boolean; patch: { messageCount?: number } })
+    expect(recs).toHaveLength(2)
+    expect(recs[0]).toEqual({ patch: { messageCount: 7 } })
+    expect(recs[1]).toMatchObject({ resync: true, patch: { claudeSessionId: OWN, messageCount: 7 } })
+  })
+
+  // A session that changes hands while the rows go never goes as the copy read: a hand-back, a drop
+  // or a rename between the read and its record (each a turn of its own now).
+  it('a row handed back while the start reads the rows is not sent, nor owned again', async () => {
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    emitter = createHostEmitter({
+      log, channel: null, hostKey: HOST, bus, rowListener: (fn) => { rowFn = fn }, liveListener: () => {},
+      ownRows: async () => { await gate; return [row(OWN), row(LATE)] },
+    })
+    const started = emitter.start()
+    await sleep(0)
+    // The stranded sweep hands OWN back: the store row is the leader's now, and the emitter forgets it.
+    rowFn!(row(OWN, { host: 'another-box' }))
+    emitter.disown([OWN])
+    release()
+    await started
+    expect((await records(0)).map((r) => [r.sid, r.name])).toEqual([[LATE, 'row']])
+    expect(emitter.owns(OWN)).toBe(false)
+    expect(emitter.owns(LATE)).toBe(true)
+  })
+
+  it('a row dropped while the leader\'s resync reads the rows goes as its drop only, never whole again', async () => {
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let reads = 0
+    emitter = createHostEmitter({
+      log, channel: null, hostKey: HOST, bus, rowListener: (fn) => { rowFn = fn }, liveListener: () => {},
+      ownRows: async () => { if (reads++ > 0) await gate; return [row(OWN)] },
+    })
+    await emitter.start()
+    await log.flush()
+    startHead = log.head
+    const asked = emitter.resync([OWN])
+    await sleep(0)
+    emitter.noteDrop([OWN])
+    release()
+    await asked
+    expect((await records()).map((r) => [r.sid, r.name])).toEqual([[OWN, 'drop']])
+    expect(emitter.owns(OWN)).toBe(false)
+  })
+
+  it('a rename of a row the start has not sent yet goes after that row, and the new id is no new start', async () => {
+    // A turn a row: the rename comes after the first row went and before OWN's turn.
+    vi.spyOn(sharedLoopBudget, 'over').mockReturnValue(true)
+    emitter = createHostEmitter({
+      log, channel: null, hostKey: HOST, bus, rowListener: (fn) => { rowFn = fn }, liveListener: () => {},
+      ownRows: async () => [row(LATE), row(OWN)],
+    })
+    const started = emitter.start()
+    while (!emitter.owns(LATE)) await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(emitter.owns(OWN)).toBe(false)
+    emitter.expectRename(OWN, FOREIGN)
+    rowFn!(row(FOREIGN, { messageCount: 2 }))
+    await started
+    const recs = (await records(0)).map((r) => [r.sid, r.name, Object.keys(r.data as object).sort().join(',')])
+    expect(recs.filter((r) => r[0] !== LATE)).toEqual([[OWN, 'row', 'patch,resync'], [FOREIGN, 'rename', 'from,to'], [FOREIGN, 'row', 'patch']])
+    expect(emitter.owns(FOREIGN)).toBe(true)
+    expect(emitter.owns(OWN)).toBe(false)
+  })
+
+  it('a held event of a session that is not this host\'s, due while the start\'s rows went, is dropped when they went', async () => {
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const logs: string[] = []
+    emitter = createHostEmitter({
+      log, channel: null, hostKey: HOST, bus, rowListener: (fn) => { rowFn = fn }, liveListener: () => {},
+      ownRows: async () => { await gate; return [row(OWN)] }, pendingMs: 50, onLog: (_level, msg) => { logs.push(msg) },
+    })
+    const started = emitter.start()
+    await sleep(0)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      bus.emit('session:result', { sessionId: LATE, result: 'old' }, ['x'])
+      vi.advanceTimersByTime(120)
+    } finally { vi.useRealTimers() }
+    release()
+    await started
+    expect(logs).toContain('session channel: events of a session that is not this host\'s were not kept')
+    // A later start of that id here is a new session: its events from before are gone.
+    rowFn!(row(LATE))
+    expect((await records(0)).map((r) => [r.sid, r.name])).toEqual([[OWN, 'row'], [LATE, 'row']])
+  })
+
+  it('a held event of a line an earlier read already said is not kept again, and one kept carries its line', async () => {
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let line = { v: 7, said: true }
+    emitter = createHostEmitter({
+      log, channel: null, hostKey: HOST, bus, rowListener: (fn) => { rowFn = fn }, liveListener: () => {},
+      ownRows: async () => { await gate; return [row(OWN)] }, lineOf: () => line, offsetOf: () => 5,
+    })
+    const started = emitter.start()
+    await sleep(0)
+    bus.emit('session:tool-use', { sessionId: OWN, name: 'Bash' }, ['x'])
+    line = { v: 9, said: false }
+    bus.emit('session:tool-use', { sessionId: OWN, name: 'Read' }, ['x'])
+    release()
+    await started
+    const recs = await records(0)
+    expect(recs.map((r) => [r.name, (r.data as { name?: string }).name ?? null])).toEqual([['row', null], ['session:tool-use', 'Read']])
+    expect(recs[1]!.src).toBe(9)
   })
 
   it('a patch the log did not take rides the next one', async () => {
