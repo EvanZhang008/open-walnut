@@ -14,12 +14,14 @@
 
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
+import { holdMarkupInBox } from '@/utils/model-markup-box';
 
 /**
  * Isolated DOMPurify instance for notes rendering.
  * Hooks are added once at module init — no global mutations, no race conditions.
  */
 const notesPurify = DOMPurify();
+holdMarkupInBox(notesPurify);
 if (notesPurify.isSupported) notesPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'A') {
     node.setAttribute('target', '_blank');

@@ -1024,6 +1024,26 @@ describe('scopeStyleHtml', () => {
     expect(scopedCss('HTML { color: red }')).toBe(`${SCOPE} { color: red }`);
   });
 
+  it('drops what would reach past the wrapper (2026-12-15 review)', () => {
+    // A leading sibling combinator, also behind a comment.
+    expect(scopedCss('~ * { position: fixed }')).toBe('');
+    expect(scopedCss('/* x */ ~ * { position: fixed }')).toBe('/* x */');
+    expect(scopedCss('+ div, .a { color: red }')).toBe(`${SCOPE} .a { color: red }`);
+    // A nested rule: its selector was never prefixed. The rule's own declarations stay.
+    expect(scopedCss('.a { color: red; @scope (body) { :scope > * { display: none } } }')).toBe(`${SCOPE} .a { color: red; }`);
+    expect(scopedCss('.a { color: red; & ~ b { color: blue } padding: 2px }')).toBe(`${SCOPE} .a { color: red; padding: 2px }`);
+    // A `(` in a comment must not hide the comma after it from the split.
+    expect(scopedCss('.a /* ( */, body ~ x { color: red }')).toBe(`${SCOPE} .a, ${SCOPE} body ~ x { color: red }`);
+    // An at-rule name spelled with an escape is still that name to the browser; unknown names go.
+    expect(scopedCss('@i\\mport url(x.css); .a { color: red }')).toBe(`${SCOPE} .a { color: red }`);
+    expect(scopedCss('@med\\ia print { .a { color: red } }')).toBe('');
+    expect(scopedCss('@position-try --x { top: 0 } @layer a, b;')).toBe('');
+    expect(scopedCss('@layer base { .a { color: red } }')).toBe(`@layer base { ${SCOPE} .a { color: red } }`);
+    expect(scopedCss('.a { content: "{"; color: red }')).toBe(`${SCOPE} .a { content: "{"; color: red }`);
+    // Rules for the whole document, not this reply.
+    expect(scopedCss('@page { margin: 0 } @counter-style x { system: cyclic; symbols: a }')).toBe('');
+  });
+
   it('recurses into @media, @supports and @container', () => {
     expect(scopedCss('@media (max-width: 500px) { .a { color: red } }'))
       .toBe(`@media (max-width: 500px) { ${SCOPE} .a { color: red } }`);

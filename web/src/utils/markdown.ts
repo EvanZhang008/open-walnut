@@ -32,6 +32,7 @@ import { rangeIndex } from './range-index';
 import { anchorRanges, escapedTagAttrRanges, linkBareTaskIds, splitHtml, type BareTaskIdMode, type BareTaskIdRenderer } from './bare-task-ids';
 import { idAnchor, idHref, linkAgentIds, type IdLinkKinds } from './id-links';
 import { ensureReadableText, withReadableInk } from './html-contrast';
+import { holdMarkupInBox } from './model-markup-box';
 import { taskPath } from './task-path';
 import { beginCodeBlockRender, highlightCodeBlocks, renderCodeBlockFrame } from './code-block';
 import { projectDisplayName } from './project-display';
@@ -883,6 +884,8 @@ if (DOMPurify.isSupported) DOMPurify.addHook('afterSanitizeAttributes', markExte
 // code blocks and in the dark theme): give it the colour that background needs.
 // Inert outside `withReadableInk` (model replies only).
 if (DOMPurify.isSupported) DOMPurify.addHook('afterSanitizeAttributes', ensureReadableText);
+// Nothing a model writes may open in the top layer or move its host (model-markup-box.ts).
+holdMarkupInBox(DOMPurify);
 
 // ── JSON ID pill injection for tool call INPUT/RESULT areas ──
 
@@ -2003,6 +2006,67 @@ function linkHtmlDestinations(html: string, cwd: string | undefined, inlineImage
   return container.innerHTML;
 }
 
+/**
+ * Classes the render pipeline itself writes on links, pills and pictures. Where
+ * model markup cannot be boxed in (Board text, an inline render), every other
+ * class goes: a model that writes one of the app's own classes (`wn-scrim` is
+ * `position: fixed; inset: 0`) would otherwise draw the app's overlay over the
+ * whole window. Guard: tests/web/markdown/model-markup-contained.test.ts.
+ */
+export const PIPELINE_CLASSES: ReadonlySet<string> = new Set([
+  'file-link', 'letter-link', 'thread-link', 'thread-link-missing', 'task-link', 'task-link-code', 'session-link', 'project-link', 'source-link',
+  'inline-image', 'inline-image-path', 'inline-image-block',
+]);
+
+/**
+ * What an inline render keeps: the phrasing elements a line of words and the pipeline's
+ * links and pictures use. Anything else is unwrapped to its words; an `<svg>` or `<math>`
+ * goes whole, since it paints past its own size with no style at all (`overflow="visible"`,
+ * a shape at x=-5000).
+ */
+const INLINE_TAGS: ReadonlySet<string> = new Set(['a', 'span', 'strong', 'b', 'em', 'i', 'u', 's', 'del', 'ins', 'code', 'kbd', 'mark', 'sub', 'sup', 'small', 'abbr', 'br', 'wbr', 'img', 'ruby', 'rt', 'rp', 'bdi', 'bdo', 'q', 'cite', 'dfn', 'var', 'samp', 'time']);
+const DROPPED_WHOLE: ReadonlySet<string> = new Set(['svg', 'math']);
+
+/**
+ * Markup for a place no box confines: no `style`, only PIPELINE_CLASSES, and with
+ * `inline`, only INLINE_TAGS.
+ */
+export function unboxedModelMarkup(html: string, inline = false): string {
+  // No DOM (a node-env test): nothing draws this html into a page either.
+  if (typeof document === 'undefined') return html;
+  if (inline ? !html.includes('<') : !html.includes('class=') && !html.includes('style=')) return html;
+  // Through the DOM, not a pattern over the string: words that read `class="…"` are text.
+  // A template's content is inert (no picture loads).
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const body = template.content;
+  let changed = false;
+  for (const el of Array.from(body.querySelectorAll('*'))) {
+    const tag = (el.localName || el.tagName).toLowerCase();
+    if (inline && !INLINE_TAGS.has(tag)) {
+      changed = true;
+      if (DROPPED_WHOLE.has(tag)) el.remove();
+      else el.replaceWith(...Array.from(el.childNodes));
+      continue;
+    }
+    if (el.hasAttribute('style')) {
+      el.removeAttribute('style');
+      changed = true;
+    }
+    if (!el.hasAttribute('class')) continue;
+    const names = (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean);
+    const keep = names.filter((name) => PIPELINE_CLASSES.has(name));
+    if (keep.length === names.length) continue;
+    changed = true;
+    if (keep.length) el.setAttribute('class', keep.join(' '));
+    else el.removeAttribute('class');
+  }
+  if (!changed) return html;
+  const container = template.content.ownerDocument.createElement('div');
+  container.append(template.content);
+  return container.innerHTML;
+}
+
 export function renderMarkdownWithRefs(
   text: string,
   sessionCwd?: string,
@@ -2087,13 +2151,16 @@ export function renderMarkdownWithRefs(
     // so it keeps the links the passes above put in code.
     html = highlightCodeBlocks(html);
   } catch {
-    html = DOMPurify.sanitize(inlineImages ? text : escapeHtmlText(text));
+    // The text as words: the posture above (no `<style>`, no `<form>`, the inline
+    // tags) cannot be assumed to have held for a render that failed half way.
+    html = DOMPurify.sanitize(escapeHtmlText(text));
   }
 
-  if (opts?.boardText) html = html.replace(/\bclass="([^"]*)"/g, (_match, value: string) => {
-    const classes = value.split(/\s+/).filter((name) => ['file-link', 'letter-link', 'thread-link', 'thread-link-missing', 'task-link', 'task-link-code', 'session-link'].includes(name));
-    return classes.length ? `class="${classes.join(' ')}"` : '';
-  });
+  // An inline render lands in a line of the app's own text, where no box can
+  // confine it (a clip on an inline box does not hold in WebKit), and Board text
+  // has no box of its own either: there the model's markup keeps no `style` and
+  // only the pipeline's classes.
+  if (opts?.boardText || opts?.inline) html = unboxedModelMarkup(html, opts?.inline === true && !opts?.boardText);
   html = proxyImageSrcs(html, sessionCwd, host, imageVersion, inlineImages);
 
   if (text.length <= MD_CACHE_SKIP_LENGTH) mdCache.set(key, html);
@@ -2294,6 +2361,7 @@ noteMarked.use({
  * Hooks are added once at module init — no global mutations, no race conditions.
  */
 const notePurify = DOMPurify();
+holdMarkupInBox(notePurify);
 if (notePurify.isSupported) notePurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'A') {
     node.setAttribute('target', '_blank');

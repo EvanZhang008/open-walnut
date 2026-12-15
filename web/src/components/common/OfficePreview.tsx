@@ -293,7 +293,7 @@ export function OfficePreview({ path, host, kind, reloadToken = 0 }: OfficePrevi
             />
           )}
           <div
-            className="fv-sheet-table"
+            className="fv-sheet-table wn-model-html"
             // Sanitized above with SHEET_SANITIZE. Load-bearing, not cosmetic:
             // SheetJS emits rich-text cells as raw markup (see that comment).
             dangerouslySetInnerHTML={stableHtml(sheetDoc.tableHtml(activeSheet))}
@@ -302,7 +302,7 @@ export function OfficePreview({ path, host, kind, reloadToken = 0 }: OfficePrevi
       )}
       {/* word/slides render imperatively into this node; hidden while erroring. */}
       {kind !== 'sheet' && (
-        <div ref={containerRef} className="fv-office-body" style={phase === 'error' ? { display: 'none' } : undefined} />
+        <div ref={containerRef} className="fv-office-body wn-model-html" style={phase === 'error' ? { display: 'none' } : undefined} />
       )}
     </div>
   );

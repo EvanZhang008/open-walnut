@@ -4556,6 +4556,27 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
    lets a flex or grid parent shrink it: one such token made a whole vertical page scroll
    sideways (2026-11-20, the Org Brief). Code and tables keep scrolling in their own box. */
 .markdown-body { overflow-wrap: anywhere; min-width: 0; }
+/* Model markup paints and takes clicks only inside its own box. Rendered output keeps a model's
+   `style` and `class` (rich output draws coloured, laid-out HTML), so without this one
+   `<a style="position:fixed;inset:0">`, a giant transform or shadow, or one of the app's own
+   fixed classes (`wn-scrim`) covered the whole window and caught every click (2026-12-15).
+   A clip, not `contain: paint`: paint containment makes a new formatting context, which in Chromium
+   breaks a parent's -webkit-line-clamp and changes margin collapsing; the clip changes no layout.
+   Measured in both engines: a fixed, absolute, scaled or shadowed child stays inside a block host,
+   for paint and for hit testing. NOT on an inline span: WebKit does not hold a clip on an inline
+   box, so an inline render strips model `style` and classes instead (markdown.ts, `inline`).
+   The 4px leaves focus rings and pill shadows at the edge whole.
+   A rich reply's own <style> can restyle its chunks (each a .markdown-body) and its wrapper
+   (`body` maps to `.rich-blocks`), so the box that holds it in is the wrapper's parent,
+   `.rich-blocks-box.wn-model-html` (RichBlocks.tsx), which no rule of the reply can match
+   (rich-css-scope.ts drops sibling combinators and nested rules). The top layer (popover,
+   modal dialog) is above every clip: its attributes never survive (model-markup-box.ts).
+   Guard: tests/web/markdown/model-markup-contained.test.ts, tests/e2e/browser/model-output-contained.spec.ts */
+.markdown-body:not(span),
+.wn-model-html { clip-path: inset(-4px); }
+/* Its own formatting context: a reply's negative margin (its <style> may write one) collapses
+   no further than this box, so it cannot move the box, and the clip with it, over the reply above. */
+.rich-blocks-box { display: flow-root; }
 .markdown-body h1, .markdown-body h2, .markdown-body h3 {
   margin-top: 12px;
   margin-bottom: 4px;

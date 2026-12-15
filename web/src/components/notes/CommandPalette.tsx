@@ -407,7 +407,7 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
                     )}
                     {row.snippetHtml && (
                       <div
-                        className="notes-cmdk-item-snippet"
+                        className="notes-cmdk-item-snippet wn-model-html"
                         // Snippet HTML is BE-emitted (matched span in <mark>) and
                         // sanitized by renderNoteSnippet before reaching the DOM.
                         dangerouslySetInnerHTML={stableHtml(row.snippetHtml)}

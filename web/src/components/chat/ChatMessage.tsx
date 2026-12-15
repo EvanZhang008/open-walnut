@@ -1398,7 +1398,7 @@ function specialChatRow({ role, content, timestamp, source, notification }: Chat
           <span className="chat-compaction-divider-line" />
           {/* The model's first line may name an image: never loaded from a guessed machine. */}
           <span
-            className="chat-compaction-divider-text"
+            className="chat-compaction-divider-text wn-model-html"
             dangerouslySetInnerHTML={stableHtml(renderMarkdownWithRefs(header, undefined, undefined, { inlineImages: false }))}
           />
           <span className="chat-compaction-divider-line" />

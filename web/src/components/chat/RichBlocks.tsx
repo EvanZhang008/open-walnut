@@ -157,13 +157,18 @@ export function RichMarkdown({ text, cwd, host, inlineImages, scope, onClick, ho
   }
 
   const chunks = split.tail ? [...split.stable, split.tail] : split.stable;
+  // The box outside the wrapper holds the reply's paint and clicks in (globals.css,
+  // `.wn-model-html`): the reply's own CSS can restyle the wrapper (`body` maps to it)
+  // and every chunk, but no rule of the reply can match the box.
   return (
-    <div key="rich" ref={setHost} className="rich-blocks" data-rblk={scopeId} {...STAY_LIVE} onClick={onClick}>
-      {chunks.map((chunk, i) => {
-        const key = richChunkKey(scopeId, i);
-        if (chunk.kind === 'app') return <AppChunk key={key} chunk={chunk} messageScope={scope} />;
-        return <RichChunkView key={key} text={chunk.text} kind={chunk.kind} scopeId={scopeId} cwd={cwd} host={host} noImages={noImages} shortLinks={shortLinks} />;
-      })}
+    <div key="rich" className="rich-blocks-box wn-model-html">
+      <div ref={setHost} className="rich-blocks" data-rblk={scopeId} {...STAY_LIVE} onClick={onClick}>
+        {chunks.map((chunk, i) => {
+          const key = richChunkKey(scopeId, i);
+          if (chunk.kind === 'app') return <AppChunk key={key} chunk={chunk} messageScope={scope} />;
+          return <RichChunkView key={key} text={chunk.text} kind={chunk.kind} scopeId={scopeId} cwd={cwd} host={host} noImages={noImages} shortLinks={shortLinks} />;
+        })}
+      </div>
     </div>
   );
 }

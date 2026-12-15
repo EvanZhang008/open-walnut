@@ -232,7 +232,7 @@ function panelInViewport(panel: HTMLElement): boolean {
     && box.right > 0 && box.left < innerWidth;
 }
 
-const CONTENT_BODIES = '.session-msg-user .session-msg-content > .markdown-body, .session-msg-assistant .session-msg-content > .markdown-body, .session-msg-assistant .session-msg-content > .rich-blocks .markdown-body, [data-stream-reply] .markdown-body';
+const CONTENT_BODIES = '.session-msg-user .session-msg-content > .markdown-body, .session-msg-assistant .session-msg-content > .markdown-body, .session-msg-assistant .session-msg-content > .rich-blocks-box .markdown-body, [data-stream-reply] .markdown-body';
 
 /** Why rows handed to the view are not visible content yet: what the panel holds
  *  a moment after adoption (2026-11-12: cached rows adopted at 114 ms showed no

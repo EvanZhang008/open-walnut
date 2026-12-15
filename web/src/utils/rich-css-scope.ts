@@ -26,21 +26,15 @@
  */
 
 
-/**
- * At-rules whose body is not a rule list and cannot leak a selector, so the body
- * rides through untouched. `keyframes` is handled separately (its NAME leaks even
- * though its body cannot) and `font-face`/`property` are dropped outright.
- */
-const VERBATIM_AT = new Set(['page', 'counter-style']);
 
 /**
- * At-rules that register a GLOBAL identifier rather than styling anything: an
- * `@font-face { font-family: X }` rebinds the name `X` for the whole document, and
- * `@property --x` registers a custom property globally. There is no way to scope
- * either, a reply essentially never needs one, and a missing font degrades to the
- * fallback stack — so they are dropped, like `@import`.
+ * At-rules that act on the whole document rather than this reply: an
+ * `@font-face { font-family: X }` rebinds the name `X` for the whole document,
+ * `@property --x` registers a custom property globally, `@page` sets the print
+ * layout and `@counter-style` renumbers every list that names it. None can be
+ * scoped, a reply essentially never needs one, so they are dropped, like `@import`.
  */
-const DROP_AT = new Set(['import', 'font-face', 'property']);
+const DROP_AT = new Set(['import', 'font-face', 'property', 'page', 'counter-style']);
 
 /** `@keyframes spin` / `@-webkit-keyframes spin` — captures the prefix + the name. */
 const KEYFRAMES_RE = /^\s*@((?:-[a-z]+-)?keyframes)\s+(-?[_a-zA-Z][\w-]*)\s*$/;
@@ -155,15 +149,23 @@ function leadingTrivia(prelude: string): number {
 }
 
 /**
- * `prelude` with comments removed, for matching only (never for output).
+ * `prelude` with comments removed (strings kept as written).
  *
- * An unterminated comment eats the rest, which is harmless here: the caller only
- * uses the result to read an at-rule's name, and a nameless match is dropped.
+ * An unterminated comment eats the rest, which is harmless: an at-rule with no name
+ * left is dropped, and a selector list split from it only loses selectors.
  */
 function stripComments(prelude: string): string {
   let out = '';
   let i = 0;
   while (i < prelude.length) {
+    // A `/*` inside a string (`[x="/*"]`) is text, not a comment.
+    if (prelude[i] === '"' || prelude[i] === "'") {
+      const close = endOfString(prelude, i);
+      const end = close < 0 ? prelude.length : close + 1;
+      out += prelude.slice(i, end);
+      i = end;
+      continue;
+    }
     if (prelude[i] === '/' && prelude[i + 1] === '*') {
       const close = prelude.indexOf('*/', i + 2);
       if (close < 0) break;
@@ -206,20 +208,79 @@ function splitSelectors(raw: string): string[] {
 }
 
 /**
- * Prefix every selector in a list so it can only match inside the chunk.
- * `:root` / `html` / `body` become the chunk element ITSELF — a model styling the
- * page background means "this block's background", and a descendant selector
- * there would simply never match. Returns '' when there is no selector to scope.
+ * Prefix every selector in a list so it can only match inside the message.
+ * `:root` / `html` / `body` become the message wrapper ITSELF — a model styling
+ * the page background means "this reply's background", and a descendant selector
+ * there would simply never match. The wrapper may be restyled (even
+ * `position: fixed`): the box that holds the reply's paint in is its parent,
+ * `.rich-blocks-box`, which no rule here can match. A selector that opens with a
+ * sibling combinator (`~ *`, `+ div`, after any comment) would reach past the
+ * wrapper, so it is dropped. Returns '' when there is no selector to scope.
  */
 function scopeSelectors(raw: string, scopeSel: string): string {
   const out: string[] = [];
-  for (const part of splitSelectors(raw)) {
+  // Split the comment-free text: a `(` inside a comment would hide the comma after it
+  // from the split while the browser, which ignores comments, still sees two selectors.
+  for (const part of splitSelectors(stripComments(raw))) {
     const sel = part.trim();
-    if (sel === '') continue;
+    if (sel === '' || /^(?:[~+]|\|\|)/.test(sel)) continue;
     const low = sel.toLowerCase();
     out.push(low === ':root' || low === 'html' || low === 'body' ? scopeSel : `${scopeSel} ${sel}`);
   }
   return out.join(', ');
+}
+
+/**
+ * A rule's body without its nested rules (native CSS nesting): their selectors were
+ * never prefixed, and a nested `@scope (body) { :scope > * {} }` matches the app's own
+ * elements. The rule's own declarations stay. Strings, comments and parens are opaque.
+ * Returns null on an unbalanced nested block.
+ */
+function withoutNestedRules(body: string): string | null {
+  let out = '';
+  let segStart = 0;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === '"' || ch === "'") {
+      const close = endOfString(body, i);
+      if (close < 0) return null;
+      i = close;
+      continue;
+    }
+    if (ch === '/' && body[i + 1] === '*') {
+      const close = body.indexOf('*/', i + 2);
+      if (close < 0) return null;
+      i = close + 1;
+      continue;
+    }
+    if (ch === '(') {
+      const close = endOfParen(body, i);
+      if (close < 0) return null;
+      i = close;
+      continue;
+    }
+    if (ch === ';') { out += body.slice(segStart, i + 1); segStart = i + 1; continue; }
+    if (ch === '{') {
+      const close = readBlock(body, i + 1);
+      if (close < 0) return null;
+      i = close;
+      segStart = close + 1; // the nested prelude and block go
+    }
+  }
+  return out + body.slice(segStart);
+}
+
+/**
+ * At-rules that only group rules, so their insides are scoped like any other rule.
+ * Anything else is dropped: an unknown name may be a document-wide one, and a name
+ * spelled with a CSS escape (`@i\mport`) is still that name to the browser.
+ */
+const GROUP_AT = new Set(['media', 'supports', 'container', 'layer', 'scope', 'starting-style']);
+
+/** An at-rule's name, or null when it is not written plainly (an escape, a stray char). */
+function atRuleName(prelude: string): string | null {
+  const m = /^@(-?[_a-zA-Z][\w-]*)(?=[\s({;"']|$)/.exec(prelude);
+  return m ? m[1]!.toLowerCase() : null;
 }
 
 /** Rewrite a rule list. Returns null on any anomaly — the caller drops the CSS. */
@@ -239,7 +300,8 @@ function scopeRules(css: string, scopeSel: string, nesting: number, ctx: ScopeCt
     // trimmed away, and echoing it would just blank-line every rule apart.
     const trivia = raw.slice(0, lead).includes('/*') ? raw.slice(0, lead) : '';
     const prelude = raw.slice(lead);
-    const at = /^@([\w-]+)/.exec(prelude)?.[1].toLowerCase();
+    const isAt = prelude.startsWith('@');
+    const at = isAt ? atRuleName(prelude) : null;
 
     if (tok.term === 'eof') {
       // Trailing junk with no `{` — a truncated rule mid-stream, or garbage. A
@@ -247,9 +309,9 @@ function scopeRules(css: string, scopeSel: string, nesting: number, ctx: ScopeCt
       return prelude.trim() === '' ? out + trivia : null;
     }
     if (tok.term === ';') {
-      // `@import` must never survive: it pulls a whole stylesheet in, unscoped,
-      // and it is a network fetch we did not ask for.
-      if (at && !DROP_AT.has(at)) out += `${trivia}${prelude.trim()};\n`;
+      // No statement at-rule survives: `@import` pulls a whole stylesheet in, unscoped,
+      // and is a network fetch we did not ask for; the rest (`@layer a, b;`,
+      // `@namespace`) act on the document's own order and names.
       i = tok.at + 1;
       continue;
     }
@@ -258,7 +320,7 @@ function scopeRules(css: string, scopeSel: string, nesting: number, ctx: ScopeCt
     if (close < 0) return null; // unbalanced braces
     const body = css.slice(tok.at + 1, close);
     i = close + 1;
-    if (at && DROP_AT.has(at)) continue;
+    if (isAt && (!at || DROP_AT.has(at) || !(GROUP_AT.has(at) || at.endsWith('keyframes')))) continue;
     out += trivia;
     if (at?.endsWith('keyframes')) {
       // The BODY is safe verbatim (`from` / `50%` are not selectors, and
@@ -276,20 +338,18 @@ function scopeRules(css: string, scopeSel: string, nesting: number, ctx: ScopeCt
       out += `@${named[1]} ${named[2]}-${ctx.scopeId} {${body}}\n`;
       continue;
     }
-    if (at && VERBATIM_AT.has(at)) {
-      out += `${prelude.trim()} {${body}}\n`;
-      continue;
-    }
     if (at) {
-      // @media / @supports / @container / anything else that wraps rules: the
+      // @media / @supports / @container / @layer / @scope / @starting-style: the
       // rules INSIDE are what could leak, so recurse.
       const inner = scopeRules(body, scopeSel, nesting + 1, ctx);
       if (inner === null) return null;
       out += `${prelude.trim()} {\n${inner}}\n`;
       continue;
     }
+    const own = withoutNestedRules(body);
+    if (own === null) return null;
     const sel = scopeSelectors(prelude, scopeSel);
-    if (sel !== '') out += `${sel} {${body}}\n`;
+    if (sel !== '') out += `${sel} {${own}}\n`;
   }
   return out;
 }

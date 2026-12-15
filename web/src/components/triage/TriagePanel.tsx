@@ -119,7 +119,7 @@ function TriageSessionSection({
         )}
         {taskRefHtml && (
           <span
-            className="triage-session-task-ref"
+            className="triage-session-task-ref wn-model-html"
             onClick={handleTaskRefClick}
             dangerouslySetInnerHTML={stableHtml(taskRefHtml)}
           />
