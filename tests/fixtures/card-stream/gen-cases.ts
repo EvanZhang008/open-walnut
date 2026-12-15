@@ -39,6 +39,56 @@ function laterPrefixes(label: string, earlier: string[], reply: string): Array<{
   return prefixes(label, reply).map((c) => ({ label: c.label, texts: [...earlier, ...c.texts] }))
 }
 
+/**
+ * Seeded random turns (review dupline r2: the phone's port was checked against the server on 20,000 of them off the
+ * simulator; these keep a share of that check in the file): one to three messages of openings, end lines of every
+ * state, merge lines (with and without a state of their own), tasks lines, blank lines and words. Pure.
+ */
+function randomTurns(n: number): Array<{ label: string; texts: string[] }> {
+  let seed = 7
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff }
+  const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)]!
+  const ids = [A, B, C]
+  const piece = (): string => {
+    const t = pick(ids)
+    const r = rnd()
+    if (r < 0.18) return cardOpenLine(t)
+    if (r < 0.5) return `<walnut-card thread="${t}" state="${pick(['working', 'waiting', 'answered', 'update', 'done', 'needs'])}" latest="x"/>`
+    if (r < 0.58) return `<walnut-card thread="${t}" merge="${pick(ids)}" latest="x"/>`
+    if (r < 0.63) return `<walnut-card thread="${t}" merge="${pick(ids)}" state="answered" latest="x"/>`
+    if (r < 0.68) return '<walnut-about tasks="task-garden1"/>'
+    if (r < 0.78) return ''
+    return pick([WORDS, MORE, CJK, EMOJI])
+  }
+  return Array.from({ length: n }, (_x, i) => ({
+    label: `random turn ${i + 1}`,
+    texts: Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => Array.from({ length: 2 + Math.floor(rnd() * 8) }, piece).join('\n')),
+  }))
+}
+
+/**
+ * Two plain state lines of one thread in one message (2026-12-15, review dupline r1 N2): the reader keeps one, the first
+ * with words above it, else the first (src/lib/card-merge-line.ts plainLineRead), where it refused both before. The phone's
+ * port (ios-native CardPairs.swift `pieces`) reads them the same way, from cases.json, which they join (`inputs`).
+ */
+const plainTwiceInputs: Array<{ label: string; texts: string[] }> = [
+  // Two cases of cases.json until 2026-12-15, moved here with the rule they read (both lines were refused there).
+  { label: 'a later message\'s second line for one thread starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(MORE, end(A), HOSE, end(A))] },
+  { label: 'a line for a pair closed in the same message starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A), MORE, end(A))] },
+  { label: 'a working line, the tasks line, a second working line with title and apart: the first is read', texts: [lines(cardOpenLine(A), WORDS, cardTagLine(A, 'working'), '<walnut-about tasks="task-garden1"/>', `<walnut-card thread="${A}" state="working" title="Raised bed" apart="the hose is another matter"/>`)] },
+  { label: 'a working line, words after the pair, an answered line: the first is read, the words after are no card\'s', texts: [lines(cardOpenLine(A), WORDS, cardTagLine(A, 'working'), MORE, end(A))] },
+  { label: 'the same, in a later message of the turn', texts: [lines(cardOpenLine(A), 'Let me measure.', cardTagLine(A, 'working')), lines(cardOpenLine(A), WORDS, cardTagLine(A, 'working'), MORE, end(A))] },
+  { label: 'an end line with no words, then another: the first is read, empty', texts: [lines(cardOpenLine(A), cardTagLine(A, 'working'), MORE, end(A))] },
+  { label: 'two plain lines of one thread beside another thread\'s pair', texts: [lines(cardOpenLine(B), HOSE, end(B), cardOpenLine(A), WORDS, cardTagLine(A, 'waiting'), end(A))] },
+  // A message with no opening reads each line's part as the text above it, and a line with only blank lines above it
+  // shares the part above: those are not its own words (review dupline r2, R1), so the later line with words is read.
+  { label: 'a message with no opening: a working line right below another thread\'s, then its answered line with words: the answered one joins the later pair', texts: [lines(HOSE, cardTagLine(B, 'working'), '', cardTagLine(A, 'working'), WORDS, end(A)), lines(cardOpenLine(A), MORE, end(A))] },
+  { label: 'the same with no blank line between the two threads\' lines', texts: [lines(HOSE, cardTagLine(B, 'working'), cardTagLine(A, 'working'), WORDS, end(A)), lines(cardOpenLine(A), MORE, end(A))] },
+  { label: 'a message with no opening: a working line with only the tasks line above it, then its answered line with words: the answered one joins the later pair', texts: [lines(HOSE, cardTagLine(B, 'working'), '<walnut-about tasks="task-garden1"/>', cardTagLine(A, 'working'), WORDS, end(A)), lines(cardOpenLine(A), MORE, end(A))] },
+  { label: 'a later message: a working line with no words above it, then its answered line with words: the answered one is read', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(cardTagLine(A, 'working'), MORE, end(A))] },
+  { label: 'a message with no opening: two plain lines of one thread, each with words: the first is read, and its working words give way to the later pair', texts: [lines(HOSE, cardTagLine(A, 'working'), WORDS, end(A)), lines(cardOpenLine(A), MORE, end(A))] },
+]
+
 const inputs: Array<{ label: string; texts: string[] }> = [
   { label: 'no tags at all', texts: [WORDS] },
   { label: 'an end line with no opening streams no card', texts: [lines(WORDS, cardTagLine(A))] },
@@ -188,6 +238,9 @@ const inputs: Array<{ label: string; texts: string[] }> = [
   ...laterPrefixes('streaming a thread opened again', [lines(cardOpenLine(A), 'Let me measure.')], lines(cardOpenLine(A), CJK, end(A, 'Set'))),
   ...prefixes('streaming one pair with CJK', lines('Checking.', cardOpenLine(A), CJK, end(A, 'Set'))),
   ...prefixes('streaming an inline opening with emoji', lines(`${cardOpenLine(B)}${EMOJI}`, `<walnut-card thread="${B}"`, ' state="answered"/>')),
+  ...plainTwiceInputs,
+  ...prefixes('streaming a message with no opening, a working line right below another thread\'s', lines(HOSE, cardTagLine(B, 'working'), cardTagLine(A, 'working'), WORDS, end(A))),
+  ...randomTurns(300),
 ]
 
 /** Every case, its parts read now. Pure. */
@@ -206,38 +259,7 @@ export function casesJson(): string {
 
 export const CASES_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'cases.json')
 
-/**
- * Two plain state lines of one thread in one message (2026-12-15, review dupline r1 N2): the reader keeps one, the first
- * with words above it, else the first (src/lib/card-merge-line.ts plainLineRead), where it refused both before. A file of
- * their own until the phone's port follows (ios-native CardPairs.swift `pieces` still drops every line of a slot two
- * lines take); then these join `inputs` and cases.json, which CardStreamCasesTests reads.
- */
-const plainTwiceInputs: Array<{ label: string; texts: string[] }> = [
-  // Two cases of cases.json until 2026-12-15, moved here with the rule they read (both lines were refused there).
-  { label: 'a later message\'s second line for one thread starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(MORE, end(A), HOSE, end(A))] },
-  { label: 'a line for a pair closed in the same message starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A), MORE, end(A))] },
-  { label: 'a working line, the tasks line, a second working line with title and apart: the first is read', texts: [lines(cardOpenLine(A), WORDS, cardTagLine(A, 'working'), '<walnut-about tasks="task-garden1"/>', `<walnut-card thread="${A}" state="working" title="Raised bed" apart="the hose is another matter"/>`)] },
-  { label: 'a working line, words after the pair, an answered line: the first is read, the words after are no card\'s', texts: [lines(cardOpenLine(A), WORDS, cardTagLine(A, 'working'), MORE, end(A))] },
-  { label: 'the same, in a later message of the turn', texts: [lines(cardOpenLine(A), 'Let me measure.', cardTagLine(A, 'working')), lines(cardOpenLine(A), WORDS, cardTagLine(A, 'working'), MORE, end(A))] },
-  { label: 'an end line with no words, then another: the first is read, empty', texts: [lines(cardOpenLine(A), cardTagLine(A, 'working'), MORE, end(A))] },
-  { label: 'two plain lines of one thread beside another thread\'s pair', texts: [lines(cardOpenLine(B), HOSE, end(B), cardOpenLine(A), WORDS, cardTagLine(A, 'waiting'), end(A))] },
-]
-
-/** The plain-twice cases, their parts read now. Pure. */
-export function plainTwiceCases(): CardStreamCase[] {
-  return plainTwiceInputs.map((c) => ({ ...c, parts: cardStreamParts(c.texts) }))
-}
-
-/** The plain-twice file as written (escapedJson). */
-export function plainTwiceJson(): string {
-  return escapedJson(plainTwiceCases())
-}
-
-export const PLAIN_TWICE_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'cases-plain-twice.json')
-
 if (import.meta.main) {
   fs.writeFileSync(CASES_FILE, casesJson())
   console.log(`wrote ${cardStreamCases().length} cases to ${CASES_FILE}`)
-  fs.writeFileSync(PLAIN_TWICE_FILE, plainTwiceJson())
-  console.log(`wrote ${plainTwiceCases().length} cases to ${PLAIN_TWICE_FILE}`)
 }

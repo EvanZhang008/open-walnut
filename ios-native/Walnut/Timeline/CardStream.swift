@@ -67,7 +67,8 @@ enum CardStream {
     }
 
     /// A message read with no pairs: each closed line's part is the text between the tag before it
-    /// (or the start) and it, a line with only blank lines above it sharing the part above. Pure.
+    /// (or the start) and it, a line with only blank lines above it sharing the part above (none of
+    /// it its own words: `bare`). Pure.
     private static func linesRead(_ lines: [String], _ spans: [CardTagLines.Span], _ carry: CardPairs.Carry) -> CardPairs.Carry {
         var c = carry
         var read: [CardPairs.Read] = []
@@ -77,7 +78,7 @@ enum CardStream {
             let text = InternalLines.trimmed(lines[from..<s.start].map(InternalLines.bare).joined(separator: "\n"))
             if !text.isEmpty { last = text }
             from = s.end + 1
-            if s.closed, let line = CardPairs.cardLine(CardPairs.tagOf(lines, s)) { read.append(.init(line: line, words: last)) }
+            if s.closed, let line = CardPairs.cardLine(CardPairs.tagOf(lines, s)) { read.append(.init(line: line, words: last, bare: text.isEmpty)) }
         }
         c.pieces += CardPairs.pieces(read, ends: spans.count)
         return c
