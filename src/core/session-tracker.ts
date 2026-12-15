@@ -3876,25 +3876,31 @@ function settledForCompletion(session: Readonly<SessionRecord>): boolean {
  * The sessions of `sessionIds` a completion pass could change, stop or hand to their host, in
  * their order: all of a short list, and of a long one those the store's snapshot does not show
  * settled (settledForCompletion; an id with no row is one the pass skips too). Called at the start
- * of the pass's write section, where the snapshot describes the store (every section before it was
- * patched in); with no snapshot to ask (another connection committed since, the cache off) the
- * pass reads every row, as it did.
+ * of the pass's write section, where the snapshot describes the store as of that moment (every
+ * section before it was patched in); with no snapshot to ask (another connection committed since
+ * it was read, the cache off) the pass reads every row, as it did.
+ *
+ * `trusted` is the store version the snapshot answered at, null when it was not asked. The pass's
+ * transaction begins some awaits later (its hosts' links, the write lock another connection may
+ * hold for seconds), so it compares the version once more there and reads every named row when
+ * another connection committed in between. A pass the filter leaves nothing for ends before any
+ * transaction: a commit of another connection after the filter counts as landing after that pass.
  *
  * The boot pass (task-manager.ts migrateCompletedTaskSessions) names every session of every
  * COMPLETE task, and nearly all of them were settled by an earlier pass. It read and decoded each
  * of them in one transaction all the same: 73 to 92 ms of the loop thread in each of four starts
  * on the Mac (2026-12-15, the stall lines' one synchronous call), to stop none.
  */
-function completionCandidates(sessionIds: string[]): string[] {
-  if (sessionIds.length < COMPLETION_SNAPSHOT_MIN) return sessionIds;
+function completionCandidates(sessionIds: string[]): { ids: string[]; trusted: string | null } {
+  if (sessionIds.length < COMPLETION_SNAPSHOT_MIN) return { ids: sessionIds, trusted: null };
   const snapshot = currentStoreSnapshot();
-  if (snapshot === null) return sessionIds;
+  if (snapshot === null) return { ids: sessionIds, trusted: null };
   const asked = new Set(sessionIds);
   const open = new Set<string>();
   for (const session of snapshot) {
     if (asked.has(session.claudeSessionId) && !settledForCompletion(session)) open.add(session.claudeSessionId);
   }
-  return sessionIds.filter((id) => open.has(id));
+  return { ids: sessionIds.filter((id) => open.has(id)), trusted: sessionStoreCacheDataVersion };
 }
 
 /**
@@ -3916,16 +3922,21 @@ export async function completeTaskSessions(
 ): Promise<number> {
   if (!sessionIds.length) return 0;
   await ensureSessionInit();
-  // A long list is judged by the store's snapshot first (completionCandidates): have it loaded
-  // before the lock, off the loop thread in a server.
-  if (STORE_CACHE_ENABLED && sessionIds.length >= COMPLETION_SNAPSHOT_MIN) await readStoreView();
+  // A long list is judged by the store's snapshot first (completionCandidates). A server has it
+  // loaded before the lock, off its loop thread. Any other process (a CLI command) loads the
+  // whole store in place, on its one thread, which costs more than the keyed reads it would save:
+  // there the filter asks the snapshot only when it happens to be current.
+  if (serverMode && sessionIds.length >= COMPLETION_SNAPSHOT_MIN) await readStoreView();
   return withWriteLock(async () => {
     const db = getDb();
     if (!db) {
       throw new Error('completeTaskSessions: SQLite handle is null');
     }
-    // Before the section's first await and its first write: the snapshot describes the store now.
-    sessionIds = completionCandidates(sessionIds);
+    // Before the section's first await and its first write, so the snapshot holds every earlier
+    // section's rows. The transaction below checks that it still described the store when it began.
+    const named = sessionIds;
+    const picked = completionCandidates(named);
+    sessionIds = picked.ids;
     if (sessionIds.length === 0) return 0;
     const now = new Date().toISOString();
     let updated = 0;
@@ -3965,6 +3976,12 @@ export async function completeTaskSessions(
       && !(session.pid == null && liveAcp.has(session.claudeSessionId));
 
     const lockWait = transactionWhenFree((handle) => {
+      // Another connection (a CLI command, the on-stop hook) committed between the filter and this
+      // transaction: the snapshot no longer says which rows are settled, so every named row is
+      // read, as a pass always did. The hosts and live workers above were looked up for the
+      // filtered rows only: a row read here for that commit counts as reachable unless its host
+      // was among them, as a row committed after those lookups always did.
+      if (picked.trusted !== null && storeVersion() !== picked.trusted) sessionIds = named;
       const sel = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?');
       // A stop and its marker: no prompt changes, and no area history check (as before).
       const writeRow = (session: SessionRecord) => {
@@ -3999,6 +4016,8 @@ export async function completeTaskSessions(
         initializeStatusVersion(session);
         const beforeStatus = canonicalStatusProjection(session);
         const marker = session.taskCompleteStop;
+        // The rows left as they are below are the ones settledForCompletion spares a long pass the
+        // read of: a change to what this loop does to a stopped or ended row with no pid changes both.
         const converged = (isTerminalSession(session) || session.process_status === 'stopped') && session.pid == null;
         // A stop that already happened another way needs no marker; one whose send
         // failed on the way (recorded stopped, marker 'undelivered') keeps it for the host.

@@ -3,7 +3,9 @@
  * sessions) asks the store's snapshot which of them it could change, and reads only those
  * (session-tracker.ts completionCandidates). What it does to each kind of row is what a pass over
  * a short list does, which reads every row: the same count, the same stops, the same rows after.
- * A row the snapshot cannot vouch for (another connection wrote since) is read as before.
+ * A row the snapshot cannot vouch for is read as before: another connection wrote before the
+ * pass (no snapshot to ask, and a process that is not a server does not load the store again for
+ * it), or between the pass's choice of rows and its transaction (the version is compared again there).
  *
  * The cost it removes is held by tests/core/completed-task-sessions-boot-budget.test.ts.
  * Nothing is signalled: the stops go through a stand-in for owner-stop that only records.
@@ -27,7 +29,7 @@ vi.mock('../../../src/web/terminal/dtach-lifecycle.js', () => ({ conditionalReap
 
 import {
   COMPLETION_SNAPSHOT_MIN, completeTaskSessions, createSessionRecord, getSessionByClaudeId, listSessions, updateSessionRecord,
-  _resetSessionTrackerForTesting,
+  _resetSessionTrackerForTesting, _sessionStoreStatsForTesting,
 } from '../../../src/core/session-tracker.js'
 import { closeDb, getDb, SESSION_DB_PATH } from '../../../src/core/session-db.js'
 import Database from '../../../src/lib/sqlite.js'
@@ -157,22 +159,65 @@ describe('completeTaskSessions over a long list', () => {
     expect(ownerStops).toEqual([])
   })
 
-  it('stops a session another connection made live since this process last read the store', async () => {
+  /** A store of settled sessions, its snapshot loaded, and a second connection to it (another process). */
+  async function settledStore(): Promise<{ ids: string[]; other: InstanceType<typeof Database> }> {
     const ids = Array.from({ length: COMPLETION_SNAPSHOT_MIN + 10 }, (_, n) => `settled-${n}`)
     for (const sid of ids) {
       await createSessionRecord(sid, `task-${sid}`, 'proj')
       await updateSessionRecord(sid, { process_status: 'stopped' })
     }
     await listSessions()
+    return { ids, other: new Database(SESSION_DB_PATH) }
+  }
+  const MAKE_LIVE = 'UPDATE sessions SET process_status = ?, pid = ? WHERE claude_session_id = ?'
+
+  it('reads every row by key when another connection wrote before the pass, with no load of the whole store', async () => {
+    const { ids, other } = await settledStore()
     // Another process (a CLI command, a second server) writes the store: this one's snapshot is behind.
-    const other = new Database(SESSION_DB_PATH)
     try {
-      other.prepare('UPDATE sessions SET process_status = ?, pid = ? WHERE claude_session_id = ?').run('idle', PID + 9, 'settled-7')
+      other.prepare(MAKE_LIVE).run('idle', PID + 9, 'settled-7')
     } finally {
       other.close()
     }
+    // This process is no server (a CLI command): a whole-store load here runs on its one thread.
+    const scansBefore = _sessionStoreStatsForTesting().fullScans
     expect(await completeTaskSessions(ids, { gentle: true })).toBe(1)
+    expect(_sessionStoreStatsForTesting().fullScans - scansBefore, 'whole-store loads made by the pass').toBe(0)
     expect(ownerStops).toEqual(['settled-7'])
     expect(await getSessionByClaudeId('settled-7')).toMatchObject({ process_status: 'stopped', status_reason: 'expected_teardown' })
+  })
+
+  it('stops a session another connection made live after the pass chose its rows, while it waited for the write lock', async () => {
+    const { ids, other } = await settledStore()
+    // One live session, so the pass has a row to read and reaches its transaction.
+    await createSessionRecord('live-1', 'task-live-1', 'proj')
+    await updateSessionRecord('live-1', { process_status: 'idle', pid: PID + 8 })
+    await listSessions()
+    try {
+      // The other connection holds the write lock, its change not committed: the snapshot still
+      // describes the store, and shows settled-7 settled.
+      other.exec('BEGIN IMMEDIATE')
+      other.prepare(MAKE_LIVE).run('idle', PID + 9, 'settled-7')
+      // It commits the moment the pass first finds the lock taken: after the pass chose its rows,
+      // before its transaction begins.
+      const db = getDb()!
+      const exec = db.exec.bind(db)
+      let refused = 0
+      vi.spyOn(db, 'exec').mockImplementation(((sql: string) => {
+        try {
+          return exec(sql)
+        } catch (err) {
+          if (sql === 'BEGIN IMMEDIATE' && refused++ === 0) other.exec('COMMIT')
+          throw err
+        }
+      }) as typeof db.exec)
+      expect(await completeTaskSessions([...ids, 'live-1'], { gentle: true })).toBe(2)
+      expect(refused, 'tries of the pass that found the write lock taken').toBeGreaterThan(0)
+    } finally {
+      other.close()
+    }
+    expect([...ownerStops].sort()).toEqual(['live-1', 'settled-7'])
+    expect(await getSessionByClaudeId('settled-7')).toMatchObject({ process_status: 'stopped', status_reason: 'expected_teardown' })
+    expect((await getSessionByClaudeId('settled-7'))?.pid).toBeUndefined()
   })
 })
