@@ -137,6 +137,16 @@ describe('a host-run session\'s work ends before the store goes', () => {
     expect(storeAtEnd).toBe(true)
   })
 
+  it('a resume handed to a host is kept running until it ends', () => {
+    // 2026-12-15, the class run on trunk 8061dba583: a resume handed after a switch catch-up
+    // (host-start-machine.test.ts) ran dropDeadWrapper after its test ended and opened sessions.sqlite
+    // as the folder went (resumeNow -> dropDeadWrapper -> judgingHostOf -> getDb, named by the stack
+    // store-open-late.ts prints). With dropDeadWrapper held 300 ms it failed so every run before this.
+    const src = fs.readFileSync(path.join(process.cwd(), 'src/providers/host-resume.ts'), 'utf8')
+    expect(src).toMatch(/const resumeWork = keptWork\('hostResume'\)/)
+    expect(src).toMatch(/const run = keepRunning\(resumeWork, /)
+  })
+
   it('no SessionRunner timer or next-turn callback starts a drain outside armKept', () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'src/providers/claude-code-session.ts'), 'utf8')
     const bare: string[] = []

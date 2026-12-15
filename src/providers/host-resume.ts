@@ -48,6 +48,7 @@
  * decision logs one line whichever way it goes: resumeHostOf when the host is not asked
  * (NoResumeHost), else resumeAtRestOnHost (stays legacy and why, or handed).
  */
+import { keepRunning, keptWork } from '../lib/kept-work.js'
 import { log } from '../logging/index.js'
 import { sessionJudgeInStore, sessionTaskAndEngineInStore } from '../core/session-db.js'
 import { hostServiceKeyOf, judgingHostOf } from '../core/sessions/judge-of.js'
@@ -262,6 +263,13 @@ function resumeHooks(sid: string, host: string, r: RunnerRest): LostHooks {
 const asking = new Map<string, Promise<boolean>>()
 
 /**
+ * A resume running is kept work (src/lib/kept-work.ts): a test's end waits it out before its store
+ * goes. 2026-12-15: a resume handed after a switch catch-up (host-start-machine.test.ts) still ran
+ * its dropDeadWrapper as the test's teardown removed sessions.sqlite ("disk I/O error").
+ */
+const resumeWork = keptWork('hostResume')
+
+/**
  * Hand the legacy session `sid`, at rest, to `host` as a resume. True: the host has it (or may: an
  * answer that was lost), so this delivery is done here. False: deliver it as legacy now.
  *
@@ -271,13 +279,13 @@ const asking = new Map<string, Promise<boolean>>()
  */
 export function resumeAtRestOnHost(sid: string, host: string, r: RunnerRest, o: { attaching?: boolean } = {}): Promise<boolean> {
   const before = asking.get(sid)
-  const run = (before ?? Promise.resolve(false)).catch(() => false).then(() => {
+  const run = keepRunning(resumeWork, (before ?? Promise.resolve(false)).catch(() => false).then(() => {
     if (judgingHostOf(sid) !== null || handOverPending(sid)) return true
     // One that waited asks again whether its host is to be asked at all: the ask before it may have
     // held the session legacy (a refusal), or the host stopped naming what it takes meanwhile.
     if (before && askedHostNow(sid) !== host) return false
     return resumeNow(sid, host, r, o)
-  })
+  }))
   asking.set(sid, run)
   void run.catch(() => false).then(() => { if (asking.get(sid) === run) asking.delete(sid) })
   return run
