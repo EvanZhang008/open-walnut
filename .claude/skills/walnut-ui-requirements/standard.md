@@ -324,12 +324,13 @@ width); it never gives them a fill, border, corner or size of its own, and never
 | Option card | `.wn-option-card` | one of a few large side-by-side choices with a title and a line of words (New task or Quick question) | every card the same 1 px `--border` and 16 px padding, its name in `.wn-option-card-title` (`--font-size-lg`, 600) and its line in `.wn-option-card-desc`; the picked one a half-accent hairline and `--accent-subtle`; the focus ring only on `:focus-visible` | `aria-checked` (on `role=radio`) or `aria-pressed` |
 
 **A list's selected row** (the item open beside its list: a letter, a mail, a note, a vault item, a
-thread, a task) is filled `--accent-subtle` under dark words (the row's own colours, or its name in
-`--accent-text` where a tree already writes it so): no bar at its edge and never a solid accent fill
-under white words (the user's pick, 2026-12-15: the Inbox letters list was grey with a blue bar and
+thread, a task) is filled `--accent-subtle` under the row's own words (or its name in `--accent-text`
+where a tree already writes it so): no bar at its edge and never a solid accent fill under white
+words (the user's pick, 2026-12-15: the Inbox letters list was grey with a blue bar and
 the vault's list solid blue under white words, beside some twenty lists that were light blue already;
 `tests/web/selected-row-guard.test.ts`). In the Inbox's split list the fill is the open letter's
-alone: a pinned letter keeps its pin, not its fill.
+alone: a pinned letter keeps its pin, not its fill. The changed-files tree of a session keeps a
+stronger fill and a bold name on purpose: among its coloured names the light fill was hard to find.
 
 A plugin's page (the store's in `plugin-store/`, the examples in `examples/plugins/`, Time among
 them) is the console's too: it draws its tabs, segmented controls, checkboxes, radios, switches
@@ -570,7 +571,8 @@ menu, a long right-click menu) has one shape (`web/src/utils/menu-shape.ts`):
 7. Rows are the one menu row (6 px 12 px, icon and words 8 px apart, 12 px words, `--bg-hover` under
    the pointer and under the keyboard's highlight: the same light grey in every menu, the user's pick,
    2026-12-15, with blue left to the current value, the Picked row's name;
-   `tests/web/menu-row-family.test.ts`). Its height and words size come from the family (`--overlay-row-height`,
+   `tests/web/menu-row-family.test.ts`; the shared context menu also rings the row a key moved its
+   highlight to, never the pointer's). Its height and words size come from the family (`--overlay-row-height`,
    `--overlay-row-font`), the same in every menu: 30 px, and 44 px for a finger on a phone, never a
    menu's own (2026-11-26: at 390 wide the ⋮ menus' rows were 44 px and the others 30 px, and the
    Display, mode and model menus drew 13 px words; `tests/web/menu-row-family.test.ts`). **Every row is one drawn icon and one line of words** (the user, 2026-11-23, on the +

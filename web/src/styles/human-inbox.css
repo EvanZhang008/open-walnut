@@ -35,7 +35,9 @@
 
 .hib-row:hover { background: var(--bg-hover); }
 
-.hib-row.hib-pinned { background: var(--accent-subtle); }
+/* A pinned letter is filled in the plain list only. In the split list (.hib-index-row) the light
+   accent fill is the open letter's alone (inbox-split.css), and a pinned letter keeps its pin. */
+.hib-row.hib-pinned:not(.hib-index-row) { background: var(--accent-subtle); }
 
 .hib-row-head {
   display: flex;

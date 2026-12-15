@@ -1,6 +1,6 @@
 /**
- * A list's selected row is one look: the light accent fill (`--accent-subtle`), its words as on every
- * other row (standard.md, "Choice controls": a list's selected row).
+ * A list's selected row is one look: the light accent fill (`--accent-subtle`) under the row's own
+ * words, or its name in `--accent-text` (standard.md, "Choice controls": a list's selected row).
  *
  * 2026-12-12 UI audit: the item open beside its list was light blue in some twenty lists (mail, the
  * Org list, the thread tree, the notes tree, file history), grey with a blue bar at its edge in the
@@ -92,7 +92,7 @@ describe('a list’s selected row is the light accent fill', () => {
     const sheets = walk(WEB_SRC, ['.css']).sort().map((f) => [path.relative(WEB_SRC, f).split(path.sep).join('/'), fs.readFileSync(f, 'utf8')] as [string, string])
     expect(sheets.length).toBeGreaterThan(100)
     const found = ownSelectedFills(sheets)
-    expect(found.filter((g) => !(g in KNOWN)), 'A selected row with a fill of its own: write `background: var(--accent-subtle)` and leave its words as on the other rows. If the state is another kind (a highlight, an option key), list it in KNOWN with what it is').toEqual([])
+    expect(found.filter((g) => !(g in KNOWN)), 'A selected row with a fill of its own: write `background: var(--accent-subtle)` and keep its words the row’s own (or its name in `--accent-text`). If the state is another kind (a highlight, an option key), list it in KNOWN with what it is').toEqual([])
     expect(Object.keys(KNOWN).filter((k) => !found.includes(k)), 'a listed fill no longer exists: remove its line').toEqual([])
   })
 })
