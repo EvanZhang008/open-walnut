@@ -30,6 +30,11 @@ vi.mock('../../src/core/offline-handover.js', async (importOriginal) => {
   }
 })
 
+// Loaded with the file, never inside a case: a link's first host slice push imports the drain (its
+// mock loads the real module and its graph) and the host slice, and loaded cold there they took 7.5 to
+// 10.5 s of the first case's 10 s wait for its first drain at a load of 70 to 90 (2026-12-15).
+import '../../src/core/offline-handover.js'
+import '../../src/core/host-slice.js'
 import { MockDaemon } from '../helpers/mock-daemon.js'
 import { DaemonConnection, sameDaemonHosts, setPooledConnectionForTest } from '../../src/providers/daemon-connection.js'
 import { updateConfig, getConfig } from '../../src/core/config-manager.js'
