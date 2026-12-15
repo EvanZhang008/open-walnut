@@ -2,9 +2,10 @@
  * A card line is never drawn bare as a hidden part (2026-12-14, the owner: a thread's card line never shows to him as
  * a raw tag, in any mode, with chat_hidden_parts on or off). QA saw a reply naming a thread id Walnut never gave
  * (`th-1`) draw its opening and its state line raw in the hidden-mark colour, and a line still streaming draw half
- * of itself there for about 2 s. Since the lead's fold (hidden-card-lines-model.ts hiddenRuns, 2026-12-15 owner's
- * call) a whole card line of any shape is inside one closed fold line of thread lines, and a card line still being
- * written is not drawn at all, not even in a fold, until it closes.
+ * of itself there for about 2 s. Since the lead's fold (hidden-card-lines-model.ts hiddenRuns and replyDrawn,
+ * 2026-12-15 owner's call) a card line of any shape is inside the reply's one closed line of Walnut's own lines, and
+ * a card line still being written is in it from its first tag name on, at every character after (2026-12-15
+ * review: it went in, out and in again as it was typed), never in the words or a mark.
  *
  * The class: every card-line shape (each attribute and alias, an opening alone or inline, a merge, a made-up id, a
  * tag over several lines, one that never closes, a wrong close), whole and at every character while it streams,
@@ -21,6 +22,7 @@ import { chatCards } from '../../src/lib/card-chat-pieces'
 import { NO_ACTION_TAG } from '../../src/lib/turn-end-marker'
 import { ABOUT_TAG_NAME } from '../../src/core/org/message-about'
 import { hiddenItems, hiddenRuns, type HiddenRun } from '../../web/src/components/sessions/hidden-card-lines-model'
+import { drawReply, trimmed } from './hidden-draw-reply'
 import { hiddenWithoutCardLines, replyWithoutCardLines } from '../../src/lib/card-lines-out'
 import { heldEndLine } from '../../src/lib/card-held-line'
 import { chatCardsWhileWritten } from '../../web/src/components/sessions/chat-cards-held'
@@ -71,12 +73,10 @@ const noCardText = (out: string) => {
   for (const l of out.split('\n')) for (let k = 1; k < HEAD.length; k++) expect(l.trimEnd().endsWith(HEAD.slice(0, k)), JSON.stringify(l)).toBe(false)
 }
 
-/** The hidden view's runs (HiddenMarks): no item of a run of marks holds any card text; a run of thread lines is one closed fold line. */
+/** The hidden view's runs (HiddenMarks): no item of a run of marks holds any card text; a folded run is in the reply's closed line. */
 const noBareCardLine = (runs: HiddenRun[]) => {
-  for (const run of runs) if (!run.threads) for (const item of run.items) noCardText(item)
+  for (const run of runs) if (!run.folded) for (const item of run.items) noCardText(item)
 }
-/** A card line in the fold has closed: after its last tag head stands a ">" (a tag's values hold none). */
-const closed = (item: string) => item.slice(item.lastIndexOf(HEAD)).includes('>')
 
 describe('the hidden view never draws a bare card line: it is inside a fold, or not drawn while still written', () => {
   it('the shapes cover every attribute, alias and form the parser knows', () => {
@@ -85,44 +85,48 @@ describe('the hidden view never draws a bare card line: it is inside a fold, or 
     expect(Object.keys(cardTag).filter((k) => /_FORM$/u.test(k)).sort()).toEqual(COVERED_FORMS)
   })
 
-  it.each(SHAPES)('%s: whole, among other hidden lines, it is one fold of thread lines that opens to it as written', (_name, shape) => {
+  it.each(SHAPES)('%s: whole, among other hidden lines, it is folded with the Walnut lines after it, opening to it as written', (_name, shape) => {
     const text = `${BEFORE}\n${shape}\n${AFTER}`
     const runs = hiddenRuns(hiddenItems(text))
     noBareCardLine(runs)
     // A tag that never closes is its start line alone once the text is whole, as the parser reads it (cardSpans).
-    expect(runs.map((r) => r.threads)).toEqual([false, true, false])
+    expect(runs.map((r) => r.folded)).toEqual([false, true])
     expect(runs[0].items).toEqual([BEFORE])
-    expect(runs[1].items.join('\n')).toBe(shape)
-    expect(runs[2].items).toEqual([AFTER])
+    expect(runs[1].items.slice(0, -1).join('\n')).toBe(shape)
+    expect(runs[1].items.at(-1)).toBe(AFTER)
     noCardText(hiddenWithoutCardLines(text))
   })
 
-  it.each(SHAPES)('%s: at every character while it streams, no bare part of it, and nothing of a line still written in the fold', (_name, shape) => {
-    const text = `${BEFORE}\n${shape}`
-    for (let n = BEFORE.length + 1; n <= text.length; n++) {
-      const runs = hiddenRuns(hiddenItems(text.slice(0, n), true))
-      noBareCardLine(runs)
-      expect(runs[0].threads, `at ${n}`).toBe(false)
-      expect(runs[0].items[0], `at ${n}`).toBe(BEFORE)
-      for (const run of runs) if (run.threads) for (const item of run.items) expect(closed(item), `at ${n}: ${item}`).toBe(true)
+  it.each(SHAPES)('%s: in a reply at every character while it streams, nothing of it in the words or a mark, and once in the closed line it stays', (_name, shape) => {
+    const reply = `The tomato beds are dug.\n${shape}`
+    let had = 0
+    for (let n = 'The tomato beds are dug.'.length + 1; n <= reply.length; n++) {
+      const live = drawReply(reply.slice(0, n), false, 'live')
+      noCardText(live.words)
+      for (const p of live.parts) if (p.kind === 'marks') for (const item of p.items) noCardText(item)
+      if (had) expect(live.fold.length, `at ${n}: ${JSON.stringify(reply.slice(0, n).slice(-60))}`).toBeGreaterThan(0)
+      had = live.fold.length
     }
-    // Once it ends, the fold holds it as written.
-    expect(hiddenRuns(hiddenItems(text, false))[1]?.items.join('\n')).toBe(shape)
+    // Saved, the closed line holds it as written.
+    const saved = drawReply(reply, false, 'ready')
+    expect(saved.fold.join('\n')).toContain(trimmed(shape).at(-1)!)
   })
 
-  it('a line merely ending in "<" while it streams is held, the lines before stay', () => {
-    expect(hiddenItems(`${BEFORE}\n<`, true)).toEqual([BEFORE])
-    expect(hiddenItems(`${BEFORE}\n<walnut-c`, true)).toEqual([BEFORE])
-    expect(hiddenItems(`${BEFORE}\n<walnut-turn status="agent-ack"/>`, true)).toEqual([BEFORE, AFTER])
+  it('a line merely starting a tag while it streams is in neither the words nor the closed line until it reads as one of Walnut\'s', () => {
+    for (const half of ['<', '<w', '<walnut-']) {
+      const live = drawReply(`The beds are dug.\n${half}`, false, 'live')
+      expect([live.words, live.fold], half).toEqual(['The beds are dug.', []])
+    }
+    expect(drawReply('The beds are dug.\n<walnut-c', false, 'live').fold).toEqual(['<walnut-c'])
+    expect(drawReply(`The beds are dug.\n${AFTER}`, false, 'live').fold).toEqual([AFTER])
   })
 })
 
 describe('every Walnut tag a reply\'s lines hold has its place in the hidden view (2026-12-14 amendment)', () => {
-  // A tag name the readers of a reply's lines know: in the fold of thread lines ('folded': the lead's fold), or
-  // drawn as written there ('drawn': the turn's end marker and the old status tag, owner pick 1; the tasks line,
-  // whose drawing in the hidden view is the lead's, amendment 2). A new name fails here until placed.
-  const PLACE: Record<string, 'folded' | 'drawn' | 'not a reply line'> = {
-    'walnut-card': 'folded', 'walnut-turn-status': 'folded', 'walnut-about': 'drawn', 'walnut-turn': 'drawn', 'walnut-status': 'drawn',
+  // A tag name the readers of a reply's lines know: in the reply's closed line ('folded': since the lead's one
+  // closed line per reply, 2026-12-15, every tag of Walnut's is). A new name fails here until placed.
+  const PLACE: Record<string, 'folded' | 'not a reply line'> = {
+    'walnut-card': 'folded', 'walnut-turn-status': 'folded', 'walnut-about': 'folded', 'walnut-turn': 'folded', 'walnut-status': 'folded',
     'walnut-message': 'not a reply line', // the envelope of a delivered message (message-about.ts envelopeFromTask)
   }
   const READERS = ['src/lib/card-tag.ts', 'src/core/org/message-about.ts', 'src/lib/turn-end-marker.ts', 'src/lib/internal-lines.ts']
@@ -132,10 +136,10 @@ describe('every Walnut tag a reply\'s lines hold has its place in the hidden vie
     const whole = [...names].filter((n) => n in PLACE || !Object.keys(PLACE).some((k) => k.startsWith(n)))
     expect(whole.sort()).toEqual(Object.keys(PLACE).sort())
   })
-  it('the ones folded are in the fold, the ones drawn stay marks', () => {
+  it('the ones folded are in the fold, the status report stays marks', () => {
     const about = `<${ABOUT_TAG_NAME} tasks="garden-01"/>`
     expect(hiddenRuns(hiddenItems(`${BEFORE}\n${cardTagLine(BEDS)}\n${about}\n${AFTER}\n<walnut-status state="done"/>`))).toEqual([
-      { threads: false, items: [BEFORE] }, { threads: true, items: [cardTagLine(BEDS)] }, { threads: false, items: [about, AFTER, '<walnut-status state="done"/>'] },
+      { folded: false, items: [BEFORE] }, { folded: true, items: [cardTagLine(BEDS), about, AFTER, '<walnut-status state="done"/>'] },
     ])
   })
 })

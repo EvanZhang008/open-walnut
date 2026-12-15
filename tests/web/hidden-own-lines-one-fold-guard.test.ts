@@ -19,36 +19,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { hiddenLinesOf, replyPartsOf, splitInternalLines } from '../../src/lib/internal-lines'
-import { stripTurnMarker } from '../../src/lib/turn-end-marker'
-import { finishedLines, hiddenRuns, ownLinesOf, replyDrawn, walnutTagOf, type ReplyDrawn } from '../../web/src/components/sessions/hidden-card-lines-model'
+import { foldWords, hiddenRuns, walnutTagOf, type ReplyDrawn } from '../../web/src/components/sessions/hidden-card-lines-model'
 import { threadLineForm } from '../../src/lib/internal-lines'
+import { drawReply, trimmed } from './hidden-draw-reply'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
-const trimmed = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean)
-
-/**
- * A reply as SessionMessage draws it with hidden parts shown (its knownHidden, hiddenParts,
- * hiddenAfter and replyDrawnParts): `live` a row still streaming (its words as StreamingBlockView
- * makes them, the reply as written beside them), else the saved row as the server's split serves it,
- * with its written copy once the raw read answered (`ready`) or none yet.
- */
-function drawReply(raw: string, listHidden: boolean, row: 'live' | 'saved' | 'ready'): ReplyDrawn & { words: string } {
-  const served = row === 'live' ? { text: stripTurnMarker(raw, true, listHidden), hidden: '' } : splitInternalLines(raw, listHidden)
-  const text = stripTurnMarker(served.text, false, listHidden)
-  const known = trimmed(`${served.hidden ?? ''}\n${hiddenLinesOf(served.text, text)}`)
-  const written = row === 'saved' ? served.text : raw
-  const takenOf = (t: string) => trimmed(hiddenLinesOf(t, stripTurnMarker(t, false, listHidden)))
-  const live = row === 'live' && !written.endsWith('\n') ? takenOf(finishedLines(written)) : []
-  const hidden = new Set([...known, ...takenOf(written), ...live])
-  const parts = replyPartsOf(written, text, (line) => hidden.has(line.trim()))
-  const placed = parts.flatMap((p) => (p.hidden ? trimmed(p.text) : []))
-  const left = known.filter((l) => !placed.includes(l))
-  const rest = row !== 'saved' ? left : trimmed(ownLinesOf(left.join('\n')))
-  const after = [...new Set([...placed, ...rest])].filter((l) => !placed.includes(l)).join('\n')
-  return { ...replyDrawn(parts, after), words: text }
-}
 
 /** What a drawn reply does wrong, if anything (empty: nothing). A part that is neither words nor marks is a closed line of its own. */
 function faultsOf(drawn: ReplyDrawn & { words: string }): string[] {
@@ -129,6 +105,59 @@ describe('one closed line per reply holds everything Walnut hid of its own lines
     expect(bad.slice(0, 8), `${bad.length} faults`).toEqual([])
     expect(replyCount).toBeGreaterThan(40)
     expect(withFold).toBeGreaterThan(40)
+  })
+
+  // 2026-12-15 review: cut only at line ends, the guard missed the closed line coming and going while
+  // a card line was typed (`<walnut-card` counted, `<walnut-card o` did not, `open="` did again).
+  it('live at every character, list switch off and on: once the closed line is there it stays, and nothing of Walnut\'s stands outside it', () => {
+    const bad: string[] = []
+    let tagged = 0
+    for (const { text: raw } of replies()) {
+      if (!raw.includes('<walnut-')) continue
+      tagged++
+      for (const listHidden of [false, true]) {
+        let had: string[] = []
+        for (let n = 1; n <= raw.length; n++) {
+          const cut = raw.slice(0, n)
+          const live = drawReply(cut, listHidden, 'live')
+          for (const f of faultsOf(live)) bad.push(`${f}\n  live cut of: ${JSON.stringify(cut.slice(-80))}`)
+          // Unless the strip shows its lines again (a tag that turns out to ask him, one it keeps): the
+          // line it held so far has grown into a line of the words.
+          const words = trimmed(live.words)
+          if (had.length && !live.fold.length && !had.every((l) => trimmed(l).every((x) => words.some((w) => w.startsWith(x))))) bad.push(`the closed line went away at character ${n}: ${JSON.stringify(cut.slice(-80))}`)
+          had = live.fold
+        }
+      }
+    }
+    expect(bad.slice(0, 8), `${bad.length} faults`).toEqual([])
+    expect(tagged).toBeGreaterThan(5)
+  })
+
+  it('a reply opening with a card line has its closed line from the line\'s first tag name on, at every character after', () => {
+    const raw = '<walnut-card open="th-0a1b2c3d4e5f"/>\nThe beds are dug.\n<walnut-about tasks="abc-123"/>'
+    const counts = Array.from({ length: raw.length }, (_x, i) => drawReply(raw.slice(0, i + 1), false, 'live').fold.length)
+    const first = counts.findIndex((c) => c > 0)
+    expect(first).toBe('<walnut-c'.length - 1)
+    expect(counts.slice(first).every((c) => c > 0)).toBe(true)
+    expect(counts.at(-1)).toBe(2)
+  })
+
+  // 2026-12-15 review: a reply whose only hidden line is its about tag (the server's about read takes
+  // it off, so it is in no hidden text) drew its closed line only once the raw read answered: the row grew.
+  it('a saved row draws the closed line it will have once the raw read answers: same words, before and after', () => {
+    const bad: string[] = []
+    let about = 0
+    for (const { text: raw } of [...replies(), { text: 'The beds are dug.\n<walnut-about tasks="abc-123"/>' }]) {
+      for (const listHidden of [false, true]) {
+        const saved = drawReply(raw, listHidden, 'saved')
+        const ready = drawReply(raw, listHidden, 'ready')
+        if (raw.includes('<walnut-about')) about++
+        const label = (d: ReplyDrawn) => (d.fold.length ? foldWords(d.fold).label : '')
+        if (raw.includes('<walnut-about') && label(saved) !== label(ready)) bad.push(`${label(saved) || 'no closed line'} before the read, ${label(ready)} after: ${raw.slice(0, 120)}`)
+      }
+    }
+    expect(bad.slice(0, 8), `${bad.length} faults`).toEqual([])
+    expect(about).toBeGreaterThan(2)
   })
 
   it('the check refuses a second closed line in the middle of a reply, and a Walnut line drawn as a mark', () => {

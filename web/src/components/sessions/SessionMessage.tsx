@@ -66,8 +66,9 @@ import { showHintTagsAsTyped } from '@/utils/hint-display';
 import { hiddenLinesOf, replyPartsOf, stripTurnMarker } from '@/utils/turn-end-marker';
 import { useExperimental } from '@/hooks/useExperimental';
 import { FiledThreadLine, HiddenCardLines, HiddenMarks, ReplyOwnLines } from './hidden-card-lines';
-import { finishedLines, ownLinesOf, replyDrawn } from './hidden-card-lines-model';
+import { finishedLines, ownLinesOf, replyDrawn, tagLinesSoFar } from './hidden-card-lines-model';
 import { withoutHeldCardLine } from '../../../../src/lib/card-lines-out';
+import { aboutTagLine } from '@open-walnut/message-about';
 import type { AsideItem } from './hidden-asides-model';
 import { useWrittenReply } from './written-replies';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
@@ -1603,11 +1604,15 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   // The lines Walnut is known to have hidden from this row: what the server's parse took out
   // (less a reply sent back, which rides in front and has its own line) and what this view takes
   // out of the text. Null with the experiment off.
+  // A saved row whose about line the server took off (message.aboutTagged, so it is in no hidden
+  // text) stands in for it with the line its ids make until the reply as written is read: the
+  // reply's closed line counts it from the first draw, and the read grows no row (aboutTagLine).
   const knownHidden = useMemo(() => {
     if (!hiddenInPlace) return null;
     const taken = message.sentBack && message.hidden?.startsWith(message.sentBack) ? message.hidden.slice(message.sentBack.length) : message.hidden ?? '';
-    return `${taken}\n${hiddenLinesOf(rawText ?? '', text ?? '')}`.split('\n').map((l) => l.trim()).filter(Boolean);
-  }, [hiddenInPlace, message.hidden, message.sentBack, rawText, text]);
+    const about = message.aboutTagged && written === undefined ? aboutTagLine(message.about ?? []) : '';
+    return `${taken}\n${hiddenLinesOf(rawText ?? '', text ?? '')}\n${about}`.split('\n').map((l) => l.trim()).filter(Boolean);
+  }, [hiddenInPlace, message.hidden, message.sentBack, message.aboutTagged, message.about, written, rawText, text]);
   // The reply cut where Walnut hides something, each run where it was written. A row's words are
   // not always the written reply less its hidden lines: a saved row's path is rewritten for a
   // remote host, a reply cut per question shows one part, and a reply still arriving holds back a
@@ -1621,7 +1626,8 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
     // A reply still arriving is read as its finished lines stand too: a next line still being
     // written (held back from the words) keeps the block above it Walnut's, so its closed line
     // never goes and comes back while that line streams in.
-    const live = message.rawText !== undefined && !raw.endsWith('\n') ? takenOf(finishedLines(raw)) : [];
+    // Its lines that already read as one of Walnut's tags are Walnut's at once (tagLinesSoFar).
+    const live = message.rawText === undefined ? [] : [...(raw.endsWith('\n') ? [] : takenOf(finishedLines(raw))), ...tagLinesSoFar(raw)];
     const hidden = new Set([...knownHidden, ...takenOf(raw), ...live]);
     return replyPartsOf(raw, bodyText ?? '', (line) => hidden.has(line.trim()));
   }, [knownHidden, laterPart, written, rawText, bodyText, listHidden, message.rawText]);

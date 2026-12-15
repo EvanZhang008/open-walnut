@@ -332,7 +332,7 @@ test('on: a reply still being written has its closed line from its first hidden 
   expect(errors).toEqual([]);
 });
 
-test('on: a line still being written is never drawn as hidden; a card line is one closed fold line once it closes, never before', async ({ page }) => {
+test('on: a line still being written is never drawn as hidden; a card line is in the closed line from its tag name on, and stays at every frame', async ({ page }) => {
   await pinExperiment(page, true);
   const { hist, errors } = await openChat(page, [...ROWS]);
   await waitForStream(page);
@@ -354,12 +354,13 @@ test('on: a line still being written is never drawn as hidden; a card line is on
   await step('\nThreads:\n- HP_ITEM first point of a list\n', 'HP_BOLD');
   await step('- second point\n\nHP_AFTER the list.\n', 'HP_AFTER');
   await expect(live).toContainText('HP_ITEM first point of a list');
-  // A card line still being written is held back: never drawn, not as a mark, not as a fold line, until it closes
-  // (2026-12-15, the owner: no half card line, not even a fold line that appears then changes). Every frame from its
-  // first character until words sent after it are drawn is sampled, and which frames came before its close was sent.
+  // A card line still being written is in the reply's closed line as soon as it reads as one of Walnut's tags, and
+  // stays there at every frame while it is typed and once it closes (2026-12-15 review: `<walnut-card` counted,
+  // `<walnut-card o` did not, `open="` did again: the closed line came, went and came). Never drawn as a mark or
+  // as words. Every frame from its first character until words sent after it are drawn is sampled.
   await page.evaluate(() => {
-    const w = window as unknown as { __hp: { bad: string[]; early: number; closeSent: boolean; frames: number; stop: boolean } };
-    w.__hp = { bad: [], early: 0, closeSent: false, frames: 0, stop: false };
+    const w = window as unknown as { __hp: { bad: string[]; had: boolean; gone: number; frames: number; stop: boolean } };
+    w.__hp = { bad: [], had: false, gone: 0, frames: 0, stop: false };
     const tick = () => {
       if (w.__hp.stop) return;
       w.__hp.frames++;
@@ -367,7 +368,9 @@ test('on: a line still being written is never drawn as hidden; a card line is on
       const text = row?.textContent ?? '';
       const marked = row?.querySelectorAll('[data-testid="hidden-mark"]').length ?? 0;
       if (marked || /<walnut-c|walnut-card/.test(text)) w.__hp.bad.push(`${marked} marks: ${text.slice(-80)}`);
-      if (!w.__hp.closeSent && row?.querySelector('[data-testid="hidden-thread-run"]')) w.__hp.early++;
+      const has = !!row?.querySelector('[data-testid="hidden-thread-run"]');
+      if (w.__hp.had && !has) w.__hp.gone++;
+      w.__hp.had = w.__hp.had || has;
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -380,19 +383,20 @@ test('on: a line still being written is never drawn as hidden; a card line is on
     requestAnimationFrame(f);
   }));
   await step('<walnut-ca', 'HP_AFTER');
-  await send('rd thread="th-9c41d07ab2e3" sta');
-  await frames();
-  await expect(live.getByTestId('hidden-thread-run')).toHaveCount(0);
-  await expect(marks).toHaveCount(0);
-  await page.evaluate(() => { (window as unknown as { __hp: { closeSent: boolean } }).__hp.closeSent = true; });
-  // ...and once it closes, one closed fold line at its place, never the tag, never among the words.
-  await send('te="working"/>');
   await expect(live.getByTestId('hidden-thread-run')).toHaveCount(1);
+  // Typed on one character at a time, through the attribute names that once took it out of the closed line.
+  for (const ch of 'rd thread="th-9c41d07ab2e3" state="working"/>') {
+    await send(ch);
+    await frames();
+  }
+  await expect(live.getByTestId('hidden-thread-run')).toHaveCount(1);
+  await expect(marks).toHaveCount(0);
   await send('\nHP_LATER the beds are watered.');
   await expect(live.locator('.markdown-body').last()).toContainText('HP_LATER');
-  const seen = await page.evaluate(() => { const w = window as unknown as { __hp: { bad: string[]; early: number; stop: boolean } }; w.__hp.stop = true; return { bad: w.__hp.bad, early: w.__hp.early }; });
+  await expect(live.getByTestId('hidden-thread-run')).toHaveCount(1);
+  const seen = await page.evaluate(() => { const w = window as unknown as { __hp: { bad: string[]; gone: number; stop: boolean } }; w.__hp.stop = true; return { bad: w.__hp.bad, gone: w.__hp.gone }; });
   expect(seen.bad, 'a frame drew the card line or a mark').toEqual([]);
-  expect(seen.early, 'frames that drew a fold line before the card line closed').toBe(0);
+  expect(seen.gone, 'frames with no closed line after it was drawn').toBe(0);
   expect(await sequence(live.last())).toContain(ONE_LINE);
   await expect(hist).not.toContainText('<walnut-card');
   expect(errors).toEqual([]);
@@ -937,6 +941,42 @@ test('on: a reply drawn again as written, its hidden lines in its one closed lin
   const after = (await readingAt(hist, TWICE, 1))!;
   expect(Math.abs(after.scrollTop - before.scrollTop)).toBeLessThanOrEqual(1);
   expect(worst, seen).toBeLessThanOrEqual(1);
+  expect(errors).toEqual([]);
+});
+
+// 2026-12-15 review: the server's about read takes a reply's about line off its text, so it is in no hidden text;
+// a reply whose only hidden line it is drew its closed line only once the raw read answered, and the row grew.
+test('on: a saved reply whose only hidden line is its about tag has its closed line before the raw read answers; the read grows no row', async ({ page }) => {
+  await pinExperiment(page, true);
+  let land!: () => void;
+  const hold = { wait: new Promise<void>((done) => { land = done; }) };
+  const WORDS = 'HP_ABOUT_ONLY the beds are dug.\n\nThe mulch goes on next week.';
+  const rows = [
+    { role: 'user', text: 'HP_ASK the beds?', timestamp: at(0), msgId: 'hp-ab-u' },
+    { role: 'assistant', timestamp: at(1), msgId: 'hp-ab', text: WORDS, about: ['mvm0n3bu-6910'], aboutTagged: true },
+    { role: 'user', text: 'HP_ASK2 thanks', timestamp: at(2) },
+  ];
+  const { hist, errors, rawReads } = await openChat(page, rows, { 'hp-ab': `${WORDS}\n${ABOUT}` }, hold);
+  const reply = hist.locator('[data-message-id="hp-ab"]');
+  await expect(reply.getByTestId('hidden-thread-run')).toHaveCount(1, { timeout: 30_000 });
+  const drawn = ['words:HP_ABOUT_ON', 'threads:Walnut hid 1 task line'];
+  expect(await sequence(reply)).toEqual(drawn);
+  const heightOf = async () => (await reply.locator('.session-msg-content').boundingBox())!.height;
+  const heights = [await heightOf()];
+  // The raw read was asked and is held: the line drawn so far is the row's own.
+  await expect.poll(() => rawReads.length).toBeGreaterThan(0);
+  land();
+  for (let n = 0; n < 10; n++) {
+    await page.waitForTimeout(150);
+    heights.push(await heightOf());
+  }
+  expect(await sequence(reply)).toEqual(drawn);
+  const said = heights.map((h) => h.toFixed(1)).join(', ');
+  console.log(`[about-only] content height before and after the raw read: ${said}`);
+  expect(Math.max(...heights) - Math.min(...heights), said).toBeLessThanOrEqual(2);
+  // Opened, it holds the line as written once the read answered.
+  await reply.getByTestId('hidden-thread-fold').getByRole('button').first().click();
+  await expect(reply.getByTestId('hidden-thread-run')).toContainText(ABOUT);
   expect(errors).toEqual([]);
 });
 

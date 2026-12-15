@@ -17,6 +17,7 @@
  */
 import { CARD_SHOW_READ, cardSpans, readCardTags } from '@open-walnut/card-tag';
 import { isCardLinesOnly } from '../../../../src/lib/card-lines-out';
+import { outsideFence } from '@open-walnut/message-about';
 import { threadLineForm } from '@open-walnut/turn-end-marker';
 import { apartOutTo, sentOnThread, threadOfHintText, type ReplyThread } from '@open-walnut/reply-thread';
 import { TRIAGE_MAX_MS } from '@open-walnut/thread-groups';
@@ -117,14 +118,28 @@ function threadNowIn(id: string, threads: readonly LiveThread[] | null, depth: n
 /** A hint as a row carries it (hints/hint-format.ts CarriedHint). */
 interface HintLike { kind: string; text: string }
 
+/** How many lines one other tag of Walnut's written over several lines may take (hiddenItems). */
+const TAG_SPAN_MAX = 6;
+
 /**
  * A hidden run as the items drawn where they were written (experiment chat_hidden_parts,
  * hidden-card-lines.tsx HiddenMarks): each card tag whole (one over several lines is one item, by
- * the shared parser's cardSpans), every other line an item of its own; a blank line is none. Pure.
+ * the shared parser's cardSpans), so is any other tag of Walnut's written over several lines (a
+ * `<walnut-about` line, its `tasks="..."` and its `/>`: its lines are never marks of their own), every
+ * other line an item of its own; a blank line is none. Pure.
  */
 export function hiddenItems(text: string): string[] {
   const lines = text.split('\n');
   const ends = new Map(cardSpans(lines).filter((s) => s.closed).map((s) => [s.start, s.end] as const));
+  lines.forEach((l, i) => {
+    const name = walnutTagOf(l);
+    // A card tag is the parser's (cardSpans above): one that never closes is its start line alone.
+    if (ends.has(i) || name === null || l.includes('>') || isCardLinesOnly(l)) return;
+    for (let k = i + 1; k < Math.min(lines.length, i + 1 + TAG_SPAN_MAX); k++) {
+      if (walnutTagOf(lines[k]) !== null) return;
+      if (lines[k].includes('>')) { ends.set(i, k); return; }
+    }
+  });
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const end = ends.get(i);
@@ -232,6 +247,21 @@ export function ownLinesOf(text: string): string {
 
 /** A text still being written, up to its last finished line (all of it when it ends with a line break). Pure. */
 export const finishedLines = (text: string): string => (text.endsWith('\n') ? text : text.slice(0, text.lastIndexOf('\n') + 1));
+
+/**
+ * The lines of a reply still being written that already read as one of Walnut's tags, finished or
+ * not (the tag's name begun, a card line half typed, `<walnut-about tasks="ab`, a wrapper
+ * `<walnut-status>` with its block still coming), outside a code fence: Walnut's own from then on, so
+ * while the strip holds them from the words the reply's closed line takes them at once and keeps them
+ * at every character (2026-12-15 review: a card line's head counted, the head and one letter of its
+ * first attribute did not, its `open="` did again, so the closed line came, went and came). A line the
+ * words show is no hidden line (replyPartsOf). Pure.
+ */
+export function tagLinesSoFar(text: string): string[] {
+  const lines = text.split('\n');
+  const outside = outsideFence(lines);
+  return lines.filter((l, i) => outside[i] && walnutTagOf(l) !== null).map((l) => l.trim());
+}
 
 /** What a folded line is, for the words of its fold line. */
 export type FoldKind = 'thread' | 'tasks' | 'turn' | 'tag';

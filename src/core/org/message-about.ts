@@ -55,7 +55,32 @@ export interface AboutRead {
   tagged: boolean;
 }
 
-/** Read the tag off a message's text. Only within its last three non-blank lines. */
+/** The tag as Walnut writes it, on one line (a row that lost the line keeps its ids: a stand-in for it). */
+export const aboutTagLine = (ids: readonly string[]): string => `<${ABOUT_TAG_NAME} tasks="${ids.join(',')}"/>`;
+
+/** The start of the tag on a line of its own whose close comes on a later line. */
+const ABOUT_HEAD = /^\s{0,3}<walnut-about(?:\s|$)/;
+/** How many lines one tag written over several lines may take. */
+const ABOUT_SPAN_MAX = 6;
+
+/**
+ * Where a tag that ends on line `end` starts: `end` itself, or, for a tag written over several lines
+ * (`<walnut-about` alone, then `tasks="..."`, then `/>`), the line of its head, no closed tag between.
+ */
+function aboutStart(lines: readonly string[], end: number): number {
+  if (!/\/>\s*$/.test(lines[end]!) || (ABOUT_HEAD.test(lines[end]!) && lines[end]!.includes('/>'))) return end;
+  for (let k = end - 1; k >= Math.max(0, end - ABOUT_SPAN_MAX); k--) {
+    if (lines[k]!.includes('>')) return end;
+    if (ABOUT_HEAD.test(lines[k]!)) return k;
+  }
+  return end;
+}
+
+/**
+ * Read the tag off a message's text. Only within its last three non-blank lines; a tag written over
+ * several lines is one of them, read and taken off as the one-line tag is (2026-12-15 review: it was
+ * left in the reply as text).
+ */
 export function readAboutTag(text: string | undefined): AboutRead {
   const src = text ?? '';
   if (!src.includes(`<${ABOUT_TAG_NAME}`)) return { text: src, ids: [], tagged: false };
@@ -65,9 +90,11 @@ export function readAboutTag(text: string | undefined): AboutRead {
   for (let i = lines.length - 1; i >= 0 && seen < 3; i--) {
     if (!lines[i]!.trim()) continue;
     seen++;
-    const m = outside[i] ? ABOUT_LINE.exec(lines[i]!) : null;
+    const from = aboutStart(lines, i);
+    const tag = from === i ? lines[i]! : lines.slice(from, i + 1).map((l) => l.trim()).join(' ');
+    const m = outside.slice(from, i + 1).every(Boolean) ? ABOUT_LINE.exec(tag) : null;
     if (!m) continue;
-    const rest = [...lines.slice(0, i), ...lines.slice(i + 1)].join('\n').replace(/\s+$/, '');
+    const rest = [...lines.slice(0, from), ...lines.slice(i + 1)].join('\n').replace(/\s+$/, '');
     return { text: rest, ids: aboutIds(m[1]!), tagged: true };
   }
   return { text: src, ids: [], tagged: false };
@@ -84,7 +111,19 @@ export function stripAboutTag(text: string, streaming = false): string {
   const cut = text.lastIndexOf('\n');
   const tail = text.slice(cut + 1).trim();
   const head = `<${ABOUT_TAG_NAME}`;
-  return tail.length >= 2 && (head.startsWith(tail) || tail.startsWith(head)) ? text.slice(0, Math.max(0, cut)) : text;
+  if (tail.length >= 2 && (head.startsWith(tail) || tail.startsWith(head))) return text.slice(0, Math.max(0, cut));
+  // A tag written over several lines, not closed yet: held from its head on. Only the end is read
+  // (this runs on every delta of a reply).
+  if (tail.includes('>')) return text;
+  let at = cut;
+  for (let k = 0; k < ABOUT_SPAN_MAX && at > 0; k++) {
+    const from = text.lastIndexOf('\n', at - 1) + 1;
+    const line = text.slice(from, at);
+    if (line.includes('>')) break;
+    if (ABOUT_HEAD.test(line)) return text.slice(0, from).replace(/\s+$/, '');
+    at = from - 1;
+  }
+  return text;
 }
 
 /** The shape the fallback reads (a history row). */

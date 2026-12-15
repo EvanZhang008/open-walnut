@@ -31,7 +31,7 @@ import { ABOUT_TAG_NAME } from '../core/org/message-about.js';
 import { stripCardTags } from './card-tag.js';
 import { ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, LEAD_IN, RULE_LINE, TABLE_OR_QUOTE, THREAD_AFTER_ID,
   THREAD_HEADING, THREAD_ID, THREAD_ID_SO_FAR, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, WALNUT_TAG_LINE,
-  WALNUT_WRAPPER_LINE, SELF_CLOSING, isWrapperOpen } from './thread-line-patterns.js';
+  WALNUT_WRAPPER_LINE, SELF_CLOSING, CLOSING_TAG, isWrapperOpen } from './thread-line-patterns.js';
 import { hideListLines, isThreadListLine, listLineSoFar, type ListView } from './thread-list-lines.js';
 
 /**
@@ -334,7 +334,7 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
   const dropKeptWrappers = opts.keptBlockWrappers === 'drop';
   const as = (t: string): ReportView => ({ text: t, removed: 0, onlyList: false, kept: [] });
   // With the list hidden, a last line that may still become a list line ("1", "- Thread") waits too.
-  if (!text.includes('FOR_USER_') && !text.includes('[v') && !text.includes('th-') && !(streaming && (streamingTailMayHold(text)
+  if (!text.includes('FOR_USER_') && !text.includes('[v') && !text.includes('th-') && !(dropKeptWrappers && text.includes('</')) && !(streaming && (streamingTailMayHold(text)
     || (hideList && listLineSoFar(text.slice(text.lastIndexOf('\n') + 1).replace(/\r$/u, '')))))) return as(text);
   const lines = text.split('\n');
   const bare = (l: string) => l.replace(/\r$/u, '');
@@ -483,6 +483,20 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
     if (isTheAnswer || tailOfList || keeps) {
       if (dropKeptWrappers) for (let i = start; i <= last; i++) if (!code[i] && !inThreadTag[i] && isWrapper(bare(out[i]))) wrapperGone.add(i);
       ({ start, threads } = reportStart(NONE));
+    }
+  }
+  // With dropKeptWrappers, a pair of wrapper tag lines anywhere goes too: around a block with more words
+  // after it, which is no block of the end at all (2026-12-15 review: its `<walnut-turn-status>` lines
+  // read as text, the list switch on or off). An opening line with no closing one stays where it is.
+  if (dropKeptWrappers) {
+    const opened = new Map<string, number[]>();
+    for (let i = first; i <= last; i++) {
+      const line = bare(out[i]);
+      if (code[i] || inThreadTag[i] || !isWrapper(line)) continue;
+      const name = TAG_NAME.exec(line.replace('</', '<'))![1].toLowerCase();
+      if (!CLOSING_TAG.test(line)) { opened.set(name, [...(opened.get(name) ?? []), i]); continue; }
+      const at = opened.get(name)?.pop();
+      if (at !== undefined) { wrapperGone.add(at); wrapperGone.add(i); }
     }
   }
   // From the Brief's field on, everything is the Brief, whatever came after it.

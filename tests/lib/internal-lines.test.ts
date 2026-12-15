@@ -419,6 +419,30 @@ describe('a thread block the keep rules leave in a reply is served as lines, its
     const text = [WORDS, '', '```', ...wrapped([PATH_LINE]), '```'].join('\n')
     expect(splitInternalLines(text).text).toBe(text)
   })
+  // 2026-12-15 review: a block with more words after it is no block of the reply's end, so no keep rule
+  // ran and its tag stayed as text. Its pair goes all the same, the list switch off or on; its lines stay.
+  const MORE = 'The bulbs go in next week.'
+  it.each([
+    ['a block that waits on him', [`${A}: needs | oak or pine for the bed edge? | known`]],
+    ['a block with a path', [PATH_LINE, PLAIN_LINE]],
+    ['a block in a tag of another name', [PLAIN_LINE], 'walnut-status'],
+  ] as Array<[string, string[], string?]>)('%s, with more words after it: served with no tag of Walnut\'s, the list switch off or on', (_label, lines, tag) => {
+    const text = [WORDS, '', ...wrapped(lines, tag), '', MORE].join('\n')
+    for (const listHidden of [false, true]) {
+      for (const served of [splitInternalLines(text, listHidden).text, stripTurnMarker(text, false, listHidden), stripTurnMarker(text, true, listHidden)]) {
+        expect(served, `list ${listHidden}`).not.toMatch(/<\/?walnut-/u)
+        expect(served.split('\n')[0]).toBe(WORDS)
+        expect(served.split('\n').at(-1)).toBe(MORE)
+      }
+      expect(splitInternalLines(text, listHidden).hidden ?? '', `list ${listHidden}`).toContain(`<${tag ?? 'walnut-turn-status'}>`)
+    }
+    // With the list switch off, every line of the block stays as written.
+    for (const line of lines) expect(splitInternalLines(text).text.split('\n')).toContain(line)
+  })
+  it('an opening tag line with no closing one stays where it is, as before', () => {
+    const text = [WORDS, '<walnut-turn-status>', MORE].join('\n')
+    expect(splitInternalLines(text).text).toBe(text)
+  })
   // With threads_list_hidden on too: the list rule keeps a list line with proof the words lack (or every
   // line of a reply that is only the list) without its id, and what it keeps holds the tag's pair open,
   // so the tag would stay with it. The served text drops it all the same.

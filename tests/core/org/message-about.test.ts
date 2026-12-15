@@ -32,6 +32,21 @@ describe('the line', () => {
     expect(readAboutTag('<walnut-about tasks="mt-a-1"/>\none\ntwo\nthree\nfour').tagged).toBe(false)
   })
 
+  // 2026-12-15 review: a tag written over several lines stayed in the reply as text.
+  it('is read off the end when written over several lines, as the one-line tag is', () => {
+    for (const tag of ['<walnut-about\n  tasks="mt-a-1,mt-b-2"\n/>', '<walnut-about tasks="mt-a-1,mt-b-2"\n/>', '<walnut-about\ntasks="mt-a-1,mt-b-2"/>']) {
+      expect(readAboutTag(`Done.\n\n${tag}`), tag).toEqual({ text: 'Done.', ids: ['mt-a-1', 'mt-b-2'], tagged: true })
+      expect(readAboutTag(`Done.\n${tag}\n<walnut-turn status="agent-ack"/>`), tag).toMatchObject({ text: 'Done.\n<walnut-turn status="agent-ack"/>', tagged: true })
+      // In a code block: text.
+      const fenced = `Use this:\n\`\`\`\n${tag}\n\`\`\``
+      expect(readAboutTag(fenced), tag).toMatchObject({ tagged: false, text: fenced })
+      // While it streams, held from its head on until it closes.
+      for (let n = 'Done.\n<w'.length; n < `Done.\n${tag}`.length; n++) expect(stripAboutTag(`Done.\n${tag}`.slice(0, n), true), `${tag} at ${n}`).toBe('Done.')
+    }
+    // A closed tag between the head and the close: no tag over lines.
+    expect(readAboutTag('Done.\n<walnut-about\n<walnut-turn status="agent-ack"/>\n/>').tagged).toBe(false)
+  })
+
   it('names each id once, at most six, and nothing that is not an id', () => {
     expect(aboutIds('a1b, a1b ,x,"y", mt-c-3')).toEqual(['a1b', 'mt-c-3'])
     expect(aboutIds(Array.from({ length: 9 }, (_, i) => `mt-${i}-x`).join(','))).toHaveLength(6)
