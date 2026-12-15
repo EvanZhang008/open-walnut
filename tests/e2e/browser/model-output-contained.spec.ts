@@ -118,6 +118,8 @@ async function openWithReplies(page: Page, replies: string[]) {
   const origin = test.info().project.use.baseURL;
   await page.setContent(`<a href="${origin}/sessions?id=${SESSION_ID}">Open session</a>`);
   await page.getByRole('link', { name: 'Open session', exact: true }).click();
+  // A link entry waits only for the navigation to start (tests/scripts/browser-link-entry-load-guard.test.ts).
+  await page.waitForLoadState('load');
   await expect(page.locator(MSG)).toHaveCount(replies.length, { timeout: 90_000 });
 }
 
