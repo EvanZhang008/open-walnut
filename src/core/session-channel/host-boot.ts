@@ -37,7 +37,6 @@ import { HOST_DOOR_CAP } from './door-wire.js'
 import { startHostDialer, type HostDialer } from './host-dialer.js'
 import { startCompanionDialer, type CompanionDialer } from './companion-dialer.js'
 import { createHostEmitter, type HostEmitter } from './host-emitter.js'
-import { startLoopBudget } from './start-budget.js'
 import { createHostSessionPort, selfOwnApi, StartBundles } from './host-port.js'
 import { createHostSessionRoutes, type HostSessionRoutes } from './host-routes.js'
 import { liveStateOf, type LiveRunnerLike } from './host-live.js'
@@ -117,26 +116,11 @@ export interface StartHostSessionsOptions {
   log?: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 }
 
-/**
- * This host's own rows, whole, prompts included, as the row hook announces them: the emitter's whole
- * rows and its diffs must never read a prompt as removed (a listed row holds only its stubs). Each
- * row with a prompt is a read of its whole record (a SQLite read and its payload's parse), so they go
- * in slices of the session side's start budget: 2026-12-15T14:49Z, clouddev's host replica's start,
- * these reads held its loop 458 and 232 ms in one go (its stall records: ownRows < withPromptFields).
- * A row written while they go is its newer read (the emitter judges a row by its writes since its
- * start's read mark, host-emitter.ts wholeRows), and one no longer this host's by then (handed back
- * to the leader) is left out, as the one-turn read never saw it.
- */
-export async function ownSessionRows(hostKey: string): Promise<SessionRecord[]> {
+async function ownRows(hostKey: string): Promise<SessionRecord[]> {
   const { listSessions, withPromptFields } = await import('../session-tracker.js')
-  const listed = (await listSessions()).filter((r) => rowOwnedHere(r, hostKey))
-  const rows: SessionRecord[] = []
-  for (const stub of listed) {
-    if (startLoopBudget.over()) await startLoopBudget.yieldTurn()
-    const row = withPromptFields(stub)
-    if (rowOwnedHere(row, hostKey)) rows.push(row)
-  }
-  return rows
+  // Whole, prompts included, as the row hook announces them: the emitter's whole rows and its diffs
+  // must never read a prompt as removed (a listed row holds only its stubs).
+  return (await listSessions()).filter((r) => rowOwnedHere(r, hostKey)).map(withPromptFields)
 }
 
 /** Does the leader that answers now say it speaks the channel (old-leader-watch.ts LEADER_CHANNEL_CAP)? */
@@ -175,7 +159,7 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   // The stand-down side (stand-down-held.ts), made below before the emitter starts.
   let standDownRef: StandDownSide | null = null
   const channel = new HostChannel({
-    log, walnutId: o.walnutId, hostId: o.hostKey, ownRows: () => ownSessionRows(o.hostKey), onLog: say,
+    log, walnutId: o.walnutId, hostId: o.hostKey, ownRows: () => ownRows(o.hostKey), onLog: say,
     onResync: (sids) => { void emitterRef?.resync(sids).catch((err: unknown) => say('warn', 'host sessions: a resync failed', { error: err instanceof Error ? err.message : String(err) })) },
     goneRows: () => gone.list(),
     // A leader keeps the live state only in memory: each link gets it again.
@@ -190,7 +174,7 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   const stamp = (name: string, data: unknown): unknown => stampHostQuietFact(name, turnEnd(name, data))
   const emitter = createHostEmitter({
     log, channel, hostKey: o.hostKey,
-    ownRows: () => ownSessionRows(o.hostKey),
+    ownRows: () => ownRows(o.hostKey),
     liveOf: (sid) => liveStateOf(runner, sid, turnOf),
     // The held mark only on an end the stand-down side keeps (stand-down-held.ts startStandDownSide).
     stamp: (name, data) => (standDownRef ? standDownRef.stamp(name, data) : stamp(name, data)),
@@ -357,7 +341,7 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   const [{ selfHostConnection }, { getSessionByClaudeId }] = await Promise.all([import('../../replica/self-host.js'), import('../session-tracker.js')])
   const delayMs = Number(process.env.WALNUT_HOST_OWN_ATTACH_DELAY_MS)
   up.ownAttach = await (await import('./host-judged-lines.js')).installOwnAttach({
-    runner: sessionRunner, holds: runnerHolds, ownRows: () => ownSessionRows(o.hostKey), runnerReady: sessionRunner.initialized,
+    runner: sessionRunner, holds: runnerHolds, ownRows: () => ownRows(o.hostKey), runnerReady: sessionRunner.initialized,
     engineOf: async (sid) => (await getSessionByClaudeId(sid).catch(() => null))?.engine ?? undefined,
     liveCli: (sid) => runtimeLiveCli(sid), liveSids: () => runtimeLiveSids(), toldLine: (sid) => log.toldLine(sid), saidLine: (sid) => log.saidLine(sid), forgetLines: (sid) => log.forgetLines(sid),
     readsReady: () => selfHostConnection(o.hostKey)?.connected === true,
