@@ -19,6 +19,9 @@ import type { CliOwner } from './cli-owner-core.js'
 import type { HostResume } from './host-resume-core.js'
 import type { DaemonLog, DaemonReplies } from './daemon-module-deps.js'
 
+/** How long a status waits for its stream file's stat before it answers without mtime and size. */
+const STATUS_STAT_MS = 1_000
+
 export interface DaemonSessionCommandsDeps<W extends object> extends DaemonReplies<W> {
   STREAMS_DIR: string
   sessions: Map<string, SessionData<W>>
@@ -259,7 +262,24 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
   }
 
   // ── Status ──
-  function cmdStatus(ws: W, id: number, cmd: Record<string, unknown>) {
+  /**
+   * The stream file's mtime and size, off the event loop (2026-12-15: a stall flight record of the
+   * Mac's server had 221 ms of one hold in this read's statSync, statSync < cmdStatus < admit). A
+   * pool that does not answer within STATUS_STAT_MS answers as a file that could not be read
+   * (mtime null, size 0, as before for a missing file), so a status never waits on it.
+   */
+  function streamFileStat(file: string): Promise<{ mtime: string | null; size: number }> {
+    const none = { mtime: null, size: 0 }
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(none), STATUS_STAT_MS)
+      fs.promises.stat(file).then(
+        (stat) => { clearTimeout(timer); resolve({ mtime: stat.mtime.toISOString(), size: stat.size }) },
+        () => { clearTimeout(timer); resolve(none) },
+      )
+    })
+  }
+
+  async function cmdStatus(ws: W, id: number, cmd: Record<string, unknown>): Promise<void> {
     const { sid, includeArgs } = cmd as { sid: string; includeArgs?: boolean }
     if (!sid) return sendError(ws, id, 'status: missing sid')
 
@@ -271,6 +291,12 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
       ? sendOk(ws, id, reply)
       : afterSubscriberEvents(ws, sid, () => sendOk(ws, id, reply))
 
+    const known = sessions.get(sid)
+    if (!known) return answer({ exists: false }, false)
+
+    // What the answer says about the process is read after the stat, in the turn that sends it: a
+    // death while the stat was out is in this answer, never `alive: true` behind an exit already sent.
+    const { mtime, size } = await streamFileStat(known.jsonlPath)
     const session = sessions.get(sid)
     if (!session) return answer({ exists: false }, false)
 
@@ -284,13 +310,6 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
         alive = false
       }
     }
-
-    let mtime: string | null = null, size = 0
-    try {
-      const stat = fs.statSync(session.jsonlPath)
-      mtime = stat.mtime.toISOString()
-      size = stat.size
-    } catch {}
 
     answer({
       exists: true,

@@ -86,7 +86,7 @@ describe('the death of a session reaches a client behind the lines held for it',
     await vi.waitFor(() => expect(d.isFull()).toBe(true))
 
     // A live answer is not held: the server's probe while the CLI runs gets it at once.
-    d.commands.cmdStatus(d.ws as never, 40, { sid: d.sid })
+    await d.commands.cmdStatus(d.ws as never, 40, { sid: d.sid })
     expect(d.frames.find((f) => f.id === 40)).toMatchObject({ alive: true })
 
     // The CLI writes its result and exits; the runtime hands each to the client as it does
@@ -98,7 +98,7 @@ describe('the death of a session reaches a client behind the lines held for it',
     d.tailer.subscriberEvent(d.ws as never, d.sid, 'session_state', { sid: d.sid, state: 'dead', exitCode: 0 })
 
     // The server's liveness probe asks now.
-    d.commands.cmdStatus(d.ws as never, 41, { sid: d.sid })
+    await d.commands.cmdStatus(d.ws as never, 41, { sid: d.sid })
     // Before: the answer "not alive" went at once, ahead of the result the replay still held.
     expect(d.frames.find((f) => f.id === 41)).toBeUndefined()
     expect(d.frames.find((f) => f.line === result)).toBeUndefined()
@@ -179,7 +179,7 @@ describe('the death of a session reaches a client behind the lines held for it',
       const trailing = JSON.stringify({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
       fs.appendFileSync(file, trailing + '\n')
 
-      commands.cmdStatus(ws as never, 41, { sid })
+      await commands.cmdStatus(ws as never, 41, { sid })
       expect(session.state).toBe('dead')
       // Nothing of the death passed the replay: before, the drained line and the snapshot went at once.
       expect(frames.find((f) => f.line === trailing || f.ev === 'snapshot' || f.id === 41)).toBeUndefined()
@@ -211,12 +211,12 @@ describe('the death of a session reaches a client behind the lines held for it',
     } finally { await ctx.cleanup() }
   })
 
-  it('with no replay running, the status that finds the process gone answers at once', () => {
+  it('with no replay running, the status that finds the process gone answers at once', async () => {
     const d = daemonWithClient()
     d.session.state = 'dead'
-    d.commands.cmdStatus(d.ws as never, 7, { sid: d.sid })
+    await d.commands.cmdStatus(d.ws as never, 7, { sid: d.sid })
     expect(d.frames).toEqual([expect.objectContaining({ id: 7, exists: true, alive: false })])
-    d.commands.cmdStatus(d.ws as never, 8, { sid: 'unknown' })
+    await d.commands.cmdStatus(d.ws as never, 8, { sid: 'unknown' })
     expect(d.frames[1]).toMatchObject({ id: 8, exists: false })
   })
 })
@@ -239,7 +239,7 @@ describe('every way the daemon tells a client a session ended keeps the stream o
   })
 
   it('a status answer that says the process is gone waits behind the held lines', () => {
-    const body = runtime.match(/^function cmdStatus\([\s\S]*?\n\}/m)?.[0]
+    const body = runtime.match(/^(?:async )?function cmdStatus\([\s\S]*?\n\}/m)?.[0]
     expect(body, 'cmdStatus in the daemon runtime').toBeTruthy()
     // One answer path: live at once, gone behind the held events. No other reply in the body.
     expect(body).toMatch(/afterSubscriberEvents\(ws, sid, \(\) => sendOk\(ws, id, reply\)\)/)
