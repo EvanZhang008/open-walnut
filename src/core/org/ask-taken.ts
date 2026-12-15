@@ -18,6 +18,9 @@
  *   - an open card of the task still carries the decision in needs (needsThreadOf: by its id or the
  *     one task's words rule; a card he snoozed carries it, one an agent snoozed does not), the card a
  *     merge kept included, or the card now points to another task's ask (askOwner);
+ *   - the card was replaced by the task's own new card (`supersedes`, thread-supersede.ts: its summary
+ *     is the line naming that card, thread-ended.ts replacedLine) and that card asks him, or he closed it:
+ *     the task said the new card asks what the old one did, so the old words never stand beside it;
  *   - the card went with its work to another node and waits on him there for it;
  *   - he closed the card himself or on his word (closedOnHisWord);
  *   - he wrote since the report asked (his own message on a card of the task, or his input to its
@@ -36,10 +39,11 @@ import type { DecisionWords } from '../ask-decision.js';
 import { log } from '../../logging/index.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
-import { askTakenBack, askTakenOf, asksOwn, closedOnHisWord, needsThreadOf, type AskTaken } from './thread-report-ask.js';
+import { replacedLine } from './thread-ended.js';
+import { askTakenBack, askTakenOf, asideNotByHim, asksHim, asksOwn, closedOnHisWord, needsThreadOf, type AskTaken } from './thread-report-ask.js';
 
 /** Why the ask a card took is not asked again now (takenAskHeld). */
-export type TakenHeld = 'none' | 'ended' | 'asks' | 'carried' | 'moved' | 'his_close' | 'his_word';
+export type TakenHeld = 'none' | 'ended' | 'asks' | 'carried' | 'replaced' | 'moved' | 'his_close' | 'his_word';
 
 type TakenTask = Pick<Task, 'id' | 'phase' | 'status'> & Partial<Pick<Task, 'status_report'>>;
 
@@ -47,6 +51,18 @@ type TakenTask = Pick<Task, 'id' | 'phase' | 'status'> & Partial<Pick<Task, 'sta
 export function takenWords(t: AskTaken): DecisionWords {
   const a = t.ask;
   return { id: a.ask_id, ask: a.ask, ...(a.ask_options?.length ? { options: a.ask_options.map((o) => o.label) } : {}) };
+}
+
+/**
+ * The card of the same file that replaced `card` (thread-supersede.ts applySupersedes: the task opened
+ * it naming `card` in `supersedes`, and `card` closed or went pending with the line naming it,
+ * thread-ended.ts replacedLine), or undefined. A card retitled since is not found: then the old ask
+ * comes back, two places at worst, never none. Pure.
+ */
+export function replacedBy(card: OrgThread | undefined, threads: readonly OrgThread[]): OrgThread | undefined {
+  const line = card?.reply?.trim();
+  if (!card || !line) return undefined;
+  return threads.find((t) => t.id !== card.id && line === replacedLine({ id: t.id, title: t.title }));
 }
 
 /** The card points the decision at another task's ask, which asks it (thread-task-ask.ts). */
@@ -66,6 +82,10 @@ export function takenAskHeld(task: TakenTask, threads: readonly OrgThread[]): Ta
   if (asksOwn(r)) return 'asks';
   const card = threads.find((t) => t.id === taken.thread);
   if (needsThreadOf(threads, takenWords(taken)) || pointsAway(card)) return 'carried';
+  // Replaced by the task's own new card: that card asks him in its place (2026-12-15 review: the old
+  // words came back beside the card the task said replaced them), or he closed it on his word.
+  const by = replacedBy(card, threads);
+  if (by && ((asksHim(by) && !asideNotByHim(by)) || closedOnHisWord(by))) return 'replaced';
   if (card && closedOnHisWord(card) && !card.movedTo) return 'his_close';
   if (threads.some((t) => t.messages.some((m) => hisOwnMessage(m) && Date.parse(m.at) >= since))) return 'his_word';
   return card?.movedTo ? 'moved' : null;

@@ -26,6 +26,7 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { takenAskHeld, type TakenHeld } from '../../../src/core/org/ask-taken.js'
 import { askTakenOf, takenOff, withTakenAskBack, withoutOwnAsk } from '../../../src/core/org/thread-report-ask.js'
 import { THREAD_STATES } from '../../../src/core/org/threads-model-facts.js'
+import { replacedLine } from '../../../src/core/org/thread-ended.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import type { StatusReport } from '../../../src/core/user-status.js'
 
@@ -50,6 +51,10 @@ const card = (over: Partial<OrgThread> = {}): OrgThread => ({
 } as OrgThread)
 const closed = (c: Record<string, unknown>) => card({ closed: { how: 'dropped', at: LATER, by: 'agent', ...c } as never })
 const future = '2099-01-01T00:00:00.000Z'
+/** The task's own new card that replaced the card (supersedes), and the old card as the supersede left it. */
+const NEW_CARD = { id: 'th-c0ffee03', title: 'Leek bed or cold frame' }
+const newCard = (over: Partial<OrgThread> = {}) => card({ ...NEW_CARD, askId: 'ask-c01dfr4m', askIdByWords: undefined, reply: 'Shall the leeks wait in the cold frame for a fortnight first?', options: [{ id: 'o3', label: 'Yes' }, { id: 'o4', label: 'No' }], ...over })
+const replacedCard = () => card({ closed: { how: 'dropped', at: LATER, by: `task:${TASK}`, told: true } as never, reply: replacedLine(NEW_CARD) })
 
 /** Each way a card is out of needs, from the source, with the threads that show it and its case (null: asked again). */
 const EXITS: Record<string, { threads: () => OrgThread[]; held: TakenHeld | null }> = {
@@ -72,6 +77,11 @@ const EXITS: Record<string, { threads: () => OrgThread[]; held: TakenHeld | null
   'movedTo:carried there': { threads: () => [card({ closed: { how: 'dropped', at: LATER, by: 'agent', told: true } as never, movedTo: { task: 'task-lead', title: 'Garden lead', at: LATER, by: 'agent' } as never })], held: 'moved' },
   'snoozed.by:human': { threads: () => [card({ snoozed: { until: future, at: LATER, by: 'human' } })], held: 'carried' },
   'snoozed.by:agent': { threads: () => [card({ snoozed: { until: future, at: LATER, by: `task:${TASK}` } })], held: null },
+  // Replaced by the task's own new card (supersedes): that card asks him in its place.
+  'replaced by its new card': { threads: () => [replacedCard(), newCard()], held: 'replaced' },
+  'replaced, stepped aside pending': { threads: () => [card({ state: 'pending', reply: replacedLine(NEW_CARD) }), newCard()], held: 'replaced' },
+  'replaced, the new card closed by him': { threads: () => [replacedCard(), newCard({ closed: { how: 'dropped', at: LATER, by: 'human' } as never })], held: 'replaced' },
+  'replaced, the new card set aside by an agent': { threads: () => [replacedCard(), newCard({ state: 'pending' })], held: null },
   'askOwner': { threads: () => [card({ askOwner: { task: 'task-other', at: LATER } as never })], held: 'carried' },
   'his message after the ask': { threads: () => [card({ state: 'working', messages: [{ id: 'tm-c0ffee01', at: LATER, text: 'South bed', via: 'follow-up' } as never] })], held: 'his_word' },
 }
@@ -109,7 +119,7 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/thread-reply.ts': ['state:pending'],
   'src/core/org/thread-report-ask.ts': ['state:pending'],
   'src/core/org/thread-settle.ts': ['closed.settled:chat'],
-  'src/core/org/thread-supersede.ts': ['state:pending', 'closed.how:dropped'],
+  'src/core/org/thread-supersede.ts': ['state:pending', 'closed.how:dropped', 'replaced by its new card', 'replaced, stepped aside pending'],
   'src/core/org/thread-task-ask.ts': ['state:pending'],
   'src/core/org/threads-model.ts': ['state:new', 'state:working', 'closed.how:acked', 'closed.by:agent', 'closed.by:human', 'closed.onHisWord', 'closed.merged', 'movedTo:carried there', 'snoozed.by:agent', 'snoozed.by:human'],
   'src/core/org/threads-store.ts': ['state:answered', 'state:pending', 'state:working', 'askOwner'],

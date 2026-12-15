@@ -140,10 +140,14 @@ async function expectNotAskedAgain(id: string, what: string): Promise<void> {
 }
 
 let markWas: string | undefined
+let robotWas: string | undefined
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   markWas = process.env.WALNUT_TEST_RUN_MARK
   process.env.WALNUT_TEST_RUN_MARK = '1'
+  // The user's own install: a browser under automation is never he (read when the server starts).
+  robotWas = process.env.WALNUT_AUTOMATED_CLIENT_AGENT
+  process.env.WALNUT_AUTOMATED_CLIENT_AGENT = '1'
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -158,6 +162,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await stopServer()
   if (markWas === undefined) delete process.env.WALNUT_TEST_RUN_MARK; else process.env.WALNUT_TEST_RUN_MARK = markWas
+  if (robotWas === undefined) delete process.env.WALNUT_AUTOMATED_CLIENT_AGENT; else process.env.WALNUT_AUTOMATED_CLIENT_AGENT = robotWas
   vi.restoreAllMocks()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
@@ -235,6 +240,58 @@ describe('the card that took the question leaves needs without his answer', () =
     expect(m.status, message(m)).toBe(200)
     await expectNotAskedAgain(id, 'merged')
     expect(await waiting(id)).toEqual([card])
+  })
+})
+
+describe('a card the task replaced, and presses that are not his', () => {
+  it('the task replaces the card with a new one of its own (supersedes): the new card asks, the old question never comes back beside it', async () => {
+    const sid = 'askback-replaced-13'
+    const id = await taskWithSession('Leek beds 13', sid)
+    const { askId, ask } = await questionOnHisRequest('13', id, sid, 'chard')
+    const card = await cardTakesIt(id, sid, '13', 'chard', ask, askId)
+    const open = await call(`/tasks/${id}/threads/open`, 'POST', {
+      title: 'Chard in the cold frame', text: 'The chard of row 13 could wait in the cold frame.', from: 'node', state: 'needs',
+      reply: 'Shall the chard of row 13 wait in the cold frame for a fortnight first?', options: [{ label: 'Keep them in the cold frame', recommended: true }, { label: 'Plant them out now' }],
+      user_kind: 'user_own', user_kind_why: 'It is his own garden', supersedes: [card],
+    }, sid)
+    expect(open.status, message(open)).toBe(201)
+    const next = open.body.thread.id as string
+    const old = await stored(id, card)
+    expect(!!old?.closed || old?.state === 'pending', JSON.stringify(old)).toBe(true)
+    await expectNotAskedAgain(id, 'replaced')
+    expect(await waiting(id)).toEqual([next])
+    // When the new card leaves needs without his answer, the old decision is asked again: two words at worst, never none.
+    const off = await call(`/tasks/${id}/threads/${next}`, 'PATCH', { state: 'pending', reply: 'Waiting for the frost to pass first.' }, sid)
+    expect(off.status, message(off)).toBe(200)
+    await deriveSettled(id)
+    await vi.waitFor(async () => expect((await getTask(id)).status_report?.ask).toBe(ask), { timeout: 8000 })
+  })
+
+  it('a press from a browser under automation on the card: no answer of his, so the decision is asked again on the task', async () => {
+    const sid = 'askback-robot-14'
+    const id = await taskWithSession('Leek beds 14', sid)
+    const { request, askId, ask } = await questionOnHisRequest('14', id, sid, 'fennel')
+    const card = await cardTakesIt(id, sid, '14', 'fennel', ask, askId)
+    const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-automated': 'webdriver' }, body: JSON.stringify({ text: 'South bed', thread: card, ask_id: askId }) })
+    const body = await res.json() as { delivery?: { by?: string } }
+    expect(res.status, JSON.stringify(body)).toBeLessThan(300)
+    // Filed as an agent's (routes/changed-by.ts); the model still moves the card out of needs (threads-model.ts fileMessage).
+    expect(body.delivery?.by).toBe('agent')
+    console.log(`after the automated press the card reads ${(await stored(id, card))?.state}`)
+    await expectAskedAgain(id, request, askId, ask, 'automated press')
+  })
+
+  it('a press with the test-run header on the card is filed as his (the reply route\'s rule), so it holds the decision as answered', async () => {
+    const sid = 'askback-testrun-15'
+    const id = await taskWithSession('Leek beds 15', sid)
+    const { askId, ask } = await questionOnHisRequest('15', id, sid, 'parsnips')
+    const card = await cardTakesIt(id, sid, '15', 'parsnips', ask, askId)
+    const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-test-run': 'askback-probe' }, body: JSON.stringify({ text: 'South bed', thread: card, ask_id: askId }) })
+    const body = await res.json() as { delivery?: { by?: string } }
+    expect(res.status, JSON.stringify(body)).toBeLessThan(300)
+    // routes/person-caller.ts isPersonCaller reads no test run: the press is his, as his own press is.
+    expect(body.delivery?.by).toBeUndefined()
+    await expectNotAskedAgain(id, 'test-run press')
   })
 })
 
