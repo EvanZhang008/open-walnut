@@ -62,6 +62,7 @@ import { hisOwnMessage } from './thread-answer-facts.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { askHeldThroughBox, askedSince } from './held-through-box.js';
 import type { ThreadDecision } from './thread-held-decision.js';
+import { askIdByWords, askIdHow, withAskId, type AskIdHow } from './ask-id-words.js';
 
 /** The question kept on the place, for the record. */
 const ASK_KEPT_MAX = 400;
@@ -149,27 +150,35 @@ export function needsThreadOf(threads: readonly OrgThread[], ask: DecisionWords 
 export function cardDecisionId(
   before: OrgThread | undefined, card: { ask?: string; options?: readonly string[] }, report: StatusReport | null | undefined, nowMs = Date.now(),
 ): string {
+  return cardDecision(before, card, report, nowMs).id;
+}
+
+/** cardDecisionId with how it was given (ask-id-words.ts): the task's id by likeness of words, the card's own as it was given, or minted. */
+export function cardDecision(
+  before: OrgThread | undefined, card: { ask?: string; options?: readonly string[] }, report: StatusReport | null | undefined, nowMs = Date.now(),
+): { id: string; how: AskIdHow } {
   const line: DecisionWords = { ask: card.ask, ...(card.options?.length ? { options: card.options } : {}) };
   const own = asksOwn(report) ? memoryOf(report) : null;
   const last = !own && report?.last_ask && nowMs - Date.parse(report.last_ask.at) <= ASK_MEMORY_MS ? report.last_ask : null;
   const mem = own ?? last;
-  if (mem && isDecisionId(mem.id) && sameOwnDecision(line, { ask: mem.ask, ...(mem.options?.length ? { options: mem.options } : {}) })) return mem.id;
-  if (before && asksHim(before) && isDecisionId(before.askId) && sameOwnDecision(line, threadWords(before))) return before.askId;
-  return mintAskId();
+  if (mem && isDecisionId(mem.id) && sameOwnDecision(line, { ask: mem.ask, ...(mem.options?.length ? { options: mem.options } : {}) })) return { id: mem.id, how: 'words' };
+  if (before && asksHim(before) && isDecisionId(before.askId) && sameOwnDecision(line, threadWords(before))) return { id: before.askId, how: askIdHow(before) };
+  return { id: mintAskId(), how: 'certain' };
 }
 
 /**
- * Store on an open needs thread the decision id it carries (threads_reply_tag on only). Quiet but
+ * Store on an open needs thread the decision id it carries (threads_reply_tag on only), with how it
+ * was given (`how`, ask-id-words.ts): an id it already holds for certain stays certain. Quiet but
  * for one change event, so a status pass reads it. Never throws; true when it wrote.
  */
-export async function markThreadDecision(taskId: string, threadId: string, id: string): Promise<boolean> {
+export async function markThreadDecision(taskId: string, threadId: string, id: string, how: AskIdHow): Promise<boolean> {
   if (!replyTagNow() || !isDecisionId(id)) return false;
   try {
     const { writeThreadsFor } = await import('./threads-store.js');
     return await writeThreadsFor(taskId, (cur) => {
       const t = cur.threads.find((x) => x.id === threadId);
-      if (!t || !asksHim(t) || t.askId === id) return { file: cur, out: false };
-      return { file: { ...cur, threads: cur.threads.map((x) => (x.id === threadId ? { ...x, askId: id } : x)) }, out: true, changed: { kind: 'updated', threadId } };
+      if (!t || !asksHim(t) || (t.askId === id && (how === 'words' || !askIdByWords(t)))) return { file: cur, out: false };
+      return { file: { ...cur, threads: cur.threads.map((x) => (x.id === threadId ? withAskId(x, id, how) : x)) }, out: true, changed: { kind: 'updated', threadId } };
     });
   } catch {
     return false;
@@ -534,8 +543,9 @@ export async function askNowOnThread(taskId: string): Promise<boolean> {
     if (!changed) return false;
     log.task.info('reply card lines: the task\'s own ask is the decision the line put up, kept on its thread only', { taskId, threadId: held.id });
     // The thread carries the report's decision from now on, under the report's id: the one a
-    // teammate's fold or pointer named (thread-held-decision.ts).
-    if (isDecisionId(was.ask_id) && held.askId !== was.ask_id) await markThreadDecision(taskId, held.id, was.ask_id);
+    // teammate's fold or pointer named (thread-held-decision.ts). Found by its words (a shared id
+    // writes nothing here), so the id is given by words: no certain match for a merge (ask-id-words.ts).
+    if (isDecisionId(was.ask_id) && held.askId !== was.ask_id) await markThreadDecision(taskId, held.id, was.ask_id, 'words');
     await store.placeTaskAsk(taskId, null, askScopeOf(task, was.at));
     return true;
   } catch {

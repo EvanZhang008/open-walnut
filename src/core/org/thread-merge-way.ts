@@ -27,6 +27,9 @@
  *  - "A decision id agrees" is between ids of one kind and scope (DECISION_ID_KINDS): a Board choice
  *    is one only with a choice of the same Board and key, never with a letter or a task's decision
  *    whose text it happens to share.
+ *  - An id Walnut gave a card because its words look like another question's (`askIdByWords`,
+ *    ask-id-words.ts) agrees with nothing: it rests on likeness (2026-12-15: the hedge card got the
+ *    apple question's id), so such a pair merges only when the caller says they are one.
  *
  * A refusal names a call only once that call was tried with the same rule (mergeThreads `trial`),
  * so a refused pair is never told to merge a way that is refused too. Pure.
@@ -34,6 +37,7 @@
 import { isDecisionId, sameTaskDecision, type DecisionWords } from '../ask-decision.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { namedVerdict, writerTask } from './thread-named-verdict.js';
+import { certainAskId } from './ask-id-words.js';
 
 /**
  * Every reason a merge is refused, one registry (tests/core/org/thread-merge-way-guard.test.ts
@@ -96,7 +100,8 @@ const askStands = (t: OrgThread): boolean => !!t.askThread && !!t.reportAsk && !
 export function waitingOn(t: OrgThread): Waiting[] {
   const out: Waiting[] = [];
   if (t.state === 'needs') {
-    out.push({ kind: 'needs', key: decisionKey('askId', t.askId), words: needsWordsOf(t) });
+    // An id given by likeness of words is no key (ask-id-words.ts): its words still pick a refusal's sentence.
+    out.push({ kind: 'needs', key: decisionKey('askId', certainAskId(t)), words: needsWordsOf(t) });
     // The node said its ask is the decision a task asks (thread-task-ask.ts): that decision's id too.
     if (t.askOwner?.decision) out.push({ kind: 'needs', key: decisionKey('owner', t.askOwner.decision) });
   }
@@ -233,7 +238,7 @@ function twoDecisionsWords(a: OrgThread, b: OrgThread, tryWay: TryMerge, who: { 
   const refused = tryWay(gone.id, keep.id, true);
   const same = refused === null ? `say so in the merge: ${mergeCall(gone.id, keep.id, true)}` : `the merge cannot go now either: ${refused}`;
   if (alike(a, b)) {
-    return `Threads ${a.id} and ${b.id} each hold a decision of his and ask alike, but nothing says they are one (their decision ids differ), so they are not merged on likeness. If they are one decision, ${same}; if two, they stay two cards${replaces}.`;
+    return `Threads ${a.id} and ${b.id} each hold a decision of his and ask alike, but nothing says they are one (no decision id of theirs agrees for certain), so they are not merged on likeness. If they are one decision, ${same}; if two, they stay two cards${replaces}.`;
   }
   return `Threads ${a.id} and ${b.id} wait on him for two different decisions, so they are not merged: they stay two cards${replaces}. If they are one decision after all, ${same}.`;
 }
@@ -253,7 +258,8 @@ export function carriedDecision(into: OrgThread, from: OrgThread, one: { certain
       ...next, state: 'needs',
       ...(from.ask && !into.ask ? { ask: from.ask } : {}),
       ...(from.options?.length ? { options: from.options } : {}),
-      ...(from.askId ? { askId: from.askId } : {}),
+      // Its id goes with how it was given (ask-id-words.ts): a mark of `into`'s own never stays on it.
+      ...(from.askId ? { askId: from.askId, askIdByWords: from.askIdByWords } : {}),
       ...(from.askOwner && !into.askOwner ? { askOwner: from.askOwner } : {}),
       ...(from.needsAt ? { needsAt: from.needsAt } : {}),
     };
@@ -282,7 +288,7 @@ export function carriedDecision(into: OrgThread, from: OrgThread, one: { certain
 function heldAsTaskAsk(t: OrgThread, stated: boolean): OrgThread {
   // A letter's or a Board choice's card waits on him for that item: its needs is the item's, kept.
   if (t.state !== 'needs' || !t.reportAsk || t.askOwner || t.letter || t.choice || t.closed || t.movedTo) return t;
-  if (!stated && !sameKey(decisionKey('askId', t.askId), decisionKey('report', t.reportAsk.id))) return t;
-  const { askId: _id, options: _options, needsAt: _at, ...rest } = t;
+  if (!stated && !sameKey(decisionKey('askId', certainAskId(t)), decisionKey('report', t.reportAsk.id))) return t;
+  const { askId: _id, askIdByWords: _mark, options: _options, needsAt: _at, ...rest } = t;
   return { ...rest, state: 'working' as const };
 }

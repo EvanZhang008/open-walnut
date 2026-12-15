@@ -270,7 +270,9 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);
   // The decision it carries, by id: the task's own when the line asks it, so the folds under it follow it (thread-held-decision.ts).
-  await asks.markThreadDecision(taskId, target, asks.cardDecisionId(opened ? undefined : before, { ask: patch.ask, options: card.options }, report));
+  // How it was given goes with it: the task's id given by likeness of words is no certain match for a merge (ask-id-words.ts).
+  const given = asks.cardDecision(opened ? undefined : before, { ask: patch.ask, options: card.options }, report);
+  await asks.markThreadDecision(taskId, target, given.id, given.how);
   // The task's own ask, when it is this decision, is the thread's from now on: shown once (thread-report-ask.ts).
   await asks.askNowOnThread(taskId);
   return opened ? { opened } : {};
