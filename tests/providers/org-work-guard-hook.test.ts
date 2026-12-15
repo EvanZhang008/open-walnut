@@ -18,10 +18,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import { ORG_WORK_RESET_COMMAND, orgWorkGuardCommand, orgWorkGuardHooks, orgWorkReminder, type WorkGuardRole } from '../../src/providers/org-work-guard-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 
-const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+const SHELLS = HOOK_SHELLS
 const HOME = '/home/u'
 const TASK_DIR = '/home/u/.local/state/open-walnut/tasks/t1'
 
@@ -40,7 +41,7 @@ function payload(tool: string, input: Record<string, unknown>, sid = 'sid-1') {
 
 /** One PreToolUse run of `command` (default: the role's org work hook). Returns the reminder, or ''. */
 function call(shell: string, tool: string, input: Record<string, unknown>, sid = 'sid-1', role: WorkGuardRole = 'lead', command = orgWorkGuardCommand(role)): string {
-  const r = spawnSync(shell, ['-c', command], { input: payload(tool, input, sid), encoding: 'utf8', env: env() })
+  const r = spawnSync(asSh(shell), ['-c', command], { input: payload(tool, input, sid), encoding: 'utf8', env: env() })
   expect(r.status).toBe(0)
   if (!r.stdout) return ''
   const out = JSON.parse(r.stdout) as { hookSpecificOutput: { hookEventName: string; permissionDecision?: string; additionalContext?: string } }
@@ -71,7 +72,7 @@ async function callAsync(tool: string, input: Record<string, unknown>, sid: stri
 }
 
 function reset(shell: string, sid = 'sid-1', event = 'Stop') {
-  const r = spawnSync(shell, ['-c', ORG_WORK_RESET_COMMAND], {
+  const r = spawnSync(asSh(shell), ['-c', ORG_WORK_RESET_COMMAND], {
     input: JSON.stringify({ session_id: sid, hook_event_name: event, stop_hook_active: false, last_assistant_message: '"session_id":"other"' }),
     encoding: 'utf8', env: env(),
   })
@@ -213,7 +214,7 @@ describe.each(SHELLS)('the org work reminder under %s', (shell) => {
   it('the calls a subagent makes inside are its own, never the lead\'s (the hook input names its agent_id)', () => {
     const inside = (command: string) => {
       const input = JSON.stringify({ ...JSON.parse(payload('Bash', { command, description: 'd' })), agent_id: 'a-1', agent_type: 'Explore' })
-      const r = spawnSync(shell, ['-c', orgWorkGuardCommand('lead')], { input, encoding: 'utf8', env: env() })
+      const r = spawnSync(asSh(shell), ['-c', orgWorkGuardCommand('lead')], { input, encoding: 'utf8', env: env() })
       expect(r.status).toBe(0)
       return r.stdout
     }
@@ -224,7 +225,7 @@ describe.each(SHELLS)('the org work reminder under %s', (shell) => {
   })
 
   it('a payload it cannot read says nothing (fail open)', () => {
-    const r = spawnSync(shell, ['-c', orgWorkGuardCommand('lead')], { input: 'not json', encoding: 'utf8', env: env() })
+    const r = spawnSync(asSh(shell), ['-c', orgWorkGuardCommand('lead')], { input: 'not json', encoding: 'utf8', env: env() })
     expect(r.status).toBe(0)
     expect(r.stdout).toBe('')
   })

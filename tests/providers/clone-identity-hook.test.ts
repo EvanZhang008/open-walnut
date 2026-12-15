@@ -16,11 +16,12 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import { CLONE_IDENTITY_COMMAND, CLONE_IDENTITY_SETTLE_COMMAND, cloneIdentityHooks } from '../../src/providers/clone-identity-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 
-const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+const SHELLS = HOOK_SHELLS
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-clone-identity-')))
 afterAll(() => { if (tmp.includes('walnut-clone-identity-')) fs.rmSync(tmp, { recursive: true, force: true }) })
 const gitconfig = path.join(tmp, 'gitconfig')
@@ -67,7 +68,7 @@ function hook(shell: string, event: Event, command: string, cwd: string, opts: {
     tool_use_id: opts.id ?? 'toolu_x',
   })
   // Each event runs the command it is registered with: PostToolUse's only settles.
-  const r = spawnSync(shell, ['-c', event === 'PreToolUse' ? CLONE_IDENTITY_COMMAND : CLONE_IDENTITY_SETTLE_COMMAND], { input, encoding: 'utf8', env: { ...env, ...opts.extraEnv } })
+  const r = spawnSync(asSh(shell), ['-c', event === 'PreToolUse' ? CLONE_IDENTITY_COMMAND : CLONE_IDENTITY_SETTLE_COMMAND], { input, encoding: 'utf8', env: { ...env, ...opts.extraEnv } })
   let note = ''
   if (r.stdout) {
     const out = JSON.parse(r.stdout) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } }

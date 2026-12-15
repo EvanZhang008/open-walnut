@@ -10,20 +10,20 @@
  */
 import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import fs from 'node:fs'
 import { guardedPath } from '../setup/exec-guard.js'
+import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 import { GIT_TMP_GUARD_COMMAND, gitTmpGuardHooks } from '../../src/providers/git-tmp-guard-hook.js'
 
 const TASK_DIR = '/home/u/.local/state/open-walnut/tasks/T1'
-const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+const SHELLS = HOOK_SHELLS
 
 function run(shell: string, command: string, cwd: string, env: Record<string, string> = {}) {
   const input = JSON.stringify({
     session_id: 's', transcript_path: '/x.jsonl', cwd, permission_mode: 'bypassPermissions',
     hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command, description: 'd' }, tool_use_id: 't',
   })
-  const r = spawnSync(shell, ['-c', GIT_TMP_GUARD_COMMAND], {
+  const r = spawnSync(asSh(shell), ['-c', GIT_TMP_GUARD_COMMAND], {
     input,
     encoding: 'utf8',
     env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u', TMPDIR: '/var/folders/ab/T/', WALNUT_TASK_DIR: TASK_DIR, ...env },

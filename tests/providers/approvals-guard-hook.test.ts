@@ -12,9 +12,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import { APPROVALS_GUARD_COMMAND, approvalsGuardHooks } from '../../src/providers/approvals-guard-hook.js'
 
-const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+const SHELLS = HOOK_SHELLS
 let home = ''
 
 beforeAll(() => {
@@ -28,7 +29,7 @@ afterAll(() => { fs.rmSync(home, { recursive: true, force: true }) })
 
 function run(shell: string, tool: string, input: Record<string, unknown>, env: Record<string, string> = {}) {
   const payload = JSON.stringify({ session_id: 's', cwd: path.join(home, 'work'), hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, tool_use_id: 't' })
-  const r = spawnSync(shell, ['-c', APPROVALS_GUARD_COMMAND], { input: payload, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: home, ...env } })
+  const r = spawnSync(asSh(shell), ['-c', APPROVALS_GUARD_COMMAND], { input: payload, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: home, ...env } })
   if (!r.stdout) return { refused: false, reason: '' }
   const out = JSON.parse(r.stdout) as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } }
   expect(out.hookSpecificOutput.permissionDecision).toBe('deny')

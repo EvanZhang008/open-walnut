@@ -26,6 +26,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { guardedPath } from '../setup/exec-guard.js'
+import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants())
 
@@ -351,7 +352,7 @@ describe('the hooks of a template, for either kind of daemon (hook-files.ts)', (
   // every shell here, on a call it lets through and on calls a guard refuses. MACHINE SAFETY: a hook
   // only reads its stdin; the commands below are data in that JSON, and the PATH holds no real tools
   // but the ones a hook needs.
-  const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+  const SHELLS = HOOK_SHELLS
   const payload = (tool: string, input: Record<string, unknown>) => JSON.stringify({
     session_id: 's', transcript_path: '/x.jsonl', cwd: '/home/u', hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, tool_use_id: 't',
   })
@@ -367,7 +368,7 @@ describe('the hooks of a template, for either kind of daemon (hook-files.ts)', (
   it.each(SHELLS)('under %s a packed hook answers as the plain one does', async (shell) => {
     const env = { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u' }
     const run = (command: string, input: string) => new Promise<{ status: number; stdout: string }>((resolve) => {
-      const c = execFile(shell, ['-c', command], { encoding: 'utf8', env, timeout: 30_000, maxBuffer: 1 << 20 }, (err, stdout) => {
+      const c = execFile(asSh(shell), ['-c', command], { encoding: 'utf8', env, timeout: 30_000, maxBuffer: 1 << 20 }, (err, stdout) => {
         resolve({ status: err ? Number((err as { code?: unknown }).code ?? -1) : 0, stdout })
       })
       // A hook that leaves before it reads its input closes the pipe: that is its answer, not an error.

@@ -16,11 +16,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 import { TYPECHECK_GUARD_COMMAND, TYPECHECK_SCRIPT_NAME, typecheckGuardHooks } from '../../src/providers/typecheck-guard-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 
-const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+const SHELLS = HOOK_SHELLS
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'typecheck-guard-'))
 afterAll(() => fs.rmSync(TMP, { recursive: true, force: true }))
 
@@ -48,7 +49,7 @@ function run(shell: string, command: string, ps: string[] | null, env: Record<st
     session_id: 's', transcript_path: '/x.jsonl', cwd: '/home/u/repo', permission_mode: 'bypassPermissions',
     hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command, description: 'd' }, tool_use_id: 't',
   })
-  const r = spawnSync(shell, ['-c', TYPECHECK_GUARD_COMMAND], {
+  const r = spawnSync(asSh(shell), ['-c', TYPECHECK_GUARD_COMMAND], {
     input,
     encoding: 'utf8',
     env: {

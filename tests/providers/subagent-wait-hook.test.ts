@@ -18,11 +18,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 import { SUBAGENT_WAIT_HOOK_COMMAND, subagentWaitHooks } from '../../src/providers/subagent-wait-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 
-const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+const SHELLS = HOOK_SHELLS
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'subagent-wait-'))
 afterAll(() => fs.rmSync(TMP, { recursive: true, force: true }))
 
@@ -67,7 +68,7 @@ function stop(shell: string, opts: { agent?: string; transcript: string; live?: 
   }
   if (opts.live !== null) input.background_tasks = [...(opts.live ?? []), ...(opts.foreground ? [] : [task(agent, 'subagent')])]
   input.session_crons = [{ id: 'cron1', schedule: '*/5 * * * *', recurring: true, prompt: 'x' }]
-  const r = spawnSync(shell, ['-c', SUBAGENT_WAIT_HOOK_COMMAND], {
+  const r = spawnSync(asSh(shell), ['-c', SUBAGENT_WAIT_HOOK_COMMAND], {
     input: JSON.stringify(input),
     encoding: 'utf8',
     env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u', TMPDIR: path.join(TMP, `state-${shell.replace(/\W/g, '')}`), ...opts.env },
@@ -154,13 +155,13 @@ describe.each(SHELLS)('SubagentStop wait hook through %s', (shell) => {
     // A command's own output naming an exit code is not its end.
     fs.writeFileSync(out(ids[0]), 'child exited with code 1\nstill running\n')
     fs.writeFileSync(out(ids[1]), 'partial\n\n[killed]\n')
-    const early = spawnSync(shell, ['-c', `${loop.replace('seq 110', 'seq 1')}; [ $d = 1 ]`], { encoding: 'utf8', timeout: 20_000, env: { PATH: guardedPath([], '/usr/bin:/bin') } })
+    const early = spawnSync(asSh(shell), ['-c', `${loop.replace('seq 110', 'seq 1')}; [ $d = 1 ]`], { encoding: 'utf8', timeout: 20_000, env: { PATH: guardedPath([], '/usr/bin:/bin') } })
     expect(early.status).toBe(1)
     fs.writeFileSync(out(ids[0]), 'test output\nchild exited with code 1\n\n[exited with code 0]\n')
     // Each round's pause made ten minutes, past run's 20 s limit: only a loop that sees both ends in
     // its first round, before any pause, exits 0.
     expect(loop).toContain('sleep 5;')
-    const r = spawnSync(shell, ['-c', loop.replace('sleep 5;', 'sleep 600;')], { encoding: 'utf8', timeout: 20_000, env: { PATH: guardedPath([], '/usr/bin:/bin') } })
+    const r = spawnSync(asSh(shell), ['-c', loop.replace('sleep 5;', 'sleep 600;')], { encoding: 'utf8', timeout: 20_000, env: { PATH: guardedPath([], '/usr/bin:/bin') } })
     expect(r.status).toBe(0)
   })
 })

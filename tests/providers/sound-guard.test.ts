@@ -14,13 +14,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 import { SOUND_AWK_PROGRAM, SOUND_GUARD_COMMAND, screenGateEndCommand, soundGuardCommand, soundGuardHooks } from '../../src/providers/sound-guard-hook.js'
 import { judgeLine, soundGuardOn, soundRisk } from '../../src/providers/sound-guard.js'
 import { ALWAYS_PLAYS, INPUT_OVER_SSH, INPUT_PREFIX, INPUT_PROGRAMS, INPUT_REASON_VAR, INPUT_VERB_TOOLS, OPEN_FRONT, OSA_FRONT } from '../../src/providers/sound-rules.js'
 import { FRONT_CASES, INPUT_CASES, SOUND_CASES } from './sound-guard-cases.js'
 
-const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+const SHELLS = HOOK_SHELLS
 
 interface HookRun { status: number | null; stdout: string; stderr: string }
 type HookResult = HookRun & { reason: string }
@@ -63,7 +64,7 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
 
 function spawnHook(shell: string, command: string, hook = HOOK): Promise<HookRun> {
   return new Promise((resolve, reject) => {
-    const c = execFile(shell, ['-c', hook], { encoding: 'utf8', env: HOOK_ENV, maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
+    const c = execFile(asSh(shell), ['-c', hook], { encoding: 'utf8', env: HOOK_ENV, maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
       const status = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : null) : 0
       if (err && status === null) reject(err)
       else resolve({ status, stdout, stderr })
@@ -109,7 +110,7 @@ describe.each(SHELLS)('sound guard hook under %s', (shell) => {
   it('carries exactly the awk program it was built from', () => {
     const from = HOOK.indexOf('\n  p=') + 1
     const word = HOOK.slice(from, HOOK.indexOf('\n  msg=', from))
-    const r = spawnSync(shell, ['-c', word + "\nprintf '%s' \"$p\""], { encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin') } })
+    const r = spawnSync(asSh(shell), ['-c', word + "\nprintf '%s' \"$p\""], { encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin') } })
     expect(r.stdout).toBe(SOUND_AWK_PROGRAM)
   })
 

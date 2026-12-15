@@ -12,10 +12,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, HELD_NOTE, QUIET_NOTE } from '../../src/providers/readback-guard-hook.js'
 import { HIDDEN_FROM_CHAT_MARK, hiddenFromChat, sentBackForReadback, sentBackReply } from '../../src/lib/hidden-from-chat.js'
 
-export const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+export const SHELLS = HOOK_SHELLS
 /** Every session's state folder is under it; a test file removes it when it ends (`afterAll(removeReadbackRoot)`). */
 export const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'readback-guard-'))
 export const removeReadbackRoot = (): void => fs.rmSync(ROOT, { recursive: true, force: true })
@@ -32,7 +33,7 @@ export function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
     // The PostToolUse command carries the program and writes it; the other two run the file it wrote.
     const ev = event.hook_event_name
     const command = ev === 'PostToolUse' || ev === 'Warm' ? READBACK_GUARD_COMMAND : ev === 'Stop' ? READBACK_CHECK_COMMAND : ev === 'UserPromptSubmit' ? READBACK_PROMPT_COMMAND : READBACK_PRE_COMMAND
-    const r = spawnSync(shell, ['-c', command], { input, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u', TMPDIR: tmp } })
+    const r = spawnSync(asSh(shell), ['-c', command], { input, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u', TMPDIR: tmp } })
     expect(r.status).toBe(0)
     expect(r.stderr).toBe('')
     return r.stdout ? JSON.parse(r.stdout) as Record<string, any> : null

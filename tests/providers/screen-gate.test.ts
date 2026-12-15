@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import {
   SCREEN_AWAY_SECONDS, SCREEN_END_GUESS_SECONDS, SCREEN_PASS_SECONDS, SCREEN_QUIET_SECONDS, SCREEN_REFUSED, SCREEN_REFUSED_EXIT, SCREEN_RUN_MAX_SECONDS,
   gatedLine, runScreenGateCli, screenAwaySeconds, screenGateFunction, screenGateFunctionLine, screenGateOn, screenOwner, screenOwnerOf, screenPassFile, writeScreenPass,
@@ -19,7 +20,7 @@ import {
 } from '../../src/providers/screen-gate.js'
 import { screenGateEndCommand, soundGuardCommand } from '../../src/providers/sound-guard-hook.js'
 
-const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+const SHELLS = HOOK_SHELLS
 const ENV = { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u' }
 const T0 = 1_800_000_000
 
@@ -45,7 +46,7 @@ beforeEach(() => {
 const CALL = 'if [ "$1" = end ]; then walnut_screen_gate end "$2" "$4"; else walnut_screen_gate begin "$2" "$3" "$4"; fi'
 /** One call of the gate: its exit status and what it printed. `token` names one command (a tool call, a job). */
 function call(shell: string, phase: 'begin' | 'end', owner: string, what = 'cliclick', o: ScreenGateOptions = gate, token = ''): { ok: boolean; said: string } {
-  const r = spawnSync(shell, ['-c', `${screenGateFunction(o)}\n${CALL}`, 'sh', phase, owner, what, token], { encoding: 'utf8', env: ENV })
+  const r = spawnSync(asSh(shell), ['-c', `${screenGateFunction(o)}\n${CALL}`, 'sh', phase, owner, what, token], { encoding: 'utf8', env: ENV })
   expect(r.stderr).toBe('')
   expect([0, 1]).toContain(r.status)
   return { ok: r.status === 0, said: r.stdout }
@@ -250,7 +251,7 @@ describe.each(SHELLS)('the screen gate under %s', (shell) => {
   })
 
   describe('in front of a host_exec line', () => {
-    const runLine = (line: string) => spawnSync(shell, ['-c', line], { encoding: 'utf8', env: ENV })
+    const runLine = (line: string) => spawnSync(asSh(shell), ['-c', line], { encoding: 'utf8', env: ENV })
 
     it('runs the line when the machine is free, keeps its exit code, and stamps its end', () => {
       const sent = gatedLine('echo ran; exit 7', 'task-a', 'cliclick', { ...gate, token: 'job-1' })
@@ -315,8 +316,8 @@ describe.each(SHELLS)('the screen gate under %s', (shell) => {
 
   describe('in the Bash hook of a session', () => {
     const input = (command: string, id: string) => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, tool_use_id: id })
-    const hook = (command: string, env: Record<string, string>, id = 'toolu_1') => spawnSync(shell, ['-c', soundGuardCommand(gate)], { encoding: 'utf8', env: { ...ENV, ...env }, input: input(command, id) })
-    const after = (env: Record<string, string>, id = 'toolu_1') => spawnSync(shell, ['-c', screenGateEndCommand(gate)], { encoding: 'utf8', env: { ...ENV, ...env }, input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: id, tool_response: { stdout: 'a "tool_use_id":"toolu_x" in its output' } }) })
+    const hook = (command: string, env: Record<string, string>, id = 'toolu_1') => spawnSync(asSh(shell), ['-c', soundGuardCommand(gate)], { encoding: 'utf8', env: { ...ENV, ...env }, input: input(command, id) })
+    const after = (env: Record<string, string>, id = 'toolu_1') => spawnSync(asSh(shell), ['-c', screenGateEndCommand(gate)], { encoding: 'utf8', env: { ...ENV, ...env }, input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: id, tool_response: { stdout: 'a "tool_use_id":"toolu_x" in its output' } }) })
     const A = { WALNUT_TASK_DIR: '/home/u/.local/state/open-walnut/tasks/task-a', WALNUT_SESSION_ID: 'sess-1' }
     const CLICK = "WALNUT_INPUT_REASON='the phone job its person asked for' cliclick c:10,10"
 
@@ -391,7 +392,7 @@ describe.each(SHELLS)('the screen gate under %s', (shell) => {
 
 describe.runIf(SHELLS.length > 0)('one begin or end at a time on a machine', () => {
   const begin = (owner: string) => new Promise<boolean>((resolve) => {
-    execFile(SHELLS[0], ['-c', `${screenGateFunction(gate)}\n${CALL}`, 'sh', 'begin', owner, 'cliclick', ''], { env: ENV }, (err) => resolve(!err))
+    execFile(asSh(SHELLS[0]), ['-c', `${screenGateFunction(gate)}\n${CALL}`, 'sh', 'begin', owner, 'cliclick', ''], { env: ENV }, (err) => resolve(!err))
   })
 
   it('two tasks that begin in the same moment: one takes the screen, the other is refused', async () => {
@@ -480,7 +481,7 @@ describe('the switches', () => {
     // No variable of the caller's opens it.
     expect(fn).not.toMatch(/\$\{?(WALNUT|COMPUTER_USE|IPHONE)/)
     if (process.platform !== 'darwin' && SHELLS.length) {
-      const out = execFileSync(SHELLS[0], ['-c', `${fn}\nwalnut_screen_gate begin task-a cliclick; echo "rc $?"`], { encoding: 'utf8', env: ENV })
+      const out = execFileSync(asSh(SHELLS[0]), ['-c', `${fn}\nwalnut_screen_gate begin task-a cliclick; echo "rc $?"`], { encoding: 'utf8', env: ENV })
       expect(out).toBe('rc 0\n')
     }
   })

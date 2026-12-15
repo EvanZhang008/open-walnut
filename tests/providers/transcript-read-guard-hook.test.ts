@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import { growth } from '../helpers/wall-clock-cures.js'
 import { TRANSCRIPT_READ_GUARD_COMMAND, TRANSCRIPT_READ_GUARD_MATCHER, transcriptReadGuardHooks } from '../../src/providers/transcript-read-guard-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
@@ -23,14 +24,14 @@ import { TRANSCRIPT_GUARD_AWK } from '../../src/providers/transcript-read-guard-
 
 const HOME = '/home/u'
 const REPO = '/home/u/work/app'
-const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+const SHELLS = HOOK_SHELLS
 
 function run(tool: string, input: Record<string, unknown>, cwd = REPO, shell = '/bin/sh') {
   const stdin = JSON.stringify({
     session_id: 's', transcript_path: `${HOME}/.claude/projects/-home-u-work-app/s.jsonl`, cwd, permission_mode: 'bypassPermissions',
     hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, tool_use_id: 't',
   })
-  const r = spawnSync(shell, ['-c', TRANSCRIPT_READ_GUARD_COMMAND], {
+  const r = spawnSync(asSh(shell), ['-c', TRANSCRIPT_READ_GUARD_COMMAND], {
     input: stdin, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME },
   })
   expect(r.status).toBe(0)

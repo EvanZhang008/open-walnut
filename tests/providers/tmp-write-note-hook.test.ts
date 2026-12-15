@@ -19,11 +19,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 import { TMP_WRITE_NOTE_COMMAND, tmpWriteNoteHooks } from '../../src/providers/tmp-write-note-hook.js'
 
 const TASK_DIR = '/home/u/.local/state/open-walnut/tasks/T1'
-const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+const SHELLS = HOOK_SHELLS
 
 function payload(filePath: string, content = 'hello\n', opts: { responseFirst?: boolean; cwd?: string } = {}): string {
   const toolInput = { file_path: filePath, content }
@@ -35,7 +36,7 @@ function payload(filePath: string, content = 'hello\n', opts: { responseFirst?: 
 }
 
 function run(shell: string, input: string, env: Record<string, string> = {}) {
-  const r = spawnSync(shell, ['-c', TMP_WRITE_NOTE_COMMAND], {
+  const r = spawnSync(asSh(shell), ['-c', TMP_WRITE_NOTE_COMMAND], {
     input,
     encoding: 'utf8',
     env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u', TMPDIR: '/var/folders/ab/T/', WALNUT_TASK_DIR: TASK_DIR, ...env },

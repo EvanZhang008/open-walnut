@@ -11,13 +11,13 @@
  */
 import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import fs from 'node:fs'
 import { guardedPath } from '../setup/exec-guard.js'
+import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import { CODEX_PROVIDER_GUARD_COMMAND, codexProviderGuardHooks } from '../../src/providers/codex-provider-guard-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 
-const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+const SHELLS = HOOK_SHELLS
 
 function payload(command: string): string {
   return JSON.stringify({
@@ -27,7 +27,7 @@ function payload(command: string): string {
 }
 
 function runRaw(shell: string, input: string) {
-  const r = spawnSync(shell, ['-c', CODEX_PROVIDER_GUARD_COMMAND], {
+  const r = spawnSync(asSh(shell), ['-c', CODEX_PROVIDER_GUARD_COMMAND], {
     input, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u' },
   })
   let reason = ''
