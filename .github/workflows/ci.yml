@@ -1083,10 +1083,12 @@ jobs:
   # that step holds. macOS runners are scarce (five at a time, shared with the rehearsals),
   # so on main the job holds two, as it did with one UI leg; a pull request asks for every
   # leg at once and the sixth waits for a runner.
+  # A UI shard's limit is the unit leg's 55 plus the 50 its own build step may take (a shard
+  # with the run's build skips that step, so it still ends within about 55).
   ios:
     name: iOS app (${{ matrix.layer }}${{ matrix.shard && format(' {0}/{1}', matrix.shard, matrix.shards) || '' }})
     runs-on: macos-26
-    timeout-minutes: 55
+    timeout-minutes: ${{ matrix.layer == 'ui' && 105 || 55 }}
     continue-on-error: ${{ matrix.layer == 'ui' }}
     needs: ios-build
     # Whatever ios-build concluded: the unit leg needs none of it, and a shard without the run's
@@ -1195,33 +1197,46 @@ jobs:
         run: echo "version=$(xcodebuild -version | tr -cs 'A-Za-z0-9.' '-')" >> "$GITHUB_OUTPUT"
       - name: This run's build of the app and its UI tests
         if: matrix.layer == 'ui'
+        id: run-build
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/ios-ui-build.tar
           key: ios-ui-build-${{ github.run_id }}-${{ steps.xcode.outputs.version }}
-      # Its own limit, under the job's 55: a job that runs out of time is cancelled, and a
-      # cancelled job runs no failure() step, so a hang would keep no evidence. A step that
-      # runs out fails, and the steps below still run (a shard unpacks the run's build in
-      # seconds, then runs about 20 minutes of tests; one with no build of the run builds for
-      # itself first, and may run out as every shard could before; this limit plus the evidence step's
-      # stays 5 minutes under the job's). The shard's classes are named, never the whole
-      # target: a shard with none fails here rather than run every class.
+      # A shard with no build of the run (ios-build failed, got no runner, or ran on another
+      # Xcode) builds for itself, in this step of its own, never in the test step's 45 minutes:
+      # on CI run 49497896566 ios-build got no runner, and the eight shards that built inside
+      # their test step took 23 to 41 minutes to build (median 27), which left six of them 4 to
+      # 20 minutes of tests and all six ran out. 50 minutes is the slowest of those plus a fifth.
+      # A build that runs out fails here, with its time on record, and no test step runs.
+      - name: This shard's own build (no build of the run in the cache)
+        if: matrix.layer == 'ui' && steps.run-build.outputs.cache-hit != 'true'
+        timeout-minutes: 50
+        shell: bash
+        run: |
+          echo "::warning title=iOS ui ${{ matrix.shard }}::no build of this run for this Xcode in the cache: this shard builds for itself"
+          WALNUT_UITEST_UDID="$SIM_UDID" WALNUT_UITEST_DD="$RUNNER_TEMP/dd" WALNUT_UITEST_BUILD_ONLY=1 \
+            bash ios-native/tests/ui/run-ui-tests.sh
+      # Its own limit: a job that runs out of time is cancelled, and a cancelled job runs no
+      # failure() step, so a hang would keep no evidence. A step that runs out fails, and the
+      # steps below still run. It only runs tests, on a build already in $RUNNER_TEMP/dd: the
+      # run's (unpacked here in seconds) or the shard's own (the step above), then about 20
+      # minutes of tests; the build step's limit, this one and the evidence step's stay 5
+      # minutes under the job's. The shard's classes are named, never the whole target: a
+      # shard with none fails here rather than run every class.
       - name: UI tests (WalnutUITests, offline pairing)
         if: matrix.layer == 'ui'
         timeout-minutes: 45
         shell: bash
+        env:
+          RUN_BUILD_KEPT: ${{ steps.run-build.outputs.cache-hit }}
         run: |
           only=$(python3 ios-native/tests/ui/ci-shard.py ${{ matrix.shard }} ${{ matrix.shards }} $IOS_CI_SKIP_UI) || exit 1
           echo "UI shard ${{ matrix.shard }} of ${{ matrix.shards }} runs:"
           echo "$only"
-          prebuilt=
-          if [ -f "$RUNNER_TEMP/ios-ui-build.tar" ]; then
+          if [ "$RUN_BUILD_KEPT" = true ]; then
             mkdir -p "$RUNNER_TEMP/dd/Build" && tar -C "$RUNNER_TEMP/dd/Build" -xf "$RUNNER_TEMP/ios-ui-build.tar"
-            prebuilt=1
-          else
-            echo "::warning title=iOS ui ${{ matrix.shard }}::no build of this run for this Xcode in the cache: this shard builds for itself"
           fi
-          WALNUT_UITEST_UDID="$SIM_UDID" WALNUT_UITEST_DD="$RUNNER_TEMP/dd" WALNUT_UITEST_PREBUILT=$prebuilt \
+          WALNUT_UITEST_UDID="$SIM_UDID" WALNUT_UITEST_DD="$RUNNER_TEMP/dd" WALNUT_UITEST_PREBUILT=1 \
             WALNUT_UITEST_RESULT_BUNDLE="$RUNNER_TEMP/ios-ui.xcresult" \
             bash ios-native/tests/ui/run-ui-tests.sh $only $IOS_CI_SKIP_UI
       # The result bundle stays on the runner, never an artifact: a public repo's artifacts

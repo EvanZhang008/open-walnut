@@ -47,8 +47,27 @@ function testClasses(target: string): { name: string; file: string; body: string
 const SHARD_SCRIPT = path.join(ROOT, 'ios-native/tests/ui/ci-shard.py')
 // Minutes a UI shard's step spends building and installing before its first test: 8 on run
 // 42735468568, 9 to 15 on run 42831643140, whose third shard then ran out of its step.
-/** The slowest build of the app and its UI tests CI measured (CI run 47342050702: 26 to 30 minutes). */
-const UI_BUILD_MINUTES = 30
+/**
+ * The slowest build of the app and its UI tests CI measured: 26 to 30 minutes on CI run
+ * 47342050702, and 22.9 to 41.1 on run 49497896566, where eight shards built for themselves.
+ */
+const UI_BUILD_MINUTES = 42
+
+/**
+ * The job's limit for one leg. A UI shard's is the unit leg's plus its own build step's, so the
+ * limit reads the leg: `${{ matrix.layer == 'ui' && <ui> || <unit> }}`, or one number for both.
+ */
+function jobLimit(layer: 'unit' | 'ui'): number {
+  const limit = job['timeout-minutes'] as number | string
+  if (typeof limit === 'number') return limit
+  const m = limit.match(/^\$\{\{ matrix\.layer == 'ui' && (\d+) \|\| (\d+) \}\}$/)
+  if (!m) throw new Error(`the ios job's timeout-minutes is no limit this test reads: ${limit}`)
+  return Number(layer === 'ui' ? m[1] : m[2])
+}
+
+/** The UI shard's test step, and the step before it that builds when the run's build is missing. */
+const uiTestStep = () => job.steps.find((s) => s.name === 'UI tests (WalnutUITests, offline pairing)')!
+const uiBuildStep = () => job.steps.find((s) => s.name === "This shard's own build (no build of the run in the cache)")!
 type ShardPlan = { shards: number; skipped: string[]; legs: { shard: number; seconds: number; classes: string[] }[] }
 
 /** The number of UI shards the ios matrix runs. */
@@ -159,19 +178,25 @@ describe('the iOS job in ci.yml', () => {
 
   it('lets a hung UI leg fail its step, not the job, so the evidence steps still run', () => {
     // A job past its timeout-minutes is cancelled, and a cancelled job runs no failure() step.
-    const ui = job.steps.find((s) => s.if === "matrix.layer == 'ui'" && s.run?.includes('run-ui-tests.sh'))!
+    const ui = uiTestStep()
     const stepLimit = ui['timeout-minutes']!
-    // The step runs the run's build (ios-build's), then its shard's tests, which a slow runner
-    // may stretch by half. When a shard outgrows that, add a shard.
+    // The step runs a build it is given (ios-build's, or the shard's own from the step before),
+    // so its limit is the shard's tests, which a slow runner may stretch by half. When a shard
+    // outgrows that, add a shard.
     const longest = Math.max(...shardPlan(uiShards()).legs.map((l) => l.seconds)) / 60
     expect(1.5 * longest, `the longest UI shard (${longest.toFixed(1)} min of tests) no longer fits its step: add a UI shard to the ios matrix`).toBeLessThanOrEqual(stepLimit)
+    // A shard's own build has its own limit, which the slowest build CI measured fits.
+    const buildLimit = uiBuildStep()['timeout-minutes']!
+    expect(UI_BUILD_MINUTES).toBeLessThanOrEqual(buildLimit)
     // The evidence step has its own limit too (its screen is linear, seconds on a 2 MB text),
-    // and both together stay 5 minutes under the job's, for the boot and the upload.
+    // and the three together stay 5 minutes under the job's, for the boot and the upload.
     const ev = job.steps.find((s) => s.id === 'evidence')!
     const evLimit = ev['timeout-minutes']!
     expect(evLimit).toBeGreaterThan(0)
     expect(evLimit).toBeLessThanOrEqual(5)
-    expect(stepLimit + evLimit).toBeLessThanOrEqual(job['timeout-minutes']! - 5)
+    expect(buildLimit + stepLimit + evLimit).toBeLessThanOrEqual(jobLimit('ui') - 5)
+    // The job's limit grows only by that build step's: the unit leg keeps what it had.
+    expect(jobLimit('ui') - jobLimit('unit')).toBeLessThanOrEqual(buildLimit)
     expect(job.steps.indexOf(ev)).toBeGreaterThan(job.steps.indexOf(ui))
   })
 
@@ -441,19 +466,51 @@ describe('the one build of the app and its UI tests a run makes', () => {
     expect(job.steps.indexOf(used)).toBeLessThan(job.steps.findIndex((s) => s.uses?.startsWith('actions/cache/restore@')))
   })
 
-  it('every UI shard runs that build, unpacked before its tests; one without it builds for itself and says so', () => {
+  it('every UI shard runs that build, unpacked before its tests; one without it builds for itself in a step of its own and says so', () => {
     const restore = job.steps.find((s) => s.uses?.startsWith('actions/cache/restore@'))!
     expect(restore.if).toBe("matrix.layer == 'ui'")
+    expect(restore.id).toBe('run-build')
     expect(restore.with).toEqual({ path: tar, key: `ios-ui-build-${key}` })
-    const ui = job.steps.find((s) => s.if === "matrix.layer == 'ui'" && s.run?.includes('run-ui-tests.sh'))!
-    expect(job.steps.indexOf(restore)).toBeLessThan(job.steps.indexOf(ui))
-    const unpack = ui.run!.indexOf('tar -C "$RUNNER_TEMP/dd/Build" -xf "$RUNNER_TEMP/ios-ui-build.tar"')
-    expect(unpack).toBeGreaterThan(-1)
-    expect(unpack).toBeLessThan(ui.run!.indexOf('run-ui-tests.sh'))
-    // PREBUILT only when the run's build was there; else a warning and the shard's own build.
-    expect(ui.run).toMatch(/if \[ -f "\$RUNNER_TEMP\/ios-ui-build\.tar" \]; then\n[^\n]*tar -C [^\n]*\n\s*prebuilt=1\n\s*else\n\s*echo "::warning [^\n]*builds for itself"\n\s*fi/)
-    expect(ui.run).toContain('WALNUT_UITEST_PREBUILT=$prebuilt')
+    const own = uiBuildStep()
+    const ui = uiTestStep()
+    expect(job.steps.indexOf(restore)).toBeLessThan(job.steps.indexOf(own))
+    expect(job.steps.indexOf(own)).toBeLessThan(job.steps.indexOf(ui))
+    // The shard builds only when the restore found no build of the run, and the test step
+    // unpacks only when it did: one signal for both, so a shard never does both or neither.
+    expect(own.if).toBe("matrix.layer == 'ui' && steps.run-build.outputs.cache-hit != 'true'")
+    expect(ui.env?.RUN_BUILD_KEPT).toBe('${{ steps.run-build.outputs.cache-hit }}')
+    expect(ui.run).toMatch(/if \[ "\$RUN_BUILD_KEPT" = true \]; then\n\s*mkdir -p "\$RUNNER_TEMP\/dd\/Build" && tar -C "\$RUNNER_TEMP\/dd\/Build" -xf "\$RUNNER_TEMP\/ios-ui-build\.tar"\n\s*fi\n/)
+    expect(ui.run!.indexOf('tar -C "$RUNNER_TEMP/dd/Build" -xf')).toBeLessThan(ui.run!.indexOf('run-ui-tests.sh'))
+    // The shard's own build says so, and goes where the test step reads a build.
+    expect(own.run).toMatch(/echo "::warning [^\n]*builds for itself"/)
+    expect(own.run).toContain('WALNUT_UITEST_BUILD_ONLY=1')
+    expect(own.run).toContain('WALNUT_UITEST_UDID="$SIM_UDID"')
+    expect(own.run).toContain('WALNUT_UITEST_DD="$RUNNER_TEMP/dd"')
     expect(ui.run).toContain('WALNUT_UITEST_DD="$RUNNER_TEMP/dd"')
+    expect(ui.run).toContain('WALNUT_UITEST_PREBUILT=1 ')
+  })
+
+  // CI run 49497896566: ios-build got no runner, every shard built inside its 45 minute test
+  // step (23 to 41 minutes), and six of eight ran out before their tests did.
+  it('never builds a UI shard inside the step that holds its test time', () => {
+    const ui = uiTestStep()
+    expect(ui['timeout-minutes']).toBe(45)
+    // The test step always runs a build it was given: PREBUILT is set, never left to a branch.
+    expect(ui.run).toMatch(/WALNUT_UITEST_PREBUILT=1 /)
+    expect(ui.run).not.toMatch(/WALNUT_UITEST_PREBUILT=\$/)
+    expect(ui.run).not.toContain('WALNUT_UITEST_BUILD_ONLY')
+    expect(ui.run).not.toMatch(/xcodebuild\b|build-for-testing/)
+    // Every other step of the job that calls run-ui-tests.sh only builds, under a limit of its own.
+    const callers = job.steps.filter((s) => s.run?.includes('run-ui-tests.sh'))
+    expect(callers).toContain(ui)
+    for (const s of callers.filter((x) => x !== ui)) {
+      expect(s.run, s.name).toContain('WALNUT_UITEST_BUILD_ONLY=1')
+      expect(s.run, s.name).not.toContain('WALNUT_UITEST_PREBUILT')
+      expect(s['timeout-minutes'], s.name).toBeGreaterThan(0)
+      expect(job.steps.indexOf(s), s.name).toBeLessThan(job.steps.indexOf(ui))
+    }
+    // And no step of the job runs a UI build of its own outside run-ui-tests.sh.
+    expect(job.steps.filter((x) => /xcodebuild build(?:-for-testing)?\b/.test(x.run ?? '')).map((x) => x.name)).toEqual([])
   })
 
   it('run-ui-tests.sh builds only or runs a build it was given, never both, and a build only runs no test', () => {
