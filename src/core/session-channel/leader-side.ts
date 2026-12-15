@@ -110,6 +110,8 @@ interface HostState {
   timer: ReturnType<typeof setTimeout> | null
   /** The attach of the current link, for tests (idle) and its close. */
   channel: ReturnType<typeof attachLeaderChannel> | null
+  /** The attach of the latest link, closed or not: the next link's applies start after its chain (review M1). */
+  last: ReturnType<typeof attachLeaderChannel> | null
   /** When each session's whole row was last asked for (resync), so a row the leader keeps refusing is not asked for in a loop. */
   resyncAt: Map<string, number>
   /** Runs while the link is down: past it, the host's live state reads unknown here (R2-M1). */
@@ -140,7 +142,7 @@ export function createLeaderSide(deps: LeaderSideDeps) {
   const stateOf = (hostKey: string): HostState => {
     let s = hosts.get(hostKey)
     if (!s) {
-      s = { key: hostKey, connected: false, judges: false, socket: null, dialing: false, attempt: 0, timer: null, channel: null, resyncAt: new Map(), lostTimer: null, dialedIn: false }
+      s = { key: hostKey, connected: false, judges: false, socket: null, dialing: false, attempt: 0, timer: null, channel: null, last: null, resyncAt: new Map(), lostTimer: null, dialedIn: false }
       hosts.set(hostKey, s)
     }
     return s
@@ -259,6 +261,9 @@ export function createLeaderSide(deps: LeaderSideDeps) {
     const channel = attachLeaderChannel(link, {
       walnutId: walnutId!,
       hostId: hostKey,
+      // The link before it is closed already (dropSocket, or its own close): a batch of its apply
+      // that runs still ends first, and it starts no other.
+      ...(s.last ? { after: s.last.idle() } : {}),
       permit: () => deps.permit(hostKey),
       loadCursor: deps.loadCursor,
       apply: applyRecs,
@@ -270,6 +275,7 @@ export function createLeaderSide(deps: LeaderSideDeps) {
       onLog: deps.log,
     })
     s.channel = channel
+    s.last = channel
     sock.onMessage((text, parsed) => {
       let frame: unknown = parsed
       noteFrameParsed('channel')

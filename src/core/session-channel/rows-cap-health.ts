@@ -2,8 +2,9 @@
  * This host's rows pass what an older leader's or companion's link takes in one frame (channel.ts
  * rows over the cap): the host refuses that reader and closes the link, so the reader's copy of
  * this host's sessions stands still until it is updated to read rows in parts. ONE Walnut Health
- * item per role (`rows-over-cap:<role>`), raised at each refusal with the numbers, recovered once a
- * rows send to that role goes whole again. Nothing here throws, and nothing waits for it.
+ * item per role (`rows-over-cap:<role>`), raised at each refusal with the numbers (or the one row
+ * no part can carry), recovered at each rows send to that role that goes, so an item kept from
+ * before a restart of this host clears too. Nothing here throws, and nothing waits for it.
  */
 import type { NewNotification } from '../notifications/store.js'
 import { healthConditions } from '../notifications/health-items.js'
@@ -22,8 +23,10 @@ function itemOf(over: RowsOverCap): NewNotification {
     kind: 'operation-error',
     severity: 'warning',
     title: `This host's sessions cannot reach ${who}`,
-    body: `This host's ${over.rows} sessions make ${mb(over.bytes)}, past the ${mb(over.capBytes)} ${who} takes in one frame, and it runs an older build that does not take them in parts. Its copy of this host's sessions does not move until it is updated. The next try is in ${Math.round(over.holdMs / 1000)} s.`,
-    detail: `session channel rows over the cap: role ${over.role}, ${over.rows} rows, ${over.bytes} bytes, cap ${over.capBytes} bytes`,
+    body: over.sessionId !== undefined
+      ? `One session's row on this host, ${over.sessionId}, is ${mb(over.bytes)}, past the ${mb(over.capBytes)} ${who} takes in one frame. No build sends a row in pieces, so ${who}'s copy of this host's sessions does not move until that row is smaller. The next try is in ${Math.round(over.holdMs / 1000)} s.`
+      : `This host's ${over.rows} sessions make ${mb(over.bytes)}, past the ${mb(over.capBytes)} ${who} takes in one frame, and it runs an older build that does not take them in parts. Its copy of this host's sessions does not move until it is updated; once it is, it links at once. Otherwise the next try is in ${Math.round(over.holdMs / 1000)} s.`,
+    detail: `session channel rows over the cap: role ${over.role}, ${over.rows} rows, ${over.bytes} bytes, cap ${over.capBytes} bytes${over.sessionId !== undefined ? `, one row (${over.sessionId})` : ''}`,
     dedupKey: rowsCapHealthKey(over.role),
     recoveryKey: rowsCapHealthKey(over.role),
     category: 'Sessions',

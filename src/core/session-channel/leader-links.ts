@@ -14,6 +14,7 @@
  */
 import type { Duplex } from 'node:stream'
 import { HOST_CHANNEL_PATH } from './host-api.js'
+import { READS_ROWS_PARTS } from './channel.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
 import { noteWireText } from '../observability/wire-text.js'
 
@@ -83,7 +84,9 @@ export function answerOf(status: number, text: string): HostCallAnswer {
 export async function dialOverStream(openStream: (hostKey: string, purpose: string) => Promise<Duplex>, hostKey: string): Promise<ChannelSocket> {
   const stream = await openStream(hostKey, 'session-channel')
   const { WebSocket } = await import('#ws')
-  const ws = new WebSocket(`ws://host-server${HOST_CHANNEL_PATH}`, { createConnection: () => stream } as never)
+  // `reads`: what this leader reads, said before its hello, so a host that holds off older leaders
+  // (rows over the cap, channel.ts) takes this one at once.
+  const ws = new WebSocket(`ws://host-server${HOST_CHANNEL_PATH}?reads=${READS_ROWS_PARTS}`, { createConnection: () => stream } as never)
   // The host speaks first (its hello), possibly in the same read as the upgrade's answer: frames
   // are held from the start until the channel takes them, and so is a close.
   const held: string[] = []

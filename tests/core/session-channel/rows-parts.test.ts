@@ -12,7 +12,10 @@
  *   - any surprise on the ordered link closes it, and nothing after it applies;
  *   - rows past an older reader's cap: refused and closed, a Health condition, its role's next links
  *     refused before the hello for a hold, so a leader that starts its backoff over at each hello
- *     (leader-side.ts) backs off instead of dialing again at once.
+ *     (leader-side.ts) backs off instead of dialing again at once; a reader that reads parts links
+ *     at once all the same (it said so in its dial, or this host dialed it); one row past the cap
+ *     is said as that row, and holds every reader; each send that goes clears the condition;
+ *   - a host's next link applies only after the link before it stopped (leader-side.ts bind).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -215,6 +218,24 @@ describe('the host\'s send', () => {
     const ops = opsOf(c.wire)
     expect(ops.indexOf('facts')).toBeGreaterThan(ops.indexOf('rows-end'))
     expect(store.rows.size).toBe(40)
+  })
+
+  it('sends a live durable batch past one frame a frame a turn, in order, and a flow said after it behind it', async () => {
+    const { log, host } = await hostOf([])
+    const store = new LeaderStore()
+    const c = connect(host, store)
+    await until(() => store.ends.length === 1)
+    await until(() => host.leaderLive())
+    // 12 records of 100 KB: three frames of a read-back's size (512 KB).
+    for (let i = 0; i < 12; i++) log.append(`s${i}`, 'session:result', { i, text: 'r'.repeat(100_000) })
+    await log.flush()
+    host.flow('s11', 'session:text-delta', { sessionId: 's11', delta: 'after', msgId: 'm' })
+    // Only the first frame goes in the turn the batch became durable.
+    expect(opsOf(c.wire).filter((op) => op === 'facts')).toHaveLength(1)
+    await until(() => store.applied.length === 12 && c.wire.some((f) => f.op === 'flow'))
+    const live = c.wire.filter((f) => f.op === 'facts' || f.op === 'flow')
+    expect(live.map((f) => f.op)).toEqual(['facts', 'facts', 'facts', 'flow'])
+    expect(store.applied.map((r) => (r.data as { i: number }).i)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
   })
 
   it('cuts a part by its UTF-8 bytes: rows of CJK text go fewer to a part than their length would allow', async () => {
@@ -420,6 +441,123 @@ describe('rows past the cap of a reader that takes only the one frame', () => {
       expect(ownRowsCalls()).toBe(1)
       expect(dials).toBeGreaterThan(1)
       expect(dials).toBeLessThanOrEqual(8)
+    } finally {
+      leader.stop()
+    }
+  })
+})
+
+describe('rows past the cap: who is held, and what is said', () => {
+  const CAP = 3 * 1024 * 1024
+  const big = () => rowsOf(40, 60_000)
+
+  it('inside a hold, a leader that said in its dial it reads parts links at once, and one this host dialed is judged at its resume', async () => {
+    const now = 1_000_000
+    const told: Array<RowsOverCap | null> = []
+    const { host } = await hostOf(big(), { now: () => now, onRowsCap: (_r, over) => told.push(over) })
+    const old = connect(host, new LeaderStore(), { parts: false, link: { peerMaxBytes: CAP, role: 'leader' } })
+    await until(() => !old.up)
+    expect(told).toHaveLength(1)
+    // Updated, dialing in (leader-links.ts dialOverStream `?reads=`): not held, its rows go in parts.
+    const updated = new LeaderStore()
+    connect(host, updated, { link: { peerMaxBytes: CAP, role: 'leader', readsAhead: new Set([READS_ROWS_PARTS]) } })
+    await until(() => updated.ends.length === 1)
+    expect(updated.rows.size).toBe(40)
+    expect(told.at(-1)).toBeNull()
+  })
+
+  it('a link this host dialed, to a reader of no parts, inside the hold: refused at its resume, before any row is read', async () => {
+    const now = 1_000_000
+    const { host, ownRowsCalls } = await hostOf(big(), { now: () => now })
+    const old = connect(host, new LeaderStore(), { parts: false, link: { peerMaxBytes: CAP, role: 'leader' } })
+    await until(() => !old.up)
+    expect(ownRowsCalls()).toBe(1)
+    const dialed = connect(host, new LeaderStore(), { parts: false, link: { peerMaxBytes: CAP, role: 'leader', dialedHere: true } })
+    await until(() => !dialed.up)
+    expect(opsOf(dialed.wire)).toEqual(['hello', 'refuse'])
+    expect(dialed.closes).toEqual(['rows_over_cap'])
+    expect(ownRowsCalls()).toBe(1)
+    // One this host dialed that reads parts: its rows go.
+    const reads = new LeaderStore()
+    connect(host, reads, { link: { peerMaxBytes: CAP, role: 'leader', dialedHere: true } })
+    await until(() => reads.ends.length === 1)
+  })
+
+  it('one row past the cap is said as that row, and holds a reader of parts too', async () => {
+    const now = 1_000_000
+    const told: Array<RowsOverCap | null> = []
+    const rows = [rowOf('small'), rowOf('huge', { appliedAppendSystemPrompt: 'h'.repeat(2_500_000) } as Partial<SessionRecord>)]
+    const { host, ownRowsCalls } = await hostOf(rows, { now: () => now, onRowsCap: (_r, over) => told.push(over) })
+    const c = connect(host, new LeaderStore(), { link: { peerMaxBytes: CAP, role: 'leader', readsAhead: new Set([READS_ROWS_PARTS]) } })
+    await until(() => !c.up)
+    expect(c.closes).toEqual(['row_over_cap'])
+    expect(told).toEqual([expect.objectContaining({ role: 'leader', sessionId: 'huge', holdMs: ROWS_CAP_HOLD_MS })])
+    const again = connect(host, new LeaderStore(), { link: { peerMaxBytes: CAP, role: 'leader', readsAhead: new Set([READS_ROWS_PARTS]) } })
+    expect(opsOf(again.wire)).toEqual(['refuse'])
+    expect(again.closes).toEqual(['row_over_cap'])
+    expect(ownRowsCalls()).toBe(1)
+  })
+
+  it('every send that goes clears the condition, with no hold in this process (an item kept from before a restart)', async () => {
+    const told: Array<RowsOverCap | null> = []
+    const { host } = await hostOf(rowsOf(3, 10), { onRowsCap: (_r, over) => told.push(over) })
+    const store = new LeaderStore()
+    connect(host, store)
+    await until(() => store.ends.length === 1)
+    expect(told).toEqual([null])
+  })
+})
+
+describe('a host\'s next link applies after the link before it stopped (review M1)', () => {
+  it('the newer link\'s hello waits for the older link\'s batch under way, and the older starts none after it', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    const batches: string[] = []
+    const loads: number[] = []
+    let socks = 0
+    const sockets: Array<{ deliver(f: ChannelFrame): void; sock: ChannelSocket }> = []
+    const makeSock = (kind: 'leader-dialed' | 'host-dialed') => {
+      let onText: ((t: string) => void) | null = null
+      const n = ++socks
+      const sock: ChannelSocket = {
+        kind, send: () => {}, close: () => {},
+        onMessage: (fn) => { onText = fn },
+        onClose: () => {},
+      }
+      const entry = { deliver: (f: ChannelFrame) => onText?.(JSON.stringify(f)), sock, n }
+      sockets.push(entry)
+      return entry
+    }
+    const leader = createLeaderSide({
+      walnutId: async () => 'w1', permit: () => ({ permitNumber: 0, epoch: 1 }), switchNow: async () => () => true,
+      openStream: async () => { throw new Error('not here') },
+      dial: async () => makeSock('leader-dialed').sock,
+      applyBatch: async (b) => { batches.push(b.part ? 'part' : 'other'); if (batches.length === 1) await gate; return { written: [], skipped: [], taken: 1 } },
+      ownerOf: () => null,
+      loadCursor: async () => { loads.push(sockets.length); return { logId: 'L', seq: 3 } },
+      emit: () => {}, noteLive: () => {}, noteRename: () => {}, noteHostJudged: () => {}, backoffMs: () => 10_000, log: () => {},
+    })
+    try {
+      await leader.noteHost('devbox', { connected: true, judges: true })
+      await until(() => sockets.length === 1)
+      const a = sockets[0]!
+      await tick(5)
+      a.deliver({ ch: 'sf', op: 'hello', walnutId: 'w1', hostId: 'devbox', logId: 'L', floor: 1, head: 900 })
+      await until(() => loads.length === 1)
+      await tick(5)
+      a.deliver({ ch: 'sf', op: 'rows-part', rid: 'r', k: 0, logId: 'L', rowsAt: 800, rows: [rowOf('s0'), rowOf('s1'), rowOf('s2')] })
+      await until(() => batches.length === 1)
+      // The host dials in: the older link is replaced while its first batch waits.
+      const b = makeSock('host-dialed')
+      expect(leader.adopt('devbox', b.sock)).toBe(true)
+      b.deliver({ ch: 'sf', op: 'hello', walnutId: 'w1', hostId: 'devbox', logId: 'L', floor: 1, head: 900 })
+      await tick(30)
+      expect(loads).toHaveLength(1)
+      release()
+      await until(() => loads.length === 2)
+      await leader.idle('devbox')
+      // The older link's part stopped after its batch under way: none of its other rows went.
+      expect(batches).toEqual(['part'])
     } finally {
       leader.stop()
     }

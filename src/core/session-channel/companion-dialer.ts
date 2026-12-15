@@ -174,6 +174,7 @@ export function startCompanionDialer(o: CompanionDialerOptions): CompanionDialer
             buffered: () => ws.bufferedAmount,
             close: (why) => close(why ?? 'closed'),
             role: 'listener',
+            dialedHere: true,
           })
           done('welcomed')
           return

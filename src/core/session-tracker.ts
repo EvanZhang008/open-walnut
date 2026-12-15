@@ -241,6 +241,19 @@ export function _sessionStoreStatsForTesting(): Readonly<typeof sessionStoreStat
 /** Forget the cached snapshot (the next reader scans), leaving init and the connection alone. */
 export function _dropSessionStoreCacheForTesting(): void { invalidateSessionStoreCache(); }
 
+/**
+ * Each cached record's place, by session id, kept from one patch to the next while the cache is
+ * the same array of the same length (a patch keeps it so, as it writes in place and pushes): a
+ * host's rows send patches it once a batch, hundreds of times a send, and a new map of every
+ * record each time was O(cache) of the loop per batch (review of the rows parts, S3).
+ */
+let cacheIndex: { of: SessionRecord[]; at: Map<string, number> } | null = null;
+function cacheIndexOf(cache: SessionRecord[], again = false): Map<string, number> {
+  if (!again && cacheIndex?.of === cache && cacheIndex.at.size === cache.length) return cacheIndex.at;
+  cacheIndex = { of: cache, at: new Map(cache.map((s, i) => [s.claudeSessionId, i])) };
+  return cacheIndex.at;
+}
+
 function patchSessionCacheRows(ids: ReadonlySet<string>): void {
   forgetWholeRecords(ids);
   const db = getDb();
@@ -260,7 +273,7 @@ function patchSessionCacheRows(ids: ReadonlySet<string>): void {
     return;
   }
   const wanted = [...ids];
-  const at = new Map(sessionStoreCache.map((s, i) => [s.claudeSessionId, i]));
+  let at = cacheIndexOf(sessionStoreCache);
   const removed = new Set<string>();
   for (let i = 0; i < wanted.length; i += 500) {
     const chunk = wanted.slice(i, i + 500);
@@ -276,7 +289,9 @@ function patchSessionCacheRows(ids: ReadonlySet<string>): void {
       const row = present.get(id);
       if (!row) { removed.add(id); continue; }
       const record = decodeSessionRow(row);
-      const index = at.get(id);
+      let index = at.get(id);
+      // A reader that reordered the array it was handed: the places are read again.
+      if (index !== undefined && sessionStoreCache[index]?.claudeSessionId !== id) { at = cacheIndexOf(sessionStoreCache, true); index = at.get(id); }
       if (index === undefined) {
         at.set(id, sessionStoreCache.length);
         sessionStoreCache.push(record);
@@ -4301,23 +4316,25 @@ export interface HostChannelBatch {
    * A rows frame: `rows` are every row the host owns now, as of record `at` of its log. A frame at
    * or below what is applied already is skipped whole; a row of that host it no longer names is
    * deleted only when the host names it in `gone`, else kept (session-channel/rows-snapshot.ts).
-   * `keep`: starts in flight whose born row has not come yet. Its records carry no seq.
+   * `keep`: starts in flight whose born row has not come yet, read in the transaction (a function:
+   * a sliced end's later batch sees a start handed out after its first). Its records carry no seq.
    */
   snapshot?: {
-    keep?: ReadonlySet<string>;
+    keep?: ReadonlySet<string> | (() => ReadonlySet<string>);
     at?: number;
     gone?: readonly string[];
     /** The rows the host named (a send in parts: every part's rows, `rows` empty); absent: `rows`' own. */
     named?: ReadonlySet<string>;
     /**
-     * Stop once the transaction ran this long (ms) with unnamed rows left: the result says `more`,
-     * the position and the stale mark wait, and the next batch (the same `seen`) goes on from there.
+     * Stop once the transaction ran this long (ms) with unnamed rows left: the result says `more`
+     * and gives the ids not looked at yet (`rest`); the position and the stale mark wait, and the
+     * next batch, given those `ids`, goes on from there.
      */
     sliceMs?: number;
     /** Stop, as at `sliceMs`, once this many unnamed rows were settled in this batch. */
     maxRows?: number;
-    /** The unnamed rows settled by earlier batches of the same end (filled here). */
-    seen?: Set<string>;
+    /** The host's row ids an earlier batch of the same end left (its `rest`); absent: all of them, read now. */
+    ids?: readonly string[];
   };
   /**
    * A part of a rows send (session-channel/channel.ts rows-part): its rows applied as a rows frame's,
@@ -4363,6 +4380,10 @@ export interface HostChannelBatchResult {
   taken?: number;
   /** A snapshot cut by its `sliceMs`: unnamed rows are left, the position is not written yet. */
   more?: boolean;
+  /** With `more`: the host's row ids not looked at yet, for the next batch's `ids`. */
+  rest?: string[];
+  /** A snapshot: the unnamed rows this batch settled (marked stopped, deleted, or found at rest). */
+  settled?: number;
 }
 
 /**
@@ -4424,6 +4445,8 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
   let after = 0;
   let taken = steps.length;
   let more = false;
+  let rest: string[] | undefined;
+  let settledRows = 0;
   // Deleted on the leader, its host not done yet: none of its rows comes back, none of its facts is said.
   const gone = new Set<string>();
   // Records left out for a reason no list above says (applied before, deleted here): said after the commit (dropped-records.ts).
@@ -4536,8 +4559,8 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
       if (batch.snapshot) {
         // The host's rows here it no longer names: deleted only on the host's word (rows-snapshot.ts).
         const named = batch.snapshot.named ?? new Set(batch.rows.map((r) => r.sid));
-        const keep = batch.snapshot.keep;
-        const seen = batch.snapshot.seen;
+        // Read here, in the transaction that settles: a start handed out a moment ago is kept.
+        const keep = typeof batch.snapshot.keep === 'function' ? batch.snapshot.keep() : batch.snapshot.keep;
         const goneOnes = new Set(batch.snapshot.gone ?? []);
         const logKnown = !!stored && stored.logId === batch.cursor.logId;
         const at = new Date().toISOString();
@@ -4545,16 +4568,16 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
         // judges are most of its rows (5,010 of a host's rows, 824 its own, 2026-12-11), and reading
         // each whole only to drop it was 4,186 row reads (about 19 MB of row text) per frame, and a
         // frame comes at every wake of the leader (tests/core/session-channel/rows-frame-reads.test.ts).
-        // One row at a time, so a sliced end stops between two (each settled row is in `seen`; a row
-        // marked stopped reads at rest and is not marked again, a deleted one is gone).
-        const ids = ownSessionIdsInStore(hostId, handle);
+        // One row at a time, so a sliced end stops between two; the ids are read once, by its first
+        // batch, and each later one goes on from where the one before stopped (`rest`).
+        const ids = batch.snapshot.ids ?? ownSessionIdsInStore(hostId, handle);
         let settled = 0;
-        for (const id of ids) {
-          if (named.has(id) || keep?.has(id) || seen?.has(id) || leaderDroppedIn(handle, id)) continue;
+        for (let i = 0; i < ids.length; i++) {
+          const id = ids[i];
+          if (named.has(id) || keep?.has(id) || leaderDroppedIn(handle, id)) continue;
           // One row at least a batch, so a slice spent before its first row still moves on.
-          if (settled > 0 && (sliceOver(batch.snapshot.sliceMs) || settled >= (batch.snapshot.maxRows ?? Infinity))) { more = true; break; }
+          if (settled > 0 && (sliceOver(batch.snapshot.sliceMs) || settled >= (batch.snapshot.maxRows ?? Infinity))) { more = true; rest = ids.slice(i); break; }
           settled++;
-          seen?.add(id);
           const row = read(id);
           if (!row || !judgedByHost(row)) continue;
           const plan = planSnapshot({ unnamed: [row], gone: goneOnes, logKnown });
@@ -4566,6 +4589,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
           orphaned.push(id);
           announce.push({ record: next, status: true, content: false });
         }
+        settledRows = settled;
       }
       if (batch.drops?.length) clearLeaderDrops(handle, hostId, batch.drops);
       if (batch.turnEnds?.length) {
@@ -4614,7 +4638,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
     log.session.warn('host channel: rows the host no longer has were removed', { hostId, sessionIds: removed.slice(0, 20), count: removed.length });
     try { bus.emit(EventNames.SESSION_DELETED, { sessionIds: removed }, ['*'], { source: 'host-channel', urgency: 'normal' }); } catch { /* announced best-effort */ }
   }
-  return { written, skipped, gone: [...gone], after, resync: [...resync], removed, orphaned, ...(handOversEnded.length ? { handOversEnded } : {}), ...(stale ? { stale } : {}), ...(refused.length ? { refused } : {}), ...(taskKept.length ? { taskKept } : {}), renamed, ...(batch.part ? { taken: stale ? 0 : taken } : {}), ...(more ? { more } : {}) };
+  return { written, skipped, gone: [...gone], after, resync: [...resync], removed, orphaned, ...(handOversEnded.length ? { handOversEnded } : {}), ...(stale ? { stale } : {}), ...(refused.length ? { refused } : {}), ...(taskKept.length ? { taskKept } : {}), renamed, ...(batch.part ? { taken: stale ? 0 : taken } : {}), ...(more ? { more, rest } : {}), ...(batch.snapshot && !stale ? { settled: settledRows } : {}) };
 }
 
 export { loadChannelCursor } from './session-db.js';

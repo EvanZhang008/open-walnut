@@ -25,6 +25,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { createRequire } from 'node:module'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -51,14 +52,70 @@ const FAR_SIDE = path.resolve(__dirname, '../../helpers/rows-parts-far-side.ts')
 let own: SessionRecord[] = []
 let rowsFile = ''
 
-/** The longest turn of this thread's loop, in its CPU, from now until `stop()`. */
-function probeTurns(): { stop(): { turnMs: number; turns: number } } {
+const mb = (n: number): string => (n / (1024 * 1024)).toFixed(1)
+/**
+ * The JS heap's size now: JSC's own count (bun:jsc heapSize), which a collection lowers at once;
+ * process.memoryUsage().heapUsed did not move inside a turn on bun 1.4.4 (2026-12-15, c50-loop32.log).
+ */
+const heapNow: () => number = (() => {
+  try {
+    const jsc = createRequire(import.meta.url)('bun:jsc') as { heapSize(): number }
+    return () => jsc.heapSize()
+  } catch { return () => process.memoryUsage().heapUsed }
+})()
+
+/**
+ * The longest turn of this thread's loop, in its CPU, from now until `stop()`, and what ran in each
+ * turn past the budget: the events `note` was told in it, the heap before and after it (a heap
+ * that shrank inside the turn: a collection ran in it), and `state()` (whether the other process
+ * held the write lock then). A red then names its turn.
+ */
+function probeTurns(state: () => string = () => ''): { note(event: string): void; stop(): { turnMs: number; turns: number; over: string[]; longest: string } } {
   let last = threadCpuMs()!
+  let lastHeap = heapNow()
   let turnMs = 0
   let turns = 0
-  const tick = () => { const now = threadCpuMs()!; turnMs = Math.max(turnMs, now - last); last = now; turns++ }
+  let events: string[] = []
+  const over: string[] = []
+  let longest = ''
+  const tick = () => {
+    const now = threadCpuMs()!
+    const heap = heapNow()
+    const d = now - last
+    const what = `${d.toFixed(1)} ms, heap ${mb(lastHeap)} -> ${mb(heap)} MB${state()}: ${events.join(' ') || 'none of the send\'s own steps'}`
+    if (d > LOOP_SQLITE_BUDGET_MS) over.push(what)
+    if (d > turnMs) longest = what
+    turnMs = Math.max(turnMs, d)
+    last = now
+    lastHeap = heap
+    events = []
+    turns++
+  }
   const probe = setInterval(tick, 1)
-  return { stop: () => { tick(); clearInterval(probe); return { turnMs, turns } } }
+  return {
+    note: (event) => { events.push(event) },
+    stop: () => { tick(); clearInterval(probe); return { turnMs, turns, over, longest } },
+  }
+}
+
+/** The SQLite statements' CPU by kind while `observe` is on (src/lib/sqlite.ts setSqliteCallObserver). */
+function sqlTimes(): { take(): string; observer: import('../../../src/lib/sqlite.js').SqliteCallObserver } {
+  let t: Record<string, number> = {}
+  const kindOf = (source: string, writes: boolean): string => {
+    const sql = source.replace(/\s+/g, ' ').trim()
+    if (/^COMMIT|^BEGIN/i.test(sql)) return 'commit'
+    if (sql.startsWith('SELECT * FROM sessions WHERE claude_session_id IN (')) return 'snapshotRead'
+    if (sql.startsWith('SELECT * FROM sessions WHERE claude_session_id = ?')) return 'rowRead'
+    if (sql.includes('session_channel_cursor')) return 'cursor'
+    return writes ? 'write' : 'read'
+  }
+  return {
+    observer: {
+      begin: () => threadCpuMs(),
+      end: (source, token, writes) => { const k = kindOf(source, writes); t[k] = (t[k] ?? 0) + (threadCpuMs()! - (token as number)) },
+    },
+    take: () => { const out = Object.entries(t).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', '); t = {}; return out },
+  }
 }
 
 /** A bun process of the far side; `lines` waits for a stdout line that starts with `prefix`. */
@@ -145,8 +202,13 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject) })
       const wallAt = performance.now()
       const probe = probeTurns()
+      const sent = (what: string, text: string): void => {
+        const at = threadCpuMs()!
+        ws.send(text)
+        probe.note(`${what} ${(text.length / 1024) | 0}K ${(threadCpuMs()! - at).toFixed(1)}`)
+      }
       const h = channel.attach({
-        send: (f) => ws.send(JSON.stringify(f)), sendText: (t: string) => ws.send(t), buffered: () => ws.bufferedAmount, close: () => ws.close(), role: 'leader',
+        send: (f) => sent((f as { op: string }).op, JSON.stringify(f)), sendText: (t: string) => sent('part', t), buffered: () => ws.bufferedAmount, close: () => ws.close(), role: 'leader',
       } as never)
       ws.on('message', (raw) => { const f = JSON.parse(String(raw)) as unknown; if (isChannelFrame(f)) h.onFrame(f) })
       const done = await far.line('done ')
@@ -159,9 +221,74 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       await fsp.rm(dir, { recursive: true, force: true })
       expect(Number(done.split(' ')[1])).toBe(own.length)
       turns.push(m.turnMs)
-      reports.push(`run ${run}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns, ${(wallMs / 1000).toFixed(2)} s whole`)
+      reports.push(`run ${run}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns, ${(wallMs / 1000).toFixed(2)} s whole${m.over.length ? ` (over: ${m.over.join(' | ')})` : ''}`)
     }
     const report = `[rows send, host] ${own.length} rows: ${reports.join('; ')}`
+    console.info(report)
+    for (const t of turns) expect(t, report).toBeLessThanOrEqual(LOOP_SQLITE_BUDGET_MS)
+  })
+
+  it.runIf(threadCpuIsPrecise)('the host\'s end sends every own row whole once, live, to a caught-up leader, its loop no longer than the budget', { timeout: 300_000, retry: 0 }, async () => {
+    // The emitter's start with a leader linked: each own row whole (a `resync` record), appended a
+    // slice of the start budget at a time (host-emitter.ts wholeRows), made durable every
+    // FACT_FLUSH_MS, each durable batch sent live (channel.ts live()).
+    const { FactLog, FACT_FLUSH_MS } = await import('../../../src/core/session-channel/fact-log.js')
+    const { HostChannel, isChannelFrame } = await import('../../../src/core/session-channel/channel.js')
+    const { startLoopBudget } = await import('../../../src/core/session-channel/start-budget.js')
+    const { WebSocket } = await import('#ws')
+    const reports: string[] = []
+    const turns: number[] = []
+    for (let run = 0; run < 3; run++) {
+      const far = farSide(['leader', '1', String(own.length)])
+      const port = Number((await far.line('port ')).split(' ')[1])
+      const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'rows-parts-loop-live-'))
+      const log = await FactLog.open({ dir, walnutId: WALNUT, flushMs: FACT_FLUSH_MS, durable: false })
+      const channel = new HostChannel({ log, walnutId: WALNUT, hostId: REPLICA_HOST, ownRows: async () => [] })
+      const ws = new WebSocket(`ws://127.0.0.1:${port}`, { maxPayload: 64 * 1024 * 1024 })
+      await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject) })
+      let probe: ReturnType<typeof probeTurns> | null = null
+      const sent = (what: string, text: string): void => {
+        const at = threadCpuMs()!
+        ws.send(text)
+        probe?.note(`${what} ${(text.length / 1024) | 0}K ${(threadCpuMs()! - at).toFixed(1)}`)
+      }
+      const h = channel.attach({
+        send: (f) => sent((f as { op: string }).op, JSON.stringify(f)), sendText: (t: string) => sent('part', t), buffered: () => ws.bufferedAmount, close: () => ws.close(), role: 'leader',
+      } as never)
+      ws.on('message', (raw) => { const f = JSON.parse(String(raw)) as unknown; if (isChannelFrame(f)) h.onFrame(f) })
+      // The log's own write of a durable batch, named in a turn past budget: its first turn's CPU,
+      // and while it is under way the batch's size.
+      const logged = log as unknown as { buffered: Array<{ line: string }>; writeBuffered(): Promise<void> }
+      const writeBuffered = logged.writeBuffered.bind(log)
+      let writing = ''
+      logged.writeBuffered = async () => {
+        const at = threadCpuMs()!
+        const kb = (logged.buffered.reduce((n, b) => n + b.line.length, 0) / 1024) | 0
+        writing = ` (a log write of ${kb}K under way)`
+        const run = writeBuffered()
+        probe?.note(`flush ${kb}K ${(threadCpuMs()! - at).toFixed(1)}`)
+        try { await run } finally { writing = '' }
+      }
+      await far.line('done ')
+      while (!channel.leaderLive()) await new Promise((r) => setTimeout(r, 5))
+      const wallAt = performance.now()
+      probe = probeTurns(() => writing)
+      for (const row of own) {
+        if (startLoopBudget.over()) await startLoopBudget.yieldTurn()
+        log.append(row.claudeSessionId, 'row', { resync: true, patch: row })
+      }
+      await far.line('recs ')
+      const m = probe.stop()
+      const wallMs = performance.now() - wallAt
+      h.onClose()
+      ws.close()
+      await far.stop()
+      await log.close()
+      await fsp.rm(dir, { recursive: true, force: true })
+      turns.push(m.turnMs)
+      reports.push(`run ${run}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns, ${(wallMs / 1000).toFixed(2)} s whole${m.over.length ? ` (over: ${m.over.join(' | ')})` : ''}`)
+    }
+    const report = `[rows live, host] ${own.length} rows whole: ${reports.join('; ')}`
     console.info(report)
     for (const t of turns) expect(t, report).toBeLessThanOrEqual(LOOP_SQLITE_BUDGET_MS)
   })
@@ -175,7 +302,12 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
     const { noteHostJudged } = await import('../../../src/core/sessions/judge-of.js')
     const { handStart } = await import('../../../src/core/session-channel/handed-sessions.js')
     const sdb = await import('../../../src/core/session-db.js')
+    const { setSqliteCallObserver } = await import('../../../src/lib/sqlite.js')
     await listSessions()
+    const bytesOf = new Map(own.map((r) => [r.claudeSessionId, Buffer.byteLength(JSON.stringify(r))]))
+    const sql = sqlTimes()
+    setSqliteCallObserver(sql.observer)
+    let lockHeld = false
 
     // As the server runs: WAL checkpoints on a worker thread, never inside a commit on the loop (server.ts).
     const { startWalCheckpointer, stopWalCheckpointer } = await import('../../../src/core/sqlite-wal-checkpoint.js')
@@ -191,6 +323,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       let partBatches = 0
       let caught = false
       let held: Promise<void> | null = null
+      const probe = probeTurns(() => (lockHeld ? ', the other process holding the write lock' : ''))
       const side = createLeaderSide({
         walnutId: async () => WALNUT, permit: () => ({ permitNumber: 0, epoch: 1 }), switchNow: async () => () => true,
         openStream: async () => { throw new Error('no daemon link here') },
@@ -199,14 +332,22 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
             const locked = locker.line('locked')
             locker.send('lock')
             await locked
+            lockHeld = true
             held = (async () => {
               await new Promise((r) => setTimeout(r, 200))
               const freed = locker.line('free')
               locker.send('go')
               await freed
+              lockHeld = false
             })()
           }
-          return applyHostChannelBatch(b)
+          const kind = (b as { part?: unknown }).part ? 'part' : b.snapshot ? 'end' : 'facts'
+          const kb = (b.rows.reduce((n, r) => n + (bytesOf.get(r.sid) ?? 0), 0) / 1024) | 0
+          sql.take()
+          const at = threadCpuMs()!
+          const r = await applyHostChannelBatch(b)
+          probe.note(`${kind}(${b.rows.length} rows ${kb}K, took ${(r as { taken?: number }).taken ?? b.rows.length}) ${(threadCpuMs()! - at).toFixed(1)} [${sql.take()}]`)
+          return r
         },
         ownerOf: () => REPLICA_HOST, loadCursor: async (h) => loadChannelCursor(h),
         emit: () => {}, noteLive: () => {}, noteRename: () => {}, noteHostJudged: (sid, h) => noteHostJudged(sid, h),
@@ -214,11 +355,17 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       })
       const wss = new WebSocketServer({ host: '127.0.0.1', port: 0, maxPayload: 64 * 1024 * 1024 })
       await new Promise<void>((resolve) => wss.once('listening', () => resolve()))
-      wss.on('connection', (ws) => linkDoorSocket(ws, { hostKey: REPLICA_HOST, name: 'host-rows-parts' }, {
-        walnutId: async () => WALNUT, standing: () => null, adopt: (k, s) => side.adopt(k, s), log: () => {},
-      }))
+      wss.on('connection', (ws) => {
+        // Before and after the door's own handler: its unmask is done, its parse and the channel's
+        // take of the frame are what runs between the two.
+        let at = 0
+        ws.on('message', () => { at = threadCpuMs()! })
+        linkDoorSocket(ws, { hostKey: REPLICA_HOST, name: 'host-rows-parts' }, {
+          walnutId: async () => WALNUT, standing: () => null, adopt: (k, s) => side.adopt(k, s), log: () => {},
+        })
+        ws.on('message', (raw) => { probe.note(`frame ${((raw as Buffer).length / 1024) | 0}K parsed and taken ${(threadCpuMs()! - at).toFixed(1)}`) })
+      })
       const wallAt = performance.now()
-      const probe = probeTurns()
       const host = farSide(['host', rowsFile, `ws://127.0.0.1:${(wss.address() as { port: number }).port}`, records, WALNUT, REPLICA_HOST])
       await host.line('linked')
       const end = Date.now() + 600_000
@@ -231,30 +378,36 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       await new Promise<void>((resolve) => wss.close(() => resolve()))
       expect(caught, name).toBe(true)
       expect(loadChannelCursor(REPLICA_HOST)?.logId, name).not.toBe('old-log')
-      const report = `${name}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns, ${partBatches} part batches, ${(wallMs / 1000).toFixed(2)} s whole`
+      const report = `${name}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns, ${partBatches} part batches, ${(wallMs / 1000).toFixed(2)} s whole${m.over.length ? ` (over: ${m.over.join(' | ')})` : ` (longest: ${m.longest})`}`
       results.push({ name, turnMs: m.turnMs, report, judged })
     }
 
     try {
-      // The store holds every row already (every wake of a leader), three times.
-      for (let run = 0; run < 3; run++) await once(`warm ${run}`, 'none')
-      // Each row also whole in the host's log, written during the send: applied as facts after the end.
-      await once('warm, rows whole in the log after the send\'s position', 'during')
-      // A store that holds none of them, each handed first, as a start hands it. Measured, not held:
-      // its batches are one row each, and one new row's write with its prompt is the store's own
-      // cost (writeSessionRowSqlite: 10 to 15 ms of CPU a row at load 135, one of 90 ms, 2026-12-15),
-      // not this channel's. A leader takes a row it lacks only when it handed that session
-      // (session-tracker applyHostChannelBatch handForNewSession), so a store missing hundreds of
-      // handed rows is not a state a leader reaches by a host's reset (its rows stay here).
-      sdb._asCopyWriterForTesting((handle) => { for (const row of own) handle.prepare('DELETE FROM sessions WHERE claude_session_id = ?').run(row.claudeSessionId) })
-      _dropSessionStoreCacheForTesting()
-      await listSessions()
-      for (const row of own) await handStart(REPLICA_HOST, row.claudeSessionId, { taskId: row.taskId ?? '' })
-      await once('cold (measured, not held)', 'none', false)
+      // The store holds every row already (every wake of a leader), three times (more to look for a
+      // rare long turn: ROWS_PARTS_LOOP_WARM_RUNS).
+      const warmRuns = Number(process.env.ROWS_PARTS_LOOP_WARM_RUNS) || 3
+      for (let run = 0; run < warmRuns; run++) await once(`warm ${run}`, 'none')
+      // ROWS_PARTS_LOOP_WARM_ONLY: only those (a comparison of builds run by run).
+      if (!process.env.ROWS_PARTS_LOOP_WARM_ONLY) {
+        // Each row also whole in the host's log, written during the send: applied as facts after the end.
+        await once('warm, rows whole in the log after the send\'s position', 'during')
+        // A store that holds none of them, each handed first, as a start hands it. Measured, not held:
+        // its batches are one row each, and one new row's write with its prompt is the store's own
+        // cost (writeSessionRowSqlite: 10 to 15 ms of CPU a row at load 135, one of 90 ms, 2026-12-15),
+        // not this channel's. A leader takes a row it lacks only when it handed that session
+        // (session-tracker applyHostChannelBatch handForNewSession), so a store missing hundreds of
+        // handed rows is not a state a leader reaches by a host's reset (its rows stay here).
+        sdb._asCopyWriterForTesting((handle) => { for (const row of own) handle.prepare('DELETE FROM sessions WHERE claude_session_id = ?').run(row.claudeSessionId) })
+        _dropSessionStoreCacheForTesting()
+        await listSessions()
+        for (const row of own) await handStart(REPLICA_HOST, row.claudeSessionId, { taskId: row.taskId ?? '' })
+        await once('cold (measured, not held)', 'none', false)
+      }
     } finally {
       locker.send('exit')
       await locker.stop()
       stopWalCheckpointer()
+      setSqliteCallObserver(null)
     }
     const report = `[rows send, leader] ${own.length} rows: ${results.map((r) => r.report).join('; ')}`
     console.info(report)

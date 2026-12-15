@@ -475,7 +475,7 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
     return { status: 404, body: { ok: false, error: 'not_found' } }
   }
 
-  function attach(ws: WebSocket, channel: HostChannel): void {
+  function attach(ws: WebSocket, channel: HostChannel, readsAhead: ReadonlySet<string>): void {
     const handlers = channel.attach({
       send: (frame) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame)) },
       sendText: (text) => { if (ws.readyState === ws.OPEN) ws.send(text) },
@@ -484,6 +484,7 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
       // The leader dialed it: its ws client sets no maxPayload (leader-links.ts dialOverStream), so ws's 100 MiB.
       peerMaxBytes: 100 * 1024 * 1024,
       role: 'leader',
+      readsAhead,
     })
     ws.on('message', (raw) => {
       let frame: unknown
@@ -512,12 +513,14 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
       }
     },
     upgrade(req, socket, head) {
-      const pathname = new URL(req.url ?? '/', 'http://host').pathname
-      if (pathname !== HOST_CHANNEL_PATH) return false
+      const url = new URL(req.url ?? '/', 'http://host')
+      if (url.pathname !== HOST_CHANNEL_PATH) return false
+      // What the leader reads, said in its dial (leader-links.ts dialOverStream); an older one says nothing.
+      const readsAhead = new Set((url.searchParams.get('reads') ?? '').split(',').filter((x) => x !== ''))
       void Promise.resolve().then(() => {
         const channel = o.channel()
         if (!channel) return refuseChannelUpgrade(socket)
-        wss.handleUpgrade(req, socket, head, (ws) => attach(ws, channel))
+        wss.handleUpgrade(req, socket, head, (ws) => attach(ws, channel, readsAhead))
       }, () => refuseChannelUpgrade(socket))
       return true
     },

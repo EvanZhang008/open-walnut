@@ -58,7 +58,8 @@ async function hostDoor(channel: HostChannel, calls: Array<{ route: string; body
     })
   })
   server.on('upgrade', (req, socket, head) => {
-    if (req.url !== '/host-api/session-channel') { socket.destroy(); return }
+    // By its path, as host-routes.ts does: a leader's dial names what it reads (`?reads=`).
+    if (new URL(req.url ?? '/', 'http://host').pathname !== '/host-api/session-channel') { socket.destroy(); return }
     wss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
       const h = channel.attach({ send: (f) => ws.send(JSON.stringify(f)), close: (why) => ws.close(1000, why) })
       ws.on('message', (d: Buffer) => { const f = JSON.parse(d.toString()); if (isChannelFrame(f)) h.onFrame(f) })

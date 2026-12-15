@@ -206,6 +206,7 @@ export function startHostDialer(o: HostDialerOptions): HostDialer {
             buffered: () => ws.bufferedAmount,
             close: (why) => close(why ?? 'closed'),
             role: 'leader',
+            dialedHere: true,
           })
           done('welcomed')
           return

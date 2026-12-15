@@ -12,7 +12,12 @@
  *   - a part of an older send after a newer send's end is skipped;
  *   - the slices: a part's batch stops at its slice and says how many rows it took, writing no
  *     position; an end's batch stops at its slice with rows left and writes the position only in
- *     its last batch, every unnamed row settled once.
+ *     its last batch, every unnamed row settled once;
+ *   - a link closed or replaced while its part or end is between batches (review M1): it starts no
+ *     batch after, and the next link's applies start after its last one, so an older row never
+ *     lands over a newer link's, and a row only the newer link named is never marked stopped; none
+ *     after the leader side stops and the store closes;
+ *   - a start handed out while an end is between batches is kept (review M2).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -60,23 +65,37 @@ afterEach(() => {
   _resetSessionTrackerForTesting()
 })
 
-/** The leader's channel of HOST with the real apply; `closed` gets the reasons it closed the link with. */
-function leaderLink() {
+/**
+ * The leader's channel of HOST with the real apply; `closed` gets the reasons it closed the link
+ * with, `batches` counts its store batches. `o.after`: the link before it (leader-side.ts bind);
+ * `o.applyBatch` wraps the store's; `o.inFlight`: the starts in flight.
+ */
+function leaderLink(o: { after?: { side: { idle(): Promise<void> } }; applyBatch?: typeof applyHostChannelBatch; inFlight?: Set<string> } = {}) {
   const closed: string[] = []
   const sent: ChannelFrame[] = []
+  let batches = 0
   const deps = {
-    applyBatch: applyHostChannelBatch,
+    applyBatch: (b: Parameters<typeof applyHostChannelBatch>[0]) => { batches++; return (o.applyBatch ?? applyHostChannelBatch)(b) },
     noteHostJudged: () => {},
     log: () => {},
     emit: () => {},
+    // A copy at each read, as host-handover.ts hostStartsInFlight answers.
+    ...(o.inFlight ? { startsInFlight: () => new Set(o.inFlight) } : {}),
   } as unknown as LeaderSideDeps
   const apply = createLeaderApply(deps, { askResync: () => {}, refuseRevoked: () => {}, isRevoked: () => false, taskOf: () => undefined })
   const side = attachLeaderChannel({ send: (f) => sent.push(f), close: (w) => closed.push(w ?? '') }, {
     walnutId: 'w1', hostId: HOST, permit: () => ({ permitNumber: 0, epoch: 1 }),
     loadCursor: async (h) => loadChannelCursor(h),
     apply: apply.applyRecs, applyRows: apply.applyRows, applyRowsPart: apply.applyRowsPart, applyRowsEnd: apply.applyRowsEnd,
+    ...(o.after ? { after: o.after.side.idle() } : {}),
   })
-  return { side, closed, sent }
+  return { side, closed, sent, batches: () => batches }
+}
+
+const settle = (ms = 0) => new Promise((r) => setTimeout(r, ms))
+async function until(cond: () => boolean | Promise<boolean>, ms = 8000): Promise<void> {
+  const end = Date.now() + ms
+  while (!(await cond())) { if (Date.now() > end) throw new Error('timed out'); await settle(1) }
 }
 
 const part = (logId: string, rowsAt: number, k: number, rows: SessionRecord[], rid = 'r1'): ChannelFrame => ({ ch: 'sf', op: 'rows-part', rid, k, logId, rowsAt, rows })
@@ -173,17 +192,19 @@ describe('the slices of a part and an end', () => {
 
   it('an end\'s batches settle each unnamed row once, and only the last one writes the position', async () => {
     for (let i = 0; i < 5; i++) await applyHanded({ hostId: HOST, rows: [{ sid: `live-${i}`, born: true, patch: born(`live-${i}`, { process_status: 'running', pid: 100 + i }), seq: 5 + i }], renames: [], cursor: { logId: 'L1', seq: 5 + i } })
-    const seen = new Set<string>()
     const named = new Set(['own-0', 'own-1'])
     const orphaned: string[] = []
     const removed: string[] = []
     let batches = 0
+    let ids: string[] | undefined
     for (;;) {
-      const r = await applyHostChannelBatch({ hostId: HOST, rows: [], renames: [], cursor: { logId: 'L1', seq: 399 }, snapshot: { at: 900, gone: ['own-gone'], named, seen, sliceMs: 0 } })
+      const r = await applyHostChannelBatch({ hostId: HOST, rows: [], renames: [], cursor: { logId: 'L1', seq: 399 }, snapshot: { at: 900, gone: ['own-gone'], named, ...(ids ? { ids } : {}), sliceMs: 0 } })
       batches++
+      expect(r.settled).toBe(1)
       orphaned.push(...(r.orphaned ?? []))
       removed.push(...r.removed)
       if (!r.more) break
+      ids = r.rest
       expect(loadChannelCursor(HOST)).toEqual({ logId: 'L1', seq: 9 })
     }
     // own-live, own-gone and the five live rows: one a batch.
@@ -191,5 +212,98 @@ describe('the slices of a part and an end', () => {
     expect(removed).toEqual(['own-gone'])
     expect(orphaned.sort()).toEqual(['live-0', 'live-1', 'live-2', 'live-3', 'live-4', 'own-live'])
     expect(loadChannelCursor(HOST)).toEqual({ logId: 'L1', seq: 399 })
+  })
+})
+
+describe('a link closed or replaced while its rows apply (review M1, M2)', () => {
+  const xs = Array.from({ length: 60 }, (_, i) => `x-${i}`)
+  /** The older link's store batches, each a few ms slower: it is still between batches when the newer link comes. */
+  const slow = async (b: Parameters<typeof applyHostChannelBatch>[0]) => { await settle(5); return applyHostChannelBatch(b) }
+  beforeEach(async () => { for (const sid of [...xs, 'started-1']) await handStart(HOST, sid, { taskId: '' }) })
+
+  it('a part between batches: the old link writes no row after it went, and every row is the newer link\'s', async () => {
+    const a = leaderLink({ applyBatch: slow })
+    a.side.onFrame({ ch: 'sf', op: 'hello', walnutId: 'w1', hostId: HOST, logId: 'L1', floor: 400, head: 800 })
+    await a.side.idle()
+    a.side.onFrame(part('L1', 800, 0, xs.map((sid) => rowOf(sid, { messageCount: 8 }))))
+    await until(async () => (await getSessionByClaudeId('x-0')) !== null)
+    // Replaced (leader-side.ts adopt: the old link's channel closes, the new one binds after it).
+    a.side.onClose()
+    const b = leaderLink({ after: a })
+    b.side.onFrame({ ch: 'sf', op: 'hello', walnutId: 'w1', hostId: HOST, logId: 'L1', floor: 400, head: 900 })
+    // The host's rows come after the newer link's resume.
+    await until(() => b.sent.some((f) => f.op === 'resume'))
+    // The newer link's rows, the last first: an old batch after it would land over them.
+    b.side.onFrame(part('L1', 900, 0, [...xs].reverse().map((sid) => rowOf(sid, { messageCount: 9 })), 'r2'))
+    await b.side.idle()
+    await a.side.idle()
+    const counts = await Promise.all(xs.map(async (sid) => (await getSessionByClaudeId(sid))?.messageCount))
+    expect(counts).toEqual(xs.map(() => 9))
+  })
+
+  it('an end between batches: the old link marks no row stopped after it went, so a session only the newer link named stays running', async () => {
+    await applyHanded({ hostId: HOST, rows: Array.from({ length: 40 }, (_, i) => ({ sid: `live-${i}`, born: true, patch: born(`live-${i}`, { process_status: 'running', pid: 100 + i }), seq: 5 + i })), renames: [], cursor: { logId: 'L1', seq: 44 } })
+    const a = leaderLink({ applyBatch: slow })
+    a.side.onFrame({ ch: 'sf', op: 'hello', walnutId: 'w1', hostId: HOST, logId: 'L1', floor: 400, head: 800 })
+    await a.side.idle()
+    // A send of no rows (the host lost them): every row of it here is unnamed, settled a few a batch.
+    a.side.onFrame(end('L1', 800, 399, 0, 0))
+    await until(() => a.batches() >= 1)
+    a.side.onClose()
+    const b = leaderLink({ after: a })
+    b.side.onFrame({ ch: 'sf', op: 'hello', walnutId: 'w1', hostId: HOST, logId: 'L1', floor: 400, head: 900 })
+    // The host's rows come after the newer link's resume.
+    await until(() => b.sent.some((f) => f.op === 'resume'))
+    // The host started started-1 after the older link's rows were taken: only the newer link names it.
+    b.side.onFrame(part('L1', 900, 0, [rowOf('started-1', { process_status: 'running', pid: 5151 })], 'r2'))
+    await b.side.idle()
+    await a.side.idle()
+    expect(await getSessionByClaudeId('started-1')).toMatchObject({ process_status: 'running', pid: 5151 })
+    // The older link stopped part way: some of its unnamed rows are left as they were.
+    const left = await Promise.all(Array.from({ length: 40 }, async (_, i) => (await getSessionByClaudeId(`live-${i}`))?.process_status))
+    expect(left.filter((st) => st === 'running').length).toBeGreaterThan(0)
+  })
+
+  it('no batch starts after the leader side stops and the store closes', async () => {
+    const a = leaderLink({ applyBatch: slow })
+    a.side.onFrame({ ch: 'sf', op: 'hello', walnutId: 'w1', hostId: HOST, logId: 'L1', floor: 400, head: 800 })
+    await a.side.idle()
+    a.side.onFrame(part('L1', 800, 0, xs.map((sid) => rowOf(sid, { messageCount: 8 }))))
+    await until(async () => (await getSessionByClaudeId('x-0')) !== null)
+    // leader-side.ts stop closes each link's channel; the server closes the store after.
+    a.side.onClose()
+    const at = a.batches()
+    closeDb()
+    await a.side.idle()
+    await settle(20)
+    // No batch started after it (the one under way when it closed ends as it began).
+    expect(a.batches() - at).toBe(0)
+    expect((await getSessionByClaudeId('x-59'))).toBeNull()
+  })
+
+  it('a start handed out while an end is between batches is kept, not marked stopped (M2)', async () => {
+    await applyHanded({ hostId: HOST, rows: Array.from({ length: 6 }, (_, i) => ({ sid: `live-${i}`, born: true, patch: born(`live-${i}`, { process_status: 'running', pid: 100 + i }), seq: 5 + i })), renames: [], cursor: { logId: 'L1', seq: 10 } })
+    const inFlight = new Set<string>()
+    let calls = 0
+    const l = leaderLink({
+      inFlight,
+      applyBatch: async (b) => {
+        const r = await applyHostChannelBatch(b)
+        // After the end's first batch: the leader hands a start to the host and seeds its row.
+        if (b.snapshot && ++calls === 1) {
+          inFlight.add('started-1')
+          await applyHanded({ hostId: HOST, rows: [{ sid: 'started-1', born: true, patch: born('started-1', { process_status: 'running', pid: 777 }) }], renames: [], cursor: { logId: 'L1', seq: 10 } })
+        }
+        return r
+      },
+    })
+    l.side.onFrame({ ch: 'sf', op: 'hello', walnutId: 'w1', hostId: HOST, logId: 'L1', floor: 400, head: 800 })
+    await l.side.idle()
+    l.side.onFrame(end('L1', 800, 399, 0, 0))
+    await l.side.idle()
+    expect(calls).toBeGreaterThan(1)
+    expect(loadChannelCursor(HOST)).toEqual({ logId: 'L1', seq: 399 })
+    expect((await getSessionByClaudeId('started-1'))).toMatchObject({ process_status: 'running', pid: 777 })
+    expect((await getSessionByClaudeId('live-5'))?.process_status).toBe('stopped')
   })
 })

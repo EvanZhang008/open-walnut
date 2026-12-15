@@ -9,7 +9,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { FACT_FLUSH_MS, FactLog, type FactRecord } from '../../../src/core/session-channel/fact-log.js'
-import { HostChannel, attachLeaderChannel, replayFrames, type AppliedFact, type ChannelCursor, type ChannelFrame, type ChannelLink } from '../../../src/core/session-channel/channel.js'
+import { HostChannel, attachLeaderChannel, factsFrameOf, type AppliedFact, type ChannelCursor, type ChannelFrame, type ChannelLink } from '../../../src/core/session-channel/channel.js'
 import { comparePermit, permitOfResume } from '../../../src/core/session-channel/permit-pair.js'
 import type { SessionRecord } from '../../../src/core/types.js'
 
@@ -301,9 +301,21 @@ describe('reading a large unread log back (2026-11-25: a 102 MB log the leader n
 
   it('cuts records into frames by count and by size, one record at least per frame', () => {
     const r = (seq: number, size: number): FactRecord => ({ v: 2, seq, opId: `o${seq}`, rev: 1, at: seq, kind: 'session-fact', sid: 's1', sseq: seq, name: 'session:tool-result', data: { c: 'x'.repeat(size) } })
-    expect(replayFrames([r(1, 10), r(2, 10), r(3, 10)], 2, 1e9).map((f) => f.map((x) => x.seq))).toEqual([[1, 2], [3]])
-    expect(replayFrames([r(1, 600), r(2, 600), r(3, 2000), r(4, 10)], 100, 1000).map((f) => f.map((x) => x.seq))).toEqual([[1], [2], [3], [4]])
-    expect(replayFrames([], 2, 10)).toEqual([])
+    const frames = (recs: FactRecord[], maxRecs: number, maxBytes: number): number[][] => {
+      const out: number[][] = []
+      for (let rest = recs; rest.length > 0;) {
+        const { text, n } = factsFrameOf(rest, { sentAt: 1, maxRecs, maxBytes })
+        const f = JSON.parse(text) as { op: string; recs: FactRecord[] }
+        expect(f.op).toBe('facts')
+        expect(f.recs).toEqual(rest.slice(0, n))
+        out.push(f.recs.map((x) => x.seq))
+        rest = rest.slice(n)
+      }
+      return out
+    }
+    expect(frames([r(1, 10), r(2, 10), r(3, 10)], 2, 1e9)).toEqual([[1, 2], [3]])
+    expect(frames([r(1, 600), r(2, 600), r(3, 2000), r(4, 10)], 100, 1000)).toEqual([[1], [2], [3], [4]])
+    expect(JSON.parse(factsFrameOf([r(1, 10)], { replay: true, sentAt: 7 }).text)).toMatchObject({ replay: true, sentAt: 7 })
   })
 })
 

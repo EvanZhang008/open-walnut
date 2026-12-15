@@ -172,6 +172,8 @@ const SAFE_ID = /^[A-Za-z0-9_.-]{1,128}$/
  * the leader's commit rate for a busy host; 50 ms keeps a fact's way to the leader well inside 1 s.
  */
 export const FACT_FLUSH_MS = 50
+/** About the most of a durable batch one write takes (a piece of whole lines, one line at least). */
+export const FACT_WRITE_BYTES = 1024 * 1024
 
 export class FactLog {
   private state: LogState
@@ -380,13 +382,22 @@ export class FactLog {
     if (this.buffered.length === 0) return
     const batch = this.buffered
     this.buffered = []
-    const text = batch.map((b) => b.line).join('')
     const fh = await fsp.open(this.file, 'a', 0o600)
     let before = -1
+    let written = 0
     try {
       before = (await fh.stat()).size
-      const { bytesWritten } = await fh.write(text)
-      if (bytesWritten !== Buffer.byteLength(text)) throw new Error(`a short write (${bytesWritten} of ${Buffer.byteLength(text)} bytes)`)
+      // A piece of about FACT_WRITE_BYTES a write, each its own turn of the loop: the emitter's start
+      // appends every own row whole within one flush window, and that batch joined and encoded at
+      // once was 33 MB and 25 ms of the loop in one turn (2026-12-15, rows-parts-loop.test.ts live).
+      for (let i = 0; i < batch.length;) {
+        let text = ''
+        for (; i < batch.length && (text === '' || text.length + batch[i].line.length <= FACT_WRITE_BYTES); i++) text += batch[i].line
+        const { bytesWritten } = await fh.write(text)
+        const bytes = Buffer.byteLength(text)
+        if (bytesWritten !== bytes) throw new Error(`a short write (${bytesWritten} of ${bytes} bytes)`)
+        written += bytes
+      }
       if (this.o.durable) await fh.datasync()
     } catch (err) {
       // Not written whole: what part of it landed goes again (no torn line hides the records after
@@ -397,7 +408,7 @@ export class FactLog {
     } finally {
       await fh.close()
     }
-    this.bytes += Buffer.byteLength(text)
+    this.bytes += written
     if (this.firstSeq > this.durableHead) this.firstSeq = batch[0].full.seq
     this.durableHead = batch[batch.length - 1].full.seq
     const recs = batch.map((b) => b.full)
@@ -423,15 +434,23 @@ export class FactLog {
     const { records } = await readRecords(this.file)
     const kept = compactRecords(records.filter((r) => r.seq > this.state.acked))
     const tmp = `${this.file}.tmp`
-    const parts: string[] = []
-    for (const r of kept) {
-      if (startLoopBudget.over()) await startLoopBudget.yieldTurn()
-      parts.push(JSON.stringify(r) + '\n')
-    }
-    const text = parts.join('')
     const fh = await fsp.open(tmp, 'w', 0o600)
+    let written = 0
     try {
-      await fh.write(text)
+      // Made and written a piece of about FACT_WRITE_BYTES at a time, as a flush writes (writeBuffered):
+      // a log of the emitter's start (every own row whole) was 27 MB joined, encoded and written in
+      // one turn of 30 to 40 ms (2026-12-15, rows-parts-loop.test.ts live).
+      for (let i = 0; i < kept.length;) {
+        let text = ''
+        for (; i < kept.length && (text === '' || text.length <= FACT_WRITE_BYTES); i++) {
+          if (startLoopBudget.over()) await startLoopBudget.yieldTurn()
+          text += JSON.stringify(kept[i]) + '\n'
+        }
+        const { bytesWritten } = await fh.write(text)
+        const bytes = Buffer.byteLength(text)
+        if (bytesWritten !== bytes) throw new Error(`a short write (${bytesWritten} of ${bytes} bytes)`)
+        written += bytes
+      }
       if (this.o.durable) await fh.datasync()
     } finally {
       await fh.close()
@@ -439,7 +458,7 @@ export class FactLog {
     await this.saveState()
     await fsp.rename(tmp, this.file)
     const before = this.bytes
-    this.bytes = Buffer.byteLength(text)
+    this.bytes = written
     this.firstSeq = kept[0]?.seq ?? this.durableHead + 1
     if (pruneCut(this.state, this.firstSeq, this.nextSeq - 1)) await this.saveState()
     // Not again on size until the file doubles: what compaction could not drop (facts the leader has

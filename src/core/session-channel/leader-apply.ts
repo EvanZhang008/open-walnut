@@ -32,6 +32,14 @@ import { HELD_SAY_AGAIN_MS, STAND_DOWN_HELD_KEY, isStandDownHeldEnd, supersedesT
 export const ROWS_APPLY_SLICE_MS = 8
 /** The rows a leader's first batch of a part takes, before it knows what a row costs it. */
 export const ROWS_APPLY_FIRST_ROWS = 2
+/** The records other than whole rows a facts batch takes before it knows what one costs (a facts frame's worth). */
+const FACTS_APPLY_FIRST_RECS = 256
+/** Never more than this many records a batch, however cheap they measured (a bound on one transaction). */
+const FACTS_APPLY_MAX_RECS = 1024
+
+/** Still the link the apply runs for (attachLeaderChannel): false once it closed or a newer one replaced it. */
+export type StillOpen = () => boolean
+const always: StillOpen = () => true
 
 
 /** A row record that carries the host's whole row (born, or `resync`): what a rows part's row costs to apply. */
@@ -107,13 +115,24 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
 
   /**
    * What one row of a rows part costs this leader, whole (its write, the commit, the store's read
-   * of it back into its snapshot and the announcements after it: the transaction's own slice sees
-   * only the first), from the batches so far; a part's next batch takes the rows that fit
-   * ROWS_APPLY_SLICE_MS at that cost.
+   * of it back into its snapshot, and the steps after the apply: the marks, the announcements and
+   * the facts said; the transaction's own slice sees only the first), from the batches so far,
+   * measured once those steps ran; a part's next batch takes the rows that fit ROWS_APPLY_SLICE_MS
+   * at that cost.
    */
   let partRowMs = ROWS_APPLY_SLICE_MS / ROWS_APPLY_FIRST_ROWS
   /** The same for a row an end settles (a stopped mark or a delete). */
   let endRowMs = ROWS_APPLY_SLICE_MS / ROWS_APPLY_FIRST_ROWS
+  /** The same for a facts record that is no whole row (a patch, a fact, a live record). */
+  let recMs = ROWS_APPLY_SLICE_MS / FACTS_APPLY_FIRST_RECS
+  /** Halfway to what a batch measured, for each kind it held by its share of the estimate. */
+  const learnRecs = (ms: number, whole: number, others: number): void => {
+    const est = whole * partRowMs + others * recMs
+    if (est <= 0) return
+    const ratio = ms / est
+    if (whole > 0) partRowMs = (partRowMs + partRowMs * ratio) / 2
+    if (others > 0) recMs = Math.max(ROWS_APPLY_SLICE_MS / FACTS_APPLY_MAX_RECS, (recMs + recMs * ratio) / 2)
+  }
 
   /** The task a born row is said started for: the leader's row's (no taskOf dep: the row's own, as before). */
   const leaderTaskOf = (sid: string, patch: Record<string, unknown> | undefined): string | null | undefined => {
@@ -165,29 +184,40 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
   }
 
   /**
-   * Records in order, `next` kept with the last. Whole rows among them (a born or `resync` row
-   * record: the emitter's start writes each own row so, about 20 KB with its prompt) cost what a
-   * rows part's row does, and a replay brings them by the hundred (64 frames of them merge into one
-   * call, channel.ts): a batch takes the ones that fit ROWS_APPLY_SLICE_MS at that cost, with the
-   * records between them, the position at its last record, a turn before the next batch.
+   * Records in order, `next` kept with the last, in batches of about ROWS_APPLY_SLICE_MS each: a
+   * whole row (a born or `resync` row record: the emitter's start writes each own row so, about
+   * 20 KB with its prompt) costs what a rows part's row does, any other record what such records
+   * measured, and a replay brings them by the thousand (64 frames merge into one call, channel.ts).
+   * Each batch keeps the position at its last record, a turn before the next; none starts once
+   * `open` says the link is gone.
    */
-  async function applyRecs(hostId: string, recs: AppliedFact[], next: ChannelCursor): Promise<void> {
+  async function applyRecs(hostId: string, recs: AppliedFact[], next: ChannelCursor, open: StillOpen = always): Promise<void> {
+    // Over all of them, not a batch: a born row and the rename into it (an older host writes the
+    // rename right after) in two batches would read as a start (R2-H1).
+    const renamedTo = new Set<string>()
+    for (const r of recs) { const d = r.data as { from?: unknown; to?: unknown } | null; if (r.name === 'rename' && typeof d?.from === 'string' && typeof d.to === 'string') renamedTo.add(d.to) }
     let rest = recs
     for (;;) {
-      const fit = Math.max(1, Math.floor(ROWS_APPLY_SLICE_MS / partRowMs))
-      let whole = 0
-      let cut = -1
-      for (let i = 0; i < rest.length; i++) if (isWholeRow(rest[i]!) && ++whole > fit) { cut = i; break }
-      if (cut < 0) { await applyRecsNow(hostId, rest, next, whole); return }
-      await applyRecsNow(hostId, rest.slice(0, cut), { logId: next.logId, seq: rest[cut - 1]!.seq }, fit)
+      let est = 0
+      let cut = rest.length
+      for (let i = 0; i < rest.length; i++) {
+        const w = isWholeRow(rest[i]!) ? partRowMs : recMs
+        if (i > 0 && (est + w > ROWS_APPLY_SLICE_MS || i >= FACTS_APPLY_MAX_RECS)) { cut = i; break }
+        est += w
+      }
+      if (cut === rest.length) { await applyRecsNow(hostId, rest, next, renamedTo); return }
+      await applyRecsNow(hostId, rest.slice(0, cut), { logId: next.logId, seq: rest[cut - 1]!.seq }, renamedTo)
       rest = rest.slice(cut)
       await nextTurn()
+      if (!open()) return
     }
   }
 
-  async function applyRecsNow(hostId: string, recs: AppliedFact[], next: ChannelCursor, wholeRows: number): Promise<void> {
+  async function applyRecsNow(hostId: string, recs: AppliedFact[], next: ChannelCursor, renamedTo: ReadonlySet<string>): Promise<void> {
     refuseRevoked(hostId)
     const startedAt = performance.now()
+    let wholeRows = 0
+    for (const r of recs) if (isWholeRow(r)) wholeRows++
     const rows: HostChannelBatch['rows'][number][] = []
     const renames: HostChannelBatch['renames'][number][] = []
     const drops: string[] = []
@@ -196,8 +226,6 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
     const turnEnds: HostTurnEnd[] = []
     // Held rows the host started or let go: their gone marks with the rows (held-gone.ts; review M2 round 2, P5).
     const heldGone: { sid: string; ids: string[]; seq: number }[] = []
-    // A new id a rename of this batch moves a row to: its row is that session's, never a start (R2-H1).
-    const renamedTo = new Set<string>()
     for (const r of recs) {
       const d = (r.data ?? {}) as Record<string, unknown>
       // A `resync` row is the host's whole row again: applied as a born one (its omitted fields cleared, made when missing).
@@ -207,7 +235,7 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
         const keep = cutRowFields(r)
         rows.push({ sid: r.sid, born: d.born === true || d.resync === true, patch: (d.patch ?? {}) as Record<string, unknown>, seq: r.seq, ...(typeof d.hand === 'string' ? { hand: d.hand } : {}), ...(keep.length ? { keep } : {}) })
       }
-      else if (r.name === 'rename' && typeof d.from === 'string' && typeof d.to === 'string') { renames.push({ from: d.from, to: d.to, seq: r.seq }); renamedTo.add(d.to) }
+      else if (r.name === 'rename' && typeof d.from === 'string' && typeof d.to === 'string') renames.push({ from: d.from, to: d.to, seq: r.seq })
       else if (r.name === 'drop') drops.push(r.sid)
       else {
         check.add(r.sid)
@@ -222,7 +250,6 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
     const misjudged = recs.filter((r) => markOf(r) === 'this-leader').length
     if (misjudged > 0) deps.log('warn', 'session channel: a host marked turns of this leader\'s time as judged by an older leader; they are acted on here', { hostId, count: misjudged })
     const applied = await deps.applyBatch({ hostId, rows, renames, cursor: next, ...(drops.length ? { drops } : {}), ...(check.size ? { check: [...check] } : {}), ...(turnEnds.length ? { turnEnds } : {}), ...(heldGone.length ? { heldGone } : {}) })
-    if (wholeRows > 0) partRowMs = (partRowMs + (performance.now() - startedAt) / wholeRows) / 2
     const { written } = applied
     for (const sid of written) after(hostId, 'noteHostJudged', sid, () => deps.noteHostJudged(sid, hostId))
     const wrote = new Set(written)
@@ -288,11 +315,16 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
     // A hand-over its host answered with a row that is no born one (a row it owned already): ended too.
     const bornHere = new Set(recs.filter((r) => r.name === 'row' && (r.data as { born?: unknown } | null)?.born === true).map((r) => r.sid))
     if (deps.noteBorn) for (const sid of applied.handOversEnded ?? []) if (!bornHere.has(sid)) after(hostId, 'noteBorn', sid, () => deps.noteBorn!(sid))
+    // Once every step after the apply ran: they are in the batch's turn too.
+    learnRecs(performance.now() - startedAt, wholeRows, recs.length - wholeRows)
   }
 
   function emitFact(hostId: string, r: AppliedFact, name: string, data: unknown, to: string[] | undefined): void {
     after(hostId, name, r.sid, () => deps.emit(name, data, { late: r.late, at: r.happenedAt, ...(to ? { to } : {}) }))
   }
+
+  /** The starts in flight now, read by the transaction that settles the rows no frame named. */
+  const startsInFlight = (): ReadonlySet<string> => deps.startsInFlight?.() ?? new Set<string>()
 
   /** A rows frame's or part's row: applied whole, as born (a resync of a row the leader holds). */
   const bornOf = (row: SessionRecord) => ({ sid: row.claudeSessionId, born: true, patch: row as unknown as Record<string, unknown> })
@@ -311,7 +343,7 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
       renames: [],
       cursor: next,
       // Every row the host owns now, as of record `at`: only a row it names gone is deleted (rows-snapshot.ts).
-      snapshot: { keep: deps.startsInFlight?.() ?? new Set(), at: frame.at, gone: frame.gone },
+      snapshot: { keep: startsInFlight, at: frame.at, gone: frame.gone },
     })
     noteRowsWritten(hostId, written)
     if (removed?.length) deps.log('info', 'session channel: rows the host no longer has were removed here', { hostId, count: removed.length })
@@ -321,19 +353,22 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
   /**
    * One rows part (channel.ts rows-part): its rows applied as a rows frame's, in batches of about
    * ROWS_APPLY_SLICE_MS each with a turn between them, so the leader's loop is never held for a
-   * whole part whatever the host's part size or this machine's speed. Never the position.
+   * whole part whatever the host's part size or this machine's speed. Never the position. No
+   * batch starts once `open` says the link is gone: a newer link's rows are newer (review M1).
    */
-  async function applyRowsPart(hostId: string, rows: SessionRecord[], frame: { logId: string; at: number }): Promise<void> {
+  async function applyRowsPart(hostId: string, rows: SessionRecord[], frame: { logId: string; at: number }, open: StillOpen = always): Promise<void> {
     let rest = rows.map(bornOf)
     while (rest.length > 0) {
+      if (!open()) return
       refuseRevoked(hostId)
       const fit = Math.max(1, Math.min(rest.length, Math.floor(ROWS_APPLY_SLICE_MS / partRowMs)))
       const at = performance.now()
       const r = await deps.applyBatch({ hostId, rows: rest.slice(0, fit), renames: [], cursor: { logId: frame.logId, seq: frame.at }, part: { at: frame.at, sliceMs: ROWS_APPLY_SLICE_MS } })
       const taken = Math.max(1, r.taken ?? fit)
-      // Halfway to what this batch cost a row: one slow batch (a lock wait, a pause) shrinks the next few, not all after it.
-      partRowMs = (partRowMs + (performance.now() - at) / taken) / 2
       noteRowsWritten(hostId, r.written)
+      // Halfway to what this batch cost a row, its steps after the apply too: one slow batch (a
+      // lock wait, a pause) shrinks the next few, not all after it.
+      partRowMs = (partRowMs + (performance.now() - at) / taken) / 2
       if (r.stale) return
       rest = rest.slice(taken)
       if (rest.length > 0) await nextTurn()
@@ -343,20 +378,22 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
   /**
    * A rows send's end (rows-end): the host's rows here no part named, settled as a rows frame's
    * unnamed rows in slices of ROWS_APPLY_SLICE_MS (the last one keeps `next`), a turn between them.
+   * Each slice reads the starts in flight in its own transaction, and takes the ids the one before
+   * left; none starts once `open` says the link is gone (review M1, M2).
    */
-  async function applyRowsEnd(hostId: string, named: ReadonlySet<string>, next: ChannelCursor, frame: { at: number; gone: string[] }): Promise<void> {
-    const keep = deps.startsInFlight?.() ?? new Set<string>()
-    const seen = new Set<string>()
+  async function applyRowsEnd(hostId: string, named: ReadonlySet<string>, next: ChannelCursor, frame: { at: number; gone: string[] }, open: StillOpen = always): Promise<void> {
+    let ids: readonly string[] | undefined
     let removed = 0
     for (;;) {
+      if (!open()) return
       refuseRevoked(hostId)
       const fit = Math.max(1, Math.floor(ROWS_APPLY_SLICE_MS / endRowMs))
-      const before = seen.size
       const at = performance.now()
-      const r = await deps.applyBatch({ hostId, rows: [], renames: [], cursor: next, snapshot: { keep, at: frame.at, gone: frame.gone, named, seen, sliceMs: ROWS_APPLY_SLICE_MS, maxRows: fit } })
-      if (seen.size > before) endRowMs = (endRowMs + (performance.now() - at) / (seen.size - before)) / 2
+      const r = await deps.applyBatch({ hostId, rows: [], renames: [], cursor: next, snapshot: { keep: startsInFlight, at: frame.at, gone: frame.gone, named, ...(ids ? { ids } : {}), sliceMs: ROWS_APPLY_SLICE_MS, maxRows: fit } })
+      if ((r.settled ?? 0) > 0) endRowMs = (endRowMs + (performance.now() - at) / r.settled!) / 2
       removed += r.removed?.length ?? 0
       if (r.stale || !r.more) break
+      ids = r.rest ?? []
       await nextTurn()
     }
     if (removed > 0) deps.log('info', 'session channel: rows the host no longer has were removed here', { hostId, count: removed })
