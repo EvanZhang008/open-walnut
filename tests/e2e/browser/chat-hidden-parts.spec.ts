@@ -969,7 +969,7 @@ test('on: a saved reply whose only hidden line is its about tag has its closed l
     tick();
   }));
   expect(first.fold, 'the closed line is there at the first paint of the words').toBe(true);
-  const drawn = ['words:HP_ABOUT_ON', 'threads:Walnut hid 1 task line'];
+  const drawn = ['words:HP_ABOUT_ONL', 'threads:Walnut hid 1 task line'];
   expect(await sequence(reply)).toEqual(drawn);
   const heightOf = async () => (await reply.locator('.session-msg-content').boundingBox())!.height;
   const heights = [first.height, await heightOf()];
