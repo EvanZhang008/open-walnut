@@ -103,7 +103,17 @@ const yieldTurn = (): Promise<void> => new Promise<void>((resolve) => { realSetI
 const yieldPastTimersAndIo = (): Promise<void> => new Promise<void>((resolve) => { realSetImmediate(() => { realSetImmediate(resolve); }); });
 
 /**
- * decodeTaskRows, yielding the loop every LOOP_BUDGET_MS of decoding, and before the first slice
+ * The boot load's slice of decoding (task-manager.ts loadOffThread, a leader's and a follower's):
+ * a turn a slice, and during a start each turn waits behind the start's own steps. 2026-12-14 to 15,
+ * clouddev's host replica: 160 to 330 ms of decoding in 4 ms slices took 4,168 to 9,469 ms of wall
+ * time, the loop held between the slices by the session daemon's and the session side's synchronous
+ * file writes and spawns. Half the turns at this size; a slice still holds the loop less than the
+ * read's own tail mostly does (the first slice comes only after the loop's timers and I/O, below).
+ */
+export const BOOT_DECODE_SLICE_MS = 8;
+
+/**
+ * decodeTaskRows, yielding the loop every `sliceMs` of decoding, and before the first slice
  * until the loop's timers and I/O have run: the callback that brought the rows (the read's last part
  * and its join) is a turn's work already. 2026-12-15, the boot load of 8,853 tasks
  * (tests/core/task-store-boot-load-budget.test.ts, its turns labelled): that turn and the first slice

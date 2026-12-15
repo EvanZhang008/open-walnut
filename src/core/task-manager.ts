@@ -4,7 +4,7 @@ import path from 'node:path';
 import { hasUnstoredRows, unstoredGeneration, unstoredTasks } from './unstored-rows.js';
 import { cloneOf, freezeCachedTask, pluginTaskCopy, noteFrozenWriteError, sameShallow, STORE_FREEZE_ENABLED, type FrozenTask, type RowFingerprint } from './task-cache-rows.js';
 import { boundRow, frozenReseedTasks, INSERT_COLS, judgeUnchanged, noIdChange, patchShadow, preservesShadowOrder, readDataVersion, rowFingerprint, sameFingerprint, sameIdsAs, shadowFromStoredRows, type PendingRowShadow, type RowShadow } from './task-row-shadow.js';
-import { BOOT_LOAD_DEADLINE_MS, decodeTaskRows, decodeTaskRowsInSlices, readTaskRowsOffThread, REGISTRY_SQL, type DecodedTaskRows, type RegistryRows } from './task-store-load.js';
+import { BOOT_DECODE_SLICE_MS, BOOT_LOAD_DEADLINE_MS, decodeTaskRows, decodeTaskRowsInSlices, readTaskRowsOffThread, REGISTRY_SQL, type DecodedTaskRows, type RegistryRows } from './task-store-load.js';
 import { INBOX_PROJECT, isInboxProject, projectOrInbox, sameProject } from './inbox-project.js';
 import { migrateInboxProject } from './inbox-migration.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -572,7 +572,7 @@ async function loadOffThread(endsAt: number): Promise<BootLoadOutcome> {
     const { rows, registry } = await readTaskRowsOffThread(db, Math.min(BOOT_LOAD_DEADLINE_MS, left));
     const readMs = Date.now() - startedAt;
     reads.push(readMs);
-    const decoded = { ...(await decodeTaskRowsInSlices(rows, true)), registry };
+    const decoded = { ...(await decodeTaskRowsInSlices(rows, true, BOOT_DECODE_SLICE_MS)), registry };
     // Checked and applied in one step: nothing runs between.
     if (taskStoreCache !== null) return 'skipped';
     if (!markHolds(mark)) {
