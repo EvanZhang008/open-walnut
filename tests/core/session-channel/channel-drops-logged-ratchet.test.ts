@@ -46,7 +46,7 @@ const NAMED_ON_PURPOSE: Array<[string, string, string]> = [
   ['src/core/session-channel/leader-side.ts', 'if (sids.length === 0) return', 'an ask for nothing'],
   ['src/core/session-channel/leader-side.ts', 'if (due.length === 0) return', 'every session was asked for within RESYNC_EVERY_MS: the ask stands (answered-rows.ts asks past it)'],
   ['src/core/session-channel/host-emitter.ts', 'if (want.size === 0) return', 'an ask for nothing'],
-  ['src/core/session-channel/host-emitter.ts', 'if (!want.delete(row.claudeSessionId)) continue', 'a row of the host the leader did not ask for'],
+  ['src/core/session-channel/host-emitter.ts', 'if (!missing.delete(row.claudeSessionId)) continue', 'a row of the host the leader did not ask for'],
 ]
 
 /** The calls that report a drop, per file: a statement reports one only through these. */
