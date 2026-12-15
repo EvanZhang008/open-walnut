@@ -28,7 +28,16 @@ import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
 import * as sessionDb from '../../../src/core/session-db.js'
 import * as tracker from '../../../src/core/session-tracker.js'
 import { writingAsHost } from '../../../src/core/sessions/session-row-owner.js'
-import { _resetHostJudgedCompleteForTesting, noteHostCompleteStop } from '../../../src/core/sessions/host-judged-complete.js'
+import { _completionAsksSettledForTesting, _resetHostJudgedCompleteForTesting, noteHostCompleteStop } from '../../../src/core/sessions/host-judged-complete.js'
+// Loaded with the file, never inside a case: completing a task asks whether each owner's daemon is
+// linked (task-complete-stop.ts unreachableOwnerHosts: daemon-connection.ts), and, for a host not
+// linked, whether this server runs an ACP worker of it (liveAcpSessionIds: claude-code-session.ts);
+// the host's ask reads the task store (reopensOf: task-manager.ts). Loaded cold inside the first
+// R2-M3 case they took 10.8 to 13.7 s of its 15 s at a load of 80 to 87 (2026-12-15), and more in
+// a full run, where that case timed out and its ask went on into the next case.
+import '../../../src/providers/daemon-connection.js'
+import '../../../src/providers/claude-code-session.js'
+import '../../../src/core/task-manager.js'
 
 beforeAll(async () => {
   for (const k of ['WALNUT_ROLE', 'WALNUT_PLACEMENT', 'WALNUT_HOST_SERVER']) delete process.env[k]
@@ -79,7 +88,10 @@ describe('on the leader, a host\'s row', () => {
     const before = await tracker.getSessionByClaudeId('sid-host-2')
     const n = await tracker.completeTaskSessions(['sid-host-2'])
     expect(n).toBe(1)
-    await vi.waitFor(() => expect(hostStops).toEqual([{ sid: 'sid-host-2', opts: { force: true, by: 'task_completed' } }]))
+    // The ask is on its way when completeTaskSessions returns: wait for it, not for a second of wall clock
+    // (its cold imports outlast vi.waitFor's 1 s default on a busy machine).
+    await _completionAsksSettledForTesting()
+    expect(hostStops).toEqual([{ sid: 'sid-host-2', opts: { force: true, by: 'task_completed' } }])
     expect(ownerStops).toEqual([])
     const after = await tracker.getSessionByClaudeId('sid-host-2')
     expect(after).toMatchObject({ process_status: 'running', pid: 4242, judge: 'host' })
@@ -94,7 +106,8 @@ describe('on the leader, a host\'s row', () => {
     await writingAsHost(() => tracker.updateSessionRecord('sid-host-3', { judge: 'host', process_status: 'running', pid: 4343 }))
     const before = await tracker.getSessionByClaudeId('sid-host-3')
     expect(await tracker.completeTaskSessions(['sid-host-3'])).toBe(1)
-    await vi.waitFor(() => expect(hostAsks).toEqual([{ sid: 'sid-host-3', member: 'takeCompletionStop', when: 'now' }]))
+    await _completionAsksSettledForTesting()
+    expect(hostAsks).toEqual([{ sid: 'sid-host-3', member: 'takeCompletionStop', when: 'now' }])
     expect(hostStops.filter((s) => s.sid === 'sid-host-3')).toEqual([])
     expect(ownerStops).toEqual([])
     const after = await tracker.getSessionByClaudeId('sid-host-3')
