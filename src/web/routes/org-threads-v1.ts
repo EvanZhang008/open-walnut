@@ -473,7 +473,7 @@ function clipAnswers(t: OrgThread, shared: ReadonlySet<string>, max: number, rep
   const card = cardView(t, shared, { reply })
   // The answer the summary is (summaryHost, holding words included) is never cut: a client that reads
   // a cut copy would draw the summary beside it as words of its own (2026-12-05, the phone).
-  const host = hostOf(t)
+  const host = cardHost(t)
   const onCard = new Set([...card.unread, ...(reply && card.summary.exchange ? [card.summary.exchange] : []), ...(host ? [host] : [])].flatMap((x) => x.messages.map((m) => m.id)))
   return {
     ...withoutWhole(t),
@@ -550,9 +550,6 @@ async function settledFirst(taskIds: readonly string[]): Promise<void> {
   await withDeadline(all, SETTLE_READ_MS, () => { late = true; return false })
 }
 
-/** The exchange of `t` whose answer its summary is, over the messages its card shows (thread-view.ts cardHost). */
-const hostOf = (t: OrgThread) => cardHost(t)
-
 /**
  * `reply_of` (additive, 2026-12-05): the id of his first message of the exchange whose answer the
  * summary is, judged here on the whole texts, so a client never decides it by comparing the copies a
@@ -560,7 +557,7 @@ const hostOf = (t: OrgThread) => cardHost(t)
  * words of its own.
  */
 function replyOfFor(t: OrgThread): string | undefined {
-  return hostOf(t)?.messages[0]?.id
+  return cardHost(t)?.messages[0]?.id
 }
 
 const replyOfField = (t: OrgThread): { reply_of?: string } => { const id = replyOfFor(t); return id ? { reply_of: id } : {} }

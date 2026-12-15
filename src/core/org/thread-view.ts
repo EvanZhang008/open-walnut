@@ -429,9 +429,11 @@ const keptCards = new WeakMap<object, object>();
 /**
  * The exchange of `t` whose answer its summary is (thread-reply-view.ts summaryHost), over the
  * messages his card shows (the list route's `reply_of`): once per thread in a read, and across reads
- * for a read-only thread with its card's exchanges (the card is the same object while it shows the
- * same messages, cardOnly). Main's Threads read worked it out for every thread on every read
- * (2026-12-14, his data: 5 ms of a read).
+ * for a read-only thread while its card's exchanges are the same object (the card is one object while
+ * it shows the same messages, cardOnly; its exchanges are kept with it under the switches, exchangesOf).
+ * summaryHost reads nothing else but the card's own summary fields, so the host is the host of those
+ * exchanges, whatever switch was in force when they were worked out. Main's Threads read worked it out
+ * for every thread on every read (2026-12-14, his data: 5 ms of a read).
  */
 export function cardHost<M extends ViewMessage>(t: ViewThread<M>, now: number = Date.now()): ThreadExchange<M> | undefined {
   const hit = memo?.host.get(t);
@@ -441,21 +443,21 @@ export function cardHost<M extends ViewMessage>(t: ViewThread<M>, now: number = 
   return host;
 }
 function hostOfCard<M extends ViewMessage>(card: ViewThread<M>): ThreadExchange<M> | undefined {
-  if (!isReadOnlyThread(card)) return hostNow(card);
-  const switches = switchesRead();
+  const exchanges = exchangesOf(card);
+  if (!isReadOnlyThread(card)) return hostNow(card, exchanges);
   const kept = keptHosts.get(card);
-  if (kept && kept.switches === switches) return (kept.host ?? undefined) as ThreadExchange<M> | undefined;
-  const host = hostNow(card);
-  keptHosts.set(card, { switches, host: host ?? null });
+  if (kept && kept.exchanges === exchanges) return (kept.host ?? undefined) as ThreadExchange<M> | undefined;
+  const host = hostNow(card, exchanges);
+  keptHosts.set(card, { exchanges, host: host ?? null });
   return host;
 }
-const keptHosts = new WeakMap<object, { switches: string; host: ThreadExchange<ViewMessage> | null }>();
+const keptHosts = new WeakMap<object, { exchanges: readonly object[]; host: ThreadExchange<ViewMessage> | null }>();
 let hostsWorked = 0;
 /** How many times cardHost worked a summary's host out (the work-per-read guard). */
 export const cardHostsWorkedOut = (): number => hostsWorked;
-function hostNow<M extends ViewMessage>(card: ViewThread<M>): ThreadExchange<M> | undefined {
+function hostNow<M extends ViewMessage>(card: ViewThread<M>, exchanges: readonly ThreadExchange<M>[]): ThreadExchange<M> | undefined {
   hostsWorked++;
-  return summaryHost(card, exchangesOf(card), NONE, true);
+  return summaryHost(card, exchanges, NONE, true);
 }
 
 function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange<M>[] {

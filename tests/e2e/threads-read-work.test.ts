@@ -106,7 +106,8 @@ function threadsOf(node: string, n: number, linked: readonly string[]): OrgThrea
       ],
       tasks: [linked[k % linked.length]!, linked[(k * 7) % linked.length]!],
       ...(state === 'needs' ? { ask: ASKS[k % ASKS.length] } : {}),
-      ...(state === 'answered' ? { reply: `Done: grove work ${k}.` } : {}),
+      // Some summaries are the answer itself, written with it: the card's summary host (reply_of).
+      ...(state === 'answered' ? (k % 10 === 1 ? { reply: `Grove work ${k} is under way.`, replyAt: iso(-(k % 20) * DAY + 60_000), by: `task:${node}` } : { reply: `Done: grove work ${k}.` }) : {}),
       ...(closed ? { closed: { how: 'ack', at: iso(-DAY), by: 'human' } } : {}),
       createdAt: iso(-(k % 20) * DAY), updatedAt: iso(-(k % 20) * DAY),
     } as unknown as OrgThread
@@ -143,6 +144,7 @@ async function workOf(node: string, before?: () => Promise<void>) {
     viewerMaps: viewerMapsBuilt() - w0.viewerMaps,
     hosts: cardHostsWorkedOut() - w0.hosts,
     listed: read.json.threads?.length ?? 0,
+    replyOf: (read.json.threads as Array<{ reply_of?: string }> | undefined)?.filter((t) => t.reply_of).length ?? 0,
     sqliteTop: [...bySource].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${n} ${k.slice(0, 60)}`),
   }
 }
@@ -204,11 +206,12 @@ describe('the Threads route on a real-size board', () => {
       const unchanged = await workOf(node)
       const unrelated = await workOf(node, writeFar)
       const related = await workOf(node, writeRelated)
-      console.log('[threads-read-work] readings', node, JSON.stringify(Object.fromEntries(Object.entries({ unchanged, unrelated, related }).map(([k, w]) => [k, { exchanges: w.exchanges, verdicts: w.verdicts, hosts: w.hosts, viewerMaps: w.viewerMaps, listed: w.listed }]))))
+      console.log('[threads-read-work] readings', node, JSON.stringify(Object.fromEntries(Object.entries({ unchanged, unrelated, related }).map(([k, w]) => [k, { exchanges: w.exchanges, verdicts: w.verdicts, hosts: w.hosts, replyOf: w.replyOf, viewerMaps: w.viewerMaps, listed: w.listed }]))))
       for (const [k, w] of [['nothing changed', unchanged], ['an unrelated write', unrelated]] as const) {
         expect(w.exchanges, `${node}, ${k}: exchanges worked out`).toBe(0)
         expect(w.verdicts, `${node}, ${k}: corrections judged`).toBe(0)
         expect(w.hosts, `${node}, ${k}: summary hosts worked out`).toBe(0)
+        expect(w.replyOf, `${node}, ${k}: rows whose summary is an answer (reply_of)`).toBeGreaterThan(0)
       }
       expect(unchanged.viewerMaps, `${node}, nothing changed: holders walked`).toBe(0)
       // A write gives a new task list: its holders are walked once, by the first read on it.

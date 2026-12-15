@@ -107,8 +107,7 @@ const CALLERS: Record<string, [number, string]> = {
 const ROW_SPREADS: Array<[RegExp, string]> = [
   [/markShared\(answerMax === undefined \? t : clipAnswers\(t, /, 'his own threads: clipAnswers leaves the whole out'],
   [/withResultSince\(\(answerMax === undefined \? t : withoutWhole\(t\)\), t\), \.\.\.replyOfField\(t\), shown: true, counted/, 'the rows that pop up from below (the still-waits mark is judged on the whole thread, the row itself leaves the whole out)'],
-  [/\(answerMax === undefined \? t : withoutWhole\(t\)\), shown: true \}/, 'a task\'s own line rows'],
-  [/out\.map\(\(t\) => \(\{ \.\.\.t, one_card: true \}\)\)/, 'the rows above, already cut'],
+  [/\(answerMax === undefined \? t : withoutWhole\(t\)\), shown: true, \.\.\.oneCardField \}/, 'a task\'s own line rows'],
 ]
 
 describe('the readers of the description are listed, and no answer carries the whole by a spread', () => {

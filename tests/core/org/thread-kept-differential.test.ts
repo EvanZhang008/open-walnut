@@ -171,6 +171,25 @@ describe('readings kept per thread object', () => {
     expect(work() - w, 'a write\'s copy, read three times').toBeGreaterThanOrEqual(3)
   })
 
+  it('the summary\'s host follows the card across a join\'s check: kept before, worked out again after', () => {
+    // His first message, answered; then one joined in recently (its check pending), answered by the words the summary holds.
+    const t = {
+      id: 'th-host-join', title: 'Barrel order', state: 'answered', createdAt: at(0), updatedAt: at(20),
+      reply: 'Six oak barrels are ordered.', replyAt: at(20), by: 'task:node-a',
+      messages: [
+        { id: 'tm-hj-1', at: at(2), text: 'Is the cellar clear?', via: 'chat', answer: { text: 'The cellar is clear.', at: at(4), part: true } },
+        { id: 'tm-hj-2', at: at(10), text: 'And the barrels?', via: 'chat', joined: 'recent', answer: { text: 'Six oak barrels are ordered.', at: at(20), part: true } },
+      ],
+    } as unknown as OrgThread
+    const before = T0 + 3600_000
+    const after = T0 + 10_000 + JOIN_CHECK_MS + 3600_000
+    const hostAt = (now: number) => readAll([t], now, true)[0]!.host as { messages: Array<{ id: string }> } | null
+    for (const now of [before, before, after, after]) expect(readAll([t], now, true), `at ${now - T0} ms`).toEqual(readAll([t], now, false))
+    // While the join waits its check the card leaves it out, and no answer it shows is the summary; after, the joined one is.
+    expect(hostAt(before)).toBeNull()
+    expect(hostAt(after)?.messages.map((m) => m.id)).toEqual(['tm-hj-2'])
+  })
+
   it('a thread whose card drops a join waiting on its check is one copy per read', () => {
     const base = get(corrected())
     const t = { ...base, messages: [...base.messages, { id: 'tm-join', at: at(100), text: 'A word on the barrel', via: 'chat', joined: 'recent' } as OrgThread['messages'][number]] }
