@@ -303,6 +303,19 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     if (fs.existsSync(journalPath)) fs.chmodSync(journalPath, 0o600)
   }
 
+  /**
+   * repairJournalMode off the event loop, for the async paths: a startup's repair of every journal
+   * here and a worker's start. 2026-12-15, a stall profile of a host's Walnut server at its start:
+   * 1,322 ms of the loop in chmodSync < repairJournalMode < repairJournalTailAsync (one call per
+   * journal). Same modes, same order: the dir, then the journal when it is there.
+   */
+  async function repairJournalModeAsync(journalPath: string): Promise<void> {
+    const dir = path.dirname(journalPath)
+    await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })
+    await fs.promises.chmod(dir, 0o700)
+    await fs.promises.chmod(journalPath, 0o600).catch((err: NodeJS.ErrnoException) => { if (err.code !== 'ENOENT') throw err })
+  }
+
   // ── pid file (kill-sweep only; journal drives repair) ──
 
   function persistPids(): void {
@@ -680,7 +693,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     if (!Array.isArray(adapterCmd) || adapterCmd.length === 0) return { ok: false, error: 'acpStart: missing adapterCmd' }
 
     const journalPath = journalPathFor(sid)
-    repairJournalMode(journalPath)
+    await repairJournalModeAsync(journalPath)
     // Where a cold start's time goes, for the start log line and the caller's own (acp-session.ts).
     const startedAt = Date.now()
     // A thread a failed load replaced, and that never got a turn of its own,
@@ -1285,7 +1298,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
   }
 
   async function repairJournalTailAsync(journalPath: string, reason: RepairReason): Promise<void> {
-    repairJournalMode(journalPath)
+    await repairJournalModeAsync(journalPath)
     appendRepair(journalPath, reason, await journalOpenState(journalPath))
   }
 

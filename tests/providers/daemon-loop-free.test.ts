@@ -152,6 +152,28 @@ describe('the process manager inside a server leaves the event loop free', () =>
     expect(fs.readdirSync(daemonDir).filter((n) => n.startsWith('acp-busy'))).toEqual(['acp-busy.json'])
   })
 
+  it('a startup\'s repair of every ACP journal sets their modes off the loop', async () => {
+    const daemonDir = path.join(dir, 'daemon')
+    const streamsDir = path.join(dir, 'streams')
+    fs.mkdirSync(daemonDir, { recursive: true }); fs.mkdirSync(streamsDir, { recursive: true })
+    const journals = Array.from({ length: 5 }, (_, i) => path.join(streamsDir, `s${i}.acp.jsonl`))
+    for (const j of journals) fs.writeFileSync(j, '', { mode: 0o644 })
+    const acp = createAcpDaemon<object>({
+      streamsDir, daemonDir, sendEvent: () => {}, isWsOpen: () => false, log: () => {},
+      setIntervalFn: (() => 0) as unknown as typeof setInterval,
+    })
+    const calls: string[] = []
+    for (const name of ['chmodSync', 'existsSync', 'mkdirSync'] as const) {
+      const real = fs[name].bind(fs) as (...a: unknown[]) => unknown
+      vi.spyOn(fs, name).mockImplementation(((...a: unknown[]) => { calls.push(`${name} ${String(a[0])}`); return real(...a) }) as never)
+    }
+    await acp.startupRepair()
+    // The startup's own storage check makes the streams dir owner-only once; nothing per journal.
+    expect(calls.filter((c) => c.includes('.acp.jsonl')), 'sync calls on the journals').toEqual([])
+    expect(calls.filter((c) => c === `chmodSync ${streamsDir}`)).toHaveLength(1)
+    for (const j of journals) expect(fs.statSync(j).mode & 0o777).toBe(0o600)
+  })
+
   describe('a send into a session\'s FIFO', () => {
     const batch = [{ message: 'hello', messageId: 'qm-loop' }]
     async function fifoSession(open?: (p: string, flags: number, cb: (err: NodeJS.ErrnoException | null, fd: number) => void) => void) {
