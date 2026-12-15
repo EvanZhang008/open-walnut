@@ -18,8 +18,9 @@
  * word. Every mark records its writer (`by`): a session may write one too (agent parity), kept beside
  * his, never in place of it; only his own (`by` human) greys his card.
  *
- * A reply is seen by one rule on every surface (replySeen): the chat card, the Threads page and its
- * counts, and the phone all call replySeen, never the box's own read alone (owner, 2026-12-15). It reads
+ * A reply is seen by one rule on every surface (replySeen): the chat card calls it today, and the
+ * Threads page, its counts and the phone must call it when they read these marks, never the box's own
+ * read alone (owner, 2026-12-15). It reads
  * his recorded read of the reply's box (boxReadByHim), even once newer words replaced that box, so a box
  * he read anywhere is never asked of him again (review r2 M1); and his mark of the card made before its
  * box was filed (a card he marked while no box held its words, whose box the store filed later): the

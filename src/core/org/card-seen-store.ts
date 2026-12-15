@@ -34,7 +34,7 @@
  * (CardSeenNewer, the route's 409 newer_store); a stored mark of a `how` this release does not know is
  * kept as written (review r2 S4).
  *
- * A read answers from an in-memory copy kept by the file's mtime and size: one parse per change of
+ * A read answers from an in-memory copy kept by the file's inode, mtime and size (a write renames a new file in): one parse per change of
  * the file, however many chats and counts read it (review r2 S6; cardSeenOfMany reads several nodes at once).
  */
 import fs from 'node:fs/promises';
@@ -137,21 +137,21 @@ async function readText(): Promise<string | null> {
   }
 }
 
-/** The last parse of the file, by its mtime and size (S6): a read parses again only when the file changed. */
-let held: { mtimeMs: number; size: number; file: string; r: StoreRead } | null = null;
+/** The last parse of the file, by its inode, mtime and size (S6): a read parses again only when the file changed. */
+let held: { ino: number; mtimeMs: number; size: number; file: string; r: StoreRead } | null = null;
 
 async function readHeld(): Promise<StoreRead> {
   const file = cardSeenFile();
-  let st: { mtimeMs: number; size: number };
+  let st: { ino: number; mtimeMs: number; size: number };
   try {
     st = await fs.stat(file);
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') { held = null; return parsed(null); }
     throw err;
   }
-  if (held && held.file === file && held.mtimeMs === st.mtimeMs && held.size === st.size) return held.r;
+  if (held && held.file === file && held.ino === st.ino && held.mtimeMs === st.mtimeMs && held.size === st.size) return held.r;
   const r = parsed(await readText());
-  held = { mtimeMs: st.mtimeMs, size: st.size, file, r };
+  held = { ino: st.ino, mtimeMs: st.mtimeMs, size: st.size, file, r };
   return r;
 }
 
