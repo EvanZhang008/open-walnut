@@ -221,6 +221,14 @@ async function shot(page: Page, target: Locator, name: string): Promise<void> {
   // beside it once the chat settled), with the pointer off it so no hover or cursor covers its keys.
   await page.mouse.move(1, 1)
   await target.scrollIntoViewIfNeeded()
+  // The chat may still be scrolling after a resize: shoot once the card's box held still for 300 ms.
+  let last = '', still = 0
+  for (let i = 0; i < 40 && still < 3; i++) {
+    const b = JSON.stringify(await target.boundingBox())
+    still = b === last ? still + 1 : 0
+    last = b
+    await page.waitForTimeout(100)
+  }
   await target.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
