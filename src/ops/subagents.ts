@@ -21,22 +21,22 @@ const ANSWERED: OpAnswer = {
 defineOp({
   name: 'subagent_run',
   title: 'Run a subagent on another host or another engine',
+  // At most 1,800 characters (tests/mcp/answer-shapes.test.ts): every session's tool list carries it.
   description: [
-    'USE YOUR OWN Agent TOOL FOR MOST SUBAGENTS. Use subagent_run only for a step that must run on ANOTHER HOST (`host`: an alias '
-      + 'from host_list or a selector like "@ios" or "@browser"; never task_move for one step) or on ANOTHER ENGINE (`engine`: codex '
-      + 'for GPT models, antigravity for Gemini models, opencode, goose, pi, gemini, dsh, custom). Default: Claude Code with its own default model.',
-    'Like your Agent tool: one prompt (it sees nothing else of your conversation, so write everything it needs into it), and its '
-      + 'answer comes back to you. It is a hidden Walnut session started the way a task\'s session starts on that host, with the '
-      + 'same tools, skills and permissions, and its `walnut` calls act as you; the user sees it in your Background tasks panel.',
-    'YOU NEVER WAIT ON IT OR POLL IT. The call waits for its answer up to wait_ms (at most 10 minutes, less through a host\'s '
+    'USE YOUR OWN Agent TOOL FOR MOST SUBAGENTS. Use this only for a step that must run on ANOTHER HOST (`host`: a '
+      + 'host_list alias or a selector such as "@ios" or "@browser"; never task_move for one step) or on ANOTHER ENGINE (`engine`, '
+      + 'e.g. codex for GPT, antigravity for Gemini). Default: Claude Code on its own default model.',
+    'Like your Agent tool: one prompt holding all it needs (it sees nothing else of your conversation); its answer comes back '
+      + 'to you. It is a hidden Walnut session, started as a task\'s session is on that host (same tools, skills and permissions; '
+      + 'its `walnut` calls act as you), shown in the user\'s Background tasks panel.',
+    'YOU NEVER WAIT ON IT OR POLL IT. The call waits for its answer up to wait_ms (at most 10 minutes; less via a host\'s '
       + 'gateway); background:true returns at once. An answer the call did not return comes into this session by itself, waking it '
-      + 'if idle: carry on with other work, or ' + OWN_WAIT_TURN_END + '. subagent_send {id, message} tells it more; it is closed '
-      + 'after an hour with no message, by subagent_stop, or when this session ends.',
-    'With `host`, Walnut copies your work there (the git repository of `cwd`, default your working directory: commits, uncommitted '
-      + 'and untracked files), and every file it puts in its out folder or names by absolute path comes back under '
-      + 'subagents/<id>/ in your task directory (`files`); the copy is removed when it closes, so ask it to return a change as a patch. '
-      + 'Another host needs this task\'s grant there, as host_exec does. At most 4 answer at once per session; a turn stops at '
-      + 'timeout_min (default 30, at most 120).',
+      + 'if idle: carry on with other work, or ' + OWN_WAIT_TURN_END + '. subagent_send {id, message} tells it more; it closes '
+      + 'after an idle hour, at subagent_stop, or when this session ends.',
+    'With `host`, Walnut copies your work there (the git repository of `cwd`: commits, uncommitted and untracked files); files '
+      + 'it puts in its out folder or names by absolute path come back under subagents/<id>/ in your task directory (`files`). The '
+      + 'copy goes when it closes: ask for a change as a patch. It needs this task\'s grant on that host, as host_exec does. '
+      + 'At most 4 answer at once per session; a turn stops at timeout_min (default 30).',
   ].join('\n\n'),
   input: {
     engine: z.enum(SESSION_ENGINE_IDS).optional().describe('The engine: claude (default), codex (GPT, e.g. Sol/Astra), antigravity (Gemini, e.g. Gemini 4 Neon), opencode, goose, pi, gemini, dsh, or custom'),
