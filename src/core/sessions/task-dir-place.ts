@@ -132,8 +132,8 @@ export async function remakeOwnTaskDir(taskId: string, cwd: string, host: string
   if (!taskId || !cwd) return 'skip'
   if (await ownTaskDirPlace(taskId, cwd, host) !== 'self') return 'skip'
   if (isLocal(host)) {
-    const fs = await import('node:fs')
-    if (fs.existsSync(cwd)) return 'skip'
+    const fsp = await import('node:fs/promises')
+    if (await fsp.access(cwd).then(() => true, () => false)) return 'skip'
   }
   let thrown: unknown
   const made = await ensureTaskDirOnHost(taskId, host).catch((err: unknown) => {

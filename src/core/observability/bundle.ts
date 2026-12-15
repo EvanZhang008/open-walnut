@@ -369,7 +369,7 @@ async function captureHostConnectivity(sessionId: string, recent: string[], cuto
 async function captureProcessHealth(): Promise<string> {
   try {
     const { processHealthSnapshot } = await import('./process-health.js');
-    return processHealthSnapshot();
+    return await processHealthSnapshot();
   } catch {
     return '';
   }

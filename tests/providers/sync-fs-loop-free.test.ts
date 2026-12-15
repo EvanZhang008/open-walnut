@@ -31,8 +31,12 @@ const slow = vi.hoisted(() => ({
   ticks: 0,
   /** Each slow call, the file it named, and how many times the loop's timer ticked while it was out. */
   calls: [] as Array<{ call: string; file: string; ticks: number }>,
-  /** The files whose calls the stall record named: the archive lock, the task marker, the audit, a run log. */
-  path: (p: unknown): boolean => typeof p === 'string' && /\.walnut-archive\.lock$|\.walnut-task\.json|host-exec-audit\.jsonl$|[\\/]host-exec[\\/][^\\/]+\.log$/.test(p),
+  /**
+   * The files whose calls the stall records named: the archive lock, the task marker, the audit, a
+   * run log (2026-12-14); the browser extension's folder and the build it ships, the fd table
+   * (2026-12-15).
+   */
+  path: (p: unknown): boolean => typeof p === 'string' && /\.walnut-archive\.lock$|\.walnut-task\.json|host-exec-audit\.jsonl$|[\\/]host-exec[\\/][^\\/]+\.log$|[\\/]ext-root[\\/]|[\\/]ext-dl-[^\\/]+[\\/]walnut-extension\.json$|^\/proc\/self\/fd$|^\/dev\/fd$/.test(p),
 }))
 
 /** The same functions, the ones on a slow path made slow: sync ones block, async ones answer later. */
@@ -85,6 +89,9 @@ vi.mock('node:fs/promises', async (orig) => {
 const { archiveTranscripts, restoreSession, MANIFEST_SUFFIX } = await import('../../src/providers/transcript-archive.js')
 const { createHostExec } = await import('../../src/providers/host-exec-core.js')
 const { guardedPath } = await import('../setup/exec-guard.js')
+const ext = await import('../../src/core/browser-control/extension-install.js')
+const { getFdCount } = await import('../../src/core/observability/process-health.js')
+const { manifestFor, writeZip } = await import('../../scripts/build-extension.mjs')
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-sync-fs-loop-free-')))
 const cores: Array<ReturnType<typeof createHostExec>> = []
@@ -110,7 +117,8 @@ async function slowCallsOf(work: () => Promise<unknown>): Promise<{ calls: Array
 
 /** Which of the stall record's files each slow call was on. */
 function kindsOf(calls: Array<{ file: string }>): string[] {
-  const kind = (f: string) => /\.walnut-archive\.lock$/.test(f) ? 'lock' : /\.walnut-task\.json/.test(f) ? 'marker' : /host-exec-audit\.jsonl$/.test(f) ? 'audit' : /[\\/]host-exec[\\/][^\\/]+\.log$/.test(f) ? 'run log' : 'other'
+  const kind = (f: string) => /\.walnut-archive\.lock$/.test(f) ? 'lock' : /\.walnut-task\.json/.test(f) ? 'marker' : /host-exec-audit\.jsonl$/.test(f) ? 'audit' : /[\\/]host-exec[\\/][^\\/]+\.log$/.test(f) ? 'run log'
+    : /[\\/]ext-root[\\/]/.test(f) ? 'extension folder' : /walnut-extension\.json$/.test(f) ? 'shipped build' : /^\/(proc\/self|dev)\/fd$/.test(f) ? 'fd table' : 'other'
   return [...new Set(calls.map((c) => kind(c.file)))].sort()
 }
 
@@ -150,5 +158,41 @@ describe('the event loop while the disk is slow', () => {
     // The marker, the audit and the run log each went through the slow disk.
     expect(kindsOf(calls)).toEqual(expect.arrayContaining(['marker', 'audit', 'run log']))
     expect(held, `calls that held the loop during a run's start (of ${calls.map((c) => c.call).join(', ')})`).toEqual([])
+  })
+
+  it('stays free while the extension\'s update check brings its folder up to this build', async () => {
+    const shipped = (build: string): string => {
+      const dl = path.join(root, `ext-dl-${build}`)
+      fs.mkdirSync(dl, { recursive: true })
+      for (const b of ['chrome', 'firefox']) {
+        const src = path.join(root, `ext-src-${b}-${build}`)
+        fs.mkdirSync(src, { recursive: true })
+        fs.writeFileSync(path.join(src, 'manifest.json'), JSON.stringify(manifestFor(b, build)))
+        fs.writeFileSync(path.join(src, 'background.js'), `// ${b} ${build}\n`)
+        writeZip(src, path.join(dl, `walnut-extension-${b}.zip`))
+      }
+      fs.writeFileSync(path.join(dl, 'walnut-extension.json'), JSON.stringify({ version: '0.6.25', build }))
+      return dl
+    }
+    const extRoot = path.join(root, 'ext-root')
+    await ext.installExtension('chrome', extRoot, shipped('aaaaaa111111'), 'http://localhost:3456')
+    const next = shipped('bbbbbb222222')
+    let done: string[] = []
+    const { calls, held } = await slowCallsOf(async () => { done = await ext.refreshInstalled(extRoot, next, 'http://localhost:3456') })
+    expect(done).toEqual(['chrome'])
+    expect(await ext.installedBuild('chrome', extRoot)).toBe('bbbbbb222222')
+    // The build it ships, the folder's manifest, marker and id each went through the slow disk.
+    expect(kindsOf(calls)).toEqual(expect.arrayContaining(['shipped build', 'extension folder']))
+    expect(held, `calls that held the loop during the update check (of ${calls.map((c) => c.call).join(', ')})`).toEqual([])
+  })
+
+  it('stays free while the health tick counts the process\'s open files', async () => {
+    let n: number | null = null
+    const { calls, held } = await slowCallsOf(async () => { n = await getFdCount() })
+    expect(n).toBeGreaterThan(2)
+    // The host_exec run above may still write its exit audit line in this window (seen under
+    // load): that call is checked by `held` like any other, so only the fd table must be present.
+    expect(kindsOf(calls)).toContain('fd table')
+    expect(held, `calls that held the loop during the fd count (of ${calls.map((c) => c.call).join(', ')})`).toEqual([])
   })
 })

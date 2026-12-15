@@ -54,9 +54,9 @@ describe('the build an extension names', () => {
     expect(buildOfVersionName(undefined)).toBeNull()
   })
 
-  it('walnut-extension.json names the build the zips hold', () => {
-    expect(bundledExtension(downloads('aaaaaa111111'))).toEqual({ version: '0.6.25', build: 'aaaaaa111111' })
-    expect(bundledExtension(tmp('empty'))).toBeNull()
+  it('walnut-extension.json names the build the zips hold', async () => {
+    expect(await bundledExtension(downloads('aaaaaa111111'))).toEqual({ version: '0.6.25', build: 'aaaaaa111111' })
+    expect(await bundledExtension(tmp('empty'))).toBeNull()
   })
 })
 
@@ -88,7 +88,7 @@ describe('the zip and the folder', () => {
     const dl = downloads('dddddd444444')
     const [a, b] = await Promise.all([installExtension('chrome', root, dl), installExtension('chrome', root, dl)])
     expect(a).toEqual(b)
-    expect(installedBuild('chrome', root)).toBe('dddddd444444')
+    expect(await installedBuild('chrome', root)).toBe('dddddd444444')
     // Whole: a file the new build does not have is gone; nothing half-made is left beside it.
     expect(fs.existsSync(path.join(root, 'chrome', 'stale.js'))).toBe(false)
     expect(fs.readdirSync(root).sort()).toEqual(['.walnut-folder-id', 'chrome'])
@@ -101,7 +101,7 @@ describe('the zip and the folder', () => {
     await installExtension('chrome', root, downloads('eeeeee555555'))
     expect(await refreshInstalled(root, downloads('eeeeee555555'))).toEqual([])
     expect(await refreshInstalled(root, downloads('ffffff666666'))).toEqual(['chrome'])
-    expect(installedBuild('chrome', root)).toBe('ffffff666666')
+    expect(await installedBuild('chrome', root)).toBe('ffffff666666')
     expect(fs.existsSync(path.join(root, 'firefox'))).toBe(false)
     // A folder set up from an older Walnut, before builds were named, is brought up too.
     fs.writeFileSync(path.join(root, 'chrome', 'manifest.json'), JSON.stringify(manifestFor('chrome')))
@@ -110,19 +110,19 @@ describe('the zip and the folder', () => {
 
   it('marks the folder as the one Walnut keeps, with one id kept across refreshes', async () => {
     const root = tmp('marker')
-    expect(folderId(root)).toBeNull()
+    expect(await folderId(root)).toBeNull()
     await installExtension('chrome', root, downloads('aaaaaa111111'), 'http://localhost:3456')
-    const id = folderId(root)
+    const id = await folderId(root)
     expect(id).toMatch(/^[0-9a-f]{24}$/)
-    expect(readMarker(path.join(root, 'chrome'))).toEqual({ folder: id, browser: 'chrome', serverUrl: 'http://localhost:3456' })
+    expect(await readMarker(path.join(root, 'chrome'))).toEqual({ folder: id, browser: 'chrome', serverUrl: 'http://localhost:3456' })
     // A refresh to a new build keeps the id and the address it had.
     expect(await refreshInstalled(root, downloads('bbbbbb222222'))).toEqual(['chrome'])
-    expect(readMarker(path.join(root, 'chrome'))).toEqual({ folder: id, browser: 'chrome', serverUrl: 'http://localhost:3456' })
+    expect(await readMarker(path.join(root, 'chrome'))).toEqual({ folder: id, browser: 'chrome', serverUrl: 'http://localhost:3456' })
     // A folder an older Walnut set up (no marker) gets one without being replaced.
     fs.rmSync(path.join(root, 'chrome', MARKER))
     fs.writeFileSync(path.join(root, 'chrome', 'mine.txt'), 'kept')
     expect(await refreshInstalled(root, downloads('bbbbbb222222'), 'http://localhost:4000')).toEqual([])
-    expect(readMarker(path.join(root, 'chrome'))).toEqual({ folder: id, browser: 'chrome', serverUrl: 'http://localhost:4000' })
+    expect(await readMarker(path.join(root, 'chrome'))).toEqual({ folder: id, browser: 'chrome', serverUrl: 'http://localhost:4000' })
     expect(fs.existsSync(path.join(root, 'chrome', 'mine.txt'))).toBe(true)
     // The zip itself never carries a marker: a copy unpacked anywhere else has none.
     expect(readZip(fs.readFileSync(path.join(downloads('cccccc333333'), 'walnut-extension-chrome.zip'))).some((f) => f.name === MARKER)).toBe(false)

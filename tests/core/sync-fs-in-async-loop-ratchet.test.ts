@@ -49,7 +49,6 @@ const BASELINE: Record<string, number> = {
   'src/commands/web-ephemeral.ts': 3,
   'src/core/audio-capture.ts': 4,
   'src/core/browser-control/browser-cli.ts': 2,
-  'src/core/browser-control/extension-install.ts': 5,
   'src/core/host-server/host-file-build.ts': 2,
   'src/core/hosts/exec-grants.ts': 2,
   'src/core/instance-lock.ts': 1,
@@ -265,6 +264,20 @@ const CALLERS = [
   'src/providers/daemon-host-transfer.ts',
   'src/providers/daemon-session-start.ts',
 ]
+/**
+ * Outside the names, each runs on the server's loop and a stall flight record of the Mac's server
+ * caught it holding the loop in a sync fs call (2026-12-15, right after a wake: refreshInstalled's
+ * reads 1,171 ms of one hold, getFdCount's readdirSync 423 ms; daemon-core's FIFO open 490 ms,
+ * log-appender-core's flush 917 ms, offline-host-core's writeAtomic 248 ms). The last three reach
+ * fs through a parameter or a property named fs, which the scan reads since then.
+ */
+const LOOP_MODULES = [
+  'src/core/browser-control/extension-install.ts',
+  'src/core/observability/process-health.ts',
+  'src/providers/daemon-core.ts',
+  'src/providers/log-appender-core.ts',
+  'src/providers/offline-host-core.ts',
+]
 /** Imported by a member by name, and no member: why. */
 const OUTSIDE: Record<string, string> = {
   'src/constants.ts': 'the members take only WALNUT_HOME from it, a value made at its load; its sync calls are in path helpers no member calls',
@@ -323,6 +336,13 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/providers/daemon-acp-sessions.ts': { max: 1, why: 'acpStart\'s check for a cancelled first start (existsSync of one small file, once per ACP worker start): left for its own change, the module is busy with other work' },
   'src/providers/daemon-host-transfer.ts': { max: 4, why: 'readDaemonOwnerStamp: one small file of the daemon\'s own, opened O_NONBLOCK and checked on its fd (a FIFO there never stalls it), once per transfer handover; the upload\'s ensureTaskDir is clean' },
   'src/providers/daemon-session-start.ts': { max: 17, why: 'a CLI session\'s spawn: the cancelled-start and cwd checks (2), the streams dir (1), and the pipe, output and stderr descriptors handed to the child and closed or removed after it (14), once per session start: left for its own change, the module is busy with other work; its ensureTaskDir is clean' },
+  // LOOP_MODULES. Cleaned 2026-12-15: the extension folder's reads (each update check) and the fd count (each health tick).
+  'src/core/browser-control/extension-install.ts': { max: 0, why: CLEAN },
+  'src/core/observability/process-health.ts': { max: 0, why: CLEAN },
+  // Process manager modules (both version hash lists): each sync call is weighed for order and crash safety before it moves.
+  'src/providers/daemon-core.ts': { max: 29, why: 'a session\'s stream file, line records and FIFO (open, append, close) and the restore of its files at start: their order against the CLI and on a crash is to be weighed first, left for its own change' },
+  'src/providers/log-appender-core.ts': { max: 3, why: 'the logger\'s flush in this turn: a stuck queue, an urgent line and the exit path, so a line is on disk before the process may end; left for its own change' },
+  'src/providers/offline-host-core.ts': { max: 5, why: 'writeAtomic (mkdir, write, rename) and the reads of the offline host\'s slices: left for its own change' },
   // Imported by a member by name: helpers a run, an adoption or a restore runs through.
   'src/core/hosts/door-daemon-link.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-answer-margin.ts': { max: 0, why: CLEAN },
@@ -371,7 +391,7 @@ describe('the modules a host_exec run or a transcript restore runs through make 
   const members = () => {
     const tracked = execFileSync('git', ['ls-files', '--', 'src/'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter((f) => f && fs.existsSync(path.join(ROOT, f)))
     const named = tracked.filter((f) => CLASS.some((re) => re.test(f)))
-    const all = new Set([...named, ...CALLERS.filter((f) => tracked.includes(f))])
+    const all = new Set([...named, ...[...CALLERS, ...LOOP_MODULES].filter((f) => tracked.includes(f))])
     for (const f of named) for (const dep of importsOf(f)) if (tracked.includes(dep) && !Object.hasOwn(OUTSIDE, dep)) all.add(dep)
     return [...all]
   }
@@ -390,14 +410,21 @@ describe('the modules a host_exec run or a transcript restore runs through make 
       'export function f(p: string) { return fs.open(p, () => {}) }', // a callback form: not one
       'export async function g(p: string) { return fsp.stat(p) }', // async: not one
       'export function h(p: string) { return statSync(p) }', // 12
+      // fs handed in: a parameter, a dynamic import's binding, a property named fs.
+      "export function i(fs: typeof import('node:fs'), p: string) { return fs.openSync(p, 'r') }", // 13
+      "export async function j(p: string) { const fs = await import('node:fs'); return fs.existsSync(p) }", // 14
+      'export function k(io: { fs: { writeFileSync(p: string, d: string): void } }) { io.fs.writeFileSync("p", "d") }', // 15
+      'export function l(o: { fsx: { writeFileSync(): void } }) { o.fsx.writeFileSync() }', // another name: not one
     ].join('\n')
-    expect(syncFsCalls(src).map((h) => h.split(':')[0])).toEqual(['5', '6', '7', '8', '12'])
+    expect(syncFsCalls(src).map((h) => h.split(':')[0])).toEqual(['5', '6', '7', '8', '12', '13', '14', '15'])
     // A known sync call on a real member: the scan sees it there.
     expect(syncFsCalls(fs.readFileSync(path.join(ROOT, 'src/providers/host-exec-wait.ts'), 'utf8'))).toContainEqual(expect.stringMatching(/:fs\.statSync$/))
     const m = members()
     for (const f of ['src/providers/transcript-archive.ts', 'src/providers/host-exec-core.ts', 'src/providers/host-exec-recall.ts', 'src/providers/host-exec-adopt.ts', 'src/providers/task-dir-markers.ts', 'src/core/hosts/host-exec.ts']) expect(m).toContain(f)
     // A caller by name, and a helper by its import (task-dir.ts: the marker's name, imported by task-dir-markers.ts).
-    for (const f of CALLERS) expect(m).toContain(f)
+    for (const f of [...CALLERS, ...LOOP_MODULES]) expect(m).toContain(f)
+    // A module that takes fs as a parameter (daemon-core.ts, `io.fs`): its calls are seen.
+    expect(syncFsCalls(fs.readFileSync(path.join(ROOT, 'src/providers/daemon-core.ts'), 'utf8'))).toContainEqual(expect.stringMatching(/:io\.fs\.utimesSync$/))
     expect(importsOf('src/providers/task-dir-markers.ts')).toContain('src/lib/task-dir.ts')
     expect(m).toContain('src/lib/task-dir.ts')
     // The import scan: a value import (on one line or several, a re-export, a bare one) counts; a type-only or a dynamic one does not.

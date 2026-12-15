@@ -92,7 +92,8 @@ export function syncFsInAsyncLoops(text: string, name = 'x.ts'): string[] {
 
 /**
  * Every sync fs call in one file's text, loop or not: `fs.<x>Sync(` through a default or namespace
- * import of node:fs, or a named `<x>Sync` import called. `<line>:<callee>` each. The scanner behind
+ * import of node:fs, or through an fs handed in (a parameter or variable named fs, a property named
+ * fs), or a named `<x>Sync` import called. `<line>:<callee>` each. The scanner behind
  * the per-run and per-session class in tests/core/sync-fs-in-async-loop-ratchet.test.ts.
  */
 export function syncFsCalls(text: string, name = 'x.ts'): string[] {
@@ -113,8 +114,12 @@ export function syncFsCalls(text: string, name = 'x.ts'): string[] {
   const walk = (n: ts.Node): void => {
     if (ts.isCallExpression(n)) {
       const e = n.expression
+      // `fs` handed in rather than imported counts too: a parameter or variable named fs
+      // (`fs.openSync`), or a property named fs (`io.fs.writeFileSync`, `deps.fs.statSync`).
+      const viaFs = (o: ts.Expression): boolean => ts.isIdentifier(o) ? fsNames.has(o.text) || o.text === 'fs'
+        : ts.isPropertyAccessExpression(o) && o.name.text === 'fs'
       const hit = ts.isIdentifier(e) ? syncNames.has(e.text)
-        : ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && fsNames.has(e.expression.text) && /Sync$/.test(e.name.text)
+        : ts.isPropertyAccessExpression(e) && viaFs(e.expression) && /Sync$/.test(e.name.text)
       if (hit) hits.push(`${sf.getLineAndCharacterOfPosition(n.getStart()).line + 1}:${e.getText()}`)
     }
     ts.forEachChild(n, walk)

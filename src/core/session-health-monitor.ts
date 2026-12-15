@@ -608,7 +608,8 @@ export class SessionHealthMonitor {
     // Self-throttled inside; failure must never affect the session checks.
     try {
       const { checkProcessFdHealth } = await import('./observability/process-health.js')
-      checkProcessFdHealth()
+      // Its read of the fd table is off the loop, and the session checks never wait for it.
+      void checkProcessFdHealth().catch(() => { /* best-effort */ })
     } catch { /* observability is best-effort */ }
     try {
       // Memory ledger: one sample line per 10 min, a warn for a cache over its budget.

@@ -210,7 +210,7 @@ async function systemHealthSection(injected: unknown): Promise<string> {
 
 async function processHealthSection(): Promise<string> {
   const { processHealthSnapshot } = await import('./process-health.js');
-  return processHealthSnapshot();
+  return await processHealthSnapshot();
 }
 
 async function configSection(): Promise<string> {

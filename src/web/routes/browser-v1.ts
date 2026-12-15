@@ -231,7 +231,7 @@ browserV1Router.get('/browser/status', (_req, res, next) => {
     const left = h.lastGone()
     const replay = await import('../../core/browser-control/replay-store.js')
     // What Walnut ships, and what each connected extension last said it runs (Settings shows installed, up to date, how it updates).
-    const shipped = (await import('../../core/browser-control/extension-install.js')).bundledExtension()
+    const shipped = await (await import('../../core/browser-control/extension-install.js')).bundledExtension()
     const extensions = (await import('../../core/browser-control/extension-seen.js')).extensionsSeen().map((e) => ({ ...e, at: new Date(e.at).toISOString() }))
     return { browsers: h.connected(), extension: shipped, extensions, mode: f.mode, sites: f.sites, replayDays: f.replayDays, replayBytes: await replay.replayBytes(), ...(left ? { gone: { label: left.label, at: new Date(left.at).toISOString(), why: left.why } } : {}), wakes: await (await import('../../core/browser-control/browser-wake.js')).wakeAvailableNow().catch(() => false) }
   })
@@ -277,13 +277,13 @@ browserV1Router.get('/browser/panel', (req, res, next) => {
     const device = (req as Request & { deviceName?: string }).deviceName
     if (device && /^extension-[0-9a-f]{6}$/.test(device)) (await import('../../core/browser-control/extension-seen.js')).noteExtension(device, req.query)
     const x = await import('../../core/browser-control/extension-install.js')
-    const bundled = x.bundledExtension()
+    const bundled = await x.bundledExtension()
     if (bundled && !ambientTestRun()) {
       const done = await x.refreshInstalled(undefined, undefined, ownUrl(req)).catch((err: unknown) => { log.web.warn('browser extension folder refresh failed', { error: err instanceof Error ? err.message : String(err) }); return [] })
       if (done.length) log.web.info('browser extension folder brought up to this build', { browsers: done, build: bundled.build })
     }
     // `folder`: the id the marker in a folder this Walnut keeps carries (only such a copy reloads itself).
-    const folder = bundled ? x.folderId() : null
+    const folder = bundled ? await x.folderId() : null
     return { panel: 1, askPanel: 2, ...(bundled ? { extension: { ...bundled, ...(folder ? { folder } : {}) } } : {}) }
   })
 })
@@ -304,7 +304,7 @@ browserV1Router.post('/browser/extension/setup', (req, res, next) => {
     const browser = (req.body as { browser?: unknown } | undefined)?.browser
     const x = await import('../../core/browser-control/extension-install.js')
     if (browser !== 'chrome' && browser !== 'firefox') throw new h.BrowserError('browser must be chrome or firefox', 400, 'bad_request')
-    if (!x.bundledExtension()) throw new h.BrowserError('This Walnut was built without the browser extension.', 404, 'no_extension_build')
+    if (!(await x.bundledExtension())) throw new h.BrowserError('This Walnut was built without the browser extension.', 404, 'no_extension_build')
     const { dir, build } = await x.installExtension(browser, undefined, undefined, ownUrl(req))
     const { copied, opened } = await x.openForSetup(browser, dir)
     log.web.info('browser extension set up', { browser, dir, build, copied, opened })

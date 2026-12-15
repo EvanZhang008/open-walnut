@@ -24,7 +24,6 @@
  * ephemeral one, a data home in a temp dir) uses its own data home instead and opens nothing.
  */
 import crypto from 'node:crypto'
-import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -55,10 +54,16 @@ export function installRoot(env: NodeJS.ProcessEnv = process.env, platform: Node
 
 const downloads = () => path.join(resolveStaticDir(import.meta.url), 'downloads')
 
-/** The build this server ships (scripts/build-extension.mjs writes it beside the zips). */
-export function bundledExtension(dir = downloads()): BundledExtension | null {
+/**
+ * The build this server ships (scripts/build-extension.mjs writes it beside the zips). Every read
+ * here is off the event loop: the extension asks for it on each update check (GET
+ * /api/v1/browser/panel), and 2026-12-15 a stall flight record of the Mac's server had 1,171 ms
+ * of one hold in this file's readFileSync calls (readMarker, bundledExtension, folderId,
+ * installedBuild under refreshInstalled), right after a wake.
+ */
+export async function bundledExtension(dir = downloads()): Promise<BundledExtension | null> {
   try {
-    const j = JSON.parse(fs.readFileSync(path.join(dir, 'walnut-extension.json'), 'utf8')) as Partial<BundledExtension>
+    const j = JSON.parse(await fsp.readFile(path.join(dir, 'walnut-extension.json'), 'utf8')) as Partial<BundledExtension>
     return typeof j.build === 'string' && j.build ? { version: String(j.version ?? ''), build: j.build } : null
   } catch { return null }
 }
@@ -70,9 +75,9 @@ export function buildOfVersionName(v: unknown): string | null {
 }
 
 /** The build a set-up folder holds, or null when there is none. */
-export function installedBuild(browser: ExtBrowser, root = installRoot()): string | null {
+export async function installedBuild(browser: ExtBrowser, root = installRoot()): Promise<string | null> {
   try {
-    const m = JSON.parse(fs.readFileSync(path.join(root, browser, 'manifest.json'), 'utf8')) as { version_name?: string }
+    const m = JSON.parse(await fsp.readFile(path.join(root, browser, 'manifest.json'), 'utf8')) as { version_name?: string }
     return buildOfVersionName(m.version_name)
   } catch { return null }
 }
@@ -113,31 +118,34 @@ export const MARKER = 'walnut-folder.json'
 export interface FolderMarker { folder: string; browser: ExtBrowser; serverUrl?: string }
 
 /** This install root's id, made the first time a folder is set up in it. */
-export function folderId(root = installRoot(), make = false): string | null {
+export async function folderId(root = installRoot(), make = false): Promise<string | null> {
   const file = path.join(root, '.walnut-folder-id')
   try {
-    const id = fs.readFileSync(file, 'utf8').trim()
+    const id = (await fsp.readFile(file, 'utf8')).trim()
     if (/^[0-9a-f]{16,64}$/.test(id)) return id
   } catch { /* none yet */ }
   if (!make) return null
-  fs.mkdirSync(root, { recursive: true })
+  await fsp.mkdir(root, { recursive: true })
   const id = crypto.randomBytes(12).toString('hex')
-  fs.writeFileSync(file, `${id}\n`)
+  await fsp.writeFile(file, `${id}\n`)
   return id
 }
 
-export function readMarker(dir: string): FolderMarker | null {
+export async function readMarker(dir: string): Promise<FolderMarker | null> {
   try {
-    const m = JSON.parse(fs.readFileSync(path.join(dir, MARKER), 'utf8')) as Partial<FolderMarker>
+    const m = JSON.parse(await fsp.readFile(path.join(dir, MARKER), 'utf8')) as Partial<FolderMarker>
     return typeof m.folder === 'string' && (m.browser === 'chrome' || m.browser === 'firefox')
       ? { folder: m.folder, browser: m.browser, ...(typeof m.serverUrl === 'string' && m.serverUrl ? { serverUrl: m.serverUrl } : {}) } : null
   } catch { return null }
 }
 
-function markerFor(browser: ExtBrowser, root: string, serverUrl: string | undefined, had: FolderMarker | null): FolderMarker {
+async function markerFor(browser: ExtBrowser, root: string, serverUrl: string | undefined, had: FolderMarker | null): Promise<FolderMarker> {
   const url = serverUrl ?? had?.serverUrl
-  return { folder: folderId(root, true)!, browser, ...(url ? { serverUrl: url } : {}) }
+  return { folder: (await folderId(root, true))!, browser, ...(url ? { serverUrl: url } : {}) }
 }
+
+/** The path is there (a stat that answers), off the event loop. */
+const there = (p: string): Promise<boolean> => fsp.stat(p).then(() => true, () => false)
 
 /** One setup or refresh at a time per folder: two at once would swap one folder twice. */
 const inFlight = new Map<string, Promise<{ dir: string; build: string | null }>>()
@@ -160,13 +168,13 @@ export function installExtension(browser: ExtBrowser, root = installRoot(), from
       await fsp.mkdir(path.dirname(to), { recursive: true })
       await fsp.writeFile(to, f.data)
     }
-    await fsp.writeFile(path.join(next, MARKER), JSON.stringify(markerFor(browser, root, serverUrl, readMarker(key))))
+    await fsp.writeFile(path.join(next, MARKER), JSON.stringify(await markerFor(browser, root, serverUrl, await readMarker(key))))
     // The browser reads the folder at its own times: it moves aside and back in one rename each.
     await fsp.rm(old, { recursive: true, force: true })
-    if (fs.existsSync(key)) await fsp.rename(key, old)
+    if (await there(key)) await fsp.rename(key, old)
     await fsp.rename(next, key)
     await fsp.rm(old, { recursive: true, force: true })
-    return { dir: key, build: installedBuild(browser, root) }
+    return { dir: key, build: await installedBuild(browser, root) }
   })()
   inFlight.set(key, work)
   return work.finally(() => { if (inFlight.get(key) === work) inFlight.delete(key) })
@@ -177,17 +185,17 @@ export function installExtension(browser: ExtBrowser, root = installRoot(), from
  * only the person sets one up). Returns the browsers refreshed.
  */
 export async function refreshInstalled(root = installRoot(), from = downloads(), serverUrl?: string): Promise<ExtBrowser[]> {
-  const bundled = bundledExtension(from)
+  const bundled = await bundledExtension(from)
   if (!bundled) return []
   const done: ExtBrowser[] = []
   for (const b of EXT_BROWSERS) {
     const dir = path.join(root, b)
-    if (!fs.existsSync(path.join(dir, 'manifest.json'))) continue
-    if (installedBuild(b, root) === bundled.build) {
+    if (!(await there(path.join(dir, 'manifest.json')))) continue
+    if ((await installedBuild(b, root)) === bundled.build) {
       // A folder an older Walnut set up has no marker yet (or none naming this server): it gets one.
-      const had = readMarker(dir)
-      if (!had || had.folder !== folderId(root) || (serverUrl && had.serverUrl !== serverUrl)) {
-        await fsp.writeFile(path.join(dir, MARKER), JSON.stringify(markerFor(b, root, serverUrl, had)))
+      const had = await readMarker(dir)
+      if (!had || had.folder !== (await folderId(root)) || (serverUrl && had.serverUrl !== serverUrl)) {
+        await fsp.writeFile(path.join(dir, MARKER), JSON.stringify(await markerFor(b, root, serverUrl, had)))
       }
       continue
     }

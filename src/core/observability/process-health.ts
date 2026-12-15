@@ -9,14 +9,15 @@
  * table (the evidence of WHAT leaked) was gone with it.
  *
  * This module makes the leak visible while it is happening:
- *  - getFdCount(): cheap O(1)-ish readdir of the process fd table.
+ *  - getFdCount(): a readdir of the process fd table, off the event loop (2026-12-15: its
+ *    readdirSync held the Mac server's loop 423 ms of one stall, right after a wake).
  *  - checkProcessFdHealth(): called from the 30s health-monitor tick; logs a
  *    warn/error when the count crosses bands, throttled so a sustained leak
  *    re-reports every REPORT_EVERY_MS instead of spamming each tick.
  *  - processHealthSnapshot(): one-line summary for evidence bundles.
  */
 
-import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import { log } from '../../logging/index.js';
 
 /** Above this, something is probably leaking — investigate. */
@@ -30,10 +31,10 @@ let lastBand = 0;
 let lastReportAt = 0;
 
 /** Open fd count for this process, or null when the fd table isn't readable. */
-export function getFdCount(): number | null {
+export async function getFdCount(): Promise<number | null> {
   const dir = process.platform === 'linux' ? '/proc/self/fd' : '/dev/fd';
   try {
-    return fs.readdirSync(dir).length;
+    return (await fsp.readdir(dir)).length;
   } catch {
     return null;
   }
@@ -54,8 +55,8 @@ export function fdBand(count: number): 0 | 1 | 2 {
  * hour must not be a single line 55 minutes up-scroll). Recovery back to
  * healthy is logged once so the timeline has a closing bracket.
  */
-export function checkProcessFdHealth(now = Date.now()): void {
-  const count = getFdCount();
+export async function checkProcessFdHealth(now = Date.now()): Promise<void> {
+  const count = await getFdCount();
   if (count === null) return;
   const band = fdBand(count);
 
@@ -94,11 +95,12 @@ export function _resetFdHealthState(): void {
 }
 
 /** One-line process summary for evidence bundles. */
-export function processHealthSnapshot(): string {
+export async function processHealthSnapshot(): Promise<string> {
+  const fdCount = await getFdCount();
   const mem = process.memoryUsage();
   return JSON.stringify({
     pid: process.pid,
-    fdCount: getFdCount(),
+    fdCount,
     rssMb: Math.round(mem.rss / 1024 / 1024),
     heapUsedMb: Math.round(mem.heapUsed / 1024 / 1024),
     uptimeSec: Math.round(process.uptime()),
