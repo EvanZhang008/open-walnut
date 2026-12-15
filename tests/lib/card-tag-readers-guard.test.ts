@@ -154,6 +154,8 @@ const NOT_A_READER: Record<string, string> = {
   'internal-lines.ts threadLineForm': 'judges one line (which form of a thread block it is)',
   'internal-lines.ts hasVersionTag': 'judges one line',
   'thread-list-hide.ts holdsThreadList': 'answers yes or no (experiment threads_list_hidden), through the strip\'s own view (threadListView)',
+  'thread-list-hide.ts threadListSendBack': 'answers which send-back, if any (experiment threads_list_hidden), through the strip\'s own view (threadListView)',
+  'internal-lines.ts codeLinesOf': 'says which lines are code, shows none',
   'thread-list-hide.ts onlyThreadList': 'answers yes or no, through the strip\'s own view (threadListView)',
   'thread-list-hide.ts listPiecesAsShown': 'the pieces of a reply with their list lines as the whole reply\'s hide reads them, through the strip\'s own view (threadListView)',
   'thread-list-hide.ts threadListPart': 'a card part as the whole reply\'s hide leaves it, through the strip\'s own view (threadListView)',

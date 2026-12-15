@@ -28,7 +28,7 @@ import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_THREAD_LIST } from '../../src/lib/hidden-from-chat.js'
 import { sessionStreamBuffer } from '../../src/web/session-stream-buffer.js'
-import { _clearThreadListHeldForTest } from '../../src/core/sessions/thread-list-stop.js'
+import { _clearThreadListHeldForTest, THREAD_LIST_BARE_REASON } from '../../src/core/sessions/thread-list-stop.js'
 import '../../src/ops/index.js'
 
 const SID = '77777777-5555-6666-7777-0000000000b1'
@@ -125,6 +125,19 @@ describe('a reply that holds the agent\'s own thread list, at the turn end', () 
 
   it('a list that is the whole answer (he asked for it) is not sent back: it shows without its ids', async () => {
     turn(`Here is where your threads stand:\n${LIST}`)
+    expect(await stop()).toEqual({})
+    sessionStreamBuffer.markDone(SID)
+  })
+
+  // The lead, 2026-12-15: lines of only an id and a state read as nothing once the hide drops them.
+  it('a reply that is only lines of an id and a state goes back once to say in words what each is; held again, it goes through', async () => {
+    const BARE = 'th-00000000bb01: done | known\nth-00000000bb02: working | unknown'
+    turn(BARE)
+    const held = await stop()
+    expect(held.decision).toBe('block')
+    expect(held.reason).toBe(THREAD_LIST_BARE_REASON)
+    expect(sessionStreamBuffer.lastReplyText(SID)).toBeUndefined()
+    sessionStreamBuffer.appendTextDelta(SID, BARE, `msg-${turnNo}-b`)
     expect(await stop()).toEqual({})
     sessionStreamBuffer.markDone(SID)
   })

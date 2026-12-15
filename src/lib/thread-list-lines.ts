@@ -9,18 +9,22 @@
  * On, a list LINE goes (isThreadListLine: a thread's id first, its state, then fields after a `|`),
  * wherever it stands outside code, with a heading right over a run of them and the blank lines
  * around it folded into one. A sentence that names a thread is prose and stays, a single
- * `th-...: answered, <words>` too. Never into nothing, never proof: a list line holding a URL or path
- * the reply keeps nowhere else stays, and when taking the lines out would leave no words of the
- * reply's own (he asked for the list: nothing else, or only a lead-in ending in a colon), every list
- * line stays. A line that stays reads as words (listLineWords: its mark, title and sentence, never the
- * id, a state word, a field separator or `known`), and a made-up wrapper tag around the list goes.
+ * `th-...: answered, <words>` too. Never proof: a list line holding a URL or path the reply keeps
+ * nowhere else stays, and when taking the lines out would leave no words of the reply's own (he asked
+ * for the list: nothing else, or only a lead-in ending in a colon), every list line stays. A line that
+ * stays reads as words (listLineWords: its mark, title and sentence, never the id, a state word, a
+ * field separator or `known`), and a made-up wrapper tag around the list goes. A line that is only an
+ * id and a state has no words: it goes even then, and a reply left with nothing of its own that way
+ * (`bare`) is sent back once a turn by the Stop check to say in words what each thread is; held a
+ * second time, it shows as the hide leaves it (the lead, 2026-12-15).
  *
  * Pure and shared with the web client; the patterns it shares with the strip are thread-line-patterns.ts,
  * and the readers that need the strip's own view of a reply (the Stop check, a card's part) are
  * thread-list-hide.ts.
  */
-import { CLOSING_TAG, ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, isWrapperOpen, LEAD_IN, LIST_ID_SO_FAR, MADE_UP_WRAPPER_LINE,
-  RULE_LINE, TABLE_OR_QUOTE, THREAD_AFTER_ID, THREAD_HEADING, THREAD_ID, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, WALNUT_TAG_LINE } from './thread-line-patterns.js';
+import { CLOSING_TAG, ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, isWrapperOpen, LEAD_IN, LIST_ID_SO_FAR, MADE_UP_WRAPPER_LINE, RULE_LINE,
+  TABLE_OR_QUOTE, TAG_START_SO_FAR, THREAD_AFTER_ID, THREAD_HEADING, THREAD_ID, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, TITLE_ITEM_SO_FAR,
+  WALNUT_TAG_LINE } from './thread-line-patterns.js';
 
 /**
  * A line of an agent's own thread list: a thread's id first (or a short title, the id in brackets and
@@ -46,15 +50,21 @@ function afterIdOf(line: string): string | null {
 }
 const LIST_FIELDS = /^\s*[|\u00b7]/u;
 const LIST_MARK = /^\s{0,3}(?:(?:[-*+]|[0-9]+[.)])\s+)?/u;
+/** A list item: a list mark, then words. */
+const LIST_ITEM_LINE = /^\s{0,3}(?:[-*+]|[0-9]+[.)])\s+\S/u;
 const TITLE_OPEN = /\s*[(\uff08]$/u;
-/** The separators between a list line's fields. */
-const FIELD_SEPARATOR = /\s*[|\u00b7]\s*/u;
+/**
+ * The separators between a list line's fields: a `|`, or a `\u00b7` with a space on a side (review listkept
+ * r1: "Li\u00b7Wei sent seeds" read "Li; Wei sent seeds"). The one right after the state is cut first.
+ */
+const FIELD_SEPARATOR = /\s*\|\s*|\s+\u00b7\s*|\s*\u00b7\s+/u;
+const FIRST_SEPARATOR = /^\s*[|\u00b7]\s*/u;
 /** A title written in quotes or brackets right after an id-first line's id (THREAD_AFTER_ID's title). */
 const TITLE_AFTER_ID = /"([^"\n]{0,160})"|\u201c([^\u201d\n]{0,160})\u201d|\u300c([^\u300d\n]{0,160})\u300d|\uff08([^\uff09\n]{0,160})\uff09|\(([^)\n]{0,160})\)/u;
 /** A field that is a title (`title Seed order`). */
 const TITLE_FIELD = /^title\s+(\S[^\n]*)$/iu;
 /** A field he never reads: whether the thread was known before (`known`, `unknown`, `new?`). */
-const KNOWN_FIELD = /^(?:un)?known\??$/iu;
+const KNOWN_FIELD = /^(?:(?:un)?known|new)\??$/iu;
 /**
  * A list line as he reads it (the lead, 2026-12-15: "answered | one sentence | known" is the format he
  * complains about): its list mark, its title if it has one, and its sentence, as words. Never the id,
@@ -80,7 +90,7 @@ export function listLineWords(line: string, open = false): string {
     after = rest.slice(TITLE_ID_CLOSE.exec(rest)![0].length);
   }
   const state = THREAD_STATE.exec(after);
-  const fields = (state ? after.slice(state[0].length) : after).split(FIELD_SEPARATOR).map((f) => f.trim());
+  const fields = (state ? after.slice(state[0].length) : after).replace(FIRST_SEPARATOR, '').split(FIELD_SEPARATOR).map((f) => f.trim());
   if (open && mayStillHide(fields[fields.length - 1])) fields.pop();
   const said: string[] = [];
   for (const field of fields) {
@@ -100,7 +110,7 @@ export function listLineWords(line: string, open = false): string {
  */
 const mayStillHide = (field: string): boolean => {
   const f = field.toLowerCase();
-  return !f || /^t(?:i(?:t(?:l(?:e(?:\s[^\n]*)?)?)?)?)?$/u.test(f) || ['known?', 'unknown?', ...STATE_WORDS].some((w) => w.startsWith(f));
+  return !f || /^t(?:i(?:t(?:l(?:e(?:\s[^\n]*)?)?)?)?)?$/u.test(f) || ['known?', 'unknown?', 'new?', ...STATE_WORDS].some((w) => w.startsWith(f));
 };
 
 /** THREAD_STATE's words, lowercase: for a state still coming in, and a field that is only one. */
@@ -114,21 +124,17 @@ const TITLE_CLOSE_SO_FAR = /^(?:[)\uff09][`*]*\s*[:\uff1a]?\s*[`*]*\s*)?$/u;
 /**
  * While a reply streams in, a last line that may still become a list line: a list mark alone, an id as
  * far as it has come, or an id with its state and no field after it yet. It waits until it shows
- * whether it is one (the lead, 2026-12-14: no raw id may flash). Pure.
+ * whether it is one (the lead, 2026-12-14: no raw id may flash). A short list item that may still
+ * become a title-first one (TITLE_ITEM_SO_FAR) waits too where no lead-in is over it (hideListLines). Pure.
  */
 export function listLineSoFar(line: string): boolean {
   return waitsFrom(line) >= 0;
-}
-/** A title-first list line's words before the bracket of its id ('' for an id-first one): what showed of it while its id came. */
-function titleBeforeId(line: string): string {
-  const m = THREAD_ID.exec(line);
-  return m && !ID_FIRST.test(line.slice(0, m.index)) && TITLE_FIRST.test(line.slice(0, m.index)) ? line.slice(0, m.index - 1) : '';
 }
 /**
  * Where a last line that may still become a list line starts to wait: 0 for the whole line, the
  * bracket that may open its id for a title-first line (review r3: a sentence ending `(` was taken back
  * while its id came in; listkept: "- Rain barrel (" showed, then read "- Rain barrel: ..."), -1 for a
- * line that shows. The title before the bracket shows: a kept line keeps it as written.
+ * line that shows. The title before the bracket shows only under a lead-in (hideListLines).
  */
 function waitsFrom(line: string): number {
   if (TABLE_OR_QUOTE.test(line) || THREAD_TAG_LINE.test(line)) return -1;
@@ -181,8 +187,10 @@ const listEvidenceIn = (line: string) => [...line.matchAll(LIST_EVIDENCE)].map((
 /**
  * What the hide did to a reply: list lines taken out, whether it was only a list, the list lines it
  * kept, as written, and each of them as he reads it (`keptAs`, listLineWords; '' for one that goes).
+ * `bare`: the reply has no words of its own and every list line it kept is only an id and a state, so
+ * he reads nothing of it (the Stop check sends it back once: thread-list-hide.ts threadListSendBack).
  */
-export interface ListView { removed: number; onlyList: boolean; kept: string[]; keptAs: string[] }
+export interface ListView { removed: number; onlyList: boolean; kept: string[]; keptAs: string[]; bare: boolean }
 
 /**
  * The list lines a whole reply's hide kept, as written and as he reads them (ListView `kept`, `keptAs`):
@@ -192,6 +200,28 @@ export interface ListView { removed: number; onlyList: boolean; kept: string[]; 
 export interface ListPool { kept: string[]; keptAs: string[] }
 
 /**
+ * Which of a reply's lines (`code`: which are code) are list lines, a heading over them and a made-up
+ * wrapper around them, and whether a lead-in introduces line `i`: the nearest line above it, past
+ * blank lines, list lines, a heading over them, a rule, tags of Walnut's and a made-up wrapper, is a
+ * lead-in. `asList`: a line read as a list line (a last line still coming in, as it would be once whole);
+ * `items`: every list item reads as one too.
+ */
+function shapeOf(head: readonly string[], code: readonly boolean[], asList = -1, items = false) {
+  const b = (l: string) => l.replace(/\r$/u, '');
+  const list = head.map((l, i) => i === asList || (!code[i] && (isThreadListLine(b(l)) || (items && LIST_ITEM_LINE.test(l)))));
+  const next = (i: number) => { let j = i + 1; while (j < head.length && !head[j].trim()) j++; return j; };
+  const headingOver = (i: number) => !code[i] && THREAD_HEADING.test(b(head[i])) && list[next(i)] === true;
+  const wrapper = madeUpWrappers(head.map(b), code, list);
+  const passOver = (j: number) => list[j] || wrapper[j] || !head[j].trim() || headingOver(j) || (!code[j] && (RULE_LINE.test(b(head[j])) || WALNUT_TAG_LINE.test(b(head[j]))));
+  const introduced = (i: number) => {
+    let j = i - 1;
+    while (j >= 0 && passOver(j)) j--;
+    return j >= 0 && !code[j] && isLeadIn(b(head[j]));
+  };
+  return { list, next, headingOver, wrapper, introduced };
+}
+
+/**
  * With the switch on, the list lines of the lines a reply shows (`code`: which are code, by index;
  * `holdAt`: while it streams in, the index of its last line, which waits while it may still become a
  * list line; -1 for none; `streaming`: it streams in). The rule is at the top of this file. `pool`: the
@@ -199,13 +229,20 @@ export interface ListPool { kept: string[]; keptAs: string[] }
  */
 export function hideListLines(all: readonly string[], code: readonly boolean[], holdAt: number, streaming = false, pool?: ListPool): ListView & { lines: string[] } {
   const b = (l: string) => l.replace(/\r$/u, '');
-  const from = holdAt >= 0 && holdAt < all.length && !code[holdAt] ? waitsFrom(b(all[holdAt])) : -1;
+  const hold = holdAt >= 0 && holdAt < all.length && !code[holdAt] ? b(all[holdAt]) : null;
+  let from = hold === null ? -1 : waitsFrom(hold);
+  // A title-first line (its title so far, or up to the bracket of its id) shows while it comes in only
+  // under a lead-in: a list line no lead-in introduces goes (words of the reply's own over it) or waits
+  // whole (none yet), so what showed of it would be taken back (review listkept r1 H1: "- Rain barrel"
+  // showed, then went with the list). A line with no list mark is any prose so far: its words before
+  // the bracket show (review r3: "I merged it into the login thread (" took its sentence back).
+  // The items above it in its run count as list lines here: a kept list line already drawn as its words
+  // (a card's piece drawn again while it streams) is still under the lead-in that kept it.
+  if (hold !== null && from !== 0 && TITLE_ITEM_SO_FAR.test(from > 0 ? hold.slice(0, from) : hold)
+    && !shapeOf(all.slice(0, holdAt + 1), code, holdAt, true).introduced(holdAt)) from = 0;
   const head = from < 0 ? all : from === 0 ? all.slice(0, holdAt) : [...all.slice(0, holdAt), all[holdAt].slice(0, from)];
-  const list = head.map((l, i) => !code[i] && isThreadListLine(b(l)));
-  if (!list.some(Boolean)) return { lines: streaming ? withoutWrapperSoFar([...head], (k) => code[k] === true) : [...head], removed: 0, onlyList: false, kept: [], keptAs: [] };
-  const next = (i: number) => { let j = i + 1; while (j < head.length && !head[j].trim()) j++; return j; };
-  const headingOver = (i: number) => !code[i] && THREAD_HEADING.test(b(head[i])) && list[next(i)] === true;
-  const wrapper = madeUpWrappers(head.map(b), code, list);
+  const { list, next, headingOver, wrapper, introduced: introducedAt } = shapeOf(head, code);
+  if (!list.some(Boolean)) return { lines: streaming ? withoutWrapperSoFar([...head], (k) => code[k] === true) : [...head], removed: 0, onlyList: false, kept: [], keptAs: [], bare: false };
   const onlyList = head.every((l, i) => list[i] || !l.trim() || headingOver(i) || wrapper[i]);
   // Words of the reply's own: a line that is no list line, heading, rule, tag of Walnut's, made-up
   // wrapper around the list or lead-in (`<thread-status>` read as a lead-in naming threads).
@@ -215,27 +252,15 @@ export function hideListLines(all: readonly string[], code: readonly boolean[], 
     if (code[i]) return true;
     return !THREAD_HEADING.test(line) && !RULE_LINE.test(line) && !WALNUT_TAG_LINE.test(line) && !isLeadIn(line);
   });
-  // A run of list lines a lead-in introduces (the nearest line above it, past blank lines, a heading
-  // over it, a rule, tags of Walnut's and a made-up wrapper) is a list he asked for: it stays, as words.
-  const passOver = (j: number) => list[j] || wrapper[j] || !head[j].trim() || headingOver(j) || (!code[j] && (RULE_LINE.test(b(head[j])) || WALNUT_TAG_LINE.test(b(head[j]))));
-  const introduced = head.map((_l, i) => {
-    if (!list[i]) return false;
-    let j = i - 1;
-    while (j >= 0 && passOver(j)) j--;
-    return j >= 0 && !code[j] && isLeadIn(b(head[j]));
-  });
+  const introduced = head.map((_l, i) => list[i] && introducedAt(i));
   if (!own && streaming && !pool) {
     // While it streams in, a list no lead-in introduces may still get words of the reply's own after it,
     // and then it goes (review r3: it showed without ids, then vanished once the prose came): it waits,
-    // with the heading over it.
+    // with the heading over it, and nothing of it shows (a title-first line's title waited with it).
     let wait = list.findIndex((l, i) => l && !introduced[i]);
     if (wait >= 0) {
-      const first = wait;
       while (wait > 0 && (!head[wait - 1].trim() || headingOver(wait - 1) || wrapper[wait - 1])) wait--;
-      // A title-first line's title showed before its id came (waitsFrom): it stays while the line waits,
-      // as the line keeps it when the list stays.
-      const title = wait === first ? titleBeforeId(b(head[first])) : '';
-      return { lines: title ? [...head.slice(0, wait), title] : head.slice(0, wait), removed: 0, onlyList, kept: [], keptAs: [] };
+      return { lines: head.slice(0, wait), removed: 0, onlyList, kept: [], keptAs: [], bare: false };
     }
   }
   // The reply's only words, or proof a list line holds that no other line keeps: that line stays, as words.
@@ -265,7 +290,7 @@ export function hideListLines(all: readonly string[], code: readonly boolean[], 
   let gap = false;
   head.forEach((l, i) => {
     // A kept line with no words beyond its id and state goes too, but it was no line taken out of the
-    // reply: the Stop check (holdsThreadList) never sends a list he asked for back.
+    // reply: a list he asked for goes back only when nothing of it is left to read (`bare`).
     if (gone(i) || headingGoes(i) || wrapper[i]) { if (gone(i) && !keep[i]) removed++; gap = true; return; }
     const blank = !l.trim();
     // The blank lines around what went fold into one, and none is left at the start.
@@ -275,11 +300,11 @@ export function hideListLines(all: readonly string[], code: readonly boolean[], 
     at.push(i);
   });
   const shown = withoutEmptiedWrappers(lines, at, gone);
-  return { lines: streaming ? withoutWrapperSoFar(shown, (k) => code[at[k]] === true) : shown, removed, onlyList, kept: head.filter((_l, i) => keep[i]).map(b), keptAs: words.filter((_w, i) => keep[i]) };
+  const keptAs = words.filter((_w, i) => keep[i]);
+  const bare = !own && keptAs.length > 0 && keptAs.every((w) => !w);
+  return { lines: streaming ? withoutWrapperSoFar(shown, (k) => code[at[k]] === true) : shown, removed, onlyList, kept: head.filter((_l, i) => keep[i]).map(b), keptAs, bare };
 }
 
-/** While it streams in, an opening tag as far as it has come (no `>` yet): it may still become a made-up wrapper (MADE_UP_WRAPPER_LINE). */
-const TAG_SO_FAR = /^\s{0,3}<\/?(?!walnut-)[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?$/u;
 /**
  * While it streams in, `lines` without a made-up wrapper (or a tag as far as it has come) at their end:
  * it may open a list that goes with it, and kept it starts a raw-HTML block that draws the lines after
@@ -292,7 +317,7 @@ function withoutWrapperSoFar(lines: string[], isCode: (k: number) => boolean): s
   let cut = end;
   const waits = (k: number) => {
     const line = lines[k].replace(/\r$/u, '');
-    return !isCode(k) && ((MADE_UP_WRAPPER_LINE.test(line) && !CLOSING_TAG.test(line)) || TAG_SO_FAR.test(line));
+    return !isCode(k) && ((MADE_UP_WRAPPER_LINE.test(line) && !CLOSING_TAG.test(line)) || TAG_START_SO_FAR.test(line));
   };
   while (cut > 0 && (!lines[cut - 1].trim() || waits(cut - 1))) cut--;
   while (cut < end && !lines[cut].trim()) cut++;

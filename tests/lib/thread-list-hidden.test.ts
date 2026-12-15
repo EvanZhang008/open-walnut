@@ -12,7 +12,7 @@ import { splitInternalLines, stripInternalLines } from '../../src/lib/internal-l
 import * as listLines from '../../src/lib/thread-list-lines.js'
 import { listLineSoFar } from '../../src/lib/thread-list-lines.js'
 import * as listHide from '../../src/lib/thread-list-hide.js'
-import { holdsThreadList, onlyThreadList, threadListPart } from '../../src/lib/thread-list-hide.js'
+import { holdsThreadList, listPiecesAsShown, onlyThreadList, threadListPart, threadListSendBack } from '../../src/lib/thread-list-hide.js'
 import { stripTurnMarker } from '../../src/lib/turn-end-marker.js'
 import { chatCardPieces, chatCards } from '../../src/lib/card-chat-pieces.js'
 import { CARD_TAG_NAME } from '../../src/lib/card-tag.js'
@@ -86,6 +86,25 @@ describe('holdsThreadList: what the Stop hook sends back, the hide\'s own rule',
     expect(holdsThreadList('Done.\n<walnut-about thread="th-00000000aa01"/>')).toBe(false)
     expect(holdsThreadList('Done.\n<walnut-status thread="th-00000000aa01" state="working">beds</walnut-status>')).toBe(false)
     expect(holdsThreadList(cases.find((x) => x.label.startsWith('after an answer, no line'))!.text)).toBe(false)
+  })
+
+  // The lead, 2026-12-15 (review listkept r1 M2): a reply whose every line is only an id and a state would read as
+  // nothing, so it goes back once to say in words what each thread is.
+  it('threadListSendBack: a list line taken out is `list`; a reply left with nothing of its own by lines of only an id and a state is `bare`', () => {
+    const A = 'th-00000000ab01', B = 'th-00000000ab02'
+    expect(threadListSendBack(`${A}: done | known\n${B}: working | unknown`)).toBe('bare')
+    expect(stripInternalLines(`${A}: done | known\n${B}: working | unknown`, false, { listHidden: true })).toBe('')
+    expect(threadListSendBack(cases.find((x) => x.label === ASKED_FOR_WORDLESS_GO[1])!.text)).toBe('bare')
+    expect(threadListSendBack(`Here is where they stand:\n- ${A}: done | known\n- ${B}: working | unknown`)).toBe('bare')
+    // One line with words is something to read: nothing goes back.
+    expect(threadListSendBack(cases.find((x) => x.label === ASKED_FOR_WORDLESS_GO[0])!.text)).toBeNull()
+    expect(threadListSendBack(`Here is where they stand:\n- ${A}: done | the lid is on | known\n- ${B}: working | unknown`)).toBeNull()
+    // Words of the reply's own over the list: the list is taken out, as before.
+    expect(threadListSendBack(`The beds are dug.\n\n${A}: done | known`)).toBe('list')
+    expect(threadListSendBack(cases.find((x) => x.label.startsWith('wrapped'))!.text)).toBe('list')
+    for (const c of cases) expect(threadListSendBack(c.text) === 'list', c.label).toBe(holdsThreadList(c.text))
+    expect(threadListSendBack('')).toBeNull()
+    expect(threadListSendBack('The beds are dug.')).toBeNull()
   })
 
   it('never prose: a title-first sentence or one status-shaped sentence', () => {
@@ -305,7 +324,9 @@ describe('threads_list_hidden: a list line that stays reads as words (listLineWo
       }
       // A list that is the whole answer, no lead-in over it, waits while it streams (review r3: words of
       // the reply's own may still come and take it out); with a lead-in it is all there before the end.
-      if (text === RAIN_WHOLE) expect(stripTurnMarker(text, true, true)).toBe('- Rain barrel')
+      // Its title-first line waits whole with it (review listkept r1 H1: its title showed, then went once
+      // words of the reply's own came).
+      if (text === RAIN_WHOLE) expect(stripTurnMarker(text, true, true)).toBe('')
       else expect(stripTurnMarker(text, true, true)).toBe(final)
     }
   })
@@ -324,6 +345,25 @@ describe('threads_list_hidden: a list line that stays reads as words (listLineWo
       expect(listLineSoFar(`${mark}Rain barrel (the`)).toBe(false)
     }
   })
+
+  // Review listkept r1 H1: after words of the reply's own, "- Rain barrel" showed while its id came, then went with
+  // the list; first in a reply, its title showed while the list waited, then went once words of the reply's own came.
+  it('a title-first list item no lead-in introduces waits whole while it streams: none of it shows, then goes', () => {
+    const OWN = 'I fixed the pump.\n\n'
+    const SO_FAR = ['R', 'Rain barrel', 'Rain barrel (', 'Rain barrel (th-00000000ac', 'Rain barrel (th-00000000ac01):', 'Rain barrel (th-00000000ac01): waiting | the lid']
+    for (const mark of ['- ', '1. ', '* ']) {
+      const so = (above: string, t: string) => stripTurnMarker(`${above}${mark}${t}`, true, true).trimEnd()
+      // After the reply's own words the line can only go: nothing of it shows, from its first letter on.
+      for (const t of SO_FAR) expect(so(OWN, t), t).toBe('I fixed the pump.')
+      // First in the reply it may open a list that is the whole answer, which waits whole.
+      for (const t of SO_FAR) expect(so('', t), t).toBe('')
+      // An item that turns out to be words shows once it says so: a sentence mark, or a line after it.
+      expect(so(OWN, 'Rain barrel, then the hose')).toBe(`${OWN}${mark}Rain barrel, then the hose`)
+      expect(so(OWN, 'Rain barrel (the blue one)\nThe hose')).toBe(`${OWN}${mark}Rain barrel (the blue one)\nThe hose`)
+      // Under a lead-in it stays as words: its title shows while its id comes.
+      expect(so(LEAD, 'Rain barrel (th-00000000ac')).toBe(`${LEAD}${mark}Rain barrel`)
+    }
+  })
 })
 
 describe('threads_list_hidden: a card part and the words between parts keep the whole reply\'s list lines, and nothing drawn is taken back (listkept, 2026-12-15)', () => {
@@ -340,6 +380,14 @@ describe('threads_list_hidden: a card part and the words between parts keep the 
     // opened cards went whole into the fold in plain mode but showed under the cards as `answered | ... | known` lines.
     'QA: an unwrapped status list after two opened cards': `<${CARD_TAG_NAME} open="${A}"/>\nWater the tomatoes every two to three days.\n${end(A)}\n<${CARD_TAG_NAME} open="${B}"/>\nThis week: thin the seedlings.\n${end(B)}\n\n${A}: answered | Tomato watering, every two to three days | known\n${B}: answered | Garden notes (three things this week) | known`,
     'QA: an unwrapped bulleted status list after a card with no opening': `Water the tomatoes every two to three days.\n${end(A)}\n\n- ${A}: answered | Tomato watering | known\n- ${B}: working | Garden notes | unknown`,
+    // Review listkept r1 H1: a title-first list no lead-in introduces showed its title while streaming, then took it back.
+    'H1: a title-first list after the reply\'s own words': `I fixed the pump.\n\n- Rain barrel (${A}): waiting | the lid | unknown\n- Seed order (${B}): done | ordered | known`,
+    'H1: a title-first list, then the reply\'s own words': `- Rain barrel (${A}): waiting | the lid | unknown\n- Seed order (${B}): done | ordered | known\n\nAlso, the beds are dug.`,
+    'H1: a title-first list after a card': `The beds are dug.\n${end(A)}\n\n- Rain barrel (${A}): waiting | the lid | unknown`,
+    // listkept4 (the row-height spec, mid-stream): under a made-up wrapper with no "thread" in its name, today's
+    // trailing-block rule read the wrapper as the words before the block, so a list he asked for went while its
+    // items streamed and came back at the end.
+    'a list he asked for in a made-up wrapper not named for threads': `The trellis wood is cut.\n\nHere is where they stand:\n\n<garden-status>\n- ${A}: answered | the trellis wood is cut | known\n- Rain barrel (${B}): waiting | the lid is on order | unknown\n</garden-status>\n${end(A)}`,
   }
   /** What the chat draws of a reply in cards mode: each piece's words as it draws them, in order. */
   const drawn = (raw: string, streaming: boolean) => {
@@ -351,7 +399,7 @@ describe('threads_list_hidden: a card part and the words between parts keep the 
     it(`${name}: the pieces read as the whole reply's hide, with no id, field or wrapper`, () => {
       const lines = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean)
       expect(lines(drawn(raw, false))).toEqual(lines(stripTurnMarker(raw, false, true)))
-      expect(drawn(raw, false)).not.toMatch(/th-[0-9a-f]|[|·]|known|<\/?thread-status/u)
+      expect(drawn(raw, false)).not.toMatch(/th-[0-9a-f]|[|·]|known|<\/?(?:thread|garden)-status/u)
     })
     it(`${name}: while it streams in, nothing drawn is taken back, and its end changes nothing`, () => {
       let prev = ''
@@ -363,4 +411,31 @@ describe('threads_list_hidden: a card part and the words between parts keep the 
       expect(drawn(raw, false)).toBe(prev.trimEnd())
     })
   }
+})
+
+describe('threads_list_hidden: cards mode reads code and the list as plain mode does (review listkept r1)', () => {
+  const A = 'th-00000000ae01'
+  const B = 'th-00000000ae02'
+  it('an example list line inside a nested fence stays in the code, in a card\'s piece as in the whole reply (M3)', () => {
+    const text = `The format:\n\n\`\`\`\`md\n\`\`\`\n${A}: done | the beds | unknown\n\`\`\`\`\n\nThe beds are dug.`
+    expect(stripInternalLines(text, false, { listHidden: true })).toBe(text)
+    expect(listPiecesAsShown([text], text, false, true)).toEqual([null])
+    const reply = `${text}\n<${CARD_TAG_NAME} thread="${A}" state="done" latest="dug"/>`
+    expect(chatCardPieces(reply, false, true)?.map((p) => p.text)).toEqual([text])
+  })
+  it('an indented code block at a piece\'s start keeps its indent (L5)', () => {
+    const first = `    water --beds all\n- ${A}: done | watered | unknown`
+    expect(listPiecesAsShown([first, 'The beds are dug.'], `${first}\n\nThe beds are dug.`, false, true)).toEqual(['    water --beds all', null])
+  })
+  it('a card part still written that is only a list draws no empty card (L1)', () => {
+    const raw = `<${CARD_TAG_NAME} open="${A}"/>\n- ${B}: done | seeds | unknown`
+    expect((chatCardPieces(raw, true, true) ?? []).filter((p) => p.kind === 'card' && !p.text.trim())).toEqual([])
+    expect(chatCardPieces(`${raw}\n\nThe beds are dug.`, true, true)).toEqual([expect.objectContaining({ kind: 'card', thread: A, text: 'The beds are dug.', closed: false })])
+  })
+  it('a `new?` field never shows, and a middle dot inside a sentence is no separator (L3, L4)', () => {
+    const LEAD = 'Here they are:\n'
+    expect(stripInternalLines(`${LEAD}- ${A}: working | the lid is on order | new?`, false, { listHidden: true })).toBe(`${LEAD}- the lid is on order`)
+    expect(stripInternalLines(`${LEAD}- ${A}: answered | the soil reads pH 6\u00b75`, false, { listHidden: true })).toBe(`${LEAD}- the soil reads pH 6\u00b75`)
+    expect(listLines.listLineWords(`- ${A} \u00b7 working \u00b7 the mulch is spread \u00b7 known`)).toBe('- the mulch is spread')
+  })
 })

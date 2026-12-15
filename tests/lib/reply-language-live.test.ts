@@ -424,6 +424,24 @@ describe('threads_list_hidden: the live end lets no raw id out, token by token t
     })
   }
 
+  // Review listkept r1 M1: a wrapper tag a session made up around its list went out live before the list's first line
+  // ended, so the phone, the lane, the quick box and voice read `<garden-status>`.
+  it('a made-up wrapper around the list never goes out live, nor a tag as far as it has come: it waits with the list', () => {
+    const full = `The trellis wood is cut.\n\n<garden-status>\n- ${A}: answered | the wood is cut | known\n- Rain barrel (${B}): waiting | the lid is on order | unknown\n</garden-status>\n\nThat is all for today.`
+    for (const size of [1, 3, 6, 7]) {
+      const h = new LiveReplyHold(() => true)
+      let live = ''
+      for (const p of full.match(new RegExp(`[\\s\\S]{1,${size}}`, 'gu'))!) {
+        live += h.text('m1', p, null)
+        expect(live, `pieces of ${size}, after ${JSON.stringify(p)}`).not.toMatch(/<|th-[0-9a-f]/u)
+      }
+      expect(live).toBe('The trellis wood is cut.\n\n')
+    }
+    // A tag that wraps no list goes out once a line of words follows it.
+    const notes = 'Notes.\n\n<garden-notes>\nThe beds are dug.\nThe hose is mended'
+    expect(chunked(new LiveReplyHold(() => true), 'm1', notes, 4)).toBe(notes)
+  })
+
   it('the held words are each judged as a whole line, the first with the part of it that showed', () => {
     const full = `The beds are dug.\n\n1. ${A}: needs | wire or wood | unknown\n2. ${B}: working | seeds | unknown`
     const shownLen = 'The beds are dug.\n\n1'.length

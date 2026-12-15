@@ -83,5 +83,11 @@ export const MADE_UP_WRAPPER_LINE = /^\s{0,3}<\/?(?!walnut-)[a-z][a-z0-9]*(?:-[a
 export const CLOSING_TAG = /^\s*<\//u;
 /** An opening wrapper tag of Walnut's, never its closing one or a self-closing tag. */
 export const isWrapperOpen = (line: string): boolean => WALNUT_WRAPPER_LINE.test(line) && !SELF_CLOSING.test(line) && !CLOSING_TAG.test(line);
+/**
+ * While a reply streams in, a line that is any tag's start as far as it has come (no `>` yet: `<`,
+ * `</thread-sta`, `<garden-status class="x"`): it may still become a MADE_UP_WRAPPER_LINE, so the hide, the
+ * strip's cut of a last line and the live hold wait for it (one pattern for the three).
+ */
+export const TAG_START_SO_FAR = /^\s{0,3}<\/?(?:[A-Za-z][A-Za-z0-9-]*(?:\s[^<>\n]*)?)?\r?$/u;
 /** While a reply streams in, an id as far as it has come at the line's end ("title (th-3"). */
 export const ID_SO_FAR_END = /t(?:h(?:-[0-9a-f]{0,31})?)?$/u;

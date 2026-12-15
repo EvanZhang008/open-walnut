@@ -108,12 +108,14 @@ const NOT_A_FORM: Record<string, string> = {
   listEvidenceIn: 'decides whether a list line stays (without its id), never a line it hides',
   waitsFrom: 'a list line as far as it has come while streaming: held back, never drawn',
   listLineWords: 'the words a kept list line is drawn as; the line itself is the form list',
-  LIST_TAG_SO_FAR: 'a tag as far as it has come while streaming (list switch on): held back, never drawn',
   reportView: 'the strip itself, read again without a last line that is a tag as far as it has come',
   withoutWrapperSoFar: 'a made-up wrapper or a tag as far as it has come at the end while streaming: held back, never drawn',
   fromPool: 'reads which list lines the whole reply kept, for a piece of it: decides whether a list line stays',
   madeUpWrappers: 'decides which tags a session made up around its list (`<thread-status>`) go with it; each such line is the form wrapper (MADE_UP_WRAPPER_LINE)',
-  titleBeforeId: 'the title of a title-first list line, kept on screen while the line waits to show what it is: words he reads, never hidden',
+  shapeOf: 'reads which lines are list lines, a heading over them and a made-up wrapper (the forms list, heading, wrapper), and whether a lead-in is over one',
+  LIST_ITEM_LINE: 'reads a list item above a list line as part of its run, to find its lead-in: never a line it hides',
+  introduced: 'walks the lines above a list line to its lead-in: decides whether it stays, never a line it hides',
+  introducedAt: 'walks the lines above a list line to its lead-in: decides whether it stays, never a line it hides',
   withoutEmptiedWrappers: 'takes out a wrapper pair the hide emptied: the form wrapper',
   tagName: 'reads a wrapper\'s name, to pair it: the form wrapper',
   headingOver: 'a heading over list lines: the form heading',
@@ -142,7 +144,7 @@ describe('every thread line Walnut hides is folded, never drawn bare (experiment
   })
 
   it('every line test of the thread list rule is a form, or listed with why it is none', () => {
-    const rule = body('hideListLines', LIST_SOURCE) + body('withoutEmptiedWrappers', LIST_SOURCE)
+    const rule = body('hideListLines', LIST_SOURCE) + body('shapeOf', LIST_SOURCE) + body('withoutEmptiedWrappers', LIST_SOURCE)
     const known = new Set([...declared(LIST_SOURCE), ...PATTERN_EXPORTS])
     const calls = [...rule.matchAll(/\b([A-Za-z_$][\w$]*)\(/gu)].map((m) => m[1]).filter((n) => known.has(n))
     expect(calls).toContain('isThreadListLine')

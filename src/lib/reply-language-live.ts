@@ -26,9 +26,9 @@
  */
 import { countReplyWords, replyMissesScript, STOP_MIN_WORDS } from '../core/sessions/reply-language-count.js'
 import { headingSoFar, splitInternalLines } from './internal-lines.js'
-import { holdsThreadList } from './thread-list-hide.js'
+import { threadListSendBack } from './thread-list-hide.js'
 import { isThreadListLine } from './thread-list-lines.js'
-import { isWrapperOpen, LIST_ID_SO_FAR, THREAD_HEADING, TITLE_ITEM_SO_FAR } from './thread-line-patterns.js'
+import { CLOSING_TAG, isWrapperOpen, LIST_ID_SO_FAR, MADE_UP_WRAPPER_LINE, TAG_START_SO_FAR, THREAD_HEADING, TITLE_ITEM_SO_FAR } from './thread-line-patterns.js'
 import type { Script } from './reply-language.js'
 
 export type LiveVerdict = 'wait' | 'show' | 'hold'
@@ -194,20 +194,21 @@ const lastLineOf = (text: string) => text.slice(text.lastIndexOf('\n') + 1)
 /**
  * How many characters at the end of `text` wait for the line they end in: a line not ended yet that may
  * still turn out to be a thread list line (it names a thread, ends in the start of an id, is only a
- * list mark, a number, `Thread `, a short list item, a thread heading or a tag of Walnut's so far: what
- * showed of it could not be taken back), with a thread heading or a wrapper tag of Walnut's right above
- * it, which the hide drops with the list.
+ * list mark, a number, `Thread `, a short list item, a thread heading, a tag of Walnut's so far, or a
+ * made-up wrapper or any tag's start so far: what showed of it could not be taken back), with a thread
+ * heading or a wrapper tag right above it (Walnut's, or one a session made up: review listkept r1, the
+ * phone printed `<garden-status>`), which the hide drops with the list.
  */
 function openListLine(text: string, line = lastLineOf(text)): number {
   if (!(line.includes('th-') || /th?$/.test(line) || LIST_ID_SO_FAR.test(line) || TITLE_ITEM_SO_FAR.test(line) || headingSoFar(line) || THREAD_HEADING.test(line)
-    || WALNUT_TAG_SO_FAR.test(line))) return 0
+    || WALNUT_TAG_SO_FAR.test(line) || TAG_START_SO_FAR.test(line) || MADE_UP_WRAPPER_LINE.test(line))) return 0
   const at = text.length - line.length
   let from = at
   for (let end = at - 1; end > 0;) {
     const start = text.lastIndexOf('\n', end - 1) + 1
     const above = text.slice(start, end).replace(/\r$/u, '')
     if (above.trim()) {
-      if (!THREAD_HEADING.test(above) && !isWrapperOpen(above)) break
+      if (!THREAD_HEADING.test(above) && !isWrapperOpen(above) && !(MADE_UP_WRAPPER_LINE.test(above) && !CLOSING_TAG.test(above))) break
       from = start
     }
     end = start - 1
@@ -264,7 +265,7 @@ export class LiveReplyHold {
     if (c.verdict === 'hold' && c.pending) {
       // A list he asked for (kept without ids, which the Stop check never sends back), held only for its
       // ids: let go as the hide reads it, as the history shows it.
-      if (c.list && !c.langHold && !holdsThreadList(c.text)) {
+      if (c.list && !c.langHold && !threadListSendBack(c.text)) {
         this.cur = null
         return listHiddenRest(c.text, c.pending)
       }

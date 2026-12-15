@@ -30,8 +30,8 @@
 import { ABOUT_TAG_NAME } from '../core/org/message-about.js';
 import { stripCardTags } from './card-tag.js';
 import { ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, LEAD_IN, RULE_LINE, TABLE_OR_QUOTE, THREAD_AFTER_ID,
-  THREAD_HEADING, THREAD_ID, THREAD_ID_SO_FAR, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, WALNUT_TAG_LINE,
-  WALNUT_WRAPPER_LINE, SELF_CLOSING, CLOSING_TAG, MADE_UP_WRAPPER_LINE, isWrapperOpen } from './thread-line-patterns.js';
+  THREAD_HEADING, THREAD_ID, THREAD_ID_SO_FAR, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, TITLE_ITEM_SO_FAR, WALNUT_TAG_LINE,
+  WALNUT_WRAPPER_LINE, SELF_CLOSING, CLOSING_TAG, MADE_UP_WRAPPER_LINE, isWrapperOpen, TAG_START_SO_FAR } from './thread-line-patterns.js';
 import { hideListLines, isThreadListLine, listLineSoFar, type ListView } from './thread-list-lines.js';
 
 /**
@@ -72,8 +72,6 @@ const TAG_NAME = /<(walnut-[a-z0-9-]+)/iu;
 const WRAPPER_NAME = /<\/?([a-z][a-z0-9-]*)/iu;
 /** While a reply streams in, a last line that is so far a tag of Walnut's still coming in (no ">" yet). */
 const TAG_SO_FAR = /^\s{0,3}<\/?(?:w(?:a(?:l(?:n(?:u(?:t(?:-[^>\n]*)?)?)?)?)?)?)?$/iu;
-/** With the list hidden, any tag's start on a line of its own as far as it has come (a made-up wrapper may be one). */
-const LIST_TAG_SO_FAR = /^\s{0,3}<\/?(?:[A-Za-z][A-Za-z0-9-]*)?\r?$/u;
 /**
  * The tags whose starts another layer holds while a reply streams in: turn-end-marker.ts TAGS (it
  * imports this file, so they are written out here; tests/lib/internal-lines.test.ts keeps them
@@ -190,7 +188,7 @@ export const THREAD_LINE_FORMS = {
   id: isCutThreadId,
   status: isThreadStatusLine,
   item: (line: string) => THREAD_ITEM.test(line),
-  wrapper: (line: string) => isWrapper(line) || isMadeUpWrapper(line) || LIST_TAG_SO_FAR.test(line),
+  wrapper: (line: string) => isWrapper(line) || isMadeUpWrapper(line) || TAG_START_SO_FAR.test(line),
   heading: (line: string) => THREAD_HEADING.test(line),
   rule: (line: string) => RULE_LINE.test(line),
 } as const;
@@ -234,6 +232,27 @@ export const headingSoFar = (line: string): boolean => {
 export const FENCE = /^\s{0,3}(`{3,}|~{3,})([^\n\r\u2028\u2029]*)$/u;
 /** Four spaces (or a tab) in: an indented code block, whose lines are code. */
 export const INDENTED_CODE = /^(?: {4}|\t)/u;
+/** With the list hidden, a last line that may still become a list line ("1", "- Thread", "- Rain barrel"): the hide decides how much of it waits. */
+const listItemSoFar = (line: string) => listLineSoFar(line) || TITLE_ITEM_SO_FAR.test(line);
+/**
+ * Which lines are code, by index: a fence line, a line inside a fence (it closes on a fence of its
+ * mark, at least as long, with no info string: a nested ``` inside ```` stays code), or an indented
+ * line. The one reader of code the strip and a card's pieces share (thread-list-hide.ts). Pure.
+ */
+export function codeLinesOf(lines: readonly string[]): boolean[] {
+  let open: string | null = null;
+  return lines.map((raw) => {
+    const line = raw.replace(/\r$/u, '');
+    const fence = FENCE.exec(line);
+    if (fence) {
+      const mark = fence[1];
+      if (open === null) open = mark;
+      else if (mark[0] === open[0] && mark.length >= open.length && !fence[2].trim()) open = null;
+      return true;
+    }
+    return open !== null || INDENTED_CODE.test(line);
+  });
+}
 
 /** True when the line is a line of the status report (outside code: the caller tracks fences). */
 export function isStatusReportLine(line: string): boolean {
@@ -338,36 +357,24 @@ export interface ReportView extends ListView { text: string }
 function reportView(text: string, streaming: boolean, opts: StripOptions): ReportView {
   const hideList = opts.listHidden === true;
   const dropKeptWrappers = opts.keptBlockWrappers === 'drop';
-  const as = (t: string): ReportView => ({ text: t, removed: 0, onlyList: false, kept: [], keptAs: [] });
+  const as = (t: string): ReportView => ({ text: t, removed: 0, onlyList: false, kept: [], keptAs: [], bare: false });
   // With the list hidden, while it streams in, a last line that is a tag as far as it has come (`<`,
   // `</thread-sta`) is read as not there yet: it never shows, and the lines above it read as they will
   // once it is whole (listkept 2026-12-15: a list he asked for went for the frame its wrapper's closing
   // tag took to come in, a trailing block while a tag of Walnut's may be coming, and came back).
+  // A tag typed inside code (`<div` in an html block) is code: it shows as it comes (review listkept r1).
   if (hideList && streaming) {
     const cut = text.lastIndexOf('\n');
-    if (LIST_TAG_SO_FAR.test(text.slice(cut + 1))) return cut < 0 ? as('') : reportView(text.slice(0, cut + 1), streaming, opts);
+    if (TAG_START_SO_FAR.test(text.slice(cut + 1)) && !codeLinesOf(text.split('\n')).at(-1)) return cut < 0 ? as('') : reportView(text.slice(0, cut + 1), streaming, opts);
   }
   // With the list hidden, a last line that may still become a list line ("1", "- Thread") waits too.
   if (!text.includes('FOR_USER_') && !text.includes('[v') && !text.includes('th-') && !(dropKeptWrappers && text.includes('</')) && !(streaming && (streamingTailMayHold(text)
-    || (hideList && listLineSoFar(text.slice(text.lastIndexOf('\n') + 1).replace(/\r$/u, '')))))) return as(text);
+    || (hideList && listItemSoFar(text.slice(text.lastIndexOf('\n') + 1).replace(/\r$/u, '')))))) return as(text);
   const lines = text.split('\n');
   const bare = (l: string) => l.replace(/\r$/u, '');
   // Which lines are code (a fence or an indented block), and the version tags cut off the rest.
-  const code: boolean[] = [];
-  let open: string | null = null;
-  const out = lines.map((raw, i) => {
-    const line = bare(raw);
-    const fence = FENCE.exec(line);
-    if (fence) {
-      const mark = fence[1];
-      if (open === null) open = mark;
-      else if (mark[0] === open[0] && mark.length >= open.length && !fence[2].trim()) open = null;
-      code[i] = true;
-      return raw;
-    }
-    code[i] = open !== null || INDENTED_CODE.test(line);
-    return code[i] ? raw : raw.replace(VERSION_TAG, '$1');
-  });
+  const code = codeLinesOf(lines);
+  const out = lines.map((raw, i) => (code[i] ? raw : raw.replace(VERSION_TAG, '$1')));
   const isField = (i: number) => !code[i] && STATUS_FIELD_LINE.test(bare(out[i]));
   const first = out.findIndex((l) => bare(l).trim());
   // Nothing but blank lines once the version tags are cut (a reply that was only a tag): no report to look for,
@@ -479,7 +486,9 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
   // The wrapper tag lines of a block that stays, when they go too (dropKeptWrappers).
   const wrapperGone = new Set<number>();
   if (threads) {
-    const words = out.slice(0, start).map(bare).filter((l) => l.trim() && !WALNUT_TAG_LINE.test(l));
+    // With the list hidden, a made-up wrapper over the block is no words either (listkept4: while it streamed, a
+    // list he asked for under `<garden-status>` went from its first id-first item on, then came back at the end).
+    const words = out.slice(0, start).map(bare).filter((l) => l.trim() && !WALNUT_TAG_LINE.test(l) && !(hideList && MADE_UP_WRAPPER_LINE.test(l)));
     const wrapped = wrappedFrom(start);
     const lead = words[words.length - 1] ?? '';
     const keptTags = out.slice(start).map(bare).filter((l, j) => WALNUT_TAG_LINE.test(l) && !inThreadTag[start + j] && !isWrapper(l));
@@ -538,7 +547,7 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
   let kept = start < 0 ? head : [...head, ...out.slice(start).filter((l, j) => !wrapperGone.has(start + j) && keepTag(bare(l), start + j))];
   if (streaming && kept.length > 1 && FIELD_START.test(bare(kept[kept.length - 1])) && kept[kept.length - 1].trim().length >= 4) kept = kept.slice(0, -1);
   const joined = kept.join('\n');
-  return { text: joined === text ? text : joined.replace(TRAILING_SPACE, ''), removed: list?.removed ?? 0, onlyList: list?.onlyList ?? false, kept: list?.kept ?? [], keptAs: list?.keptAs ?? [] };
+  return { text: joined === text ? text : joined.replace(TRAILING_SPACE, ''), removed: list?.removed ?? 0, onlyList: list?.onlyList ?? false, kept: list?.kept ?? [], keptAs: list?.keptAs ?? [], bare: list?.bare ?? false };
 }
 
 /** A line as two texts are compared: its trailing white space (and a `\r`) does not count. */

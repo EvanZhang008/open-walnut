@@ -12,7 +12,8 @@
  *     SENT_BACK_FOR_THREAD_LIST: the route takes the reply out of the live chat (reply-sent-back.ts)
  *     and every history reader drops it (lib/hidden-from-chat.ts sentBackReply), so the rewrite takes
  *     its place and the send-back adds no line to his chat. A line today's rule hides already, or a
- *     list that is the whole answer (he asked for it: kept, without ids), sends nothing back. The
+ *     list that is the whole answer (he asked for it: kept, without ids), sends nothing back, unless
+ *     every line of it is only an id and a state (nothing left to read: THREAD_LIST_BARE_REASON). The
  *     hook's second stop (`again`) never runs this check, and one that does not send `again` finds
  *     the turn already held;
  *   - a rewrite that still holds the list shows without it: every reader passes the switch to the
@@ -24,7 +25,7 @@
  */
 import { log } from '../../logging/index.js';
 import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_THREAD_LIST } from '../../lib/hidden-from-chat.js';
-import { holdsThreadList } from '../../lib/thread-list-hide.js';
+import { threadListSendBack } from '../../lib/thread-list-hide.js';
 import { lastTurnEnd } from './turn-ends.js';
 import { threadListHiddenOn } from './thread-list-switch.js';
 import { turnOnce } from './turn-once.js';
@@ -39,6 +40,15 @@ export const THREAD_LIST_REASON = `${HIDDEN_FROM_CHAT_MARK} Your reply ${SENT_BA
   + 'is its decision line; a list of threads goes in a reply only when he asks for one, and then without raw ids. '
   + 'Write the reply again whole, in the language he writes in, its words and card lines as they were, '
   + 'without those list lines. Write no word about this note.';
+
+/**
+ * What the session reads when its reply was only lines of a thread id and a state (lib/thread-list-hide.ts
+ * threadListSendBack `bare`): the hide drops each, so he would read nothing. One short line, the same mark
+ * and words as THREAD_LIST_REASON (the route takes the reply out of the live chat), the same once-a-turn
+ * hold: held again, it shows as the hide leaves it (the lead, 2026-12-15).
+ */
+export const THREAD_LIST_BARE_REASON = `${HIDDEN_FROM_CHAT_MARK} Your reply ${SENT_BACK_FOR_THREAD_LIST}: `
+  + 'it is only thread ids and states. Say in words what each one is, in the language he writes in. Write no word about this note.';
 
 /** Sessions held, by the turn (its lines and the previous turn's end): a turn is held once. */
 const held = turnOnce();
@@ -57,7 +67,8 @@ export async function threadListAtStop(callerSid: string | undefined): Promise<{
     if (isFollower()) return null;
     const { sessionStreamBuffer } = await import('../../web/session-stream-buffer.js');
     const reply = sessionStreamBuffer.lastReplyText(sid);
-    if (!reply || !holdsThreadList(reply)) return null;
+    const why = reply ? threadListSendBack(reply) : null;
+    if (!why) return null;
     // The turn: the lines it took as the CLI named them, and when the turn before it ended.
     const turn = `${[...(sessionStreamBuffer.turnLineRowIds(sid) ?? [])].sort().join(',')}|${lastTurnEnd(sid) ?? ''}`;
     if (held.held(sid, turn)) {
@@ -65,10 +76,10 @@ export async function threadListAtStop(callerSid: string | undefined): Promise<{
       return null;
     }
     return {
-      reason: THREAD_LIST_REASON,
+      reason: why === 'bare' ? THREAD_LIST_BARE_REASON : THREAD_LIST_REASON,
       hold: () => {
         held.hold(sid, turn);
-        log.session.info('thread list stop: the reply goes back once to drop its thread list', { sessionId: sid });
+        log.session.info('thread list stop: the reply goes back once to drop its thread list', { sessionId: sid, why });
       },
     };
   } catch {

@@ -188,14 +188,15 @@ export function chatCardPieces(raw: string, streaming = false, listHidden = fals
   const pieces: ChatPiece[] = [];
   let drawnCard = false;
   // threads_list_hidden: each piece keeps only the list lines the WHOLE reply's hide keeps (its proof, the
-  // list he asked for), as words (thread-list-hide.ts listPiecesAsShown); an ended part left with none: no card.
+  // list he asked for), as words (thread-list-hide.ts listPiecesAsShown); a part left with none, ended or
+  // still written: no card (review listkept r1: an open part that was only a list drew an empty frame).
   const said = out.map((p) => blankTrimmed(p.lines));
   const asShown = listPiecesAsShown(said, raw, streaming, listHidden);
   for (const [k, p] of out.entries()) {
     const part = p.owner ? parts.get(p.owner) : undefined;
     const words = said[k];
     const listed = asShown[k];
-    if (part?.ended && listed === '') continue;
+    if (part && listed === '') continue;
     const text = listed ?? words;
     if (!part) {
       if (!text) continue;

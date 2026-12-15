@@ -3,7 +3,7 @@
  * the strip's own view of a reply (internal-lines.ts threadListView): the Stop check's question and a
  * thread card's part. Pure and shared with the web client.
  */
-import { threadListView } from './internal-lines.js';
+import { codeLinesOf, threadListView } from './internal-lines.js';
 import { hideListLines } from './thread-list-lines.js';
 
 /**
@@ -14,6 +14,18 @@ import { hideListLines } from './thread-list-lines.js';
  */
 export function holdsThreadList(text: string): boolean {
   return text.includes('th-') && threadListView(text, false).removed > 0;
+}
+
+/**
+ * Why the Stop hook sends a reply back for its thread list (core/sessions/thread-list-stop.ts), with
+ * the switch on: `list`, the hide takes a list line out of what he reads (holdsThreadList); `bare`, the
+ * reply is only lines of an id and a state, which the hide drops, so he would read nothing of it (the
+ * lead, 2026-12-15: it goes back to say in words what each thread is); null for neither. Pure.
+ */
+export function threadListSendBack(text: string): 'list' | 'bare' | null {
+  if (!text.includes('th-')) return null;
+  const view = threadListView(text, false);
+  return view.removed > 0 ? 'list' : view.bare ? 'bare' : null;
 }
 
 /**
@@ -34,16 +46,6 @@ export function threadListPart(part: string, whole: string, streaming = false, l
   return listPiecesAsShown([part], whole, streaming, listHidden)[0] ?? part;
 }
 
-const FENCE_LINE = /^\s{0,3}(?:`{3,}|~{3,})/u;
-/** Which lines of a piece are code: inside a fence, or indented four spaces. */
-const codeOf = (lines: readonly string[]): boolean[] => {
-  let open = false;
-  return lines.map((l) => {
-    if (FENCE_LINE.test(l)) { open = !open; return true; }
-    return open || /^(?: {4}|\t)/u.test(l);
-  });
-};
-
 /**
  * The pieces a reply is cut into (a thread card's part, the words between them: card-chat-pieces.ts),
  * each with its list lines as the WHOLE reply's hide reads them, with the switch on: a line it keeps as
@@ -59,7 +61,8 @@ export function listPiecesAsShown(pieces: readonly string[], whole: string, stre
   return pieces.map((text) => {
     if (!text.includes('th-')) return null;
     const lines = text.split('\n');
-    const out = hideListLines(lines, codeOf(lines), -1, false, pool).lines.join('\n');
-    return out === text ? null : out.replace(/\n{3,}/gu, '\n\n').trim();
+    const out = hideListLines(lines, codeLinesOf(lines), -1, false, pool).lines.join('\n');
+    // Blank lines off its ends only: an indented code block at its start keeps its indent (review listkept r1).
+    return out === text ? null : out.replace(/\n{3,}/gu, '\n\n').replace(/^(?:[ \t]*\r?\n)+/u, '').trimEnd();
   });
 }

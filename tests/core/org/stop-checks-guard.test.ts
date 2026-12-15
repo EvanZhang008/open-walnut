@@ -31,7 +31,7 @@ import { answeredBeforeHimReason, staleSummaryReason } from '../../../src/core/o
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { REMINDER_QUIET_REASON } from '../../../src/core/sessions/reminder-quiet.js'
 import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_THREAD_LIST, SENT_BACK_FOR_THREADS, sentBackReply } from '../../../src/lib/hidden-from-chat.js'
-import { THREAD_LIST_REASON } from '../../../src/core/sessions/thread-list-stop.js'
+import { THREAD_LIST_BARE_REASON, THREAD_LIST_REASON } from '../../../src/core/sessions/thread-list-stop.js'
 import { ACK_LINE_ONLY, WRITE_STILL_FAILS } from '../../../src/lib/turn-end-marker.js'
 
 const ROUTE = 'src/web/routes/api-v1.ts'
@@ -246,6 +246,16 @@ describe('the thread list\'s hold asks for the reply again without the list, onc
     expect(codeOf(CHECKS.threadListAtStop.file)).not.toMatch(THREAD_WRITE)
     expect(THREAD_LIST_REASON).toMatch(/Write the reply again whole/)
     expect(THREAD_LIST_REASON).toMatch(/Write no word about this note\.$/)
+  })
+
+  it('its short note for a reply of only ids and states: the same mark and words, one line, few bytes', () => {
+    expect(THREAD_LIST_BARE_REASON.startsWith(HIDDEN_FROM_CHAT_MARK)).toBe(true)
+    expect(THREAD_LIST_BARE_REASON).toContain(SENT_BACK_FOR_THREAD_LIST)
+    expect(sentBackReply(`Stop hook feedback:\n${THREAD_LIST_BARE_REASON}`)).toBe(true)
+    expect(THREAD_LIST_BARE_REASON).toMatch(/only thread ids and states\. Say in words what each one is/)
+    expect(THREAD_LIST_BARE_REASON).not.toContain('\n')
+    expect(Buffer.byteLength(THREAD_LIST_BARE_REASON, 'utf8')).toBeLessThanOrEqual(240)
+    expect(THREAD_LIST_BARE_REASON).toMatch(/Write no word about this note\.$/)
   })
 
   it('a stop that follows a hold (again) never runs it', () => {
