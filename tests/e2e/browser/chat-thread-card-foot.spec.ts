@@ -217,8 +217,11 @@ async function quietFootsShown(hist: Locator): Promise<void> {
 
 async function shot(page: Page, target: Locator, name: string): Promise<void> {
   fs.mkdirSync(SHOTS, { recursive: true })
-  const box = await target.boundingBox()
-  if (box) await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: Math.min(1280, box.width + 16), height: box.height + 16 } })
+  // The card itself, wherever the chat's scroll left it (a clip from an earlier box caught the cards
+  // beside it once the chat settled), with the pointer off it so no hover or cursor covers its keys.
+  await page.mouse.move(1, 1)
+  await target.scrollIntoViewIfNeeded()
+  await target.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
 /** The store reads the herb summary as read: the entry it is read, or the card closed by his press. */
