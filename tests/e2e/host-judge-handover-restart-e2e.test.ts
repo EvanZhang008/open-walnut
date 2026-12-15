@@ -121,8 +121,8 @@ describe.skipIf(!RUN)('a restart inside a hand-over\'s window', () => {
 
   it('W3: the host\'s service restarts while it holds the resume; the lost check delivers each line here once', async () => {
     await openWindow(sidF, 'ROUND f-lost', 'ROUND f-window')
-    const from = h.macLog().length
-    const since = () => h.macLog().slice(from)
+    const from = h.macLogMark()
+    const since = () => h.macLogSince(from)
     // The held resume dies with the service; its next start has no hold.
     await h.c.restartReplica().catch(fail)
     await waitFor(() => since().includes('host resume: no answer from the host; the session waits for its word'), 120_000, 'the Mac to hear no answer to the resume').catch(fail)

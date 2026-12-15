@@ -223,13 +223,13 @@ describe.skipIf(!RUN)('a host dials its leader\'s door, every piece a real proce
   it('R1: a revoke closes the host\'s door socket within seconds and issues it nothing; an allow issues it a key and it dials again', async () => {
     await waitFor(async () => (await h.mac(`/side?host=${HOST_KEY}`)).kind === 'host-dialed', 60_000, 'the host-dialed socket as the link')
     const authRec = () => (JSON.parse(fs.readFileSync(path.join(h.c.macData, 'auth.json'), 'utf8')) as { devices: Array<Record<string, any>> }).devices.find((d) => d.issuer === 'leader' && d.hostKey === HOST_KEY)
-    const macLogAt = h.c.logs({ whole: true }).mac.length
+    const macLogAt = h.c.macLogMark()
     const rv = await h.c.mac('POST', `/api/host-doors/${HOST_KEY}/revoke`, {})
     expect(rv.status, JSON.stringify(rv.json)).toBe(200)
     expect(rv.json).toMatchObject({ hostKey: HOST_KEY, revoked: true, by: 'human', credentials: 0 })
     await waitFor(async () => (await h.host('/dialer')).linked === false && (await h.mac(`/side?host=${HOST_KEY}`)).kind !== 'host-dialed', 10_000, 'the revoked host\'s socket to close').catch((err) => { throw new Error(say(String(err))) })
     // Closed by the revoke itself, not by the next look at the credentials ("no longer stands").
-    const sinceRevoke = h.c.logs({ whole: true }).mac.slice(macLogAt)
+    const sinceRevoke = h.c.macLogSince(macLogAt)
     expect(sinceRevoke).toContain('host door: closed the sockets of a revoked credential')
     expect(sinceRevoke).not.toContain('host door: a credential no longer stands; its socket is closed')
     expect(authRec()).toMatchObject({ revoked: { by: 'human' } })

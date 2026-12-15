@@ -545,6 +545,9 @@ export interface HostJudgeCluster {
   restartMac(): Promise<LeaderAgain>
   /** Every Mac leader's log so far (the cluster's Mac, then each one restartMac booted), in order. */
   macLog(): string
+  /** A mark in every Mac leader's log, and what they logged after it (a leader booted since, whole): never an offset into macLog(), whose tails move. */
+  macLogMark(): number[]
+  macLogSince(mark: number[]): string
   /** A standby leader over `data` (a copy of the Mac's), on `port`, with the Mac's probe (see the header). */
   standby(o: { data: string; port: number; env?: Record<string, string> }): Promise<{ leader: StandbyLeader; probe(p: string): Promise<any> }>
   stop(): Promise<void>
@@ -717,6 +720,8 @@ export async function startHostJudgeCluster(o: HostJudgeClusterOptions = {}): Pr
       return leader
     },
     macLog: () => [firstMacLog(), ...again.map((l) => l.log())].join('\n--- the Mac booted again ---\n'),
+    macLogMark: () => [c.macLogMark(), ...again.map((l) => l.mark())],
+    macLogSince: (mark) => [c.macLogSince(mark[0] ?? 0), ...again.map((l, i) => l.since(mark[i + 1] ?? 0))].join('\n--- the Mac booted again ---\n'),
     standby: async (s) => {
       const leader = await startStandbyLeader(c, { data: s.data, port: s.port, extra: macProbe('full'), ...(s.env ? { env: s.env } : {}) })
       standbys.push(leader)

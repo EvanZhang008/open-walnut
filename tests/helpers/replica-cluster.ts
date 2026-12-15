@@ -245,6 +245,9 @@ export interface ReplicaCluster {
   stores(): Record<string, unknown>
   /** The tail of each process's log (failures); `whole`: the Mac's whole log and the replica's whole server log. */
   logs(o?: { whole?: boolean }): Record<string, string>
+  /** A mark in the Mac's log (KeptLog `seen`), and what the Mac logged after it (logSince). */
+  macLogMark(): number
+  macLogSince(mark: number): string
   stop(): Promise<void>
 }
 
@@ -726,7 +729,21 @@ export function macEnvOf(o: { base: string; macHome: string; macData: string; ma
 }
 
 /** Boot the Mac child; resolves with its port, pid and the seed's ids. */
-export async function bootMac(script: string, file: string, env: Record<string, string>, logRef: { text: string }, keptAs = 'mac-stderr.log'): Promise<{ proc: ChildProcess; port: number; pid: number; ids: { board: string; other: string } }> {
+/**
+ * A process's log as the harness keeps it: its last `text` (a bounded tail), and `seen`, every char
+ * it wrote so far. A mark is a `seen`; what came after it is read by logSince, never by an offset
+ * into `text`, whose start moves once the tail is full (2026-12-15: a test that took
+ * `macLog().length` as its mark read nothing new once the Mac had logged its 20,000 chars).
+ */
+export interface KeptLog { text: string; seen?: number }
+
+/** What `log` wrote after `mark` (its `seen` then), as much of it as its tail still holds. */
+export function logSince(log: KeptLog, mark: number): string {
+  const n = (log.seen ?? log.text.length) - mark
+  return n <= 0 ? '' : log.text.slice(-n)
+}
+
+export async function bootMac(script: string, file: string, env: Record<string, string>, logRef: KeptLog, keptAs = 'mac-stderr.log'): Promise<{ proc: ChildProcess; port: number; pid: number; ids: { board: string; other: string } }> {
   fs.writeFileSync(file, script)
   const proc = spawn(HOST_RUNTIME, [file], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const kept = outputFile(path.dirname(file), keptAs)
@@ -735,7 +752,9 @@ export async function bootMac(script: string, file: string, env: Record<string, 
   proc.stdout!.on('data', (b: Buffer) => appendOutput(kept, b))
   proc.stderr!.on('data', (b: Buffer) => {
     appendOutput(kept, b)
-    logRef.text = (logRef.text + b.toString()).slice(-300_000)
+    const s = b.toString()
+    logRef.text = (logRef.text + s).slice(-300_000)
+    logRef.seen = (logRef.seen ?? 0) + s.length
     if (process.env.DEBUG_CLUSTER) process.stderr.write(`[mac] ${b}`)
   })
   return new Promise((resolve, reject) => {
@@ -811,7 +830,7 @@ export async function startReplicaCluster(opts: { twin?: Twin; app?: ClusterApp;
   // A layout pref the Mac's console saved (its copy rides the prefs kind).
   fs.mkdirSync(path.join(d.macData, 'config', 'share'), { recursive: true, mode: 0o700 })
   fs.writeFileSync(path.join(d.macData, 'config', 'share', 'ui-prefs.json'), JSON.stringify({ [MAC_THEME.key]: { v: MAC_THEME.value, ts: Date.now() } }))
-  const macLog = { text: '' }
+  const macLog: KeptLog = { text: '' }
   let paused = false
   let stopped = false
   let hostDaemon: Awaited<ReturnType<typeof startHostDaemon>> | null = null
@@ -1137,6 +1156,8 @@ export async function startReplicaCluster(opts: { twin?: Twin; app?: ClusterApp;
       }
     },
     logs: (o) => ({ mac: o?.whole === true ? macLog.text : macLog.text.slice(-20_000), replica: replicaLog(o?.whole === true) }),
+    macLogMark: () => macLog.seen ?? 0,
+    macLogSince: (mark) => logSince(macLog, mark),
     async stop() {
       if (stopped) return
       stopped = true

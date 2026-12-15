@@ -6,7 +6,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { _signalSafetyForTesting, bootMac, macBoot, macEnvOf, waitFor, type ReplicaCluster } from './replica-cluster.js'
+import { _signalSafetyForTesting, bootMac, logSince, macBoot, macEnvOf, waitFor, type KeptLog, type ReplicaCluster } from './replica-cluster.js'
 
 const { pin, signalPinned, stillPinned } = _signalSafetyForTesting
 
@@ -22,7 +22,7 @@ export async function stopClusterMac(h: { c: ReplicaCluster }): Promise<{ stoppe
 }
 
 /** A leader of this tree booted again over the cluster's Mac data (startLeaderAgain). */
-export interface LeaderAgain { pid: number; upMs: number; log(): string; stop(): Promise<void> }
+export interface LeaderAgain { pid: number; upMs: number; log(): string; /** Its log's mark now, and what it logged after one (replica-cluster.ts logSince). */ mark(): number; since(mark: number): string; stop(): Promise<void> }
 
 /**
  * This tree's leader again over the cluster's Mac data, home and daemon dir (no seed), on `port`,
@@ -38,13 +38,13 @@ export async function startLeaderAgain(h: { c: ReplicaCluster }, o: { port: numb
     dev: true, hostDaemon, plugin: false, seed: false, port: o.port, extra: o.extra, doorPortFile: path.join(hostDaemon, 'daemon.port'),
   })
   const env = macEnvOf({ base, macHome, macData: h.c.macData, macDaemon: path.join(base, 'md'), hostService: true, extra: o.env ?? {} })
-  const logRef = { text: '' }
+  const logRef: KeptLog = { text: '' }
   const at = Date.now()
   const file = `mac-boot-${o.label}.mts`
   const booted = await bootMac(script, path.join(base, file), env, logRef, `mac-${o.label}-stderr.log`)
   const p = pin('mac', booted.pid, (cmd) => cmd.includes(file))
   return {
-    pid: booted.pid, upMs: Date.now() - at, log: () => logRef.text,
+    pid: booted.pid, upMs: Date.now() - at, log: () => logRef.text, mark: () => logRef.seen ?? 0, since: (mark) => logSince(logRef, mark),
     async stop() {
       if (!p || !stillPinned(p)) return
       signalPinned(p, 'SIGTERM')
