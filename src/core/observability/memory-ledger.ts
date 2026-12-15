@@ -18,7 +18,7 @@ import path from 'node:path';
 import { log } from '../../logging/index.js';
 import { LOG_DIR } from '../../constants.js';
 import { bunGc, nudgeGcOnRise, _resetGcNudgeForTesting } from './gc-nudge.js';
-import { takeGcNudgeCounts } from './gc-nudge-gate.js';
+import { personWaitsOn, takeGcNudgeCounts } from './gc-nudge-gate.js';
 import { memoryReadingMb, physFootprintMb } from './footprint.js';
 import { loadJsc } from './jsc.js';
 
@@ -331,8 +331,12 @@ export async function watchMemoryBurst(now = Date.now(), rssMb = memoryReadingMb
   let heap: { liveMb?: number; extraMb?: number; objects: number; topTypes: Array<[string, number]> } | undefined;
   // Inside the hour a peak twice the last walk's walks again: 2026-11-23 the walk at 6.7 GB
   // (22:14) held off the one at 15.7 GB (22:43), whose heap was the one that said something.
-  if (j && rssMb >= BURST_HEAP_WALK_MB
-    && (now - lastBurstHeapWalkAt >= BURST_HEAP_WALK_EVERY_MS || rssMb >= lastBurstHeapWalkRssMb * 2)) {
+  const walkDue = !!j && rssMb >= BURST_HEAP_WALK_MB
+    && (now - lastBurstHeapWalkAt >= BURST_HEAP_WALK_EVERY_MS || rssMb >= lastBurstHeapWalkRssMb * 2);
+  // A walk holds the loop (2026-12-15 14:23:42Z on the Mac: 279 ms at 3.4 GB, while the person
+  // used Walnut): never while a person waits on it; the next burst walks instead.
+  const heapSkipped = walkDue ? personWaitsOn(now) : null;
+  if (j && walkDue && !heapSkipped) {
     lastBurstHeapWalkAt = now;
     lastBurstHeapWalkRssMb = rssMb;
     lastHeapWalkAt = now;
@@ -347,7 +351,7 @@ export async function watchMemoryBurst(now = Date.now(), rssMb = memoryReadingMb
     ...processMemoryMb(), readingMb: rssMb, lowMb: low, riseMb: rssMb - low, uptimeSec: Math.round(process.uptime()),
     ...(newPeak ? { newPeak: true } : {}),
     holdersMb: Math.round(readMemoryHolders().reduce((n, r) => n + r.bytes, 0) / MB),
-    ...(u ? { engineMb: mb(u.current), engineCommitMb: mb(u.currentCommit) } : {}), ...(heap ? { heap } : {}), context,
+    ...(u ? { engineMb: mb(u.current), engineCommitMb: mb(u.currentCommit) } : {}), ...(heap ? { heap } : {}), ...(heapSkipped ? { heapSkipped } : {}), context,
   });
   for (const fn of burstHooks) { try { fn({ rssMb, riseMb: rssMb - low }); } catch { /* a hook never stops the line */ } }
   if (rssMb >= BURST_FOOTPRINT_MB && now - lastBurstFootprintAt >= BURST_FOOTPRINT_EVERY_MS && footprintRunner) {

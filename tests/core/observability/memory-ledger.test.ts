@@ -398,6 +398,55 @@ describe('watchMemoryBurst', () => {
     } finally { warn.mockRestore(); }
   });
 
+  it.runIf(!!process.versions.bun)('the heap walk waits while a person waits on the loop, and the next burst walks', async () => {
+    // 2026-12-15 14:23:42Z on the Mac: the burst line's walk held the loop 279 ms at 3.4 GB while the person used Walnut.
+    const { noteAppRequest } = await import('../../../src/core/background-turns.js');
+    const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
+    try {
+      const t = Date.now();
+      await watchMemoryBurst(t, 2000);
+      const end = noteAppRequest();
+      expect(await watchMemoryBurst(t + 30_000, BURST_HEAP_WALK_MB)).toBe(true);
+      const held = warn.mock.calls.find((c) => c[0] === 'memory burst')?.[1] as Record<string, unknown>;
+      expect(held).not.toHaveProperty('heap');
+      expect(held.heapSkipped).toBe('person');
+      end();
+      warn.mockClear();
+      // Quiet again: the next burst takes the walk the skipped one did not.
+      expect(await watchMemoryBurst(t + 60_000, BURST_HEAP_WALK_MB + BURST_RISE_MB)).toBe(true);
+      const walked = warn.mock.calls.find((c) => c[0] === 'memory burst')?.[1] as Record<string, unknown>;
+      expect(walked).toHaveProperty('heap');
+      expect(walked).not.toHaveProperty('heapSkipped');
+    } finally { warn.mockRestore(); }
+  });
+
+  it('every heap walk in src/ is the on-demand report or waits for the person', () => {
+    // A heap walk (bun:jsc heapStats) holds the loop for every object on the heap: a new caller
+    // either asks personWaitsOn first or is listed here with why a person asked for it.
+    const sites: string[] = [];
+    const walk = (dir: string): void => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walk(full);
+        else if (e.name.endsWith('.ts')) {
+          const lines = fs.readFileSync(full, 'utf8').split('\n');
+          lines.forEach((l, i) => {
+            if (!/\.heapStats\(\)/.test(l)) return;
+            const before = lines.slice(Math.max(0, i - 12), i).join('\n');
+            const rel = path.relative(ROOT, full).split(path.sep).join('/');
+            sites.push(`${rel}:${/opts\.heap/.test(before) ? 'asked' : /personWaitsOn|heapSkipped/.test(before) ? 'gated' : 'ungated'}`);
+          });
+        }
+      }
+    };
+    walk(path.join(ROOT, 'src'));
+    expect(sites.sort()).toEqual([
+      // GET /api/system/memory?heap=1: a person asked for the walk (one a minute).
+      'src/core/observability/memory-ledger.ts:asked',
+      'src/core/observability/memory-ledger.ts:gated',
+    ]);
+  });
+
   it('a context reader that throws is named, not fatal', async () => {
     const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
     const off = registerBurstContext('broken', () => { throw new Error('mid-reset'); });

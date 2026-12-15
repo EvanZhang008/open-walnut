@@ -164,14 +164,27 @@ export function judgeGcAsk(now: number, footprintMb: number, via: 'tick' | 'rise
   }
   // Under the lines, or inside the emergency gap: the normal rules.
   const quietMs = appRequestQuietMs(now);
-  if (quietMs < GC_NUDGE_PERSON_TAIL_MS) return skip('person');
-  const woke = lastWokeAt();
-  if (woke !== undefined && now - woke < GC_NUDGE_WAKE_QUIET_MS) return skip('wake');
+  const waits = personWaitsOn(now, quietMs);
+  if (waits) return skip(waits);
   if (predictedMs <= GC_NUDGE_PAUSE_BUDGET_MS) return ask(via, null);
   const refreshDue = quietMs >= GC_PAUSE_REFRESH_AWAY_MS && now - lastRefreshAt >= GC_PAUSE_REFRESH_EVERY_MS;
   if (!refreshDue) return skip('pause');
   lastRefreshAt = now;
   return ask('refresh', null);
+}
+
+/**
+ * Whether a person waits on the loop now, so a pause nobody asked for (a forced collection, a heap
+ * walk) must not run: 'person' while a request from the app or a page is in flight or ended under
+ * GC_NUDGE_PERSON_TAIL_MS ago, 'wake' in the first GC_NUDGE_WAKE_QUIET_MS after the machine woke,
+ * else null. The one reading of it: the forced collection (judgeGcAsk) and the memory burst line's
+ * heap walk (memory-ledger.ts watchMemoryBurst) both ask here.
+ */
+export function personWaitsOn(now: number, quietMs: number = appRequestQuietMs(now)): 'person' | 'wake' | null {
+  if (quietMs < GC_NUDGE_PERSON_TAIL_MS) return 'person';
+  const woke = lastWokeAt();
+  if (woke !== undefined && now - woke < GC_NUDGE_WAKE_QUIET_MS) return 'wake';
+  return null;
 }
 
 /** The counts since the last call (the `memory sample` line's `gcNudge`), then zero. */
