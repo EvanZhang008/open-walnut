@@ -16,20 +16,24 @@
  *          Walnut Health item per host (no needsYou: Walnut's to look into, never a popup)
  *   give up checked once more at GIVE_UP_MS; still owed: a warn, and the item says Walnut stopped
  *          asking and the session is not shown. It is still checked every SLOW_CHECK_MS while its
- *          hand stands (a host back after a while replays the row)
+ *          hand stands (a host back after a while replays the row); once the hand runs out (24 h),
+ *          the session stays in the item as lost, said once
  *   stop   the row landed, or nothing is owed any more (no hand and no host row: a start taken
  *          back; or the leader deleted it). The item is rebuilt for the sessions still late or
  *          given up, and recovers once there are none
  *
  * The watches live in memory: when the leader's channels start, every hand that names a session
- * the leader holds no host row of is watched again, and the items of hosts that owe nothing then
- * recover (resumeOwedRowWatches); when they stop, every watch ends (stopOwedRowWatches). Each check
- * reads the session's row and hand once. Timers are unref'd, and a test drives its own clock.
+ * and has no hand-over pending is watched again, as late, each owing host's item is rebuilt, and
+ * the items of hosts that owe nothing recover (resumeOwedRowWatches); when they stop, every watch
+ * ends and a resume still reading arms nothing (stopOwedRowWatches, a generation). Each check reads
+ * the session's hand once, and its row only when no hand stands. Timers are unref'd, and a test
+ * drives its own clock.
  */
 import { log } from '../../logging/index.js'
 import { getDb, sessionJudgeInStore } from '../session-db.js'
 import { handIdOf, handsNow, hostOwns } from './handed-sessions.js'
 import { leaderDroppedIn } from './leader-drops.js'
+import { handOverMarkStands } from './handover-marks.js'
 import { noteDroppedRecords } from './dropped-records.js'
 import { healthConditions, hostLabel, recoverHealthItems } from '../notifications/health-items.js'
 
@@ -51,8 +55,11 @@ export function owedRowsKey(hostKey: string): string {
   return `${KEY_PREFIX}${hostKey}`
 }
 
-/** A session's row as the store has it: landed, owed, or nothing owed any more. */
-export type OwedState = 'landed' | 'owed' | 'gone'
+/**
+ * A session's row as the store has it: landed, owed (a hand names it), deleted by the leader, or
+ * gone (no hand and no host row: a start taken back, or a hand that ran out).
+ */
+export type OwedState = 'landed' | 'owed' | 'deleted' | 'gone'
 
 export interface OwedRowDeps {
   /** Ask `host` for these rows whole now. Default: the leader side running now. */
@@ -74,6 +81,10 @@ interface Owed {
   deps: OwedRowDeps
 }
 const owed = new Map<string, Owed>()
+/** Per host: given-up sessions whose hand ran out, never shown; kept in the item until a restart. */
+const lostOf = new Map<string, Set<string>>()
+/** Bumped by every stop: a resume that began before it arms nothing. */
+let generation = 0
 
 const keyOf = (host: string, sid: string): string => `${host}\n${sid}`
 
@@ -81,7 +92,7 @@ const keyOf = (host: string, sid: string): string => `${host}\n${sid}`
 export function storeState(host: string, sid: string): OwedState {
   const handle = getDb()
   if (!handle) return 'gone'
-  if (leaderDroppedIn(handle, sid)) return 'gone'
+  if (leaderDroppedIn(handle, sid)) return 'deleted'
   if (handIdOf(host, sid) !== '') return 'owed'
   const row = sessionJudgeInStore(sid, handle)
   return row && row.judgedByHost && hostOwns(row.host, host) ? 'landed' : 'gone'
@@ -185,6 +196,7 @@ function lateOf(host: string): { late: string[]; stopped: string[] } {
     if (w.givenUp) stopped.push(w.sid)
     else late.push(w.sid)
   }
+  stopped.push(...(lostOf.get(host) ?? []))
   return { late, stopped }
 }
 
@@ -217,33 +229,41 @@ function end(w: Owed, state: OwedState): void {
   owed.delete(keyOf(w.host, w.sid))
   if (!w.overdue) return
   if (state === 'landed') log.session.info('host start: the late row of a session reached this leader', { hostId: w.host, sessionId: w.sid, givenUp: w.givenUp })
-  else log.session.info('host start: a late row is no longer owed (its start was taken back or the session deleted)', { hostId: w.host, sessionId: w.sid })
+  else if (state === 'deleted') log.session.info('host start: a late row is no longer owed (the session was deleted)', { hostId: w.host, sessionId: w.sid })
+  else if (w.givenUp) {
+    // Its hand ran out: nothing can bring the row any more, and the item keeps saying so.
+    let lost = lostOf.get(w.host)
+    if (!lost) { lost = new Set(); lostOf.set(w.host, lost) }
+    lost.add(w.sid)
+    log.session.warn('host start: the hand of a session Walnut gave up on ran out; its row never came and the session is not shown here', { hostId: w.host, sessionId: w.sid })
+  } else log.session.info('host start: a late row is no longer owed (its start was taken back)', { hostId: w.host, sessionId: w.sid })
   const { late, stopped } = lateOf(w.host)
   if (late.length + stopped.length === 0) void conditions.recover(owedRowsKey(w.host)).catch(() => {})
   else raise(w.host)
 }
 
 /**
- * The leader's channels start. The watches of a process before this one are gone with it, so every
- * hand that names a session the leader holds no host row of is watched again, as late (a standing
- * item clears when its rows land); then the open items of hosts that owe nothing are recovered.
+ * The leader's channels start (leader-boot.ts, once its side is active). The watches of a process
+ * before this one are gone with it, so every hand that names a session, with no hand-over of it
+ * pending (that start's own path watches it), is watched again, as late, and each host that still
+ * owes rows has its item rebuilt with them; the open items of hosts that owe nothing recover.
+ * Everything is read first; a stop meanwhile (a demotion) leaves it all undone.
  */
 export async function resumeOwedRowWatches(): Promise<void> {
+  const gen = generation
   try {
     leaderBoot ??= await import('./leader-boot.js')
     // The store opens with its first read (session-tracker.ts ensureSessionInit): the hands are in it.
     if (!getDb()) await (await import('../session-tracker.js')).getSessionByClaudeId('')
-    const handle = getDb()
-    for (const h of handsNow()) {
-      if (!h.sid || owed.has(keyOf(h.host, h.sid))) continue
-      // A hand of a row the leader holds is a hand-over (a seed, a resume): its own path watches it.
-      const row = handle ? sessionJudgeInStore(h.sid, handle) : null
-      if (row) continue
-      watchOwedRow(h.host, h.sid, {}, { overdue: true })
-    }
-    const owing = new Set([...owed.values()].map((w) => w.host))
     const { listNotifications } = await import('../notifications/store.js')
     const { feed } = await listNotifications()
+    if (gen !== generation) return
+    for (const h of handsNow()) {
+      if (!h.sid || owed.has(keyOf(h.host, h.sid)) || handOverMarkStands(h.sid) === true) continue
+      watchOwedRow(h.host, h.sid, {}, { overdue: true })
+    }
+    const owing = new Set([...owed.values()].filter((w) => w.overdue).map((w) => w.host))
+    for (const host of owing) raise(host)
     const keys = [...new Set(feed
       .filter((n) => !n.resolved && typeof n.recoveryKey === 'string' && n.recoveryKey.startsWith(KEY_PREFIX))
       .map((n) => n.recoveryKey as string)
@@ -255,10 +275,12 @@ export async function resumeOwedRowWatches(): Promise<void> {
   }
 }
 
-/** The leader's channels stop (a demotion, a stop): every watch ends, nothing more is asked or raised. */
+/** The leader's channels stop (a demotion, a stop): every watch ends, and a resume still reading arms nothing. */
 export function stopOwedRowWatches(): void {
+  generation++
   for (const w of owed.values()) w.timer?.cancel()
   owed.clear()
+  lostOf.clear()
 }
 
 /** The sessions whose rows are watched now (tests, a probe). */

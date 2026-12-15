@@ -263,6 +263,9 @@ describe('S1: the reconcile waits for the host\'s first catch-up after the boot'
     side.stop(); side = null
     // While the leader is down the host's session runs a new turn (a queued message).
     log.append('h8', 'row', { patch: { process_status: 'running', statusRevision: 2 } })
+    // Durable before the next link's hello, which names the log's durable head: the leader is caught
+    // up only once it applied that record (a fixed wait raced the flush timer on a loaded host).
+    await log.flush()
     await new Promise((r) => setTimeout(r, 5))
     const bootAt = Date.now()
     // The next boot: the reconcile runs when the link caught up, so it reads the running row.

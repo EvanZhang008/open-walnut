@@ -168,7 +168,7 @@ export class HostChannel {
           if (reader !== this.leaderReader || frame.logId !== log.logId) return
           void log.ack(frame.upTo)
         } else if (frame.op === 'resync') {
-          if (reader !== this.leaderReader || !Array.isArray(frame.sids)) return noteDroppedRecords({ where: 'host-channel', reason: reader !== this.leaderReader ? 'resync_from_no_leader' : 'resync_without_sids', hostId: this.o.hostId, sids: Array.isArray(frame.sids) ? frame.sids.filter((x): x is string => typeof x === 'string').slice(0, 500) : [], level: 'warn', ...(this.o.onLog ? { say: this.o.onLog } : {}) })
+          if (reader !== this.leaderReader || !Array.isArray(frame.sids)) return noteDroppedRecords({ where: 'host-channel', reason: reader !== this.leaderReader ? 'resync_from_no_leader' : 'resync_without_sids', hostId: this.o.hostId, sids: Array.isArray(frame.sids) ? frame.sids.filter((x): x is string => typeof x === 'string' && x !== '').slice(0, 500) : [], level: 'warn', ...(this.o.onLog ? { say: this.o.onLog } : {}) })
           const sids = frame.sids.filter((x): x is string => typeof x === 'string' && x !== '').slice(0, 500)
           try { this.o.onResync?.(sids) } catch (err) { this.o.onLog?.('warn', 'session channel: a resync failed', { error: err instanceof Error ? err.message : String(err) }) }
         }

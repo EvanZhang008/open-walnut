@@ -29,7 +29,8 @@ vi.mock('../../../src/core/notifications/health-items.js', () => ({
   }),
 }))
 
-import { _resetSessionTrackerForTesting, applyHostChannelBatch } from '../../../src/core/session-tracker.js'
+import { _resetSessionTrackerForTesting, applyHostChannelBatch, createSessionRecord } from '../../../src/core/session-tracker.js'
+import { writeHandOverMark } from '../../../src/core/session-channel/handover-marks.js'
 import { closeDb } from '../../../src/core/session-db.js'
 import { dropHand, handStart, settleAnswer } from '../../../src/core/session-channel/handed-sessions.js'
 import { _resetRefusedSessionsForTesting } from '../../../src/core/session-channel/refused-sessions.js'
@@ -183,6 +184,23 @@ describe('a start answered with no row on the leader', () => {
     await until(() => recovered.length === 1, 'the recovery')
   })
 
+  it('a given-up session whose hand runs out stays in the item as never shown, said once; the item does not recover', async () => {
+    const warn = vi.spyOn(log.session, 'warn')
+    const hand = await answered('acp-owed-13')
+    watchOwedRow(HOST, 'acp-owed-13', deps())
+    advanceTo(GIVE_UP_MS + 1)
+    await until(() => raised.length === 2, 'the give-up item')
+    // The hand ends (its 24 h ran out): the next slow check finds nothing owed.
+    await dropHand(hand)
+    advanceTo(GIVE_UP_MS + SLOW_CHECK_MS)
+    expect(owedRowsNow()).toEqual([])
+    expect(warn.mock.calls.filter(([m]) => String(m).includes('ran out'))).toHaveLength(1)
+    await until(() => raised.length === 3, 'the item rebuilt')
+    expect(raised[2]!.body).toContain('not shown')
+    await tick()
+    expect(recovered).toEqual([])
+  })
+
   it('one late row landing while another of the host stays late rebuilds the item for the other, never recovers it', async () => {
     await answered('acp-owed-8')
     await answered('acp-owed-9')
@@ -209,7 +227,12 @@ describe('a start answered with no row on the leader', () => {
     expect(raised).toEqual([])
     const boot = fs.readFileSync(path.resolve(__dirname, '../../../src/core/session-channel/leader-boot.ts'), 'utf8')
     const stopPath = boot.slice(boot.indexOf('  return () => {\n    unlisten()'))
-    expect(stopPath).toContain('m.stopOwedRowWatches()')
+    expect(stopPath).toContain('owedRows.stopOwedRowWatches()')
+    // The resume starts once the side is active (its asks have a side to go through), never before.
+    const activeAt = boot.indexOf('  active = side\n  standing = standingNow')
+    expect(activeAt).toBeGreaterThan(0)
+    expect(boot.indexOf('owedRows.resumeOwedRowWatches()')).toBeGreaterThan(activeAt)
+    expect(boot.indexOf('resumeOwedRowWatches')).toBeGreaterThan(activeAt)
   })
 
   it('a row that lands between the last ask and the bound is found by the last check: no give-up', async () => {
@@ -248,9 +271,39 @@ describe('the leader\'s channels start', () => {
     expect(owedRowsNow()).toEqual([{ host: HOST, sid: 'acp-owed-11', overdue: true, givenUp: false }])
     expect(resyncs).toEqual([['acp-owed-11']])
     expect(recoveredAtBoot).toEqual([['host-session-rows:farbox']])
+    // Its host's item is rebuilt at once with the session it still owes.
+    await until(() => raised.length === 1, 'the rebuilt item')
+    expect(raised[0]).toMatchObject({ key: `host-session-rows:${HOST}`, host: HOST })
     // The row lands; the watch's next check (1 s on) recovers the host's item.
     expect((await bornRow('acp-owed-11')).written).toEqual(['acp-owed-11'])
     await vi.waitFor(() => expect(recovered).toEqual([`host-session-rows:${HOST}`]), { timeout: 5_000 })
+  })
+
+  it('a seeded session whose leader row exists is watched again when no hand-over of it is pending; one with a pending hand-over is not', async () => {
+    _setActiveLeaderSideForTesting({ resyncNow: () => {} } as unknown as LeaderSide)
+    for (const sid of ['50000000-0000-4000-8000-0000000000b1', '50000000-0000-4000-8000-0000000000b2']) {
+      await createSessionRecord(sid, 't-seed', 'p', '/w', { host: HOST, title: 'Seeded', initialProcessStatus: 'idle' })
+      await handStart(HOST, sid, { taskId: 't-seed' })
+    }
+    // The second start's answer has not come: its hand-over mark stands, and its own path watches it.
+    writeHandOverMark({ sid: '50000000-0000-4000-8000-0000000000b2', host: HOST, kind: 'start', since: Date.now() })
+    await resumeOwedRowWatches()
+    expect(owedRowsNow().map((w) => w.sid)).toEqual(['50000000-0000-4000-8000-0000000000b1'])
+  })
+
+  it('a stop while a resume still reads leaves it all undone: nothing armed, asked or recovered', async () => {
+    const resyncs: string[][] = []
+    _setActiveLeaderSideForTesting({ resyncNow: (_h: string, sids: readonly string[]) => { resyncs.push([...sids]) } } as unknown as LeaderSide)
+    await answered('acp-owed-12')
+    await upsertNotification({ kind: 'operation-error', severity: 'warning', title: 't', body: 'b', dedupKey: 'host-session-rows:farbox', recoveryKey: 'host-session-rows:farbox', category: 'Sessions', host: 'farbox' } as never)
+    const resuming = resumeOwedRowWatches()
+    stopOwedRowWatches()
+    await resuming
+    expect(owedRowsNow()).toEqual([])
+    expect(resyncs).toEqual([])
+    expect(recoveredAtBoot).toEqual([])
+    await tick()
+    expect(raised).toEqual([])
   })
 
   it('a host a watch of this run already said late is left to that watch', async () => {

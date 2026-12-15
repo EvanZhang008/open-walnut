@@ -101,8 +101,6 @@ export function sayHostFact(name: string, data: unknown, opts: { late: boolean; 
 
 export async function startLeaderSessionChannels(): Promise<() => void> {
   if (active) return () => {}
-  // The owed rows an earlier run watched are watched again; items of hosts owing none recover (answered-rows.ts).
-  void import('./answered-rows.js').then((m) => m.resumeOwedRowWatches(), () => {})
   const [{ applyHostChannelBatch, loadChannelCursor }, hostServer, { hostLeaderStates }, { getInstanceId }, remote, { saidHereAlready, hostStartsInFlight, noteHostStartBorn, attemptStartedOn }, { permitHolderId }, { cleanDoorUrls }, { sessionTaskAndEngineInStore }] = await Promise.all([
     import('../session-tracker.js'),
     import('../host-server/index.js'),
@@ -209,6 +207,9 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
   })
   active = side
   standing = standingNow
+  // The owed rows an earlier run watched are watched again, now that asks have a side to go through (answered-rows.ts).
+  const owedRows = await import('./answered-rows.js')
+  void owedRows.resumeOwedRowWatches()
   // The door hosts dial into, and their credentials (host-door.ts, leader-issue.ts).
   const [{ startHostDoor, pushDoorsToDialed }, issue, { setLeaderDoorOpen }, { pooledMachineIdOf, liveSameDaemonHosts }, { standbyRunner }, { isFollower }, { getConfig }] = await Promise.all([
     import('./host-door.js'), import('./leader-issue.js'), import('../leader-doors.js'), import('../../providers/daemon-connection.js'),
@@ -386,7 +387,7 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
     stopDoor()
     side.stop()
     // A leader that stops (a demotion, a stop) asks no host for rows any more and raises nothing.
-    void import('./answered-rows.js').then((m) => m.stopOwedRowWatches(), () => {})
+    owedRows.stopOwedRowWatches()
     setHostJudgeProbe(null)
     remote.setRemoteJudgedCaller(null)
     setHostHistoryCaller(null)
