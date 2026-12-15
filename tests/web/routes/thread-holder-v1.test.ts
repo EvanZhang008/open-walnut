@@ -3,6 +3,7 @@
  * (experiment thread_id_links; src/web/routes/thread-holder-v1.ts). Found, closed, unknown, a bad id,
  * a replica, a lookup past its deadline, which answers 503 busy instead of pinning the request, and
  * a lookup that met a host link failure, which is the 503 every host outage is, never a 500.
+ * The lookup itself on a real store: thread-holder-find.test.ts.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import express from 'express'
@@ -15,7 +16,7 @@ const state = vi.hoisted(() => ({
   locate: (async () => null) as (id: string) => Promise<unknown>,
 }))
 vi.mock('../../../src/core/server-role.js', () => ({ isFollower: () => state.follower, followerName: () => 'The companion' }))
-vi.mock('../../../src/core/org/thread-popup.js', () => ({ locateThread: (id: string) => state.locate(id) }))
+vi.mock('../../../src/core/org/thread-holder-find.js', () => ({ findThreadHolder: (id: string) => state.locate(id) }))
 
 const { threadHolderV1Router } = await import('../../../src/web/routes/thread-holder-v1.js')
 const { markLinkFailure } = await import('../../../src/providers/link-failure.js')

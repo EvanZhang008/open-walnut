@@ -8,9 +8,9 @@
  *                                    404 no_thread                                 no node holds it
  *                                    503 busy | primary_only                       past the deadline, or a replica
  *
- * Asked once per click, never per render. It reads each node's threads through the shared parse
- * (threads-store.ts readThreads: one parse per node per version), all within HOLDER_DEADLINE_MS:
- * past it the answer is 503 busy and the read finishes on its own, never pinning the request.
+ * Asked once per click, never per render. The lookup (core/org/thread-holder-find.ts) parses only the
+ * nodes that can hold the id, all within HOLDER_DEADLINE_MS: past it the answer is 503 busy and the
+ * read finishes on its own, never pinning the request.
  */
 import { Router, type Request, type Response } from 'express'
 import { followerName, isFollower } from '../../core/server-role.js'
@@ -22,7 +22,7 @@ import { sendV1Error } from './v1-control-relay.js'
 
 export const HOLDER_DEADLINE_MS = 3_000
 
-type Hit = Awaited<ReturnType<typeof import('../../core/org/thread-popup.js')['locateThread']>>
+type Hit = Awaited<ReturnType<typeof import('../../core/org/thread-holder-find.js')['findThreadHolder']>>
 
 export const threadHolderV1Router = Router()
 
@@ -31,7 +31,7 @@ threadHolderV1Router.get('/threads/:id/holder', (req: Request, res: Response) =>
   if (!THREAD_ID_RE.test(id)) { sendV1Error(res, 400, 'bad_request', `Not a thread id (th-...): ${id.slice(0, 40)}`); return }
   if (isFollower()) { sendV1Error(res, 503, 'primary_only', `${followerName()} could not reach your Mac just now.`); return }
   const started = Date.now()
-  const lookup: Promise<Hit | 'late'> = import('../../core/org/thread-popup.js').then((m) => m.locateThread(id))
+  const lookup: Promise<Hit | 'late'> = import('../../core/org/thread-holder-find.js').then((m) => m.findThreadHolder(id))
   withDeadline(lookup, HOLDER_DEADLINE_MS, () => 'late' as const)
     .then((hit) => {
       if (hit === 'late') {

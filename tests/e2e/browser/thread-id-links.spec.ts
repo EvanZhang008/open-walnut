@@ -8,7 +8,8 @@
  *     task and an id no thread has. Each id is a link (role link); a click on the own task's opens
  *     that task's Threads view beside its chat at the card; the closed one opens too; the other
  *     task's opens that task, its Threads view at that card. The unknown id says it was not found
- *     and reads as text from then on. Enter on a focused link opens it like a click.
+ *     and reads as text from then on. Enter on a focused link opens it like a click. A lookup that
+ *     failed says so, and the next click opens the thread.
  *  2. Off (the default): the same reply draws every id as plain text.
  *  3. A pop-out of that chat draws the links too, and a click there opens the thread in the app's
  *     window (the pop-out has no Threads view of its own).
@@ -135,6 +136,15 @@ test('on: each thread id in a reply opens its thread where it is kept', async ({
   await expect(words.getByRole('link', { name: 'the turning card', exact: true })).toHaveAttribute('data-thread-link', ids.turning)
   await expect(link(words, ids.mulch).locator('xpath=ancestor::code')).toHaveCount(1)
   await shot(words, '1-links-in-reply')
+
+  // 0. A lookup that failed says so, and nothing is kept: the next click opens the thread (step 1).
+  const holder = `**/api/v1/threads/${ids.seedlings}/holder`
+  await page.route(holder, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'busy', message: 'The thread lookup took too long; try again.' } }) }))
+  await link(words, ids.seedlings).click()
+  await expect(page.getByTestId('thread-link-note')).toHaveText('Could not find this thread just now. Try again.')
+  await expect(link(words, ids.seedlings)).not.toHaveClass(/thread-link-missing/)
+  await shot(page, '0-lookup-failed')
+  await page.unroute(holder)
 
   // 1. A thread of this task: its Threads view beside the chat, at that card.
   await link(words, ids.seedlings).click()
