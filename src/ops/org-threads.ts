@@ -425,7 +425,8 @@ defineOp({
   answer: {
     kind: 'receipt', whole: READ_WHOLE,
     shape: ({ result, args }) => threadWriteReceipt(result, {
-      changed: Object.keys(args).filter((k) => k !== 'id' && k !== 'task' && args[k] !== undefined),
+      // A title Walnut kept from being written (title_kept) is no change (2026-12-15: the receipt listed it).
+      changed: Object.keys(args).filter((k) => k !== 'id' && k !== 'task' && args[k] !== undefined && !(k === 'title' && objOf(result).title_kept)),
       ...(objOf(result).merged ? { merged: objOf(result).merged } : {}),
       ...(objOf(result).merged_on ? { merged_on: objOf(result).merged_on } : {}),
     }),

@@ -67,6 +67,14 @@ describe('a thread write answers a receipt, not the thread', () => {
     expect(answer._cut).toBeUndefined()
   })
 
+  it('a title Walnut kept from being written is not listed as changed (2026-12-15: the receipt said title)', async () => {
+    const kept = 'Walnut keeps the subject a thread was first given, so a new title is not written.'
+    const { answer } = await run('thread_update', { id: thread.id, title: 'Tulip bulb planting', state: 'answered' }, { 'PATCH /tasks/vp-1/threads/': { task_id: 'vp-1', thread, title_kept: kept } })
+    expect(answer.changed).toEqual(['state'])
+    const written = await run('thread_update', { id: thread.id, title: 'Tulip bulb planting' }, { 'PATCH /tasks/vp-1/threads/': { task_id: 'vp-1', thread } })
+    expect(written.answer.changed).toEqual(['title'])
+  })
+
   it('merge_into answers about one line: the thread it went under and the one that is gone', async () => {
     const { answer } = await run('thread_update', { id: 'th-b0b0b0', merge_into: thread.id }, { 'PATCH /tasks/vp-1/threads/': { task_id: 'vp-1', thread, merged: 'th-b0b0b0' } })
     expect(size(answer)).toBeLessThan(600)
