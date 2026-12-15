@@ -28,7 +28,7 @@ import { CONFIG_FILE, UI_PREFS_FILE, WALNUT_HOME } from '../../../../src/constan
 import { _resetServerRoleForTesting } from '../../../../src/core/server-role.js'
 import { runCopyRound, type CopyKind } from '../../../../src/core/replication/kinds/copy-kind.js'
 import { CONFIG_KIND, configCopyHeardAt, configFollower, readConfigCopy, _resetConfigCopyForTesting } from '../../../../src/core/replication/kinds/config.js'
-import { PREFS_KIND, readFavoritesCopy, readUiPrefsCopy, _resetPrefsCopyForTesting } from '../../../../src/core/replication/kinds/prefs.js'
+import { PREFS_KIND, readFavoritesCopy, readUiPrefCopy, readUiPrefsCopy, _resetPrefsCopyForTesting } from '../../../../src/core/replication/kinds/prefs.js'
 import { createFileCopy } from '../../../../src/core/replication/kinds/file-copy.js'
 import { copyStateFile } from '../../../../src/core/replication/kinds/gate.js'
 import { buildKindManifest } from '../../../../src/core/replication/kind-leader.js'
@@ -198,6 +198,19 @@ describe('a host replica reads its config and prefs copies from memory', () => {
     expect((await readUiPrefsCopy())!['open-walnut-sidebar-width']).toEqual({ v: '312', ts: 1_000 })
   })
 
+  it('search\'s recent touches read the one copied pref they need, and see a round that changes it', async () => {
+    const { readRecentTouches } = await import('../../../../src/web/routes/ui-prefs.js')
+    const opened = (id: string, at: string) => ({ v: JSON.stringify([{ id, at, human: true }]), ts: Date.parse(at) })
+    await fsp.writeFile(UI_PREFS_FILE, JSON.stringify({ ...MAC_PREFS, 'walnut-todo-recent-opened': opened('task-a', '2026-12-15T10:00:00.000Z') }))
+    await round(prefsKind)
+    expect([...await readRecentTouches()]).toEqual([['task-a', Date.parse('2026-12-15T10:00:00.000Z')]])
+    expect(await readUiPrefCopy('walnut-todo-recent-opened')).toEqual(opened('task-a', '2026-12-15T10:00:00.000Z'))
+    expect(await readUiPrefCopy('open-walnut-no-such-pref')).toBeUndefined()
+    await fsp.writeFile(UI_PREFS_FILE, JSON.stringify({ ...MAC_PREFS, 'walnut-todo-recent-opened': opened('task-b', '2026-12-15T11:00:00.000Z') }))
+    await round(prefsKind)
+    expect([...await readRecentTouches()]).toEqual([['task-b', Date.parse('2026-12-15T11:00:00.000Z')]])
+  })
+
   it('with no copy, a caller that changes the defaults it got changes no later getConfig', async () => {
     await configFollower().step('purge', {})
     const c = await getConfig()
@@ -277,14 +290,69 @@ describe('createFileCopy: what every file copy kind reads through', () => {
     expect([await copy.read(), await copy.readRow('a'), await list()]).toEqual([{ a: row('a', 1) }, row('a', 1), [row('a', 1)]])
   })
 
+  /**
+   * The first read of `file` is held after it has read the file, until the returned release runs:
+   * the read's answer is the file as it was, and it comes back after whatever the test does meanwhile.
+   */
+  function holdFirstRead(file: string): { held: () => boolean; release: () => void; restore: () => void } {
+    const real = fs.promises.readFile.bind(fs.promises) as (...a: unknown[]) => Promise<unknown>
+    let armed = true
+    let held = false
+    let release = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    const spy = vi.spyOn(fs.promises, 'readFile').mockImplementation((async (...a: unknown[]) => {
+      const out = await real(...a)
+      if (armed && String(a[0]) === file) { armed = false; held = true; await gate }
+      return out
+    }) as never)
+    return { held: () => held, release: () => release(), restore: () => spy.mockRestore() }
+  }
+
   it('a read that started before a round never puts the older file back', async () => {
     const copy = createFileCopy<AcmeRow>({ kind: 'acme-race', schemaVersion: 1, label: 'acme copy', removalFloor: Number.MAX_SAFE_INTEGER, isRow: isAcme, key: (r) => r.key })
     await copy.follower().step('put', { rows: [row('a', 1)], last: true })
     copy.reset()
-    // The first read (of the file as it is) and a round that changes the copy, at once.
-    const [early] = await Promise.all([copy.readRow('a'), copy.follower().step('put', { rows: [row('a', 2)], last: true })])
-    expect([1, 2]).toContain(early!.n)
-    expect(await copy.readRow('a')).toEqual(row('a', 2))
+    const hold = holdFirstRead(copyStateFile('acme-race'))
+    try {
+      // The first read takes the file as it is (n: 1) and is held; a round writes n: 2 meanwhile.
+      const early = copy.readRow('a')
+      expect(await copy.follower().step('put', { rows: [row('a', 2)], last: true })).toMatchObject({ ok: true, stored: 1 })
+      expect(hold.held()).toBe(true)
+      hold.release()
+      expect(await early).toEqual(row('a', 2))
+      expect(await copy.readRow('a')).toEqual(row('a', 2))
+    } finally {
+      hold.restore()
+    }
+  })
+
+  it('a read that started before a write that then failed never puts the older file back', async () => {
+    const copy = createFileCopy<AcmeRow>({ kind: 'acme-race-failed', schemaVersion: 1, label: 'acme copy', removalFloor: Number.MAX_SAFE_INTEGER, isRow: isAcme, key: (r) => r.key })
+    const file = copyStateFile('acme-race-failed')
+    await copy.follower().step('put', { rows: [row('a', 1)], last: true })
+    copy.reset()
+    const hold = holdFirstRead(file)
+    const realRename = fs.promises.rename.bind(fs.promises)
+    const rename = vi.spyOn(fs.promises, 'rename')
+    try {
+      // Held with the file as it was (n: 1); a round writes n: 2; the next one fails at its rename,
+      // which leaves the reads to read the file again (n: 2 on disk).
+      const early = copy.readRow('a')
+      await copy.follower().step('put', { rows: [row('a', 2)], last: true })
+      rename.mockImplementation((async (from: string, to: string) => {
+        if (to === file) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+        return realRename(from, to)
+      }) as never)
+      await expect(copy.follower().step('put', { rows: [row('a', 3)], last: true })).rejects.toThrow('disk full')
+      rename.mockRestore()
+      expect(hold.held()).toBe(true)
+      hold.release()
+      expect(await early).toEqual(row('a', 2))
+      expect(await copy.readRow('a')).toEqual(row('a', 2))
+    } finally {
+      rename.mockRestore()
+      hold.restore()
+    }
   })
 
   it('every file copy kind reads its file only through createFileCopy', () => {
@@ -300,4 +368,82 @@ describe('createFileCopy: what every file copy kind reads through', () => {
       expect([f, /cache['"]?\s*,\s*['"]replica/.test(text)]).toEqual([f, false])
     }
   })
+
+  it('nothing but file-copy.ts writes a file copy kind\'s file (the reads keep it in memory on that word)', () => {
+    const repo = path.resolve(import.meta.dirname, '../../../..')
+    const kindsDir = path.join(repo, 'src/core/replication/kinds')
+    // The kinds built on createFileCopy, by their own words: a new one joins by itself.
+    const fileKinds = new Set<string>()
+    for (const f of fs.readdirSync(kindsDir).filter((x) => x.endsWith('.ts'))) {
+      for (const m of fs.readFileSync(path.join(kindsDir, f), 'utf8').matchAll(/createFileCopy<[^>]*>\(\{\s*kind:\s*'([^']+)'/g)) fileKinds.add(m[1]!)
+    }
+    expect(fileKinds.size).toBeGreaterThanOrEqual(7)
+    const offences = writerScan(fileKinds)
+    // The scan sees what it is for (planted lines, each in a file of no exception).
+    expect([
+      ...offences('src/x.ts', "await writeCopyFile(copyStateFile('prefs'), doc)"),
+      ...offences('src/x.ts', "await markCopyOff('config')"),
+      ...offences('src/x.ts', 'await markCopyOff(kind)'),
+      ...offences('scripts/x.ts', "fs.writeFileSync(path.join(home, 'cache', 'replica', 'personas.json'), t)"),
+      ...offences('src/x.ts', 'await fsp.rm(path.join(WALNUT_HOME, "cache/replica/stt-vocab.json"))'),
+      ...offences('src/x.ts', "await fsp.rm(path.join(WALNUT_HOME, 'cache', 'replica'), { recursive: true })"),
+    ]).toHaveLength(6)
+    expect(offences('src/x.ts', "const f = path.join(WALNUT_HOME, 'cache', 'replica', 'sessions.json')")).toEqual([])
+
+    const files: string[] = []
+    const walk = (d: string): void => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name)
+        if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p) } else if (/\.(ts|mts|js|mjs|sh)$/.test(e.name)) files.push(p)
+      }
+    }
+    walk(path.join(repo, 'src'))
+    walk(path.join(repo, 'scripts'))
+    expect(files.length).toBeGreaterThan(100)
+    const found = files.flatMap((p) => offences(path.relative(repo, p).split(path.sep).join('/'), fs.readFileSync(p, 'utf8')))
+    // A new writer of these files would leave the reads of file-copy.ts stale: review it with them.
+    expect(found).toEqual([])
+  })
+
 })
+
+/**
+ * The lines of `text` (the file `rel` of the repo) that could write a file copy kind's state file
+ * (cache/replica/<kind>.json) other than through file-copy.ts: the helpers that name a kind's state
+ * file, given one of those kinds or (outside the modules that are handed a kind) any variable; a
+ * path to one of those files by hand; the replica cache dir by hand with no fixed file under it.
+ * Comment lines are skipped. The exceptions say why each writes none of these files.
+ */
+function writerScan(fileKinds: ReadonlySet<string>): (rel: string, text: string) => string[] {
+  const kindAlt = [...fileKinds].map((k) => k.replace(/-/g, '\\-')).join('|')
+  const HELPERS = /\b(copyStateFile|markCopyOff|copyStateIo)\(\s*([^),]*)/g
+  const HANDED_A_KIND = new Set(['src/core/replication/kinds/gate.ts', 'src/core/replication/kinds/state-io.ts'])
+  const KIND_FILE = new RegExp(`'cache'\\s*,\\s*'replica'\\s*,\\s*'(${kindAlt})\\.json'|cache/replica/(${kindAlt})\\.json`)
+  const KIND_FILE_READERS: Record<string, string> = {
+    'scripts/leader-switch/door-host-rehearsal.ts': 'reads the config copy of the host it checks',
+  }
+  const DIR = /'cache'\s*,\s*'replica'|cache\/replica(?!-)/
+  const FIXED_FILE = /'cache'\s*,\s*'replica'\s*,\s*'[\w.-]+'|cache\/replica\/[\w.-]+/
+  const DIR_OK: Record<string, string> = {
+    'src/core/replication/kinds/gate.ts': 'copyStateFile and copyPath themselves',
+    'src/core/replication/kinds/inbox.ts': 'its own state files, named inbox and inbox-bodies',
+    'src/providers/conversation-stores.ts': 'a pattern that tells which paths are copies (no write)',
+    'src/core/home-manifest/home-nested-entries.ts': 'the backup manifest\'s entry for the dir (no write)',
+  }
+  return (rel, text) => {
+    if (rel === 'src/core/replication/kinds/file-copy.ts') return []
+    const out: string[] = []
+    text.split('\n').forEach((line, i) => {
+      if (/^\s*(\*|\/\/|\/\*|#)/.test(line)) return
+      const at = `${rel}:${i + 1}`
+      for (const m of line.matchAll(HELPERS)) {
+        const arg = m[2]!.trim()
+        const literal = /^['"`]([^'"`$]*)['"`]$/.exec(arg)?.[1]
+        if (literal !== undefined ? fileKinds.has(literal) : !HANDED_A_KIND.has(rel)) out.push(`${at} ${m[1]}(${arg})`)
+      }
+      if (KIND_FILE.test(line)) { if (!(rel in KIND_FILE_READERS)) out.push(`${at} names a file copy kind's file`) }
+      else if (DIR.test(line) && !FIXED_FILE.test(line) && !(rel in DIR_OK)) out.push(`${at} names the replica cache dir with no fixed file`)
+    })
+    return out
+  }
+}

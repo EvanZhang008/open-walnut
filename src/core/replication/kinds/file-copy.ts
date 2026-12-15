@@ -160,6 +160,7 @@ export function createFileCopy<Row>(spec: FileCopySpec<Row>): FileCopy<Row> {
           }
           continue
         }
+        // Replaced, never changed in place: the reads' view (persist) shares the row objects.
         m.rows[spec.key(r)] = r
       }
       await persist()

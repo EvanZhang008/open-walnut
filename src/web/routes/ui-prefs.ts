@@ -200,7 +200,11 @@ export async function readRecentTouches(): Promise<Map<string, number>> {
     let prefs: Record<string, PrefEntry> | null = null
     if (keepsCopies('prefs')) {
       const asOf = await copyKindAsOf('prefs')
-      if (isHostReplicaProgram() || asOf !== null) prefs = await (await import('../../core/replication/kinds/prefs.js')).readUiPrefsCopy()
+      if (isHostReplicaProgram() || asOf !== null) {
+        // The one key read here, not the whole copied map (a copy of about 400 KB at every search).
+        const one = await (await import('../../core/replication/kinds/prefs.js')).readUiPrefCopy(RECENT_OPENED_KEY)
+        if (one !== null) prefs = one ? { [RECENT_OPENED_KEY]: one } : {}
+      }
     }
     prefs ??= await loadPrefs()
     const raw = withTestRunWrites(prefs)[RECENT_OPENED_KEY]?.v

@@ -130,6 +130,13 @@ export const readUiPrefsCopy: () => Promise<Record<string, UiPref> | null> = cop
   return out
 })
 
+/** One copied ui pref; undefined when the copy has no such key, null when there is no copy. */
+export async function readUiPrefCopy(key: string): Promise<UiPref | undefined | null> {
+  const r = await copy.readRow(UI + key)
+  if (r === null) return null
+  return r && 'pref' in r ? r.pref : undefined
+}
+
 /** The copied favorites, or null when there is no copy. */
 export async function readFavoritesCopy(): Promise<Favorites | null> {
   const f = await copy.readRow('favorites')
