@@ -286,6 +286,8 @@ const LOOP_MODULES = [
   'src/providers/offline-host-core.ts',
   'src/providers/daemon-session-commands.ts',
   'src/providers/acp-daemon.ts',
+  // The writer that carries the busy file's and the slices' writes inside a server (reached through deps, not an import).
+  'src/providers/state-file-writer-core.ts',
   // extension-install's shipped builds' folder: the static dir's walk, once per process (its downloads()).
   'src/web/static-dir.ts',
   // A read of a node's Threads (a GET, a node's view, a pass of the status sync): its check of each
@@ -381,7 +383,8 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/providers/log-appender-core.ts': { max: 3, why: 'the exit flush (flushSync), a wedged pool\'s writes and an urgent line of a process manager of its own (urgentSync), so a line is on disk before the process may end; inside a server an error line is queued (tests/providers/daemon-loop-free.test.ts)' },
   'src/providers/acp-daemon.ts': { max: 31, why: 'an ACP worker\'s start (its dirs, pipes, files and their modes), its journal replay to a subscriber and the startup repair: once per worker or per attach, and a journal\'s modes on the sync paths (a worker\'s crash, a meta line), left for its own change; the busy file of a process manager of its own (written at once, as before: its thread is no server\'s). Inside a server the busy file goes off the loop (its busyWriter), and the modes a startup\'s repair and a start set are off the loop in both' },
   'src/providers/daemon-session-commands.ts': { max: 2, why: 'attach\'s read of a session\'s pgid file and its check for a stream file another daemon left (once per attach); a status\'s stat is off the loop' },
-  'src/providers/offline-host-core.ts': { max: 5, why: 'writeAtomic (mkdir, write, rename) for a stop\'s flush and a process manager of its own, and the reads of the slices at start; inside a server a copy is written off the loop' },
+  'src/providers/offline-host-core.ts': { max: 5, why: 'writeAtomic (mkdir, write, rename) for a process manager of its own, and the reads of the slices at start; inside a server a copy is written off the loop, and a stop\'s flush through state-file-writer-core.ts' },
+  'src/providers/state-file-writer-core.ts': { max: 8, why: 'the synchronous write of a stop, an exit and a wedged pool (flushSync, writeSlotNow): the temp unlink of a given-up write, mkdir, write, rename, the removal\'s unlink and the copied mtime, so a file is on disk before the process may end; every other write is on fs.promises' },
   // Imported by a member by name: helpers a run, an adoption or a restore runs through.
   'src/core/hosts/door-daemon-link.ts': { max: 0, why: CLEAN },
   'src/core/hosts/host-answer-margin.ts': { max: 0, why: CLEAN },

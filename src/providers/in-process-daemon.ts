@@ -196,7 +196,8 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
     const service = opts.service
     const entry: Held = { runtime: null as unknown as DaemonRuntime, dir: opts.dir, ended: false, service: !!service, port: null, exitFlushes: [] }
     const launcherFacts = service ? (await import('../web/serve-launcher-beat.js')).serveLauncherFacts : undefined
-    entry.runtime = await createDaemonRuntime({
+    // A runtime whose building throws after it registered exit flushes (its module body runs them) leaves none behind.
+    try { entry.runtime = await createDaemonRuntime({
       env: opts.env,
       mode: service ? 'service' : 'start',
       ...(service ? { pidFile: true, serves: 'walnut-serve' as const, selfHome: service.home, launcherFacts, ...await ownFileBuild() } : {}),
@@ -220,7 +221,7 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
         log.session.warn('in-process daemon ended itself', { dir: opts.dir, code, ...(service ? { service: true } : {}) })
         if (service) { decideLauncherEnd(); process.kill(process.pid, 'SIGTERM') }
       },
-    })
+    }) } catch (err) { dropExitFlushes(entry); throw err }
     let started: Awaited<ReturnType<DaemonRuntime['start']>>
     try { started = await entry.runtime.start() } catch (err) {
       // What start() got that far (the dir's lock, its listeners, its clocks) is given back.

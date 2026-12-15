@@ -12,6 +12,7 @@ import realFs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createStateFileWriter, type StateFileWrite } from '../../src/providers/state-file-writer-core.js'
+import { eventually } from '../helpers/wall-clock-cures.js'
 import type { armFilePoolDeadline } from '../../src/providers/file-pool-deadline.js'
 
 const root = realFs.mkdtempSync(path.join(os.tmpdir(), 'walnut-state-writer-'))
@@ -128,6 +129,32 @@ describe('state files are written off the thread, newest content only', () => {
     expect(files.flushSync(), 'nothing left to write').toBe(0)
     expect(files.pending()).toBe(0)
   })
+
+  // The pool has not written the older write's temp yet (its writeFile still queued, as on a slow
+  // pool after a wake): the unlink of a stop finds nothing, and only the generation check before
+  // its rename keeps it from landing over what the stop wrote, or a stopped writer from writing.
+  for (const stop of ['flushSync', 'abandon'] as const) {
+    it(`${stop} while the older write has not written its temp yet: it never lands, and leaves no temp`, async () => {
+      const dir = freshDir()
+      let open: () => void = () => {}
+      const gate = new Promise<void>((r) => { open = r })
+      const asked: string[] = []
+      const fs = { ...realFs, promises: { ...realFs.promises, writeFile: async (...a: Parameters<typeof realFs.promises.writeFile>) => { asked.push(String(a[0])); await gate; return realFs.promises.writeFile(...a) } } } as unknown as typeof realFs
+      const files = writer(fs)
+      const file = path.join(dir, 'g.json')
+      void files.write(file, w('old'))
+      await eventually('the temp write is asked', () => asked.length === 1)
+      if (stop === 'flushSync') {
+        void files.write(file, w('new'))
+        expect(files.flushSync()).toBe(1)
+        expect(read(file)).toBe('new')
+      } else files.abandon()
+      open()
+      await drained(files)
+      expect(realFs.existsSync(file) ? read(file) : null).toBe(stop === 'flushSync' ? 'new' : null)
+      expect(temps(dir)).toEqual([])
+    })
+  }
 
   it('a synchronous write that fails still gives the older async write up: it never lands later', async () => {
     const dir = freshDir()

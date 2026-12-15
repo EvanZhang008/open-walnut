@@ -94,6 +94,8 @@ describe('the process manager inside a server leaves the event loop free', () =>
       logMsg: () => {},
       sendOk: (_ws: unknown, id: number | null, data: Record<string, unknown>) => frames.push({ id, ok: true, ...data }),
       sendError: (_ws: unknown, id: number | null, error: string) => frames.push({ id, ok: false, error }),
+      // The real stat never races the product's limit here (that limit has its own case below).
+      statusStatMs: 600_000,
     } as never)
     const statSync = vi.spyOn(fs, 'statSync')
     await commands.cmdStatus({} as never, 1, { sid: 's1' })
@@ -147,7 +149,7 @@ describe('the process manager inside a server leaves the event loop free', () =>
 
       t.workers.set('s1', t.worker('s1', 'turn-1'))
       t.sweep()
-      await vi.waitFor(() => expect(writes).toHaveLength(1))
+      await eventually('the first write', () => writes.length === 1)
       // Three changes while the first write is out: only the newest goes next.
       t.workers.set('s2', t.worker('s2', 'turn-2'))
       t.sweep()
@@ -296,7 +298,8 @@ describe('the process manager inside a server leaves the event loop free', () =>
     }
 
     it('opens it off the loop: no sync open, the line arrives whole', async () => {
-      const s = await fifoSession()
+      // A wait the pool cannot lose on a loaded host: the case is that the pool's open is taken.
+      const s = await fifoSession({ openWaitMs: 600_000 })
       try {
         expect(await s.core.handleSendCommand('sid', 'hello', 'u-1', batch)).toMatchObject({ ok: true })
         expect(s.readLine()).toContain('"hello"')
@@ -320,8 +323,10 @@ describe('the process manager inside a server leaves the event loop free', () =>
       } finally { fs.closeSync(s.reader); await s.ctx.cleanup() }
     })
 
-    it.skipIf(process.platform !== 'linux')('a session reaped while the open is out takes nothing and is answered dead, its FIFO gone or not', async () => {
-      for (const unlinked of [true, false]) {
+    it.skipIf(process.platform !== 'linux')('a session reaped while the open is out takes nothing and is answered dead, its FIFO gone, kept, or kept with no reader', async () => {
+      for (const reap of ['unlinked', 'kept', 'kept, its reader gone'] as const) {
+        const unlinked = reap === 'unlinked'
+        const noReader = reap === 'kept, its reader gone'
         const g = gate()
         let asked = false
         const s = await fifoSession({ openWaitMs: 600_000, open: (p, flags, cb) => { asked = true; void g.wait.then(() => fs.open(p, flags, cb)) } })
@@ -332,17 +337,19 @@ describe('the process manager inside a server leaves the event loop free', () =>
           // The reap: the session is dead and (when it owns it) its FIFO unlinked, while the open is out.
           s.session.state = 'dead'
           if (unlinked) fs.unlinkSync(s.fifo)
+          // The CLI that read the FIFO is gone with the session: the open finds no reader (ENXIO).
+          if (noReader) fs.closeSync(s.reader)
           g.open()
-          expect(await sent, unlinked ? 'FIFO unlinked' : 'FIFO kept').toMatchObject({ ok: false, reason: 'session_dead' })
-          expect(s.readLine(), 'bytes in the FIFO').toBe('')
+          expect(await sent, `FIFO ${reap}`).toMatchObject({ ok: false, reason: 'session_dead' })
+          if (!noReader) expect(s.readLine(), 'bytes in the FIFO').toBe('')
           expect(s.begun(), 'a begin record with no byte in').toBe(0)
-          if (!unlinked) await eventually('no descriptor left on the FIFO', () => s.fifoFds() === before, () => s.fifoFds())
-        } finally { fs.closeSync(s.reader); await s.ctx.cleanup() }
+          if (reap === 'kept') await eventually('no descriptor left on the FIFO', () => s.fifoFds() === before, () => s.fifoFds())
+        } finally { if (!noReader) fs.closeSync(s.reader); await s.ctx.cleanup() }
       }
     })
 
     it('a line is noted begun once its FIFO is open, before the first byte', async () => {
-      const s = await fifoSession()
+      const s = await fifoSession({ openWaitMs: 600_000 })
       try {
         expect(await s.core.handleSendCommand('sid', 'hello', 'u-1', batch)).toMatchObject({ ok: true })
         expect(s.begun()).toBe(1)

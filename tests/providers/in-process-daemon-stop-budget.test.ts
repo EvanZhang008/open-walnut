@@ -58,3 +58,44 @@ describe('stopInProcessDaemon with a budget', () => {
     await stopInProcessDaemon('test')
   })
 })
+
+// The runtime's exit flushes (in-process-daemon.ts exitFlushes) are on the process's 'exit' only
+// while it runs: a stopped runtime, one whose start threw, or one whose building threw leaves none.
+describe('the exit flushes of a runtime inside a server', () => {
+  afterEach(() => provideDaemonRuntime(null as never))
+
+  function runtimeThat(opts: { buildThrows?: boolean; startThrows?: boolean }) {
+    const flushed: string[] = []
+    provideDaemonRuntime(async () => ({
+      createDaemonRuntime: async (o: { onExitFlush?: (f: () => void) => void }) => {
+        o.onExitFlush?.(() => { flushed.push('log') })
+        if (opts.buildThrows) throw new Error('module body failed')
+        return {
+          dir: '/fixture/d', version: 'v', instanceId: 'd-1',
+          start: async () => { if (opts.startThrows) throw new Error('start failed'); return { kind: 'started' as const, port: 0 } },
+          stop: async () => 0, saveNow: () => {}, requestStop: () => false,
+          connect: () => ({ request: async () => ({}), close() {} }),
+        }
+      },
+    }) as never)
+    return flushed
+  }
+
+  it('are on exit while it runs, and gone once it stopped', async () => {
+    const before = process.listenerCount('exit')
+    const flushed = runtimeThat({})
+    await startInProcessDaemon({ dir: '/fixture/d', env: {} })
+    expect(process.listenerCount('exit')).toBe(before + 1)
+    process.listeners('exit').at(-1)!.call(process, 0)
+    expect(flushed).toEqual(['log'])
+    await stopInProcessDaemon('test')
+    expect(process.listenerCount('exit')).toBe(before)
+  })
+
+  it.each([['its building', { buildThrows: true }], ['its start', { startThrows: true }]] as const)('are gone when %s throws', async (_what, opts) => {
+    const before = process.listenerCount('exit')
+    runtimeThat(opts)
+    await expect(startInProcessDaemon({ dir: '/fixture/d', env: {} })).rejects.toThrow(/failed/)
+    expect(process.listenerCount('exit')).toBe(before)
+  })
+})
