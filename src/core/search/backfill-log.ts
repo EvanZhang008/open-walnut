@@ -53,6 +53,7 @@ export function backfillBatchLogFields(
     docs: result.docs,
     embedded: result.embedded,
     passages: result.passages,
+    ...(result.spares ? { spares: result.spares } : {}),
     ms: Math.round(elapsedMs),
     yielded: result.yielded ?? null,
     passEmbedded: ctx.passEmbedded,

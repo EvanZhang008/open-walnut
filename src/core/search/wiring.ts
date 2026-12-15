@@ -459,12 +459,28 @@ export interface VectorPassPlanner {
   snapshot(): VectorPassSnapshot | null;
   /** Start from a snapshot the previous process left (instead of a full pass). */
   restore(snap: VectorPassSnapshot): void;
+  /** Where the running pass's walk is (the cursor its next call starts from). Kept for a FULL
+   *  pass only, so a stop hands the walk to the next process (snapshot().pass). */
+  passProgress(phase: 'light' | 'all', cursor: MissingVecCursor | null): void;
+  /** Go on with the full pass a previous process was walking (snapshot().pass) instead of
+   *  beginning one: its start time is the pass's, so its verdict covers what it did. */
+  resumePass(pass: VectorPassInFlight): void;
+}
+
+/** A full pass that a stop cut short: when it began, and where its walk was. */
+export interface VectorPassInFlight {
+  startedAt: number;
+  phase: 'light' | 'all';
+  cursor: MissingVecCursor | null;
 }
 
 export interface VectorPassSnapshot {
-  floor: number;
+  /** Null: no pass has drained yet, and `pass` is the full pass still owed. */
+  floor: number | null;
   fullAt: number;
   low: number | null;
+  /** The full pass in flight at the stop, for the next process to finish (absent: none). */
+  pass?: VectorPassInFlight;
 }
 
 const lowerOf = (a: number | null, b: number | null): number | null =>
@@ -487,6 +503,8 @@ export function createVectorPassPlanner(
   let full = true;
   let forceFull = true;
   let floor: number | null = null;
+  /** The full pass being walked and where its walk is; null for a floor pass or none. */
+  let inFlight: VectorPassInFlight | null = null;
   return {
     beginPass() {
       passStartedAt = now();
@@ -496,13 +514,18 @@ export function createVectorPassPlanner(
       carriedLow = lowerOf(carriedLow, pendingLow);
       pendingLow = null;
       floor = full ? null : lowerOf(floorBase, carriedLow);
+      inFlight = full ? { startedAt: passStartedAt, phase: 'light', cursor: null } : null;
       return floor;
     },
     passDrained() {
+      inFlight = null;
       // A rebuild landed mid-pass: this walk's verdict covers a state that no
       // longer exists, so it may not arm a floor.
       if (forceFull) return;
-      if (full) lastFullPassAt = passStartedAt;
+      // The next full pass is an interval after this one DRAINED: a pass resumed across restarts
+      // began long ago, and timed from its start every pass after it was full again. The floor
+      // keeps the start, which is what its verdict covers.
+      if (full) lastFullPassAt = now();
       carriedLow = null;
       floorBase = passStartedAt - VEC_FLOOR_MARGIN_MS;
     },
@@ -518,17 +541,33 @@ export function createVectorPassPlanner(
       floorBase = null;
       pendingLow = null;
       carriedLow = null;
+      inFlight = null;
     },
     state() { return { floor, full, lastFullPassAt }; },
     snapshot() {
-      if (forceFull || floorBase === null) return null;
-      return { floor: floorBase, fullAt: lastFullPassAt, low: lowerOf(pendingLow, carriedLow) };
+      if (forceFull) return null;
+      const low = lowerOf(pendingLow, carriedLow);
+      if (inFlight) return { floor: floorBase, fullAt: lastFullPassAt, low, pass: { ...inFlight } };
+      if (floorBase === null) return null;
+      return { floor: floorBase, fullAt: lastFullPassAt, low };
     },
     restore(snap) {
       floorBase = snap.floor;
       lastFullPassAt = snap.fullAt;
       pendingLow = lowerOf(pendingLow, snap.low);
       forceFull = false;
+    },
+    passProgress(phase, cursor) {
+      if (inFlight) inFlight = { startedAt: inFlight.startedAt, phase, cursor: cursor ? { ...cursor } : null };
+    },
+    resumePass(pass) {
+      // As beginPass for a full pass, from the pass's own start. What was written since that start
+      // stays the next pass's (pendingLow): this walk may be past those rows.
+      passStartedAt = pass.startedAt;
+      full = true;
+      forceFull = false;
+      floor = null;
+      inFlight = { startedAt: pass.startedAt, phase: pass.phase, cursor: pass.cursor ? { ...pass.cursor } : null };
     },
   };
 }
@@ -538,6 +577,14 @@ export function createVectorPassPlanner(
  * whole table first: 194 bounded calls, 0.9 to 4.1 s of event-loop time on the
  * real index, single calls up to 270 ms, and at 17 deploys a day that was 17
  * extra full walks besides the hourly one.
+ *
+ * A full pass a stop cut short is in the record too (`pass`), and the next start
+ * walks on from its cursor. Without it a full pass began again at the top after
+ * every start: on the Mac (2026-12-14) a full walk paced behind 15 s batches took
+ * longer than the 30 to 60 minutes between deploys, so no full pass drained in 10
+ * hours, every pass of the day was full (1,055 batches with fullPass: true), and
+ * the bottom of the table, its self-heal and its quarantine retries, was never
+ * reached.
  *
  * The record is written by a clean stop and consumed by the next start, so a
  * crash (no stop, or a stop after the record was consumed) leaves none and the
@@ -564,16 +611,30 @@ export function takeVectorPassSnapshot(index: SearchIndex): VectorPassSnapshot |
   index.writeHostMeta(VEC_PASS_META_KEY, null);
   try {
     const snap = JSON.parse(raw) as Partial<VectorPassSnapshot>;
-    if (typeof snap.floor !== 'number' || typeof snap.fullAt !== 'number') return null;
+    const pass = inFlightOf(snap.pass);
+    if (snap.pass !== undefined && !pass) return null;
+    if (typeof snap.floor !== 'number' && !(snap.floor === null && pass)) return null;
+    if (typeof snap.fullAt !== 'number') return null;
     if (snap.low !== null && typeof snap.low !== 'number') return null;
     // Written under a clock that ran ahead: a floor or full-pass time in the
     // future would hold the walk off until the real clock caught up.
     const latest = Date.now() + 60_000;
-    if (snap.floor > latest || snap.fullAt > latest) return null;
-    return { floor: snap.floor, fullAt: snap.fullAt, low: snap.low ?? null };
+    if ((snap.floor ?? 0) > latest || snap.fullAt > latest || (pass && pass.startedAt > latest)) return null;
+    return { floor: snap.floor ?? null, fullAt: snap.fullAt, low: snap.low ?? null, ...(pass ? { pass } : {}) };
   } catch {
     return null;
   }
+}
+
+/** A recorded full pass in flight, or null when it is not one. */
+function inFlightOf(raw: unknown): VectorPassInFlight | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const p = raw as Partial<VectorPassInFlight>;
+  if (typeof p.startedAt !== 'number' || (p.phase !== 'light' && p.phase !== 'all')) return null;
+  if (p.cursor === null) return { startedAt: p.startedAt, phase: p.phase, cursor: null };
+  const c = p.cursor as Partial<MissingVecCursor> | undefined;
+  if (!c || typeof c.updatedAt !== 'number' || typeof c.id !== 'number') return null;
+  return { startedAt: p.startedAt, phase: p.phase, cursor: { updatedAt: c.updatedAt, id: c.id } };
 }
 
 /** One planner per process, beside the one index handle. Module scope so the
@@ -967,7 +1028,8 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
   const snap = takeVectorPassSnapshot(index);
   // A gate that dropped the vectors (vectorsWiped) or emptied the index needs
   // the full walk; a floor from the old content means nothing then.
-  if (snap && !index.vectorsWiped && !startedEmpty) vectorPass.restore(snap);
+  const resumed = snap && !index.vectorsWiped && !startedEmpty ? snap : null;
+  if (resumed) vectorPass.restore(resumed);
 
   const personWords = createPersonWordsCatchUp(index);
   const taskQueue: IncrementalQueue = createIncrementalQueue({
@@ -1120,11 +1182,21 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
   /** A pass is in flight. Tracked on its own: a yielded batch hands back a
    *  null cursor in the light phase too, and that is not a new pass. */
   let vecPassOpen = false;
+  // The full pass the last process was walking: this one walks on from its cursor.
+  if (resumed?.pass) {
+    vectorPass.resumePass(resumed.pass);
+    vecPassOpen = true;
+    vecPhase = resumed.pass.phase;
+    vecCursor = resumed.pass.cursor;
+  }
   /** The pass stopped short (an error, or an embed worker that is not
    *  working): its range was not cleared, so its floor stays unearned and the
    *  docs it was told about go back on the next pass's account. The next try
    *  is a sweep interval away, so a dead worker never spins the walk. */
   const abortPass = () => {
+    // The planner keeps a cut full pass's cursor (passProgress): this process begins its next pass
+    // anew, and a stop before that hands the cursor on, which loses nothing either way (the rows
+    // above it were walked, and writes since are the next pass's).
     vectorPass.passAborted();
     vecPassOpen = false;
     vecTotal = 0;
@@ -1154,6 +1226,9 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
           const { embedded, drained, cursor, scanned } = result;
           const totalBefore = vecTotal;
           vecCursor = cursor;
+          // Where a stop now would hand the walk on from (the light phase drained: the whole phase).
+          if (drained && vecPhase === 'light') vectorPass.passProgress('all', null);
+          else if (!drained) vectorPass.passProgress(vecPhase, cursor);
           vecTotal += embedded;
           vecScanned += scanned ?? 0;
           const batchLine = backfillBatchLogFields(result, performance.now() - batchStartedAt, {

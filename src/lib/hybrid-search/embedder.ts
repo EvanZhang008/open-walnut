@@ -430,10 +430,15 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
         w = forkEmbedWorker(file, workerConfig, config.workerLauncher);
       } catch (err) {
         crashes++;
+        // Which process: every Walnut process writes the same day's log, and a missing script is
+        // usually a process that outlived its own build's tree (2026-12-14: three lines naming an
+        // older build's tree, from a process the line did not name).
         log('warn', 'hybrid-search: embed worker failed to spawn', {
           role,
           error: err instanceof Error ? err.message : String(err),
           scriptPath: String(scriptPath),
+          pid: process.pid,
+          entry: process.argv[1], // the program alone: no argument a person typed
         });
         return null;
       }

@@ -103,8 +103,10 @@ describe('a restart re-embeds only what changed', () => {
     const p2 = passagesOfDoc(grown);
     const newOnes = p2.filter((p) => !p1.includes(p));
     expect(newOnes.length).toBeGreaterThan(0);
-    // Its new passages, and its seq 0 (restored only once the doc is complete).
-    expect(h.embedded().slice(before).sort()).toEqual(keysOf([...newOnes, p2[0]!]).sort());
+    // Its new passages only: its seq 0 waits until the doc is complete, and its
+    // text did not change, so its vector comes from the doc's spares.
+    expect(p1).toContain(p2[0]);
+    expect(h.embedded().slice(before).sort()).toEqual(keysOf(newOnes).sort());
     for (const d of [grown, moved]) {
       const id = (restarted.db.prepare('SELECT id FROM doc WHERE kind = ? AND ref = ?').get(d.kind, d.ref) as { id: number }).id;
       expect(vecRows(restarted, id)).toEqual(expectedRows(passagesOfDoc(d)));

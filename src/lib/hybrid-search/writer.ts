@@ -11,7 +11,8 @@
  *   4. rewrite ident rows
  *   5. drop doc_vec rows — stale vectors must not rescore new content
  *      (with an embedder, the vectors of passages whose text did not change
- *      move to their new seq instead: vector-reuse.ts)
+ *      move to their new seq instead, and the rest wait in vec_spare by the
+ *      key of their text for the backfill to place: vector-reuse.ts)
  *
  * A content hash (fields + identifiers, NOT updatedAt) skips unchanged docs;
  * a pure timestamp change costs one UPDATE and no FTS work.
@@ -29,7 +30,7 @@ import { createHash } from 'node:crypto';
 import { tokenize } from './tokenizer.js';
 import { FTS_DDL, NAME_FIELD, type SearchDb } from './db.js';
 import type { Statement } from '../sqlite.js';
-import { createVectorReuse, type PassagesOf } from './vector-reuse.js';
+import { createSpareStore, createVectorReuse, type PassagesOf } from './vector-reuse.js';
 import {
   createMissingVecWalk, type MissingVecCursor, type MissingVecOptions, type MissingVecPage,
 } from './missing-vectors.js';
@@ -69,6 +70,9 @@ export interface WriterOptions {
    *  same function the backfill embeds from). Given: a content change keeps
    *  the vectors of unchanged passages. Omitted (keyword-only): all dropped. */
   passagesOf?: PassagesOf;
+  /** Whether a complete doc of `kind` with `passages` passages keeps its spare
+   *  vectors (vector-reuse.ts SpareStore). Default: never. */
+  sparesKept?: (kind: string, passages: number) => boolean;
   /** Told the id of every doc whose text or vectors a write changed (null: any
    *  doc may have, after a rebuild). Called inside the write's transaction, so
    *  it must only take note; a rolled-back write leaves a harmless extra note. */
@@ -89,8 +93,9 @@ export interface Writer {
   reindexFtsFromDocs(): { reindexed: number };
   /** Replace a doc's vectors (seq = array index). No-op, and false, when the
    *  doc vanished or its content hash is no longer `expectedHash` (the vectors
-   *  were computed from text an upsert has since replaced). */
-  writeVectors(docId: number, vectors: Int8Array[], expectedHash?: string): boolean;
+   *  were computed from text an upsert has since replaced; with `keys`, the key
+   *  of each one's passage text, they are kept as the doc's spares then). */
+  writeVectors(docId: number, vectors: Int8Array[], expectedHash?: string, keys?: readonly string[]): boolean;
   /**
    * Resumable write, for docs whose passages cannot all be embedded in one
    * quiet window. `vectors` maps seq -> vec for the seqs computed in THIS
@@ -100,7 +105,9 @@ export interface Writer {
    * seq in 1..total-1 is present. Until seq 0 lands the doc still answers the
    * `seq = 0` probe as missing, so the walk's predicate keeps its exact meaning
    * and a half-embedded doc simply re-lists and resumes. With `expectedHash`
-   * set and the doc's hash since moved on, nothing is written (`stale`).
+   * set and the doc's hash since moved on, nothing is written (`stale`), and
+   * with `keys` (by seq, the key of each passage's text) the vectors computed
+   * are kept as the doc's spares, for the passages its new text still has.
    *
    * This exists because the backfill used to discard every vector computed for
    * the in-flight doc when a query arrived. With one chunked kind that wasted a
@@ -112,7 +119,10 @@ export interface Writer {
     vectors: Map<number, Int8Array>,
     total: number,
     expectedHash?: string,
+    keys?: readonly string[],
   ): { complete: boolean; stale?: boolean };
+  /** A doc's spare vectors by passage key (vector-reuse.ts SpareStore). */
+  spareVectors(docId: number): Map<string, Buffer>;
   /** Seqs already stored for a doc — the resume point. */
   storedVecSeqs(docId: number): Set<number>;
   /** The passages the caller split a doc's text into at content hash `hash`
@@ -222,11 +232,12 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
   const deleteVec = db.prepare(`DELETE FROM doc_vec WHERE doc_id = ?`);
   const deleteDoc = db.prepare(`DELETE FROM doc WHERE id = ?`);
   const insertVec = db.prepare(
-    `INSERT OR REPLACE INTO doc_vec (doc_id, seq, vec) VALUES (?, ?, ?)`,
+    `INSERT OR REPLACE INTO doc_vec (doc_id, seq, vec, pkey) VALUES (?, ?, ?, ?)`,
   );
   // A doc written here is no longer the copy its source sent (replica.ts).
   const deleteTag = db.prepare(`DELETE FROM replica_tag WHERE doc_id = ?`);
-  const reuser = options.passagesOf ? createVectorReuse(db, options.passagesOf) : null;
+  const spares = createSpareStore(db, options.sparesKept ?? (() => false));
+  const reuser = options.passagesOf ? createVectorReuse(db, options.passagesOf, spares) : null;
   const changed = options.onChange ?? (() => {});
 
   const upsertTx = db.transaction((doc: Doc, hash: string): UpsertResult => {
@@ -272,7 +283,23 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     deleteTag.run(docId);
     changed(docId);
     if (!reuse || !reuser) return { docId, changed: true };
-    return { docId, changed: true, reusedVectors: reuser.restore(docId, doc, hash, reuse) };
+    const plan = reuser.restore(docId, doc, hash, reuse.vectors);
+    // What the new layout did not place waits as a spare: the backfill takes it before it asks
+    // the worker (an unchanged digest, a doc too long to split here, a chunk shown again later).
+    // A complete doc keeps its spares only where they can be shown again (sparesKept). Only the
+    // difference is written: a spare placed again leaves, a vector not placed joins.
+    if (plan && plan.complete && !spares.keeps(doc.kind, plan.passages)) {
+      spares.dropAll(docId);
+    } else {
+      const now = Date.now();
+      const joined: Array<[string, Buffer, number]> = [];
+      for (const [key, vec] of reuse.vectors) {
+        if (!plan?.placed.has(key) && !reuse.sparedAt.has(key)) joined.push([key, vec, now]);
+      }
+      spares.drop(docId, [...(plan?.placed ?? [])].filter((key) => reuse.sparedAt.has(key)));
+      spares.add(docId, joined);
+    }
+    return plan ? { docId, changed: true, reusedVectors: plan.kept } : { docId, changed: true };
   });
 
   const removeTx = db.transaction((kind: string, ref: string): boolean => {
@@ -296,6 +323,7 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     db.exec(`
       DELETE FROM ident;
       DELETE FROM doc_vec;
+      DELETE FROM vec_spare;
       DELETE FROM replica_tag;
       DELETE FROM doc;
       DROP TABLE IF EXISTS doc_fts;
@@ -321,30 +349,46 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     return { inserted };
   }
 
-  const docHash = db.prepare(`SELECT hash FROM doc WHERE id = ?`);
+  const docHash = db.prepare(`SELECT hash, kind FROM doc WHERE id = ?`);
   const clearZero = db.prepare(
     `DELETE FROM doc_vec WHERE doc_id = ? AND seq = 0 AND vec = zeroblob(length(vec))`,
   );
   /** The doc as these vectors' caller saw it: 'gone', 'stale' (an upsert
-   *  replaced its text while the passages were embedding) or 'ok'. */
-  function vecTarget(docId: number, expectedHash?: string): 'gone' | 'stale' | 'ok' {
-    const row = docHash.get(docId) as { hash: string } | undefined;
-    if (!row) return 'gone';
-    return expectedHash !== undefined && row.hash !== expectedHash ? 'stale' : 'ok';
+   *  replaced its text while the passages were embedding) or 'ok', and its kind. */
+  function vecTarget(docId: number, expectedHash?: string): { state: 'gone' | 'stale' | 'ok'; kind: string } {
+    const row = docHash.get(docId) as { hash: string; kind: string } | undefined;
+    if (!row) return { state: 'gone', kind: '' };
+    return { state: expectedHash !== undefined && row.hash !== expectedHash ? 'stale' : 'ok', kind: row.kind };
   }
-  const writeVectorsTx = db.transaction((docId: number, vectors: Int8Array[], expectedHash?: string): boolean => {
+  const buf = (v: Int8Array): Buffer => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
+  const hasSeq0 = db.prepare(`SELECT 1 FROM doc_vec WHERE doc_id = ? AND seq = 0`);
+  /** Vectors computed for a text an upsert has since replaced: spares of the new one, unless that
+   *  one is complete already and keeps no spares (nothing would settle them). */
+  const spareStale = (docId: number, kind: string, vectors: Iterable<[number, Int8Array]>, keys?: readonly string[]): void => {
+    if (!keys) return;
+    if (hasSeq0.get(docId) && !spares.keeps(kind, keys.length)) return;
+    const now = Date.now();
+    const entries: Array<[string, Buffer, number]> = [];
+    for (const [seq, vec] of vectors) if (keys[seq]) entries.push([keys[seq]!, buf(vec), now]);
+    spares.add(docId, entries);
+  };
+  const writeVectorsTx = db.transaction((docId: number, vectors: Int8Array[], expectedHash?: string, keys?: readonly string[]): boolean => {
     // The doc may have been removed or rewritten between the embed request
     // and this write; its new text gets its own vectors on the next walk.
-    if (vecTarget(docId, expectedHash) !== 'ok') return false;
+    const target = vecTarget(docId, expectedHash);
+    if (target.state === 'stale') spareStale(docId, target.kind, vectors.entries(), keys);
+    if (target.state !== 'ok') return false;
     deleteVec.run(docId);
     for (let seq = 0; seq < vectors.length; seq++) {
-      insertVec.run(docId, seq, Buffer.from(vectors[seq].buffer, vectors[seq].byteOffset, vectors[seq].byteLength));
+      insertVec.run(docId, seq, buf(vectors[seq]), keys?.[seq] ?? null);
     }
+    // A zero marker (quarantine, no text) is not a complete layout: the spares wait for the retry.
+    const marker = vectors.length === 1 && vectors[0]!.every((x) => x === 0);
+    if (!marker) spares.settle(docId, target.kind, vectors.length);
     changed(docId);
     return true;
   });
 
-  const buf = (v: Int8Array): Buffer => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
   const selectVecSeqs = db.prepare(`SELECT seq FROM doc_vec WHERE doc_id = ?`);
   const deleteVecFrom = db.prepare(`DELETE FROM doc_vec WHERE doc_id = ? AND seq >= ?`);
   const writeVectorsResumableTx = db.transaction((
@@ -352,16 +396,20 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     vectors: Map<number, Int8Array>,
     total: number,
     expectedHash?: string,
+    keys?: readonly string[],
   ): { complete: boolean; stale?: boolean } => {
     const target = vecTarget(docId, expectedHash);
-    if (target === 'gone') return { complete: true };
-    if (target === 'stale') return { complete: false, stale: true };
+    if (target.state === 'gone') return { complete: true };
+    if (target.state === 'stale') {
+      spareStale(docId, target.kind, vectors, keys);
+      return { complete: false, stale: true };
+    }
     // seq 0 is written LAST and only when complete, so it never appears on a
     // partially embedded doc. Stash it until the end.
     const seq0 = vectors.get(0);
     for (const [seq, vec] of vectors) {
       if (seq === 0) continue;
-      insertVec.run(docId, seq, buf(vec));
+      insertVec.run(docId, seq, buf(vec), keys?.[seq] ?? null);
     }
     if (vectors.size > 0) changed(docId);
     const present = new Set<number>();
@@ -370,10 +418,11 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
       if (!present.has(seq)) return { complete: false };
     }
     if (!seq0) return { complete: false };
-    insertVec.run(docId, 0, buf(seq0));
+    insertVec.run(docId, 0, buf(seq0), keys?.[0] ?? null);
     // Leftovers from a longer previous layout (same content, so upsert did not
     // clear them) would otherwise linger and be rescored.
     deleteVecFrom.run(docId, total);
+    spares.settle(docId, target.kind, total);
     return { complete: true };
   });
 
@@ -399,11 +448,12 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     remove: removeTx,
     rebuildAll,
     reindexFtsFromDocs,
-    writeVectors: (docId, vectors, expectedHash) => writeVectorsTx(docId, vectors, expectedHash),
-    writeVectorsResumable: (docId, vectors, total, expectedHash) =>
-      writeVectorsResumableTx(docId, vectors, total, expectedHash),
+    writeVectors: (docId, vectors, expectedHash, keys) => writeVectorsTx(docId, vectors, expectedHash, keys),
+    writeVectorsResumable: (docId, vectors, total, expectedHash, keys) =>
+      writeVectorsResumableTx(docId, vectors, total, expectedHash, keys),
+    spareVectors: (docId) => spares.read(docId),
     clearZeroMarker: (docId, expectedHash) => {
-      if (vecTarget(docId, expectedHash) === 'ok' && clearZero.run(docId).changes > 0) changed(docId);
+      if (vecTarget(docId, expectedHash).state === 'ok' && clearZero.run(docId).changes > 0) changed(docId);
     },
     storedVecSeqs: (docId) => {
       const out = new Set<number>();

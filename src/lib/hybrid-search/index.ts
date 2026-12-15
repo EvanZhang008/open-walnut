@@ -68,6 +68,7 @@ import { createEmbedder, embedFailureKind, RESCORE_BUDGET_MS, type Embedder, typ
 import { readMaxCosines } from './doc-vec-cosine.js';
 import { borrowedEmbedder, embedderLoanOf, registerEmbedderLoan } from './borrowed-embedder.js';
 import { SCOPED_RECALL_MAX_DOCS, scopedRecall } from './scoped-recall.js';
+import { passageKey } from './vector-reuse.js';
 import {
   passagesForDoc,
   DEFAULT_PASSAGE_POLICY,
@@ -214,6 +215,8 @@ export interface BackfillVectorsResult {
   docs?: number;
   /** Passage inferences this call ran. */
   passages?: number;
+  /** Passages whose vector was a spare of their doc (vector-reuse.ts): no inference. */
+  spares?: number;
   /** Why the call stopped before its docs were done: a live query wanted the
    *  worker, or the call used up `budgetMs`. The cursor is then the one passed
    *  in, and the next call resumes where this one stopped. */
@@ -513,6 +516,12 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   // the backfill embeds with.
   const writer: Writer = createWriter(db, {
     ...(model ? { passagesOf } : {}),
+    // A structured doc past the passage cap shows a different stride of its chunks after a change,
+    // so a chunk it stops showing may come back: it keeps those vectors (vector-reuse.ts SpareStore).
+    sparesKept: (kind, passages) => {
+      const policy = kindPolicies.get(kind) ?? DEFAULT_PASSAGE_POLICY;
+      return policy.overflow === 'spread' && passages >= policy.maxPassages;
+    },
     ...(options.onDocChange ? { onChange: options.onDocChange } : {}),
   });
   const replicaWriter = createReplicaWriter(db, options.onDocChange);
@@ -1010,10 +1019,12 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       const budgetMs = backfillOptions.budgetMs;
       let embedded = 0;
       let passagesRun = 0;
+      /** Passages whose vector was a spare of their doc (no inference). */
+      let sparesPlaced = 0;
       /** Passages handed to the worker in this call, embedded or not: what
        *  the budget counts, so a batch whose docs all fail still stops. */
       let judged = 0;
-      const shape = () => ({ scanned, docs: docs.length, passages: passagesRun });
+      const shape = () => ({ scanned, docs: docs.length, passages: passagesRun, ...(sparesPlaced ? { spares: sparesPlaced } : {}) });
       // A yield hands back the INCOMING cursor: the next call re-lists the same
       // window, where the docs finished here are vectored (the probe skips them)
       // and a half-done doc resumes from its stored seqs.
@@ -1069,6 +1080,14 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         // Its next change reads these instead of splitting this text again
         // (one-passage docs are cheap to split and would only crowd them out).
         if (passages.length > 1) writer.notePassages(doc.id, doc.kind, doc.hash, passages);
+        // Each vector is written with the key of its text, and a passage whose text the doc had a
+        // vector for (a spare: vector-reuse.ts) takes it instead of an inference.
+        const keys = passages.map(passageKey);
+        const spare = writer.spareVectors(doc.id);
+        const spareOf = (seq: number): Int8Array | undefined => {
+          const vec = spare.get(keys[seq]!);
+          return vec ? new Int8Array(vec.buffer, vec.byteOffset, vec.byteLength) : undefined;
+        };
         // ONE passage per inference call. CPU inference is linear in total
         // tokens (measured: 1×2KB ≈ 540ms, 32×2KB ≈ 22s), so batching buys
         // no throughput: it only builds a 22s head-of-line block in the
@@ -1077,6 +1096,12 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         // yield the worker to live queries.
         if (passages.length === 1) {
           // Single passage: nothing to resume, keep the simple path.
+          const kept = spareOf(0);
+          if (kept) {
+            sparesPlaced++;
+            if (writer.writeVectors(doc.id, [kept], doc.hash, keys)) embedded++;
+            continue;
+          }
           const why = mustYield();
           if (why) return yieldNow(why);
           judged++;
@@ -1090,7 +1115,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
           passagesRun++;
           // False: an upsert replaced the text meanwhile; its new text is
           // listed again on its own.
-          if (writer.writeVectors(doc.id, [out.vec], doc.hash)) embedded++;
+          if (writer.writeVectors(doc.id, [out.vec], doc.hash, keys)) embedded++;
           continue;
         }
         // Multi-passage: persist progress on every yield instead of throwing
@@ -1107,6 +1132,12 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         const order = [...passages.keys()].filter((s) => s !== 0).concat(0);
         for (const seq of order) {
           if (done.has(seq)) continue;
+          const kept = spareOf(seq);
+          if (kept) {
+            sparesPlaced++;
+            computed.set(seq, kept);
+            continue;
+          }
           yielded = mustYield();
           if (yielded) break;
           judged++;
@@ -1120,7 +1151,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         // the worker in the middle of a whale, and those minutes of inference
         // used to be thrown away with the error.
         const { complete } = writer.writeVectorsResumable(
-          doc.id, computed, passages.length, doc.hash,
+          doc.id, computed, passages.length, doc.hash, keys,
         );
         if (complete) embedded++;
         if (yielded) return yieldNow(yielded);

@@ -8,7 +8,11 @@
  *            columns hold OUR pre-tokenized streams, not raw text
  *   doc_vec  int8 embedding blobs, (doc_id, seq) — seq 0 is the digest the
  *            recall lane scans, seq>0 the passages that cover the body;
- *            seq 0 is written LAST so its presence means "fully vectored"
+ *            seq 0 is written LAST so its presence means "fully vectored";
+ *            pkey is the key of the passage text a vector embeds (null on a
+ *            row an older build or a copy's import wrote)
+ *   vec_spare  vectors a doc holds by passage key that its layout does not
+ *            show (vector-reuse.ts): never searched, only placed again
  *   ident    exact-identifier lane (ids, ticket numbers, SHAs, URLs)
  *   meta     version stamps; mismatch forces a rebuild
  *   replica_tag  on an index fed from another index (replica.ts): the source's
@@ -126,7 +130,18 @@ CREATE TABLE IF NOT EXISTS doc_vec (
   doc_id INTEGER NOT NULL REFERENCES doc(id) ON DELETE CASCADE,
   seq    INTEGER NOT NULL,
   vec    BLOB NOT NULL,
+  pkey   TEXT,
   PRIMARY KEY (doc_id, seq)
+) WITHOUT ROWID;
+
+-- The vectors of passages a doc's layout does not show now (vector-reuse.ts SpareStore), by the
+-- key of their text, at most SPARES_PER_DOC a doc (added 2026-12-14).
+CREATE TABLE IF NOT EXISTS vec_spare (
+  doc_id INTEGER NOT NULL REFERENCES doc(id) ON DELETE CASCADE,
+  pkey   TEXT NOT NULL,
+  vec    BLOB NOT NULL,
+  at     INTEGER NOT NULL,
+  PRIMARY KEY (doc_id, pkey)
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS ident (
@@ -218,6 +233,7 @@ function wipeIndex(db: SearchDb): void {
     DROP TABLE IF EXISTS doc_fts;
     DELETE FROM ident;
     DELETE FROM doc_vec;
+    DELETE FROM vec_spare;
     DELETE FROM replica_tag;
     DELETE FROM spelling_fix;
     DELETE FROM doc;
@@ -228,8 +244,22 @@ function wipeIndex(db: SearchDb): void {
 /** Vectors went away (model swap, passage-policy bump): a replica's stamps
  *  said "this doc arrived with its vectors", so every doc must come again. */
 function dropVectors(db: SearchDb): void {
-  db.exec(`DELETE FROM doc_vec; DELETE FROM replica_tag;`);
+  db.exec(`DELETE FROM doc_vec; DELETE FROM vec_spare; DELETE FROM replica_tag;`);
 }
+
+/** doc_vec.pkey on an index made before it (added 2026-12-14): a new nullable column, no rewrite. */
+function addPassageKeyColumn(db: SearchDb): void {
+  const columns = db.prepare(`PRAGMA table_info(doc_vec)`).all() as Array<{ name: string }>;
+  if (!columns.some((c) => c.name === 'pkey')) db.exec(`ALTER TABLE doc_vec ADD COLUMN pkey TEXT`);
+}
+
+/**
+ * The model the spares were kept under. An older build that swaps the model drops doc_vec and
+ * knows nothing of vec_spare, so a spare could outlive its model there: this stamp, unlike
+ * `embed_model`, only this code writes, and a spare is kept only under the model it names.
+ */
+const SPARE_MODEL_META = 'vec_spare_model';
+
 
 export function openSearchDb(options: OpenOptions): OpenResult {
   // SQLite won't create parent directories, and its CANTOPEN error names no
@@ -237,7 +267,16 @@ export function openSearchDb(options: OpenOptions): OpenResult {
   if (options.dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(options.dbPath), { recursive: true });
   }
-  const db = new Database(options.dbPath);
+  // Every transaction of this connection begins IMMEDIATE: the writes here read first (the doc's
+  // hash, its stored vectors) and write after, and a deferred transaction takes the write lock only
+  // at its first write, where SQLite does not wait for it. Another connection holding the lock for
+  // a moment (a WAL checkpoint on a worker thread, sqlite-wal-checkpoint.ts; another process) then
+  // refused the write at once with "database is locked": the Mac's server log of 2026-12-14 has
+  // two vector backfill batches and three session syncs failed that way. IMMEDIATE takes the lock
+  // at BEGIN and waits for it up to busy_timeout, as a single statement already does: a wait on the
+  // host thread, the same trade as the task store's (commit 2655f87634), and the other holders here
+  // hold it for moments. writeWithoutWaiting (busy_timeout 0) still never waits.
+  const db = new Database(options.dbPath, { immediateTransactions: true });
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = NORMAL');
   db.pragma('foreign_keys = ON');
@@ -249,6 +288,7 @@ export function openSearchDb(options: OpenOptions): OpenResult {
   // linger in the file (a caller that must also clear free pages does that itself).
   db.pragma('secure_delete = FAST');
   db.exec(DDL);
+  addPassageKeyColumn(db);
   ensureLateIndexes(db, DOC_LATE_INDEXES, { report: options.lateIndexReport });
 
   let needsRebuild = false;
@@ -285,6 +325,10 @@ export function openSearchDb(options: OpenOptions): OpenResult {
       vectorsWiped = true;
     }
     setMeta(db, 'embed_model', options.embedModel);
+    if (getMeta(db, SPARE_MODEL_META) !== options.embedModel) {
+      db.exec(`DELETE FROM vec_spare`);
+      setMeta(db, SPARE_MODEL_META, options.embedModel);
+    }
   }
 
   // Passage policy governs the LAYOUT of a doc's vectors. After a policy change

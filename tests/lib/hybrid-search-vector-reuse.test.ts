@@ -90,11 +90,13 @@ describe('content change on a real index', () => {
     const before = h.embedded().length;
     await drainBackfill(h.index);
     const embeddedNow = h.embedded().slice(before);
-    // The new passages, plus seq 0: it is restored only when every passage
-    // is, so the doc stays listed until the new ones exist. Its text did not
-    // change here (the digest leads with the start of the note).
+    // The new passages only. seq 0 is restored only when every passage is, so
+    // the doc stays listed until the new ones exist; its text did not change
+    // here (the digest leads with the start of the note), so the backfill
+    // places its vector from the doc's spares (vector-reuse.ts) instead of
+    // embedding it again, as it did before 2026-12-14.
     expect(p1).toContain(p2[0]);
-    expect(embeddedNow.sort()).toEqual(keysOf([...fresh, p2[0]!]).sort());
+    expect(embeddedNow.sort()).toEqual(keysOf(fresh).sort());
     expect(embeddedNow.length).toBeLessThan(p2.length / 2);
     expect(vecRows(h.index, docId)).toEqual(expectedRows(p2));
   });
@@ -165,13 +167,18 @@ describe('content change on a real index', () => {
     expect(h.index.upsert({ ...over, meta: 'Tags: x', updatedAt: 2 }).reusedVectors).toBeUndefined();
   });
 
-  it('a doc past the size bound skips the reuse (its upsert stays cheap)', async () => {
+  it('a doc past the size bound is not split by its upsert (its upsert stays cheap), and loses no vector', async () => {
     const h = open();
     const big = { kind: 'task', ref: 'big', title: 'big', note: paragraphs('wide', Math.ceil(BOUND / 900) + 2), updatedAt: 1 };
     const { docId } = h.index.upsert(big);
     await drainBackfill(h.index);
     expect(h.index.upsert({ ...big, meta: 'Tags: x', updatedAt: 2 }).reusedVectors).toBeUndefined();
     expect(vecRows(h.index, docId)).toEqual([]);
+    // Its vectors wait as spares: the backfill places them all and embeds nothing.
+    const beforeBig = h.embedded().length;
+    await drainBackfill(h.index);
+    expect(h.embedded().length).toBe(beforeBig);
+    expect(vecRows(h.index, docId)).toEqual(expectedRows(passagesOfDoc(big)));
 
     // A doc under the bound that grows past it: the new text is not split either.
     const small = { kind: 'task', ref: 'grows', title: 'grows', note: paragraphs('g', 6), updatedAt: 1 };
@@ -179,7 +186,8 @@ describe('content change on a real index', () => {
     await drainBackfill(h.index);
     expect(vecRows(h.index, grows).length).toBeGreaterThan(1);
     const huge = { ...small, note: small.note + '\n\n' + paragraphs('more', Math.ceil(BOUND / 900)), updatedAt: 2 };
-    expect(h.index.upsert(huge).reusedVectors).toBe(0);
+    // Not split, so nothing is placed in the upsert (absent, where a split that kept none says 0).
+    expect(h.index.upsert(huge).reusedVectors).toBeUndefined();
     expect(vecRows(h.index, grows)).toEqual([]);
   });
 });
