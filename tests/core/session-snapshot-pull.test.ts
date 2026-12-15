@@ -336,3 +336,34 @@ describe('checkSnapshotPull — wired into the real tick', () => {
     expect(applySnapshotMock).toHaveBeenCalledWith('pull-tick', SNAP, 'pull-30s', expect.any(Function))
   })
 })
+
+// A host's own monitor runs the reaps alone ('reaps'), and the leader leaves a host-judged row out
+// of its pull (session-snapshot-apply.ts 'host-judged'): unless the host pulls its own rows, a push
+// it missed leaves the row as it stood (2026-12-15: running 3 h 45 min after the turn ended, and a
+// held note waited past its 15 minutes behind it).
+describe('checkSnapshotPull — a host pulls its own rows', () => {
+  it('the reaps tick reaches the pull step for a persisted running session', async () => {
+    pooledConn = fakeConn()
+    await createSessionRecord('pull-reaps', '', 'proj', '/tmp/snap-pull', { pid: process.pid })
+    await updateSessionRecord('pull-reaps', {
+      process_status: 'running',
+      last_status_change: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    } as never)
+
+    const monitor = new SessionHealthMonitor({ phases: 'reaps' })
+    await monitor.check()
+
+    expect(applySnapshotMock).toHaveBeenCalledWith('pull-reaps', SNAP, 'pull-30s', expect.any(Function))
+  })
+
+  it('the reaps tick pulls the live class alone (the re-examination and the hand-back are the leader\'s)', async () => {
+    pooledConn = fakeConn()
+    await createSessionRecord('pull-reaps-live', '', 'proj', '/tmp/snap-pull', { pid: process.pid })
+    await updateSessionRecord('pull-reaps-live', { process_status: 'idle' } as never)
+    const monitor = new SessionHealthMonitor({ phases: 'reaps' })
+    const step = vi.spyOn(monitor as never, 'checkSnapshotPull' as never)
+    await monitor.check()
+    expect(step).toHaveBeenCalledTimes(1)
+    expect((step.mock.calls[0] as unknown[])[3]).toBe(true)
+  })
+})

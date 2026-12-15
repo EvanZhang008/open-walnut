@@ -106,6 +106,51 @@ export function projectProcessStatus(s: SessionSnapshot, nowMs?: number): Proces
 const TERMINAL: ReadonlySet<ProcessStatus> = new Set<ProcessStatus>(['stopped', 'error'])
 
 /**
+ * How long a record may read running with no stream byte past its turn-end watermark before a
+ * settled snapshot at that watermark ends it (the equal-v rule's exception). A line written to a CLI
+ * moves v past the watermark at once (the daemon's walnut-injected marker, daemon-core.ts; a line
+ * over the pipe's buffer within FIFO_BOOT_WRITE_DEADLINE_MS, 2 minutes), so a running that stood
+ * this long at the watermark with every snapshot settled is not a turn.
+ */
+export const RUNNING_UNBACKED_MS = 5 * 60_000
+
+/** Per session: the v at which a settled snapshot was first refused against a running record, and when. */
+const unbackedSince = new Map<string, { v: number; at: number }>()
+
+/**
+ * When a settled snapshot at `v` was first seen refused against a running record of `sessionId`
+ * (kept while v and the running stand; any other v, or a record not running, starts over), so the
+ * exception counts the time with no byte past the watermark, not the age of the running write.
+ */
+function noteUnbacked(sessionId: string, v: number, running: boolean, nowMs: number): number | undefined {
+  if (!running) { unbackedSince.delete(sessionId); return undefined }
+  const seen = unbackedSince.get(sessionId)
+  if (seen?.v === v) return seen.at
+  putBoundedEntry(unbackedSince, sessionId, { v, at: nowMs }, SNAPSHOT_REGISTRY_CAP)
+  return nowMs
+}
+
+/**
+ * A running record a settled snapshot at its own turn-end watermark may end: written at least
+ * RUNNING_UNBACKED_MS ago, refused at that same v for as long (`since`, noteUnbacked), and no work
+ * of the live runner's outlives its turn (a background command, a subagent, a team, a wakeup: the
+ * runner's running stands for it even where the daemon's fold disagrees). 2026-12-15, a host-run
+ * session (task 91a84d0e): the host replayed two turns that had ended while nothing read the CLI;
+ * the replayed turn start wrote running (message_sent passes the gate), the replayed end's idle was
+ * the gate's to drop, and the runner a restart attached adopted running from the row, so the row read
+ * running for 3 h 45 min and a held note waited past its 15 minutes. Pure.
+ */
+export function runningUnbacked(
+  rec: Pick<SessionRecord, 'process_status' | 'last_status_change'>, nowMs: number,
+  o: { since?: number; runnerWork?: number } = {},
+): boolean {
+  if (rec.process_status !== 'running' || (o.runnerWork ?? 0) > 0) return false
+  if (o.since !== undefined && nowMs - o.since < RUNNING_UNBACKED_MS) return false
+  const at = Date.parse(rec.last_status_change ?? '')
+  return Number.isFinite(at) && nowMs - at >= RUNNING_UNBACKED_MS
+}
+
+/**
  * True when the snapshot's status evidence does NOT come from stream bytes:
  * process liveness (`dead`) and an intercepted permission control request
  * (`waiting`) both reach the daemon out-of-band and can therefore be genuinely
@@ -168,6 +213,7 @@ function clearDrainTimer(sessionId: string): void {
 export function _resetSnapshotApplyForTests(): void {
   for (const sid of [...drainTimers.keys()]) clearDrainTimer(sid)
   lastOutliving.clear()
+  unbackedSince.clear()
   divergenceState.clear()
   divergenceWarnTotal = 0
   divergenceSeenTotal = 0
@@ -716,6 +762,13 @@ export async function applySnapshot(
     for (const k of ['process_status', 'last_status_change', 'status_reason', 'status_changed_by', 'pid']) delete updates[k]
   }
 
+  // The time this v has stood refused against a running record (the equal-v exception's clock).
+  const unbackedAt = noteUnbacked(sessionId, snapshot.v, mode === 'enforce' && projected === 'idle'
+    && record.process_status === 'running' && snapshot.v === gate, Date.now())
+  const runnerWork = (): number => {
+    const live = sessionRunner.findSessionByClaudeId(sessionId) as { outlivingWork?: readonly unknown[] } | undefined
+    return live?.outlivingWork?.length ?? 0
+  }
   let statusChanged = false
   const updated = await updateSessionRecordConditionally(
     sessionId,
@@ -768,9 +821,15 @@ export async function applySnapshot(
       // live runner, still in that turn and idle at that offset, agrees.
       const settlesRunnerTurnEnd = projected === 'idle' && current.process_status === 'running'
         && runnerEndedTurnAt(snapshot.v)
+      // A running that stood RUNNING_UNBACKED_MS with not one byte past the turn-end watermark, and
+      // no work of the runner's outliving the turn, is no turn: a replayed turn start's write (its idle
+      // was the gate's to drop) or a status a restarted runner adopted from the row. The settled
+      // snapshot at that v is the only status left to end it (runningUnbacked).
+      const settlesUnbackedRunning = projected === 'idle' && current.process_status === 'running'
+        && runningUnbacked(current, Date.now(), { since: unbackedAt, runnerWork: runnerWork() })
       // 连接恢复不产生新流字节，但只有读取前后的身份未变时才能推翻连接错误。
       if (currentOffset === snapshot.v && !outOfBand && !clockDriven && !recoveringConnection
-        && !settlesRunnerTurnEnd && !pidChanged) return false
+        && !settlesRunnerTurnEnd && !settlesUnbackedRunning && !pidChanged) return false
 
       // (3) Something must actually change (a first-sight epoch stamp counts).
       return recoveringConnection || current.process_status !== projected

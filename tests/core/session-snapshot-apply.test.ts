@@ -47,6 +47,8 @@ import {
   _resetSnapshotGateForTests,
   _resetSnapshotApplyForTests,
   DRAIN_FOLLOWUP_GRACE_MS,
+  RUNNING_UNBACKED_MS,
+  runningUnbacked,
 } from '../../src/core/session-snapshot-apply.js'
 import {
   createSessionRecord,
@@ -937,6 +939,76 @@ describe('applySnapshot — a turn end the runner already watermarked', () => {
     await runnerClosedTurnAt(other, 9000)
     liveSession.consumedOffset = 8800
     expect(await applySnapshot(other, settled(9000), 'pull-30s')).toMatchObject({ outcome: 'skipped', reason: 'predicate-false' })
+  })
+
+  // 2026-12-15, a host-run session: two turns that ended while nothing read the CLI were replayed;
+  // the replayed turn start wrote running, the replayed end's idle was the gate's, and the runner a
+  // restart attached read running from the row. Every settled pull at that v was refused for hours.
+  it('INCIDENT SHAPE: a running that stood RUNNING_UNBACKED_MS with no byte past the watermark is settled', async () => {
+    const sid = 'runner-watermark-unbacked'
+    await runnerClosedTurnAt(sid, 9000)
+    // The replayed turn start's write: running, past the runner's own turn-end watermark.
+    await updateSessionRecord(sid, {
+      process_status: 'running', status_reason: 'message_sent', status_changed_by: 'session-runner',
+      last_status_change: new Date(Date.now() - RUNNING_UNBACKED_MS - 1_000).toISOString(),
+    } as never)
+    expect((await getSessionByClaudeId(sid))?.process_status).toBe('running')
+    // The runner a restart attached adopted the row's running: it is no evidence of a turn.
+    liveSession.processStatus = 'running'
+    // The first settled pull at that v starts the clock: the running write is old, but the
+    // watermark may have just been reached.
+    expect(await applySnapshot(sid, settled(9000), 'pull-30s')).toMatchObject({ outcome: 'skipped', reason: 'predicate-false' })
+    const now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + RUNNING_UNBACKED_MS + 1_000)
+    try {
+      expect(await applySnapshot(sid, settled(9000), 'pull-30s')).toMatchObject({ outcome: 'applied', projected: 'idle' })
+    } finally { clock.mockRestore() }
+    expect((await getSessionByClaudeId(sid))?.process_status).toBe('idle')
+  })
+
+  it('a runner that holds work outliving its turn keeps the record running, however long the v stands', async () => {
+    const sid = 'runner-watermark-outliving'
+    await runnerClosedTurnAt(sid, 9000)
+    await updateSessionRecord(sid, {
+      process_status: 'running', status_reason: 'message_sent', status_changed_by: 'session-runner',
+      last_status_change: new Date(Date.now() - RUNNING_UNBACKED_MS - 1_000).toISOString(),
+    } as never)
+    liveSession.processStatus = 'running'
+    Object.assign(liveSession, { outlivingWork: ['background'] })
+    try {
+      await applySnapshot(sid, settled(9000), 'pull-30s')
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + RUNNING_UNBACKED_MS * 3)
+      try {
+        expect(await applySnapshot(sid, settled(9000), 'pull-30s')).toMatchObject({ outcome: 'skipped', reason: 'predicate-false' })
+      } finally { clock.mockRestore() }
+    } finally { delete (liveSession as { outlivingWork?: unknown }).outlivingWork }
+    expect((await getSessionByClaudeId(sid))?.process_status).toBe('running')
+  })
+
+  it('a running younger than RUNNING_UNBACKED_MS at that v stays: its line may not have brought bytes yet', async () => {
+    const sid = 'runner-watermark-fresh-send'
+    await runnerClosedTurnAt(sid, 9000)
+    await updateSessionRecord(sid, {
+      process_status: 'running', status_reason: 'message_sent', status_changed_by: 'session-runner',
+      last_status_change: new Date(Date.now() - RUNNING_UNBACKED_MS + 60_000).toISOString(),
+    } as never)
+    liveSession.processStatus = 'running'
+    expect(await applySnapshot(sid, settled(9000), 'pull-30s')).toMatchObject({ outcome: 'skipped', reason: 'predicate-false' })
+    expect((await getSessionByClaudeId(sid))?.process_status).toBe('running')
+  })
+
+  it('runningUnbacked reads only an old running', () => {
+    const now = Date.parse('2026-12-15T04:16:00Z')
+    const at = (ms: number) => new Date(now - ms).toISOString()
+    expect(runningUnbacked({ process_status: 'running', last_status_change: at(RUNNING_UNBACKED_MS) }, now)).toBe(true)
+    expect(runningUnbacked({ process_status: 'running', last_status_change: at(RUNNING_UNBACKED_MS - 1) }, now)).toBe(false)
+    expect(runningUnbacked({ process_status: 'idle', last_status_change: at(RUNNING_UNBACKED_MS * 10) }, now)).toBe(false)
+    expect(runningUnbacked({ process_status: 'running' }, now)).toBe(false)
+    const old = { process_status: 'running' as const, last_status_change: at(RUNNING_UNBACKED_MS * 10) }
+    // The v reached a moment ago, or work of the runner's outliving the turn: not yet.
+    expect(runningUnbacked(old, now, { since: now - 1_000 })).toBe(false)
+    expect(runningUnbacked(old, now, { since: now - RUNNING_UNBACKED_MS })).toBe(true)
+    expect(runningUnbacked(old, now, { since: now - RUNNING_UNBACKED_MS, runnerWork: 1 })).toBe(false)
   })
 
   it('only settles running: an equal-v idle never revives a record a death snapshot stopped', async () => {

@@ -67,7 +67,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
 import * as sessionDb from '../../../src/core/session-db.js'
 import * as tracker from '../../../src/core/session-tracker.js'
-import { LIVE_LIMIT_WARN_MS, REAP_PHASES, SessionHealthMonitor } from '../../../src/core/session-health-monitor.js'
+import { HOST_MONITOR_PHASES, LIVE_LIMIT_WARN_MS, REAP_PHASES, SessionHealthMonitor } from '../../../src/core/session-health-monitor.js'
 import { _setIsolatedServerForTesting, isLocalLiveProcess, isolatedServerOf, LIVE_GB_PER_SESSION } from '../../../src/core/sessions/live-sessions.js'
 import { setHostStandsDown } from '../../../src/core/sessions/judge-of.js'
 import { BOOT_POLICY } from '../../../src/core/boot-policy.js'
@@ -268,9 +268,11 @@ describe('ratchet: every reap the leader\'s monitor runs also runs on a host for
     const reaps = reach('reapsInner', all)
     const missing = reapers.filter((r) => full.has(r) && !reaps.has(r))
     expect(missing, 'a new reaping phase of the leader\'s monitor: run it in reapsInner (and REAP_PHASES), so a host stops its own idle sessions too').toEqual([])
-    // The reaps tick runs exactly REAP_PHASES, and lists only the rows this server judges.
+    // The reaps tick runs exactly REAP_PHASES, then the own rows' status pull (no other server pulls
+    // a host-judged row: 2026-12-15), and lists only the rows this server judges.
     const body = all.get('reapsInner')!.body
-    expect([...body.matchAll(/this\.phase\('(\w+)'/g)].map((m) => m[1])).toEqual([...REAP_PHASES])
+    expect([...body.matchAll(/this\.phase\('(\w+)'/g)].map((m) => m[1])).toEqual([...HOST_MONITOR_PHASES])
+    expect(HOST_MONITOR_PHASES.slice(0, REAP_PHASES.length)).toEqual([...REAP_PHASES])
     expect(body).toMatch(/judgedHereRecords\(/)
     // The full tick leaves a host-judged session to its host (no double stop).
     expect(all.get('checkInner')!.body).toMatch(/judgedHereRecords\(/)

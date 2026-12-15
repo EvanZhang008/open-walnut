@@ -203,7 +203,7 @@ describe('DaemonConnection.send reports its wait into the meter of the work that
 describe('the health tick runs under a meter (static)', () => {
   const src = fs.readFileSync(path.join(ROOT, 'src/core/session-health-monitor.ts'), 'utf8')
   it('both entries (the periodic tick and check()) go through runTick, which opens the meter', () => {
-    // The full tick and a host's 'reaps' tick (idle exit and live limit only) both run inside the meter.
+    // The full tick and a host's 'reaps' tick (idle exit, live limit and the own rows' status pull) both run inside the meter.
     expect(src).toMatch(/private runTick\(ctx: TickContext\): Promise<void> \{\s*return withRemoteWaitMeter\(\(\) => \(this\.phases === 'reaps' \? this\.reapsInner\(ctx\) : this\.checkInner\(ctx\)\)\)/)
     // Each is called only from runTick: no entry skips the meter.
     expect([...src.matchAll(/this\.checkInner\(/g)]).toHaveLength(1)

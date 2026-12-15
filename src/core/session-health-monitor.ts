@@ -340,11 +340,17 @@ export async function probeWithTimeout<T>(
  * judges, with the same rules, exemptions and stop: a host's own Walnut server runs that for its own
  * rows (session-channel/host-resend.ts 'idle-exit'), since the monitor runs on no replica
  * (boot-policy.ts) and the leader leaves a host-judged session's reaps to its host. None of the
- * other phases (repairs, the hung kill, the orphan sweep, snapshot pulls) runs in 'reaps'.
+ * other phases (repairs, the hung kill, the orphan sweep) runs in 'reaps'; the snapshot pull of its
+ * live class does (HOST_MONITOR_PHASES), as no other server pulls a host-judged row's status.
  */
 export type HealthMonitorPhases = 'all' | 'reaps'
 /** The phases a 'reaps' monitor runs: every phase whose work ends in an idle stop (reapIdleSession). */
 export const REAP_PHASES = ['idleTimeout', 'liveLimit'] as const
+/**
+ * Every phase a 'reaps' monitor runs: REAP_PHASES, then the snapshot pull of the live class over the
+ * same own rows. Nobody else pulls a host-judged session's status: the leader excludes it.
+ */
+export const HOST_MONITOR_PHASES = [...REAP_PHASES, 'snapshotPull'] as const
 
 /** Per-cycle liveness memo, keyed beyond the session id (see checkInner). */
 function livenessMemo(): (s: SessionRecord) => Promise<boolean> {
@@ -464,7 +470,7 @@ export class SessionHealthMonitor {
     )
     // Only the full tick slows down on an empty set, so only it needs the snap back.
     if (reaps) {
-      log.session.info('session health monitor started (idle exit and live limit only)', { intervalMs: HEALTH_CHECK_INTERVAL_MS, budgetMs: HEALTH_CHECK_BUDGET_MS })
+      log.session.info('session health monitor started (idle exit, live limit and the status pull of its own rows)', { intervalMs: HEALTH_CHECK_INTERVAL_MS, budgetMs: HEALTH_CHECK_BUDGET_MS })
       return
     }
     // Adaptive interval: any session activity snaps the cadence back to 30s.
@@ -595,6 +601,11 @@ export class SessionHealthMonitor {
     const stopped = await this.phase('idleTimeout', ctx, new Set<string>(), () => this.checkIdleTimeout(sessions, updateSessionRecord, taskMap, cachedIsAlive, ctx))
     if (halt()) return
     await this.phase('liveLimit', ctx, new Set<string>(), () => this.enforceLiveLimit(sessions, updateSessionRecord, taskMap, cachedIsAlive, stopped, ctx))
+    // The own rows' status pull: the leader leaves a host-judged row out of its own
+    // (session-snapshot-apply.ts 'host-judged'), so without this a push the host missed left the row
+    // as it stood until the CLI's next state change (2026-12-15: running 3 h 45 min after its turn).
+    if (halt()) return
+    await this.phase('snapshotPull', ctx, undefined, () => this.checkSnapshotPull(sessions, ctx, sessions, true))
   }
 
   private async checkInner(ctx: TickContext): Promise<void> {
@@ -2030,6 +2041,10 @@ export class SessionHealthMonitor {
     /** Pool for the re-examination class. Defaults to `sessions` so a direct
      *  caller keeps the single-list contract. */
     reexamPool: SessionRecord[] = sessions,
+    /** A host's own pull (reapsInner): the live class alone. Its scan set holds no stopped or
+     *  error row (reapsInner keeps none), and the task hand-back is the leader's (phase.ts
+     *  taskSideOnLeader), so neither query runs there. */
+    liveOnly = false,
   ): Promise<void> {
     const PULL_MIN_GAP_MS = 25_000
     const MAX_PULLS_PER_TICK = 10
@@ -2151,7 +2166,7 @@ export class SessionHealthMonitor {
 
       await runClass(live, MAX_PULLS_PER_TICK, this.snapshotPullAt, 'live')
       let pendingSessions: SessionRecord[] = []
-      if (!abandoned && !ctx?.overBudget()) {
+      if (!liveOnly && !abandoned && !ctx?.overBudget()) {
         try {
           const { queryTasksSlim } = await import('./task-manager.js')
           const { listSessionsForTaskHandback } = await import('./session-tracker.js')
@@ -2184,7 +2199,7 @@ export class SessionHealthMonitor {
       }).sort(byPullAge(this.snapshotReexamPullAt))
       // A budget already spent belongs to the next tick, not to a second class —
       // and re-running the loop would only log the same abandonment twice.
-      if (!abandoned) {
+      if (!abandoned && !liveOnly) {
         await runClass(reexam, MAX_REEXAM_PULLS_PER_TICK, this.snapshotReexamPullAt, 'reexam')
       }
 
