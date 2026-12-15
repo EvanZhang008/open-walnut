@@ -179,9 +179,32 @@ describe('a browser spec never paces a repeated key by the runner\'s own sleeps'
  * scan cannot see it: a product window that shows no toast (a debounce, a poll, a grace period)
  * read after a reload; such a spec still stands the page's clock by hand.
  */
-const TEST_START = /(?:^|\n)[ \t]*test(?:\.\w+)?\(\s*(['"`])((?:(?!\1).)*)\1/g
+// A title may hold its own quote escaped (`'the next task\'s row'`).
+const TEST_START = /(?:^|\n)[ \t]*test(?:\.\w+)?\(\s*(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g
 const ACTION = /\.(?:click|dblclick|tap|press|type|fill|hover|check|uncheck|selectOption|setInputFiles|dispatchEvent|goto|reload)\(|\bkeyboard\.|\bmouse\./
-const comment = (line: string) => /^\s*(?:\/\/|\*|\/\*)/.test(line)
+
+/** `src` with its comments blanked (strings kept, lines kept): a call named in a comment is no call. */
+function withoutComments(src: string): string {
+  let out = ''
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]
+    if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1
+      while (j < src.length && src[j] !== c && !(c !== '`' && src[j] === '\n')) j += src[j] === '\\' ? 2 : 1
+      out += src.slice(i, j + 1)
+      i = j
+    } else if (c === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n') i++
+      out += '\n'
+    } else if (c === '/' && src[i + 1] === '*') {
+      const close = src.indexOf('*/', i + 2)
+      const stop = close < 0 ? src.length : close + 2
+      out += src.slice(i, stop).replace(/[^\n]/g, ' ')
+      i = stop - 1
+    } else out += c
+  }
+  return out
+}
 
 /** Each test's title and body in `src`. */
 function testBlocks(src: string): Array<{ title: string; body: string }> {
@@ -189,10 +212,19 @@ function testBlocks(src: string): Array<{ title: string; body: string }> {
   return starts.map((s, k) => ({ title: s.title, body: src.slice(s.at, starts[k + 1]?.at ?? src.length) }))
 }
 
-/** The tests in `src` that read a toast a bare reload brought back, and those that use reloadAwayFor with no page clock. */
-function reloadsOnOwnClock(src: string): string[] {
+/**
+ * The tests in `src` that read a toast a bare reload brought back, and those that use reloadAwayFor
+ * with no page clock installed in the test or in a beforeEach of the file. A clock installed in a
+ * helper the test calls is not seen here (install it in the test); reloadAwayFor also checks the
+ * clock is installed when it runs. A toast read by its text alone (getByText) is not seen either.
+ */
+function reloadsOnOwnClock(raw: string): string[] {
+  const src = withoutComments(raw)
   // The file's toast helpers (`const toast = (page, title) => page.locator('.notification-toast', ...)`).
   const helpers = [...src.matchAll(/(?:const|let|function)\s+([A-Za-z_$][\w$]*)\b[^\n]*notification-toast/g)].map((m) => m[1])
+  // A beforeEach runs to its first line that closes it (`})` at the start of a line).
+  const clockInBeforeEach = [...src.matchAll(/\btest\.beforeEach\(/g)]
+    .some((m) => /\bpage\.clock\.install\(/.test(src.slice(m.index!, src.indexOf('\n})', m.index!) + 1 || src.length)))
   const out: string[] = []
   for (const { title, body } of testBlocks(src)) {
     const lines = body.split('\n')
@@ -202,17 +234,16 @@ function reloadsOnOwnClock(src: string): string[] {
       || [...toastVars].some((v) => new RegExp(`(?<![\\w$.])${v.replace(/\$/g, '\\$')}\\b`).test(line))
     for (const line of lines) {
       const m = line.match(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=/)
-      if (m && !comment(line) && readsToast(line)) toastVars.add(m[1])
+      if (m && readsToast(line)) toastVars.add(m[1])
     }
     for (let i = 0; i < lines.length; i++) {
-      if (comment(lines[i]) || !/\.reload\(/.test(lines[i])) continue
+      if (!/\.reload\(/.test(lines[i])) continue
       for (let j = i + 1; j < lines.length; j++) {
-        if (comment(lines[j])) continue
         if (readsToast(lines[j]) && !/toHaveCount\(0\)/.test(lines[j])) { out.push(`${title}: ${lines[j].trim()}`); break }
         if (ACTION.test(lines[j])) break
       }
     }
-    if (/\breloadAwayFor\(/.test(body) && !/\bpage\.clock\.install\(/.test(body)) out.push(`${title}: reloadAwayFor with no page.clock.install()`)
+    if (/\breloadAwayFor\(/.test(body) && !clockInBeforeEach && !/\bpage\.clock\.install\(/.test(body)) out.push(`${title}: reloadAwayFor with no page.clock.install()`)
   }
   return out
 }
@@ -244,11 +275,30 @@ describe('a browser spec never lets a reload\'s wall time count as time away', (
       "test('unclocked helper', async ({ page }) => {",
       '  await reloadAwayFor(page, 20_000)',
       '})',
+      "test('clock only in a comment', async ({ page }) => {",
+      '  // await page.clock.install()',
+      '  await reloadAwayFor(page, 20_000)',
+      '})',
+      "test('the next task\\'s Undo', async ({ page }) => {",
+      '  await page.reload()',
+      "  await expect(toast(page, 'Task completed')).toBeVisible() // came back",
+      '})',
     ].join('\n')
     expect(reloadsOnOwnClock(old)).toEqual([
       "bare: const back = toast(page, 'Task deleted')",
       'unclocked helper: reloadAwayFor with no page.clock.install()',
+      'clock only in a comment: reloadAwayFor with no page.clock.install()',
+      "the next task\\'s Undo: await expect(toast(page, 'Task completed')).toBeVisible()",
     ])
+    const inBeforeEach = [
+      'test.beforeEach(async ({ page }) => {',
+      '  await page.clock.install()',
+      '})',
+      "test('clocked by its file', async ({ page }) => {",
+      '  await reloadAwayFor(page, 20_000)',
+      '})',
+    ].join('\n')
+    expect(reloadsOnOwnClock(inBeforeEach)).toEqual([])
   })
 
   it('no spec has one', () => {

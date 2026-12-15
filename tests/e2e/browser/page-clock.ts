@@ -58,8 +58,11 @@ export async function reloadAwayFor(page: Page, awayMs: number, opts: { holdWall
   }
   await page.route(entry!, hold)
   const reloaded = page.reload()
+  // Awaited below; a reload that fails while the race waits must not go unhandled.
+  reloaded.catch(() => {})
   try {
-    await requested
+    // A reload that ends (or fails) without asking for the entry module ends the wait at once.
+    await Promise.race([requested, reloaded.then(() => { throw new Error(`the reload ended without asking for ${entry}`) })])
     if (opts.holdWallMs) await new Promise((r) => setTimeout(r, opts.holdWallMs))
     // The new document is up to its first script, with the clock's init scripts in it, paused at leftAt.
     await page.clock.runFor(awayMs)
