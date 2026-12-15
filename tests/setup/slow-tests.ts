@@ -79,6 +79,7 @@ export const SLOW_TEST_FILES = [
   'tests/core/search-replica-loop-sqlite-budget.test.ts', // a follower's search copy of a host's size (22,000 docs, all stamped) at a start, its stamps read with the file out of the OS cache, held to the loop budget
   'tests/core/session-store-boot-budget.test.ts', // ~2 min (load 65): builds a leader's session store of a real user's size (8,344 sessions), starts the real server with its file cold and holds its loop SQLite to the budget; the start holds the worker 30 to 34 s of CPU without a turn (on trunk too): the one-session-per-task split (sessions/split-multi-session-tasks.ts) detaches the fixture's 6,258 extra sessions (4 a task) one awaited write after another, with no turn between (BootRun.driveHold)
   'tests/core/session-store-boot-budget-host.test.ts', // ~1 min (load 65): the same for a host replica's store of a busy dev host's size (8,300 sessions, 45 MB of payload)
+  'tests/core/completed-task-sessions-boot-budget.test.ts', // ~30s (load 100): builds the session and task stores of a real user's size (8,344 sessions, 8,930 tasks, each session linked by a task) and holds the start's pass over the sessions of COMPLETE tasks to the loop budget
   'tests/core/notes-index-loop-budget.test.ts', // ~45s (load 80): builds a vault of 9,500 notes (34 MB) and 1,500 attachments (60 MB of text), runs a start with the file cold and the notes routes, holding every call on the notes index to the loop budget
   'tests/core/task-store-boot-load-budget.test.ts', // ~15s (load 60): builds a task store of 8,853 rows (35 MB of text) and holds a host replica's boot load to the loop budget, its file cold
   'tests/core/task-store-boot-load-turns.test.ts', // ~10s (load 100): builds a task store sized to 100 ms of decoding (3,000 to 24,000 rows) and holds the boot load's decode slices to at least 7 ms each on a busy loop
@@ -227,6 +228,10 @@ const TASK_LEADER_START_SOURCES = [
 export const SLOW_GUARD_SOURCES: Readonly<Record<string, readonly string[]>> = {
   'tests/core/session-store-boot-budget.test.ts': SESSION_START_SOURCES,
   'tests/core/session-store-boot-budget-host.test.ts': SESSION_START_SOURCES,
+  'tests/core/completed-task-sessions-boot-budget.test.ts': [
+    'src/core/session-tracker.ts', 'src/core/session-db.ts', 'src/core/task-manager.ts', 'src/core/sessions/task-complete-stop.ts',
+    'src/core/sqlite-loop-budget.ts', 'src/core/blocking-calls.ts', 'src/lib/sqlite.ts',
+  ],
   'tests/core/task-store-leader-boot-budget.test.ts': TASK_LEADER_START_SOURCES,
   'tests/core/task-store-leader-boot-budget-wal.test.ts': TASK_LEADER_START_SOURCES,
   'tests/core/task-store-repair-warmup.test.ts': [...TASK_LEADER_START_SOURCES, 'src/lib/sqlite.ts', 'tests/helpers/real-size-home.ts'],

@@ -1,0 +1,178 @@
+/**
+ * A completion pass over a long list of sessions (the start's pass over every COMPLETE task's
+ * sessions) asks the store's snapshot which of them it could change, and reads only those
+ * (session-tracker.ts completionCandidates). What it does to each kind of row is what a pass over
+ * a short list does, which reads every row: the same count, the same stops, the same rows after.
+ * A row the snapshot cannot vouch for (another connection wrote since) is read as before.
+ *
+ * The cost it removes is held by tests/core/completed-task-sessions-boot-budget.test.ts.
+ * Nothing is signalled: the stops go through a stand-in for owner-stop that only records.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+const { ownerStops } = vi.hoisted(() => ({ ownerStops: [] as string[] }))
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-complete-task-sessions-long-list'))
+vi.mock('../../../src/core/sessions/owner-stop.js', () => ({
+  ownerConnection: async () => ({ connected: true }),
+  stopThroughOwner: async (row: { claudeSessionId: string }) => { ownerStops.push(row.claudeSessionId); return 'stopped' },
+  stopAcpThroughOwner: async () => 'stopped',
+}))
+vi.mock('../../../src/providers/claude-code-session.js', () => ({
+  sessionRunner: { markExpectedTeardown: () => () => {} },
+}))
+vi.mock('../../../src/web/terminal/dtach-lifecycle.js', () => ({ conditionalReap: async () => 'kept' }))
+
+import {
+  COMPLETION_SNAPSHOT_MIN, completeTaskSessions, createSessionRecord, getSessionByClaudeId, listSessions, updateSessionRecord,
+  _resetSessionTrackerForTesting,
+} from '../../../src/core/session-tracker.js'
+import { closeDb, getDb, SESSION_DB_PATH } from '../../../src/core/session-db.js'
+import Database from '../../../src/lib/sqlite.js'
+import { bus, EventNames } from '../../../src/core/event-bus.js'
+import { WALNUT_HOME } from '../../../src/constants.js'
+
+const SUB = 'complete-task-sessions-long-list-test'
+/** A pid no process of this machine holds (above the kernel's largest); no stop path may signal it. */
+const PID = 2 ** 22 + 23
+let signals: Array<[number, unknown]>
+
+async function freshStore(): Promise<void> {
+  closeDb()
+  _resetSessionTrackerForTesting()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+  await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  ownerStops.length = 0
+}
+
+beforeEach(async () => {
+  await freshStore()
+  signals = []
+  vi.spyOn(process, 'kill').mockImplementation(((pid: number, sig?: string | number) => {
+    signals.push([pid, sig])
+    return true
+  }) as typeof process.kill)
+})
+
+afterEach(() => {
+  expect(signals, 'no stop path may signal a pid it read from a record').toEqual([])
+  bus.unsubscribe(SUB)
+  vi.restoreAllMocks()
+  closeDb()
+  _resetSessionTrackerForTesting()
+})
+
+/** Every kind of row a pass meets, by what it must do to it. */
+const KINDS: Record<string, Parameters<typeof updateSessionRecord>[1]> = {
+  // Left exactly as they are.
+  'settled-stopped': { process_status: 'stopped' },
+  'settled-error': { process_status: 'error' },
+  // Its own task's turn-end wait holds it: left to that wait.
+  'waits-turn-end': { process_status: 'running', pid: PID + 1, taskCompleteStop: { at: new Date().toISOString(), state: 'turn_end' } },
+  // Stopped another way since: only its turn-end marker goes.
+  'stopped-marker-left': { process_status: 'stopped', taskCompleteStop: { at: new Date().toISOString(), state: 'turn_end' } },
+  // Stopped, counted, and its process stopped through its owner.
+  'idle-with-pid': { process_status: 'idle', pid: PID + 2 },
+  'running-with-pid': { process_status: 'running', pid: PID + 3 },
+  'stopped-with-pid': { process_status: 'stopped', pid: PID + 4 },
+  'error-with-pid': { process_status: 'error', pid: PID + 5 },
+  // Stopped and counted; no process to stop.
+  'idle-no-pid': { process_status: 'idle' },
+}
+
+/** The store with every kind of row and `padding` settled ones, completed in one pass; what the pass did. */
+async function completed(padding: number) {
+  await freshStore()
+  const pad = Array.from({ length: padding }, (_, n) => `pad-${n}`)
+  for (const [n, sid] of pad.entries()) {
+    await createSessionRecord(sid, `task-${sid}`, 'proj')
+    await updateSessionRecord(sid, { process_status: n % 3 ? 'stopped' : 'error' })
+  }
+  for (const [sid, patch] of Object.entries(KINDS)) {
+    await createSessionRecord(sid, `task-${sid}`, 'proj')
+    await updateSessionRecord(sid, patch)
+  }
+  const before = new Map(await Promise.all(Object.keys(KINDS).map(async (sid) => [sid, await getSessionByClaudeId(sid)] as const)))
+  const announced: string[] = []
+  bus.subscribe(SUB, (event) => {
+    const d = event.data as { sessionId?: string; process_status?: string }
+    announced.push(`${d.sessionId}:${d.process_status}`)
+  }, { global: true, interest: [EventNames.SESSION_STATUS_CHANGED] })
+  // The kinds spread among the padding, and an id no row has.
+  const kinds = Object.keys(KINDS)
+  const ids = [...pad.slice(0, Math.ceil(padding / 2)), ...kinds, 'no-such-session', ...pad.slice(Math.ceil(padding / 2))]
+  const count = await completeTaskSessions(ids, { gentle: true })
+  bus.unsubscribe(SUB)
+  const rows: Record<string, unknown> = {}
+  for (const sid of kinds) {
+    const row = await getSessionByClaudeId(sid)
+    rows[sid] = {
+      process_status: row?.process_status, pid: row?.pid ?? null, status_reason: row?.status_reason ?? null,
+      marker: row?.taskCompleteStop?.state ?? null,
+      // A row the pass leaves is the row it was, to the last field.
+      untouched: JSON.stringify(row) === JSON.stringify(before.get(sid)),
+    }
+  }
+  return { count, stops: [...ownerStops].sort(), announced: announced.sort(), rows }
+}
+
+describe('completeTaskSessions over a long list', () => {
+  it('does to each kind of row what a pass over a short list does', async () => {
+    const short = await completed(0)
+    // The short pass, row by row: the rule itself, so both are not wrong the same way.
+    expect(short.count).toBe(5)
+    expect(short.stops).toEqual(['error-with-pid', 'idle-with-pid', 'running-with-pid', 'stopped-with-pid'])
+    expect(short.announced).toEqual(['error-with-pid:stopped', 'idle-no-pid:stopped', 'idle-with-pid:stopped', 'running-with-pid:stopped', 'stopped-with-pid:stopped'])
+    expect(short.rows).toMatchObject({
+      'settled-stopped': { process_status: 'stopped', untouched: true },
+      'settled-error': { process_status: 'error', untouched: true },
+      'waits-turn-end': { process_status: 'running', pid: PID + 1, marker: 'turn_end', untouched: true },
+      'stopped-marker-left': { process_status: 'stopped', marker: null, untouched: false },
+      'idle-with-pid': { process_status: 'stopped', pid: null, status_reason: 'expected_teardown' },
+      'running-with-pid': { process_status: 'stopped', pid: null, status_reason: 'expected_teardown' },
+      'stopped-with-pid': { process_status: 'stopped', pid: null, status_reason: 'expected_teardown' },
+      'error-with-pid': { process_status: 'stopped', pid: null, status_reason: 'expected_teardown' },
+      'idle-no-pid': { process_status: 'stopped', pid: null, status_reason: 'expected_teardown' },
+    })
+    const long = await completed(COMPLETION_SNAPSHOT_MIN + 10)
+    expect(long).toEqual(short)
+  })
+
+  it('reads no row when the snapshot shows every session settled', async () => {
+    const ids = Array.from({ length: COMPLETION_SNAPSHOT_MIN + 10 }, (_, n) => `settled-${n}`)
+    for (const sid of ids) {
+      await createSessionRecord(sid, `task-${sid}`, 'proj')
+      await updateSessionRecord(sid, { process_status: 'stopped' })
+    }
+    // The store's snapshot is loaded, as in a running server (a pass that finds none loads it first).
+    await listSessions()
+    const db = getDb()!
+    const prepared: string[] = []
+    const prepare = db.prepare.bind(db)
+    vi.spyOn(db, 'prepare').mockImplementation(((sql: string) => { prepared.push(sql); return prepare(sql) }) as typeof db.prepare)
+    expect(await completeTaskSessions(ids, { gentle: true })).toBe(0)
+    expect(prepared.filter((sql) => /\bFROM sessions\b/.test(sql)), 'reads of session rows').toEqual([])
+    expect(ownerStops).toEqual([])
+  })
+
+  it('stops a session another connection made live since this process last read the store', async () => {
+    const ids = Array.from({ length: COMPLETION_SNAPSHOT_MIN + 10 }, (_, n) => `settled-${n}`)
+    for (const sid of ids) {
+      await createSessionRecord(sid, `task-${sid}`, 'proj')
+      await updateSessionRecord(sid, { process_status: 'stopped' })
+    }
+    await listSessions()
+    // Another process (a CLI command, a second server) writes the store: this one's snapshot is behind.
+    const other = new Database(SESSION_DB_PATH)
+    try {
+      other.prepare('UPDATE sessions SET process_status = ?, pid = ? WHERE claude_session_id = ?').run('idle', PID + 9, 'settled-7')
+    } finally {
+      other.close()
+    }
+    expect(await completeTaskSessions(ids, { gentle: true })).toBe(1)
+    expect(ownerStops).toEqual(['settled-7'])
+    expect(await getSessionByClaudeId('settled-7')).toMatchObject({ process_status: 'stopped', status_reason: 'expected_teardown' })
+  })
+})

@@ -188,13 +188,17 @@ export async function fillHostReplicaSessions(): Promise<{ judged: string[]; ids
   return { judged, ids: rows.map((x) => x.claudeSessionId as string) }
 }
 
-/** tasks.sqlite: TASK_ROWS tasks with the text fields a long-used store holds (about 50 MB). */
-export async function fillTasks(): Promise<void> {
+/**
+ * tasks.sqlite: TASK_ROWS tasks with the text fields a long-used store holds (about 50 MB).
+ * `sessionsOf`: the sessions task `i` links (ids of fillSessions, say), in place of made-up ids no
+ * session store holds; every other field is the same either way.
+ */
+export async function fillTasks(sessionsOf?: (i: number) => string[]): Promise<void> {
   const tm = await import('../../src/core/task-manager.js')
   const r = rng(7)
   const projects = Array.from({ length: 60 }, (_, i) => `project-${i}`)
   const now = Date.now()
-  const tasks = Array.from({ length: TASK_ROWS }, (_, i) => ({
+  const made = Array.from({ length: TASK_ROWS }, (_, i) => ({
     title: `Task ${i} ${text(r, 40)}`, project: projects[Math.floor(r() * projects.length)]!,
     status: r() < 0.8 ? 'done' : 'todo', phase: r() < 0.8 ? 'COMPLETE' : 'IN_PROGRESS', priority: 'none', source: 'local', category: '',
     created_at: new Date(now - (TASK_ROWS - i) * 3_600_000).toISOString(), updated_at: new Date(now - (TASK_ROWS - i) * 3_000_000).toISOString(),
@@ -202,6 +206,7 @@ export async function fillTasks(): Promise<void> {
     conversation_log: r() < 0.5 ? text(r, size(r, 1200)) : undefined,
     session_ids: Array.from({ length: Math.floor(r() * 4) }, (_, j) => `s-${i}-${j}`), tags: [],
   }))
+  const tasks = sessionsOf ? made.map((task, i) => ({ ...task, session_ids: sessionsOf(i) })) : made
   for (let i = 0; i < tasks.length; i += 500) await tm.addTasksBulk(tasks.slice(i, i + 500) as never)
 }
 

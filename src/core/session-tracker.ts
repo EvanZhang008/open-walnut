@@ -3857,6 +3857,47 @@ export async function relinkSessionsToTask(
 }
 
 /**
+ * From this many sessions on, a completion pass asks the store's snapshot which of them it could
+ * change before it reads any row. A task's own sessions are fewer and are read by key as always.
+ */
+export const COMPLETION_SNAPSHOT_MIN = 32;
+
+/**
+ * A row completeTaskSessions leaves exactly as it is, whoever judges it: stopped, or ended in an
+ * error, with no process, and no turn-end marker left to clear. Its pass reads such a row and
+ * moves on (the `continue`s of its transaction), so a row the snapshot shows this way needs no read.
+ */
+function settledForCompletion(session: Readonly<SessionRecord>): boolean {
+  return (isTerminalSession(session) || session.process_status === 'stopped') && session.pid == null
+    && session.taskCompleteStop?.state !== 'turn_end';
+}
+
+/**
+ * The sessions of `sessionIds` a completion pass could change, stop or hand to their host, in
+ * their order: all of a short list, and of a long one those the store's snapshot does not show
+ * settled (settledForCompletion; an id with no row is one the pass skips too). Called at the start
+ * of the pass's write section, where the snapshot describes the store (every section before it was
+ * patched in); with no snapshot to ask (another connection committed since, the cache off) the
+ * pass reads every row, as it did.
+ *
+ * The boot pass (task-manager.ts migrateCompletedTaskSessions) names every session of every
+ * COMPLETE task, and nearly all of them were settled by an earlier pass. It read and decoded each
+ * of them in one transaction all the same: 73 to 92 ms of the loop thread in each of four starts
+ * on the Mac (2026-12-15, the stall lines' one synchronous call), to stop none.
+ */
+function completionCandidates(sessionIds: string[]): string[] {
+  if (sessionIds.length < COMPLETION_SNAPSHOT_MIN) return sessionIds;
+  const snapshot = currentStoreSnapshot();
+  if (snapshot === null) return sessionIds;
+  const asked = new Set(sessionIds);
+  const open = new Set<string>();
+  for (const session of snapshot) {
+    if (asked.has(session.claudeSessionId) && !settledForCompletion(session)) open.add(session.claudeSessionId);
+  }
+  return sessionIds.filter((id) => open.has(id));
+}
+
+/**
  * Mark all sessions in the given list as completed.
  * Skips sessions that are already in a terminal state (completed/error).
  * Also asks the owning daemon to stop each CLI that still had a pid
@@ -3875,11 +3916,17 @@ export async function completeTaskSessions(
 ): Promise<number> {
   if (!sessionIds.length) return 0;
   await ensureSessionInit();
+  // A long list is judged by the store's snapshot first (completionCandidates): have it loaded
+  // before the lock, off the loop thread in a server.
+  if (STORE_CACHE_ENABLED && sessionIds.length >= COMPLETION_SNAPSHOT_MIN) await readStoreView();
   return withWriteLock(async () => {
     const db = getDb();
     if (!db) {
       throw new Error('completeTaskSessions: SQLite handle is null');
     }
+    // Before the section's first await and its first write: the snapshot describes the store now.
+    sessionIds = completionCandidates(sessionIds);
+    if (sessionIds.length === 0) return 0;
     const now = new Date().toISOString();
     let updated = 0;
     // The in-memory session must be told the stop is intentional BEFORE it lands,
