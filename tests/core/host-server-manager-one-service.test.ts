@@ -676,4 +676,23 @@ describe('a server still filling its report in', () => {
       m.stop()
     } finally { vi.useRealTimers() }
   })
+
+  it('a young server a read outside the poll finds (a retry of its tunnel) is followed too', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      const R = Date.now() - 3_600_000
+      const h = stillHost(R, R - 3_600_000)
+      const m = createHostServerManager(deps())
+      await onTestClock(m.connected(h))
+      expect(m.view('devbox').phase).toBe('running')
+      // It restarts; before any poll, the person retries its tunnel, whose read sees the new start.
+      h.reportExtra = { startedAt: R - 500 }
+      const at = reads(h)
+      await onTestClock(m.retryExpose('devbox'))
+      expect(reads(h)).toBe(at + 1)
+      await vi.advanceTimersByTimeAsync(YOUNG_SERVER_MS + 2 * HOST_SERVER_REPORT_MS)
+      expect(reads(h)).toBe(at + 1 + LOOKS)
+      m.stop()
+    } finally { vi.useRealTimers() }
+  })
 })

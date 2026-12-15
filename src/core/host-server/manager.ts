@@ -474,8 +474,16 @@ export function createHostServerManager(deps: ManagerDeps) {
     return was !== undefined && at < was ? {} : { lastReport: report, lastReportAt: at }
   }
 
-  /** The daemon's supervision of the server and the server's last report. */
+  /**
+   * The daemon's supervision of the server and the server's last report. Every read ends in
+   * followYoung, whoever asked (a poll, a setup's first report, a retry of the tunnel), so a young
+   * server any of them reads is followed.
+   */
   async function refreshStatus(host: HostServerHost, opts: { onlyRunning?: boolean; still?: () => boolean } = {}): Promise<HostServerStatus | undefined> {
+    try { return await readStatus(host, opts) } finally { followYoung(host.hostKey) }
+  }
+
+  async function readStatus(host: HostServerHost, opts: { onlyRunning?: boolean; still?: () => boolean }): Promise<HostServerStatus | undefined> {
     const asked = deps.now()
     const daemonEpoch = host.connectionEpoch
     // Only the command's own deadline passing with no answer (a 'no-answer' link failure) is "no
@@ -1256,7 +1264,7 @@ export function createHostServerManager(deps: ManagerDeps) {
    * Mac read its first report 0.4 s before its session side started, and linked the channel only
    * at the next poll, 30 s on, after the hand-over's lost check had already given the session back
    * (tests/e2e/host-judge-handover-restart-e2e.test.ts W3). Both times are the host's own clock.
-   * Every read ends here (poll), so a restart the link outlives (a host whose process manager runs
+   * Every status read ends here (refreshStatus), so a restart the link outlives (a host whose process manager runs
    * apart from its server) is followed once a poll sees it, and each start (its startedAt) gets its
    * own looks, even after the last start's report stopped moving while still young.
    */
@@ -1352,12 +1360,7 @@ export function createHostServerManager(deps: ManagerDeps) {
     }
   }
 
-  /** One status read of a host's server; whatever it found, a server still young is followed (followYoung). */
   async function poll(hostKey: string): Promise<void> {
-    try { await readOnce(hostKey) } finally { followYoung(hostKey) }
-  }
-
-  async function readOnce(hostKey: string): Promise<void> {
     const host = hosts.get(hostKey)
     if (!host?.connected || running.has(hostKey)) return
     const was = view(hostKey).phase
