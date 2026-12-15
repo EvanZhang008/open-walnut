@@ -26,6 +26,8 @@ import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackof
 import { addTask, getTask } from '../../../src/core/task-manager.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
+import { __resetBackgroundTurnsForTest, WAKE_QUIET_MS, wakeWindowOpen } from '../../../src/core/background-turns.js'
+import { __resetSleepLedgerForTest } from '../../../src/lib/sleep-ledger.js'
 import Database from '../../../src/lib/sqlite.js'
 import path from 'node:path'
 
@@ -208,6 +210,40 @@ describe('applied-ops ledger', () => {
       expect(count()).toBe(1)
     } finally {
       _setLedgerFileForTesting(null)
+      vi.useRealTimers()
+    }
+  })
+
+  // 2026-12-15T06:29Z, 7 to 17 s after the Mac woke: three batches held the loop 277, 251 and 22 ms.
+  it('a prune step that came due while the machine slept waits for its background turn after the wake', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    let slept = 0
+    __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() - slept })
+    __resetBackgroundTurnsForTest(true)
+    const file = path.join(WALNUT_HOME, 'cache', 'applied-ops-wake.sqlite')
+    try {
+      _setLedgerFileForTesting(file)
+      const now = Date.now()
+      for (let i = 0; i < 6; i++) recordApplied({ hostKey: 'marina', home: WALNUT_HOME, opId: `op-wake-${i}`, rev: 1 }, { outcome: 'applied' }, now - LEDGER_TTL_MS - 60_000)
+      const count = () => {
+        const db = new Database(file, { readonly: true })
+        try { return (db.prepare('SELECT count(*) AS n FROM applied_ops').get() as { n: number }).n } finally { db.close() }
+      }
+      await vi.advanceTimersByTimeAsync(60_000 - 1)
+      // The machine sleeps two hours: the wall clock moves, the monotonic one does not. The step, long due, fires at the wake.
+      slept += 2 * 60 * 60_000
+      vi.setSystemTime(Date.now() + 2 * 60 * 60_000)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(wakeWindowOpen()).toBe(true)
+      await vi.advanceTimersByTimeAsync(WAKE_QUIET_MS - 2)
+      expect(count()).toBe(6)
+      await vi.advanceTimersByTimeAsync(2)
+      await _pruneSettledForTesting()
+      expect(count()).toBeLessThan(6)
+    } finally {
+      _setLedgerFileForTesting(null)
+      __resetBackgroundTurnsForTest()
+      __resetSleepLedgerForTest(null)
       vi.useRealTimers()
     }
   })

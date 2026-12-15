@@ -39,8 +39,13 @@
  */
 import crypto from 'node:crypto'
 import type { Database as DatabaseType } from '../../lib/sqlite.js'
-import { getDb, sessionJudgeInStore, transactionWhenFree } from '../session-db.js'
+import { getDb, onSessionDbClose, sessionJudgeInStore, transactionWhenFree } from '../session-db.js'
 import { prepared } from '../../lib/sqlite-prepared.js'
+import { readOffThread } from '../../lib/sqlite-read-worker.js'
+import { homeWritesStopped } from '../../lib/leader-clocks.js'
+import { backgroundTurn } from '../background-turns.js'
+import { isHostReplica } from '../server-role.js'
+import { log } from '../../logging/index.js'
 import { oneDaemonNow } from './revoked-hosts.js'
 
 /** How long a hand stands with no born row (a start in flight, one whose answer a restart lost). */
@@ -182,7 +187,129 @@ export async function settleAnswer(hostId: string, sid: string, handId: string, 
 /** How long the leader remembers which session a queue row it made belongs to (a request can wait weeks). */
 export const LINES_MS = 30 * 24 * 60 * 60_000
 const PRUNE_EVERY_MS = 60 * 60_000
-let prunedAt = 0
+/** The first prune after a start: past the start's burst of requests. */
+const PRUNE_START_DELAY_MS = 10 * 60_000
+/** Rows one transaction deletes, and the pause before the next: the loop serves what queued meanwhile. */
+const PRUNE_BATCH = 100
+const PRUNE_STEP_GAP_MS = 250
+/** Rows one read finds; when it finds that many, the prune reads again after deleting them. */
+const PRUNE_READ_ROWS = 2_000
+/** A worker's read that takes longer is given up, and the pass with it. */
+const PRUNE_READ_DEADLINE_MS = 60_000
+
+/**
+ * The rows past the horizon. The table has no index on `at`, so finding them reads every row, and
+ * the count reads each due row's entry in the id index, which its delete reads too: on a worker
+ * (pruneLinesHanded), so the deletes on the loop find their pages in the OS cache.
+ */
+export const DUE_LINES_SQL = `SELECT a.id AS id FROM session_host_lines AS a
+  WHERE a.at <= ?1 AND (SELECT count(*) FROM session_host_lines AS b WHERE b.id = a.id) > 0 LIMIT ?2`
+
+/** The due rows, read on a worker; null when the worker failed or was late (the pass ends: never a whole-table read on the loop). */
+const readDueOffLoop = async (handle: DatabaseType, cutoff: number): Promise<string[] | null> => {
+  try {
+    const [rows] = await readOffThread(handle, [{ sql: DUE_LINES_SQL, args: [cutoff, PRUNE_READ_ROWS] }], { deadlineMs: PRUNE_READ_DEADLINE_MS })
+    return (rows ?? []).map((r) => String((r as { id: unknown }).id))
+  } catch (err) {
+    log.session.warn('session channel: the worker\'s read of the handed queue rows to prune failed; none is pruned this hour', { error: err instanceof Error ? err.message : String(err) })
+    return null
+  }
+}
+let readDue = readDueOffLoop
+let pruneTimer: ReturnType<typeof setTimeout> | null = null
+/** The prune's clock runs (armed by the first note after a store open, until the store closes). */
+let pruneArmed = false
+/** Bumped when the store closes (and by tests): a prune under way writes nothing more, and its clock stops. */
+let pruneEpoch = 0
+/** The prune the timer runs now, for tests to await. */
+let pruneRunning: Promise<unknown> | null = null
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms).unref?.() })
+
+/** No write of the leader's rows now: the store closed since `epoch`, a leader switch's stop began, or this is a host's copy. */
+const pruneStopped = (epoch: number): boolean => epoch !== pruneEpoch || homeWritesStopped() || isHostReplica()
+
+/**
+ * Forget the queue rows past the horizon, on the prune's own clock and never inside a write: the
+ * delete used to run in the first note after every start and then once an hour, reading the whole
+ * table there (the Mac, 2026-12-12 to 12-15: 6 loop holds, all within 68 s of a wake or a start,
+ * the longest 518 ms with 13 ms of it on the CPU). The rows are found on a worker and deleted here
+ * by id, a batch a transaction. A row noted again while the worker read (a redelivery) has a newer
+ * `at` and stays. It stops, before its next read or batch, when the store closes (it never opens a
+ * closed store again), when a leader switch's stop begins, and when the worker's read fails.
+ * Answers how many rows went.
+ */
+export async function pruneLinesHanded(now = Date.now()): Promise<number> {
+  const epoch = pruneEpoch
+  const cutoff = now - LINES_MS
+  let gone = 0
+  if (pruneStopped(epoch)) return gone
+  const handle = getDb()
+  if (!handle) return gone
+  for (;;) {
+    const due = await readDue(handle, cutoff)
+    if (!due) return gone
+    const before = gone
+    for (let i = 0; i < due.length; i += PRUNE_BATCH) {
+      if (pruneStopped(epoch)) return gone
+      const batch = due.slice(i, i + PRUNE_BATCH)
+      const went = await transactionWhenFree((store) => {
+        // The write lock was waited for: the store may have closed meanwhile.
+        if (pruneStopped(epoch)) return 0
+        const drop = prepared(store, 'DELETE FROM session_host_lines WHERE id = ? AND at <= ?')
+        let n = 0
+        for (const id of batch) n += drop.run(id, cutoff).changes
+        return n
+      })
+      gone += went
+      // The loop serves what queued meanwhile before the next batch, or the next read's first.
+      const last = i + PRUNE_BATCH >= due.length && due.length < PRUNE_READ_ROWS
+      if (went > 0 && !last) await pause(PRUNE_STEP_GAP_MS)
+    }
+    // Fewer than a read's worth: none is left. A read whose rows all stayed (noted again): no loop.
+    if (due.length < PRUNE_READ_ROWS || gone === before || pruneStopped(epoch)) return gone
+  }
+}
+
+/**
+ * One tick of the prune's clock, in a background turn (core/background-turns.ts): a timer that came
+ * due while the Mac slept fires at the wake with every other one (2026-12-15T06:29Z: this prune held
+ * the loop 518 ms 7 s after it), so after a wake it waits for its turn, behind the jobs someone reads.
+ */
+async function linesPruneTick(epoch: number): Promise<void> {
+  const turn = backgroundTurn('handed-lines-prune')
+  const release = typeof turn === 'function' ? turn : await turn
+  if (!release || homeWritesStopped() || epoch !== pruneEpoch) { release?.(); return }
+  try {
+    await pruneLinesHanded()
+  } finally {
+    release()
+  }
+}
+
+function armLinesPrune(delayMs: number): void {
+  const epoch = pruneEpoch
+  pruneArmed = true
+  if (pruneTimer) clearTimeout(pruneTimer)
+  pruneTimer = setTimeout(() => {
+    pruneTimer = null
+    const run = linesPruneTick(epoch)
+      .catch((err: unknown) => log.session.warn('session channel: the handed queue rows were not pruned; it runs again in an hour', { error: err instanceof Error ? err.message : String(err) }))
+      .finally(() => { if (epoch === pruneEpoch) armLinesPrune(PRUNE_EVERY_MS) })
+    pruneRunning = run
+    void run.finally(() => { if (pruneRunning === run) pruneRunning = null })
+  }, delayMs)
+  pruneTimer.unref?.()
+}
+
+/** The store closed (closeDb), or a test resets: the pending prune does not run, one under way stops before its next write, and the next note arms the clock again. */
+function disarmLinesPrune(): void {
+  pruneEpoch++
+  if (pruneTimer) clearTimeout(pruneTimer)
+  pruneTimer = null
+  pruneArmed = false
+}
+onSessionDbClose(disarmLinesPrune)
 
 /**
  * The session each queue row this leader made or handed a host is for: its queue's enqueue (every
@@ -194,10 +321,10 @@ let prunedAt = 0
 export async function noteLinesHanded(sid: string, ids: readonly string[], now = Date.now()): Promise<void> {
   if (!sid || ids.length === 0) return
   await inStore((handle) => {
-    if (now - prunedAt >= PRUNE_EVERY_MS) { prunedAt = now; prepared(handle, 'DELETE FROM session_host_lines WHERE at <= ?').run(now - LINES_MS) }
     const put = prepared(handle, 'INSERT INTO session_host_lines (id, sid, at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET sid = excluded.sid, at = excluded.at')
     for (const id of ids) if (id) put.run(id, sid, now)
   })
+  if (!pruneArmed && getDb()) armLinesPrune(PRUNE_START_DELAY_MS)
 }
 
 /** Of `ids`, the ones no other session's row is (a sync read: the channel's apply asks it per fact). */
@@ -225,8 +352,21 @@ export async function dropHandsOf(hostId: string, sid: string): Promise<void> {
   await inStore((handle) => { for (const h of handsOfFor(handle, hostId, sid, 0)) dropById(handle, h.id) })
 }
 
-/** Tests: the next note prunes again. */
-export function _resetLinesPruneForTesting(): void { prunedAt = 0 }
+/** Tests: drop the prune's timer (the next note arms it again) and its replaced read. */
+export function _resetLinesPruneForTesting(): void {
+  disarmLinesPrune()
+  readDue = readDueOffLoop
+}
+
+/** Tests: the prune the timer runs now, settled. */
+export async function _linesPruneSettledForTesting(): Promise<void> {
+  while (pruneRunning) await pruneRunning
+}
+
+/** Tests: replace the read of the due rows (null: the worker's). */
+export function _setLinesPruneReadForTesting(fn: ((cutoff: number) => Promise<string[] | null>) | null): void {
+  readDue = fn ? (_handle, cutoff) => fn(cutoff) : readDueOffLoop
+}
 
 /** The hands standing now (tests, the Mac's probe). */
 export function handsNow(now = Date.now()): Array<{ host: string; sid: string | null }> {

@@ -34,6 +34,7 @@ import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
 import { log } from '../../logging/index.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { readOffThread } from '../../lib/sqlite-read-worker.js';
+import { backgroundTurn } from '../background-turns.js';
 import { SECRET_KEYS } from '../../lib/secret-keys.js';
 
 /** The host a write came through: a daemon's host key, or LOCAL_HOST for this server's own clients. */
@@ -101,6 +102,11 @@ const memoryRows = new Map<string, LedgerEntry>();
  * reads the next batches' rows first (runPruneStep), and the DELETE on the loop finds its pages in
  * the OS cache. The DELETE still picks its rows itself: the
  * read ahead is a hint, and a row it missed is only fetched the slow way.
+ *
+ * Each step runs in a background turn (core/background-turns.ts): a timer that came due while the
+ * Mac slept fires at the wake with every other one, so after a wake the step waits for its turn,
+ * and then reads ahead again (what it read before the sleep may be cold). 7 to 17 s after the wake
+ * of 2026-12-15T06:29Z three batches held the loop 277, 251 and 22 ms, 1 to 2 ms of each on the CPU.
  */
 const PRUNE_EVERY_MS = 60 * 60 * 1000;
 /** The first pass, after the ledger opens: past the start's burst of requests. */
@@ -267,7 +273,7 @@ function armPrune(delayMs: number): void {
     pruneTimer = null;
     if (!pruneInPass) { pruneBatch = PRUNE_BATCH_FIRST; readAheadRows = 0; readAheadOff = false; }
     const generation = ledgerGeneration;
-    const run = runPruneStep().catch((err): 'failed' => {
+    const run = pruneStepInTurn(generation).catch((err): 'failed' => {
       // An open that threw (a wiped file's reopen): pruning tries again later, never stops for good.
       log.web.warn('applied-ops ledger: a prune step failed; it runs again later', { error: err instanceof Error ? err.message : String(err) });
       return 'failed';
@@ -282,6 +288,21 @@ function armPrune(delayMs: number): void {
     void run.finally(() => { if (pruneRunning === run) pruneRunning = null; });
   }, delayMs);
   pruneTimer.unref?.();
+}
+
+/** One step in its background turn: at once outside a wake window, after its wait in one. */
+async function pruneStepInTurn(generation: number): Promise<'more' | 'done' | 'failed' | 'stopped'> {
+  const turn = backgroundTurn('applied-ops-prune');
+  const held = typeof turn !== 'function';
+  const release = typeof turn === 'function' ? turn : await turn;
+  if (!release || homeWritesStopped() || generation !== ledgerGeneration) { release?.(); return 'stopped'; }
+  try {
+    // It waited out a wake: the pass starts small again and reads its rows ahead again.
+    if (held) { pruneBatch = PRUNE_BATCH_FIRST; readAheadRows = 0; }
+    return await runPruneStep();
+  } finally {
+    release();
+  }
 }
 
 /**

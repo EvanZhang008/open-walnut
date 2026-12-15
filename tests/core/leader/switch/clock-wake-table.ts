@@ -189,7 +189,8 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
 
 export const WAKE_REARMING: Record<string, Wake[]> = {
   'src/core/background-turns.ts': [['light', 'the wake window\'s own pump: grants the next turn, memory only'], ['light', 'the same pump, past the cap'], ['light', 'the same pump, closing the window when its quiet ends with nothing waiting'], ['light', 'the wait for the window\'s jobs to end before its log line']],
-  'src/core/offline-merge/ledger.ts': [['light', 'the applied-ops prune: batches of 2 to 8 rows 250 ms apart, halved after one that held the loop over 10 ms']],
+  'src/core/offline-merge/ledger.ts': [['turn', 'the applied-ops prune: each batch (2 to 8 rows) asks for its turn, and one that waited reads its rows ahead again (2026-12-15: three batches held the loop 277, 251 and 22 ms within 17 s of a wake)']],
+  'src/core/session-channel/handed-sessions.ts': [['turn', 'the prune of the handed queue rows: the tick asks for its turn before its worker read and its deletes (2026-12-15: 518 ms 7 s after a wake)']],
   'src/core/leader/switch/setup-follow.ts': [UNREAD],
   'src/core/leader/switch/takeover-settle.ts': [UNREAD],
   'src/core/leader/switch/takeover-watch.ts': [UNREAD],
@@ -271,4 +272,6 @@ export const WAKE_ASKERS: Record<string, [string, string]> = {
   'src/core/hosts/host-learning.ts': ['host-learning', 'the per-host refresh after a recap (a 60 s debounce)'],
   'src/core/history-ready-refresh.ts': ['history-ready', 'the start of each host\'s reconnect pass, `history-ready:<host>` (one host at a time; its fetches drain at their own pace)'],
   'src/core/session-title-reconciler.ts': ['title-reconciler', 'the placeholder-title sweep (every 5 min)'],
+  'src/core/offline-merge/ledger.ts': ['applied-ops-prune', 'each batch of the applied-ops prune (a setTimeout re-armed from its step\'s answer)'],
+  'src/core/session-channel/handed-sessions.ts': ['handed-lines-prune', 'the hourly prune of the handed queue rows (a setTimeout re-armed when the pass ends)'],
 }
