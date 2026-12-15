@@ -91,11 +91,13 @@ export const DOC_VEC_ZERO = 'doc_vec_zero';
 /** The zero marker test, written the same in the index and in every read that uses it. */
 export const ZERO_VEC_SQL = 'vec = zeroblob(length(vec))';
 
+// doc_vec has no rowid: NOT INDEXED does not keep SQLite off a partial index whose WHERE the read
+// repeats (doc_vec_zero's warm read doc_vec_seq0), so its warms write the term as +seq = 0.
 const DOC_LATE_INDEXES: LateIndex[] = [
   { name: DOC_HEAD, table: 'doc', sql: `CREATE INDEX IF NOT EXISTS ${DOC_HEAD} ON doc(id, kind, ref, hash, updated_at, title, (summary <> ''))`, warm: 'SELECT max(length(hash)) FROM doc NOT INDEXED' },
   { name: 'doc_kind_ref_updated', table: 'doc', sql: 'CREATE INDEX IF NOT EXISTS doc_kind_ref_updated ON doc(kind, ref, updated_at)', warm: 'SELECT max(updated_at) FROM doc NOT INDEXED' },
-  { name: DOC_VEC_SEQ0, table: 'doc_vec', sql: `CREATE INDEX IF NOT EXISTS ${DOC_VEC_SEQ0} ON doc_vec(doc_id) WHERE seq = 0`, warm: 'SELECT count(*) FROM doc_vec NOT INDEXED WHERE seq = 0' },
-  { name: DOC_VEC_ZERO, table: 'doc_vec', sql: `CREATE INDEX IF NOT EXISTS ${DOC_VEC_ZERO} ON doc_vec(doc_id) WHERE seq = 0 AND ${ZERO_VEC_SQL}`, warm: `SELECT count(*) FROM doc_vec NOT INDEXED WHERE seq = 0 AND ${ZERO_VEC_SQL}` },
+  { name: DOC_VEC_SEQ0, table: 'doc_vec', sql: `CREATE INDEX IF NOT EXISTS ${DOC_VEC_SEQ0} ON doc_vec(doc_id) WHERE seq = 0`, warm: 'SELECT count(*) FROM doc_vec NOT INDEXED WHERE +seq = 0' },
+  { name: DOC_VEC_ZERO, table: 'doc_vec', sql: `CREATE INDEX IF NOT EXISTS ${DOC_VEC_ZERO} ON doc_vec(doc_id) WHERE seq = 0 AND ${ZERO_VEC_SQL}`, warm: `SELECT count(*) FROM doc_vec NOT INDEXED WHERE +seq = 0 AND ${ZERO_VEC_SQL}` },
 ];
 
 /** ` INDEXED BY doc_head` once the index is there, else nothing (the read works either way). */

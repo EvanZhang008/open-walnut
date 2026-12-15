@@ -36,7 +36,29 @@ import { docCards } from '../../src/lib/hybrid-search/db.js'
 import { createWriter } from '../../src/lib/hybrid-search/writer.js'
 import { replicaStates, replicaStatesOf } from '../../src/lib/hybrid-search/replica.js'
 import { UsageTracker } from '../../src/core/usage/tracker.js'
-import { buildLateIndexesNow } from '../../src/lib/sqlite-late-index.js'
+import { buildLateIndexesNow, lateIndexesOf } from '../../src/lib/sqlite-late-index.js'
+
+/** SQLite's plan for `sql` on `db`, its steps joined. */
+const planOf = (db: DatabaseType, sql: string): string => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map((r) => r.detail).join(' | ')
+
+/**
+ * Every late index `db` was asked for is warmed by a read of its table, as its build reads it: with
+ * the table's indexes built, the warm's plan names none of them (the table's own key is the table).
+ * A warm another index answers brings in no page of the table, and the build reads it cold inside
+ * its write lock: idx_notes_recent's first warm (max(modified), answered from idx_notes_sync) and
+ * doc_vec_zero's (answered from the partial doc_vec_seq0, NOT INDEXED or not: doc_vec has no rowid),
+ * 2026-12-15. SQLite words a max() over a whole table SEARCH.
+ */
+function expectWarmsReadTheTable(db: DatabaseType): void {
+  const asked = lateIndexesOf(db)
+  expect(asked.length, 'the late indexes this database was asked for').toBeGreaterThan(0)
+  // A real read first: a connection learns of indexes another one built (the worker) when a statement
+  // runs, and EXPLAIN alone plans on the schema it holds. Every index asked for is there by now.
+  const built = new Set((db.prepare(`SELECT name FROM sqlite_master WHERE type = 'index'`).all() as Array<{ name: string }>).map((r) => r.name))
+  expect(asked.map((ix) => ix.name).filter((name) => !built.has(name)), 'asked for and not built').toEqual([])
+  const onTable = (table: string, plan: string) => new RegExp(`^(SCAN|SEARCH) ${table}( USING (INTEGER )?PRIMARY KEY.*)?$`).test(plan)
+  expect(asked.map((ix) => ({ name: ix.name, plan: planOf(db, ix.warm) })).filter((w, i) => !onTable(asked[i]!.table, w.plan))).toEqual([])
+}
 
 /** Run `fn` and give back each SQL it prepared on `db` with SQLite's plan for it. */
 function plansOf(db: DatabaseType, fn: () => unknown): Promise<Array<{ sql: string; plan: string }>> {
@@ -128,6 +150,7 @@ describe('sessions: a record\'s prompt hashes are read from an index, never past
     closeDb()
     _resetSessionTrackerForTesting()
     const db = getDb()!
+    expectWarmsReadTheTable(db)
     expect(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'session_prompts_hashes'").get()).toBeTruthy()
     const plans = await plansOf(db, async () => {
       expect((await getSessionByClaudeId('s-prompt'))?.appliedAppendSystemPrompt).toBe('a spawn prompt. '.repeat(2000))
@@ -261,6 +284,7 @@ describe('search index: the vector state reads never read a vector', () => {
     const before = await plansOf(index.db, () => read(index!.db, ids, writer))
     for (const p of before) expect(p.sql).not.toMatch(/INDEXED BY doc_vec/)
     expect(await buildLateIndexesNow()).toEqual(['doc_vec_seq0', 'doc_vec_zero'])
+    expectWarmsReadTheTable(index.db)
     const after = await plansOf(index.db, () => read(index!.db, ids, writer))
     for (const p of after.filter((x) => x.sql.includes('doc_vec'))) expect(p.plan, p.sql).toMatch(/INDEX doc_vec_(seq0|zero)/)
   })
@@ -288,6 +312,7 @@ describe('usage ledger: the turn-time reads use a covering index', () => {
       })
       expect(plans).toHaveLength(2)
       for (const p of plans) expect(p.plan, p.sql).toMatch(/USING COVERING INDEX idx_usage_turn_time/)
+      expectWarmsReadTheTable(db)
     } finally {
       tracker.close()
       fs.rmSync(dir, { recursive: true, force: true })
@@ -316,12 +341,8 @@ describe('a file an older build wrote', () => {
     expect(names()).toEqual(expect.arrayContaining(['idx_notes_sync', 'idx_notes_list', 'idx_notes_recent']))
     expect(await listNoteSyncMeta()).toEqual([{ path: 'a.md', modified: '2026-01-01', size: 4 }])
     expect(planOf(db, NOTES_LIST_SQL.syncMeta)).toMatch(/USING COVERING INDEX idx_notes_sync/)
-    // Each index's warm read walks the table, as its build does, with every other index there:
-    // idx_notes_recent's first warm (max(modified)) was answered from idx_notes_sync and brought in
-    // no page of the table (2026-12-15; tests/lib/sqlite-late-index-warm-ratchet.test.ts).
-    // (SQLite words a max() over the whole table SEARCH; what counts is that the plan names no index.)
-    const onTable = (plan: string) => (/^(SCAN|SEARCH) notes$/.test(plan) ? 'the table' : plan)
-    expect(NOTES_LATE_INDEXES.map((ix) => `${ix.name}: ${onTable(planOf(db, ix.warm))}`)).toEqual(NOTES_LATE_INDEXES.map((ix) => `${ix.name}: the table`))
+    expect(lateIndexesOf(db).map((ix) => ix.name)).toEqual(NOTES_LATE_INDEXES.map((ix) => ix.name))
+    expectWarmsReadTheTable(db)
     closeNotesIndexDb()
     // The older build's own write, beside indexes it does not know.
     const again = new Database(file)

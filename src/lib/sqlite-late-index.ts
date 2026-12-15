@@ -26,8 +26,11 @@ export interface LateIndex {
    * A read of the columns the index holds, run before the build to bring their pages in. It reads
    * the table as the build does: `FROM <table> NOT INDEXED`. Left to the planner, a read another
    * index covers never touches the table, and the build then reads it cold inside its write lock
-   * (idx_notes_recent's first warm, answered from idx_notes_sync: 2026-12-15, caught in review;
-   * tests/lib/sqlite-late-index-warm-ratchet.test.ts).
+   * (idx_notes_recent's first warm, answered from idx_notes_sync: 2026-12-15, caught in review).
+   * On a WITHOUT ROWID table SQLite still takes a partial index whose WHERE the read repeats, so
+   * such a read writes the term another way (`+seq = 0`). What proves a warm is its plan, with
+   * every index of the table built: tests/core/sqlite-covering-reads.test.ts reads it for each
+   * store; tests/lib/sqlite-late-index-warm-ratchet.test.ts holds the wording.
    */
   warm: string
 }
@@ -36,6 +39,13 @@ export interface LateIndex {
 export const LATE_INDEX_DELAY_MS = 120_000
 
 const present = new WeakMap<Database, Set<string>>()
+/** Every late index a database was asked for since it was opened, built or waiting (lateIndexesOf). */
+const asked = new WeakMap<Database, LateIndex[]>()
+
+/** Tests: the late indexes `db` was asked for, to read each one's warm plan once they are built. */
+export function lateIndexesOf(db: Database): readonly LateIndex[] {
+  return asked.get(db) ?? []
+}
 
 /** Whether `db` has the index `name` now (an index once seen is remembered). */
 export function hasIndex(db: Database, name: string): boolean {
@@ -109,6 +119,9 @@ export function ensureLateIndexes(
   indexes: readonly LateIndex[],
   opts: { delayMs?: number; busyTimeout?: number; report?: LateIndexReport } = {},
 ): void {
+  const all = asked.get(db) ?? []
+  for (const ix of indexes) if (!all.some((k) => k.name === ix.name)) all.push(ix)
+  asked.set(db, all)
   const later: LateIndex[] = []
   for (const ix of indexes) {
     try {

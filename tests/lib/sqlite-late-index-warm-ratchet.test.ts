@@ -15,7 +15,10 @@
  * sql, warm), in the files that name sqlite-late-index. Its warm, up to the first `${`, must hold
  * `FROM <its table> NOT INDEXED`.
  * Not seen: a LateIndex built at run time from parts (none today; the count below fails if the
- * known ones stop being found).
+ * known ones stop being found). The wording alone does not prove the read: on a WITHOUT ROWID
+ * table SQLite takes a partial index whose WHERE the read repeats, NOT INDEXED or not (doc_vec).
+ * The plan does, read with the indexes built, for each store in
+ * tests/core/sqlite-covering-reads.test.ts (expectWarmsReadTheTable).
  */
 import path from 'node:path'
 import ts from 'typescript'
