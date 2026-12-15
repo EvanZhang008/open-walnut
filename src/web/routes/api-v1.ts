@@ -65,6 +65,7 @@ import {
 import { assertLockedNoteDelete } from '../../core/notes/locked-note-moves.js'
 import { LockedNoteError, assertFileNotLocked, assertNotLockedText, noteForReader } from '../../core/notes/locked-note.js'
 import { isPersonInOwnWindow, noSessionIsPerson } from './person-caller.js'
+import { callerSidOrOutside } from './changed-by.js'
 import { isNotesExtrasPath, noteRelOf, resolveNotePath } from '../../core/notes/note-paths.js'
 import { getNotesTree, invalidateNotesTree } from '../../core/notes-tree.js'
 import { emitSse as emitChannelSse, attachSse, closeAllSseChannels } from '../sse-channels.js'
@@ -3013,7 +3014,7 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
     // Such a task is the plugin's, not the calling session's: no parent, folder or tier from it.
     const caller = pluginOnly
       ? { kind: 'unknown' as const }
-      : await resolveCallerPlacement(Array.isArray(rawSid) ? rawSid[0] : rawSid)
+      : await resolveCallerPlacement(callerSidOrOutside(req))
         .catch(() => ({ kind: 'unknown' as const }))
     const placementReq = {
       ...(typeof project === 'string' ? { project } : {}),
@@ -3511,8 +3512,7 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
         if (leader.id !== previous) {
           // Only a session is braked (subtask-limits.ts); the human never is.
           const { resolveCallerPlacement } = await import('../../core/sessions/caller-placement.js')
-          const rawSid = req.headers['x-walnut-caller-sid']
-          const caller = await resolveCallerPlacement(Array.isArray(rawSid) ? rawSid[0] : rawSid)
+          const caller = await resolveCallerPlacement(callerSidOrOutside(req))
             .catch(() => ({ kind: 'unknown' as const }))
           if (caller.kind === 'worker' || caller.kind === 'ask') {
             try {

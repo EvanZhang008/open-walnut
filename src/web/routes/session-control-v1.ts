@@ -228,7 +228,7 @@ sessionControlV1Router.post('/sessions/:id/model', async (req: Request, res: Res
     const rawModel = (req.body ?? {}).model
     // An agent's pick holds for one turn; a person's (or one quoting their user_words) is the session's own.
     const { modelChoiceOf } = await import('../../core/sessions/model-restore.js')
-    const choice = modelChoiceOf(req.headers, req.body)
+    const choice = modelChoiceOf(req, req.body)
     if (await relaysToPrimary(sessionId)) {
       // While the companion leads the session's host, that host applies it.
       const viaHost = await companionLeadsHostOf(sessionId)

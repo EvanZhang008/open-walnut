@@ -8,6 +8,8 @@ import { isFollower } from '../../core/server-role.js'
 import { isLocalOrigin } from '../../lib/caller-origin.js'
 import { requestOrigin } from './request-origin.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
+import { ambientAutomatedClient } from '../../core/sessions/automated-client.js'
+import { isPersonCaller } from '../routes/person-caller.js'
 
 interface CallerLike {
   socket?: { remoteAddress?: string; localPort?: number }
@@ -23,9 +25,14 @@ export function isOnThisMachine(req: CallerLike): boolean {
   return isLocalOrigin(requestOrigin(req))
 }
 
-/** The person at this machine, not a paired device and not a session acting for one. */
+/**
+ * The person at this machine, not a paired device and not a session acting for one: on this machine and the
+ * person by the one rule (routes/person-caller.ts isPersonCaller: no session, no caller mark, no browser under
+ * automation, and a proof of his own client), so a session's bare `curl localhost` is not him (2026-12-15: this
+ * read only the session header, and a bare local call passed every gate built on it).
+ */
 export function isPersonAtThisMachine(req: CallerLike): boolean {
-  return !req.headers['x-walnut-caller-sid'] && isOnThisMachine(req)
+  return isOnThisMachine(req) && isPersonCaller(req)
 }
 
 /**
@@ -38,7 +45,7 @@ export function isPersonAtThisMachine(req: CallerLike): boolean {
  * merely named `console-...` never counts. Only with the experiment switchable_leader on, and never on a follower.
  */
 export async function isPersonAtLeaderConsole(req: CallerLike): Promise<boolean> {
-  if (req.headers['x-walnut-caller-sid'] || req.headers[CALLER_KIND_HEADER] || isFollower()) return false
+  if (req.headers['x-walnut-caller-sid'] || req.headers[CALLER_KIND_HEADER] || ambientAutomatedClient() || isFollower()) return false
   const r = req as CallerLike & { deviceName?: unknown; deviceConsole?: unknown }
   const machine = r.deviceConsole
   if (typeof machine !== 'string' || !machine || typeof r.deviceName !== 'string') return false

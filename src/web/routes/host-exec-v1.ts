@@ -20,9 +20,9 @@
  *
  * The caller is the session in `x-walnut-caller-sid`; a grant is the user's
  * word, so only the person at this computer makes or revokes one
- * (expose.ts isPersonAtThisMachine: no session id, a local origin). Known limit, the
- * same as the expose routes': a process on this Mac that leaves the session header
- * off passes as the person; a session on another host never does (its gateway
+ * (expose.ts isPersonAtThisMachine: a local origin and the person by the one rule,
+ * routes/person-caller.ts, so a process on this Mac that leaves the session header off
+ * is no person on the user's install; a session on another host never is: its gateway
  * stamps it).
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'

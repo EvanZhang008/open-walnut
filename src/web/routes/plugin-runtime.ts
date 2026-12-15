@@ -54,8 +54,8 @@ import {
   type PluginWebModule,
 } from '../../core/plugins/plugin-web-module.js'
 import { callPluginOp, listPluginOps, pluginOpCallerSid, type PluginOpCaller } from '../../core/plugins/server-api.js'
-import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { ACTION_EXPIRES_HEADER, expiredActionRefusal } from '../../core/plugins/notice-action-expiry.js'
+import { wordsCallerSid } from './changed-by.js'
 import {
   callPrimaryPluginOp,
   listPrimaryPluginOps,
@@ -167,22 +167,20 @@ export interface PluginRuntimeRouterDeps {
 }
 
 /**
- * Who a plugin op request runs for, by the convention of the person routes: a session id
- * (`x-walnut-caller-sid`) is that session, a declared caller kind (`x-walnut-caller-kind`,
- * a script or a scheduled job) is an agent with no session, and no header at all is a person.
- * Never read from this process's environment. A session id that is not one (empty, too
+ * Who a plugin op request runs for: a session id (`x-walnut-caller-sid`) is that session, and the
+ * person only by the one rule (changed-by.ts wordsCallerSid: no caller mark, no browser under
+ * automation, and on this computer a proof of his own client); any other caller is an agent with no
+ * session. Never read from this process's environment. A session id that is not one (empty, too
  * long, two joined headers) answers undefined: the op then runs as the plugin, never a person.
  */
-export function pluginOpCallerOf(headers: Record<string, string | string[] | undefined>): PluginOpCaller | undefined {
-  const rawSid = headers['x-walnut-caller-sid']
+export function pluginOpCallerOf(req: Parameters<typeof wordsCallerSid>[0]): PluginOpCaller | undefined {
+  const rawSid = req.headers['x-walnut-caller-sid']
   if (Array.isArray(rawSid)) return undefined
   if (rawSid !== undefined) {
     const sid = pluginOpCallerSid(rawSid)
     return sid ? { kind: 'agent', sid } : undefined
   }
-  const kind = headers[CALLER_KIND_HEADER]
-  if (kind !== undefined) return { kind: 'agent' }
-  return { kind: 'person' }
+  return wordsCallerSid(req) === undefined ? { kind: 'person' } : { kind: 'agent' }
 }
 
 function routePluginId(value: string | string[]): string {
@@ -607,7 +605,7 @@ export function createPluginRuntimeRouter(deps: PluginRuntimeRouterDeps): Router
         : {}
       // Who the op runs for: its nested reads and writes carry this caller, never the plugin's
       // own name in its place (a person reads as a person, a session keeps its own area).
-      const caller = pluginOpCallerOf(req.headers)
+      const caller = pluginOpCallerOf(req)
       if (cloudMode) {
         res.json(await invokePrimaryOp(pluginId, opName, args, caller))
         return

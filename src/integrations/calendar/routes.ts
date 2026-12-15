@@ -41,17 +41,24 @@ import type { PluginRouteReply, PluginRouteRequest } from '../../core/plugins/pl
 import { calendarErrorCode } from './api.js'
 import { calendarDoorRefusal, calendarErrorStatus, dayRangeRefusal } from './errors.js'
 import { ORIGIN_HEADER, LOCAL_ORIGIN } from '../../lib/caller-origin.js'
+import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
+import { ambientAutomatedClient } from '../../core/sessions/automated-client.js'
 import type { CalendarService } from './service.js'
 import { backendOnHostOn, readExperimentalFlags } from './config.js'
 import type { CalendarInfo } from './types.js'
 
 /**
  * A yes only the person at this Mac can give (a protected write's human_confirm, a calendar
- * server Walnut found): never from a session (it carries its caller sid) or a caller off this Mac.
+ * server Walnut found): never from a session (it carries its caller sid), a caller the CLI or the
+ * server marked an automation (x-walnut-caller-kind: a script, and on the user's install a local call
+ * with no proof of his client, web/routes/local-person-proof.ts stampUnproven), a browser under
+ * automation, or a caller off this Mac (2026-12-15: the caller mark was not read, so a session's bare
+ * `curl localhost` with human_confirm passed).
  */
 export function fromPersonHere(request: Pick<PluginRouteRequest, 'headers'>): boolean {
   const origin = request.headers[ORIGIN_HEADER]
-  return !request.headers['x-walnut-caller-sid'] && (!origin || origin === LOCAL_ORIGIN)
+  if (request.headers['x-walnut-caller-sid'] || request.headers[CALLER_KIND_HEADER] || ambientAutomatedClient()) return false
+  return !origin || origin === LOCAL_ORIGIN
 }
 
 const LOCAL_ISO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2}))?$/

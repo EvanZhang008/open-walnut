@@ -9,6 +9,10 @@
  * the caller's session use one of them), so each form must read automation itself, in every local
  * proof mode, and a route can no longer forget it. A new exported form fails here until it is probed.
  *
+ * The same table holds a session's bare `curl localhost` on the user's install: no form takes it for
+ * him (2026-12-15: model-restore.ts, this-machine.ts isPersonAtThisMachine and the calendar's confirm
+ * each kept their own copy of the rule and read any request without a session header as him).
+ *
  * The automated scope is what the server sets on the user's own install (middleware/automated-client.ts,
  * gated by automatedClientIsAgent); a throwaway server sets none, and there the automation still
  * stands in for the person (the control rows below).
@@ -22,34 +26,56 @@ import { routeIsPerson, routeSource, socketIsPerson, startRouteSource } from '..
 import { requestCaller } from '../../../src/core/sessions/request-caller.js'
 import { callerSidOrOutside, changedBy, wordsCallerSid } from '../../../src/web/routes/changed-by.js'
 import { isPersonCaller, isPersonInOwnWindow, noSessionIsPerson } from '../../../src/web/routes/person-caller.js'
-import { setLocalProofModeForTest, type LocalProofMode } from '../../../src/web/routes/local-person-proof.js'
+import { setLocalProofModeForTest, stampUnproven, type LocalProofMode } from '../../../src/web/routes/local-person-proof.js'
+import { LOCAL_ORIGIN } from '../../../src/lib/caller-origin.js'
+import { isPersonAtLeaderMachine, isPersonAtThisMachine } from '../../../src/web/middleware/this-machine.js'
+import { modelChoiceOf } from '../../../src/core/sessions/model-restore.js'
+import { pluginOpCallerOf } from '../../../src/web/routes/plugin-runtime.js'
+import { fromPersonHere } from '../../../src/integrations/calendar/routes.js'
 import { rpcCallerIsPerson, withRpcCaller } from '../../../src/web/ws/rpc-caller.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 
+type Req = { headers: Record<string, string>; socket: { remoteAddress: string; localPort: number }; url: string; method: string }
+const at = (headers: Record<string, string>): Req => ({
+  headers: { host: 'localhost:3456', ...headers }, socket: { remoteAddress: '127.0.0.1', localPort: 3456 }, url: '/api/v1/tasks/t/threads/th-1/messages', method: 'POST',
+})
 /** The person's own browser on this computer: loopback with a browser's fetch metadata. */
-const PERSON = {
-  headers: { host: 'localhost:3456', 'sec-fetch-site': 'same-origin' },
-  socket: { remoteAddress: '127.0.0.1', localPort: 3456 },
-  url: '/api/v1/tasks/t/threads/th-1/messages',
-  method: 'POST',
+const PERSON = () => at({ 'sec-fetch-site': 'same-origin' })
+/**
+ * A session's bare `curl localhost` (2026-12-15): no session header, no proof of his client, stamped
+ * as the server's /api middleware stamps it on his install (local-person-proof.ts stampUnproven).
+ */
+function bareCurl(): Req {
+  const req = at({ 'user-agent': 'curl/8.7.1' })
+  stampUnproven(req, LOCAL_ORIGIN, true)
+  return req
 }
-const asReq = PERSON as unknown as Request
+const asReq = (r: Req) => r as unknown as Request
 
-/** Each form, read on the person's own request (or socket call): true when it says "the person". */
-const FORMS: Record<string, () => boolean | Promise<boolean>> = {
-  isPersonCaller: () => isPersonCaller(PERSON),
-  noSessionIsPerson: () => noSessionIsPerson(PERSON),
-  isPersonInOwnWindow: () => isPersonInOwnWindow(asReq),
-  callerSidOrOutside: () => callerSidOrOutside(PERSON) === undefined,
-  wordsCallerSid: () => wordsCallerSid(PERSON) === undefined,
-  changedBy: async () => (await changedBy(asReq)) === 'human',
-  requestCaller: () => requestCaller(PERSON).callerSid === undefined,
-  routeSource: () => routeSource('mobile', PERSON) === 'mobile',
-  routeIsPerson: () => routeIsPerson(PERSON),
-  startRouteSource: () => startRouteSource('quick-start', PERSON) === 'quick-start',
-  rpcCallerIsPerson: () => withRpcCaller(true, () => rpcCallerIsPerson()),
-  socketIsPerson: () => withRpcCaller(true, () => socketIsPerson()),
+/**
+ * Each form, read on a request (or the socket call of a socket opened with it): true when it says "the
+ * person". The own copies the 2026-12-15 audit found (modelChoiceOf, pluginOpCallerOf, fromPersonHere)
+ * are probed with them: each now reads the rule.
+ */
+const FORMS: Record<string, (r: Req) => boolean | Promise<boolean>> = {
+  isPersonCaller: (r) => isPersonCaller(r),
+  noSessionIsPerson: (r) => noSessionIsPerson(r),
+  isPersonInOwnWindow: (r) => isPersonInOwnWindow(asReq(r)),
+  callerSidOrOutside: (r) => callerSidOrOutside(r) === undefined,
+  wordsCallerSid: (r) => wordsCallerSid(r) === undefined,
+  changedBy: async (r) => (await changedBy(asReq(r))) === 'human',
+  requestCaller: (r) => requestCaller(r).callerSid === undefined,
+  routeSource: (r) => routeSource('mobile', r) === 'mobile',
+  routeIsPerson: (r) => routeIsPerson(r),
+  startRouteSource: (r) => startRouteSource('quick-start', r) === 'quick-start',
+  rpcCallerIsPerson: (r) => withRpcCaller(isPersonCaller(r), () => rpcCallerIsPerson()),
+  socketIsPerson: (r) => withRpcCaller(isPersonCaller(r), () => socketIsPerson()),
+  isPersonAtThisMachine: (r) => isPersonAtThisMachine(r),
+  isPersonAtLeaderMachine: (r) => isPersonAtLeaderMachine(r),
+  modelChoiceOf: (r) => modelChoiceOf(r, { model: 'sonnet' }) === 'person',
+  pluginOpCallerOf: (r) => pluginOpCallerOf(r)?.kind === 'person',
+  fromPersonHere: (r) => fromPersonHere({ headers: r.headers }),
 }
 
 /** Exports of the rule's files that decide nothing about the person by themselves, and why. */
@@ -63,6 +89,10 @@ const NOT_A_FORM: Record<string, string> = {
   sendSourceOf: 'reads a source; the source came from a form above',
   isPersonSendSource: 'reads a source; the source came from a form above',
   isPersonSource: 'reads a source; the source came from a form above',
+  // this-machine.ts
+  isOnThisMachine: 'this machine, person or session: for a button that grants nothing (a Retry)',
+  isOnLeaderMachine: 'a machine of the leader set, person or session: for a button that grants nothing (a Retry)',
+  isPersonAtLeaderConsole: 'needs the console device of another machine of the leader set; probed through isPersonAtLeaderMachine',
 }
 
 /**
@@ -75,6 +105,7 @@ const RULE_MODULES: Record<string, () => Promise<Record<string, unknown>>> = {
   'src/web/ws/rpc-caller.ts': () => import('../../../src/web/ws/rpc-caller.js'),
   'src/core/sessions/request-caller.ts': () => import('../../../src/core/sessions/request-caller.js'),
   'src/core/sessions/send-sent-by.ts': () => import('../../../src/core/sessions/send-sent-by.js'),
+  'src/web/middleware/this-machine.ts': () => import('../../../src/web/middleware/this-machine.js'),
 }
 
 const MODES: LocalProofMode[] = ['enforce', 'observe', 'off']
@@ -102,11 +133,16 @@ describe('a browser under automation is never the person, in every form of the r
     it(`${mode}: the person's own request reads as the person, and the same request from an automated browser never does`, async () => {
       setLocalProofModeForTest(mode)
       for (const [name, read] of Object.entries(FORMS)) {
-        expect(await read(), `${name}: the person's own request (control)`).toBe(true)
+        expect(await read(PERSON()), `${name}: the person's own request (control)`).toBe(true)
         for (const kind of ['webdriver', 'headless'] as const) {
-          expect(await withAutomatedClient(kind, () => read()), `${name}: a ${kind} browser under automation`).toBe(false)
+          expect(await withAutomatedClient(kind, () => read(PERSON())), `${name}: a ${kind} browser under automation`).toBe(false)
         }
       }
     })
   }
+
+  it('enforce (the user\'s install): a session\'s bare `curl localhost` is the person in no form', async () => {
+    setLocalProofModeForTest('enforce')
+    for (const [name, read] of Object.entries(FORMS)) expect(await read(bareCurl()), `${name}: a bare local curl`).toBe(false)
+  })
 })

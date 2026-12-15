@@ -21,16 +21,11 @@ import { isFollower } from '../../core/server-role.js'
 import { thisMachine } from '../../core/own-machine.js'
 import { missingIsNull } from '../../lib/id-ref.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
+import { callerSidOrOutside } from './changed-by.js'
 
 export const transferV1Router = Router()
 
 const KINDS: readonly HostKind[] = ['laptop', 'public-cloud-vm', 'private-cloud-vm', 'dev-box', 'unknown']
-
-function callerSid(req: Request): string | undefined {
-  const raw = req.headers['x-walnut-caller-sid']
-  const sid = Array.isArray(raw) ? raw[0] : raw
-  return typeof sid === 'string' && sid.trim() ? sid.trim() : undefined
-}
 
 function sendError(res: Response, err: unknown, next: NextFunction): void {
   const status = (err as { status?: number }).status
@@ -139,7 +134,8 @@ transferV1Router.post('/tasks/:id/transfer', async (req: Request, res: Response,
       ...(str('permission_mode') ? { permissionMode: str('permission_mode') as SessionMode } : {}),
       ...(str('message') ? { message: str('message') } : {}),
       keepSource: body.keep_source === true,
-      callerSid: callerSid(req),
+      // No session named: the person only for his own request, else an outside caller (changed-by.ts).
+      callerSid: callerSidOrOutside(req),
       callerUnproven: callerUnprovenOf(req),
     }, transferTask)
     sendJob(res, await jobs.waitForTransferJob(job, waitMs(body.wait_ms, 20_000)))

@@ -21,8 +21,7 @@ import type { SessionRecord, TemporaryModel } from '../types.js'
 import { isQuietTurn } from './quiet-turn.js'
 import { modelFamilyOf } from './safeguard-stop.js'
 import { engineCaps } from '../agents/engine-registry.js'
-import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
-import { ambientAutomatedClient } from './automated-client.js'
+import { wordsCallerSid } from '../../web/routes/changed-by.js'
 
 /** Safeguard switches in a day after which a session stays on its fallback instead of bouncing back. */
 export const RESTORE_PAUSE_AFTER_SWITCHES = 3
@@ -38,16 +37,16 @@ export const ENGINE_DEFAULT_MODEL = 'default'
 export type ModelChoice = 'person' | 'agent'
 
 /**
- * Who asks for a model change, from the request: a session (x-walnut-caller-sid), a script or job
- * (x-walnut-caller-kind) or a browser under automation is an agent, unless it passes `user_words`
- * quoting the user's own ask for that model. Everyone else is a person. Pure but for the ambient
- * automation flag.
+ * Who asks for a model change, from the request: the person only by the one rule
+ * (web/routes/changed-by.ts wordsCallerSid: no session, no caller mark, no browser under automation,
+ * and on this computer a proof of his own client), so a session's bare `curl localhost` is an agent
+ * (2026-12-15: this kept its own copy of the rule and read any request without a session header as
+ * him). An agent that passes `user_words` quoting the user's own ask for that model is his pick.
  */
-export function modelChoiceOf(headers: Record<string, string | string[] | undefined>, body: unknown): ModelChoice {
+export function modelChoiceOf(req: Parameters<typeof wordsCallerSid>[0], body: unknown): ModelChoice {
   const words = (body as { user_words?: unknown } | null | undefined)?.user_words
   if (typeof words === 'string' && words.trim().length >= MIN_USER_WORDS) return 'person'
-  const has = (name: string) => { const v = headers[name]; return !!(Array.isArray(v) ? v[0] : v)?.trim() }
-  return has('x-walnut-caller-sid') || has(CALLER_KIND_HEADER) || ambientAutomatedClient() ? 'agent' : 'person'
+  return wordsCallerSid(req) === undefined ? 'person' : 'agent'
 }
 
 /** Whether Walnut puts this session's model back itself (a Claude Code session; ACP engines keep theirs). */

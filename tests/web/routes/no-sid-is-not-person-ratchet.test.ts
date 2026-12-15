@@ -18,8 +18,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, SRC, walk } from '../../helpers/send-call-sites.js'
 
-/** Reading the caller's session id from a request. */
-const READS_SID = /x-walnut-caller-sid|\bCALLER_SID_HEADER\b|\bcallerSid\(req\)/
+/** Reading the caller's session id (or the CLI's caller mark) from a request. */
+const READS_SID = /x-walnut-caller-sid|\bCALLER_SID_HEADER\b|\bcallerSid\(req\)|x-walnut-caller-kind|\bCALLER_KIND_HEADER\b/
 
 /** A decision that a caller with no session is the person. */
 const PERSON_DECISIONS: Array<[string, RegExp]> = [
@@ -29,10 +29,16 @@ const PERSON_DECISIONS: Array<[string, RegExp]> = [
   ['a person source when no sid', /\b(?:callerSid|sid)\s*\?\s*'[a-z-]+'\s*:\s*'(?:ui|web-ui-retry|mobile|cli|web-api|api-v1|chat)'/],
   ['a core rule that reads no sid as the person',
     /\b(resolveCaller|resolveCallerPlacement|resolveBoardCaller|resolveThreadCaller|answeredByCaller|startCallerOf|capStartMode|modeChangeRefusal|projectSourceRefusal|stopperOf|performMobileLaunch)\(/],
+  // 2026-12-15: own copies of the rule the labels above missed (model-restore.ts modelChoiceOf's
+  // 'person', this-machine.ts isPersonAtThisMachine's bare-absence yes, a human_only refusal keyed on
+  // the sid alone, the desktop restart's `force: asked && !callerSid`).
+  ['a person label', /[?:]\s*'person'\s*[:)}]|\bkind:\s*'person'|return\s+'person'|=\s*'person'(?!\w)/],
+  ['a person-only refusal', /'human_only'|'person_at_this_machine'|'person_only'/],
+  ['the bare absence of a session as a yes', /!\s*(?:\w+\.)*headers\[['"]x-walnut-caller-sid['"]\]\s*&&|!\s*req\.get\(['"]x-walnut-caller-sid['"]\)\s*&&|!\s*callerSid\s*&&|&&\s*!callerSid\b/],
 ]
 
 /** The one rule, in any of its forms. */
-const APPLIES_RULE = /\b(isPersonCaller|isPersonInOwnWindow|changedBy|callerSidOrOutside|wordsCallerSid)\(|=\s*(?:callerSidOrOutside|wordsCallerSid)\b/
+const APPLIES_RULE = /\b(isPersonCaller|isPersonInOwnWindow|changedBy|callerSidOrOutside|wordsCallerSid|noSessionIsPerson|requestCaller|routeSource|startRouteSource|routeIsPerson|isPersonAtThisMachine|isPersonAtLeaderMachine)\(|=\s*(?:callerSidOrOutside|wordsCallerSid)\b/
 
 /**
  * Files that read the sid and make one of those decisions, but whose decision is not "this caller is
@@ -53,6 +59,7 @@ const ALLOWED: Record<string, string> = {
   'src/web/routes/api-v1.ts': 'caller placement of created work and the calling session\'s own task; its person labels go through routeSource',
   'src/web/routes/tasks.ts': 'caller placement of created work; its person labels go through routeSource',
   'src/ops/executor.ts': 'the client side: it sets the header; its human mode is the terminal rule (lib/cli-sender.ts)',
+  'src/lib/cli-sender.ts': 'the client side: it names the caller (session, script or the person at his terminal) on the requests it sends',
   'src/replica/away-reads.ts': 'a phone\'s own Board post shown as the user\'s on a host replica; the sid only hides a status read',
   'src/web/routes/task-start-check-v1.ts': 'its caller is requestCaller\'s (core/sessions/request-caller.ts), which applies callerSidOrOutside (checked below)',
   'src/web/routes/approvals-v1.ts': 'person-only: refuses with isPersonCaller before it reads the sid',
@@ -73,6 +80,41 @@ function unguardedPersonDecision(src: string): string | null {
   return hit ? hit[0] : null
 }
 
+/** A top-level function, route handler or const of a file's code: the unit the per-function check reads. */
+const UNIT_START = /^(?:export\s+)?(?:async\s+)?function\b|^(?:export\s+)?const\s+\w+\s*=|^\w+Router\.\w+\(|^\w+\.(?:get|post|put|patch|delete|use)\(/m
+
+/** Each unit that reads the caller's sid and decides a person with no rule applied in it. */
+function unguardedUnits(src: string): Array<{ head: string; why: string }> {
+  // `const callerSid = callerSidOrOutside` in a file makes its `callerSid(req)` the rule itself.
+  const aliased = /\bconst\s+callerSid\s*=\s*(?:callerSidOrOutside|wordsCallerSid)\b/.test(src)
+  const reads = (u: string) => READS_SID.test(aliased ? u.replace(/\bcallerSid\(req\)/g, '') : u)
+  const starts = [0, ...[...src.matchAll(new RegExp(UNIT_START.source, 'gm'))].map((m) => m.index!), src.length]
+  const out: Array<{ head: string; why: string }> = []
+  for (let i = 0; i + 1 < starts.length; i++) {
+    const unit = src.slice(starts[i], starts[i + 1])
+    if (!reads(unit) || APPLIES_RULE.test(unit)) continue
+    const hit = PERSON_DECISIONS.find(([, re]) => re.test(unit))
+    if (hit) out.push({ head: unit.trim().split('\n')[0].slice(0, 90), why: hit[0] })
+  }
+  return out
+}
+
+/**
+ * Functions that read the sid and match a decision pattern, but decide nothing about the person.
+ * `<file>: <pattern> :: <first line of the function>`; each says why.
+ */
+const ALLOWED_UNITS: string[] = [
+  // resolveCaller only when a session is named: no session means no readback, never the person.
+  "src/web/routes/agent-skills-v1.ts: a core rule that reads no sid as the person :: agentSkillsV1Router.get('/me/own-readback', route(async (req, res) => {",
+  // A log label only; the person-only doors of the file use isPersonCaller.
+  'src/web/routes/engine-sign-in.ts: a person label :: function by(req: Request): string {',
+  // How an answer is shaped for the reader (cards drawn for the person's window); it records and allows nothing.
+  'src/web/routes/org-threads-v1.ts: a person label :: function shapeAnswer(req: Request, res: Response): void {',
+  // resolveCallerPlacement only when a session is named, to find the caller's own reports.
+  "src/web/routes/org-v1.ts: a core rule that reads no sid as the person :: orgV1Router.get('/org/reports', async (req: Request, res: Response, next: NextFunction) =>",
+  "src/web/routes/org-v1.ts: a core rule that reads no sid as the person :: orgV1Router.post('/org/report', async (req: Request, res: Response, next: NextFunction) =>",
+]
+
 const files = walk(SRC).map((f) => path.relative(ROOT, f).split(path.sep).join('/')).filter((f) => f.endsWith('.ts'))
 
 describe('a missing caller session id is never the person by itself', () => {
@@ -83,6 +125,24 @@ describe('a missing caller session id is never the person by itself', () => {
       .filter((x) => x.why)
       .map((x) => `${x.f}: ${x.why}`)
     expect(offenders, 'apply isPersonCaller / changedBy / callerSidOrOutside / wordsCallerSid (src/web/routes/changed-by.ts), or list the file in ALLOWED with why').toEqual([])
+  })
+
+  it('in every function too: one rule call in a file never covers a decision in another of its functions', () => {
+    const offenders = files
+      .filter((f) => !(f in ALLOWED))
+      .flatMap((f) => unguardedUnits(code(f)).map((u) => `${f}: ${u.why} :: ${u.head}`))
+      .filter((o) => !ALLOWED_UNITS.includes(o))
+    expect(offenders, 'apply the rule in that function (src/web/routes/changed-by.ts), or list it in ALLOWED_UNITS with why').toEqual([])
+  })
+
+  it('the per-function check flags the own copies found on 2026-12-15', () => {
+    expect(unguardedUnits("export function isHere(req) {\n  return !req.headers['x-walnut-caller-sid'] && isOnThisMachine(req)\n}\n")[0]?.why).toBe('the bare absence of a session as a yes')
+    expect(unguardedUnits("export function modelChoiceOf(headers) {\n  return has('x-walnut-caller-sid') || has(CALLER_KIND_HEADER) ? 'agent' : 'person'\n}\n")[0]?.why).toBe('a person label')
+    expect(unguardedUnits("router.post('/x', (req, res) => {\n  if (req.get('x-walnut-caller-sid')) { res.status(403).json({ error: 'human_only' }); return }\n})\n")[0]?.why).toBe('a person-only refusal')
+    expect(unguardedUnits("router.post('/x', (req, res) => {\n  const callerSid = req.get('x-walnut-caller-sid')\n  send({ force: asked && !callerSid })\n})\n")[0]?.why).toBe('the bare absence of a session as a yes')
+    // The rule in one function covers only that function.
+    const two = "function a(req) { return isPersonCaller(req) }\nfunction b(req) {\n  return !req.headers['x-walnut-caller-sid'] && here(req)\n}\n"
+    expect(unguardedUnits(two).map((u) => u.head)).toEqual(['function b(req) {'])
   })
 
   it('every ALLOWED entry still exists and still reads the sid (a stale entry goes)', () => {

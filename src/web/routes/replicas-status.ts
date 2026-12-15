@@ -23,6 +23,7 @@
 import { HOST_RECONNECTING } from '../../core/hosts/remote-read-bound.js'
 import { Router, type Request, type Response } from 'express'
 import { isFollower } from '../../core/server-role.js'
+import { isPersonCaller } from './person-caller.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
 
 export const replicasStatusRouter = Router()
@@ -71,7 +72,7 @@ replicasStatusRouter.post('/replicas/confirm-removal', async (req: Request, res:
   // The confirm lifts the one guard against a leader that lost its store: the
   // user's answer only, never a session's: it deletes the user's data on a replica, which the
   // team charter keeps for the user (an approval rule, listed in tests/core/agent-parity-ratchet.test.ts).
-  if (req.get('x-walnut-caller-sid')) {
+  if (!isPersonCaller(req)) {
     res.status(403).json({ ok: false, error: 'human_only', message: 'Only the user may confirm a removal of most rows' })
     return
   }

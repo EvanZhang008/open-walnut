@@ -147,7 +147,7 @@ briefV1Router.put('/tasks/:id/brief', route(async (req, res) => {
   const task = await resolveTask(param(req.params.id))
   // Off: a success that writes nothing, so a session on an older prompt moves on instead of retrying.
   if (await briefOffOn()) {
-    log.task.info('brief write skipped: the Brief is off', { taskId: task.id, by: header(req, 'x-walnut-caller-sid') ? 'session' : 'human' })
+    log.task.info('brief write skipped: the Brief is off', { taskId: task.id, by: callerSidOrOutside(req) ? 'session' : 'human' })
     res.json({ task_id: task.id, title: task.title, off: true, written: false, note: briefOffNote() })
     return
   }
@@ -163,6 +163,6 @@ briefV1Router.put('/tasks/:id/brief', route(async (req, res) => {
   const sid = callerSid
     ? `${callerSid}#${(await getSessionByClaudeId(callerSid).catch(() => null))?.lastCompactUuid ?? ''}`
     : undefined
-  log.task.info('brief written', { taskId: task.id, by: sid ? 'session' : 'human', chars: out.brief.text.length, issues: out.issues.length })
+  log.task.info('brief written', { taskId: task.id, by: callerSidOrOutside(req) ? 'session' : 'human', chars: out.brief.text.length, issues: out.issues.length })
   res.json({ task_id: task.id, title: task.title, brief: briefOut(out.brief), issues: formatBriefIssues(out.issues), chars: out.brief.text.length, own_chars: briefOwnChars(out.brief.text, out.brief.added), limit: BRIEF_MAX_CHARS })
 }))

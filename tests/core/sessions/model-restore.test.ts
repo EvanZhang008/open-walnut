@@ -27,6 +27,8 @@ import {
   markTemporary, modelChoiceOf, restoreHeldBy, restoreTarget, startModelRestore, RESTORE_PAUSE_AFTER_SWITCHES,
 } from '../../../src/core/sessions/model-restore.js';
 import { startSafeguardSwitch } from '../../../src/core/sessions/safeguard-switch.js';
+import { setLocalProofModeForTest } from '../../../src/web/routes/local-person-proof.js';
+import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js';
 import type { ModelRow } from '../../../src/core/sessions/safeguard-stop.js';
 import { beginQuietTurn, resetQuietTurnsForTest } from '../../../src/core/sessions/quiet-turn.js';
 import type { SessionRecord } from '../../../src/core/types.js';
@@ -72,11 +74,21 @@ const refused = () => result({ result: "API Error: Opus 5.5's safeguards flagged
 
 describe('who picked a model', () => {
   it('a session, a script or job is an agent; a person, or an agent quoting the user, is a person', () => {
-    expect(modelChoiceOf({ 'x-walnut-caller-sid': 'lead-sid' }, { model: 'sonnet' })).toBe('agent');
-    expect(modelChoiceOf({ 'x-walnut-caller-kind': 'automation' }, { model: 'sonnet' })).toBe('agent');
-    expect(modelChoiceOf({}, { model: 'sonnet' })).toBe('person');
-    expect(modelChoiceOf({ 'x-walnut-caller-sid': 'lead-sid' }, { model: 'sonnet', user_words: 'switch that task to sonnet' })).toBe('person');
-    expect(modelChoiceOf({ 'x-walnut-caller-sid': 'lead-sid' }, { model: 'sonnet', user_words: ' ' })).toBe('agent');
+    const at = (headers: Record<string, string>) => ({ headers: { host: 'localhost:3456', ...headers }, socket: { remoteAddress: '127.0.0.1', localPort: 3456 }, url: '/api/v1/sessions/s/model', method: 'POST' });
+    const BROWSER = { 'sec-fetch-site': 'same-origin' };
+    setLocalProofModeForTest('enforce');
+    try {
+      expect(modelChoiceOf(at({ 'x-walnut-caller-sid': 'lead-sid' }), { model: 'sonnet' })).toBe('agent');
+      expect(modelChoiceOf(at({ 'x-walnut-caller-kind': 'automation' }), { model: 'sonnet' })).toBe('agent');
+      // A session's bare `curl localhost` names nothing and proves no client of his: an agent (2026-12-15).
+      expect(modelChoiceOf(at({ 'user-agent': 'curl/8.7.1' }), { model: 'sonnet' })).toBe('agent');
+      expect(modelChoiceOf(at(BROWSER), { model: 'sonnet' })).toBe('person');
+      expect(withAutomatedClient('webdriver', () => modelChoiceOf(at(BROWSER), { model: 'sonnet' }))).toBe('agent');
+      expect(modelChoiceOf(at({ 'x-walnut-caller-sid': 'lead-sid' }), { model: 'sonnet', user_words: 'switch that task to sonnet' })).toBe('person');
+      expect(modelChoiceOf(at({ 'x-walnut-caller-sid': 'lead-sid' }), { model: 'sonnet', user_words: ' ' })).toBe('agent');
+    } finally {
+      setLocalProofModeForTest('off');
+    }
   });
 
   it('a chain of switches keeps the first model; a switch back to it leaves no mark', () => {

@@ -18,6 +18,7 @@ import { getWebAssetsReport } from './config.js'
 import { webWindowBundles } from '../ws/handler.js'
 import { memoryReport, writeHeapSnapshot } from '../../core/observability/memory-ledger.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
+import { isPersonCaller } from './person-caller.js'
 import { withoutOwnRows } from '../../core/hosts/this-machine-row.js'
 
 export const systemRouter = Router()
@@ -178,13 +179,15 @@ systemRouter.post('/desktop-update/restart', async (req, res) => {
   try {
     const callerSid = req.get('x-walnut-caller-sid')
     const asked = req.body?.force === true
-    const forceIgnored = !!callerSid && asked
-    if (callerSid) log.web.info('desktop update: restart asked by a session', { callerSid, force: asked, forceIgnored })
+    // Only the person at this computer confirms the other open windows (routes/person-caller.ts).
+    const person = isPersonCaller(req)
+    const forceIgnored = !person && asked
+    if (!person) log.web.info(callerSid ? 'desktop update: restart asked by a session' : 'desktop update: restart asked by no person', { ...(callerSid ? { callerSid } : {}), force: asked, forceIgnored })
     const ignoredNote = forceIgnored
       ? { forceIgnored: true, note: 'force was ignored: only the person at this computer can confirm the other open app windows. While one is open the app does not restart; ask the user.' }
       : {}
     // force: the page checked every app window (or the user chose to restart anyway).
-    const result = await daemon.send('desktop.restart', { token, force: asked && !callerSid }, 7000)
+    const result = await daemon.send('desktop.restart', { token, force: asked && person }, 7000)
     if (result.ok && result.accepted) desktopUpdateCache.noteRestart()
     if (!result.ok || !result.accepted) { res.status(409).json({ error: 'The installed update changed. Check again before restarting.', ...ignoredNote }); return }
     res.status(202).json({ accepted: true, ...ignoredNote })
