@@ -253,7 +253,7 @@ describe('intentional-stop intent in the daemon source', () => {
   })
 
   it('the stop RPC delegates to the process stop that stamps intent before the signal', () => {
-    expect(fnBody(standaloneSrc, 'cmdStop', 'daemon-standalone')).toContain('stopSessionProcess(ws, id, sid)')
+    expect(fnBody(standaloneSrc, 'cmdStop', 'daemon-standalone')).toMatch(/stopSessionProcess\(ws, id, sid[,)]/)
     const body = fnBody(standaloneSrc, 'stopSessionProcess', 'daemon-standalone')
     const stampIdx = body.search(/session\.intentionalStopAt = Date\.now\(\)/)
     const killIdx = body.indexOf("killProcessGroup(pid, 'SIGINT')")

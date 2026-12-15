@@ -273,10 +273,14 @@ journal names them for), and send no stop at all to a daemon without `owner-home
 A stop that finds the CLI gone while its process group lives on (an MCP server, a background shell, a
 tool's child) ends that group only when it is proven the session's own (`daemon-leftover-group.ts`):
 the `.pgid` file names it, no member is older than the CLI, and one member started no later than the
-watched exit, so the group never emptied and its id cannot have been reused. Then SIGTERM, the proof
-read again, SIGKILL, all within 8 s, and `{ stopped: true, reason: 'leftover_group_ended' }`. A group
-it cannot prove is not signalled, and the stop still answers (`noop`, `leftover_group_not_proven`,
-`leftoverPids`), so a restart goes ahead. Until 2026-12-14 this stop was refused for good, and a service
+exit the daemon watched as it happened (`exitWatchedAt`, set only by the child's exit and the orphan
+poll, never by a death found late or a stop's own reap), so the group never emptied and its id cannot
+have been reused. Start times are zone-free epoch times (/proc, libproc), ps's lstart only as a last
+resort and never within an hour of a daylight saving change. Then SIGTERM, the proof read again,
+SIGKILL, all within 8 s of the stop's arrival, and `{ stopped: true, reason: 'leftover_group_ended' }`.
+A group it cannot prove is not signalled, and the stop still answers (`noop`, `leftover_group_not_proven`,
+`leftoverPids`), so a restart goes ahead; the leader logs it in one line and the restart's answer
+carries it as `leftover` (`src/core/sessions/stop-leftovers.ts`). Until 2026-12-14 this stop was refused for good, and a service
 host's reap never ends such a group (it cannot read the gone leader's start time), so every restart of
 the session was refused too. Tests: `tests/providers/daemon-leftover-group.test.ts`,
 `tests/providers/daemon-stop-leftover-group-twins-e2e.test.ts`.

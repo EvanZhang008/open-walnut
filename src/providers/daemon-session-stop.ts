@@ -11,7 +11,7 @@
  */
 import fs from 'node:fs'
 import { argvNamesSession, clearTurnRetryStreak } from './daemon-core.js'
-import { exitSeenOf, type createDaemonLeftoverGroup } from './daemon-leftover-group.js'
+import { LEFTOVER_STOP_BUDGET_MS, exitSeenOf, parsePgid, type createDaemonLeftoverGroup } from './daemon-leftover-group.js'
 import type { createCliArgvFiles } from './cli-argv-files-core.js'
 import type { SessionData, SessionGate, DaemonCronRuntime } from './daemon-session-types.js'
 import type { DaemonLog, DaemonReplies } from './daemon-module-deps.js'
@@ -47,7 +47,7 @@ export interface DaemonSessionStopDeps<W extends object> extends DaemonReplies<W
   readStartTimeAsync: (pid: number) => Promise<string | null>
   /** A live process's command line, or null when it cannot be read. ASYNC for the same reason. */
   commandLineOf: (pid: number) => Promise<string | null>
-  reapSession: (sid: string, code: number, reason: string, groupExited?: boolean) => void
+  reapSession: (sid: string, code: number, reason: string, leaveGroup?: boolean) => void
   persistRegistry: () => void
   persistRegistryDurable: () => Promise<void>
   /** The keep-alive verdict and the scheduler's own log (defined further down, so asked on use). */
@@ -86,6 +86,8 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
   // ── Stop session ──
   // A refused stop request must not cancel a start that is already queued.
   async function cmdStop(ws: W, id: number, cmd: Record<string, unknown>) {
+    // The asker waits 10 s for the answer from about now (remote-session-manager.ts stop).
+    const arrivedAt = Date.now()
     const { sid } = cmd as { sid: string }
     if (!sid) return sendError(ws, id, 'stop: missing sid')
     if (cmd.stopRequestId !== undefined && (typeof cmd.stopRequestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cmd.stopRequestId))) {
@@ -140,7 +142,7 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
         }
         logMsg('warn', 'cmdStop: ending an orphaned session this daemon owns', { sid, pid: cmd.expectPid })
         sessionStopVersions.set(sid, (sessionStopVersions.get(sid) ?? 0) + 1)
-        return stopSessionProcess(ws, id, sid)
+        return stopSessionProcess(ws, id, sid, {}, arrivedAt)
       })
     }
     // Supervision may be re-enabled while queued, so an idle reap must re-check inside the gate.
@@ -151,13 +153,13 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
           return sendOk(ws, id, { stopped: false, reason: 'cron_supervised' })
         }
         sessionStopVersions.set(sid, (sessionStopVersions.get(sid) ?? 0) + 1)
-        return stopSessionProcess(ws, id, sid)
+        return stopSessionProcess(ws, id, sid, {}, arrivedAt)
       })
     }
     // Invalidate any in-flight recovery first, then wait on persistence and the process gate; do not wait for the recovery to finish before recording the stop.
     sessionStopVersions.set(sid, (sessionStopVersions.get(sid) ?? 0) + 1)
     if (cronRuntime() && cmd.reason !== 'maintenance') await cronRuntime()!.disable(sid, cmd.stopRequestId as string | undefined)
-    return sessionStartGate.run(sid, () => stopSessionProcess(ws, id, sid))
+    return sessionStartGate.run(sid, () => stopSessionProcess(ws, id, sid, {}, arrivedAt))
   }
 
   /**
@@ -228,6 +230,7 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
    * outlive the daemon). A refusal says whether this daemon holds something for the sid (leaderSwitchRefusal).
    */
   async function stopForLeaderSwitch(ws: W, id: number, sid: string, cmd: Record<string, unknown>) {
+    const arrivedAt = Date.now()
     if (cmd.stopRequestId === undefined) return sendError(ws, id, 'stop: leader_switch needs a stopRequestId')
     const home = cmd.home
     if (typeof home !== 'string' || !home) return sendError(ws, id, 'stop: leader_switch needs the asking Walnut (home)')
@@ -248,7 +251,7 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     const runtime = cronRuntime()
     const supervised = !!runtime?.get(sid)?.enabled
     if (supervised) await runtime!.disable(sid)
-    return sessionStartGate.run(sid, () => stopSessionProcess(ws, id, sid, { kind: 'claude', supervision: supervised ? 'off' : 'none' }))
+    return sessionStartGate.run(sid, () => stopSessionProcess(ws, id, sid, { kind: 'claude', supervision: supervised ? 'off' : 'none' }, arrivedAt))
   }
 
   /**
@@ -312,7 +315,7 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     if (SERVICE_MODE && session.bootId && session.bootId !== daemonBootId()) return { reason: 'not_owned', detail: 'previous_boot' }
     if (session.state !== 'running' || session.exitCode !== null) return { reason: 'not_running' }
     let pgid = NaN
-    try { pgid = parseInt(fs.readFileSync(session.pgidPath, 'utf-8').trim(), 10) } catch { /* no pgid file: not provable */ }
+    try { pgid = parsePgid(fs.readFileSync(session.pgidPath, 'utf-8')) ?? NaN } catch { /* no pgid file: not provable */ }
     if (pgid !== expectPid) return { reason: 'not_owned', detail: 'pgid_mismatch' }
     if (!journaledIds().has(sid)) return { reason: 'not_owned', detail: 'not_journaled' }
     const owner = journaledHome(sid)
@@ -394,8 +397,11 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     }
   }
 
-  /** `extra`: fields every answer of this stop carries (a leader switch stop's kind and supervision). */
-  async function stopSessionProcess(ws: W, id: number, sid: string, extra: Record<string, unknown> = {}) {
+  /**
+   * `extra`: fields every answer of this stop carries (a leader switch stop's kind and supervision).
+   * `arrivedAt`: when the stop command came, which a leftover group's end keeps inside the asker's wait.
+   */
+  async function stopSessionProcess(ws: W, id: number, sid: string, extra: Record<string, unknown> = {}, arrivedAt = Date.now()) {
     const session = sessions.get(sid)
     if (!session || !session.pid) {
       const saved = cronRuntime()?.get(sid)?.process
@@ -424,8 +430,14 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
       (failure) => sendError(ws, id, `stop: registry persistence failed: ${String(failure)}`, extra),
     )
     const endLeftover = async (): Promise<void> => {
-      const answer = await leftoverGroup.endLeftoverGroup({ sid, pid, startTime: session.startTime, pgidPath: session.pgidPath, exitSeen: () => exitSeenOf(session), isCurrent: () => sessions.get(sid) === session })
-      if (sessions.get(sid) === session) reapSession(sid, 0, 'stop-confirmed', true)
+      const answer = await leftoverGroup.endLeftoverGroup({
+        sid, pid, startTime: session.startTime, spawnTs: session.spawnTs, pgidPath: session.pgidPath,
+        exitSeen: () => exitSeenOf(session), isCurrent: () => sessions.get(sid) === session,
+      }, arrivedAt + LEFTOVER_STOP_BUDGET_MS)
+      // Reaped with no group signal either way; only an ended group reads as a confirmed stop. A group
+      // left running is no exit this daemon watched, so a later stop proves nothing against this one.
+      const ended = answer.reason === 'leftover_group_ended' || answer.reason === 'already_exited'
+      if (sessions.get(sid) === session) reapSession(sid, 0, ended ? 'stop-confirmed' : 'stop-left-group', true)
       return answerStopped(answer)
     }
     // The process is gone (ESRCH): answered as already exited, once; null: it is there (or its liveness cannot be told, refused).

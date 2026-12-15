@@ -11,6 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { hasDiskCronInterest, lockLiveFifo, pgidProcessIsSession, type DaemonCore } from './daemon-core.js'
+import { parsePgid } from './daemon-leftover-group.js'
 import { Subscribers, type SessionData, type TaskState, type DaemonCronRuntime } from './daemon-session-types.js'
 import type { CliOwner } from './cli-owner-core.js'
 import { cronLiveUntil, streamBirthMs, type FoldState } from './daemon-fold.js'
@@ -358,8 +359,8 @@ export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<
         if (SERVICE_MODE) continue
         try {
           const pgidPath = path.join(STREAMS_DIR, f)
-          const pid = parseInt(fs.readFileSync(pgidPath, 'utf-8').trim(), 10)
-          if (isNaN(pid) || pid <= 0) {
+          const pid = parsePgid(fs.readFileSync(pgidPath, 'utf-8'))
+          if (pid === null) {
             try { fs.unlinkSync(pgidPath) } catch {}
             removedStale++
             continue

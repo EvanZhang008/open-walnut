@@ -891,7 +891,11 @@ export async function terminateSession(
 
 // ── Restart ──────────────────────────────────────────────────────────────────
 
-export interface RestartResult { status: 'restarted'; sessionId: string; pendingMessages: number }
+export interface RestartResult {
+  status: 'restarted'; sessionId: string; pendingMessages: number
+  /** The old CLI's processes the host's stop left running (core/sessions/stop-leftovers.ts), when it left any. */
+  leftover?: { pids: number[]; reason: string; note: string }
+}
 
 export interface InterruptResult {
   status: 'interrupted';
@@ -954,7 +958,12 @@ export async function restartSession(sessionId: string, opts: { byWalnut?: boole
   // Respawn a fresh CLI (idle — no turn). reinitialize() owns the graceful
   // transport swap that suppresses the old process's exit.
   const { sessionRunner } = await import('../../providers/claude-code-session.js');
+  const restartAt = Date.now();
   await sessionRunner.reinitialize(sessionId);
+  const { stopLeftoverLine, takeStopLeftover } = await import('./stop-leftovers.js');
+  const left = takeStopLeftover(sessionId, restartAt);
+  const leftover = left ? { pids: left.pids, reason: left.reason, note: stopLeftoverLine(left) } : undefined;
+  if (leftover) log.session.warn(`session restart: restarted. ${leftover.note}`, { sessionId, ...leftover });
 
   // Only now the old CLI's in-flight rows go back to 'pending' to re-deliver on the fresh
   // one: a row still 'processing' under the same try count. One a delivery took again after
@@ -975,7 +984,7 @@ export async function restartSession(sessionId: string, opts: { byWalnut?: boole
     log.session.info('session restart: kicked pending queue after reinit', { sessionId, pendingMessages: pendingAfterRevert });
   }
 
-  return { status: 'restarted', sessionId, pendingMessages: pendingAfterRevert };
+  return { status: 'restarted', sessionId, pendingMessages: pendingAfterRevert, ...(leftover ? { leftover } : {}) };
 }
 
 // ── Retry ────────────────────────────────────────────────────────────────────

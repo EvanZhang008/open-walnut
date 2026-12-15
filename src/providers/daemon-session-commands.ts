@@ -11,6 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { shouldAutoRespond, buildControlResponse, type SessionMode, type UserMarkerInput, lockLiveFifo, pgidProcessIsSession, type DaemonCore } from './daemon-core.js'
+import { parsePgid } from './daemon-leftover-group.js'
 import { Subscribers, type SessionData, type TaskState, type SessionGate, type SendOutcome, type DaemonCronRuntime } from './daemon-session-types.js'
 import type { createStreamFold } from './stream-fold-core.js'
 import type { FoldState } from './daemon-fold.js'
@@ -59,7 +60,8 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
     let pid: number | null = null
     let alive = false
     try {
-      pid = parseInt(fs.readFileSync(pgidPath, 'utf-8').trim(), 10)
+      pid = parsePgid(fs.readFileSync(pgidPath, 'utf-8'))
+      if (pid === null) throw new Error('no group id in the pgid file')
       process.kill(pid, 0) // check alive
       alive = true
     } catch { pid = null; alive = false }

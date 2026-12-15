@@ -19,7 +19,7 @@ import { readCronBootId } from './daemon-cron-host.js'
 import type { ChildProcessFns, ChildProcessUse } from './daemon-child-spawn.js'
 import type { SessionData, DaemonCronRuntime } from './daemon-session-types.js'
 import type { DaemonEnv, DaemonLog, DaemonReplies } from './daemon-module-deps.js'
-import { psProgram } from '../utils/ps-program.js'
+import { parsePgid, psGroupMembers } from './daemon-leftover-group.js'
 
 export interface DaemonUsageBudgetDeps<W extends object> extends DaemonReplies<W> {
   daemonEnv: DaemonEnv
@@ -92,23 +92,20 @@ export function createDaemonUsageBudget<W extends object>(deps: DaemonUsageBudge
     budgetStopWrites = work
     return work
   }
+  /** The group's members with their ps start text (daemon-leftover-group.ts psGroupMembers, the one reader). */
   async function budgetGroupMembers(pgid: number): Promise<Array<{ pid: number; startTime: string }>> {
-    const text = await new Promise<string>((resolve, reject) => {
-      execFile(psProgram(daemonEnv), ['-axo', 'pid=', '-o', 'pgid=', '-o', 'lstart='], { timeout: 5000, maxBuffer: 8 * 1024 * 1024, env: { ...daemonEnv, LANG: 'C', LC_ALL: 'C' } }, (error, stdout) => error ? reject(error) : resolve(String(stdout)))
-    })
-    const members: Array<{ pid: number; startTime: string }> = []
-    for (const line of text.split('\n')) {
-      const match = line.match(/^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/)
-      if (match && Number(match[2]) === pgid && Number(match[1]) > 1) members.push({ pid: Number(match[1]), startTime: match[3] })
-    }
-    return members
+    const members = await psGroupMembers(pgid, execFile, daemonEnv)
+    if (members === null) throw new Error('budget pause: ps gave no answer about the process group')
+    return members.map((m) => ({ pid: m.pid, startTime: m.start }))
   }
+  // A proof an older daemon wrote kept ps's padding ("Dec  4"); the reader collapses it.
+  const sameStart = (a: string, b: string): boolean => a.replace(/\s+/g, ' ') === b.replace(/\s+/g, ' ')
   async function continueBudgetGroupStop(sid: string, proof: BudgetStopProof): Promise<void> {
     if (!isProcessGroupAlive(proof.pid)) return
     const boot = await budgetBoot
     if (!boot || boot !== proof.bootId) throw new Error('budget pause: process group boot identity is unknown')
     const current = await budgetGroupMembers(proof.pid)
-    const confirmed = current.some(member => proof.members?.some(old => old.pid === member.pid && old.startTime === member.startTime))
+    const confirmed = current.some(member => proof.members?.some(old => old.pid === member.pid && sameStart(old.startTime, member.startTime)))
     if (!confirmed) throw new Error('budget pause: no surviving owned process group member is confirmed')
     // The original leader may have exited on interrupt. A same-group birth proof still owns the remaining group.
     killProcessGroup(proof.pid, 'SIGTERM')
@@ -183,7 +180,7 @@ export function createDaemonUsageBudget<W extends object>(deps: DaemonUsageBudge
     const refusal = stopOwnerRefusal(sid, { home: owner, strict: true, initiator: 'automatic' })
     if (!owner || refusal) throw new Error('budget pause: session ownership is not confirmed')
     let pgid = NaN
-    try { pgid = Number(fs.readFileSync(session.pgidPath, 'utf8').trim()) } catch {}
+    try { pgid = parsePgid(fs.readFileSync(session.pgidPath, 'utf8')) ?? NaN } catch {}
     if (pgid !== session.pid) throw new Error('budget pause: process group ownership is not confirmed')
     if ((SERVICE_MODE && session.bootId !== daemonBootId()) || !session.startTime || await readStartTimeAsync(session.pid) !== session.startTime) throw new Error('budget pause: process identity is not confirmed')
     const proof = { pid, startTime: session.startTime, bootId: await budgetBoot, members: await budgetGroupMembers(pid) }

@@ -103,6 +103,10 @@
     "n": 2,
     "why": "machine: the daemon clock schedule math"
   },
+  "src/providers/daemon-leftover-group.ts": {
+    "n": 1,
+    "why": "machine: this process's own zone name, handed to ps as TZ so its lstart text reads back here; nothing is shown to anyone"
+  },
   "src/providers/host-exec-watch.ts": {
     "n": 1,
     "why": "machine: a macOS log query argument"

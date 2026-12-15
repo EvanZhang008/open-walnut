@@ -38,6 +38,7 @@ import { linkFailureKind, markLinkFailure } from './link-failure.js'
 import type { LineFate } from './line-fate-core.js'
 import { CloudSessionLink } from './cloud-session-link.js'
 import { isSessionStopSuperseded, SessionStopSupersededError } from '../core/sessions/session-stop.js'
+import { leftoverOfStopAnswer, noteStopLeftover, stopLeftoverLine } from '../core/sessions/stop-leftovers.js'
 import { describeStopRefusal, STOP_NOT_SENT_NO_OWNERSHIP_CHECK, stopProvenance } from '../core/sessions/stop-provenance.js'
 import {
   findImagePaths,
@@ -1333,6 +1334,13 @@ export class RemoteSessionManager implements SessionManager {
       log.session.info('RemoteSessionManager.stop: daemon acked', {
         host: this.hostKey, sid: this._sid, result,
       })
+      // Stopped, but the host left processes of the old CLI running (it could not prove them its own):
+      // said once here, and in the answer of the restart that asked for this stop.
+      const leftover = leftoverOfStopAnswer(result)
+      if (leftover) {
+        log.session.warn(`RemoteSessionManager.stop: ${stopLeftoverLine(leftover)}`, { host: this.hostKey, sid: this._sid, ...leftover })
+        noteStopLeftover(this._sid, leftover)
+      }
     } catch (err) {
       log.session.warn('RemoteSessionManager: stop error', {
         host: this.hostKey, sid: this._sid,

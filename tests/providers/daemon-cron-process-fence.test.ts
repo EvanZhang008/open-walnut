@@ -993,7 +993,7 @@ function buildProcessStop() {
   const persist = vi.fn()
   // The leaderless group's proof and end is daemon-leftover-group.ts's (tests/providers/daemon-leftover-group.test.ts):
   // here only what the stop does with its answer.
-  const leftover = vi.fn(async (_s: Record<string, unknown>): Promise<Record<string, unknown>> => ({ noop: true, reason: 'leftover_group_not_proven', detail: 'pgid_file_mismatch', leftoverPids: [4343] }))
+  const leftover = vi.fn(async (_s: Record<string, unknown>, _deadline: number): Promise<Record<string, unknown>> => ({ noop: true, reason: 'leftover_group_not_proven', detail: 'pgid_file_mismatch', leftoverPids: [4343] }))
   const env = {
     // The runtime's late values, asked on use (daemon-session-stop.ts takes getters).
     sessions, SERVICE_MODE: true, daemonBootId: () => BOOT,
@@ -1002,7 +1002,7 @@ function buildProcessStop() {
     readStartTimeAsync: async (pid: number) => startTime(pid),
     killProcessGroup: groupSignal,
     isProcessGroupAlive: groupAlive,
-    leftoverGroup: { endLeftoverGroup: leftover }, exitSeenOf: () => 'unreaped',
+    leftoverGroup: { endLeftoverGroup: leftover }, exitSeenOf: () => 'unreaped', LEFTOVER_STOP_BUDGET_MS: 8_000,
     reapSession: reaped, persistRegistry: persist, persistRegistryDurable: async () => { persist() },
     cancelTurnRetry: vi.fn(), clearTurnRetryStreak: vi.fn(), logMsg: vi.fn(), wsId: () => 1,
     // A reused pid is daemon-stop-missing-start-time-twins.test.ts's subject; here the pid is the CLI's.
@@ -1093,8 +1093,11 @@ describe('stop waits for confirmed process death', () => {
     await daemon.stop()
     expect(daemon.leftover).toHaveBeenCalledOnce()
     expect(daemon.leftover.mock.calls[0]![0]).toMatchObject({ sid: GATE_SID, pid: 4242, startTime: '900', pgidPath: '/streams/s.pgid' })
+    // The deadline counts from the stop's arrival, inside the asker's 10 s wait.
+    expect(daemon.leftover.mock.calls[0]![1]).toBeLessThanOrEqual(Date.now() + 8_000)
     expect(daemon.replies).toEqual([{ id: 1, ok: true, data: { stopped: true, noop: true, reason: 'leftover_group_not_proven', detail: 'pgid_file_mismatch', leftoverPids: [4343] } }])
-    expect(daemon.reaped).toHaveBeenCalledExactlyOnceWith(GATE_SID, 0, 'stop-confirmed', true)
+    // Reaped with no group signal and no confirmed stop: the group still runs, and no exit was watched.
+    expect(daemon.reaped).toHaveBeenCalledExactlyOnceWith(GATE_SID, 0, 'stop-left-group', true)
     // The stop itself signals nothing: only the leftover proof may, and only a group it proved.
     expect(daemon.groupSignal).not.toHaveBeenCalled()
   })
@@ -1105,7 +1108,7 @@ describe('stop waits for confirmed process death', () => {
     daemon.leftover.mockResolvedValueOnce({ reason: 'leftover_group_ended', endedPids: [4343] })
     await daemon.stop()
     expect(daemon.replies).toEqual([{ id: 1, ok: true, data: { stopped: true, reason: 'leftover_group_ended', endedPids: [4343] } }])
-    expect(daemon.reaped).toHaveBeenCalledOnce()
+    expect(daemon.reaped).toHaveBeenCalledExactlyOnceWith(GATE_SID, 0, 'stop-confirmed', true)
   })
 
   it('does not confirm death when registry persistence fails', async () => {

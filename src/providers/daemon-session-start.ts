@@ -694,6 +694,7 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
       // sid died instantly with "proc-exit code 1").
       if (sessions.get(sid) !== sessionData) return
       // A process a signal ended reads as 128 + n, never as the CLI's own failure (daemon-core.ts cliExitCode).
+      if (sessionData.state === 'running') sessionData.exitWatchedAt = Date.now()
       reapSession(sid, cliExitCode(code, signal, os.constants.signals), 'proc-exit')
     }))
 

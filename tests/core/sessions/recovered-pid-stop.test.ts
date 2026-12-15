@@ -25,6 +25,7 @@ import nodePath from 'node:path'
 import ts from 'typescript'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 import { awakeBetween } from '../../../src/lib/sleep-ledger.js'
+import { parsePgid } from '../../../src/providers/daemon-leftover-group.js'
 
 const state = vi.hoisted(() => ({ ephemeral: true, conn: null as unknown }))
 
@@ -94,6 +95,8 @@ function productionDaemonDecisions(): Decide {
   const injected: Record<string, unknown> = {
     // The stop's recent-output check counts awake time (daemon-session-stop.ts): the real ledger, no sleep here.
     awakeBetween,
+    // The one .pgid reader (daemon-leftover-group.ts).
+    parsePgid,
     sessions: new Map([[SID, {
       pid: PID, state: 'running', exitCode: null, bootId: 'boot-1',
       pgidPath: PGID_PATH, jsonlPath: JSONL_PATH, foldState: { turnActive: false },

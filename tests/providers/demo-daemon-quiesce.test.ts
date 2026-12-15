@@ -14,7 +14,7 @@ import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 import { forEachBounded } from '../../src/providers/fs-find-core.js'
 import { LIST_READ_WINDOW } from '../../src/providers/daemon-session-state.js'
 import { compileExtracted, offPath } from '../helpers/extracted-free-names.js'
-import { createDaemonLeftoverGroup, exitSeenOf, hostBootTimeSec, psGroupMembers } from '../../src/providers/daemon-leftover-group.js'
+import { LEFTOVER_STOP_BUDGET_MS, createDaemonLeftoverGroup, exitSeenOf, hostBootTimeSec, psGroupMembers, readPgidFile } from '../../src/providers/daemon-leftover-group.js'
 
 const ROOT = '/fixture/share/open-walnut-demo'
 const GEN = 'gen-1'
@@ -285,7 +285,7 @@ setTimeout(() => process.exit(0), 60000)
       const leftoverGroup = createDaemonLeftoverGroup({
         isProcessGroupAlive: groupAnswers, killProcessGroup: off.env.killProcessGroup as (pid: number, signal: NodeJS.Signals) => unknown,
         groupMembers: (pgid, ms) => psGroupMembers(pgid, execFile, process.env, ms), bootTimeSec: () => hostBootTimeSec(),
-        readPgidFile: async (file) => (fs.existsSync(String(file)) ? parseInt(fs.readFileSync(file, 'utf8'), 10) : null), setTimeout, logMsg: () => {},
+        readPgidFile: (file) => readPgidFile(String(file)), setTimeout, logMsg: () => {},
       })
       const env: Record<string, unknown> = {
         fs, path, forEachBounded, LIST_READ_WINDOW, STREAMS_DIR: streams, sessions, demoQuiesce: fenced,
@@ -294,7 +294,7 @@ setTimeout(() => process.exit(0), 60000)
         sendError: (_ws: unknown, id: number, error: string) => replies.push({ id, ok: false, data: { error } }),
         cronRuntime: null, daemonBootId: undefined, SERVICE_MODE: false, logMsg: () => {},
         reapSession: () => {}, persistRegistry: () => {}, persistRegistryDurable: async () => {}, recordMissingStartTime: () => {},
-        leftoverGroup, exitSeenOf,
+        leftoverGroup, exitSeenOf, LEFTOVER_STOP_BUDGET_MS,
         // A stop that goes ahead (killing the group, its retry state, its start time) is not this run's.
         ...off.env,
       }

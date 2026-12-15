@@ -131,6 +131,10 @@ describe.skipIf(!BUN)('stop of a CLI whose group outlived it (service daemon)', 
     expect(stopped, JSON.stringify(stopped)).toMatchObject({ ok: true, stopped: true, noop: true, reason: 'leftover_group_not_proven', detail: 'pgid_file_mismatch' })
     expect(stopped.leftoverPids).toContain(childPid)
     expect(alive(childPid)).toBe(true)
+    // Asked again (the lead retries): that reap watched no exit and confirmed nothing, so still nothing is signalled.
+    const again = await d.rpc({ cmd: 'stop', sid: SID, reason: 'user' })
+    expect(again, JSON.stringify(again)).toMatchObject({ ok: true, stopped: true })
+    expect(alive(childPid)).toBe(true)
 
     await restartWorks(d, home, cliPid)
     // Still not signalled by anything since: this file's cleanup ends it.

@@ -77,6 +77,10 @@ export interface SessionData<W = unknown> {
   state: 'running' | 'dead'
   exitReason: string | null
   exitedAt: number | null
+  /** When this daemon saw the CLI exit as it happened (its child's exit, the 1 s poll of an adopted pid);
+   *  never set by a death found late or by a stop. In memory only: what daemon-leftover-group.ts proves a
+   *  leftover group against. */
+  exitWatchedAt?: number
   parented: boolean
   cliVersion?: string
   bootId?: string

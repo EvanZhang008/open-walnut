@@ -94,6 +94,10 @@ export interface CoreSessionData {
   exitCode: number | null
   exitReason: string | null
   exitedAt: number | null
+  /** When this daemon saw the CLI exit as it happened (its child's exit, the 1 s poll of an adopted pid);
+   *  never set by a death found late or by a stop. In memory only: what daemon-leftover-group.ts proves a
+   *  leftover group against. */
+  exitWatchedAt?: number
   parented: boolean
   startTime: string | null
   /** A session just spawned: the start-time read still in flight (the async `ps` where libproc cannot
@@ -420,7 +424,8 @@ export interface DaemonCore<S extends CoreSessionData = CoreSessionData> {
   /** How many registry writes ran (async, sync) and how many changes asked for one. */
   registryWriteStats: () => { async: number; sync: number; requests: number }
   readStartTimeAsync: (pid: number) => Promise<string | null>
-  reapSession: (sid: string, code: number, reason: string, groupExited?: boolean) => void
+  /** `leaveGroup`: send the group no signal (it is gone, or a stop could not prove it the session's own). */
+  reapSession: (sid: string, code: number, reason: string, leaveGroup?: boolean) => void
   startOrphanPoll: (sid: string) => void
   /** The boot reconcile: async, gives the loop back every reconcileSliceMs, liveness before each fold. */
   reconcileRegistry: () => Promise<void>
@@ -881,7 +886,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
    * isolated in try/catch so an unlink race or missing file cannot wedge the
    * rest of cleanup (persist + broadcast must still run).
    */
-  function reapSession(sid: string, code: number, reason: string, groupExited = false): void {
+  function reapSession(sid: string, code: number, reason: string, leaveGroup = false): void {
     const session = sessions.get(sid)
     if (!session) return
     if (session.state === 'dead') return  // idempotent guard
@@ -1023,7 +1028,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     // Identity is read async (a `ps` on macOS held the server's loop for seconds under load, 2026-12-01):
     // the sync checks run at once, the start time after, and the signal follows the proof.
     const maySignalGroup = async (): Promise<boolean> => {
-      if (unownedReap || groupExited || session.budgetGracefulStop) return false
+      if (unownedReap || leaveGroup || session.budgetGracefulStop) return false
       if (!Number.isSafeInteger(groupPid) || groupPid <= 1) return false
       if (sessions.get(sid) !== session) return false
       // A session reaped inside its start-time window: the identity it will have is what that read answers.
@@ -1149,6 +1154,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
       }
       try { killFn(pid, 0) } catch {
         logger('info', 'orphan poll: kill(pid,0) ESRCH — reaping', { sid, pid })
+        if (s.state === 'running') s.exitWatchedAt = clock()
         reapSession(sid, -1, 'orphan-poll-dead')
         return
       }

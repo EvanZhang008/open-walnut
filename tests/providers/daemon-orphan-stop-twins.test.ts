@@ -22,6 +22,7 @@ import ts from 'typescript'
 import { DaemonSessionGate } from '../../src/providers/daemon-cron-controller.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 import { awakeBetween } from '../../src/lib/sleep-ledger.js'
+import { parsePgid } from '../../src/providers/daemon-leftover-group.js'
 
 const REPO_ROOT = nodePath.resolve(__dirname, '../..')
 const SID = '11111111-2222-4333-8444-555555555555'
@@ -90,6 +91,8 @@ function buildDaemon(world: World) {
   const injected: Record<string, unknown> = {
     // The stop's recent-output check counts awake time (daemon-session-stop.ts): the real ledger, no sleep here.
     awakeBetween,
+    // The one .pgid reader (daemon-leftover-group.ts).
+    parsePgid,
     sessions,
     SERVICE_MODE: world.serviceMode,
     // The runtime's late values, asked on use (daemon-session-stop.ts takes getters).
