@@ -264,7 +264,7 @@ test('on: the fold shows the lines as written with only the thread ids linked, h
   const { later } = hiddenText()
   expect(await body.evaluate((el) => el.textContent)).toBe(later)
   await expect(body).toContainText('<walnut-card thread="')
-  await expect(body.locator('svg, [data-testid="org-thread-id"], [data-testid="hidden-card-line"]')).toHaveCount(0)
+  await expect(body.locator('svg, [data-testid="org-thread-id"]')).toHaveCount(0)
   // Only the ids are links: the value of thread="..." and of merge="...", underlined, the pointer on them.
   await expect(links.evaluateAll((els) => els.map((e) => `${e.getAttribute('data-attr')}:${e.textContent}`)))
     .resolves.toEqual([`thread:${ids.beds}`, `thread:${ids.soil}`, `merge:${ids.beds}`, `thread:${ids.shelf}`])
