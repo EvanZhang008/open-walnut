@@ -292,7 +292,7 @@ test.describe('dense: geometry, density, the sweep', () => {
         const [menuSelector, itemSelector] = selectors
         const box = document.querySelector(menuSelector) as HTMLElement
         const item = document.querySelector(itemSelector) as HTMLElement
-        return { menu: getComputedStyle(box).backgroundColor, item: getComputedStyle(item).backgroundColor }
+        return { menu: getComputedStyle(box).backgroundColor, item: getComputedStyle(item).backgroundColor, ring: getComputedStyle(item).boxShadow }
       }, [MENU, `${ITEM}.focused`])
       // The numbers go in the note rather than in a tight assertion: the tokens are the shared menu's
       // and this check exists to prove the mail menu did not override them into something unreadable.
@@ -300,6 +300,8 @@ test.describe('dense: geometry, density, the sweep', () => {
       expect(resting, `${theme} resting label contrast`).toBeGreaterThanOrEqual(3)
       expect(hovered, `${theme} hovered label contrast`).toBeGreaterThanOrEqual(3)
       expect(backgrounds.item, 'the hovered row must not look like the menu behind it').not.toBe(backgrounds.menu)
+      // The ring is the keyboard's mark (R3-08 reads it after a key): the pointer's row is the grey alone.
+      expect(backgrounds.ring, 'no ring on the row under the pointer').toBe('none')
       // And it must be the whole fill rather than a trace of one: the menus' one grey under the pointer
       // (--bg-hover) is 4% in light and 6% in dark, and a reading taken mid-transition was 1.6%.
       const alpha = cssColorToRgba(backgrounds.item)[3]

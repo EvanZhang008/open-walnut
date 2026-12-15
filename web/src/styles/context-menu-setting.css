@@ -83,7 +83,7 @@
 /* A pill is the shared Chip (.wn-chip, choice-controls.css), as the task menu's Pin to row: one
    look for every pill, its colour on the icon only. Only the keyboard highlight is the menu's own,
    the same ring as an ordinary item (see .wn-context-menu-item.focused). */
-.wn-context-menu-pill.focused {
+.wn-context-menu[data-highlight='keys'] .wn-context-menu-pill.focused {
   box-shadow: 0 0 0 2px var(--accent);
 }
 

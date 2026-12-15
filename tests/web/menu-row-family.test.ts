@@ -15,7 +15,8 @@
  *      every menu. 2026-12-12, the UI audit: the task menus, the shared context menu, the + and send
  *      menus and the vault's menus answered in the accent tint, the agent and command card menus in
  *      --bg-secondary, the pickers and the other menus in --bg-hover. The user's pick, 2026-12-15: all
- *      of them the light grey, with blue left to the current value (the Picked row's name).
+ *      of them the light grey, with blue left to the current value (the Picked row's name). The
+ *      scan reads the stylesheets of web/src; a plugin's styles (strings in its own source) are not in it.
  * The drawn height of the big menus' rows is checked in tests/e2e/browser/big-menu-shape.spec.ts.
  */
 import { describe, expect, it } from 'vitest';
@@ -127,7 +128,7 @@ describe('one row height for every menu', () => {
 const MORE_MENU_ROWS = ['adopt-worker-row', 'session-control-option', 'task-kebab-project-current', 'task-kebab-info'];
 /** The bare rows of the two menus the row rule names as `> button`. */
 const BARE_ROW = /\.(?:notes-context-menu|cal-ctx-menu)(?:\s*>\s*|\s+)button[^\s>+~]*$/;
-const POINTER_STATE = /:hover|:focus-visible|\[data-active=|\.focused(?![\w-])|\.is-active(?![\w-])/;
+const POINTER_STATE = /:hover|:focus-visible|\[aria-selected=|\[data-active=|\.focused(?![\w-])|\.is-active(?![\w-])/;
 /** The menus' one grey, or no fill at all (a row that is off). */
 const POINTER_FILLS = new Set(['var(--bg-hover)', 'none', 'transparent']);
 /** Fills under the pointer that are not the grey, each with why. `file | selector`. */
@@ -176,6 +177,8 @@ describe('one fill under the pointer for every menu row', () => {
     expect(ownPointerFills([['a.css', '.box .menu-row:hover:not(:disabled), .box .other:hover { background-color: var(--bg-secondary); }']], rows)).toEqual(['a.css | .box .menu-row:hover:not(:disabled)']);
     expect(ownPointerFills([['a.css', ".menu-row[data-active='true'], .menu-row.focused, .pick-option:focus-visible { background: var(--accent-subtle-hover); }"]], rows)).toEqual(["a.css | .menu-row[data-active='true']", 'a.css | .menu-row.focused', 'a.css | .pick-option:focus-visible']);
     expect(ownPointerFills([['a.css', '.notes-context-menu > button:hover { background: var(--accent-subtle); }']], rows)).toEqual(['a.css | .notes-context-menu > button:hover']);
+    // A browse list writes the row the arrows are on as aria-selected: the same grey.
+    expect(ownPointerFills([['a.css', '.pick-option[aria-selected="true"] { background: var(--bg-secondary); }']], rows)).toEqual(['a.css | .pick-option[aria-selected="true"]']);
     // The grey, a row that is off, a row at rest, a row that is not the one under the pointer, another class.
     expect(ownPointerFills([['a.css', '.menu-row:hover { background: var(--bg-hover); }\n.menu-row:disabled:hover { background: none; }\n.menu-row { background: var(--bg); }\n.menu-row:not(:hover) { background: var(--bg); }\n.card:hover { background: var(--accent-subtle); }']], rows)).toEqual([]);
   });

@@ -27280,11 +27280,16 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
    disabled rows and a solid fill there would claim the row is runnable. `transition: none` is
    load-bearing too: with the row's 0.1s background transition a highlight taken right after a key press
    was still transparent, so the frame somebody looks at showed no highlight at all. */
-/* Its fill is the pointer's own grey; the ring is what makes it the louder of the two. */
+/* Its fill is the pointer's own grey, and the ring is the keyboard's alone: ContextMenu sets
+   data-highlight="keys" on the box when a key moved the highlight. The pointer also moves it (so
+   Enter runs the row the pointer is on), and under the pointer a row is the grey with no ring, as in
+   every other menu (the user's pick, 2026-12-15). */
 .wn-context-menu-item.focused {
   background: var(--bg-hover);
-  box-shadow: inset 0 0 0 2px var(--accent);
   transition: none;
+}
+.wn-context-menu[data-highlight='keys'] .wn-context-menu-item.focused {
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 /* A menu's unavailable row, one look for each: the shared menu's, and the calendars list's toggle that

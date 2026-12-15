@@ -289,6 +289,9 @@ export function ContextMenu({
   // no trigger element, only the cursor, so the ref stays empty by design.
   const noTrigger = useRef<HTMLElement | null>(null);
   const [focusIndex, setFocusIndex] = useState(-1);
+  // Did a KEY move the highlight last? Only then is the row ringed (data-highlight="keys" on the box):
+  // under the pointer it is the grey fill alone, as in every other menu.
+  const [keyed, setKeyed] = useState(false);
   const rows = useMemo(() => normalizeContextMenuItems(items), [items]);
   // align 'left' = the menu's LEFT edge sits at the cursor and it opens
   // rightward, which is the platform convention (and never covers the row the
@@ -304,7 +307,7 @@ export function ContextMenu({
 
   useEffect(() => {
     menuRef.current?.focus({ preventScroll: true });
-    if (highlightFirst) setFocusIndex(rows.findIndex(isFocusable));
+    if (highlightFirst) { setKeyed(true); setFocusIndex(rows.findIndex(isFocusable)); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -420,6 +423,7 @@ export function ContextMenu({
 
   const move = useCallback((delta: number) => {
     followKey.current = true;
+    setKeyed(true);
     setFocusIndex((current) => {
       const focusables = rows.map((row, index) => (isFocusable(row) ? index : -1)).filter((i) => i >= 0);
       if (!focusables.length) return -1;
@@ -437,12 +441,14 @@ export function ContextMenu({
     if (e.key === 'Home') {
       e.preventDefault();
       followKey.current = true;
+      setKeyed(true);
       setFocusIndex(rows.findIndex(isFocusable));
       return;
     }
     if (e.key === 'End') {
       e.preventDefault();
       followKey.current = true;
+      setKeyed(true);
       const last = [...rows].reverse().findIndex(isFocusable);
       setFocusIndex(last === -1 ? -1 : rows.length - 1 - last);
       return;
@@ -536,6 +542,7 @@ export function ContextMenu({
         {...(infoIds ? { 'aria-describedby': infoIds } : {})}
         data-testid={testId}
         data-more={more ? 'true' : undefined}
+        data-highlight={keyed ? 'keys' : undefined}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
         // Focus LEAVING the menu ends it. Tab is answered above now, so this is the backstop for every
@@ -585,7 +592,7 @@ export function ContextMenu({
                           disabled={pill.disabled}
                           title={pill.title}
                           data-menu-key={pill.key}
-                          onMouseEnter={() => setFocusIndex(at)}
+                          onMouseEnter={() => { setKeyed(false); setFocusIndex(at); }}
                           onClick={(e) => {
                             e.stopPropagation();
                             pill.onSelect?.();
@@ -654,7 +661,7 @@ export function ContextMenu({
                 data-ai={row.ai ? 'true' : undefined}
                 // Lets a panel recognise what an item does from the click alone (useFoldAnchor).
                 data-menu-key={row.key}
-                onMouseEnter={() => setFocusIndex(index)}
+                onMouseEnter={() => { setKeyed(false); setFocusIndex(index); }}
                 onClick={(e) => {
                   e.stopPropagation();
                   row.onSelect?.();
