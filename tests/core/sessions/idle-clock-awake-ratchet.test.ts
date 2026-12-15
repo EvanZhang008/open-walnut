@@ -99,6 +99,8 @@ const WALL_QUIET_TIMERS: Record<string, number> = {
   'src/core/human-inbox/away-thread.ts': 2,
   'src/core/live-activity.ts': 1,
   'src/core/observability/disk-burst.ts': 1,
+  // The forced collection's quiet after the latest wake: no sleep lies inside it, and it stops nothing.
+  'src/core/observability/gc-nudge-gate.ts': 1,
   'src/core/org/node-view.ts': 1,
   'src/core/org/thread-answer-row-cache.ts': 1,
   'src/core/org/thread-audit.ts': 1,
