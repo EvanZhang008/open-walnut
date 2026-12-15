@@ -18,7 +18,7 @@ vi.mock('../../src/constants.js', () => createMockConstants())
 
 import { WALNUT_HOME, CONFIG_FILE } from '../../src/constants.js'
 import { experimentalConfig, getConfig, _configRepairIdleForTest, _resetWriteLockForTest, _setConfigTimingsForTest } from '../../src/core/config-manager.js'
-import { cloneYamlData } from '../../src/core/config-file-io.js'
+import { cloneYamlData, parseConfigMapping } from '../../src/core/config-file-io.js'
 
 beforeEach(async () => {
   _resetWriteLockForTest()
@@ -63,7 +63,11 @@ describe('the switches\' reader of config.yaml', () => {
   })
 
   it('what it hands out changes nothing a later reader gets', async () => {
-    await fs.writeFile(CONFIG_FILE, yaml.dump({ version: 1, experimental: { threads_pop_up: true } }))
+    const text = yaml.dump({ version: 1, experimental: { threads_pop_up: true } })
+    await fs.writeFile(CONFIG_FILE, text)
+    // The first read after a write parses the text afresh; the reads after it get the kept parse.
+    await experimentalConfig()
+    expect(parseConfigMapping(text, { shared: true }).doc, 'the reads after the first share one parse').toBe(parseConfigMapping(text, { shared: true }).doc)
     const first = (await experimentalConfig()).experimental!
     const want = cloneYamlData(first)
     first.threads_pop_up = false
