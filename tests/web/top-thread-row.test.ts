@@ -69,8 +69,24 @@ describe('the row and its floating card (source guard)', () => {
     expect(read('web/src/styles/top-thread-row.css')).toMatch(/\.top-row-float \{[^}]*overflow-y: auto/)
   })
 
-  it('the title is a key that says it opens a dialog and whether it is open', () => {
-    expect(row).toMatch(/aria-expanded=\{open\}/)
-    expect(row).toMatch(/aria-haspopup="dialog"/)
+  it('the title is the shared disclosure, never a menu key whose open look is the accent pill', () => {
+    const title = row.slice(row.indexOf('<DisclosureButton'), row.indexOf('</DisclosureButton>'))
+    expect(title).toMatch(/expanded=\{open\}/)
+    expect(title).toMatch(/data-testid="top-thread-row-title"/)
+    // aria-haspopup on a key draws its open state as the on key (buttons.css); a .btn class the same.
+    expect(title).not.toMatch(/aria-haspopup|className="btn/)
+    expect(row).not.toMatch(/MenuCaret/)
+  })
+
+  it('as the row narrows the title gives way first, then the counts; the keys never', () => {
+    const css = read('web/src/styles/top-thread-row.css')
+    // Basis 0: the title takes only the room the others leave; the counts shrink only past it.
+    expect(css).toMatch(/\.wn-disclosure\.top-row-title \{[^}]*flex: 1 1 0;[^}]*max-width: max-content/)
+    expect(css).toMatch(/\.top-row-counts \{[^}]*flex: 0 1 auto;[^}]*min-width: 0/)
+    expect(css).toMatch(/\.top-row-key \{[^}]*flex: none/)
+    expect(css).toMatch(/\.top-row-pager \{[^}]*flex: none/)
+    // Show all is the row's own child, never inside a box that shrinks (it was cut 8 px in a 421 px column).
+    expect(row).not.toMatch(/top-row-end/)
+    expect(row).toMatch(/className="btn btn-link btn-sm top-row-key top-row-whole"/)
   })
 })

@@ -16,7 +16,7 @@ import { createPortal } from 'react-dom';
 import { decidesHere } from '@open-walnut/thread-view';
 import { useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
-import { MenuCaret } from '@/components/controls/Disclosure';
+import { DisclosureButton } from '@/components/controls/Disclosure';
 import type { OrgThread } from '@/api/org-threads';
 import '@/styles/top-thread-row.css';
 
@@ -45,19 +45,18 @@ export function TopThreadRow({ t, pager, counts, elsewhere, onShowAll, open, onO
     <>
       <div className="top-thread-row" data-testid="top-thread-row" ref={rowRef}>
         <span className="top-row-pager">{pager}</span>
-        <button type="button" ref={titleRef} className="btn btn-ghost btn-sm top-row-title" data-testid="top-thread-row-title"
-          aria-expanded={open} aria-haspopup="dialog" {...(open ? { 'aria-controls': floatId } : {})}
-          title={t.title} onClick={() => onOpen(!open)}>
+        {/* A disclosure (standard.md, Choice controls): the card it shows floats right under it. No
+            aria-haspopup: that is a menu key's mark, whose open look is the accent pill. */}
+        <DisclosureButton ref={titleRef} expanded={open} className="top-row-title" data-testid="top-thread-row-title"
+          {...(open ? { 'aria-controls': floatId } : {})} title={t.title} onClick={() => onOpen(!open)}>
           <i className={`top-thread-dot${decidesHere(t) ? ' is-needs' : ''}`} aria-hidden="true" />
           <span className="top-row-title-words">{t.title}</span>
-          <MenuCaret />
-        </button>
-        <span className="top-row-end">
-          {elsewhere}
-          {counts && <span className="top-row-counts">{counts}</span>}
-          <button type="button" className="btn btn-link btn-sm top-row-whole" data-testid="top-thread-whole"
-            onClick={() => { onOpen(false); onShowAll(); }} title="Open it whole in the Threads view">Show all</button>
-        </span>
+        </DisclosureButton>
+        {/* The counts give way after the title, before anything else; the keys after them never do. */}
+        {counts && <span className="top-row-counts">{counts}</span>}
+        {elsewhere && <span className="top-row-key">{elsewhere}</span>}
+        <button type="button" className="btn btn-link btn-sm top-row-key top-row-whole" data-testid="top-thread-whole"
+          onClick={() => { onOpen(false); onShowAll(); }} title="Open it whole in the Threads view">Show all</button>
       </div>
       {open && <TopRowFloat id={floatId} rowRef={rowRef} titleRef={titleRef} threadId={t.id} title={t.title} onClose={() => onOpen(false)}>{card}</TopRowFloat>}
     </>
