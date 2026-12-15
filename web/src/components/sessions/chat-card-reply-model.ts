@@ -37,9 +37,10 @@ export const WAITING_WORDS = 'Waiting for an answer';
 /**
  * His last Reply under the card was answered: said where "Waiting for an answer" stood, in its room, so
  * the card keeps the size it took at his Enter when the answer comes (2026-12-14: the wait line left at
- * the answer, and the card moved by its room, 32 to 35 px).
+ * the answer, and the card moved by its room, 32 to 35 px). Never "Answered", a retired state word
+ * (tests/web/thread-state-word-guard.test.ts).
  */
-export const ANSWERED_WORDS = 'Answered';
+export const ANSWERED_WORDS = 'Got an answer';
 /** A second Enter on a card whose Reply the server has not taken yet: said on the field's "Not sent" line (FollowUpRefused). */
 export const STILL_SENDING = 'Not sent: your last Reply from this card is still on its way.';
 /** Who his undelivered Reply was on its way to, in the Threads list's words for it (ThreadSentWords deliveryNote): the card names no task. */

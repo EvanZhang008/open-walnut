@@ -7,7 +7,7 @@
  * Cancel or a send that went closes it and puts the focus back on the key. Then his words, in the
  * list's own bubble, and "Waiting for an answer" until the thread holds an answer to them (`sent`:
  * SentReplies, read from the stored threads, so the same after a reload and in a second window), then
- * "Answered" in the same line's room (ANSWERED_WORDS), drawn
+ * "Got an answer" in the same line's room (ANSWERED_WORDS), drawn
  * between the card's words and its foot, as a conversation reads: the foot stays the card's last line.
  *
  * On a greyed card it stays live ([data-stay-live], stay-label.tsx): a greyed card stays greyed, and
