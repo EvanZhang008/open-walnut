@@ -372,9 +372,11 @@ async function readNodeThreads(tasks: readonly Task[], everything?: readonly Tas
   return out;
 }
 
-/** It asks him now, by its status or its report (a status a step behind its report too). */
+/** It asks him now, by its status or its report (a status a step behind its report too), or a card took its ask
+ *  (org/ask-taken.ts: its file is read so the ask is asked again once that card stops asking without his answer). */
 function asksNow(t: Task): boolean {
-  return (t.user_status?.state === 'needs' && t.user_status.source === 'session') || (t.status_report?.state === 'needs' && !!t.status_report.ask?.trim());
+  return (t.user_status?.state === 'needs' && t.user_status.source === 'session') || (t.status_report?.state === 'needs' && !!t.status_report.ask?.trim())
+    || !!(t.status_report as { ask_taken?: unknown } | undefined)?.ask_taken;
 }
 
 export interface ChoiceFact { title: string; board: string; id: string; at?: string }

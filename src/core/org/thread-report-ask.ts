@@ -138,13 +138,21 @@ const sameAsThread = (t: OrgThread, ask: DecisionWords): boolean => sameTaskDeci
 const reportWords = (r: StatusReport, id: string | undefined): DecisionWords => ({ id, ask: r.ask, ...(r.ask_options?.length ? { options: r.ask_options.map((o) => o.label) } : {}) });
 
 /**
+ * Put aside by someone other than him (an agent's or Walnut's snooze): out of his sight until it
+ * ends, so it carries no decision meanwhile. His own snooze keeps it: he put that decision aside. Pure.
+ */
+export const asideNotByHim = (t: OrgThread, now: number = Date.now()): boolean => !!t.snoozed && t.snoozed.by !== 'human' && snoozedNow(t, now);
+
+/**
  * The open thread that already carries this decision in needs, or null (threads_reply_tag on
  * only): the one that stores its id, or the one asking it in the one task's words rule
- * (sameAsThread). Pure.
+ * (sameAsThread). Never one an agent put aside (asideNotByHim): a decision on a card out of his
+ * sight is asked nowhere (2026-12-15 review).
  */
 export function needsThreadOf(threads: readonly OrgThread[], ask: DecisionWords | null | undefined): OrgThread | null {
   if (!replyTagNow() || !ask?.ask?.trim()) return null;
-  return threads.find((t) => asksHim(t) && sameAsThread(t, ask)) ?? null;
+  const now = Date.now();
+  return threads.find((t) => asksHim(t) && !asideNotByHim(t, now) && sameAsThread(t, ask)) ?? null;
 }
 
 /**
@@ -459,6 +467,9 @@ function heldOn<T extends OrgThread>(t: T, ask: TaskAsk): T & { heldAsk: ThreadH
  */
 export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgThread[]): Promise<boolean> {
   if (!placesAskOnThread(task)) return false;
+  // The ask a card took off the report, asked again once that card stopped asking without his
+  // answer (ask-taken.ts askAgainIfCardLeft). True: the report changed; its place follows at the next derive.
+  if (askTakenOf(task.status_report) && await (await import('./ask-taken.js')).askAgainIfCardLeft(task, threads)) return true;
   const now = taskAskNow(task);
   const reported = reportAskOf(task.status_report);
   // A status a step behind its report never places an older decision; none at all clears the places.
@@ -510,8 +521,45 @@ export function withoutOwnAsk(report: StatusReport): StatusReport {
   return next;
 }
 
+/**
+ * The task's own ask a needs card took off its report (askNowOnThread, askOnNeedsThread), kept on
+ * that report (`ask_taken`) so it is asked again, word for word, if the card stops asking without
+ * his answer (ask-taken.ts). A newer report carries none: it says itself what it asks. An older
+ * version keeps the field unread (a report is stored as written) and never asks it again.
+ */
+export interface AskTaken {
+  /** The card that took it. */
+  thread: string;
+  /** When it took it. */
+  at: string;
+  /** The report's own ask as it was: its ask fields (ASK_FIELDS), stamped. */
+  ask: Partial<StatusReport>;
+}
+type TakenReport = StatusReport & { ask_taken?: AskTaken };
+
+/** The ask a card took off this report, or null. Pure. */
+export function askTakenOf(r: StatusReport | null | undefined): AskTaken | null {
+  const t = (r as TakenReport | null | undefined)?.ask_taken;
+  return t && typeof t.thread === 'string' && typeof t.at === 'string' && typeof t.ask?.ask === 'string' && !!t.ask.ask.trim() ? t : null;
+}
+
+/** `next` (the report asking nothing of its own) remembering the ask of `was` that card `thread` took. Pure. */
+export function takenOff(next: StatusReport, was: StatusReport, thread: string, at: string): StatusReport {
+  const ask: Partial<StatusReport> = {};
+  for (const f of ASK_FIELDS) if (was[f] !== undefined) (ask as Record<string, unknown>)[f] = was[f];
+  return { ...next, ask_taken: { thread, at, ask } } as TakenReport;
+}
+
+/** The report asking again the ask a card took off it, as it was (its memory of it goes: it asks it). Pure. */
+export function withTakenAskBack(r: StatusReport): StatusReport {
+  const taken = askTakenOf(r);
+  if (!taken) return r;
+  const { ask_taken: _taken, last_ask: _last, ...rest } = r as TakenReport;
+  return { ...rest, ...taken.ask, state: 'needs' };
+}
+
 /** Whether a report asks him a decision of the task's own (never one it folded under another task's). */
-const asksOwn = (r: StatusReport | null | undefined): r is StatusReport => !!r && r.state === 'needs' && !!r.ask?.trim() && !r.same_as && !r.decision_owner;
+export const asksOwn = (r: StatusReport | null | undefined): r is StatusReport => !!r && r.state === 'needs' && !!r.ask?.trim() && !r.same_as && !r.decision_owner;
 
 /**
  * A status answer on its way to the store (sessions/status-question.ts saveStatusAnswer, before its
@@ -526,7 +574,11 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
     const held = needsThreadOf((await readThreads(taskId)).threads, reportWords(report, readDeclared(report.ask_id, undefined).id));
     if (!held) return report;
     log.session.info('status answer: its ask is the decision a thread already carries, kept there only', { taskId, threadId: held.id });
-    return withoutOwnAsk(report);
+    // Remembered as stamped against the report before it (as the caller stamps it), so it is asked
+    // again as it was if that card stops asking without his answer (ask-taken.ts).
+    const { getTask } = await import('../task-manager.js');
+    const prev = (await getTask(taskId).catch(() => null))?.status_report;
+    return takenOff(withoutOwnAsk(report), stampSaidDecision(report, prev), held.id, new Date().toISOString());
   } catch {
     return report;
   }
@@ -557,8 +609,9 @@ export async function askNowOnThread(taskId: string, only?: (t: OrgThread) => bo
     const { changed } = await updateTaskRaw(taskId, (cur) => {
       // Another report came meanwhile: that one is judged when it is stored (status-question.ts runs this again then).
       if (cur.phase === 'COMPLETE' || cur.status === 'done' || cur.status_report?.at !== was.at || cur.status_report?.ask !== was.ask) return null;
-      // Asking nothing of its own, stamped as every report is (ask-decision.ts): the decision stays as last_ask.
-      return { status_report: stampSaidDecision(withoutOwnAsk(cur.status_report), cur.status_report) };
+      // Asking nothing of its own, stamped as every report is (ask-decision.ts): the decision stays as
+      // last_ask, and the ask as it was, asked again if that card stops asking without his answer (ask-taken.ts).
+      return { status_report: takenOff(stampSaidDecision(withoutOwnAsk(cur.status_report), cur.status_report), cur.status_report, held.id, new Date().toISOString()) };
     }, { emitEvent: true, source: 'status-report' });
     if (!changed) return false;
     log.task.info('reply card lines: the task\'s own ask is the decision the line put up, kept on its thread only', { taskId, threadId: held.id });
