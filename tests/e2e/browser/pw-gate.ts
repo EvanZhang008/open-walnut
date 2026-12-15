@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { assertNoMachineHold } from '../../../src/lib/machine-hold.js'
+import { assertNotOnWalnutDevHost } from '../../setup/walnut-dev-host.js'
 import {
   acquireSync,
   reapOrphanFixtureServer,
@@ -68,6 +69,9 @@ function markRun(): void {
 export function engageGate(port: number, more: number[] = []): void {
   if (engaged || isWorkerProcess() || !isRealRun()) return
   engaged = true
+  // A walnut-dev host runs its browser tests in its container, never bare on the host
+  // (tests/setup/walnut-dev-host.ts): the vitest global setup refuses the same.
+  assertNotOnWalnutDevHost()
   // A machine on hold, or in its quiet night, starts no Playwright run (src/lib/machine-hold.ts).
   assertNoMachineHold()
   markRun()
