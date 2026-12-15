@@ -3,7 +3,8 @@
  * its stream file, folds each new line (task state, snapshot, the checks of daemon-line-checks.ts,
  * the hooks, the usage budget) and fans it out to every subscriber; and a subscriber's join
  * (addSubscriber), which replays what it missed first. The cron metadata replay of an adopted
- * session starts here and runs in daemon-cron-replay.ts.
+ * session starts here and runs in daemon-cron-replay.ts, which also keeps where the cron tracker
+ * stands on each stream (saveCronCursors) so the next process manager reads on from there.
  *
  * Created once per runtime by createDaemonRuntime (daemon-standalone.ts), at the place this code
  * had in its body; every start, attach, adopt and rename starts a tailer through ensureWatcher,
@@ -17,7 +18,7 @@ import { shouldAutoRespond, buildControlResponse, durableCronDenyMessage, observ
 import { foldLine } from './daemon-fold.js'
 import { createSessionTailer } from './session-tailer.js'
 import type { createCronMetadataTracker } from './daemon-cron-metadata.js'
-import { createCronMetadataReplay, type CronReplayDeps } from './daemon-cron-replay.js'
+import { createCronMetadataReplay, REPLAY_START_HOLD_MS, type CronReplayDeps } from './daemon-cron-replay.js'
 import { createSessionReplay } from './daemon-session-replay.js'
 import type { CliOwner } from './cli-owner-core.js'
 import type { createLiveSettings } from './live-settings-core.js'
@@ -65,14 +66,16 @@ export interface DaemonSessionTailerDeps<W extends { data: WsData; readyState: n
   /** The runtime's timers. */
   setInterval: typeof globalThis.setInterval
   clearInterval: typeof globalThis.clearInterval
+  /** The runtime's one-shot timer, for the cron replays' waits (absent: the process's own). */
+  setTimeout?: typeof globalThis.setTimeout
   logMsg: DaemonLog
   sendEvent: (ws: W, ev: string, data: Record<string, unknown>, local?: Record<string, unknown>) => void
   /** Bytes a client's socket took and has not written yet (daemon-session-replay.ts paces a replay by it). */
   socketBuffered: (ws: W) => number
   /** Close a client (it reconnects and attaches again). */
   closeClient: (ws: W) => void
-  /** Tests only: the cron replay's reader, budget and waits (daemon-cron-replay.ts). */
-  cronReplay?: Pick<CronReplayDeps<SessionData<W>>, 'read' | 'armBudget' | 'stallWaitMs' | 'later' | 'turnBytes'>
+  /** Tests only: the cron replay's reader, budget, waits, start hold and loop budget (daemon-cron-replay.ts). */
+  cronReplay?: Pick<CronReplayDeps<SessionData<W>>, 'read' | 'armBudget' | 'stallWaitMs' | 'later' | 'turnBytes' | 'startHoldMs' | 'startTimer' | 'budget'>
 }
 
 /** How long the stderr stat before a read may take; past it the mark stays where it was. */
@@ -112,8 +115,17 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
   // connect/disconnect does not affect the watcher. See the SessionData<W>
   // interface comment for the full rationale.
 
-  // Every session's cron metadata replay, in turns on one queue (daemon-cron-replay.ts).
-  const cronReplay = createCronMetadataReplay<SessionData<W>>({ ...deps.cronReplay, sessions, cronMetadata, cronProcess, streamEpochOf, logMsg })
+  // Every session's cron metadata replay, in turns on one queue (daemon-cron-replay.ts). A replay
+  // too big for the runtime's start waits for the start to pass, on the runtime's own timer (a
+  // stopped runtime starts none); what the replays read is kept as cursors, written with the registry.
+  const runtimeTimer = deps.setTimeout
+  const onRuntimeTimer = runtimeTimer ? (fn: () => void, ms: number) => { (runtimeTimer(fn, ms) as { unref?: () => void }).unref?.() } : undefined
+  const cronReplay = createCronMetadataReplay<SessionData<W>>({
+    startHoldMs: REPLAY_START_HOLD_MS,
+    ...(onRuntimeTimer ? { startTimer: onRuntimeTimer, later: onRuntimeTimer } : {}),
+    ...deps.cronReplay,
+    sessions, cronMetadata, cronProcess, streamEpochOf, logMsg, cronConfig: cronMetadataConfig, cursorsKept: persistRegistry,
+  })
 
   // A subscriber's catch-up replay, and its live lines held while it runs (daemon-session-replay.ts).
   const replay = createSessionReplay<W>({ sendEvent, buffered: socketBuffered, close: closeClient, logMsg, wsId })
@@ -219,9 +231,16 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
         s.stderrSizeBeforeRead = undefined
         if (!capped) s.stderrSizeBeforeRead = await stderrSizeWithin(stderrPath, STDERR_MARK_STAT_MS)
       },
+      // The hand-over's first two lines and its last cron line mark a slice in hand
+      // (cronLinesInHand): one the cron tracker was not shown to its end (the hand-over threw part
+      // way, or before it told the tracker of a dropped line) leaves lines it never saw behind the
+      // boundary, and from then on no cursor says they were read (daemon-cron-replay.ts
+      // keepCursor), so the next start reads them.
       onLines: (batch, { overflowed: cronMetadataGap, carryBytes, cursor }) => {
       const s = sessions.get(sid)
       if (!s) return
+      if (s.cronLinesInHand) s.cronMetadataFailed = true
+      s.cronLinesInHand = true
       if (cronMetadataGap) logMsg('error', 'tailer carry overflow — dropping oversized partial line', {
         sid, carryBytes, cap: TAILER_CARRY_MAX, offset: cursor,
       })
@@ -458,6 +477,7 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
         if (!sawResult && line.includes('"type":"result"')) sawResult = true
       }
       if (cronMetadataGap) cronMetadata.replay(sid, cronProcess(s), !!s.cronMetadataLoading, true)
+      s.cronLinesInHand = false
       // The stderr mark: where stderr stood before the read that brought this process's last
       // finished turn. A later death quotes only what came after it (daemon-core.ts reapSession;
       // shell start-up noise is written long before a death). A failed turn (is_error) moves no
@@ -591,7 +611,7 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
     })
   }
 
-  return { ensureWatcher, stopSessionWatcher, addSubscriber, subscriberEvent, afterSubscriberEvents }
+  return { ensureWatcher, stopSessionWatcher, addSubscriber, subscriberEvent, afterSubscriberEvents, saveCronCursors: cronReplay.saveCursors }
 }
 
 /** What createDaemonSessionTailer returns (the runtime names its type, so the session areas that call each other infer no cycle). */

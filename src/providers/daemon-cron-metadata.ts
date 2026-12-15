@@ -20,6 +20,8 @@ export const CRON_REPLAY_BY_TIME_MIN_MS = 120_000
 export const CRON_REPLAY_FLOOR_BYTES_PER_S = 4 * 1024 * 1024
 /** Bytes one read of the replay takes at a time: a loop turn per 1 MB instead of per 64 KB. */
 export const CRON_REPLAY_CHUNK_BYTES = 1024 * 1024
+/** How many bytes of lines the reader scans between two asks of its loop budget. */
+const CRON_REPLAY_BUDGET_ASK_BYTES = 16 * 1024
 
 /**
  * How long one replay read of `bytes` may take: it fits the bytes, never a fixed per-spawn number
@@ -41,8 +43,16 @@ export function cronReplayBudgetMs(bytes: number, byTime = false): number {
  * the read is cut (its signal aborts) every line before it was observed and none after, and a
  * later read from there loses and repeats nothing. `stopAfterBytes` ends the read at the first
  * line boundary that many bytes past `start` (one turn of a shared replay); the cursor says where.
+ *
+ * `budget` is the loop's (loop-budget.ts): asked before each 1 MB read's lines and every 16 KB of
+ * them, so the lines are scanned until the turn's budget is spent and the rest in later turns.
+ * While the reader waits, the cursor is on the first line it has not handed over (of which it may
+ * hold the beginning).
+ *
+ * `onMidLine`: a `start` inside a line is no error but told here, and the rest of that line is
+ * skipped. A cursor kept while the tailer dropped an oversized line stands inside that line.
  */
-export async function readCronMetadataStream(file: string, start: number, end: number, signal: AbortSignal, observe: (line: string, offset: number) => void, options: { processBoundary?: boolean; expectedEpoch?: string; onGap?: () => void; pendingIds?: () => string[]; cursor?: { offset: number }; stopAfterBytes?: number } = {}): Promise<void> {
+export async function readCronMetadataStream(file: string, start: number, end: number, signal: AbortSignal, observe: (line: string, offset: number, parsed?: unknown) => void, options: { processBoundary?: boolean; expectedEpoch?: string; onGap?: () => void; pendingIds?: () => readonly string[]; cursor?: { offset: number }; stopAfterBytes?: number; budget?: { over(): boolean; yieldTurn(): Promise<void> }; onMidLine?: () => void } = {}): Promise<void> {
   if (options.cursor) options.cursor.offset = start
   signal.throwIfAborted()
   if (end < start) throw new Error('Cron metadata stream was truncated')
@@ -55,19 +65,29 @@ export async function readCronMetadataStream(file: string, start: number, end: n
       throw new Error('Cron metadata stream changed')
     }
     if (end === start) return
+    let skipped = false
     if (start > 0 && !options.processBoundary) {
       const boundary = Buffer.alloc(1)
       await handle.read(boundary, 0, 1, start - 1)
-      if (boundary[0] !== 10) throw new Error('Cron metadata cursor is not a line boundary')
+      if (boundary[0] !== 10) {
+        if (!options.onMidLine) throw new Error('Cron metadata cursor is not a line boundary')
+        options.onMidLine()
+        skipped = true
+      }
     }
     stream = handle.createReadStream({ start, end: end - 1, signal, autoClose: false, highWaterMark: CRON_REPLAY_CHUNK_BYTES })
     let parts: Buffer[] = []
     let size = 0
-    let skipped = false
     let lineOffset = start
     let stopped = false
+    let askedAt = start
     for await (const chunk of stream) {
       signal.throwIfAborted()
+      // A turn others already spent takes none of this read's lines.
+      if (options.budget?.over()) {
+        await options.budget.yieldTurn()
+        signal.throwIfAborted()
+      }
       const bytes = chunk as Buffer
       let offset = 0
       while (offset < bytes.length) {
@@ -100,11 +120,13 @@ export async function readCronMetadataStream(file: string, start: number, end: n
           let valid = false
           if (relevant) {
             const line = raw.toString('utf8')
+            let parsed: unknown
             try {
-              const parsed = JSON.parse(line)
+              parsed = JSON.parse(line)
               valid = !!parsed && typeof parsed === 'object' && !Array.isArray(parsed)
             } catch {}
-            if (valid) observe(line, lineOffset)
+            // The line's JSON goes with it: the tracker does not parse it a second time.
+            if (valid) observe(line, lineOffset, parsed)
           } else {
             // Cheap structural check for the lines we skip, so a torn or corrupt
             // stream is still reported instead of silently passed over.
@@ -123,6 +145,13 @@ export async function readCronMetadataStream(file: string, start: number, end: n
         if (options.cursor) options.cursor.offset = lineOffset
         offset = newline + 1
         if (options.stopAfterBytes !== undefined && lineOffset - start >= options.stopAfterBytes && lineOffset < end) { stopped = true; break }
+        if (options.budget && lineOffset - askedAt >= CRON_REPLAY_BUDGET_ASK_BYTES) {
+          askedAt = lineOffset
+          if (options.budget.over()) {
+            await options.budget.yieldTurn()
+            signal.throwIfAborted()
+          }
+        }
       }
       if (stopped) break
     }
@@ -173,6 +202,26 @@ export interface CronMetadataConfig {
   recurringMaxAgeMs: number
 }
 
+/**
+ * A tracker entry's evidence as JSON (createCronMetadataTracker's snapshot and restore): what the
+ * tracker read out of a process's cron lines so far, without its clock, its config or what it sent.
+ */
+export interface CronMetadataSnapshot {
+  /** The CLI version an init line of the process named. */
+  version?: string
+  jobs: Array<[string, {
+    until: number | null; cron: string | null; schedule: string | null; prompt: string | null
+    promptTruncated: boolean; recurring: boolean; durable: boolean; createdAt: number | null
+  }]>
+  pending: Array<[string, { name: string; input: Record<string, unknown>; at: number; historical: boolean; replay: boolean; mutation: number; listSerial: number }]>
+  mutation: number
+  listSerial: number
+  lastListApplied: number
+  known: boolean
+  complete: boolean
+  foreignFormat: boolean
+}
+
 /** Mirrors SESSION_CRON_PROMPT_LIMIT in core/types.ts; the daemon bundle cannot
  *  import core/, so tests/providers/daemon-cron-metadata pins the two equal. */
 export const CRON_PROMPT_LIMIT = 2000
@@ -216,6 +265,8 @@ export function createCronMetadataTracker(options: {
     replaying?: boolean
     /** A cron result arrived in a shape this parser does not know. */
     foreignFormat?: boolean
+    /** The keys of `pending` as a list, made on first ask and dropped when `pending` changes. */
+    pendingIds?: string[]
   }
   const entries = new Map<string, Entry>()
   const now = options.clock ?? Date.now
@@ -320,6 +371,7 @@ export function createCronMetadataTracker(options: {
       if (failed) {
         entry.jobs.clear()
         entry.pending.clear()
+        entry.pendingIds = undefined
         entry.complete = false
       }
       return emit(sid, entry, true)
@@ -340,6 +392,7 @@ export function createCronMetadataTracker(options: {
       try { parsed = object(parseLine ? parseLine() : JSON.parse(raw)) } catch {
         entry.jobs.clear()
         entry.pending.clear()
+        entry.pendingIds = undefined
         entry.complete = false
         return emit(sid, entry)
       }
@@ -367,6 +420,7 @@ export function createCronMetadataTracker(options: {
           && ['CronCreate', 'CronDelete', 'CronList'].includes(String(block.name))) {
           const input = object(block.input)
           if (input) {
+            entry.pendingIds = undefined
             entry.pending.set(block.id, {
               name: String(block.name), input: { id: input.id, cron: input.cron, prompt: input.prompt },
               at: replay ? process.startedAt ?? 0 : now(),
@@ -379,6 +433,7 @@ export function createCronMetadataTracker(options: {
         const call = entry.pending.get(block.tool_use_id)
         if (!call) continue
         entry.pending.delete(block.tool_use_id)
+        entry.pendingIds = undefined
         if (block.is_error) continue
         const result = object(parsed.tool_use_result)
         const historical = call.historical || !currentProcess
@@ -440,10 +495,82 @@ export function createCronMetadataTracker(options: {
       return [...entries].map(([sid, entry]) => emit(sid, entry))
     },
     /** Cron calls still awaiting their result; the stream reader needs these to
-     *  know a result line matters before it decides to skip it. */
-    pendingIds(sid: string) {
+     *  know a result line matters before it decides to skip it. The same list
+     *  until a call opens or closes (the reader asks once a line): not the caller's to change. */
+    pendingIds(sid: string): readonly string[] {
       const entry = entries.get(sid)
-      return entry ? [...entry.pending.keys()] : []
+      if (!entry) return []
+      return entry.pendingIds ??= [...entry.pending.keys()]
+    },
+    /**
+     * The entry's evidence so far, as JSON a later tracker can take back (restore). Null with no
+     * entry, or when the entry is not `identity`'s (another process took the session since). An
+     * open call's prompt is cut one past the limit: all a later result needs to say it was cut.
+     */
+    snapshot(sid: string, identity?: string) {
+      const entry = entries.get(sid)
+      if (!entry || (identity !== undefined && entry.process.identity !== identity)) return null
+      const capped = (value: unknown): unknown => typeof value === 'string' ? value.slice(0, promptLimit + 1) : value
+      return {
+        ...(typeof entry.process.version === 'string' ? { version: entry.process.version } : {}),
+        jobs: [...entry.jobs].map(([id, job]): [string, Omit<Job, 'next'>] => [id, {
+          until: job.until, cron: job.cron, schedule: job.schedule, prompt: job.prompt, promptTruncated: job.promptTruncated,
+          recurring: job.recurring, durable: job.durable, createdAt: job.createdAt,
+        }]),
+        pending: [...entry.pending].map(([id, call]): [string, typeof call] => [id, { ...call, input: { ...call.input, prompt: capped(call.input.prompt) } }]),
+        mutation: entry.mutation, listSerial: entry.listSerial, lastListApplied: entry.lastListApplied,
+        known: entry.known, complete: entry.complete, foreignFormat: entry.foreignFormat === true,
+      }
+    },
+    /**
+     * Makes `snapshot` the evidence of `sid`'s entry for `process`, as if this tracker had read the
+     * lines behind it. False, with nothing changed, when it is not a snapshot in every field. The
+     * caller says what comes next (replay, state): nothing is sent here.
+     */
+    restore(sid: string, process: CronMetadataProcess, snapshot: unknown): boolean {
+      const from = object(snapshot)
+      if (!from || !Array.isArray(from.jobs) || !Array.isArray(from.pending)) return false
+      const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+      const time = (value: unknown): value is number | null => value === null || (typeof value === 'number' && Number.isFinite(value))
+      const words = (value: unknown): value is string | null => value === null || typeof value === 'string'
+      const { mutation, listSerial, lastListApplied, known, complete, foreignFormat } = from
+      if (!count(mutation) || !count(listSerial) || !count(lastListApplied)
+        || typeof known !== 'boolean' || typeof complete !== 'boolean' || typeof foreignFormat !== 'boolean') return false
+      const jobs = new Map<string, Job>()
+      for (const pair of from.jobs) {
+        const job = Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string' ? object(pair[1]) : null
+        if (!job) return false
+        const { until, cron, schedule, prompt, createdAt, promptTruncated, recurring, durable } = job
+        if (!time(until) || !words(cron) || !words(schedule) || !words(prompt) || !time(createdAt)
+          || typeof promptTruncated !== 'boolean' || typeof recurring !== 'boolean' || typeof durable !== 'boolean') return false
+        jobs.set(pair[0], { until, cron, schedule, prompt, promptTruncated, recurring, durable, createdAt })
+      }
+      const pending: Entry['pending'] = new Map()
+      for (const pair of from.pending) {
+        const call = Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string' ? object(pair[1]) : null
+        const input = object(call?.input)
+        if (!call || !input) return false
+        const { name, at, historical, replay } = call
+        if (typeof name !== 'string' || !['CronCreate', 'CronDelete', 'CronList'].includes(name)
+          || typeof at !== 'number' || !Number.isFinite(at) || typeof historical !== 'boolean'
+          || typeof replay !== 'boolean' || !count(call.mutation) || !count(call.listSerial)) return false
+        pending.set(pair[0], {
+          name, input: { id: input.id, cron: input.cron, prompt: input.prompt }, at,
+          historical, replay, mutation: call.mutation, listSerial: call.listSerial,
+        })
+      }
+      const entry = ensure(sid, process)
+      entry.jobs = jobs
+      entry.pending = pending
+      entry.pendingIds = undefined
+      entry.mutation = mutation
+      entry.listSerial = listSerial
+      entry.lastListApplied = lastListApplied
+      entry.known = known
+      entry.complete = complete
+      entry.foreignFormat = foreignFormat
+      if (entry.process.version === undefined && typeof from.version === 'string') entry.process = { ...entry.process, version: from.version }
+      return true
     },
     /** Re-evaluates every entry against the clock so a passed run or expiry
      *  is published without waiting for the next CLI line. */

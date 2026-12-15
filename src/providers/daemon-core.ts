@@ -68,6 +68,8 @@ export interface RegistryEntry {
   bootId?: string
   cliVersion?: string
   cronMetadataOrigin?: import('./daemon-cron-metadata.js').CronMetadataOrigin
+  /** Where the last daemon's cron tracker stood on the stream: the next one reads on from there (daemon-cron-replay.ts). */
+  cronMetadataCursor?: import('./daemon-cron-replay.js').CronMetadataCursor
   /** See CoreSessionData: kept across a restart so the next daemon quotes the same stderr. */
   stderrStartOffset?: number
   stderrAtLastResult?: number
@@ -178,6 +180,7 @@ export interface CoreSessionData {
   bootId?: string
   cliVersion?: string
   cronMetadataOrigin?: import('./daemon-cron-metadata.js').CronMetadataOrigin
+  cronMetadataCursor?: import('./daemon-cron-replay.js').CronMetadataCursor
 }
 
 export interface DaemonCoreDeps<S extends CoreSessionData = CoreSessionData> {

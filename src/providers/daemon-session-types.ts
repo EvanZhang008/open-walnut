@@ -10,6 +10,7 @@ import type { FoldState, SessionSnapshot } from './daemon-fold.js'
 import type { SessionTailer } from './session-tailer.js'
 import type { AgentFileState } from './agent-file-chunk.js'
 import type { CronMetadataOrigin } from './daemon-cron-metadata.js'
+import type { CronMetadataCursor } from './daemon-cron-replay.js'
 import type { createDaemonCronRuntime } from './daemon-cron-runtime.js'
 
 /** What the spawn journal records for a session once init names its id (a type, so it is a journal record as it is). */
@@ -89,6 +90,12 @@ export interface SessionData<W = unknown> {
   /** The cron replay's last read holds this session's tailer (daemon-cron-replay.ts): no new read starts. */
   cronReplayHold?: boolean
   cronMetadataOrigin?: CronMetadataOrigin
+  /** Where the cron tracker stood on this stream when it was last kept, written with the registry (daemon-cron-replay.ts CronMetadataCursor). */
+  cronMetadataCursor?: CronMetadataCursor
+  /** The cron tracker missed lines of this process (a replay failed or began inside a line, a hand-over threw): no cursor is kept for it. */
+  cronMetadataFailed?: boolean
+  /** The tailer is handing a slice of lines over; still set after the hand-over, it threw part way (daemon-session-tailer.ts). */
+  cronLinesInHand?: boolean
   startTime: string | null  // /proc/<pid>/stat start_time snapshot (Linux)
   /** The start-time read still in flight for a session just spawned (see CoreSessionData.startTimeRead). */
   startTimeRead?: Promise<string | null> | null

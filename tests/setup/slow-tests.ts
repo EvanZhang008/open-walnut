@@ -88,6 +88,7 @@ export const SLOW_TEST_FILES = [
   'tests/core/task-store-repair-warmup.test.ts', // ~10s (load 100): builds the same task store, its file cold, and holds every batch of the start's row repairs to no byte fetched from storage on the loop thread
   'tests/web/static-mirror-start-loop.test.ts', // ~70s (load 100): writes a build of 875 files (40 MB) and a mirror of 6 more, runs a real startServer and holds the web-asset mirror's refresh to the loop budget
   'tests/core/session-channel/host-start-loop.test.ts', // ~1 min (load 80): fills a host replica's store of a busy dev host's size (8,300 sessions) and holds the session side's start (the emitter's whole rows, the fact log's open and compaction) to the loop budget
+  'tests/providers/cron-replay-restart-real-size.test.ts', // ~45 s (load 180): writes 48 session streams of a busy dev host's size (844 MB), runs a process manager's start over them six times and holds its cron metadata replay to no stream read again after a restart, the start's read allowance, and the loop budget
   'tests/core/leader/permit/model-check.test.ts', // ~6 min: about 1,300 seeded 15-minute schedules of the write permission (op sends, two processes a machine), safe and with each safety part removed
   'tests/core/leader/permit/instance.test.ts', // ~11s: the instance lock between real processes (a crash, SIGSTOP past the stale time)
   'tests/core/leader/permit/net-slow-witness.test.ts', // ~3s: 10-minute simulated leaders with one slow witness, through the real network transport
@@ -242,6 +243,11 @@ export const SLOW_GUARD_SOURCES: Readonly<Record<string, readonly string[]>> = {
     'src/core/sqlite-loop-budget.ts', 'src/core/blocking-calls.ts', 'src/lib/sqlite.ts', 'src/lib/sqlite-late-index.ts',
   ],
   'tests/core/session-channel/host-start-loop.test.ts': ['src/core/session-channel/host-emitter.ts', 'src/core/session-channel/fact-log.ts', 'src/core/session-channel/start-budget.ts', 'src/providers/loop-budget.ts'],
+  'tests/providers/cron-replay-restart-real-size.test.ts': [
+    'src/providers/daemon-cron-replay.ts', 'src/providers/daemon-cron-metadata.ts', 'src/providers/daemon-session-tailer.ts',
+    'src/providers/session-tailer.ts', 'src/providers/registry-writer-core.ts', 'src/providers/loop-budget.ts',
+    'src/core/sqlite-loop-budget.ts', 'tests/helpers/cron-replay-streams.ts',
+  ],
 }
 
 /**

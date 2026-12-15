@@ -211,6 +211,9 @@ async function boot(managed = true) {
   connection = await getDirectDaemonConnection(HOST, `ws://127.0.0.1:${daemonPort}`)
 }
 
+/** Where the first test's second restart had to begin and end its replay: the cursor its stop kept, and the stream's end. */
+let secondRestart: { from: number; to: number } | undefined
+
 async function shutdownDaemon() {
   disconnectAllDaemons()
   connection = undefined
@@ -509,6 +512,17 @@ it('carries cron job metadata from the CLI stream to both REST carriers and the 
   // watcher took from the same line. So a job rebuilt from replay must come back
   // IDENTICAL to the one watched live, expiry included.
   await shutdownDaemon()
+  // The stop kept where its tracker stood on the stream (past the create it watched) and the jobs
+  // it held there, in the session's registry entry: the next daemon reads on from it.
+  const streamSize = (await fs.stat(path.join(WALNUT_HOME, 'streams', `${SID}.jsonl`))).size
+  const stopped = JSON.parse(await fs.readFile(path.join(state, 'sessions.json'), 'utf8'))
+  const keptCursor = (stopped.sessions ?? stopped)[SID].cronMetadataCursor as { offset: number; state: { jobs: Array<[string, unknown]> } }
+  expect(keptCursor).toMatchObject({ v: 1 })
+  expect(keptCursor.offset).toBeGreaterThan(0)
+  expect(keptCursor.offset).toBeLessThanOrEqual(streamSize)
+  expect(keptCursor.state.jobs.map(([id]) => id)).toContain(AFTER_ID)
+  // What the daemon started next is held to in its log, read once it has stopped (the next test).
+  secondRestart = { from: keptCursor.offset, to: streamSize }
   await boot()
   await expect.poll(async () => ids(await readStatusCron()), { timeout: 30_000, interval: 100 }).toEqual([AFTER_ID])
   const afterRestart = await agreedValue()
@@ -621,8 +635,24 @@ it('recovers an adopted session job by process start time and refuses one older 
   }
 
   const logs = (await fs.readdir(runtime)).filter((name) => name.startsWith('daemon-') && name.endsWith('.log'))
-  const text = (await Promise.all(logs.map((name) => fs.readFile(path.join(runtime, name), 'utf8')))).join('')
+  const text = (await Promise.all(logs.map((name) => fs.readFile(path.join(runtime, name), 'utf8')))).join('\n')
   expect(text).not.toContain('cron metadata replay failed')
+  // The first test's second restart took the cursor its stop had kept: its replay began there and
+  // ended at the stream's end, with nothing before the cursor read again; and no other daemon of
+  // the six began and ended there. Each daemon writes a log of its own, and that one stopped when
+  // this test began, so its rows are whole (the daemon running now may be part way through a
+  // row, which is none of the rows asked about). A log may hold one row twice, byte for byte
+  // (log-appender-core.ts: a write stuck past its deadline, and a stop's batch still in flight,
+  // are written again), so rows are counted once each; two daemons' rows differ in their
+  // instance and their time.
+  expect(secondRestart, 'the first test ran').toBeTruthy()
+  const ended = [...new Set(text.split('\n').filter((row) => row.includes('"cron metadata replay ended"')))].flatMap((row) => {
+    try { return [JSON.parse(row) as Record<string, unknown>] } catch { return [] }
+  })
+  expect(
+    ended.filter((row) => row.sid === SID && row.kept === true && row.from === secondRestart!.from && row.to === secondRestart!.to),
+    `the replays that ended, of ${JSON.stringify(secondRestart)}: ${JSON.stringify(ended)}`,
+  ).toHaveLength(1)
 
   // And the live process is still watched: its next create is reported in full,
   // alongside the one the replay recovered.

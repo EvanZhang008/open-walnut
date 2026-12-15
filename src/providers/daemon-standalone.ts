@@ -129,6 +129,7 @@ import { createDaemonSessionState } from './daemon-session-state.js'
 import { createDaemonAgentSubs } from './daemon-agent-subs.js'
 import { createDaemonLineChecks, type DaemonLineChecks } from './daemon-line-checks.js'
 import { createDaemonSessionTailer, type DaemonSessionTailer } from './daemon-session-tailer.js'
+import { CRON_CURSOR_KEEP_BYTES } from './daemon-cron-replay.js'
 import { createDaemonIdleScan } from './daemon-idle-scan.js'
 import { createDaemonCloudBridge } from './daemon-cloud-bridge.js'
 import { createDaemonBridgeRelays } from './daemon-bridge-relays.js'
@@ -1655,6 +1656,9 @@ const core = createDaemonCore<SessionData>({
       bootId: entry.bootId,
       cliVersion: entry.cliVersion,
       cronMetadataOrigin: entry.cronMetadataOrigin,
+      // Where the last daemon's cron tracker stood on this stream: its replay reads on from there
+      // when it still holds for this process (daemon-cron-replay.ts takeCursor).
+      cronMetadataCursor: entry.cronMetadataCursor,
       cwd: entry.cwd ?? '',
       args: entry.args ?? [],
       orphanPollTimer: null,
@@ -6592,7 +6596,7 @@ const sessionTailer: DaemonSessionTailer<ServerWebSocket<WsData>> = createDaemon
   streamEpochOf, pushSnapshot, persistRegistry, writeFifoRaw, checkCronFires, checkDurableCronCreate, checkTurnRetry,
   // Made further down (the transcripts), so asked on use.
   turnSnapshots: { onTurnEnd: (sid, cwd, v) => turnSnapshots.onTurnEnd(sid, cwd, v) },
-  parsedFor, wsId, setInterval, clearInterval, logMsg, sendEvent,
+  parsedFor, wsId, setInterval, clearInterval, setTimeout, logMsg, sendEvent,
   // What a replay waits on between its pieces: Bun's unwritten bytes and safeSend's drain queue.
   socketBuffered: (ws) => {
     let n = ws.data?.sendQueueBytes ?? 0
@@ -6600,7 +6604,7 @@ const sessionTailer: DaemonSessionTailer<ServerWebSocket<WsData>> = createDaemon
     return n
   },
   closeClient: (ws) => { try { ws.close() } catch {} } })
-const { ensureWatcher, stopSessionWatcher, addSubscriber, subscriberEvent, afterSubscriberEvents } = sessionTailer
+const { ensureWatcher, stopSessionWatcher, addSubscriber, subscriberEvent, afterSubscriberEvents, saveCronCursors } = sessionTailer
 
 // ── Attach, send, sendRaw, the turn-start marker, setMode, status (daemon-session-commands.ts) ──
 // What is defined further down in the body is asked on use.
@@ -7126,9 +7130,13 @@ function cleanup(opts: { registrySaved?: boolean } = {}) {
   // Flush the registry one more time so the successor daemon sees the latest
   // state. We do NOT delete the registry — the next daemon reads it. Synchronous:
   // a process may exit right after; a stop that just wrote it (registrySaved)
-  // writes again only when something changed since. Only while the dir is ours: a zombie's old
-  // inventory must never replace its successor's.
-  if (ownsFiles) { try { persistRegistryNow({ unlessClean: opts.registrySaved === true }) } catch {} }
+  // writes again only when something changed since (the cron cursors it kept stay as
+  // they are: the lines written since are the next daemon's to read). Only while the
+  // dir is ours: a zombie's old inventory must never replace its successor's.
+  if (ownsFiles) {
+    if (opts.registrySaved !== true) { try { saveCronCursors() } catch {} }
+    try { persistRegistryNow({ unlessClean: opts.registrySaved === true }) } catch {}
+  }
   // The trigger files still queued (written off the thread, daemon-trigger-store.ts), now and
   // synchronously: a restart reads every fire, seen id and cursor this daemon saved. Only while the
   // dir is ours, as the registry: a zombie's memory must never replace its successor's.
@@ -7802,12 +7810,14 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   })
 
   // Periodic fold checkpoints, so even a crash hands the successor a recent
-  // fold (checkpointSessionFold).
+  // fold (checkpointSessionFold), and the cron tracker's place on each stream that
+  // moved far enough (daemon-cron-replay.ts keepCursor), written with the registry.
   setInterval(() => {
     for (const session of sessions.values()) {
       if (session.state !== 'running') continue
       try { checkpointSessionFold(session, false) } catch {}
     }
+    try { if (saveCronCursors(CRON_CURSOR_KEEP_BYTES)) persistRegistry() } catch {}
   }, FOLD_CHECKPOINT_SWEEP_MS).unref?.()
 
   void cronRuntime?.tick().catch((error) => logMsg('error', 'cron supervision startup failed', { error: String(error) }))
@@ -7972,6 +7982,9 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       // keeps every host link up for the next runtime to take over (net-core.ts shutdown; off, it is stop()).
       const settled = await Promise.race([Promise.allSettled([daemonCommands.close(), cronRuntime?.close(), netSupervisor.shutdown(), hostExec.untilEnded(3_000), standbyWatch.stop().catch(() => {})]), drainCap])
       clearTimeout(drainTimer)
+      // Where each session's cron tracker stands, for the registry write below: the successor reads
+      // on from there (and reads again what a session writes between here and that write).
+      try { saveCronCursors() } catch {}
       if (settled === 'cap') logMsg('warn', 'daemon shutdown: work still running after the drain limit; exiting without it', { limitMs: SHUTDOWN_DRAIN_MAX_MS })
       const drained = settled === 'cap' ? [] : settled
       const failed = drained.find((result) => result.status === 'rejected')
@@ -8161,6 +8174,7 @@ return {
   },
   stop: stopRuntime,
   saveNow: () => {
+    try { saveCronCursors() } catch { /* the cursors kept so far are written */ }
     try { persistRegistryNow() } catch (error) { logMsg('error', 'saveNow: registry write failed', { error: String(error) }) }
     for (const session of sessions.values()) { try { checkpointSessionFold(session, true) } catch { /* the next boot folds from the last one */ } }
     if (triggerWritesOurs) { try { flushTriggerWrites() } catch { /* the next write takes it */ } }
