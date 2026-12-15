@@ -8,8 +8,10 @@
  * was shown nowhere. A press he made on a button the card had since replaced (`answers.stale`)
  * settled the other cards of the card's new id the same way. And a press from a browser under
  * automation (the header `x-walnut-automated`, or a HeadlessChrome user agent) on the user's own
- * install (`WALNUT_AUTOMATED_CLIENT_AGENT=1`, read when the server starts) was filed as his and settled
- * the other card the same way (second review, 2026-12-15).
+ * install (`WALNUT_AUTOMATED_CLIENT_AGENT=1`, read when the server starts) must settle nothing either
+ * (second review, 2026-12-15). The route files such a press as an agent's (`delivery.by: 'agent'`:
+ * routes/changed-by.ts, a call with no session that is not the person), and the settle refuses it on
+ * that and on the request's own automation scope.
  *
  *   Garden lead (Threads on, its own session) - a task below it, two cards asking one decision id
  *
@@ -84,13 +86,17 @@ const needsCard = (id: string, cid: string, askId: string, ask: string, minAgo: 
   opener: { text: 'The broad beans are ready to go out.', at: ago(minAgo), from: 'node', by: `task:${id}` }, messages: [],
 } as OrgThread)
 
-/** A reply on the card through the reply route of the lead's Threads: the lead's session (`sid`) or he himself (none). */
-async function replyOn(cardId: string, text: string, askId: string, sid?: string, extra: Record<string, string> = {}): Promise<void> {
+/**
+ * A reply on the card through the reply route of the lead's Threads: the lead's session (`sid`), he
+ * himself (none), or a browser under automation (`automated`: its marks in `extra`).
+ */
+async function replyOn(cardId: string, text: string, askId: string, sid?: string, extra: Record<string, string> = {}, automated = false): Promise<void> {
   const r = await call(`/tasks/${leadId}/threads`, 'POST', { text, thread: cardId, ask_id: askId }, sid, extra)
   expect(r.status, message(r)).toBeLessThan(300)
   expect(r.body.message?.text).toBe(text)
-  // The route's own author mark: the lead's session's reply is that task's, his has none.
-  expect(r.body.delivery?.by).toBe(sid ? `task:${leadId}` : undefined)
+  // The route's own author mark: the lead's session's reply is that task's, his has none, and a browser
+  // under automation is never he (changed-by.ts: a call with no session that is not the person is 'agent').
+  expect(r.body.delivery?.by).toBe(sid ? `task:${leadId}` : automated ? 'agent' : undefined)
 }
 
 /** The two marks of a browser under automation (core/sessions/automated-client.ts automatedClientOf). */
@@ -206,7 +212,7 @@ describe('a press from a browser under automation settles nothing', () => {
       const a = needsCard(id, `th-e${k}e${k}e${k}e${k}`, `ask-leeks0${k}`, ask, 80)
       const b = needsCard(id, `th-f${k}f${k}f${k}f${k}`, `ask-leeks0${k}`, ask, 70)
       await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, a, b] }, out: null }))
-      await replyOn(a.id, 'South bed', a.askId!, undefined, headers)
+      await replyOn(a.id, 'South bed', a.askId!, undefined, headers, true)
       expect(await stored(id, b.id)).toMatchObject({ state: 'needs', askId: `ask-leeks0${k}` })
       expect((await stored(id, b.id)).options?.map((o) => o.label)).toEqual(BEDS)
     })
@@ -234,7 +240,7 @@ describe('a press from a browser under automation settles nothing', () => {
         const askId = place.reportAsk!.id
         const card = needsCard(id, `th-ff${n}ff${n}`, askId, ask, 90)
         await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, card] }, out: null }))
-        await replyOn(card.id, 'East bed', askId, undefined, headers)
+        await replyOn(card.id, 'East bed', askId, undefined, headers, true)
         expect((await stored(id, place.id)).reportAsk?.id).toBe(askId)
         expect((await stored(id, card.id)).reportAsk).toBeUndefined()
       })
