@@ -18,6 +18,15 @@
  * listed in core/long-lived-program-children.ts.
  */
 
+import { armKept, keepRunning, keptWork } from '../../lib/kept-work.js'
+
+/**
+ * A sweep still to come and one running are kept work (src/lib/kept-work.ts): a test's end cancels
+ * the one and waits out the other. 2026-12-15: a runner no test destroyed fired its sweep 60 s after
+ * a host connected, in a later test's teardown, and opened sessions.sqlite as the folder went.
+ */
+const sweepWork = keptWork('staleBuildSweep')
+
 /** The backstop period. */
 export const STALE_BUILD_SWEEP_EVERY_MS = 10 * 60_000
 
@@ -47,12 +56,9 @@ export interface StaleBuildSweep {
 }
 
 export function createStaleBuildSweep(deps: StaleBuildSweepDeps): StaleBuildSweep {
-  const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => {
-    const t = setTimeout(fn, ms)
-    t.unref?.()
-    return t
-  })
-  const clearTimer = deps.clearTimer ?? ((t: unknown) => clearTimeout(t as ReturnType<typeof setTimeout>))
+  // armKept's timer is unref'd, as before: a sweep still to come keeps no process alive.
+  const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => armKept(sweepWork, ms, async () => { fn() }))
+  const clearTimer = deps.clearTimer ?? ((cancel: unknown) => (cancel as () => void)())
   let running: Promise<number> | null = null
   let again: string | null = null
   let soonTimer: unknown = null
@@ -77,12 +83,12 @@ export function createStaleBuildSweep(deps: StaleBuildSweepDeps): StaleBuildSwee
       again = why
       return running
     }
-    running = runOnce(why).finally(() => {
+    running = keepRunning(sweepWork, runOnce(why).finally(() => {
       running = null
       const next = again
       again = null
       if (next && !stopped) void sweep(next)
-    })
+    }))
     return running
   }
 

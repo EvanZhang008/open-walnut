@@ -31,6 +31,7 @@ import { probeSetup, probeTeardown } from '../helpers/runner-probe-harness.js'
 import { inOrder } from '../../src/providers/host-judged-send.js'
 import { armKept, keptWork } from '../../src/lib/kept-work.js'
 import { noteStoreOpenFailure } from '../../src/lib/store-open-failures.js'
+import { createStaleBuildSweep } from '../../src/core/sessions/stale-build-sweep.js'
 import { expectStoreOpenFailures, lateStoreOpens, storeOpenSeq } from '../helpers/store-open-failures.js'
 
 const open = (ms: number) => new Promise<'open'>((r) => setTimeout(() => r('open'), ms))
@@ -106,6 +107,34 @@ describe('a host-run session\'s work ends before the store goes', () => {
     expect(storeAtEnd).toBe(true)
     expect(work.armed.size).toBe(0)
     expect(ran).toBe(false)
+  })
+
+  it('a runner\'s stale-build sweep still to come is cancelled, and one running is waited out, before the store goes', async () => {
+    // 2026-12-15, the class run on trunk 8061dba583: a host's connect armed a runner's sweep 60 s out
+    // (claude-code-session.ts, staleBuildSweep.soon); no test destroyed that runner, so it fired in a
+    // later test's teardown and opened sessions.sqlite as the folder went (staleBuildTargets ->
+    // getAllAliveSessionsByHost, named by the stack store-open-late.ts prints).
+    await probeSetup()
+    let swept = 0
+    const later = createStaleBuildSweep({ targets: () => { swept++; return [] }, log: () => {} })
+    later.soon(100, 'host devbox connected')
+    expect(keptWork('staleBuildSweep').armed.size).toBe(1)
+    await probeTeardown()
+    await new Promise((r) => setTimeout(r, 300))
+    expect(swept).toBe(0)
+    expect(keptWork('staleBuildSweep').armed.size).toBe(0)
+
+    await probeSetup()
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    let storeAtEnd: boolean | null = null
+    const now = createStaleBuildSweep({ targets: async () => { await gate; storeAtEnd = fs.existsSync(WALNUT_HOME); return [] }, log: () => {} })
+    void now.sweep('periodic')
+    const down = probeTeardown().then(() => 'down' as const)
+    expect(await Promise.race([down, open(150)])).toBe('open')
+    release()
+    expect(await down).toBe('down')
+    expect(storeAtEnd).toBe(true)
   })
 
   it('no SessionRunner timer or next-turn callback starts a drain outside armKept', () => {
