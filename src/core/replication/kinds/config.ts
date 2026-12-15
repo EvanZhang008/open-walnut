@@ -142,13 +142,16 @@ const copy = createFileCopy<ConfigCopyRow>({
 
 export const configFollower = copy.follower
 
-/** The copy as a config mapping (top-level key -> value), or null when there is none. */
-export async function readConfigCopy(): Promise<Record<string, unknown> | null> {
-  const rows = await copy.read()
-  if (!rows) return null
+/** The copy as a config mapping (top-level key -> value), or null when there is none. Made once per change of the copy. */
+export const readConfigCopy: () => Promise<Record<string, unknown> | null> = copy.derive((rows) => {
   const out: Record<string, unknown> = {}
   for (const r of Object.values(rows)) if (configRowAdmissible(r)) out[r.key] = r.value
   return out
+})
+
+/** Moves each time the config copy changes here (file-copy.ts version). */
+export function configCopyVersion(): number {
+  return copy.version()
 }
 
 /** This host's clock when the last config round from the leader arrived (0: none). */

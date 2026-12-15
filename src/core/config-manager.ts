@@ -182,6 +182,9 @@ export async function readStoredConfig(): Promise<Partial<Config> | null> {
   }
 }
 
+/** The last config replicaConfig built, with the copies' versions it was asked at. */
+let replicaBuilt: { key: string; config: Config; leaderMachine: unknown } | null = null;
+
 /**
  * getConfig() on a host replica (docs/plan/walnut-replica-servers-impl.md WP5): the
  * Mac's config as the copy holds it (allowlisted keys only, replication/config-allowlist.ts)
@@ -191,16 +194,26 @@ export async function readStoredConfig(): Promise<Partial<Config> | null> {
  * (replication/kinds/prefs.ts), so every favorites read through getConfig() (the
  * project list, the phone's GET /api/v1/favorites, the notes routes) gets the
  * Mac's favorites, and none when that copy is not here.
+ *
+ * Built once per change of either copy (their versions, file-copy.ts: only this process writes
+ * them), and every call gets its own copy of it (structuredClone, about 10 KB), so a caller that
+ * changes its config changes no other's. A host replica asks for its config many times a
+ * second while it starts.
  */
 async function replicaConfig(): Promise<Config> {
-  const [copy, favorites] = await Promise.all([
-    import('./replication/kinds/config.js').then((m) => m.readConfigCopy()),
-    import('./replication/kinds/prefs.js').then((m) => m.readFavoritesCopy()),
-  ]);
-  const { favorites: _never, ...copied } = (copy ?? {}) as Record<string, unknown>;
+  const [configCopy, prefsCopy] = await Promise.all([import('./replication/kinds/config.js'), import('./replication/kinds/prefs.js')]);
+  const key = `${configCopy.configCopyVersion()}:${prefsCopy.prefsCopyVersion()}`;
+  let built = replicaBuilt?.key === key ? replicaBuilt : null;
+  if (!built) {
+    const [copy, favorites] = await Promise.all([configCopy.readConfigCopy(), prefsCopy.readFavoritesCopy()]);
+    const { favorites: _never, ...copied } = (copy ?? {}) as Record<string, unknown>;
+    const config = normalizeReadConfig(withUserLanguages({ ...DEFAULT_CONFIG, ...copied, ...(favorites ? { favorites } : {}) } as Config));
+    // Under the versions it was asked at: a copy that changed during the reads is read again next time.
+    built = replicaBuilt = { key, config, leaderMachine: copied.leader_machine };
+  }
   // What the replica's own words call the leader (replication/needs-leader.ts leaderWords).
-  noteLeaderMachine(copied.leader_machine);
-  return normalizeReadConfig(withUserLanguages({ ...DEFAULT_CONFIG, ...copied, ...(favorites ? { favorites } : {}) } as Config));
+  noteLeaderMachine(built.leaderMachine);
+  return structuredClone(built.config);
 }
 
 /**

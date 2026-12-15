@@ -49,6 +49,7 @@ let base = ''
 let child: ChildProcess | null = null
 let stderr = ''
 let doorPort = 0
+let copyPort = 0
 let dataDir = ''
 const work = () => path.join(base, 'work')
 const codexLog = () => path.join(base, 'codex-argv.log')
@@ -92,17 +93,31 @@ const FAKE_CODEX = (log: string) => [
   '',
 ].join('\n')
 
-/** The leader's config as this host's copy holds it: the leader's real copy rows, where the config copy kind keeps them. */
+/**
+ * The leader's config as this host's copy holds it: the leader's real copy rows, where the config copy kind keeps them.
+ * The file is written in place of a round, so the service is then told to read it again: it keeps
+ * its copies in memory, and only its own rounds change them (kinds/file-copy.ts).
+ */
 async function leaderCopyIs(leaderConfig: Record<string, unknown>): Promise<void> {
   const { rows } = configCopyRows(leaderConfig)
   const file = path.join(dataDir, 'cache', 'replica', 'config.json')
   await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
   await fsp.writeFile(file, JSON.stringify({ v: 1, asOf: Date.now(), at: Date.now(), hashes: {}, rows: Object.fromEntries(rows.map((r) => [r.key, r])) }), { mode: 0o600 })
+  await new Promise<void>((resolve, reject) => {
+    let said = ''
+    const sock = net.connect(copyPort, '127.0.0.1')
+    sock.on('data', (x: Buffer) => { said += x.toString() })
+    sock.once('error', reject)
+    sock.once('close', () => (said === 'FORGOT\n' ? resolve() : reject(new Error(`the service did not forget its config copy: ${JSON.stringify(said)}`))))
+  })
 }
 
 const RUNNER = path.join(REPO_ROOT, 'tests/providers/fixtures/one-service-runner.ts')
 
-/** What the service imports once its server answers (WALNUT_TEST_SERVICE_AFTER): checks, and the door on a loopback port. */
+/**
+ * What the service imports once its server answers (WALNUT_TEST_SERVICE_AFTER): checks, the door on a loopback port,
+ * and a second port whose every connection makes the service forget its config copy (leaderCopyIs).
+ */
 const AFTER = (data: string) => `
 const c = await import(${JSON.stringify(path.join(SRC, 'constants.ts'))})
 if (c.WALNUT_HOME !== ${JSON.stringify(data)}) { process.stderr.write('REFUSING: wrong data dir ' + c.WALNUT_HOME + '\\n'); process.exit(3) }
@@ -112,8 +127,11 @@ if (!door) { process.stderr.write('NO DOOR\\n'); process.exit(4) }
 const boot = await import(${JSON.stringify(path.join(SRC, 'core/session-channel/host-boot.ts'))})
 if (!boot.hostSessionsRunning()) { process.stderr.write('NO HOST SESSIONS\\n'); process.exit(5) }
 const net = await import('node:net')
+const copy = await import(${JSON.stringify(path.join(SRC, 'core/replication/kinds/config.ts'))})
+const forget = net.createServer((sock) => { copy._resetConfigCopyForTesting(); sock.end('FORGOT\\n') })
+await new Promise((r) => forget.listen(0, '127.0.0.1', r))
 const s = net.createServer((sock) => door.accept(sock))
-s.listen(0, '127.0.0.1', () => process.stdout.write('DOOR_PORT=' + s.address().port + '\\n'))
+s.listen(0, '127.0.0.1', () => process.stdout.write('COPY_PORT=' + forget.address().port + ' DOOR_PORT=' + s.address().port + '\\n'))
 `
 
 beforeAll(async () => {
@@ -161,8 +179,8 @@ beforeAll(async () => {
     const timer = setTimeout(() => reject(new Error(`no door in 180 s\n${stderr.slice(-4000)}`)), 180_000)
     child!.stdout!.on('data', (x: Buffer) => {
       out += x.toString()
-      const m = /DOOR_PORT=(\d+)/.exec(out)
-      if (m) { clearTimeout(timer); resolve(Number(m[1])) }
+      const m = /COPY_PORT=(\d+) DOOR_PORT=(\d+)/.exec(out)
+      if (m) { clearTimeout(timer); copyPort = Number(m[1]); resolve(Number(m[2])) }
     })
     child!.once('exit', (code) => { clearTimeout(timer); reject(new Error(`the host exited early (${code})\n${stderr.slice(-4000)}`)) })
   })

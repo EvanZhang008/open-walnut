@@ -20,9 +20,18 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-switch-host-copy', { CLOUD_MODE: false }))
 
 let copy: Record<string, unknown> | null = null
+const copyVersions = new WeakMap<object, number>()
+let copiesSeen = 0
+const copyVersion = (c: object | null): number => {
+  if (!c) return 0
+  if (!copyVersions.has(c)) copyVersions.set(c, ++copiesSeen)
+  return copyVersions.get(c)!
+}
 vi.mock('../../../src/core/replication/kinds/config.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/core/replication/kinds/config.js')>()),
   readConfigCopy: async () => copy,
+  // A new copy is a new version, as a round makes one (getConfig keeps what it built per version).
+  configCopyVersion: () => copyVersion(copy),
 }))
 
 // The session side itself is host-boot.ts's (its own tests): here only whether the following starts it.

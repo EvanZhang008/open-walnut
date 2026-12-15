@@ -94,9 +94,9 @@ export async function readSttVocabCopy(): Promise<{ words: string[]; asOf: numbe
   if (!keepsCopies('stt-vocab')) return null
   const asOf = await copyKindAsOf('stt-vocab')
   if (asOf === null) return null
-  const rows = await copy.read()
-  if (!rows) return null
-  return { words: rows[KEY]?.words ?? [], asOf }
+  const row = await copy.readRow(KEY)
+  if (row === null) return null
+  return { words: row?.words ?? [], asOf }
 }
 
 /** Tests only. */

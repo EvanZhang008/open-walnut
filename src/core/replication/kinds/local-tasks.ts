@@ -12,13 +12,12 @@
  * unordered, no digest, and no half rule: a task leaving the list loses nothing.
  */
 
-import fsp from 'node:fs/promises'
 import { matchIdRef } from '../../../lib/id-ref.js'
 import { sha12 } from '../kind.js'
 import { hostPrivacyNow, taskFree } from '../host-private.js'
 import type { CopyKind } from './copy-kind.js'
 import { createFileCopy } from './file-copy.js'
-import { copyStateFile, keepsCopies } from './gate.js'
+import { keepsCopies } from './gate.js'
 
 export const LOCAL_TASKS_SCHEMA_VERSION = 1
 /** No half rule: a task leaving the list is a task the host may now hold, never a loss. */
@@ -100,30 +99,31 @@ export const localTasksFollower = copy.follower
 export interface LocalTasksHere { tasks: ReadonlySet<string>; sessions: ReadonlySet<string>; taskOf?: ReadonlyMap<string, string> }
 
 const EMPTY: LocalTasksHere = { tasks: new Set(), sessions: new Set() }
-let here: { sig: string; value: LocalTasksHere } | null = null
+let here: { version: number; value: LocalTasksHere } | null = null
 
-/** Read the copy again when its file changed (a stat), else keep what was read. Never throws. */
+/**
+ * The copy's lists, made again only when the copy changed here (file-copy.ts version: only this
+ * process writes it), else what was made. Never throws.
+ */
 export async function refreshLocalTasksHere(): Promise<LocalTasksHere> {
   if (!keepsCopies('local-tasks')) return EMPTY
-  let sig = ''
-  try {
-    const st = await fsp.stat(copyStateFile('local-tasks'))
-    sig = `${st.ino}:${st.size}:${st.mtimeMs}`
-  } catch {
-    here = { sig: '', value: EMPTY }
-    return EMPTY
-  }
-  if (here && here.sig === sig) return here.value
+  const version = copy.version()
+  if (here && here.version === version) return here.value
   const rows = await copy.read().catch(() => null)
-  const tasks = new Set<string>()
-  const sessions = new Set<string>()
-  const taskOf = new Map<string, string>()
-  for (const r of Object.values(rows ?? {})) {
-    tasks.add(r.id)
-    for (const s of r.sessions) { sessions.add(s); taskOf.set(s, r.id) }
+  let value = EMPTY
+  if (rows) {
+    const tasks = new Set<string>()
+    const sessions = new Set<string>()
+    const taskOf = new Map<string, string>()
+    for (const r of Object.values(rows)) {
+      tasks.add(r.id)
+      for (const s of r.sessions) { sessions.add(s); taskOf.set(s, r.id) }
+    }
+    value = { tasks, sessions, taskOf }
   }
-  here = { sig, value: { tasks, sessions, taskOf } }
-  return here.value
+  // Under the version it was asked at: a copy that changed during the read is read again next time.
+  here = { version, value }
+  return value
 }
 
 /** The shortest string read as an id prefix (a session may pass a task's short id). */

@@ -62,6 +62,10 @@ const copy = createFileCopy<NotificationRecord>({
 
 export const notificationsFollower = copy.follower
 
+const at = (r: NotificationRecord): number => r.lastTimestamp ?? r.timestamp
+/** The copy's cards oldest first, sorted once per change of the copy. */
+const feedOfCopy = copy.derive((rows) => Object.values(rows).sort((a, b) => at(a) - at(b)))
+
 /**
  * The Mac's cards (oldest first, as the store keeps them) and when they were the Mac's,
  * where this server keeps the copy and holds it; null anywhere else and before the first
@@ -71,10 +75,9 @@ export async function readNotificationsCopy(): Promise<{ feed: NotificationRecor
   if (!keepsCopies('notifications')) return null
   const asOf = await copyKindAsOf('notifications')
   if (asOf === null) return null
-  const rows = await copy.read()
-  if (!rows) return null
-  const at = (r: NotificationRecord): number => r.lastTimestamp ?? r.timestamp
-  return { feed: Object.values(rows).sort((a, b) => at(a) - at(b)), asOf }
+  const feed = await feedOfCopy()
+  if (!feed) return null
+  return { feed, asOf }
 }
 
 /** Tests only. */

@@ -123,21 +123,23 @@ const copy = createFileCopy<PrefsRow>({
 
 export const prefsFollower = copy.follower
 
-/** The copied ui prefs (key -> {v, ts}), or null when there is no copy. */
-export async function readUiPrefsCopy(): Promise<Record<string, UiPref> | null> {
-  const rows = await copy.read()
-  if (!rows) return null
+/** The copied ui prefs (key -> {v, ts}), or null when there is no copy. Made once per change of the copy. */
+export const readUiPrefsCopy: () => Promise<Record<string, UiPref> | null> = copy.derive((rows) => {
   const out: Record<string, UiPref> = {}
   for (const r of Object.values(rows)) if ('pref' in r) out[r.key.slice(UI.length)] = r.pref
   return out
-}
+})
 
 /** The copied favorites, or null when there is no copy. */
 export async function readFavoritesCopy(): Promise<Favorites | null> {
-  const rows = await copy.read()
-  if (!rows) return null
-  const f = rows.favorites
+  const f = await copy.readRow('favorites')
+  if (f === null) return null
   return f && 'favorites' in f ? f.favorites : { projects: [], notes: [] }
+}
+
+/** Moves each time the prefs copy changes here (file-copy.ts version). */
+export function prefsCopyVersion(): number {
+  return copy.version()
 }
 
 /** Tests only. */

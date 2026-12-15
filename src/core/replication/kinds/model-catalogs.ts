@@ -98,14 +98,12 @@ const copy = createFileCopy<ModelCatalogRow>({
 
 export const modelCatalogsFollower = copy.follower
 
-/** The copied catalogs by host, in the projection's shape, or null when there is no copy. */
-export async function readModelCatalogsCopy(): Promise<Record<string, { models: SessionModelCatalogEntry[]; fetchedAt: string }> | null> {
-  const rows = await copy.read()
-  if (!rows) return null
+/** The copied catalogs by host, in the projection's shape, or null when there is no copy. Made once per change of the copy. */
+export const readModelCatalogsCopy: () => Promise<Record<string, { models: SessionModelCatalogEntry[]; fetchedAt: string }> | null> = copy.derive((rows) => {
   const out: Record<string, { models: SessionModelCatalogEntry[]; fetchedAt: string }> = {}
   for (const r of Object.values(rows)) out[r.key] = { models: r.models, fetchedAt: r.fetchedAt }
   return out
-}
+})
 
 /** Tests only. */
 export function _resetModelCatalogsCopyForTesting(): void {

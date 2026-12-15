@@ -144,8 +144,7 @@ export const personasFollower = copy.follower
 
 /** The copied persona of an agent, or null (never copied, turned off, or refused). */
 export async function readPersonaCopy(agentId: string): Promise<PersonaRow | null> {
-  const rows = await copy.read()
-  return rows?.[agentId] ?? null
+  return (await copy.readRow(agentId)) ?? null
 }
 
 /** Tests only. */

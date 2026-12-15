@@ -11,6 +11,13 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-user-lang
 /** This process as a host replica program, and what its config copy holds. */
 let replica = true
 let copy: Record<string, unknown> | null = null
+const copyVersions = new WeakMap<object, number>()
+let copiesSeen = 0
+const copyVersion = (c: object | null): number => {
+  if (!c) return 0
+  if (!copyVersions.has(c)) copyVersions.set(c, ++copiesSeen)
+  return copyVersions.get(c)!
+}
 vi.mock('../../../src/core/server-role.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/core/server-role.js')>()),
   isHostReplicaProgram: () => replica,
@@ -19,6 +26,8 @@ vi.mock('../../../src/core/server-role.js', async (orig) => ({
 vi.mock('../../../src/core/replication/kinds/config.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/core/replication/kinds/config.js')>()),
   readConfigCopy: async () => copy,
+  // A new copy is a new version, as a round makes one (getConfig keeps what it built per version).
+  configCopyVersion: () => copyVersion(copy),
 }))
 import { configCopyRows } from '../../../src/core/replication/config-allowlist.js'
 import { getConfig } from '../../../src/core/config-manager.js'
