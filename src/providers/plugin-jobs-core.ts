@@ -163,6 +163,12 @@ export interface PluginJobDeps {
   socketDir?: () => string
   /** The serving jobs' door (plugin-job-door.ts); absent: no job serves here, `jobs.http` answers `unsupported`. */
   door?: Pick<import('./plugin-job-door.js').PluginJobDoor, 'forward' | 'placeSocket' | 'dropSocket' | 'sweepSockets'>
+  /**
+   * Writes a run's `supervised` file (its dir made first) without holding this thread: a runtime
+   * inside a server's process hands it, because that thread is the web server's. Absent: the
+   * supervisor writes the file itself, at once, as it always did (a daemon of its own).
+   */
+  writeBeat?: (file: string, text: string) => void
 }
 
 export function createPluginJobSupervisor(deps: PluginJobDeps) {
@@ -406,12 +412,23 @@ export function createPluginJobSupervisor(deps: PluginJobDeps) {
     }
   }
 
-  /** `<run dir>/supervised`: a daemon looks after this run (at most once a minute unless `force`). */
+  /**
+   * `<run dir>/supervised`: a daemon looks after this run (at most once a minute unless `force`).
+   * Through deps.writeBeat when there is one: the run reads the file half an hour after its start
+   * at the earliest (plugin-job-harness.ts BEAT_CHECK_MS), so a write that lands a moment after
+   * the run began says the same. Written here, one such write waited 248 ms for a busy disk on the
+   * thread a server shares with this runtime (2026-12-15: writeFileSync and renameSync under this
+   * beat in the stall recorder's profile, the loop's CPU 160 ms of that stall).
+   */
   function beat(e: Entry, force = false): void {
     const now = deps.now()
     if (!force && e.beatAt !== undefined && now - e.beatAt < BEAT_MS) return
     e.beatAt = now
-    try { writeAtomic(path.join(runDir(e.home, e.spec), SUPERVISED_FILE), String(now)) } catch { /* the next beat */ }
+    const file = path.join(runDir(e.home, e.spec), SUPERVISED_FILE)
+    try {
+      if (deps.writeBeat) deps.writeBeat(file, String(now))
+      else writeAtomic(file, String(now))
+    } catch { /* the next beat */ }
   }
 
   function watchLog(e: Entry, gen: number): void {

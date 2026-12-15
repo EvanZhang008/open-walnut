@@ -9,14 +9,21 @@
  *     captureLoginShellPathSync (the shell asked while the runtime is created), back to back with
  *     the rest of the start: at four of them one stall of the loop of 258 to 296 ms. The server
  *     asks it now, off its thread, while it loads the runtime's module.
+ *   - A plugin job run's `supervised` file. One profile had 248 ms in writeFileSync and
+ *     renameSync under the supervisor's beat while the loop's CPU was 160 ms.
  */
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import crypto from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHostRuntime, defaultDaemonExtraPaths, type HostRuntimeDeps } from '../../src/providers/host-runtime-core.js'
 import { ELF, HOME, fakeHost } from '../helpers/fake-host-runtime.js'
+import { createPluginJobSupervisor, type PluginJobDeps, type PluginJobSpec } from '../../src/providers/plugin-jobs-core.js'
+import { createStateFileWriter } from '../../src/providers/state-file-writer-core.js'
+import { armFilePoolDeadline } from '../../src/providers/file-pool-deadline.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const STANDALONE = fs.readFileSync(path.join(REPO, 'src/providers/daemon-standalone.ts'), 'utf8')
@@ -210,4 +217,118 @@ describe.skipIf(!BUN)('the login shell at a start (real runtime, a process of it
     expect(own.runtimePath!.split(':')).toContain('/from-login-shell/bin')
     expect({ path: inServer.runtimePath, umask: inServer.shellUmask }).toEqual({ path: own.runtimePath, umask: own.shellUmask })
   }, 120_000)
+})
+
+// ── A plugin job run's `supervised` file ─────────────────────────────────────
+
+describe('a plugin job run\'s supervised file', () => {
+  class FakeChild extends EventEmitter {
+    constructor(public pid: number | undefined) { super() }
+    unref(): void { /* nothing */ }
+  }
+  let now = 1_000_000
+  let timers: Array<{ at: number; fn: () => void; id: number }> = []
+  beforeEach(() => { now = 1_000_000; timers = [] })
+
+  function advance(ms: number): void {
+    const end = now + ms
+    for (;;) {
+      timers.sort((a, b) => a.at - b.at)
+      const next = timers[0]
+      if (!next || next.at > end) break
+      timers.shift()
+      now = next.at
+      next.fn()
+    }
+    now = end
+  }
+
+  /** `real` with every fs.*Sync call recorded in `calls` (name and first argument). */
+  function countingFs(): { fs: typeof fs; calls: Array<{ call: string; arg: string }> } {
+    const calls: Array<{ call: string; arg: string }> = []
+    const wrapped = new Proxy(fs, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver)
+        if (typeof prop !== 'string' || !/Sync$/.test(prop) || typeof value !== 'function') return value
+        return (...args: unknown[]) => { calls.push({ call: prop, arg: String(args[0]) }); return (value as (...a: unknown[]) => unknown).apply(target, args) }
+      },
+    })
+    return { fs: wrapped, calls }
+  }
+
+  function deps(over: Partial<PluginJobDeps>): PluginJobDeps {
+    let pid = 1000
+    let timer = 1
+    const procs = new Map<number, string>()
+    return {
+      fs, path,
+      spawn: () => { const child = new FakeChild(pid++); procs.set(child.pid!, `st-${child.pid}`); return child },
+      dir,
+      keyOf: (home) => Buffer.from(home).toString('hex').slice(0, 16),
+      now: () => now,
+      setTimer: (fn, ms) => { const id = timer++; timers.push({ at: now + ms, fn, id }); return id },
+      clearTimer: (t) => { timers = timers.filter((x) => x.id !== t) },
+      log: () => {},
+      startTimeOf: (p) => procs.get(p) ?? null,
+      alive: (p) => procs.has(p),
+      randomToken: () => crypto.randomBytes(32).toString('hex'),
+      killGroup: () => {},
+      program: () => ({ command: '/opt/walnut-core', args: ['walnut', 'plugin-job'] }),
+      baseEnv: () => ({ HOME: '/home/u', LANG: 'C' }),
+      gatewaySocket: () => '/tmp/d/agent-gateway.sock',
+      sha256File: (file) => { try { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') } catch { return null } },
+      ...over,
+    }
+  }
+
+  function workerJob(): PluginJobSpec {
+    const text = 'export const jobs = {}\n'
+    const sha256 = crypto.createHash('sha256').update(text).digest('hex')
+    const file = path.join(dir, 'bundles', `${sha256}.mjs`)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, text)
+    return { plugin: 'acme-jobs', version: '1.0.0', job: 'worker', kind: 'long-running', bundle: { sha256, file }, config: {}, host: '__local__' }
+  }
+  const supervisedOf = (calls: Array<{ call: string; arg: string }>) => calls.filter((c) => path.basename(c.arg).startsWith('supervised'))
+
+  it('inside a server is handed to the runtime\'s writer: nothing of it is written on the thread, and the newest time lands', async () => {
+    const c = countingFs()
+    const writer = createStateFileWriter({ fs, dirname: path.dirname, armDeadline: armFilePoolDeadline, log: () => {} })
+    const asked: Array<{ file: string; text: string }> = []
+    const sup = createPluginJobSupervisor(deps({
+      fs: c.fs,
+      writeBeat: (file, text) => { asked.push({ file, text }); void writer.write(file, { text, mkdir: true, failMsg: 'not written', meta: {} }) },
+    }))
+    const st = sup.configure('/h', { v: 1, home: '/h', walnutId: 'w1', jobs: [workerJob()] })
+    expect(st.jobs[0]).toMatchObject({ state: 'running' })
+    // The run's start, then the supervisor's clock a minute and more on.
+    const startedAt = now
+    advance(61_000)
+    advance(61_000)
+    expect(asked.length).toBeGreaterThanOrEqual(3)
+    expect(asked[0]!.text).toBe(String(startedAt))
+    const file = asked[0]!.file
+    expect(path.basename(file)).toBe('supervised')
+    expect(new Set(asked.map((a) => a.file))).toEqual(new Set([file]))
+    expect(supervisedOf(c.calls), 'sync calls on the supervised file').toEqual([])
+    expect(await writer.landed()).toBe(true)
+    expect(fs.readFileSync(file, 'utf8')).toBe(asked[asked.length - 1]!.text)
+    // A temp renamed over it: nothing else is left beside it.
+    expect(fs.readdirSync(path.dirname(file)).filter((n) => n.startsWith('supervised'))).toEqual(['supervised'])
+  })
+
+  it('in a process manager of its own is written at once, as always', () => {
+    const c = countingFs()
+    const sup = createPluginJobSupervisor(deps({ fs: c.fs }))
+    sup.configure('/h', { v: 1, home: '/h', walnutId: 'w1', jobs: [workerJob()] })
+    const written = supervisedOf(c.calls).filter((x) => x.call === 'renameSync')
+    expect(written).toHaveLength(1)
+    const file = path.join(path.dirname(written[0]!.arg), 'supervised')
+    expect(fs.readFileSync(file, 'utf8')).toBe(String(now))
+  })
+
+  it('only a runtime inside a server hands its writer over: the one of its other files written off the loop', () => {
+    expect(STANDALONE).toMatch(/const offLoopFiles = LISTEN \? null : createStateFileWriter\(\{/)
+    expect(STANDALONE).toMatch(/\.\.\.\(offLoopFiles \? \{ writeBeat: \(file: string, text: string\) => \{ void offLoopFiles\.write\(file, \{ text, mkdir: true, /)
+  })
 })

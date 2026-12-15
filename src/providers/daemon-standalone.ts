@@ -1782,12 +1782,12 @@ const ACP_ARTIFACT_DIR = (() => {
 // `<state dir>/detached/stop-detached.sh <that dir>`).
 const DETACHED_RUNS_DIR = path.join(SERVICE_MODE && DAEMON_STATE_DIR ? DAEMON_STATE_DIR : DAEMON_DIR, 'detached')
 /**
- * Inside a server's process (LISTEN false: its thread is the web server's) the ACP busy file and a
- * Walnut's copies (offline host slices) are written off the event loop through one writer
- * (state-file-writer-core.ts: the newest content per file, a temp renamed over it, synchronously
- * when the file pool is wedged). cleanup() writes what is still queued (only while the dir is
- * ours), then gives up the rest: a stopped runtime writes nothing. A process manager of its own
- * writes both at once, as before.
+ * Inside a server's process (LISTEN false: its thread is the web server's) the ACP busy file, a
+ * Walnut's copies (offline host slices) and a plugin job run's `supervised` file are written off the
+ * event loop through one writer (state-file-writer-core.ts: the newest content per file, a temp
+ * renamed over it, synchronously when the file pool is wedged). cleanup() writes what is still
+ * queued (only while the dir is ours), then gives up the rest: a stopped runtime writes nothing. A
+ * process manager of its own writes each at once, as before.
  */
 const offLoopFiles = LISTEN ? null : createStateFileWriter({
   fs, dirname: path.dirname,
@@ -3925,6 +3925,9 @@ function pluginJobBaseEnv(): Record<string, string> {
 }
 const pluginJobs = createPluginJobSupervisor({
   fs, path,
+  // Inside a server's process a run's `supervised` file goes through the writer of the files written
+  // off the event loop (offLoopFiles): the thread is the web server's. A program of its own writes it at once.
+  ...(offLoopFiles ? { writeBeat: (file: string, text: string) => { void offLoopFiles.write(file, { text, mkdir: true, failMsg: 'plugin jobs: supervised file not written', meta: { file } }) } } : {}),
   spawn: (command, args, opts) => spawn(command, args, opts),
   dir: PLUGIN_JOBS_DIR,
   keyOf: walnutScope.keyOf,
@@ -7179,7 +7182,7 @@ function cleanup(opts: { registrySaved?: boolean } = {}) {
     } catch {}
     // A Walnut's copy whose file write was waiting for its gap (offline-host-core.ts persistSlice).
     try { offlineHost.flushSlices() } catch {}
-    // What else is still queued off the loop (the ACP busy file).
+    // What else is still queued off the loop (the ACP busy file, a plugin job run's `supervised` file).
     try { offLoopFiles?.flushSync() } catch {}
   } else {
     // A zombie: what it queued is dropped and its writes in flight given up (the successor's files).
