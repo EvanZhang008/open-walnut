@@ -277,6 +277,10 @@ export async function runWeb(options: {
   process.on('SIGTERM', shutdown)
   process.on('SIGHUP', shutdown)
   armGracefulSignalExit()
+  // This process is now the long-running server, and every stop signal ends it through an exit
+  // listener: the terminal copy of each log line is queued off the event loop unless stderr is a
+  // terminal (logging/terminal-sink.ts), and the exit writes what is left.
+  ;(await import('../logging/terminal-sink.js')).useQueuedTerminalLogUnlessTty()
   // The Mac app that started this died without stopping it: stop as it would have.
   watchForOrphan(orphanParent, () => {
     try { fs.appendFileSync(exitTraceFile(), `[${new Date().toISOString()}] SERVER EXIT: the app that started it is gone pid=${process.pid}\n`) } catch { /* best-effort */ }
@@ -402,5 +406,7 @@ async function runHostReplica(options: { port?: string; dev?: boolean }): Promis
   process.on('SIGTERM', shutdown)
   process.on('SIGHUP', shutdown)
   armGracefulSignalExit()
+  // A long-running server, like runWeb's, its signals handled: the terminal copy of the log is queued (logging/terminal-sink.ts).
+  ;(await import('../logging/terminal-sink.js')).useQueuedTerminalLogUnlessTty()
   await startServer({ port, dev: !!options.dev })
 }

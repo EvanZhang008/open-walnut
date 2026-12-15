@@ -100,7 +100,8 @@ describe('exitDetail shapes', () => {
   it('the server records it for an uncaught exception', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/web/server.ts'), 'utf8')
     expect(src).toMatch(/\.\.\.exitDetail\(detail\)/)
-    expect(src).toMatch(/process\.on\('uncaughtException', \(err\) => \{ exitLog\('uncaughtException', err\)/)
+    // The queued terminal copy of the log is written first (tests/logging/terminal-sync-write-guard.test.ts).
+    expect(src).toMatch(/process\.on\('uncaughtException', \(err\) => \{ flushTerminalLogSync\(\); exitLog\('uncaughtException', err\)/)
   })
 
   // A stop signal ends every deploy and every quit: logged, never a card (it

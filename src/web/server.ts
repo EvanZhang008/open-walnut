@@ -227,6 +227,7 @@ import { taskSyncPushRecoveryKey } from '../core/task-sync-error.js'
 import { releaseAbsorbedKeys } from '../core/notifications/log-error-bridge.js'
 import { compactPermissionInput, summarizePermissionRequest } from '../core/notifications/permission-detail.js'
 import { redactSensitiveText } from '../logging/redact.js'
+import { flushTerminalLogSync } from '../logging/terminal-sink.js'
 import { exitDetail } from './exit-detail.js'
 import { stripEntityRefs, extractFirstRefs } from '../utils/entity-refs.js'
 import { registerAuthRpc } from './routes/auth-rpc.js'
@@ -1059,6 +1060,9 @@ function installExitDiagnostics(): void {
     // Release the instance lock explicitly — otherwise the next server sees a
     // live-looking lock and refuses to start.
     try { releaseInstanceLockOnSignal() } catch { /* best-effort */ }
+    // A process killed by its own signal runs no 'exit' listener: the queued terminal copy of the
+    // log (logging/terminal-sink.ts), this exit line included, is written now or never.
+    flushTerminalLogSync()
     // Re-raise with the default disposition so the exit status reflects the
     // signal (128+n) exactly as an unhandled signal would.
     process.removeAllListeners(name)
@@ -1072,7 +1076,9 @@ function installExitDiagnostics(): void {
   // A deploy or a quit ends the server with SIGTERM: logged, not a card. A hangup is not routine.
   process.on('SIGTERM', () => fatalSignal('SIGTERM', 'SIGTERM (killed by another process)', false))
   process.on('SIGHUP', () => fatalSignal('SIGHUP', 'SIGHUP (terminal closed or parent died)'))
-  process.on('uncaughtException', (err) => { exitLog('uncaughtException', err); noteFrozenWriteError(err, 'uncaughtException'); process.exit(1) })
+  // A crash: the queued terminal copy of the log (logging/terminal-sink.ts) is written first, so the
+  // lines that led to it stand above its SERVER EXIT line (written straight to stderr by exitLog).
+  process.on('uncaughtException', (err) => { flushTerminalLogSync(); exitLog('uncaughtException', err); noteFrozenWriteError(err, 'uncaughtException'); process.exit(1) })
   // The terminal copy of the log (stderr) and any stdout print are best effort; the
   // log file keeps every line. A reader that went away (a closed terminal, a piping
   // parent that died) fails the next write with EPIPE as an 'error' EVENT, which the
@@ -1087,6 +1093,7 @@ function installExitDiagnostics(): void {
     // missed .catch() in a timer, a daemon probe — must NOT take down prod
     // (one un-awaited rejection killing :3456 is an outage, not a diagnostic).
     if (!bootCompleted) {
+      flushTerminalLogSync()
       exitLog('unhandledRejection', reason)
       process.exit(1)
     }

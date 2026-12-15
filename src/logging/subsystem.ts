@@ -3,7 +3,8 @@
  *
  * Each method writes to:
  *   1. File  — JSON line via writeLogEntry()
- *   2. stderr — colored human-readable via process.stderr.write()
+ *   2. stderr — colored human-readable via writeTerminalLine() (terminal-sink.ts: a direct
+ *      process.stderr.write, or queued off the event loop in the long-running server)
  *
  * Usage:
  *   const log = createSubsystemLogger('bus');
@@ -17,6 +18,7 @@ import { shouldLog } from './levels.js';
 import { writeLogEntry } from './logger.js';
 import { redactSensitiveText } from './redact.js';
 import { outageRepeatOf } from './outage-repeat.js';
+import { writeTerminalLine } from './terminal-sink.js';
 
 // ── Types ──
 
@@ -226,7 +228,8 @@ function emit(
     forwardToProblemTap(subsystem, message, meta);
   }
 
-  // 3. Terminal (stderr) — colored human-readable
+  // 3. Terminal (stderr) — colored human-readable. Queued in the server (terminal-sink.ts): a
+  // synchronous write per line held the loop 1.4 s after a wake on 2026-12-15.
   try {
     const colorFn = levelColor[level];
     const tag = chalk.bold(`[${subsystem}]`);
@@ -234,7 +237,7 @@ function emit(
     const ts = chalk.dim(timeStamp(now));
     const metaStr = formatMeta(meta);
     const line = redactSensitiveText(`${ts} ${lbl} ${tag} ${message}${metaStr}\n`);
-    process.stderr.write(line);
+    writeTerminalLine(line);
   } catch {
     // Never let stderr failures propagate — pipe may be broken.
   }

@@ -66,6 +66,13 @@ export async function runSelftest(): Promise<number> {
       },
     },
     {
+      // The server's terminal copy of the log is written by an eval worker (src/logging/terminal-sink.ts).
+      name: 'terminal-log-writer', required: true, run: async () => {
+        const { terminalWriterSelftest } = await import('../logging/terminal-sink.js')
+        return terminalWriterSelftest()
+      },
+    },
+    {
       // The spelling fixes of stored text read the search index's vocabulary on a worker thread
       // (src/lib/hybrid-search/stored-typos.ts): its own connection, over the SQLite this file loads
       // (sqliteWorker), must build an FTS5 vocabulary table there and count with it.
