@@ -20,6 +20,7 @@
  */
 import crypto from 'node:crypto';
 import { log } from '../../logging/index.js';
+import { withReadScope } from '../read-scope.js';
 import type { SessionRecord } from '../types.js';
 import { threadsPopUpNow } from './thread-popup-rules.js';
 import { threadsBelowNow } from './thread-below-switch.js';
@@ -524,7 +525,8 @@ async function tellAbove(owner: string): Promise<void> {
 let sweeping: Promise<void> | null = null;
 let sweepAgain: Promise<void> | null = null;
 export function sweepThreadReplies(): Promise<void> {
-  if (!sweeping) return (sweeping = sweepOnce().finally(() => { sweeping = null; }));
+  // One read (core/read-scope.ts): every node's file stat'd once, all at once, its own reads of a node after its loop's included.
+  if (!sweeping) return (sweeping = withReadScope(sweepOnce).finally(() => { sweeping = null; }));
   return (sweepAgain ??= sweeping.catch(() => {}).then(() => { sweepAgain = null; return sweepThreadReplies(); }));
 }
 
@@ -536,7 +538,9 @@ async function sweepOnce(): Promise<void> {
   const { findQueuedMessage } = await import('../session-message-queue.js');
   const { wentOutAsLine } = await import('../session-queue-lines.js');
   const unplaced: Array<{ node: string; m: ThreadMessage }> = [];
-  for (const node of await store.threadTaskIds()) {
+  const nodes = await store.threadTaskIds();
+  await store.prefetchThreadReads(nodes);
+  for (const node of nodes) {
     const msgs = (await store.readThreads(node)).threads.flatMap((t) => t.messages.filter((m) => m.delivery));
     if (!msgs.length) continue;
     if (msgs.some((m) => m.delivery!.state === 'pending')) { pendingOwners.add(node); scheduleWake(node); }

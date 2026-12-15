@@ -20,6 +20,7 @@
  * `off`); coming back on opens them again. Leader only: a replica keeps no Threads.
  */
 import { log } from '../../logging/index.js';
+import { withReadScope } from '../read-scope.js';
 import type { Task } from '../types.js';
 import type { BoardFile } from './board-store.js';
 import { choiceOutcome, choiceThreadId, holdsChoice, openChoiceThread, settleChoiceThread, type ChoiceOutcome } from '../org/choice-thread-model.js';
@@ -151,7 +152,12 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
  * that is gone (boot, on or off, and every switch). Off, only the Boards whose choices have a
  * thread. Idempotent.
  */
-export async function syncAllChoiceThreads(): Promise<ChoiceSyncResult> {
+export function syncAllChoiceThreads(): Promise<ChoiceSyncResult> {
+  // One read (core/read-scope.ts): every node's file stat'd once, all at once, the Boards' own reads of a node included.
+  return withReadScope(syncAllNow);
+}
+
+async function syncAllNow(): Promise<ChoiceSyncResult> {
   const out = NONE();
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return out;
@@ -159,7 +165,9 @@ export async function syncAllChoiceThreads(): Promise<ChoiceSyncResult> {
   const store = await import('../org/threads-store.js');
   // Every Board a thread names, by any state of it: off, these are the only ones to settle.
   const named = new Set<string>();
-  for (const node of await store.threadTaskIds()) {
+  const nodes = await store.threadTaskIds();
+  await store.prefetchThreadReads(nodes);
+  for (const node of nodes) {
     for (const t of (await store.readThreads(node)).threads) {
       if (t.choice && !t.movedTo) { named.add(t.choice.board); seenThread(t.choice.board, t.id); }
     }

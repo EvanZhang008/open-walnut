@@ -35,6 +35,8 @@ vi.mock('../../../src/core/task-manager.js', () => ({
 }))
 vi.mock('../../../src/core/org/threads-store.js', () => ({
   threadTaskIds: async () => (work.threads.length ? ['task-held'] : []),
+  // The sweep's file checks sent ahead (one read, core/read-scope.ts): nothing to check in this store.
+  prefetchThreadReads: async () => {},
   readThreads: async (taskId: string) => ({ version: 1, task_id: taskId, threads: taskId === 'task-held' ? work.threads : [] }),
   threadHolder: async (taskId: string, id: string) => {
     const t = work.threads.find((x) => x.id === id)

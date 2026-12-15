@@ -17,7 +17,8 @@
  * a thread search says by-meaning is not ready (threadsByMeaningReady).
  */
 import { MISSING_VEC_SCAN_LIMIT, type Doc, type MissingVecCursor, type SearchIndex } from '../../lib/hybrid-search/index.js';
-import { readThreads, threadTaskIds } from '../org/threads-store.js';
+import { prefetchThreadReads, readThreads, threadTaskIds } from '../org/threads-store.js';
+import { withReadScope } from '../read-scope.js';
 import { taskStoreSnapshot } from '../task-manager.js';
 import { onThreadsWritten } from '../org/threads-written.js';
 import { EventNames, type EventBus } from '../event-bus.js';
@@ -161,7 +162,8 @@ export async function syncThreadNodes(
     }
     for (const [node, file] of read) lastSynced.set(node, file);
   };
-  if (opts.together) await onNodesTurn(nodes, () => syncGroup(nodes));
+  // One read a group (core/read-scope.ts): its nodes' files stat'd once, all at once, before their turn.
+  if (opts.together) await withReadScope(async () => { if (on) await prefetchThreadReads(nodes); await onNodesTurn(nodes, () => syncGroup(nodes)); });
   else for (const node of nodes) await onNodeTurn(node, () => syncGroup([node]));
   // After the writes, so a search that runs next reads them: the memo drops its thread answers.
   if (counts.written > 0 || counts.removed > 0) noteThreadIndexWritten();

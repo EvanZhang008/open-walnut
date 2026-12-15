@@ -34,6 +34,7 @@
  * does not hand the thread on.
  */
 import { log } from '../../logging/index.js';
+import { withReadScope } from '../read-scope.js';
 import { isRowId } from '../session-queue-store.js';
 import type { Task } from '../types.js';
 import { projectOrInbox, sameProject } from '../inbox-project.js';
@@ -377,11 +378,19 @@ const KNOWN_RETRY_MS = 30_000;
 
 /**
  * One pass of the state rule over every lead's open threads. Returns how many moved. `now`: the
- * clock the Known threads are settled by (the test seam).
+ * clock the Known threads are settled by (the test seam). One read (core/read-scope.ts): its steps
+ * read every node's threads, most of them each node (the quoted marks, the leads, the Known
+ * threads), and each node's file is stat'd once in it, every node's at once at its start.
  */
-export async function runThreadFollowPass(opts: { now?: number } = {}): Promise<number> {
+export function runThreadFollowPass(opts: { now?: number } = {}): Promise<number> {
+  return withReadScope(() => followPass(opts));
+}
+
+async function followPass(opts: { now?: number }): Promise<number> {
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return 0;
+  const store = await import('./threads-store.js');
+  await store.prefetchThreadReads(await store.listThreadNodes());
   const { orgTaskView } = await import('./org-store.js');
   // threads_hand_quoted: a quoted hand-off mark no turn end or answered check settled (a restart, a
   // crash) is dropped first, moving nothing (no verdict, no move), so the plan below reads what it

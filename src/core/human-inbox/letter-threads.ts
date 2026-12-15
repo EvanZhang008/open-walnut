@@ -21,6 +21,7 @@
  */
 import { credentialFreeText } from '../credential-text.js';
 import { log } from '../../logging/index.js';
+import { withReadScope } from '../read-scope.js';
 import { experimentCache } from '../experimental-cache.js';
 import type { Task } from '../types.js';
 import { holdsLetter, letterThreadId, liveLetter, openLetterThread, settleLetterThread, type LetterOutcome } from '../org/letter-thread-model.js';
@@ -177,7 +178,12 @@ async function syncNow(seen: LetterRecord, taskId: string, tasks?: readonly Task
  * still holding a live letter, to set them aside. Idempotent: run twice, the second run changes
  * nothing.
  */
-export async function syncAllLetterThreads(): Promise<{ opened: number; settled: number }> {
+export function syncAllLetterThreads(): Promise<{ opened: number; settled: number }> {
+  // One read (core/read-scope.ts): every node's file stat'd once, all at once.
+  return withReadScope(syncAllNow);
+}
+
+async function syncAllNow(): Promise<{ opened: number; settled: number }> {
   const out = { opened: 0, settled: 0 };
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return out;
@@ -192,7 +198,9 @@ export async function syncAllLetterThreads(): Promise<{ opened: number; settled:
     for (const l of open) { seen.add(l.id); count(await syncLetterThread(l, tasks)); }
   }
   const store = await import('../org/threads-store.js');
-  for (const node of await store.threadTaskIds()) {
+  const nodes = await store.threadTaskIds();
+  await store.prefetchThreadReads(nodes);
+  for (const node of nodes) {
     for (const t of (await store.readThreads(node)).threads) {
       if (!t.letter || t.movedTo || seen.has(t.letter.id) || (on ? t.letter.done : !liveLetter(t))) continue;
       seen.add(t.letter.id);
