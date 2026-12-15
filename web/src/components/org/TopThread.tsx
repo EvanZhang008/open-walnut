@@ -221,11 +221,15 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   }
   const pager = <TopPager i={i} n={n} step={step} />;
   const counts = <TopLeft left={n - i - 1} working={working.length} />;
-  const elsewhereKey = elsewhere.length > 0 && (
+  const elsewhereWords = elsewhere.length === 0 ? null
+    : elsewhere.length === 1 ? `Decision on ${elsewhere[0]! + 1} / ${n}` : `${elsewhere.length} decisions on other threads`;
+  // The key to a decision held on another thread. Short (the row, when its words leave the title no
+  // room): the dot and the arrow, its words its name and its tooltip.
+  const elsewhereKey = (short: boolean) => elsewhereWords !== null && (
     <button type="button" className="btn btn-link btn-sm top-thread-elsewhere" data-testid="top-thread-elsewhere" onClick={() => { if (nextDecision !== undefined) step(nextDecision); }}
-      title="A decision of this task is on another thread: show it">
+      title={short ? `${elsewhereWords}: show it` : 'A decision of this task is on another thread: show it'} {...(short ? { 'aria-label': elsewhereWords, 'data-short': 'true' } : {})}>
       <i className="top-thread-dot is-needs" aria-hidden="true" />
-      {elsewhere.length === 1 ? `Decision on ${elsewhere[0]! + 1} / ${n}` : `${elsewhere.length} decisions on other threads`}<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
+      {!short && elsewhereWords}<span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
     </button>
   );
   // The one card: compact under the bar, whole when it floats from the row (the Threads view's card).
@@ -237,7 +241,8 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   if (row) {
     return (
       <div ref={rootRef} className="top-thread is-row" data-testid="top-thread" data-form="row" data-count={n} data-working={working.length} data-thread-id={t.id}>
-        <TopThreadRow t={t} pager={pager} counts={n - i - 1 > 0 || working.length > 0 ? counts : null} elsewhere={elsewhereKey || undefined}
+        <TopThreadRow t={t} pager={pager} counts={n - i - 1 > 0 || working.length > 0 ? counts : null}
+          {...(elsewhereWords !== null ? { elsewhere: elsewhereKey, fit: `${i}/${n}/${working.length}/${elsewhereWords}` } : {})}
           onShowAll={showAll} open={popoverOpen} onOpen={setPopoverOpen}
           card={<ul className="org-thread-list top-row-float-list" data-testid="top-thread-float-list">{card(true)}</ul>} />
       </div>
@@ -248,7 +253,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
       <div className="top-thread-bar">
         {pager}
         {counts}
-        {elsewhereKey}
+        {elsewhereKey(false)}
         {clipped && readWhole && (
           <button type="button" className="top-thread-whole" data-testid="top-thread-whole" onClick={readWhole}
             title="Its words are cut off here: open it whole in the Threads view">Show all</button>

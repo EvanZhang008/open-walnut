@@ -26,21 +26,24 @@ interface TopThreadRowProps {
   pager: ReactNode;
   /** TopLeft: "N more · M working" (nothing when there is none). */
   counts: ReactNode;
-  /** TopElsewhere: the decision held on another thread, when there is one. */
-  elsewhere?: ReactNode;
+  /** The key to a decision held on another thread, when there is one: drawn short when its words leave no room. */
+  elsewhere?: (short: boolean) => ReactNode;
+  /** What the row holds besides the title (its page, counts and the key's words): a change measures the key again. */
+  fit?: string;
   /** What the card's Show all opens today: the thread whole in the Threads view. */
   onShowAll: () => void;
-  /** Whether its card floats now, held by the top so a focus ask can open it (thread-focus.ts). */
+  /** Whether its card floats now: held by the top, which closes it when the row has no thread to name. */
   open: boolean;
   onOpen: (open: boolean) => void;
   /** The thread's card, drawn whole, as the top draws it (OrgThreads ThreadItem). */
   card: ReactNode;
 }
 
-export function TopThreadRow({ t, pager, counts, elsewhere, onShowAll, open, onOpen, card }: TopThreadRowProps) {
+export function TopThreadRow({ t, pager, counts, elsewhere, fit, onShowAll, open, onOpen, card }: TopThreadRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLButtonElement>(null);
   const floatId = useId();
+  const short = useShortKey(rowRef, elsewhere ? fit ?? '' : undefined);
   return (
     <>
       <div className="top-thread-row" data-testid="top-thread-row" ref={rowRef}>
@@ -48,13 +51,13 @@ export function TopThreadRow({ t, pager, counts, elsewhere, onShowAll, open, onO
         {/* A disclosure (standard.md, Choice controls): the card it shows floats right under it. No
             aria-haspopup: that is a menu key's mark, whose open look is the accent pill. */}
         <DisclosureButton ref={titleRef} expanded={open} className="top-row-title" data-testid="top-thread-row-title"
-          {...(open ? { 'aria-controls': floatId } : {})} title={t.title} onClick={() => onOpen(!open)}>
+          {...(open ? { 'aria-controls': floatId } : {})} onClick={() => onOpen(!open)}>
           <i className={`top-thread-dot${decidesHere(t) ? ' is-needs' : ''}`} aria-hidden="true" />
           <span className="top-row-title-words">{t.title}</span>
         </DisclosureButton>
         {/* The counts give way after the title, before anything else; the keys after them never do. */}
         {counts && <span className="top-row-counts">{counts}</span>}
-        {elsewhere && <span className="top-row-key">{elsewhere}</span>}
+        {elsewhere && <span className="top-row-key">{elsewhere(short)}</span>}
         <button type="button" className="btn btn-link btn-sm top-row-key top-row-whole" data-testid="top-thread-whole"
           onClick={() => { onOpen(false); onShowAll(); }} title="Open it whole in the Threads view">Show all</button>
       </div>
@@ -63,8 +66,52 @@ export function TopThreadRow({ t, pager, counts, elsewhere, onShowAll, open, onO
   );
 }
 
+/**
+ * Whether the decision key takes its short form (the dot and the arrow): with its words the row runs
+ * past its end, cuts the counts or holds the title under its least (2026-12-15 review: at the
+ * narrowest column the words pushed the key and Show all 80 px out of the row). The words are
+ * measured where they stand; the key stays short until the row is as wide as they needed, and is
+ * measured again when what the row holds changes (`fit`). Undefined `fit`: no key, nothing to do.
+ */
+function useShortKey(rowRef: RefObject<HTMLDivElement | null>, fit: string | undefined): boolean {
+  const [short, setShort] = useState(false);
+  const need = useRef<number | null>(null);
+  useLayoutEffect(() => { need.current = null; setShort(false); }, [fit]);
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row || fit === undefined) return;
+    const check = () => {
+      const width = row.clientWidth;
+      if (!short) {
+        const counts = row.querySelector<HTMLElement>('.top-row-counts');
+        const title = row.querySelector<HTMLElement>('.top-row-title');
+        const words = title?.querySelector<HTMLElement>('.top-row-title-words');
+        // A cut title under its least (its flex basis, top-thread-row.css) counts as room the key took.
+        const least = title && words && words.scrollWidth > words.clientWidth + 1
+          ? Math.max(0, (parseFloat(getComputedStyle(title).flexBasis) || 0) - title.getBoundingClientRect().width) : 0;
+        const over = Math.max(0, row.scrollWidth - width) + least
+          + (counts ? Math.max(0, counts.scrollWidth - counts.clientWidth) : 0);
+        if (over > 1) { need.current = width + over; setShort(true); }
+      } else if (need.current !== null && width >= need.current) setShort(false);
+    };
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(check);
+    ro.observe(row);
+    return () => ro.disconnect();
+  }, [rowRef, fit, short]);
+  return short;
+}
+
 /** The most the floating card takes of the window's height: it never fills the screen (rule 8). */
 const FLOAT_SHARE = 0.7;
+
+/** Focus is on a text field inside `root`. */
+function fieldIn(root: HTMLElement | null): boolean {
+  const el = document.activeElement;
+  return !!root && el instanceof HTMLElement && root.contains(el)
+    && el.matches('textarea, input, select, [contenteditable=""], [contenteditable="true"]');
+}
 
 function TopRowFloat({ id, rowRef, titleRef, threadId, title, onClose, children }: {
   id: string; rowRef: RefObject<HTMLDivElement | null>; titleRef: RefObject<HTMLButtonElement | null>;
@@ -95,10 +142,13 @@ function TopRowFloat({ id, rowRef, titleRef, threadId, title, onClose, children 
     if (placed) floatRef.current?.focus({ preventScroll: true });
   }, [placed]);
   // The row is inside: a second click on the title toggles it shut, the pager pages it. The card's
-  // own menus (Snooze) are layers of their own above this one, so a press in them is never outside.
+  // own menus (Snooze) are layers of their own above this one, so a press in them is never outside,
+  // and their Escape is theirs. A field of the card (its reply box, with its @ and / lists) takes
+  // Escape first; only one it leaves unclaimed closes the card (OrgSettingsMenu.tsx, the same rule).
   useOverlayLayer({
     open: true,
     refs: [floatRef, rowRef],
+    closeOnEscape: () => (fieldIn(floatRef.current) ? 'if-unclaimed' : true),
     onClose: (reason) => {
       onClose();
       if (reason === 'escape') titleRef.current?.focus({ preventScroll: true });

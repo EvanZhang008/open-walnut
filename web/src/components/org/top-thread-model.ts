@@ -128,8 +128,8 @@ export function hiddenLine(list: readonly Pick<OrgThread, 'state'>[], working = 
 /**
  * How the top draws the thread on show. With the chat's cards mode on (chat-cards-mode.ts
  * chatCardsOn) the chat already draws each thread's card, so the top is one row that names the
- * thread and floats its card over the chat on a click (TopThreadRow.tsx), whatever its × chose
- * before: the row is already one line. Off: today's card, or the line its × folded it to. Pure.
+ * thread and floats its card over the chat on a click (TopThreadRow.tsx), whatever its close key
+ * chose before: the row is already one line. Off: today's card, or the line that key folded it to. Pure.
  */
 export type TopForm = 'row' | 'card' | 'line';
 export function topForm(cardsOn: boolean, hidden: boolean): TopForm {

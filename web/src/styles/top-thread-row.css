@@ -9,17 +9,22 @@
 }
 .top-row-pager { flex: none; display: inline-flex; align-items: center; gap: 2px; padding-right: 8px; border-right: 1px solid var(--border); }
 /* As the row narrows, what gives way, in order: the title first (cut with an ellipsis; its whole
-   words are its tooltip and the card it opens), down to its least; then the counts, cut at their end,
-   down to nothing. The pager, the decision key and Show all never shrink. The title's basis is 0, so
-   it takes only the room the others leave (up to its own words' width) and never shrinks the counts
-   while it has room to give; the counts' basis is their words, so only they shrink once the title is
-   at its least. Measured in Chromium (tests/e2e/browser/top-thread-row.spec.ts): a shared shrink
-   (the counts and Show all in one shrinking box beside a title of basis auto) cut Show all 8 px at a
-   421 px column and squeezed "3 more" away first. */
+   words are the card it opens), down to its least (72 px: about five letters of its words beside
+   its dot and chevron); then the decision key takes its short form, the dot and the arrow
+   (TopThreadRow.tsx useShortKey: measured, since its words vary); then the counts, cut at their end,
+   down to nothing; only then the title below its least, to a floor, so a wider pager ("10 / 12")
+   never pushes a key out of the row. The pager, the key and Show all never shrink. The title grows
+   from its least into the room the others leave (up to its own words' width) and barely shrinks,
+   so the counts give way before it; the counts' basis is their words. Measured in Chromium
+   (tests/e2e/browser/top-thread-row.spec.ts): at the narrowest column (280 px) the words of the
+   key pushed it and Show all 80 px out of the row, and a title held at 64 px kept 23 px of words. */
 /* Layout only: its look is the shared disclosure (choice-controls.css .wn-disclosure). */
-.wn-disclosure.top-row-title { flex: 1 1 0; min-width: 64px; max-width: max-content; margin: 0; }
+.wn-disclosure.top-row-title { flex: 1 0.01 72px; min-width: 56px; max-width: max-content; margin: 0; }
 .top-row-title > .wn-disclosure-label { display: inline-flex; align-items: center; gap: 6px; }
-.top-row-title-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.top-row-title-words {
+  min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; /* meta: one-line chrome above the chat, its least room fixed by the pager and Show all; the card it opens shows the whole title */
+}
 .top-row-title .top-thread-dot { flex: none; }
 /* What comes after the title sits at the row's end. */
 .top-row-title + * { margin-left: auto; }
@@ -27,6 +32,8 @@
 .top-row-counts > .top-thread-left:first-child { margin-left: 0; }
 /* Layout only: Show all and the decision key are the shared .btn-link. */
 .top-row-key { flex: none; display: inline-flex; }
+/* The row's gap spaces the key: the bar's own margin would take 8 px a narrow row has not. */
+.top-row-key > .top-thread-elsewhere { margin-left: 0; }
 .top-row-key + .top-row-key { margin-left: -4px; }
 
 /* The card it floats over the chat: the top's card, whole, scrolling inside its own box. */

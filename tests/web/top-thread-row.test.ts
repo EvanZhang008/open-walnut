@@ -66,6 +66,9 @@ describe('the row and its floating card (source guard)', () => {
     expect(row).toMatch(/useMenuPlacement\(/)
     expect(row).toMatch(/onPointerDown=\{\(e\) => e\.stopPropagation\(\)\}/)
     expect(row).toMatch(/useOverlayLayer\(\{[\s\S]*?refs: \[floatRef, rowRef\]/)
+    // A field of the card (its reply box and its @ list) takes Escape first (2026-12-15 review: the
+    // card's layer took it, so Escape in the @ list closed the whole card).
+    expect(row).toMatch(/closeOnEscape: \(\) => \(fieldIn\(floatRef\.current\) \? 'if-unclaimed' : true\)/)
     expect(read('web/src/styles/top-thread-row.css')).toMatch(/\.top-row-float \{[^}]*overflow-y: auto/)
   })
 
@@ -78,10 +81,14 @@ describe('the row and its floating card (source guard)', () => {
     expect(row).not.toMatch(/MenuCaret/)
   })
 
-  it('as the row narrows the title gives way first, then the counts; the keys never', () => {
+  it('as the row narrows the title gives way first, then the decision key goes short, then the counts; the keys never shrink', () => {
     const css = read('web/src/styles/top-thread-row.css')
-    // Basis 0: the title takes only the room the others leave; the counts shrink only past it.
-    expect(css).toMatch(/\.wn-disclosure\.top-row-title \{[^}]*flex: 1 1 0;[^}]*max-width: max-content/)
+    // The title grows from its least (72 px, a readable part) into the room the others leave and
+    // barely shrinks, so the counts give way before it; a floor below for a wider pager.
+    expect(css).toMatch(/\.wn-disclosure\.top-row-title \{[^}]*flex: 1 0\.01 72px;[^}]*min-width: 56px;[^}]*max-width: max-content/)
+    // The key takes its short form by measure (its words vary), the dot and the arrow, its words its name.
+    expect(row).toMatch(/elsewhere\(short\)/)
+    expect(read('web/src/components/org/TopThread.tsx')).toMatch(/'aria-label': elsewhereWords, 'data-short': 'true'/)
     expect(css).toMatch(/\.top-row-counts \{[^}]*flex: 0 1 auto;[^}]*min-width: 0/)
     expect(css).toMatch(/\.top-row-key \{[^}]*flex: none/)
     expect(css).toMatch(/\.top-row-pager \{[^}]*flex: none/)
