@@ -96,8 +96,10 @@ export function topShows(node: string, thread: string): boolean {
   return !!atTop.get(node)?.has(thread);
 }
 
-/** How long a card a thread line opened stays marked. */
+/** How long a card a thread line opened stays marked, from when the card is on the page. */
 export const FOCUS_MARK_MS = 2_400;
+/** How often a mark whose card is not drawn yet looks for it. */
+const CARD_POLL_MS = 100;
 /** How long a card brought into view is kept at the top while the pane settles. */
 const SETTLE_MS = 1_200;
 /** Kept longer while the list still draws its cards (cards-soon.tsx), at most this long. */
@@ -197,10 +199,22 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
     const stop = el ? scrollToTop(el, targetOf.current?.(focused.id, focused.where) ?? cardOfThread(focused.id)) : undefined;
     return () => { stop?.(); };
   }, [focused, root]);
+  // The mark's moment starts once its card is on the page, never at the ask: a list that holds the
+  // thread can still draw its stand-in a while (cards-soon.tsx), or the view open behind a task that
+  // is opening, and a mark that ran out before the card came was never seen (2026-12-15, a link to
+  // another task's thread in another engine: the card opened unmarked). Waited for at most FILLING_MAX_MS.
   useEffect(() => {
     if (!focused) return;
-    const done = window.setTimeout(() => setUnmarked(focused.seq), FOCUS_MARK_MS);
+    const el = root.current;
+    const sel = targetOf.current?.(focused.id, focused.where) ?? `${cardOfThread(focused.id)}:not(${STAND_IN})`;
+    const from = Date.now();
+    let done = 0;
+    const start = () => {
+      if (el && !el.querySelector(sel) && Date.now() - from < FILLING_MAX_MS) { done = window.setTimeout(start, CARD_POLL_MS); return; }
+      done = window.setTimeout(() => setUnmarked(focused.seq), FOCUS_MARK_MS);
+    };
+    start();
     return () => window.clearTimeout(done);
-  }, [focused]);
+  }, [focused, root]);
   return focused && focused.seq !== unmarked ? focused.id : null;
 }
