@@ -179,6 +179,36 @@ describe('a server\'s reload of the task store, off the loop thread', () => {
     expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 2, inPlaceLoads: 0 });
   });
 
+  it('a write section that waits out its bound and loads in place: a later read in the same section does not wait for the load still in flight', async () => {
+    const ids = await seed(5);
+    await serverStart();
+    tm._setBootLoadJoinInLockMsForTesting(100);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    // The worker's read is held until the section is done: a slow read.
+    between.after = async (read) => { if (read === 2) await held; };
+    const warn = vi.spyOn(log.task, 'warn');
+
+    const titles = await tm._writeSectionForTesting(async () => {
+      otherTitle(ids[2]!, 'committed under the lock');
+      const first = (await tm._readStoreForTesting()).tasks.find((t) => t.id === ids[2])?.title;
+      const second = (await tm._readStoreForTesting()).tasks.find((t) => t.id === ids[2])?.title;
+      return [first, second];
+    });
+    const inFlight = tm._storeLoadInFlightForTesting();
+    release();
+    await tm.listTasks();
+    // The load the section gave up on ends applying nothing (the cache is current by then).
+    await inFlight;
+
+    expect(titles).toEqual(['committed under the lock', 'committed under the lock']);
+    // Its bound once: the second read found the cache current and joined nothing.
+    expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('task store boot load: a write section waited its bound')).map((c) => c[1])).toEqual([{ load: 'reload', waitedMs: 100 }]);
+    expect(inFlight).not.toBeNull();
+    expect(tm._storeStatsForTesting()).toMatchObject({ offThreadLoads: 1, inPlaceLoads: 1 });
+    expect(between.reads).toBe(2);
+  });
+
   it('a row this process writes during the reload\'s read: the rows are read again, never applied over the write', async () => {
     const ids = await seed(6);
     await serverStart();

@@ -128,9 +128,10 @@ describe.skipIf(process.platform !== 'linux')('the task store\'s boot load, on a
       try { db.prepare(sql).run(...args) } finally { db.close() }
     }
     const reload = async (label: string) => {
+      const reusedBefore = tm._storeStatsForTesting().reusedRows
       const { result, holdMs, cpuHoldMs } = await longestLoopHold(() => drive(label, async () => (await tm.getTask(id)).title))
       console.log(`[reload, ${label}] longest loop hold ${holdMs} ms wall, ${cpuHoldMs} ms of loop CPU, stats ${JSON.stringify(tm._storeStatsForTesting())}`)
-      return { result, cpuHoldMs }
+      return { result, cpuHoldMs, reused: tm._storeStatsForTesting().reusedRows - reusedBefore }
     }
 
     other('UPDATE tasks SET title = ? WHERE id = ?', 'from another process', id)
@@ -141,6 +142,9 @@ describe.skipIf(process.platform !== 'linux')('the task store\'s boot load, on a
 
     expect(one.result).toBe('from another process')
     expect(every.result).toBe('from another process')
+    // One row decoded again, then every row (none kept).
+    expect(one.reused).toBe(MEASURED_TASK_ROWS - 1)
+    expect(every.reused).toBe(0)
     expect(tm._storeStatsForTesting()).toMatchObject({ inPlaceLoads: 0, offThreadLoads: 3 })
     const reloads = new Map([...seen].filter(([, o]) => o.family.startsWith('leader reload')))
     const { problems, report } = loopVerdict(reloads, {})

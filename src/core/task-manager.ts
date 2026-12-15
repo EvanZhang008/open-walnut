@@ -279,7 +279,8 @@ function reusableTasks(): ReadonlyMap<string, Task> | undefined {
 
 /** Drop the cached whole-store snapshot. Called from withWriteLock.finally. */
 function invalidateTaskStoreCache(): void {
-  if (taskStoreCache !== null) droppedTasks = taskStoreCache.tasks;
+  // Kept only where a load can reuse it (frozen objects with their stored fingerprints).
+  if (taskStoreCache !== null && STORE_FREEZE_ENABLED) droppedTasks = taskStoreCache.tasks;
   taskStoreCache = null;
   taskStoreCacheDataVersion = null;
   taskStoreIndex = null; taskStoreGen += 1;
@@ -381,6 +382,8 @@ function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: De
 // ── The boot load: the first full load of a server's start, its rows read off the loop thread ──
 /** The boot load while it runs: every reader and writer of the store waits for it (joinBootLoad). */
 let bootLoad: Promise<void> | null = null;
+/** What the load in flight is: the boot's, or a server's reload (its bound inside a write section is shorter). */
+let bootLoadKind: 'boot' | 'reload' = 'boot';
 /** The next full load on an empty or stale cache goes through the worker (armTaskStoreBootLoad, prewarmTaskStore). */
 let bootLoadArmed = false;
 /**
@@ -467,7 +470,11 @@ function storeViewCurrent(): boolean {
  * lock, so a hook process's write never waits out the load behind it) and the prewarm all come here.
  */
 function joinBootLoad(): Promise<void> | null {
-  if (bootLoad !== null) return writeLockDepth > 0 ? joinWithin(bootLoad, bootLoadJoinInLockMs) : bootLoad;
+  if (bootLoad !== null) {
+    // A load in place landed meanwhile (a section that waited out its bound): nothing to wait for.
+    if (storeViewCurrent()) return null;
+    return writeLockDepth > 0 ? joinWithin(bootLoad, joinInLockMs(bootLoadKind), bootLoadKind) : bootLoad;
+  }
   // A reload: a server's full load after one applied already (the boot's, or one in place).
   const reload = reloadsOffLoop && !inPlaceLoadOwed && storeLoadedOnce;
   if (!(bootLoadArmed || reload) || !initialized || !STORE_CACHE_ENABLED) return null;
@@ -510,19 +517,36 @@ function joinBootLoad(): Promise<void> | null {
     }
   });
   bootLoad = run;
-  return writeLockDepth > 0 ? joinWithin(run, bootLoadJoinInLockMs) : run;
+  bootLoadKind = kind;
+  return writeLockDepth > 0 ? joinWithin(run, joinInLockMs(kind), kind) : run;
 }
 
+/**
+ * How long a write section (the file lock held) waits for a load through the worker before it loads
+ * in place: a reload's pages are warm (a reload of 8,853 tasks took 0.4 s on a worker at load 70), so
+ * it waits at most RELOAD_JOIN_IN_LOCK_MS of a hook's 10 s on that lock, about what the load in place
+ * held it before.
+ */
+function joinInLockMs(kind: 'boot' | 'reload'): number {
+  return kind === 'reload' ? Math.min(bootLoadJoinInLockMs, RELOAD_JOIN_IN_LOCK_MS) : bootLoadJoinInLockMs;
+}
+const RELOAD_JOIN_IN_LOCK_MS = 1_500;
+
 /** `load`, or `ms` of it: then the caller goes on, and loads in place. */
-function joinWithin(load: Promise<void>, ms: number): Promise<void> {
+function joinWithin(load: Promise<void>, ms: number, kind: 'boot' | 'reload'): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const bound = new Promise<void>((resolve) => {
     timer = setTimeout(() => {
-      log.task.warn('task store boot load: a write section waited its bound with the file lock held; it loads in place', { waitedMs: ms });
+      log.task.warn('task store boot load: a write section waited its bound with the file lock held; it loads in place', { load: kind, waitedMs: ms });
       resolve();
     }, ms);
   });
   return Promise.race([load, bound]).finally(() => clearTimeout(timer));
+}
+
+/** Tests: the load through the worker in flight, to wait for its end (null when none). */
+export function _storeLoadInFlightForTesting(): Promise<void> | null {
+  return bootLoad;
 }
 
 /** Tests: the bound of joinWithin for a write section. */
@@ -591,7 +615,7 @@ export async function startTaskStoreLoad(): Promise<boolean> {
 export async function prewarmTaskStore(): Promise<number> {
   await ensureInit();
   armTaskStoreBootLoad();
-  // Armed for this load only: a cache made stale later reloads in place, as any reload does.
+  // Armed for this load only: a cache made stale later reloads as a server's reload does (in place outside a server).
   try { await afterBootLoad(); } finally { bootLoadArmed = false; }
   return (await readStoreView()).tasks.length;
 }
@@ -852,6 +876,7 @@ export function _resetForTesting(): void {
   writersWaitingForInit = 0;
   initQueue = Promise.resolve();
   bootLoad = null;
+  bootLoadKind = 'boot';
   bootLoadArmed = false;
   bootLoadRetried = false;
   storeLoadedOnce = false;
