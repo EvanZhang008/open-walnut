@@ -10,15 +10,16 @@
  * Never a dead or hanging link: the ask has one deadline for all of it (its wait for a connection
  * and its quiet retries too), it goes in the lane of what the person waits on, the link shows it is
  * busy meanwhile, and every outcome but an open says so in a short note beside the link: an id no
- * thread has, and an ask that failed, which is never kept, so the next click asks again (2026-12-15,
- * a walk on the deployed build: once, with the server's other hosts away, a click opened nothing and
- * said nothing).
+ * thread has, a thread whose task was deleted (the server says so: 404 task_gone, so nothing opens a
+ * task that is not there), and an ask that failed, which is never kept, so the next click asks again
+ * (2026-12-15, a walk on the deployed build: a deleted task's thread did nothing on its first click,
+ * and once, with the server's other hosts away, a click opened nothing and said nothing).
  */
 import { apiGet } from '@/api/client';
 import { ApiError } from '@/api/api-error';
 import { isPopoutPath } from '@/popout/openPopout';
 import { log } from '@/utils/log';
-import { noteThreadLookup, type ThreadFound } from './thread-link-facts';
+import { noteThreadLookup, THREAD_TASK_GONE, type ThreadFound } from './thread-link-facts';
 
 /** The app's window opens a found thread on it: `detail` is ThreadOpenRequest. */
 export const OPEN_THREAD_EVENT = 'walnut:open-thread-link';
@@ -30,13 +31,16 @@ export const LOOKUP_MS = 5_000;
 const NOTE_MS = 4_000;
 const asking = new Set<string>();
 
-type Lookup = { kind: 'found'; hit: ThreadFound } | { kind: 'missing' } | { kind: 'failed' };
+type Lookup = { kind: 'found'; hit: ThreadFound } | { kind: 'missing' } | { kind: 'gone' } | { kind: 'failed' };
 
 /** The note each outcome that opens nothing shows. */
 export const THREAD_LINK_NOTES = {
   missing: 'No thread has this id.',
+  gone: `${THREAD_TASK_GONE}.`,
   failed: 'Could not find this thread just now. Try again.',
 } as const satisfies Record<Exclude<Lookup['kind'], 'found'>, string>;
+
+const codeOf = (err: ApiError) => (err.body as { error?: { code?: unknown } } | undefined)?.error?.code;
 
 export async function lookupThreadHolder(threadId: string): Promise<Lookup> {
   // One deadline for the whole ask: the request's own timeout starts only once it has a connection.
@@ -51,7 +55,11 @@ export async function lookupThreadHolder(threadId: string): Promise<Lookup> {
     noteThreadLookup(threadId, hit);
     return { kind: 'found', hit };
   } catch (err) {
-    if (err instanceof ApiError && err.status === 404) { noteThreadLookup(threadId, null); return { kind: 'missing' }; }
+    if (err instanceof ApiError && err.status === 404) {
+      const gone = codeOf(err) === 'task_gone';
+      noteThreadLookup(threadId, gone ? 'gone' : null);
+      return { kind: gone ? 'gone' : 'missing' };
+    }
     log.warn('threads', 'thread link lookup failed', { threadId, error: err instanceof Error ? err.message : String(err) });
     return { kind: 'failed' };
   } finally {

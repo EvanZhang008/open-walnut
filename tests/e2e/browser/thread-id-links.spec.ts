@@ -8,7 +8,8 @@
  *     task and an id no thread has. Each id is a link (role link); a click on the own task's opens
  *     that task's Threads view beside its chat at the card; the closed one opens too; the other
  *     task's opens that task, its Threads view at that card. The unknown id says it was not found
- *     and reads as text from then on. Enter on a focused link opens it like a click. A lookup that
+ *     and reads as text from then on. Enter on a focused link opens it like a click. A thread whose
+ *     task was deleted says so on the first click and reads as text from then on; a lookup that
  *     failed says so, and the next click opens the thread.
  *  2. Off (the default): the same reply draws every id as plain text.
  *  3. A pop-out of that chat draws the links too, and a click there opens the thread in the app's
@@ -31,9 +32,10 @@ const SHOTS = process.env.THREAD_LINK_SHOTS ?? ''
 const FLAG = 'thread_id_links'
 const BEDS = `Tomato beds ${STAMP}`
 const COMPOST = `Compost bin ${STAMP}`
+const TRELLIS = `Old trellis ${STAMP}`
 const UNKNOWN = 'th-0000000bad00'
 const REPLY_MARK = `GARDEN_REPLY_${STAMP}`
-const ids = { beds: '', bedsSid: '', compost: '', compostSid: '', seedlings: '', mulch: '', turning: '' }
+const ids = { beds: '', bedsSid: '', compost: '', compostSid: '', seedlings: '', mulch: '', turning: '', trellis: '' }
 const made: string[] = []
 
 test.describe.configure({ mode: 'serial' })
@@ -103,13 +105,17 @@ test.beforeAll(async ({ request }) => {
   ids.seedlings = await thread(request, ids.beds, `When should the tomato seedlings go out? ${STAMP}`)
   ids.mulch = await thread(request, ids.beds, `Is straw mulch fine for the beds? ${STAMP}`)
   ids.turning = await thread(request, ids.compost, `How often should the compost be turned? ${STAMP}`)
+  // A thread whose task is deleted below: its threads file stays behind.
+  const trellis = await taskWithThreads(request, TRELLIS)
+  ids.trellis = await thread(request, trellis, `Should the old trellis come down? ${STAMP}`)
+  await removeTask(request, trellis)
   const closed = await request.patch(`/api/v1/tasks/${ids.beds}/threads/${ids.mulch}`, { data: { close: 'acked' } })
   expect(closed.ok(), await closed.text()).toBe(true)
   // The agent's reply names a thread of its own task, a closed one, one of another task and one no thread has.
   ids.bedsSid = await session(request, ids.beds, [
     `${REPLY_MARK} The planting date is on its card (thread ${ids.seedlings}).`,
     `The mulch question was settled in \`${ids.mulch}\`, and the compost task keeps [the turning card](thread:${ids.turning}).`,
-    `An old note pointed at ${UNKNOWN}.`,
+    `An old note pointed at ${UNKNOWN}, and the trellis was on ${ids.trellis}.`,
   ].join(' '))
   ids.compostSid = await session(request, ids.compost, `Compost started ${STAMP}.`)
 })
@@ -132,7 +138,7 @@ test('on: each thread id in a reply opens its thread where it is kept', async ({
   await expect(words).toBeVisible({ timeout: 60_000 })
 
   // Every id is a link, announced as one; nothing was asked of the server just for drawing them.
-  for (const id of [ids.seedlings, ids.mulch, UNKNOWN]) await expect(words.getByRole('link', { name: id, exact: true })).toBeVisible()
+  for (const id of [ids.seedlings, ids.mulch, UNKNOWN, ids.trellis]) await expect(words.getByRole('link', { name: id, exact: true })).toBeVisible()
   await expect(words.getByRole('link', { name: 'the turning card', exact: true })).toHaveAttribute('data-thread-link', ids.turning)
   await expect(link(words, ids.mulch).locator('xpath=ancestor::code')).toHaveCount(1)
   await shot(words, '1-links-in-reply')
@@ -166,6 +172,13 @@ test('on: each thread id in a reply opens its thread where it is kept', async ({
   await expect(link(words, UNKNOWN)).toHaveClass(/thread-link-missing/)
   await expect(link(words, UNKNOWN)).toHaveAttribute('aria-disabled', 'true')
   await shot(page, '3-unknown-id')
+
+  // 3b. A thread whose task was deleted: the first click says so, and the id reads as text from then on.
+  await link(words, ids.trellis).click()
+  await expect(note).toHaveText("This thread's task no longer exists.")
+  await expect(link(words, ids.trellis)).toHaveClass(/thread-link-missing/)
+  await expect(link(words, ids.trellis)).toHaveAttribute('title', "This thread's task no longer exists")
+  await shot(page, '3b-deleted-task')
 
   // 4. By keyboard: Enter on the focused link of another task's thread opens that task, at the card.
   await link(words, ids.turning).focus()

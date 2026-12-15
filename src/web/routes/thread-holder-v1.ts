@@ -6,11 +6,14 @@
  *   GET /api/v1/threads/:id/holder   200 { thread_id, task_id, title, closed }   the live record (a moved
  *                                    thread's new home, a closed one too: its view can show it)
  *                                    404 no_thread                                 no node holds it
+ *                                    404 task_gone                                 its task was deleted (its
+ *                                                                                  threads file stays behind)
  *                                    503 busy | primary_only                       past the deadline, or a replica
  *
  * Asked once per click, never per render. The lookup (core/org/thread-holder-find.ts) parses only the
  * nodes that can hold the id, all within HOLDER_DEADLINE_MS: past it the answer is 503 busy and the
- * read finishes on its own, never pinning the request.
+ * read finishes on its own, never pinning the request. A thread whose task is gone is said so here
+ * (2026-12-15: the page opened its task, met a 404 and showed nothing), so the page asks nothing more.
  */
 import { Router, type Request, type Response } from 'express'
 import { followerName, isFollower } from '../../core/server-role.js'
@@ -19,10 +22,11 @@ import { withDeadline } from '../../lib/with-deadline.js'
 import { log } from '../../logging/index.js'
 import { sendLinkFailure } from '../middleware/link-failure-answer.js'
 import { sendV1Error } from './v1-control-relay.js'
+import type { ThreadHolder } from '../../core/org/thread-holder-find.js'
 
 export const HOLDER_DEADLINE_MS = 3_000
 
-type Hit = Awaited<ReturnType<typeof import('../../core/org/thread-holder-find.js')['findThreadHolder']>>
+type Hit = (ThreadHolder & { gone: boolean }) | null
 
 export const threadHolderV1Router = Router()
 
@@ -31,7 +35,7 @@ threadHolderV1Router.get('/threads/:id/holder', (req: Request, res: Response) =>
   if (!THREAD_ID_RE.test(id)) { sendV1Error(res, 400, 'bad_request', `Not a thread id (th-...): ${id.slice(0, 40)}`); return }
   if (isFollower()) { sendV1Error(res, 503, 'primary_only', `${followerName()} could not reach your Mac just now.`); return }
   const started = Date.now()
-  const lookup: Promise<Hit | 'late'> = import('../../core/org/thread-holder-find.js').then((m) => m.findThreadHolder(id))
+  const lookup: Promise<Hit | 'late'> = holderOf(id)
   withDeadline(lookup, HOLDER_DEADLINE_MS, () => 'late' as const)
     .then((hit) => {
       if (hit === 'late') {
@@ -40,6 +44,7 @@ threadHolderV1Router.get('/threads/:id/holder', (req: Request, res: Response) =>
         return
       }
       if (!hit) { sendV1Error(res, 404, 'no_thread', `No thread ${id}.`); return }
+      if (hit.gone) { sendV1Error(res, 404, 'task_gone', `The task that kept thread ${id} no longer exists.`); return }
       log.web.info('thread holder found', { threadId: id, taskId: hit.node, ms: Date.now() - started })
       res.json({ thread_id: id, task_id: hit.node, title: hit.thread.title, closed: !!hit.thread.closed })
     })
@@ -50,3 +55,12 @@ threadHolderV1Router.get('/threads/:id/holder', (req: Request, res: Response) =>
       sendV1Error(res, 500, 'internal', err instanceof Error ? err.message : String(err))
     })
 })
+
+/** The thread's holder, and whether that task still exists. */
+async function holderOf(id: string): Promise<Hit> {
+  const { findThreadHolder } = await import('../../core/org/thread-holder-find.js')
+  const hit = await findThreadHolder(id)
+  if (!hit) return null
+  const { listTasksByIds } = await import('../../core/task-manager.js')
+  return { ...hit, gone: (await listTasksByIds([hit.node])).length === 0 }
+}

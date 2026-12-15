@@ -3,6 +3,9 @@
  * in silence, and only a real answer is kept (utils/thread-link-facts.ts).
  *
  * 2026-12-15, a walk on the deployed build:
+ *  - a thread whose task was deleted: the holder answered 200, the page then asked for the task, got
+ *    404 and showed nothing; a second click said "try again", which never helps. The server now says
+ *    404 task_gone: one note on the first click, and the id reads as text from then on.
  *  - lookups that failed: a 503 said so, but a lookup that waited for a connection (the page's pool
  *    busy while the server's hosts were away) said nothing until it gave up, 20 s or more later. The
  *    lookup now has one deadline for all of it and goes in the lane of what the person waits on.
@@ -48,6 +51,24 @@ const note = () => document.querySelector('[data-testid="thread-link-note"]')?.t
 const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }
 
 describe('a click on a thread id link', () => {
+  it('a thread whose task was deleted: one note on the first click, and the id reads as text from then on', async () => {
+    api.get = async () => { throw new ApiError(404, 'gone', { error: { code: 'task_gone', message: 'The task that kept thread th-... no longer exists.' } }) }
+    open.openThreadLink(ID)
+    await settle()
+    expect(note()).toBe("This thread's task no longer exists.")
+    expect(opened).toEqual([])
+    expect(facts.threadIdMissing(ID)).toBe(true)
+    expect(facts.threadIdGone(ID)).toBe(true)
+  })
+
+  it('an id no thread has says so, and is not taken for a deleted task', async () => {
+    api.get = async () => { throw new ApiError(404, 'No thread', { error: { code: 'no_thread' } }) }
+    open.openThreadLink(ID)
+    await settle()
+    expect(note()).toBe('No thread has this id.')
+    expect(facts.threadIdGone(ID)).toBe(false)
+  })
+
   it('a failed lookup says so and is not kept: the next click opens the thread', async () => {
     api.get = async () => { throw new ApiError(503, 'busy', { error: { code: 'busy' } }) }
     open.openThreadLink(ID)

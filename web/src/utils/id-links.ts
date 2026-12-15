@@ -18,7 +18,7 @@
 import { anchorRanges, NO_LINK_ELEMENTS, splitHtml, TAG_NAME_RE } from './bare-task-ids';
 import { LETTER_HREF_SRC, LETTER_ID_SRC } from '../../../src/lib/letter-id-shape';
 import { THREAD_HREF_SRC, THREAD_ID_SRC } from '../../../src/lib/thread-id-shape';
-import { threadFound, threadIdMissing, threadLinksOn } from './thread-link-facts';
+import { THREAD_TASK_GONE, threadFound, threadIdGone, threadIdMissing, threadLinksOn } from './thread-link-facts';
 
 export { LETTER_ID_SRC, THREAD_ID_SRC };
 
@@ -52,7 +52,7 @@ export const ID_LINK_KINDS = {
     on: threadLinksOn,
     face: (id) => {
       // An id an earlier click found no thread for reads as text and says so (ThreadLinkOpener.tsx).
-      if (threadIdMissing(id)) return { cls: 'thread-link-missing', title: 'No thread has this id', extra: ' aria-disabled="true"' };
+      if (threadIdMissing(id)) return { cls: 'thread-link-missing', title: threadIdGone(id) ? THREAD_TASK_GONE : 'No thread has this id', extra: ' aria-disabled="true"' };
       const title = threadFound(id)?.title;
       return { title: title ? `Open thread: ${title}` : 'Open this thread' };
     },

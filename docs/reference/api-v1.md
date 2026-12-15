@@ -2154,7 +2154,8 @@ a newer node never changes an older one's. A chosen one is stored on the task as
 - Where a thread lives, by its id alone (additive, 2026-12-15, for the web's thread id links,
   experiment `thread_id_links`): `GET /api/v1/threads/:id/holder` → `200 { thread_id, task_id,
   title, closed }`, the node that holds it now (a closed thread too); `404 no_thread` when no node
-  holds it, `400 bad_request` for a string that is not a thread id, `503 busy` when the lookup
+  holds it, `404 task_gone` when the task that holds it was deleted (its threads stay behind; added
+  2026-12-15, so a client says so instead of opening a task that is not there), `400 bad_request` for a string that is not a thread id, `503 busy` when the lookup
   passes its 3 s deadline, `503 host_reconnecting` when it met a host link failure, and `503
   primary_only` on the companion. Read only, asked once per click. The phone does not call it.
 
