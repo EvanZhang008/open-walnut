@@ -71,6 +71,19 @@ describe('the mark of a card a link asked for', () => {
     await act(async () => { root.unmount() })
   })
 
+  it('a view that goes while its card is still a stand-in leaves no look for the card running', async () => {
+    const shown: Array<string | null> = []
+    const host = doc.createElement('div')
+    doc.body.appendChild(host)
+    const root = createRoot(host)
+    focus.askThreadFocus('task-compost', 'th-turning')
+    await act(async () => { root.render(createElement(View, { drawn: false, shown })) })
+    await act(async () => { vi.advanceTimersByTime(500) })
+    expect(vi.getTimerCount(), 'the look for the card runs while the view is there').toBeGreaterThan(0)
+    await act(async () => { root.unmount() })
+    expect(vi.getTimerCount(), 'and stops with the view').toBe(0)
+  })
+
   it('a card already drawn is marked for its moment from the take, as before', async () => {
     const shown: Array<string | null> = []
     const host = doc.createElement('div')
