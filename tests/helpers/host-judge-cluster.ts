@@ -205,6 +205,14 @@ ${SERVE('probeFile')}
 await serveProbe({
   '/events': (q) => eventsOf(q.get('sid')),
   '/parses': (q) => ({ parses: lpc.lineParsesOf(q.get('sid')) }),
+  // One transcript sweep now, its throttle lifted (session-projection.ts exportSessionTranscripts): the
+  // sweep a restarted leader runs at boot and after its throttle, at a moment the test chooses.
+  '/export-transcripts': async () => {
+    const sp = await import(${url('src/core/session-projection.ts')})
+    await sp.exportSessionProjection()
+    sp._resetTranscriptSweepForTesting()
+    return { exported: await sp.exportSessionTranscripts() }
+  },
   '/frames': () => lpc.frameParses(),
   '/counts': (q) => counted.get(q.get('sid')) ?? {},
   // This leader process's start and the slack within which it does not honour an older leader's
@@ -542,7 +550,8 @@ export interface HostJudgeCluster {
   /** The replica's probe file again (after a restart: a new pid and ports). */
   waitHostProbe(notPid?: number, timeoutMs?: number): Promise<{ pid: number; probe: number; door: number; running: boolean; hasDoor: boolean }>
   /** The Mac stopped (SIGTERM) and booted again over its own data and port (see the header): the new leader. */
-  restartMac(): Promise<LeaderAgain>
+  /** `between`: runs once the old Mac stopped, before the new one boots (its data as the stop left it). */
+  restartMac(between?: () => void | Promise<void>): Promise<LeaderAgain>
   /** Every Mac leader's log so far (the cluster's Mac, then each one restartMac booted), in order. */
   macLog(): string
   /** A mark in every Mac leader's log, and what they logged after it (a leader booted since, whole): never an offset into macLog(), whose tails move. */
@@ -704,11 +713,12 @@ export async function startHostJudgeCluster(o: HostJudgeClusterOptions = {}): Pr
       return getJson(host.door, p, method, body)
     },
     waitHostProbe: async (notPid, timeoutMs) => { host = await waitHostProbe(notPid, timeoutMs); return host },
-    restartMac: async () => {
+    restartMac: async (between) => {
       if (o.linkProxy) throw new Error('host-judge-cluster: restartMac dials the host\'s door itself, not through the link proxy')
       const before = again.at(-1)
       if (before) await before.stop()
       else await stopClusterMac({ c })
+      await between?.()
       const leader = await startLeaderAgain({ c }, {
         port: c.macPort, label: `again-${again.length + 1}`,
         extra: macProbe(o.macRecord ?? 'full') + (o.macAcp ? acpStandIn() : '') + (o.macBootExtra ?? ''),

@@ -30,6 +30,8 @@ import {
 } from '../../src/core/session-projection.js'
 import { writeTranscriptCache } from '../../src/core/projection-cache.js'
 import { DaemonFileReader } from '../../src/core/daemon-file-reader.js'
+import { readTranscriptCache } from '../../src/core/projection-cache.js'
+import { clearHandOverMark, writeHandOverMark } from '../../src/core/session-channel/handover-marks.js'
 
 const CWD = '/Users/test/transcript-refreeze'
 const jsonlPath = (sid: string): string => path.join(CLAUDE_HOME, 'projects', encodeProjectPath(CWD), `${sid}.jsonl`)
@@ -147,5 +149,27 @@ describe('transcript sweep of a live session', () => {
     await seedLive(sid, false)
     await sweep()
     expect((await readSessionTranscript(sid))!.messages).toEqual([])
+  })
+})
+
+// 2026-12-15 (host-judge-handover-restart-e2e W2): a leader restarted inside a hand-over's window
+// swept a stopped session whose resume its host held; the host answered "read it where you are",
+// and the leader parsed the session's whole transcript itself.
+describe('transcript sweep of a session whose hand-over waits for its host', () => {
+  it('reads nothing of it while the hand-over is unanswered, and saves its tail once the hand-over ended', async () => {
+    const sid = 'sess-handover-waits'
+    await createSessionRecord(sid, '', '', CWD, { title: 'Handed', initialProcessStatus: 'idle' })
+    await fs.mkdir(path.dirname(jsonlPath(sid)), { recursive: true })
+    await fs.writeFile(jsonlPath(sid), [line('user', 'do it'), line('assistant', 'Final answer.')].join('\n') + '\n')
+    await updateSessionRecord(sid, { process_status: 'stopped' })
+    expect(writeHandOverMark({ sid, host: 'devbox', kind: 'resume', since: Date.now() })).toBe(true)
+    const reads = vi.spyOn(DaemonFileReader.prototype, 'stat')
+    await sweep()
+    expect(reads.mock.calls.filter(([p]) => String(p).includes(sid))).toHaveLength(0)
+    expect(await readTranscriptCache(sid)).toBeNull()
+    // The host's row ended the window: the next sweep saves the tail.
+    clearHandOverMark(sid)
+    await sweep()
+    expect((await readSessionTranscript(sid))!.messages.at(-1)!.text).toBe('Final answer.')
   })
 })

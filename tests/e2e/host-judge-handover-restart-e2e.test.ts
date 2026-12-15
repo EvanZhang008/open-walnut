@@ -84,7 +84,11 @@ describe.skipIf(!RUN)('a restart inside a hand-over\'s window', () => {
     await openWindow(sidE, 'ROUND e-lost', 'ROUND e-window')
     let again: LeaderAgain | null = null
     try {
-      again = await h.restartMac()
+      // The old Mac stopped before the sweep it owed saved the session's last tail (its 60 s throttle,
+      // session-projection.ts): the restarted Mac has no saved copy of it, as when that sweep was cut.
+      again = await h.restartMac(() => {
+        for (const dir of [['cache', 'transcripts'], ['sessions', 'transcripts']]) fs.rmSync(path.join(h.c.macData, ...dir, `${sidE}.json`), { force: true })
+      })
       const log = again.log
       await waitFor(async () => { const s = await h.mac(`/side?host=${HOST_KEY}`); return s.active && s.linked }, 120_000, 'the restarted Mac to link the host\'s session channel').catch(fail)
       // The mark came back from disk and its lost check is armed again; the session is the host's.
@@ -96,6 +100,9 @@ describe.skipIf(!RUN)('a restart inside a hand-over\'s window', () => {
       expect(await pendingOn(sidE)).toEqual(['ROUND e-lost', 'ROUND e-window'])
       expect(turnsWith(h.c, sidE, 'ROUND e-lost')).toBe(0)
       expect(cliArgs(sidE)).toBeNull()
+      // The transcript sweep runs inside the window, with the host linked and holding the resume:
+      // the restarted Mac saves no tail of a session whose hand-over waits, so it parses none of it.
+      await h.mac('/export-transcripts')
       expect(await parses(sidE)).toBe(0)
       expect(log()).not.toContain('delivered here as legacy')
       noRefusals()

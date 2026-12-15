@@ -94,6 +94,7 @@ import { sendTargetRefs } from '../lib/send-targets.js'
 import { cutEnd } from './text-cut.js'
 import { archiveHeadOf, noteTailWritten, saveTranscriptExportMemo, sourceUnchanged, tailDigest, tailSourcesOf, tailUnchanged, UNCHANGED_TAIL_REWRITE_MS, withConfirmedAge, type ArchiveHead } from './transcript-export-memo.js'
 import type { ReplyThread } from './org/reply-thread.js'
+import { handOverMarks } from './session-channel/handover-marks.js'
 
 /** LEGACY git-synced paths — dual-written while `sync.legacy_projection_files`
  *  is on (see projection-cache.ts); the cache/ paths are the live copies. */
@@ -1227,6 +1228,12 @@ export async function exportSessionTranscripts(): Promise<number> {
     if (legacy) await fsp.mkdir(SESSION_TRANSCRIPTS_DIR, { recursive: true })
 
     let exported = 0
+    // A session whose hand-over to its host waits for the host's word (providers/host-handover.ts)
+    // is not read here: its transcript is its host's to give, and a host that holds its resume
+    // unacted on answers "read it where you are", so this leader parsed the whole file itself
+    // (2026-12-15, a restart inside the window: host-judge-handover-restart-e2e W2). The host's row
+    // that ends the window sets off the sweep that saves its tail.
+    const handedOver = new Set((handOverMarks() ?? []).map((m) => m.sid))
     // Stale stopped archives this sweep may rebuild: the newest ends only.
     const refreezeAllowed = new Set<string>()
     const staleStopped: Array<{ id: string; at: string }> = []
@@ -1234,7 +1241,7 @@ export async function exportSessionTranscripts(): Promise<number> {
     // Parsed only when the saved file changed since this process last read it (transcript-export-memo.ts).
     const archives = new Map<string, ArchiveHead | null>()
     for (const s of projection.sessions) {
-      if (s.process_status === 'running' || s.process_status === 'idle') continue
+      if (s.process_status === 'running' || s.process_status === 'idle' || handedOver.has(s.id)) continue
       const archived = await archiveHeadOf(s.id, async () => parseTranscript(await readTranscriptCache(s.id)))
       archives.set(s.id, archived)
       if (refrozenFor.get(s.id) === s.last_active_at) continue
@@ -1253,6 +1260,7 @@ export async function exportSessionTranscripts(): Promise<number> {
     // the pass reads as a change next pass.
     const sources = await tailSourcesOf(projection.sessions.filter((s) => s.process_status === 'running' || s.process_status === 'idle'))
     for (const s of projection.sessions) {
+      if (handedOver.has(s.id)) continue
       const alive = s.process_status === 'running' || s.process_status === 'idle'
       if (!alive) {
         // Stopped sessions keep their last exported tail (their frozen
