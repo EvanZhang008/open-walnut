@@ -23,13 +23,15 @@ import { lateStoreOpens, resetStoreOpenFailuresExpected, storeOpenFailuresExpect
 
 /** Failures up to here were counted (or came before this file): one after it is this test's, or late work of the test before. */
 let seen = storeOpenSeq()
+/** The real one, taken before any test can fake timers: a test that ends with fake timers on (its file turns them off in beforeEach) must not hang this hook. */
+const nextTurn = globalThis.setImmediate
 let previous = ''
 
 beforeEach(() => { resetStoreOpenFailuresExpected() })
 
 afterEach(async () => {
   // A failure logged on the last turn of the teardown is counted here, not in the next test.
-  await new Promise((r) => setImmediate(r))
+  await new Promise((r) => nextTurn(r))
   const name = expect.getState().currentTestName ?? '(unnamed test)'
   const fresh = lateStoreOpens(seen)
   seen = storeOpenSeq()
@@ -37,7 +39,7 @@ afterEach(async () => {
   previous = name
   if (fresh.length === 0 || storeOpenFailuresExpected()) return
   throw new Error(
-    `a store failed to open while its folder was being removed: ${fresh.map((f) => `${f.store} (${f.file}): ${f.error}`).join('; ')}. `
+    `a store failed to open while its folder was being removed: ${fresh.map((f) => `${f.store} (${f.file}): ${f.error}, opened from\n${f.stack}\n`).join('; ')}. `
     + `Work this test set off still ran after it, or work of the test before it (${before || 'none'}) still ran: `
     + 'wait for it before the store goes (tests/helpers/background-work.ts), or, for a test that breaks the open on purpose, expectStoreOpenFailures()',
   )

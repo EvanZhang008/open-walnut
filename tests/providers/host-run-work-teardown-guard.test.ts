@@ -133,6 +133,8 @@ describe('a host-run session\'s work ends before the store goes', () => {
     noteStoreOpenFailure('sessions', '/tmp/gone/sessions.sqlite', new Error('SQLiteError: disk I/O error'))
     noteStoreOpenFailure('tasks', '/tmp/x/tasks.sqlite', new Error('SQLiteError: file is not a database'))
     expect(lateStoreOpens(seen).map((f) => f.store)).toEqual(['sessions'])
+    // It names who asked for the open, so the failure points at the work that outlived its test.
+    expect(lateStoreOpens(seen)[0].stack).toContain('host-run-work-teardown-guard.test.ts')
     for (const p of ['src/core/session-db.ts', 'src/core/task-db.ts']) {
       expect(fs.readFileSync(path.join(process.cwd(), p), 'utf8'), p).toMatch(/open failed', \{ path: \w+, err: String\(err\) \}\);\n\s+noteStoreOpenFailure\(/)
     }
@@ -142,5 +144,41 @@ describe('a host-run session\'s work ends before the store goes', () => {
       expect(text.indexOf("'tests/setup/store-open-late.ts'"), config).toBeGreaterThan(0)
       expect(text.indexOf("'tests/setup/store-open-late.ts'"), config).toBeLessThan(text.indexOf("'tests/setup/kept-work-end.ts'"))
     }
+  })
+
+  it('a test\'s end waits on the real clock: kept work ends, and the hooks hold no faked timer', async () => {
+    // 2026-12-15, a 62-file batch: session-command-gate-store.test.ts ends a test with fake timers on
+    // (its file turns them off in beforeEach), and the end hooks waited on a faked setImmediate
+    // until vitest's 120 s hook timeout.
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    vi.useFakeTimers()
+    try {
+      const work = keptWork('sessionRunner')
+      armKept(work, null, async () => { await gate })
+      vi.advanceTimersToNextTimer()
+      expect(work.running.size).toBe(1)
+      const { endKeptWork } = await import('../helpers/end-kept-work.js')
+      // Work that never ends fails the test after its time on the real clock, never hangs it.
+      await expect(endKeptWork(100)).rejects.toThrow(/kept work still ran 100 ms after this test ended: sessionRunner x1/)
+      release()
+      await endKeptWork()
+      expect(work.running.size).toBe(0)
+    } finally { release(); vi.useRealTimers() }
+    for (const p of ['tests/setup/store-open-late.ts', 'tests/setup/kept-work-end.ts', 'tests/helpers/end-kept-work.ts']) {
+      const code = fs.readFileSync(path.join(process.cwd(), p), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+      // Only the real ones taken at load: `const x = globalThis.setTimeout`, `const now = Date.now`.
+      const calls = code.match(/(?<![\w.])(?:setTimeout|setImmediate|setInterval)\(|Date\.now\(/g) ?? []
+      expect(calls, `${p}: call the real timer taken at load, never the global a test may have faked`).toEqual([])
+    }
+  })
+})
+
+describe('a test that ends with fake timers still on', () => {
+  // Last in the file and nothing turns them off: the end hooks (tests/setup/) must end it anyway,
+  // or this test fails on vitest's hook timeout.
+  it('still ends', () => {
+    vi.useFakeTimers()
+    expect(vi.isFakeTimers()).toBe(true)
   })
 })

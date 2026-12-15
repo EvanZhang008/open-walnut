@@ -3,7 +3,7 @@
  * (tests/setup/store-open-late.ts). Read through its globalThis key: no import of the app, no side effects.
  */
 
-export interface StoreOpenFailure { seq: number; store: string; file: string; error: string; at: number }
+export interface StoreOpenFailure { seq: number; store: string; file: string; error: string; at: number; stack: string }
 interface Book { seq: number; recent: StoreOpenFailure[] }
 
 const KEY = Symbol.for('open-walnut.storeOpenFailures')

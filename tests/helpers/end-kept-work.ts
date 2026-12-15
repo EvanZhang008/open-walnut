@@ -8,6 +8,13 @@ import { KEPT_WORK_PREFIX, type KeptWork } from '../../src/lib/kept-work.js'
 /** How long work already running may take at a test's end before the test fails. */
 const RUNNING_MAX_MS = 20_000
 
+/**
+ * The real clock and timer, taken at load (a setup file loads this before any test runs): a test
+ * that ends with fake timers still on must not hang its end here, nor stop the clock it is judged by.
+ */
+const now = Date.now
+const realSetTimeout = globalThis.setTimeout
+
 function everyKind(): Array<[string, KeptWork]> {
   const g = globalThis as { [k: symbol]: KeptWork | undefined }
   return Object.getOwnPropertySymbols(globalThis)
@@ -20,13 +27,13 @@ function everyKind(): Array<[string, KeptWork]> {
 export async function endKeptWork(maxMs = RUNNING_MAX_MS): Promise<number> {
   let cancelled = 0
   for (const [, w] of everyKind()) for (const cancel of [...w.armed.values()]) { cancel(); cancelled++ }
-  const until = Date.now() + maxMs
+  const until = now() + maxMs
   // Work that ends may start more (a read that runs again after it): until none runs.
   for (;;) {
     const running = everyKind().filter(([, w]) => w.running.size > 0)
     if (running.length === 0) return cancelled
-    if (Date.now() > until) throw new Error(`kept work still ran ${maxMs} ms after this test ended: ${running.map(([n, w]) => `${n} x${w.running.size}`).join(', ')}`)
-    await Promise.race([Promise.allSettled(running.flatMap(([, w]) => [...w.running])), new Promise((r) => setTimeout(r, 50))])
+    if (now() > until) throw new Error(`kept work still ran ${maxMs} ms after this test ended: ${running.map(([n, w]) => `${n} x${w.running.size}`).join(', ')}`)
+    await Promise.race([Promise.allSettled(running.flatMap(([, w]) => [...w.running])), new Promise((r) => realSetTimeout(r, 50))])
     // Cancel what the work that ended armed meanwhile.
     for (const [, w] of everyKind()) for (const cancel of [...w.armed.values()]) { cancel(); cancelled++ }
   }

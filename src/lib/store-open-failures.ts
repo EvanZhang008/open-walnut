@@ -6,7 +6,8 @@
  * Only a failure writes here, so a healthy server never touches it.
  */
 
-export interface StoreOpenFailure { seq: number; store: string; file: string; error: string; at: number }
+/** `stack`: the frames that asked for the open, so a test that fails on it names the work that outlived it. */
+export interface StoreOpenFailure { seq: number; store: string; file: string; error: string; at: number; stack: string }
 interface Book { seq: number; recent: StoreOpenFailure[] }
 
 const KEY = Symbol.for('open-walnut.storeOpenFailures')
@@ -16,6 +17,8 @@ export function noteStoreOpenFailure(store: string, file: string, err: unknown):
   const g = globalThis as { [k: symbol]: Book | undefined }
   const book = (g[KEY] ??= { seq: 0, recent: [] })
   book.seq += 1
-  book.recent.push({ seq: book.seq, store, file, error: String(err), at: Date.now() })
+  // Drop the Error line and this function's own frame.
+  const stack = (new Error().stack ?? '').split('\n').slice(2, 14).map((l) => l.trim()).join('\n')
+  book.recent.push({ seq: book.seq, store, file, error: String(err), at: Date.now(), stack })
   if (book.recent.length > KEEP) book.recent.shift()
 }
