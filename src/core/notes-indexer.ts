@@ -33,12 +33,12 @@ import {
   type NoteWrite,
   deleteNoteByPath,
   getNoteHash,
-  findNoteIdsByName,
-  findNoteIdByPathForm,
+  resolveLinkTargets,
   reresolveAllEdges,
   setIndexMeta,
   clearAll,
   listNoteSyncMeta,
+  scanUntilRead,
   touchNoteStat,
   noteStatIs,
   type NoteRow,
@@ -140,9 +140,13 @@ function sectionHeadings(body: string): string {
   return out.join('\n')
 }
 
-/** Extract + resolve outgoing wiki-link edges to target ids (Obsidian-native §2.2/§4.3). */
-function extractLinks(srcId: string, body: string): LinkEdge[] {
-  const edges: LinkEdge[] = []
+/**
+ * Extract + resolve outgoing wiki-link edges to target ids (Obsidian-native §2.2/§4.3). Every link's
+ * target is looked up in one read off the loop (notes-index.ts resolveLinkTargets): each lookup
+ * scans the note list's index.
+ */
+async function extractLinks(srcId: string, body: string): Promise<LinkEdge[]> {
+  const found: Array<{ target: string; context: string }> = []
   let m: RegExpExecArray | null
   if (body.includes('\\[\\[')) body = body.replace(ESCAPED_WIKI_LINK_RE, (_w, inner: string) => `[[${inner.replace(/\\([^|])/g, '$1')}]]`)
   WIKI_LINK_RE.lastIndex = 0
@@ -153,19 +157,19 @@ function extractLinks(srcId: string, body: string): LinkEdge[] {
     if (!target) continue
     const start = Math.max(0, m.index - 30)
     const end = Math.min(body.length, m.index + m[0].length + 30)
-    const context = body.slice(start, end)
-
+    found.push({ target, context: body.slice(start, end) })
+  }
+  // Path form `[[folder/Title]]` → resolve by path (collision-free); name form `[[Title]]` → by title/basename.
+  const resolved = await resolveLinkTargets(found.map((f) => f.target), { pathForm: 'auto' })
+  return found.map(({ target, context }, i): LinkEdge => {
     let dstId: string | null = null
     let status: LinkEdge['status'] = 'unresolved'
     let candidates: string[] | undefined
-
+    const hit = resolved[i]
     if (target.includes('/')) {
-      // Path form `[[folder/Title]]` → resolve by path (collision-free).
-      const byPath = findNoteIdByPathForm(target)
-      if (byPath) { dstId = byPath; status = 'resolved' }
+      if (typeof hit === 'string') { dstId = hit; status = 'resolved' }
     } else {
-      // Name form `[[Title]]` → resolve by title/basename.
-      const matches = findNoteIdsByName(target).filter((r) => r.id !== srcId)
+      const matches = (Array.isArray(hit) ? hit : []).filter((r) => r.id !== srcId)
       if (matches.length === 1) {
         dstId = matches[0].id
         status = 'resolved'
@@ -174,9 +178,8 @@ function extractLinks(srcId: string, body: string): LinkEdge[] {
         candidates = matches.map((r) => r.id)
       }
     }
-    edges.push({ dstId, dstName: target, status, context, candidates })
-  }
-  return edges
+    return { dstId, dstName: target, status, context, candidates }
+  })
 }
 
 // ── Per-note reconcile ──────────────────────────────────────────────────────
@@ -340,7 +343,7 @@ async function reconcileNoteInternal(
         ? data.created.toISOString()
         : null
   const tags = extractTags(data, body)
-  const links = extractLinks(id, body)
+  const links = await extractLinks(id, body)
 
   const row: NoteRow = {
     id,
@@ -450,6 +453,11 @@ export function stopNotesIndexer(): void {
  */
 export async function settleNotesIndexer(): Promise<void> {
   stopNotesIndexer()
+  await notesIndexerIdle()
+}
+
+/** Until the work running now (a drain, a rebuild, a drift scan) and any it starts has ended; the reconciler stays armed. */
+export async function notesIndexerIdle(): Promise<void> {
   while (inFlight.size > 0) await Promise.allSettled([...inFlight])
 }
 
@@ -685,9 +693,18 @@ export function rebuildIndex(options: RebuildIndexOptions = {}): Promise<void> {
  */
 const DRIFT_SLICE_MS = 5
 
-export async function scanForDrift(): Promise<{ changed: number; deleted: number }> {
+/** How long after the index opens at a start the drift scan runs (initNotesIndex). */
+export const DRIFT_SCAN_DELAY_MS = 30_000
+
+/** A drift scan's answer: `skipped` when the index's list could not be read this round (notes-index.ts scanOffLoop). */
+export interface DriftScanResult { changed: number; deleted: number; skipped?: true }
+
+export async function scanForDrift(): Promise<DriftScanResult> {
   const startedAt = Date.now()
-  const indexed = new Map(listNoteSyncMeta().map((r) => [r.path, r]))
+  const meta = await listNoteSyncMeta()
+  // Not read this round (said there): nothing is reconciled or deleted for an answer it did not get.
+  if (!meta) return { changed: 0, deleted: 0, skipped: true }
+  const indexed = new Map(meta.map((r) => [r.path, r]))
   const onDisk = await collectIndexableNotePaths()
   const onDiskSet = new Set(onDisk)
 
@@ -752,6 +769,14 @@ export async function scanForDrift(): Promise<{ changed: number; deleted: number
 }
 
 /**
+ * The start's drift scan, run again a few minutes later while its list could not be read
+ * (notes-index.ts scanUntilRead). Each try is tracked work; the waits between tries are not.
+ */
+export function scanForDriftUntilRead(): Promise<DriftScanResult> {
+  return scanUntilRead('the drift scan', () => track(scanForDrift()), () => stopped)
+}
+
+/**
  * Initialize the structural sidecar at server boot. If the DB is empty (fresh /
  * schema bump), kick off a chunked off-loop rebuild WITHOUT blocking boot.
  * Otherwise run the drift scan so changes made while the server was down
@@ -761,14 +786,14 @@ export async function initNotesIndex(): Promise<void> {
   // A host replica keeps no notes index: its notes live in the daemon's copy (WP6).
   if (!bootPolicy('notes-indexer')) return
   log.memory.info('notes-index: started')
-  const { getNotesIndexDb, readSchemaVersion, NOTES_INDEX_SCHEMA_VERSION, docCount } =
+  const { getNotesIndexDb, readSchemaVersion, NOTES_INDEX_SCHEMA_VERSION, hasNotes } =
     await import('./notes-index.js')
   if (stopped) return // stopped while loading: never open (and create) the index in a torn-down dir
   const persisted = readSchemaVersion()
   // Open (creates tables + records current schema_version).
   getNotesIndexDb()
   const stale = persisted !== null && persisted < NOTES_INDEX_SCHEMA_VERSION
-  if (stale || docCount() === 0) {
+  if (stale || !hasNotes()) {
     // Off-loop: don't await — boot proceeds, string search builds in background.
     void rebuildIndex().catch((err) => {
       log.memory.warn('notes-index: initial rebuild failed', {
@@ -782,12 +807,12 @@ export async function initNotesIndex(): Promise<void> {
     // occupancy at DRIFT_SLICE_MS whenever it runs, busy or not.
     const timer = setTimeout(() => {
       if (stopped) return
-      void track(scanForDrift()).catch((err) => {
+      void scanForDriftUntilRead().catch((err) => {
         log.memory.warn('notes-index: drift scan failed', {
           error: err instanceof Error ? err.message : String(err),
         })
       })
-    }, 30_000)
+    }, DRIFT_SCAN_DELAY_MS)
     timer.unref?.() // never keep the process alive for a maintenance scan
   }
   // Attachment OCR backfill: further deferred (60s), serial, hash-resumable.

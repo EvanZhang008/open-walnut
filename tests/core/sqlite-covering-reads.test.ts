@@ -69,7 +69,7 @@ function plansOf(db: DatabaseType, fn: () => unknown): Promise<Array<{ sql: stri
     spy.mockRestore()
     return seen.filter((sql) => /^\s*SELECT/i.test(sql)).map((sql) => ({
       sql: sql.replace(/\s+/g, ' ').trim(),
-      plan: (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map((r) => r.detail).join(' | '),
+      plan: planOf(db, sql),
     }))
   })
 }
@@ -190,16 +190,22 @@ describe('notes index: the whole-table lists read an index, not the bodies', () 
       { id: 'n3', path: 'c/gamma.md', title: 'Gamma', frontmatter: 'tags: [a]\n', body: 'z' },
     ]
     for (const n of notes) upsertNote({ ...n, content_hash: `h-${n.id}`, created: null, modified: '2026-11-25T00:00:00Z', size: n.body.length, headings: '' }, [], [])
-    const plans = await plansOf(db, () => {
-      expect(listNoteSyncMeta().sort((x, y) => x.path.localeCompare(y.path))).toEqual([
-        { path: 'a/Alpha.md', modified: '2026-11-25T00:00:00Z', size: 20_000 },
-        { path: 'b/beta.md', modified: '2026-11-25T00:00:00Z', size: 20_000 },
-        { path: 'c/gamma.md', modified: '2026-11-25T00:00:00Z', size: 1 },
-      ])
-      expect(listNotes().map((r) => r.id)).toEqual(['n1', 'n2', 'n3'])
-    })
-    expect(plans).toHaveLength(2)
-    for (const p of plans) expect(p.plan, p.sql).toMatch(/USING COVERING INDEX idx_notes_(sync|list)/)
+    expect((await listNoteSyncMeta()).sort((x, y) => x.path.localeCompare(y.path))).toEqual([
+      { path: 'a/Alpha.md', modified: '2026-11-25T00:00:00Z', size: 20_000 },
+      { path: 'b/beta.md', modified: '2026-11-25T00:00:00Z', size: 20_000 },
+      { path: 'c/gamma.md', modified: '2026-11-25T00:00:00Z', size: 1 },
+    ])
+    expect((await listNotes()).map((r) => r.id)).toEqual(['n1', 'n2', 'n3'])
+    // They read on a worker, where no spy sees them: the statements they read, by name.
+    expect(planOf(db, NOTES_LIST_SQL.syncMeta)).toMatch(/USING COVERING INDEX idx_notes_sync/)
+    expect(planOf(db, NOTES_LIST_SQL.list)).toMatch(/USING COVERING INDEX idx_notes_list/)
+    // The mention picker's list: the newest notes are the index's first entries, so it reads them
+    // and stops, with no sort and no walk of the table (which passed the picker's deadline).
+    upsertNote({ id: 'n4', path: 'd/delta.md', title: 'Delta', frontmatter: null, body: 'w', content_hash: 'h-n4', created: null, modified: '2026-12-01T00:00:00Z', size: 1, headings: '' }, [], [])
+    expect((await recentNotes(2)).map((r) => r.path)).toEqual(['d/delta.md', expect.stringMatching(/^[abc]\//)])
+    const recentPlan = planOf(db, NOTES_LIST_SQL.recent)
+    expect(recentPlan).toMatch(/USING COVERING INDEX idx_notes_recent/)
+    expect(recentPlan).not.toMatch(/TEMP B-TREE/)
   })
 })
 
@@ -349,7 +355,7 @@ describe('a file an older build wrote', () => {
     again.prepare(`INSERT INTO notes (id, path, title, content_hash, body, modified, size) VALUES ('n2', 'b.md', 'B', 'h', 'b', '2026-01-02', 1)`).run()
     expect(again.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' })
     again.close()
-    expect(listNoteSyncMeta().map((r) => r.path).sort()).toEqual(['a.md', 'b.md'])
+    expect((await listNoteSyncMeta()).map((r) => r.path).sort()).toEqual(['a.md', 'b.md'])
   })
 
   it('reads search cards and states without doc_head (INDEXED BY waits for it), then through it', async () => {

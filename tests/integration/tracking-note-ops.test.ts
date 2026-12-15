@@ -167,7 +167,7 @@ describe('project_tracking_ensure — one note per project, written once', () =>
     expect(await vaultPaths()).toContain(notePath)
     expect(await indexedId(notePath)).toMatch(/^n_/)
     const { findNoteIdsByName } = await import('../../src/core/notes-index.js')
-    expect(findNoteIdsByName('Tracking').map((n) => n.path)).toContain(notePath)
+    expect((await findNoteIdsByName('Tracking')).map((n) => n.path)).toContain(notePath)
   })
 
   it('is idempotent — a second call creates nothing and re-points nothing', async () => {

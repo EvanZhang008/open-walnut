@@ -173,7 +173,7 @@ export interface MergeResult {
  * per-save hot path.
  */
 export async function mergeDivergentIds(): Promise<MergeResult> {
-  const groups = divergentCopyGroups()
+  const groups = await divergentCopyGroups()
   let merged = 0
   let repointedIds = 0
   for (const group of groups) {

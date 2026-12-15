@@ -74,8 +74,6 @@ const BASELINE: LoopBaseline = {
   // from storage), and what is left is a batch's b-tree rebalancing, which fetches neighbour pages
   // no row read names (about 15 in the heaviest batch).
   'pruneLedgerStep ledger.ts': [60, 'a batch\'s b-tree rebalancing fetches sibling and interior pages from storage', { cpuMs: 50, readKb: 900 }],
-  // Attachments.
-  'backfillAttachments': [1, 'four small columns read past each row\'s text', { cpuMs: 160, readKb: 122_000 }],
 }
 
 const { drive, seen } = loopDriver(/loop-sqlite-budget\.test/)
@@ -265,7 +263,8 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
   it('attachments: the boot backfill\'s list', async () => {
     const ni = await import('../../src/core/notes-index.js')
     ni.closeNotesIndexDb()
-    await drive('backfillAttachments', () => ni.listAttachmentMeta())
+    // The read ran and answered every row: an early empty answer would pass the budget unseen.
+    expect(await drive('backfillAttachments', () => ni.listAttachmentMeta())).toHaveLength(1500)
   }, 60_000)
 
   it('every caller over the budget is in BASELINE, at most that many times, and BASELINE holds no caller that is not', () => {

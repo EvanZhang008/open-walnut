@@ -26,6 +26,7 @@ import {
   upsertAttachmentText,
   deleteAttachmentText,
   listAttachmentMeta,
+  scanUntilRead,
 } from './notes-index.js'
 import { isFollower } from './server-role.js'
 
@@ -197,9 +198,13 @@ async function collectAttachmentPaths(): Promise<string[]> {
  * server impact stays "one background child process". Content-hash skip makes
  * it resumable/idempotent — restarting mid-backfill costs only stats+hashes.
  */
-export async function backfillAttachments(): Promise<{ queued: number; total: number }> {
+export async function backfillAttachments(): Promise<{ queued: number; total: number; skipped?: true }> {
   const all = await collectAttachmentPaths()
-  const known = new Map(listAttachmentMeta().map((r) => [r.path, r]))
+  const meta = await listAttachmentMeta()
+  // Not read this round (notes-index.ts scanOffLoop, said there): nothing is queued or deleted for
+  // an answer it did not get, and backfillAttachmentsUntilRead tries again.
+  if (!meta) return { queued: 0, total: all.length, skipped: true }
+  const known = new Map(meta.map((r) => [r.path, r]))
   let queued = 0
   for (const rel of all) {
     const row = known.get(rel)
@@ -225,12 +230,17 @@ export async function backfillAttachments(): Promise<{ queued: number; total: nu
   return { queued, total: all.length }
 }
 
+/** The backfill, run again a few minutes later while its list could not be read (notes-index.ts scanUntilRead). */
+export function backfillAttachmentsUntilRead(): Promise<{ queued: number; total: number; skipped?: true }> {
+  return scanUntilRead('the attachment backfill', backfillAttachments)
+}
+
 /** Kick the backfill once per process, deferred off the boot path. */
 export function startAttachmentBackfill(delayMs = 60_000): void {
   if (backfillStarted || isFollower() || process.platform !== 'darwin') return
   backfillStarted = true
   const timer = setTimeout(() => {
-    void backfillAttachments().catch((err) => {
+    void backfillAttachmentsUntilRead().catch((err) => {
       log.memory.warn('attachment-text: backfill failed', {
         error: err instanceof Error ? err.message : String(err),
       })

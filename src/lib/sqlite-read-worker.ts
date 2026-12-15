@@ -77,7 +77,8 @@ try {
 }
 `
 
-function readInPlace(db: Database, queries: readonly ReadQuery[], prelude: readonly string[]): ReadRows[] {
+/** The same read on this thread, in one transaction: a `:memory:` database, and a fallback's read here (readFallback). */
+export function readInPlace(db: Database, queries: readonly ReadQuery[], prelude: readonly string[] = []): ReadRows[] {
   for (const sql of prelude) db.exec(sql)
   const tables = new Set((db.prepare(TABLES_SQL).all() as { name: string }[]).map((r) => r.name))
   const read = (q: ReadQuery): ReadRows => {

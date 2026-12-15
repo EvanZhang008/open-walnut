@@ -70,7 +70,7 @@ import {
   getNoteIdByPath,
   getNotePathById,
   findNoteIdsByName,
-  countNotesUnderFolder,
+  countNotesUnderFolders,
   searchFolders,
   docCount,
   dbSizeBytes,
@@ -145,6 +145,11 @@ export function ensureIndexBootstrap(): void {
     },
     { global: true, interest: [EventNames.NOTES_UPDATED] },
   )
+}
+
+/** Tests: the index bootstrap's work (the open and the start's checks, initNotesIndex), once ensureIndexBootstrap started it. */
+export function _indexBootstrapWorkForTesting(): Promise<void> | null {
+  return bootstrapWork
 }
 
 /**
@@ -925,10 +930,8 @@ export async function deleteNotesFolder(folderPath: unknown, opts: { person?: bo
   for (const rel of containedNotes) scheduleNotesIndexUpdate(rel)
   // Drop extracted-text rows for attachments that lived under the folder.
   try {
-    const { listAttachmentMeta, deleteAttachmentText } = await import('../../core/notes-index.js')
-    for (const row of listAttachmentMeta()) {
-      if (row.path.startsWith(relPrefix)) deleteAttachmentText(row.path)
-    }
+    const { attachmentPathsUnder, deleteAttachmentText } = await import('../../core/notes-index.js')
+    for (const rel of attachmentPathsUnder(relPrefix)) deleteAttachmentText(rel)
   } catch { /* best-effort */ }
 
   await pruneFavoriteNotes({ kind: 'prefix', prefix: relPrefix })
@@ -1405,7 +1408,7 @@ async function performNotesSearchInner(opts: {
     const copyPartial = companionNotesExcluded()
 
     const [stringSettled, semanticSettled] = await Promise.allSettled([
-      wantString && !companionLeg ? Promise.resolve(stringSearch(q, limit * 2, { excludeFolders })) : Promise.resolve([]),
+      wantString && !companionLeg ? stringSearch(q, limit * 2, { excludeFolders }) : Promise.resolve([]),
       wantSemantic ? v2SemanticLeg() : Promise.resolve([]),
     ])
 
@@ -1490,7 +1493,7 @@ async function performNotesSearchInner(opts: {
           // Semantic-only: keep only above the relevance floor (drops noise).
           byId.set(id, {
             id,
-            path: id.endsWith('.md') ? id : (getPathForId(id) ?? id),
+            path: id.endsWith('.md') ? id : (getNotePathById(id) ?? id),
             title: h.title || path.basename(id, '.md'),
             // Semantic hits usually share SOME query words even when the match
             // is conceptual — mark them when present, plain context otherwise.
@@ -1511,7 +1514,7 @@ async function performNotesSearchInner(opts: {
     // above semantic guesses, below any authored-note text match.
     if (wantString) {
       try {
-        for (const a of attachmentSearch(q, Math.min(limit, 10), { excludeFolders })) {
+        for (const a of await attachmentSearch(q, Math.min(limit, 10), { excludeFolders })) {
           if (isPathExcluded(a.path, excludeFolders)) continue // see string-leg note
           const key = `attachment:${a.path}`
           byId.set(key, {
@@ -1547,16 +1550,18 @@ async function performNotesSearchInner(opts: {
     // without this it is simply unfindable by name.
     if (wantString && !companionLeg) {
       try {
-        for (const p of searchFolders(q, 5, { excludeFolders })) matchedFolders.add(p)
+        for (const p of await searchFolders(q, 5, { excludeFolders })) matchedFolders.add(p)
       } catch { /* folder scan is best-effort */ }
     }
     const copiedCounts = new Map((companionLeg?.folders ?? []).filter((f) => !isPathExcluded(f.path, excludeFolders)).map((f) => [f.path, f.noteCount]))
     for (const p of copiedCounts.keys()) matchedFolders.add(p)
+    const uncounted = [...matchedFolders].filter((p) => !copiedCounts.has(p))
+    const counted = new Map((await countNotesUnderFolders(uncounted)).map((n, i) => [uncounted[i]!, n]))
     const folders: FolderGroupRow[] = [...matchedFolders]
       .map((p) => ({
         path: p,
         name: p.split('/').pop() ?? p,
-        noteCount: copiedCounts.get(p) ?? countNotesUnderFolder(p),
+        noteCount: copiedCounts.get(p) ?? counted.get(p) ?? 0,
       }))
       .sort((a, b) => b.noteCount - a.noteCount || a.path.localeCompare(b.path))
 
@@ -1633,12 +1638,6 @@ async function notesSearchHere(req: Request, res: Response, next: NextFunction):
   } catch (err) {
     next(err)
   }
-}
-
-/** Best-effort path lookup for a semantic-only hit keyed by id. */
-function getPathForId(id: string): string | undefined {
-  const row = listNotes().find((n) => n.id === id)
-  return row?.path
 }
 
 // ─── Backlinks ───────────────────────────────────────────────────────────
@@ -1791,7 +1790,7 @@ notesV2Router.post('/folder', async (req: Request, res: Response, next: NextFunc
 export async function listNotesFlat(): Promise<{ notes: Array<{ id: string; title: string; path: string; name: string; locked?: true; hidden?: true }>; moves: MoveMap | null }> {
   ensureIndexBootstrap()
   await ensureNotesDir()
-  const rows = listNotes()
+  const rows = await listNotes()
   // The one tree's map: a client that resolves path-form links itself follows an old path with it.
   const moves = noteMoves()
   if (rows.length > 0) {
@@ -1857,7 +1856,7 @@ export async function resolveNoteRef(
   }
 
   // 3. Title / basename, the way [[wikilinks]] resolve.
-  const named = findNoteIdsByName(raw)
+  const named = await findNoteIdsByName(raw)
   if (named.length === 1) {
     return { id: named[0].id, path: named[0].path, title: raw, matchedBy: 'name' }
   }
@@ -1988,7 +1987,7 @@ notesV2Router.get('/index/status', async (_req: Request, res: Response, next: Ne
       embedState = searchIndexBackfillRunning() ? 'embedding' : 'idle'
     }
     res.json({
-      docCount: docCount(),
+      docCount: await docCount(),
       lastRebuild: lastRebuild ?? null,
       schemaVersion: NOTES_INDEX_SCHEMA_VERSION,
       embedState,

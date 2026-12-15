@@ -29,11 +29,8 @@ function day(iso: string | undefined | null): string {
 }
 
 async function recentNotes(limit: number): Promise<MentionSourceItem[]> {
-  const { getNotesIndexDb } = await import('../notes-index.js')
-  const db = getNotesIndexDb()
-  if (!db) return []
-  const rows = db.prepare('SELECT title, path, modified FROM notes ORDER BY modified DESC LIMIT ?')
-    .all(limit) as Array<{ title: string; path: string; modified: string }>
+  const { recentNotes: recent } = await import('../notes-index.js')
+  const rows = await recent(limit)
   return rows.map((r) => ({
     ref: r.path,
     ...labelled(r.path, r.title, day(r.modified) && `edited ${day(r.modified)}`),

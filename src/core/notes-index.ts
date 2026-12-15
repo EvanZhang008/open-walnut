@@ -24,6 +24,7 @@ import { lateIndexReport } from './late-index-report.js'
 import { log } from '../logging/index.js'
 import { bootPolicy } from './boot-policy.js'
 import { movedNotePath } from './notes/note-path-moves.js'
+import { keptReader, READ_FALLBACK_WARN_EVERY_MS, readFallback, readInPlace, readOffThread, ReaderClosedError, type KeptReader, type ReadQuery, type ReadRows } from '../lib/sqlite-read-worker.js'
 
 export const NOTES_INDEX_PATH = path.join(WALNUT_HOME, 'notes-index.sqlite')
 
@@ -70,7 +71,11 @@ let initAttempted = false
  * Covering indexes for the whole-table reads (added 2026-11-25). modified, size and frontmatter
  * sit after body in the row, so reading them from the table walks every note's body (33 MB for
  * 9.5k notes; 0.3 to 0.75 s per read on the Mac at boot). listNoteSyncMeta reads the first,
- * listNotes and every title list the second. Built after the open (sqlite-late-index.ts).
+ * listNotes and every title list the second, recentNotes the third: the newest few notes are its
+ * first entries, so the mention picker's list reads a dozen of them and never the table (read off
+ * the loop from the table, it passed the picker's 3 s deadline on a loaded host and the picker
+ * came up empty: 2026-12-15, 1 run in 3 of the loop budget guard). Built after the open
+ * (sqlite-late-index.ts).
  */
 export const NOTES_LATE_INDEXES: readonly LateIndex[] = [
   { name: 'idx_notes_sync', table: 'notes', sql: 'CREATE INDEX IF NOT EXISTS idx_notes_sync ON notes(path, modified, size)', warm: 'SELECT max(size) FROM notes NOT INDEXED' },
@@ -176,7 +181,7 @@ END;
  */
 export function getNotesIndexDb(): DatabaseType | null {
   if (db) {
-    db = reopenIfWiped(NOTES_INDEX_PATH, db, openNotesIndexDb, (old) => old.close())
+    db = reopenIfWiped(NOTES_INDEX_PATH, db, openNotesIndexDb, (old) => { closeKeptReaderOf(old); old.close() })
     return db
   }
   if (initAttempted) return db
@@ -250,10 +255,149 @@ function openNotesIndexDb(): DatabaseType {
 
 export function closeNotesIndexDb(): void {
   if (db) {
+    closeKeptReaderOf(db)
     try { db.close() } catch { /* ignore */ }
     db = null
   }
   initAttempted = false
+}
+
+// ── Reads off the loop thread ───────────────────────────────────────────────
+//
+// A read of the whole notes or attachment_text table holds the server's loop for as long as it
+// reads, past the loop budget (src/core/sqlite-loop-budget.ts) on a vault of a real size. On the
+// Mac (2026-12-12) the start's attachment list held it 143 to 261 ms (status, mtime and size sit
+// after each row's extracted text, so the scan reads all of it), and the note list 60 to 94 ms.
+// On the guard's vault (tests/core/notes-index-loop-budget.test.ts: 9,500 notes holding 34 MB, 1,500
+// attachments holding 60 MB) that attachment list read 60 MB, a search's LIKE legs 40 MB of notes
+// and 60 MB of attachment text, and with the file cold every whole-table read, the covered ones
+// too, fetches hundreds of KB from storage. So those reads run on a worker, from one snapshot, and
+// the loop takes their rows: a route's on a reader kept beside the handle (a search reads two or
+// three times), a start's scan on a worker of its own (it reads once, and never queues a search
+// behind it). A route's read waits for the worker's answer however long it takes, up to the read's
+// deadline from its call (READ_OFF_THREAD_DEADLINE_MS): only a worker that fails, exits or passes
+// that deadline sends it to the loop (readFallback), the same rows. A start's scan is never read on
+// the loop: it is skipped, and tried again a few minutes later (scanUntilRead).
+
+/** The kept reader of the open handle (routes), made on its first read and closed with the handle. */
+let offLoop: { db: DatabaseType; reader: KeptReader } | null = null
+/** One fallback per kind of read, each with its own count (sqlite-read-worker.ts readFallback). */
+const routeFallback = readFallback()
+/** The merge route's read of every body (divergentCopyGroups). */
+const mergeFallback = readFallback()
+/** A start's scan: the whole table, the file perhaps cold. */
+const SCAN_READ_DEADLINE_MS = 60_000
+/**
+ * A scan's rows come back in messages of at most this many, each taken by the loop in its own step:
+ * every note's body in one message (34 MB on the guard's vault) is a decode of 80 to 130 ms
+ * (sqlite-read-worker.ts readOffThread `chunkRows`). The stores' boot loads send 500 a message too.
+ */
+const SCAN_ROWS_PER_MESSAGE = 500
+
+/** The kept reader of `handle`, ended: its handle closes or is replaced. */
+function closeKeptReaderOf(handle: DatabaseType): void {
+  if (offLoop?.db !== handle) return
+  offLoop.reader.close()
+  offLoop = null
+}
+
+/**
+ * The rows of each of `queries`, in order, from one snapshot of the index, read on the kept reader.
+ * A slow read waits for the worker, which is reading it: read again on the loop it would hold the loop
+ * for all of it, the stall this moved off it. Only a worker that fails, exits or passes the read's
+ * deadline from its call (READ_OFF_THREAD_DEADLINE_MS) sends it to the loop (readFallback). Null when
+ * there is no index (a host replica) or it closed under the read: the answer of an index that is not there.
+ */
+async function readOffLoop(queries: readonly ReadQuery[]): Promise<ReadRows[] | null> {
+  const d = getNotesIndexDb()
+  if (!d) return null
+  if (offLoop?.db !== d) {
+    offLoop?.reader.close()
+    offLoop = { db: d, reader: keptReader(d) }
+  }
+  const reader = offLoop.reader
+  try {
+    return await routeFallback.run<ReadRows[] | null>(
+      () => reader.read(queries),
+      // On the handle as it is now: one closed meanwhile answers nothing, never a closed connection.
+      () => (db === d ? readInPlace(d, queries) : null),
+      (error, failures) => log.memory.warn('notes-index: a route\'s read could not run on a worker; read on the loop instead', { error, failures }),
+    )
+  } catch (err) {
+    if (err instanceof ReaderClosedError) return null
+    throw err
+  }
+}
+
+/** A scan's failures are said at most this often, with the count since the last line. */
+let scanWarnedAt = -Infinity
+let scanFailures = 0
+/** Why the last scan answered null (scanUntilRead says it when it gives up). */
+let lastScanFailure: string | null = null
+
+/**
+ * A start's whole-table scan (the drift scan's list, the attachment backfill's list), read on a
+ * worker of its own, so no search queues behind it. Never on the loop: a worker that fails or is
+ * late, or a handle closed or replaced meanwhile, answers null, and the caller skips its round
+ * (scanUntilRead runs it again). On the loop it was the 60 MB this file moved off it.
+ */
+async function scanOffLoop(queries: readonly ReadQuery[], what: string): Promise<ReadRows[] | null> {
+  const d = getNotesIndexDb()
+  if (!d) return null
+  try {
+    const rows = await readOffThread(d, queries, { deadlineMs: SCAN_READ_DEADLINE_MS, chunkRows: SCAN_ROWS_PER_MESSAGE })
+    if (db === d) return rows
+    lastScanFailure = `${what}: the index closed during the read`
+    return null
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err)
+    lastScanFailure = `${what}: ${error}`
+    scanFailures += 1
+    if (Date.now() - scanWarnedAt >= READ_FALLBACK_WARN_EVERY_MS) {
+      log.memory.warn('notes-index: a scan could not run on a worker; this round is skipped', { what, error, failures: scanFailures })
+      scanWarnedAt = Date.now()
+      scanFailures = 0
+    }
+    return null
+  }
+}
+
+/** For tests: the next scan failure is said at once. */
+export function _resetScanWarnForTesting(): void {
+  scanWarnedAt = -Infinity
+  scanFailures = 0
+  lastScanFailure = null
+}
+
+/** How long a skipped start scan waits before each next try: minutes, growing. */
+export const SCAN_RETRY_WAITS_MS: readonly number[] = [2 * 60_000, 5 * 60_000, 15 * 60_000]
+let scanRetryWaits: readonly number[] = SCAN_RETRY_WAITS_MS
+/** For tests: the waits between tries (null: SCAN_RETRY_WAITS_MS). */
+export function _setScanRetryWaitsForTesting(waits: readonly number[] | null): void {
+  scanRetryWaits = waits ?? SCAN_RETRY_WAITS_MS
+}
+
+/**
+ * Run a start's scan (the drift scan, the attachment backfill) until it reads its table: one that
+ * was skipped (its scan answered null, `skipped`) runs again after each of SCAN_RETRY_WAITS_MS, and
+ * after the last one says at error level that the index may be stale until a restart, with what
+ * failed. Each try is a scan of its own; the waits are timers that keep nothing alive and stop with
+ * `stopped`. Resolves with the last try's answer (for tests: the server does not wait on it).
+ */
+export async function scanUntilRead<T extends { skipped?: boolean }>(what: string, scan: () => Promise<T>, stopped: () => boolean = () => false): Promise<T> {
+  let result = await scan()
+  let tries = 1
+  for (const wait of scanRetryWaits) {
+    if (!result.skipped || stopped()) return result
+    await new Promise<void>((resolve) => { setTimeout(resolve, wait).unref?.() })
+    if (stopped()) return result
+    result = await scan()
+    tries += 1
+  }
+  if (result.skipped && !stopped()) {
+    log.memory.error('notes-index: a start scan could not read the index; it may be stale until a restart', { what, tries, error: lastScanFailure })
+  }
+  return result
 }
 
 /** Read the persisted schema_version of the on-disk DB (without forcing tables). */
@@ -497,6 +641,19 @@ export function repointLinks(loserId: string, winnerId: string): number {
   return repointed
 }
 
+/**
+ * The notes that may be divergent copies: those whose body another note has too, and any whose title
+ * or body holds a NUL. The grouping key below joins title and body with one, so two keys equal with
+ * two bodies that differ hold two NULs or more each, and each of those notes holds one. Every group
+ * divergentCopyGroups finds is among these rows, so its answer is the one of every note; and the loop
+ * takes these few rows, not every note's body (34 MB on the guard's vault: taking them held the loop
+ * 212 to 285 ms of CPU in one turn there, and 11 ms when a full collection ran just before,
+ * 2026-12-14). SQLite's BINARY compare of two texts is equality of their bytes, as === is.
+ */
+export const DIVERGENT_COPY_CANDIDATES_SQL = `SELECT id, path, title, body, created FROM notes
+  WHERE instr(CAST(title AS BLOB), x'00') > 0 OR instr(CAST(body AS BLOB), x'00') > 0
+     OR body IN (SELECT body FROM notes GROUP BY body HAVING count(*) > 1)`
+
 export interface CollisionEntry {
   id: string
   path: string
@@ -513,12 +670,20 @@ export interface CollisionEntry {
  * frontmatter, so the divergent id line does not perturb the equality. Returns
  * only colliding groups (>1 id).
  */
-export function divergentCopyGroups(): CollisionEntry[][] {
+export async function divergentCopyGroups(): Promise<CollisionEntry[][]> {
   const d = getNotesIndexDb()
   if (!d) return []
-  const rows = d
-    .prepare(`SELECT id, path, title, body, created FROM notes`)
-    .all() as Array<{ id: string; path: string; title: string; body: string; created: string | null }>
+  // On a worker of its own, never queued before a search, its rows in parts. A worker that fails
+  // reads them on the loop instead: this merge is a person's rare click, and it always answered
+  // before; a refusal would leave a host whose worker always fails no merge at all.
+  const queries = [{ sql: DIVERGENT_COPY_CANDIDATES_SQL }]
+  const read = await mergeFallback.run<ReadRows[] | null>(
+    () => readOffThread(d, queries, { deadlineMs: SCAN_READ_DEADLINE_MS, chunkRows: SCAN_ROWS_PER_MESSAGE }),
+    () => (db === d ? readInPlace(d, queries) : null),
+    (error, failures) => log.memory.warn('notes-index: the merge\'s read could not run on a worker; read on the loop instead', { error, failures }),
+  )
+  if (!read) return []
+  const rows = read[0] as Array<{ id: string; path: string; title: string; body: string; created: string | null }>
   const groups = new Map<string, CollisionEntry[]>()
   for (const r of rows) {
     const key = `${r.title.trim().toLowerCase()}\u0000${r.body}`
@@ -605,12 +770,25 @@ export function setAttachmentStat(relPath: string, mtime: string, size: number):
   d.prepare(`UPDATE attachment_text SET mtime=?, size=? WHERE path=?`).run(mtime, size, relPath)
 }
 
-export function listAttachmentMeta(): Array<Pick<AttachmentTextRow, 'path' | 'mtime' | 'size' | 'status'>> {
+/**
+ * Every attachment row's stat and status (the start's backfill), read off the loop: the scan reads
+ * every row's text. Null when it could not be read this round (scanOffLoop): never taken for "no rows",
+ * which would queue every attachment for extraction again.
+ */
+export async function listAttachmentMeta(): Promise<Array<Pick<AttachmentTextRow, 'path' | 'mtime' | 'size' | 'status'>> | null> {
+  const rows = await scanOffLoop([{ sql: `SELECT path, mtime, size, status FROM attachment_text` }], 'the attachment list')
+  return rows ? rows[0] as Array<Pick<AttachmentTextRow, 'path' | 'mtime' | 'size' | 'status'>> : null
+}
+
+/**
+ * The paths of the attachment rows under a folder (`prefix` ends with '/'), from the primary key's
+ * index: every path that starts with the prefix, and no other, sorts from the prefix up to the same
+ * text with its last '/' made '0', the next character.
+ */
+export function attachmentPathsUnder(prefix: string): string[] {
   const d = getNotesIndexDb()
-  if (!d) return []
-  return d.prepare(`SELECT path, mtime, size, status FROM attachment_text`).all() as Array<
-    Pick<AttachmentTextRow, 'path' | 'mtime' | 'size' | 'status'>
-  >
+  if (!d || !prefix.endsWith('/')) return []
+  return (d.prepare(`SELECT path FROM attachment_text WHERE path >= ? AND path < ?`).all(prefix, `${prefix.slice(0, -1)}0`) as Array<{ path: string }>).map((r) => r.path)
 }
 
 export function upsertAttachmentText(row: Omit<AttachmentTextRow, 'extracted_at'>): void {
@@ -644,34 +822,32 @@ export interface AttachmentHit {
  * text is machine-extracted, noisier than authored notes, so authored content
  * always outranks it; but a receipt/letter/screenshot becomes findable at all.
  */
-export function attachmentSearch(q: string, limit: number, options: StringSearchOptions = {}): AttachmentHit[] {
-  const d = getNotesIndexDb()
-  if (!d) return []
+export async function attachmentSearch(q: string, limit: number, options: StringSearchOptions = {}): Promise<AttachmentHit[]> {
   const out: AttachmentHit[] = []
   const seen = new Set<string>()
   const exclA = exclusionSql('a.path', options.excludeFolders ?? [])
   const excl = exclusionSql('path', options.excludeFolders ?? [])
   const ftsQuery = escapeFts(q)
   if (ftsQuery) {
-    try {
-      const rows = d
-        .prepare(
-          `SELECT a.path, a.text FROM attachment_fts f
+    // A malformed MATCH answers no rows: the LIKE below still runs.
+    const [rows] = (await readOffLoop([{
+      sql: `SELECT a.path, a.text FROM attachment_fts f
            JOIN attachment_text a ON a.rowid = f.rowid
            WHERE attachment_fts MATCH ?${exclA.sql} ORDER BY bm25(attachment_fts) LIMIT ?`,
-        )
-        .all(ftsQuery, ...exclA.params, limit) as Array<{ path: string; text: string }>
-      for (const r of rows) {
-        seen.add(r.path)
-        out.push({ path: r.path, text: r.text, stringScore: 0.45 })
-      }
-    } catch { /* malformed MATCH — LIKE below still runs */ }
+      args: [ftsQuery, ...exclA.params, limit],
+      emptyOnError: true,
+    }])) ?? [[]]
+    for (const r of rows as Array<{ path: string; text: string }>) {
+      seen.add(r.path)
+      out.push({ path: r.path, text: r.text, stringScore: 0.45 })
+    }
   }
   if (out.length < limit) {
     const like = `%${q.replace(/[\\%_]/g, (m) => '\\' + m)}%`
-    const rows = d
-      .prepare(`SELECT path, text FROM attachment_text WHERE text LIKE ? ESCAPE '\\'${excl.sql} LIMIT ?`)
-      .all(like, ...excl.params, limit) as Array<{ path: string; text: string }>
+    const [rows] = ((await readOffLoop([{
+      sql: `SELECT path, text FROM attachment_text WHERE text LIKE ? ESCAPE '\\'${excl.sql} LIMIT ?`,
+      args: [like, ...excl.params, limit],
+    }])) ?? [[]]) as Array<Array<{ path: string; text: string }>>
     for (const r of rows) {
       if (seen.has(r.path)) continue
       out.push({ path: r.path, text: r.text, stringScore: hasCjk(q) ? 0.45 : 0.4 })
@@ -687,11 +863,27 @@ export interface NoteSyncMeta {
   size: number
 }
 
-/** (path, mtime, size) for every indexed note — the drift scan's comparison set. */
-export function listNoteSyncMeta(): NoteSyncMeta[] {
-  const d = getNotesIndexDb()
-  if (!d) return []
-  return d.prepare(`SELECT path, modified, size FROM notes`).all() as NoteSyncMeta[]
+/**
+ * The whole-table reads below, by name: their plans read a covering index (NOTES_LATE_INDEXES), and
+ * tests/core/sqlite-covering-reads.test.ts checks each (they run on a worker, where no spy sees them).
+ */
+export const NOTES_LIST_SQL = {
+  syncMeta: `SELECT path, modified, size FROM notes`,
+  // The frontmatter of the few rows that name a key at all, read by the one rule every
+  // writer and the web use (a plain note that only names a mark in its body is not marked).
+  list: `SELECT id, title, path, CASE WHEN instr(COALESCE(frontmatter, ''), 'walnut_locked') > 0
+        OR instr(COALESCE(frontmatter, ''), 'walnut_hidden') > 0 THEN frontmatter END AS fm FROM notes ORDER BY title COLLATE NOCASE`,
+  // The newest notes first: idx_notes_recent holds its three columns in this order.
+  recent: `SELECT title, path, modified FROM notes ORDER BY modified DESC LIMIT ?`,
+} as const
+
+/**
+ * (path, mtime, size) for every indexed note — the drift scan's comparison set. Null when it could not
+ * be read this round (scanOffLoop): never taken for "no rows", which would reconcile every note.
+ */
+export async function listNoteSyncMeta(): Promise<NoteSyncMeta[] | null> {
+  const rows = await scanOffLoop([{ sql: NOTES_LIST_SQL.syncMeta }], 'the drift scan\'s list')
+  return rows ? rows[0] as unknown as NoteSyncMeta[] : null
 }
 
 /** Refresh the stat columns on a hash-skip so an mtime-only touch (id back-write,
@@ -746,34 +938,64 @@ export function getNotePathById(id: string): string | undefined {
  * filename basename (so `[[dup]]` matches `a/dup.md`). The basename match uses a
  * trailing `/name.md` LIKE plus an exact `name.md` for root-level files.
  */
-export function findNoteIdsByName(name: string): Array<{ id: string; path: string }> {
-  const d = getNotesIndexDb()
-  if (!d) return []
-  const base = name.replace(/\.md$/, '')
-  const baseMd = base + '.md'
-  // Escape LIKE wildcards in the basename so a literal `_`/`%` doesn't glob.
-  const likeBase = '%/' + base.replace(/[\\%_]/g, (m) => '\\' + m) + '.md'
-  return d
-    .prepare(
-      `SELECT id, path FROM notes
+export async function findNoteIdsByName(name: string): Promise<Array<{ id: string; path: string }>> {
+  const [found] = await resolveLinkTargets([name])
+  return Array.isArray(found) ? found : []
+}
+
+/** Resolve a path form `[[folder/Title]]` → note id (exact, collision-free). */
+export async function findNoteIdByPathForm(relPath: string): Promise<string | undefined> {
+  const [found] = await resolveLinkTargets([relPath], { pathForm: true })
+  return typeof found === 'string' ? found : undefined
+}
+
+/**
+ * Each target's notes, read off the loop in one read: by name (findNoteIdsByName's match: the
+ * title, or the path or basename, case-insensitively) its matches; with `pathForm`, or for a target
+ * naming a folder when `pathForm` is 'auto', the id of the first of its path candidates that a note
+ * holds (findNoteIdByPathForm). Either statement scans the note list's covering index (its ORs and
+ * the basename's leading wildcard use no index): 1.2 MB a target on a vault of 9,500 notes, per link
+ * of every note saved, on the loop.
+ */
+export async function resolveLinkTargets(targets: readonly string[], opts: { pathForm?: boolean | 'auto' } = {}): Promise<Array<Array<{ id: string; path: string }> | string | undefined>> {
+  const queries: ReadQuery[] = []
+  // A target named twice (a note linking one note many times) is read once.
+  const planned = new Map<string, { byPath: boolean; at: number; n: number }>()
+  const plan = targets.map((target) => {
+    const byPath = opts.pathForm === 'auto' ? target.includes('/') : opts.pathForm === true
+    const key = `${byPath ? 'p' : 'n'}\u0000${target}`
+    const known = planned.get(key)
+    if (known) return known
+    const at = queries.length
+    if (byPath) {
+      for (const p of pathFormCandidates(target)) {
+        queries.push({ sql: `SELECT id FROM notes WHERE path=? COLLATE NOCASE OR path=? COLLATE NOCASE LIMIT 1`, args: [p, p.endsWith('.md') ? p : p + '.md'] })
+      }
+    } else {
+      const base = target.replace(/\.md$/, '')
+      // Escape LIKE wildcards in the basename so a literal `_`/`%` doesn't glob.
+      const likeBase = '%/' + base.replace(/[\\%_]/g, (m) => '\\' + m) + '.md'
+      queries.push({
+        sql: `SELECT id, path FROM notes
        WHERE title = ? COLLATE NOCASE
           OR path = ? COLLATE NOCASE
           OR path = ? COLLATE NOCASE
           OR path LIKE ? ESCAPE '\\' COLLATE NOCASE`,
-    )
-    .all(base, base, baseMd, likeBase) as Array<{ id: string; path: string }>
-}
-
-/** Resolve a path form `[[folder/Title]]` → note id (exact, collision-free). */
-export function findNoteIdByPathForm(relPath: string): string | undefined {
-  const d = getNotesIndexDb()
-  if (!d) return undefined
-  const q = d.prepare(`SELECT id FROM notes WHERE path=? COLLATE NOCASE OR path=? COLLATE NOCASE`)
-  for (const p of pathFormCandidates(relPath)) {
-    const row = q.get(p, p.endsWith('.md') ? p : p + '.md') as { id: string } | undefined
-    if (row) return row.id
-  }
-  return undefined
+        args: [base, base, base + '.md', likeBase],
+      })
+    }
+    const entry = { byPath, at, n: queries.length - at }
+    planned.set(key, entry)
+    return entry
+  })
+  if (queries.length === 0) return targets.map(() => undefined)
+  const read = await readOffLoop(queries)
+  return plan.map(({ byPath, at, n }) => {
+    const answers = read ? read.slice(at, at + n) : []
+    if (!byPath) return (answers[0] ?? []) as Array<{ id: string; path: string }>
+    for (const rows of answers) if (rows[0]) return (rows[0] as { id: string }).id
+    return undefined
+  })
 }
 
 /** A path-form link's places: where it points now (the one tree's map), then as written. */
@@ -1141,10 +1363,22 @@ const VOCAB_TTL_MS = 60_000
  *  (the vault's own spelling, typos included — that's the point: correcting
  *  the query TOWARD the vault finds notes whose author misspelled them, and
  *  counts let us prefer the majority spelling when both exist). ~15-25k words. */
-function getVaultVocab(d: DatabaseType): VaultVocab | null {
-  if (vocabCache && vocabCache.db === d && Date.now() - vocabCache.builtAt < VOCAB_TTL_MS) return vocabCache
+/** The vocabulary being read: searches that come while it reads wait for that read, not a read each. */
+let vocabBuilding: { db: DatabaseType; build: Promise<VaultVocab | null> } | null = null
+
+function getVaultVocab(d: DatabaseType): Promise<VaultVocab | null> {
+  if (vocabCache && vocabCache.db === d && Date.now() - vocabCache.builtAt < VOCAB_TTL_MS) return Promise.resolve(vocabCache)
+  if (vocabBuilding?.db === d) return vocabBuilding.build
+  const build = buildVaultVocab(d).finally(() => { if (vocabBuilding?.build === build) vocabBuilding = null })
+  vocabBuilding = { db: d, build }
+  return build
+}
+
+async function buildVaultVocab(d: DatabaseType): Promise<VaultVocab | null> {
   try {
-    const rows = d.prepare('SELECT title, path FROM notes').all() as Array<{ title: string; path: string }>
+    const read = await readOffLoop([{ sql: 'SELECT title, path FROM notes' }])
+    if (!read) return null
+    const rows = read[0] as Array<{ title: string; path: string }>
     const counts = new Map<string, number>()
     for (const r of rows) {
       for (const w of `${r.title} ${r.path}`.toLowerCase().split(/[^a-z0-9]+/)) {
@@ -1163,6 +1397,7 @@ function getVaultVocab(d: DatabaseType): VaultVocab | null {
 /** Test hook: a rebuilt index (fresh WALNUT_HOME) must not see stale words. */
 export function resetVaultVocabForTests(): void {
   vocabCache = null
+  vocabBuilding = null
 }
 
 /** Banded Levenshtein: distance if ≤ max, else null (early row-min bailout). */
@@ -1192,8 +1427,8 @@ function editDistanceAtMost(a: string, b: string, max: number): number | null {
  * to the vault form; else edit distance ≤1 (short) / ≤2. Returns the corrected
  * query, or null when nothing changed.
  */
-function correctQueryTokens(q: string, d: DatabaseType): string | null {
-  const vocab = getVaultVocab(d)
+async function correctQueryTokens(q: string, d: DatabaseType): Promise<string | null> {
+  const vocab = await getVaultVocab(d)
   if (!vocab || vocab.counts.size === 0) return null
   let changed = false
   const corrected = q.trim().split(/\s+/).map((raw) => {
@@ -1270,16 +1505,28 @@ let folderListCache: FolderList | null = null
 /** Every folder path that exists in the vault, derived from note AND
  *  attachment paths — a folder holding only PDFs has zero note rows, so the
  *  note-driven folder leg can never surface it. Cached briefly. */
-function getFolderList(d: DatabaseType): FolderList {
-  if (folderListCache && folderListCache.db === d && Date.now() - folderListCache.builtAt < VOCAB_TTL_MS) return folderListCache
+/** The folder list being read: searches that come while it reads wait for that read, not a read each. */
+let folderListBuilding: { db: DatabaseType; build: Promise<FolderList> } | null = null
+
+function getFolderList(d: DatabaseType): Promise<FolderList> {
+  if (folderListCache && folderListCache.db === d && Date.now() - folderListCache.builtAt < VOCAB_TTL_MS) return Promise.resolve(folderListCache)
+  if (folderListBuilding?.db === d) return folderListBuilding.build
+  const build = buildFolderList(d).finally(() => { if (folderListBuilding?.build === build) folderListBuilding = null })
+  folderListBuilding = { db: d, build }
+  return build
+}
+
+async function buildFolderList(d: DatabaseType): Promise<FolderList> {
   const dirs = new Set<string>()
-  for (const sql of ['SELECT path FROM notes', 'SELECT path FROM attachment_text']) {
-    try {
-      for (const r of d.prepare(sql).all() as Array<{ path: string }>) {
-        const segs = r.path.split('/')
-        for (let i = 1; i < segs.length; i++) dirs.add(segs.slice(0, i).join('/'))
-      }
-    } catch { /* attachment table may not exist on old indexes */ }
+  // A statement that fails answers no rows (the attachment table may not exist on old indexes).
+  const read = await readOffLoop(['SELECT path FROM notes', 'SELECT path FROM attachment_text'].map((sql) => ({ sql, emptyOnError: true })))
+  // The index closed under the read: no folders now, and nothing kept for later.
+  if (!read) return { db: d, list: [], builtAt: Date.now() }
+  for (const rows of read) {
+    for (const r of rows as Array<{ path: string }>) {
+      const segs = r.path.split('/')
+      for (let i = 1; i < segs.length; i++) dirs.add(segs.slice(0, i).join('/'))
+    }
   }
   folderListCache = { db: d, list: [...dirs], builtAt: Date.now() }
   return folderListCache
@@ -1288,6 +1535,7 @@ function getFolderList(d: DatabaseType): FolderList {
 /** Test hook (paired with resetVaultVocabForTests). */
 export function resetFolderListForTests(): void {
   folderListCache = null
+  folderListBuilding = null
 }
 
 /**
@@ -1296,10 +1544,10 @@ export function resetFolderListForTests(): void {
  * match, or ≥2 content tokens hitting words of the name), plus the fuzzy
  * correction pass when the literal query matches nothing.
  */
-export function searchFolders(q: string, limit = 5, options: StringSearchOptions = {}): string[] {
+export async function searchFolders(q: string, limit = 5, options: StringSearchOptions = {}): Promise<string[]> {
   const d = getNotesIndexDb()
   if (!d) return []
-  const folders = getFolderList(d)
+  const folders = await getFolderList(d)
   const excludes = options.excludeFolders ?? []
   const tryMatch = (query: string): string[] => {
     const hits: string[] = []
@@ -1322,7 +1570,7 @@ export function searchFolders(q: string, limit = 5, options: StringSearchOptions
   }
   let res = tryMatch(q)
   if (res.length === 0 && !options.noFuzzy && !hasCjk(q)) {
-    const corrected = correctQueryTokens(q, d)
+    const corrected = await correctQueryTokens(q, d)
     if (corrected && corrected !== q.trim().toLowerCase()) res = tryMatch(corrected)
   }
   return res
@@ -1333,7 +1581,7 @@ export function searchFolders(q: string, limit = 5, options: StringSearchOptions
  * FTS5 first (sublinear token/prefix match), then a capped LIKE fallback for
  * mid-token substrings FTS5 cannot match (e.g. 'pollo' in 'Apollo').
  */
-export function stringSearch(q: string, limit: number, options: StringSearchOptions = {}): StringHit[] {
+export async function stringSearch(q: string, limit: number, options: StringSearchOptions = {}): Promise<StringHit[]> {
   const d = getNotesIndexDb()
   if (!d) return []
   // The legs' statements are LIKE scans of the notes table (40 MB read for a word no note holds, on
@@ -1517,13 +1765,9 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
   // files before the note the query actually names is even scanned. Each
   // token probes the PATH too — a note whose display title is unrelated (a
   // resume's H1 is the person's name) is still named by its FILENAME.
-  const titleRows = d
-    .prepare(
-      `SELECT id, path, title, body, modified FROM notes
+  const titleRows = all(`SELECT id, path, title, body, modified FROM notes
        WHERE (title LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\'${" OR title LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\'".repeat(tokLikes.length)})${excl.sql}
-       LIMIT ?`,
-    )
-    .all(titleLike, titleLike, ...tokLikes.flatMap((t) => [t, t]), ...excl.params, limit * 6) as RawHit[]
+       LIMIT ?`, [titleLike, titleLike, ...tokLikes.flatMap((t) => [t, t]), ...excl.params, limit * 6]) as RawHit[]
   // Mid-token substring hits (band ≤0.30) are collected but NOT marked seen and
   // only appended AFTER the strong legs: a later leg (heading/FTS body) may score
   // the same note higher, and they must never crowd word matches out of `out`.
@@ -1606,23 +1850,15 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
   // verifies the tokens land in ONE ancestor-path line.
   const headingToks = contentTokens(q)
   const headingRowsById = new Map<string, RawHit>()
-  for (const r of d
-    .prepare(
-      `SELECT id, path, title, body, headings, modified FROM notes
+  for (const r of all(`SELECT id, path, title, body, headings, modified FROM notes
        WHERE headings LIKE ? ESCAPE '\\'${excl.sql}
-       LIMIT ?`,
-    )
-    .all(titleLike, ...excl.params, limit * 2) as RawHit[]) headingRowsById.set(r.id, r)
+       LIMIT ?`, [titleLike, ...excl.params, limit * 2]) as RawHit[]) headingRowsById.set(r.id, r)
   if (headingToks.length >= 2) {
     // Each token may sit in the headings OR the title (the virtual root).
     const conds = headingToks.map(() => `(headings LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')`).join(' AND ')
-    for (const r of d
-      .prepare(
-        `SELECT id, path, title, body, headings, modified FROM notes
+    for (const r of all(`SELECT id, path, title, body, headings, modified FROM notes
          WHERE ${conds}${excl.sql}
-         LIMIT ?`,
-      )
-      .all(...headingToks.flatMap((t) => [`%${likeEscape(t)}%`, `%${likeEscape(t)}%`]), ...excl.params, limit * 2) as RawHit[]) {
+         LIMIT ?`, [...headingToks.flatMap((t) => [`%${likeEscape(t)}%`, `%${likeEscape(t)}%`]), ...excl.params, limit * 2]) as RawHit[]) {
       headingRowsById.set(r.id, r)
     }
   }
@@ -1640,13 +1876,9 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
   const tagSlug = normalizeTagSlug(q)
   if (tagSlug) {
     const tagExcl = exclusionSql('n.path', options.excludeFolders ?? [])
-    const tagRows = d
-      .prepare(
-        `SELECT n.id, n.path, n.title, n.body, n.modified FROM tags t JOIN notes n ON n.id = t.note_id
+    const tagRows = all(`SELECT n.id, n.path, n.title, n.body, n.modified FROM tags t JOIN notes n ON n.id = t.note_id
          WHERE (t.tag = ? OR t.tag LIKE ? ESCAPE '\\')${tagExcl.sql}
-         LIMIT ?`,
-      )
-      .all(tagSlug, tagSlug.replace(/[\\%_]/g, (m) => '\\' + m) + '/%', ...tagExcl.params, limit) as RawHit[]
+         LIMIT ?`, [tagSlug, tagSlug.replace(/[\\%_]/g, (m) => '\\' + m) + '/%', ...tagExcl.params, limit]) as RawHit[]
     for (const r of tagRows) {
       addHit({ id: r.id, path: r.path, title: r.title, body: r.body, stringScore: 0.86, matchedTags: [tagSlug], modified: r.modified })
     }
@@ -1672,14 +1904,10 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
     `%${q.replace(/[\\%_]/g, (m) => '\\' + m)}%`,
     ...(tokenWise ? folderTokens.map((t) => `%${t.replace(/[\\%_]/g, (m) => '\\' + m)}%`) : []),
   ]
-  const folderRows = d
-    .prepare(
-      `SELECT id, path, title, body, modified FROM notes
+  const folderRows = all(`SELECT id, path, title, body, modified FROM notes
        WHERE (${folderLikeParams.map(() => `path LIKE ? ESCAPE '\\'`).join(' OR ')})${excl.sql}
        ORDER BY path
-       LIMIT ?`,
-    )
-    .all(...folderLikeParams, ...excl.params, limit * 4) as RawHit[]
+       LIMIT ?`, [...folderLikeParams, ...excl.params, limit * 4]) as RawHit[]
   // Token-wise folder rows are capped: ONE shared word ("reference") can pull
   // a 50-note folder, and at 0.875 apiece those fill the whole return window,
   // crowding out every weaker-band leg (the fuzzy retry most of all). The
@@ -1744,15 +1972,11 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
       // (as `rank`) so we can map body relevance into a real band instead of
       // discarding it (the old code ordered by rank then threw the number away).
       const ftsExcl = exclusionSql('n.path', options.excludeFolders ?? [])
-      const rows = d
-        .prepare(
-          `SELECT n.id, n.path, n.title, n.body, n.modified, bm25(notes_fts) AS rank
+      const rows = all(`SELECT n.id, n.path, n.title, n.body, n.modified, bm25(notes_fts) AS rank
            FROM notes_fts f JOIN notes n ON n.rowid = f.rowid
            WHERE notes_fts MATCH ?${ftsExcl.sql}
            ORDER BY rank
-           LIMIT ?`,
-        )
-        .all(ftsQuery, ...ftsExcl.params, limit) as RawHit[]
+           LIMIT ?`, [ftsQuery, ...ftsExcl.params, limit], { emptyOnError: true }) as RawHit[]
       // Normalize bm25 across this result set: best (most-negative) → 0.85,
       // worst → 0.50, so FTS body matches occupy [0.50, 0.85], always below
       // title bands (≥0.90) and above the LIKE fallback (≤0.25).
@@ -1772,6 +1996,7 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
         addHit({ id: r.id, path: r.path, title: r.title, body: r.body, stringScore: score, modified: r.modified })
       }
     } catch (err) {
+      if (err instanceof UnnamedLegReadError) throw err
       // Malformed MATCH shouldn't happen after escapeFts, but never throw.
       log.memory.debug('notes-index: FTS match failed, using LIKE only', {
         error: err instanceof Error ? err.message : String(err),
@@ -1793,15 +2018,11 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
     try {
       const relaxedMatch = relaxedTokens.map((t) => `"${t.replace(/"/g, '""')}"*`).join(' ')
       const ftsExcl = exclusionSql('n.path', options.excludeFolders ?? [])
-      const rows = d
-        .prepare(
-          `SELECT n.id, n.path, n.title, n.body, n.modified, bm25(notes_fts) AS rank
+      const rows = all(`SELECT n.id, n.path, n.title, n.body, n.modified, bm25(notes_fts) AS rank
            FROM notes_fts f JOIN notes n ON n.rowid = f.rowid
            WHERE notes_fts MATCH ?${ftsExcl.sql}
            ORDER BY rank
-           LIMIT ?`,
-        )
-        .all(relaxedMatch, ...ftsExcl.params, limit) as RawHit[]
+           LIMIT ?`, [relaxedMatch, ...ftsExcl.params, limit], { emptyOnError: true }) as RawHit[]
       const ranks = rows.map((r) => r.rank ?? 0)
       const best = Math.min(...ranks)
       const worst = Math.max(...ranks)
@@ -1821,6 +2042,7 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
         addHit({ id: r.id, path: r.path, title: r.title, body: r.body, stringScore: score, modified: r.modified })
       }
     } catch (err) {
+      if (err instanceof UnnamedLegReadError) throw err
       log.memory.debug('notes-index: relaxed FTS pass failed', {
         error: err instanceof Error ? err.message : String(err),
       })
@@ -1835,13 +2057,10 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
   const cjkQuery = hasCjk(q)
   if (byId.size < limit || cjkQuery) {
     const like = `%${q.replace(/[\\%_]/g, (m) => '\\' + m)}%`
-    const rows = d
-      .prepare(
-        `SELECT id, path, title, body, modified FROM notes
+    // Read only when the legs above left room (a second read), but for CJK, whose body leg it is.
+    const rows = all(`SELECT id, path, title, body, modified FROM notes
          WHERE (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')${excl.sql}
-         LIMIT ?`,
-      )
-      .all(like, like, ...excl.params, limit) as RawHit[]
+         LIMIT ?`, [like, like, ...excl.params, limit], { later: !cjkQuery }) as RawHit[]
     for (const r of rows) {
       if (byId.has(r.id)) continue // fallback never outbids a real leg
       const nameBand = nameScore(r.title, r.path, q)
@@ -1872,9 +2091,7 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
         const l = `%${likeEscape(t)}%`
         return [l, l]
       })
-      const rows = d
-        .prepare(`SELECT id, path, title, body, modified FROM notes WHERE ${conds}${excl.sql} LIMIT ?`)
-        .all(...params, ...excl.params, limit) as RawHit[]
+      const rows = all(`SELECT id, path, title, body, modified FROM notes WHERE ${conds}${excl.sql} LIMIT ?`, [...params, ...excl.params, limit]) as RawHit[]
       for (const r of rows) {
         const nameBand = nameScore(r.title, r.path, q)
         addHit({ id: r.id, path: r.path, title: r.title, body: r.body, stringScore: nameBand ?? 0.5, modified: r.modified })
@@ -1888,50 +2105,7 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
     if (byId.has(w.id)) continue
     byId.set(w.id, w)
   }
-
-  // Fuzzy retry: when the legs above produced no structural hit, correct
-  // unknown query tokens toward the vault's own vocabulary and run the whole
-  // search once more ("glucoma" → "glaucoma"; "history" → the note's own typo
-  // "histroy"). Guardrails, each one a measured failure: (a) only keyword-ish
-  // queries — a stopword-heavy sentence is paraphrase territory and correction
-  // just invents junk ("trying to have a baby" once became a folder full of
-  // stock notes); (b) "strong" means a structural band (≥0.87) — counting
-  // body/partial hits let 60 incidental rows suppress the retry; (c) corrected
-  // hits are remapped into [0.60, 0.80] (order-preserving) so a guessed word
-  // can never outrank ANY band the literal query earned, semantic included.
-  if (!options.noFuzzy && !hasCjk(q)) {
-    const allTokenCount = q.trim().split(/\s+/).filter(Boolean).length
-    const keywordish = qContentTokens.length * 2 >= allTokenCount
-    // ≥0.88 = whole-query title/folder bands only. Token-wise folder rows
-    // (0.873-0.8795) are one shared word of scoping evidence — "calory
-    // reference" pulling five reference/ rows must not convince us the query
-    // needs no spelling help.
-    let structuralHits = 0
-    for (const h of byId.values()) if (h.stringScore >= 0.88) structuralHits++
-    if (keywordish && structuralHits < 3) {
-      const corrected = correctQueryTokens(q, d)
-      if (corrected && corrected !== q.trim().toLowerCase()) {
-        let added = 0
-        for (const h of stringSearch(corrected, limit, { ...options, noFuzzy: true })) {
-          if (added >= 15) break
-          added++
-          // addHit max-merges, so a note the literal query only reached weakly
-          // (an unsupported partial) still gets its corrected-query band.
-          addHit({ ...h, stringScore: 0.6 + 0.2 * Math.min(1, h.stringScore), correctedQuery: corrected })
-        }
-      }
-    }
-  }
-
-  // Highest relevance first; EQUAL bands break by recency (newest first).
-  // Title-word queries routinely tie a whole family of notes at one band
-  // (a street name → 8 notes at .93) — without this, order degrades to SQL
-  // row order and the note touched yesterday sorts below years-old ones.
-  const out = [...byId.values()]
-  out.sort(
-    (a, b) => b.stringScore - a.stringScore || (b.modified ?? '').localeCompare(a.modified ?? ''),
-  )
-  return out.slice(0, Math.max(limit, 1) * 2)
+  return { byId, addHit, qContentTokens }
 }
 
 /**
@@ -1940,14 +2114,22 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
  * "Journal — 233 notes" would really mean "233 rows I happened to fetch". This
  * counts the index directly so the folder row states a real vault fact.
  */
-export function countNotesUnderFolder(folderPath: string): number {
-  const d = getNotesIndexDb()
-  if (!d) return 0
-  const prefix = folderPath.replace(/\/+$/, '') + '/'
-  const row = d
-    .prepare(`SELECT COUNT(*) AS n FROM notes WHERE path LIKE ? ESCAPE '\\'`)
-    .get(prefix.replace(/[\\%_]/g, (m) => '\\' + m) + '%') as { n: number } | undefined
-  return row?.n ?? 0
+export async function countNotesUnderFolder(folderPath: string): Promise<number> {
+  return (await countNotesUnderFolders([folderPath]))[0] ?? 0
+}
+
+/**
+ * countNotesUnderFolder for each folder, read off the loop in one read: the count's LIKE matches case
+ * by case-insensitive rules no index of the path keeps, so it reads the whole path index (352 KB a
+ * folder on the guard's vault, up to five folders a search).
+ */
+export async function countNotesUnderFolders(folderPaths: readonly string[]): Promise<number[]> {
+  if (folderPaths.length === 0) return []
+  const read = await readOffLoop(folderPaths.map((folderPath) => {
+    const prefix = folderPath.replace(/\/+$/, '') + '/'
+    return { sql: `SELECT COUNT(*) AS n FROM notes WHERE path LIKE ? ESCAPE '\\'`, args: [prefix.replace(/[\\%_]/g, (m) => '\\' + m) + '%'] }
+  }))
+  return folderPaths.map((_, i) => ((read?.[i]?.[0] as { n: number } | undefined)?.n ?? 0))
 }
 
 export interface BacklinkRow {
@@ -2024,15 +2206,9 @@ export interface ListRow {
   hidden?: true
 }
 
-export function listNotes(): ListRow[] {
-  const d = getNotesIndexDb()
-  if (!d) return []
-  const rows = d
-    // The frontmatter of the few rows that name a key at all, read by the one rule every
-    // writer and the web use (a plain note that only names a mark in its body is not marked).
-    .prepare(`SELECT id, title, path, CASE WHEN instr(COALESCE(frontmatter, ''), 'walnut_locked') > 0
-        OR instr(COALESCE(frontmatter, ''), 'walnut_hidden') > 0 THEN frontmatter END AS fm FROM notes ORDER BY title COLLATE NOCASE`)
-    .all() as Array<ListRow & { fm: string | null }>
+/** Every note, by title (the [[ list), read off the loop. */
+export async function listNotes(): Promise<ListRow[]> {
+  const rows = ((await readOffLoop([{ sql: NOTES_LIST_SQL.list }]))?.[0] ?? []) as unknown as Array<ListRow & { fm: string | null }>
   return rows.map(({ fm, ...r }) => {
     const kind = fm ? noteProtection(fm) : null
     return kind === 'locked' ? { ...r, locked: true as const } : kind === 'hidden' ? { ...r, hidden: true as const } : r
@@ -2082,7 +2258,14 @@ export function notePathsForTag(tag: string): string[] {
   return rows.map((r) => r.path)
 }
 
-export function docCount(): number {
+/** How many notes the index holds (the index status route), read off the loop: a count reads a whole index. */
+export async function docCount(): Promise<number> {
+  const read = await readOffLoop([{ sql: `SELECT COUNT(*) as c FROM notes` }])
+  return (read?.[0]?.[0] as { c: number } | undefined)?.c ?? 0
+}
+
+/** Whether the index holds a note at all (a start's check): one row, where a count reads a whole index. */
+export function hasNotes(): boolean {
   const d = getNotesIndexDb()
   if (!d) return false
   return !!d.prepare(`SELECT 1 FROM notes LIMIT 1`).get()

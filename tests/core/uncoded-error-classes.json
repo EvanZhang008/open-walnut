@@ -261,6 +261,7 @@
   "UiPrefsInputError",
   "UnknownHostError",
   "UnknownPermissionOptionError",
+  "UnnamedLegReadError",
   "UntilRetry",
   "UploadTransferError",
   "VoiceOffHereError",

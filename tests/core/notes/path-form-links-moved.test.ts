@@ -81,7 +81,7 @@ describe('a path-form link from before the move', () => {
     await stampAllIds()
     const plan = getNoteIdByPath('projects/Marina/notes/plan.md')!
     const old = getNoteIdByPath('projects/Marina/notes/Old Name 2.md')!
-    expect(findNoteIdByPathForm('marina/plan')).toBe(plan)
+    expect(await findNoteIdByPathForm('marina/plan')).toBe(plan)
     expect(backlinksForId(plan).map((b) => b.path).sort()).toEqual(['notes/tidepool/new.md', 'notes/tidepool/pier.md'])
     expect(backlinksForId(old).map((b) => b.path)).toEqual(['notes/tidepool/pier.md'])
     reresolveAllEdges()
@@ -129,8 +129,8 @@ describe('a path-form link from before the move', () => {
 
 describe('every resolver of a path-form link', () => {
   const ROOT = path.resolve(__dirname, '../../..')
-  // Each asks the map itself, or through one of these that does.
-  const ASKS = /\b(movedPath|movedNotePath|pathFormCandidates|findNoteIdByPathForm|resolveWikiLinkTarget)\b/
+  // Each asks the map itself, or through one of these that does (resolveLinkTargets: notes-index.ts, through pathFormCandidates).
+  const ASKS = /\b(movedPath|movedNotePath|pathFormCandidates|findNoteIdByPathForm|resolveLinkTargets|resolveWikiLinkTarget)\b/
   const EXEMPT: Record<string, string> = {
     // A replica holds the primary's copy without its map yet: an old path-form link reads unresolved there.
     'src/replica/notes-source.ts': 'no map on a replica',

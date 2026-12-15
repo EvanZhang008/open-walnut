@@ -151,7 +151,7 @@ describe('divergentCopyGroups', () => {
     await writeNote('note-copy.md', '---\nid: n_bbb\n---\n# Same\n\nidentical body')
     await rebuildIndex()
 
-    const groups = divergentCopyGroups()
+    const groups = await divergentCopyGroups()
     expect(groups).toHaveLength(1)
     expect(groups[0].map((e) => e.id).sort()).toEqual(['n_aaa', 'n_bbb'])
   })
@@ -161,7 +161,7 @@ describe('divergentCopyGroups', () => {
     await writeNote('two.md', '---\nid: n_two\n---\n# Same Title\n\nbody two — different')
     await rebuildIndex()
 
-    expect(divergentCopyGroups()).toHaveLength(0) // legitimately distinct notes
+    expect(await divergentCopyGroups()).toHaveLength(0) // legitimately distinct notes
   })
 })
 

@@ -27,6 +27,6 @@ describe('path-conflict repro', () => {
     const row = getNoteByPath('b.md');
     expect(row).toBeDefined();
     expect(row?.id).toBe('n_A');
-    expect(listNotes().filter(n=>n.path==='b.md')).toHaveLength(1);
+    expect((await listNotes()).filter(n=>n.path==='b.md')).toHaveLength(1);
   });
 });
