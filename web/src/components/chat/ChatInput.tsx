@@ -59,6 +59,7 @@ import { SESSION_NOTE_LABEL, SIDE_CHAT_LABEL } from './composer-words';
 import { dropFitNextFrame, fitAfterCommit, fitAsked, fitNextFrame, fitTextarea, growTextarea, keptBoxFit, maxHeightOf } from '@/components/common/textarea-fit';
 import { keptFitKey, useKeptFit } from '@/components/common/kept-fit';
 import { afterLayout } from '@/utils/after-layout';
+import { typingOutside } from '@/utils/focus-unless-typing';
 
 // Picture types, limit, read and paste rule are shared with every answer box (image-attachments.ts).
 
@@ -1248,8 +1249,12 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       const el = textareaRef.current;
       if (el) {
         fitTextarea(el);
-        el.focus();
-        el.setSelectionRange(split.body.length, split.body.length);
+        // The words come back without taking the caret from a field he went on to type in while they
+        // were on their way (2026-12-15: a chat card's refused Reply took it from another card's field).
+        if (!typingOutside(containerRef.current)) {
+          el.focus();
+          el.setSelectionRange(split.body.length, split.body.length);
+        }
       }
     });
   };

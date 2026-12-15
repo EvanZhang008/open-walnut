@@ -4,7 +4,8 @@
  * right of its Acknowledge, its greyed label or its quiet line (useCardReply's `key`); nothing else
  * changes until he presses it. Its press opens one row under the foot, inside the card (`row`): the
  * field the panel hosting the chat gives (ReplyThreadHost.replyField, chat-card-reply-row.tsx). Escape,
- * Cancel or a send that went closes it and puts the focus back on the key. Then his words, in the
+ * Cancel or his Enter closes it and puts the focus back on the key; the send settling later moves
+ * nothing he may have moved on to (another field, a row he opened again). Then his words, in the
  * list's own bubble, and "Waiting for an answer" until the thread holds an answer to them (`sent`:
  * SentReplies, read from the stored threads, so the same after a reload and in a second window), then
  * "Got an answer" in the same line's room (ANSWERED_WORDS), drawn
@@ -51,30 +52,40 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   const times = useContext(ChatCardTimesContext);
   const holdAtCard = useContext(ChatCardHoldContext);
   const nextAt = useMemo(() => nextCardAtOf(times, t ? [t.id, partThread] : [partThread], rowAt), [times, t?.id, partThread, rowAt]);
-  const [replying, setReplying] = useState(false);
+  // The row shows (`open`, what the key's aria-expanded says), and the presses that opened it (`opened`).
+  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(0);
+  // His Replies from the row on their way: the row stays mounted, hidden, until each settles, so a
+  // refused one comes back with his words (2026-12-15 review: the row stayed open under the hood, so
+  // the key said expanded, its press closed a row he could not see, and the accept closed the next one).
+  const [held, setHeld] = useState(0);
   const { replies, going, went } = useSentReplies(t, threads, { at: rowAt, turnAt, box, nextAt }, cardKey);
   const keyRef = useRef<HTMLButtonElement>(null);
-  // The hold's release (holdAtCard): given back once the closed row is gone (the next frame), so a chat
-  // still near its end follows it again.
+  // The hold's release (holdAtCard): given back once the row is gone (shut, nothing on its way from it),
+  // the next frame, so a chat still near its end follows it again.
   const release = useRef<(() => void) | null>(null);
-  const close = useLeanCallback(() => {
-    setReplying(false);
+  useEffect(() => {
+    if (open || held) return;
     const give = release.current;
     release.current = null;
     if (give) requestAnimationFrame(give);
-  }, []);
+  }, [open, held]);
   // A card that leaves with its row open (the row's window moved on, the thread closed) gives the hold back too.
   useEffect(() => () => { const give = release.current; release.current = null; give?.(); }, []);
+  // Escape or Cancel, from inside the row: back on the key once the row is hidden (the field held the focus).
   const onClose = useLeanCallback(() => {
-    close();
-    // Back on the key once the row is gone (the field held the focus).
+    setOpen(false);
     requestAnimationFrame(() => keyRef.current?.focus({ preventScroll: true }));
-  }, [close]);
+  }, []);
+  // His Enter put the focus on the key already (chat-card-reply-row.tsx leave); a settle moves nothing.
+  const onSending = useLeanCallback(() => { setHeld((n) => n + 1); setOpen(false); }, []);
+  const onSettled = useLeanCallback((ok: boolean) => { setHeld((n) => Math.max(0, n - 1)); if (!ok) setOpen(true); }, []);
   // The chat stops following its end before the row grows the card, so the card stays where he pressed;
   // a row the chat's bottom would cut off comes into view by the smallest move (jumpTo, block nearest).
   const onOpen = useLeanCallback(() => {
-    release.current = holdAtCard?.() ?? null;
-    setReplying(true);
+    if (!release.current) release.current = holdAtCard?.() ?? null;
+    setOpen(true);
+    setOpened((n) => n + 1);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const row = keyRef.current?.closest('[data-testid="chat-thread-card"]')?.querySelector('[data-testid="chat-thread-card-reply-row"]');
       if (row) jumpTo(row, { block: 'nearest' });
@@ -86,9 +97,11 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   const Field = field;
   const key = (
     <button ref={keyRef} type="button" className="btn btn-sm chat-thread-card-reply-key" data-testid="chat-thread-card-reply" data-stay-live=""
-      aria-expanded={replying} onClick={(e) => { e.stopPropagation(); if (replying) close(); else onOpen(); }}>{REPLY_WORDS}</button>
+      aria-expanded={open} onClick={(e) => { e.stopPropagation(); if (open) setOpen(false); else onOpen(); }}>{REPLY_WORDS}</button>
   );
-  const row = replying ? <Field t={t} chat={chat} target={target} rowAt={rowAt} cardKey={cardKey} onClose={onClose} /> : null;
+  const row = open || held > 0
+    ? <Field t={t} chat={chat} target={target} rowAt={rowAt} cardKey={cardKey} open={open} opened={opened} onClose={onClose} onSending={onSending} onSettled={onSettled} />
+    : null;
   // Greyed from his Enter (going), never only once the server answered (chat-thread-card-grey.ts repliedOn).
   return { key, sent, row, replied: repliedOn(replies, going, went) };
 }

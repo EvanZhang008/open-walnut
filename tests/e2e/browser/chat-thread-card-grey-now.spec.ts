@@ -27,6 +27,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { gateFiles } from './gate-files'
 import { sayDirective } from './card-stream-helpers'
+import { holdSends } from './chat-card-send-hold'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { WAITING_WORDS } from '../../../web/src/components/sessions/chat-card-reply-model'
 import { REPLIED_WORD } from '../../../web/src/components/org/stay-words'
@@ -107,46 +108,6 @@ test.afterAll(async ({ request }) => {
 test.beforeEach(async ({ page }) => {
   await pinPageFlags(page, FLAGS, ['top_thread'])
 })
-
-/**
- * The page's hold on his send (registered after mockSession's socket patch, so it wraps it): while
- * `__gnHold.ms` is set, a `session:send` waits that long before it leaves the page; while
- * `__gnHold.refuse` is set, the page answers it itself with a refusal and nothing reaches the server.
- * `__gnHold.left`: when the held send left the page (performance.now()).
- */
-async function holdSends(page: Page) {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __gnHold: { ms: number; refuse: string; left: number }; WebSocket: typeof WebSocket }
-    w.__gnHold = { ms: 0, refuse: '', left: Number.NaN }
-    const Base = w.WebSocket
-    w.WebSocket = class HeldWebSocket extends Base {
-      constructor(url: string | URL, protocols?: string | string[]) {
-        super(url, protocols)
-        if (new URL(String(url), window.location.href).pathname !== '/ws') return
-        const inner = this.send.bind(this)
-        this.send = (data: string | ArrayBufferLike | Blob | ArrayBufferView) => {
-          let req: { type?: string; method?: string; id?: string } | null = null
-          try { req = JSON.parse(data as string) } catch { /* not JSON */ }
-          if (req?.type === 'req' && req.method === 'session:send') {
-            const hold = w.__gnHold
-            if (hold.refuse) {
-              const id = req.id
-              setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'res', id, ok: false, error: hold.refuse }) })), hold.ms)
-              return
-            }
-            if (hold.ms) { setTimeout(() => { hold.left = performance.now(); inner(data) }, hold.ms); return }
-          }
-          inner(data)
-        }
-      }
-    } as unknown as typeof WebSocket
-    for (const key of Object.getOwnPropertyNames(Base)) {
-      if (key !== 'prototype' && key !== 'length' && key !== 'name') {
-        try { (w.WebSocket as unknown as Record<string, unknown>)[key] = (Base as unknown as Record<string, unknown>)[key] } catch { /* read-only */ }
-      }
-    }
-  })
-}
 
 async function openChat(page: Page, rows: Array<Record<string, unknown>>, written: Record<string, string> = {}) {
   const errors: string[] = []

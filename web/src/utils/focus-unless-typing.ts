@@ -38,3 +38,13 @@ export function focusUnlessTyping(target: HTMLElement | null | undefined, opts?:
   target.focus(opts);
   return true;
 }
+
+/**
+ * Whether the person is typing in a field outside `box`: he went on there while something of `box`
+ * was on its way (a send that settles later), so `box` takes no focus back from it (2026-12-15: a chat
+ * card's refused Reply took the caret from another card's field and from the chat's composer).
+ */
+export function typingOutside(box: Element | null | undefined): boolean {
+  const active = box?.ownerDocument.activeElement ?? null;
+  return !!active && isTypingField(active) && !box?.contains(active);
+}

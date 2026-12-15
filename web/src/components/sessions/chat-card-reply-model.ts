@@ -64,8 +64,19 @@ export function replyTargetOf(t: OrgThread, shared: ReadonlySet<string>, now: nu
 /** What the host's Reply field (ReplyThreadHost.replyField) is given: the card's thread now, where it files, its row, and the close. */
 export interface ChatCardReplyFieldProps {
   t: OrgThread; chat: string; target: ReplyTarget; rowAt: string; cardKey: string;
-  /** Escape, Cancel, or a send that went: the card closes the row and puts the focus back on its key. */
+  /** Escape or Cancel: the card closes the row and puts the focus back on its key. */
   onClose: () => void;
+  /** Whether the row shows. A row whose Reply is on its way stays mounted, hidden, until the send settles. */
+  open: boolean;
+  /** Counts his presses of the card's Reply key that opened the row: each puts the focus in its field. */
+  opened: number;
+  /** His Enter sent from the row: it leaves the card (the key reads closed) until the send settles. */
+  onSending: () => void;
+  /**
+   * A send from the row settled: taken (true; a hidden row then goes) or not (false; the row shows
+   * again with his words). Settles only that send: it never closes a row he opened again, nor moves his focus.
+   */
+  onSettled: (ok: boolean) => void;
 }
 
 /**
