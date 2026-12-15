@@ -15,10 +15,14 @@ import { log } from '../logging/index.js';
 import { CONFIG_FILE } from '../constants.js';
 import { isHostReplicaProgram } from './server-role.js';
 import { NeedsLeaderError } from './replication/needs-leader.js';
-import { onceInRead } from './read-scope.js';
+import { forgetInRead, onceInRead } from './read-scope.js';
 
-/** This process's writes of config.yaml: a read's text from before one is not used after it (readConfigDoc). */
-let ownWrites = 0;
+/**
+ * The changes of config.yaml this process knows of: its own writes and an edit made outside it that
+ * config-file-watch.ts noticed (announceConfigWritten). A read's text from before one is not used
+ * after it (readConfigDoc).
+ */
+let configChanges = 0;
 import {
   CONFIG_FILE_MODE,
   commitConfigFile,
@@ -142,12 +146,17 @@ export type ReadResult =
  * `shared`: a primary doc is the parse kept for config.yaml's text, read only (config-file-io.ts parseConfigMapping).
  * The file is read once per read (core/read-scope.ts; each caller still gets its own parse or the
  * shared one): a read of Main's Threads opened config.yaml 9 to 12 times, once per experiment
- * switch it asked about, an open, a stat and a close each (2026-12-15). A write here reads again.
- * The retries below read the file afresh.
+ * switch it asked about, an open, a stat and a close each (2026-12-15). A change it knows of (a
+ * write here, an outside edit the watcher saw) reads again. Only a good text is kept for the read:
+ * a bad one (an editor mid-save) is dropped at once, so the next caller reads the file again rather
+ * than starting from it and waiting out its own retries. The retries below read the file afresh.
  */
 export async function readConfigDoc(opts: { shared?: boolean } = {}): Promise<ReadResult> {
-  let snap = parsedSnapshot(await onceInRead(`config-file\u0000${CONFIG_FILE}`, ownWrites, () => readConfigText(CONFIG_FILE)), opts);
+  const key = `config-file\u0000${CONFIG_FILE}`;
+  const text = onceInRead(key, configChanges, () => readConfigText(CONFIG_FILE));
+  let snap = parsedSnapshot(await text, opts);
   if (snap.state === 'ok') return { source: 'primary', doc: snap.doc! };
+  forgetInRead(key, text);
   let backup = await readBackup();
   if (snap.state === 'missing' && !backup) return { source: 'none' };
   // A bad file already looked at again (the same file, unchanged: a typo the user
@@ -368,6 +377,8 @@ export function onConfigWritten(cb: () => void): () => void {
 
 /** Tell the listeners config.yaml changed: after this server's writes, and after an edit made outside it (config-file-watch.ts). */
 export function announceConfigWritten(): void {
+  // A read running now reads the file again (readConfigDoc).
+  configChanges++;
   for (const cb of configWriteListeners) { try { cb(); } catch { /* a listener never fails a write */ } }
 }
 
@@ -429,7 +440,6 @@ export async function writeConfigWithBackup(
     }
     replaced = commit.replaced;
   }
-  ownWrites++;
   announceConfigWritten();
   try {
     await writeFileAtomic(CONFIG_BACKUP_FILE, content, CONFIG_FILE_MODE);

@@ -4,7 +4,9 @@
  * once (threads-sync.ts statForRead), the files of the nodes a view is about to read are stat'd all
  * at once (prefetchPointerReads), config.yaml is opened at most once (config-store.ts
  * readConfigDoc), and nothing in it is a sync file call on the loop thread. Every new read asks
- * again: a file changed outside, read with no wait, is what the next read gets.
+ * again: a file changed outside, read with no wait, is what the next read gets. Inside one read, a
+ * change it knows of reads again: its own write of config.yaml or of a node's file, an outside edit
+ * of config.yaml the watcher announced; and a bad config.yaml (an editor mid-save) is not kept.
  *
  * 2026-12-15, his data: one read of Main's Threads stat'd its few nodes' files about 25 times quiet
  * and 48 under load and opened config.yaml 9 to 12 times, each a trip to the thread pool; on a
@@ -40,6 +42,8 @@ import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
 import { syncUserStatuses } from '../../../src/core/user-status-sync.js'
 import { resolveThreadAnswers } from '../../../src/core/org/thread-answers.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { withReadScope } from '../../../src/core/read-scope.js'
+import { announceConfigWritten, modifyConfigDoc, readConfigDoc } from '../../../src/core/config-store.js'
 
 const DAY = 86_400_000
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -218,5 +222,71 @@ describe('every read asks again', () => {
     await readThreads(node)
     await patchThread(node, `th-ro-${node}`, { title: `${SUBJECT}: ${node} is dug and planted` }, 'human')
     expect((await readThreads(node)).threads[0]!.title).toBe(`${SUBJECT}: ${node} is dug and planted`)
+  })
+})
+
+describe('inside one read, a change it knows of reads again', () => {
+  const garden = async () => {
+    const read = await readConfigDoc()
+    return read.source === 'primary' ? read.doc.garden_note : undefined
+  }
+  const setGarden = (note: string) => modifyConfigDoc((doc) => { doc.garden_note = note; return { write: true, result: null } })
+
+  it('a write of config.yaml here: the next ask in the same read gets the new text', async () => {
+    await setGarden('beans first')
+    const seenIn = await withReadScope(async () => {
+      const before = await garden()
+      await setGarden('peas first')
+      return [before, await garden()]
+    })
+    expect(seenIn).toEqual(['beans first', 'peas first'])
+  })
+
+  it('an edit of config.yaml made outside, once the watcher announced it: the next ask in the same read gets it', async () => {
+    await setGarden('leeks first')
+    const seenIn = await withReadScope(async () => {
+      const before = await garden()
+      const text = await fsp.readFile(CONFIG_FILE, 'utf8')
+      await fsp.writeFile(CONFIG_FILE, text.replace('leeks first', 'onions first'))
+      // What config-file-watch.ts does when it sees the edit.
+      announceConfigWritten()
+      return [before, await garden()]
+    })
+    expect(seenIn).toEqual(['leeks first', 'onions first'])
+  })
+
+  it('a config.yaml that does not parse at the read\'s first ask is not kept: once mended, the next ask in the same read gets it', async () => {
+    await setGarden('chard first')
+    const good = await fsp.readFile(CONFIG_FILE, 'utf8')
+    const seenIn = await withReadScope(async () => {
+      // An editor's save caught half way.
+      await fsp.writeFile(CONFIG_FILE, 'version: 1\nexperimental: [threads_pop_up\n')
+      const broken = await readConfigDoc()
+      await fsp.writeFile(CONFIG_FILE, good)
+      return [broken.source, await garden()]
+    })
+    expect(seenIn[0]).not.toBe('primary')
+    expect(seenIn[1]).toBe('chard first')
+  })
+
+  it('a node\'s file written by its export inside the read: the next read of it stats the file again', async () => {
+    const node = BELOW[2]!
+    await flushThreadsExports()
+    const statsOf = () => seen.calls.filter((c) => c.fn === 'stat' && c.path === fileOf(node)).length
+    const counts = await counted(() => withReadScope(async () => {
+      await readThreads(node)
+      const first = statsOf()
+      await readThreads(node)
+      const again = statsOf()
+      await patchThread(node, `th-ro-${node}`, { title: `${SUBJECT}: ${node} is dug and fenced` }, 'human')
+      await flushThreadsExports()
+      const beforeRead = statsOf()
+      const file = await readThreads(node)
+      return { first, again, beforeRead, after: statsOf(), title: file.threads[0]!.title }
+    }))
+    expect(counts.first, 'the read\'s first ask stats it').toBe(1)
+    expect(counts.again, 'a second ask in the same read does not').toBe(1)
+    expect(counts.after - counts.beforeRead, 'after its export, the next ask stats it again').toBe(1)
+    expect(counts.title).toBe(`${SUBJECT}: ${node} is dug and fenced`)
   })
 })

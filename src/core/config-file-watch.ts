@@ -2,9 +2,11 @@
  * An edit of config.yaml made outside Walnut (an editor, an AI session's file
  * tools, a script) takes effect like a Settings save.
  *
- * Every reader already reads the file on each call (getConfig), but the things
- * that act on a change start on CONFIG_CHANGED or onConfigWritten, which only
- * Walnut's own writes fired: the followers' copies (core/replication/kinds/),
+ * Every reader reads the file on each call (getConfig), or once per read
+ * inside a read scope (core/read-scope.ts, config-store.ts readConfigDoc), which
+ * announceConfigWritten here makes read again. The things that act on a change
+ * start on CONFIG_CHANGED or onConfigWritten, which only Walnut's own writes
+ * fired: the followers' copies (core/replication/kinds/),
  * a host's notes copy and what it keeps (core/host-replica-sync.ts) and
  * the host list. Before this, a hand-set
  * `hosts.<alias>.keep.notes_exclude` left the note on that host until the next

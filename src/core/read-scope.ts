@@ -54,6 +54,12 @@ export function onceInRead<T>(key: string, gen: string | number, read: () => Pro
   return value;
 }
 
+/** Drop `value` if the read running now keeps it for `key`: the next ask reads again (a bad read not to be shared). */
+export function forgetInRead(key: string, value: Promise<unknown>): void {
+  const scope = liveScope();
+  if (scope?.memo.get(key)?.value === value) scope.memo.delete(key);
+}
+
 /** Whether a read scope is running here (tests, and a caller deciding whether to batch). */
 export function inReadScope(): boolean {
   return !!liveScope();
