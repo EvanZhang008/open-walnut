@@ -56,7 +56,7 @@ import { sentBackForReadback, readbackHoldKind } from '../lib/hidden-from-chat.j
 import { dropSentBackReplies, noteTurnReply } from '../core/session-hooks/derive/session.js'
 import { requestTagOn, requestTagValue, withRequestTagHeaders } from '../core/sessions/request-tag.js'
 import { requestTagProject } from '../core/sessions/request-tag-project.js'
-import { createStaleBuildSweep, STALE_BUILD_AFTER_CONNECT_MS, type StaleBuildSweep } from '../core/sessions/stale-build-sweep.js'
+import { createStaleBuildSweep, STALE_BUILD_AFTER_CONNECT_MS, type StaleBuildSweep, type StaleBuildTarget } from '../core/sessions/stale-build-sweep.js'
 import { COMPACTED_MESSAGE, COMPACTING_MESSAGE, COMPACTION_FAILED_MESSAGE, COMPACTION_STOPPED_DETAIL, COMPACTION_STOPPED_MESSAGE, compactedDetail, firstSightingOfLine } from '../core/stream/compaction-notice.js'
 import { HOOK_LIFECYCLE_SUBTYPES, hookFailureNotice } from '../core/stream/hook-notice.js'
 import { SILENT_SYSTEM_SUBTYPES, systemEventView } from '../core/stream/system-event-view.js'
@@ -11924,7 +11924,12 @@ export class ClaudeCodeSession {
    * is the one whose server keeps an old build longest.
    */
   private betweenTurns(): boolean {
-    return this._processStatus === 'idle' || this._processStatus === 'error' || (this._processStatus === 'running' && this._turnResultEmitted)
+    if (this._processStatus === 'idle' || this._processStatus === 'error') return true
+    if (this._processStatus !== 'running') return false
+    // The activity a turn end leaves for a running background command or an armed wakeup, kept on the
+    // record: a process attached after a server restart saw no turn end here (2026-12-15, live: a session
+    // 'Background command running' for 3 h kept its old server through the deploy's sweep).
+    return this._turnResultEmitted || this._activity === 'Background command running' || this._activity === 'Waiting for scheduled wakeup'
   }
 
   /** The process and host build whose walnut server was last judged (restartWalnutServerBehind). */
@@ -13981,7 +13986,7 @@ export class SessionRunner {
     // Walnut MCP servers of an older build than their host runs, in processes that sit idle (stale-build-sweep.ts).
     this.staleBuildSweep?.stop()
     this.staleBuildSweep = createStaleBuildSweep({
-      targets: () => [...this.sessions.values()].filter((s) => s.active),
+      targets: () => this.staleBuildTargets(),
       log: (msg, data) => log.session.info(msg, data),
     })
     this.staleBuildSweep.start()
@@ -14547,6 +14552,40 @@ export class SessionRunner {
     }
     return undefined
   }
+
+  /**
+   * Every process the stale-build sweep asks: the sessions this runner holds, and live ones between
+   * turns it holds none for (a send attaches those on demand, so a process nobody sends to was never
+   * asked: 2026-12-15, a clouddev session idle since a deploy kept the old build). One that does not
+   * attach is tried again an hour later at the soonest.
+   */
+  private async staleBuildTargets(): Promise<StaleBuildTarget[]> {
+    const out: StaleBuildTarget[] = [...this.sessions.values()].filter((s) => s.active)
+    // A replica attaches nothing it was not asked to: the leader's runner drives those processes.
+    if ((await import('../core/server-role.js')).isFollower()) return out
+    const { getAllAliveSessionsByHost } = await sessionPort().records.loadTracker()
+    const now = Date.now()
+    for (const list of Object.values(await getAllAliveSessionsByHost())) {
+      for (const r of list) {
+        const sid = r.claudeSessionId
+        if (!sid || isAcpEngine(r.engine) || this.findByClaudeId(sid) || r.mcpMountStatus?.walnut !== 'connected') continue
+        const between = r.process_status === 'idle' || r.process_status === 'error'
+          || (r.process_status === 'running' && (r.activity === 'Background command running' || r.activity === 'Waiting for scheduled wakeup'))
+        if (!between || now - (this.staleBuildAttachTried.get(sid) ?? 0) < 60 * 60_000) continue
+        out.push({
+          restartStaleWalnutServer: async () => {
+            const session = await this.getOrAttachLiveSession(sid)
+            if (!session) { this.staleBuildAttachTried.set(sid, Date.now()); return false }
+            return session.restartStaleWalnutServer()
+          },
+        })
+      }
+    }
+    return out
+  }
+
+  /** When the sweep last failed to attach a live session it holds none for (staleBuildTargets). */
+  private staleBuildAttachTried = new Map<string, number>()
 
   /**
    * Resolve a live session, attaching to its still-running CLI process ON DEMAND

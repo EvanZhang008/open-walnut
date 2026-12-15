@@ -183,6 +183,8 @@ export class RemoteJudgedSession {
    * trims (ClaudeCodeSession._turnTexts) is kept by the host's own runner, so nothing here holds it.
    */
   dropSentBack(): void {}
+  /** The stale-build sweep (core/sessions/stale-build-sweep.ts): the host's own runner sweeps the processes it runs. */
+  async restartStaleWalnutServer(): Promise<boolean> { return false }
   /** A dead snapshot's hand-back wait (start-recovery.ts): the host judges its own process's unread first line. */
   hasUnreadFirstLine(): boolean { return false }
 

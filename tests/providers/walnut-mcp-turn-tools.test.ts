@@ -280,8 +280,17 @@ describe('a Walnut MCP server of an older build in a process that sits idle (the
     // The host is on the build the turn end judged: the sweep asks nothing.
     expect(await session.restartStaleWalnutServer()).toBe(false)
     expect(sent('mcp_status')).toBe(1)
-    // A deploy: the host runs a new build; the idle process's server is still the old one.
+    // A deploy: the host runs a new build; the process's server is still the old one.
     host.version = 'walnut-daemon-fedcba987654'
+    // A turn runs (as a process attached after a restart reads it): left alone, nothing asked.
+    const st = session as unknown as { _processStatus: string; _activity: string | undefined; _turnResultEmitted: boolean }
+    st._processStatus = 'running'
+    st._turnResultEmitted = false
+    st._activity = 'Using Bash'
+    expect(await session.restartStaleWalnutServer()).toBe(false)
+    expect(sent('mcp_status')).toBe(1)
+    // Running only for a background command the last turn left: between turns, restarted.
+    st._activity = 'Background command running'
     expect(await session.restartStaleWalnutServer()).toBe(true)
     expect(sent('mcp_status')).toBe(2)
     expect(sent('mcp_reconnect')).toBe(1)

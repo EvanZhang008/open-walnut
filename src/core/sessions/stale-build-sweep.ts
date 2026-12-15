@@ -30,7 +30,7 @@ export interface StaleBuildTarget {
 }
 
 export interface StaleBuildSweepDeps {
-  targets: () => StaleBuildTarget[]
+  targets: () => StaleBuildTarget[] | Promise<StaleBuildTarget[]>
   log: (msg: string, data: Record<string, unknown>) => void
   setTimer?: (fn: () => void, ms: number) => unknown
   clearTimer?: (t: unknown) => void
@@ -62,7 +62,8 @@ export function createStaleBuildSweep(deps: StaleBuildSweepDeps): StaleBuildSwee
 
   async function runOnce(why: string): Promise<number> {
     let restarted = 0
-    for (const t of deps.targets()) {
+    const targets = await Promise.resolve().then(deps.targets).catch(() => [] as StaleBuildTarget[])
+    for (const t of targets) {
       if (stopped) break
       if (await t.restartStaleWalnutServer().catch(() => false)) restarted++
     }

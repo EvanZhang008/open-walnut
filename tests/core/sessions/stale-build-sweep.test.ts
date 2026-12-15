@@ -44,6 +44,15 @@ describe('the stale-build sweep', () => {
     expect(logs).toEqual([{ why: 'test', restarted: 2 }])
   })
 
+  it('takes the processes from an async list (the runner reads its live records), and a list that fails is none', async () => {
+    const calls: string[] = []
+    const sweep = createStaleBuildSweep({ targets: async () => [target(calls, 'held', true), target(calls, 'attached', true)], log: () => {} })
+    expect(await sweep.sweep('test')).toBe(2)
+    expect(calls).toEqual(['held', 'attached'])
+    const broken = createStaleBuildSweep({ targets: () => Promise.reject(new Error('store unreadable')), log: () => {} })
+    expect(await broken.sweep('test')).toBe(0)
+  })
+
   it('a process that throws is passed over', async () => {
     const calls: string[] = []
     const bad: StaleBuildTarget = { restartStaleWalnutServer: () => Promise.reject(new Error('gone')) }
@@ -60,6 +69,7 @@ describe('the stale-build sweep', () => {
     const first = sweep.sweep('one')
     void sweep.sweep('two')
     void sweep.sweep('three')
+    await new Promise((r) => setImmediate(r))
     expect(calls).toEqual(['a'])
     open()
     await first

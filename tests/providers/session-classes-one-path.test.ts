@@ -65,6 +65,7 @@ const ROLE_ASKS: Record<string, Record<string, { count: number; why: string }>> 
     'isCompanion(': { count: 2, why: 'the Walnut MCP mount at a start and a resume: the companion has no machine of its own for a CLI to mount a local server on' },
     'judgingHostOf(': { count: 1, why: 'the leader\'s runner hands a host-judged session to its host (host-judged-runner.ts): the proxy branch, not a path of the leader\'s own sessions' },
     'CLOUD_MODE': { count: 1, why: 'a local start on the companion names no machine of its own (the start\'s place resolution)' },
+    'isFollower(': { count: 1, why: 'the stale-build sweep attaches live sessions it holds none for only on the leader: a replica\'s runner drives none of the leader\'s processes (the sessions it holds are still asked)' },
   },
 }
 
