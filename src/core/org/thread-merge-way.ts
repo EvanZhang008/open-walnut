@@ -83,8 +83,10 @@ export function decisionKey(from: 'askId' | 'owner' | 'report' | 'letter' | 'cho
   if (from === 'choice') return { kind: 'choice', value: `${board ?? ''}/${raw}` };
   const choice = CHOICE_DECISION.exec(raw);
   if (choice) return { kind: 'choice', value: `${choice[1]}/${choice[2]}` };
-  if (from === 'askId' && !isDecisionId(raw)) return { kind: 'card', value: raw.toLowerCase() };
-  return { kind: 'decision', value: raw.toLowerCase() };
+  // Lowered before the check: isDecisionId is a type guard, so `raw` reads as never where it fails.
+  const value = raw.toLowerCase();
+  if (from === 'askId' && !isDecisionId(raw)) return { kind: 'card', value };
+  return { kind: 'decision', value };
 }
 
 /** One decision by its id: kinds that may match, the same key (a Board's choice keys as written). */
