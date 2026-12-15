@@ -73,6 +73,9 @@ process.env.WALNUT_APPROVALS_ASK ??= '1'
 // session's look-alike create; specs here seed tasks from session callers to test other
 // surfaces, so it is off. Its own coverage is the vitest api-v1-task-create-related files.
 process.env.WALNUT_RELATED_CHECK = '0'
+// Specs write org/threads/<node>.json straight to disk and expect it on the next read: a read takes
+// no earlier look at a node's file (src/core/org/threads-file-looks.ts, 5 s on a real server).
+process.env.WALNUT_THREADS_LOOK_FRESH_MS = '0'
 process.env.MOCK_ACP_LOAD_DELAY_MS = '10000'
 process.env.MOCK_ACP_LOAD_DELAY_SESSION_ID = 'pw-codex-cold-detail-session'
 // Inert until a spec creates the file: the mock adapter then fails its next

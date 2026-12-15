@@ -28,6 +28,7 @@ import { mergeThreadsConflict } from './threads-merge.js'
 import { CLOSED_KEEP_MS, normalizeThreads, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js'
 import { registerMemoryHolder } from '../observability/memory-ledger.js'
 import { freezeReadForTests } from './frozen-read.js'
+import { forgetLooks, noteListed, noteLook, recentListing, recentLook } from './threads-file-looks.js'
 
 export const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 
@@ -91,6 +92,7 @@ function forget(): void {
   changesEpoch++
   for (const t of timers.values()) clearTimeout(t)
   timers.clear(); lastAt.clear(); chains.clear(); writing.clear(); changes.clear(); inflight.clear(); cache.clear(); cacheChars = 0
+  forgetLooks()
   if (viewSweep) clearTimeout(viewSweep)
   viewSweep = undefined
 }
@@ -136,12 +138,18 @@ function keepOurs(node: string, mark: { hash: string; mtime: number; size: numbe
   log.task.warn(`org threads: a threads file changed outside ${why}; the database keeps its copy`, { node, ...(error ? { error: error instanceof Error ? error.message : String(error) } : {}) })
 }
 
-/** Read a node's file back in when it changed outside since this store last read or wrote it. Never throws. */
-export async function syncFromJson(node: string): Promise<void> {
+/**
+ * Read a node's file back in when it changed outside since this store last read or wrote it. Never
+ * throws. `recentOk`: a read, which takes a recent look (threads-file-looks.ts).
+ */
+export async function syncFromJson(node: string, opts: { recentOk?: true } = {}): Promise<void> {
   fresh()
   if (writing.has(node)) return
+  // A read takes a recent look (threads-file-looks.ts): 143k looks in ten minutes after a wake.
+  if (opts.recentOk && recentLook(node)) return
   const p = threadsJsonFile(node)
   const row = nodeRow(node)
+  const lookedAt = Date.now()
   const st = await statOf(p)
   // A file this server cannot look at now (permissions, I/O): nothing is decided on it.
   if (st === 'unknown') return
@@ -151,17 +159,17 @@ export async function syncFromJson(node: string): Promise<void> {
       markDirty(node)
       changed(node)
       log.task.warn('org threads: a threads file was gone; written again from the database', { node })
-    }
+    } else noteLook(node, lookedAt)
     return
   }
-  if (row?.hash && row.mtime === st.mtimeMs && row.size === st.size) return
+  if (row?.hash && row.mtime === st.mtimeMs && row.size === st.size) { noteLook(node, lookedAt); return }
   let text: string
   try { text = await fs.readFile(p, 'utf8') } catch { return }
   if (writing.has(node)) return
   const hash = sha256(text)
   const mark = { hash, mtime: st.mtimeMs, size: st.size }
   // Checked again after the read: another call may have read this same text in meanwhile.
-  if (nodeRow(node)?.hash === hash) { setJsonMark(node, mark); return }
+  if (nodeRow(node)?.hash === hash) { setJsonMark(node, mark); noteLook(node, lookedAt); return }
   let file: ThreadsFile
   try {
     file = onceEach(node, parseThreadsText(text, node))
@@ -195,6 +203,7 @@ export async function syncFromJson(node: string): Promise<void> {
     return
   }
   dropCache(node)
+  noteLook(node, lookedAt)
   if (fromDb) changed(node)
   else changes.set(node, (changes.get(node) ?? 0) + 1)
   if (row && !fromDb) log.task.info('org threads: a threads file changed outside; read back in', { node, threads: file.threads.length })
@@ -452,12 +461,12 @@ export const _threadViewParsesForTesting = (): number => viewParses
  * changes here, after a file changed outside was taken in. Equal marks: the same threads.
  */
 export async function dbThreadsVersion(node: string): Promise<string> {
-  await syncFromJson(node)
+  await syncFromJson(node, { recentOk: true })
   return `db:${threadsDbGeneration()}:${changesEpoch}:${changes.get(node) ?? 0}`
 }
 
 export async function dbReadThreads(node: string): Promise<ThreadsFile> {
-  await syncFromJson(node)
+  await syncFromJson(node, { recentOk: true })
   return sharedView(node)
 }
 
@@ -517,7 +526,13 @@ async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, 
 /** Every node the database or the files hold. */
 export async function dbThreadNodes(): Promise<string[]> {
   fresh()
-  return [...new Set([...dbNodes(), ...(await jsonNodes())])]
+  let files = recentListing()
+  if (!files) {
+    const at = Date.now()
+    files = await jsonNodes()
+    noteListed(at, files)
+  }
+  return [...new Set([...dbNodes(), ...files])]
 }
 
 /** The sweep's delete of a node's closed threads past their week, which no read loads. */

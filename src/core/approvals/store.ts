@@ -17,7 +17,8 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { WALNUT_HOME } from '../../constants.js'
-import { readJsonFile, updateJsonFile } from '../../utils/fs.js'
+import { updateJsonFile } from '../../utils/fs.js'
+import { readJsonFileKept } from '../../utils/json-kept.js'
 import { clause } from '../../utils/format.js'
 import { bus, EventNames, type BusEvent } from '../event-bus.js'
 import { tellAskerLater } from './tell-asker.js'
@@ -57,6 +58,18 @@ function approvalsFile(): string {
 }
 
 const EMPTY: ApprovalsFile = { version: 1, approvals: [] }
+
+/**
+ * The asks as stored, for a reader that only looks: one parse per version of the file, shared and
+ * deep-frozen (utils/json-kept.ts); a single record this module hands out is a copy of its own (ownCopy).
+ * 2026-12-15, the Mac after a wake: this 0.8 MB file was parsed 64 times in ten minutes (50 MB of
+ * text, all of it garbage a moment later) for 6 writes. Writers read it in updateJsonFile, under
+ * its lock, as before.
+ */
+function readAsks(): Promise<Readonly<ApprovalsFile>> {
+  return readJsonFileKept<ApprovalsFile>(approvalsFile(), EMPTY)
+}
+const ownCopy = <T>(v: T): T => structuredClone(v)
 const signal = new EventEmitter()
 signal.setMaxListeners(0)
 
@@ -188,7 +201,7 @@ export async function initApprovals(): Promise<void> {
   await loadAskMeLatch().catch((err) => log.web.warn('approvals: reading the switch failed', { error: String(err) }))
   await sweepExpired()
   await withdrawDeviceKeyAsks().catch((err) => log.web.warn('approvals: withdrawing the device-key asks failed', { error: String(err) }))
-  const file = await readJsonFile<ApprovalsFile>(approvalsFile(), EMPTY)
+  const file = await readAsks()
   // A decision made just before a restart, inside the asker's grace, is still told.
   const { rearmAskerNotices } = await import('./tell-asker.js')
   rearmAskerNotices(file.approvals)
@@ -249,7 +262,7 @@ export function heldSweepDeps(tell?: SweepDeps['tell']): SweepDeps {
   return {
     verdict: async () => {
       const activity = await readActivity()
-      const read = await readJsonFile<ApprovalsFile>(approvalsFile(), EMPTY)
+      const read = await readAsks()
       const now = Date.now()
       // As createApproval sees it after settleClock: an ask past its time counts as expired (a view, never written).
       // With the companion's asks as this leader last heard of them, while it can still hear of them
@@ -281,7 +294,7 @@ export function heldSweepDeps(tell?: SweepDeps['tell']): SweepDeps {
  * (types.ts), so approving one would do nothing.
  */
 export async function withdrawDeviceKeyAsks(): Promise<number> {
-  const file = await readJsonFile<ApprovalsFile>(approvalsFile(), EMPTY)
+  const file = await readAsks()
   const legacy = file.approvals.filter((a) => {
     const old = a as ApprovalRecord & { removesKey?: string; turnsAskMeOff?: true }
     return a.status === 'pending' && (!!old.enrollsKey || !!old.removesKey || !!old.turnsAskMeOff)
@@ -592,21 +605,23 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
 }
 
 export async function getApproval(id: string): Promise<ApprovalRecord | undefined> {
-  const file = await readJsonFile<ApprovalsFile>(approvalsFile(), EMPTY)
+  const file = await readAsks()
   const rec = file.approvals.find((a) => a.id === id)
   if (rec && rec.status === 'pending' && Date.parse(rec.expiresAt) <= Date.now()) {
     await sweepExpired()
-    return (await readJsonFile<ApprovalsFile>(approvalsFile(), EMPTY)).approvals.find((a) => a.id === id)
+    const swept = (await readAsks()).approvals.find((a) => a.id === id)
+    return swept && ownCopy(swept)
   }
-  return rec
+  return rec && ownCopy(rec)
 }
 
 export async function listApprovals(opts: { status?: 'pending' | 'all'; limit?: number; viewer?: string } = {}): Promise<ApprovalView[]> {
-  const file = await readJsonFile<ApprovalsFile>(approvalsFile(), EMPTY)
+  const file = await readAsks()
   const now = Date.now()
   const rows = file.approvals
     .filter((a) => visibleTo(a, opts.viewer))
     .filter((a) => opts.status === 'all' || (a.status === 'pending' && Date.parse(a.expiresAt) > now))
+  // viewOf makes each view a new object; its nested fields stay the shared, frozen ones (no caller changes them).
   return rows.reverse().slice(0, opts.limit ?? 200).map(viewOf)
 }
 
@@ -934,7 +949,8 @@ export async function noteAskedAgain(id: string, note: { hereKeyHash: string } |
 
 /** The ask a write with this hash made here, if any (ask-again.ts askKeyHashOf): led-mirror-effects.ts reads it for a copy the companion also took. */
 export async function askOfKeyHash(keyHash: string): Promise<ApprovalRecord | undefined> {
-  return (await readJsonFile<ApprovalsFile>(approvalsFile(), EMPTY)).approvals.find((a) => a.askKeyHash === keyHash)
+  const rec = (await readAsks()).approvals.find((a) => a.askKeyHash === keyHash)
+  return rec && ownCopy(rec)
 }
 
 /**
