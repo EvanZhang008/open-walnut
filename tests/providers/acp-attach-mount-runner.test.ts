@@ -58,6 +58,7 @@ import { setHostJudgeProbe, _resetJudgeOfForTesting } from '../../src/core/sessi
 import { _setHostSwitchForTesting } from '../../src/core/session-channel/resume-hosts.js'
 import { updateSessionRecord } from '../../src/core/session-tracker.js'
 import { updateTaskRaw } from '../../src/core/task-manager.js'
+import { keptWork } from '../../src/lib/kept-work.js'
 
 /** A Codex session of this machine that ended (as after a restart), no ACP object of it here. */
 async function stoppedCodex(lane?: string) {
@@ -98,6 +99,16 @@ describe('an ACP session attached from its record after a restart', () => {
     await h.runner.findOrAttachAcpSession(SID)
     expect(fake.built).toHaveLength(1)
     expect(fake.built[0]!.cfg.walnutMcpServer).toBeUndefined()
+  })
+
+  it('the attach arms its queue drain where a destroy finds it: a destroyed runner starts none of it', async () => {
+    const h = await stoppedCodex()
+    await h.runner.findOrAttachAcpSession(SID)
+    const work = keptWork('sessionRunner')
+    // Armed for the next turn of the loop, not started yet (2026-12-15: it ran after the teardown).
+    expect(work.armed.size).toBe(1)
+    h.runner.destroy()
+    expect(work.armed.size).toBe(0)
   })
 
   it('a lane keeps its whole lane bundle, as before', async () => {

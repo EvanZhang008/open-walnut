@@ -19,7 +19,7 @@ import { sessionRunner } from '../../../src/providers/claude-code-session.js'
 import { closeDb } from '../../../src/core/session-db.js'
 import { _resetSessionTrackerForTesting, createSessionRecord } from '../../../src/core/session-tracker.js'
 import { applyHanded } from '../../helpers/handed-rows.js'
-import { settleHostRunWork } from '../../helpers/host-run-work.js'
+import { settleBackgroundWork } from '../../helpers/background-work.js'
 import { resetCache, sendMessageToSession, getQueue, enqueueMessage, takeLinesForHost } from '../../../src/core/session-message-queue.js'
 import { _resetJudgeOfForTesting } from '../../../src/core/sessions/judge-of.js'
 import { _setActiveLeaderSideForTesting } from '../../../src/core/session-channel/leader-boot.js'
@@ -66,7 +66,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   // The host-run send's task side runs on after the send: it ends before the next test removes the store.
-  await settleHostRunWork()
+  await settleBackgroundWork()
   stopQueueAfterTurn()
   _setActiveLeaderSideForTesting(null)
   vi.restoreAllMocks()

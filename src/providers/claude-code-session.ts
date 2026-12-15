@@ -253,6 +253,7 @@ import {
 } from './turn-ledger.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { awakeBetween } from '../lib/sleep-ledger.js'
+import { armKept, keptWork } from '../lib/kept-work.js'
 import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
 import { noteLiveSession } from './claude-code-session-census.js'
 
@@ -13465,6 +13466,9 @@ async function taskMayBeInArea(taskId: string | undefined): Promise<boolean> {
   return !!task && task.id === taskId && task.org_role === 'router'
 }
 
+/** A runner's drains nobody awaits (SessionRunner.armedDrains), every runner's (lib/kept-work.ts). */
+const runnerWork = keptWork('sessionRunner')
+
 export class SessionRunner {
   private sessions = new Map<string, ClaudeCodeSession>()
   /** Restarts old-build Walnut MCP servers of idle processes (core/sessions/stale-build-sweep.ts). */
@@ -13491,6 +13495,12 @@ export class SessionRunner {
   /** Fences async reattach work that completes after runner destruction. */
   private acpLifecycleEpoch = 0
   private acpDestroyed = false
+  /**
+   * What cancels each drain this runner armed and nobody awaits (after an attach, after a worker's
+   * death), until it starts: destroy cancels them, so a destroyed runner starts none of them on a
+   * store it no longer serves (lib/kept-work.ts holds every runner's, for a test's end).
+   */
+  private readonly armedDrains = new Set<() => void>()
   /** Recent worker deaths per session, for the post-death drain's brake. */
   private acpRecentDeaths = new Map<string, number[]>()
   private cliCommand: string
@@ -14504,6 +14514,8 @@ export class SessionRunner {
     this.staleBuildSweep = null
     this.acpLifecycleEpoch++
     this.acpDestroyed = true
+    for (const cancel of this.armedDrains) cancel()
+    this.armedDrains.clear()
     this.nativeAttachPromises.clear()
     this.stopReclaimListener?.()
     this.stopReclaimListener = undefined
@@ -14549,6 +14561,8 @@ export class SessionRunner {
   destroyAndKill(): void {
     this.acpLifecycleEpoch++
     this.acpDestroyed = true
+    for (const cancel of this.armedDrains) cancel()
+    this.armedDrains.clear()
     this.nativeAttachPromises.clear()
     this.stopReclaimListener?.()
     this.stopReclaimListener = undefined
@@ -15348,14 +15362,17 @@ export class SessionRunner {
       // now — drainAcpQueue's activity gate keeps a genuinely running turn
       // queued, and a rejected send reverts to pending.
       const drainTarget = session
-      setImmediate(() => {
-        void this.drainAcpQueue(drainTarget, establishedId).catch((err) => {
+      const cancel = armKept(runnerWork, null, async () => {
+        this.armedDrains.delete(cancel)
+        if (this.acpDestroyed || epoch !== this.acpLifecycleEpoch) return
+        await this.drainAcpQueue(drainTarget, establishedId).catch((err) => {
           log.session.warn('acp: post-attach queue drain failed', {
             sessionId: establishedId,
             error: err instanceof Error ? err.message : String(err),
           })
         })
       })
+      this.armedDrains.add(cancel)
       return session
     } catch (err) {
       if (session) {
@@ -15413,15 +15430,17 @@ export class SessionRunner {
       })
       return
     }
-    setTimeout(() => {
+    const cancel = armKept(runnerWork, 1_000, async () => {
+      this.armedDrains.delete(cancel)
       if (this.acpDestroyed) return
       if (this.acpAbortInProgress.has(sid) || this.acpAbortInProgress.has(session.runtimeId)) return
-      void this.drainAcpQueue(session, sid).catch((err) => {
+      await this.drainAcpQueue(session, sid).catch((err) => {
         log.session.warn('acp: post-death queue drain failed', {
           sessionId: sid, error: err instanceof Error ? err.message : String(err),
         })
       })
-    }, 1_000).unref()
+    })
+    this.armedDrains.add(cancel)
   }
 
   /** Lookup an ACP session by its trackingId (providerSessionId or runtimeId). */

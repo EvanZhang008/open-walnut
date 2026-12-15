@@ -1,7 +1,8 @@
 /**
  * A host-run session's work that runs on after the call that started it (a send's task side once
  * the host took the lines, a start's task link after its answer) ends before a test's teardown
- * removes the store (tests/helpers/host-run-work.ts).
+ * removes the store (tests/helpers/background-work.ts), and so does a runner's drain nobody awaits
+ * (claude-code-session.ts, after an ACP attach or a worker's death: src/lib/kept-work.ts).
  *
  * 2026-12-15, host-judged-send-attachments.test.ts in a container batch at load 79: the first test's
  * send handed its line to the fake host and ended; its task side (noteHostSessionSend) opened
@@ -10,7 +11,13 @@
  * session history could not be read (disk I/O error)".
  *
  * The class: every test file that hands lines to a fake leader side and removes its store between
- * tests waits for that work in its teardown, through probeTeardown (which does) or settleHostRunWork.
+ * tests, waits for that work in its teardown, through probeTeardown (which does) or settleBackgroundWork;
+ * no SessionRunner timer or next-turn callback starts a drain outside armKept; and a store that
+ * fails to open as its folder goes fails the test (tests/setup/store-open-late.ts).
+ *
+ * 2026-12-15, the drain: host-resume-acp-attach.test.ts and acp-attach-mount-runner.test.ts logged
+ * "session-db open failed ... disk I/O error" right after "acp: re-attached session from record":
+ * with the drain held 300 ms, it read the store after probeTeardown removed it in every attach case.
  */
 import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
@@ -22,6 +29,9 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-host-run-wor
 import { WALNUT_HOME } from '../../src/constants.js'
 import { probeSetup, probeTeardown } from '../helpers/runner-probe-harness.js'
 import { inOrder } from '../../src/providers/host-judged-send.js'
+import { armKept, keptWork } from '../../src/lib/kept-work.js'
+import { noteStoreOpenFailure } from '../../src/lib/store-open-failures.js'
+import { expectStoreOpenFailures, lateStoreOpens, storeOpenSeq } from '../helpers/store-open-failures.js'
 
 const open = (ms: number) => new Promise<'open'>((r) => setTimeout(() => r('open'), ms))
 
@@ -43,7 +53,7 @@ function testFiles(repo: string): Map<string, string> {
 const FAKE_SIDE = /_setActiveLeaderSideForTesting\(\s*(?!null\s*\))\S/
 /** Removes its store between tests: the harness teardown, or a removal of WALNUT_HOME in a test hook. */
 const REMOVES_STORE_PER_TEST = (text: string) => /\bprobeTeardown\(/.test(text) || (/\b(?:beforeEach|afterEach)\(/.test(text) && /\brm\(\s*WALNUT_HOME\b/.test(text))
-const WAITS = /\b(?:probeTeardown|settleHostRunWork)\(/
+const WAITS = /\b(?:probeTeardown|settleBackgroundWork)\(/
 
 describe('a host-run session\'s work ends before the store goes', () => {
   it('probeTeardown waits for a send\'s work still running, and the store is there until it ends', async () => {
@@ -63,11 +73,12 @@ describe('a host-run session\'s work ends before the store goes', () => {
   it('the shared teardown settles the host-run work before it removes the store', () => {
     const harness = fs.readFileSync(path.join(process.cwd(), 'tests/helpers/runner-probe-harness.ts'), 'utf8')
     const body = harness.slice(harness.indexOf('export async function probeTeardown'))
-    expect(body.indexOf('await settleHostRunWork()')).toBeGreaterThan(0)
-    expect(body.indexOf('await settleHostRunWork()')).toBeLessThan(body.indexOf('fs.rm(WALNUT_HOME'))
-    const helper = fs.readFileSync(path.join(process.cwd(), 'tests/helpers/host-run-work.ts'), 'utf8')
+    expect(body.indexOf('await settleBackgroundWork()')).toBeGreaterThan(0)
+    expect(body.indexOf('await settleBackgroundWork()')).toBeLessThan(body.indexOf('fs.rm(WALNUT_HOME'))
+    const helper = fs.readFileSync(path.join(process.cwd(), 'tests/helpers/background-work.ts'), 'utf8')
     expect(helper).toMatch(/await _settleHostJudgedSendForTesting\(\)/)
     expect(helper).toMatch(/await hostStartWorkIdle\(\)/)
+    expect(helper).toMatch(/await endKeptWork\(\)/)
   })
 
   it('every test file that hands lines to a fake host and removes its store between tests waits for that work', () => {
@@ -75,6 +86,61 @@ describe('a host-run session\'s work ends before the store goes', () => {
     // The scan finds the files it is about (12 on 2026-12-15): none found would prove nothing.
     expect(files.length).toBeGreaterThanOrEqual(8)
     const missing = files.filter(([, text]) => !WAITS.test(text)).map(([rel]) => rel)
-    expect(missing, 'await settleHostRunWork() (tests/helpers/host-run-work.ts) in the teardown, before the store goes').toEqual([])
+    expect(missing, 'await settleBackgroundWork() (tests/helpers/background-work.ts) in the teardown, before the store goes').toEqual([])
+  })
+
+  it('probeTeardown cancels a runner\'s drain still waiting and waits out one running, before the store goes', async () => {
+    await probeSetup()
+    const work = keptWork('sessionRunner')
+    let ran = false
+    armKept(work, 60_000, async () => { ran = true })
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    let storeAtEnd: boolean | null = null
+    armKept(work, null, async () => { await gate; storeAtEnd = fs.existsSync(WALNUT_HOME) })
+    await new Promise((r) => setImmediate(r))
+    const down = probeTeardown().then(() => 'down' as const)
+    expect(await Promise.race([down, open(150)])).toBe('open')
+    release()
+    expect(await down).toBe('down')
+    expect(storeAtEnd).toBe(true)
+    expect(work.armed.size).toBe(0)
+    expect(ran).toBe(false)
+  })
+
+  it('no SessionRunner timer or next-turn callback starts a drain outside armKept', () => {
+    const src = fs.readFileSync(path.join(process.cwd(), 'src/providers/claude-code-session.ts'), 'utf8')
+    const bare: string[] = []
+    const opener = /set(?:Timeout|Immediate)\(\s*(?:async\s*)?\(\)\s*=>\s*\{/g
+    for (const m of src.matchAll(opener)) {
+      let depth = 0
+      let end = m.index! + m[0].length - 1
+      for (; end < src.length; end++) {
+        if (src[end] === '{') depth++
+        else if (src[end] === '}' && --depth === 0) break
+      }
+      if (src.slice(m.index!, end).includes('drainAcpQueue(')) bare.push(`line ${src.slice(0, m.index!).split('\n').length}`)
+    }
+    expect(bare, 'arm it with armKept(runnerWork, ...) and keep its cancel in armedDrains (destroy cancels it)').toEqual([])
+    expect((src.match(/armKept\(runnerWork, /g) ?? []).length).toBe(2)
+    expect(src.match(/for \(const cancel of this\.armedDrains\) cancel\(\)/g)?.length).toBe(2)
+  })
+
+  it('a store that fails to open as its folder goes is a late open; a test that breaks it on purpose says so', () => {
+    const seen = storeOpenSeq()
+    // Said first: the hook at this test's end reads these as this test's own.
+    expectStoreOpenFailures()
+    noteStoreOpenFailure('sessions', '/tmp/gone/sessions.sqlite', new Error('SQLiteError: disk I/O error'))
+    noteStoreOpenFailure('tasks', '/tmp/x/tasks.sqlite', new Error('SQLiteError: file is not a database'))
+    expect(lateStoreOpens(seen).map((f) => f.store)).toEqual(['sessions'])
+    for (const p of ['src/core/session-db.ts', 'src/core/task-db.ts']) {
+      expect(fs.readFileSync(path.join(process.cwd(), p), 'utf8'), p).toMatch(/open failed', \{ path: \w+, err: String\(err\) \}\);\n\s+noteStoreOpenFailure\(/)
+    }
+    for (const config of ['vitest.config.ts', 'vitest.e2e.config.ts']) {
+      const text = fs.readFileSync(path.join(process.cwd(), config), 'utf8')
+      // Listed before kept-work-end.ts, so it runs after it (vitest's "stack" hook order).
+      expect(text.indexOf("'tests/setup/store-open-late.ts'"), config).toBeGreaterThan(0)
+      expect(text.indexOf("'tests/setup/store-open-late.ts'"), config).toBeLessThan(text.indexOf("'tests/setup/kept-work-end.ts'"))
+    }
   })
 })

@@ -29,10 +29,16 @@ import { setAwakeTimeout } from '../../lib/awake-deadline.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { answersFromRows, norm, ROW_AFTER_MS, ROW_BEFORE_MS, turnsOver, type AnswerRow } from './thread-answer-rows.js';
 import { gaveUp, loadRowsReach, noteRowsReach, noteTries, outOfReach, type PassKind } from './thread-answer-reach.js';
-import { keepRunning, turnEndReads } from './turn-end-reads.js';
+import { armKept, keepRunning, keptWork } from '../../lib/kept-work.js';
 
 /** Messages older than this are not looked for again. */
 const LOOK_BACK_MS = 14 * 24 * 3600_000;
+
+/**
+ * The turn-end reads still waiting out RESULT_SETTLE_MS and every chat read running (lib/kept-work.ts):
+ * stop() cancels its own waiting ones, and a test's end cancels and waits out the rest.
+ */
+const turnEndReads = keptWork('turnEndReads');
 
 export { loadRowsReach, noteRowsReach, rowsReachSaved, _resetRowsReachForTesting, type PassKind } from './thread-answer-reach.js';
 export { ROW_AFTER_MS, ROW_BEFORE_MS, answerOfRow, answersFromRows, isReplyRow, resendsMessage, rowMatches, type AnswerRow } from './thread-answer-rows.js';
@@ -333,7 +339,7 @@ export function resolveThreadAnswers(taskId: string, opts: { endedAt?: string; m
       const endedAt = again.get(taskId);
       if (endedAt) { again.delete(taskId); void resolveThreadAnswers(taskId, { endedAt }); }
     });
-  running.set(taskId, keepRunning(run));
+  running.set(taskId, keepRunning(turnEndReads, run));
   return run;
 }
 
@@ -510,12 +516,12 @@ const RESULT_SETTLE_MS = 1500;
 /** The primary keeps answers current: a node's turn ending reads them, closed threads expire, and overdue ones wake the node. */
 export function startThreadAnswers(): { stop: () => void } {
   let stopped = false;
-  /** This start's turn-end reads still waiting (turnEndReads holds every start's). */
-  const armed = new Set<ReturnType<typeof setTimeout>>();
+  /** What cancels each of this start's turn-end reads still waiting (turnEndReads holds every start's). */
+  const armed = new Set<() => void>();
   void (async () => {
     const { bus, EventNames } = await import('../event-bus.js');
     if (stopped) return;
-    bus.subscribe('org-thread-answers', (event) => {
+     bus.subscribe('org-thread-answers', (event) => {
       if (event.name !== EventNames.SESSION_RESULT) return;
       const d = event.data as { sessionId?: string; taskId?: string; turnGen?: number } & ResultOutliving;
       // An intermediate result (a team or a background job still running) is not the turn's end.
@@ -525,20 +531,17 @@ export function startThreadAnswers(): { stop: () => void } {
       const endedAt = new Date(event.timestamp || Date.now()).toISOString();
       // Measured as this subscriber's work on the result (bus-handler-memory.ts measuredWork).
       // The read is measured once it has its place (inTurnEndPlace), never its wait for one.
-      const timer = setTimeout(() => {
-        armed.delete(timer);
-        turnEndReads.armed.delete(timer);
-        void keepRunning(import('../observability/bus-handler-memory.js')
+      const cancel = armKept(turnEndReads, RESULT_SETTLE_MS, () => {
+        armed.delete(cancel);
+        return import('../observability/bus-handler-memory.js')
           .then(
             ({ measuredWork }) => answersForSession(d.sessionId!, d.taskId, endedAt, (work) => measuredWork('org-thread-answers', 'session:result', work)),
             // The meter failed to load: the answers are still read, unmeasured.
             () => answersForSession(d.sessionId!, d.taskId, endedAt),
           )
-          .catch(() => {}));
-      }, RESULT_SETTLE_MS);
-      timer.unref?.();
-      armed.add(timer);
-      turnEndReads.armed.add(timer);
+          .catch(() => {});
+      });
+      armed.add(cancel);
     }, { global: true, interest: ['session:result'] });
   })();
   // With the experiment threads_sqlite on, the move into the database (or the check of the files
@@ -567,7 +570,7 @@ export function startThreadAnswers(): { stop: () => void } {
       clearTimeout(first);
       settle.clear();
       // A turn's read still waiting would run on a stopped server's store.
-      for (const t of armed) { clearTimeout(t); turnEndReads.armed.delete(t); }
+      for (const cancel of armed) cancel();
       armed.clear();
       void import('../event-bus.js').then(({ bus }) => bus.unsubscribe('org-thread-answers'));
     },

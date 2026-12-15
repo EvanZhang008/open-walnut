@@ -38,6 +38,7 @@ import {
 import { lookForHolders } from './blocking-calls.js';
 import { copyCallerCounter } from './observability/memory-ledger.js';
 import { paddedPayload } from './session-payload-layout.js';
+import { noteStoreOpenFailure } from '../lib/store-open-failures.js';
 
 /** SQLite file path. Sits next to the legacy sessions.json in WALNUT_HOME. */
 export const SESSION_DB_PATH = path.join(WALNUT_HOME, 'sessions.sqlite');
@@ -205,6 +206,7 @@ export function getDb(): DatabaseType | null {
   } catch (err) {
     initError = err;
     log.session.error('session-db open failed', { path: SESSION_DB_PATH, err: String(err) });
+    noteStoreOpenFailure('sessions', SESSION_DB_PATH, err);
     throw err;
   }
 }

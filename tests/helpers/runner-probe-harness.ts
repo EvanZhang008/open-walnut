@@ -19,7 +19,7 @@ import { resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { _settleRecentTouchesForTesting } from '../../src/core/recent-task-touch.js'
 import { endStallTimers, trackSession } from './runner-quiet.js'
-import { settleHostRunWork } from './host-run-work.js'
+import { settleBackgroundWork } from './background-work.js'
 
 export const SID = '30000000-0000-4000-8000-0000000000a1'
 
@@ -142,7 +142,7 @@ export async function probeTeardown(): Promise<void> {
   // A save that never ends still fails the test, after the store went (try/finally).
   // The 30 s stall diagnostic of a fake-transport session never outlives its test.
   // A host-run session's send or start does its task side after the call that started it: it
-  // ends before the store goes too (host-run-work.ts; 2026-12-15, a send's task side opened
+  // ends before the store goes too (background-work.ts; 2026-12-15, a send's task side opened
   // sessions.sqlite while this removed it, and the next test's setup read "disk I/O error").
   try {
     // First: no timer of a runner of this test runs on after it (see `runners`).
@@ -159,7 +159,7 @@ export async function probeTeardown(): Promise<void> {
     } finally {
       endStallTimers()
       await _settleRecentTouchesForTesting()
-      await settleHostRunWork()
+      await settleBackgroundWork()
     }
   } finally {
     bus.clear()

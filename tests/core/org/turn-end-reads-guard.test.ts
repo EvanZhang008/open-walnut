@@ -1,6 +1,6 @@
 /**
  * A turn's chat read (thread-answers.ts, armed 1.5 s after the result) never runs in a later test
- * than the one whose turn armed it (src/core/org/turn-end-reads.ts, tests/setup/turn-end-reads-end.ts).
+ * than the one whose turn armed it (src/lib/kept-work.ts, tests/setup/kept-work-end.ts).
  *
  * 2026-12-15, reply-card-queued-questions-host.test.ts: the last turn of one test armed its read,
  * which ran in the next test after that test's first turn and filed an answer the test checked was
@@ -15,8 +15,10 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-turn-end-
 
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { startThreadAnswers } from '../../../src/core/org/thread-answers.js'
-import { turnEndReads } from '../../../src/core/org/turn-end-reads.js'
-import { endTurnEndReads } from '../../setup/turn-end-reads-end.js'
+import { keptWork } from '../../../src/lib/kept-work.js'
+import { endKeptWork } from '../../helpers/end-kept-work.js'
+
+const turnEndReads = keptWork('turnEndReads')
 
 const repo = process.cwd()
 const SID = '70000000-0000-4000-8000-0000000000e2'
@@ -47,7 +49,7 @@ describe('a turn\'s chat read stays in the test whose turn armed it', () => {
     await turnEnds(2)
     expect(turnEndReads.armed.size).toBe(1)
     // Under the same clock, so the drop clears that very timer (nothing runs: no wait on a clock).
-    expect(await endTurnEndReads()).toBe(1)
+    expect(await endKeptWork()).toBe(1)
     expect(turnEndReads.armed.size).toBe(0)
     // Its time comes and goes: nothing runs.
     vi.advanceTimersByTime(5_000)
@@ -62,7 +64,7 @@ describe('a turn\'s chat read stays in the test whose turn armed it', () => {
     expect(turnEndReads.armed.size).toBe(0)
     expect(turnEndReads.running.size).toBe(1)
     vi.useRealTimers()
-    expect(await endTurnEndReads()).toBe(0)
+    expect(await endKeptWork()).toBe(0)
     expect(turnEndReads.running.size).toBe(0)
   })
 
@@ -76,15 +78,16 @@ describe('a turn\'s chat read stays in the test whose turn armed it', () => {
 
   it('every delayed read in thread-answers.ts is armed where the test\'s end finds it, and every read runs counted', () => {
     const src = fs.readFileSync(path.join(repo, 'src/core/org/thread-answers.ts'), 'utf8')
-    const delayed = src.match(/\}, RESULT_SETTLE_MS\);/g) ?? []
-    expect(delayed.length).toBeGreaterThan(0)
-    expect((src.match(/turnEndReads\.armed\.add\(timer\)/g) ?? []).length).toBe(delayed.length)
-    expect(src).toMatch(/running\.set\(taskId, keepRunning\(run\)\)/)
+    // No bare timer of the settle wait: each goes through armKept, where a test's end finds it.
+    expect(src).not.toMatch(/setTimeout\([^;]*RESULT_SETTLE_MS\)/s)
+    expect(src).not.toMatch(/\}, RESULT_SETTLE_MS\)/)
+    expect(src).toMatch(/armKept\(turnEndReads, RESULT_SETTLE_MS,/)
+    expect(src).toMatch(/running\.set\(taskId, keepRunning\(turnEndReads, run\)\)/)
   })
 
   it('every config that runs the server\'s tests ends each test with the hook', () => {
     for (const config of ['vitest.config.ts', 'vitest.e2e.config.ts']) {
-      expect(fs.readFileSync(path.join(repo, config), 'utf8'), config).toContain("'tests/setup/turn-end-reads-end.ts'")
+      expect(fs.readFileSync(path.join(repo, config), 'utf8'), config).toContain("'tests/setup/kept-work-end.ts'")
     }
   })
 })

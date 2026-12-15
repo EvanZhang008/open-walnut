@@ -29,6 +29,7 @@ import { migrateFocusTier } from './types.js';
 import { INBOX_PROJECT, isInboxProject, projectOrInbox } from './inbox-project.js';
 import type { ExtIndexSpec } from './integration-types.js';
 import { TASK_CHANGE_LOG_TABLE, TASK_DB_MAX_SUPPORTED_VERSION, TASK_DB_SCHEMA_VERSION } from './task-db-version.js';
+import { noteStoreOpenFailure } from '../lib/store-open-failures.js';
 
 /** SQLite file path. Sits next to the legacy tasks.json in the same dir. */
 export const TASK_DB_PATH = path.join(TASKS_DIR, 'tasks.sqlite');
@@ -153,6 +154,7 @@ export function getDb(): DatabaseType | null {
   } catch (err) {
     initError = err;
     log.task.error('task-db open failed', { path: TASK_DB_PATH, err: String(err) });
+    noteStoreOpenFailure('tasks', TASK_DB_PATH, err);
     throw err;
   }
 }
