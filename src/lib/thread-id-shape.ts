@@ -7,7 +7,12 @@
  * shorter run of hex is too often a word (`th-facade`). Zero imports: the markdown test tier runs
  * it in a bare node env (web/src/utils/id-links.ts).
  */
-export const THREAD_ID_SRC = '(?<![\\w./-])th-(?:[0-9a-f]{24}|[0-9a-f]{12})(?![\\w-])';
+const THREAD_ID_BODY = 'th-(?:[0-9a-f]{24}|[0-9a-f]{12})';
+
+export const THREAD_ID_SRC = `(?<![\\w./-])${THREAD_ID_BODY}(?![\\w-])`;
 
 /** `thread:<thread id>` as a link destination (markdown `[x](thread:th-…)`, an `<a href>`). */
-export const THREAD_HREF_SRC = '^thread:(th-(?:[0-9a-f]{24}|[0-9a-f]{12}))$';
+export const THREAD_HREF_SRC = `^thread:(${THREAD_ID_BODY})$`;
+
+/** A whole string that is a linkable thread id (a pop-out's open request, components/org/ThreadLinkOpener.tsx). */
+export const THREAD_ID_EXACT_SRC = `^${THREAD_ID_BODY}$`;

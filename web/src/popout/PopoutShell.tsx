@@ -6,7 +6,8 @@
  * about 700 ms to evaluate there before anything drew).
  *
  * The hooks are App's that act in a pop-out (the live connection, task and agent link clicks,
- * open-letter requests, open links). A pop-out that navigates to an app path (a link that leaves
+ * open-letter requests, open links), and the switch of thread id links, whose clicks open in the
+ * app's window (utils/thread-link-open.ts). A pop-out that navigates to an app path (a link that leaves
  * it) gets the whole App, loaded then.
  */
 import { lazy, Suspense, useEffect } from 'react';
@@ -26,6 +27,7 @@ import { LinkCaptureHost } from '@/plugins/LinkCaptureHost';
 import { PluginDialogHost } from '@/plugins/PluginDialogHost';
 import { PasswordsUnlockHost } from '@/plugins/PasswordsUnlockHost';
 import { DialogResizeEdges } from '@/components/common/DialogResizeEdges';
+import { ThreadLinksSwitch } from '@/components/org/ThreadLinksSwitch';
 import { isPopoutPath } from './openPopout';
 import { PopoutRoot } from './PopoutRoot';
 
@@ -64,5 +66,5 @@ function PopoutApp() {
   useHidesHighlights(true);
   // The hosts App mounts for a pop-out, all of them: a plugin's dialog opened here (a
   // walnut.ui.openDialog from its events) had nowhere to draw (tests/web/popout-light-entry-guard.test.ts).
-  return <><StaleBuildPill /><LinkCaptureHost /><PluginDialogHost /><PasswordsUnlockHost /><SessionRawViewHost /><AnywhereFileViewer /><PopoutRoot /><DialogResizeEdges /></>;
+  return <><StaleBuildPill /><LinkCaptureHost /><PluginDialogHost /><PasswordsUnlockHost /><SessionRawViewHost /><AnywhereFileViewer /><ThreadLinksSwitch /><PopoutRoot /><DialogResizeEdges /></>;
 }

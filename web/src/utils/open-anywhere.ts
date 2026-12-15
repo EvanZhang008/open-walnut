@@ -25,6 +25,7 @@ import { useEffect } from 'react';
 import { locatePath } from '@/api/files';
 import { isPopoutPath } from '@/popout/openPopout';
 import { openThreadLink } from './thread-link-open';
+import { threadLinksOn } from './thread-link-facts';
 
 export const OPEN_FILE_EVENT = 'walnut:open-file';
 /** Sidebar opens the notification center on it; the center opens `detail.letterId`. */
@@ -68,7 +69,10 @@ export function claimAgentLinkClick(e: Event): void {
   claimed.add(e);
 }
 
-const LINK_SELECTOR = 'a.file-link, a.letter-link, a.thread-link';
+const LINK_SELECTOR = 'a.file-link, a.letter-link';
+/** A thread link is one only while thread_id_links is on (utils/thread-link-facts.ts): off, an anchor
+ *  that names one (raw HTML a model wrote) is left to the page, and nothing is looked up. */
+const linkSelector = () => (threadLinksOn() ? `${LINK_SELECTOR}, a.thread-link` : LINK_SELECTOR);
 
 /** The link's own request, read from the anchor the renderer drew. */
 export function openAgentLink(anchor: HTMLAnchorElement): void {
@@ -78,7 +82,7 @@ export function openAgentLink(anchor: HTMLAnchorElement): void {
     return;
   }
   if (anchor.classList.contains('thread-link')) {
-    const threadId = anchor.dataset.threadLink;
+    const threadId = threadLinksOn() ? anchor.dataset.threadLink : undefined;
     if (threadId) openThreadLink(threadId, anchor);
     return;
   }
@@ -99,6 +103,11 @@ export function openAgentLink(anchor: HTMLAnchorElement): void {
   }));
 }
 
+/** The app's window comes forward for what a pop-out asked it to open (the browser may refuse). */
+export function raiseAppWindow(): void {
+  try { window.focus(); } catch { /* the browser decides */ }
+}
+
 /** The app's window opens the letters its pop-outs ask for (mounted in App.tsx, never in a pop-out). */
 export function useOpenLetterRequests(inPopout: boolean): void {
   useEffect(() => {
@@ -108,7 +117,7 @@ export function useOpenLetterRequests(inPopout: boolean): void {
       const letterId = (e.data as { letterId?: unknown } | null)?.letterId;
       if (typeof letterId !== 'string' || !/^lt-[0-9a-z]{1,12}-[0-9a-z]{4,12}$/.test(letterId)) return;
       openLetterAnywhere(letterId);
-      try { window.focus(); } catch { /* the browser decides */ }
+      raiseAppWindow();
     };
     return () => channel.close();
   }, [inPopout]);
@@ -123,7 +132,7 @@ export function useAgentLinkClickFallback(): void {
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const anchor = (e.target as Element | null)?.closest?.(LINK_SELECTOR) as HTMLAnchorElement | null;
+      const anchor = (e.target as Element | null)?.closest?.(linkSelector()) as HTMLAnchorElement | null;
       if (!anchor) return;
       e.preventDefault();
       setTimeout(() => { if (!claimed.has(e)) openAgentLink(anchor); }, 0);
