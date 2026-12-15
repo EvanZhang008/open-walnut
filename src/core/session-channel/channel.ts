@@ -5,7 +5,8 @@
  * into the leader's door), so a host that moves to another leader resumes there from that
  * leader's own confirmed position.
  *
- *   host -> any   hello  {walnutId, hostId, logId, floor, head, now}
+ *   host -> any   hello  {walnutId, hostId, logId, floor, head, now}  head: the last record taken,
+ *                         durable or still buffered
  *   leader -> host resume {walnutId, hostId, permitNumber, epoch, logId, after, reads}
  *                         after: the last seq of this log the leader applied (0: none; -1: the
  *                         leader knew this host under another log, so it always gets the rows
@@ -144,7 +145,11 @@ export class HostChannel {
   attach(link: ChannelLink): { onFrame(frame: ChannelFrame): void; onClose(): void } {
     const reader: Reader = { link, leader: false, caughtUp: false, sentUpTo: 0, alive: true, reads: new Set() }
     const log = this.o.log
-    link.send({ ch: 'sf', op: 'hello', walnutId: this.o.walnutId, hostId: this.o.hostId, logId: log.logId, floor: log.floor, head: log.head, now: this.now() })
+    // The head is every record this host holds now, a buffered one too: the leader is caught up
+    // (onCaughtUp) only once it has them all, and a buffered one reaches it live after its flush.
+    // With the durable head, a record appended just before the link opened and not flushed yet was
+    // left out, and the leader read itself caught up without it (turn-ends-reconcile.test.ts, S1).
+    link.send({ ch: 'sf', op: 'hello', walnutId: this.o.walnutId, hostId: this.o.hostId, logId: log.logId, floor: log.floor, head: log.keptHead, now: this.now() })
     const refuse = (why: string): void => {
       reader.alive = false
       try { link.send({ ch: 'sf', op: 'refuse', why }) } catch { /* closing anyway */ }

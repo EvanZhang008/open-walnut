@@ -239,6 +239,8 @@ export class FactLog {
   get logId(): string { return this.state.logId }
   /** The last durable seq (0: none yet). */
   get head(): number { return this.durableHead }
+  /** The last seq taken, durable or still buffered (it is durable after the next flush). */
+  get keptHead(): number { return this.nextSeq - 1 }
   /** The lowest seq still in the file (head + 1 when it holds none). */
   get floor(): number { return this.firstSeq }
   get acked(): number { return this.state.acked }
@@ -293,9 +295,8 @@ export class FactLog {
     if (this.closed) throw new Error('fact log closed')
     if (!SAFE_ID.test(sid)) throw new Error(`fact log: bad session id ${JSON.stringify(sid)}`)
     if (opts.continueFrom && this.state.sseq[opts.continueFrom] && !this.state.sseq[sid]) this.state.sseq[sid] = this.state.sseq[opts.continueFrom]
-    const seq = this.nextSeq++
+    const seq = this.nextSeq
     const sseq = (this.state.sseq[sid] ?? 0) + 1
-    this.state.sseq[sid] = sseq
     const full: FactRecord = {
       v: 2, seq, opId: `sf-${this.state.logId}-${seq}`, rev: 1, at: opts.at ?? this.o.now(), kind: 'session-fact', sid, sseq, name, data,
       ...(opts.line ? { line: opts.line } : {}),
@@ -304,7 +305,12 @@ export class FactLog {
     }
     const disk: FactRecord = opts.line && typeof opts.src === 'number' && Number.isSafeInteger(opts.src) && opts.src > opts.line.v
       ? { ...capRecord(full, this.o.inlineCap), src: opts.src } : capRecord(full, this.o.inlineCap)
-    this.buffered.push({ full, line: JSON.stringify(disk) + '\n', ...(disk.src !== undefined ? { src: disk.src } : {}) })
+    const line = JSON.stringify(disk) + '\n'
+    // Taken once the line is made: a fact that does not serialize takes no seq, so keptHead (and
+    // a hello) never names a record that never comes.
+    this.nextSeq = seq + 1
+    this.state.sseq[sid] = sseq
+    this.buffered.push({ full, line, ...(disk.src !== undefined ? { src: disk.src } : {}) })
     this.schedule()
     return full
   }

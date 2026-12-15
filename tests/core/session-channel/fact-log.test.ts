@@ -35,6 +35,22 @@ describe('appending', () => {
     await log.close()
   })
 
+  it('a fact that does not serialize takes no seq: the kept head stays the last record there is, and the next one goes on from it', async () => {
+    // A hello names keptHead (channel.ts): a seq taken by a throwing append would be a record the
+    // leader waits for and never gets, so it read itself caught up only at the next append.
+    const log = await open()
+    log.append('s1', 'session:user-line', { text: 'hi' })
+    await log.flush()
+    expect(() => log.append('s1', 'session:tool-use', { big: 1n })).toThrow()
+    await log.flush()
+    expect([log.head, log.keptHead]).toEqual([1, 1])
+    const next = log.append('s1', 'session:result', { result: 'ok' })
+    expect([next.seq, next.sseq, log.keptHead]).toEqual([2, 2, 2])
+    await log.flush()
+    expect((await log.read(0)).map((r) => [r.seq, r.sseq])).toEqual([[1, 1], [2, 2]])
+    await log.close()
+  })
+
   it('reopens where it was: the same log id, seq and sseq go on', async () => {
     let log = await open()
     log.append('s1', 'session:user-line', {})

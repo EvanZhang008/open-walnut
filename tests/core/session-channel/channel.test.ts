@@ -148,6 +148,26 @@ describe('the leader hears once per link that it caught up with the host\'s log'
     await log.close()
   })
 
+  it('a record the host took before the link and had not flushed yet: the leader hears it caught up only once that record applied', async () => {
+    // No flush by its own timer here: the record waits for the flush below. 2026-12-15, the S1
+    // test of turn-ends-reconcile.test.ts on a busy host: a row appended 5 ms before the link was
+    // still being written at its hello, and the leader read its rows caught up without it.
+    const { log, host } = await hostOf({ flushMs: 60_000 })
+    for (let i = 1; i <= 2; i++) log.append('s1', 'session:tool-use', { i })
+    await log.flush()
+    log.append('s1', 'session:result', { i: 3 })
+    const leader = new Leader()
+    leader.cursor = { logId: log.logId, seq: 2 }
+    const at: number[] = []
+    const link = connect(host, leader, { onCaughtUp: () => at.push(leader.applied.length) })
+    await log.flush()
+    await until(() => at.length > 0)
+    expect(at).toEqual([1])
+    expect(seqs(leader)).toEqual([3])
+    link.cut()
+    await log.close()
+  })
+
   it('a leader that asked for rows first hears it after the rows (and the records after them) applied', async () => {
     const { log, host } = await hostOf()
     for (let i = 1; i <= 3; i++) log.append('s1', 'session:tool-use', { i })
