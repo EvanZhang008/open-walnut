@@ -59,7 +59,7 @@ export function handMadeWordsKeys(sheets: [string, string][], tsx: [string, stri
  */
 const STILL_HAND_MADE: string[] = [
   'agent-search-open-session', 'am-link', 'approval-what-open', 'apps-card-add',
-  'ask-object-inline-btn', 'chat-attachments-cancel', 'chat-queue-clear',
+  'ask-object-inline-btn', 'chat-queue-clear',
   'edit-diff-expand', 'engine-settings-status-more', 'error-suggestion-link', 'ext-panel-link',
   'fr-link', 'launch-source-note-action', 'mail-correct-link', 'mail-invite-link',
   'mail-load-older', 'mail-route-link', 'mail-router-link', 'mail-row-strip-jump',
@@ -68,7 +68,7 @@ const STILL_HAND_MADE: string[] = [
   'phone-needs-you-more', 'phone-search-cancel', 'phone-status-row-btn', 'phone-topbar-text-btn',
   'project-scripts-add', 'project-scripts-link', 'quote-pin-popover-unpin', 'scd-link', 'session-cost-budget-edit',
   'session-diff-ai-retry', 'session-diff-comment-sendnow', 'session-diff-rendered-lineno',
-  'session-msg-retry-btn', 'session-msg-send-now-btn', 'session-notes-action', 'stale-build-pill-action',
+  'session-msg-retry-btn', 'session-notes-action', 'stale-build-pill-action',
   'task-kebab-walnut-pick', 'thread-asked-inline-btn', 'thread-stack-back',
   'thread-toast-action', 'thread-tree-text-btn', 'top-thread-whole', 'topic-chip-host',
   'trigger-jobs-link', 'unpaired-notice-text-btn', 'vd-has-filter', 'wf-script-toggle', 'wf-transcript-toggle',

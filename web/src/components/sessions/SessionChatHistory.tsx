@@ -6668,7 +6668,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
               {/* Past the bound, the server's reason also says how long (queued-wait.ts). */}
               <HeldSince m={{ status: m.status, timestamp: m.timestamp, heldReason: reason }} />
               {clocked && !sentNow.has(m.queueId) && (
-                <button type="button" className="session-msg-send-now-btn" onClick={() => {
+                <button type="button" className="btn btn-link btn-link-inline session-msg-send-now-btn" onClick={() => {
                   setSentNow((prev) => new Set(prev).add(m.queueId));
                   onRetryFailed?.(m.queueId);
                 }}>Send now</button>

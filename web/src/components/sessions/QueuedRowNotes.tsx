@@ -67,7 +67,7 @@ export function QueuedWaitNote({ m, turnRunning, syncError, sending, onSendNow }
     <QueueNote className="session-msg-wait-note" closeKey={m.queueId}>
       {line}
       {!m.afterTurn && !clientOnly && !sending && (
-        <button type="button" className="session-msg-send-now-btn" onClick={onSendNow}>Send now</button>
+        <button type="button" className="btn btn-link btn-link-inline session-msg-send-now-btn" onClick={onSendNow}>Send now</button>
       )}
       {sending && <span className="session-msg-send-now-sent"> Sending…</span>}
     </QueueNote>

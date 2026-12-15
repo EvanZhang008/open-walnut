@@ -139,7 +139,7 @@ export function ComposerAttachmentStrip({ attachments, notice, sendWhenReady, ke
       <div className={`chat-attachments-note${failed > 0 || notice ? ' is-warning' : ''}`} aria-live="polite">
         {notice ? <span>{notice}</span> : status ? <span>{status}</span> : null}
         {sendWhenReady && failed === 0 && onCancelSend && (
-          <button type="button" className="chat-attachments-cancel" onClick={onCancelSend}>Don&apos;t send yet</button>
+          <button type="button" className="btn btn-link btn-link-inline" onClick={onCancelSend}>Don&apos;t send yet</button>
         )}
         {pictureFailures.map((a) => (
           <span key={a.id} className="chat-attachments-failure">{`${a.name}: ${a.error ?? 'not uploaded'}`}</span>

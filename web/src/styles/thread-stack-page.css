@@ -157,6 +157,13 @@
 .thread-queue-note { margin-top: 2px; color: var(--fg-muted); font-size: var(--font-size-sm); text-align: right; }
 /* Its × (NoticeClose, QueuedRowNotes QueueNote) after its words, on their line. */
 .thread-queue-note .queue-note-close { margin: -4px -6px -4px 2px; vertical-align: middle; }
+/* On a phone the link before it ("Send now") is a finger tall (buttons.css). The word that takes
+   its place keeps that height, so the note does not jump under the finger, and the × stands clear
+   of the link's last letters (its own 44 px target reaches left of its circle). */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .thread-queue-note .session-msg-send-now-sent { display: inline-flex; align-items: center; min-height: 44px; vertical-align: middle; white-space: pre; }
+  .thread-queue-note .btn-link-inline + .queue-note-close { margin-left: 12px; }
+}
 
 /* The drawer toggle's fixed slot in the session header. */
 /* Zero layout height, centred on the row: the 24px toggle appearing on the first
