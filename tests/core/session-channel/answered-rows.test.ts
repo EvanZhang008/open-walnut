@@ -281,9 +281,9 @@ describe('the leader\'s channels start', () => {
 
   it('a seeded session whose leader row exists is watched again when no hand-over of it is pending; one with a pending hand-over is not', async () => {
     _setActiveLeaderSideForTesting({ resyncNow: () => {} } as unknown as LeaderSide)
-    for (const sid of ['50000000-0000-4000-8000-0000000000b1', '50000000-0000-4000-8000-0000000000b2']) {
-      await createSessionRecord(sid, 't-seed', 'p', '/w', { host: HOST, title: 'Seeded', initialProcessStatus: 'idle' })
-      await handStart(HOST, sid, { taskId: 't-seed' })
+    for (const [sid, task] of [['50000000-0000-4000-8000-0000000000b1', 't-seed-1'], ['50000000-0000-4000-8000-0000000000b2', 't-seed-2']] as const) {
+      await createSessionRecord(sid, task, 'p', '/w', { host: HOST, title: 'Seeded', initialProcessStatus: 'idle' })
+      await handStart(HOST, sid, { taskId: task })
     }
     // The second start's answer has not come: its hand-over mark stands, and its own path watches it.
     writeHandOverMark({ sid: '50000000-0000-4000-8000-0000000000b2', host: HOST, kind: 'start', since: Date.now() })
