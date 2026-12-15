@@ -502,6 +502,8 @@ async function pressWalk(page: Page, request: APIRequestContext, width: number):
   }
   const marksBefore = await markedThreads(request)
   const threadsBefore = { rain: await storedThread(request, T.rain), bed: await storedThread(request, T.bed) }
+  await rain.scrollIntoViewIfNeeded()
+  await shot(page, rain, `ackall-updated-white-${width}`)
   await bed.scrollIntoViewIfNeeded()
   await shot(page, bed, `ackall-working-white-${width}`)
   const before = await cardRects(hist)
@@ -522,6 +524,8 @@ async function pressWalk(page: Page, request: APIRequestContext, width: number):
     expect(await cardRects(hist), `${width} px, after the press on ${await c.getAttribute('data-thread-id')}`).toEqual(before)
   }
   await shot(page, bed, `ackall-working-grey-${width}`)
+  await rain.scrollIntoViewIfNeeded()
+  await shot(page, rain, `ackall-updated-grey-${width}`)
   expect(await emptyFoots(hist)).toEqual([])
   expect(await footsFit(hist)).toEqual([])
   // No other card greyed.

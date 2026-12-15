@@ -42,7 +42,7 @@ function greyOf(t: OrgThread, card: string): CardGrey | null {
   const replies = sentRepliesOf(t, ROW, card, chatReplies.all())
   const p = chatReplies.pendingAll().get(card)
   const replied = repliedOn(replies, pendingShown(p, replies) ? p : null, chatReplies.wentAll().has(card))
-  return cardGreyOf('ack', { replied, pressed: !!chatPresses.get(card)?.press, read: false, acknowledged: false, mark: null, earlier: false })
+  return cardGreyOf('ack', { replied, pressed: !!chatPresses.get(card)?.press, read: false, acknowledged: false, mark: null, earlier: false, boxFiledAt: null })
 }
 
 /**
@@ -74,7 +74,7 @@ const WALKS: Record<keyof typeof OWN_ACTIONS, () => Walk | Promise<Walk>> = {
     const pending = greyOf(thread([ASKED]), card)
     // Saved: the press keeps its Undo record, and the store reads the box acknowledged.
     chatPresses.set(card, { press: { ack: { id: 'description', at: ROW.at }, undoAt: at(1) } })
-    const final = cardGreyOf('read', { replied: false, pressed: true, read: true, acknowledged: true, mark: null, earlier: false })
+    const final = cardGreyOf('read', { replied: false, pressed: true, read: true, acknowledged: true, mark: null, earlier: false, boxFiledAt: null })
     // Refused: the press is taken off, its failure said beside the key.
     chatPresses.set(card, { failed: { how: 'ack', why: 'Not saved.', box: 'description' } as never })
     return { pending, final, refused: greyOf(thread([ASKED]), card) }
@@ -83,7 +83,7 @@ const WALKS: Record<keyof typeof OWN_ACTIONS, () => Walk | Promise<Walk>> = {
     // His press of a quiet line's Acknowledge (a card whose box newer words replaced): his mark at once.
     const chat = 'task-tulip-bed'
     const card = { thread: 'th-00000000ef01', row: 'msg-tulip-1' }
-    const greyNow = (c: typeof card) => cardGreyOf('replaced', { replied: false, pressed: false, read: false, acknowledged: false, mark: seenMarkOf(_cardSeenMarksForTesting(chat), c), earlier: false })
+    const greyNow = (c: typeof card) => cardGreyOf('replaced', { replied: false, pressed: false, read: false, acknowledged: false, mark: seenMarkOf(_cardSeenMarksForTesting(chat), c), earlier: false, boxFiledAt: null })
     let answer: (v: unknown) => void = () => {}
     const posted = new Promise((res) => { answer = res })
     posts.next = () => posted

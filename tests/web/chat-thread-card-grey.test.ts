@@ -11,7 +11,7 @@ import { sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply
 import { READ_WORD } from '../../web/src/components/sessions/chat-thread-card-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
-const none = { replied: false, pressed: false, read: false, acknowledged: false, mark: null as { by: string } | null, earlier: false }
+const none = { replied: false, pressed: false, read: false, acknowledged: false, mark: null as { by: string; at?: string } | null, earlier: false, boxFiledAt: null as number | null }
 
 // Invented garden data: a card's row, the answer it drew, and one Follow up filed on its thread after it.
 const NOW = Date.parse('2026-12-12T12:00:00.000Z')

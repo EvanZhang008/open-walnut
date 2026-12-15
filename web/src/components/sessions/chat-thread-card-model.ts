@@ -140,7 +140,8 @@ export function partAnswerOf(t: OrgThread, shared: ReadonlySet<string>, now: num
  *   null     no foot yet: the row streams, the part's end line has not come, or the row has no time
  */
 export type PartFoot = 'ack' | 'read' | 'replaced' | 'kept' | 'updated' | 'missing';
-export interface PartStanding { answer: PartAnswer | null; foot: PartFoot | null; how?: 'acknowledged' | 'read' }
+/** `filedAt`: on an `ack` standing, when its box's words were filed (ms), so a mark of his before it reads the box seen (card-seen.ts replySeen). */
+export interface PartStanding { answer: PartAnswer | null; foot: PartFoot | null; how?: 'acknowledged' | 'read'; filedAt?: number }
 
 /** The words of the quiet foot lines (PART_FOOTS), written once. */
 export const UPDATED_WORDS = 'Updated';
@@ -275,7 +276,7 @@ export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: n
     // `seen` with the experiment off: they are no news for him, and the card says the thread's state (kept).
     const seen = hit.b.seen ? { id: hit.b.seen.id, at: hit.b.seen.at } : null;
     const answer: PartAnswer = { box: hit.b.key, ack: hit.open ? hit.b.ack ?? seen : null };
-    if (answer.ack) return { answer, foot: 'ack' };
+    if (answer.ack) return { answer, foot: 'ack', filedAt: filedAt(hit.b) };
     const acked = ackRead(t, hit.b.ackId, filedAt(hit.b));
     // Behind Earlier only because newer words replaced it: white unless he read it, here or in the
     // Threads list (review r2 M1: a box read anywhere is never asked of him again). A carried earlier

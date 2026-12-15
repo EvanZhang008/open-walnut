@@ -259,7 +259,7 @@ describe('a part found by its words when no answer was filed at its row (2026-12
     // Reopened: his Follow up takes the close off (threads-model.ts), so only the summary's own Acknowledge is left.
     const reopened = summarized()
     expect(reopened.closed).toBeUndefined()
-    expect(partStandingOf(reopened, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toEqual({ answer: { box: 'description', ack: SUMMARY_ACK }, foot: 'ack' })
+    expect(partStandingOf(reopened, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toEqual({ answer: { box: 'description', ack: SUMMARY_ACK }, foot: 'ack', filedAt: expect.any(Number) })
   })
 
   it('the stored text is the part cut short by the store\'s own cut: its box', () => {
@@ -323,7 +323,29 @@ describe('a part found by its words when no answer was filed at its row (2026-12
 
   it('a row with no entry for the thread and an unread answer with the words: its box and Acknowledge', () => {
     const t = thread([{ id: 'tm-00000000ab41', at: at(30), text: 'How is bed 3?', answer: { at: at(18), text: NEW_WORDS } }])
-    expect(partStandingOf(t, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS))).toEqual({ answer: { box: 'tm-00000000ab41', ack: { id: 'tm-00000000ab41', at: at(18) } }, foot: 'ack' })
+    expect(partStandingOf(t, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS))).toEqual({ answer: { box: 'tm-00000000ab41', ack: { id: 'tm-00000000ab41', at: at(18) } }, foot: 'ack', filedAt: expect.any(Number) })
+  })
+
+  it('his mark of a card no box held, whose box the store filed after it: the chat card stays grey, by the one rule (owner 2026-12-15)', () => {
+    const Q = { id: 'tm-00000000ab61', at: at(30), text: 'How is bed 4?' }
+    const before = thread([Q])
+    expect(partStandingOf(before, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS)).foot).toBe('missing')
+    const mark = { by: HUMAN_BY, at: at(19) }
+    const base = { replied: false, pressed: false, read: false, acknowledged: false, earlier: false, boxFiledAt: null }
+    expect(cardGreyOf('missing', { ...base, mark })).toMatchObject({ seat: 'line', word: undefined, byMark: true })
+    // The box is filed after his mark, with the very words he marked: its Acknowledge reads them seen through it.
+    const after = thread([{ ...Q, answer: { at: at(18), filedAt: at(18), text: NEW_WORDS } }])
+    const standing = partStandingOf(after, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS))
+    expect(standing.foot).toBe('ack')
+    expect(standing.filedAt).toBe(Date.parse(at(18)))
+    const grey = cardGreyOf('ack', { ...base, mark, boxFiledAt: standing.filedAt ?? null })
+    expect(grey).toMatchObject({ seat: 'foot', word: undefined, replied: false, labelled: true, byMark: false })
+    expect(cardAckOf('ack', grey)).toBeNull()
+    // The Threads page's call says the same of this reply, from the thread itself (its box still unread there).
+    expect(replySeen(after, { mark, box: { id: Q.id, filedAt: standing.filedAt!, open: true } })).toBe('acknowledged')
+    // A mark taken after the box was filed reads no box (his press on it writes the box's read), nor a session's mark.
+    expect(cardGreyOf('ack', { ...base, mark: { by: HUMAN_BY, at: at(17) }, boxFiledAt: standing.filedAt ?? null })).toBeNull()
+    expect(cardGreyOf('ack', { ...base, mark: { by: 'task:compost-1', at: at(19) }, boxFiledAt: standing.filedAt ?? null })).toBeNull()
   })
 
   it('no foot while the row streams, before the part\'s end line, or on a row with no time', () => {
@@ -387,7 +409,7 @@ describe('every white card can be marked seen (class guard, 2026-12-14)', () => 
     return [...list.matchAll(/'([a-z]+)'/g)].map((m) => m[1]!)
   }
   // What his eyes alone make of each kind: only a read the store records already (the `read` standing).
-  const unseen = (kind: ChatCardKind) => ({ replied: false, pressed: false, read: kind === 'read', acknowledged: false, mark: null as { by: string } | null, earlier: false })
+  const unseen = (kind: ChatCardKind) => ({ replied: false, pressed: false, read: kind === 'read', acknowledged: false, mark: null as { by: string; at?: string } | null, earlier: false, boxFiledAt: null as number | null })
   // His own mark of the card, and one a session wrote (agent parity: kept, greys nothing).
   const HIS = { by: HUMAN_BY }
   const A_TASK = { by: 'task:compost-1' }
@@ -596,7 +618,7 @@ describe('a part under a working or update line, the newest words of its thread,
       const base = thread([{ id: 'tm-00000000ab52', at: at(60), text: 'How are the bins?', answer: { at: at(59), text: 'Ordered.' } }])
       const t = { ...base, messages: base.messages.map((m) => ({ ...m, readAt: at(58) })), state: 'working', reply: HOLD, replyAt: at(29), by: 'agent' } as unknown as OrgThread
       const got = partStandingOf(t, EMPTY, NOW, saved(at(29)), closedPart(HOLD))
-      expect(got).toEqual({ answer: { box: 'description', ack: { id: 'description', at: at(29) } }, foot: 'ack' })
+      expect(got).toEqual({ answer: { box: 'description', ack: { id: 'description', at: at(29) } }, foot: 'ack', filedAt: expect.any(Number) })
     })
   }
 
@@ -616,7 +638,7 @@ describe('a part under a working or update line, the newest words of its thread,
     const first = partStandingOf(t, EMPTY, NOW, saved(FIRST_AT), closedPart(HOLD))
     const second = partStandingOf(t, EMPTY, NOW, { ...saved(FIRST_AT), turnAt: SECOND_AT }, closedPart(NEW_WORDS))
     expect(first).toEqual({ answer: null, foot: 'updated' })
-    expect(second).toEqual({ answer: { box: 'tm-00000000ab53', ack: { id: 'tm-00000000ab53', at: SECOND_AT } }, foot: 'ack' })
+    expect(second).toEqual({ answer: { box: 'tm-00000000ab53', ack: { id: 'tm-00000000ab53', at: SECOND_AT } }, foot: 'ack', filedAt: expect.any(Number) })
     // The second reply as its own row, at its own time: the same.
     expect(partStandingOf(t, EMPTY, NOW, saved(SECOND_AT), closedPart(NEW_WORDS)).foot).toBe('ack')
   })

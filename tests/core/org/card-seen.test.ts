@@ -22,7 +22,7 @@ vi.mock('../../../src/core/task-manager.js', async (importOriginal) => ({
 }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { HUMAN_BY, SEEN_UNDO_MS, boxReadByHim, cardRefOf, cardSeen, normalizeSeenMark, replySeen, replySeenMarkOf, seenKeyOf, seenMarkOf, type SeenMark } from '../../../src/core/org/card-seen.js'
+import { HUMAN_BY, SEEN_UNDO_MS, boxReadByHim, cardRefOf, cardSeen, markedBeforeBox, normalizeSeenMark, replySeen, replySeenMarkOf, seenKeyOf, seenMarkOf, type SeenMark } from '../../../src/core/org/card-seen.js'
 import { CARD_SEEN_VERSION, CardSeenNewer, MAX_MARKS, _cardSeenParsesForTesting, cardSeenFile, cardSeenOf, cardSeenOfMany, cardSeenRead, markCardSeen, threadKnownOn, unmarkCardSeen, type StoredMark } from '../../../src/core/org/card-seen-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -111,6 +111,19 @@ describe('replySeen: one rule for the chat card and the Threads page', () => {
     expect(replySeen({}, { mark: { by: 'task:bed-lead' } })).toBeNull()
     expect(boxReadByHim({ closed: { how: 'acked', by: HUMAN_BY, at: '2026-12-14T10:01:00.000Z' } }, 'x', filed)).toBe(true)
     expect(boxReadByHim({ closed: { how: 'acked', by: HUMAN_BY, reacted: true, at: '2026-12-14T10:01:00.000Z' } }, 'x', filed)).toBe(false)
+  })
+  it('a reply he marked seen while no box held it, whose box was filed later, reads seen through the mark (owner 2026-12-15)', () => {
+    const his = { by: HUMAN_BY, at: '2026-12-14T09:58:00.000Z' }
+    // Marked on the card while it had no box (missing): seen.
+    expect(replySeen({}, { mark: his })).toBe('acknowledged')
+    // Its box filed after the mark, open and unread in the thread's store: still seen, through the mark.
+    expect(replySeen({}, { mark: his, box: box(true) })).toBe('acknowledged')
+    expect(replySeen(null, { mark: his, box: { filedAt: filed, open: true } })).toBe('acknowledged')
+    expect(markedBeforeBox(his, box(true))).toBe(true)
+    // A mark after the box was filed, one on its way (no time yet), or a session's: the box's own read decides.
+    expect(replySeen({}, { mark: { by: HUMAN_BY, at: '2026-12-14T10:02:00.000Z' }, box: box(true) })).toBeNull()
+    expect(replySeen({}, { mark: { by: HUMAN_BY }, box: box(true) })).toBeNull()
+    expect(replySeen({}, { mark: { by: 'task:bed-lead', at: his.at }, box: box(true) })).toBeNull()
   })
   it('a card with no box to read drawn before the store began is seen "earlier"; one with a box keeps the box\'s truth', () => {
     expect(replySeen({}, { earlier: true })).toBe('earlier')

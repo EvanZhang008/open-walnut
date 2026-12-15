@@ -18,9 +18,14 @@
  * word. Every mark records its writer (`by`): a session may write one too (agent parity), kept beside
  * his, never in place of it; only his own (`by` human) greys his card.
  *
- * A reply is seen by one rule on every surface (replySeen): the chat card and the Threads page both
- * read his recorded read of the reply's box (boxReadByHim), even once newer words replaced that box,
- * so a box he read anywhere is never asked of him again (review r2 M1).
+ * A reply is seen by one rule on every surface (replySeen): the chat card, the Threads page and its
+ * counts, and the phone all call replySeen, never the box's own read alone (owner, 2026-12-15). It reads
+ * his recorded read of the reply's box (boxReadByHim), even once newer words replaced that box, so a box
+ * he read anywhere is never asked of him again (review r2 M1); and his mark of the card made before its
+ * box was filed (a card he marked while no box held its words, whose box the store filed later): the
+ * box holds words he already saw, so it reads seen through that mark. No listener copies a mark into
+ * the thread's store (the box's read stays unread there): a reader that asks the box alone says unread
+ * where he saw it.
  *
  * Pure, no imports: the web calls it as the server does.
  */
@@ -98,11 +103,11 @@ export function replySeenMarkOf(marks: readonly SeenMark[] | null | undefined, t
 
 /** What a surface knows of one card, each from its own store; absent: not so. */
 export interface SeenFacts {
-  /** The card's seen mark (seenMarkOf), or his press of it on its way to the store. */
-  mark?: { by: string } | null | undefined;
+  /** The card's seen mark (seenMarkOf), or his press of it on its way to the store (`at`: when the store took it). */
+  mark?: { by: string; at?: string | undefined } | null | undefined;
   /**
    * The card has a box to read (the chat's `ack` standing): that box's read decides, and a mark on the
-   * card is not read, so no surface says seen while the thread's store says unread.
+   * card is not read here (replySeen reads one made before the box was filed: markedBeforeBox).
    */
   boxToRead?: boolean | undefined;
   /** His own reply from the card is stored, or the server took the one on its way. */
@@ -158,14 +163,26 @@ export function boxReadByHim(t: ThreadReads, boxId: string, filedAt: number): bo
   return Number.isFinite(acked) && Number.isFinite(filedAt) && acked >= filedAt;
 }
 
+/** The reply's box on the thread's card: its ack id (absent: the caller read the box already), when its words were filed (ms), and whether it is still there to read. */
+export interface ReplyBox { id?: string | undefined; filedAt: number; open: boolean }
+
+/** His own mark of the card, taken before its box was filed: the box holds words he already saw. Pure. */
+export function markedBeforeBox(mark: SeenFacts['mark'], box: ReplyBox | null | undefined): boolean {
+  if (!mark || mark.by !== HUMAN_BY || !mark.at || !box) return false;
+  const at = Date.parse(mark.at);
+  return Number.isFinite(at) && Number.isFinite(box.filedAt) && box.filedAt > at;
+}
+
 /**
- * Is this reply (one card of a thread) seen, and how: the one rule the chat card
- * (chat-thread-card-model.ts, chat-thread-card-grey.ts) and the Threads page and its counts call. `box`:
- * the reply's box on the thread's card (its ack id, when its words were filed, and whether it is still
- * there to read: `open`); absent, no box holds its words. His recorded read of that box counts wherever
- * he made it (the Threads list too), replaced or not; a mark counts only where no box is to read. Pure.
+ * Is this reply (one card of a thread) seen, and how: the one rule every reader calls (the chat card,
+ * chat-thread-card-grey.ts cardGreyOf; the Threads page, its counts and the phone next), never the box's
+ * read alone. `box`: the reply's box on the thread's card; absent, no box holds its words. Seen by his
+ * recorded read of that box wherever he made it (the Threads list too), replaced or not (`t`; or `read`,
+ * when the caller read the box already); by his mark of the card made before the box was filed
+ * (markedBeforeBox); else a mark counts only where no box is to read. Pure.
  */
-export function replySeen(t: ThreadReads, f: Omit<SeenFacts, 'read' | 'boxToRead'> & { box?: { id: string; filedAt: number; open: boolean } | null | undefined }): Seen | null {
-  const read = f.box && boxReadByHim(t, f.box.id, f.box.filedAt) ? 'acknowledged' : null;
+export function replySeen(t: ThreadReads | null, f: Omit<SeenFacts, 'boxToRead'> & { box?: ReplyBox | null | undefined }): Seen | null {
+  const boxRead = f.read ?? (t && f.box?.id && boxReadByHim(t, f.box.id, f.box.filedAt) ? 'acknowledged' : null);
+  const read = boxRead ?? (markedBeforeBox(f.mark, f.box) ? 'acknowledged' : null);
   return cardSeen({ ...f, boxToRead: !!f.box?.open, read });
 }
