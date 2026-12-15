@@ -3,7 +3,7 @@
  * the health tick warns when one is over it, and a new module-level cache cannot appear in
  * src/ without being put on the ledger or named here.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -13,6 +13,7 @@ import {
   watchMemoryBurst, startMemoryBurstProbe, BURST_PROBE_EVERY_MS, BURST_HEAP_WALK_MB, BURST_FOOTPRINT_MB, BURST_FOOTPRINT_EVERY_MS, footprintCategories, _setFootprintRunnerForTesting, registerBurstContext, onMemoryBurst, BURST_RISE_MB, BURST_WINDOW_MS, BURST_EVERY_MS,
 } from '../../../src/core/observability/memory-ledger.js';
 import { log } from '../../../src/logging/index.js';
+import { _setGcPausePriorForTesting } from '../../../src/core/observability/gc-nudge-gate.js';
 
 const ROOT = path.resolve(__dirname, '../../..');
 
@@ -137,6 +138,11 @@ describe('sampledStringChars', () => {
 const HEAP = 10_000;
 
 describe('nudgeGcUnderPressure', () => {
+  // These say when the ledger wants an ask; whether it may (a person here, a wake, the predicted
+  // pause) is tests/core/observability/gc-nudge-gate.test.ts's. No prior: the fake collections take no time.
+  beforeEach(() => { _setGcPausePriorForTesting(0); });
+  afterEach(() => { _setGcPausePriorForTesting(null); });
+
   it('asks for a full collection over the threshold, at most once per interval, and logs what it freed', () => {
     const info = vi.spyOn(log.obs, 'info').mockImplementation(() => {});
     const gc = vi.fn();

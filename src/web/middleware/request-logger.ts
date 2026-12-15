@@ -251,7 +251,8 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
   const start = Date.now()
   const streamed = watchStream(res, start)
   inFlight.set(reqId, { method: req.method, path: (req.originalUrl ?? '').split('?')[0] ?? '', start })
-  if (isAppRequest(req)) noteAppRequest()
+  // Ended in record(): while it is in flight the forced collection waits (core/observability/gc-nudge-gate.ts).
+  const appRequestEnded = isAppRequest(req) ? noteAppRequest() : null
   // A compressed answer has no content-length: the socket's own count says what went out
   // (one request at a time on an HTTP/1.1 connection).
   const wroteBefore = req.socket?.bytesWritten ?? 0
@@ -265,6 +266,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
   const record = (aborted: boolean) => {
     if (logged) return
     logged = true
+    appRequestEnded?.()
     const entry = inFlight.get(reqId)
     inFlight.delete(reqId)
     // A REQUEST'S TIME IS ITS TIME AWAKE. The wall clock counts the Mac's sleep: 2026-12-12 a history

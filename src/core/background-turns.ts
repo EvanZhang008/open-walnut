@@ -61,6 +61,8 @@ export const WAKE_WINDOW_MAX_MS = 3 * 60_000
 export const APP_IDLE_MS = 1_000
 /** ...but never longer than this. */
 export const APP_WAIT_MAX_MS = 10_000
+/** An app request still open after this long no longer counts as one the person waits on (a lost end, a hung read). */
+export const APP_IN_FLIGHT_STALE_MS = 2 * 60_000
 /** The window's line waits for its jobs' run times at most this long after it closed. */
 export const LOG_WAIT_MAX_MS = 10 * 60_000
 /** The server switch that turns the windows off. */
@@ -132,6 +134,10 @@ let win: WakeWindow | null = null
 /** The last wake seen: a wake before this process started opens no window. */
 let handledWake = sleepLedgerNow()
 let lastAppRequestAt = -Infinity
+let lastAppRequestEndAt = -Infinity
+/** The app's requests in flight: id to when it started. */
+const appInFlight = new Map<number, number>()
+let appRequestSeq = 0
 let seq = 0
 let enabled = false
 /** WALNUT_WAKE_TURNS=0 on a server: no window, a line a wake saying so. */
@@ -368,9 +374,30 @@ export async function withBackgroundTurn<T>(name: string, fn: () => Promise<T>):
   }
 }
 
-/** A request from the app started (request-logger.ts): inside a wake window the next grant waits for the app to go quiet. */
-export function noteAppRequest(): void {
-  lastAppRequestAt = sleepLedgerNow()
+/**
+ * A request from the app started (request-logger.ts): inside a wake window the next grant waits for
+ * the app to go quiet. Answers its end, which the logger calls once the request ended (more calls do
+ * nothing): the forced collection waits while one is in flight (observability/gc-nudge-gate.ts).
+ */
+export function noteAppRequest(): () => void {
+  const at = sleepLedgerNow()
+  lastAppRequestAt = at
+  const id = ++appRequestSeq
+  appInFlight.set(id, at)
+  return () => { if (appInFlight.delete(id)) lastAppRequestEndAt = sleepLedgerNow() }
+}
+
+/**
+ * How long the app has been quiet at `now` (the ledger's wall clock): 0 while one of its requests is
+ * in flight, else since the latest start or end of one (Infinity: none seen). A request open
+ * APP_IN_FLIGHT_STALE_MS no longer counts and is forgotten, so a lost end never holds it at 0.
+ */
+export function appRequestQuietMs(now: number = sleepLedgerNow()): number {
+  for (const [id, at] of appInFlight) {
+    if (now - at < APP_IN_FLIGHT_STALE_MS) return 0
+    appInFlight.delete(id)
+  }
+  return Math.max(0, now - Math.max(lastAppRequestAt, lastAppRequestEndAt))
 }
 
 /** True while a wake window holds background jobs. */
@@ -388,6 +415,8 @@ export function __resetBackgroundTurnsForTest(on = false, opts: { switchedOff?: 
   win = null
   handledWake = sleepLedgerNow()
   lastAppRequestAt = -Infinity
+  lastAppRequestEndAt = -Infinity
+  appInFlight.clear()
   seq = 0
   enabled = on && !opts.switchedOff
   switchedOff = !!opts.switchedOff
