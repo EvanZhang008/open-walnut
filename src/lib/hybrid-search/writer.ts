@@ -8,11 +8,20 @@
  *   2. UPDATE/INSERT the doc row, PRESERVING the rowid (doc_vec + ident
  *      reference it; INSERT OR REPLACE would mint a new one)
  *   3. INSERT the tokenized streams into doc_fts at that rowid
- *   4. rewrite ident rows
+ *   4. make the ident rows the new identifiers and names, by their difference
+ *      (syncIdentRows)
  *   5. drop doc_vec rows — stale vectors must not rescore new content
  *      (with an embedder, the vectors of passages whose text did not change
  *      move to their new seq instead, and the rest wait in vec_spare by the
- *      key of their text for the backfill to place: vector-reuse.ts)
+ *      key of their text for the backfill to place: vector-reuse.ts). Rows
+ *      that stay as they are (same seq, vector and key) are not written
+ *      (writeVecRows).
+ *
+ * Steps 4 and 5 write only what changes (2026-12-15): deleting a session's
+ * commit SHAs and vector rows to write them again read a random page a row
+ * (each SHA on its own leaf of the ident key, each vector on its own overflow
+ * page), up to 735 ms on the event loop after a wake. The rows left are the
+ * rows the delete-all protocol left (tests/lib/hybrid-search-diff-writes.test.ts).
  *
  * A content hash (fields + identifiers, NOT updatedAt) skips unchanged docs;
  * a pure timestamp change costs one UPDATE and no FTS work.
@@ -161,28 +170,105 @@ export interface Writer {
 const LOCKED_RETRY_MS = 50;
 const LOCKED_TRIES = 100;
 
-const nameStmts = new WeakMap<SearchDb, { read: Statement<unknown[]>; add: Statement<unknown[]>; drop: Statement<unknown[]> }>();
+/** The field of an ident row written from Doc.identifiers. */
+const IDENT_FIELD = 'ident';
 
 /**
- * Make a doc's name rows (Doc.names) these, by their difference: a session's body changes each turn
- * and its thousands of names do not, and deleting and inserting them all held the loop each time.
- * Runs inside the caller's transaction.
+ * The ident rows (token to field) a doc holds once `idents` and `names` are written over `have`, as
+ * the protocol before 2026-12-15 left them: the doc's rows other than names deleted, each identifier
+ * inserted unless the token is held (a name keeps it), then the names synced (a name no longer named
+ * is deleted, an identifier included; a new name is added unless the token is held). `idents` are
+ * tokens as they are stored; names are trimmed and lowercased here.
  */
-export function syncNameRows(db: SearchDb, docId: number, names: readonly string[]): void {
-  let s = nameStmts.get(db);
-  if (!s) {
-    s = {
-      read: db.prepare(`SELECT token FROM ident WHERE doc_id = ? AND field = '${NAME_FIELD}'`),
-      add: db.prepare(`INSERT OR IGNORE INTO ident (token, doc_id, field) VALUES (?, ?, '${NAME_FIELD}')`),
-      drop: db.prepare(`DELETE FROM ident WHERE token = ? AND doc_id = ? AND field = '${NAME_FIELD}'`),
-    };
-    nameStmts.set(db, s);
-  }
+export function identRowsAfter(have: ReadonlyMap<string, string>, idents: readonly string[], names: readonly string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const hadNames = new Set<string>();
+  for (const [token, field] of have) if (field === NAME_FIELD) { out.set(token, field); hadNames.add(token); }
+  for (const token of idents) if (token && !out.has(token)) out.set(token, IDENT_FIELD);
   const want = new Set<string>();
   for (const raw of names) { const t = raw.trim().toLowerCase(); if (t) want.add(t); }
-  const have = new Set((s.read.all(docId) as Array<{ token: string }>).map((r) => r.token));
-  for (const t of have) if (!want.has(t)) s.drop.run(t, docId);
-  for (const t of want) if (!have.has(t)) s.add.run(t, docId);
+  for (const token of hadNames) if (!want.has(token)) out.delete(token);
+  for (const token of want) if (!hadNames.has(token) && !out.has(token)) out.set(token, NAME_FIELD);
+  return out;
+}
+
+const identStmts = new WeakMap<SearchDb, { read: Statement<unknown[]>; add: Statement<unknown[]>; drop: Statement<unknown[]>; move: Statement<unknown[]> }>();
+
+/**
+ * Make a doc's ident rows its identifiers and names (identRowsAfter), writing only the rows that
+ * change: a session's body changes each turn and its commit SHAs and file names do not. Runs inside
+ * the caller's transaction.
+ */
+export function syncIdentRows(db: SearchDb, docId: number, idents: readonly string[], names: readonly string[]): void {
+  let s = identStmts.get(db);
+  if (!s) {
+    s = {
+      read: db.prepare(`SELECT token, field FROM ident WHERE doc_id = ?`),
+      // OR IGNORE: two tokens that differ as strings can be one stored (lone surrogates each store
+      // as U+FFFD), and the second would fail the whole upsert on the key.
+      add: db.prepare(`INSERT OR IGNORE INTO ident (token, doc_id, field) VALUES (?, ?, ?)`),
+      drop: db.prepare(`DELETE FROM ident WHERE token = ? AND doc_id = ?`),
+      move: db.prepare(`UPDATE ident SET field = ? WHERE token = ? AND doc_id = ?`),
+    };
+    identStmts.set(db, s);
+  }
+  const have = new Map((s.read.all(docId) as Array<{ token: string; field: string }>).map((r) => [r.token, r.field]));
+  const want = identRowsAfter(have, idents, names);
+  for (const [token, field] of have) {
+    const next = want.get(token);
+    if (next === undefined) s.drop.run(token, docId);
+    else if (next !== field) s.move.run(next, token, docId);
+  }
+  for (const [token, field] of want) if (!have.has(token)) s.add.run(token, docId, field);
+}
+
+/** A stored vector row, as syncVecRows compares it. */
+export interface VecRow { seq: number; vec: Uint8Array; pkey: string | null }
+
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => Buffer.compare(a, b) === 0;
+
+/**
+ * Make a doc's vector rows `want`, from `have` (its rows now), writing only the rows that change: a
+ * row whose seq, vector and key all stay is not written. Runs inside the caller's transaction.
+ */
+function syncVecRows(
+  stmts: { insert: Statement<unknown[]>; drop: Statement<unknown[]> },
+  docId: number,
+  have: readonly VecRow[],
+  want: readonly VecRow[],
+): void {
+  const next = new Map(want.map((r) => [r.seq, r]));
+  for (const row of have) {
+    const w = next.get(row.seq);
+    if (!w) { stmts.drop.run(docId, row.seq); continue; }
+    if ((w.pkey ?? null) === (row.pkey ?? null) && sameBytes(w.vec, row.vec)) next.delete(row.seq);
+  }
+  for (const row of next.values()) stmts.insert.run(docId, row.seq, row.vec, row.pkey ?? null);
+}
+
+/** The doc_vec statements syncVecRows writes with, prepared once per connection. */
+const vecStmts = new WeakMap<SearchDb, { read: Statement<unknown[]>; insert: Statement<unknown[]>; drop: Statement<unknown[]> }>();
+function vecRowStmts(db: SearchDb) {
+  let s = vecStmts.get(db);
+  if (!s) {
+    s = {
+      read: db.prepare(`SELECT seq, vec, pkey FROM doc_vec WHERE doc_id = ?`),
+      insert: db.prepare(`INSERT OR REPLACE INTO doc_vec (doc_id, seq, vec, pkey) VALUES (?, ?, ?, ?)`),
+      drop: db.prepare(`DELETE FROM doc_vec WHERE doc_id = ? AND seq = ?`),
+    };
+    vecStmts.set(db, s);
+  }
+  return s;
+}
+
+/** A doc's vector rows now. */
+export function readVecRows(db: SearchDb, docId: number): VecRow[] {
+  return vecRowStmts(db).read.all(docId) as VecRow[];
+}
+
+/** Make a doc's vector rows `want` (seq, vector, key), writing only those that change. */
+export function writeVecRows(db: SearchDb, docId: number, have: readonly VecRow[], want: readonly VecRow[]): void {
+  syncVecRows(vecRowStmts(db), docId, have, want);
 }
 
 function contentHash(doc: Doc): string {
@@ -234,11 +320,6 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     `INSERT INTO doc_fts (rowid, title, summary, note, meta, tsub, ssub, nsub, msub)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
-  // The name rows are rewritten by their difference only (syncNameRows).
-  const deleteIdent = db.prepare(`DELETE FROM ident WHERE doc_id = ? AND field <> '${NAME_FIELD}'`);
-  const insertIdent = db.prepare(
-    `INSERT OR IGNORE INTO ident (token, doc_id, field) VALUES (?, ?, ?)`,
-  );
   const deleteVec = db.prepare(`DELETE FROM doc_vec WHERE doc_id = ?`);
   const deleteDoc = db.prepare(`DELETE FROM doc WHERE id = ?`);
   const insertVec = db.prepare(
@@ -263,7 +344,8 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     }
 
     // Read BEFORE the update: the stored seqs describe the old text.
-    const reuse = existing && reuser ? reuser.collect(existing.id) : null;
+    const stored = existing && reuser ? readVecRows(db, existing.id) : null;
+    const reuse = existing && stored && reuser ? reuser.collect(existing.id, stored) : null;
     let docId: number;
     if (existing) {
       deleteFts.run(existing.id);
@@ -282,18 +364,19 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
 
     insertFts.run(docId, ...buildFtsColumns(doc));
 
-    deleteIdent.run(docId);
-    for (const raw of doc.identifiers ?? []) {
-      const token = raw.trim().toLowerCase();
-      if (token) insertIdent.run(token, docId, 'ident');
-    }
-    syncNameRows(db, docId, doc.names ?? []);
+    syncIdentRows(db, docId, (doc.identifiers ?? []).map((raw) => raw.trim().toLowerCase()), doc.names ?? []);
 
-    deleteVec.run(docId);
     deleteTag.run(docId);
     changed(docId);
-    if (!reuse || !reuser) return { docId, changed: true };
-    const plan = reuser.restore(docId, doc, hash, reuse.vectors);
+    // Keyword only (no reuse), or a new doc: none of its vectors can stay.
+    if (!reuser || !stored) {
+      deleteVec.run(docId);
+      return { docId, changed: true };
+    }
+    const plan = reuse ? reuser.restore(docId, doc, hash, reuse.vectors) : null;
+    // The rows the new layout places; every other row goes. A row that stays as it is is not written.
+    writeVecRows(db, docId, stored, plan?.rows ?? []);
+    if (!reuse) return { docId, changed: true };
     // What the new layout did not place waits as a spare: the backfill takes it before it asks
     // the worker (an unchanged digest, a doc too long to split here, a chunk shown again later).
     // A complete doc keeps its spares only where they can be shown again (sparesKept). Only the

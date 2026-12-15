@@ -8,6 +8,12 @@
  * the first start after an upgrade. So a table that already has rows gets its index later,
  * on a worker: the worker first reads the rows the index needs with a plain read (in WAL it
  * blocks no writer), so the CREATE INDEX that follows holds the lock only for its warm build.
+ * That build is still the sort and the write of the whole index: 0.2 s for the search index's
+ * first late index above (2026-11-25), about 10 s for ident_doc_field on a 3.2 GB index with 2 M ident rows
+ * (clouddev, 2026-12-15). A write on another connection meanwhile waits for the lock as long as
+ * that connection's busy timeout says, on its own thread, and then fails; the search index's
+ * connection refuses a transaction at BEGIN instead (beginBusyTimeoutMs in sqlite.ts), and its
+ * callers take the write again later, once per file.
  * An empty table (a new database, a test) gets it at once, which costs nothing.
  *
  * A reader never depends on one being there: the planner takes an index when it exists, and a

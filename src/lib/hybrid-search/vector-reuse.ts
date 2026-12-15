@@ -178,6 +178,8 @@ export interface ReuseSet {
 }
 
 export interface RestorePlan {
+  /** The rows to place at the new text's seqs, each with its passage's key (the caller writes them). */
+  rows: Array<{ seq: number; vec: Buffer; pkey: string }>;
   /** Vectors placed at the new text's seqs. */
   kept: number;
   /** Every new seq got one, seq 0 included: no inference needed. */
@@ -189,12 +191,14 @@ export interface RestorePlan {
 }
 
 export interface VectorReuse {
-  /** Reusable vectors of a doc about to change. Call BEFORE the doc row is
-   *  updated: the stored seqs describe the old text. Null: none. */
-  collect(docId: number): ReuseSet | null;
-  /** Write the reusable rows at the new text's seqs (after the doc's vectors
-   *  were dropped). `hash` is the doc's new content hash. Null when the new
-   *  text is past REUSE_MAX_TEXT_CHARS (not split; the backfill places them). */
+  /** Reusable vectors of a doc about to change, from its stored `rows`. Call
+   *  BEFORE the doc row is updated: the stored seqs describe the old text.
+   *  Null: none. */
+  collect(docId: number, rows: ReadonlyArray<{ seq: number; vec: Uint8Array; pkey: string | null }>): ReuseSet | null;
+  /** The reusable rows at the new text's seqs, for the caller to write (it
+   *  leaves a row that stays as it is). `hash` is the doc's new content hash.
+   *  Null when the new text is past REUSE_MAX_TEXT_CHARS (not split; the
+   *  backfill places them). */
   restore(
     docId: number,
     doc: { kind: string; title: string; summary?: string; note?: string },
@@ -269,10 +273,8 @@ export function createSpareStore(db: SearchDb, kept: (kind: string, passages: nu
 
 /** The writer's side of the reuse, inside its upsert transaction. */
 export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?: SpareStore): VectorReuse {
-  const selectRows = db.prepare(`SELECT seq, vec, pkey FROM doc_vec WHERE doc_id = ?`);
   const selectText = db.prepare(`SELECT kind, title, summary, note, hash FROM doc WHERE id = ?`);
   const selectSpares = db.prepare(`SELECT pkey, vec, at FROM vec_spare WHERE doc_id = ?`);
-  const insertVec = db.prepare(`INSERT OR REPLACE INTO doc_vec (doc_id, seq, vec, pkey) VALUES (?, ?, ?, ?)`);
   // Insertion order is recency: a hit or a write moves the doc to the end.
   const keyCache = new Map<number, { kind: string; hash: string; keys: string[] }>();
   const keep = (docId: number, kind: string, hash: string, keys: string[]): void => {
@@ -301,8 +303,8 @@ export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?:
     return out.size > 0 ? out : null;
   };
   return {
-    collect(docId) {
-      const stored = storedByKey(docId, selectRows.all(docId) as Array<StoredVecRow & { pkey: string | null }>);
+    collect(docId, rows) {
+      const stored = storedByKey(docId, rows as Array<StoredVecRow & { pkey: string | null }>);
       const spared = spares ? selectSpares.all(docId) as Array<{ pkey: string; vec: Buffer; at: number }> : [];
       if (!stored && spared.length === 0) return null;
       const vectors = new Map<string, Buffer>();
@@ -318,11 +320,9 @@ export function createVectorReuse(db: SearchDb, passagesOf: PassagesOf, spares?:
       keep(docId, doc.kind, hash, newKeys);
       const plan = remapVectorsByKey(newKeys, reuse);
       const placed = new Set<string>();
-      for (const row of plan.rows) {
-        insertVec.run(docId, row.seq, row.vec, newKeys[row.seq]!);
-        placed.add(newKeys[row.seq]!);
-      }
-      return { kept: plan.rows.length, complete: plan.complete, placed, passages: newKeys.length };
+      const rows = plan.rows.map((row) => ({ seq: row.seq, vec: row.vec, pkey: newKeys[row.seq]! }));
+      for (const row of rows) placed.add(row.pkey);
+      return { rows, kept: rows.length, complete: plan.complete, placed, passages: newKeys.length };
     },
     remember(docId, kind, hash, passages) {
       keep(docId, kind, hash, passages.map(passageKey));

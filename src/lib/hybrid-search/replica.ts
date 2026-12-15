@@ -20,8 +20,8 @@
  */
 
 import type { Statement } from '../sqlite.js';
-import { NAME_FIELD, docHeadHint, docVecHints, ZERO_VEC_SQL, type SearchDb } from './db.js';
-import { buildFtsColumns, syncNameRows } from './writer.js';
+import { NAME_FIELD, docHeadHint, docVecHints, identDocFieldHint, ZERO_VEC_SQL, type SearchDb } from './db.js';
+import { buildFtsColumns, readVecRows, syncIdentRows, writeVecRows } from './writer.js';
 import type { DocChangeListener } from './writer.js';
 
 /** Vectors of a doc: 'v' complete, 'z' complete but only the zero marker
@@ -100,18 +100,22 @@ export function replicaStatesOf(db: SearchDb, ids: number[]): ReplicaStateRow[] 
 }
 
 type Stmt = Statement<unknown[]>;
-/** Export statements, prepared once per connection: a first copy asks for every doc. */
-const exportStmts = new WeakMap<SearchDb, { doc: Stmt; idents: Stmt; names: Stmt; vecs: Stmt }>();
+/** Export statements, prepared once per connection (again once ident_doc_field is built): a first copy asks for every doc. */
+const exportStmts = new WeakMap<SearchDb, { doc: Stmt; idents: Stmt; names: Stmt; vecs: Stmt; hint: string }>();
 
 /** The docs a copy asked for, as stored (absent keys are skipped). */
 export function exportReplicaDocs(db: SearchDb, keys: Array<{ kind: string; ref: string }>): ReplicaDoc[] {
   let stmts = exportStmts.get(db);
-  if (!stmts) {
+  const hint = identDocFieldHint(db);
+  if (!stmts || stmts.hint !== hint) {
     stmts = {
       doc: db.prepare(`SELECT id, kind, ref, title, summary, note, meta, updated_at, hash FROM doc WHERE kind = ? AND ref = ?`),
-      idents: db.prepare(`SELECT token FROM ident WHERE doc_id = ? AND field <> '${NAME_FIELD}' ORDER BY token`),
-      names: db.prepare(`SELECT token FROM ident WHERE doc_id = ? AND field = '${NAME_FIELD}' ORDER BY token`),
+      // A doc's tokens with their fields from ident_doc_field (db.ts), sorted after: through ident_doc
+      // for its token order, each field was a lookup in the key, a random page a token.
+      idents: db.prepare(`SELECT token FROM ident${hint} WHERE doc_id = ? AND field <> '${NAME_FIELD}' ORDER BY token`),
+      names: db.prepare(`SELECT token FROM ident${hint} WHERE doc_id = ? AND field = '${NAME_FIELD}' ORDER BY token`),
       vecs: db.prepare(`SELECT seq, vec FROM doc_vec WHERE doc_id = ? ORDER BY seq`),
+      hint,
     };
     exportStmts.set(db, stmts);
   }
@@ -197,11 +201,7 @@ export function createReplicaWriter(db: SearchDb, onChange: DocChangeListener = 
   const insertFts = db.prepare(
     `INSERT INTO doc_fts (rowid, title, summary, note, meta, tsub, ssub, nsub, msub) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
-  const deleteIdent = db.prepare(`DELETE FROM ident WHERE doc_id = ? AND field <> '${NAME_FIELD}'`);
-  const insertIdent = db.prepare(`INSERT OR IGNORE INTO ident (token, doc_id, field) VALUES (?, ?, ?)`);
   const hasSeq0 = db.prepare(`SELECT 1 FROM doc_vec WHERE doc_id = ? AND seq = 0`);
-  const deleteVec = db.prepare(`DELETE FROM doc_vec WHERE doc_id = ?`);
-  const insertVec = db.prepare(`INSERT OR REPLACE INTO doc_vec (doc_id, seq, vec) VALUES (?, ?, ?)`);
   const setTag = db.prepare(
     `INSERT INTO replica_tag (doc_id, tag) VALUES (?, ?) ON CONFLICT(doc_id) DO UPDATE SET tag = excluded.tag`,
   );
@@ -224,7 +224,8 @@ export function createReplicaWriter(db: SearchDb, onChange: DocChangeListener = 
         }
       } else {
         // writer.ts's protocol: FTS row out, doc row in place (rowid kept), FTS
-        // row back from the new text, identifier rows rewritten.
+        // row back from the new text, identifier rows made the source's (only
+        // the rows that change are written).
         if (existing) {
           deleteFts.run(existing.id);
           updateDoc.run(doc.title, doc.summary, doc.note, doc.meta, doc.updatedAt, doc.hash, existing.id);
@@ -234,14 +235,10 @@ export function createReplicaWriter(db: SearchDb, onChange: DocChangeListener = 
           docId = Number(info.lastInsertRowid);
         }
         insertFts.run(docId, ...buildFtsColumns(doc));
-        deleteIdent.run(docId);
-        for (const token of doc.idents) if (token) insertIdent.run(token, docId, 'ident');
-        syncNameRows(db, docId, doc.names ?? []);
+        syncIdentRows(db, docId, doc.idents, doc.names ?? []);
       }
-      if (replaceVectors) {
-        deleteVec.run(docId);
-        for (const v of doc.vectors) insertVec.run(docId, v.seq, v.vec);
-      }
+      // The source's vectors, as the copy holds them (no key); a row that stays as it is is not written.
+      if (replaceVectors) writeVecRows(db, docId, readVecRows(db, docId), doc.vectors.map((v) => ({ seq: v.seq, vec: v.vec, pkey: null })));
       setTag.run(docId, doc.tag);
       onChange(docId);
       stored++;

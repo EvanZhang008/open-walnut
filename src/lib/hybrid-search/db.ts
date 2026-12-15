@@ -91,6 +91,27 @@ export const DOC_VEC_ZERO = 'doc_vec_zero';
 /** The zero marker test, written the same in the index and in every read that uses it. */
 export const ZERO_VEC_SQL = 'vec = zeroblob(length(vec))';
 
+/**
+ * A doc's ident rows with their fields, by doc (added 2026-12-15): ident's key is (token, doc_id), and
+ * ident_doc holds (doc_id, token) only, so reading a doc's fields looked up each token in the key, a
+ * random page each. A session's tokens are its commit SHAs: on a 3.2 GB index with its pages out of
+ * the OS cache, reading the 120 rows of one doc took 300 ms that way and 5 ms through this index.
+ * The upsert reads them to write only the rows that change (writer.ts syncIdentRows): the planner
+ * takes it on its own there. A copy's export reads one field's tokens in token order (replica.ts),
+ * which the planner still takes through ident_doc, so it names this one (identDocFieldHint).
+ *
+ * Its build (sqlite-late-index.ts) holds the write lock about 10 s once per file on that index (2 M
+ * ident rows; 9 to 14 s with the open and a checkpoint, clouddev 2026-12-15): the loop's write
+ * transactions are refused at BEGIN meanwhile and go again later, so the search lags that long once;
+ * a single statement outside a transaction waits the connection's busy timeout. It adds 110 MB there
+ * (3.4%).
+ *
+ * It makes ident_doc redundant, but ident_doc stays: an older build's open runs CREATE INDEX IF NOT
+ * EXISTS ident_doc (the schema below), and on a file without it that would build it over the whole
+ * table, on the loop.
+ */
+export const IDENT_DOC_FIELD = 'ident_doc_field';
+
 // doc_vec has no rowid: NOT INDEXED does not keep SQLite off a partial index whose WHERE the read
 // repeats (doc_vec_zero's warm read doc_vec_seq0), so its warms write the term as +seq = 0.
 const DOC_LATE_INDEXES: LateIndex[] = [
@@ -98,7 +119,16 @@ const DOC_LATE_INDEXES: LateIndex[] = [
   { name: 'doc_kind_ref_updated', table: 'doc', sql: 'CREATE INDEX IF NOT EXISTS doc_kind_ref_updated ON doc(kind, ref, updated_at)', warm: 'SELECT max(updated_at) FROM doc NOT INDEXED' },
   { name: DOC_VEC_SEQ0, table: 'doc_vec', sql: `CREATE INDEX IF NOT EXISTS ${DOC_VEC_SEQ0} ON doc_vec(doc_id) WHERE seq = 0`, warm: 'SELECT count(*) FROM doc_vec NOT INDEXED WHERE +seq = 0' },
   { name: DOC_VEC_ZERO, table: 'doc_vec', sql: `CREATE INDEX IF NOT EXISTS ${DOC_VEC_ZERO} ON doc_vec(doc_id) WHERE seq = 0 AND ${ZERO_VEC_SQL}`, warm: `SELECT count(*) FROM doc_vec NOT INDEXED WHERE +seq = 0 AND ${ZERO_VEC_SQL}` },
+  // ident has no rowid and ident_doc_field holds all its columns, so a plain read of the table, NOT
+  // INDEXED or not, is answered from that index once it exists; a range on the key reads the key.
+  { name: IDENT_DOC_FIELD, table: 'ident', sql: `CREATE INDEX IF NOT EXISTS ${IDENT_DOC_FIELD} ON ident(doc_id, field, token)`, warm: "SELECT count(field) FROM ident NOT INDEXED WHERE token >= ''" },
 ];
+
+/** ` INDEXED BY ident_doc_field` once the index is there, else nothing: a read of one field's tokens
+ *  in token order would go through ident_doc for its order, and look each field up in the key. */
+export function identDocFieldHint(db: SearchDb): string {
+  return hasIndex(db, IDENT_DOC_FIELD) ? ` INDEXED BY ${IDENT_DOC_FIELD}` : '';
+}
 
 /** ` INDEXED BY doc_head` once the index is there, else nothing (the read works either way). */
 export function docHeadHint(db: SearchDb): string {

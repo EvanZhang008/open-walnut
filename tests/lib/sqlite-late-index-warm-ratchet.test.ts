@@ -64,8 +64,8 @@ describe('a late index is warmed by a read of its table', () => {
   it('every warm in src names its table NOT INDEXED', async () => {
     const sources = await loadSources(ROOT, ['src'])
     const found = sources.filesWith(/sqlite-late-index/).flatMap((f) => warmsOf(f, sources.code(f)))
-    // The ones of 2026-12-15: notes 3, sessions 5, host overviews 1, usage 1, search 4.
-    expect(found.length, 'the late indexes this scan finds').toBeGreaterThanOrEqual(14)
+    // The ones of 2026-12-16: notes 3, sessions 5, host overviews 1, usage 1, search 5 (ident_doc_field).
+    expect(found.length, 'the late indexes this scan finds').toBeGreaterThanOrEqual(15)
     expect(found.filter((w) => !readsTheTable(w)).map((w) => `${w.where}: ${w.warm}`)).toEqual([])
   })
 

@@ -234,6 +234,33 @@ describe('search index: the reads of short columns never walk a body', () => {
   })
 })
 
+describe('search index: a doc\'s ident rows are read by doc from an index, never by token', () => {
+  // ident's key is (token, doc_id): a doc's commit SHAs sit on a leaf page each, and reading their
+  // fields through ident_doc looked each one up in the key (300 ms for one session doc on a cold
+  // 3.2 GB index, 5 ms through ident_doc_field; 2026-12-15).
+  let index: SearchIndex | null = null
+  afterEach(() => { index?.close(); index = null })
+
+  it('the upsert\'s read of what a doc holds and a copy\'s export read ident_doc_field', async () => {
+    index = createSearchIndex({ dbPath: ':memory:' })
+    const shas = Array.from({ length: 20 }, (_, i) => `${i}`.padStart(40, 'a'))
+    const db = index.db
+    // Every write inside: the writer prepares its statements once, at its first write.
+    const plans = await plansOf(db, () => {
+      for (let i = 0; i < 5; i++) {
+        index!.upsert({ kind: 'session', ref: `s${i}`, title: `session ${i}`, note: 'body', updatedAt: 1 + i, identifiers: shas.map((x) => `${x}${i}`), names: [`file-${i}.ts`] })
+      }
+      index!.upsert({ kind: 'session', ref: 's1', title: 'session 1', note: 'body changed', updatedAt: 9, identifiers: shas.map((x) => `${x}1`), names: ['file-1.ts'] })
+      const [doc] = index!.replica.exportDocs([{ kind: 'session', ref: 's1' }])
+      expect(doc!.idents).toHaveLength(20)
+      expect(doc!.names).toEqual(['file-1.ts'])
+    })
+    const identReads = plans.filter((p) => /FROM ident( INDEXED BY \w+)? WHERE doc_id/.test(p.sql))
+    expect(identReads.length).toBeGreaterThanOrEqual(3)
+    for (const p of identReads) expect(p.plan, p.sql).toMatch(/USING COVERING INDEX ident_doc_field/)
+  })
+})
+
 describe('search index: the vector state reads never read a vector', () => {
   // A doc_vec row is a 1 KB blob, past what a 4 KB page keeps in place, so reading one row's
   // vector (the zero-marker test) or even its key through the primary key costs an overflow page:
@@ -379,6 +406,64 @@ describe('a file an older build wrote', () => {
       expect(await buildLateIndexesNow()).toEqual(['doc_head', 'doc_kind_ref_updated'])
       const after = await plansOf(db, read)
       for (const p of after.filter((x) => x.sql.includes('FROM doc'))) expect(p.plan, p.sql).toMatch(/USING COVERING INDEX doc_head/)
+    } finally {
+      index.close()
+    }
+  })
+
+  it('reads and writes a doc\'s ident rows without ident_doc_field (INDEXED BY waits for it), then through it, the same rows', async () => {
+    // Every file the first 120 s after the upgrade (LATE_INDEX_DELAY_MS), and for good while the build fails.
+    // A file that had the index from the start takes the same writes first and gives the docs each
+    // stage must export. (Its writes come before any plan is read on the other file: in this test
+    // process an EXPLAIN on one connection, then a write on another file's, left the first one's
+    // reads on an old snapshot, on trunk too; nothing in src runs EXPLAIN.)
+    const seed = (x: SearchIndex) => {
+      for (let i = 0; i < 5; i++) x.upsert({ kind: 'session', ref: `s${i}`, title: `t ${i}`, note: 'body', updatedAt: 1 + i, identifiers: [`sha-${i}-a`, `sha-${i}-b`, 'Shared'], names: [`f${i}.ts`, 'shared'] })
+    }
+    const write1 = (x: SearchIndex) => x.upsert({ kind: 'session', ref: 's1', title: 't 1', note: 'body 2', updatedAt: 9, identifiers: ['sha-1-a', 'sha-1-c', 'f1.ts'], names: ['f1.ts', 'g.ts'] })
+    const write2 = (x: SearchIndex) => x.upsert({ kind: 'session', ref: 's1', title: 't 1', note: 'body 3', updatedAt: 10, identifiers: ['sha-1-a', 'sha-1-d', 'shared'], names: ['g.ts'] })
+    const keys = [0, 1, 2, 3, 4].map((i) => ({ kind: 'session', ref: `s${i}` }))
+    const always = createSearchIndex({ dbPath: path.join(WALNUT_HOME, 'search-always.sqlite') })
+    seed(always)
+    const want0 = always.replica.exportDocs(keys)
+    write1(always)
+    const want1 = always.replica.exportDocs(keys)
+    write2(always)
+    const want2 = always.replica.exportDocs(keys)
+    always.close()
+    expect(want1).not.toEqual(want0)
+    expect(want2).not.toEqual(want1)
+
+    const first = createSearchIndex({ dbPath: path.join(WALNUT_HOME, 'search.sqlite') })
+    seed(first)
+    // As an older build left it: no ident_doc_field.
+    first.db.exec('DROP INDEX ident_doc_field')
+    first.close()
+    const index = createSearchIndex({ dbPath: path.join(WALNUT_HOME, 'search.sqlite') })
+    try {
+      const db = index.db
+      const identIndexes = () => (db.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'ident'`).all() as Array<{ name: string }>).map((r) => r.name).sort()
+      const identReads = (plans: Array<{ sql: string; plan: string }>) => plans.filter((p) => /FROM ident( INDEXED BY \w+)? WHERE doc_id/.test(p.sql))
+      expect(identIndexes()).toEqual(['ident_doc'])
+      // Inside plansOf, the first export and write: each prepares its statements there.
+      const before = await plansOf(db, () => {
+        expect(index.replica.exportDocs(keys)).toEqual(want0)
+        write1(index)
+        expect(index.replica.exportDocs(keys)).toEqual(want1)
+      })
+      expect(identReads(before).length).toBeGreaterThanOrEqual(3)
+      for (const p of identReads(before)) expect(p.sql).not.toMatch(/INDEXED BY ident_doc_field/)
+      expect(await buildLateIndexesNow()).toEqual(['ident_doc_field'])
+      expect(identIndexes()).toEqual(['ident_doc', 'ident_doc_field'])
+      // The statements prepared before the build read through it now (SQLite prepares them again).
+      const after = await plansOf(db, () => {
+        expect(index.replica.exportDocs(keys)).toEqual(want1)
+        write2(index)
+        expect(index.replica.exportDocs(keys)).toEqual(want2)
+      })
+      expect(identReads(after).length).toBeGreaterThanOrEqual(2)
+      for (const p of identReads(after)) expect(p.plan, p.sql).toMatch(/USING COVERING INDEX ident_doc_field/)
+      expect(db.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' })
     } finally {
       index.close()
     }

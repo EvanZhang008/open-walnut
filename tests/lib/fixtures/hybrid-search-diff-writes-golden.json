@@ -1,0 +1,4474 @@
+{
+ "a session that grows, its identifiers and names changing": [
+  {
+   "doc": [
+    "1 | session | sess-1 | Fix the marina lantern rota | A session | 2aa973ea84c7 | Project: harbour 0 | 103 | 96a1c5cb0ef540a0aa99fb079373b6a4c686accd"
+   ],
+   "ident": [
+    "1 | 0f98b1f7eda33a4e9cfaab09506aa8094044085f | ident",
+    "1 | 1bcfb39c7785c36d680bf0f930b4884f9ee8629a | ident",
+    "1 | 512572f7a6f150f3e8d2734f94ee4b49ae4f67ee | ident",
+    "1 | 686780cab026a3d61fc1ba4c33dd7a1ff49274e7 | ident",
+    "1 | 78b3ba12002f9cab5cbb57fac87d8c703702a196 | ident",
+    "1 | file-1.ts | name",
+    "1 | file-2.ts | name",
+    "1 | sess-1 | ident"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour | 1",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | sess-1 | Fix the marina lantern rota | A session | 2aa973ea84c7 | Project: harbour 0 | 103 | 96a1c5cb0ef540a0aa99fb079373b6a4c686accd"
+   ],
+   "ident": [
+    "1 | 0f98b1f7eda33a4e9cfaab09506aa8094044085f | ident",
+    "1 | 1bcfb39c7785c36d680bf0f930b4884f9ee8629a | ident",
+    "1 | 512572f7a6f150f3e8d2734f94ee4b49ae4f67ee | ident",
+    "1 | 686780cab026a3d61fc1ba4c33dd7a1ff49274e7 | ident",
+    "1 | 78b3ba12002f9cab5cbb57fac87d8c703702a196 | ident",
+    "1 | file-1.ts | name",
+    "1 | file-2.ts | name",
+    "1 | sess-1 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 5c8e4e3e2fcb | 54d3c8fe878b0d91b1b93768e7e83753c9e8c956",
+    "1 | 1 | aaa4a316f1ee | 254982e93040c9d7815a512b2ed476f5eadcf4b4",
+    "1 | 2 | e61d2b4cc423 | cbf2ee5c13a4b1a966a811a8d3f6414792ef6d4a",
+    "1 | 3 | e6b1a5ad78f6 | eb417953eec9162de2fc9f4eca9a807de6cf0d8e"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour | 1",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | sess-1 | Fix the marina lantern rota | A session | 501df6922299 | Project: harbour 0 | 105 | 5faf94e005a39facb59f1ace02bcbfa72d49c955"
+   ],
+   "ident": [
+    "1 | 0f98b1f7eda33a4e9cfaab09506aa8094044085f | ident",
+    "1 | 1bcfb39c7785c36d680bf0f930b4884f9ee8629a | ident",
+    "1 | 3633d884b9fa73308fd30ad256312f4a802f86e9 | ident",
+    "1 | 512572f7a6f150f3e8d2734f94ee4b49ae4f67ee | ident",
+    "1 | 686780cab026a3d61fc1ba4c33dd7a1ff49274e7 | ident",
+    "1 | 6eaf654e6fbe469b719459e3f937a607ecbed180 | ident",
+    "1 | 78b3ba12002f9cab5cbb57fac87d8c703702a196 | ident",
+    "1 | 99ecd36e9878c0da63346ca80792c0a324775211 | ident",
+    "1 | file-1.ts | name",
+    "1 | file-2.ts | name",
+    "1 | sess-1 | ident"
+   ],
+   "vec": [
+    "1 | 1 | aaa4a316f1ee | 254982e93040c9d7815a512b2ed476f5eadcf4b4",
+    "1 | 2 | e61d2b4cc423 | cbf2ee5c13a4b1a966a811a8d3f6414792ef6d4a",
+    "1 | 3 | e6b1a5ad78f6 | eb417953eec9162de2fc9f4eca9a807de6cf0d8e"
+   ],
+   "spare": [
+    "1 | 54d3c8fe878b0d91b1b93768e7e83753c9e8c956 | 5c8e4e3e2fcb | 1700000001000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour | 1",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | sess-1 | Fix the marina lantern rota | A session | 501df6922299 | Project: harbour 0 | 105 | 5faf94e005a39facb59f1ace02bcbfa72d49c955"
+   ],
+   "ident": [
+    "1 | 0f98b1f7eda33a4e9cfaab09506aa8094044085f | ident",
+    "1 | 1bcfb39c7785c36d680bf0f930b4884f9ee8629a | ident",
+    "1 | 3633d884b9fa73308fd30ad256312f4a802f86e9 | ident",
+    "1 | 512572f7a6f150f3e8d2734f94ee4b49ae4f67ee | ident",
+    "1 | 686780cab026a3d61fc1ba4c33dd7a1ff49274e7 | ident",
+    "1 | 6eaf654e6fbe469b719459e3f937a607ecbed180 | ident",
+    "1 | 78b3ba12002f9cab5cbb57fac87d8c703702a196 | ident",
+    "1 | 99ecd36e9878c0da63346ca80792c0a324775211 | ident",
+    "1 | file-1.ts | name",
+    "1 | file-2.ts | name",
+    "1 | sess-1 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 5c8e4e3e2fcb | 54d3c8fe878b0d91b1b93768e7e83753c9e8c956",
+    "1 | 1 | aaa4a316f1ee | 254982e93040c9d7815a512b2ed476f5eadcf4b4",
+    "1 | 2 | e61d2b4cc423 | cbf2ee5c13a4b1a966a811a8d3f6414792ef6d4a",
+    "1 | 3 | e6b1a5ad78f6 | eb417953eec9162de2fc9f4eca9a807de6cf0d8e",
+    "1 | 4 | df389e20e139 | f3ca6672456b236fdc81adb7b5dd89a41a3e0d71",
+    "1 | 5 | 56ce94f0eae6 | e0ba388c382ec59edd54a6b604a83a2646665d3d"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour | 1",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | sess-1 | Fix the marina lantern rota | A session | f61393f124b8 | Project: harbour 0 | 106 | b214a3f2fb1932e079298b5a75ea39f54e916a8e"
+   ],
+   "ident": [
+    "1 | 1bcfb39c7785c36d680bf0f930b4884f9ee8629a | ident",
+    "1 | 3633d884b9fa73308fd30ad256312f4a802f86e9 | ident",
+    "1 | 512572f7a6f150f3e8d2734f94ee4b49ae4f67ee | ident",
+    "1 | 64d7d56c1d145e2bdddd8634cda0a7ee9e5c5ffa | ident",
+    "1 | 6eaf654e6fbe469b719459e3f937a607ecbed180 | ident",
+    "1 | 99ecd36e9878c0da63346ca80792c0a324775211 | ident",
+    "1 | e74ec615d6cbd420c830a129e283b1c6fa5ab6da | ident",
+    "1 | file-2.ts | name",
+    "1 | file-3.ts | name",
+    "1 | sess-1 | ident"
+   ],
+   "vec": [
+    "1 | 1 | aaa4a316f1ee | 254982e93040c9d7815a512b2ed476f5eadcf4b4",
+    "1 | 2 | e61d2b4cc423 | cbf2ee5c13a4b1a966a811a8d3f6414792ef6d4a",
+    "1 | 3 | e6b1a5ad78f6 | eb417953eec9162de2fc9f4eca9a807de6cf0d8e",
+    "1 | 4 | df389e20e139 | f3ca6672456b236fdc81adb7b5dd89a41a3e0d71",
+    "1 | 5 | 56ce94f0eae6 | e0ba388c382ec59edd54a6b604a83a2646665d3d"
+   ],
+   "spare": [
+    "1 | 54d3c8fe878b0d91b1b93768e7e83753c9e8c956 | 5c8e4e3e2fcb | 1700000002000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour | 1",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | sess-1 | Fix the marina lantern rota | A session | 0cf0a443af8b | Project: harbour 2 | 106 | 85865f0ddfc5dc6e158c83074abcf2522d148173"
+   ],
+   "ident": [
+    "1 | 1bcfb39c7785c36d680bf0f930b4884f9ee8629a | ident",
+    "1 | 3633d884b9fa73308fd30ad256312f4a802f86e9 | ident",
+    "1 | 512572f7a6f150f3e8d2734f94ee4b49ae4f67ee | ident",
+    "1 | 64d7d56c1d145e2bdddd8634cda0a7ee9e5c5ffa | ident",
+    "1 | 6eaf654e6fbe469b719459e3f937a607ecbed180 | ident",
+    "1 | 99ecd36e9878c0da63346ca80792c0a324775211 | ident",
+    "1 | e74ec615d6cbd420c830a129e283b1c6fa5ab6da | ident",
+    "1 | file-2.ts | name",
+    "1 | file-3.ts | name",
+    "1 | sess-1 | ident"
+   ],
+   "vec": [
+    "1 | 1 | aaa4a316f1ee | 254982e93040c9d7815a512b2ed476f5eadcf4b4",
+    "1 | 2 | e61d2b4cc423 | cbf2ee5c13a4b1a966a811a8d3f6414792ef6d4a",
+    "1 | 3 | e6b1a5ad78f6 | eb417953eec9162de2fc9f4eca9a807de6cf0d8e",
+    "1 | 4 | df389e20e139 | f3ca6672456b236fdc81adb7b5dd89a41a3e0d71",
+    "1 | 5 | 56ce94f0eae6 | e0ba388c382ec59edd54a6b604a83a2646665d3d"
+   ],
+   "spare": [
+    "1 | 54d3c8fe878b0d91b1b93768e7e83753c9e8c956 | 5c8e4e3e2fcb | 1700000002000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour | 1",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | sess-1 | Fix the marina lantern rota | A session | e1b79796c893 | Project: harbour 2 | 106 | 8e71d0f47f92a1907c2423ed98fc335497f08109"
+   ],
+   "ident": [
+    "1 | 1bcfb39c7785c36d680bf0f930b4884f9ee8629a | ident",
+    "1 | 3633d884b9fa73308fd30ad256312f4a802f86e9 | ident",
+    "1 | 512572f7a6f150f3e8d2734f94ee4b49ae4f67ee | ident",
+    "1 | 64d7d56c1d145e2bdddd8634cda0a7ee9e5c5ffa | ident",
+    "1 | 6eaf654e6fbe469b719459e3f937a607ecbed180 | ident",
+    "1 | 99ecd36e9878c0da63346ca80792c0a324775211 | ident",
+    "1 | e74ec615d6cbd420c830a129e283b1c6fa5ab6da | ident",
+    "1 | file-2.ts | name",
+    "1 | file-3.ts | name",
+    "1 | sess-1 | ident"
+   ],
+   "vec": [
+    "1 | 1 | aaa4a316f1ee | 254982e93040c9d7815a512b2ed476f5eadcf4b4",
+    "1 | 2 | e61d2b4cc423 | cbf2ee5c13a4b1a966a811a8d3f6414792ef6d4a",
+    "1 | 3 | e6b1a5ad78f6 | eb417953eec9162de2fc9f4eca9a807de6cf0d8e",
+    "1 | 4 | df389e20e139 | f3ca6672456b236fdc81adb7b5dd89a41a3e0d71",
+    "1 | 5 | 56ce94f0eae6 | e0ba388c382ec59edd54a6b604a83a2646665d3d"
+   ],
+   "spare": [
+    "1 | 54d3c8fe878b0d91b1b93768e7e83753c9e8c956 | 5c8e4e3e2fcb | 1700000002000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour | 1",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | sess-1 | Fix the marina lantern rota | A session | 35a8110365cf | Project: harbour 2 | 106 | 720f604c0e1db9a8067da0cdac90a8d66bd86fc0"
+   ],
+   "ident": [
+    "1 | 1bcfb39c7785c36d680bf0f930b4884f9ee8629a | ident",
+    "1 | 3633d884b9fa73308fd30ad256312f4a802f86e9 | ident",
+    "1 | 512572f7a6f150f3e8d2734f94ee4b49ae4f67ee | ident",
+    "1 | 64d7d56c1d145e2bdddd8634cda0a7ee9e5c5ffa | ident",
+    "1 | 6eaf654e6fbe469b719459e3f937a607ecbed180 | ident",
+    "1 | 99ecd36e9878c0da63346ca80792c0a324775211 | ident",
+    "1 | e74ec615d6cbd420c830a129e283b1c6fa5ab6da | ident",
+    "1 | file-3.ts | name",
+    "1 | sess-1 | ident"
+   ],
+   "vec": [
+    "1 | 1 | aaa4a316f1ee | 254982e93040c9d7815a512b2ed476f5eadcf4b4",
+    "1 | 2 | e61d2b4cc423 | cbf2ee5c13a4b1a966a811a8d3f6414792ef6d4a",
+    "1 | 3 | e6b1a5ad78f6 | eb417953eec9162de2fc9f4eca9a807de6cf0d8e",
+    "1 | 4 | df389e20e139 | f3ca6672456b236fdc81adb7b5dd89a41a3e0d71",
+    "1 | 5 | 56ce94f0eae6 | e0ba388c382ec59edd54a6b604a83a2646665d3d"
+   ],
+   "spare": [
+    "1 | 54d3c8fe878b0d91b1b93768e7e83753c9e8c956 | 5c8e4e3e2fcb | 1700000002000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour | 1",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | sess-1 | Fix the marina lantern rota | A session | d5c744e6338b | Project: harbour 3 | 106 | f1ed378dfbb5fdb987313472c5a0c3b863bc2d2a"
+   ],
+   "ident": [
+    "1 | 1bcfb39c7785c36d680bf0f930b4884f9ee8629a | ident",
+    "1 | 3633d884b9fa73308fd30ad256312f4a802f86e9 | ident",
+    "1 | 512572f7a6f150f3e8d2734f94ee4b49ae4f67ee | ident",
+    "1 | 64d7d56c1d145e2bdddd8634cda0a7ee9e5c5ffa | ident",
+    "1 | 6eaf654e6fbe469b719459e3f937a607ecbed180 | ident",
+    "1 | 99ecd36e9878c0da63346ca80792c0a324775211 | ident",
+    "1 | e74ec615d6cbd420c830a129e283b1c6fa5ab6da | ident",
+    "1 | file-2.ts | ident",
+    "1 | file-3.ts | name",
+    "1 | sess-1 | ident"
+   ],
+   "vec": [
+    "1 | 1 | aaa4a316f1ee | 254982e93040c9d7815a512b2ed476f5eadcf4b4",
+    "1 | 2 | e61d2b4cc423 | cbf2ee5c13a4b1a966a811a8d3f6414792ef6d4a",
+    "1 | 3 | e6b1a5ad78f6 | eb417953eec9162de2fc9f4eca9a807de6cf0d8e",
+    "1 | 4 | df389e20e139 | f3ca6672456b236fdc81adb7b5dd89a41a3e0d71",
+    "1 | 5 | 56ce94f0eae6 | e0ba388c382ec59edd54a6b604a83a2646665d3d"
+   ],
+   "spare": [
+    "1 | 54d3c8fe878b0d91b1b93768e7e83753c9e8c956 | 5c8e4e3e2fcb | 1700000002000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour | 1",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | sess-1 | Fix the marina lantern rota | A session | f0a28bd62f03 | Project: harbour 0 | 160 | 77e417cba3791a7d541be802a684f985a009bcd1"
+   ],
+   "ident": [
+    "1 | 1bcfb39c7785c36d680bf0f930b4884f9ee8629a | ident",
+    "1 | 3633d884b9fa73308fd30ad256312f4a802f86e9 | ident",
+    "1 | 512572f7a6f150f3e8d2734f94ee4b49ae4f67ee | ident",
+    "1 | 61a56374d4587c63901e38796b955ef902b6c228 | ident",
+    "1 | 64d7d56c1d145e2bdddd8634cda0a7ee9e5c5ffa | ident",
+    "1 | 6eaf654e6fbe469b719459e3f937a607ecbed180 | ident",
+    "1 | 6ee34ae8593603cf605f570020c806ccb8e459eb | ident",
+    "1 | 99ecd36e9878c0da63346ca80792c0a324775211 | ident",
+    "1 | e74ec615d6cbd420c830a129e283b1c6fa5ab6da | ident",
+    "1 | file-3.ts | name",
+    "1 | sess-1 | ident"
+   ],
+   "vec": [],
+   "spare": [
+    "1 | 254982e93040c9d7815a512b2ed476f5eadcf4b4 | aaa4a316f1ee | 1700000007000",
+    "1 | 54d3c8fe878b0d91b1b93768e7e83753c9e8c956 | 5c8e4e3e2fcb | 1700000002000",
+    "1 | cbf2ee5c13a4b1a966a811a8d3f6414792ef6d4a | e61d2b4cc423 | 1700000007000",
+    "1 | e0ba388c382ec59edd54a6b604a83a2646665d3d | 56ce94f0eae6 | 1700000007000",
+    "1 | eb417953eec9162de2fc9f4eca9a807de6cf0d8e | e6b1a5ad78f6 | 1700000007000",
+    "1 | f3ca6672456b236fdc81adb7b5dd89a41a3e0d71 | df389e20e139 | 1700000007000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour | 1",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | sess-1 | Fix the marina lantern rota | A session | f0a28bd62f03 | Project: harbour 0 | 160 | 77e417cba3791a7d541be802a684f985a009bcd1"
+   ],
+   "ident": [
+    "1 | 1bcfb39c7785c36d680bf0f930b4884f9ee8629a | ident",
+    "1 | 3633d884b9fa73308fd30ad256312f4a802f86e9 | ident",
+    "1 | 512572f7a6f150f3e8d2734f94ee4b49ae4f67ee | ident",
+    "1 | 61a56374d4587c63901e38796b955ef902b6c228 | ident",
+    "1 | 64d7d56c1d145e2bdddd8634cda0a7ee9e5c5ffa | ident",
+    "1 | 6eaf654e6fbe469b719459e3f937a607ecbed180 | ident",
+    "1 | 6ee34ae8593603cf605f570020c806ccb8e459eb | ident",
+    "1 | 99ecd36e9878c0da63346ca80792c0a324775211 | ident",
+    "1 | e74ec615d6cbd420c830a129e283b1c6fa5ab6da | ident",
+    "1 | file-3.ts | name",
+    "1 | sess-1 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 5c8e4e3e2fcb | 54d3c8fe878b0d91b1b93768e7e83753c9e8c956",
+    "1 | 1 | 5bc92f472bb8 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1",
+    "1 | 2 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 3 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 4 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 5 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 6 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 7 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 8 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 9 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 10 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 11 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 12 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 13 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 14 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 15 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 16 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 17 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 18 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 19 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 20 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 21 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 22 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 23 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 24 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 25 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582",
+    "1 | 26 | 0173c8c576d8 | 689fe47b2732f8c06cacb768726cd339ac0e6393",
+    "1 | 27 | 5e23f80c70e2 | 62cbfe2c074487388c8536c1b641e842211d0efe",
+    "1 | 28 | 7a82c37d85be | 9321036964aaac65ad3e04afe1a57565dfc448ca",
+    "1 | 29 | 65bc9d0d4c1d | 51a64626702146aaf093bb2d441993691e03a8b9",
+    "1 | 30 | b75b8601c86c | 0f9646365b4bf9c3e690e8b74e9d2f6fb6364d0a",
+    "1 | 31 | 79477c37b5c0 | 2a8f89003419807cf011a9b933afdf1b15ca855f",
+    "1 | 32 | 0d6f872ef88e | c65b517483105d7fe9369c8710aede202196d2dc",
+    "1 | 33 | e026b819c888 | 8fe862a05817389064cc1fae843ed9c7ea44f41c",
+    "1 | 34 | 46bd647ecc8c | f06ebca834873a8080e730b9e8711533035a90f3",
+    "1 | 35 | d80a7ffe100c | 7b08181f29bbfa835da89873d84bdaea506a2447",
+    "1 | 36 | 98e8a9af7268 | 616effca3db6497aab6a5c85fae7a329d4a6b7c4",
+    "1 | 37 | a71a08817326 | 533332a6424a8f5632e259af60cdc2da22ae7cbf",
+    "1 | 38 | 1be4bc8d0239 | 2cdc3b41499a311b7f2bc2ff55636e50452d444c",
+    "1 | 39 | 0cdefb81bf3c | e79248ded9cd2c0e528a0edb6c0d48753fc2a280"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour | 1",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | sess-1 | Fix the marina lantern rota | A session | 94fdc9fd4fc3 | Project: harbour 0 | 162 | 6b21dab9df1bdc989c00245cf49818f8d5c84ba8"
+   ],
+   "ident": [
+    "1 | 1bcfb39c7785c36d680bf0f930b4884f9ee8629a | ident",
+    "1 | 3633d884b9fa73308fd30ad256312f4a802f86e9 | ident",
+    "1 | 512572f7a6f150f3e8d2734f94ee4b49ae4f67ee | ident",
+    "1 | 61a56374d4587c63901e38796b955ef902b6c228 | ident",
+    "1 | 64d7d56c1d145e2bdddd8634cda0a7ee9e5c5ffa | ident",
+    "1 | 6eaf654e6fbe469b719459e3f937a607ecbed180 | ident",
+    "1 | 6ee34ae8593603cf605f570020c806ccb8e459eb | ident",
+    "1 | 99ecd36e9878c0da63346ca80792c0a324775211 | ident",
+    "1 | e74ec615d6cbd420c830a129e283b1c6fa5ab6da | ident",
+    "1 | file-3.ts | name",
+    "1 | sess-1 | ident"
+   ],
+   "vec": [
+    "1 | 1 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 2 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 3 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 4 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 5 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 6 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 7 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 8 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 9 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 10 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 11 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 12 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 13 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 14 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 15 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 16 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 17 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 18 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 19 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 20 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 21 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 22 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 23 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582",
+    "1 | 24 | 0173c8c576d8 | 689fe47b2732f8c06cacb768726cd339ac0e6393",
+    "1 | 25 | 5e23f80c70e2 | 62cbfe2c074487388c8536c1b641e842211d0efe",
+    "1 | 26 | 7a82c37d85be | 9321036964aaac65ad3e04afe1a57565dfc448ca",
+    "1 | 27 | 65bc9d0d4c1d | 51a64626702146aaf093bb2d441993691e03a8b9",
+    "1 | 28 | b75b8601c86c | 0f9646365b4bf9c3e690e8b74e9d2f6fb6364d0a",
+    "1 | 29 | 79477c37b5c0 | 2a8f89003419807cf011a9b933afdf1b15ca855f",
+    "1 | 30 | 0d6f872ef88e | c65b517483105d7fe9369c8710aede202196d2dc",
+    "1 | 31 | e026b819c888 | 8fe862a05817389064cc1fae843ed9c7ea44f41c",
+    "1 | 32 | 46bd647ecc8c | f06ebca834873a8080e730b9e8711533035a90f3",
+    "1 | 33 | d80a7ffe100c | 7b08181f29bbfa835da89873d84bdaea506a2447",
+    "1 | 34 | 98e8a9af7268 | 616effca3db6497aab6a5c85fae7a329d4a6b7c4",
+    "1 | 35 | a71a08817326 | 533332a6424a8f5632e259af60cdc2da22ae7cbf",
+    "1 | 36 | 1be4bc8d0239 | 2cdc3b41499a311b7f2bc2ff55636e50452d444c",
+    "1 | 37 | 0cdefb81bf3c | e79248ded9cd2c0e528a0edb6c0d48753fc2a280"
+   ],
+   "spare": [
+    "1 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603 | f0c34a380bf3 | 1700000008000",
+    "1 | 54d3c8fe878b0d91b1b93768e7e83753c9e8c956 | 5c8e4e3e2fcb | 1700000008000",
+    "1 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1 | 5bc92f472bb8 | 1700000008000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour | 1",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | sess-1 | Fix the marina lantern rota | A session | 8dbbbf782f45 | Project: harbour 2 | 162 | 3a3af649636d6bd67752ea740fb41dc3ef9da2ef"
+   ],
+   "ident": [
+    "1 | sess-1 | ident"
+   ],
+   "vec": [
+    "1 | 1 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 2 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 3 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 4 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 5 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 6 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 7 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 8 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 9 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 10 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 11 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 12 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 13 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 14 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 15 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 16 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 17 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 18 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 19 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 20 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 21 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 22 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 23 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582",
+    "1 | 24 | 0173c8c576d8 | 689fe47b2732f8c06cacb768726cd339ac0e6393",
+    "1 | 25 | 5e23f80c70e2 | 62cbfe2c074487388c8536c1b641e842211d0efe",
+    "1 | 26 | 7a82c37d85be | 9321036964aaac65ad3e04afe1a57565dfc448ca",
+    "1 | 27 | 65bc9d0d4c1d | 51a64626702146aaf093bb2d441993691e03a8b9",
+    "1 | 28 | b75b8601c86c | 0f9646365b4bf9c3e690e8b74e9d2f6fb6364d0a",
+    "1 | 29 | 79477c37b5c0 | 2a8f89003419807cf011a9b933afdf1b15ca855f",
+    "1 | 30 | 0d6f872ef88e | c65b517483105d7fe9369c8710aede202196d2dc",
+    "1 | 31 | e026b819c888 | 8fe862a05817389064cc1fae843ed9c7ea44f41c",
+    "1 | 32 | 46bd647ecc8c | f06ebca834873a8080e730b9e8711533035a90f3",
+    "1 | 33 | d80a7ffe100c | 7b08181f29bbfa835da89873d84bdaea506a2447",
+    "1 | 34 | 98e8a9af7268 | 616effca3db6497aab6a5c85fae7a329d4a6b7c4",
+    "1 | 35 | a71a08817326 | 533332a6424a8f5632e259af60cdc2da22ae7cbf",
+    "1 | 36 | 1be4bc8d0239 | 2cdc3b41499a311b7f2bc2ff55636e50452d444c",
+    "1 | 37 | 0cdefb81bf3c | e79248ded9cd2c0e528a0edb6c0d48753fc2a280"
+   ],
+   "spare": [
+    "1 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603 | f0c34a380bf3 | 1700000008000",
+    "1 | 54d3c8fe878b0d91b1b93768e7e83753c9e8c956 | 5c8e4e3e2fcb | 1700000008000",
+    "1 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1 | 5bc92f472bb8 | 1700000008000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour | 1",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  }
+ ],
+ "a task whose vector rows grow, shrink, have holes, a zero marker, and all go": [
+  {
+   "doc": [
+    "1 | task | task-1 | Paint the cedar dock |  | faac147bea15 |  | 210 | 58d25222353a505dda9787641918fc1c8bc6bb80"
+   ],
+   "ident": [
+    "1 | t-1 | ident",
+    "1 | t-2 | ident"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock | 1",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step | 1",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | task-1 | Paint the cedar dock |  | faac147bea15 |  | 210 | 58d25222353a505dda9787641918fc1c8bc6bb80"
+   ],
+   "ident": [
+    "1 | t-1 | ident",
+    "1 | t-2 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 56fcdf73ea80 | a3615253400cdb0db990992f89eb51394303df4b",
+    "1 | 1 | 59ad08821441 | 77468bba560b2af2019deffeba8dda5f8edab1e5",
+    "1 | 2 | f9f384d572db | db5f166a4a7819bbede71e358b489f9611d9dcda",
+    "1 | 3 | 7e51cbf0f7af | fed777264bfae02efb8bfa0558a7397811667e79",
+    "1 | 4 | fe9f66f32a1e | 4e147e7031fdef234d5077a6d99789f811b565c8",
+    "1 | 5 | 9573f86e8964 | 85af5bb732f6bf5e4bedcbad5245c724cb853706",
+    "1 | 6 | d3a4705c7938 | 82ddde70a5c38051cd4daf394279cb793875f19e",
+    "1 | 7 | 06d68238e40a | b814f9a3ba639e5fafbc38c97eacb163ba1d39d1",
+    "1 | 8 | 60e3424e3292 | b86f414b42926db1b867349ef6eedf3d1e3dc806",
+    "1 | 9 | a97039174e25 | 12f557b9e83cc9673f24ffbe0627631265e1179e",
+    "1 | 10 | 3f0ddf1fb1c3 | d5686ea27f3b9d46ffee77d592df5457632282a9"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock | 1",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step | 1",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | task-1 | Paint the cedar dock |  | 608829c0e841 |  | 203 | 6e812813b89890633b0c793f5dec6e052cea8a16"
+   ],
+   "ident": [
+    "1 | t-1 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 56fcdf73ea80 | a3615253400cdb0db990992f89eb51394303df4b",
+    "1 | 1 | 59ad08821441 | 77468bba560b2af2019deffeba8dda5f8edab1e5",
+    "1 | 2 | f9f384d572db | db5f166a4a7819bbede71e358b489f9611d9dcda",
+    "1 | 3 | 7e51cbf0f7af | fed777264bfae02efb8bfa0558a7397811667e79"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock | 1",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step | 1",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | task-1 | Paint the cedar dock |  | 2d3e960ba400 |  | 215 | cf10b2f53782010d66b38f71779045cfb2a0b673"
+   ],
+   "ident": [
+    "1 | t-1 | ident",
+    "1 | t-3 | ident"
+   ],
+   "vec": [
+    "1 | 1 | 59ad08821441 | 77468bba560b2af2019deffeba8dda5f8edab1e5",
+    "1 | 2 | f9f384d572db | db5f166a4a7819bbede71e358b489f9611d9dcda",
+    "1 | 3 | 7e51cbf0f7af | fed777264bfae02efb8bfa0558a7397811667e79"
+   ],
+   "spare": [
+    "1 | a3615253400cdb0db990992f89eb51394303df4b | 56fcdf73ea80 | 1700000001000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock | 1",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step | 1",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | task-1 | Paint the cedar dock |  | 2d3e960ba400 |  | 215 | cf10b2f53782010d66b38f71779045cfb2a0b673"
+   ],
+   "ident": [
+    "1 | t-1 | ident",
+    "1 | t-3 | ident"
+   ],
+   "vec": [
+    "1 | 1 | 59ad08821441 | 77468bba560b2af2019deffeba8dda5f8edab1e5",
+    "1 | 2 | f9f384d572db | db5f166a4a7819bbede71e358b489f9611d9dcda",
+    "1 | 3 | 7e51cbf0f7af | fed777264bfae02efb8bfa0558a7397811667e79",
+    "1 | 5 | 9573f86e8964 | 85af5bb732f6bf5e4bedcbad5245c724cb853706",
+    "1 | 6 | d3a4705c7938 | 82ddde70a5c38051cd4daf394279cb793875f19e",
+    "1 | 11 | e40dade08cde | f9056b515bbea1a1765b37587d973f04f4532c26"
+   ],
+   "spare": [
+    "1 | a3615253400cdb0db990992f89eb51394303df4b | 56fcdf73ea80 | 1700000001000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock | 1",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step | 1",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | task-1 | Paint the cedar dock |  | 16d4d6d69d03 |  | 216 | f3a386d6d8be2243f075172ada1f508172740b85"
+   ],
+   "ident": [
+    "1 | t-1 | ident",
+    "1 | t-3 | ident"
+   ],
+   "vec": [
+    "1 | 1 | 59ad08821441 | 77468bba560b2af2019deffeba8dda5f8edab1e5",
+    "1 | 2 | f9f384d572db | db5f166a4a7819bbede71e358b489f9611d9dcda",
+    "1 | 3 | 7e51cbf0f7af | fed777264bfae02efb8bfa0558a7397811667e79",
+    "1 | 5 | 9573f86e8964 | 85af5bb732f6bf5e4bedcbad5245c724cb853706",
+    "1 | 6 | d3a4705c7938 | 82ddde70a5c38051cd4daf394279cb793875f19e",
+    "1 | 11 | e40dade08cde | f9056b515bbea1a1765b37587d973f04f4532c26"
+   ],
+   "spare": [
+    "1 | a3615253400cdb0db990992f89eb51394303df4b | 56fcdf73ea80 | 1700000001000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock | 1",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step | 1",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | task-1 | Paint the cedar dock |  | 16d4d6d69d03 |  | 216 | f3a386d6d8be2243f075172ada1f508172740b85"
+   ],
+   "ident": [
+    "1 | t-1 | ident",
+    "1 | t-3 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 05fe40575316 | -"
+   ],
+   "spare": [
+    "1 | a3615253400cdb0db990992f89eb51394303df4b | 56fcdf73ea80 | 1700000001000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock | 1",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step | 1",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | task-1 | Paint the cedar dock |  | 16d4d6d69d03 |  | 216 | bc8170a25fcf2fb1581e42fb1599a8696024054c"
+   ],
+   "ident": [
+    "1 | t-1 | ident",
+    "1 | t-4 | ident"
+   ],
+   "vec": [],
+   "spare": [
+    "1 | a3615253400cdb0db990992f89eb51394303df4b | 56fcdf73ea80 | 1700000001000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock | 1",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step | 1",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | task-1 | Paint the cedar dock |  | 16d4d6d69d03 |  | 216 | bc8170a25fcf2fb1581e42fb1599a8696024054c"
+   ],
+   "ident": [
+    "1 | t-1 | ident",
+    "1 | t-4 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 56fcdf73ea80 | a3615253400cdb0db990992f89eb51394303df4b",
+    "1 | 1 | 59ad08821441 | 77468bba560b2af2019deffeba8dda5f8edab1e5",
+    "1 | 2 | f9f384d572db | db5f166a4a7819bbede71e358b489f9611d9dcda",
+    "1 | 3 | 7e51cbf0f7af | fed777264bfae02efb8bfa0558a7397811667e79",
+    "1 | 4 | fe9f66f32a1e | 4e147e7031fdef234d5077a6d99789f811b565c8",
+    "1 | 5 | 9573f86e8964 | 85af5bb732f6bf5e4bedcbad5245c724cb853706",
+    "1 | 6 | d3a4705c7938 | 82ddde70a5c38051cd4daf394279cb793875f19e",
+    "1 | 7 | 06d68238e40a | b814f9a3ba639e5fafbc38c97eacb163ba1d39d1",
+    "1 | 8 | 60e3424e3292 | b86f414b42926db1b867349ef6eedf3d1e3dc806",
+    "1 | 9 | a97039174e25 | 12f557b9e83cc9673f24ffbe0627631265e1179e",
+    "1 | 10 | 3f0ddf1fb1c3 | d5686ea27f3b9d46ffee77d592df5457632282a9",
+    "1 | 11 | e40dade08cde | f9056b515bbea1a1765b37587d973f04f4532c26",
+    "1 | 12 | 94aeadb38920 | 4d99f7bb3dba3afe2fd410897d3fc77a5e5b9b68",
+    "1 | 13 | 9576fce83d42 | 72e3b99e4dd60daf76e17f92b4e3d0f094a02711",
+    "1 | 14 | 5756b0c275b1 | 76c27050190d469ca7693902c6764c4f70c898a7",
+    "1 | 15 | cf83000d0a1d | b1263eeefa00222ff66b71c4abd1ade4586f4412",
+    "1 | 16 | 57a118b90efb | da403702fc919ba61fa793fdb319791c67bae094"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock | 1",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step | 1",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | task-1 | Paint the cedar dock |  | 896aa4859377 |  | 204 | 5bd558e466d2cc44de630cfe0e1f50be7e8b8395"
+   ],
+   "ident": [
+    "1 | t-4 | ident"
+   ],
+   "vec": [],
+   "spare": [
+    "1 | 12f557b9e83cc9673f24ffbe0627631265e1179e | a97039174e25 | 1700000004000",
+    "1 | 4d99f7bb3dba3afe2fd410897d3fc77a5e5b9b68 | 94aeadb38920 | 1700000004000",
+    "1 | 4e147e7031fdef234d5077a6d99789f811b565c8 | fe9f66f32a1e | 1700000004000",
+    "1 | 72e3b99e4dd60daf76e17f92b4e3d0f094a02711 | 9576fce83d42 | 1700000004000",
+    "1 | 76c27050190d469ca7693902c6764c4f70c898a7 | 5756b0c275b1 | 1700000004000",
+    "1 | 77468bba560b2af2019deffeba8dda5f8edab1e5 | 59ad08821441 | 1700000004000",
+    "1 | 82ddde70a5c38051cd4daf394279cb793875f19e | d3a4705c7938 | 1700000004000",
+    "1 | 85af5bb732f6bf5e4bedcbad5245c724cb853706 | 9573f86e8964 | 1700000004000",
+    "1 | a3615253400cdb0db990992f89eb51394303df4b | 56fcdf73ea80 | 1700000004000",
+    "1 | b1263eeefa00222ff66b71c4abd1ade4586f4412 | cf83000d0a1d | 1700000004000",
+    "1 | b814f9a3ba639e5fafbc38c97eacb163ba1d39d1 | 06d68238e40a | 1700000004000",
+    "1 | b86f414b42926db1b867349ef6eedf3d1e3dc806 | 60e3424e3292 | 1700000004000",
+    "1 | d5686ea27f3b9d46ffee77d592df5457632282a9 | 3f0ddf1fb1c3 | 1700000004000",
+    "1 | da403702fc919ba61fa793fdb319791c67bae094 | 57a118b90efb | 1700000004000",
+    "1 | db5f166a4a7819bbede71e358b489f9611d9dcda | f9f384d572db | 1700000004000",
+    "1 | f9056b515bbea1a1765b37587d973f04f4532c26 | e40dade08cde | 1700000004000",
+    "1 | fed777264bfae02efb8bfa0558a7397811667e79 | 7e51cbf0f7af | 1700000004000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock | 1",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other | 1",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | task-1 | Paint the cedar dock |  | 896aa4859377 |  | 204 | 5bd558e466d2cc44de630cfe0e1f50be7e8b8395"
+   ],
+   "ident": [
+    "1 | t-4 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 6fea2ac55625 | -",
+    "1 | 1 | 4b36edde1f88 | -",
+    "1 | 2 | b5ae9213fd8c | -",
+    "1 | 3 | 193f5aec3d2b | -",
+    "1 | 4 | 84c40944feb8 | -"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock | 1",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other | 1",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | task-1 | Paint the cedar dock |  | d775f3f3c1f4 |  | 205 | dd6778709054347a16c16d5a97db92813ffb8003"
+   ],
+   "ident": [
+    "1 | t-4 | ident"
+   ],
+   "vec": [
+    "1 | 1 | 4b36edde1f88 | ec0ca24dbd7bbaa5629849a2d87252d15913ecfd",
+    "1 | 2 | b5ae9213fd8c | 7d5493c4f159f2006075ebfa9dd879752c886fd1",
+    "1 | 3 | 193f5aec3d2b | 2a557e1e6fcbee7b7ffe00c692c0150384998ab4",
+    "1 | 4 | 84c40944feb8 | 5062687f5e97bced64594e868a546a9b7c88ee07"
+   ],
+   "spare": [
+    "1 | 83d714b81f4f2d1c269689abef09655928bfc1f4 | 6fea2ac55625 | 1700000005000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock | 1",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other | 1",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | task-1 | Paint the cedar dock |  | da39a3ee5e6b |  | 200 | 88bb12932d5f8ba94a74e2fd29cbf6861f1f1334"
+   ],
+   "ident": [],
+   "vec": [],
+   "spare": [
+    "1 | 2a557e1e6fcbee7b7ffe00c692c0150384998ab4 | 193f5aec3d2b | 1700000006000",
+    "1 | 5062687f5e97bced64594e868a546a9b7c88ee07 | 84c40944feb8 | 1700000006000",
+    "1 | 7d5493c4f159f2006075ebfa9dd879752c886fd1 | b5ae9213fd8c | 1700000006000",
+    "1 | 83d714b81f4f2d1c269689abef09655928bfc1f4 | 6fea2ac55625 | 1700000005000",
+    "1 | ec0ca24dbd7bbaa5629849a2d87252d15913ecfd | 4b36edde1f88 | 1700000006000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar | 1",
+    "dock | 1",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  }
+ ],
+ "a long note past the passage cap, its spares kept": [
+  {
+   "doc": [
+    "1 | note | /vault/long.md | Long note |  | bdeab75f6b85 |  | 300 | 16a0e781bf6d05f100a1991ef1083dbf52611e9e"
+   ],
+   "ident": [],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited | 1",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | note | /vault/long.md | Long note |  | bdeab75f6b85 |  | 300 | 16a0e781bf6d05f100a1991ef1083dbf52611e9e"
+   ],
+   "ident": [],
+   "vec": [
+    "1 | 0 | 37ae4713c5b7 | a26013f2597165507ff4e367b6e73045d271775f",
+    "1 | 1 | 20e8c4dae49b | 80ca736366fdf76763340d44d253c30330489683",
+    "1 | 2 | fd5c8917f3ee | 627c16618172061e1dcfd0e29ef411ca15da2301",
+    "1 | 3 | 798ce79623b9 | c0b7326c38498686daf84ecf89143feffa6d6505",
+    "1 | 4 | 4d51614e7c74 | aca6be7ec73eb24968b909af37e0740e06f48595",
+    "1 | 5 | 67e809d790b0 | f38ad30140f6af583a02d7a4394f766b514616db",
+    "1 | 6 | 0d2b7b5a02e6 | 6cdfce23cd8741ba9df76abbad348ce6f8848a9d",
+    "1 | 7 | 42141a1ba6df | 6d3fd10603b9d0893beb2e641579a1f66b668344",
+    "1 | 8 | 070bc212f646 | 16af12b5d68f164f03f6dc2550e1fa16c36e5c6f",
+    "1 | 9 | 35be6e6dcde2 | 05c5bc23b6f291064c289a6bb4736c581cee9f2e",
+    "1 | 10 | f39dfc03f1d8 | e79582b03cd816a30facbc581c01840f77991d61",
+    "1 | 11 | f8c7bdb1f03d | f2cfdb67a9b6ad3d8d3f0777fb267354657b0d8e",
+    "1 | 12 | 6686dfc9cb89 | 5ac13f8dbc84e53bffbb148df74eb83a8ed6f80b",
+    "1 | 13 | e391de573562 | 911fc34abc351496ae5adf86c13d6fd307debd3d",
+    "1 | 14 | 45b6d3a137d2 | c174287004273156f5f1a054b0bd074acbbbd7df",
+    "1 | 15 | 8717922d7d2d | eb96816fdfd197e3f871c485151078add25fe04d",
+    "1 | 16 | 3ebd4ff61798 | f093d2220a07399bdcfbd409f0ab79d0803f5904",
+    "1 | 17 | cf7ab40cfcb5 | 48b63f8a2a9bd92f5106b846285131fb4e38a2b0",
+    "1 | 18 | a81b6e1658ea | 7bf82752fdb045d6cb01c25837a21fe6bf4cd95a",
+    "1 | 19 | 9cf8918a334d | ced8e5ead27519f75bb95a60ce7dabf1d9f96646",
+    "1 | 20 | 43d53acd793a | 7847d889b1b62779334b6846cb5e4cb26a47b781",
+    "1 | 21 | 8f650b2db51e | f524db8a9b4a78f2dee73c0e3b64df41cf542688",
+    "1 | 22 | 148760f531f6 | eb3d74006fe91dbc2ff4174b4858e9c47b84fa4b",
+    "1 | 23 | 976bd5f3dd3e | 71f1239401d74bda752db1ae61d2866cf1c7e818",
+    "1 | 24 | cc16576a8935 | 02f9738d3c2c3e19c6ddca6c453556499d9d32da",
+    "1 | 25 | 5a5fcd7449f3 | 277549dd2fb3d70de7ec0ec03aa1a8d4c3ac831e",
+    "1 | 26 | 1b2484b24ca8 | eed16e4dd69cf0b8d817d333e08584f0496ea384",
+    "1 | 27 | 2254f58a2bf0 | 77bcbc187c465d6f2724e14c6743783d13e06e1f",
+    "1 | 28 | 6e974950cdbd | 86b7f81177f15cf15e237d59716359230b6d1d53",
+    "1 | 29 | 25e7953d09b5 | 0c789a0d4c7ef33b944d6b3c71a56ae1d720fe89",
+    "1 | 30 | dbf3d53891e1 | 7eea72ff5c233d89fb3cfdba630f740de7d77a4a",
+    "1 | 31 | 2a1ced3d44e2 | 5a6465a61e50f07d9893c8bc79a052f21b8d4ff8",
+    "1 | 32 | d237844752ba | 550d7669a3eff1dbf64c8aa58c2d6c6a2bd39f05",
+    "1 | 33 | 9e00536c648e | f8b5155ce27e232c17da0e3a821e8e4e4828aee3",
+    "1 | 34 | 5d35c3ca23a4 | 1a651025a887dae92d5220ffb4a58cab09922d96",
+    "1 | 35 | 891ab6480c24 | 9856649dad46fe433239aa9f369ec687de87ca52",
+    "1 | 36 | 0b1a2027c850 | 688e0a6ebe5233944c50d3deafde8cf3bfafe266",
+    "1 | 37 | cf4eff2583ec | fd6595bcfc3c1a8790c1a3b239ebb6cb5fcaefe0",
+    "1 | 38 | 20418733f15b | 23047a5762d86542d3edd2e8698f4b2313c4c353",
+    "1 | 39 | c7840860e708 | 68c84a4f836e8059b0db7ce76426707c425bd04a"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited | 1",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | note | /vault/long.md | Long note |  | c7d1994cc931 |  | 320 | 21b16416b3615c5ae7b9acc8acbc6c69109bd38d"
+   ],
+   "ident": [],
+   "vec": [
+    "1 | 2 | fd5c8917f3ee | 627c16618172061e1dcfd0e29ef411ca15da2301",
+    "1 | 3 | 798ce79623b9 | c0b7326c38498686daf84ecf89143feffa6d6505",
+    "1 | 4 | 4d51614e7c74 | aca6be7ec73eb24968b909af37e0740e06f48595",
+    "1 | 5 | 67e809d790b0 | f38ad30140f6af583a02d7a4394f766b514616db",
+    "1 | 6 | 0d2b7b5a02e6 | 6cdfce23cd8741ba9df76abbad348ce6f8848a9d",
+    "1 | 7 | 42141a1ba6df | 6d3fd10603b9d0893beb2e641579a1f66b668344",
+    "1 | 8 | 070bc212f646 | 16af12b5d68f164f03f6dc2550e1fa16c36e5c6f",
+    "1 | 9 | 35be6e6dcde2 | 05c5bc23b6f291064c289a6bb4736c581cee9f2e",
+    "1 | 10 | f39dfc03f1d8 | e79582b03cd816a30facbc581c01840f77991d61",
+    "1 | 11 | f8c7bdb1f03d | f2cfdb67a9b6ad3d8d3f0777fb267354657b0d8e",
+    "1 | 12 | 6686dfc9cb89 | 5ac13f8dbc84e53bffbb148df74eb83a8ed6f80b",
+    "1 | 13 | e391de573562 | 911fc34abc351496ae5adf86c13d6fd307debd3d",
+    "1 | 14 | 45b6d3a137d2 | c174287004273156f5f1a054b0bd074acbbbd7df",
+    "1 | 15 | 8717922d7d2d | eb96816fdfd197e3f871c485151078add25fe04d",
+    "1 | 16 | 3ebd4ff61798 | f093d2220a07399bdcfbd409f0ab79d0803f5904",
+    "1 | 17 | cf7ab40cfcb5 | 48b63f8a2a9bd92f5106b846285131fb4e38a2b0",
+    "1 | 18 | a81b6e1658ea | 7bf82752fdb045d6cb01c25837a21fe6bf4cd95a",
+    "1 | 19 | 9cf8918a334d | ced8e5ead27519f75bb95a60ce7dabf1d9f96646",
+    "1 | 20 | 43d53acd793a | 7847d889b1b62779334b6846cb5e4cb26a47b781",
+    "1 | 21 | 8f650b2db51e | f524db8a9b4a78f2dee73c0e3b64df41cf542688",
+    "1 | 22 | 148760f531f6 | eb3d74006fe91dbc2ff4174b4858e9c47b84fa4b",
+    "1 | 23 | 976bd5f3dd3e | 71f1239401d74bda752db1ae61d2866cf1c7e818",
+    "1 | 24 | cc16576a8935 | 02f9738d3c2c3e19c6ddca6c453556499d9d32da",
+    "1 | 25 | 5a5fcd7449f3 | 277549dd2fb3d70de7ec0ec03aa1a8d4c3ac831e",
+    "1 | 26 | 1b2484b24ca8 | eed16e4dd69cf0b8d817d333e08584f0496ea384",
+    "1 | 27 | 2254f58a2bf0 | 77bcbc187c465d6f2724e14c6743783d13e06e1f",
+    "1 | 28 | 6e974950cdbd | 86b7f81177f15cf15e237d59716359230b6d1d53",
+    "1 | 29 | 25e7953d09b5 | 0c789a0d4c7ef33b944d6b3c71a56ae1d720fe89",
+    "1 | 30 | dbf3d53891e1 | 7eea72ff5c233d89fb3cfdba630f740de7d77a4a",
+    "1 | 31 | 2a1ced3d44e2 | 5a6465a61e50f07d9893c8bc79a052f21b8d4ff8",
+    "1 | 32 | d237844752ba | 550d7669a3eff1dbf64c8aa58c2d6c6a2bd39f05",
+    "1 | 33 | 9e00536c648e | f8b5155ce27e232c17da0e3a821e8e4e4828aee3",
+    "1 | 34 | 5d35c3ca23a4 | 1a651025a887dae92d5220ffb4a58cab09922d96",
+    "1 | 35 | 891ab6480c24 | 9856649dad46fe433239aa9f369ec687de87ca52",
+    "1 | 36 | 0b1a2027c850 | 688e0a6ebe5233944c50d3deafde8cf3bfafe266",
+    "1 | 37 | cf4eff2583ec | fd6595bcfc3c1a8790c1a3b239ebb6cb5fcaefe0",
+    "1 | 38 | 20418733f15b | 23047a5762d86542d3edd2e8698f4b2313c4c353",
+    "1 | 39 | c7840860e708 | 68c84a4f836e8059b0db7ce76426707c425bd04a"
+   ],
+   "spare": [
+    "1 | 80ca736366fdf76763340d44d253c30330489683 | 20e8c4dae49b | 1700000001000",
+    "1 | a26013f2597165507ff4e367b6e73045d271775f | 37ae4713c5b7 | 1700000001000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited | 1",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | note | /vault/long.md | Long note |  | c7d1994cc931 |  | 320 | 21b16416b3615c5ae7b9acc8acbc6c69109bd38d"
+   ],
+   "ident": [],
+   "vec": [
+    "1 | 0 | 2b564b786951 | 659e8176b6a86d5e8102c84edd446e7ff434deb0",
+    "1 | 1 | e278000a9fe3 | d0de845c48d8c5dbd98df3e2922305e9e3f59daf",
+    "1 | 2 | fd5c8917f3ee | 627c16618172061e1dcfd0e29ef411ca15da2301",
+    "1 | 3 | 798ce79623b9 | c0b7326c38498686daf84ecf89143feffa6d6505",
+    "1 | 4 | 4d51614e7c74 | aca6be7ec73eb24968b909af37e0740e06f48595",
+    "1 | 5 | 67e809d790b0 | f38ad30140f6af583a02d7a4394f766b514616db",
+    "1 | 6 | 0d2b7b5a02e6 | 6cdfce23cd8741ba9df76abbad348ce6f8848a9d",
+    "1 | 7 | 42141a1ba6df | 6d3fd10603b9d0893beb2e641579a1f66b668344",
+    "1 | 8 | 070bc212f646 | 16af12b5d68f164f03f6dc2550e1fa16c36e5c6f",
+    "1 | 9 | 35be6e6dcde2 | 05c5bc23b6f291064c289a6bb4736c581cee9f2e",
+    "1 | 10 | f39dfc03f1d8 | e79582b03cd816a30facbc581c01840f77991d61",
+    "1 | 11 | f8c7bdb1f03d | f2cfdb67a9b6ad3d8d3f0777fb267354657b0d8e",
+    "1 | 12 | 6686dfc9cb89 | 5ac13f8dbc84e53bffbb148df74eb83a8ed6f80b",
+    "1 | 13 | e391de573562 | 911fc34abc351496ae5adf86c13d6fd307debd3d",
+    "1 | 14 | 45b6d3a137d2 | c174287004273156f5f1a054b0bd074acbbbd7df",
+    "1 | 15 | 8717922d7d2d | eb96816fdfd197e3f871c485151078add25fe04d",
+    "1 | 16 | 3ebd4ff61798 | f093d2220a07399bdcfbd409f0ab79d0803f5904",
+    "1 | 17 | cf7ab40cfcb5 | 48b63f8a2a9bd92f5106b846285131fb4e38a2b0",
+    "1 | 18 | a81b6e1658ea | 7bf82752fdb045d6cb01c25837a21fe6bf4cd95a",
+    "1 | 19 | 9cf8918a334d | ced8e5ead27519f75bb95a60ce7dabf1d9f96646",
+    "1 | 20 | 43d53acd793a | 7847d889b1b62779334b6846cb5e4cb26a47b781",
+    "1 | 21 | 8f650b2db51e | f524db8a9b4a78f2dee73c0e3b64df41cf542688",
+    "1 | 22 | 148760f531f6 | eb3d74006fe91dbc2ff4174b4858e9c47b84fa4b",
+    "1 | 23 | 976bd5f3dd3e | 71f1239401d74bda752db1ae61d2866cf1c7e818",
+    "1 | 24 | cc16576a8935 | 02f9738d3c2c3e19c6ddca6c453556499d9d32da",
+    "1 | 25 | 5a5fcd7449f3 | 277549dd2fb3d70de7ec0ec03aa1a8d4c3ac831e",
+    "1 | 26 | 1b2484b24ca8 | eed16e4dd69cf0b8d817d333e08584f0496ea384",
+    "1 | 27 | 2254f58a2bf0 | 77bcbc187c465d6f2724e14c6743783d13e06e1f",
+    "1 | 28 | 6e974950cdbd | 86b7f81177f15cf15e237d59716359230b6d1d53",
+    "1 | 29 | 25e7953d09b5 | 0c789a0d4c7ef33b944d6b3c71a56ae1d720fe89",
+    "1 | 30 | dbf3d53891e1 | 7eea72ff5c233d89fb3cfdba630f740de7d77a4a",
+    "1 | 31 | 2a1ced3d44e2 | 5a6465a61e50f07d9893c8bc79a052f21b8d4ff8",
+    "1 | 32 | d237844752ba | 550d7669a3eff1dbf64c8aa58c2d6c6a2bd39f05",
+    "1 | 33 | 9e00536c648e | f8b5155ce27e232c17da0e3a821e8e4e4828aee3",
+    "1 | 34 | 5d35c3ca23a4 | 1a651025a887dae92d5220ffb4a58cab09922d96",
+    "1 | 35 | 891ab6480c24 | 9856649dad46fe433239aa9f369ec687de87ca52",
+    "1 | 36 | 0b1a2027c850 | 688e0a6ebe5233944c50d3deafde8cf3bfafe266",
+    "1 | 37 | cf4eff2583ec | fd6595bcfc3c1a8790c1a3b239ebb6cb5fcaefe0",
+    "1 | 38 | 20418733f15b | 23047a5762d86542d3edd2e8698f4b2313c4c353",
+    "1 | 39 | c7840860e708 | 68c84a4f836e8059b0db7ce76426707c425bd04a"
+   ],
+   "spare": [
+    "1 | 80ca736366fdf76763340d44d253c30330489683 | 20e8c4dae49b | 1700000001000",
+    "1 | a26013f2597165507ff4e367b6e73045d271775f | 37ae4713c5b7 | 1700000001000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited | 1",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | note | /vault/long.md | Long note |  | 6143ad327f23 |  | 320 | 95a3afff5a356ff54868d8440d8916247b07c328"
+   ],
+   "ident": [],
+   "vec": [
+    "1 | 1 | e278000a9fe3 | d0de845c48d8c5dbd98df3e2922305e9e3f59daf",
+    "1 | 2 | fd5c8917f3ee | 627c16618172061e1dcfd0e29ef411ca15da2301",
+    "1 | 3 | 798ce79623b9 | c0b7326c38498686daf84ecf89143feffa6d6505",
+    "1 | 4 | 4d51614e7c74 | aca6be7ec73eb24968b909af37e0740e06f48595",
+    "1 | 5 | 67e809d790b0 | f38ad30140f6af583a02d7a4394f766b514616db",
+    "1 | 7 | 42141a1ba6df | 6d3fd10603b9d0893beb2e641579a1f66b668344",
+    "1 | 8 | 070bc212f646 | 16af12b5d68f164f03f6dc2550e1fa16c36e5c6f",
+    "1 | 10 | f39dfc03f1d8 | e79582b03cd816a30facbc581c01840f77991d61",
+    "1 | 11 | f8c7bdb1f03d | f2cfdb67a9b6ad3d8d3f0777fb267354657b0d8e",
+    "1 | 12 | e391de573562 | 911fc34abc351496ae5adf86c13d6fd307debd3d",
+    "1 | 14 | 45b6d3a137d2 | c174287004273156f5f1a054b0bd074acbbbd7df",
+    "1 | 15 | 3ebd4ff61798 | f093d2220a07399bdcfbd409f0ab79d0803f5904",
+    "1 | 17 | cf7ab40cfcb5 | 48b63f8a2a9bd92f5106b846285131fb4e38a2b0",
+    "1 | 18 | 9cf8918a334d | ced8e5ead27519f75bb95a60ce7dabf1d9f96646",
+    "1 | 20 | 8f650b2db51e | f524db8a9b4a78f2dee73c0e3b64df41cf542688",
+    "1 | 21 | 148760f531f6 | eb3d74006fe91dbc2ff4174b4858e9c47b84fa4b",
+    "1 | 22 | 976bd5f3dd3e | 71f1239401d74bda752db1ae61d2866cf1c7e818",
+    "1 | 23 | cc16576a8935 | 02f9738d3c2c3e19c6ddca6c453556499d9d32da",
+    "1 | 24 | 5a5fcd7449f3 | 277549dd2fb3d70de7ec0ec03aa1a8d4c3ac831e",
+    "1 | 25 | 1b2484b24ca8 | eed16e4dd69cf0b8d817d333e08584f0496ea384",
+    "1 | 26 | 2254f58a2bf0 | 77bcbc187c465d6f2724e14c6743783d13e06e1f",
+    "1 | 27 | 6e974950cdbd | 86b7f81177f15cf15e237d59716359230b6d1d53",
+    "1 | 28 | 25e7953d09b5 | 0c789a0d4c7ef33b944d6b3c71a56ae1d720fe89",
+    "1 | 30 | 2a1ced3d44e2 | 5a6465a61e50f07d9893c8bc79a052f21b8d4ff8",
+    "1 | 31 | d237844752ba | 550d7669a3eff1dbf64c8aa58c2d6c6a2bd39f05",
+    "1 | 33 | 5d35c3ca23a4 | 1a651025a887dae92d5220ffb4a58cab09922d96",
+    "1 | 34 | 891ab6480c24 | 9856649dad46fe433239aa9f369ec687de87ca52",
+    "1 | 35 | cf4eff2583ec | fd6595bcfc3c1a8790c1a3b239ebb6cb5fcaefe0",
+    "1 | 37 | 20418733f15b | 23047a5762d86542d3edd2e8698f4b2313c4c353"
+   ],
+   "spare": [
+    "1 | 05c5bc23b6f291064c289a6bb4736c581cee9f2e | 35be6e6dcde2 | 1700000002000",
+    "1 | 5ac13f8dbc84e53bffbb148df74eb83a8ed6f80b | 6686dfc9cb89 | 1700000002000",
+    "1 | 659e8176b6a86d5e8102c84edd446e7ff434deb0 | 2b564b786951 | 1700000002000",
+    "1 | 688e0a6ebe5233944c50d3deafde8cf3bfafe266 | 0b1a2027c850 | 1700000002000",
+    "1 | 68c84a4f836e8059b0db7ce76426707c425bd04a | c7840860e708 | 1700000002000",
+    "1 | 6cdfce23cd8741ba9df76abbad348ce6f8848a9d | 0d2b7b5a02e6 | 1700000002000",
+    "1 | 7847d889b1b62779334b6846cb5e4cb26a47b781 | 43d53acd793a | 1700000002000",
+    "1 | 7bf82752fdb045d6cb01c25837a21fe6bf4cd95a | a81b6e1658ea | 1700000002000",
+    "1 | 7eea72ff5c233d89fb3cfdba630f740de7d77a4a | dbf3d53891e1 | 1700000002000",
+    "1 | 80ca736366fdf76763340d44d253c30330489683 | 20e8c4dae49b | 1700000001000",
+    "1 | a26013f2597165507ff4e367b6e73045d271775f | 37ae4713c5b7 | 1700000001000",
+    "1 | eb96816fdfd197e3f871c485151078add25fe04d | 8717922d7d2d | 1700000002000",
+    "1 | f8b5155ce27e232c17da0e3a821e8e4e4828aee3 | 9e00536c648e | 1700000002000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited | 1",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | note | /vault/long.md | Long note |  | bdeab75f6b85 |  | 300 | 16a0e781bf6d05f100a1991ef1083dbf52611e9e"
+   ],
+   "ident": [],
+   "vec": [
+    "1 | 0 | 37ae4713c5b7 | a26013f2597165507ff4e367b6e73045d271775f",
+    "1 | 1 | 20e8c4dae49b | 80ca736366fdf76763340d44d253c30330489683",
+    "1 | 2 | fd5c8917f3ee | 627c16618172061e1dcfd0e29ef411ca15da2301",
+    "1 | 3 | 798ce79623b9 | c0b7326c38498686daf84ecf89143feffa6d6505",
+    "1 | 4 | 4d51614e7c74 | aca6be7ec73eb24968b909af37e0740e06f48595",
+    "1 | 5 | 67e809d790b0 | f38ad30140f6af583a02d7a4394f766b514616db",
+    "1 | 6 | 0d2b7b5a02e6 | 6cdfce23cd8741ba9df76abbad348ce6f8848a9d",
+    "1 | 7 | 42141a1ba6df | 6d3fd10603b9d0893beb2e641579a1f66b668344",
+    "1 | 8 | 070bc212f646 | 16af12b5d68f164f03f6dc2550e1fa16c36e5c6f",
+    "1 | 9 | 35be6e6dcde2 | 05c5bc23b6f291064c289a6bb4736c581cee9f2e",
+    "1 | 10 | f39dfc03f1d8 | e79582b03cd816a30facbc581c01840f77991d61",
+    "1 | 11 | f8c7bdb1f03d | f2cfdb67a9b6ad3d8d3f0777fb267354657b0d8e",
+    "1 | 12 | 6686dfc9cb89 | 5ac13f8dbc84e53bffbb148df74eb83a8ed6f80b",
+    "1 | 13 | e391de573562 | 911fc34abc351496ae5adf86c13d6fd307debd3d",
+    "1 | 14 | 45b6d3a137d2 | c174287004273156f5f1a054b0bd074acbbbd7df",
+    "1 | 15 | 8717922d7d2d | eb96816fdfd197e3f871c485151078add25fe04d",
+    "1 | 16 | 3ebd4ff61798 | f093d2220a07399bdcfbd409f0ab79d0803f5904",
+    "1 | 17 | cf7ab40cfcb5 | 48b63f8a2a9bd92f5106b846285131fb4e38a2b0",
+    "1 | 18 | a81b6e1658ea | 7bf82752fdb045d6cb01c25837a21fe6bf4cd95a",
+    "1 | 19 | 9cf8918a334d | ced8e5ead27519f75bb95a60ce7dabf1d9f96646",
+    "1 | 20 | 43d53acd793a | 7847d889b1b62779334b6846cb5e4cb26a47b781",
+    "1 | 21 | 8f650b2db51e | f524db8a9b4a78f2dee73c0e3b64df41cf542688",
+    "1 | 22 | 148760f531f6 | eb3d74006fe91dbc2ff4174b4858e9c47b84fa4b",
+    "1 | 23 | 976bd5f3dd3e | 71f1239401d74bda752db1ae61d2866cf1c7e818",
+    "1 | 24 | cc16576a8935 | 02f9738d3c2c3e19c6ddca6c453556499d9d32da",
+    "1 | 25 | 5a5fcd7449f3 | 277549dd2fb3d70de7ec0ec03aa1a8d4c3ac831e",
+    "1 | 26 | 1b2484b24ca8 | eed16e4dd69cf0b8d817d333e08584f0496ea384",
+    "1 | 27 | 2254f58a2bf0 | 77bcbc187c465d6f2724e14c6743783d13e06e1f",
+    "1 | 28 | 6e974950cdbd | 86b7f81177f15cf15e237d59716359230b6d1d53",
+    "1 | 29 | 25e7953d09b5 | 0c789a0d4c7ef33b944d6b3c71a56ae1d720fe89",
+    "1 | 30 | dbf3d53891e1 | 7eea72ff5c233d89fb3cfdba630f740de7d77a4a",
+    "1 | 31 | 2a1ced3d44e2 | 5a6465a61e50f07d9893c8bc79a052f21b8d4ff8",
+    "1 | 32 | d237844752ba | 550d7669a3eff1dbf64c8aa58c2d6c6a2bd39f05",
+    "1 | 33 | 9e00536c648e | f8b5155ce27e232c17da0e3a821e8e4e4828aee3",
+    "1 | 34 | 5d35c3ca23a4 | 1a651025a887dae92d5220ffb4a58cab09922d96",
+    "1 | 35 | 891ab6480c24 | 9856649dad46fe433239aa9f369ec687de87ca52",
+    "1 | 36 | 0b1a2027c850 | 688e0a6ebe5233944c50d3deafde8cf3bfafe266",
+    "1 | 37 | cf4eff2583ec | fd6595bcfc3c1a8790c1a3b239ebb6cb5fcaefe0",
+    "1 | 38 | 20418733f15b | 23047a5762d86542d3edd2e8698f4b2313c4c353",
+    "1 | 39 | c7840860e708 | 68c84a4f836e8059b0db7ce76426707c425bd04a"
+   ],
+   "spare": [
+    "1 | 659e8176b6a86d5e8102c84edd446e7ff434deb0 | 2b564b786951 | 1700000002000",
+    "1 | d0de845c48d8c5dbd98df3e2922305e9e3f59daf | e278000a9fe3 | 1700000003000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited | 1",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  }
+ ],
+ "a copy's import": [
+  {
+   "doc": [
+    "1 | task | copied-1 | Copied plan |  | a5a6d419be98 |  | 403 | h1"
+   ],
+   "ident": [
+    "1 | c-1 | ident",
+    "1 | c-2 | ident",
+    "1 | plan.md | name"
+   ],
+   "vec": [
+    "1 | 0 | e483b9665df1 | -",
+    "1 | 1 | c26749e092bf | -",
+    "1 | 2 | e8251f1fbadc | -"
+   ],
+   "spare": [],
+   "tag": [
+    "1 | t-h1"
+   ],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied | 1",
+    "plan | 1",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | copied-1 | Copied plan v2 |  | 30ba72fd6128 |  | 405 | h2"
+   ],
+   "ident": [
+    "1 | c-1 | name",
+    "1 | c-2 | ident",
+    "1 | c-3 | ident",
+    "1 | plan.md | name"
+   ],
+   "vec": [
+    "1 | 0 | de39782632b6 | -",
+    "1 | 1 | 6345f951666d | -",
+    "1 | 2 | d0ee0b5c7903 | -",
+    "1 | 3 | 09224be044ab | -",
+    "1 | 4 | b9da9113fb7e | -"
+   ],
+   "spare": [],
+   "tag": [
+    "1 | t-h2"
+   ],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied | 1",
+    "plan | 1",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | copied-1 | Copied plan v2 |  | 30ba72fd6128 |  | 402 | h2"
+   ],
+   "ident": [
+    "1 | c-1 | name",
+    "1 | c-2 | ident",
+    "1 | c-3 | ident",
+    "1 | plan.md | name"
+   ],
+   "vec": [
+    "1 | 0 | de39782632b6 | -",
+    "1 | 1 | 6345f951666d | -"
+   ],
+   "spare": [],
+   "tag": [
+    "1 | t-h2"
+   ],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied | 1",
+    "plan | 1",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | copied-1 | Copied plan v3 |  | 346d4872f325 |  | 400 | h3"
+   ],
+   "ident": [
+    "1 | c-3 | ident"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [
+    "1 | t-h3"
+   ],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied | 1",
+    "plan | 1",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | copied-1 | Copied plan v3 |  | 346d4872f325 |  | 9 | fa183af3b4a64c0450b551c731fca074e2781ceb"
+   ],
+   "ident": [
+    "1 | c-3 | ident",
+    "1 | c-4 | ident"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied | 1",
+    "plan | 1",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  }
+ ],
+ "names and identifiers turning into each other, case, duplicates and blanks, remove and add again, a keyword-only writer": [
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | 40b3eab63f3f |  | 48 | aa223c072a9913ccd7d9c3ae894af5f593f87edc"
+   ],
+   "ident": [
+    "1 | x | ident",
+    "1 | y | ident",
+    "1 | z | name"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | 40243476fcaa |  | 17 | 65e976a8f6a75c1ca6b98cc399f9cbba8186caa7"
+   ],
+   "ident": [
+    "1 | q | name",
+    "1 | x | ident"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | 26c2ce28d0df |  | 17 | ed518c516131e28ad1d8e2122c99c03279884f7f"
+   ],
+   "ident": [
+    "1 | q | name",
+    "1 | x | ident",
+    "1 | z | ident"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | f3342a76bd80 |  | 3 | 61d411377b619b93a9ecee23fcf8d03753296121"
+   ],
+   "ident": [
+    "1 | x | name"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | 7c0575c87e8c |  | 10 | 007a7f988d346787a22a6e8fbcdadf4548c3aebe"
+   ],
+   "ident": [
+    "1 | x | name"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | 7362d67c4f32 |  | 9 | 9da73db2360975ab15c91695935c5e8ea544c24a"
+   ],
+   "ident": [],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | 548b56bf03ae |  | 18 | 8f9679d78de7dc53414c9262103ba6c44e166144"
+   ],
+   "ident": [
+    "1 | q | ident",
+    "1 | x | ident"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | 8474f7b38e60 |  | 10 | 39a4b2361b94a5f8690127c99edb40e66fd6f137"
+   ],
+   "ident": [
+    "1 | q | ident",
+    "1 | x | name"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [],
+   "ident": [],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | 1b66b5f24b5d |  | 18 | d74e4da3a08fe3a607d117384c6ac95a61f23777"
+   ],
+   "ident": [
+    "1 | a | ident",
+    "1 | b | name",
+    "1 | q | ident",
+    "1 | x | name"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | 185538a6e12d |  | 11 | a29ec20a07fba5d17edb6967ef5846dea0ac56a5"
+   ],
+   "ident": [
+    "1 | a | ident",
+    "1 | b | name"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  }
+ ],
+ "vectors: passages swapped, partial, a keyword-only writer over vectors, the same key with other bytes, shrunk to nothing, a rowid used again": [
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | adfec5e5f281 |  | 5423 | 3262c506c025b969ba151ba1ec23fa5980ec05b6"
+   ],
+   "ident": [
+    "1 | t | ident"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | adfec5e5f281 |  | 5423 | 3262c506c025b969ba151ba1ec23fa5980ec05b6"
+   ],
+   "ident": [
+    "1 | t | ident"
+   ],
+   "vec": [
+    "1 | 0 | 8cec9a45c95e | 5240975483cdd0d2f0259f0f71ce66a03328bb87",
+    "1 | 1 | a61ea7ba5e8e | 439a2a032776e4eeeda9e8e68d083ae08269713c",
+    "1 | 2 | 323e2d8f922f | 2e924b5f5d15ccaa8c8a9e47898d6c331f405b83",
+    "1 | 3 | be7108314329 | 94deebe728b537754d17fbd89cd95dfd23dcad07",
+    "1 | 4 | 6f2ab01b5aef | b2a9f67a51afc3361ca529766ab5d7971b17e05f",
+    "1 | 5 | 382cb4797172 | c1b90382dcbd78d5aff713b812fd0797d70018f2",
+    "1 | 6 | 2140043299c5 | 1b09e152c7b44251213e892a43a5d606ae622a0e"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | f9f682499114 |  | 5423 | 8087e9238ac872227a84890fb4d3402f94c388af"
+   ],
+   "ident": [
+    "1 | t | ident"
+   ],
+   "vec": [
+    "1 | 1 | a61ea7ba5e8e | 439a2a032776e4eeeda9e8e68d083ae08269713c",
+    "1 | 2 | be7108314329 | 94deebe728b537754d17fbd89cd95dfd23dcad07",
+    "1 | 3 | 323e2d8f922f | 2e924b5f5d15ccaa8c8a9e47898d6c331f405b83",
+    "1 | 4 | 6f2ab01b5aef | b2a9f67a51afc3361ca529766ab5d7971b17e05f",
+    "1 | 5 | 2140043299c5 | 1b09e152c7b44251213e892a43a5d606ae622a0e",
+    "1 | 6 | 382cb4797172 | c1b90382dcbd78d5aff713b812fd0797d70018f2"
+   ],
+   "spare": [
+    "1 | 5240975483cdd0d2f0259f0f71ce66a03328bb87 | 8cec9a45c95e | 1700000001000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | f9f682499114 |  | 5423 | 8087e9238ac872227a84890fb4d3402f94c388af"
+   ],
+   "ident": [
+    "1 | t | ident"
+   ],
+   "vec": [
+    "1 | 1 | a61ea7ba5e8e | 439a2a032776e4eeeda9e8e68d083ae08269713c",
+    "1 | 2 | be7108314329 | 94deebe728b537754d17fbd89cd95dfd23dcad07",
+    "1 | 3 | 323e2d8f922f | 2e924b5f5d15ccaa8c8a9e47898d6c331f405b83",
+    "1 | 4 | 6f2ab01b5aef | b2a9f67a51afc3361ca529766ab5d7971b17e05f",
+    "1 | 5 | 2140043299c5 | 1b09e152c7b44251213e892a43a5d606ae622a0e",
+    "1 | 6 | 382cb4797172 | c1b90382dcbd78d5aff713b812fd0797d70018f2"
+   ],
+   "spare": [
+    "1 | 5240975483cdd0d2f0259f0f71ce66a03328bb87 | 8cec9a45c95e | 1700000001000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | f9f682499114 |  | 5430 | f606397b1f25b57fcb676aa97946039597d6aba2"
+   ],
+   "ident": [
+    "1 | t | ident",
+    "1 | u | ident"
+   ],
+   "vec": [
+    "1 | 1 | a61ea7ba5e8e | 439a2a032776e4eeeda9e8e68d083ae08269713c",
+    "1 | 2 | be7108314329 | 94deebe728b537754d17fbd89cd95dfd23dcad07",
+    "1 | 3 | 323e2d8f922f | 2e924b5f5d15ccaa8c8a9e47898d6c331f405b83",
+    "1 | 4 | 6f2ab01b5aef | b2a9f67a51afc3361ca529766ab5d7971b17e05f",
+    "1 | 5 | 2140043299c5 | 1b09e152c7b44251213e892a43a5d606ae622a0e",
+    "1 | 6 | 382cb4797172 | c1b90382dcbd78d5aff713b812fd0797d70018f2"
+   ],
+   "spare": [
+    "1 | 5240975483cdd0d2f0259f0f71ce66a03328bb87 | 8cec9a45c95e | 1700000001000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | f9f682499114 |  | 5430 | f606397b1f25b57fcb676aa97946039597d6aba2"
+   ],
+   "ident": [
+    "1 | t | ident",
+    "1 | u | ident"
+   ],
+   "vec": [
+    "1 | 0 | 7534877f9c0c | 34cf23ca9d0fd5a4f520bf91e14f36230ffdc0ad",
+    "1 | 1 | a61ea7ba5e8e | 439a2a032776e4eeeda9e8e68d083ae08269713c",
+    "1 | 2 | be7108314329 | 94deebe728b537754d17fbd89cd95dfd23dcad07",
+    "1 | 3 | 323e2d8f922f | 2e924b5f5d15ccaa8c8a9e47898d6c331f405b83",
+    "1 | 4 | 6f2ab01b5aef | b2a9f67a51afc3361ca529766ab5d7971b17e05f",
+    "1 | 5 | 2140043299c5 | 1b09e152c7b44251213e892a43a5d606ae622a0e",
+    "1 | 6 | 382cb4797172 | c1b90382dcbd78d5aff713b812fd0797d70018f2"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | f9f682499114 |  | 5423 | 8545f203976cc7e35cf31e694a441dbbf98038ae"
+   ],
+   "ident": [
+    "1 | u | ident"
+   ],
+   "vec": [
+    "1 | 0 | 7534877f9c0c | 34cf23ca9d0fd5a4f520bf91e14f36230ffdc0ad",
+    "1 | 1 | a61ea7ba5e8e | 439a2a032776e4eeeda9e8e68d083ae08269713c",
+    "1 | 2 | be7108314329 | 94deebe728b537754d17fbd89cd95dfd23dcad07",
+    "1 | 3 | 323e2d8f922f | 2e924b5f5d15ccaa8c8a9e47898d6c331f405b83",
+    "1 | 4 | 6f2ab01b5aef | b2a9f67a51afc3361ca529766ab5d7971b17e05f",
+    "1 | 5 | 2140043299c5 | 1b09e152c7b44251213e892a43a5d606ae622a0e",
+    "1 | 6 | 382cb4797172 | c1b90382dcbd78d5aff713b812fd0797d70018f2"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | f9f682499114 |  | 5430 | f1d34429bdfc870eebef471329c88ea180ecedba"
+   ],
+   "ident": [
+    "1 | u | ident",
+    "1 | v | ident"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | f9f682499114 |  | 5430 | f1d34429bdfc870eebef471329c88ea180ecedba"
+   ],
+   "ident": [
+    "1 | u | ident",
+    "1 | v | ident"
+   ],
+   "vec": [
+    "1 | 0 | 7534877f9c0c | -",
+    "1 | 1 | a61ea7ba5e8e | -",
+    "1 | 2 | be7108314329 | -",
+    "1 | 3 | 323e2d8f922f | -",
+    "1 | 4 | 6f2ab01b5aef | -",
+    "1 | 5 | 2140043299c5 | -",
+    "1 | 6 | 382cb4797172 | -"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | 501c559287d0 |  | 5430 | 7e81b37aed513e812e2ead4923210b6a1d9340fe"
+   ],
+   "ident": [
+    "1 | u | ident",
+    "1 | v | ident"
+   ],
+   "vec": [
+    "1 | 1 | a61ea7ba5e8e | 439a2a032776e4eeeda9e8e68d083ae08269713c",
+    "1 | 2 | be7108314329 | 94deebe728b537754d17fbd89cd95dfd23dcad07",
+    "1 | 3 | 323e2d8f922f | 2e924b5f5d15ccaa8c8a9e47898d6c331f405b83",
+    "1 | 4 | 6f2ab01b5aef | b2a9f67a51afc3361ca529766ab5d7971b17e05f",
+    "1 | 5 | 2140043299c5 | 1b09e152c7b44251213e892a43a5d606ae622a0e"
+   ],
+   "spare": [
+    "1 | 34cf23ca9d0fd5a4f520bf91e14f36230ffdc0ad | 7534877f9c0c | 1700000003000",
+    "1 | c1b90382dcbd78d5aff713b812fd0797d70018f2 | 382cb4797172 | 1700000003000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | 501c559287d0 |  | 5430 | 7e81b37aed513e812e2ead4923210b6a1d9340fe"
+   ],
+   "ident": [
+    "1 | u | ident",
+    "1 | v | ident"
+   ],
+   "vec": [
+    "1 | 0 | e30d1150d81f | 34cf23ca9d0fd5a4f520bf91e14f36230ffdc0ad",
+    "1 | 1 | f6b290f1e947 | 439a2a032776e4eeeda9e8e68d083ae08269713c",
+    "1 | 2 | d0d8191b1979 | 94deebe728b537754d17fbd89cd95dfd23dcad07",
+    "1 | 3 | d3b7bf2a92e9 | 2e924b5f5d15ccaa8c8a9e47898d6c331f405b83",
+    "1 | 4 | fc1aa4e5bff4 | b2a9f67a51afc3361ca529766ab5d7971b17e05f",
+    "1 | 5 | 549a175dee2f | 1b09e152c7b44251213e892a43a5d606ae622a0e",
+    "1 | 6 | d4ea5abf829f | 9105fbde8ef8e9e06fc06c3edbe17417b9fd058e"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | 501c559287d0 |  | 5423 | ca81db5b5d4b54302b78d4336d0acdeb15dbf502"
+   ],
+   "ident": [
+    "1 | w | ident"
+   ],
+   "vec": [
+    "1 | 0 | e30d1150d81f | 34cf23ca9d0fd5a4f520bf91e14f36230ffdc0ad",
+    "1 | 1 | f6b290f1e947 | 439a2a032776e4eeeda9e8e68d083ae08269713c",
+    "1 | 2 | d0d8191b1979 | 94deebe728b537754d17fbd89cd95dfd23dcad07",
+    "1 | 3 | d3b7bf2a92e9 | 2e924b5f5d15ccaa8c8a9e47898d6c331f405b83",
+    "1 | 4 | fc1aa4e5bff4 | b2a9f67a51afc3361ca529766ab5d7971b17e05f",
+    "1 | 5 | 549a175dee2f | 1b09e152c7b44251213e892a43a5d606ae622a0e",
+    "1 | 6 | d4ea5abf829f | 9105fbde8ef8e9e06fc06c3edbe17417b9fd058e"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a |  |  | da39a3ee5e6b |  | 0 | 9069ca78e7450a285173431b3e52c5c25299e473"
+   ],
+   "ident": [],
+   "vec": [],
+   "spare": [
+    "1 | 1b09e152c7b44251213e892a43a5d606ae622a0e | 549a175dee2f | 1700000004000",
+    "1 | 2e924b5f5d15ccaa8c8a9e47898d6c331f405b83 | d3b7bf2a92e9 | 1700000004000",
+    "1 | 34cf23ca9d0fd5a4f520bf91e14f36230ffdc0ad | e30d1150d81f | 1700000004000",
+    "1 | 439a2a032776e4eeeda9e8e68d083ae08269713c | f6b290f1e947 | 1700000004000",
+    "1 | 9105fbde8ef8e9e06fc06c3edbe17417b9fd058e | d4ea5abf829f | 1700000004000",
+    "1 | 94deebe728b537754d17fbd89cd95dfd23dcad07 | d0d8191b1979 | 1700000004000",
+    "1 | b2a9f67a51afc3361ca529766ab5d7971b17e05f | fc1aa4e5bff4 | 1700000004000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | d76871a038a7 |  | 1811 | 402cb01e0627baa35a1aefff206423d43a9bc687"
+   ],
+   "ident": [
+    "1 | t | ident"
+   ],
+   "vec": [
+    "1 | 1 | f6b290f1e947 | 439a2a032776e4eeeda9e8e68d083ae08269713c",
+    "1 | 2 | d3b7bf2a92e9 | 2e924b5f5d15ccaa8c8a9e47898d6c331f405b83"
+   ],
+   "spare": [
+    "1 | 1b09e152c7b44251213e892a43a5d606ae622a0e | 549a175dee2f | 1700000004000",
+    "1 | 34cf23ca9d0fd5a4f520bf91e14f36230ffdc0ad | e30d1150d81f | 1700000004000",
+    "1 | 9105fbde8ef8e9e06fc06c3edbe17417b9fd058e | d4ea5abf829f | 1700000004000",
+    "1 | 94deebe728b537754d17fbd89cd95dfd23dcad07 | d0d8191b1979 | 1700000004000",
+    "1 | b2a9f67a51afc3361ca529766ab5d7971b17e05f | fc1aa4e5bff4 | 1700000004000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | d76871a038a7 |  | 1811 | 402cb01e0627baa35a1aefff206423d43a9bc687"
+   ],
+   "ident": [
+    "1 | t | ident"
+   ],
+   "vec": [
+    "1 | 0 | 8cec9a45c95e | 5240975483cdd0d2f0259f0f71ce66a03328bb87",
+    "1 | 1 | a61ea7ba5e8e | 439a2a032776e4eeeda9e8e68d083ae08269713c",
+    "1 | 2 | 323e2d8f922f | 2e924b5f5d15ccaa8c8a9e47898d6c331f405b83"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [],
+   "ident": [],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | d76871a038a7 |  | 1811 | 402cb01e0627baa35a1aefff206423d43a9bc687"
+   ],
+   "ident": [
+    "1 | t | ident"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | d76871a038a7 |  | 1811 | 402cb01e0627baa35a1aefff206423d43a9bc687",
+    "2 | task | b | Alpha |  | b2a9f67a51af |  | 908 | 9c15000eabd8d05d40b57b23ff31c1409a0c38a4"
+   ],
+   "ident": [
+    "1 | t | ident",
+    "2 | t | ident"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1 | 2",
+    "lantern | 1 | 2",
+    "cedar | 1 | 2",
+    "dock",
+    "sec | 1 | 2",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1 | 2",
+    "beta",
+    "gamma",
+    "retry | 1 | 2",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | d76871a038a7 |  | 1811 | 402cb01e0627baa35a1aefff206423d43a9bc687",
+    "2 | task | b | Alpha |  | b2a9f67a51af |  | 908 | 9c15000eabd8d05d40b57b23ff31c1409a0c38a4"
+   ],
+   "ident": [
+    "1 | t | ident",
+    "2 | t | ident"
+   ],
+   "vec": [
+    "2 | 0 | af154d7d2796 | b92ba86e7be9ac5045b33b72decc161260d97f2e"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1 | 2",
+    "lantern | 1 | 2",
+    "cedar | 1 | 2",
+    "dock",
+    "sec | 1 | 2",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1 | 2",
+    "beta",
+    "gamma",
+    "retry | 1 | 2",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | d76871a038a7 |  | 1811 | 402cb01e0627baa35a1aefff206423d43a9bc687"
+   ],
+   "ident": [
+    "1 | t | ident"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec | 1",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1",
+    "beta",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | a | Alpha |  | d76871a038a7 |  | 1811 | 402cb01e0627baa35a1aefff206423d43a9bc687",
+    "2 | task | c | Alpha |  | b2a9f67a51af |  | 908 | 9c15000eabd8d05d40b57b23ff31c1409a0c38a4"
+   ],
+   "ident": [
+    "1 | t | ident",
+    "2 | t | ident"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1 | 2",
+    "lantern | 1 | 2",
+    "cedar | 1 | 2",
+    "dock",
+    "sec | 1 | 2",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha | 1 | 2",
+    "beta",
+    "gamma",
+    "retry | 1 | 2",
+    "zeta"
+   ]
+  }
+ ],
+ "a session past the cap, its tail window embedded at every step, then shrunk and grown again": [
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | 57075f77c2d1 |  | 40 | 64a8468bb0bc5779539cefc2e8f07bb49f635a20"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g0.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | 57075f77c2d1 |  | 40 | 64a8468bb0bc5779539cefc2e8f07bb49f635a20"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g0.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 3a81a365aa51 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6",
+    "1 | 1 | e61d2b4cc423 | cbf2ee5c13a4b1a966a811a8d3f6414792ef6d4a",
+    "1 | 2 | e6b1a5ad78f6 | eb417953eec9162de2fc9f4eca9a807de6cf0d8e",
+    "1 | 3 | df389e20e139 | f3ca6672456b236fdc81adb7b5dd89a41a3e0d71",
+    "1 | 4 | 56ce94f0eae6 | e0ba388c382ec59edd54a6b604a83a2646665d3d",
+    "1 | 5 | 2462df3c6a43 | dcd59cb146a0050fd3ad9e0425b75ee418ab0025",
+    "1 | 6 | 2e97f68e2e17 | dbdf9c038cbcad1fb023fb1c22c219ddd396d20b",
+    "1 | 7 | cc83e14b26e3 | 05dfa632175eb0e62cfb85e926216bf8e0f13958",
+    "1 | 8 | 98a858ffc128 | 478817ff83c81ddb1be88a59e91b24ed9566b7f6",
+    "1 | 9 | 400723cba64d | a6c276c345f1049f3f40f4959b044fd380bf3fbb",
+    "1 | 10 | f1568f7ab7f8 | 33b652a7c7d3382d529a5bba41c79e2f99d26f25",
+    "1 | 11 | 2f088a9fddc3 | 22398eb21b310952d3e1c2f3af6c2e3b50376706",
+    "1 | 12 | fac0d1f07cae | 4d13d5a1f2a7208cb0c7a620add6312163f11d1a",
+    "1 | 13 | 7573f006a3a6 | 059260d9bd7d4ec7c3ed828606ee50efc74d3f4c",
+    "1 | 14 | 20014efc8a4b | c3a4438b87a4215d50da6b99ab6924fda098527c",
+    "1 | 15 | d8ad6a1aee1b | b47db8f860729e6d596ae371cb232b075931fc1b",
+    "1 | 16 | 446973b655bf | 90b04ceeb9192bee1fb13cfd4ead85bd3beab8f3",
+    "1 | 17 | 53216150ce83 | 89adce428116f5f0e3952813eb6e7f5e23f3a51d",
+    "1 | 18 | 3d0a2f20c22a | 84a97e852a8e66d58b443ca5728dcb8e9d796fc9",
+    "1 | 19 | fb54e7e0efed | 94eaa3684bcc2d8700d3f8b7ebd92e174d7501a5",
+    "1 | 20 | ee5cbd2b1b9e | 92fab5d29bf0ef84a26b75c731f29930b8089b5e",
+    "1 | 21 | 5bc92f472bb8 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1",
+    "1 | 22 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 23 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 24 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 25 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 26 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 27 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 28 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 29 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 30 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 31 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 32 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 33 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 34 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 35 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 36 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 37 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 38 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 39 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | 65d017d42c03 |  | 43 | e7efdd53df92c0cb1483dedb0d614eebe1f51fc9"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g1.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident",
+    "1 | sha1 | ident"
+   ],
+   "vec": [
+    "1 | 1 | 56ce94f0eae6 | e0ba388c382ec59edd54a6b604a83a2646665d3d",
+    "1 | 2 | 2462df3c6a43 | dcd59cb146a0050fd3ad9e0425b75ee418ab0025",
+    "1 | 3 | 2e97f68e2e17 | dbdf9c038cbcad1fb023fb1c22c219ddd396d20b",
+    "1 | 4 | cc83e14b26e3 | 05dfa632175eb0e62cfb85e926216bf8e0f13958",
+    "1 | 5 | 98a858ffc128 | 478817ff83c81ddb1be88a59e91b24ed9566b7f6",
+    "1 | 6 | 400723cba64d | a6c276c345f1049f3f40f4959b044fd380bf3fbb",
+    "1 | 7 | f1568f7ab7f8 | 33b652a7c7d3382d529a5bba41c79e2f99d26f25",
+    "1 | 8 | 2f088a9fddc3 | 22398eb21b310952d3e1c2f3af6c2e3b50376706",
+    "1 | 9 | fac0d1f07cae | 4d13d5a1f2a7208cb0c7a620add6312163f11d1a",
+    "1 | 10 | 7573f006a3a6 | 059260d9bd7d4ec7c3ed828606ee50efc74d3f4c",
+    "1 | 11 | 20014efc8a4b | c3a4438b87a4215d50da6b99ab6924fda098527c",
+    "1 | 12 | d8ad6a1aee1b | b47db8f860729e6d596ae371cb232b075931fc1b",
+    "1 | 13 | 446973b655bf | 90b04ceeb9192bee1fb13cfd4ead85bd3beab8f3",
+    "1 | 14 | 53216150ce83 | 89adce428116f5f0e3952813eb6e7f5e23f3a51d",
+    "1 | 15 | 3d0a2f20c22a | 84a97e852a8e66d58b443ca5728dcb8e9d796fc9",
+    "1 | 16 | fb54e7e0efed | 94eaa3684bcc2d8700d3f8b7ebd92e174d7501a5",
+    "1 | 17 | ee5cbd2b1b9e | 92fab5d29bf0ef84a26b75c731f29930b8089b5e",
+    "1 | 18 | 5bc92f472bb8 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1",
+    "1 | 19 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 20 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 21 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 22 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 23 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 24 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 25 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 26 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 27 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 28 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 29 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 30 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 31 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 32 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 33 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 34 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 35 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 36 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98"
+   ],
+   "spare": [
+    "1 | cbf2ee5c13a4b1a966a811a8d3f6414792ef6d4a | e61d2b4cc423 | 1700000001000",
+    "1 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6 | 3a81a365aa51 | 1700000001000",
+    "1 | eb417953eec9162de2fc9f4eca9a807de6cf0d8e | e6b1a5ad78f6 | 1700000001000",
+    "1 | f3ca6672456b236fdc81adb7b5dd89a41a3e0d71 | df389e20e139 | 1700000001000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | 65d017d42c03 |  | 43 | e7efdd53df92c0cb1483dedb0d614eebe1f51fc9"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g1.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident",
+    "1 | sha1 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 3a81a365aa51 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6",
+    "1 | 1 | 56ce94f0eae6 | e0ba388c382ec59edd54a6b604a83a2646665d3d",
+    "1 | 2 | 2462df3c6a43 | dcd59cb146a0050fd3ad9e0425b75ee418ab0025",
+    "1 | 3 | 2e97f68e2e17 | dbdf9c038cbcad1fb023fb1c22c219ddd396d20b",
+    "1 | 4 | cc83e14b26e3 | 05dfa632175eb0e62cfb85e926216bf8e0f13958",
+    "1 | 5 | 98a858ffc128 | 478817ff83c81ddb1be88a59e91b24ed9566b7f6",
+    "1 | 6 | 400723cba64d | a6c276c345f1049f3f40f4959b044fd380bf3fbb",
+    "1 | 7 | f1568f7ab7f8 | 33b652a7c7d3382d529a5bba41c79e2f99d26f25",
+    "1 | 8 | 2f088a9fddc3 | 22398eb21b310952d3e1c2f3af6c2e3b50376706",
+    "1 | 9 | fac0d1f07cae | 4d13d5a1f2a7208cb0c7a620add6312163f11d1a",
+    "1 | 10 | 7573f006a3a6 | 059260d9bd7d4ec7c3ed828606ee50efc74d3f4c",
+    "1 | 11 | 20014efc8a4b | c3a4438b87a4215d50da6b99ab6924fda098527c",
+    "1 | 12 | d8ad6a1aee1b | b47db8f860729e6d596ae371cb232b075931fc1b",
+    "1 | 13 | 446973b655bf | 90b04ceeb9192bee1fb13cfd4ead85bd3beab8f3",
+    "1 | 14 | 53216150ce83 | 89adce428116f5f0e3952813eb6e7f5e23f3a51d",
+    "1 | 15 | 3d0a2f20c22a | 84a97e852a8e66d58b443ca5728dcb8e9d796fc9",
+    "1 | 16 | fb54e7e0efed | 94eaa3684bcc2d8700d3f8b7ebd92e174d7501a5",
+    "1 | 17 | ee5cbd2b1b9e | 92fab5d29bf0ef84a26b75c731f29930b8089b5e",
+    "1 | 18 | 5bc92f472bb8 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1",
+    "1 | 19 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 20 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 21 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 22 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 23 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 24 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 25 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 26 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 27 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 28 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 29 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 30 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 31 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 32 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 33 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 34 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 35 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 36 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 37 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 38 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 39 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | e1dc60a1f04d |  | 46 | 53612d7157f6b9245418d153ad3da8534fa48109"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g0.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident",
+    "1 | sha2 | ident"
+   ],
+   "vec": [
+    "1 | 1 | cc83e14b26e3 | 05dfa632175eb0e62cfb85e926216bf8e0f13958",
+    "1 | 2 | 98a858ffc128 | 478817ff83c81ddb1be88a59e91b24ed9566b7f6",
+    "1 | 3 | 400723cba64d | a6c276c345f1049f3f40f4959b044fd380bf3fbb",
+    "1 | 4 | f1568f7ab7f8 | 33b652a7c7d3382d529a5bba41c79e2f99d26f25",
+    "1 | 5 | 2f088a9fddc3 | 22398eb21b310952d3e1c2f3af6c2e3b50376706",
+    "1 | 6 | fac0d1f07cae | 4d13d5a1f2a7208cb0c7a620add6312163f11d1a",
+    "1 | 7 | 7573f006a3a6 | 059260d9bd7d4ec7c3ed828606ee50efc74d3f4c",
+    "1 | 8 | 20014efc8a4b | c3a4438b87a4215d50da6b99ab6924fda098527c",
+    "1 | 9 | d8ad6a1aee1b | b47db8f860729e6d596ae371cb232b075931fc1b",
+    "1 | 10 | 446973b655bf | 90b04ceeb9192bee1fb13cfd4ead85bd3beab8f3",
+    "1 | 11 | 53216150ce83 | 89adce428116f5f0e3952813eb6e7f5e23f3a51d",
+    "1 | 12 | 3d0a2f20c22a | 84a97e852a8e66d58b443ca5728dcb8e9d796fc9",
+    "1 | 13 | fb54e7e0efed | 94eaa3684bcc2d8700d3f8b7ebd92e174d7501a5",
+    "1 | 14 | ee5cbd2b1b9e | 92fab5d29bf0ef84a26b75c731f29930b8089b5e",
+    "1 | 15 | 5bc92f472bb8 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1",
+    "1 | 16 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 17 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 18 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 19 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 20 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 21 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 22 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 23 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 24 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 25 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 26 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 27 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 28 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 29 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 30 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 31 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 32 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 33 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 34 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 35 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 36 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1"
+   ],
+   "spare": [
+    "1 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6 | 3a81a365aa51 | 1700000002000",
+    "1 | dbdf9c038cbcad1fb023fb1c22c219ddd396d20b | 2e97f68e2e17 | 1700000002000",
+    "1 | dcd59cb146a0050fd3ad9e0425b75ee418ab0025 | 2462df3c6a43 | 1700000002000",
+    "1 | e0ba388c382ec59edd54a6b604a83a2646665d3d | 56ce94f0eae6 | 1700000002000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | e1dc60a1f04d |  | 46 | 53612d7157f6b9245418d153ad3da8534fa48109"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g0.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident",
+    "1 | sha2 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 3a81a365aa51 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6",
+    "1 | 1 | cc83e14b26e3 | 05dfa632175eb0e62cfb85e926216bf8e0f13958",
+    "1 | 2 | 98a858ffc128 | 478817ff83c81ddb1be88a59e91b24ed9566b7f6",
+    "1 | 3 | 400723cba64d | a6c276c345f1049f3f40f4959b044fd380bf3fbb",
+    "1 | 4 | f1568f7ab7f8 | 33b652a7c7d3382d529a5bba41c79e2f99d26f25",
+    "1 | 5 | 2f088a9fddc3 | 22398eb21b310952d3e1c2f3af6c2e3b50376706",
+    "1 | 6 | fac0d1f07cae | 4d13d5a1f2a7208cb0c7a620add6312163f11d1a",
+    "1 | 7 | 7573f006a3a6 | 059260d9bd7d4ec7c3ed828606ee50efc74d3f4c",
+    "1 | 8 | 20014efc8a4b | c3a4438b87a4215d50da6b99ab6924fda098527c",
+    "1 | 9 | d8ad6a1aee1b | b47db8f860729e6d596ae371cb232b075931fc1b",
+    "1 | 10 | 446973b655bf | 90b04ceeb9192bee1fb13cfd4ead85bd3beab8f3",
+    "1 | 11 | 53216150ce83 | 89adce428116f5f0e3952813eb6e7f5e23f3a51d",
+    "1 | 12 | 3d0a2f20c22a | 84a97e852a8e66d58b443ca5728dcb8e9d796fc9",
+    "1 | 13 | fb54e7e0efed | 94eaa3684bcc2d8700d3f8b7ebd92e174d7501a5",
+    "1 | 14 | ee5cbd2b1b9e | 92fab5d29bf0ef84a26b75c731f29930b8089b5e",
+    "1 | 15 | 5bc92f472bb8 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1",
+    "1 | 16 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 17 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 18 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 19 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 20 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 21 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 22 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 23 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 24 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 25 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 26 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 27 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 28 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 29 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 30 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 31 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 32 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 33 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 34 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 35 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 36 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 37 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 38 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 39 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | b835374a1857 |  | 49 | f8257e02f4d70f657ca057538c132bb4a12c0f21"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g1.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident",
+    "1 | sha3 | ident"
+   ],
+   "vec": [
+    "1 | 1 | f1568f7ab7f8 | 33b652a7c7d3382d529a5bba41c79e2f99d26f25",
+    "1 | 2 | 2f088a9fddc3 | 22398eb21b310952d3e1c2f3af6c2e3b50376706",
+    "1 | 3 | fac0d1f07cae | 4d13d5a1f2a7208cb0c7a620add6312163f11d1a",
+    "1 | 4 | 7573f006a3a6 | 059260d9bd7d4ec7c3ed828606ee50efc74d3f4c",
+    "1 | 5 | 20014efc8a4b | c3a4438b87a4215d50da6b99ab6924fda098527c",
+    "1 | 6 | d8ad6a1aee1b | b47db8f860729e6d596ae371cb232b075931fc1b",
+    "1 | 7 | 446973b655bf | 90b04ceeb9192bee1fb13cfd4ead85bd3beab8f3",
+    "1 | 8 | 53216150ce83 | 89adce428116f5f0e3952813eb6e7f5e23f3a51d",
+    "1 | 9 | 3d0a2f20c22a | 84a97e852a8e66d58b443ca5728dcb8e9d796fc9",
+    "1 | 10 | fb54e7e0efed | 94eaa3684bcc2d8700d3f8b7ebd92e174d7501a5",
+    "1 | 11 | ee5cbd2b1b9e | 92fab5d29bf0ef84a26b75c731f29930b8089b5e",
+    "1 | 12 | 5bc92f472bb8 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1",
+    "1 | 13 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 14 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 15 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 16 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 17 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 18 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 19 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 20 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 21 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 22 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 23 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 24 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 25 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 26 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 27 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 28 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 29 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 30 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 31 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 32 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 33 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 34 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 35 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 36 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582"
+   ],
+   "spare": [
+    "1 | 05dfa632175eb0e62cfb85e926216bf8e0f13958 | cc83e14b26e3 | 1700000003000",
+    "1 | 478817ff83c81ddb1be88a59e91b24ed9566b7f6 | 98a858ffc128 | 1700000003000",
+    "1 | a6c276c345f1049f3f40f4959b044fd380bf3fbb | 400723cba64d | 1700000003000",
+    "1 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6 | 3a81a365aa51 | 1700000003000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | b835374a1857 |  | 49 | f8257e02f4d70f657ca057538c132bb4a12c0f21"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g1.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident",
+    "1 | sha3 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 3a81a365aa51 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6",
+    "1 | 1 | f1568f7ab7f8 | 33b652a7c7d3382d529a5bba41c79e2f99d26f25",
+    "1 | 2 | 2f088a9fddc3 | 22398eb21b310952d3e1c2f3af6c2e3b50376706",
+    "1 | 3 | fac0d1f07cae | 4d13d5a1f2a7208cb0c7a620add6312163f11d1a",
+    "1 | 4 | 7573f006a3a6 | 059260d9bd7d4ec7c3ed828606ee50efc74d3f4c",
+    "1 | 5 | 20014efc8a4b | c3a4438b87a4215d50da6b99ab6924fda098527c",
+    "1 | 6 | d8ad6a1aee1b | b47db8f860729e6d596ae371cb232b075931fc1b",
+    "1 | 7 | 446973b655bf | 90b04ceeb9192bee1fb13cfd4ead85bd3beab8f3",
+    "1 | 8 | 53216150ce83 | 89adce428116f5f0e3952813eb6e7f5e23f3a51d",
+    "1 | 9 | 3d0a2f20c22a | 84a97e852a8e66d58b443ca5728dcb8e9d796fc9",
+    "1 | 10 | fb54e7e0efed | 94eaa3684bcc2d8700d3f8b7ebd92e174d7501a5",
+    "1 | 11 | ee5cbd2b1b9e | 92fab5d29bf0ef84a26b75c731f29930b8089b5e",
+    "1 | 12 | 5bc92f472bb8 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1",
+    "1 | 13 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 14 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 15 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 16 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 17 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 18 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 19 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 20 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 21 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 22 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 23 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 24 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 25 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 26 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 27 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 28 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 29 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 30 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 31 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 32 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 33 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 34 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 35 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 36 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582",
+    "1 | 37 | 0173c8c576d8 | 689fe47b2732f8c06cacb768726cd339ac0e6393",
+    "1 | 38 | 5e23f80c70e2 | 62cbfe2c074487388c8536c1b641e842211d0efe",
+    "1 | 39 | 7a82c37d85be | 9321036964aaac65ad3e04afe1a57565dfc448ca"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | 6fbb103c232b |  | 52 | 553ed9ae812489bed3dc22c68da10411e3e1c570"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g0.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident",
+    "1 | sha4 | ident"
+   ],
+   "vec": [
+    "1 | 1 | 7573f006a3a6 | 059260d9bd7d4ec7c3ed828606ee50efc74d3f4c",
+    "1 | 2 | 20014efc8a4b | c3a4438b87a4215d50da6b99ab6924fda098527c",
+    "1 | 3 | d8ad6a1aee1b | b47db8f860729e6d596ae371cb232b075931fc1b",
+    "1 | 4 | 446973b655bf | 90b04ceeb9192bee1fb13cfd4ead85bd3beab8f3",
+    "1 | 5 | 53216150ce83 | 89adce428116f5f0e3952813eb6e7f5e23f3a51d",
+    "1 | 6 | 3d0a2f20c22a | 84a97e852a8e66d58b443ca5728dcb8e9d796fc9",
+    "1 | 7 | fb54e7e0efed | 94eaa3684bcc2d8700d3f8b7ebd92e174d7501a5",
+    "1 | 8 | ee5cbd2b1b9e | 92fab5d29bf0ef84a26b75c731f29930b8089b5e",
+    "1 | 9 | 5bc92f472bb8 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1",
+    "1 | 10 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 11 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 12 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 13 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 14 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 15 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 16 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 17 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 18 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 19 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 20 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 21 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 22 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 23 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 24 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 25 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 26 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 27 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 28 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 29 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 30 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 31 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 32 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 33 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582",
+    "1 | 34 | 0173c8c576d8 | 689fe47b2732f8c06cacb768726cd339ac0e6393",
+    "1 | 35 | 5e23f80c70e2 | 62cbfe2c074487388c8536c1b641e842211d0efe",
+    "1 | 36 | 7a82c37d85be | 9321036964aaac65ad3e04afe1a57565dfc448ca"
+   ],
+   "spare": [
+    "1 | 22398eb21b310952d3e1c2f3af6c2e3b50376706 | 2f088a9fddc3 | 1700000004000",
+    "1 | 33b652a7c7d3382d529a5bba41c79e2f99d26f25 | f1568f7ab7f8 | 1700000004000",
+    "1 | 4d13d5a1f2a7208cb0c7a620add6312163f11d1a | fac0d1f07cae | 1700000004000",
+    "1 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6 | 3a81a365aa51 | 1700000004000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | 6fbb103c232b |  | 52 | 553ed9ae812489bed3dc22c68da10411e3e1c570"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g0.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident",
+    "1 | sha4 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 3a81a365aa51 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6",
+    "1 | 1 | 7573f006a3a6 | 059260d9bd7d4ec7c3ed828606ee50efc74d3f4c",
+    "1 | 2 | 20014efc8a4b | c3a4438b87a4215d50da6b99ab6924fda098527c",
+    "1 | 3 | d8ad6a1aee1b | b47db8f860729e6d596ae371cb232b075931fc1b",
+    "1 | 4 | 446973b655bf | 90b04ceeb9192bee1fb13cfd4ead85bd3beab8f3",
+    "1 | 5 | 53216150ce83 | 89adce428116f5f0e3952813eb6e7f5e23f3a51d",
+    "1 | 6 | 3d0a2f20c22a | 84a97e852a8e66d58b443ca5728dcb8e9d796fc9",
+    "1 | 7 | fb54e7e0efed | 94eaa3684bcc2d8700d3f8b7ebd92e174d7501a5",
+    "1 | 8 | ee5cbd2b1b9e | 92fab5d29bf0ef84a26b75c731f29930b8089b5e",
+    "1 | 9 | 5bc92f472bb8 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1",
+    "1 | 10 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 11 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 12 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 13 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 14 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 15 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 16 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 17 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 18 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 19 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 20 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 21 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 22 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 23 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 24 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 25 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 26 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 27 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 28 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 29 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 30 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 31 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 32 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 33 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582",
+    "1 | 34 | 0173c8c576d8 | 689fe47b2732f8c06cacb768726cd339ac0e6393",
+    "1 | 35 | 5e23f80c70e2 | 62cbfe2c074487388c8536c1b641e842211d0efe",
+    "1 | 36 | 7a82c37d85be | 9321036964aaac65ad3e04afe1a57565dfc448ca",
+    "1 | 37 | 65bc9d0d4c1d | 51a64626702146aaf093bb2d441993691e03a8b9",
+    "1 | 38 | b75b8601c86c | 0f9646365b4bf9c3e690e8b74e9d2f6fb6364d0a",
+    "1 | 39 | 79477c37b5c0 | 2a8f89003419807cf011a9b933afdf1b15ca855f"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | 33b42d29fb86 |  | 55 | 4913d1c94b4d92ddf56d59ceb714c34dcf37f589"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g1.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident",
+    "1 | sha5 | ident"
+   ],
+   "vec": [
+    "1 | 1 | 446973b655bf | 90b04ceeb9192bee1fb13cfd4ead85bd3beab8f3",
+    "1 | 2 | 53216150ce83 | 89adce428116f5f0e3952813eb6e7f5e23f3a51d",
+    "1 | 3 | 3d0a2f20c22a | 84a97e852a8e66d58b443ca5728dcb8e9d796fc9",
+    "1 | 4 | fb54e7e0efed | 94eaa3684bcc2d8700d3f8b7ebd92e174d7501a5",
+    "1 | 5 | ee5cbd2b1b9e | 92fab5d29bf0ef84a26b75c731f29930b8089b5e",
+    "1 | 6 | 5bc92f472bb8 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1",
+    "1 | 7 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 8 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 9 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 10 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 11 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 12 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 13 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 14 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 15 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 16 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 17 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 18 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 19 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 20 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 21 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 22 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 23 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 24 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 25 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 26 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 27 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 28 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 29 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 30 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582",
+    "1 | 31 | 0173c8c576d8 | 689fe47b2732f8c06cacb768726cd339ac0e6393",
+    "1 | 32 | 5e23f80c70e2 | 62cbfe2c074487388c8536c1b641e842211d0efe",
+    "1 | 33 | 7a82c37d85be | 9321036964aaac65ad3e04afe1a57565dfc448ca",
+    "1 | 34 | 65bc9d0d4c1d | 51a64626702146aaf093bb2d441993691e03a8b9",
+    "1 | 35 | b75b8601c86c | 0f9646365b4bf9c3e690e8b74e9d2f6fb6364d0a",
+    "1 | 36 | 79477c37b5c0 | 2a8f89003419807cf011a9b933afdf1b15ca855f"
+   ],
+   "spare": [
+    "1 | 059260d9bd7d4ec7c3ed828606ee50efc74d3f4c | 7573f006a3a6 | 1700000005000",
+    "1 | b47db8f860729e6d596ae371cb232b075931fc1b | d8ad6a1aee1b | 1700000005000",
+    "1 | c3a4438b87a4215d50da6b99ab6924fda098527c | 20014efc8a4b | 1700000005000",
+    "1 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6 | 3a81a365aa51 | 1700000005000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | 33b42d29fb86 |  | 55 | 4913d1c94b4d92ddf56d59ceb714c34dcf37f589"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g1.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident",
+    "1 | sha5 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 3a81a365aa51 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6",
+    "1 | 1 | 446973b655bf | 90b04ceeb9192bee1fb13cfd4ead85bd3beab8f3",
+    "1 | 2 | 53216150ce83 | 89adce428116f5f0e3952813eb6e7f5e23f3a51d",
+    "1 | 3 | 3d0a2f20c22a | 84a97e852a8e66d58b443ca5728dcb8e9d796fc9",
+    "1 | 4 | fb54e7e0efed | 94eaa3684bcc2d8700d3f8b7ebd92e174d7501a5",
+    "1 | 5 | ee5cbd2b1b9e | 92fab5d29bf0ef84a26b75c731f29930b8089b5e",
+    "1 | 6 | 5bc92f472bb8 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1",
+    "1 | 7 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 8 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 9 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 10 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 11 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 12 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 13 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 14 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 15 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 16 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 17 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 18 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 19 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 20 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 21 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 22 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 23 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 24 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 25 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 26 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 27 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 28 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 29 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 30 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582",
+    "1 | 31 | 0173c8c576d8 | 689fe47b2732f8c06cacb768726cd339ac0e6393",
+    "1 | 32 | 5e23f80c70e2 | 62cbfe2c074487388c8536c1b641e842211d0efe",
+    "1 | 33 | 7a82c37d85be | 9321036964aaac65ad3e04afe1a57565dfc448ca",
+    "1 | 34 | 65bc9d0d4c1d | 51a64626702146aaf093bb2d441993691e03a8b9",
+    "1 | 35 | b75b8601c86c | 0f9646365b4bf9c3e690e8b74e9d2f6fb6364d0a",
+    "1 | 36 | 79477c37b5c0 | 2a8f89003419807cf011a9b933afdf1b15ca855f",
+    "1 | 37 | 0d6f872ef88e | c65b517483105d7fe9369c8710aede202196d2dc",
+    "1 | 38 | e026b819c888 | 8fe862a05817389064cc1fae843ed9c7ea44f41c",
+    "1 | 39 | 46bd647ecc8c | f06ebca834873a8080e730b9e8711533035a90f3"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | 421f10f7cfdc |  | 58 | eb28e7aad8d2a4e264b4c89d06cf2445d68b392a"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g0.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident",
+    "1 | sha6 | ident"
+   ],
+   "vec": [
+    "1 | 1 | fb54e7e0efed | 94eaa3684bcc2d8700d3f8b7ebd92e174d7501a5",
+    "1 | 2 | ee5cbd2b1b9e | 92fab5d29bf0ef84a26b75c731f29930b8089b5e",
+    "1 | 3 | 5bc92f472bb8 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1",
+    "1 | 4 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 5 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 6 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 7 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 8 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 9 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 10 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 11 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 12 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 13 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 14 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 15 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 16 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 17 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 18 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 19 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 20 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 21 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 22 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 23 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 24 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 25 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 26 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 27 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582",
+    "1 | 28 | 0173c8c576d8 | 689fe47b2732f8c06cacb768726cd339ac0e6393",
+    "1 | 29 | 5e23f80c70e2 | 62cbfe2c074487388c8536c1b641e842211d0efe",
+    "1 | 30 | 7a82c37d85be | 9321036964aaac65ad3e04afe1a57565dfc448ca",
+    "1 | 31 | 65bc9d0d4c1d | 51a64626702146aaf093bb2d441993691e03a8b9",
+    "1 | 32 | b75b8601c86c | 0f9646365b4bf9c3e690e8b74e9d2f6fb6364d0a",
+    "1 | 33 | 79477c37b5c0 | 2a8f89003419807cf011a9b933afdf1b15ca855f",
+    "1 | 34 | 0d6f872ef88e | c65b517483105d7fe9369c8710aede202196d2dc",
+    "1 | 35 | e026b819c888 | 8fe862a05817389064cc1fae843ed9c7ea44f41c",
+    "1 | 36 | 46bd647ecc8c | f06ebca834873a8080e730b9e8711533035a90f3"
+   ],
+   "spare": [
+    "1 | 84a97e852a8e66d58b443ca5728dcb8e9d796fc9 | 3d0a2f20c22a | 1700000006000",
+    "1 | 89adce428116f5f0e3952813eb6e7f5e23f3a51d | 53216150ce83 | 1700000006000",
+    "1 | 90b04ceeb9192bee1fb13cfd4ead85bd3beab8f3 | 446973b655bf | 1700000006000",
+    "1 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6 | 3a81a365aa51 | 1700000006000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | 421f10f7cfdc |  | 58 | eb28e7aad8d2a4e264b4c89d06cf2445d68b392a"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g0.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident",
+    "1 | sha6 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 3a81a365aa51 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6",
+    "1 | 1 | fb54e7e0efed | 94eaa3684bcc2d8700d3f8b7ebd92e174d7501a5",
+    "1 | 2 | ee5cbd2b1b9e | 92fab5d29bf0ef84a26b75c731f29930b8089b5e",
+    "1 | 3 | 5bc92f472bb8 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1",
+    "1 | 4 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 5 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 6 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 7 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 8 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 9 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 10 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 11 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 12 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 13 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 14 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 15 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 16 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 17 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 18 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 19 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 20 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 21 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 22 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 23 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 24 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 25 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 26 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 27 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582",
+    "1 | 28 | 0173c8c576d8 | 689fe47b2732f8c06cacb768726cd339ac0e6393",
+    "1 | 29 | 5e23f80c70e2 | 62cbfe2c074487388c8536c1b641e842211d0efe",
+    "1 | 30 | 7a82c37d85be | 9321036964aaac65ad3e04afe1a57565dfc448ca",
+    "1 | 31 | 65bc9d0d4c1d | 51a64626702146aaf093bb2d441993691e03a8b9",
+    "1 | 32 | b75b8601c86c | 0f9646365b4bf9c3e690e8b74e9d2f6fb6364d0a",
+    "1 | 33 | 79477c37b5c0 | 2a8f89003419807cf011a9b933afdf1b15ca855f",
+    "1 | 34 | 0d6f872ef88e | c65b517483105d7fe9369c8710aede202196d2dc",
+    "1 | 35 | e026b819c888 | 8fe862a05817389064cc1fae843ed9c7ea44f41c",
+    "1 | 36 | 46bd647ecc8c | f06ebca834873a8080e730b9e8711533035a90f3",
+    "1 | 37 | d80a7ffe100c | 7b08181f29bbfa835da89873d84bdaea506a2447",
+    "1 | 38 | 98e8a9af7268 | 616effca3db6497aab6a5c85fae7a329d4a6b7c4",
+    "1 | 39 | a71a08817326 | 533332a6424a8f5632e259af60cdc2da22ae7cbf"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | ee1c3ce3cbda |  | 61 | 49ae257e12be0f9ac885124e27a42fc4947faf93"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g1.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident",
+    "1 | sha7 | ident"
+   ],
+   "vec": [
+    "1 | 1 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 2 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 3 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 4 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 5 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 6 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 7 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 8 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 9 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 10 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 11 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 12 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 13 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 14 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 15 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 16 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 17 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 18 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 19 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 20 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 21 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 22 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 23 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 24 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582",
+    "1 | 25 | 0173c8c576d8 | 689fe47b2732f8c06cacb768726cd339ac0e6393",
+    "1 | 26 | 5e23f80c70e2 | 62cbfe2c074487388c8536c1b641e842211d0efe",
+    "1 | 27 | 7a82c37d85be | 9321036964aaac65ad3e04afe1a57565dfc448ca",
+    "1 | 28 | 65bc9d0d4c1d | 51a64626702146aaf093bb2d441993691e03a8b9",
+    "1 | 29 | b75b8601c86c | 0f9646365b4bf9c3e690e8b74e9d2f6fb6364d0a",
+    "1 | 30 | 79477c37b5c0 | 2a8f89003419807cf011a9b933afdf1b15ca855f",
+    "1 | 31 | 0d6f872ef88e | c65b517483105d7fe9369c8710aede202196d2dc",
+    "1 | 32 | e026b819c888 | 8fe862a05817389064cc1fae843ed9c7ea44f41c",
+    "1 | 33 | 46bd647ecc8c | f06ebca834873a8080e730b9e8711533035a90f3",
+    "1 | 34 | d80a7ffe100c | 7b08181f29bbfa835da89873d84bdaea506a2447",
+    "1 | 35 | 98e8a9af7268 | 616effca3db6497aab6a5c85fae7a329d4a6b7c4",
+    "1 | 36 | a71a08817326 | 533332a6424a8f5632e259af60cdc2da22ae7cbf"
+   ],
+   "spare": [
+    "1 | 92fab5d29bf0ef84a26b75c731f29930b8089b5e | ee5cbd2b1b9e | 1700000007000",
+    "1 | 94eaa3684bcc2d8700d3f8b7ebd92e174d7501a5 | fb54e7e0efed | 1700000007000",
+    "1 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6 | 3a81a365aa51 | 1700000007000",
+    "1 | f9e05a01a3f380f7308b56dc3c5d747e95a5e9d1 | 5bc92f472bb8 | 1700000007000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | ee1c3ce3cbda |  | 61 | 49ae257e12be0f9ac885124e27a42fc4947faf93"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | g1.ts | name",
+    "1 | s | ident",
+    "1 | sha0 | ident",
+    "1 | sha7 | ident"
+   ],
+   "vec": [
+    "1 | 0 | 3a81a365aa51 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6",
+    "1 | 1 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 2 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 3 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 4 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 5 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 6 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 7 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 8 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 9 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 10 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 11 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 12 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 13 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 14 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 15 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 16 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 17 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 18 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 19 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 20 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 21 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 22 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 23 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 24 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582",
+    "1 | 25 | 0173c8c576d8 | 689fe47b2732f8c06cacb768726cd339ac0e6393",
+    "1 | 26 | 5e23f80c70e2 | 62cbfe2c074487388c8536c1b641e842211d0efe",
+    "1 | 27 | 7a82c37d85be | 9321036964aaac65ad3e04afe1a57565dfc448ca",
+    "1 | 28 | 65bc9d0d4c1d | 51a64626702146aaf093bb2d441993691e03a8b9",
+    "1 | 29 | b75b8601c86c | 0f9646365b4bf9c3e690e8b74e9d2f6fb6364d0a",
+    "1 | 30 | 79477c37b5c0 | 2a8f89003419807cf011a9b933afdf1b15ca855f",
+    "1 | 31 | 0d6f872ef88e | c65b517483105d7fe9369c8710aede202196d2dc",
+    "1 | 32 | e026b819c888 | 8fe862a05817389064cc1fae843ed9c7ea44f41c",
+    "1 | 33 | 46bd647ecc8c | f06ebca834873a8080e730b9e8711533035a90f3",
+    "1 | 34 | d80a7ffe100c | 7b08181f29bbfa835da89873d84bdaea506a2447",
+    "1 | 35 | 98e8a9af7268 | 616effca3db6497aab6a5c85fae7a329d4a6b7c4",
+    "1 | 36 | a71a08817326 | 533332a6424a8f5632e259af60cdc2da22ae7cbf",
+    "1 | 37 | 1be4bc8d0239 | 2cdc3b41499a311b7f2bc2ff55636e50452d444c",
+    "1 | 38 | 0cdefb81bf3c | e79248ded9cd2c0e528a0edb6c0d48753fc2a280",
+    "1 | 39 | 946871201c89 | 804997b5b4cb3007ff7a94776f0a47e15cfc2edc"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | 501df6922299 |  | 5 | b28b300abe309c3942a8379da68b605a60bc2bde"
+   ],
+   "ident": [],
+   "vec": [],
+   "spare": [
+    "1 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8 | 3f8e82242fc6 | 1700000008000",
+    "1 | 0c84847c3dc2c4ed16f895d520242bab2508c551 | 4472dfd5df1b | 1700000008000",
+    "1 | 0f9646365b4bf9c3e690e8b74e9d2f6fb6364d0a | b75b8601c86c | 1700000008000",
+    "1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb | f755d9b2f3a1 | 1700000008000",
+    "1 | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965 | f4cf88be36df | 1700000008000",
+    "1 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603 | f0c34a380bf3 | 1700000008000",
+    "1 | 20e5cee6cab3945c058214aff8c9c4450482752f | f582e24884e7 | 1700000008000",
+    "1 | 2a8f89003419807cf011a9b933afdf1b15ca855f | 79477c37b5c0 | 1700000008000",
+    "1 | 2cdc3b41499a311b7f2bc2ff55636e50452d444c | 1be4bc8d0239 | 1700000008000",
+    "1 | 2f705511910e1755dada51cdf2e6a4fc3208ae13 | efa951fcb025 | 1700000008000",
+    "1 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582 | 30c41e39fcc4 | 1700000008000",
+    "1 | 51a64626702146aaf093bb2d441993691e03a8b9 | 65bc9d0d4c1d | 1700000008000",
+    "1 | 533332a6424a8f5632e259af60cdc2da22ae7cbf | a71a08817326 | 1700000008000",
+    "1 | 560f3ea9fc5267738306e146cc08f03619b34cfb | 5b5445239116 | 1700000008000",
+    "1 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0 | 38aa21fe6205 | 1700000008000",
+    "1 | 616effca3db6497aab6a5c85fae7a329d4a6b7c4 | 98e8a9af7268 | 1700000008000",
+    "1 | 6281bea788c7ca43eb55208df84159074a872ff5 | bb2d882ee5ca | 1700000008000",
+    "1 | 62cbfe2c074487388c8536c1b641e842211d0efe | 5e23f80c70e2 | 1700000008000",
+    "1 | 689fe47b2732f8c06cacb768726cd339ac0e6393 | 0173c8c576d8 | 1700000008000",
+    "1 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5 | a0b35b986059 | 1700000008000",
+    "1 | 7b08181f29bbfa835da89873d84bdaea506a2447 | d80a7ffe100c | 1700000008000",
+    "1 | 804997b5b4cb3007ff7a94776f0a47e15cfc2edc | 946871201c89 | 1700000008000",
+    "1 | 8373f581adf0b18f47558c67558cae45baa87d98 | d216852b13df | 1700000008000",
+    "1 | 8fe862a05817389064cc1fae843ed9c7ea44f41c | e026b819c888 | 1700000008000",
+    "1 | 9321036964aaac65ad3e04afe1a57565dfc448ca | 7a82c37d85be | 1700000008000",
+    "1 | 9608e4543b6b3f86f4837af71798f7666283aedc | 6e0270c9dce5 | 1700000008000",
+    "1 | aa7b5810c1d761b91bccccb4fe18457c49ae7668 | af59a34436ad | 1700000008000",
+    "1 | ad47aaed0f083afd454687af6a3a915ff387b686 | da861d3a2474 | 1700000008000",
+    "1 | bf6a28755a3db58e927948dc1c1d1221d2870757 | 7cedd55f34ae | 1700000008000",
+    "1 | c65b517483105d7fe9369c8710aede202196d2dc | 0d6f872ef88e | 1700000008000",
+    "1 | caaf6e41434bca3333b93601f52495e8905ba8d1 | 88b16ed203e5 | 1700000008000",
+    "1 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6 | 3a81a365aa51 | 1700000008000",
+    "1 | d1c94c8f53efb0140e18ca0692eec61788643b7c | 885f9abc411c | 1700000008000",
+    "1 | da000902bdb78257fcd1c82033325ba26d7b73fe | 8c21a99908dd | 1700000008000",
+    "1 | e79248ded9cd2c0e528a0edb6c0d48753fc2a280 | 0cdefb81bf3c | 1700000008000",
+    "1 | e89d86dec371ff348267c15e0ea56287fdb0eec0 | f5bf744c0ef2 | 1700000008000",
+    "1 | f06ebca834873a8080e730b9e8711533035a90f3 | 46bd647ecc8c | 1700000008000",
+    "1 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488 | e3172c473132 | 1700000008000",
+    "1 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6 | e1a67bd7de91 | 1700000008000",
+    "1 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d | 5f7acfceb1d6 | 1700000008000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | session | s | Beta session |  | f0a28bd62f03 |  | 60 | bf4638085d4b630acfb31b9d9022e0f1977f4a86"
+   ],
+   "ident": [
+    "1 | f.ts | name",
+    "1 | s | ident"
+   ],
+   "vec": [
+    "1 | 2 | f0c34a380bf3 | 1a857a8c8bedba4a5a75f4c46f91399b9d08c603",
+    "1 | 3 | 6e0270c9dce5 | 9608e4543b6b3f86f4837af71798f7666283aedc",
+    "1 | 4 | 3f8e82242fc6 | 0ac1266cd3d2270a94cdc8f3fd6eaa3d7dcf68d8",
+    "1 | 5 | 4472dfd5df1b | 0c84847c3dc2c4ed16f895d520242bab2508c551",
+    "1 | 6 | 5f7acfceb1d6 | fdc06627a8ba5a3cb3274fe37fae3789b141e68d",
+    "1 | 7 | efa951fcb025 | 2f705511910e1755dada51cdf2e6a4fc3208ae13",
+    "1 | 8 | f4cf88be36df | 163d2ec25ee3e6b8dbaf35b3e983327f8de0a965",
+    "1 | 9 | 38aa21fe6205 | 5f3c87502199dd54d7783119b2d3a6f3d34694a0",
+    "1 | 10 | da861d3a2474 | ad47aaed0f083afd454687af6a3a915ff387b686",
+    "1 | 11 | f755d9b2f3a1 | 10c3cbcaea7726d0b0090ae65e0e48ddf01143eb",
+    "1 | 12 | 8c21a99908dd | da000902bdb78257fcd1c82033325ba26d7b73fe",
+    "1 | 13 | 5b5445239116 | 560f3ea9fc5267738306e146cc08f03619b34cfb",
+    "1 | 14 | a0b35b986059 | 6c5a40daeac990c90694e38de61a6b05fbbe01d5",
+    "1 | 15 | f582e24884e7 | 20e5cee6cab3945c058214aff8c9c4450482752f",
+    "1 | 16 | af59a34436ad | aa7b5810c1d761b91bccccb4fe18457c49ae7668",
+    "1 | 17 | bb2d882ee5ca | 6281bea788c7ca43eb55208df84159074a872ff5",
+    "1 | 18 | f5bf744c0ef2 | e89d86dec371ff348267c15e0ea56287fdb0eec0",
+    "1 | 19 | d216852b13df | 8373f581adf0b18f47558c67558cae45baa87d98",
+    "1 | 20 | 885f9abc411c | d1c94c8f53efb0140e18ca0692eec61788643b7c",
+    "1 | 21 | e3172c473132 | f5d20beb3b05a84fb695e829350bbfc2a0ec4488",
+    "1 | 22 | 88b16ed203e5 | caaf6e41434bca3333b93601f52495e8905ba8d1",
+    "1 | 23 | 7cedd55f34ae | bf6a28755a3db58e927948dc1c1d1221d2870757",
+    "1 | 24 | e1a67bd7de91 | fb5b76f3ee867d4458183ca8502b12ef81e86bc6",
+    "1 | 25 | 30c41e39fcc4 | 4cf7b1ff9cde98c0990bf5fc58c2b83639d68582",
+    "1 | 26 | 0173c8c576d8 | 689fe47b2732f8c06cacb768726cd339ac0e6393",
+    "1 | 27 | 5e23f80c70e2 | 62cbfe2c074487388c8536c1b641e842211d0efe",
+    "1 | 28 | 7a82c37d85be | 9321036964aaac65ad3e04afe1a57565dfc448ca",
+    "1 | 29 | 65bc9d0d4c1d | 51a64626702146aaf093bb2d441993691e03a8b9",
+    "1 | 30 | b75b8601c86c | 0f9646365b4bf9c3e690e8b74e9d2f6fb6364d0a",
+    "1 | 31 | 79477c37b5c0 | 2a8f89003419807cf011a9b933afdf1b15ca855f",
+    "1 | 32 | 0d6f872ef88e | c65b517483105d7fe9369c8710aede202196d2dc",
+    "1 | 33 | e026b819c888 | 8fe862a05817389064cc1fae843ed9c7ea44f41c",
+    "1 | 34 | 46bd647ecc8c | f06ebca834873a8080e730b9e8711533035a90f3",
+    "1 | 35 | d80a7ffe100c | 7b08181f29bbfa835da89873d84bdaea506a2447",
+    "1 | 36 | 98e8a9af7268 | 616effca3db6497aab6a5c85fae7a329d4a6b7c4",
+    "1 | 37 | a71a08817326 | 533332a6424a8f5632e259af60cdc2da22ae7cbf",
+    "1 | 38 | 1be4bc8d0239 | 2cdc3b41499a311b7f2bc2ff55636e50452d444c",
+    "1 | 39 | 0cdefb81bf3c | e79248ded9cd2c0e528a0edb6c0d48753fc2a280"
+   ],
+   "spare": [
+    "1 | 804997b5b4cb3007ff7a94776f0a47e15cfc2edc | 946871201c89 | 1700000008000",
+    "1 | d1242a90cfbbd938ae0dfe43d7d18cb23b285ec6 | 3a81a365aa51 | 1700000008000"
+   ],
+   "tag": [],
+   "fts": [
+    "marina | 1",
+    "lantern | 1",
+    "cedar | 1",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn | 1",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta | 1",
+    "gamma",
+    "retry | 1",
+    "zeta"
+   ]
+  }
+ ],
+ "a copy: a seq twice, raw identifiers, a local write between, fewer, partial and more vectors, two docs in one import, no names": [
+  {
+   "doc": [
+    "1 | task | cp | Gamma |  | 4c36582c3c72 |  | 7 | h1"
+   ],
+   "ident": [
+    "1 | B | ident",
+    "1 | a | ident",
+    "1 | b | ident",
+    "1 | n | name"
+   ],
+   "vec": [
+    "1 | 0 | ffb41f1e2024 | -",
+    "1 | 1 | aea383a62f21 | -",
+    "1 | 2 | 5328124e1734 | -"
+   ],
+   "spare": [],
+   "tag": [
+    "1 | t-h1"
+   ],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma | 1",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | cp | Gamma |  | 4c36582c3c72 |  | 9 | f3a928c3bbfc16f1c28e01d83bbde35367c92beb"
+   ],
+   "ident": [
+    "1 | a | ident",
+    "1 | b | name"
+   ],
+   "vec": [],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma | 1",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | cp | Gamma |  | 4c36582c3c72 |  | 9 | f3a928c3bbfc16f1c28e01d83bbde35367c92beb"
+   ],
+   "ident": [
+    "1 | a | ident",
+    "1 | b | name"
+   ],
+   "vec": [
+    "1 | 0 | 91aa7947d446 | 47457562a74e6f78ce20d54f11f262dc0a29e452"
+   ],
+   "spare": [],
+   "tag": [],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma | 1",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | cp | Gamma |  | 4c36582c3c72 |  | 7 | h2"
+   ],
+   "ident": [
+    "1 | a | ident"
+   ],
+   "vec": [
+    "1 | 0 | ffb41f1e2024 | -",
+    "1 | 1 | aea383a62f21 | -"
+   ],
+   "spare": [],
+   "tag": [
+    "1 | t-h2"
+   ],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma | 1",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | cp | Gamma |  | 4c36582c3c72 |  | 7 | h2"
+   ],
+   "ident": [
+    "1 | a | ident"
+   ],
+   "vec": [
+    "1 | 0 | ffb41f1e2024 | -",
+    "1 | 1 | aea383a62f21 | -"
+   ],
+   "spare": [],
+   "tag": [
+    "1 | t-h2"
+   ],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma | 1",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | cp | Gamma |  | 4c36582c3c72 |  | 7 | h2"
+   ],
+   "ident": [
+    "1 | a | ident"
+   ],
+   "vec": [
+    "1 | 0 | ffb41f1e2024 | -",
+    "1 | 1 | aea383a62f21 | -",
+    "1 | 3 | 5580584a03ab | -"
+   ],
+   "spare": [],
+   "tag": [
+    "1 | t-h2"
+   ],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma | 1",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | cp | Gamma3 |  | 8fdacc3ad1f9 |  | 7 | h4"
+   ],
+   "ident": [
+    "1 | N | ident",
+    "1 | c | name"
+   ],
+   "vec": [
+    "1 | 0 | 98073081fe55 | -",
+    "1 | 1 | 2b4be08e2c67 | -"
+   ],
+   "spare": [],
+   "tag": [
+    "1 | t-h4"
+   ],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma | 1",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | cp | Gamma5 |  | aeb9518f5968 |  | 7 | h6",
+    "2 | task | cp-2 | Gamma6 |  | cad860db245b |  | 7 | h7"
+   ],
+   "ident": [
+    "1 | n | name",
+    "2 | N | ident",
+    "2 | c | ident"
+   ],
+   "vec": [
+    "1 | 0 | 98073081fe55 | -",
+    "2 | 0 | 962718de2973 | -",
+    "2 | 1 | 947f27628617 | -"
+   ],
+   "spare": [],
+   "tag": [
+    "1 | t-h6",
+    "2 | t-h7"
+   ],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma | 1 | 2",
+    "retry",
+    "zeta"
+   ]
+  },
+  {
+   "doc": [
+    "1 | task | cp | Gamma4 |  | 2bab6123c5fa |  | 7 | h5",
+    "2 | task | cp-2 | Gamma6 |  | cad860db245b |  | 7 | h7"
+   ],
+   "ident": [
+    "2 | N | ident",
+    "2 | c | ident"
+   ],
+   "vec": [
+    "2 | 0 | 962718de2973 | -",
+    "2 | 1 | 947f27628617 | -"
+   ],
+   "spare": [],
+   "tag": [
+    "1 | t-h5",
+    "2 | t-h7"
+   ],
+   "fts": [
+    "marina",
+    "lantern",
+    "cedar",
+    "dock",
+    "sec",
+    "edited",
+    "copied",
+    "plan",
+    "turn",
+    "harbour",
+    "step",
+    "other",
+    "alpha",
+    "beta",
+    "gamma | 1 | 2",
+    "retry",
+    "zeta"
+   ]
+  }
+ ]
+}
