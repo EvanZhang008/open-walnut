@@ -27,6 +27,15 @@ export type Script = (message: string, o: { uuid?: string; dedupe?: boolean; onF
 
 export const settle = (ms = 80) => new Promise((r) => setTimeout(r, ms))
 
+/**
+ * Every runner a harness made, destroyed by probeTeardown: a runner's timers (a turn's 60 s
+ * activeProcessing safety timeout, a held send's retry) are its own, so one made by an earlier test
+ * fired inside a later one and ran processNext on that test's store: a read of the hand-over marks
+ * on the loop, the stores opened again after their folder went, rows of the earlier test written
+ * into the next (2026-12-15, host-resume.test.ts S-B N1 in a batch of 62 files, load 163).
+ */
+const runners: SessionRunner[] = []
+
 export function harness(opts: { transport?: unknown; script?: Script; running?: boolean; sid?: string; task?: string; lifecycle?: boolean } = {}) {
   const sid = opts.sid ?? SID
   const task = opts.task ?? 'gate-task'
@@ -66,6 +75,7 @@ export function harness(opts: { transport?: unknown; script?: Script; running?: 
     if (typeof args[13] === 'function') resumeSettles.push(args[13] as (ok: boolean, err?: Error) => void)
   }
   const runner = new SessionRunner('/bin/true')
+  runners.push(runner)
   const internals = runner as unknown as {
     sessions: Map<string, ClaudeCodeSession>
     injectMidTurn(sid: string): Promise<void>
@@ -131,8 +141,21 @@ export async function probeTeardown(): Promise<void> {
   // A save that never ends still fails the test, after the store went (try/finally).
   // The 30 s stall diagnostic of a fake-transport session never outlives its test.
   try {
-    endStallTimers()
-    await _settleRecentTouchesForTesting()
+    // First: no timer of a runner of this test runs on after it (see `runners`).
+    // The sessions are the test's (their own stall timers end in endStallTimers): the runner lets
+    // go of them first, so its destroy ends only its own timers and listeners, never a fake's link.
+    try {
+      for (const r of runners.splice(0)) {
+        const held = r as unknown as { sessions: Map<string, unknown>; acpSessions: Map<string, unknown>; acpAttachingSessions: Set<unknown> }
+        held.sessions.clear()
+        held.acpSessions.clear()
+        held.acpAttachingSessions.clear()
+        r.destroy()
+      }
+    } finally {
+      endStallTimers()
+      await _settleRecentTouchesForTesting()
+    }
   } finally {
     bus.clear()
     resetLineConsumption()

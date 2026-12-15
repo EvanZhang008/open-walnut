@@ -13665,9 +13665,12 @@ export class SessionRunner {
     // and so is a turn held past ACTIVE_PROCESSING_MAX_HOLD_MS: rows that wait on a
     // drain (a reconnect's redelivery, a slow host's look again) skip a session
     // whose entry is set, and a turn stuck reading as running must not hold them.
+    // A destroyed runner arms no clock (endOwnTimers): a delivery that resumes after its destroy
+    // would otherwise leave this one running on.
+    if (this.acpDestroyed) return
     const startedAt = Date.now()
     const fire = (): void => {
-      if (!this.activeProcessing.has(sessionId)) return
+      if (this.acpDestroyed || !this.activeProcessing.has(sessionId)) return
       const live = this.findSessionByClaudeId(sessionId)
       // An ACP turn has no CLI session here: its own activity says it still runs
       // (2026-11-01: a local model's turn held on a permission prompt for 10 minutes
@@ -14450,6 +14453,21 @@ export class SessionRunner {
   }
 
   /**
+   * A destroyed runner delivers nothing again: every clock it armed ends with it (destroy,
+   * destroyAndKill). A clock left running fired on a store it no longer serves: a test's runner,
+   * 60 s later, ran processNext inside a later test (2026-12-15, tests/helpers/runner-probe-harness.ts).
+   */
+  private endOwnTimers(): void {
+    for (const sid of [...this.heldSendRetries.keys()]) this.cancelHeldSendRetry(sid)
+    // cancelBudgetRetry ends a session's slow-host clock too, which can run without a budget one.
+    for (const sid of new Set([...this.budgetRetries.keys(), ...this.slowHostRetries.keys()])) this.cancelBudgetRetry(sid)
+    for (const r of this.deliveryThrowRetries.values()) if (r.timer) clearTimeout(r.timer)
+    this.deliveryThrowRetries.clear()
+    for (const timer of this.activeProcessingTimers.values()) clearTimeout(timer)
+    this.activeProcessingTimers.clear()
+  }
+
+  /**
    * Detach from all sessions (they survive) and unsubscribe.
    * Use this for graceful server shutdown — sessions continue running.
    */
@@ -14461,8 +14479,7 @@ export class SessionRunner {
     this.nativeAttachPromises.clear()
     this.stopReclaimListener?.()
     this.stopReclaimListener = undefined
-    for (const sid of this.heldSendRetries.keys()) this.cancelHeldSendRetry(sid)
-    for (const sid of [...this.budgetRetries.keys()]) this.cancelBudgetRetry(sid)
+    this.endOwnTimers()
     for (const [, session] of this.sessions) {
       session.detach()
     }
@@ -14481,8 +14498,6 @@ export class SessionRunner {
     this.activeProcessing.clear()
     this.batchCounts.clear()
     this.batchMessageIds.clear()
-    for (const timer of this.activeProcessingTimers.values()) clearTimeout(timer)
-    this.activeProcessingTimers.clear()
     this.acpAbortInProgress.clear()
     this.nativeInterrupts.clear()
     this.acpDeliverySettlements.clear()
@@ -14509,8 +14524,7 @@ export class SessionRunner {
     this.nativeAttachPromises.clear()
     this.stopReclaimListener?.()
     this.stopReclaimListener = undefined
-    for (const sid of this.heldSendRetries.keys()) this.cancelHeldSendRetry(sid)
-    for (const sid of [...this.budgetRetries.keys()]) this.cancelBudgetRetry(sid)
+    this.endOwnTimers()
     for (const [, session] of this.sessions) {
       session.kill()
     }
@@ -14536,8 +14550,6 @@ export class SessionRunner {
     this.activeProcessing.clear()
     this.batchCounts.clear()
     this.batchMessageIds.clear()
-    for (const timer of this.activeProcessingTimers.values()) clearTimeout(timer)
-    this.activeProcessingTimers.clear()
     this.acpAbortInProgress.clear()
     this.nativeInterrupts.clear()
     this.acpDeliverySettlements.clear()
