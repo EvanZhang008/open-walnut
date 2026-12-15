@@ -7,14 +7,19 @@
  * The rule:
  *  - The card that waits on his decision stays: its card, its buttons and its decision id are what
  *    he sees. A decision is a card in needs (its `askId`, or the task's ask it names as its owner),
- *    the task's own question shown on it (`askThread` with `reportAsk`), a decision letter or a Board choice.
+ *    the task's own question shown on it (its place `reportAsk`), a decision letter or a Board choice.
  *  - A merge never removes or hides a decision of his on a guess (2026-12-14 review 2: "Which day
  *    should the apple trees be pruned?" and "Which day should the hedge be trimmed?", both Monday or
  *    Tuesday, read as one by their words and one of them was gone). Two cards that both wait on him
  *    are ONE decision only when that is certain: a decision id agrees, or the caller says so in the
  *    same call (MergeOptions.sameDecision, thread_update `decision: "same"` with merge_into). Likeness
  *    of words or choices only picks which sentence a refusal uses (sameTaskDecision), never what goes.
- *  - One decision: a letter or a Board choice never moves; else the older card stays, and of two opened
+ *  - The task's own question counts in every place it sits (ASK_PLACES): on the card Walnut opened for
+ *    it, and on his request card the place rule put it on (2026-12-15: read only on the first, his
+ *    request read as waiting on nothing, and his words were refused under the needs card either way).
+ *  - One decision: a letter or a Board choice never moves; else his request holding the task's own
+ *    question stays (his words and the task's ask stay where he wrote them; it keeps its own state and
+ *    the other card's needs, that question, goes); else the older card stays, and of two opened
  *    at one time the first by id, so both directions give one answer. Neither waits: a card the node
  *    opened keeps its first post (his ask goes under it). The moving card's needs and the task's own
  *    question go onto the card that stays (carriedDecision); a needs that is the task's own question
@@ -90,13 +95,34 @@ export function decisionKey(from: 'askId' | 'owner' | 'report' | 'letter' | 'cho
 }
 
 /** One decision by its id: kinds that may match, the same key (a Board's choice keys as written). */
-const sameKey = (a: DecisionKey | undefined, b: DecisionKey | undefined): boolean =>
+export const sameKey = (a: DecisionKey | undefined, b: DecisionKey | undefined): boolean =>
   !!a && !!b && ID_MATCHES[a.kind].includes(b.kind) && a.value === b.value;
 
 const ASKS: ReadonlySet<Kind> = new Set(['needs', 'ask']);
 
-/** The task's own question shows on it (the thread Walnut opened for it, still asking). */
-const askStands = (t: OrgThread): boolean => !!t.askThread && !!t.reportAsk && !t.closed && !t.movedTo;
+/**
+ * Every place a task's own question sits on a card (each is written by thread-report-ask.ts askPlaceOf;
+ * tests/core/org/thread-merge-way-guard.test.ts reads its writers from the source against this list,
+ * and tests/e2e/thread-merge-deadlock.test.ts runs every case for each):
+ *  - ask_thread: the card Walnut opened for it (`askThread`: threads-store.ts openAskThreadIn, and
+ *    thread-report-ask.ts ownAskThreadAgain);
+ *  - his_request: an open card of the task the place rule put it on (thread-report-ask.ts placeAsk: the
+ *    card the status answer names, the one his newest message is on, the only open one), most often
+ *    his own request (2026-12-15: a replay met it, and no merge of it with a needs card went either way).
+ */
+export const ASK_PLACES = ['ask_thread', 'his_request'] as const;
+export type AskPlace = typeof ASK_PLACES[number];
+
+/** Where the task's own question shows on `t`, still asking (open, its place on it), or null. Pure. */
+export function askPlaceOn(t: OrgThread): AskPlace | null {
+  if (!t.reportAsk || t.closed || t.movedTo) return null;
+  return t.askThread ? 'ask_thread' : 'his_request';
+}
+
+/** The task's own question shows on it, in any of its places (ASK_PLACES), still asking. */
+const askStands = (t: OrgThread): boolean => askPlaceOn(t) !== null;
+/** His request holding the task's own question: his words and the task's ask stay where he wrote and reads them. */
+const askOnHisRequest = (t: OrgThread): boolean => askPlaceOn(t) === 'his_request';
 
 /** The decisions `t` waits on him for. Pure. */
 export function waitingOn(t: OrgThread): Waiting[] {
@@ -154,9 +180,10 @@ function heldWords(t: OrgThread, other: OrgThread): string {
   if (t.letter && !other.letter) return `its letter ${t.letter.id}`;
   if (t.choice && !other.choice) return 'his pick of a choice';
   if (t.state === 'needs' && !waitingOn(other).length) return 'a decision waiting on him (needs)';
-  if (askStands(t) && !waitingOn(other).length) return 'the task\'s own question to him (the thread Walnut opened for it)';
-  // Both wait on him with one decision: the older card stays, whatever opened either.
+  if (askStands(t) && !waitingOn(other).length) return `the task's own question to him (${t.askThread ? 'the thread Walnut opened for it' : 'on his request'})`;
+  // Both wait on him with one decision: his request holding the task's question stays, else the older card, whatever opened either.
   if (waitingOn(t).length && waitingOn(other).length) {
+    if (askOnHisRequest(t) && !askOnHisRequest(other)) return 'his request with the task\'s own question on it (his words and the same decision)';
     return t.createdAt === other.createdAt ? 'the same decision, opened at the same time and first by id' : 'the same decision and is the older card';
   }
   if (t.opener && !other.opener) return 'your own post, and his ask goes under it';
@@ -176,8 +203,10 @@ export function stayer(a: OrgThread, b: OrgThread): OrgThread | null {
   const wa = waitingOn(a).length > 0;
   const wb = waitingOn(b).length > 0;
   if (wa !== wb) return wa ? a : b;
-  // Both wait on him with one decision: the older card stays (the moving one's first post is carried).
-  if (wa) return older(a, b);
+  // Both wait on him with one decision: his request holding the task's own question stays (his words
+  // and the task's ask stay where he wrote them; the other card's needs is that question), else the
+  // older card (the moving one's first post is carried).
+  if (wa) return askOnHisRequest(a) !== askOnHisRequest(b) ? (askOnHisRequest(a) ? a : b) : older(a, b);
   // Neither waits: a card the node opened keeps its first post; else either way.
   if (!!a.opener !== !!b.opener) return a.opener ? a : b;
   return null;
@@ -255,7 +284,10 @@ function twoDecisionsWords(a: OrgThread, b: OrgThread, tryWay: TryMerge, who: { 
  */
 export function carriedDecision(into: OrgThread, from: OrgThread, one: { certain: boolean; stated: boolean }): OrgThread {
   let next = into;
-  if (from.state === 'needs' && into.state !== 'needs') {
+  // His request holding the task's own question takes a needs that is that question as held already:
+  // it keeps its own state (an answer on it he has not read stays so), and the needs goes (heldAsTaskAsk's rule).
+  const heldThere = one.certain && askOnHisRequest(into) && isTaskAsk(from, into.reportAsk!.id, one.stated);
+  if (from.state === 'needs' && into.state !== 'needs' && !heldThere) {
     next = {
       ...next, state: 'needs',
       ...(from.ask && !into.ask ? { ask: from.ask } : {}),
@@ -288,9 +320,17 @@ export function carriedDecision(into: OrgThread, from: OrgThread, one: { certain
  * needs' old words as news; pending would put his messages where nobody looks). Pure.
  */
 function heldAsTaskAsk(t: OrgThread, stated: boolean): OrgThread {
-  // A letter's or a Board choice's card waits on him for that item: its needs is the item's, kept.
-  if (t.state !== 'needs' || !t.reportAsk || t.askOwner || t.letter || t.choice || t.closed || t.movedTo) return t;
-  if (!stated && !sameKey(decisionKey('askId', certainAskId(t)), decisionKey('report', t.reportAsk.id))) return t;
+  if (!t.reportAsk || t.closed || t.movedTo || !isTaskAsk(t, t.reportAsk.id, stated)) return t;
   const { askId: _id, askIdByWords: _mark, options: _options, needsAt: _at, ...rest } = t;
   return { ...rest, state: 'working' as const };
+}
+
+/**
+ * The needs `t` stores is the task's own question `askId` for certain: its decision id is that one
+ * (never one given by words), or the caller said the two are one (`stated`). A needs pointing at
+ * another task's ask, or a letter's or a Board choice's card (its needs is that item's), never is. Pure.
+ */
+function isTaskAsk(t: OrgThread, askId: string, stated: boolean): boolean {
+  if (t.state !== 'needs' || t.askOwner || t.letter || t.choice) return false;
+  return stated || sameKey(decisionKey('askId', certainAskId(t)), decisionKey('report', askId));
 }

@@ -2531,6 +2531,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // threads_one_matter: his words never join a thread waiting on his decision (thread-one-matter.ts).
   // It carries the join it refused: with threads_join_later the write that meets it remembers it (thread-join-due.ts).
   // A card that waits on him for the same decision is no loose words of his: it goes under the one that stays.
+  // So is his request holding the task's own question (thread-merge-way.ts askPlaceOn): it gives way here
+  // only once the way rule found the pair one decision for certain or as stated, and it stays then.
   const apart = waitingOn(from).length ? null : joinRefusal(from, into, by, askedToCombine(file, opts.userWords));
   if (apart) throw refuse('join', carryJoin(new ThreadError('bad_input', 409, apart), { from: fromId, into: intoId, by, ...(opts.replyTurn ? { turn: opts.replyTurn } : {}) }));
   // The decision `from` waits on him for goes onto the card that stays: its needs and the task's own question.
@@ -2554,7 +2556,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   const wasIds = [...new Set([fromId, ...(from.was ?? []), ...(into.was ?? [])])].filter((id) => id !== intoId).slice(0, THREAD_WAS_MAX);
   // The phone buzz either one gave this absence stays with the merged thread (push/thread-push.ts).
   const needsBuzzedAt = [into.needsBuzzedAt, from.needsBuzzedAt].filter((x): x is string => !!x).sort().pop();
-  const needsAt = [into.needsAt, from.needsAt].filter((x): x is string => !!x).sort().pop();
+  // A needs clock only on a card left in needs: one held as the task's ask has none (thread-merge-way.ts heldAsTaskAsk).
+  const needsAt = [into.needsAt, into.state === 'needs' ? from.needsAt : undefined].filter((x): x is string => !!x).sort().pop();
   const handQuoted = mergedHandQuoted(into, from);
   // A keep either thread had goes with the kept one, the older when both (review 2026-12-04): a kept
   // thread merged into one that is not would follow again.

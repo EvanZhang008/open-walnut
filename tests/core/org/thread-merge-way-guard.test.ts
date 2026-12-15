@@ -17,10 +17,11 @@
  *
  * Invented orchard data.
  */
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { MERGE_REFUSALS, type MergeRefusal } from '../../../src/core/org/thread-merge-way.js'
+import { ASK_PLACES, MERGE_REFUSALS, askPlaceOn, type AskPlace, type MergeRefusal } from '../../../src/core/org/thread-merge-way.js'
 import { setAsideNamed } from '../../../src/core/org/thread-supersede.js'
 import { setMergeLossless, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setEachQuestion } from '../../../src/core/org/thread-question.js'
@@ -64,7 +65,11 @@ const STAYS_TOO: Record<string, Shape> = {
   'a Board choice': (id, h) => card(id, h, { title: 'Which mulch for the orchard?', choice: { board: NODE, id: `ch-${id.slice(3)}`, options: [{ value: 'a', label: 'Bark' }, { value: 'b', label: 'Straw' }] } as OrgThread['choice'], opener: opener('A choice about the mulch.', h) }),
   'the node\'s own card': (id, h) => card(id, h, { opener: opener('The orchard gate was oiled.', h), reply: 'The gate swings freely now.', replyAt: at(h - 1), reply_by: BY }),
   'his request': (id, h) => card(id, h, { messages: [said(`tm-${id.slice(3)}`, 'Oil the orchard gate', h, true)] as OrgThread['messages'], reply: 'The gate is oiled.', replyAt: at(h - 1), reply_by: BY }),
+  // The task's own question put on his request by the place rule (2026-12-15: no merge of it went either way).
+  'the task\'s own question on his request': (id, h) => card(id, h, { state: 'working', messages: [said(`tm-${id.slice(3)}`, 'Prune the pear trees soon', h, true)] as OrgThread['messages'], reportAsk: { id: 'ask-pears', at: at(h - 1), ask: ASK }, reply: 'Asking you when.', replyAt: at(h - 1), reply_by: BY }),
 }
+/** The shape of each place a task's own question sits (thread-merge-way.ts ASK_PLACES). */
+const PLACE_SHAPES: Record<AskPlace, string> = { ask_thread: 'the task\'s own question', his_request: 'the task\'s own question on his request' }
 const ALL: Record<string, Shape> = { ...SHAPES, ...STAYS_TOO }
 /** The refusals that keep two cards apart by their own rule: they may stand both ways, naming no merge. */
 const APART: ReadonlySet<MergeRefusal> = new Set(['two_decisions', 'folded', 'join', 'into_closed'])
@@ -82,7 +87,7 @@ function tryMerge(file: ThreadsFile, from: string, into: string, stated = false)
   }
 }
 const waitsNeeds = (t: OrgThread) => t.state === 'needs'
-const asksOwn = (t: OrgThread) => !!t.reportAsk && !!t.askThread
+const asksOwn = (t: OrgThread) => !!t.reportAsk
 
 /**
  * The card that stays carries the moving card's decision, shown once: a needs and the task's own
@@ -187,6 +192,91 @@ describe('the merge refusals, read from the source', () => {
     const r = tryMerge(fileOf(a), a.id, a.id)
     expect(r.ok).toBe(false)
     if (!r.ok) { expect(r.why).toBe('same_thread'); expect(namedCalls(r.message)).toEqual([]) }
+  })
+})
+
+/**
+ * Every writer of a place for a task's own question (thread-report-ask.ts askPlaceOf), read from the
+ * source by file and the function it is in, is listed with the place it writes; every place has its
+ * shape among the pairs here, and the e2e (tests/e2e/thread-merge-deadlock.test.ts) runs each case for
+ * every place. A new place, or a new writer of one, fails here until it has its merge cases
+ * (2026-12-15: the place on his request had none, and every merge of it was refused).
+ */
+const PLACE_WRITERS: Record<string, AskPlace> = {
+  'src/core/org/thread-report-ask.ts placeAsk': 'his_request',
+  'src/core/org/thread-report-ask.ts ownAskThreadAgain': 'ask_thread',
+  'src/core/org/threads-store.ts openAskThreadIn': 'ask_thread',
+}
+const ROOT = path.resolve(import.meta.dirname, '../../..')
+function srcFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name)
+    return e.isDirectory() ? srcFiles(p) : /\.ts$/.test(e.name) ? [p] : []
+  })
+}
+/** Each call of askPlaceOf under src/ (comments left out), by file and the function or const it is in. */
+function placeWriters(): string[] {
+  const out = new Set<string>()
+  for (const file of srcFiles(path.join(ROOT, 'src'))) {
+    const lines = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1').split('\n')
+    lines.forEach((line, i) => {
+      for (const m of line.matchAll(/(?<![\w.])askPlaceOf\(/g)) {
+        if (/function\s+$/.test(line.slice(0, m.index))) continue
+        let decl = '<top>'
+        for (let j = i; j >= 0; j--) {
+          const d = /^(?:export\s+)?(?:async\s+)?(?:function\s+([A-Za-z_$][\w$]*)|const\s+([A-Za-z_$][\w$]*))/.exec(lines[j]!)
+          if (d) { decl = d[1] ?? d[2]!; break }
+        }
+        out.add(`${path.relative(ROOT, file)} ${decl}`)
+      }
+    })
+  }
+  return [...out].sort()
+}
+
+describe('every place a task\'s own question can sit has its merge cases', () => {
+  it('every writer of a place is listed with its place, and every place has its shape and its e2e cases', () => {
+    expect(placeWriters(), 'a new writer of a place for the task\'s question: list it with the place it writes (and give a new place its merge cases)').toEqual(Object.keys(PLACE_WRITERS).sort())
+    expect([...new Set(Object.values(PLACE_WRITERS))].sort()).toEqual([...ASK_PLACES].sort())
+    for (const place of ASK_PLACES) {
+      const shape = ALL[PLACE_SHAPES[place]]
+      expect(shape, `no merge shape for the place ${place}`).toBeDefined()
+      expect(askPlaceOn(shape!('th-a9a9a9a9', 5)), PLACE_SHAPES[place]).toBe(place)
+    }
+    const e2e = readFileSync(path.join(ROOT, 'tests/e2e/thread-merge-deadlock.test.ts'), 'utf8')
+    expect(e2e, 'the e2e runs its cases for every place').toMatch(/const PLACES = ASK_PLACES\b/)
+    expect(e2e.match(/for \(const where of PLACES\)/g)?.length ?? 0).toBeGreaterThanOrEqual(6)
+  })
+
+  it('the reported shape: his request holding the task\'s question and a needs card of the node stay, merge one way, and his request stays', () => {
+    const r = STAYS_TOO['the task\'s own question on his request']!('th-c5c5c5c5', 5)
+    const n = SHAPES.stays('th-d5d5d5d5', 10)
+    const file = fileOf(r, n)
+    const goes = `thread_update {"id":"${n.id}","merge_into":"${r.id}","decision":"same"}`
+    for (const [f, i] of [[n.id, r.id], [r.id, n.id]] as const) {
+      const plain = tryMerge(file, f, i)
+      expect(plain.ok ? null : plain.why, `${f} into ${i} merged on likeness`).toBe('two_decisions')
+      if (!plain.ok) expect(plain.message).toContain(goes)
+    }
+    const wrong = tryMerge(file, r.id, n.id, true)
+    expect(wrong.ok ? null : wrong.why).toBe('stays')
+    if (!wrong.ok) expect(wrong.message).toContain(goes)
+    const right = tryMerge(file, n.id, r.id, true)
+    expect(right.ok, right.ok ? '' : right.message).toBe(true)
+    if (right.ok) {
+      // His request keeps its words, its own state and the task's ask; the needs, that question, goes.
+      expect(right.kept).toMatchObject({ id: r.id, reportAsk: r.reportAsk })
+      expect(right.kept.state).not.toBe('needs')
+      expect(right.kept.askId).toBeUndefined()
+      expect(right.kept.options).toBeUndefined()
+      expect(right.kept.needsAt).toBeUndefined()
+      expect(right.kept.messages.map((m) => m.text)).toEqual(r.messages.map((m) => m.text))
+    }
+    // One decision id for certain: the plain merge goes the same way.
+    const same = fileOf(r, { ...n, askId: 'ask-pears' })
+    expect(tryMerge(same, n.id, r.id).ok).toBe(true)
+    const back = tryMerge(same, r.id, n.id)
+    expect(back.ok ? null : back.why).toBe('stays')
   })
 })
 
