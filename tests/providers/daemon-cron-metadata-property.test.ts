@@ -96,12 +96,16 @@ type OEntry = {
   complete: boolean
   config: Cfg | null
   replaying: boolean
+  /** While replaying, the value published when the replay began: the tracker publishes nothing
+   *  of a catch-up until replay() ends it (daemon-cron-replay.ts), so clients never see a half
+   *  state or a push per step. */
+  held: string | null
   /** A cron result the parser could not read; the session stays unknown after. */
   foreign: boolean
 }
 const freshEntry = (known: boolean): OEntry => ({
   jobs: new Map(), pending: new Map(), mutation: 0, listSerial: 0, lastListApplied: 0, foreign: false,
-  known, complete: false, config: null, replaying: false,
+  known, complete: false, config: null, replaying: false, held: null,
 })
 // Mirrors the tracker's cut: bounded, and never ending on half a surrogate pair.
 const otext = (value: unknown, limit: number): string | null =>
@@ -319,6 +323,8 @@ function runSeed(seed: number, sids: readonly string[], ops: number, out: { mism
       const entry = ensure(sid)
       entry.replaying = loading
       if (failed) { entry.jobs.clear(); entry.pending.clear(); entry.complete = false }
+      // replay() always publishes; a replay that begins holds that value until one ends it.
+      entry.held = loading ? JSON.stringify(derive(entry, now)) : null
     } else if (kind === 'malformed') {
       tracker.observe(sid, PROC, '{"type":"user","tool_use_result":"CronDelete"')
       const entry = ensure(sid)
@@ -426,7 +432,7 @@ function runSeed(seed: number, sids: readonly string[], ops: number, out: { mism
     // Compare every published field after every op. `list()` re-emits whatever
     // the clock changed, so the invariant checker sees those values too.
     const expected: Record<string, string> = {}
-    for (const [key, entry] of oracle) expected[key] = JSON.stringify(derive(entry, now))
+    for (const [key, entry] of oracle) expected[key] = entry.replaying && entry.held !== null ? entry.held : JSON.stringify(derive(entry, now))
     const actual: Record<string, string> = {}
     for (const value of tracker.list()) actual[value.sessionId] = JSON.stringify(snapshot(value))
     for (const key of new Set([...Object.keys(expected), ...Object.keys(actual)])) {

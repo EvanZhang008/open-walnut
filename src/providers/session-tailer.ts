@@ -151,6 +151,12 @@ export interface SessionTailerOptions {
   /** Still tailing this session (it runs, and this is still its tailer)? A tick does nothing otherwise. */
   active(): boolean
   /**
+   * Hold new reads for now (the cron replay's last read wants the offset still): a tick that finds
+   * it set starts no read, and the read already in flight finishes. Asked only before a read
+   * begins, so no byte is taken and dropped.
+   */
+  paused?(): boolean
+  /**
    * Complete lines of one read, in order, a slice at a time. The boundary up to the slice's start is
    * already published when it runs. `last`: the read's final slice, the one `overflowed` is told on.
    */
@@ -225,7 +231,7 @@ export function createSessionTailer(opts: SessionTailerOptions): SessionTailer {
   const readTimeoutMs = opts.readTimeoutMs ?? TAILER_READ_TIMEOUT_MS
 
   const readOnce = async (): Promise<void> => {
-    if (stopped || !opts.active()) return
+    if (stopped || !opts.active() || opts.paused?.()) return
     try {
       const hung = hungOn(io).get(opts.path)
       if (hung) {

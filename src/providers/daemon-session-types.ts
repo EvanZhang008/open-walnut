@@ -82,6 +82,8 @@ export interface SessionData<W = unknown> {
   bootId?: string
   cronMetadataLoaded?: boolean
   cronMetadataLoading?: boolean
+  /** The cron replay's last read holds this session's tailer (daemon-cron-replay.ts): no new read starts. */
+  cronReplayHold?: boolean
   cronMetadataOrigin?: CronMetadataOrigin
   startTime: string | null  // /proc/<pid>/stat start_time snapshot (Linux)
   /** The start-time read still in flight for a session just spawned (see CoreSessionData.startTimeRead). */

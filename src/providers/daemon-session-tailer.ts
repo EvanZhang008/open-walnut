@@ -17,7 +17,7 @@ import { shouldAutoRespond, buildControlResponse, durableCronDenyMessage, observ
 import { foldLine } from './daemon-fold.js'
 import { createSessionTailer } from './session-tailer.js'
 import type { createCronMetadataTracker } from './daemon-cron-metadata.js'
-import { createCronMetadataReplay } from './daemon-cron-replay.js'
+import { createCronMetadataReplay, type CronReplayDeps } from './daemon-cron-replay.js'
 import { createSessionReplay } from './daemon-session-replay.js'
 import type { CliOwner } from './cli-owner-core.js'
 import type { createLiveSettings } from './live-settings-core.js'
@@ -71,6 +71,8 @@ export interface DaemonSessionTailerDeps<W extends { data: WsData; readyState: n
   socketBuffered: (ws: W) => number
   /** Close a client (it reconnects and attaches again). */
   closeClient: (ws: W) => void
+  /** Tests only: the cron replay's reader, budget and waits (daemon-cron-replay.ts). */
+  cronReplay?: Pick<CronReplayDeps<SessionData<W>>, 'read' | 'armBudget' | 'stallWaitMs' | 'later' | 'turnBytes'>
 }
 
 /** How long the stderr stat before a read may take; past it the mark stays where it was. */
@@ -111,7 +113,7 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
   // interface comment for the full rationale.
 
   // Every session's cron metadata replay, in turns on one queue (daemon-cron-replay.ts).
-  const cronReplay = createCronMetadataReplay<SessionData<W>>({ sessions, cronMetadata, cronProcess, streamEpochOf, logMsg })
+  const cronReplay = createCronMetadataReplay<SessionData<W>>({ ...deps.cronReplay, sessions, cronMetadata, cronProcess, streamEpochOf, logMsg })
 
   // A subscriber's catch-up replay, and its live lines held while it runs (daemon-session-replay.ts).
   const replay = createSessionReplay<W>({ sendEvent, buffered: socketBuffered, close: closeClient, logMsg, wsId })
@@ -204,6 +206,7 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
       carryMaxBytes: TAILER_CARRY_MAX,
       timers: { setInterval, clearInterval },
       active: () => { const s = sessions.get(sid); return !!s && s.state === 'running' && s.watcher?.pollTimer === tailer.timer },
+      paused: () => sessions.get(sid)?.cronReplayHold === true,
       // Publish the last COMPLETE-line boundary (not the read cursor) so replay/attach never hand a
       // client a mid-line offset.
       onBoundary: (boundary) => { const s = sessions.get(sid); if (s?.watcher) s.watcher.offset = boundary },
