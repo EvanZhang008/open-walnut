@@ -155,11 +155,11 @@ export function recordedAuth(a: unknown): ResolvedRemote['auth'] | null {
 export async function remoteStore(r: ResolvedRemote): Promise<OffloadStore & FetchStore & { remove(key: string): Promise<void> }> {
   const { s3, c } = await client(r)
   /** Stream one object into `sink` under one deadline, which grows with its length once that is known. */
-  const read = async (use: typeof c, bucket: string, key: string, sink: () => NodeJS.WritableStream) => {
+  const read = async (use: typeof c, bucket: string, key: string, sink: () => NodeJS.WritableStream, range?: string) => {
     const d = opDeadline()
     try {
       await d.race((async () => {
-        const out = await use.send(new s3.GetObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: d.signal })
+        const out = await use.send(new s3.GetObjectCommand({ Bucket: bucket, Key: key, ...(range ? { Range: range } : {}) }), { abortSignal: d.signal })
         if (!out.Body) throw new Error('empty answer')
         d.extend(Number(out.ContentLength ?? 0))
         await pipeline(out.Body as Readable, sink(), { signal: d.signal })
@@ -173,8 +173,8 @@ export async function remoteStore(r: ResolvedRemote): Promise<OffloadStore & Fet
       out.on('error', () => {})
       return out
     })
-  /** The object into memory, refused once it passes `maxBytes`; a try that failed halfway starts its bytes over. */
-  const getBytes = async (remote: { bucket: string; endpoint?: string; region?: string; auth?: unknown }, key: string, maxBytes: number): Promise<Buffer> => {
+  /** Bytes [offset, offset + length) of the object into memory (one ranged GET); a try that failed halfway starts its bytes over. */
+  const getBytes = async (remote: { bucket: string; endpoint?: string; region?: string; auth?: unknown }, key: string, offset: number, length: number): Promise<Buffer> => {
     let chunks: Buffer[] = []
     await getInto(remote, key, () => {
       chunks = []
@@ -182,29 +182,30 @@ export async function remoteStore(r: ResolvedRemote): Promise<OffloadStore & Fet
       return new Writable({
         write(chunk: Buffer, _e, cb) {
           size += chunk.length
-          if (size > maxBytes) return cb(new Error(`the object is over ${maxBytes} bytes`))
+          // A storage that ignores the range answers the whole object: refused, never held.
+          if (size > length) return cb(new Error(`the storage answered more than the ${length} bytes asked for`))
           chunks.push(chunk); cb()
         },
       })
-    })
+    }, `bytes=${offset}-${offset + length - 1}`)
     return Buffer.concat(chunks)
   }
-  const getInto = async (remote: { bucket: string; endpoint?: string; region?: string; auth?: unknown }, key: string, sink: () => NodeJS.WritableStream) => {
+  const getInto = async (remote: { bucket: string; endpoint?: string; region?: string; auth?: unknown }, key: string, sink: () => NodeJS.WritableStream, range?: string) => {
     // An object kept in another bucket (the setting changed or was lost since) is read where it was
     // put, reached the way its upload recorded (a profile name, never a credential), else with these.
     const other = remote.bucket !== r.bucket || (remote.endpoint ?? '') !== (r.endpoint ?? '')
-    if (!other) return read(c, remote.bucket, key, sink)
+    if (!other) return read(c, remote.bucket, key, sink, range)
     const at = { ...r, region: remote.region || r.region, endpoint: remote.endpoint, forcePathStyle: remote.endpoint ? true : r.forcePathStyle }
     const recorded = recordedAuth(remote.auth)
     const same = !recorded || (recorded.method === r.auth.method && (recorded.profile ?? '') === (r.auth.profile ?? ''))
-    if (same) return read((await client(at)).c, remote.bucket, key, sink)
+    if (same) return read((await client(at)).c, remote.bucket, key, sink, range)
     try {
-      await read((await client({ ...at, auth: recorded })).c, remote.bucket, key, sink)
+      await read((await client({ ...at, auth: recorded })).c, remote.bucket, key, sink, range)
     } catch (e) {
       // The recorded way is gone (a profile removed since): the credentials set now may still reach it.
       if (notFound(e)) throw e
       try {
-        await read((await client(at)).c, remote.bucket, key, sink)
+        await read((await client(at)).c, remote.bucket, key, sink, range)
       } catch (again) {
         throw new Error(`${(again as Error).message} (and the way its upload recorded failed: ${(e as Error).message})`)
       }

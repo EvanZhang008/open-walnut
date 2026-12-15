@@ -743,10 +743,14 @@ A read answers the real content from the archive (`src/providers/transcript-read
 
 A file only remote storage holds is read into memory, never to disk: the process manager asks its
 server (capability `history.read`; only the server holds the storage's credentials) for the
-compressed object, checks it against the manifest's hash and decompresses it in memory. At most
-16 MB compressed (`REMOTE_READ_MAX_BYTES`). Over that, or with the storage out of reach, the read
-fails with the reason in words; it never answers "missing", and a failure is remembered for a
-minute or more so a refusing storage is not asked on every read.
+compressed object a part at a time (`offset`, `length`; 4 MB, `REMOTE_READ_PART_BYTES`, so one
+answer fits a process manager frame), decompresses the parts as they arrive and checks the whole
+against the manifest's hash when the last one is in. An object of any size is read this way with a
+few parts held. With the storage out of reach the read fails with the reason in words; it never
+answers "missing". A failed read is remembered for a minute or more, per file, so a refusing
+storage is not asked on every read; that memory is the read's own, so it holds back neither the
+other files' reads nor a restore. A server too old to answer a part is said as that, and is asked
+again by the next read.
 
 A plain file at the path always wins, and so does the original set aside in the first hour after
 a pass (`<file>.walnut-orig`). The lookups (`findLocalJsonlPath`, `resolveJsonlPathHostLocal`)

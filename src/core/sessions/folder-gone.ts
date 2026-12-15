@@ -440,17 +440,28 @@ async function moveTranscript(record: SessionRecord, found: string, to: string):
   return true
 }
 
-/** Bring an archived conversation back plain on its host before its files move. */
+/**
+ * Bring an archived conversation back plain on its host before its files move. Throws when it
+ * could not come back (its remote storage out of reach): the lookup found it in its archive,
+ * so a move now would find no file to rename.
+ */
 async function restoreToMove(at: string | undefined, found: string, sid: string): Promise<void> {
+  const notBack = (why: string) => new SessionControlError(`This conversation's history is archived and could not be brought back to move it${why ? `: ${why}` : ''}. Nothing was moved; try again.`, 503, { code: 'history_not_restored' })
   if (isLocal(at)) {
-    const { restoreArchivedAt } = await import('../../providers/transcript-archive.js')
-    await restoreArchivedAt(path.dirname(found), sid, 'a move to another folder')
+    const { restoreArchivedAt, isArchivedAt } = await import('../../providers/transcript-archive.js')
+    const dir = path.dirname(found)
+    // False is also the answer for a session that was never archived: only one still archived afterwards failed.
+    if (!(await restoreArchivedAt(dir, sid, 'a move to another folder')) && await isArchivedAt(dir, sid)) throw notBack('')
     return
   }
-  // A host whose Walnut server is older has no such command, and its lookup restored already.
-  await (await import('../transfer/daemon-transfer-client.js')).restoreTranscriptOn(at!, sid).catch((err) => log.session.warn('folder gone: could not bring archived history back before the move', {
-    sessionId: sid, host: at, error: err instanceof Error ? err.message : String(err),
-  }))
+  try {
+    await (await import('../transfer/daemon-transfer-client.js')).restoreTranscriptOn(at!, sid)
+  } catch (err) {
+    // A host whose Walnut server is older has no such command, and its lookup restored already.
+    if (err instanceof (await import('../daemon-file-reader.js')).DaemonNeedsUpgradeError) return
+    log.session.warn('folder gone: could not bring archived history back before the move', { sessionId: sid, host: at, error: err instanceof Error ? err.message : String(err) })
+    throw notBack(err instanceof Error ? err.message : String(err))
+  }
 }
 
 /** This machine's files, in the shape moveTranscript uses for a host's (the server owns this disk). */

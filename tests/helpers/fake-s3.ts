@@ -89,8 +89,17 @@ export async function startFakeS3(bucket = 'test-bucket'): Promise<FakeS3> {
       if (!obj) return xmlError(res, 404, 'NoSuchKey')
       let body = obj
       if (faults.corruptNextGet > 0) { faults.corruptNextGet--; body = Buffer.from(obj); body[body.length >> 1] ^= 0xff }
+      // A ranged GET (`bytes=a-b`), as a read of one part of an object asks.
+      const range = /^bytes=(\d+)-(\d+)$/.exec(String(req.headers.range ?? ''))
+      if (range) {
+        const from = Number(range[1])
+        if (from >= body.length) return xmlError(res, 416, 'InvalidRange')
+        const total = body.length
+        body = body.subarray(from, Number(range[2]) + 1)
+        res.setHeader('content-range', `bytes ${from}-${from + body.length - 1}/${total}`)
+      }
       const send = () => {
-        res.writeHead(200, { 'content-length': String(body.length), 'content-type': 'application/octet-stream' })
+        res.writeHead(range ? 206 : 200, { 'content-length': String(body.length), 'content-type': 'application/octet-stream' })
         if (faults.stallBody) { res.write(body.subarray(0, body.length >> 1)); return }
         res.end(body)
       }

@@ -15,7 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { restorePlain } from '../helpers/restore-archived.js'
-import { MANIFEST_SUFFIX, RemoteHistoryError, archiveTranscripts, restoreForStart, restoreSession, restoreSessionAnywhere, setArchiveLog, setRemoteFetcher } from '../../src/providers/transcript-archive.js'
+import { MANIFEST_SUFFIX, RemoteHistoryError, archiveTranscripts, restoreForStart, restoreSession, setArchiveLog, setRemoteFetcher } from '../../src/providers/transcript-archive.js'
 import { REMOTE_RETRY_FIRST_MS, REMOTE_RETRY_MS, noteRemoteFailure, recentRemoteFailure, resetRemoteFailures } from '../../src/providers/transcript-remote-retry.js'
 import { OFFLOAD_KEEP_MS, fetchRemoteArchive, offloadArchived } from '../../src/providers/transcript-offload.js'
 import { recordedAuth, remoteStore, remoteTimeouts, resolveRemote } from '../../src/core/history-remote/store.js'
@@ -208,8 +208,6 @@ describe('a start of a session kept in remote storage', () => {
     // The refusal, as the server hears it from the daemon, parks the message with its reason:
     // never a retry on every boot and reconnect, each asking the storage again.
     expect(classifyDeliveryFailure(new Error(`Daemon start failed: ${(err as Error).message}`))).toMatchObject({ kind: 'permanent', code: 'history_unavailable' })
-    // The old answer for the command that only asks for a path stays: no path.
-    expect(await restoreSessionAnywhere([projects], 's-gone')).toBeNull()
     // With no way to fetch at all, the same.
     setRemoteFetcher(null)
     await expect(restoreForStart([projects], 's-gone')).rejects.toThrow(/cannot fetch it now/)

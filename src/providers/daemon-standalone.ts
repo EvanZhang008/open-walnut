@@ -152,7 +152,7 @@ import { createClockSchedule } from './clock-schedule-core.js'
 import { takeTriggerStateSnapshot } from './trigger-state-snapshot-core.js'
 import { seedTriggerState } from './trigger-state-seed-core.js'
 import type { HostTriggerJudge } from './daemon-module-deps.js'
-import { setRemoteReader, archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneOpenTaskRepos, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, createBorrowIndex, BORROW_INDEX_FILE, createSweepGate, sweepBudgetMs, sweepBusyWords, sweepStop, type SweepStop, restoreSessionAnywhere, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
+import { setRemoteReader, RemoteReadUnsupportedError, restoreForStart, archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneOpenTaskRepos, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, createBorrowIndex, BORROW_INDEX_FILE, createSweepGate, sweepBudgetMs, sweepBusyWords, sweepStop, type SweepStop, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
 import { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'
 import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
@@ -6270,22 +6270,25 @@ setRemoteFetcher(fetchRemoteHistory)
 
 /**
  * A read of a file only remote storage holds (transcript-read-through.ts) restores nothing: the
- * server reads the compressed object into memory and answers its bytes (capability
- * `history.read`), which are checked against the manifest's hash here and decompressed in memory.
+ * server reads the asked byte range of the compressed object into memory and answers it
+ * (capability `history.read`); the parts are decompressed here as they arrive and the whole is
+ * checked against the manifest's hash, so an object of any size fits the frames that carry it.
  * A file command's read is not drained work, so a pause does not wait for it.
  */
 const HISTORY_READ_MS = 60_000
-function readRemoteHistory(dir: string, sid: string, rel: string, maxBytes: number): Promise<Buffer> {
+function readRemoteHistory(dir: string, sid: string, rel: string, offset: number, length: number): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
     const { target, home } = historyFetchTarget(sid)
     if (!target) return reject(new RemoteHistoryError('the history of ' + sid + ' is in remote storage, and no server of its Walnut is connected to read it'))
     const respond = (resp: Parameters<Parameters<typeof relayToPrimary>[5]>[0]) => {
+      // A server from before `history.read` refuses the capability itself: its own case, not a failure of the storage.
+      if (!resp.ok && /unsupported capability/.test(resp.error?.message ?? '')) return reject(new RemoteReadUnsupportedError('the server cannot read remote history in parts'))
       if (!resp.ok) return reject(new RemoteHistoryError(resp.error?.message || 'the server could not read it from remote storage'))
       const data = (resp.result as { data?: unknown }).data
       if (typeof data !== 'string') return reject(new RemoteHistoryError('the server answered no bytes for ' + rel + ' of ' + sid))
       resolve(Buffer.from(data, 'base64'))
     }
-    relayToPrimary(target, home, 'history.read', EXTERNAL_CALLER_SID, { dir, sessionId: sid, rel, maxBytes }, respond, false, Date.now() + HISTORY_READ_MS, undefined, 'own')
+    relayToPrimary(target, home, 'history.read', EXTERNAL_CALLER_SID, { dir, sessionId: sid, rel, offset, length }, respond, false, Date.now() + HISTORY_READ_MS, undefined, 'own')
   })
 }
 setRemoteReader(readRemoteHistory)
@@ -6329,7 +6332,8 @@ async function cmdTranscriptRestore(ws: ServerWebSocket<WsData>, id: number, cmd
   const sid = typeof cmd.sessionId === 'string' ? cmd.sessionId : ''
   if (!sid) return sendError(ws, id, 'transcript.restore: missing sessionId')
   try {
-    sendOk(ws, id, { path: await restoreSessionAnywhere(CLAUDE_PROJECTS_DIRS, sid, 'transcript.restore') })
+    // As a start's restore: an archive that cannot come back (its remote storage out of reach) is an error, never "no path".
+    sendOk(ws, id, { path: await restoreForStart(CLAUDE_PROJECTS_DIRS, sid, 'transcript.restore') })
   } catch (err) {
     sendError(ws, id, 'transcript.restore failed: ' + (err as Error).message)
   }

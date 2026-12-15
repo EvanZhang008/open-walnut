@@ -855,15 +855,6 @@ export async function archivedSessionOf(p: string): Promise<{ dir: string; sid: 
   return null
 }
 
-/**
- * Find session `sid` archived (or being archived) in any project dir under the
- * roots; restore it and return its plain path (the `transcript.restore` command).
- * It marks the session opened first, so a pass at work on it gives up.
- */
-export async function restoreSessionAnywhere(projectsDirs: string[], sid: string, why?: string): Promise<string | null> {
-  return restoreForStart(projectsDirs, sid, why).catch(() => null)
-}
-
 /** A restore that only ran out of time waiting: for an archive pass on the session, or a download still under way. */
 const isPassingFailure = (e: unknown): boolean => e instanceof Error && (e as { passing?: boolean }).passing === true
 

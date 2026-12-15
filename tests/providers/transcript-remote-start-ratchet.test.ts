@@ -6,8 +6,8 @@
  *   remembered (transcript-remote-retry.ts): a second caller of the fetcher would ask the
  *   storage again on every read (about a hundred fetches an hour for one session);
  * - every start of a CLI restores through restoreForStart, which refuses a start whose history
- *   cannot come back: restoreSessionAnywhere swallows that failure, and a start that used it
- *   began a new conversation where the old one belonged.
+ *   cannot come back: a restore that swallowed that failure (restoreSessionAnywhere, removed)
+ *   let a start begin a new conversation where the old one belonged.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -42,13 +42,9 @@ describe('remote history fetches and starts', () => {
     expect(text).toMatch(/await restoreForStart\(CLAUDE_PROJECTS_DIRS, archivedSource\)/)
   })
 
-  it('restoreSessionAnywhere, which swallows a failed restore, is called only where no CLI starts', () => {
-    const allowed: Record<string, string> = {
-      // transcript.restore answers a path or none; it starts nothing.
-      'src/providers/daemon-standalone.ts': 'cmdTranscriptRestore',
-    }
-    const callers = [...new Set(callsOf(/\brestoreSessionAnywhere\(/g))].filter((rel) => rel !== 'src/providers/transcript-archive.ts').sort()
-    expect(callers).toEqual(Object.keys(allowed).sort())
-    expect(callsOf(/\brestoreSessionAnywhere\(CLAUDE_PROJECTS_DIRS/g).filter((r) => r === 'src/providers/daemon-standalone.ts')).toHaveLength(1)
+  it('transcript.restore restores as a start does: a history that cannot come back is an error, never "no path"', () => {
+    // restoreSessionAnywhere swallowed that failure and is gone: a caller about to move the files took "no path" as "nothing archived".
+    expect(callsOf(/\brestoreSessionAnywhere\b/g)).toEqual([])
+    expect(callsOf(/\brestoreForStart\(CLAUDE_PROJECTS_DIRS, sid, 'transcript\.restore'\)/g)).toEqual(['src/providers/daemon-standalone.ts'])
   })
 })

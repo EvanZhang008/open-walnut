@@ -189,14 +189,15 @@ async function handleHistoryFetch(payload: Record<string, unknown>, host: string
 // ── history.read — a daemon's read of a file only remote storage holds, nothing restored ──
 //
 // The same rule as history.fetch (only the local daemon, only this machine's history, the
-// server reads the manifest itself), but nothing is written: the compressed object comes into
-// memory, at most REMOTE_READ_MAX_BYTES, and goes back as base64 for the daemon to check
-// against the manifest's hash and decompress (transcript-read-through.ts).
+// server reads the manifest itself), but nothing is written: the asked byte range of the
+// compressed object (`offset`, `length`; one answer stays well under a daemon frame) comes into
+// memory and goes back as base64. The daemon asks part by part, decompresses as the parts
+// arrive and checks the whole against the manifest's hash (transcript-read-through.ts).
 async function handleHistoryRead(payload: Record<string, unknown>, host: string): Promise<CapabilityOutcome> {
   if (host !== '__local__') return err('bad_request', 'history.read: only this machine\'s history is in remote storage');
   try {
     const { readLocalArchiveFile } = await import('../history-remote/service.js');
-    const data = await readLocalArchiveFile(payload.dir, payload.sessionId, payload.rel, payload.maxBytes);
+    const data = await readLocalArchiveFile(payload.dir, payload.sessionId, payload.rel, payload.offset, payload.length);
     return { ok: true, result: { data: data.toString('base64'), bytes: data.length } };
   } catch (e) {
     return err('internal', `history.read: ${(e as Error).message}`);

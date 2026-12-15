@@ -458,13 +458,14 @@ async function readSlimTranscript(
   jsonlPath: string,
   keepTextForUuid?: string,
 ): Promise<{ lines: RewindTranscriptLine[]; loadedLines: RewindTranscriptLine[]; lineCount: number }> {
-  // An archived transcript is read out of its archive as one stream, nothing restored (and nothing kept).
+  // An archived transcript is read out of its archive as one stream, nothing restored (and nothing
+  // kept). So is one answered by its original set aside: no file is at `jsonlPath` then either.
   const seen = await statForRead(jsonlPath);
   const disabled = ['1', 'true', 'yes', 'on'].includes(process.env.CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP?.trim().toLowerCase() ?? '');
   // A read that keeps no line's text, of the CLI's own prefilter as it runs by default, reads only
   // what was appended since its last read of this file (appended-lines-cache.ts). A kept state is
   // the file's own lines folded once, so the answer is the fresh read's.
-  if (!keepTextForUuid && !disabled && !seen.archived) {
+  if (!keepTextForUuid && !disabled && seen.direct) {
     const stat = await fsp.stat(jsonlPath);
     const { state, appendedBytes, fresh } = await slimReads.read(jsonlPath, stat, (s, text) => foldSlimLine(s, text), (s, st) => s.large === (st.size > CLI_TRANSCRIPT_PREFILTER_BYTES));
     lastSlimRead = { appendedBytes, fresh };

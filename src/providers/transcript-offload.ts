@@ -51,8 +51,8 @@ export interface OffloadStore {
 export interface FetchStore {
   /** Download `key` of `bucket` (at `endpoint`, in `region`, reached as `auth` when the upload recorded it) into `dst`. */
   get(remote: { bucket: string; endpoint?: string; region?: string; auth?: RemoteAuth }, key: string, dst: string): Promise<void>
-  /** The same object into memory, refused once it passes `maxBytes` (a read that restores nothing). */
-  getBytes?(remote: { bucket: string; endpoint?: string; region?: string; auth?: RemoteAuth }, key: string, maxBytes: number): Promise<Buffer>
+  /** Bytes [offset, offset + length) of the same object into memory (a read that restores nothing). */
+  getBytes?(remote: { bucket: string; endpoint?: string; region?: string; auth?: RemoteAuth }, key: string, offset: number, length: number): Promise<Buffer>
 }
 
 export interface OffloadOptions {
@@ -241,20 +241,29 @@ export async function fetchRemoteArchive(dir: string, sid: string, store: FetchS
 }
 
 /**
- * The compressed object of archive file `rel` of `sid` in `dir`, read from remote storage into
- * memory: for a read of a file only remote storage holds (transcript-read-through.ts). Nothing
- * is written here, and no lock is taken. Checked against the manifest's sha256 and size.
+ * Bytes [offset, offset + length) of the compressed object of archive file `rel` of `sid` in
+ * `dir`, read from remote storage into memory: for a read of a file only remote storage holds
+ * (transcript-read-through.ts), which asks part by part so an object of any size is read with
+ * one part held. Nothing is written here, and no lock is taken. At most
+ * REMOTE_READ_PART_MAX_BYTES a call, shorter at the object's end.
  */
-export async function readRemoteArchiveFile(dir: string, sid: string, rel: string, store: FetchStore, maxBytes: number): Promise<Buffer> {
+/** The most one call answers: as base64 it stays well under one process manager frame (daemon-frame-cap.ts, 16 MB). */
+export const REMOTE_READ_PART_MAX_BYTES = 8 * 1024 * 1024
+
+export async function readRemoteArchiveFile(dir: string, sid: string, rel: string, store: FetchStore, offset: number, length: number): Promise<Buffer> {
   if (!A.SID_RE.test(sid)) throw new RemoteHistoryError(`not a session id: ${sid}`)
   const m = await A.readManifest(dir, sid)
   const rf = m?.remote?.files.find((x) => x.rel === rel)
   if (!m?.remote || !rf) throw new RemoteHistoryError(`${rel} of ${sid} is not in remote storage`)
-  if (rf.gzSize > maxBytes) throw new RemoteHistoryError(`${rel} of ${sid} is too large to read from remote storage (${rf.gzSize} bytes compressed, at most ${maxBytes})`)
   if (!store.getBytes) throw new RemoteHistoryError('this remote storage cannot be read into memory')
+  if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length <= 0 || offset >= rf.gzSize) {
+    throw new RemoteHistoryError(`no bytes ${offset} to ${offset + length} in ${rel} of ${sid} (${rf.gzSize} bytes compressed)`)
+  }
+  const want = Math.min(length, REMOTE_READ_PART_MAX_BYTES, rf.gzSize - offset)
   try {
-    const data = await store.getBytes(m.remote, rf.key, maxBytes)
-    if (data.length !== rf.gzSize || createHash('sha256').update(data).digest('hex') !== rf.gzSha256) throw new RemoteHistoryError(`${rf.key} in remote storage does not match what was uploaded`)
+    const data = await store.getBytes(m.remote, rf.key, offset, want)
+    // A part cannot be hashed alone: its length is checked here, the whole object's hash by the reader that joins the parts.
+    if (data.length !== want) throw new RemoteHistoryError(`${rf.key} in remote storage does not match what was uploaded`)
     return data
   } catch (e) {
     throw e instanceof RemoteHistoryError ? e : new RemoteHistoryError(`could not read ${rf.key} from remote storage: ${(e as Error).message}`)

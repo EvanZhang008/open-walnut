@@ -186,62 +186,126 @@ describe('transcript archive: every transcript site is listed', () => {
 })
 
 /**
- * The class: anything that brings an archived session back to disk. Every caller in src/ of a
- * function that restores, and every sender of the `transcript.restore` command, is listed here
- * with why it may. A read is never a reason: a file not listed that calls one fails, and so does
- * a new restoring function in the archive that this list does not know.
+ * The class: anything that brings an archived session back to disk. Every CALL in src/ of a
+ * function that restores, and every sender of the `transcript.restore` command, is pinned here
+ * by the function it is written in and how many times, with why it may. A read is never a
+ * reason. What fails: a call in a function not listed (a new restoring `fs.read` handler in a
+ * file that already holds an allowed call), one more call in a listed function, a new export of
+ * the archive that reaches the restore under any name, and a file that names a restoring
+ * function without calling it (an alias or a re-export) and is not listed.
  */
-const RESTORERS = ['restoreSession', 'restoreSessionAnywhere', 'restoreForStart', 'restoreArchivedAt', 'restoreTranscriptOn']
+const ARCHIVE = 'src/providers/transcript-archive.ts'
+/** The one function that puts an archived session's files back; whatever reaches it restores. */
+const RESTORE_ROOT = 'restoreLocked'
+/** The archive's exports that reach it, found from its source (the first test below). */
+const RESTORING_EXPORTS: Record<string, string> = {
+  restoreSession: 'restores one session in one project dir',
+  restoreForStart: 'restores a session wherever it is archived, and refuses when it cannot come back',
+  restoreArchivedAt: 'restores a session whose files are about to change',
+  archiveTranscripts: 'the archive pass: it puts back only a session its own pass found written or opened meanwhile',
+}
+/** Outside the archive: the sender of the command that restores on another host. */
+const REMOTE_RESTORER = 'restoreTranscriptOn'
+const RESTORE_COMMAND = "'transcript.restore'"
 /** Gone for good: they restored for reads. */
-const REMOVED = ['restoreForRead', 'ensurePlain', 'firstHeldOrRestored']
-const MAY_RESTORE: Record<string, { calls: string[]; why: string }> = {
-  'src/providers/transcript-archive.ts': { calls: ['restoreForStart', 'restoreSession'], why: 'the archive itself: its restore functions call each other' },
-  'src/providers/daemon-session-start.ts': { calls: ['restoreForStart'], why: 'a start, resume or fork runs the session: the CLI needs its plain transcript' },
-  'src/providers/daemon-standalone.ts': { calls: ['restoreSessionAnywhere'], why: 'the explicit `transcript.restore` command' },
-  'src/core/session-jsonl-migration.ts': { calls: ['restoreArchivedAt'], why: 'a jsonl migration moves the session\'s files to another folder' },
-  'src/core/sessions/folder-gone.ts': { calls: ['restoreArchivedAt', 'restoreTranscriptOn'], why: 'a move of the conversation to another folder moves the session\'s files' },
-  'src/core/sessions/session-extras.ts': { calls: ['restoreArchivedAt'], why: 'execute-compact adds a line to the transcript and resumes the session from it' },
-  'src/core/transfer/daemon-transfer-client.ts': { calls: ['transcript.restore'], why: 'restoreTranscriptOn: the one sender of `transcript.restore`, for a move on another host' },
+const REMOVED = ['restoreForRead', 'ensurePlain', 'firstHeldOrRestored', 'restoreSessionAnywhere']
+/** `<file>::<the function the call is written in>::<what it calls>` → how many calls, and why they may. */
+const MAY_RESTORE: Record<string, { calls: number; why: string }> = {
+  [`${ARCHIVE}::archiveTranscripts::restoreLocked`]: { calls: 3, why: 'the pass undoes its own work on a session that was written or opened under it' },
+  [`${ARCHIVE}::restoreSessionNow::restoreLocked`]: { calls: 1, why: 'restoreSession, under the session\'s lock' },
+  [`${ARCHIVE}::restoreSession::restoreSessionNow`]: { calls: 1, why: 'restoreSession, one at a time per session' },
+  [`${ARCHIVE}::restoreSession::restoreSession`]: { calls: 1, why: 'a start asks again after another caller\'s remembered failure' },
+  [`${ARCHIVE}::restoreForStart::restoreSession`]: { calls: 1, why: 'a start restores in each project dir that holds the session' },
+  [`${ARCHIVE}::restoreArchivedAt::restoreSession`]: { calls: 1, why: 'a change of the session\'s files' },
+  'src/providers/daemon-session-start.ts::startSessionProcess::restoreForStart': { calls: 1, why: 'a start, resume or fork runs the session: the CLI needs its plain transcript' },
+  'src/providers/daemon-standalone.ts::cmdTranscriptRestore::restoreForStart': { calls: 1, why: 'the explicit `transcript.restore` command' },
+  [`src/providers/daemon-standalone.ts::cmdTranscriptRestore::${RESTORE_COMMAND}`]: { calls: 1, why: 'the command names itself as the reason in the restore\'s log line' },
+  'src/providers/daemon-standalone.ts::cmdTranscriptArchive::archiveTranscripts': { calls: 1, why: 'the archive pass (`transcript.archive`)' },
+  'src/core/session-jsonl-migration.ts::migrateSessionJsonlForCwd::restoreArchivedAt': { calls: 1, why: 'a jsonl migration moves the session\'s files to another folder' },
+  'src/core/sessions/folder-gone.ts::restoreToMove::restoreArchivedAt': { calls: 1, why: 'a move of the conversation to another folder moves the session\'s files' },
+  'src/core/sessions/folder-gone.ts::restoreToMove::restoreTranscriptOn': { calls: 1, why: 'the same move, of a session on another host' },
+  'src/core/sessions/session-extras.ts::executeCompactSession::restoreArchivedAt': { calls: 1, why: 'execute-compact adds a line to the transcript and resumes the session from it' },
+  [`src/core/transfer/daemon-transfer-client.ts::restoreTranscriptOn::${RESTORE_COMMAND}`]: { calls: 1, why: 'the one sender of `transcript.restore`, for a move on another host' },
+}
+/** Files that name a restoring function without calling it. */
+const NAMES_ONLY: Record<string, string> = {
+  'src/providers/task-dir-core.ts': 're-exports restoreForStart and archiveTranscripts to the process manager\'s modules, whose calls are pinned above',
 }
 const USE_READ_THROUGH = 'A read must never restore an archived session (2026-12-14: 664 sessions, 7.6 GB written in a morning). '
   + 'Read it through the archive instead: the process manager\'s fs.* commands answer an archived file\'s real bytes, and code on the host uses '
   + 'openForRead / statForRead / readdirPlain / streamForRead (src/providers/transcript-read-through.ts). Only a start, the transcript.restore '
-  + 'command and a change of the session\'s files may restore; such a caller is added to MAY_RESTORE with its reason.'
+  + 'command and a change of the session\'s files may restore; such a call is added to MAY_RESTORE by its function, with its reason.'
 
 describe('transcript archive: only a start, transcript.restore and a change of the files restore', () => {
   const files = sourceFiles(path.join(ROOT, 'src')).map((p) => path.relative(ROOT, p).split(path.sep).join('/'))
   /** Code only: a name in a comment is not a call. */
   const codeOf = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8')
     .split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
-  const callsIn = (file: string): string[] => {
-    const code = codeOf(file)
-    const out = RESTORERS.filter((fn) => new RegExp(`(?<!function )\\b${fn}\\(`).test(code))
-    if (/['"`]transcript\.restore['"`]/.test(code) && !/case 'transcript\.restore'/.test(code)) out.push('transcript.restore')
-    return out.sort()
+  /** The named function a position is written in (the nearest one declared before it), or `(module)`. */
+  const enclosing = (code: string, at: number): string => {
+    let name = '(module)'
+    for (const m of code.slice(0, at).matchAll(/(?:^|\n)[ \t]*(?:export )?(?:async )?function\*? (\w+)\(/g)) name = m[1]!
+    return name
   }
 
-  it('every caller of a restore is listed with its reason', () => {
-    const found: Record<string, string[]> = {}
-    for (const f of files) { const c = callsIn(f); if (c.length) found[f] = c }
-    const listed = Object.fromEntries(Object.entries(MAY_RESTORE).map(([f, v]) => [f, v.calls.slice().sort()]))
-    expect(found, USE_READ_THROUGH).toEqual(listed)
+  /** The archive's functions that reach RESTORE_ROOT, by what each one's body calls. */
+  const restoringInArchive = (): string[] => {
+    const code = codeOf(ARCHIVE)
+    const heads = [...code.matchAll(/(?:^|\n)(?:export )?(?:async )?function\*? (\w+)\(|(?:^|\n)(?:export )?const (\w+) = /g)]
+      .map((m) => ({ name: (m[1] ?? m[2])!, at: m.index! }))
+    const bodies = heads.map((h, i) => ({ name: h.name, body: code.slice(h.at, heads[i + 1]?.at ?? code.length) }))
+    const reach = new Set([RESTORE_ROOT])
+    for (let grew = true; grew;) {
+      grew = false
+      for (const b of bodies) {
+        if (reach.has(b.name)) continue
+        // Any use of the name counts (a call, or the function handed on as a value).
+        if ([...reach].some((r) => new RegExp(`\\b${r}\\b`).test(b.body.slice(b.body.indexOf('(') + 1)))) { reach.add(b.name); grew = true }
+      }
+    }
+    return [...reach]
+  }
+
+  it('the archive exports no restoring function this list does not know, whatever its name', () => {
+    const code = codeOf(ARCHIVE)
+    const exported = new Set([...code.matchAll(/(?:^|\n)export (?:async )?(?:function\*? |const )(\w+)/g)].map((m) => m[1]!))
+    // What the archive hands out as a bundle of internals is an export too.
+    const internals = code.slice(code.indexOf('export const archiveInternals = {'))
+    const handed = restoringInArchive().filter((n) => new RegExp(`\\b${n}\\b`).test(internals.slice(0, internals.indexOf('\n}\n'))))
+    expect(handed, USE_READ_THROUGH).toEqual([])
+    expect(restoringInArchive().filter((n) => exported.has(n)).sort(), USE_READ_THROUGH).toEqual(Object.keys(RESTORING_EXPORTS).sort())
   })
 
-  it('the archive has no restoring function this list does not know', () => {
-    const archive = fs.readFileSync(path.join(ROOT, 'src/providers/transcript-archive.ts'), 'utf8')
-    const exported = [...archive.matchAll(/^export (?:async )?function (\w*[rR]estore\w*)\(/gm)].map((m) => m[1]).sort()
-    expect(exported, USE_READ_THROUGH).toEqual(RESTORERS.filter((n) => n !== 'restoreTranscriptOn').sort())
+  it('every call of a restore is pinned by the function it is written in', () => {
+    const inArchive = restoringInArchive()
+    const names = [...new Set([...inArchive, REMOTE_RESTORER])]
+    const found: Record<string, number> = {}
+    const count = (key: string) => { found[key] = (found[key] ?? 0) + 1 }
+    for (const f of files) {
+      const code = codeOf(f)
+      for (const fn of names) {
+        // Inside the archive every restoring function counts; outside it, only what it exports can be reached.
+        if (f !== ARCHIVE && inArchive.includes(fn) && !(fn in RESTORING_EXPORTS)) continue
+        for (const m of code.matchAll(new RegExp(`(?<!function\\*? )(?<!\\w)${fn}\\(`, 'g'))) count(`${f}::${enclosing(code, m.index!)}::${fn}`)
+      }
+      for (const m of code.matchAll(/(?<!case )['"`]transcript\.restore['"`]/g)) count(`${f}::${enclosing(code, m.index!)}::${RESTORE_COMMAND}`)
+    }
+    expect(found, USE_READ_THROUGH).toEqual(Object.fromEntries(Object.entries(MAY_RESTORE).map(([k, v]) => [k, v.calls])))
+  })
+
+  it('a file that names a restoring function calls it at a pinned site, or is listed as naming it only', () => {
+    const names = [...Object.keys(RESTORING_EXPORTS), REMOTE_RESTORER]
+    const naming = files.filter((f) => f !== ARCHIVE && names.some((n) => new RegExp(`\\b${n}\\b`).test(codeOf(f))))
+    const calling = new Set(Object.keys(MAY_RESTORE).map((k) => k.split('::')[0]))
+    expect(naming.filter((f) => !calling.has(f) && !(f in NAMES_ONLY)), USE_READ_THROUGH).toEqual([])
+    expect(Object.keys(NAMES_ONLY).filter((f) => !naming.includes(f) || calling.has(f))).toEqual([])
+    // A name taken under another one (`import { restoreForStart as x }`, `const x = restoreForStart`) would pass the call scan.
+    const aliased = files.filter((f) => f !== ARCHIVE && names.some((n) => new RegExp(`\\b${n} as \\w|=\\s*${n}\\b(?!\\()|\\b${n}\\s*:`).test(codeOf(f))))
+    expect(aliased, USE_READ_THROUGH).toEqual([])
   })
 
   it('the functions that restored for a read stay gone', () => {
     const back = files.filter((f) => REMOVED.some((n) => new RegExp(`\\b${n}\\b`).test(codeOf(f))))
     expect(back, USE_READ_THROUGH).toEqual([])
-  })
-
-  it('the readers never import a restore', () => {
-    for (const f of ['src/providers/daemon-fs-read.ts', 'src/providers/transcript-read-through.ts', 'src/core/session-file-reader.ts', 'src/providers/session-changes-core.ts',
-      'src/providers/path-resolve-core.ts', 'src/providers/transcript-rewind-core.ts', 'src/core/daemon-file-reader.ts', 'src/core/session-history.ts', 'src/core/search/build.ts']) {
-      expect(codeOf(f), `${f}: ${USE_READ_THROUGH}`).not.toMatch(/\brestore(Session|SessionAnywhere|ForStart|ArchivedAt|TranscriptOn)\b/)
-    }
   })
 })

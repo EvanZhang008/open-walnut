@@ -15,9 +15,11 @@
  *  - the local `<file>.gz`, decompressed as a stream: a range skips to its start and keeps
  *    only the bytes asked for, so no more is held than the answer and a stream buffer;
  *  - remote storage, for a file only it holds: the compressed object comes into memory
- *    (never to disk) through the host's remote reader, checked against the manifest's hash,
- *    at most REMOTE_READ_MAX_BYTES. Over that, or with the storage out of reach, the read
- *    fails with a RemoteHistoryError's words: it never answers "missing".
+ *    (never to disk) through the host's remote reader, REMOTE_READ_PART_BYTES at a time, and
+ *    is decompressed as the parts arrive, so an object of any size is read with a few parts
+ *    held. Its bytes are checked against the manifest's hash once the last part is in. With
+ *    the storage out of reach the read fails with a RemoteHistoryError's words: it never
+ *    answers "missing".
  *
  * No lock is taken. At every moment a session's file is either plain or named by a manifest
  * whose `.gz` is whole: a pass writes the manifest after the verified `.gz` and before it
@@ -40,10 +42,16 @@ import { RemoteHistoryError, archiveInternals as A, archivedSessionOf, underAny,
 import { clearRemoteFailure, noteRemoteFailure, recentRemoteFailure } from './transcript-remote-retry.js'
 import type { FsLsEntry } from './fs-ls-core.js'
 
-/** The largest compressed object a read takes from remote storage into memory (one relay frame carries it). */
-export const REMOTE_READ_MAX_BYTES = 16 * 1024 * 1024
-/** Compressed objects kept in memory for the reads that follow (a history view reads one file in several ranges). */
-const REMOTE_KEEP_BYTES = 2 * REMOTE_READ_MAX_BYTES
+/**
+ * How much of a compressed object one request to remote storage brings into memory. As base64
+ * it is a third larger, and one process manager frame carries at most 16 MB (daemon-frame-cap.ts).
+ */
+export const REMOTE_READ_PART_BYTES = 4 * 1024 * 1024
+let partBytes = REMOTE_READ_PART_BYTES
+/** Test seam: read remote objects in parts of `n` bytes (a made-up session is far smaller than one real part). */
+export function setRemotePartBytes(n: number): void { partBytes = n }
+/** Parts kept in memory for the reads that follow (a history view reads one file in several ranges). */
+const REMOTE_KEEP_BYTES = 32 * 1024 * 1024
 const REMOTE_KEEP_MS = 60_000
 /** Bytes just read that a kept stream can still answer (a parser's hash of the tail it just passed). */
 const LOOK_BEHIND_BYTES = 256 * 1024
@@ -52,11 +60,15 @@ const MAX_CURSORS = 8
 const GUNZIP_CHUNK = 64 * 1024
 
 /**
- * Reads the compressed object of `rel` of session `sid` in `dir` from remote storage into
- * memory. The server sets it to its own download; a process manager to a request to its
- * server (only the server holds the storage's credentials).
+ * Reads bytes [offset, offset + length) of the compressed object of `rel` of session `sid` in
+ * `dir` from remote storage into memory (shorter only at the object's end). The server sets
+ * it to its own ranged download; a process manager to a request to its server (only the
+ * server holds the storage's credentials).
  */
-export type RemoteReader = (dir: string, sid: string, rel: string, maxBytes: number) => Promise<Buffer>
+export type RemoteReader = (dir: string, sid: string, rel: string, offset: number, length: number) => Promise<Buffer>
+
+/** The server this process manager asks cannot read a part of remote history yet (it is older): not a failure of the storage. */
+export class RemoteReadUnsupportedError extends Error {}
 let remoteReader: RemoteReader | null = null
 export function setRemoteReader(fn: RemoteReader | null): void { remoteReader = fn }
 
@@ -111,20 +123,40 @@ export async function readThrough(p: unknown, roots?: readonly string[]): Promis
   return { at: p }
 }
 
+/**
+ * `file` open for reading, or null when it is not there. The open itself is the look: a look
+ * first and an open after would leave a restore room to remove the file between the two.
+ */
+function openIfThere(file: string): Promise<Readable | null> {
+  return new Promise((resolve, reject) => {
+    const s = fs.createReadStream(file)
+    const failed = (e: NodeJS.ErrnoException) => {
+      s.destroy()
+      if (e.code === 'ENOENT') resolve(null)
+      else reject(e)
+    }
+    s.once('error', failed)
+    s.once('open', () => { s.off('error', failed); resolve(s) })
+  })
+}
+
 function archivedFileOf(abs: string, dir: string, sid: string, f: ManifestFile): ArchivedFile {
   const gz = abs + ARCHIVE_SUFFIX
   const open = async (): Promise<Readable> => {
-    if (await A.exists(gz)) return fs.createReadStream(gz)
+    const local = await openIfThere(gz)
+    if (local) return local
     const m = await A.readManifest(dir, sid)
+    // No `.gz` and no manifest: a restore finished between this read's look and its open.
     if (!m) throw archiveGone(f.rel)
     const rf = m.remote?.files.find((x) => x.rel === f.rel)
     // Its `.gz` may have come back meanwhile (a start's fetch), or gone with a finished restore.
     if (!rf) {
-      if (await A.exists(gz)) return fs.createReadStream(gz)
+      const again = await openIfThere(gz)
+      if (again) return again
       if (await A.exists(abs)) throw archiveGone(f.rel)
       throw new Error(`the archive of ${sid} holds no copy of ${f.rel}`)
     }
-    return Readable.from([await remoteObject(dir, sid, rf)])
+    return Readable.from(remoteParts(dir, sid, rf), { objectMode: false })
   }
   const key = gz + ':' + f.sha256
   return {
@@ -143,7 +175,7 @@ function archivedFileOf(abs: string, dir: string, sid: string, f: ManifestFile):
       try {
         // One byte past the recorded size: an archive that holds more than its manifest says is refused too.
         const data = await c.readAt(0, f.size + 1)
-        if (data.length !== f.size || createHash('sha256').update(data).digest('hex') !== f.sha256) {
+        if (data.length !== f.size || (await sha256Of(data)) !== f.sha256) {
           throw new Error(`archived copy of ${f.rel} does not match its manifest`)
         }
         return data
@@ -275,6 +307,7 @@ async function sharedRead(key: string, open: () => Promise<Readable>, start: num
 
 /** Test seam: close every kept stream and forget every kept remote object. */
 export function resetReadThrough(): void {
+  partBytes = REMOTE_READ_PART_BYTES
   for (const e of cursors.values()) { clearTimeout(e.timer); e.c.close() }
   cursors.clear()
   for (const k of kept.values()) clearTimeout(k.timer)
@@ -286,31 +319,57 @@ const kept = new Map<string, { data: Buffer; timer: ReturnType<typeof setTimeout
 const fetching = new Map<string, Promise<Buffer>>()
 
 /**
- * The compressed object of one archive file that only remote storage holds, in memory. A read
- * soon after a failed one takes that failure as its answer (transcript-remote-retry.ts), as a
- * restore's fetch does, so a storage that refuses is not asked on every read.
+ * The compressed object of one archive file that only remote storage holds, as its parts in
+ * order: each comes into memory when the decompression reaches it, so what is held is a few
+ * parts whatever the object's size. The whole object's hash is checked when its last part is
+ * in, before that part is handed on (a part cannot be checked alone; gzip's own check covers
+ * what was decompressed before).
  */
-function remoteObject(dir: string, sid: string, rf: RemoteFile): Promise<Buffer> {
-  const key = path.join(dir, rf.rel) + ':' + rf.gzSha256
+async function* remoteParts(dir: string, sid: string, rf: RemoteFile): AsyncGenerator<Buffer> {
+  const h = createHash('sha256')
+  const step = partBytes
+  for (let offset = 0; offset < rf.gzSize; offset += step) {
+    const part = await remotePart(dir, sid, rf, offset, Math.min(step, rf.gzSize - offset))
+    await feed(h, part)
+    // Checked before the last part is handed on: an object of one part is never answered unchecked.
+    if (offset + step >= rf.gzSize && h.digest('hex') !== rf.gzSha256) {
+      forgetParts(path.join(dir, rf.rel) + ':' + rf.gzSha256)
+      throw new RemoteHistoryError(`${rf.key} in remote storage does not match what was uploaded`)
+    }
+    yield part
+  }
+}
+
+/** A read's failures are kept apart from a restore's (which are by session), and by file: one file that cannot be read stops neither the reads of the others nor a restore. */
+const readRetryKey = (dir: string, rel: string): string => 'read:' + path.join(dir, rel)
+
+/**
+ * One part of that object. A read soon after a failed one of the same file takes that failure
+ * as its answer (transcript-remote-retry.ts), so a storage that refuses is not asked on every
+ * read. A server too old to answer a part is not such a failure: it is said as it is, and
+ * asked again by the next read (it may have been updated).
+ */
+function remotePart(dir: string, sid: string, rf: RemoteFile, offset: number, length: number): Promise<Buffer> {
+  const key = path.join(dir, rf.rel) + ':' + rf.gzSha256 + ':' + offset
   const have = kept.get(key)
   if (have) return Promise.resolve(have.data)
   const running = fetching.get(key)
   if (running) return running
   const job = (async () => {
-    if (rf.gzSize > REMOTE_READ_MAX_BYTES) {
-      throw new RemoteHistoryError(`${rf.rel} of ${sid} is kept in remote storage and is too large to read from there (${rf.gzSize} bytes compressed, at most ${REMOTE_READ_MAX_BYTES}); it comes back when the session is resumed`)
-    }
     if (!remoteReader) throw new RemoteHistoryError(`the history of ${sid} is in remote storage, and this host cannot fetch it now`)
-    const retryKey = path.join(dir, sid)
+    const retryKey = readRetryKey(dir, rf.rel)
     const before = recentRemoteFailure(retryKey)
     if (before) throw new RemoteHistoryError(before.message, { repeated: true })
     try {
-      const data = await remoteReader(dir, sid, rf.rel, REMOTE_READ_MAX_BYTES)
-      if (data.length !== rf.gzSize || (await sha256Of(data)) !== rf.gzSha256) throw new RemoteHistoryError(`${rf.key} in remote storage does not match what was uploaded`)
+      const data = await remoteReader(dir, sid, rf.rel, offset, length)
+      if (data.length !== length) throw new RemoteHistoryError(`${rf.key} in remote storage does not match what was uploaded`)
       clearRemoteFailure(retryKey)
       remember(key, data)
       return data
     } catch (e) {
+      if (e instanceof RemoteReadUnsupportedError) {
+        throw new RemoteHistoryError(`${rf.rel} of ${sid} is kept in remote storage, and this host's Walnut server is too old to read it from there without bringing it back; update it, or resume the session`)
+      }
       const msg = (e as Error).message
       noteRemoteFailure(retryKey, msg)
       throw e instanceof RemoteHistoryError ? e : new RemoteHistoryError(`could not read ${rf.rel} of ${sid} from remote storage: ${msg}`)
@@ -318,6 +377,10 @@ function remoteObject(dir: string, sid: string, rf: RemoteFile): Promise<Buffer>
   })().finally(() => fetching.delete(key))
   fetching.set(key, job)
   return job
+}
+
+function forgetParts(prefix: string): void {
+  for (const [k, v] of kept) if (k.startsWith(prefix + ':')) { clearTimeout(v.timer); kept.delete(k) }
 }
 
 function remember(key: string, data: Buffer): void {
@@ -332,14 +395,17 @@ function remember(key: string, data: Buffer): void {
   kept.set(key, { data, timer })
 }
 
-/** Hashed a megabyte at a time with the loop free between, so 16 MB never holds it in one piece. */
-async function sha256Of(data: Buffer): Promise<string> {
-  const h = createHash('sha256')
+/** Hashed a megabyte at a time with the loop free between, so no large buffer holds it in one piece. */
+async function feed(h: ReturnType<typeof createHash>, data: Buffer): Promise<void> {
   const step = 1024 * 1024
   for (let i = 0; i < data.length; i += step) {
     h.update(data.subarray(i, i + step))
     if (i + step < data.length) await new Promise<void>((r) => setImmediate(r))
   }
+}
+async function sha256Of(data: Buffer): Promise<string> {
+  const h = createHash('sha256')
+  await feed(h, data)
   return h.digest('hex')
 }
 
@@ -397,12 +463,22 @@ export async function plainListing(dirPath: string, real: readonly FsLsEntry[] |
 // ── For the readers that run on the session's own host and open its files themselves ──
 
 /** What such a reader takes from a stat: a plain file's own, or an archived file's from its manifest. */
-export interface ReadStat { size: number; mtimeMs: number; ctimeMs: number; dev: number; ino: number; birthtimeMs: number; archived: boolean; isFile(): boolean }
+export interface ReadStat {
+  size: number; mtimeMs: number; ctimeMs: number; dev: number; ino: number; birthtimeMs: number
+  archived: boolean
+  /**
+   * The file is at the path that was asked for. False for an archived file and for one answered
+   * by its original set aside: nothing is at the plain path then, so a reader that opens the
+   * path itself (not through openForRead / streamForRead) finds no file.
+   */
+  direct: boolean
+  isFile(): boolean
+}
 
 const archivedStat = (f: ArchivedFile): ReadStat =>
-  ({ size: f.size, mtimeMs: f.mtimeMs, ctimeMs: f.mtimeMs, dev: 0, ino: f.ino, birthtimeMs: f.mtimeMs, archived: true, isFile: () => true })
-const plainStat = (s: fs.Stats): ReadStat =>
-  ({ size: s.size, mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs, dev: s.dev, ino: s.ino, birthtimeMs: s.birthtimeMs, archived: false, isFile: () => s.isFile() })
+  ({ size: f.size, mtimeMs: f.mtimeMs, ctimeMs: f.mtimeMs, dev: 0, ino: f.ino, birthtimeMs: f.mtimeMs, archived: true, direct: false, isFile: () => true })
+const plainStat = (s: fs.Stats, direct: boolean): ReadStat =>
+  ({ size: s.size, mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs, dev: s.dev, ino: s.ino, birthtimeMs: s.birthtimeMs, archived: false, direct, isFile: () => s.isFile() })
 
 /** The part of a file handle those readers use; an archived file's reads go forward through its gzip stream. */
 export interface ReadHandle {
@@ -420,7 +496,7 @@ export async function openForRead(p: string): Promise<ReadHandle> {
       const fh = await fsp.open(r.at, 'r')
       return {
         archived: false,
-        stat: async () => plainStat(await fh.stat()),
+        stat: async () => plainStat(await fh.stat(), r.at === p),
         read: (buffer, offset, length, position) => fh.read(buffer, offset, length, position),
         close: () => fh.close(),
       }
@@ -450,16 +526,26 @@ export async function openForRead(p: string): Promise<ReadHandle> {
 
 /** The bytes of `p` as a stream, archived or not. Throws as a stat does when there is no such file. */
 export async function streamForRead(p: string): Promise<Readable> {
-  const r = await readThrough(p)
-  if (r.archived) return r.archived.stream()
-  await fsp.stat(r.at)
-  return fs.createReadStream(r.at)
+  for (let tries = 0; ; tries++) {
+    const r = await readThrough(p)
+    if (!r.archived) {
+      await fsp.stat(r.at)
+      return fs.createReadStream(r.at)
+    }
+    try {
+      return await r.archived.stream()
+    } catch (e) {
+      // A restore took the archive between the look and the open: the plain file is there now.
+      if (isArchiveGone(e) && tries < 2) continue
+      throw e
+    }
+  }
 }
 
 /** A stat of `p`, archived or not. Throws as `stat` does when there is no such file. */
 export async function statForRead(p: string): Promise<ReadStat> {
   const r = await readThrough(p)
-  return r.archived ? archivedStat(r.archived) : plainStat(await fsp.stat(r.at))
+  return r.archived ? archivedStat(r.archived) : plainStat(await fsp.stat(r.at), r.at === p)
 }
 
 /** The names in `dir` as if its archived files were plain. Throws as `readdir` does when there is no such folder. */

@@ -6,7 +6,7 @@ import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { restorePlain } from '../helpers/restore-archived.js'
 import {
-  MANIFEST_SUFFIX, MIN_FILE_BYTES, RESTORE_KEEP_MS, archiveTranscripts, archivedSessionOf, noteSessionOpened, plainFindResults, restoreArchivedAt, restoreSession, restoreSessionAnywhere, resumeSourceId, setArchiveInfo, transcriptSessionId,
+  MANIFEST_SUFFIX, MIN_FILE_BYTES, RESTORE_KEEP_MS, archiveTranscripts, archivedSessionOf, noteSessionOpened, plainFindResults, restoreArchivedAt, restoreForStart, restoreSession, resumeSourceId, setArchiveInfo, transcriptSessionId,
 } from '../../src/providers/transcript-archive.js'
 
 const DAY = 86_400_000
@@ -387,9 +387,9 @@ describe('transcript archive', () => {
   it('finds an archived session by id in any project dir', async () => {
     makeSession('s-any', Date.now())
     await archiveTranscripts([projects], OLD)
-    expect(await restoreSessionAnywhere([projects], 's-any')).toBe(path.join(proj, 's-any.jsonl'))
-    expect(await restoreSessionAnywhere([projects], 'nope')).toBe(null)
-    expect(await restoreSessionAnywhere([projects], '../x')).toBe(null)
+    expect(await restoreForStart([projects], 's-any')).toBe(path.join(proj, 's-any.jsonl'))
+    expect(await restoreForStart([projects], 'nope')).toBe(null)
+    expect(await restoreForStart([projects], '../x')).toBe(null)
   })
 
   it('an ordinary missing file is not taken for an archive', async () => {

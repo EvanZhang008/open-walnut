@@ -208,13 +208,13 @@ describe.skipIf(!BUN)('session history archive: standalone daemon (bun)', () => 
       // and history.fetch (a start's restore, to disk) the way the server does.
       const asked: unknown[] = []
       d.ws.on('message', (data: Buffer) => {
-        let msg: { ev?: string; relayId?: number; capability?: string; payload?: { dir?: string; sessionId?: string; rel?: string; maxBytes?: number } }
+        let msg: { ev?: string; relayId?: number; capability?: string; payload?: { dir?: string; sessionId?: string; rel?: string; offset?: number; length?: number } }
         try { msg = JSON.parse(data.toString()) } catch { return }
         if (msg.ev !== 'gateway-request' || (msg.capability !== 'history.fetch' && msg.capability !== 'history.read')) return
         const p = msg.payload!
         asked.push({ capability: msg.capability, dir: p.dir, sessionId: p.sessionId, ...(p.rel ? { rel: p.rel } : {}) })
         const answer: Promise<Record<string, unknown>> = msg.capability === 'history.read'
-          ? readRemoteArchiveFile(p.dir!, p.sessionId!, p.rel!, store, p.maxBytes!).then((bytes) => ({ data: bytes.toString('base64') }))
+          ? readRemoteArchiveFile(p.dir!, p.sessionId!, p.rel!, store, p.offset!, p.length!).then((bytes) => ({ data: bytes.toString('base64') }))
           : fetchRemoteArchive(p.dir!, p.sessionId!, store).then((files) => ({ files }))
         void answer.then(
           (result) => d.ws.send(JSON.stringify({ id: rpcId++, cmd: 'gateway-result', relayId: msg.relayId, result })),
@@ -304,12 +304,12 @@ describe.skipIf(!BUN)('session history archive: standalone daemon (bun)', () => 
       expect((await rpc(d, { cmd: 'bridge.configure', home: walnutHome, enabled: false })).ok).toBe(true)
       const asked: unknown[] = []
       d.ws.on('message', (data: Buffer) => {
-        let msg: { ev?: string; relayId?: number; capability?: string; payload?: { dir?: string; sessionId?: string; rel?: string; maxBytes?: number } }
+        let msg: { ev?: string; relayId?: number; capability?: string; payload?: { dir?: string; sessionId?: string; rel?: string; offset?: number; length?: number } }
         try { msg = JSON.parse(data.toString()) } catch { return }
         if (msg.ev !== 'gateway-request' || msg.capability !== 'history.read') return
         const p = msg.payload!
         asked.push({ dir: p.dir, sessionId: p.sessionId, rel: p.rel })
-        void readRemoteArchiveFile(p.dir!, p.sessionId!, p.rel!, store, p.maxBytes!).then(
+        void readRemoteArchiveFile(p.dir!, p.sessionId!, p.rel!, store, p.offset!, p.length!).then(
           (bytes) => d.ws.send(JSON.stringify({ id: rpcId++, cmd: 'gateway-result', relayId: msg.relayId, result: { data: bytes.toString('base64') } })),
           (e: Error) => d.ws.send(JSON.stringify({ id: rpcId++, cmd: 'gateway-result', relayId: msg.relayId, error: e.message, errorCode: 'internal' })),
         )

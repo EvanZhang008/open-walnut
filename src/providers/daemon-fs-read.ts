@@ -274,13 +274,33 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
   }
 
   /**
+   * The realpath of `dir`, or of its nearest folder that exists with the rest joined on: a
+   * sidecar folder whose files are all in remote storage is no longer on this disk.
+   */
+  async function realpathOfNearest(dir: string): Promise<string> {
+    const rest: string[] = []
+    for (let at = dir; ;) {
+      try {
+        return path.join(await fs.promises.realpath(at), ...rest)
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code
+        if (code !== 'ENOENT' && code !== 'ENOTDIR') throw err
+      }
+      const up = path.dirname(at)
+      if (up === at) return dir
+      rest.unshift(path.basename(at))
+      at = up
+    }
+  }
+
+  /**
    * fs.readBounded of an archived file: the same refusals, ceilings and answer as for a plain
    * one. Its version is the archive's record of it (hash, size, mtime), so it holds across the
    * chunks of one read and changes if the session is restored and written.
    */
   async function readBoundedArchived(f: ArchivedFile, cmd: Record<string, unknown>): Promise<Answer> {
     // The folder's realpath BEFORE the denylist, as for a plain file: a linked folder must not launder a denied path.
-    const resolved = path.join(await fs.promises.realpath(path.dirname(f.path)), path.basename(f.path))
+    const resolved = path.join(await realpathOfNearest(path.dirname(f.path)), path.basename(f.path))
     if (fsReadBoundedDenied(resolved)) return fail('fs.readBounded: path not permitted (EDENIED)')
     if (cmd.range === true) {
       const { offset, length, expectedVersion } = cmd

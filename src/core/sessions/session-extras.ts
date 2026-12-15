@@ -523,8 +523,13 @@ export async function executeCompactSession(
 
   // The boundary is added to the transcript itself and the session resumes from it, so an archived
   // one comes back plain first (the lookup answers an archived one's path with nothing restored).
-  const { restoreArchivedAt } = await import('../../providers/transcript-archive.js');
-  await restoreArchivedAt(jsonlPath.slice(0, jsonlPath.lastIndexOf('/')), actualPlanSessionId, 'a compact before a resume');
+  const { restoreArchivedAt, isArchivedAt } = await import('../../providers/transcript-archive.js');
+  const projectDir = jsonlPath.slice(0, jsonlPath.lastIndexOf('/'));
+  // False is also the answer for a session that was never archived: only one still archived afterwards failed.
+  if (!(await restoreArchivedAt(projectDir, actualPlanSessionId, 'a compact before a resume')) && await isArchivedAt(projectDir, actualPlanSessionId)) {
+    log.web.warn('execute-compact: archived history could not be brought back', { planSessionId: actualPlanSessionId });
+    throw new SessionControlError('This session\'s history is archived and could not be brought back now. Try again, or use /execute instead.', 503);
+  }
 
   // Stop the session process if alive (must stop before JSONL injection): a live CLI
   // keeps its history in memory and would never load the injected boundary.

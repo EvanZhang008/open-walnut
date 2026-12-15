@@ -21,9 +21,9 @@ import { gunzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDaemonFsRead } from '../../src/providers/daemon-fs-read.js'
 import { MANIFEST_SUFFIX, archiveTranscripts, restoreForStart, setArchiveInfo, type Manifest } from '../../src/providers/transcript-archive.js'
-import { REMOTE_READ_MAX_BYTES, openForRead, readdirPlain, resetReadThrough, setRemoteReader, statForRead } from '../../src/providers/transcript-read-through.js'
+import { RemoteReadUnsupportedError, openForRead, readThrough, readdirPlain, resetReadThrough, setRemotePartBytes, setRemoteReader, statForRead } from '../../src/providers/transcript-read-through.js'
 import { readRemoteArchiveFile, type FetchStore } from '../../src/providers/transcript-offload.js'
-import { resetRemoteFailures } from '../../src/providers/transcript-remote-retry.js'
+import { recentRemoteFailure, resetRemoteFailures } from '../../src/providers/transcript-remote-retry.js'
 import { computeHostLocalChanges, encodeProjectPathCore, resolveJsonlPathHostLocal } from '../../src/providers/session-changes-core.js'
 import { probeTranscriptRewindHostLocal } from '../../src/providers/transcript-rewind-core.js'
 
@@ -169,7 +169,7 @@ async function answers(sid = SID): Promise<Record<string, unknown>> {
 function offloadByHand(sid = SID) {
   const objects = new Map<string, Buffer>()
   const asked: string[] = []
-  const state = { down: false }
+  const state = { down: false, downFor: '' }
   const m = manifestOf(sid)
   const files = m.files.map((f) => {
     const gz = path.join(proj, f.rel + '.gz')
@@ -182,14 +182,14 @@ function offloadByHand(sid = SID) {
   fs.writeFileSync(path.join(proj, sid + MANIFEST_SUFFIX), JSON.stringify({ ...m, remote: { bucket: 'made-up', uploadedAt: 1, offloadedAt: 2, files } }))
   const store: FetchStore = {
     get: async () => { throw new Error('a read never downloads to disk') },
-    getBytes: async (_remote, key) => {
-      asked.push(key)
-      if (state.down) throw new Error('storage unreachable')
-      return objects.get(key)!
+    getBytes: async (_remote, key, offset, length) => {
+      asked.push(`${key}@${offset}`)
+      if (state.down || (state.downFor && key.includes(state.downFor))) throw new Error('storage unreachable')
+      return objects.get(key)!.subarray(offset, offset + length)
     },
   }
-  setRemoteReader((dir, s, rel, maxBytes) => readRemoteArchiveFile(dir, s, rel, store, maxBytes))
-  return { asked, state, objects }
+  setRemoteReader((dir, s, rel, offset, length) => readRemoteArchiveFile(dir, s, rel, store, offset, length))
+  return { asked, state, objects, store }
 }
 
 describe('a read of an archived session answers from the archive and restores nothing', () => {
@@ -210,7 +210,7 @@ describe('a read of an archived session answers from the archive and restores no
   })
 
   it('only in remote storage: the same answers, read into memory, nothing written', async () => {
-    makeSession()
+    const body = makeSession()
     const plain = await answers()
     await archive()
     const remote = offloadByHand()
@@ -224,6 +224,88 @@ describe('a read of an archived session answers from the archive and restores no
     // Each object was asked for once, however many ranges were read of it.
     expect(remote.asked.length).toBeGreaterThan(0)
     expect(remote.asked.slice().sort()).toEqual([...new Set(remote.asked)].sort())
+
+    // A sidecar folder whose files all went to remote storage is no longer on this disk: its file still reads.
+    fs.rmSync(path.join(proj, SID, 'subagents'), { recursive: true })
+    const agent = await run('fs.readBounded', { path: path.join(proj, SID, 'subagents', 'agent-a1.jsonl') })
+    expect(agent).toMatchObject({ ok: true })
+    expect(Buffer.from(agent.data as string, (agent.encoding as BufferEncoding) ?? 'utf8').toString('utf8')).toBe(body.agent)
+    expect(restores).toEqual([])
+  })
+
+  it('an object of any size: it comes part by part, each asked for once, and the same answers come out', async () => {
+    makeSession()
+    const plain = await answers()
+    await archive()
+    const remote = offloadByHand()
+    // A made-up transcript compresses to far less than one real part: small parts stand in for a large object.
+    setRemotePartBytes(16 * 1024)
+    const before = snapshot()
+
+    expect(await answers()).toEqual(plain)
+
+    const mainParts = remote.asked.filter((a) => a.startsWith(`made-up/${SID}.jsonl.gz@`))
+    expect(mainParts.length).toBeGreaterThan(3)
+    expect(mainParts.length).toBe(Math.ceil(remote.objects.get(`made-up/${SID}.jsonl.gz`)!.length / (16 * 1024)))
+    expect(remote.asked.slice().sort()).toEqual([...new Set(remote.asked)].sort())
+    expect(snapshot()).toEqual(before)
+    expect(restores).toEqual([])
+  })
+
+  it('an object whose bytes are not what was uploaded fails the read, never answers other bytes as whole', async () => {
+    const body = makeSession()
+    await archive()
+    const remote = offloadByHand()
+    setRemotePartBytes(16 * 1024)
+    const key = `made-up/${SID}.jsonl.gz`
+    const bad = Buffer.from(remote.objects.get(key)!)
+    bad[bad.length - 20_000] ^= 0xff
+    remote.objects.set(key, bad)
+    const read = await run('fs.read', { path: path.join(proj, `${SID}.jsonl`), encoding: 'utf-8' })
+    expect(read.ok).toBe(false)
+    expect(read.data).not.toBe(body.main)
+    expect(read.error).not.toMatch(/ENOENT/)
+  })
+
+  it('one file that cannot be read stops neither the reads of the others nor a restore', async () => {
+    const body = makeSession()
+    await archive()
+    const remote = offloadByHand()
+    remote.state.downFor = 'tool-results'
+    const tool = path.join(proj, SID, 'tool-results', 'r1.txt')
+    const failed = await run('fs.readBounded', { path: tool })
+    expect(failed.ok).toBe(false)
+    expect(failed.error).toMatch(/remote storage|storage unreachable/)
+    // The transcript and the subagent file still read, and the restore's own memo (by session) knows no failure.
+    expect(await run('fs.read', { path: path.join(proj, `${SID}.jsonl`), encoding: 'utf-8' })).toMatchObject({ ok: true, data: body.main })
+    expect(await run('fs.read', { path: path.join(proj, SID, 'subagents', 'agent-a1.jsonl'), encoding: 'utf-8' })).toMatchObject({ ok: true, data: body.agent })
+    expect(recentRemoteFailure(path.join(proj, SID))).toBeNull()
+    // The file that failed is not asked again at once.
+    const asked = remote.asked.length
+    expect((await run('fs.readBounded', { path: tool })).ok).toBe(false)
+    expect(remote.asked.length).toBe(asked)
+  })
+
+  it('a server too old to read a part says so, and is asked again by the next read', async () => {
+    const body = makeSession()
+    await archive()
+    const remote = offloadByHand()
+    const main = path.join(proj, `${SID}.jsonl`)
+    let old = true
+    let calls = 0
+    setRemoteReader(async (dir, s, rel, offset, length) => {
+      calls++
+      if (old) throw new RemoteReadUnsupportedError('the server cannot read remote history in parts')
+      return readRemoteArchiveFile(dir, s, rel, remote.store, offset, length)
+    })
+    const first = await run('fs.read', { path: main, encoding: 'utf-8' })
+    expect(first.ok).toBe(false)
+    expect(first.error).toMatch(/too old to read it from there/)
+    expect(first.error).not.toMatch(/ENOENT/)
+    expect(recentRemoteFailure(path.join(proj, SID))).toBeNull()
+    old = false
+    expect(await run('fs.read', { path: main, encoding: 'utf-8' })).toMatchObject({ ok: true, data: body.main })
+    expect(calls).toBeGreaterThan(1)
   })
 
   it('remote storage out of reach: the read fails with its reason, never as a missing file, and is not asked again at once', async () => {
@@ -249,19 +331,6 @@ describe('a read of an archived session answers from the archive and restores no
     expect(restores).toEqual([])
   })
 
-  it('an object over the ceiling is refused with its reason before anything is fetched', async () => {
-    makeSession()
-    await archive()
-    const remote = offloadByHand()
-    const m = manifestOf()
-    m.remote!.files.find((f) => f.rel === `${SID}.jsonl`)!.gzSize = REMOTE_READ_MAX_BYTES + 1
-    fs.writeFileSync(path.join(proj, SID + MANIFEST_SUFFIX), JSON.stringify(m))
-    const read = await run('fs.readRange', { path: path.join(proj, `${SID}.jsonl`), start: 0, length: 100 })
-    expect(read.ok).toBe(false)
-    expect(read.error).toMatch(/too large to read from there/)
-    expect(remote.asked).toEqual([])
-  })
-
   it('forward ranges of one file continue one stream instead of decompressing from the start each time', async () => {
     const body = makeSession()
     await archive()
@@ -280,6 +349,38 @@ describe('a read of an archived session answers from the archive and restores no
     expect(opened.mock.calls.filter((c) => String(c[0]).endsWith('.jsonl.gz')).length).toBe(1)
   })
 
+  it('a restore between a read\'s look and its open: the read answers the plain file, never "missing"', async () => {
+    // A session id of its own: a start marks its session opened, and a pass then leaves it plain for a while.
+    makeSession('s-raced')
+    await archive()
+    const main = path.join(proj, 's-raced.jsonl')
+    // The look, then a start's restore, then the read: the archive it began on is gone.
+    const looked = await readThrough(main)
+    expect(looked.archived).toBeTruthy()
+    expect(await restoreForStart([madeUp], 's-raced')).toBe(main)
+    await expect(looked.archived!.read(0, 10)).rejects.toMatchObject({ code: 'EARCHIVEGONE' })
+    await expect(looked.archived!.readAll()).rejects.toMatchObject({ code: 'EARCHIVEGONE' })
+    await expect(looked.archived!.stream()).rejects.toMatchObject({ code: 'EARCHIVEGONE' })
+
+  })
+
+  it('the same inside one file command: the restore lands just as the command opens the `.gz`', async () => {
+    const body = makeSession()
+    await archive()
+    const main = path.join(proj, `${SID}.jsonl`)
+    const real = fs.createReadStream.bind(fs)
+    const opened = vi.spyOn(fs, 'createReadStream')
+    opened.mockImplementationOnce(((p: fs.PathLike, o?: unknown) => {
+      // What a finished restore leaves, done by hand in the gap: the plain file in place, the archive gone.
+      fs.writeFileSync(main, gunzipSync(fs.readFileSync(String(p))))
+      fs.rmSync(String(p))
+      fs.rmSync(path.join(proj, SID + MANIFEST_SUFFIX))
+      return real(p, o as never)
+    }) as typeof fs.createReadStream)
+    expect(await run('fs.read', { path: main, encoding: 'utf-8' })).toMatchObject({ ok: true, data: body.main })
+    expect(opened).toHaveBeenCalled()
+  })
+
   it('the first hour after a pass the original sits aside: a read answers it, with what was written into it since', async () => {
     const body = makeSession()
     expect((await archiveTranscripts([madeUp], OLD)).sessions).toBe(1)
@@ -290,6 +391,11 @@ describe('a read of an archived session answers from the archive and restores no
     const read = await run('fs.read', { path: path.join(proj, `${SID}.jsonl`), encoding: 'utf-8' })
     expect(read.data).toBe(body.main + filler(77777))
     expect(names(await run('fs.ls', { path: proj }))).toEqual([`${SID} dir - -`, `${SID}.jsonl file - -`])
+    // Nothing is at the plain path, and the stat says so: a reader that opens the path itself would find no file.
+    expect(await statForRead(path.join(proj, `${SID}.jsonl`))).toMatchObject({ archived: false, direct: false, size: Buffer.byteLength(body.main + filler(77777)) })
+    // The rewind probe reads it through (2026-12-15: it took the stat's "not archived" as "a file is there" and failed ENOENT).
+    const probe = await probeTranscriptRewindHostLocal({ sessionId: SID, cwd: repo, claudeHome })
+    expect(probe!.lineCount).toBeGreaterThan(3001)
     expect(snapshot()).toEqual(before)
     expect(restores).toEqual([])
   })
@@ -329,7 +435,7 @@ describe('the readers on the session\'s own host read an archived session throug
     expect(await resolveJsonlPathHostLocal(SID, undefined, claudeHome, { archived: false })).toBeNull()
 
     const want = Buffer.from(body.main)
-    expect(await statForRead(main)).toMatchObject({ size: want.length, archived: true })
+    expect(await statForRead(main)).toMatchObject({ size: want.length, archived: true, direct: false })
     expect(await readdirPlain(path.join(proj, SID, 'subagents'))).toEqual(['agent-a1.jsonl'])
     const fh = await openForRead(main)
     try {
