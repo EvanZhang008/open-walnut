@@ -385,8 +385,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const steps = undoSteps(was, threadId, how);
     const taken = () => setHeld((h) => ({ key: h.key, m: steps.settle(h.m, true, Date.now()) }));
     try {
-      // His Undo of his × (stayFolded): the card open again, live in its place; nothing was written.
-      if (folded) { unfolds.current.get(threadId)?.(); unfolds.current.delete(threadId); taken(); return; }
+      // His Undo of his × (stayFolded): the card open again, live in its place; nothing was written. Live in this
+      // frame like a live Undo, so its key goes now: the focus to the card's own label (QA 1215e: it fell to the page).
+      if (folded) { unfolds.current.get(threadId)?.(); unfolds.current.delete(threadId); taken(); focusAfterUndo(threadId, onward); return; }
       // Live at once (the old cards): the key he pressed goes in this frame, the focus stays on the card's own label.
       if (steps.atOnce) { setHeld((h) => ({ key: h.key, m: h.m === was ? steps.atOnce! : undoSteps(h.m, threadId, how).atOnce ?? h.m })); focusAfterUndo(threadId, onward); }
       // `gone`: refused as too late: no Undo key offers that press again. Refused live: the grey is back, the focus on its label.

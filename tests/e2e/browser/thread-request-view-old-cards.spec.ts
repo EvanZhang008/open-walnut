@@ -302,6 +302,35 @@ async function watchPlace(page: Page, ids: { card: string; next: string }, ms: n
 }
 const driftOf = (page: Page) => page.evaluate(() => (window as unknown as { __placeDrift: { card: number; height: number; next: number; gone: number } }).__placeDrift)
 
+/**
+ * Every frame from now for `ms`, in the box that really scrolls (the list's own .org-requests sizes to its rows,
+ * so a growth above and the scroll that answers it move it too, and placeOf reads nothing): how far the content
+ * above the card grew or shrank (its top in the scrolled content) and the most the box's total height changed (px).
+ * QA 1215e: Chromium's own scroll anchoring hid a 38 px growth above (nothing moved on screen); WebKit's total
+ * height jumped by 7,000 to 28,000 px after Snooze and Choose.
+ */
+async function watchContent(page: Page, id: string, ms: number): Promise<void> {
+  await page.evaluate(([id, ms]) => {
+    const card = document.querySelector<HTMLElement>(`[data-testid="org-request-old"] [data-testid="org-thread"][data-thread-id="${id}"]`)!
+    let box: HTMLElement = card.parentElement!
+    while (box !== document.body && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement!
+    const above = () => card.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+    const a0 = above()
+    const h0 = box.scrollHeight
+    const w = window as unknown as { __content?: { above: number; total: number } }
+    const d = (w.__content = { above: 0, total: 0 })
+    const end = performance.now() + ms
+    const tick = () => {
+      if (card.isConnected) { d.above = Math.max(d.above, Math.abs(above() - a0)); d.total = Math.max(d.total, Math.abs(box.scrollHeight - h0)) }
+      if (performance.now() < end) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, [id, ms] as const)
+}
+const contentOf = (page: Page) => page.evaluate(() => { const c = (window as unknown as { __content: { above: number; total: number } }).__content; return { above: Math.round(c.above), total: Math.round(c.total) } })
+/** The most the list's total height may change while a press stays (px): a label's part of a line, never a hidden block. */
+const TOTAL_BOUND_PX = 4
+
 /** `says`: the word the stay says for the press (web/src/components/org/stay-words.ts). */
 /** `key`: what his press is on, in his sight before he presses it (else Playwright's click scrolls the list to it first, which the every-frame scroll check would count). */
 interface Act { name: string; kind: Kind; writes: boolean; key: (card: Locator) => Locator; prep?: (card: Locator) => Promise<void>; press: (card: Locator, page: Page) => Promise<void>; greys?: (card: Locator) => Locator; undoes?: true; says?: string }
@@ -384,6 +413,14 @@ const settledFocus = async (page: Page, id: string): Promise<string> => {
 /** The card's own label (ack-stay-focus.ts OWN_LABEL): its Undo or Reopen, its slot, its word, "Undone". */
 const OWN_LABEL = '[data-testid="thread-ack-stay-undo"], [data-testid="thread-stay-reopen"], [data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"], [data-testid="thread-stay-undone"]'
 
+/**
+ * After any Undo of his on an old card (his x, his Snooze, his Acknowledge): his Undo key went with the grey, so
+ * the focus stays on the card's own label, never the page (review ov6 r1 m1; QA 1215e: after Close's Undo it
+ * fell to the page at every width and engine, while Snooze's and Acknowledge's stayed in the card). Every Undo
+ * of this file is checked through here.
+ */
+const expectFocusOnOwnLabel = (card: Locator) => expect.poll(() => card.evaluate((el, own) => { const a = document.activeElement; return !!a && a !== document.body && el.contains(a) && !!a.closest(own) }, OWN_LABEL), 'the focus on the card\'s own label after his Undo').toBe(true)
+
 for (const width of [1440, 800, 390]) {
   for (const a of ACTS) {
     test(`on, ${width} px: ${a.name} on an old card greys it in place for the stay, then it leaves`, async ({ page }) => {
@@ -400,6 +437,7 @@ for (const width of [1440, 800, 390]) {
       await a.key(card).scrollIntoViewIfNeeded()
       await framesDrawn(page, 2)
       await watchPlace(page, { card: PRESSED, next: NEXT }, 4_000)
+      await watchContent(page, PRESSED, 4_000)
       // From his press on, the list is never scrolled for the stay (the task owner, 2026-12-14: "no change just
       // grey out overlay"; QA saw 32 to 39 px on Choose and Reply at 800 px): read every frame for the 4 s.
       await watchScroll(view, 4_000)
@@ -412,6 +450,11 @@ for (const width of [1440, 800, 390]) {
       const drift = await driftOf(page)
       expect(drift.gone, 'never out of the section').toBe(0)
       expect(drift, 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0 })
+      // Nothing above it grows (not only nothing moves on screen: an engine's anchoring can hide a growth), and the list's
+      // total height holds (QA 1215e items 2 and 3).
+      const content = await contentOf(page)
+      expect(content.above, 'the content above the card, in the box that scrolls (px, every frame for 4 s)').toBe(0)
+      expect(content.total, `the list's total height (px, every frame for 4 s; at most ${TOTAL_BOUND_PX})`).toBeLessThanOrEqual(TOTAL_BOUND_PX)
       // The focus after a press that greys the card whole (the task owner, 2026-12-14; QA: on the page after his
       // Follow up): main's rule, on to the head of the next card he can act on (ack-stay-focus.ts focusOnward),
       // here only one in his view, else on this card's own label; never the page, never another card's field.
@@ -800,6 +843,7 @@ for (const width of [1440, 800, 390]) {
     await still(page, `${width}-x-undo-1-stay`)
     await undo.click()
     await expect(card).not.toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
+    await expectFocusOnOwnLabel(card)
     // Back whole, as before his x, in the same place; never its one line.
     await page.waitForTimeout(800)
     await expect(view.getByTestId('org-request-old').locator('[data-testid="org-thread-folded"]'), 'no one line').toHaveCount(0)
@@ -830,6 +874,7 @@ for (const width of [1440, 800, 390]) {
     await expect(card).not.toHaveAttribute('data-ack-stay', '', { timeout: 10_000 })
     // Its place is held after the Undo (placeAfterUndo), read at once.
     expect((await placeOf(card)).top).toBe(was.top)
+    await expectFocusOnOwnLabel(card)
     await reread
     // Counted once the Undo's write went: the grey ends at once, before the write reaches the server (QA 2026-12-14,
     // undoAtOnce), so a count read at the grey's end raced it (800 px, load 139: 1).
@@ -927,7 +972,7 @@ for (const [width, how] of [[1440, 'snooze'], [800, 'acknowledge']] as const) {
     await expect.poll(served.writes, { timeout: 10_000 }).toBe(2)
     expect(write.answer, 'the Undo\'s write still out').toBeUndefined()
     // His Undo key went with the grey: the focus stays on the card's own label, never the page (review ov6 r1 m1).
-    await expect.poll(() => card.evaluate((el, own) => { const a = document.activeElement; return !!a && a !== document.body && el.contains(a) && !!a.closest(own) }, OWN_LABEL), 'the focus on the card\'s own label after his Undo').toBe(true)
+    await expectFocusOnOwnLabel(card)
     if (how === 'snooze') await expect(card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' })).not.toHaveAttribute('aria-disabled', 'true')
     else await expect(card.getByTestId('org-thread-ack')).toBeEnabled()
     expect(await placeOf(card), 'whole, in its place, while it is out').toEqual(was)
