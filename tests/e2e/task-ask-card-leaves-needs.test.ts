@@ -1,0 +1,319 @@
+/**
+ * A decision whose card leaves needs without his answer is asked again (2026-12-15, review of the
+ * change that lets a needs card of the task's own session take the task's question,
+ * thread-report-ask.ts keepAskOnThread). Once the card took it, the task's report asks nothing; if
+ * the card then stops asking while the session is idle (an agent sets it pending or working, closes
+ * or snoozes it, Walnut moves it with its work), nothing asked the decision any more: it was on no
+ * card, in no box. The rule held here, through the real routes (only the Claude CLI faked): while a
+ * decision the task asked has no answer of his, it is asked in exactly one place he sees; when the
+ * card that took it stops asking without his answer, the task's report asks it again at the next
+ * status derive (ask-taken.ts askAgainIfCardLeft), and its place goes back on his request
+ * card. His own answer, his own close or snooze, and a merge or move that carries the decision never
+ * bring it back; and a card still waiting keeps it alone.
+ *
+ * Invented garden data.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import type { AddressInfo } from 'node:net'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-task-ask-card-leaves-e2e'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { syncUserStatuses, settleUserStatusSync, _dropNodeThreadsForTesting } from '../../src/core/user-status-sync.js'
+import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
+import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
+import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import type { OrgThread } from '../../src/core/org/threads-model.js'
+import type { Task } from '../../src/core/types.js'
+
+let base = ''
+let leadId = ''
+const LEAD_SID = 'bbbbbbbb-1111-4222-8333-44444444ce01'
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const BEDS = ['South bed', 'East bed']
+
+async function call(p: string, method: string, body: unknown, sid?: string): Promise<{ status: number; body: Record<string, any> }> {
+  const res = await fetch(`${base}/api/v1${p}`, { method, headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, body: JSON.stringify(body) })
+  return { status: res.status, body: await res.json().catch(() => ({})) as Record<string, any> }
+}
+const message = (r: { body: Record<string, any> }): string => r.body.error?.message ?? JSON.stringify(r.body)
+async function derive(id: string): Promise<void> {
+  await settleUserStatusSync()
+  await syncUserStatuses(new Set([id]))
+  await settleUserStatusSync()
+}
+/** Derives until nothing moves: the writes a derive starts run in the background. */
+async function deriveSettled(id: string): Promise<void> {
+  for (let i = 0; i < 4; i++) { await derive(id); await new Promise((r) => setTimeout(r, 150)) }
+}
+async function setSwitches(experimental: Record<string, boolean>): Promise<void> {
+  const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental }) })
+  expect(put.status).toBe(200)
+}
+
+/** A task below the lead keeping Threads, with a session of its own (stopped: no turn runs). */
+async function taskWithSession(title: string, sid: string): Promise<string> {
+  const id = (await addTask({ title, project: 'Garden', parent_task_id: leadId })).task.id
+  await createSessionRecord(sid, id, 'Garden', WALNUT_HOME)
+  await updateSessionRecord(sid, { process_status: 'stopped' })
+  await updateTaskRaw(id, { phase: 'IN_PROGRESS', session_id: sid, threads_on: true } as never, { source: 'test' })
+  const fake = { sessionId: sid, askSideQuestion: vi.fn(async () => ''), detach: () => {}, kill: () => {}, get active() { return false } }
+  ;(sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions.set(sid, fake)
+  return id
+}
+const askItem = (t: Task) => t.user_status?.actions?.find((i) => i.kind === 'ask')
+type Listed = OrgThread & { heldAsk?: { id: string } }
+async function listed(id: string): Promise<Listed[]> {
+  const res = await fetch(`${base}/api/v1/tasks/${id}/threads`)
+  expect(res.status).toBe(200)
+  return ((await res.json()) as { threads: Listed[] }).threads
+}
+const stored = async (id: string, cid: string): Promise<OrgThread | undefined> => (await readThreads(id)).threads.find((t) => t.id === cid)
+/** The cards that wait on him in his sight: in needs, open, here, and not put aside. */
+const waiting = async (id: string): Promise<string[]> => (await listed(id)).filter((t) => t.state === 'needs' && !t.closed && !t.movedTo && !(t.snoozed && Date.parse(t.snoozed.until) > Date.now())).map((t) => t.id)
+
+/** His request card, then the task's question, which the place rule puts on it. */
+async function questionOnHisRequest(k: string, id: string, sid: string, crop: string): Promise<{ request: string; askId: string; ask: string }> {
+  const request = `th-7${k}7${k}7${k}7${k}`.slice(0, 11)
+  const mine = {
+    id: request, title: `Plant out the ${crop}`, titled: true, state: 'working', createdAt: ago(120), updatedAt: ago(119), by: 'human',
+    messages: [{ id: `tm-7${k}7${k}7${k}7${k}`.slice(0, 11), at: ago(120), text: `Please plant out the ${crop} this week.`, via: 'chat', answer: { text: 'Working out which bed suits them.', at: ago(119) } }],
+  } as OrgThread
+  await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, mine] }, out: null }))
+  const ask = `Which bed do the ${crop} of row ${k} go in: the south bed or the east bed?`
+  const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask, ask_more: 'The south bed gets the most sun.', ask_kind: 'single', ask_options: BEDS, user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
+  expect(set.status, message(set)).toBe(200)
+  await derive(id)
+  await vi.waitFor(async () => expect((await stored(id, request))?.reportAsk).toBeTruthy(), { timeout: 5000 })
+  const askId = (await stored(id, request))!.reportAsk!.id
+  expect(askItem(await getTask(id))).toMatchObject({ id: askId, threadId: request })
+  return { request, askId, ask }
+}
+
+/** The task's own needs card for its question (thread_create into needs): it takes the question. */
+async function cardTakesIt(id: string, sid: string, k: string, crop: string, ask: string, askId: string): Promise<string> {
+  const open = await call(`/tasks/${id}/threads/open`, 'POST', {
+    title: `${crop} bed`, text: `The ${crop} of row ${k} are ready to go out.`, from: 'node', state: 'needs',
+    reply: `${ask} I recommend the south bed.`, options: BEDS.map((label) => ({ label })), user_kind: 'user_own', user_kind_why: 'It is his own garden',
+  }, sid)
+  expect(open.status, message(open)).toBe(201)
+  const card = open.body.thread.id as string
+  await deriveSettled(id)
+  // The card took the question: the report asks nothing of its own, the card alone waits on him.
+  await vi.waitFor(async () => {
+    const task = await getTask(id)
+    expect(task.status_report?.ask, JSON.stringify(task.status_report)).toBeFalsy()
+    expect(askItem(task)).toBeUndefined()
+  }, { timeout: 5000 })
+  expect(await waiting(id)).toEqual([card])
+  expect((await stored(id, card))).toMatchObject({ state: 'needs', askId })
+  return card
+}
+
+/** Asked again: the task's report asks the decision under its id, and it waits on him once, on his request card. */
+async function expectAskedAgain(id: string, request: string, askId: string, ask: string, what: string): Promise<void> {
+  await deriveSettled(id)
+  await vi.waitFor(async () => {
+    const task = await getTask(id)
+    expect(task.status_report?.ask, `${what}: ${JSON.stringify(task.status_report)}`).toBe(ask)
+    expect(task.status_report?.ask_id, what).toBe(askId)
+    expect(task.status_report?.ask_more, what).toBe('The south bed gets the most sun.')
+    expect(askItem(task), `${what}: ${JSON.stringify(task.user_status)}`).toMatchObject({ id: askId, threadId: request })
+    expect(await waiting(id), what).toEqual([request])
+  }, { timeout: 8000 })
+}
+
+/** Still asked nowhere of the task's own: the report asks nothing, nothing of the task waits on him for it. */
+async function expectNotAskedAgain(id: string, what: string): Promise<void> {
+  await deriveSettled(id)
+  const task = await getTask(id)
+  expect(task.status_report?.ask, `${what}: ${JSON.stringify(task.status_report)}`).toBeFalsy()
+  expect(askItem(task), what).toBeUndefined()
+}
+
+let markWas: string | undefined
+beforeAll(async () => {
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  markWas = process.env.WALNUT_TEST_RUN_MARK
+  process.env.WALNUT_TEST_RUN_MARK = '1'
+  vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
+  const server = await startServer({ port: 0, dev: true })
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  leadId = (await addTask({ title: 'Garden lead', project: 'Garden' })).task.id
+  await updateTaskRaw(leadId, { threads_on: true, phase: 'IN_PROGRESS' } as never, { source: 'test' })
+  await createSessionRecord(LEAD_SID, leadId, 'Garden', WALNUT_HOME)
+  await updateSessionRecord(LEAD_SID, { process_status: 'idle' } as never)
+  await setSwitches({ ask_threads: true, threads_pop_up: true, threads_reply_tag: true, threads_one_card: true, threads_one_matter: true })
+  await vi.waitFor(() => expect(askThreadsNow() && replyTagNow()).toBe(true), { timeout: 5000 })
+}, 120_000)
+
+afterAll(async () => {
+  await stopServer()
+  if (markWas === undefined) delete process.env.WALNUT_TEST_RUN_MARK; else process.env.WALNUT_TEST_RUN_MARK = markWas
+  vi.restoreAllMocks()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+/** Each exit of the card out of needs by an agent, the session idle: each must ask the decision again. */
+const AGENT_EXITS: Record<string, (id: string, card: string, sid: string) => Promise<{ status: number; body: Record<string, any> }>> = {
+  "an agent's thread_update to pending": (id, card, sid) => call(`/tasks/${id}/threads/${card}`, 'PATCH', { state: 'pending', reply: 'Waiting for the frost to pass first.' }, sid),
+  "an agent's thread_update to working": (id, card, sid) => call(`/tasks/${id}/threads/${card}`, 'PATCH', { state: 'working', reply: 'Checking the soil in both beds again.' }, sid),
+  "an agent's close as finished (acked)": (id, card, sid) => call(`/tasks/${id}/threads/${card}`, 'PATCH', { close: 'acked', close_why: 'The beds were sorted in another card.' }, sid),
+  "an agent's close as no longer valid (dropped)": (id, card, sid) => call(`/tasks/${id}/threads/${card}`, 'PATCH', { close: 'dropped', close_why: 'The seedlings need another week inside.' }, sid),
+  "an agent's snooze": (id, card, sid) => call(`/tasks/${id}/threads/${card}`, 'PATCH', { snooze: '4h' }, sid),
+}
+
+describe('the card that took the question leaves needs without his answer', () => {
+  for (const [n, [exit, run]] of Object.entries(AGENT_EXITS).entries()) {
+    it(`${exit}: the decision is asked again, once`, async () => {
+      const k = `${n + 1}`
+      const sid = `askback-exit-${k}`
+      const id = await taskWithSession(`Leek beds ${k}`, sid)
+      const { request, askId, ask } = await questionOnHisRequest(k, id, sid, 'leeks')
+      const card = await cardTakesIt(id, sid, k, 'leeks', ask, askId)
+      const r = await run(id, card, sid)
+      console.log(`${exit}: ${r.status} ${r.status >= 300 ? message(r) : ''}`)
+      if (r.status >= 300) {
+        // Refused: the card still waits on him, so the decision is still asked, there alone.
+        expect(await waiting(id), exit).toEqual([card])
+        return
+      }
+      await expectAskedAgain(id, request, askId, ask, exit)
+      // A second derive writes nothing more: no loop between the card and the report.
+      const before = (await getTask(id)).status_report
+      await deriveSettled(id)
+      expect((await getTask(id)).status_report, exit).toEqual(before)
+    })
+  }
+
+  it("Walnut moves the card with its work to the lead: asked there; when the lead's card leaves needs, asked again on the task", async () => {
+    const sid = 'askback-move-6'
+    const id = await taskWithSession('Leek beds 6', sid)
+    const { request, askId, ask } = await questionOnHisRequest('6', id, sid, 'onions')
+    const card = await cardTakesIt(id, sid, '6', 'onions', ask, askId)
+    const moved = await call(`/tasks/${id}/threads/${card}/move`, 'POST', { to: leadId, why: 'The lead plans the beds now.' }, sid)
+    console.log(`move: ${moved.status} ${moved.status >= 300 ? message(moved) : ''}`)
+    if (moved.status >= 300) { expect(await waiting(id)).toEqual([card]); return }
+    await deriveSettled(id)
+    const there = (await readThreads(leadId)).threads.find((t) => t.id === card && !t.movedTo)
+    console.log(`moved card on the lead: ${JSON.stringify(there && { state: there.state, askId: there.askId })}`)
+    if (there?.state === 'needs') {
+      // Carried with its work: asked on the lead's card, not again on the task.
+      await expectNotAskedAgain(id, 'moved')
+      const off = await call(`/tasks/${leadId}/threads/${card}`, 'PATCH', { state: 'working', reply: 'Looking at the bed plan.' }, LEAD_SID)
+      expect(off.status, message(off)).toBe(200)
+    }
+    // The lead's file is not the task's: the task's Threads are read again at their next change or at
+    // the sync's full re-read (user-status-sync.ts THREADS_REREAD_MS), which this stands in for.
+    _dropNodeThreadsForTesting()
+    await expectAskedAgain(id, request, askId, ask, 'moved, then off needs there')
+  })
+
+  it('a card that waits on nothing merged with it: the card that asks stays and carries it, asked once', async () => {
+    const sid = 'askback-merge-7'
+    const id = await taskWithSession('Leek beds 7', sid)
+    const { askId, ask } = await questionOnHisRequest('7', id, sid, 'garlic')
+    const card = await cardTakesIt(id, sid, '7', 'garlic', ask, askId)
+    const other = 'th-77117711'
+    const quiet = {
+      id: other, title: 'Compost delivery', titled: true, state: 'working', createdAt: ago(90), updatedAt: ago(89), by: `task:${id}`,
+      opener: { text: 'The compost comes on Friday.', at: ago(90), from: 'node', by: `task:${id}` }, messages: [],
+    } as OrgThread
+    await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, quiet] }, out: null }))
+    // Into the quiet card is refused (the card waiting on him stays); the way the refusal names goes.
+    const refused = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { merge_into: other, decision: 'same' }, sid)
+    expect(refused.status, message(refused)).toBe(409)
+    const m = await call(`/tasks/${id}/threads/${other}`, 'PATCH', { merge_into: card, decision: 'same' }, sid)
+    expect(m.status, message(m)).toBe(200)
+    await expectNotAskedAgain(id, 'merged')
+    expect(await waiting(id)).toEqual([card])
+  })
+})
+
+describe('the older door: a status answer whose ask a card already carries', () => {
+  it("stored asking nothing while the lead's card asks it; asked again when the lead sets that card working", async () => {
+    const sid = 'askback-status-door'
+    const id = await taskWithSession('Leek beds 12', sid)
+    const { request, askId, ask } = await questionOnHisRequest('12', id, sid, 'celery')
+    // The lead's card for the same decision (another session's: it takes nothing at the derive).
+    const open = await call(`/tasks/${id}/threads/open`, 'POST', {
+      title: 'celery bed', text: 'The celery of row 12 is ready to go out.', from: 'node', state: 'needs',
+      reply: `${ask} I recommend the south bed.`, options: BEDS.map((label) => ({ label })), user_kind: 'user_own', user_kind_why: 'It is his own garden',
+    }, LEAD_SID)
+    expect(open.status, message(open)).toBe(201)
+    const card = open.body.thread.id as string
+    await deriveSettled(id)
+    expect((await getTask(id)).status_report?.ask).toBe(ask)
+    // The session's next status answer asks the same decision: the door stores it asking nothing (status-question.ts).
+    const { askOnNeedsThread } = await import('../../src/core/org/thread-report-ask.js')
+    const prev = (await getTask(id)).status_report!
+    const answer = { ...prev, at: new Date().toISOString() }
+    const kept = await askOnNeedsThread(id, answer)
+    expect(kept.ask).toBeUndefined()
+    expect((kept as { ask_taken?: { thread: string } }).ask_taken?.thread).toBe(card)
+    await updateTaskRaw(id, { status_report: kept } as never, { source: 'test' })
+    await deriveSettled(id)
+    expect((await getTask(id)).status_report?.ask).toBeFalsy()
+    expect(await waiting(id)).toEqual([card])
+    const off = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { state: 'working', reply: 'Checking the soil first.' }, LEAD_SID)
+    expect(off.status, message(off)).toBe(200)
+    await expectAskedAgain(id, request, askId, ask, 'status answer door')
+  })
+})
+
+describe('his own word, and a card still waiting, never bring it back', () => {
+  it('his close of the card', async () => {
+    const sid = 'askback-his-close'
+    const id = await taskWithSession('Leek beds 8', sid)
+    const { askId, ask } = await questionOnHisRequest('8', id, sid, 'shallots')
+    const card = await cardTakesIt(id, sid, '8', 'shallots', ask, askId)
+    const r = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { close: 'dropped' })
+    expect(r.status, message(r)).toBe(200)
+    expect((await stored(id, card))?.closed?.by).toBe('human')
+    await expectNotAskedAgain(id, 'his close')
+  })
+
+  it('his snooze of the card', async () => {
+    const sid = 'askback-his-snooze'
+    const id = await taskWithSession('Leek beds 9', sid)
+    const { askId, ask } = await questionOnHisRequest('9', id, sid, 'radishes')
+    const card = await cardTakesIt(id, sid, '9', 'radishes', ask, askId)
+    const r = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { snooze: '4h' })
+    expect(r.status, message(r)).toBe(200)
+    expect((await stored(id, card))?.snoozed?.by).toBe('human')
+    await expectNotAskedAgain(id, 'his snooze')
+  })
+
+  it('his answer on the card, then an agent sets it working', async () => {
+    const sid = 'askback-his-answer'
+    const id = await taskWithSession('Leek beds 10', sid)
+    const { askId, ask } = await questionOnHisRequest('10', id, sid, 'turnips')
+    const card = await cardTakesIt(id, sid, '10', 'turnips', ask, askId)
+    const r = await call(`/tasks/${leadId}/threads`, 'POST', { text: 'South bed', thread: card, ask_id: askId })
+    expect(r.status, message(r)).toBeLessThan(300)
+    await deriveSettled(id)
+    const w = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { state: 'working', reply: 'Planting them in the south bed.' }, sid)
+    console.log(`after his answer, an agent's working: ${w.status} ${w.status >= 300 ? message(w) : ''}`)
+    await expectNotAskedAgain(id, 'his answer')
+  })
+
+  it('a card still waiting keeps it alone, derive after derive', async () => {
+    const sid = 'askback-still'
+    const id = await taskWithSession('Leek beds 11', sid)
+    const { askId, ask } = await questionOnHisRequest('11', id, sid, 'beets')
+    const card = await cardTakesIt(id, sid, '11', 'beets', ask, askId)
+    const before = (await getTask(id)).status_report
+    await deriveSettled(id)
+    await expectNotAskedAgain(id, 'still waiting')
+    expect((await getTask(id)).status_report).toEqual(before)
+    expect(await waiting(id)).toEqual([card])
+  })
+})
