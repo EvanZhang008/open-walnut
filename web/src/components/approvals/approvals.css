@@ -541,6 +541,9 @@ button.approval-line-more { border: 0; cursor: pointer; font: inherit; font-size
    the link under them stays in sight, off, as on an approval greyed alone. */
 [data-ack-stay] .approval-thread-box[data-approval-held] :is(.approval-actions > button, .approval-stop-asking) { visibility: hidden; }
 [data-ack-stay]:has(> .thread-ack-stay-label[data-at-press]) .approval-thread-box[data-approval-held] .approval-stop-asking { visibility: visible; }
+/* Turned off, it takes its off look at once, never a fade through its blue (buttons.css .btn: 0.12 s), as a
+   decision's choices do (actions/ask-card.css). */
+.approval-thread-box[data-approval-held] .approval-stop-asking:is(:disabled, [aria-disabled='true']) { transition: none; }
 /* A box he answered no longer asks: its "Approve?" mark (its dot) and its time left, frozen at his press,
    are hidden, their room kept, so it never reads as waiting beside "Approved" (QA review 2026-12-10 r3). */
 .approval-thread-box[data-approval-held] .approval-head :is(.approval-kicker, .approval-clock) { visibility: hidden; }
