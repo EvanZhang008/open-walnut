@@ -23,7 +23,7 @@
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
-import { sharedAnswers, threadCountLabel } from '@open-walnut/thread-view';
+import { decidesHere, sharedAnswers, threadCountLabel } from '@open-walnut/thread-view';
 import { threadFollowUp } from './thread-follow-up-send';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { isBoolean, usePageView } from '@/utils/view-memory';
@@ -249,15 +249,20 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
       </div>
     );
   }
+  // Show all: its words are cut off here, and the chat's Threads read it whole. A thread waiting on him
+  // offers it too where the room folds the card to its line and its box (min, box: top-thread.css),
+  // which hides its choices: the key is how he reaches them there (2026-12-15 review).
+  const cut = clipped && !!readWhole;
+  const whole = cut ? readWhole : decidesHere(t) ? showAll : undefined;
   return (
-    <div ref={rootRef} className="top-thread" data-testid="top-thread" data-form="card" data-count={n} data-working={working.length} data-thread-id={t.id}>
+    <div ref={rootRef} className="top-thread" data-testid="top-thread" data-form="card" data-count={n} data-working={working.length} data-thread-id={t.id} {...(whole ? { 'data-whole': 'true' } : {})}>
       <div className="top-thread-bar">
         {pager()}
         {counts}
         {elsewhereKey(false)}
-        {clipped && readWhole && (
-          <button type="button" className="top-thread-whole" data-testid="top-thread-whole" onClick={readWhole}
-            title="Its words are cut off here: open it whole in the Threads view">Show all</button>
+        {whole && (
+          <button type="button" className="top-thread-whole" data-testid="top-thread-whole" onClick={whole} {...(cut ? {} : { 'data-folded-only': 'true' })}
+            title={cut ? 'Its words are cut off here: open it whole in the Threads view' : 'Its choices do not fit here: open it whole in the Threads view'}>Show all</button>
         )}
         {/* Its × folds the top to one line that counts the threads (the Show line), never closes one. */}
         <NoticeClose onClose={() => setHidden(true)} label="Fold it to one line that counts the threads" testId="top-thread-hide" className="top-thread-close" />

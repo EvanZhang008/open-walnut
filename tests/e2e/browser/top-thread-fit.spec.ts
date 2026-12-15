@@ -178,6 +178,17 @@ for (const boxed of [true, false]) {
         }
         // Whatever the level shows of them, whole: never cut, faded or out of reach.
         expect(await choiceFaults(top), `at 1280 x ${height}, ${level}`).toEqual([])
+        if (/^(min|box)$/.test(level)) {
+          // The level hides the choices: Show all stays in the card's corner, pressable, clear of its
+          // title line, and is how he reaches them.
+          const whole = top.getByTestId('top-thread-whole')
+          await expect(whole).toBeVisible()
+          await pressable(whole)
+          const keyLeft = (await whole.boundingBox())!.x
+          const title = card.locator('.org-thread-title, .ask-card-question, .org-thread-decision-question').filter({ visible: true }).first()
+          if (await title.count()) expect(await title.evaluate((el) => el.getBoundingClientRect().right), 'the title line ends before the corner keys').toBeLessThanOrEqual(keyLeft + 1)
+          await shot(page, panel, `card-${boxed ? 'boxed' : 'plain'}-${count}-choices-1280x${height}-${level}`, 400)
+        }
       }
     }
     console.log(`[top-fit] ${boxed ? 'boxed' : 'plain'} levels seen: ${levels.join(' ')}`)

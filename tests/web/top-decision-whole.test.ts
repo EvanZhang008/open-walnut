@@ -51,9 +51,22 @@ describe('a decision\'s choices are whole wherever the top keeps them', () => {
 
   it('the levels that keep the choices are the ones that do not hide them', () => {
     // min and box hide the options (the box he types in stays), lean keeps them.
-    expect(css).toMatch(/\.session-top:is\(\[data-room="min"\], \[data-room="box"\]\) :is\(\.top-thread-bar > :not\(\.top-thread-close\), \.top-thread-list \.org-answer-options\)/)
+    expect(css).toMatch(/\.session-top:is\(\[data-room="min"\], \[data-room="box"\]\) :is\(\.top-thread-bar > :not\(\.top-thread-close, \.top-thread-whole\), \.top-thread-list \.org-answer-options\)/)
     for (const r of rules.filter((x) => /display: none/.test(x.body))) {
       for (const sel of r.selectors) if (sel.includes('.org-answer-options')) expect(sel).not.toContain('data-room="lean"')
     }
+  })
+
+  it('where the choices are hidden (min, box), Show all stays in the corner and reaches them', () => {
+    // A thread waiting on him offers Show all there even with its words whole, and only there.
+    const top = read('web/src/components/org/TopThread.tsx')
+    expect(top).toMatch(/const whole = cut \? readWhole : decidesHere\(t\) \? showAll : undefined;/)
+    expect(top).toMatch(/'data-folded-only': 'true'/)
+    expect(css).toMatch(/\.session-top:not\(\[data-room="min"\], \[data-room="box"\]\) \.top-thread-whole\[data-folded-only\]/)
+    // The card's row keeps clear of the corner's keys: its padding shorthand first, the room after it.
+    const pad = css.indexOf('.top-thread-list > .org-thread { padding: 6px 8px; gap: 4px; }')
+    expect(pad).toBeGreaterThan(-1)
+    expect(css.indexOf('.top-thread-list > .org-thread { padding-right: 52px; }')).toBeGreaterThan(pad)
+    expect(css).toMatch(/\.top-thread\[data-whole\] \.top-thread-list > \.org-thread \{ padding-right: 124px; \}/)
   })
 })
