@@ -105,8 +105,13 @@ async function questionOnHisRequest(k: string, id: string, sid: string, crop: st
   await vi.waitFor(async () => expect((await stored(id, request)).reportAsk).toBeTruthy(), { timeout: 5000 })
   const askId = (await stored(id, request)).reportAsk!.id
   // Before the node's card: the question shows once, on his request card, and the task's ask names it.
-  expect(askItem(await getTask(id))).toMatchObject({ id: askId, threadId: request })
-  expect(await waiting(id)).toEqual([request])
+  // The place is written by the derive's own background step (user-status-sync.ts keepAskOnThread, not
+  // awaited): the status names it only at the derive after. Wait for that fact, deriving again.
+  await vi.waitFor(async () => {
+    await derive(id)
+    expect(askItem(await getTask(id))).toMatchObject({ id: askId, threadId: request })
+    expect(await waiting(id)).toEqual([request])
+  }, { timeout: 8000 })
   return { request, askId, ask }
 }
 
@@ -166,12 +171,27 @@ async function nodeCard(id: string, sid: string, k: string, crop: string, ask: s
   return open.body.thread.id as string
 }
 
+/**
+ * The node's card took the question: the take runs after the derive that read the card (fire and
+ * forget, user-status-sync.ts keepAskOnThread), and writes the report first, then the card's decision
+ * id, then the place on his request card. Every one of those facts is waited for.
+ */
+async function cardTook(id: string, card: string, request: string, askId: string): Promise<void> {
+  await vi.waitFor(async () => {
+    const task = await getTask(id)
+    expect(task.status_report?.ask, JSON.stringify(task.status_report)).toBeFalsy()
+    expect(await stored(id, card)).toMatchObject({ state: 'needs', askId })
+    expect((await stored(id, request)).reportAsk).toBeUndefined()
+  }, { timeout: 8000 })
+}
+
 describe('the replay\'s shape: the node opens a needs card for the task\'s question', () => {
   it('the decision shows once, on the node\'s card, under the question\'s decision id', async () => {
     const sid = 'askanswer-once-1'
     const id = await taskWithSession('Squash beds 1', sid)
     const { request, askId, ask } = await questionOnHisRequest('1', id, sid, 'squash')
     const card = await nodeCard(id, sid, '1', 'squash', ask)
+    await cardTook(id, card, request, askId)
     await vi.waitFor(async () => {
       // The report asks nothing of its own any more: no ask in the box at the top of the chat.
       const task = await getTask(id)
@@ -188,8 +208,9 @@ describe('the replay\'s shape: the node opens a needs card for the task\'s quest
   it("his answer on the node's card leaves nothing asking", async () => {
     const sid = 'askanswer-once-2'
     const id = await taskWithSession('Squash beds 2', sid)
-    const { request, ask } = await questionOnHisRequest('2', id, sid, 'marrows')
+    const { request, askId, ask } = await questionOnHisRequest('2', id, sid, 'marrows')
     const card = await nodeCard(id, sid, '2', 'marrows', ask)
+    await cardTook(id, card, request, askId)
     // His press on the card, through the reply route of the lead's Threads (the card shows there: threads_pop_up).
     const r = await call(`/tasks/${leadId}/threads`, 'POST', { text: 'South bed', thread: card, ask_id: (await stored(id, card)).askId })
     expect(r.status, message(r)).toBeLessThan(300)
@@ -203,11 +224,11 @@ describe('the replay\'s shape: the node opens a needs card for the task\'s quest
   it('a merge of his request card and the node\'s card names the stated merge both ways, which goes', async () => {
     const sid = 'askanswer-merge-3'
     const id = await taskWithSession('Squash beds 3', sid)
-    const { request, ask } = await questionOnHisRequest('3', id, sid, 'pumpkins')
+    const { request, askId, ask } = await questionOnHisRequest('3', id, sid, 'pumpkins')
     const card = await nodeCard(id, sid, '3', 'pumpkins', ask)
     // The take runs after the derive that read the card (fire and forget): wait for it, as the first case does,
     // or his request card still holds the question and the two read as two decisions (2026-12-15, a run under load).
-    await vi.waitFor(async () => expect((await getTask(id)).status_report?.ask).toBeFalsy(), { timeout: 5000 })
+    await cardTook(id, card, request, askId)
     const stated = `thread_update {"id":"${request}","merge_into":"${card}","decision":"same"}`
     for (const [from, into] of [[card, request], [request, card]]) {
       const plain = await call(`/tasks/${id}/threads/${from}`, 'PATCH', { merge_into: into }, sid)
@@ -236,9 +257,9 @@ describe('the replay\'s shape: the node opens a needs card for the task\'s quest
     try {
       const sid = 'askanswer-joinlater-14'
       const id = await taskWithSession('Squash beds 14', sid)
-      const { request, ask } = await questionOnHisRequest('14', id, sid, 'courgettes')
+      const { request, askId, ask } = await questionOnHisRequest('14', id, sid, 'courgettes')
       const card = await nodeCard(id, sid, '14', 'courgettes', ask)
-      await vi.waitFor(async () => expect((await getTask(id)).status_report?.ask).toBeFalsy(), { timeout: 5000 })
+      await cardTook(id, card, request, askId)
       const plain = await call(`/tasks/${id}/threads/${request}`, 'PATCH', { merge_into: card }, sid)
       expect(plain.status, message(plain)).toBe(409)
       expect(message(plain)).toContain(`Walnut joins them by itself once that decision is made`)

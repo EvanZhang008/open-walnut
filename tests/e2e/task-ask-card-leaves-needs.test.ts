@@ -94,7 +94,12 @@ async function questionOnHisRequest(k: string, id: string, sid: string, crop: st
   await derive(id)
   await vi.waitFor(async () => expect((await stored(id, request))?.reportAsk).toBeTruthy(), { timeout: 5000 })
   const askId = (await stored(id, request))!.reportAsk!.id
-  expect(askItem(await getTask(id))).toMatchObject({ id: askId, threadId: request })
+  // The place is written by the derive's own background step (user-status-sync.ts keepAskOnThread,
+  // not awaited): the status names it only at the derive after. Wait for that fact, deriving again.
+  await vi.waitFor(async () => {
+    await derive(id)
+    expect(askItem(await getTask(id))).toMatchObject({ id: askId, threadId: request })
+  }, { timeout: 8000 })
   return { request, askId, ask }
 }
 
@@ -107,14 +112,16 @@ async function cardTakesIt(id: string, sid: string, k: string, crop: string, ask
   expect(open.status, message(open)).toBe(201)
   const card = open.body.thread.id as string
   await deriveSettled(id)
-  // The card took the question: the report asks nothing of its own, the card alone waits on him.
+  // The card took the question: the report asks nothing of its own, the card alone waits on him. The
+  // take runs after the derive (not awaited) and writes the report first, then the card's decision
+  // id and the place: every one of those facts is waited for.
   await vi.waitFor(async () => {
     const task = await getTask(id)
     expect(task.status_report?.ask, JSON.stringify(task.status_report)).toBeFalsy()
     expect(askItem(task)).toBeUndefined()
-  }, { timeout: 5000 })
-  expect(await waiting(id)).toEqual([card])
-  expect((await stored(id, card))).toMatchObject({ state: 'needs', askId })
+    expect(await waiting(id)).toEqual([card])
+    expect((await stored(id, card))).toMatchObject({ state: 'needs', askId })
+  }, { timeout: 8000 })
   return card
 }
 
