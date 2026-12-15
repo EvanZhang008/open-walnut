@@ -15,7 +15,7 @@ import { nodeCloseWords } from './node-close-stay';
 import type { Writers } from './closed-reason';
 import { STAY_GREYED, STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '@/utils/stay-live';
 import { outOfView, placeAtPress, type StayPresses } from './stay-press-place';
-import { OWN_KEY, focusLabel, ownLabelIn } from './ack-stay-focus';
+import { focusLabel, ownLabelIn } from './ack-stay-focus';
 
 /**
  * A box of a card (an answer with its own Acknowledge) he acknowledged while the card stays for him:
@@ -210,12 +210,6 @@ export function StayLabel({ on, scope, roots, place, word = ACK_WORD, undo, reop
     const target = !a || a === document.body ? ownLabelIn(at) : null;
     if (target) focusLabel(target);
   }, [moved, at]);
-  // Its Undo came while the focus is on the label itself: on to the Undo, the key it names (ack-stay-focus.ts OWN_LABEL).
-  useLayoutEffect(() => {
-    const el = moved ? at : ref.current;
-    if (!presses || !keyed || !el || document.activeElement !== el) return;
-    el.querySelector<HTMLElement>(OWN_KEY)?.focus({ preventScroll: true });
-  }, [presses, keyed, moved, at]);
   useLayoutEffect(() => {
     const drawnNow = () => (moved ? at : ref.current);
     const card = atPress ? drawnNow()?.closest<HTMLElement>(CARD_ROWS) : null;
@@ -256,8 +250,8 @@ export function StayLabel({ on, scope, roots, place, word = ACK_WORD, undo, reop
     // His Undo of the press that greyed it (or Reopen of a card its node closed), beside the word, then his
     // Clear all, on the side away from the row's edge: the keys in it that work (quietControls lets the label's own through).
     const key = reopen
-      ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-stay-reopen" onClick={reopen}>{REOPEN_WORD}</button>
-      : undo ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button> : note;
+      ? <button ref={presses ? takeLabelFocus : undefined} type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-stay-reopen" onClick={reopen}>{REOPEN_WORD}</button>
+      : undo ? <button ref={presses ? takeLabelFocus : undefined} type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button> : note;
     const all = clear ? <ClearKey clear={clear} /> : null;
     return <span ref={r} {...marks} className={`thread-ack-stay-label is-slot is-${place}${went ? ' is-went' : ''}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{all}{key}{label}</> : place === 'head' ? <>{all}{label}{key}</> : <>{label}{key}{all}</>}</span>;
   };
@@ -267,6 +261,15 @@ export function StayLabel({ on, scope, roots, place, word = ACK_WORD, undo, reop
   useLayoutEffect(() => () => slot?.put(id, null), [slot, id]);
   if (!on || held) return null;
   return draw(ref, false);
+}
+
+/**
+ * His Undo (or Reopen) drawn into a label that holds the focus (it came after his press was filed, on the old
+ * cards): the focus goes on to it, the key the label names (ack-stay-focus.ts OWN_LABEL). Run as the key is
+ * drawn, so a label drawn in its root's slot, whose keys come a render later, gets it too.
+ */
+function takeLabelFocus(key: HTMLButtonElement | null): void {
+  if (key && typeof document !== 'undefined' && document.activeElement === key.closest('[data-testid="thread-ack-stay-slot"]')) key.focus({ preventScroll: true });
 }
 
 /** A label drawn at his press (StayLabel): out of every row's place rules, from the host's top left, over its keys; placeAtPress moves it. */
