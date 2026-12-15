@@ -12,14 +12,14 @@
  * keys are the app's: Cmd for everything. One test runs as a browser elsewhere (Alt).
  * Real UI throughout: the fixture's long-transcript columns, the real toasts, the real server.
  */
-import { test, expect, request, type Page } from '@playwright/test'
+import { test, expect, request, type Page, type Route } from '@playwright/test'
 import { homeColumns, loadHome, presetPanelMode, seedColumns, setPanelMode } from './draft-helpers'
 import { isolateUiPrefs, showEverything } from './todo-panel-helpers'
 import { presetPanelDesign } from './status-section-helpers'
 import { holdPanelCountLock } from './panel-count-lock'
 import { watchColumnFades } from './column-fade-watch'
 import { BOTTOM_LEFT, stackPlace } from './corner-stack-place'
-import { pausePageClock } from './page-clock'
+import { pausePageClock, reloadAwayFor } from './page-clock'
 
 const KEYS = ['a', 'b', 'c', 'd', 'e'] as const
 type Key = (typeof KEYS)[number]
@@ -27,6 +27,8 @@ const SID = (k: Key) => `pw-kbd-${k}-session`
 const TID = (k: Key) => `pw-task-kbd-${k}`
 const TITLE = (k: Key) => `Keyboard fixture ${k.toUpperCase()}`
 const SHOTS = process.env.KBD_SHOTS ?? '/tmp/keyboard-triage'
+/** Wall time each reloadAwayFor keeps the new page back: set it to prove a slow reload costs nothing. */
+const SLOW_RELOAD_MS = Number(process.env.KBD_SLOW_RELOAD_MS ?? 0)
 
 test.describe.configure({ mode: 'default' })
 test.setTimeout(180_000)
@@ -601,7 +603,35 @@ test('delete waits out its Undo: nothing reaches the server until the 5 seconds 
   await expect(row).toHaveCount(0)
 })
 
+/**
+ * The server holds a delete on its own wall clock (the window plus the 30 s a reload may take,
+ * from when the page hands it over), which a page clock cannot stop: on a slow runner it ran out
+ * before the page was back (2026-12-14, clouddev at load 80 to 110: 38 to 59 s from the page going
+ * to its first task list read, the hold deleted the task at 34 s). So the page's scheduled deletes
+ * wait at the route until the spec lets them go, once the page is back: the server's hold starts
+ * then, as long as it always is. A delete sent at once (no delay_ms) is not held.
+ */
+async function holdScheduledDeletes(page: Page): Promise<() => Promise<void>> {
+  const held: Route[] = []
+  const hold = (route: Route) => {
+    const body = route.request().postDataJSON() as { delay_ms?: unknown } | null
+    if (typeof body?.delay_ms !== 'number') return route.fallback()
+    held.push(route)
+  }
+  await page.route('**/api/tasks/batch/delete', hold)
+  return async () => {
+    await page.unroute('**/api/tasks/batch/delete', hold)
+    for (const route of held.splice(0)) await route.fallback()
+  }
+}
+
 test('a reload inside the window keeps a delete held: its Undo comes back, and left alone it goes at the end', async ({ page }) => {
+  // The page's clock is the spec's from the first load: the reloads below are away AWAY_MS by
+  // the page's clock however long they take on the runner (reloadAwayFor). On the runner's wall
+  // clock a slow reload (32 and 57 s on clouddev, 2026-12-14) was past the 30 s a page may be away,
+  // and past the server's hold too (holdScheduledDeletes).
+  await page.clock.install()
+  const AWAY_MS = 20_000
   await asMacApp(page)
   await resetTasks(page)
   const make = async (title: string) => ((await (await page.request.post('/api/tasks', { data: { title, project: 'Walnut', source: 'local', pinned: false } })).json()) as { task: { id: string } }).task.id
@@ -611,7 +641,11 @@ test('a reload inside the window keeps a delete held: its Undo comes back, and l
     await expect(row).toBeVisible({ timeout: 15_000 })
     await row.hover()
     await row.getByRole('button', { name: 'More actions' }).click({ timeout: 15_000 })
-    await page.locator('.task-kebab-menu .task-kebab-item-danger', { hasText: 'Delete' }).click({ timeout: 15_000 })
+    const del = page.locator('.task-kebab-menu .task-kebab-item-danger', { hasText: 'Delete' })
+    await expect(del).toBeVisible({ timeout: 15_000 })
+    // The window starts standing still: a runner slow to look does not spend it before the reload.
+    await pausePageClock(page, { leadMs: 1 })
+    await del.click()
     await expect(toast(page, 'Task deleted')).toBeVisible()
   }
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
@@ -623,28 +657,60 @@ test('a reload inside the window keeps a delete held: its Undo comes back, and l
   await showEverything(page)
 
   // Undo after the reload: nothing is deleted, the row is back.
+  let letGo = await holdScheduledDeletes(page)
   await deleteRow(kept)
-  await page.reload()
-  // The toast comes back for the time it had left (about 4 s): take it back at once.
+  await reloadAwayFor(page, AWAY_MS, { holdWallMs: SLOW_RELOAD_MS })
+  // The toast comes back for the time it had left (about 4 s, the page's clock stands): take it back.
   const back = toast(page, 'Task deleted')
   await expect(back).toContainText(kept, { timeout: 10_000 })
+  await letGo()
   // The server holds the delete for the page (about 34 s): the Undo has to take it back there.
   const cancelled = page.waitForResponse((r) => r.url().includes('/api/tasks/batch/delete/cancel'))
   await back.locator('.notification-toast-action', { hasText: 'Undo' }).click()
   expect(((await (await cancelled).json()) as { cancelled: string[] }).cancelled).toEqual([keptId])
+  await page.clock.resume()
   await showEverything(page)
   await expect(taskListRow(page, kept)).toBeVisible({ timeout: 15_000 })
   await page.waitForTimeout(6_000)
   expect(await exists(keptId)).toBe(true)
 
   // Left alone after the reload: it goes when its window ends, not at the reload.
+  letGo = await holdScheduledDeletes(page)
   await deleteRow(gone)
-  await page.reload()
+  await reloadAwayFor(page, AWAY_MS, { holdWallMs: SLOW_RELOAD_MS })
   expect(await exists(goneId)).toBe(true)
   await expect(toast(page, 'Task deleted')).toContainText(gone, { timeout: 10_000 })
+  await letGo()
+  // The rest of its window, by the page's clock: then the page sends the delete itself.
+  await page.clock.runFor(5_000)
   await expect.poll(() => exists(goneId), { timeout: 15_000 }).toBe(false)
+  await page.clock.resume()
   await showEverything(page)
   await expect(taskListRow(page, gone)).toHaveCount(0)
+})
+
+test('a page away longer than 30 s brings no Undo back, even from a reload inside the window', async ({ page }) => {
+  // RETURN_WITHIN_MS (web/src/undo/undo-persist.ts), by the page's clock: a second past it.
+  await page.clock.install()
+  await asMacApp(page)
+  await resetTasks(page)
+  await setPhases(page, { c: 'NEED_ACTION', b: 'NEED_ACTION' }, ['c', 'b'])
+  await openColumns(page, ['a', 'b'])
+  await page.keyboard.press('Meta+2')
+  await expect.poll(() => caretColumn(page)).toBe(SID('b'))
+  await page.keyboard.press('Meta+Shift+D')
+  await expect.poll(() => phase(page, 'b')).toBe('COMPLETE')
+  await expect(toast(page, 'Task completed')).toBeVisible()
+  await reloadAwayFor(page, 31_000, { holdWallMs: SLOW_RELOAD_MS })
+  // Its saved Undos were judged as the page started, 31 s after it went: the clock may run again.
+  await page.clock.resume()
+  // The page is up (its columns are back): no Undo came with it.
+  await expect(homeColumns(page)).toHaveCount(1, { timeout: 30_000 })
+  await expect(toast(page, 'Task completed')).toHaveCount(0)
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await page.keyboard.press('Meta+z')
+  await expect(page.locator('.notification-toast', { hasText: 'Nothing to undo' })).toBeVisible()
+  expect(await phase(page, 'b')).toBe('COMPLETE')
 })
 
 test('a browser that quits inside the window still has the task deleted, a while later', async ({ browser }) => {
@@ -1051,6 +1117,8 @@ test('a refusal after the column went takes the advance back: the column returns
 })
 
 test('a reload inside the window keeps the Undo: Cmd+Z after it brings the task and its column back', async ({ page }) => {
+  // Away by the page's clock, not the runner's (reloadAwayFor): a slow reload is no longer away.
+  await page.clock.install()
   await asMacApp(page)
   await resetTasks(page)
   await setPhases(page, { c: 'NEED_ACTION', b: 'NEED_ACTION' }, ['c', 'b'])
@@ -1063,16 +1131,17 @@ test('a reload inside the window keeps the Undo: Cmd+Z after it brings the task 
   // Nothing took B's place, and the address says so: the reload brings back the strip as it is now.
   await expect.poll(() => new URL(page.url()).searchParams.get('s2')).toBe(null)
   await expect(col(page, 'c')).toHaveCount(0)
-  await page.reload()
+  await reloadAwayFor(page, 20_000, { holdWallMs: SLOW_RELOAD_MS })
   // The Undo is back as soon as the page is, for the time it had left; the columns load after it.
   // Waiting for them first outlasted that time: at one CPU the Undo showed 1 s after the reload
   // with about 3 s left, and the columns came 5.6 s later (2026-11-11, CI: no toast, both tries).
-  // So it is read and used at once, and the columns are checked after.
+  // So it is read and used at once, with the page's clock standing, and the columns are checked after.
   const done = toast(page, 'Task completed')
   await expect(done).toBeVisible({ timeout: 30_000 })
   await expect(done).toContainText(TITLE('b'))
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await page.keyboard.press('Meta+z')
+  await page.clock.resume()
   await expect.poll(() => phase(page, 'b')).toBe('NEED_ACTION')
   await expect(homeColumns(page)).toHaveCount(2, { timeout: 30_000 })
   await expect(col(page, 'b')).toHaveCount(1, { timeout: 15_000 })

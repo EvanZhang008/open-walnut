@@ -166,3 +166,97 @@ describe('a browser spec never paces a repeated key by the runner\'s own sleeps'
     expect(found, 'stand the page\'s clock (page.clock.install) and move it with runFor between the presses').toEqual([])
   })
 })
+
+/**
+ * The same class across a reload: what a page brings back when it comes back (an Undo, for the
+ * time it had left, only from a page gone less than RETURN_WITHIN_MS, web/src/undo/undo-persist.ts)
+ * is judged by the page's clock, and a bare page.reload() lets the runner's wall time count as
+ * time away. 2026-12-14, keyboard-triage.spec.ts "a reload inside the window keeps a delete held":
+ * reloads of 32 and 57 s on clouddev at load 80 to 110 were past the 30 s, and no Undo came back.
+ * A test that waits for a toast the reload brought back (a toast read with no action of the test
+ * between the reload and it; absence, toHaveCount(0), is not that) reloads with reloadAwayFor
+ * (page-clock.ts), under a page clock it installed before its first load. Not covered, because a
+ * scan cannot see it: a product window that shows no toast (a debounce, a poll, a grace period)
+ * read after a reload; such a spec still stands the page's clock by hand.
+ */
+const TEST_START = /(?:^|\n)[ \t]*test(?:\.\w+)?\(\s*(['"`])((?:(?!\1).)*)\1/g
+const ACTION = /\.(?:click|dblclick|tap|press|type|fill|hover|check|uncheck|selectOption|setInputFiles|dispatchEvent|goto|reload)\(|\bkeyboard\.|\bmouse\./
+const comment = (line: string) => /^\s*(?:\/\/|\*|\/\*)/.test(line)
+
+/** Each test's title and body in `src`. */
+function testBlocks(src: string): Array<{ title: string; body: string }> {
+  const starts = [...src.matchAll(TEST_START)].map((m) => ({ at: m.index!, title: m[2] }))
+  return starts.map((s, k) => ({ title: s.title, body: src.slice(s.at, starts[k + 1]?.at ?? src.length) }))
+}
+
+/** The tests in `src` that read a toast a bare reload brought back, and those that use reloadAwayFor with no page clock. */
+function reloadsOnOwnClock(src: string): string[] {
+  // The file's toast helpers (`const toast = (page, title) => page.locator('.notification-toast', ...)`).
+  const helpers = [...src.matchAll(/(?:const|let|function)\s+([A-Za-z_$][\w$]*)\b[^\n]*notification-toast/g)].map((m) => m[1])
+  const out: string[] = []
+  for (const { title, body } of testBlocks(src)) {
+    const lines = body.split('\n')
+    const toastVars = new Set<string>()
+    const readsToast = (line: string) => /notification-toast/.test(line)
+      || helpers.some((h) => new RegExp(`\\b${h.replace(/\$/g, '\\$')}\\(`).test(line))
+      || [...toastVars].some((v) => new RegExp(`(?<![\\w$.])${v.replace(/\$/g, '\\$')}\\b`).test(line))
+    for (const line of lines) {
+      const m = line.match(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=/)
+      if (m && !comment(line) && readsToast(line)) toastVars.add(m[1])
+    }
+    for (let i = 0; i < lines.length; i++) {
+      if (comment(lines[i]) || !/\.reload\(/.test(lines[i])) continue
+      for (let j = i + 1; j < lines.length; j++) {
+        if (comment(lines[j])) continue
+        if (readsToast(lines[j]) && !/toHaveCount\(0\)/.test(lines[j])) { out.push(`${title}: ${lines[j].trim()}`); break }
+        if (ACTION.test(lines[j])) break
+      }
+    }
+    if (/\breloadAwayFor\(/.test(body) && !/\bpage\.clock\.install\(/.test(body)) out.push(`${title}: reloadAwayFor with no page.clock.install()`)
+  }
+  return out
+}
+
+describe('a browser spec never lets a reload\'s wall time count as time away', () => {
+  it('the scan finds the shape that failed, and not one on the page\'s clock or an absence', () => {
+    const old = [
+      "const toast = (page: Page, title: string) => page.locator('.notification-toast', { hasText: title })",
+      "test('bare', async ({ page }) => {",
+      '  await page.reload()',
+      '  // The toast comes back for the time it had left.',
+      "  const back = toast(page, 'Task deleted')",
+      '  await expect(back).toBeVisible()',
+      '})',
+      "test('acted first', async ({ page }) => {",
+      '  await page.reload()',
+      "  await page.keyboard.press('Meta+Shift+D')",
+      "  await expect(toast(page, 'Task completed')).toBeVisible()",
+      '})',
+      "test('absent', async ({ page }) => {",
+      '  await page.reload()',
+      "  await expect(page.locator('.notification-toast')).toHaveCount(0)",
+      '})',
+      "test('clocked', async ({ page }) => {",
+      '  await page.clock.install()',
+      '  await reloadAwayFor(page, 20_000)',
+      "  await expect(toast(page, 'Task deleted')).toBeVisible()",
+      '})',
+      "test('unclocked helper', async ({ page }) => {",
+      '  await reloadAwayFor(page, 20_000)',
+      '})',
+    ].join('\n')
+    expect(reloadsOnOwnClock(old)).toEqual([
+      "bare: const back = toast(page, 'Task deleted')",
+      'unclocked helper: reloadAwayFor with no page.clock.install()',
+    ])
+  })
+
+  it('no spec has one', () => {
+    const found: string[] = []
+    for (const file of specFiles(DIR)) {
+      const rel = path.relative(REPO, file).split(path.sep).join('/')
+      for (const site of reloadsOnOwnClock(fs.readFileSync(file, 'utf8'))) found.push(`${rel}: ${site}`)
+    }
+    expect(found, 'install the page\'s clock before the first load and reload with reloadAwayFor (tests/e2e/browser/page-clock.ts)').toEqual([])
+  })
+})

@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Page, type Route } from '@playwright/test'
 
 /**
  * Pause the page's installed clock a little ahead of where it is NOW, never at a time read elsewhere.
@@ -21,6 +21,56 @@ export async function pausePageClock(page: Page, opts: { notBefore?: number; lea
     } catch (error) {
       if (attempt >= 3 || !String(error).includes('Cannot fast-forward to the past')) throw error
     }
+  }
+}
+
+/**
+ * Reload a page whose clock the spec installed (page.clock.install before its first load), away
+ * for exactly `awayMs` by the page's own clock, however long the reload takes on the runner.
+ *
+ * A running installed clock does NOT do this: Playwright replays its log into the new document and
+ * adds the wall time since the last entry, so a reload that took 40 s on a loaded host is 40 s
+ * away (2026-12-14, clouddev at load 80 to 110: the 30 s return rule of undo-persist.ts dropped
+ * the Undo). So the clock is paused first, the new document's first script is held until the
+ * clock has moved `awayMs` in it, and the clock stays paused after: the spec moves it from there
+ * (runFor) or lets it run again (page.clock.resume). `holdWallMs` keeps that script back that much
+ * longer in wall time, to prove a slow reload costs the page nothing. Returns the page's time when
+ * it went (what the going page stamped) and when it came back.
+ */
+export async function reloadAwayFor(page: Page, awayMs: number, opts: { holdWallMs?: number } = {}): Promise<{ leftAt: number; backAt: number }> {
+  // One installed only now would start performance.now() again from zero, under the page's stamps.
+  expect(await page.evaluate(() => (Date as unknown as { isFake?: boolean }).isFake === true), 'page.clock.install() before the first load').toBe(true)
+  // The page's own entry module: the new document runs nothing of the app before it.
+  const entry = await page.evaluate(() => (document.querySelector('script[type="module"][src]') as HTMLScriptElement | null)?.src ?? null)
+  expect(entry, 'the page loads its app from one entry module').toBeTruthy()
+  const leftAt = await pausePageClock(page, { leadMs: 1 })
+  let seen: () => void = () => {}
+  const requested = new Promise<void>((r) => { seen = r })
+  let release: () => void = () => {}
+  const go = new Promise<void>((r) => { release = r })
+  let taken = false
+  const hold = async (route: Route) => {
+    if (taken) return route.fallback()
+    taken = true
+    seen()
+    await go
+    return route.fallback()
+  }
+  await page.route(entry!, hold)
+  const reloaded = page.reload()
+  try {
+    await requested
+    if (opts.holdWallMs) await new Promise((r) => setTimeout(r, opts.holdWallMs))
+    // The new document is up to its first script, with the clock's init scripts in it, paused at leftAt.
+    await page.clock.runFor(awayMs)
+    const backAt = await page.evaluate(() => Date.now())
+    expect(backAt, 'the new page is away exactly awayMs by its own clock').toBe(leftAt + awayMs)
+    release()
+    await reloaded
+    return { leftAt, backAt }
+  } finally {
+    release()
+    await page.unroute(entry!, hold)
   }
 }
 
