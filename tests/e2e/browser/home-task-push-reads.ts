@@ -18,25 +18,31 @@
  * motion library's position check after an awaited animation) and in the frames up to the paint (the
  * page's other frame callbacks, scroll events, observers), are logged with the judged ones, and judged
  * by their own guards. One
- * project is open in the home list. Pushes of four kinds, each the server's own push of a write made
+ * project is open in the home list. Pushes of five kinds, each the server's own push of a write made
  * through its API to a task of its own (its frames about its other tasks are dropped): a row of that
  * project renamed (it draws anew), the same task with nothing its row draws changed, and a task of a
  * folded project, drawn nowhere on Home, changed, all with the list at its top; then with the list
  * scrolled so that a row of that project is held at the top of the view (useScrollAnchor.ts), the
- * row after it renamed, the held row staying exactly where it was.
+ * row after it renamed (the held row stays exactly where it was), then the row before it, above the
+ * view, renamed to a title several lines longer or back to one line each push: there the keeper
+ * keeps, as what is above the row it holds can move it, and the held row stays at its place in the
+ * view, the list's scroll moving by the renamed row's change of height where the engine lays that row
+ * out (Chromium; WebKit skips its layout off screen and nothing moves).
  *
  * PUSH_READERS is what still forces a layout per push, by kind, named as the switch's count names a
  * reader (the read and the element): a reader not on it fails, and so does a push with more than a
- * reader's `most`; an `exact` one made fewer times fails until it is lowered. The list may only shrink.
+ * reader's `most`; an `exact` one made fewer times in any push fails (lowered, or the keeper skipped a
+ * keep it owed). The list may only shrink.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { idle, openHeavyHome } from './home-to-org-commit-reads'
 import { paintPhaseOf, type Counted } from './forced-layout-count'
 
-type Kind = 'row drawn anew' | 'row unchanged' | 'task drawn nowhere' | 'row below the one held'
+type Kind = 'row drawn anew' | 'row unchanged' | 'task drawn nowhere' | 'row below the one held' | 'row above the one held'
 type Reader = { at: string; most: number; exact?: boolean }
 /**
- * Per push, by kind (2026-12-14, the production build, 30 pushes of each kind in each engine): none.
+ * Per push, by kind (2026-12-14, the production build, 30 pushes of each kind in each engine): none,
+ * but for the row above the one held (2026-12-15, below).
  * Before, every push laid the page out once in its commit, 120 of 120 in each engine: the home list's
  * scroll keeper read its scroll there ('scrollTop div.home-navigation-scroll', useScrollAnchor.ts),
  * or with a row held looked at that row ('getClientRects div.todo-panel-item'), whether or not the
@@ -44,13 +50,19 @@ type Reader = { at: string; most: number; exact?: boolean }
  * look for the list's scroller in its effect (FilterBar.tsx listScroller) and a renamed row's title
  * putting its scroll back (useInlineTitleEdit.ts). Now the keeper reads only where a commit can have
  * moved its row, the filter bar looks for the scroller only in a commit that changed its row's
- * height, and the title puts its scroll back only as an edit ends.
+ * height, and the title puts its scroll back only as an edit ends. A row above the one held renamed
+ * is the one kind the keeper keeps for: a change there can move the row it holds, and it cannot tell
+ * one that does not without a read, its look at the row it holds. Measured (2026-12-15, the
+ * production build, 30 pushes in each engine): that one read every push in both. In Chromium the
+ * row above grew or shrank each push and the list's scroll moved by it; in WebKit its layout was
+ * skipped off screen (content-visibility) in all 30, and nothing moved.
  */
 const PUSH_READERS: Record<Kind, Record<string, Reader>> = {
   'row drawn anew': {},
   'row unchanged': {},
   'task drawn nowhere': {},
   'row below the one held': {},
+  'row above the one held': { 'getClientRects div.todo-panel-item': { at: 'useScrollAnchor.ts', most: 1, exact: true } },
 }
 
 const PUSHES = 3
@@ -87,6 +99,7 @@ export function defineTaskPushReadsTest({ pushes = PUSHES }: { pushes?: number }
     }
     const shown = await make('Push reads row', OPEN)
     const second = await make('Push reads next row', OPEN)
+    const third = await make('Push reads third row', OPEN)
     const nowhere = await make('Push reads folded', FOLDED)
     // The open project in its own order by creation (its right-click "Sort tasks by"), which a write
     // leaves as it was: by last update (Home's default) a renamed row moves up 3 s later, a commit of
@@ -108,7 +121,7 @@ export function defineTaskPushReadsTest({ pushes = PUSHES }: { pushes?: number }
       ;(window as unknown as { __socketsOpened: number[] }).__socketsOpened = opened
       window.WebSocket = new Proxy(window.WebSocket, { construct(t, a, nt) { const ws = Reflect.construct(t, a, nt) as WebSocket; opened.push(performance.now()); return ws } })
     })
-    const { homeNodes } = await openHeavyHome(page, { serverFramesOf: [shown, second, nowhere], framesPassed })
+    const { homeNodes } = await openHeavyHome(page, { serverFramesOf: [shown, second, third, nowhere], framesPassed })
     // The window's own work is marked as such: a posted task, a microtask after it, a timer and a frame
     // it asked for; not a timer set before it, one that timer set, nor one an earlier window's own work
     // asked for (forced-layout-count.ts).
@@ -131,6 +144,7 @@ export function defineTaskPushReadsTest({ pushes = PUSHES }: { pushes?: number }
     const rowOf = (id: string) => page.locator(`.home-navigation-scroll [data-task-id="${id}"]`)
     await expect(rowOf(shown)).toBeVisible({ timeout: 30_000 })
     await expect(rowOf(second)).toBeVisible({ timeout: 30_000 })
+    await expect(rowOf(third)).toBeVisible({ timeout: 30_000 })
     expect(await page.locator(`[data-task-id="${nowhere}"]`).count(), 'the task of the folded project is drawn nowhere').toBe(0)
     console.log(`PUSH-READS ${browserName} census: Home ${homeNodes} nodes`)
     await idle(page)
@@ -141,50 +155,94 @@ export function defineTaskPushReadsTest({ pushes = PUSHES }: { pushes?: number }
       'row unchanged': { id: shown, write: (n) => ({ description: `Not drawn in its row, ${n}` }) },
       'task drawn nowhere': { id: nowhere, write: (n) => ({ description: `Its project is folded, ${n}` }) },
     }, over)
-    // The list scrolled so the first of the two rows is held at the top of the view, cut by a few
-    // pixels: its keeper holds it from the scroll event on, and the other one is drawn after it.
-    const [first, after] = await page.evaluate(([a, b]) => {
-      const ra = document.querySelector(`.home-navigation-scroll [data-task-id="${a}"]`)!
-      const rb = document.querySelector(`.home-navigation-scroll [data-task-id="${b}"]`)!
-      return ra.compareDocumentPosition(rb) & Node.DOCUMENT_POSITION_FOLLOWING ? [a, b] : [b, a]
-    }, [shown, second])
-    const heldAt = () => rowOf(first!).evaluate((el) => {
+    // The list scrolled so the middle one of the three rows is held at the top of the view, cut by a
+    // few pixels: its keeper holds it from the scroll event on, one row drawn before it (above the
+    // view) and one after it. `order` gives the three in the list's order (null for one not drawn).
+    const order = (ids: string[]) => page.evaluate((all) => {
+      const rows = all.map((id) => document.querySelector(`.home-navigation-scroll [data-task-id="${id}"]`))
+      if (rows.some((r) => !r)) return null
+      return all.map((id, i) => ({ id, row: rows[i]! }))
+        .sort((a, b) => (a.row.compareDocumentPosition(b.row) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)).map((r) => r.id)
+    }, ids)
+    const three = await order([shown, second, third])
+    expect(three, 'the three rows drawn').not.toBeNull()
+    const [before, middle, after] = three!
+    const heldAt = () => rowOf(middle!).evaluate((el) => {
       let box: HTMLElement | null = el.parentElement
       while (box && !(box.scrollHeight > box.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(box).overflowY))) box = box.parentElement
       if (!box) return null
       return { top: Math.round((el.getBoundingClientRect().top - box.getBoundingClientRect().top) * 10) / 10, scrollTop: box.scrollTop }
     })
-    await rowOf(first!).evaluate((el) => {
+    await rowOf(middle!).evaluate((el) => {
       let box: HTMLElement | null = el.parentElement
       while (box && !(box.scrollHeight > box.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(box).overflowY))) box = box.parentElement
       if (box) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top + 4
     })
     await idle(page)
     const held = await heldAt()
-    expect(held, 'the list scrolls, the first row at the top of its view').not.toBeNull()
+    expect(held, 'the list scrolls, the middle row at the top of its view').not.toBeNull()
     expect(held!.scrollTop, 'the list scrolled off its top').toBeGreaterThan(0)
-    expect(held!.top, 'the first row cut by the top of the view').toBeLessThan(0)
+    expect(held!.top, 'the middle row cut by the top of the view').toBeLessThan(0)
     expect(held!.top, 'by a few pixels').toBeGreaterThan(-8)
+    // The row above renamed each push to a title several lines longer or back to one line (a row's
+    // title wraps):
+    // what is above the held row moves it, and its keeper puts it back. A row off screen whose layout
+    // the engine skips (content-visibility: auto, the rows' own) keeps its remembered height, and
+    // nothing moves: its height is judged only while its title is laid out.
+    const LONG = 'with words enough to wrap onto a line of its own below the first one in any column this list is drawn in, and more'
+    const heightOf = (id: string) => rowOf(id).evaluate((el) => {
+      const title = el.querySelector('.todo-item-title') as (Element & { checkVisibility?: (o: object) => boolean }) | null
+      return { h: el.getBoundingClientRect().height, laid: title?.checkVisibility?.({ contentVisibilityAuto: true }) ?? true }
+    })
+    let pre: { row: { h: number; laid: boolean }; at: { top: number; scrollTop: number } } | null = null
+    let grown = 0
     await countPushes(page, browserName, pushes, seen, {
       'row below the one held': {
         id: after!, write: (n) => ({ title: `Push reads next row ${tag} (renamed ${n})` }), row: rowOf(after!),
         still: async () => {
           expect(await heldAt(), 'the row held where it was').toEqual(held)
-          expect(await page.evaluate(([a, b]) => !!(document.querySelector(`.home-navigation-scroll [data-task-id="${a}"]`)!.compareDocumentPosition(document.querySelector(`.home-navigation-scroll [data-task-id="${b}"]`)!) & Node.DOCUMENT_POSITION_FOLLOWING), [first, after]), 'the row renamed still after the row held').toBe(true)
+          expect(await order([before!, middle!, after!]), 'the rows in their order, the one renamed still after the row held').toEqual([before, middle, after])
+        },
+      },
+      'row above the one held': {
+        id: before!, write: (n) => ({ title: `Push reads row before ${tag} (renamed ${n})${n % 2 === 0 ? ` ${LONG}` : ''}` }), row: rowOf(before!),
+        prior: async () => {
+          const at = await heldAt()
+          expect(at, 'the list scrolls, its held row in it').not.toBeNull()
+          pre = { row: await heightOf(before!), at: at! }
+        },
+        still: async () => {
+          const row = await heightOf(before!)
+          const now = await heldAt()
+          expect(now, 'the list scrolls, its held row in it').not.toBeNull()
+          const at = now!
+          const dh = row.h - pre!.row.h
+          // Laid out before and after: it grew or shrank. Skipped both times: it kept its height.
+          if (pre!.row.laid && row.laid) { expect(Math.abs(dh), 'the row above, laid out, grew or shrank by a line or more').toBeGreaterThan(8); grown++ }
+          else if (!pre!.row.laid && !row.laid) expect(dh, 'the row above, its layout skipped off screen, kept its height').toBe(0)
+          expect(Math.abs(at.top - pre!.at.top), `the row held at its place in the view (${pre!.at.top} then ${at.top})`).toBeLessThanOrEqual(1)
+          expect(Math.abs(at.scrollTop - pre!.at.scrollTop - dh), `the list's scroll moved by the row's change of height (${dh} px; ${pre!.at.scrollTop} then ${at.scrollTop})`).toBeLessThanOrEqual(1)
+          expect(await order([before!, middle!, after!]), 'the rows in their order, the one renamed still before the row held').toEqual([before, middle, after])
         },
       },
     }, over)
+    console.log(`PUSH-READS ${browserName} row above the one held: laid out and grown or shrunk in ${grown} of ${pushes} pushes`)
+    // Chromium lays the row above out every push (30 of 30, 2026-12-15): the place check above is real there.
+    if (browserName === 'chromium') expect(grown, 'the row above laid out, and its change of height held for, every push').toBe(pushes)
     expect(over, 'forced layouts in a push\'s window beyond PUSH_READERS: hold nothing a commit did not move (scroll-anchor-changes.ts), read after the frame\'s layout (after-layout.ts), or start from what was kept (kept-fit.ts)').toEqual([])
   })
 }
 
-type Push = { id: string; write: (n: number) => Record<string, unknown>; row?: Locator; still?: () => Promise<void> }
+type Push = { id: string; write: (n: number) => Record<string, unknown>; row?: Locator; prior?: () => Promise<void>; still?: () => Promise<void> }
 
 /** Each kind's pushes, one at a time, against PUSH_READERS: what goes over goes to `over`. */
 async function countPushes(page: Page, browserName: string, pushes: number, seen: { framesAt: Map<string, number[]> }, kinds: Partial<Record<Kind, Push>>, over: string[]): Promise<void> {
-  for (const [kind, { id, write, row, still }] of Object.entries(kinds) as Array<[Kind, Push]>) {
+  for (const [kind, { id, write, row, prior, still }] of Object.entries(kinds) as Array<[Kind, Push]>) {
     const most = new Map<string, number>()
+    // The fewest times an `exact` reader read in a push.
+    const least = new Map<string, number>()
     for (let n = 0; n < pushes; n++) {
+      await prior?.()
       const wrotePageAt = await page.evaluate(([sel, task]) => { (window as unknown as { __counted: Promise<Counted> }).__counted = (window as unknown as { __commitReads: (s: string, from: string, id: string) => Promise<Counted> }).__commitReads(sel, 'push', task); return performance.now() }, [HOME_SHOWN, id])
       const change = write(n)
       const wroteAt = Date.now()
@@ -213,6 +271,7 @@ async function countPushes(page: Page, browserName: string, pushes: number, seen
       const tally = (rs: typeof forced) => { const m = new Map<string, number>(); for (const r of rs) m.set(r.reader, (m.get(r.reader) ?? 0) + 1); return m }
       const here = tally(own)
       for (const [k, c] of here) most.set(k, Math.max(most.get(k) ?? 0, c))
+      for (const [k, r] of Object.entries(PUSH_READERS[kind])) if (r.exact) least.set(k, Math.min(least.get(k) ?? Infinity, here.get(k) ?? 0))
       const others = forced.filter((r) => !judged.has(r))
       const named = others.map((r) => ({ ...r, reader: `${r.timer ? 'timer' : 'task'} ${r.reader}` }))
       const frameOthers = inFrames.filter((r) => !judged.has(r)).map((r) => ({ ...r, reader: `${paintPhaseOf(r)} ${r.reader}` }))
@@ -223,7 +282,8 @@ async function countPushes(page: Page, browserName: string, pushes: number, seen
     }
     for (const [k, r] of Object.entries(PUSH_READERS[kind])) {
       const c = most.get(k) ?? 0
-      if (c > r.most || (r.exact && c < r.most)) over.push(`${kind} ${k}: ${c} at most in a push (PUSH_READERS: ${r.exact ? 'exactly' : 'at most'} ${r.most}${c < r.most ? ': lower it, or take it off at 0' : ''})`)
+      const fewest = least.get(k) ?? 0
+      if (c > r.most || (r.exact && fewest < r.most)) over.push(`${kind} ${k}: ${c} at most and ${r.exact ? fewest : '-'} at least in a push (PUSH_READERS: ${r.exact ? 'exactly' : 'at most'} ${r.most}${r.exact && fewest < r.most ? ': lower it, or take it off at 0; or a push skipped a read the keeper owed' : ''})`)
     }
   }
 }
