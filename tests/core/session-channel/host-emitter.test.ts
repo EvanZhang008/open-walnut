@@ -15,7 +15,7 @@ import { createHostEmitter, rowPatch, sessionIdOf, type HostEmitter } from '../.
 import type { LiveState } from '../../../src/core/session-channel/host-api.js'
 import type { SessionRecord } from '../../../src/core/types.js'
 import { noteSessionLiveChanged } from '../../../src/core/session-channel/row-hook.js'
-import { sharedLoopBudget } from '../../../src/providers/loop-budget.js'
+import { startLoopBudget } from '../../../src/core/session-channel/start-budget.js'
 
 const HOST = 'marina-box'
 const OWN = '11111111-1111-4111-8111-111111111111'
@@ -256,7 +256,7 @@ describe('the emitter', () => {
 
   it('a rename of a row the start has not sent yet goes after that row, and the new id is no new start', async () => {
     // A turn a row: the rename comes after the first row went and before OWN's turn.
-    vi.spyOn(sharedLoopBudget, 'over').mockReturnValue(true)
+    vi.spyOn(startLoopBudget, 'over').mockReturnValue(true)
     emitter = createHostEmitter({
       log, channel: null, hostKey: HOST, bus, rowListener: (fn) => { rowFn = fn }, liveListener: () => {},
       ownRows: async () => [row(LATE), row(OWN)],

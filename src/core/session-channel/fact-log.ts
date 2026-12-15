@@ -58,7 +58,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { SNAPSHOT_FACTS, TURN_END_FACT, TURN_SUMMARY_FACTS } from './event-classes.js'
 import { comparePermit, isPermitPair, type PermitPair } from './channel.js'
-import { sharedLoopBudget } from '../../providers/loop-budget.js'
+import { startLoopBudget } from './start-budget.js'
 
 export interface FactRef { epoch?: string; v?: number; bytes: number }
 
@@ -425,7 +425,7 @@ export class FactLog {
     const tmp = `${this.file}.tmp`
     const parts: string[] = []
     for (const r of kept) {
-      if (sharedLoopBudget.over()) await sharedLoopBudget.yieldTurn()
+      if (startLoopBudget.over()) await startLoopBudget.yieldTurn()
       parts.push(JSON.stringify(r) + '\n')
     }
     const text = parts.join('')
@@ -463,7 +463,7 @@ export class FactLog {
 }
 
 /**
- * Every record of the file, the loop given back once a turn's budget is spent (sharedLoopBudget), as
+ * Every record of the file, the loop given back once a turn's budget is spent (startLoopBudget), as
  * the compaction's text is made: at a host replica's restart the compaction of a log of 872 whole
  * rows held its loop 79 ms in one turn (2026-12-14, tests/core/session-channel/host-start-loop.test.ts).
  * Every caller reads under the log's serial chain, or in open before the log is handed out, so
@@ -476,7 +476,7 @@ async function readRecords(file: string): Promise<{ records: FactRecord[]; valid
   let start = 0
   let valid = 0
   while (start < buf.length) {
-    if (sharedLoopBudget.over()) await sharedLoopBudget.yieldTurn()
+    if (startLoopBudget.over()) await startLoopBudget.yieldTurn()
     const nl = buf.indexOf(10, start)
     if (nl < 0) break // a torn last line
     try {

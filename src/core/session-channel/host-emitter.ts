@@ -45,7 +45,7 @@ import { setOwnLiveListener, setOwnRowListener } from './row-hook.js'
 import { rowOwnedHere, sessionFieldOwner } from '../sessions/session-row-owner.js'
 import type { SessionRecord } from '../types.js'
 import type { BusEvent, SubscribeOptions, SubscriberHandler } from '../event-bus.js'
-import { sharedLoopBudget } from '../../providers/loop-budget.js'
+import { startLoopBudget } from './start-budget.js'
 
 export const HOST_EMITTER_SUBSCRIBER = 'host-session-channel'
 const CHANNEL_SOURCE = 'host-channel'
@@ -227,7 +227,7 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
   async function wholeRows(rows: SessionRecord[], readAt: number, take: (row: SessionRecord) => boolean, held = false): Promise<void> {
     if (held) for (const read of rows) if (take(read)) startRows.set(read.claudeSessionId, read)
     for (const read of rows) {
-      if (sharedLoopBudget.over()) await sharedLoopBudget.yieldTurn()
+      if (startLoopBudget.over()) await startLoopBudget.yieldTurn()
       if (!started) return
       const sid = read.claudeSessionId
       // The start's row went already (a rename or a drop brought it forward), or was never its.

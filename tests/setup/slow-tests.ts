@@ -231,7 +231,7 @@ export const SLOW_GUARD_SOURCES: Readonly<Record<string, readonly string[]>> = {
     'src/core/mention-sources/notes-source.ts', 'src/core/mention-sources/run.ts', 'src/lib/sqlite-read-worker.ts',
     'src/core/sqlite-loop-budget.ts', 'src/core/blocking-calls.ts', 'src/lib/sqlite.ts', 'src/lib/sqlite-late-index.ts',
   ],
-  'tests/core/session-channel/host-start-loop.test.ts': ['src/core/session-channel/host-emitter.ts', 'src/core/session-channel/fact-log.ts', 'src/providers/loop-budget.ts'],
+  'tests/core/session-channel/host-start-loop.test.ts': ['src/core/session-channel/host-emitter.ts', 'src/core/session-channel/fact-log.ts', 'src/core/session-channel/start-budget.ts', 'src/providers/loop-budget.ts'],
 }
 
 /**
