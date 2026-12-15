@@ -65,6 +65,7 @@ import { noteTurnEndIn, type HostTurnEnd } from './session-channel/turn-ends.js'
 import { noteHeldGoneIn } from './session-channel/held-gone.js';
 import { clearHandOverMarkIn } from './session-channel/handover-marks.js';
 import { handForNewSession, handedTo, hostOwns, mayRenameInto, settleHandsOf, useHand } from './session-channel/handed-sessions.js';
+import { noteDroppedRecords } from './session-channel/dropped-records.js';
 import { oneDaemonNow } from './session-channel/revoked-hosts.js';
 import { noteRefusedSessions } from './session-channel/refused-sessions.js';
 import { _resetRowsSnapshotForTesting, noteSnapshotApplied, orphanedRow, planSnapshot, snapshotIsStale } from './session-channel/rows-snapshot.js';
@@ -4318,6 +4319,9 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
   let after = 0;
   // Deleted on the leader, its host not done yet: none of its rows comes back, none of its facts is said.
   const gone = new Set<string>();
+  // Records left out for a reason no list above says (applied before, deleted here): said after the commit (dropped-records.ts).
+  const dropped = new Map<string, string[]>();
+  const drop = (reason: string, sid: string): void => { const l = dropped.get(reason); if (l) l.push(sid); else dropped.set(reason, [sid]); };
   const announce: Array<{ record: SessionRecord; status: boolean; content: boolean }> = [];
   await withWriteLock(async () => {
     const db = getDb();
@@ -4339,10 +4343,10 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
         if (leaderDroppedIn(handle, sid)) gone.add(sid);
       }
       for (const step of steps) {
-        if (step.seq > 0 && step.seq <= after) continue;
+        if (step.seq > 0 && step.seq <= after) { drop('applied_before', step.row?.sid ?? step.rename!.to); continue; }
         if (step.rename) {
           const { from, to } = step.rename;
-          if (gone.has(to)) continue;
+          if (gone.has(to)) { drop('leader_deleted', to); continue; }
           const old = read(from);
           if (!old || !hostOwns(old.host, hostId) || !judgedByHost(old)) {
             skipped.push(from);
@@ -4362,7 +4366,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
           continue;
         }
         const change = step.row!;
-        if (gone.has(change.sid)) continue;
+        if (gone.has(change.sid)) { drop('leader_deleted', change.sid); continue; }
         const readBefore: { stored?: StoredPromptState } = {};
         const before = read(change.sid, readBefore);
         // A row of this host's machine under another of its names is its own too (handed-sessions.ts hostOwns).
@@ -4464,6 +4468,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
   });
   for (const ended of endedPrompts) expirePermissionNotificationOnDeath(ended.sid, ended.taskId, ended.requestId);
   if (stale) log.session.info('host channel: a rows frame older than what is applied was skipped', { hostId, at: batch.snapshot?.at });
+  for (const [reason, sids] of dropped) noteDroppedRecords({ where: 'leader-batch', reason, hostId, sids, level: 'info', extra: { position: after } });
   if (orphaned.length > 0) log.session.warn('host channel: rows the host does not name were kept and marked stopped', { hostId, sessionIds: orphaned.slice(0, 20), count: orphaned.length });
   if (skipped.length > 0) log.session.warn('host channel: changes skipped (not this host\'s rows)', { hostId, sessionIds: skipped.slice(0, 20), count: skipped.length });
   if (refused.length > 0) noteRefusedSessions(hostId, refused, 'row');

@@ -43,6 +43,7 @@ import type { LiveState } from './host-api.js'
 import { channelClassOf, sessionIdOf, SNAPSHOT_FACTS, TURN_DETAIL_FACTS } from './event-classes.js'
 import { setOwnLiveListener, setOwnRowListener } from './row-hook.js'
 import { rowOwnedHere, sessionFieldOwner } from '../sessions/session-row-owner.js'
+import { noteDroppedRecords } from './dropped-records.js'
 import type { SessionRecord } from '../types.js'
 import type { BusEvent, SubscribeOptions, SubscriberHandler } from '../event-bus.js'
 import { startLoopBudget } from './start-budget.js'
@@ -536,7 +537,18 @@ export function createHostEmitter(o: HostEmitterOptions): HostEmitter {
       const want = new Set(sids)
       if (want.size === 0) return
       const readAt = rowWrites
-      await wholeRows(await o.ownRows(), readAt, (row) => want.has(row.claudeSessionId) && rowOwnedHere(row, o.hostKey))
+      const rows = await o.ownRows()
+      const missing = new Set(want)
+      const notOwn: string[] = []
+      for (const row of rows) {
+        if (!missing.delete(row.claudeSessionId)) continue
+        if (!rowOwnedHere(row, o.hostKey)) notOwn.push(row.claudeSessionId)
+      }
+      await wholeRows(rows, readAt, (row) => want.has(row.claudeSessionId) && rowOwnedHere(row, o.hostKey))
+      // A row the leader asked for that this host does not send: said, so a session the leader waits on names why.
+      const say = o.onLog ? { say: o.onLog } : {}
+      if (missing.size > 0) noteDroppedRecords({ where: 'host-resync', reason: 'no_own_row', hostId: o.hostKey, sids: [...missing], level: 'warn', ...say })
+      if (notOwn.length > 0) noteDroppedRecords({ where: 'host-resync', reason: 'row_not_this_hosts', hostId: o.hostKey, sids: notOwn, level: 'warn', ...say })
     },
   }
 }

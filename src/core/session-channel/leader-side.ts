@@ -36,6 +36,7 @@ import type { HostChannelBatch, HostChannelBatchResult } from '../session-tracke
 import { noteFrameParsed } from '../../providers/line-parse-count.js'
 import { noteWireText } from '../observability/wire-text.js'
 import { oneDaemonNow } from './revoked-hosts.js'
+import { noteDroppedRecords } from './dropped-records.js'
 import type { HistoryReadTag } from '../sessions/host-history-answer.js'
 
 export { HostRequestNotSent, requestNotSent, type ChannelSocket, type HostCallAnswer } from './leader-links.js'
@@ -173,7 +174,7 @@ export function createLeaderSide(deps: LeaderSideDeps) {
   /** Ask the host for these rows whole (rate-limited per session). */
   function askResync(hostId: string, sids: readonly string[]): void {
     const s = hosts.get(hostId)
-    if (!s?.channel || sids.length === 0) return
+    if (!s?.channel || sids.length === 0) return noteDroppedRecords({ where: 'leader-resync', reason: s ? 'no_channel' : 'unknown_host', hostId, sids, level: 'warn' })
     const at = Date.now()
     const due = sids.filter((sid) => at - (s.resyncAt.get(sid) ?? 0) >= RESYNC_EVERY_MS)
     if (due.length === 0) return
@@ -473,7 +474,7 @@ export function createLeaderSide(deps: LeaderSideDeps) {
     /** Ask `hostKey` for these rows whole now, past the rate limit (a start's answer named a session whose born row was refused). */
     resyncNow(hostKey: string, sids: readonly string[]): void {
       const s = hosts.get(hostKey)
-      if (!s) return
+      if (!s) return noteDroppedRecords({ where: 'leader-resync', reason: 'unknown_host', hostId: hostKey, sids, level: 'warn' })
       for (const sid of sids) s.resyncAt.delete(sid)
       askResync(hostKey, sids)
     },

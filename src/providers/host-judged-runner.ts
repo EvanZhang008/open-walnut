@@ -321,8 +321,8 @@ export async function startOnJudgingHost<T extends StartData>(
     : null
   const foreign = settled?.ok === false
   // No row here yet: a born row that came before this answer (a host that does not echo the hand)
-  // was refused, so its row is asked for whole now.
-  if (settled?.ok && !settled.row) side.resyncNow(host, [a.sessionId as string])
+  // was refused, so its row is asked for whole now, and again until it lands (answered-rows.ts).
+  if (settled?.ok && !settled.row) (await import('../core/session-channel/answered-rows.js')).watchOwedRow(host, a.sessionId as string, { ask: (h, sids) => side.resyncNow(h, sids) })
   if (foreign) {
     const { noteRefusedSessions } = await import('../core/session-channel/refused-sessions.js')
     noteRefusedSessions(host, [a.sessionId as string], 'answer')

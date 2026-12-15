@@ -122,23 +122,27 @@ export class StartBundles {
     return undefined
   }
 
-  /** Start `startId` (of task `taskId`) carries the leader's hand `hand`. */
-  putHand(startId: string, taskId: string, hand: string): void {
-    if (startId && taskId && hand) this.hands.set(startId, { taskId, hand })
+  /** Start `startId` (of task `taskId`; '' or none: a start with no task, a subagent lane's) carries the leader's hand `hand`. */
+  putHand(startId: string, taskId: string | null | undefined, hand: string): void {
+    if (startId && hand) this.hands.set(startId, { taskId: taskId ?? '', hand })
   }
 
   /**
-   * The hand a born row of task `taskId` echoes: the running start's own (a read inside `run`),
-   * else the newest start in flight for that task; undefined when none carries one.
+   * The hand a born row of task `taskId` echoes (none: a row with no task): the running start's own
+   * (a read inside `run`) when it is for that task, else the newest start in flight for that task.
+   * The leader admits a row only under a hand of exactly its task (handed-sessions.ts
+   * handForNewSession), so a row with no task matches only a start with none; and since every
+   * subagent lane is such a start, outside `run` it takes a hand only when one such start is in
+   * flight (two would be a guess). Undefined when none carries one.
    */
-  handFor(taskId: string | undefined): string | undefined {
-    if (!taskId) return undefined
+  handFor(taskId: string | null | undefined): string | undefined {
+    const want = taskId ?? ''
     const mine = this.current.getStore()
     const own = mine ? this.hands.get(mine) : undefined
-    if (own && own.taskId === taskId) return own.hand
-    let found: string | undefined
-    for (const h of this.hands.values()) if (h.taskId === taskId) found = h.hand
-    return found
+    if (own && own.taskId === want) return own.hand
+    const of = [...this.hands.values()].filter((h) => h.taskId === want)
+    if (want === '' && of.length !== 1) return undefined
+    return of[of.length - 1]?.hand
   }
 
   /** The start ended: only its own entry goes. */

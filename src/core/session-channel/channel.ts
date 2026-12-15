@@ -53,6 +53,7 @@
  */
 import type { FactLog, FactRecord } from './fact-log.js'
 import { FlowMerger } from './flow-merge.js'
+import { noteDroppedRecords } from './dropped-records.js'
 import type { SessionRecord } from '../types.js'
 
 export type ChannelFrame =
@@ -167,7 +168,7 @@ export class HostChannel {
           if (reader !== this.leaderReader || frame.logId !== log.logId) return
           void log.ack(frame.upTo)
         } else if (frame.op === 'resync') {
-          if (reader !== this.leaderReader || !Array.isArray(frame.sids)) return
+          if (reader !== this.leaderReader || !Array.isArray(frame.sids)) return noteDroppedRecords({ where: 'host-channel', reason: reader !== this.leaderReader ? 'resync_from_no_leader' : 'resync_without_sids', hostId: this.o.hostId, sids: [], level: 'warn', ...(this.o.onLog ? { say: this.o.onLog } : {}) })
           const sids = frame.sids.filter((x): x is string => typeof x === 'string' && x !== '').slice(0, 500)
           try { this.o.onResync?.(sids) } catch (err) { this.o.onLog?.('warn', 'session channel: a resync failed', { error: err instanceof Error ? err.message : String(err) }) }
         }
@@ -374,6 +375,9 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
   let open = true
   /** The host log's head its hello named, until the position reaches it (then null: said once). */
   let helloHead: number | null = null
+  /** A record of the host's this link does not apply, said once per session and reason (dropped-records.ts). */
+  const dropped = (reason: string, sids: readonly string[], level: 'info' | 'warn', extra?: Record<string, unknown>): void =>
+    noteDroppedRecords({ where: 'leader-channel', reason, hostId, sids, level, ...(extra ? { extra } : {}), ...(o.onLog ? { say: o.onLog } : {}) })
   const noteCaughtUp = (): void => {
     if (helloHead === null || !cursor || cursor.seq < helloHead) return
     helloHead = null
@@ -404,7 +408,7 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
     onFrame(frame) {
       if (!open) return
       if (frame.op === 'hello') {
-        if (frame.walnutId !== o.walnutId || (o.hostId && frame.hostId !== o.hostId)) { open = false; link.close('mismatch'); return }
+        if (frame.walnutId !== o.walnutId || (o.hostId && frame.hostId !== o.hostId)) { dropped('hello_mismatch', [], 'warn', { said: frame.hostId }); open = false; link.close('mismatch'); return }
         hostId = frame.hostId
         noteHostClock(frame.now)
         const logId = frame.logId
@@ -423,7 +427,7 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
         })
       } else if (frame.op === 'rows') {
         serial(async () => {
-          if (!cursor || frame.logId !== cursor.logId) return
+          if (!cursor || frame.logId !== cursor.logId) return dropped(cursor ? 'rows_of_another_log' : 'rows_before_position', frame.rows.map((r) => r.claudeSessionId), 'warn', { logId: frame.logId })
           const next = { logId: cursor.logId, seq: frame.upTo }
           const gone = Array.isArray(frame.gone) ? frame.gone.filter((x): x is string => typeof x === 'string' && x !== '') : []
           await o.applyRows(hostId, frame.rows, next, { at: Number(frame.rowsAt) || frame.upTo, gone })
@@ -438,10 +442,14 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
         const batch = [frame]
         serial(async () => {
           if (waiting === batch) waiting = null
-          if (!cursor) return
+          const all = batch.flatMap((f) => f.recs)
+          if (!cursor) return dropped('facts_before_position', all.map((r) => r.sid), 'warn')
           const c = cursor
           let upTo = c.seq
-          const fresh = batch.flatMap((f) => f.recs).filter((r) => (r.seq > upTo ? (upTo = r.seq, true) : false))
+          const fresh = all.filter((r) => (r.seq > upTo ? (upTo = r.seq, true) : false))
+          // At or below the applied position (or out of order): applied before, never twice; said, since
+          // a host log that went back under the same id would lose every record here.
+          if (fresh.length < all.length) { const kept = new Set(fresh); dropped('at_or_below_position', all.filter((r) => !kept.has(r)).map((r) => r.sid), 'info', { position: c.seq }) }
           if (fresh.length === 0) return
           const at = now()
           // Late: older than lateMs on this leader's clock (a leader that was away or stopped).
@@ -472,7 +480,9 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
       if (ackTimer) { clearTimeout(ackTimer); ackTimer = null }
     },
     resync(sids: string[]) {
-      if (open && sids.length > 0) link.send({ ch: 'sf', op: 'resync', sids })
+      if (sids.length === 0) return
+      if (!open) return dropped('resync_ask_on_closed_link', sids, 'warn')
+      link.send({ ch: 'sf', op: 'resync', sids })
     },
     idle: () => chain,
   }
