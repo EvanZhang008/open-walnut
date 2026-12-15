@@ -347,22 +347,34 @@ still starts at the step before listen. A leader's start reads every task at the
 waits for the load before listen, as before (`startup: task store prewarmed before listen`).
 With `WALNUT_TASK_BOOT_LOAD_OFF_LOOP=0` every start loads in place on the loop before listen.
 
-**Every reload after the boot load reads off the loop too** (`task-manager.ts` `reloadsOffLoop`,
-set by `enterTaskStoreServerMode`). The cache empties when another connection commits (any process
-that opens the file through `task-db.ts` checkpoints its WAL with TRUNCATE at the open, which moves
-`data_version` with no row changed; the on-stop hook writes a task row), when a write section
-throws, or when one writes rows with SQL of its own and does not patch the cache. Before
-2026-12-15 each such reload read every task on the loop: 67 times on the Mac over 12-12 to 12-15,
-100 to 530 ms each. Now the reload goes through the boot load's worker and rules (one load for
-every reader and writer, read again when a commit lands under its read, one load in place after two
-that applied nothing), logged as `task store loaded off the loop thread` with `load: 'reload'`; a
-write section that finds the cache stale under its file lock starts it too and waits at most 5 s,
-then loads in place. A load keeps each cached task whose row is still stored as the task remembers
-(`reused` in that line), so it decodes only the rows that changed. A project's settings, a new
-project and a folder's or launch's project no longer empty the cache: the registry is read again
-into it (`registryWritten`). `WALNUT_TASK_RELOAD_OFF_LOOP=0` puts the reloads back on the loop
-(`tests/core/task-store-reload-off-loop.test.ts`); every place that still empties the cache is
-listed in `tests/core/task-store-cache-drops-ratchet.test.ts`.
+**A reload after the boot load reads only the rows that changed** (`task-manager.ts`
+`reloadsOffLoop` and `changeLogOn`, set by `enterTaskStoreServerMode`). The cache empties when
+another connection commits (any process that opens the file through `task-db.ts` checkpoints its WAL
+with TRUNCATE at the open, which moves `data_version` with no row changed; the on-stop hook writes a
+task row), when a write section throws, or when one writes rows with SQL of its own and does not
+patch the cache. Before 2026-12-15 each such reload read every task on the loop: 67 times on the Mac
+over 12-12 to 12-15, 100 to 530 ms each. Now triggers on `tasks` (`task-db.ts`
+`TASK_CHANGE_LOG_SQL`, made at every open that is not a host replica's, so an older build's process
+still writing the file fires them too) append each changed row's id to `task_row_changes`, numbered
+without gaps. The cache remembers the number it is complete through; a reload (`planCatchUp`,
+`catchUp`) reads the ids logged since, the table's ids from its id index (a REPLACE that deletes a
+row on another unique key logs no delete), and only those rows by rowid, 16 a statement and about
+8 ms a turn of the loop, then applies them with the registry while no commit landed meanwhile
+(else one more plan, then every row through the worker), logged as `task store caught up from the
+change log`. The server moves its own position past its own writes, and prunes the log to its newest
+10,000 entries once 20,000 more have come (never past its own position; a reader further behind
+finds the gap). A bulk delete logs one entry a row; more than 20,000 entries since the position, a
+pruned gap, a changed schema (an older build that rebuilt the table drops the triggers) or missing
+triggers reload every row through the boot load's worker and rules (one load for every reader and
+writer, read again when a commit lands under its read, one load in place after two that applied
+nothing), logged as `task store loaded off the loop thread` with `load: 'reload'`. A write section
+that finds the cache stale under its file lock starts the reload too and waits at most 1.5 s, then
+loads in place. A load keeps each cached task whose row is still stored as the task remembers
+(`reused` in that line). A project's settings, a new project and a folder's or launch's project no
+longer empty the cache: the registry is read again into it (`registryWritten`).
+`WALNUT_TASK_CHANGE_LOG=0` reloads every row through the worker; `WALNUT_TASK_RELOAD_OFF_LOOP=0`
+puts the reloads back on the loop (`tests/core/task-store-reload-off-loop.test.ts`); every place that
+still empties the cache is listed in `tests/core/task-store-cache-drops-ratchet.test.ts`.
 
 **A leader's start does the open's whole-file work off the loop too** (`task-db.ts` `openOffLoop`,
 set with the boot load by `task-manager.ts` `enterTaskStoreServerMode` at the top of `startServer`).

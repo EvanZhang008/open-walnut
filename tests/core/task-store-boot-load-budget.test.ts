@@ -14,7 +14,8 @@
  * thread by the test clocks (CPU, bytes read, bytes fetched from storage), and the longest turn of the
  * loop judged on the loop thread's CPU time (load elsewhere on the runner does not move it).
  *
- * A server's reloads after the boot load go through the same worker (task-manager.ts reloadsOffLoop):
+ * A server's reloads after the boot load read only the rows changed since the cache's position, from
+ * the change log (task-manager.ts planCatchUp), else every row through the boot load's worker:
  * 2026-12-12 to 12-15 on the Mac, 67 reloads read the table on the loop, 100 to 530 ms each, after
  * another connection's commit or a write that dropped the cache. A leader's reload, warm, is judged
  * here too: after a commit of one row, and after one that changed every row (nothing to keep).
@@ -136,7 +137,7 @@ describe.skipIf(process.platform !== 'linux')('the task store\'s boot load, on a
 
     other('UPDATE tasks SET title = ? WHERE id = ?', 'from another process', id)
     const one = await reload('leader reload, one row')
-    // A commit that changed every row: every row is decoded again, in slices.
+    // A commit that changed every row: every row is read again on a worker and decoded in slices.
     other("UPDATE tasks SET summary = summary || ' '")
     const every = await reload('leader reload, every row')
 
@@ -145,7 +146,8 @@ describe.skipIf(process.platform !== 'linux')('the task store\'s boot load, on a
     // One row decoded again, then every row (none kept).
     expect(one.reused).toBe(MEASURED_TASK_ROWS - 1)
     expect(every.reused).toBe(0)
-    expect(tm._storeStatsForTesting()).toMatchObject({ inPlaceLoads: 0, offThreadLoads: 3 })
+    // Both from the change log (task-manager.ts planCatchUp): the one row at once on the loop, every row through a worker.
+    expect(tm._storeStatsForTesting()).toMatchObject({ inPlaceLoads: 0, offThreadLoads: 1, catchUps: 2 })
     const reloads = new Map([...seen].filter(([, o]) => o.family.startsWith('leader reload')))
     const { problems, report } = loopVerdict(reloads, {})
     console.log(report)

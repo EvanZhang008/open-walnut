@@ -27,6 +27,24 @@ export interface DecodedTaskRows {
   registry?: RegistryRows;
   /** Tasks kept from `reuse` (their rows unchanged) rather than decoded again. */
   reused?: number;
+  /** Where the change log stood in the snapshot the rows were read from (task-manager.ts changeLogMark); none when not read with them. */
+  logMark?: ChangeLogMark | null;
+}
+
+/**
+ * The change log's position a load's rows are complete through (task-db.ts TASK_CHANGE_LOG_SQL), and
+ * the schema it was read under: `seq` the highest entry number ever (sqlite_sequence), `schema`
+ * PRAGMA schema_version. Read in the same snapshot as the rows, or before them (then the rows are
+ * complete through at least it, and a catch-up only reads some rows again).
+ */
+export interface ChangeLogMark { seq: number; schema: number }
+
+/** The log position and schema, as one row: null seq when the log was never written. */
+export const CHANGE_LOG_MARK_SQL = "SELECT (SELECT seq FROM sqlite_sequence WHERE name = 'task_row_changes') AS seq, (SELECT schema_version FROM pragma_schema_version) AS schema";
+/** The mark from its row (CHANGE_LOG_MARK_SQL, read only when the log is in the file): null without one. */
+export function changeLogMarkOf(row: { seq: number | null; schema: number } | undefined): ChangeLogMark | null {
+  if (!row) return null;
+  return { seq: row.seq ?? 0, schema: row.schema };
 }
 
 /**
@@ -60,14 +78,17 @@ export const TASK_ROWS_PER_MESSAGE = 500;
  * on a worker thread from one snapshot of `db`'s file: the apply on the loop then runs no SQLite at
  * all (the registry's cold pages held it 19 ms read there, 2026-12-13).
  */
-export async function readTaskRowsOffThread(db: Database, deadlineMs = BOOT_LOAD_DEADLINE_MS): Promise<{ rows: TaskRow[]; registry: RegistryRows }> {
-  const [rows, projects, groups, tiers] = await readOffThread(db, [
+export async function readTaskRowsOffThread(db: Database, deadlineMs = BOOT_LOAD_DEADLINE_MS): Promise<{ rows: TaskRow[]; registry: RegistryRows; logMark: ChangeLogMark | null }> {
+  const [mark, rows, projects, groups, tiers] = await readOffThread(db, [
+    // First, in the same snapshot: the rows are complete through this position of the change log.
+    { sql: CHANGE_LOG_MARK_SQL, ifTable: 'task_row_changes' },
     { sql: 'SELECT * FROM tasks' },
     { sql: REGISTRY_SQL.projects }, { sql: REGISTRY_SQL.groups }, { sql: REGISTRY_SQL.tiers },
   ], { deadlineMs, chunkRows: TASK_ROWS_PER_MESSAGE });
   return {
     rows: (rows ?? []) as TaskRow[],
     registry: { projects: (projects ?? []) as RegistryRows['projects'], groups: (groups ?? []) as RegistryRows['groups'], tiers: (tiers ?? []) as RegistryRows['tiers'] },
+    logMark: changeLogMarkOf(mark?.[0] as { seq: number | null; schema: number } | undefined),
   };
 }
 
@@ -111,6 +132,8 @@ export function decodeTaskRows(rows: readonly TaskRow[], withShadow: boolean, re
  */
 const realSetImmediate = globalThis.setImmediate;
 const yieldTurn = (): Promise<void> => new Promise<void>((resolve) => { realSetImmediate(resolve); });
+/** The same turn of the loop for a catch-up in slices (task-manager.ts catchUpInSlices). */
+export const yieldLoopTurn = yieldTurn;
 
 /**
  * A wait until the loop's timers and I/O have had their phases. One immediate set from an I/O

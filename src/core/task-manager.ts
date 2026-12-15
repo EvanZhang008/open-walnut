@@ -2,9 +2,9 @@ import { keepMasked, type MaskedStore } from './credential-originals.js';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { hasUnstoredRows, unstoredGeneration, unstoredTasks } from './unstored-rows.js';
-import { cloneOf, freezeCachedTask, pluginTaskCopy, noteFrozenWriteError, sameShallow, STORE_FREEZE_ENABLED, type FrozenTask, type RowFingerprint } from './task-cache-rows.js';
-import { boundRow, frozenReseedTasks, INSERT_COLS, judgeUnchanged, noIdChange, patchShadow, preservesShadowOrder, readDataVersion, rowFingerprint, sameFingerprint, sameIdsAs, shadowFromStoredRows, type PendingRowShadow, type RowShadow } from './task-row-shadow.js';
-import { BOOT_DECODE_SLICE_MS, BOOT_LOAD_DEADLINE_MS, decodeTaskRows, decodeTaskRowsInSlices, readTaskRowsOffThread, REGISTRY_SQL, type DecodedTaskRows, type RegistryRows } from './task-store-load.js';
+import { cloneOf, freezeCachedTask, storedFingerprint, pluginTaskCopy, noteFrozenWriteError, sameShallow, STORE_FREEZE_ENABLED, type FrozenTask, type RowFingerprint } from './task-cache-rows.js';
+import { boundRow, frozenReseedTasks, INSERT_COLS, judgeUnchanged, noIdChange, patchShadow, preservesShadowOrder, readDataVersion, rowFingerprint, sameFingerprint, sameIdsAs, shadowFromStoredRows, storedRowFingerprint, type PendingRowShadow, type RowShadow } from './task-row-shadow.js';
+import { BOOT_DECODE_SLICE_MS, BOOT_LOAD_DEADLINE_MS, CHANGE_LOG_MARK_SQL, changeLogMarkOf, decodeTaskRows, decodeTaskRowsInSlices, yieldLoopTurn, readTaskRowsOffThread, REGISTRY_SQL, type ChangeLogMark, type DecodedTaskRows, type RegistryRows } from './task-store-load.js';
 import { INBOX_PROJECT, isInboxProject, projectOrInbox, sameProject } from './inbox-project.js';
 import { migrateInboxProject } from './inbox-migration.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -45,7 +45,7 @@ import {
   type TaskQuerySort,
 } from './task-query.js';
 import { registry } from './integration-registry.js';
-import { _resetRowRepairsForTesting, dbGeneration, getDb, inCopyApply, repairOwedRows, rowRepairsLeft, openOffLoop, openOffLoopArmed, truncateWalBeforeOpen, rowToTask, taskToFullRow, taskToRow, TASK_COLUMNS, transaction as dbTransaction, TASK_DB_PATH } from './task-db.js';
+import { _resetRowRepairsForTesting, dbGeneration, getDb, TASK_CHANGE_LOG_TRIGGERS, inCopyApply, repairOwedRows, rowRepairsLeft, openOffLoop, openOffLoopArmed, truncateWalBeforeOpen, rowToTask, taskToFullRow, taskToRow, TASK_COLUMNS, transaction as dbTransaction, TASK_DB_PATH } from './task-db.js';
 import { readOffThread } from '../lib/sqlite-read-worker.js';
 import { runMigrationIfNeeded } from './task-db-migration.js';
 import { runSessionMigrationIfNeeded } from './session-db-migration.js';
@@ -279,8 +279,10 @@ function reusableTasks(): ReadonlyMap<string, Task> | undefined {
 
 /** Drop the cached whole-store snapshot. Called from withWriteLock.finally. */
 function invalidateTaskStoreCache(): void {
-  // Kept only where a load can reuse it (frozen objects with their stored fingerprints).
-  if (taskStoreCache !== null && STORE_FREEZE_ENABLED) droppedTasks = taskStoreCache.tasks;
+  // Kept only where a load can reuse it (frozen objects with their stored fingerprints), with the
+  // change log position it was complete through (a catch-up starts there).
+  if (taskStoreCache !== null && STORE_FREEZE_ENABLED) { droppedTasks = taskStoreCache.tasks; droppedLog = cacheLog; }
+  cacheLog = null;
   taskStoreCache = null;
   taskStoreCacheDataVersion = null;
   taskStoreIndex = null; taskStoreGen += 1;
@@ -290,7 +292,8 @@ function invalidateTaskStoreCache(): void {
 /** `copiedRows`: task rows copied out by listTasks and the whole-store clone. */
 /** `inPlaceLoads`/`offThreadLoads`: full loads read on the loop thread / on a worker (the boot load). */
 /** `reusedRows`: cached task objects a full load kept, their rows unchanged (droppedTasks). */
-const storeStats = { storedShadows: 0, fullScans: 0, inPlaceLoads: 0, offThreadLoads: 0, reusedRows: 0, initsInsideSection: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0, sampledRows: 0, visitedRows: 0 };
+/** `catchUps`/`caughtUpRows`: reloads made from the change log, and the rows they read again. */
+const storeStats = { storedShadows: 0, fullScans: 0, inPlaceLoads: 0, offThreadLoads: 0, reusedRows: 0, catchUps: 0, caughtUpRows: 0, initsInsideSection: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0, sampledRows: 0, visitedRows: 0 };
 export function _storeStatsForTesting(): Readonly<typeof storeStats> { return { ...storeStats }; }
 /** Forget the cached snapshot (the next reader scans), leaving init and the connection alone. */
 export function _dropTaskStoreCacheForTesting(): void { invalidateTaskStoreCache(); }
@@ -350,8 +353,8 @@ function shadowFromSnapshot(handle: Parameters<typeof readDataVersion>[0]): RowS
  * (shadowFromSnapshot: 150 ms of CPU for the user's 8.9k tasks, inside the write's transaction).
  * WALNUT_STORE_FREEZE=0: no shadow, as before (the first write builds its shadow from the snapshot).
  */
-function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: DecodedTaskRows, how: 'in place' | 'off thread'): TaskStore {
-  storeStats.fullScans += 1;
+function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: DecodedTaskRows, how: 'in place' | 'off thread' | 'caught up', version?: string): TaskStore {
+  if (how !== 'caught up') storeStats.fullScans += 1;
   // The boot load is the first full load: once one is applied, however, nothing is left armed, and a
   // later boot load may have its one more again.
   bootLoadArmed = false;
@@ -359,9 +362,11 @@ function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: De
   inPlaceLoadOwed = false;
   storeLoadedOnce = true;
   droppedTasks = null;
+  droppedLog = null;
   storeStats.reusedRows += decoded.reused ?? 0;
   if (how === 'in place') storeStats.inPlaceLoads += 1;
-  else storeStats.offThreadLoads += 1;
+  else if (how === 'off thread') storeStats.offThreadLoads += 1;
+  else storeStats.catchUps += 1;
   // A fresh read is a new snapshot, cached or not (WALNUT_STORE_CACHE=0 reads every time).
   taskStoreGen += 1;
   cacheUnstoredIds = new Set();
@@ -369,15 +374,292 @@ function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: De
   const store: TaskStore = withUnstored({ tasks: decoded.tasks, ...(decoded.registry ? registryOfRows(decoded.registry) : readRegistryTables(db)) });
   if (STORE_CACHE_ENABLED) {
     taskStoreCache = store;
-    taskStoreCacheDataVersion = readDataVersion(db);
+    taskStoreCacheDataVersion = version ?? readDataVersion(db);
     taskStoreIndex = null; taskStoreGen += 1;
     if (decoded.shadow && taskStoreCacheDataVersion !== null) {
       rowShadow = decoded.shadow;
       rowShadowDataVersion = taskStoreCacheDataVersion;
     }
+    cacheLog = decoded.logMark && taskStoreCacheDataVersion !== null
+      ? { ...decoded.logMark, gen: dbGeneration(), version: taskStoreCacheDataVersion }
+      : null;
   }
   return store;
 }
+
+// ── The change log: a reload reads only the rows changed since the cache's position ──
+// task-db.ts TASK_CHANGE_LOG_SQL keeps, by triggers every writer of the file fires, the ids of the
+// task rows changed. Measured 2026-12-15 on 8,853 tasks (evidence/task-reload/reload-breakdown.txt):
+// a reload that reads every row costs its reader the SQL read alone (160 to 240 ms, on a worker or
+// on the loop), and through a worker also the rows' transfer (about 300 ms more). Reading the
+// changed rows by id, the table's ids from its index and the registry costs a few ms on the loop.
+
+/**
+ * The position of the change log the cached snapshot is complete through: every row change with a
+ * higher number is not in it, every one up to it is. `version`: the data_version at which that held
+ * (another connection's commit since moves it); `gen`: the handle it was read on (a reopen may be a
+ * new file); `schema`: the schema it was read under (an older build that rebuilt the table dropped
+ * the triggers, so changes since may be missing). Null: unknown, a reload reads every row.
+ */
+type CacheLogPosition = ChangeLogMark & { gen: number; version: string };
+let cacheLog: CacheLogPosition | null = null;
+/** cacheLog of the snapshot dropped (droppedTasks), until the next load applies. */
+let droppedLog: CacheLogPosition | null = null;
+/** A server (enterTaskStoreServerMode) catches up from the change log; WALNUT_TASK_CHANGE_LOG=0 reads every row, as the commit before it. */
+let changeLogOn = false;
+/** Log entries a catch-up reads at most (one per row write since its position). */
+const CATCH_UP_MAX_ENTRIES = 20_000;
+/** The log is pruned to its newest CHANGE_LOG_KEEP entries once it holds CHANGE_LOG_PRUNE_AT past what was pruned. */
+const CHANGE_LOG_KEEP = 10_000;
+const CHANGE_LOG_PRUNE_AT = 20_000;
+/** Tests: the log's keep and prune sizes (CHANGE_LOG_KEEP, CHANGE_LOG_PRUNE_AT); no argument restores them. */
+export function _setChangeLogPruneForTesting(sizes?: { keep: number; pruneAt: number }): void {
+  changeLogKeep = sizes?.keep ?? CHANGE_LOG_KEEP;
+  changeLogPruneAt = sizes?.pruneAt ?? CHANGE_LOG_PRUNE_AT;
+}
+let changeLogKeep = CHANGE_LOG_KEEP;
+let changeLogPruneAt = CHANGE_LOG_PRUNE_AT;
+/** Entries up to this number are gone (pruned); -1: not read yet. */
+let changeLogPrunedThrough = -1;
+let changeLogPruning = false;
+
+/** The log's position and the schema now, on the shared handle; null without the log. */
+function readChangeLogMark(db: NonNullable<ReturnType<typeof getDb>>): ChangeLogMark | null {
+  try {
+    return changeLogMarkOf(db.prepare(CHANGE_LOG_MARK_SQL).get() as { seq: number | null; schema: number } | undefined);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A catch-up from the change log, planned: the cached snapshot (stale: another connection committed;
+ * or dropped: a write section that did not patch it, or threw) and what reading the table now needs
+ * on top of it. The rows logged since its position are read again by id, every other row is kept (its
+ * object remembers the row it was stored as), the table's ids and their order come from its id index
+ * (a REPLACE that deleted a row on another unique key logs no delete), and the registry is read again
+ * (a section that threw may have changed a value of it the cache shares).
+ */
+interface CatchUpPlan {
+  /** data_version when the plan's reads began. */
+  version: string;
+  /** The log's position read (the snapshot will be complete through it), and the entries since the old one. */
+  mark: ChangeLogMark;
+  entries: number;
+  /** The table's ids in row order. */
+  order: string[];
+  baseById: Map<string, Task>;
+  /** The rowids of the rows to read again: logged since the position, or not kept with their stored row. */
+  toRead: number[];
+  /** The snapshot was dropped (not stale) when planned. */
+  dropped: boolean;
+  /** When the plan's reads began and ended (performance.now()). */
+  startedAt: number;
+  plannedAt: number;
+}
+
+/**
+ * Rows read again in one statement: 16 rows of the 8,853-task store read about 100 KB, a tenth of a
+ * call's loop budget (sqlite-loop-budget.ts); 250 read 1.6 MB, over it (2026-12-15).
+ */
+const CATCH_UP_STATEMENT_ROWS = 16;
+/** A catch-up reads and decodes rows for about this long in one turn of the loop, then lets it run. */
+const CATCH_UP_TURN_MS = 8;
+
+/**
+ * The plan, or null when the log cannot answer: no position, another handle or schema, the triggers
+ * gone, entries pruned past the position, or more entries than CATCH_UP_MAX_ENTRIES. Its reads are
+ * one state only once the rows are read with no commit since its reads (catchUp).
+ */
+function planCatchUp(): CatchUpPlan | null {
+  if (!changeLogOn || !STORE_CACHE_ENABLED || !STORE_FREEZE_ENABLED) return null;
+  const base = taskStoreCache !== null ? taskStoreCache.tasks : droppedTasks;
+  const from = taskStoreCache !== null ? cacheLog : droppedLog;
+  if (!base || !from || from.gen !== dbGeneration()) return null;
+  const db = getDb();
+  if (!db) return null;
+  const startedAt = performance.now();
+  try {
+    const version = readDataVersion(db);
+    const mark = readChangeLogMark(db);
+    if (version === null || !mark || mark.schema !== from.schema) return null;
+    const triggers = (db.prepare(`SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'trigger' AND name IN (${TASK_CHANGE_LOG_TRIGGERS.map(() => '?').join(', ')})`)
+      .get(...TASK_CHANGE_LOG_TRIGGERS) as { n: number }).n;
+    if (triggers !== TASK_CHANGE_LOG_TRIGGERS.length) return null;
+    const span = mark.seq - from.seq;
+    if (span < 0 || span > CATCH_UP_MAX_ENTRIES) return null;
+    const logged = span === 0 ? [] : db.prepare('SELECT id FROM task_row_changes WHERE seq > ? AND seq <= ?').pluck().all(from.seq, mark.seq) as string[];
+    // Numbered without gaps: fewer entries than numbers is a prune past the position.
+    if (logged.length !== span) return null;
+    const changed = new Set(logged);
+    // The table's ids in row order (the store's order), from an index that holds them.
+    const idRows = db.prepare('SELECT rowid AS r, id FROM tasks').all() as { r: number; id: string }[];
+    idRows.sort((a, b) => a.r - b.r);
+    const baseById = new Map<string, Task>();
+    for (const t of base) baseById.set(t.id, t);
+    const order = new Array<string>(idRows.length);
+    const toRead: number[] = [];
+    for (let i = 0; i < idRows.length; i++) {
+      const { r, id } = idRows[i]!;
+      order[i] = id;
+      const kept = baseById.get(id);
+      if (changed.has(id) || kept === undefined || storedFingerprint(kept) === undefined) toRead.push(r);
+    }
+    return { version, mark, entries: span, order, baseById, toRead, dropped: taskStoreCache === null, startedAt, plannedAt: performance.now() };
+  } catch (err) {
+    log.task.warn('task store catch-up from the change log failed; the reload reads every row', { error: err instanceof Error ? err.message : String(err) });
+    return null;
+  }
+}
+
+/** The rows of `rowids` (at most CATCH_UP_STATEMENT_ROWS), read on the shared handle. */
+function readRowsByRowid(db: NonNullable<ReturnType<typeof getDb>>, rowids: readonly number[]): Record<string, any>[] {
+  return db.prepare(`SELECT * FROM tasks WHERE rowid IN (${rowids.map(() => '?').join(',')})`).all(...rowids) as Record<string, any>[];
+}
+
+/** The rows read for a plan, each decoded and frozen unless its kept object is still that row. */
+type CaughtUpRow = { task: Task; fingerprint: RowFingerprint; kept: boolean };
+function decodeCaughtUp(plan: CatchUpPlan, id: string, row: Record<string, any>): CaughtUpRow {
+  const fingerprint = storedRowFingerprint(row);
+  const kept = plan.baseById.get(id);
+  const known = kept ? storedFingerprint(kept) : undefined;
+  if (kept !== undefined && known !== undefined && sameFingerprint(known, fingerprint)) return { task: kept, fingerprint: known, kept: true };
+  const task = rowToTask(row);
+  freezeCachedTask(task, fingerprint);
+  return { task, fingerprint, kept: false };
+}
+
+/** The plan's snapshot applied: its rows (`read`), the kept ones, the registry read with them, at `version`. False when a row it needs is missing. */
+function applyCatchUp(db: NonNullable<ReturnType<typeof getDb>>, plan: CatchUpPlan, read: Map<string, CaughtUpRow>, registry: RegistryRows): boolean {
+  const tasks: Task[] = new Array(plan.order.length);
+  const fingerprints = new Map<string, RowFingerprint>();
+  let reused = 0;
+  let decoded = 0;
+  for (let i = 0; i < plan.order.length; i++) {
+    const id = plan.order[i]!;
+    const got = read.get(id);
+    if (got !== undefined) {
+      tasks[i] = got.task; fingerprints.set(id, got.fingerprint);
+      if (got.kept) reused += 1; else decoded += 1;
+      continue;
+    }
+    // Not logged and kept: still stored as its object remembers.
+    const kept = plan.baseById.get(id);
+    const known = kept ? storedFingerprint(kept) : undefined;
+    if (kept === undefined || known === undefined) return false;
+    tasks[i] = kept; fingerprints.set(id, known); reused += 1;
+  }
+  applyLoadedStore(db, { tasks, shadow: { fingerprints, order: plan.order }, registry, reused, logMark: plan.mark }, 'caught up', plan.version);
+  storeStats.caughtUpRows += plan.toRead.length;
+  log.task.info('task store caught up from the change log', {
+    from: plan.dropped ? 'dropped' : 'stale', entries: plan.entries, rowsRead: plan.toRead.length, decoded,
+    tasks: plan.order.length, planMs: Math.round(plan.plannedAt - plan.startedAt), ms: Math.round(performance.now() - plan.startedAt),
+  });
+  noteChangeLogSize(plan.mark.seq);
+  return true;
+}
+
+function readRegistryRows(db: NonNullable<ReturnType<typeof getDb>>): RegistryRows {
+  return {
+    projects: db.prepare(REGISTRY_SQL.projects).all() as RegistryRows['projects'],
+    groups: db.prepare(REGISTRY_SQL.groups).all() as RegistryRows['groups'],
+    tiers: db.prepare(REGISTRY_SQL.tiers).all() as RegistryRows['tiers'],
+  };
+}
+
+/**
+ * The plan's rows read and decoded on the loop, CATCH_UP_STATEMENT_ROWS a statement, about
+ * CATCH_UP_TURN_MS a turn with a turn of the loop between two, then applied with the registry read
+ * then. Every reader and writer of the store waits for it as for a load (it runs as the load in
+ * flight, joinBootLoad). The reads are of the plan's state while no commit landed since the plan:
+ * this connection's (its change counter), another's (data_version), or a change of the cache (`mark`,
+ * taken with the plan), checked at each turn and at the apply. False when one landed, or a row is
+ * missing, leaving everything as it was.
+ */
+async function catchUp(plan: CatchUpPlan, mark: StoreMark): Promise<boolean> {
+  const db = mark.db;
+  const read = new Map<string, CaughtUpRow>();
+  let at = 0;
+  while (at < plan.toRead.length) {
+    await yieldLoopTurn();
+    if (!markHolds(mark)) return false;
+    const turnEnds = performance.now() + CATCH_UP_TURN_MS;
+    do {
+      for (const row of readRowsByRowid(db, plan.toRead.slice(at, at + CATCH_UP_STATEMENT_ROWS))) read.set(String(row.id), decodeCaughtUp(plan, String(row.id), row));
+      at += CATCH_UP_STATEMENT_ROWS;
+    } while (at < plan.toRead.length && performance.now() < turnEnds);
+  }
+  await yieldLoopTurn();
+  if (!markHolds(mark) || taskStoreCache !== null) return false;
+  return applyCatchUp(db, plan, read, readRegistryRows(db));
+}
+
+/**
+ * A reload from the change log: the plan caught up; when a commit landed under it, one more plan (of
+ * the snapshot dropped) caught up; else, or when a read failed, every row through the worker.
+ */
+async function catchUpOrLoad(plan: CatchUpPlan, mark: StoreMark, kind: 'boot' | 'reload'): Promise<BootLoadOutcome> {
+  try {
+    if (await catchUp(plan, mark)) return 'applied';
+    const again = taskStoreCache === null ? planCatchUp() : null;
+    const db = getDb();
+    if (again && db && again.version === readDataVersion(db) && await catchUp(again, storeMark(db))) return 'applied';
+  } catch (err) {
+    log.task.warn('task store catch-up from the change log failed; the reload reads every row', { error: err instanceof Error ? err.message : String(err) });
+  }
+  return loadOffThread(bootLoadEndsAt, kind);
+}
+
+/**
+ * After a write section: the cached snapshot holds every change logged since its position when no
+ * other connection committed since that position was read (data_version still the same) and the
+ * section left the cache current (it re-seeded or patched it, or wrote nothing): all those entries
+ * are this connection's, and in the cache. Then its position moves to the log's end, so the next
+ * catch-up reads only what came after (another connection's rows), not every row this server wrote.
+ */
+function advanceChangeLog(): void {
+  if (!changeLogOn || taskStoreCache === null || cacheLog === null) return;
+  const db = getDb();
+  if (!db || cacheLog.gen !== dbGeneration()) return;
+  const now = readDataVersion(db);
+  if (now === null || now !== cacheLog.version || now !== taskStoreCacheDataVersion) return;
+  const mark = readChangeLogMark(db);
+  if (!mark || mark.schema !== cacheLog.schema || mark.seq <= cacheLog.seq) return;
+  cacheLog = { ...cacheLog, seq: mark.seq };
+  noteChangeLogSize(mark.seq);
+}
+
+/**
+ * The log keeps its newest CHANGE_LOG_KEEP entries (about 0.5 MB): past CHANGE_LOG_PRUNE_AT more
+ * than were pruned, the oldest are deleted, in a write section of their own (the cache stays: no
+ * task row changes). Never past this server's own position, so its next catch-up still finds all it
+ * needs; another reader further behind finds a gap and reads every row.
+ */
+function noteChangeLogSize(seq: number): void {
+  if (!changeLogOn || changeLogPruning) return;
+  const db = getDb();
+  if (!db) return;
+  if (changeLogPrunedThrough < 0) {
+    const low = db.prepare('SELECT MIN(seq) AS low FROM task_row_changes').get() as { low: number | null } | undefined;
+    changeLogPrunedThrough = (low?.low ?? seq + 1) - 1;
+  }
+  if (seq - changeLogPrunedThrough < changeLogPruneAt) return;
+  const own = cacheLog?.seq ?? droppedLog?.seq ?? seq;
+  const through = Math.min(seq, own) - changeLogKeep;
+  if (through <= changeLogPrunedThrough) return;
+  changeLogPruning = true;
+  changeLogPrune = withWriteLock(async () => {
+    getDb()!.prepare('DELETE FROM task_row_changes WHERE seq <= ?').run(through);
+    changeLogPrunedThrough = through;
+    // Only the log changed: the cache is as true as before.
+    taskStoreCacheSeeded += 1;
+  }).catch((err: unknown) => {
+    log.task.warn('task store change log prune failed', { error: err instanceof Error ? err.message : String(err) });
+  }).finally(() => { changeLogPruning = false; });
+}
+/** The last prune of the change log (tests wait for it). */
+let changeLogPrune: Promise<void> = Promise.resolve();
+export function _changeLogPruneForTesting(): Promise<void> { return changeLogPrune; }
 
 // ── The boot load: the first full load of a server's start, its rows read off the loop thread ──
 /** The boot load while it runs: every reader and writer of the store waits for it (joinBootLoad). */
@@ -441,6 +723,8 @@ export function enterTaskStoreServerMode(): void {
   armTaskStoreBootLoad();
   // WALNUT_TASK_RELOAD_OFF_LOOP=0: the reloads read in place on the loop, as before 2026-12-15 (an instant revert).
   if (process.env.WALNUT_TASK_RELOAD_OFF_LOOP !== '0' && STORE_CACHE_ENABLED) reloadsOffLoop = true;
+  // WALNUT_TASK_CHANGE_LOG=0: a reload reads every row (through the worker), never only the changed ones.
+  if (reloadsOffLoop && process.env.WALNUT_TASK_CHANGE_LOG !== '0' && !isHostReplica()) changeLogOn = true;
 }
 
 /**
@@ -480,6 +764,11 @@ function joinBootLoad(): Promise<void> | null {
   if (!(bootLoadArmed || reload) || !initialized || !STORE_CACHE_ENABLED) return null;
   // Loaded already (an earlier full load, or a prewarm armed on a full cache): nothing left to arm for.
   if (storeViewCurrent()) { bootLoadArmed = false; return null; }
+  // A reload of the rows changed since the cache's position only, read on the loop a few at a time,
+  // as the load in flight below (catchUpOrLoad). Where the log cannot answer, every row through the worker.
+  let plan = reload ? planCatchUp() : null;
+  // A commit landed between the plan's reads (they are not one state): one more plan.
+  if (plan && plan.version !== readDataVersion(getDb()!)) plan = planCatchUp();
   // Inside a write section the file lock is held. The boot load (its file cold: seconds) never starts
   // there: the section loads in place, as before. A reload does, its pages warm: the section waits for
   // it as for one in flight, at most its bound, then loads in place. Either way the rows it gets are
@@ -487,7 +776,8 @@ function joinBootLoad(): Promise<void> | null {
   if (writeLockDepth > 0 && !reload) return null;
   bootLoadArmed = false;
   if (taskStoreCache !== null) {
-    log.task.warn('task store cache dropped: another connection wrote the DB, or it was reopened', {
+    // A catch-up says what it read once applied (applyCatchUp).
+    if (!plan) log.task.warn('task store cache dropped: another connection wrote the DB, or it was reopened', {
       cachedDataVersion: taskStoreCacheDataVersion, currentDataVersion: readDataVersion(getDb()!),
     });
     invalidateTaskStoreCache();
@@ -496,7 +786,10 @@ function joinBootLoad(): Promise<void> | null {
   // The first load of a boot starts the budget its one more shares.
   if (!bootLoadRetried) bootLoadEndsAt = Date.now() + bootLoadBudgetMs;
   let outcome = 'failed' as BootLoadOutcome;
-  const run = loadOffThread(bootLoadEndsAt, kind).then((o) => { outcome = o; }, (err) => {
+  // Taken after the drop above, with the plan's reads: nothing ran between them.
+  const first = plan && plan.version === readDataVersion(getDb()!) ? { plan, mark: storeMark(getDb()!) } : null;
+  const load = first ? catchUpOrLoad(first.plan, first.mark, kind) : loadOffThread(bootLoadEndsAt, kind);
+  const run = load.then((o) => { outcome = o; }, (err) => {
     log.task.warn('task store boot load failed off the loop thread', { load: kind, error: err instanceof Error ? err.message : String(err) });
   }).finally(() => {
     if (bootLoad === run) bootLoad = null;
@@ -642,11 +935,11 @@ async function loadOffThread(endsAt: number, kind: 'boot' | 'reload'): Promise<B
     if (left <= 0) return 'out of time';
     const mark = storeMark(db);
     const startedAt = Date.now();
-    const { rows, registry } = await readTaskRowsOffThread(db, Math.min(BOOT_LOAD_DEADLINE_MS, left));
+    const { rows, registry, logMark } = await readTaskRowsOffThread(db, Math.min(BOOT_LOAD_DEADLINE_MS, left));
     const readMs = Date.now() - startedAt;
     reads.push(readMs);
     // A commit already landed under the read: no decode of rows that will not be applied.
-    const decoded = markHolds(mark) ? { ...(await decodeTaskRowsInSlices(rows, true, BOOT_DECODE_SLICE_MS, reuse)), registry } : null;
+    const decoded = markHolds(mark) ? { ...(await decodeTaskRowsInSlices(rows, true, BOOT_DECODE_SLICE_MS, reuse)), registry, logMark } : null;
     // Checked and applied in one step: nothing runs between.
     if (taskStoreCache !== null) return 'skipped';
     if (decoded === null || !markHolds(mark)) {
@@ -883,6 +1176,13 @@ export function _resetForTesting(): void {
   reloadsOffLoop = false;
   inPlaceLoadOwed = false;
   droppedTasks = null;
+  droppedLog = null;
+  cacheLog = null;
+  changeLogOn = false;
+  changeLogPrunedThrough = -1;
+  changeLogPruning = false;
+  changeLogKeep = CHANGE_LOG_KEEP;
+  changeLogPruneAt = CHANGE_LOG_PRUNE_AT;
   bootLoadEndsAt = 0;
   bootLoadBudgetMs = BOOT_LOAD_ATTEMPTS * BOOT_LOAD_DEADLINE_MS;
   bootLoadJoinInLockMs = 5_000;
@@ -997,6 +1297,7 @@ function withWriteLockNow<T>(fn: () => Promise<T>): Promise<T> {
       // a throw here once left every later task read and write waiting forever.
       try {
         if (taskStoreCacheSeeded === seededAtStart && totalChanges() !== changesAtStart) invalidateTaskStoreCache();
+        else advanceChangeLog();
       } finally {
         resolve!();
       }
@@ -1459,8 +1760,10 @@ async function loadStore(): Promise<TaskStore> {
     invalidateTaskStoreCache();
   }
   const db = getDb()!;
+  // Before the rows: they are complete through at least this position of the change log.
+  const logMark = readChangeLogMark(db);
   const taskRows = db.prepare('SELECT * FROM tasks').all() as Record<string, any>[];
-  return applyLoadedStore(db, decodeTaskRows(taskRows, STORE_CACHE_ENABLED, reusableTasks()), 'in place');
+  return applyLoadedStore(db, { ...decodeTaskRows(taskRows, STORE_CACHE_ENABLED, reusableTasks()), logMark }, 'in place');
 }
 
 /**
@@ -1793,6 +2096,7 @@ async function writeStore(store: TaskStore): Promise<void> {
     taskStoreIndex = null; taskStoreGen += 1;
     taskStoreCacheSeeded += 1;
     droppedTasks = null;
+    droppedLog = null;
   } else {
     invalidateTaskStoreCache();
   }

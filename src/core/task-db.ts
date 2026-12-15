@@ -276,6 +276,9 @@ function openShared(): DatabaseType {
     handle.exec(SCHEMA_SQL);
     // Self-gated on user_version: a copy file this code already knows is left as it is.
     runOneTimeMigrations(handle);
+    // The task rows' change log (TASK_CHANGE_LOG_SQL), after any migration that rebuilds the table.
+    // Not on a host replica: its file is a copy, written only by the follower's apply connection.
+    if (!isHostReplica()) handle.exec(TASK_CHANGE_LOG_SQL);
     // A host replica's file is a copy of the Mac's rows, kept byte for byte by the
     // follower apply connection (docs/plan/walnut-replica-servers-impl.md, section 4:
     // "the replica skips its own store migrations on copy files"). The Mac ran these
@@ -646,6 +649,39 @@ const TASK_PROJECTS_DDL = `
     order_index INTEGER,
     metadata    TEXT
   );
+`;
+
+/**
+ * The ids of task rows any connection changed, in commit order, kept by triggers in the file itself:
+ * every writer fires them (this process, a CLI's, the on-stop hook's raw UPDATE, an older Walnut
+ * build, the sqlite3 shell), so a server whose cache another connection made stale re-reads only the
+ * rows changed since its cache's position (task-manager.ts planCatchUp) instead of every
+ * task: on the Mac 67 such reloads read all ~9,000 rows, 100 to 530 ms each (2026-12-12 to 12-15).
+ *
+ * `seq` is AUTOINCREMENT, so committed entries are numbered without gaps (a rolled-back insert gives
+ * its number back) and sqlite_sequence holds the highest ever: a reader that finds fewer entries
+ * after its position than numbers knows some were pruned and reads every row instead. Only the
+ * server prunes (the oldest, past what it has read and a margin for another reader). What it cannot
+ * see is checked by its reader: a REPLACE that deletes another row on a unique key fires no delete
+ * trigger (recursive_triggers is off), so the reader takes the table's ids from its index; a schema
+ * change (an older build rebuilding the table drops these triggers) moves schema_version, and the
+ * reader then reads every row. An older build ignores the table; its writes still log. Idempotent:
+ * every open runs it (no PRAGMA user_version bump).
+ */
+export const TASK_CHANGE_LOG_TABLE = 'task_row_changes';
+export const TASK_CHANGE_LOG_TRIGGERS = ['task_row_changes_insert', 'task_row_changes_update', 'task_row_changes_delete'] as const;
+const TASK_CHANGE_LOG_SQL = `
+  CREATE TABLE IF NOT EXISTS task_row_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL);
+  CREATE TRIGGER IF NOT EXISTS task_row_changes_insert AFTER INSERT ON tasks BEGIN
+    INSERT INTO task_row_changes (id) VALUES (NEW.id);
+  END;
+  CREATE TRIGGER IF NOT EXISTS task_row_changes_update AFTER UPDATE ON tasks BEGIN
+    INSERT INTO task_row_changes (id) VALUES (NEW.id);
+    INSERT INTO task_row_changes (id) SELECT OLD.id WHERE OLD.id IS NOT NEW.id;
+  END;
+  CREATE TRIGGER IF NOT EXISTS task_row_changes_delete AFTER DELETE ON tasks BEGIN
+    INSERT INTO task_row_changes (id) VALUES (OLD.id);
+  END;
 `;
 
 const SCHEMA_SQL = `
