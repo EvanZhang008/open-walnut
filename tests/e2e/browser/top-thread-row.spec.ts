@@ -14,8 +14,10 @@
  *     pager and Show all stay whole. The floating card stays inside the column.
  *  C. Cards mode off (the task's choice back to On): today's card above the chat.
  *  D. Home's chat slot (Ask Walnut) showing this chat: the same one row, whole, nothing doubled.
- *  E. Acknowledge pressed inside the floating card: the thread goes, the row names the next one at
- *     the same height.
+ *  E. Acknowledge pressed inside the floating card: with threads_ack_stays on, the card greys where it
+ *     stands and the row keeps naming it (the top holds an acknowledged card as every thread list does,
+ *     SessionActionStrip.tsx useAckStay); with it off, the thread goes and the row names the next one.
+ *     The row keeps its height either way.
  *
  * The setup is chat-thread-cards-many.spec.ts's: the chat's rows and stream are mocked
  * (mock-session-harness.ts) over a real lead task whose threads file is written before its first read.
@@ -90,8 +92,8 @@ test.afterAll(async ({ request }) => {
 })
 
 /** The chat on the lead's task, the card part's raw text served as the store has it. */
-async function chatOnLead(page: Page): Promise<void> {
-  await pinPageFlags(page, FLAGS)
+async function chatOnLead(page: Page, off: readonly string[] = []): Promise<void> {
+  await pinPageFlags(page, FLAGS.filter((f) => !off.includes(f)), off)
   await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     const url = new URL(route.request().url())
@@ -374,10 +376,9 @@ test('Home\'s chat slot showing this chat in cards mode: the same one row, whole
   expect(errors).toEqual([])
 })
 
-test('Acknowledge inside the floating card: the thread goes and the row names the next at the same height', async ({ page }) => {
-  const errors: string[] = []
-  page.on('pageerror', (e) => errors.push(e.message))
-  await chatOnLead(page)
+/** The chat on the lead's task in cards mode, the row up; `off` names flags pinned off on the page. */
+async function rowOnLead(page: Page, off: readonly string[] = []): Promise<{ panel: Locator; top: Locator; row: Locator; title: Locator }> {
+  await chatOnLead(page, off)
   const hist = await open(page)
   await waitForWs(page)
   await expect(hist).toContainText('TR_LAST', { timeout: 60_000 })
@@ -386,27 +387,54 @@ test('Acknowledge inside the floating card: the thread goes and the row names th
   const top = panel.getByTestId('top-thread')
   await expect(top).toHaveAttribute('data-form', 'row', { timeout: 30_000 })
   const row = top.getByTestId('top-thread-row')
-  const title = row.getByTestId('top-thread-row-title')
-  await expect(row.getByTestId('top-thread-pos')).toHaveText('1 / 4')
-  const rowHeight = await heightOf(row)
-  // The second thread (answered): its card floats, its Acknowledge pressed there.
+  return { panel, top, row, title: row.getByTestId('top-thread-row-title') }
+}
+
+/** Pages the row to the thread titled `id`, floats its card and presses the card's Acknowledge. */
+async function acknowledgeInFloat(page: Page, row: Locator, title: Locator, id: string): Promise<Locator> {
   await row.getByTestId('top-thread-next').click()
-  await expect(title).toContainText(TITLES[TOMATO]!)
+  await expect(title).toContainText(TITLES[id]!)
   await title.click()
   const float = page.getByTestId('top-thread-float')
-  await expect(float).toHaveAttribute('data-thread-id', TOMATO)
+  await expect(float).toHaveAttribute('data-thread-id', id)
   // The card's own Acknowledge, or its reply box's (threads_card_boxes): the one key of that name.
   const ack = float.getByRole('button', { name: 'Acknowledge', exact: true }).first()
   await expect(ack).toBeVisible()
   await ack.click()
-  // The thread is acknowledged on the server, the row names another, one fewer, the same height.
-  await expect(row.getByTestId('top-thread-pos')).toHaveText(/^\d \/ 3$/, { timeout: 30_000 })
-  await expect(title).not.toContainText(TITLES[TOMATO]!)
+  return float
+}
+
+test('Acknowledge inside the floating card, acknowledged cards staying: the card greys in place and the row holds it', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const { panel, top, row, title } = await rowOnLead(page)
+  await expect(row.getByTestId('top-thread-pos')).toHaveText('1 / 4')
+  const rowHeight = await heightOf(row)
+  const float = await acknowledgeInFloat(page, row, title, TOMATO)
+  // Acknowledged on the server and drawn grey where it stands: nothing moves under his pointer.
+  await expect(float).toContainText('Acknowledged', { timeout: 30_000 })
+  await expect(float).toHaveAttribute('data-thread-id', TOMATO)
+  await expect(row.getByTestId('top-thread-pos')).toHaveText('2 / 4')
+  await expect(top).toHaveAttribute('data-thread-id', TOMATO)
   expect(await heightOf(row)).toBe(rowHeight)
-  await expect(top).not.toHaveAttribute('data-thread-id', TOMATO)
-  const named = await top.getAttribute('data-thread-id')
-  console.log(`[top-row] after the Acknowledge the row names ${named}; float ${await float.count() ? await float.getAttribute('data-thread-id') : 'closed'}`)
   await page.waitForTimeout(300)
   await shot(page, panel, '7-after-ack', 620)
+  expect(errors).toEqual([])
+})
+
+test('Acknowledge inside the floating card: the thread goes and the row names the next at the same height', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  // The previous test acknowledged the tomato thread: three are left. Cards that stay are off here.
+  const { top, row, title } = await rowOnLead(page, ['threads_ack_stays'])
+  await expect(row.getByTestId('top-thread-pos')).toHaveText('1 / 3')
+  const rowHeight = await heightOf(row)
+  await acknowledgeInFloat(page, row, title, HERBS)
+  await expect(row.getByTestId('top-thread-pos')).toHaveText(/^\d \/ 2$/, { timeout: 30_000 })
+  await expect(title).not.toContainText(TITLES[HERBS]!)
+  await expect(top).not.toHaveAttribute('data-thread-id', HERBS)
+  expect(await heightOf(row)).toBe(rowHeight)
+  const float = page.getByTestId('top-thread-float')
+  console.log(`[top-row] after the Acknowledge the row names ${await top.getAttribute('data-thread-id')}; float ${await float.count() ? await float.getAttribute('data-thread-id') : 'closed'}`)
   expect(errors).toEqual([])
 })
