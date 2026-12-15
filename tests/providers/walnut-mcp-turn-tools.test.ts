@@ -267,3 +267,34 @@ describe('a Walnut MCP server from an older build than its host runs', () => {
     await b.gracefulStop(true).catch(() => {})
   }, 40_000)
 })
+
+describe('a Walnut MCP server of an older build in a process that sits idle (the stale-build sweep)', () => {
+  // 2026-12-14: idle sessions reached no turn end after a deploy, so their servers kept the deleted
+  // build they started from (Mac: 6 servers, 5 builds, 0.76 GB).
+  it('is restarted with no turn, once per host build; a process with a turn running is passed over', async () => {
+    process.env.MOCK_CLAUDE_MCP_SERVER_VERSION = host.version!
+    const session = start('t-idle-sweep', 'snapshot-clean-turn:one')
+    const judged = () => (session as unknown as { _walnutBuildJudged: unknown; _mountAsking: boolean })
+    await waitUntil(() => results >= 1 && session.processStatus === 'idle' && judged()._walnutBuildJudged !== null && !judged()._mountAsking, 15000, 'turn end judged')
+    expect(sent('mcp_reconnect')).toBe(0)
+    // The host is on the build the turn end judged: the sweep asks nothing.
+    expect(await session.restartStaleWalnutServer()).toBe(false)
+    expect(sent('mcp_status')).toBe(1)
+    // A deploy: the host runs a new build; the idle process's server is still the old one.
+    host.version = 'walnut-daemon-fedcba987654'
+    expect(await session.restartStaleWalnutServer()).toBe(true)
+    expect(sent('mcp_status')).toBe(2)
+    expect(sent('mcp_reconnect')).toBe(1)
+    // Judged against that build: the next sweeps send nothing, even while the mock still says the old build.
+    expect(await session.restartStaleWalnutServer()).toBe(false)
+    expect(sent('mcp_status')).toBe(2)
+    // A background agent that may be calling the server: left alone.
+    host.version = 'walnut-daemon-111111111111'
+    const bg = (session as unknown as { _bgTasks: Map<string, Record<string, unknown>> })._bgTasks
+    bg.set('agent-1', { status: 'running', isBackgrounded: true, taskType: 'local_agent', startedAt: Date.now() })
+    expect(await session.restartStaleWalnutServer()).toBe(false)
+    expect(sent('mcp_status')).toBe(2)
+    expect(sent('mcp_reconnect')).toBe(1)
+    await session.gracefulStop(true).catch(() => {})
+  }, 40_000)
+})

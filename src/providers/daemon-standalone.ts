@@ -3833,6 +3833,8 @@ const pluginJobs = createPluginJobSupervisor({
   randomToken: () => crypto.randomBytes(32).toString('hex'),
   killGroup: signalGroup,
   program: () => ({ command: walnutCliArgv[0]!, args: [...walnutCliArgv.slice(1), 'walnut', 'plugin-job'] }),
+  // The build that program runs: an adopted long-running run of another one is started again on it.
+  build: () => DAEMON_VERSION,
   baseEnv: pluginJobBaseEnv,
   gatewaySocket: () => GATEWAY_SOCK_PATH,
   // host-call-entry-v1: the job's run id gets a token of its own, ended with the run.

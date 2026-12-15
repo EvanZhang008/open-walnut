@@ -613,6 +613,59 @@ describe('a new daemon', () => {
   })
 })
 
+describe('a new daemon of another build', () => {
+  // 2026-12-14, clouddev: a worker adopted across two days of updates still ran the deleted
+  // walnut-core of its first daemon (0.17 GB held on disk).
+  it('starts an adopted long-running run again on its own build, once the old run has exited', () => {
+    let sup = createPluginJobSupervisor(deps({ build: () => 'walnut-daemon-a' }))
+    sup.configure('/h', spec([job()]))
+    expect(spawned).toHaveLength(1)
+    // A restart of the same build adopts the run and leaves it alone.
+    sup = createPluginJobSupervisor(deps({ build: () => 'walnut-daemon-a' }))
+    timers = []
+    sup.boot()
+    expect(signals).toEqual([])
+    expect(sup.status('/h').jobs[0]).toMatchObject({ state: 'running', pid: 1000 })
+    // Another build: the old run is stopped, and the new one waits until it is gone.
+    sup = createPluginJobSupervisor(deps({ build: () => 'walnut-daemon-b' }))
+    timers = []
+    sup.boot()
+    expect(signals).toContainEqual({ pid: 1000, signal: 'SIGTERM' })
+    expect(spawned).toHaveLength(1)
+    procs.delete(1000)
+    advance(15_000)
+    expect(spawned).toHaveLength(2)
+    expect(sup.status('/h').jobs[0]).toMatchObject({ state: 'running', pid: 1001 })
+    // The run it started is its own build's: the next daemon of that build keeps it.
+    sup = createPluginJobSupervisor(deps({ build: () => 'walnut-daemon-b' }))
+    timers = []
+    signals = []
+    sup.boot()
+    expect(signals).toEqual([])
+    expect(spawned).toHaveLength(2)
+  })
+
+  it('moves a run saved before builds were named, and never an every run or one it cannot tell', () => {
+    // Saved by a daemon that named no build.
+    let sup = createPluginJobSupervisor(deps())
+    sup.configure('/h', spec([job(), job({ job: 'poll', kind: 'every', everyMs: 60_000 })]))
+    advance(60_000)
+    const every = sup.status('/h').jobs.find((j) => j.job === 'poll')!
+    expect(every.pid).toBeDefined()
+    sup = createPluginJobSupervisor(deps({ build: () => 'walnut-daemon-b' }))
+    timers = []
+    sup.boot()
+    expect(signals.map((s) => s.pid)).toEqual([1000])
+    // `ps` failing: a run it cannot tell is its own is never signalled, whatever its build.
+    sup = createPluginJobSupervisor(deps({ build: () => 'walnut-daemon-c' }))
+    timers = []
+    signals = []
+    psBroken = true
+    sup.boot()
+    expect(signals).toEqual([])
+  })
+})
+
 describe('status and logs', () => {
   it('reads the metrics the job wrote, and the newest log lines', () => {
     const sup = createPluginJobSupervisor(deps())

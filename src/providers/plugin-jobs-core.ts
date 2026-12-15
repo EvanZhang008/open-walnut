@@ -133,6 +133,13 @@ export interface PluginJobDeps {
   killGroup: (pid: number, signal: 'SIGTERM' | 'SIGKILL') => void
   /** How to run this daemon's `walnut plugin-job`: the bundle and the job name are appended. */
   program: () => { command: string; args: string[] }
+  /**
+   * The build `program` runs (the daemon's version). A long-running run adopted from an earlier daemon of
+   * another build is started again on this one: a deploy replaces the program file, and a run of the old
+   * one kept that file on disk for as long as it lived (2026-12-14, clouddev: a worker 2 days old held a
+   * deleted 0.17 GB build). Absent: adopted runs are kept whatever they run.
+   */
+  build?: () => string
   /** What every job starts with (this daemon's PATH, HOME, ...), before the job's own variables. */
   baseEnv: () => Record<string, string>
   /** This daemon's agent gateway socket: the job's walnut.ops reach Walnut through it. */
@@ -204,7 +211,7 @@ export function createPluginJobSupervisor(deps: PluginJobDeps) {
    * One process of a job. `spawned`: this daemon's own child whose exit it has not
    * seen, so its pid can belong to no other process. `startTime` null: not read yet.
    */
-  interface Proc { pid: number; startTime: string | null; sid: string; spawned: boolean; exited: boolean; sock?: string }
+  interface Proc { pid: number; startTime: string | null; sid: string; spawned: boolean; exited: boolean; sock?: string; build?: string }
 
   interface Entry {
     spec: PluginJobSpec
@@ -335,7 +342,7 @@ export function createPluginJobSupervisor(deps: PluginJobDeps) {
   }
 
   function procState(p: Proc): Record<string, unknown> {
-    return { pid: p.pid, startTime: p.startTime, sid: p.sid, ...(p.sock ? { sock: p.sock } : {}) }
+    return { pid: p.pid, startTime: p.startTime, sid: p.sid, ...(p.sock ? { sock: p.sock } : {}), ...(p.build ? { build: p.build } : {}) }
   }
 
   /**
@@ -677,7 +684,8 @@ export function createPluginJobSupervisor(deps: PluginJobDeps) {
     })
     child.unref()
     if (!child.pid) return // the error event follows
-    proc = { pid: child.pid, startTime: deps.startTimeOf(child.pid), sid, spawned: true, exited: false, ...(sock ? { sock } : {}) }
+    const build = deps.build?.()
+    proc = { pid: child.pid, startTime: deps.startTimeOf(child.pid), sid, spawned: true, exited: false, ...(sock ? { sock } : {}), ...(build ? { build } : {}) }
     e.proc = proc
     e.startedAt = deps.now()
     setState(e, 'running')
@@ -849,13 +857,30 @@ export function createPluginJobSupervisor(deps: PluginJobDeps) {
   function num(v: unknown): number | undefined { return typeof v === 'number' && Number.isFinite(v) ? v : undefined }
 
   /** A proc saved by an earlier daemon, or null when the record is not one. */
-  function savedProc(s: { pid?: unknown; startTime?: unknown; sid?: unknown; sock?: unknown }): Proc | null {
+  function savedProc(s: { pid?: unknown; startTime?: unknown; sid?: unknown; sock?: unknown; build?: unknown }): Proc | null {
     const pid = num(s.pid) ?? 0
     if (pid <= 1) return null
     const startTime = typeof s.startTime === 'string' ? s.startTime : null
     const sid = typeof s.sid === 'string' && s.sid.startsWith(RUN_SID_PREFIX) && s.sid.length <= 200 ? s.sid : RUN_SID_PREFIX + deps.randomToken()
     const sock = typeof s.sock === 'string' && s.sock.startsWith('/') && s.sock.endsWith('.sock') && Buffer.byteLength(s.sock) <= 100 ? s.sock : undefined
-    return { pid, startTime, sid, spawned: false, exited: false, ...(sock ? { sock } : {}) }
+    const build = typeof s.build === 'string' && s.build.length <= 200 ? s.build : undefined
+    return { pid, startTime, sid, spawned: false, exited: false, ...(sock ? { sock } : {}), ...(build ? { build } : {}) }
+  }
+
+  /**
+   * An adopted long-running run of another build (or one saved before builds were) holds that build's
+   * file for its whole life: it is started again on this one, once the old run has exited. Only when the
+   * new run can start (its bundle is the one the spec names), so a working run is never traded for a
+   * refused one. An every run ends by itself within its timeout; a run this daemon cannot tell is its own
+   * is never passed here.
+   */
+  function moveToThisBuild(e: Entry, k: string, p: Proc): void {
+    const now = deps.build?.()
+    if (!now || e.spec.kind !== 'long-running' || p.build === now) return
+    if (deps.sha256File(e.spec.bundle.file) !== e.spec.bundle.sha256) return
+    deps.log('info', 'plugin jobs: an adopted run runs another build, starting it on this one', { job: k, pid: p.pid, runs: p.build ?? 'unknown', build: now })
+    stopRun(e)
+    begin(e)
   }
 
   /** A new daemon: finish the stops an earlier one began, adopt the runs still going, schedule or start the rest. */
@@ -915,6 +940,7 @@ export function createPluginJobSupervisor(deps: PluginJobDeps) {
           watch(e, e.gen)
           watchLog(e, e.gen)
           if (j.kind === 'every') armTimeout(e, e.gen)
+          if (id === 'ours') moveToThisBuild(e, k, p)
         } else {
           begin(e, e.lastRunAt)
         }

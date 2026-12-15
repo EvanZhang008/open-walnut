@@ -56,6 +56,7 @@ import { sentBackForReadback } from '../lib/hidden-from-chat.js'
 import { dropSentBackReplies, noteTurnReply } from '../core/session-hooks/derive/session.js'
 import { requestTagOn, requestTagValue, withRequestTagHeaders } from '../core/sessions/request-tag.js'
 import { requestTagProject } from '../core/sessions/request-tag-project.js'
+import { createStaleBuildSweep, STALE_BUILD_AFTER_CONNECT_MS, type StaleBuildSweep } from '../core/sessions/stale-build-sweep.js'
 import { COMPACTED_MESSAGE, COMPACTING_MESSAGE, COMPACTION_FAILED_MESSAGE, COMPACTION_STOPPED_DETAIL, COMPACTION_STOPPED_MESSAGE, compactedDetail, firstSightingOfLine } from '../core/stream/compaction-notice.js'
 import { HOOK_LIFECYCLE_SUBTYPES, hookFailureNotice } from '../core/stream/hook-notice.js'
 import { SILENT_SYSTEM_SUBTYPES, systemEventView } from '../core/stream/system-event-view.js'
@@ -11884,24 +11885,88 @@ export class ClaudeCodeSession {
    * one started by then. A background shell command (`local_bash`: a build, a test run, a Monitor) never
    * calls it (2026-11-29, 150 clouddev sessions: 30,058 of 32,011 background tasks were shell commands).
    */
-  private mcpCallersRunning(before?: number): boolean {
+  private mcpCallersRunning(before?: number, since?: number): boolean {
     for (const t of this._bgTasks.values()) {
       if (ClaudeCodeSession._BG_TERMINAL_STATUSES.has(t.status) || t.taskType === 'local_bash') continue
       if (before !== undefined && t.startedAt !== undefined && t.startedAt > before) continue
+      // With `since`: one started before it is taken as one whose end event was lost.
+      if (since !== undefined && t.startedAt !== undefined && t.startedAt < since) continue
       return true
     }
     return false
   }
 
-  private async restartWalnutServerBehind(pid: number, reply: unknown): Promise<void> {
+  private async restartWalnutServerBehind(pid: number, reply: unknown, callersSince?: number): Promise<boolean> {
     const { walnutServerBehind } = await import('../core/usage-watch/mount-watch.js')
-    const { getConnectedDaemonConnection } = await import('./daemon-connection.js')
-    const running = getConnectedDaemonConnection(this._host || '__local__')?.daemonVersion
+    const running = await this.hostWalnutBuild()
     const behind = walnutServerBehind(reply, running)
+    // Judged for good against this host build (the idle sweep asks no more until it changes) only when
+    // the answer is final: the server is not behind, or its restart is tried now. A restart put off for a
+    // turn or a background agent is asked again by the next sweep.
+    const judged = () => { if (running) this._walnutBuildJudged = { pid, running } }
+    if (!behind) { judged(); return false }
     // Between turns only, and with nothing in the background that may be calling it (a call in flight
     // is cut by the restart). The next turn end asks again (at most every TURN_END_MOUNT_GAP_MS).
-    if (!behind || this._processStatus !== 'idle' || this.mcpCallersRunning() || this.pid !== pid) return
-    await this.reconnectWalnutServer(pid, `server build ${behind}, host runs ${running}`, `build:${behind}`)
+    if (!this.betweenTurns() || this.mcpCallersRunning(undefined, callersSince) || this.pid !== pid) return false
+    judged()
+    return this.reconnectWalnutServer(pid, `server build ${behind}, host runs ${running}`, `build:${behind}`)
+  }
+
+  /** The build this session's host's Walnut server runs now (the one a new walnut MCP server there starts from), or null. */
+  private async hostWalnutBuild(): Promise<string | null> {
+    const { getConnectedDaemonConnection } = await import('./daemon-connection.js')
+    return getConnectedDaemonConnection(this._host || '__local__')?.daemonVersion ?? null
+  }
+
+  /**
+   * No turn runs: idle, ended in an error, or running only for a background shell command or a wakeup
+   * (detachedBgActive, wakeupPending) after a turn this runner saw end. A process left like that for days
+   * is the one whose server keeps an old build longest.
+   */
+  private betweenTurns(): boolean {
+    return this._processStatus === 'idle' || this._processStatus === 'error' || (this._processStatus === 'running' && this._turnResultEmitted)
+  }
+
+  /** The process and host build whose walnut server was last judged (restartWalnutServerBehind). */
+  private _walnutBuildJudged: { pid: number; running: string } | null = null
+
+  /**
+   * How long a background agent keeps the idle sweep from restarting a server: its end event may have
+   * been lost (RECONNECT_WAIT_MS for a drop; a sweep has no hurry, so longer).
+   */
+  static STALE_SERVER_CALLER_WAIT_MS = 60 * 60_000
+
+  /**
+   * The idle side of restartWalnutServerBehind, for the stale-build sweep (core/sessions/stale-build-sweep.ts).
+   * The turn end is the only other place a server from an older build is restarted, and a process that sits
+   * idle has none: its server kept the build it started from, and that build's file, which every deploy
+   * deletes, stayed on disk for the process's whole life (2026-12-14: on the Mac 6 servers held 5 deleted
+   * builds, 0.76 GB, the oldest from 30 h before; on clouddev 25 held 7). Asked once per process and host
+   * build, so a sweep between deploys costs no request; between turns only, with no background agent
+   * started in the last STALE_SERVER_CALLER_WAIT_MS that may be calling it. True when the server was
+   * restarted. Never throws.
+   */
+  async restartStaleWalnutServer(): Promise<boolean> {
+    const pid = this.pid
+    if (!this._transport || pid === null || !this.claudeSessionId) return false
+    const callersSince = Date.now() - ClaudeCodeSession.STALE_SERVER_CALLER_WAIT_MS
+    if (!this.betweenTurns() || this._mountAsking || this._walnutReconnecting || this.mcpCallersRunning(undefined, callersSince)) return false
+    if (!this._requestedMcpServers.includes('walnut') || MOUNT_NOT_HAD.has(this._walnutMountVerdict ?? '')) return false
+    const running = await this.hostWalnutBuild()
+    // A build run from source ('dev') or one not known is never judged (walnutServerBehind): nothing to ask.
+    if (!running || !running.startsWith('walnut-daemon-')) return false
+    if (this._walnutBuildJudged?.pid === pid && this._walnutBuildJudged.running === running) return false
+    if (this._mountAsking) return false
+    this._mountAsking = true
+    try {
+      const reply = await this.readControlPayload('mcp-status', 'mcp_status', 10_000)
+      if (!reply || this.pid !== pid) return false
+      const { walnutMountStatus } = await import('../core/usage-watch/mount-watch.js')
+      if (!walnutMountStatus(reply)) return false
+      return await this.restartWalnutServerBehind(pid, reply, callersSince)
+    } catch { return false } finally {
+      this._mountAsking = false
+    }
   }
 
   /** The (process, server build) pairs restarted already: one try each, so a host that lags never loops. */
@@ -13346,6 +13411,8 @@ async function taskMayBeInArea(taskId: string | undefined): Promise<boolean> {
 
 export class SessionRunner {
   private sessions = new Map<string, ClaudeCodeSession>()
+  /** Restarts old-build Walnut MCP servers of idle processes (core/sessions/stale-build-sweep.ts). */
+  private staleBuildSweep: StaleBuildSweep | null = null
   /** One native constructor and stream owner per session across every attach entry. */
   private nativeAttachPromises = new Map<string, Promise<ClaudeCodeSession | undefined>>()
   /** Daemon snapshots' cron arms that came for a sid before its runner session was registered (a pull
@@ -13911,6 +13978,14 @@ export class SessionRunner {
     this.startupRecoveryDone = startupRecovery().catch((err) => {
       log.session.error('startup recovery failed', { error: err instanceof Error ? err.message : String(err) })
     })
+    // Walnut MCP servers of an older build than their host runs, in processes that sit idle (stale-build-sweep.ts).
+    this.staleBuildSweep?.stop()
+    this.staleBuildSweep = createStaleBuildSweep({
+      targets: () => [...this.sessions.values()].filter((s) => s.active),
+      log: (msg, data) => log.session.info(msg, data),
+    })
+    this.staleBuildSweep.start()
+    void this.startupRecoveryDone.then(() => this.staleBuildSweep?.soon(STALE_BUILD_AFTER_CONNECT_MS, 'startup'))
     void this.startupRecoveryDone.then(() => this._markInitialized())
 
     // Event-driven redelivery: when a host's daemon (re)connects, drain any
@@ -13921,6 +13996,8 @@ export class SessionRunner {
     import('./daemon-connection.js').then(({ setOnDaemonHostConnected }) => {
       setOnDaemonHostConnected((hostKey, connection) => {
         this.sendLinkHeld(hostKey)
+        // A host that connects may run a new build (a deploy, an update): servers of the old one move to it.
+        this.staleBuildSweep?.soon(STALE_BUILD_AFTER_CONNECT_MS, `host ${hostKey} connected`)
         this.redeliverPendingForHost(hostKey, connection).catch((err) => {
           log.session.warn('reconnect redelivery failed', { hostKey, error: err instanceof Error ? err.message : String(err) })
         })
@@ -14349,6 +14426,8 @@ export class SessionRunner {
    * Use this for graceful server shutdown — sessions continue running.
    */
   destroy(): void {
+    this.staleBuildSweep?.stop()
+    this.staleBuildSweep = null
     this.acpLifecycleEpoch++
     this.acpDestroyed = true
     this.nativeAttachPromises.clear()
