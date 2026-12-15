@@ -49,6 +49,7 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
   'src/core/org/thread-one-id-view.ts': [['short', 'the node ids looked up in the task list (a map, nothing awaited)'], ['short', 'handedIndex: reads only']],
   'src/core/recent-touch-history.ts': [['short', 'readHistory: reads each node\'s threads for his own messages, in batches']],
   'src/core/org/thread-popup.ts': [['short', 'keepersOfEachViewer: each holder\'s viewers, in memory, nothing awaited'], ['short', 'findThreadOwner: reads only'], ['short', 'locateThread: reads only']],
+  'src/core/org/thread-holder-find.ts': [['short', 'findThreadHolder: reads only, the nodes whose stored text names the id']],
   'src/core/org/thread-below-list.ts': [['short', 'belowThreads: reads the open threads of the tasks below a leader, reads only']],
   'src/core/org/thread-tree-merge.ts': [['short', 'mergeAcrossTree: one merge he or a node asked for, over the threads of one tree']],
   'src/core/org/threads-store.ts': [['short', 'sweepClosedThreads: deletes closed threads past their week, a store write a node']],

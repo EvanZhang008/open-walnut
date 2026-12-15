@@ -17,15 +17,11 @@ const g = globalThis as unknown as Record<string, unknown>
 const saved: Record<string, unknown> = {}
 const GLOBALS = ['window', 'document', 'Event', 'ResizeObserver', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle', 'CSS',
   'Node', 'Element', 'HTMLElement', 'navigator', 'IS_REACT_ACT_ENVIRONMENT']
-let doc: Document
-let focus: typeof import('../../web/src/components/org/thread-focus')
-
-beforeAll(async () => {
-  vi.useFakeTimers()
-  const { window, document } = parseHTML('<!doctype html><html><body></body></html>')
-  for (const k of GLOBALS) saved[k] = g[k]
-  const w = window as unknown as Record<string, unknown>
-  Object.assign(g, {
+// The document the module needs, then the module itself, at the top level (no hook limit applies).
+const { window, document } = parseHTML('<!doctype html><html><body></body></html>')
+for (const k of GLOBALS) saved[k] = g[k]
+const w = window as unknown as Record<string, unknown>
+Object.assign(g, {
     window, document, Event: w.Event, Node: w.Node, Element: w.Element, HTMLElement: w.HTMLElement,
     navigator: w.navigator ?? { userAgent: 'node' }, IS_REACT_ACT_ENVIRONMENT: true,
     ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
@@ -33,10 +29,11 @@ beforeAll(async () => {
     cancelAnimationFrame: () => {},
     getComputedStyle: () => ({ overflowY: 'visible', scrollPaddingTop: '0px', scrollMarginTop: '0px' }),
     CSS: { escape: (v: string) => v },
-  })
-  doc = document as unknown as Document
-  focus = await import('../../web/src/components/org/thread-focus')
 })
+const doc = document as unknown as Document
+const focus = await import('../../web/src/components/org/thread-focus')
+
+beforeAll(() => { vi.useFakeTimers() })
 
 afterAll(() => {
   vi.useRealTimers()

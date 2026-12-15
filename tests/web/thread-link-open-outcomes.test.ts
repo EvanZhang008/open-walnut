@@ -18,7 +18,7 @@ type Opts = { signal?: AbortSignal; priority?: string }
 const api = vi.hoisted(() => ({ get: (async () => ({})) as (path: string, params: unknown, opts: Opts) => Promise<unknown>, calls: [] as Opts[] }))
 vi.mock('@/api/client', () => ({ apiGet: (path: string, params: unknown, opts: Opts) => { api.calls.push(opts); return api.get(path, params, opts) } }))
 vi.mock('@/popout/openPopout', () => ({ isPopoutPath: () => false }))
-vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {} } }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
 const { ApiError } = await import('../../web/src/api/api-error')
 const open = await import('../../web/src/utils/thread-link-open')

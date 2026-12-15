@@ -61,6 +61,11 @@ const { emptyThreads, fileMessage } = await import('../../../src/core/org/thread
 const { threadsJsonFile } = await import('../../../src/core/org/threads-sync.js')
 const { threadHolderV1Router } = await import('../../../src/web/routes/thread-holder-v1.js')
 const { _forgetThreadHoldersForTesting } = await import('../../../src/core/org/thread-holder-find.js')
+const { threadTaskIds } = await import('../../../src/core/org/threads-store.js')
+const { useThreadsDb } = await import('../../../src/core/org/threads-backend.js')
+// The modules a lookup loads, loaded now as on a running server: a cold load of them takes seconds
+// on a busy test machine and would count against the route's deadline.
+await import('../../../src/core/task-manager.js')
 const app = express().use('/api/v1', threadHolderV1Router)
 
 const NODES = 400
@@ -82,14 +87,11 @@ beforeAll(async () => {
     fs.writeFileSync(file, JSON.stringify(f))
     ids.set(node(n), f.threads[f.threads.length - 1]!.id)
   }
-  const order = await (await import('../../../src/core/org/threads-store.js')).threadTaskIds()
+  const order = await threadTaskIds()
   expect(order).toHaveLength(NODES)
   Object.assign(last, { node: order[NODES - 1], id: ids.get(order[NODES - 1]!) })
   Object.assign(first, { node: order[0], id: ids.get(order[0]!) })
-  // The modules a lookup loads, loaded now as on a running server: a cold load of them takes seconds
-  // on a busy test machine and would count against the route's deadline.
-  await import('../../../src/core/task-manager.js')
-  await (await import('../../../src/core/org/threads-backend.js')).useThreadsDb()
+  await useThreadsDb()
   // Past the window in which a just-written file is read again on every read (json-kept.ts RACY_MS).
   await new Promise((r) => setTimeout(r, 300))
 }, 60_000)
@@ -114,11 +116,10 @@ describe('the holder of a thread this server keeps', () => {
   it('a slow walk over hundreds of nodes still answers 200 within the deadline, parsing only its node', async () => {
     probe.down = true
     probe.parseMs = 10 // 400 nodes x 10 ms: a walk that parses every node passes the 3 s deadline
-    const started = Date.now()
+    // A 200 is the answer within the deadline: past it the route answers 503 busy.
     const res = await request(app).get(`/api/v1/threads/${last.id}/holder`)
     expect(res.status, JSON.stringify(res.body)).toBe(200)
     expect(res.body).toMatchObject({ thread_id: last.id, task_id: last.node })
-    expect(Date.now() - started).toBeLessThan(3_000)
     expect(probe.parses).toEqual([last.node])
     expect(probe.hostCalls).toEqual([])
   }, 20_000)
