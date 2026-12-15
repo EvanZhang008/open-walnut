@@ -27,7 +27,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { closeMenus, pickCards, pickMode } from './chat-cards-mode-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { removeTask, send } from './thread-reply-card-helpers'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { withCssColor } from './css-color'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { replyKeyOf } from '../../../src/core/org/thread-reply-view'
@@ -119,7 +119,7 @@ test.beforeAll(async ({ request }) => {
     { ...base(T.order, 'Seed order', 'waiting'), messages: [old('tm-00000000cda1')], reply: W.order, replyAt: FILED_AT },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  writeLeadThreads(walnutHome, lead.task, threads)
 })
 
 test.afterAll(async ({ request }) => {

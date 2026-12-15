@@ -22,7 +22,7 @@ import { expect, test, type Locator } from '@playwright/test'
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
-import { removeTask, send } from './thread-reply-card-helpers'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 import { CARD_TAG_NAME } from '../../../src/lib/card-tag'
 import { parseSessionMessages } from '../../../src/core/history-parse'
@@ -72,7 +72,7 @@ test.beforeAll(async ({ request }) => {
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
   const thread = (id: string, title: string) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', createdAt: at(31), updatedAt: at(28), messages: [{ id: `tm-${id.slice(3)}`, at: at(30), text: 'How is it going?', via: 'chat', sid: MOCK_SESSION_ID }] })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads: [thread(BEDS, 'Tomato beds'), thread(SEEDS, 'Seed order')] }))
+  writeLeadThreads(walnutHome, lead.task, [thread(BEDS, 'Tomato beds'), thread(SEEDS, 'Seed order')])
 })
 
 test.afterAll(async ({ request }) => {

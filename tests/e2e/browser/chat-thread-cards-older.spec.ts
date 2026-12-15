@@ -16,7 +16,7 @@ import { expect, test, type Route } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
-import { removeTask, send } from './thread-reply-card-helpers'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 
@@ -64,7 +64,7 @@ test.beforeAll(async ({ request }) => {
     messages: [{ id: 'tm-00000000cd21', at: at(90), text: OLD_ASK, via: 'chat', sid: MOCK_SESSION_ID, answer: { at: at(89), text: PART, part: true, sid: MOCK_SESSION_ID } }],
   }]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  writeLeadThreads(walnutHome, lead.task, threads)
 })
 
 test.afterAll(async ({ request }) => {

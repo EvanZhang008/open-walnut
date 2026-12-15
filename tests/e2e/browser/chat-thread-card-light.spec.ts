@@ -32,7 +32,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { markTopAtPress, movedSincePress, pickCards } from './chat-cards-mode-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { removeTask, send } from './thread-reply-card-helpers'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { cssColorToRgba } from './css-color'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { LATEST_WORDS } from '../../../web/src/components/sessions/chat-thread-card-model'
@@ -98,7 +98,7 @@ test.beforeAll(async ({ request }) => {
     { ...base(T.shed, 'Potting shed', 'working'), messages: old('tm-00000000c171') },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  writeLeadThreads(walnutHome, lead.task, threads)
 })
 
 test.afterAll(async ({ request }) => {

@@ -19,7 +19,7 @@ import { pinPageFlags } from './page-flags'
 import { markTopAtPress, movedSincePress, pickCards, writesFrom } from './chat-cards-mode-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { removeTask, send } from './thread-reply-card-helpers'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -65,7 +65,7 @@ test.beforeAll(async ({ request }) => {
     reply: HERB, replyAt: FILED_AT,
   }]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  writeLeadThreads(walnutHome, lead.task, threads)
 })
 
 test.afterAll(async ({ request }) => {

@@ -16,7 +16,7 @@ import { expect, test, type Locator } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
-import { removeTask, send } from './thread-reply-card-helpers'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 import { CARD_MAX, CARD_TAG_NAME, cardOpenLine, stripCardTags } from '../../../src/lib/card-tag'
 
@@ -65,7 +65,7 @@ test.beforeAll(async ({ request }) => {
   const thread = (id: string, title: string) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', createdAt: at(31), updatedAt: at(29), messages: [{ id: `tm-${id.slice(3)}`, at: at(30), text: 'How is it going?', via: 'chat', sid: MOCK_SESSION_ID }] })
   const threads = [...BEDS.map((id, n) => thread(id, `Bed ${n + 1}`)), thread(HEDGE, 'Hedge'), { ...thread(ROSES, 'Roses'), state: 'working' }]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  writeLeadThreads(walnutHome, lead.task, threads)
 })
 
 test.afterAll(async ({ request }) => {

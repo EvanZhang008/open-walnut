@@ -24,7 +24,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { pickCards } from './chat-cards-mode-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { removeTask, send } from './thread-reply-card-helpers'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { gateFiles } from './gate-files'
 import { sayDirective } from './card-stream-helpers'
 import { holdSends } from './chat-card-send-hold'
@@ -91,7 +91,7 @@ test.beforeAll(async ({ request }) => {
     { ...base(T.fern, 'Fern bed'), messages: old('tm-00000000cf31'), reply: FERN, replyAt: FILED_AT },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  writeLeadThreads(walnutHome, lead.task, threads)
   // The lead's own session, on the stand-in CLI: where his Reply goes, and what answers it.
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: START, taskId: lead.task })
   let sid = ''

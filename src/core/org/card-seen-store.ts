@@ -61,8 +61,9 @@ export interface StoredMark extends SeenMark { node: string }
 type Threads = readonly OrgThread[];
 type ThreadsNow = Threads | (() => Promise<Threads>);
 
-/** The store was written by a newer release: left as it is, every write refused (the route's 409 newer_store). */
+/** The store was written by a newer release: left as it is, every write refused (409 newer_store, a coded refusal every door answers: src/lib/coded-refusal.ts). */
 export class CardSeenNewer extends Error {
+  readonly status = 409;
   readonly code = 'newer_store';
   constructor(readonly v: number) { super(`The seen marks were saved by a newer Walnut (store version ${v}); update Walnut to change them.`); }
 }

@@ -24,7 +24,7 @@ import { expect, test, type Locator } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
-import { removeTask, send } from './thread-reply-card-helpers'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 import { CARD_TAG_NAME, stripCardTags } from '../../../src/lib/card-tag'
 import { stripTurnMarker } from '../../../src/lib/turn-end-marker'
@@ -107,7 +107,7 @@ test.beforeAll(async ({ request }) => {
     reply: QA_WORDS, replyAt: QA_FILED }
   const threads = [thread(BEDS, 'Tomato beds', 'answered'), thread(TRELLIS, 'Trellis', 'working'), thread(SEEDS, 'Seed order', 'answered'), watering, thread(COMPOST, 'Compost bins', 'working'), thread(NETS, 'Bean netting', 'working')]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  writeLeadThreads(walnutHome, lead.task, threads)
 })
 
 test.afterAll(async ({ request }) => {

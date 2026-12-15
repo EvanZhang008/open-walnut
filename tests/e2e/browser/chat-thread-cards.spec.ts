@@ -35,7 +35,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { loadHome } from './draft-helpers'
-import { removeTask, send } from './thread-reply-card-helpers'
+import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { closeMenus, pickCards, pickMode, threadsFlyout, threadsValue } from './chat-cards-mode-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { BARE_HOLD_MAX } from '../../../src/core/org/thread-answer-facts'
@@ -96,7 +96,7 @@ test.beforeAll(async ({ request }) => {
     { id: T.compost, title: `Compost heap ${STAMP}`, titled: true, state: 'working', createdAt: at(21), updatedAt: FILED_AT, messages: [{ id: 'tm-00000000cc31', at: at(21), text: 'How is the compost?', via: 'chat', sid: MOCK_SESSION_ID }], turnWrites: [TURN_MARK] },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  writeLeadThreads(walnutHome, lead.task, threads)
 })
 
 test.afterAll(async ({ request }) => {

@@ -6,6 +6,25 @@ import fs from 'node:fs'
 import { expect, type APIRequestContext, type Locator } from '@playwright/test'
 import { withCssColor } from './css-color'
 
+/** When the fixture's seen-mark store began: before every row a spec backdates (src/core/org/card-seen-store.ts `since`). */
+export const FIXTURE_SEEN_SINCE = '2000-01-01T00:00:00.000Z'
+
+/**
+ * Writes the lead's threads as the server keeps them, and makes the chat cards' seen-mark store older than
+ * every row the spec draws: a spec backdates its rows (minutes before now), and a store begun at the
+ * fixture's first read would count each of those cards seen "Earlier" (the upgrade rule), never white.
+ * The store's marks are kept; written only while its `since` is not that old yet.
+ */
+export function writeLeadThreads(walnutHome: string, task: string, threads: unknown[]): void {
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  fs.writeFileSync(`${walnutHome}/org/threads/${task}.json`, JSON.stringify({ version: 1, taskId: task, threads }))
+  const file = `${walnutHome}/org/card-seen.json`
+  let cur: { v?: number; since?: string; marks?: unknown[] } = {}
+  try { cur = JSON.parse(fs.readFileSync(file, 'utf8')) as typeof cur } catch { /* no store yet */ }
+  if (cur.since === FIXTURE_SEEN_SINCE) return
+  fs.writeFileSync(file, `${JSON.stringify({ v: cur.v ?? 2, since: FIXTURE_SEEN_SINCE, marks: cur.marks ?? [] })}\n`)
+}
+
 export async function send<R>(request: APIRequestContext, method: 'post' | 'patch' | 'put', url: string, data: unknown): Promise<R> {
   const res = await request[method](url, { data })
   expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
