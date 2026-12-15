@@ -43,6 +43,10 @@
 /* The open letter is the list's selected row: the light accent fill of every list, no bar at its edge
    (standard.md, "a list's selected row"; tests/web/selected-row-guard.test.ts). */
 .hib-index-row.hib-selected { background: var(--accent-subtle); }
+/* The fill is the open letter's alone in this list: a pinned letter keeps its pin, without the light
+   accent fill it has in the plain list (with one letter pinned and another open, two rows read as open). */
+.hib-index-row.hib-pinned:not(.hib-selected) { background: var(--card-bg); }
+.hib-index-row.hib-pinned:not(.hib-selected):hover { background: var(--bg-hover); }
 .hib-index-row .hib-type, .hib-index-row .hib-row-chips { display: none; }
 .hib-index-row .hib-row-head { order: 2; }
 .hib-index-row .hib-row-subject-line { order: 1; }

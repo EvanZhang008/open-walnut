@@ -7,8 +7,9 @@
  * Inbox letters list, and solid blue under white words in the vault's list. The user's pick,
  * 2026-12-15: every one of them the light blue.
  *
- * The class, in web/src: a `background` on a row (a class named row, item, entry, node, opt, option
- * or line) in a selected state: a state class (selected, active, on, current, with or without `is-`,
+ * The class, in web/src (a plugin's styles, strings in its own source, are not scanned): a
+ * `background` on a row (a class named row, item, entry, node, file, opt, option or line) in a
+ * selected state: a state class (selected, active, on, current, with or without `is-`,
  * or a class that ends in one) or `aria-selected` / `aria-current`. A fill that is another kind of
  * state is listed below with what it is; a new one fails here. The row the arrows are on
  * (`data-active`) is the Picked row's highlight: tests/web/list-highlight-guard.test.ts.
@@ -21,7 +22,7 @@ import { WEB_SRC } from './ui-standard-scan'
 
 const STATE_CLASS = /^(?:is-)?(?:selected|active|on|current)$|(?:-|--)(?:selected|active|current)$/
 const STATE_ATTR = /\[aria-(?:selected|current)(?:=['"]?(?:true|page)['"]?)?\]/
-const ROWISH = /(?:^|-)(?:row|item|entry|node|opt|option|line)(?:$|-)/
+const ROWISH = /(?:^|-)(?:row|item|entry|node|file|opt|option|line)(?:$|-)/
 /** The selected row's fill, and its stronger step under the pointer. */
 const SELECTED_FILLS = new Set(['var(--accent-subtle)', 'var(--accent-subtle-hover)'])
 
@@ -33,6 +34,7 @@ const KNOWN: Record<string, string> = {
   'styles/draft-v6-menus.css | .draft-v6-wm-row.is-active': 'the row the arrows or the pointer are on in the new-task menus: a highlight, not a selection',
   'styles/draft-v6-where.css | .draft-v6-wc-item.is-on': 'the parents of the folder being browsed, in the quiet fill of a path; the folder itself is the light accent',
   'styles/globals.css | .stt-model-row-active': 'the speech model in use: a settings row marked in the success tint',
+  'styles/globals.css | .session-diff-tree-file.is-selected': 'the changed-files tree keeps its stronger fill and bold name: among its coloured names the light fill was hard to find (the design review of 2026-12-12, said to the user with the question)',
   "styles/phone-settings.css | .app-shell-navigation .settings-container .settings-layout[data-phone-settings] .settings-nav-item[aria-current='page']":
     'the phone’s settings list is a list of links to pages: no page is open beside it',
   'styles/trigger-picker.css | .trigger-picker-option[aria-selected="true"]': 'a browse list: aria-selected is the row the arrows are on (the Picked row’s highlight)',
@@ -77,6 +79,7 @@ describe('a list’s selected row is the light accent fill', () => {
     expect(ownSelectedFills([['a.css', '.vault-row.on { background: var(--accent-fill); color: var(--on-accent); }']])).toEqual(['a.css | .vault-row.on'])
     expect(ownSelectedFills([['a.css', ".list .note-item[aria-selected='true'] { background-color: var(--bg-tertiary); }"]])).toEqual(["a.css | .list .note-item[aria-selected='true']"])
     expect(ownSelectedFills([['a.css', '.task-row--selected, .task-row.is-current { background: #eef; }']])).toEqual(['a.css | .task-row--selected', 'a.css | .task-row.is-current'])
+    expect(ownSelectedFills([['a.css', '.tree-file.is-selected { background: color-mix(in srgb, var(--accent) 18%, transparent); }']])).toEqual(['a.css | .tree-file.is-selected'])
     // The light fill, its stronger step under the pointer, and a selected row that sets no fill.
     expect(ownSelectedFills([['a.css', '.mail-row.selected { background: var(--accent-subtle); }\n.mail-row.selected:hover { background: var(--accent-subtle-hover); }\n.mail-row.selected { color: var(--fg); }']])).toEqual([])
     // Not a selected state: the pointer, the arrows, a row that is not the selected one.
