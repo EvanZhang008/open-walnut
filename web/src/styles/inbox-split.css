@@ -40,7 +40,9 @@
   gap: 8px;
 }
 .hib-index-row.hib-unread { border-left: 0; }
-.hib-index-row.hib-selected { background: var(--bg-secondary); box-shadow: inset 2px 0 var(--accent); }
+/* The open letter is the list's selected row: the light accent fill of every list, no bar at its edge
+   (standard.md, "a list's selected row"; tests/web/selected-row-guard.test.ts). */
+.hib-index-row.hib-selected { background: var(--accent-subtle); }
 .hib-index-row .hib-type, .hib-index-row .hib-row-chips { display: none; }
 .hib-index-row .hib-row-head { order: 2; }
 .hib-index-row .hib-row-subject-line { order: 1; }

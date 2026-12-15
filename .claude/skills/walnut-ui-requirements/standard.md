@@ -323,6 +323,12 @@ width); it never gives them a fill, border, corner or size of its own, and never
 | Nav item | `.wn-nav-item` (`styles/pick-and-nav.css`) | the rail, the sidebar, a section list (Settings, the notification panel's filters) | one row in every nav list: 32 px tall, padding 0 10 px, 8 px from its icon (16 px), 13 px weight 400 `--fg-secondary`, `--bg-hover` under the pointer; a list may indent a sub-level row or draw a collapsed rail as round keys, never its own type size or padding; the page you are on: `--accent-subtle` fill, `--accent-text`, weight 500; a key that opens a pane beside the page (the task panel): a quiet `--bg-tertiary` fill and `--fg`, so the current page and an open pane never look the same | `aria-current="page"`; an open pane `aria-pressed="true"` |
 | Option card | `.wn-option-card` | one of a few large side-by-side choices with a title and a line of words (New task or Quick question) | every card the same 1 px `--border` and 16 px padding, its name in `.wn-option-card-title` (`--font-size-lg`, 600) and its line in `.wn-option-card-desc`; the picked one a half-accent hairline and `--accent-subtle`; the focus ring only on `:focus-visible` | `aria-checked` (on `role=radio`) or `aria-pressed` |
 
+**A list's selected row** (the item open beside its list: a letter, a mail, a note, a vault item, a
+thread, a task) is filled `--accent-subtle`, its words as on every other row: no bar at its edge and
+never a solid accent fill under white words (the user's pick, 2026-12-15: the Inbox letters list was
+grey with a blue bar and the vault's list solid blue under white words, beside some twenty lists that
+were light blue already; `tests/web/selected-row-guard.test.ts`).
+
 A plugin's page (the store's in `plugin-store/`, the examples in `examples/plugins/`, Time among
 them) is the console's too: it draws its tabs, segmented controls, checkboxes, radios, switches
 and chips with `walnut.ui.views.Tabs`, `Segmented`, `Checkbox`, `Radio`, `Switch` and `Chip` (the
