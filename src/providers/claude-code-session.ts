@@ -1034,6 +1034,22 @@ export function freshStartRanNoCli(err: unknown, o: { spawnResolved: boolean; st
   return linkFailureKind(err) === 'no-link' || startProvedNothingStarted(err, o.startSent)
 }
 
+/** A resume's args turned into a fresh start under the same id: `--session-id`, no rewind point. */
+export function freshStartArgs(args: string[], sessionId: string): void {
+  const at = args.indexOf('--resume')
+  if (at !== -1) args.splice(at, 2, '--session-id', sessionId)
+  const cut = args.indexOf('--resume-session-at')
+  if (cut !== -1) args.splice(cut, 2)
+}
+
+/** Where a session's stream may sit on its host; a local one also in the pre-daemon streams dir (as session-liveness.ts reads it). */
+async function streamPathsOf(sessionId: string, host: string | undefined): Promise<string[]> {
+  const { daemonStreamPathCandidates } = await import('../core/session-reconcile.js')
+  const streams = daemonStreamPathCandidates(sessionId, host)
+  if (!host || host === '__local__') streams.push(path.join(SESSION_STREAMS_DIR, `${sessionId}.jsonl`))
+  return streams
+}
+
 /** The runner's read positions in its stream file (ClaudeCodeSession._forgetStreamPositionsPast). */
 interface StreamPositions { readOffset: number; lineStart: number; heldFrom: number | undefined; saidUpTo: number | undefined; followupSaidV: number }
 
@@ -3906,15 +3922,11 @@ export class ClaudeCodeSession {
         // answered, still keeps the resume.
         const { getSessionByClaudeId: refusedRecord } = await sessionPort().records.loadTracker()
         const ownRecord = typeof found !== 'string' ? await refusedRecord(resumeSessionId!).catch(() => null) : null
-        const neverRan = typeof found !== 'string' && !!ownRecord?.startRefused
+        // A mark left on a session that ran a turn is stale (its clearing failed): the turn proves it ran.
+        const neverRan = typeof found !== 'string' && !!ownRecord?.startRefused && !ownRecord.firstTurnAt
         let ran: boolean | undefined
         if (found === null || neverRan) {
-          const { daemonStreamPathCandidates } = await import('../core/session-reconcile.js')
-          // A local session's stream may also sit in the pre-daemon streams dir (as
-          // session-liveness.ts reads it).
-          const streams = daemonStreamPathCandidates(resumeSessionId!, host)
-          if (!host || host === '__local__') streams.push(path.join(SESSION_STREAMS_DIR, `${resumeSessionId}.jsonl`))
-          ran = await hostReader.streamHeldConversation(streams, 10_000)
+          ran = await hostReader.streamHeldConversation(await streamPathsOf(resumeSessionId!, host), 10_000)
         }
         // Said, so a resume that dies on "No conversation found" after it shows which check could not answer.
         if (found === undefined && !neverRan) {
@@ -3940,10 +3952,7 @@ export class ClaudeCodeSession {
             // A fork's first line is not a line a plain resend could repeat (as at a fork's own start).
             this._spawnFirstLine = null
           } else {
-            const at = args.indexOf('--resume')
-            if (at !== -1) args.splice(at, 2, '--session-id', resumeSessionId!)
-            const cut = args.indexOf('--resume-session-at')
-            if (cut !== -1) args.splice(cut, 2)
+            freshStartArgs(args, resumeSessionId!)
           }
           resumeNow = false
           log.session.warn(again
@@ -3954,26 +3963,45 @@ export class ClaudeCodeSession {
           })
         }
       }
-      // A restart or a mode change of an untouched fork resumes it with no message: the same fork again, so the
-      // CLI never ends on "No conversation found" and the record is never archived as lost (untouched-fork.ts).
-      // Only a fork that never ran a turn is probed, so other restarts ask the host nothing.
+      // A restart or a mode change resumes with no message. Two kinds of session wrote no conversation
+      // to resume, and a --resume of them dies on "No conversation found":
+      //   - an untouched fork (its CLI ended before its first line) forks again from its parent
+      //     (untouched-fork.ts), only once the probe proves its transcript absent;
+      //   - a session whose first start ran no CLI (SessionRecord.startRefused) starts under its own
+      //     id, as a delivery does, also where the probe cannot tell; a transcript found, or a
+      //     stream that answered, keeps the resume.
+      // An untouched fork whose parent cannot be found keeps the resume (as before); a marked one
+      // starts fresh, as its delivery would: its mark proves the resume can only die. Only these two
+      // are probed, so other restarts ask the host nothing.
       if (isResume && !message) {
         const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
         const own = await getSessionByClaudeId(resumeSessionId!).catch(() => null)
-        if (own?.forkedFromSessionId && !own.firstTurnAt) {
+        const marked = !!own?.startRefused && !own.firstTurnAt
+        if (own && (marked || (own.forkedFromSessionId && !own.firstTurnAt))) {
           const hostReader = new DaemonFileReader(host ?? '__local__')
-          if ((await hostReader.probeSessionPath(resumeSessionId!, resolvedCwd, 10_000)) === null) {
+          // Both reads go out at once; a transcript found needs no stream answer.
+          const streamRead = marked
+            ? streamPathsOf(resumeSessionId!, host).then((streams) => hostReader.streamHeldConversation(streams, 10_000)).catch(() => undefined)
+            : undefined
+          const probe = await hostReader.probeSessionPath(resumeSessionId!, resolvedCwd, 10_000)
+          const ran = typeof probe === 'string' ? undefined : await streamRead
+          if (marked ? typeof probe !== 'string' && ran !== true : probe === null) {
             const { forkAgainFrom, forkAgainArgs } = await import('./untouched-fork.js')
             const again = await forkAgainFrom(own, {
               found: async (sid) => typeof (await hostReader.probeSessionPath(sid, resolvedCwd, 10_000)) === 'string',
               parentOf: async (sid) => (await getSessionByClaudeId(sid).catch(() => null))?.forkedFromSessionId,
             })
-            if (again) {
-              forkAgainArgs(args, resumeSessionId!, again)
+            const fresh = !again && marked
+            if (again) forkAgainArgs(args, resumeSessionId!, again)
+            else if (fresh) freshStartArgs(args, resumeSessionId!)
+            if (again || fresh) {
+              if (marked) this._clearStartRefusedAtInit = true
               resumeNow = false
-              log.session.warn('resume: the fork never wrote its conversation (its CLI ended before its first line); forking it again from its parent', {
-                taskId: this.taskId, sessionId: resumeSessionId, host: host ?? '__local__', cwd: resolvedCwd, forkedFrom: again.parent,
-                ...(again.rewoundAt ? { rewoundAt: again.rewoundAt } : {}), withMessage: false,
+              log.session.warn(again
+                ? 'resume: the fork never wrote its conversation (its CLI ended before its first line); forking it again from its parent'
+                : 'resume: no CLI ever ran this session; starting it under the same id', {
+                taskId: this.taskId, sessionId: resumeSessionId, host: host ?? '__local__', cwd: resolvedCwd, withMessage: false,
+                ...(again ? { forkedFrom: again.parent, ...(again.rewoundAt ? { rewoundAt: again.rewoundAt } : {}) } : {}),
               })
             }
           }
