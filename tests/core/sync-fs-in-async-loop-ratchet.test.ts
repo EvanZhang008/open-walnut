@@ -247,9 +247,15 @@ describe('the sweeps over many files and a start\'s marker make no sync fs call'
  * its name), unless OUTSIDE says why not. Its entry is the most sync fs calls it may make anywhere
  * (loop or not) and why; 0 for a module that makes none. The count may only fall. A member with
  * no entry fails, so a new module on these paths (a new helper a member imports too) is judged
- * when it is added. What the scan cannot see (none of the members is written so today): node:fs
- * reached by require or a dynamic import, a sync function taken out of fs by destructuring, or
- * fs.default; and what a CALLER or an imported helper imports in turn, or a member imports dynamically.
+ * when it is added. The scan reads fs reached by its import, and fs handed in under the name fs (a
+ * parameter, a dynamic import's binding `const fs = await import('node:fs')`, a property `io.fs`).
+ * What it still cannot see (none of the members is written so today, and each would hide a call
+ * from the counts below): node:fs reached by require; a call on the import itself,
+ * `(await import('node:fs')).existsSync(p)`; a sync function taken out of fs by destructuring
+ * (`const { existsSync } = fs`); fs under another name (`nodeFs`, `fsx`); `fs.default.readFileSync`
+ * and `fs['readFileSync']`; sync methods of a wrapper object (daemon-core.ts
+ * `registryWriter.writeSync`, not in its count); and what a CALLER, a LOOP_MODULE or an imported
+ * helper imports in turn, or a member imports dynamically.
  */
 const CLASS = [
   /^src\/providers\/(?:host-exec-[\w-]+|host-script-[\w-]+|detached-[\w-]+|transcript-[\w-]+|task-dir-markers)\.ts$/,
@@ -277,6 +283,8 @@ const LOOP_MODULES = [
   'src/providers/daemon-core.ts',
   'src/providers/log-appender-core.ts',
   'src/providers/offline-host-core.ts',
+  // extension-install's shipped builds' folder: the static dir's walk, once per process (its downloads()).
+  'src/web/static-dir.ts',
 ]
 /** Imported by a member by name, and no member: why. */
 const OUTSIDE: Record<string, string> = {
@@ -339,6 +347,7 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   // LOOP_MODULES. Cleaned 2026-12-15: the extension folder's reads (each update check) and the fd count (each health tick).
   'src/core/browser-control/extension-install.ts': { max: 0, why: CLEAN },
   'src/core/observability/process-health.ts': { max: 0, why: CLEAN },
+  'src/web/static-dir.ts': { max: 2, why: 'resolveStaticDir\'s walk up for dist/web/static (a stat of index.html, two candidates a level): extension-install walks once per process and keeps the answer, the web server once at its start' },
   // Process manager modules (both version hash lists): each sync call is weighed for order and crash safety before it moves.
   'src/providers/daemon-core.ts': { max: 29, why: 'a session\'s stream file, line records and FIFO (open, append, close) and the restore of its files at start: their order against the CLI and on a crash is to be weighed first, left for its own change' },
   'src/providers/log-appender-core.ts': { max: 3, why: 'the logger\'s flush in this turn: a stuck queue, an urgent line and the exit path, so a line is on disk before the process may end; left for its own change' },

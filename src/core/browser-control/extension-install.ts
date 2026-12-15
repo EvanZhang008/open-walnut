@@ -52,7 +52,13 @@ export function installRoot(env: NodeJS.ProcessEnv = process.env, platform: Node
   return path.join(env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'walnut', 'browser-extension')
 }
 
-const downloads = () => path.join(resolveStaticDir(import.meta.url), 'downloads')
+/**
+ * The shipped builds' folder. The static dir's walk (static-dir.ts, sync stats) runs once per
+ * process: the layout does not move while the server runs, and the panel's update check asks for
+ * this on every call. `WALNUT_WEB_STATIC_DIR` is read each time (no stat), as before.
+ */
+let walkedStaticDir: string | null = null
+const downloads = () => path.join(process.env.WALNUT_WEB_STATIC_DIR || (walkedStaticDir ??= resolveStaticDir(import.meta.url)), 'downloads')
 
 /**
  * The build this server ships (scripts/build-extension.mjs writes it beside the zips). Every read
@@ -117,18 +123,41 @@ export function readZip(buf: Buffer): Array<{ name: string; data: Buffer }> {
 export const MARKER = 'walnut-folder.json'
 export interface FolderMarker { folder: string; browser: ExtBrowser; serverUrl?: string }
 
-/** This install root's id, made the first time a folder is set up in it. */
-export async function folderId(root = installRoot(), make = false): Promise<string | null> {
-  const file = path.join(root, '.walnut-folder-id')
+async function readFolderId(file: string): Promise<string | null> {
   try {
     const id = (await fsp.readFile(file, 'utf8')).trim()
     if (/^[0-9a-f]{16,64}$/.test(id)) return id
   } catch { /* none yet */ }
-  if (!make) return null
-  await fsp.mkdir(root, { recursive: true })
-  const id = crypto.randomBytes(12).toString('hex')
-  await fsp.writeFile(file, `${id}\n`)
-  return id
+  return null
+}
+
+/** The id each root is making now: one at a time per root (two browsers set up at once share it). */
+const making = new Map<string, Promise<string>>()
+
+/**
+ * This install root's id, made the first time a folder is set up in it. The reads are off the event
+ * loop, so the make is one per root at a time (`making`), and it reads the file again first: two
+ * first setups at once (Chrome and Firefox) end with one id, named in both folders' markers. The
+ * file is written to a temporary name and renamed over, so a reader never sees it empty.
+ */
+export async function folderId(root = installRoot(), make = false): Promise<string | null> {
+  const file = path.join(root, '.walnut-folder-id')
+  const had = await readFolderId(file)
+  if (had || !make) return had
+  const running = making.get(root)
+  if (running) return running
+  const work = (async () => {
+    const meanwhile = await readFolderId(file)
+    if (meanwhile) return meanwhile
+    await fsp.mkdir(root, { recursive: true })
+    const id = crypto.randomBytes(12).toString('hex')
+    const tmp = `${file}.${process.pid}.tmp`
+    await fsp.writeFile(tmp, `${id}\n`)
+    await fsp.rename(tmp, file)
+    return id
+  })()
+  making.set(root, work)
+  return work.finally(() => { if (making.get(root) === work) making.delete(root) })
 }
 
 export async function readMarker(dir: string): Promise<FolderMarker | null> {

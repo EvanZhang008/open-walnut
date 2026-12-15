@@ -29,6 +29,8 @@ const REPORT_EVERY_MS = 10 * 60_000;
 
 let lastBand = 0;
 let lastReportAt = 0;
+/** A health tick's fd count is out (checkProcessFdHealth). */
+let counting = false;
 
 /** Open fd count for this process, or null when the fd table isn't readable. */
 export async function getFdCount(): Promise<number | null> {
@@ -56,7 +58,12 @@ export function fdBand(count: number): 0 | 1 | 2 {
  * healthy is logged once so the timeline has a closing bracket.
  */
 export async function checkProcessFdHealth(now = Date.now()): Promise<void> {
-  const count = await getFdCount();
+  // One at a time: the tick does not wait for it, and a count still out (a slow pool) is not
+  // asked again; each readdir would hold one of the pool's few threads.
+  if (counting) return;
+  counting = true;
+  let count: number | null;
+  try { count = await getFdCount(); } finally { counting = false; }
   if (count === null) return;
   const band = fdBand(count);
 
@@ -92,6 +99,7 @@ export async function checkProcessFdHealth(now = Date.now()): Promise<void> {
 export function _resetFdHealthState(): void {
   lastBand = 0;
   lastReportAt = 0;
+  counting = false;
 }
 
 /** One-line process summary for evidence bundles. */

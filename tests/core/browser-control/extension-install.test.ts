@@ -127,4 +127,23 @@ describe('the zip and the folder', () => {
     // The zip itself never carries a marker: a copy unpacked anywhere else has none.
     expect(readZip(fs.readFileSync(path.join(downloads('cccccc333333'), 'walnut-extension-chrome.zip'))).some((f) => f.name === MARKER)).toBe(false)
   })
+
+  // The reads are off the event loop, so a first setup's "no id yet" and its write of one are two
+  // turns apart: two first setups at once (Chrome and Firefox on a new root) each made an id, and
+  // one folder's marker named an id the root no longer had (review of the change, 2 of 3 runs).
+  it('two first setups at once on a new root make one id, named in both markers', async () => {
+    const asked = tmp('id-once')
+    const ids = await Promise.all(Array.from({ length: 8 }, () => folderId(asked, true)))
+    expect(new Set(ids).size).toBe(1)
+    expect(await folderId(asked)).toBe(ids[0])
+    expect(fs.readdirSync(asked)).toEqual(['.walnut-folder-id'])
+
+    const root = tmp('two-setups')
+    const dl = downloads('aaaaaa111111')
+    await Promise.all([installExtension('chrome', root, dl), installExtension('firefox', root, dl)])
+    const id = await folderId(root)
+    expect(id).toMatch(/^[0-9a-f]{24}$/)
+    expect((await readMarker(path.join(root, 'chrome')))?.folder).toBe(id)
+    expect((await readMarker(path.join(root, 'firefox')))?.folder).toBe(id)
+  })
 })

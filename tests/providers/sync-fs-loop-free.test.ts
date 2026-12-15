@@ -34,9 +34,9 @@ const slow = vi.hoisted(() => ({
   /**
    * The files whose calls the stall records named: the archive lock, the task marker, the audit, a
    * run log (2026-12-14); the browser extension's folder and the build it ships, the fd table
-   * (2026-12-15).
+   * (2026-12-15); the static dir's walk that finds the shipped builds (static-dir.ts).
    */
-  path: (p: unknown): boolean => typeof p === 'string' && /\.walnut-archive\.lock$|\.walnut-task\.json|host-exec-audit\.jsonl$|[\\/]host-exec[\\/][^\\/]+\.log$|[\\/]ext-root[\\/]|[\\/]ext-dl-[^\\/]+[\\/]walnut-extension\.json$|^\/proc\/self\/fd$|^\/dev\/fd$/.test(p),
+  path: (p: unknown): boolean => typeof p === 'string' && /\.walnut-archive\.lock$|\.walnut-task\.json|host-exec-audit\.jsonl$|[\\/]host-exec[\\/][^\\/]+\.log$|[\\/]ext-root[\\/]|[\\/]ext-dl-[^\\/]+[\\/]walnut-extension\.json$|^\/proc\/self\/fd$|^\/dev\/fd$|[\\/]static[\\/]index\.html$/.test(p),
 }))
 
 /** The same functions, the ones on a slow path made slow: sync ones block, async ones answer later. */
@@ -118,7 +118,7 @@ async function slowCallsOf(work: () => Promise<unknown>): Promise<{ calls: Array
 /** Which of the stall record's files each slow call was on. */
 function kindsOf(calls: Array<{ file: string }>): string[] {
   const kind = (f: string) => /\.walnut-archive\.lock$/.test(f) ? 'lock' : /\.walnut-task\.json/.test(f) ? 'marker' : /host-exec-audit\.jsonl$/.test(f) ? 'audit' : /[\\/]host-exec[\\/][^\\/]+\.log$/.test(f) ? 'run log'
-    : /[\\/]ext-root[\\/]/.test(f) ? 'extension folder' : /walnut-extension\.json$/.test(f) ? 'shipped build' : /^\/(proc\/self|dev)\/fd$/.test(f) ? 'fd table' : 'other'
+    : /[\\/]ext-root[\\/]/.test(f) ? 'extension folder' : /walnut-extension\.json$/.test(f) ? 'shipped build' : /^\/(proc\/self|dev)\/fd$/.test(f) ? 'fd table' : /[\\/]static[\\/]index\.html$/.test(f) ? 'static dir' : 'other'
   return [...new Set(calls.map((c) => kind(c.file)))].sort()
 }
 
@@ -184,6 +184,22 @@ describe('the event loop while the disk is slow', () => {
     // The build it ships, the folder's manifest, marker and id each went through the slow disk.
     expect(kindsOf(calls)).toEqual(expect.arrayContaining(['shipped build', 'extension folder']))
     expect(held, `calls that held the loop during the update check (of ${calls.map((c) => c.call).join(', ')})`).toEqual([])
+  })
+
+  // The panel route asks with the defaults (browser-v1.ts): the shipped builds' folder is found by
+  // walking up for the static dir with sync stats (static-dir.ts), once per process, not per ask.
+  it('stays free while the panel\'s update check asks with its defaults', async () => {
+    const saved = process.env.WALNUT_EXTENSION_INSTALL_DIR
+    process.env.WALNUT_EXTENSION_INSTALL_DIR = path.join(root, 'ext-default-root')
+    try {
+      // The first ask of this process walks the static dir.
+      await ext.bundledExtension()
+      const { calls, held } = await slowCallsOf(async () => { await ext.bundledExtension(); await ext.refreshInstalled() })
+      expect(held, `calls that held the loop during the panel's update check (of ${calls.map((c) => `${c.call} ${c.file}`).join(', ')})`).toEqual([])
+    } finally {
+      if (saved === undefined) delete process.env.WALNUT_EXTENSION_INSTALL_DIR
+      else process.env.WALNUT_EXTENSION_INSTALL_DIR = saved
+    }
   })
 
   it('stays free while the health tick counts the process\'s open files', async () => {
