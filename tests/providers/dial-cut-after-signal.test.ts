@@ -25,7 +25,8 @@ vi.mock('../../src/core/hosts/net-link.js', async (importOriginal) => ({
 }))
 
 import { cutDialsAfterSignal, DaemonConnection, setPooledConnectionForTest } from '../../src/providers/daemon-connection.js'
-import { DIAL_CUT_MIN_AGE_MS } from '../../src/providers/dial-cut.js'
+import { clearReconnectCause, getReconnectCause } from '../../src/providers/daemon-reconnect-cause.js'
+import { DIAL_CUT_MIN_AGE_MS, MAX_CUTS_PER_ATTEMPT } from '../../src/providers/dial-cut.js'
 
 type Priv = Record<string, (...args: unknown[]) => unknown>
 const HOST = 'devbox-hang'
@@ -54,6 +55,7 @@ async function hangingServer(): Promise<{ accepted: () => number; closed: () => 
 const cleanups: Array<() => Promise<void> | void> = []
 afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c()
+  clearReconnectCause(HOST)
 })
 
 async function reconnectingNetHost(): Promise<{ conn: DaemonConnection; attempt: Promise<void>; settled: () => boolean; upgrades: string[] }> {
@@ -105,5 +107,23 @@ describe('a reconnect dial in flight at a wake or network change', () => {
     cleanups.push(() => { idle.disconnect(); setPooledConnectionForTest('devbox-idle', null) })
     expect(idle.cutDialAfterSignal(Date.now() + 60_000)).toBe(false)
     expect(srv.accepted()).toBe(1)
+  })
+
+  it('a flapping network cuts one attempt at most MAX_CUTS_PER_ATTEMPT times; then the dial ends on its own and the failure is recorded', async () => {
+    const srv = await hangingServer()
+    const { settled } = await reconnectingNetHost()
+    await vi.waitFor(() => expect(srv.accepted()).toBe(1), { timeout: 5_000 })
+    for (let cut = 1; cut <= MAX_CUTS_PER_ATTEMPT; cut++) {
+      expect(cutDialsAfterSignal(Date.now() + DIAL_CUT_MIN_AGE_MS)).toEqual([HOST])
+      await vi.waitFor(() => expect(srv.accepted()).toBe(cut + 1), { timeout: 10_000, interval: 20 })
+    }
+    // One signal more: the dial is left to run.
+    expect(cutDialsAfterSignal(Date.now() + DIAL_CUT_MIN_AGE_MS)).toEqual([])
+    expect(settled()).toBe(false)
+    // The machine's port goes away: the attempt fails as any other, and the cause is recorded.
+    await srv.close()
+    await vi.waitFor(() => expect(settled()).toBe(true), { timeout: 10_000, interval: 20 })
+    expect(getReconnectCause(HOST)).toBeDefined()
+    expect(srv.accepted()).toBe(MAX_CUTS_PER_ATTEMPT + 1)
   })
 })

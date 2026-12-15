@@ -24,7 +24,7 @@ import { CONFIG_FILE } from '../../../src/constants.js'
 import { dial, type HostExecError } from '../../../src/core/hosts/host-exec.js'
 import { resetLinkTargetsForTest } from '../../../src/core/hosts/link.js'
 import { DaemonConnection, setPooledConnectionForTest } from '../../../src/providers/daemon-connection.js'
-import { clearReconnectCause, resetHostSignalForTest } from '../../../src/providers/daemon-reconnect-cause.js'
+import { clearReconnectCause, noteHostSignal, resetHostSignalForTest } from '../../../src/providers/daemon-reconnect-cause.js'
 import { createMockDaemon, type MockDaemon } from '../../helpers/mock-daemon.js'
 
 const HOST = 'pcback'
@@ -73,27 +73,29 @@ async function droppedLink(): Promise<{ conn: DaemonConnection; attempts: () => 
 const outcome = (p: Promise<unknown>) => p.then(() => 'sent', (e: HostExecError) => `refused ${e.status} ${e.code}`)
 
 describe('a host op whose link is on its way back', () => {
-  it('waits for the next reconnect within its dial time and goes through', async () => {
+  it('waits for the loop\'s next attempt within its dial time and goes through; many waiting calls dial no more than the loop', async () => {
     const { conn, attempts, comeBack } = await droppedLink()
-    const call = outcome(dial(HOST, 15_000))
-    // The first reconnect fails; the link comes back for the one after it.
-    await vi.waitFor(() => expect(attempts()).toBeGreaterThanOrEqual(1), { timeout: 5_000, interval: 20 })
+    // Five calls at once: the first reconnect (joined by all) fails, and the link comes back for the
+    // attempt the loop schedules after it. No call dials on its own while it waits.
+    const calls = Array.from({ length: 5 }, () => outcome(dial(HOST, 15_000)))
+    await vi.waitFor(() => expect(attempts()).toBe(1), { timeout: 5_000, interval: 20 })
     comeBack()
-    expect(await call).toBe('sent')
+    expect(await Promise.all(calls)).toEqual(Array(5).fill('sent'))
     expect(conn.connected).toBe(true)
-    expect(attempts()).toBeGreaterThanOrEqual(2)
+    expect(attempts()).toBe(2)
   }, 30_000)
 
-  it('a link that does not come back is answered degraded by the dial\'s deadline', async () => {
+  it('a link whose next attempt is due after the call\'s time answers at once, with no dial of its own', async () => {
     const { attempts } = await droppedLink()
+    // The first attempt (the one the call joins) fails; the loop's next one is due past 3 s.
     expect(await outcome(dial(HOST, 3_000))).toBe('refused 503 host_offline')
-    // It tried again inside its time rather than answering on the first failure.
-    expect(attempts()).toBeGreaterThanOrEqual(2)
+    expect(attempts()).toBe(1)
   }, 30_000)
 
-  it('a host away for long, with no wake or network change since, answers at once as before', async () => {
+  it('a host down for hours answers at once after a wake or network change too', async () => {
     const { conn, attempts } = await droppedLink()
-    ;(conn as unknown as { _disconnectedSince: number })._disconnectedSince = Date.now() - 10 * 60_000
+    ;(conn as unknown as { _disconnectedSince: number })._disconnectedSince = Date.now() - 3 * 3_600_000
+    noteHostSignal(Date.now(), 'network')
     expect(await outcome(dial(HOST, 15_000))).toBe('refused 503 host_offline')
     // Answered on the first failure: no second try within the call's time.
     expect(attempts()).toBe(1)

@@ -8,38 +8,48 @@
  * (17:34:15, 03:19:30, 03:19:52, 03:19:59, 06:29:25Z), well inside their own 15 s dial time; the link
  * was up a second or a few later.
  *
- * Waited for: a link that was up before (everConnected), whose reconnect loop runs (or that came up
- * again meanwhile), with no standing cause (a login, a host key, a name that does not
- * resolve), that dropped within LINK_BACK_WINDOW_MS or since this machine's latest wake or network
- * change. A host away for longer answers degraded at once, as before; one waited for answers by
- * the dial's own deadline either way.
+ * The wait never dials: it joins the reconnect loop's attempt in flight, or waits for the one the loop
+ * scheduled, and only a link that is up again is tried (the pool's fast path, no dial). So any number
+ * of waiting calls cost the host no dial beyond the loop's own, whatever the link's kind.
+ *
+ * Waited for: a link that was up before (everConnected), with no standing cause (a login, a host key, a
+ * name that does not resolve), that dropped within LINK_BACK_WINDOW_MS, and whose next attempt runs now
+ * or is due within the call's time. A link still up is tried again (one a check still judges after a
+ * wake closes within seconds, net-wake-silence.ts). A host down for longer answers degraded at once,
+ * whatever signal came since; one waited for answers by the dial's own deadline either way.
  */
-import { getReconnectCause, lastHostSignalAt } from '../../providers/daemon-reconnect-cause.js'
+import { getReconnectCause } from '../../providers/daemon-reconnect-cause.js'
 
 export const LINK_BACK_WINDOW_MS = 120_000
 /** Less than this left of the dial's time: the failure is the answer. */
 export const LINK_BACK_MIN_LEFT_MS = 1_000
-/** The longest wait between two tries (a link that comes up ends it sooner). */
+/** The longest wait between two looks (a link that comes up, or an attempt that ends, ends it sooner). */
 export const LINK_BACK_PACE_MS = 1_000
 
 export interface LinkBack {
   everConnected: boolean
   connected: boolean
-  reconnecting: boolean
+  /** A reconnect attempt runs now. */
+  inFlight: boolean
+  /** When the loop's next attempt is due (epoch ms), null when none is scheduled. */
+  nextAt: number | null
   /** When the link dropped (epoch ms), null while it is up. */
   downSince: number | null
   standing: boolean
 }
 
-/** Whether a dial that failed now waits for the link and tries again. */
-export function waitsForLinkBack(s: LinkBack | null, o: { now: number; lastSignalAt: number; leftMs: number }): boolean {
-  if (!s || !s.everConnected || s.standing || o.leftMs < LINK_BACK_MIN_LEFT_MS) return false
-  if (!s.connected && !s.reconnecting) return false
-  const recent = (t: number | null) => t !== null && t > 0 && o.now - t < LINK_BACK_WINDOW_MS
-  return recent(s.downSince) || recent(o.lastSignalAt)
+/** `up`: try the link now; `wait`: the loop brings it back within the call's time; `no`: the failure is the answer. */
+export type LinkBackStep = 'up' | 'wait' | 'no'
+
+export function linkBackStep(s: LinkBack | null, o: { now: number; leftMs: number }): LinkBackStep {
+  if (!s || !s.everConnected || s.standing || o.leftMs < LINK_BACK_MIN_LEFT_MS) return 'no'
+  if (s.connected) return 'up'
+  if (s.downSince === null || o.now - s.downSince >= LINK_BACK_WINDOW_MS) return 'no'
+  if (s.inFlight) return 'wait'
+  return s.nextAt !== null && s.nextAt - o.now <= o.leftMs - LINK_BACK_MIN_LEFT_MS ? 'wait' : 'no'
 }
 
-/** The pooled link to `host` as waitsForLinkBack reads it; null when there is none. Never dials. */
+/** The pooled link to `host` as linkBackStep reads it; null when there is none. Never dials. */
 export async function readLinkBack(host: string): Promise<LinkBack | null> {
   const { peekDaemonConnection } = await import('../../providers/daemon-connection.js')
   const conn = peekDaemonConnection(host)
@@ -47,31 +57,32 @@ export async function readLinkBack(host: string): Promise<LinkBack | null> {
   return {
     everConnected: conn.everConnected,
     connected: conn.connected,
-    reconnecting: conn.reconnectInFlight !== null || conn.reconnectPending,
+    inFlight: conn.reconnectInFlight !== null,
+    nextAt: conn.reconnectAt,
     downSince: conn.disconnectedSince,
     standing: getReconnectCause(host)?.standing === true,
   }
 }
 
-/** The dial's decision now, read from the pool and the signal store. */
-export async function dialWaitsForLinkBack(host: string, leftMs: number): Promise<boolean> {
-  return waitsForLinkBack(await readLinkBack(host), { now: Date.now(), lastSignalAt: lastHostSignalAt(), leftMs })
+/** The dial's next step now, read from the pool. */
+export async function dialLinkBackStep(host: string, leftMs: number): Promise<LinkBackStep> {
+  return linkBackStep(await readLinkBack(host), { now: Date.now(), leftMs })
 }
 
-/** Resolves once `host`'s link comes up, or after `ms` (a link up already: the pause whole). */
-export async function linkUpOrPause(host: string, ms: number): Promise<void> {
+/**
+ * Resolves once `host`'s link comes up, the attempt in flight ends (the next look decides), or after
+ * `ms`. Joins what the loop runs; starts nothing.
+ */
+export async function waitForLinkBack(host: string, ms: number): Promise<void> {
   const { addOnDaemonPhaseChange, peekDaemonConnection } = await import('../../providers/daemon-connection.js')
-  const wasUp = peekDaemonConnection(host)?.connected === true
+  const conn = peekDaemonConnection(host)
   await new Promise<void>((resolve) => {
     let off = () => {}
-    const timer = setTimeout(() => { off(); resolve() }, Math.max(0, ms))
+    const done = () => { clearTimeout(timer); off(); resolve() }
+    const timer = setTimeout(done, Math.max(0, ms))
     timer.unref?.()
-    if (wasUp) return
-    off = addOnDaemonPhaseChange((state) => {
-      if (state.host !== host || !state.connected) return
-      clearTimeout(timer)
-      off()
-      resolve()
-    })
+    if (!conn || conn.connected) return
+    off = addOnDaemonPhaseChange((state) => { if (state.host === host && state.connected) done() })
+    void conn.reconnectInFlight?.then(done, done)
   })
 }

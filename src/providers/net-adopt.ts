@@ -271,7 +271,11 @@ export interface AdoptedNet extends ChildProcess {
   expectRestart(): void
   /** Stop watching and holding it, leaving it running (this server's shutdown). */
   release(): void
-  /** Look at it now (its pid, then a hello) instead of at the next hold: a request found its socket gone or silent. */
+  /**
+   * Is its process still there, asked now (a request found its socket gone): a gone one's exit is told
+   * at once. Only the pid: no hello, no miss counted, never an end of a slow one (the hold's looks,
+   * holdMs apart, alone judge it hung).
+   */
   lookNow(): void
   /** Why it ended, once it did (its exit code is not this process's to read). */
   endedWhy: string | null
@@ -285,7 +289,7 @@ export interface AdoptedNet extends ChildProcess {
  * is told only once its pid is gone, so a new one never starts beside it. `kill('SIGTERM')` asks it
  * to `stop` over its socket (by pid after the start check when that gets no answer); `kill('SIGKILL')`
  * signals the pid after the start check. While it is asked to end it is looked at every 200 ms.
- * `lookNow()` looks at once (a request found its socket gone or silent), so an end is told then.
+ * `lookNow()` asks only whether its pid is still there, so a gone one's exit is told at once.
  */
 export function adoptNet(opts: { control: string; pid: number; start: ProcStart; holdMs: number; io: AdoptIo; onTick?: () => void }): AdoptedNet {
   const { control, pid, start, io } = opts
@@ -300,8 +304,6 @@ export function adoptNet(opts: { control: string; pid: number; start: ProcStart;
   let killed = false
   let why = 'it ended'
   let timer: ReturnType<typeof setTimeout> | null = null
-  // A look under way: lookNow never starts a second one beside it.
-  let looking = false
   const exitWith = () => {
     if (done) return
     done = true
@@ -324,15 +326,6 @@ export function adoptNet(opts: { control: string; pid: number; start: ProcStart;
   const tick = async () => {
     timer = null
     if (done) return
-    looking = true
-    try { await look() } finally { looking = false }
-    if (done) return
-    // closer() may have armed one while this tick waited: one timer at a time.
-    if (timer) clearTimeout(timer)
-    timer = setTimeout(() => { void tick() }, fast ? 200 : opts.holdMs)
-    timer.unref?.()
-  }
-  const look = async () => {
     if (!(await stillThere(io, pid, start))) {
       if (!fast) why = 'its process is gone'
       exitWith()
@@ -355,6 +348,11 @@ export function adoptNet(opts: { control: string; pid: number; start: ProcStart;
         await askToEnd('SIGTERM').catch(() => false)
       }
     }
+    if (done) return
+    // closer() may have armed one while this tick waited: one timer at a time.
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => { void tick() }, fast ? 200 : opts.holdMs)
+    timer.unref?.()
   }
   const closer = () => { fast = true; if (timer) { clearTimeout(timer); timer = null } schedule() }
   Object.assign(proc, {
@@ -370,9 +368,12 @@ export function adoptNet(opts: { control: string; pid: number; start: ProcStart;
     expectRestart() { restartAsked = true; why = 'it restarted for a new config'; closer() },
     release() { done = true; if (timer) { clearTimeout(timer); timer = null } },
     lookNow() {
-      if (done || looking || fast) return
-      if (timer) { clearTimeout(timer); timer = null }
-      void tick()
+      if (done) return
+      void stillThere(io, pid, start).then((there) => {
+        if (there || done) return
+        if (!fast) why = 'its process is gone'
+        exitWith()
+      }, () => { /* the next hold looks again */ })
     },
   })
   schedule()

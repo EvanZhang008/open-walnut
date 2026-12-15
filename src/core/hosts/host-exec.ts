@@ -182,29 +182,46 @@ export type HostLink = DaemonConnection | DoorDaemonLink
 async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, host: string, within: number, capability: string, what: string): Promise<T> {
   const t0 = Date.now()
   const budget = Math.max(1, Math.min(within, DIAL_MS))
-  // The answer when the link does not come back in time: the first refusal's words (what happened to
-  // the link), not a later reconnect's.
+  const left = () => budget - (Date.now() - t0)
+  const remote = normHost(host) !== LOCAL
+  const { dialLinkBackStep, waitForLinkBack, LINK_BACK_MIN_LEFT_MS, LINK_BACK_PACE_MS } = await import('./dial-wait.js')
+  // A link the reconnect loop brings back within this call's time is waited for, not dialled: the
+  // call's own dial would run an attempt now, outside the loop's backoff (dial-wait.ts).
   let first: HostExecError | null = null
-  for (let tries = 1; ; tries++) {
+  if (!remote || await dialLinkBackStep(host, budget) !== 'wait') {
     try {
-      return await dialOnce(open, host, budget - (Date.now() - t0), capability, what)
-    } catch (caught) {
-      const away = caught instanceof HostExecError && caught.code === 'host_offline'
-      // A later try that is not "still away" (a refusal of another kind) is the answer itself.
-      if (first && !away) throw caught
-      const err: unknown = first ?? caught
+      return await dialOnce(open, host, budget, capability, what)
+    } catch (err) {
       // A link on its way back (a reconnect after a wake or a drop) is waited for within this dial's
-      // time, instead of the first failed reconnect being the answer (dial-wait.ts). A link still up
-      // that did not answer its check ('silent') is refused as before: nothing closed it to come back.
-      const left = budget - (Date.now() - t0)
-      if (!(err instanceof HostExecError) || err.code !== 'host_offline' || err.data.quietLink === 'silent' || normHost(host) === LOCAL) throw err
-      const { dialWaitsForLinkBack, linkUpOrPause, LINK_BACK_MIN_LEFT_MS, LINK_BACK_PACE_MS } = await import('./dial-wait.js')
-      if (!(await dialWaitsForLinkBack(host, left))) throw err
+      // time, instead of the first failed reconnect being the answer. A link still up that did not
+      // answer its check ('silent') is refused as before; one a check still judges after a wake
+      // ('judging') closes within seconds and is waited for.
+      if (!(err instanceof HostExecError) || !awayNow(err) || err.data.quietLink === 'silent' || !remote) throw err
       first = err
-      if (tries === 1) log.session.info('host dial: the link is on its way back; the call waits for it within its time', { host, leftMs: left, error: err.message })
-      await linkUpOrPause(host, Math.min(LINK_BACK_PACE_MS, left - LINK_BACK_MIN_LEFT_MS / 2))
     }
   }
+  let logged = false
+  for (;;) {
+    const step = await dialLinkBackStep(host, left())
+    if (step === 'no') throw first ?? hostAwayError(`Walnut cannot reach ${await hostName(host)} right now: its link is reconnecting and did not come back within this call's time, so nothing was sent there.`, { nothingSent: true })
+    if (step === 'up') {
+      // The link is up again: the pool's fast path hands it out, nothing is dialled.
+      try {
+        return await dialOnce(open, host, left(), capability, what)
+      } catch (err) {
+        // A refusal of another kind is the answer itself; still away, the first refusal's words stand.
+        if (!(err instanceof HostExecError) || !awayNow(err)) throw err
+      }
+    }
+    if (!logged) { logged = true; log.session.info('host dial: the link is on its way back; the call waits for it within its time', { host, leftMs: left(), ...(first ? { error: first.message } : {}) }) }
+    // Joins the loop's attempt, or waits for the one it scheduled: never a dial of this call's own.
+    await waitForLinkBack(host, Math.min(LINK_BACK_PACE_MS, left() - LINK_BACK_MIN_LEFT_MS / 2))
+  }
+}
+
+/** The refusal of a host that is away now (503 host_offline): what a link coming back may change. */
+function awayNow(err: HostExecError): boolean {
+  return err.code === 'host_offline'
 }
 
 /** One try of dialOn, by `within` ms. */
@@ -258,7 +275,7 @@ async function nothingSent(err: unknown, host: string): Promise<HostExecError | 
   return null
 }
 
-type QuietVerdict = 'heard' | 'alive' | 'dropped' | 'silent' | 'down'
+type QuietVerdict = 'heard' | 'alive' | 'dropped' | 'silent' | 'judging' | 'down'
 
 /**
  * A quiet link's check, answered within `ms` on the probe's own clock (recheckQuiet `withinMs`: judged
@@ -266,16 +283,17 @@ type QuietVerdict = 'heard' | 'alive' | 'dropped' | 'silent' | 'down'
  * here: one fired after a held loop called a link silent while its pong was already in (review 3).
  * Null when it may carry work.
  */
-async function quietCheck(conn: { recheckQuiet?: (o: { quietMs: number; deadlineMs: number; withinMs?: number }) => Promise<QuietVerdict> }, ms: number): Promise<'dropped' | 'silent' | 'down' | null> {
+async function quietCheck(conn: { recheckQuiet?: (o: { quietMs: number; deadlineMs: number; withinMs?: number }) => Promise<QuietVerdict> }, ms: number): Promise<'dropped' | 'silent' | 'judging' | 'down' | null> {
   if (!conn.recheckQuiet) return null
   const v = await conn.recheckQuiet({ quietMs: QUIET_LINK_MS, deadlineMs: ms, withinMs: ms })
   return v === 'heard' || v === 'alive' ? null : v
 }
 
 /** Said of this call only: what an earlier call started there runs on (a retry of a job is no new run). */
-function quietRefusal(name: string, v: 'dropped' | 'silent' | 'down'): string {
+function quietRefusal(name: string, v: 'dropped' | 'silent' | 'judging' | 'down'): string {
   const kept = 'what an earlier call started there keeps running'
   if (v === 'down') return `Walnut cannot reach ${name} right now: its link went down just now, so this call sent nothing there (${kept}). Walnut reconnects by itself: call again in a moment.`
+  if (v === 'judging') return `Walnut cannot reach ${name} right now: its link has not answered since this machine woke, so this call sent nothing there (${kept}). Walnut closes and redials it within a few seconds: call again in a moment.`
   if (v === 'dropped') return `Walnut cannot reach ${name} right now: its link had been quiet and did not answer a check, so Walnut closed it and this call sent nothing there (${kept}). Walnut is reconnecting to it: call again in a moment.`
   return `Walnut cannot reach ${name} right now: its link had been quiet and did not answer a check just now, so this call sent nothing there (${kept}). Call again in a moment.`
 }

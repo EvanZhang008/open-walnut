@@ -511,13 +511,18 @@ when it is removed is not told, but it can no longer reach anything.
   (`NET_WAKE_SILENT_MAX_MS`): bytes on its other sockets keep it no longer, and no hold outlasts it,
   as walnut-net dials every member fresh after a sleep. 2026-12-15 03:19Z: five checks kept a link
   silent for 30 s because a lane on the fresh connection heard bytes; the redial took 0.6 s.
+  A host op's check meanwhile answers `judging`, not `silent`, and the op waits for the redial.
 - A reconnect dial begun before a wake or network change is cut at the signal and made again at
-  once inside the same attempt (`providers/dial-cut.ts`; it otherwise waited its whole 30 s
-  upgrade). A `net.*` request that finds walnut-net's control socket gone or refused (its lease ran
-  out at a wake, or it was ended as hung) asks the supervisor to look now and waits up to 10 s for
-  the next walnut-net (`net-core-commands.ts`). A host op's dial (`host_exec`, `host_http`,
-  `host_mcp`) that meets a link on its way back waits for the reconnect within its own 15 s
-  (`core/hosts/dial-wait.ts`); a host away for more than 2 minutes with no signal since answers at once.
+  once inside the same attempt, at most twice per attempt (`providers/dial-cut.ts`; it otherwise
+  waited its whole 30 s upgrade). A cut forward port stays: walnut-net keeps one per member and has
+  no op to release it, so the next dial reuses it. A `net.*` request that finds walnut-net's control
+  socket gone or refused (ENOENT, ECONNREFUSED: its lease ran out at a wake, or it was ended as hung)
+  asks the supervisor whether its pid is still there and waits up to 10 s for the next walnut-net
+  (`net-core-commands.ts`); that look never counts a missed hello. A host op's dial (`host_exec`,
+  `host_http`, `host_mcp`) that meets a link on its way back waits within its own 15 s
+  (`core/hosts/dial-wait.ts`) by joining the loop's attempt or the one it scheduled, never dialling
+  itself; only a link that dropped within 2 minutes, whose next attempt is due within the call's
+  time, is waited for.
 - A dial through the forward port that reached the machine but heard nothing back in time says
   "did not answer in time" (kind `timeout`), never that the Walnut server there did not start; a
   reset with the machine reached (walnut-net there found no server listening) is the one case read

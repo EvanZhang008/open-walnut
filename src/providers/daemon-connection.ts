@@ -181,8 +181,9 @@ import {
 } from './daemon-reconnect-cause.js'
 import { NETWORK_SETTLE_WHY, networkSettleHoldMs } from './daemon-update-settle.js'
 import { clearLinkDrops, noteLinkDrop, recentLinkDrops } from './daemon-link-drops.js'
-import { holdEndCloses, holdSilentNetLink, NET_WAKE_SILENT_MAX_MS, type NetHoldEnd } from './net-link-hold.js'
-import { DialCutError, openDialCut, type DialCut } from './dial-cut.js'
+import { holdEndCloses, holdSilentNetLink, type NetHoldEnd } from './net-link-hold.js'
+import { DialCutError, MAX_CUTS_PER_ATTEMPT, openDialCut, type DialCut } from './dial-cut.js'
+import { UnprovenClock, wakeSilence, type WakeSilence } from './net-wake-silence.js'
 import { noteHostLinkDialing, noteHostLinkDown, noteHostLinkUp } from './host-link-ledger.js'
 import { FLAP_WINDOW_MS } from '../core/hosts/host-problem.js'
 // Leaf (no runtime imports): the cloud box alias and the companion's last answer.
@@ -546,6 +547,8 @@ interface LivenessProbe {
   superseded: () => boolean
   /** Past its deadline, watching one window more before it closes the link. */
   confirming: () => boolean
+  /** After a wake, kept up only by its other sockets' bytes until the wake bound, when it closes the link unless answered. */
+  judging: () => boolean
   /** The probe closed the link itself (no SSH, no answer). */
   dropped: boolean
 }
@@ -1046,11 +1049,10 @@ export class DaemonConnection {
   private _netRodeConn: number | null = null
   /** The dial in flight that a wake or network change may cut (dial-cut.ts), null between dials. */
   private _dialCut: DialCut | null = null
-  /**
-   * Since when the main socket has answered no ping of the newest signal's generation, with the
-   * generation it last answered (a later answer starts it over): NET_WAKE_SILENT_MAX_MS bounds it after a wake.
-   */
-  private _unproven: { since: number; answeredGen: number } | null = null
+  /** Dials cut in the reconnect attempt running now (at most MAX_CUTS_PER_ATTEMPT). */
+  private _cutsThisAttempt = 0
+  /** When the main socket's run without an answer since a signal began (net-wake-silence.ts). */
+  private readonly _unproven = new UnprovenClock()
   /** A service set move holds this host's work (service-set-hold.ts): starts and sends wait as for a host that is away. */
   private readonly _setHold = new SetHold()
   /**
@@ -1316,8 +1318,6 @@ export class DaemonConnection {
   private static CLOUD_TUNNEL_UPGRADE_TIMEOUT_MS = 30_000
   /** A host network link: the dial (direct, or through the relay) happens inside the upgrade. */
   private static NET_UPGRADE_TIMEOUT_MS = 30_000
-  /** The wake tick notes a wake up to 5 s after the thaw (host-wake-signal.ts WAKE_TICK_MS): a wake that late still counts. */
-  private static WAKE_NOTE_SLACK_MS = 6_000
   /**
    * Commands whose responses can be MB-scale frames (1MB JSONL chunks,
    * base64 images, git diffs up to 64MB) — routed to the bulk channel when
@@ -9723,9 +9723,9 @@ export class DaemonConnection {
     const { netPeerConnection } = await import('../core/hosts/net-link.js')
     // After a wake walnut-net dials every member fresh, so the connection the link rode is the old one:
     // the hold ends at the bound (NET_WAKE_SILENT_MAX_MS) from when the link went unanswered.
-    const unprovenSince = this.wokeWhileUnproven() ? this._unproven?.since : undefined
+    const { boundAt } = this.wakeSilence()
     const end = await holdSilentNetLink({
-      ...(unprovenSince !== undefined ? { capAt: unprovenSince + NET_WAKE_SILENT_MAX_MS } : {}),
+      ...(boundAt !== null ? { capAt: boundAt } : {}),
       rodeConn: endpoint ? rode : null,
       peerConn: () => (endpoint ? netPeerConnection(endpoint) : Promise.resolve(undefined)),
       // The probe's own rule of what answers (startProbe): after a signal, only the main socket's
@@ -10624,8 +10624,12 @@ export class DaemonConnection {
    */
   cutDialAfterSignal(signalAt: number): boolean {
     // The reconnect loop's dial only: it dials again inside its attempt. A first connect fails as before.
-    if (!this._reconnectInFlight || this._destroyed || this._connected) return false
-    return this._dialCut?.cutIfBefore(signalAt) ?? false
+    // A flapping network cuts one attempt at most MAX_CUTS_PER_ATTEMPT times: then its dial runs to its
+    // own end, and its failure is recorded and backed off as any other.
+    if (!this._reconnectInFlight || this._destroyed || this._connected || this._cutsThisAttempt >= MAX_CUTS_PER_ATTEMPT) return false
+    const cut = this._dialCut?.cutIfBefore(signalAt) ?? false
+    if (cut) this._cutsThisAttempt += 1
+    return cut
   }
 
   /** A wake or network change: run the pending re-dial now, keeping its place in the backoff chain. */
@@ -10676,6 +10680,7 @@ export class DaemonConnection {
     this._reconnectAttempts += 1
     // Each attempt restarts the whole-attempt clock, or attemptStartedAt keeps the first dial's time forever.
     this._connectStartedAt = Date.now()
+    this._cutsThisAttempt = 0
     const run = (async () => {
       for (;;) {
         try {
@@ -10684,7 +10689,7 @@ export class DaemonConnection {
         } catch (rawErr) {
           // A dial a wake or network change cut (dial-cut.ts) is made again at once, inside this
           // attempt: whoever joined it waits for that dial, not for a failure and the backoff.
-          if (rawErr instanceof DialCutError && !this._destroyed && !this._connected) {
+          if (rawErr instanceof DialCutError && !this._destroyed && !this._connected && this._cutsThisAttempt <= MAX_CUTS_PER_ATTEMPT) {
             log.session.info('DaemonConnection: a dial begun before a wake or network change was cut; dialling again now', { host: this.hostKey, dialMs: rawErr.dialMs })
             this._connectStartedAt = Date.now()
             continue
@@ -11620,22 +11625,10 @@ export class DaemonConnection {
     return this._answeredGen === linkSignalGeneration()
   }
 
-  /**
-   * How long the main socket has gone unanswered since a wake or network change: 0 while it has
-   * answered a ping of the newest generation. Counted from the first check after the signal, and
-   * kept across later signals until the socket answers (or a new socket opens).
-   */
-  private unprovenForMs(now: number = Date.now()): number {
-    if (this.provenSinceSignal()) { this._unproven = null; return 0 }
-    if (!this._unproven || this._unproven.answeredGen !== this._answeredGen) this._unproven = { since: now, answeredGen: this._answeredGen }
-    return now - this._unproven.since
-  }
-
-  /** This machine woke while the main socket has gone unanswered (a network change alone is not a wake). */
-  private wokeWhileUnproven(): boolean {
-    if (this.provenSinceSignal()) return false
-    this.unprovenForMs()
-    return this._unproven !== null && lastHostWakeAt() >= this._unproven.since - DaemonConnection.WAKE_NOTE_SLACK_MS
+  /** The main socket's run without an answer, judged against this machine's latest wake (net-wake-silence.ts). Reads only. */
+  private wakeSilence(now: number = Date.now()): WakeSilence {
+    const since = this._unproven.since({ proven: this.provenSinceSignal(), answeredGen: this._answeredGen })
+    return wakeSilence(since, lastHostWakeAt(), now)
   }
 
   /**
@@ -11674,8 +11667,8 @@ export class DaemonConnection {
     if (running?.ws === ws && !running.superseded()) return running
     const deadlineMs = this.probeDeadlineMs(requestedMs)
     const startedAt = Date.now()
-    // A check after a signal starts the clock NET_WAKE_SILENT_MAX_MS bounds (unprovenForMs).
-    if (kind === 'check') this.unprovenForMs(startedAt)
+    // A check after a signal starts the run's clock the wake bound reads (net-wake-silence.ts).
+    if (kind === 'check') this._unproven.note({ proven: this.provenSinceSignal(), answeredGen: this._answeredGen, now: startedAt })
     // Bytes from here on are the far side still sending, not a buffer read on waking.
     const settledAt = startedAt + Math.floor(deadlineMs / 2)
     const heardAtStart = this._heardBytes
@@ -11685,6 +11678,8 @@ export class DaemonConnection {
     let alive: boolean | null = null
     let ponged = false
     let confirming = false
+    // Kept up past its deadline after a wake, only by its other sockets' bytes, until the wake bound.
+    let judging = false
     // On a host network machine the lane's bytes count too: it is another stream of the one walnut-net
     // connection, and walnut-net closes every stream of a connection it loses, the session socket's too.
     const anyByte = () => this._heardBytes > heardAtStart || socketBytesRead(ws) > mainAtStart || socketBytesRead(this.sharedBulkWs) > bulkAtStart || this.laneHeardAt() > startedAt
@@ -11696,6 +11691,7 @@ export class DaemonConnection {
       dueAt: startedAt + deadlineMs,
       dropped: false,
       confirming: () => confirming,
+      judging: () => judging,
       superseded: () => kind === 'check' && probe.gen !== linkSignalGeneration(),
       answered: () => kind === 'read'
         ? alive === true || ponged || anyByte()
@@ -11708,6 +11704,7 @@ export class DaemonConnection {
       if (alive !== null) return
       alive = v
       confirming = false
+      judging = false
       cancel()
       ws.off('pong', onPong)
       if (v) this._silentVerdict = null
@@ -11730,11 +11727,11 @@ export class DaemonConnection {
     const noAnswer = (extended: boolean, confirmed: boolean) => {
       const superseded = probe.superseded()
       const pongOnly = kind === 'check' && !this.provenSinceSignal()
-      // A host network link unanswered since this machine woke (net-link-hold.ts NET_WAKE_SILENT_MAX_MS):
-      // past the bound its other sockets' bytes keep it no longer, and nothing holds it. walnut-net
-      // dials every member fresh after a sleep, so those bytes ride a newer connection than its own.
-      const woke = pongOnly && this.isNetHost && this.wokeWhileUnproven()
-      const pastWakeBound = woke && this.unprovenForMs() >= NET_WAKE_SILENT_MAX_MS
+      // A host network link unanswered since this machine woke (net-wake-silence.ts): past the bound
+      // its other sockets' bytes keep it no longer, and nothing holds it.
+      const wake = pongOnly && this.isNetHost ? this.wakeSilence() : null
+      const woke = wake?.woke === true
+      const pastWakeBound = wake?.pastBound === true
       // For a check the lane's bytes only keep the link from closing, never answer for it: a lane
       // dialled after the session socket may ride a newer walnut-net connection than its own.
       const heardSome = kind === 'check' && !pastWakeBound && (pongOnly ? Math.max(this._lastByteAt, this.laneHeardAt()) >= settledAt : anyByte())
@@ -11773,11 +11770,13 @@ export class DaemonConnection {
       // with one more ping, so a link that stays unanswered closes then, not at QUIC's 30 s idle timeout.
       const keptByOthers = woke && heardSome && !superseded && !relayQuiet && !confirmed
       if (!closing && keptByOthers) {
-        // Watched one window more, as a confirm is: a caller with time left keeps watching (answerBy).
+        // Watched one window more, as a confirm is: a caller with time left keeps watching (answerBy),
+        // and one whose time ends first hears 'judging' (recheckQuiet), not 'silent': it is closed soon.
         confirming = true
+        judging = true
         tell(false)
         try { this.timedPing(ws) } catch { /* closing: the window's judge sees it */ }
-        const left = Math.max(250, NET_WAKE_SILENT_MAX_MS - this.unprovenForMs() + 50)
+        const left = Math.max(250, (wake?.boundAt ?? Date.now()) - Date.now() + 50)
         cancel = watchedDeadline(left, judge, (v, ext) => {
           if (v !== null) finish(v)
           else noAnswer(ext, true)
@@ -11843,7 +11842,9 @@ export class DaemonConnection {
    * 'silent': no answer, and the link is left to its ping loop (an SSH host's or the local daemon's
    * pong can wait behind a busy daemon, and so can a host network machine's when this machine's own
    * daemon, its relay, is not answering either). A link with no SSH (the cloud box, a host network
-   * machine) the probe closes itself: 'dropped'. 'down': it closed by itself meanwhile. A socket
+   * machine) the probe closes itself: 'dropped'. 'judging': after a wake, no answer yet, kept up only
+   * by its other sockets' bytes, and closed at the wake bound unless it answers (net-wake-silence.ts).
+   * 'down': it closed by itself meanwhile. A socket
    * that took the probed one's place is new and answered its handshake: 'alive', never closed.
    * Whatever answered, 'alive' only while the link has answered a ping of the current signal
    * generation: a signal during the check voids what the check heard before it, and the check that
@@ -11852,7 +11853,7 @@ export class DaemonConnection {
    * round trip (or one already running) goes on. Without it, the probe's final word: after a signal
    * that may be one window past its deadline (startProbe), as for the signal's own recheck.
    */
-  async recheckQuiet(o: { quietMs: number; deadlineMs: number; withinMs?: number }): Promise<'heard' | 'alive' | 'dropped' | 'silent' | 'down'> {
+  async recheckQuiet(o: { quietMs: number; deadlineMs: number; withinMs?: number }): Promise<'heard' | 'alive' | 'dropped' | 'silent' | 'judging' | 'down'> {
     if (!this._connected || !this.ws) return 'down'
     const heard = Math.max(this.lastHeardAt(), this._lastMainByteAt)
     // Heard lately, unless a probe found it silent after that (2026-11-05 review: a link a probe had
@@ -11869,8 +11870,9 @@ export class DaemonConnection {
       if (!this._connected || !this.ws) return probe.dropped ? 'dropped' : 'down'
       const replaced = this.ws !== probe.ws
       if (replaced && this.provenSinceSignal()) return 'alive'
-      // Silent on the current generation's terms: the answer stands.
-      if (!replaced && !probe.superseded()) return 'silent'
+      // Silent on the current generation's terms: the answer stands. One the probe still judges after a
+      // wake (its other sockets heard bytes) is closed by the wake bound unless it answers: 'judging'.
+      if (!replaced && !probe.superseded()) return probe.judging() ? 'judging' : 'silent'
       if (until - Date.now() <= 0) return 'silent'
       // A signal came after its ping (or a socket opened before it took the place): asked again.
       probe = this.startProbe(o.deadlineMs, false, 'check')

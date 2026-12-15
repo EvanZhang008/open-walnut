@@ -63,11 +63,13 @@ export interface NetCore {
 export const CONTROL_GONE_WAIT_MS = 10_000
 const CONTROL_GONE_POLL_MS = 250
 
-/** walnut-net's control socket is gone, not listening, or was closed under the request: walnut-net ended. */
+/**
+ * walnut-net's control socket is gone or not listening: walnut-net ended, and the request never
+ * reached it, so it may go again. A socket closed under a request is not: walnut-net may have acted on it.
+ */
 export function controlSocketGone(err: unknown): boolean {
   const code = (err as { code?: unknown } | null)?.code
-  if (code === 'ENOENT' || code === 'ECONNREFUSED') return true
-  return err instanceof Error && err.message === 'walnut-net closed the control socket without an answer'
+  return code === 'ENOENT' || code === 'ECONNREFUSED'
 }
 
 const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms).unref?.() })

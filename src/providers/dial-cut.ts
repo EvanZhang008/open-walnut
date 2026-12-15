@@ -8,10 +8,17 @@
  * an attempt in flight. 2026-12-14 18:27Z: a dial begun 0.6 s after a wake waited its whole 30 s
  * through two network changes, and the next dial came up 4 s later; at 17:33Z another waited 24 s.
  * A dial that began less than DIAL_CUT_MIN_AGE_MS before the signal is left alone: it already rides
- * what the signal saw.
+ * what the signal saw. A host network dial cut after its forward port opened leaves the port: walnut-net
+ * keeps one port per member (control op `forward` answers the same one again) and has no op to
+ * release it, so the next dial reuses it.
  */
 
 export const DIAL_CUT_MIN_AGE_MS = 1_000
+/**
+ * The most cuts one reconnect attempt takes: a network that flaps every few seconds would otherwise
+ * cut every dial before it could finish, and the attempt would never fail, back off or say why.
+ */
+export const MAX_CUTS_PER_ATTEMPT = 2
 
 /** The cut's own error: the reconnect attempt dials again at once instead of failing (runReconnectAttempt). */
 export class DialCutError extends Error {
