@@ -13,6 +13,7 @@ import {
   forgetMinimizedMark, minimizeOffStrip, moveChip, removeChip, restoreTaskbar, sameList, taskbarAfterStripChange, type TaskbarLists,
 } from './sessionTaskbar';
 import type { SessionSlot } from './sessionColumns';
+import { ORG_OPEN_GRACE_MS, orgAfterShownChange, orgDropMarksOnHome, orgForgetMark, orgTakeFromBar, parseOrgMarks } from './orgTaskbarMarks';
 import { taskbarSettingsNow } from '@/hooks/useTaskbarSettings';
 
 let lists: TaskbarLists | null = null;
@@ -65,6 +66,9 @@ export function useTaskbarLists(): TaskbarLists {
 /** Home's strip went from `before` to `after`; `minimized` are the ids its Minimize took off. */
 export function applyStripChange(before: readonly SessionSlot[], after: readonly SessionSlot[], minimized: ReadonlySet<string>): void {
   set(prev => taskbarAfterStripChange(prev, before, after, minimized, taskbarSettingsNow().leaving));
+  // A session on Home's strip is Home's: an Org mark of it goes now, not on the Org page's next report.
+  const onHome = new Set(after.map(c => c.id));
+  setOrg((l, marks) => ({ lists: l, marks: orgDropMarksOnHome(marks, onHome) }));
 }
 
 /** Whether this session, open on Home's strip, carries the minimized mark. A close with an
@@ -100,7 +104,8 @@ function noteClosed(sessionId: string): void {
 }
 
 export function closeChip(sessionId: string): void {
-  set(prev => (prev.chips.includes(sessionId) ? { ...prev, chips: removeChip(prev.chips, sessionId) } : prev));
+  // × on a chip lets the session go: no Org mark brings it back either.
+  setOrg((l, marks) => ({ lists: l.chips.includes(sessionId) ? { ...l, chips: removeChip(l.chips, sessionId) } : l, marks: orgForgetMark(marks, sessionId) }));
   noteClosed(sessionId);
 }
 
@@ -116,19 +121,66 @@ export function moveTaskbarChip(sessionId: string, toIndex: number): void {
   });
 }
 
-/** A session opened from the bar on a page that is not Home's strip: it leaves the bar. */
+// The Org page's minimized marks (orgTaskbarMarks.ts), kept in this device's own storage: what
+// the Org page shows is this device's (its place and kept panels, org-place.ts), so another
+// device's page never turns this one's sessions into chips.
+const ORG_MARKS_KEY = 'walnut.org.minimized-marks';
+let orgMarks: readonly string[] | null = null;
+/** What the Org page showed last (null: not shown in this page's life). */
+let orgShown: ReadonlySet<string> | null = null;
+let orgGrace: ReturnType<typeof setTimeout> | null = null;
+
+function currentOrgMarks(): readonly string[] {
+  if (!orgMarks) {
+    let raw: string | null = null;
+    try { raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(ORG_MARKS_KEY); } catch { /* storage off */ }
+    orgMarks = parseOrgMarks(raw);
+  }
+  return orgMarks;
+}
+
+// Another window of this device changed the marks: read them again (each window writes its whole list).
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { if (e.key === ORG_MARKS_KEY) orgMarks = parseOrgMarks(e.newValue); });
+
+function setOrg(update: (lists: TaskbarLists, marks: readonly string[]) => { lists: TaskbarLists; marks: readonly string[] }): void {
+  const prevMarks = currentOrgMarks();
+  const next = update(current(), prevMarks);
+  set(() => next.lists);
+  if (next.marks === prevMarks) return;
+  orgMarks = next.marks;
+  try { localStorage.setItem(ORG_MARKS_KEY, JSON.stringify(next.marks)); } catch { /* storage off or full */ }
+}
+
+/** The Org page shows these sessions now: a marked one it shows is off the bar, one it does not is a chip. */
+export function applyOrgShown(shown: ReadonlySet<string>): void {
+  orgShown = shown;
+  const home = new Set(stripIds());
+  setOrg((l, marks) => orgAfterShownChange(l, marks, shown, home));
+}
+
+/** A session opened from the bar on a page that is not Home's strip (the Org page): it leaves the
+ *  bar, and a chip keeps its minimized mark there (orgTaskbarMarks.ts). An open the page never
+ *  shows comes back to the bar after ORG_OPEN_GRACE_MS (the page reports only what changes). */
 export function takeFromTaskbar(sessionId: string): void {
-  set(prev => (prev.chips.includes(sessionId) || prev.recent.includes(sessionId)
-    ? { chips: removeChip(prev.chips, sessionId), recent: removeChip(prev.recent, sessionId), open: prev.open }
-    : prev));
+  setOrg((l, marks) => orgTakeFromBar(l, marks, sessionId, orgShown ?? undefined));
+  if (orgGrace) clearTimeout(orgGrace);
+  orgGrace = setTimeout(() => { orgGrace = null; if (orgShown) applyOrgShown(orgShown); }, ORG_OPEN_GRACE_MS);
+}
+
+/** The user closed this session's panel on the Org page: its mark goes. Called before it leaves. */
+export function forgetOrgMinimized(sessionId: string): void {
+  setOrg((l, marks) => ({ lists: l, marks: orgForgetMark(marks, sessionId) }));
 }
 
 // A Minimize on any panel: the session joins the chips. Home hears the same request and takes
 // the column off its strip when it shows one (its strip change then finds the chip already there).
-if (typeof window !== 'undefined') onMinimizeToTaskbar((sessionId) => set(prev => minimizeOffStrip(prev, sessionId)));
+if (typeof window !== 'undefined') onMinimizeToTaskbar((sessionId) => setOrg((l, marks) => ({ lists: minimizeOffStrip(l, sessionId), marks: orgForgetMark(marks, sessionId) })));
 
 /** Tests only: forget the lists, to read them from storage again. */
 export function resetTaskbarStoreForTests(): void {
   lists = null;
+  orgMarks = null;
+  orgShown = null;
+  if (orgGrace) { clearTimeout(orgGrace); orgGrace = null; }
   for (const l of listeners) l();
 }

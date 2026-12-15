@@ -39,7 +39,7 @@ import { homeColumnsField, usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { hydrateTaskSessionStatuses } from '@/api/sessions';
 import { resolveOrgContact, ensureMainTask, startOrgNode } from '@/api/org';
 import { sessionStatusStore } from '@/stores/session-status-store';
-import { resolveTaskSessionId } from '@/utils/session-status';
+import { resolveTaskSessionId, taskOfSession } from '@/utils/session-status';
 import { createStripWriter, readColumns } from '@/utils/layout-record';
 import { recordTaskOpened } from '@/utils/recent-opened';
 import { log } from '@/utils/log';
@@ -81,6 +81,7 @@ import { useTopicList } from '@/components/topics/useTopics';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
 import { useRouterAreaNames } from '@/components/org/router-area-names';
 import { onOpenOnPage } from '@/utils/taskbar-minimize';
+import { applyOrgShown, forgetOrgMinimized } from './sessionTaskbarStore';
 import { onOpenTaskOnPage, type OpenTaskOptions } from '@/utils/open-session';
 import { yieldFullscreen } from '@/hooks/useFullscreen';
 import '@/styles/org-page.css';
@@ -124,6 +125,21 @@ const probe: AlertProbe = (task: Task) => {
 
 /** How soon a failed first load of the tasks is tried again while the Org page shows. */
 const FIRST_LOAD_RETRY_MS = 5_000;
+
+
+/** Every session id of a task (its current one and the earlier ones). */
+function taskSessionIds(t: Task | undefined): string[] {
+  if (!t) return [];
+  return [...new Set([t.session_id, t.exec_session_id, t.plan_session_id, ...(t.session_ids ?? [])].filter((s): s is string => !!s))];
+}
+
+/** The sessions a side panel's id shows: `session:<sid>` and its task's others, or `task:<id>`'s. */
+function slotSessionIds(raw: string, tasks: readonly Task[]): string[] {
+  const t = parseSideTarget(raw);
+  if (!t) return [];
+  if (t.kind === 'session') return [...new Set([t.id, ...taskSessionIds(taskOfSession(tasks, t.id))])];
+  return taskSessionIds(tasks.find((x) => x.id === t.id));
+}
 
 export function OrgPage() {
   countRender('OrgPage');
@@ -384,6 +400,24 @@ export function OrgPage() {
     .flatMap((slot) => { const task = slotTask(slot.id, tasks); return task ? [{ slot, task }] : []; })),
   [overlays, homeHere, strip, sameSession, tasks]);
 
+  // The sessions this page shows (the node's chat, the side panels), for the taskbar's minimized
+  // marks (orgTaskbarMarks.ts): a chip opened here that the page no longer shows is a chip again.
+  // Not before the page knows what it shows (tasks, the named node, a restored place).
+  const shownSessions = useMemo(() => {
+    if (phone || tasksUnknown || nodeArriving || (restoring.current && !(params.get('node') || params.get('open')))) return null;
+    // Every session of a task shown counts: a mark on its earlier session (plan to exec) stays put.
+    const ids = new Set<string>();
+    for (const s of strip) for (const sid of slotSessionIds(s.id, tasks)) ids.add(sid);
+    // The node's chat, unless the router setup covers it (the node's detail is not drawn then).
+    if (!topicId && !routerSetup && selected.contactId) for (const sid of taskSessionIds(tasks.find((t) => t.id === selected.contactId))) ids.add(sid);
+    return [...ids].sort().join('\n');
+  }, [phone, tasksUnknown, nodeArriving, params, strip, topicId, routerSetup, selected.contactId, tasks]);
+  useEffect(() => {
+    if (shownSessions !== null) applyOrgShown(new Set(shownSessions.split('\n').filter(Boolean)));
+  }, [shownSessions]);
+  // Leaving the page shows none of them: each marked one is a chip on the next page.
+  useEffect(() => () => applyOrgShown(new Set()), []);
+
   // A Director's row whose task is open beside this page wears a light tint (2026-11-03, the user: no
   // frame, "if this page shows it, highlight its background a little ... very elegant").
   const openTaskIds = useKeepEqual(useMemo(() => new Set(slotTaskIds(phone ? (openParam ? [{ id: openParam, locked: false }] : []) : strip, shownTasks)), [phone, openParam, strip, shownTasks]));
@@ -572,6 +606,9 @@ export function OrgPage() {
   /** × on one panel of the strip: the free one closes through the URL, a pin leaves the strip. */
   const closePanel = useLeanCallback((id: string) => {
     restoredSide.current?.delete(id);
+    // The user's close: a minimized session opened here loses its mark (it does not go back to the
+    // bar), under whichever of its task's session ids the mark was set.
+    for (const s of slotSessionIds(id, tasks)) forgetOrgMinimized(s);
     const home = homeIdsOf(id);
     if (home.length) setHomeOff([...homeOff, ...home.filter((h) => !homeOff.includes(h))].slice(-HOME_OFF_MAX));
     const node = selected.key;

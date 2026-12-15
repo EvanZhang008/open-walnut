@@ -86,7 +86,7 @@ describe('guard: every close path leaves the regrow list', () => {
     // whose every removing writer tells Home, which forgets the id.
     const store = readFileSync(new URL('../../web/src/pages/sessionTaskbarStore.ts', import.meta.url), 'utf8');
     const writers = [...store.matchAll(/export function (\w+)\([^)]*\): void \{\n([\s\S]*?)\n\}/g)]
-      .filter((m) => /removeChip\(/.test(m[2]));
+      .filter((m) => /removeChip\(|orgTakeFromBar\(/.test(m[2]));
     expect(writers.map((m) => m[1]).sort()).toEqual(['closeChip', 'closeRecent', 'takeFromTaskbar']);
     // takeFromTaskbar opens the session (it leaves the bar for a panel), which is no close.
     for (const m of writers.filter((w) => w[1] !== 'takeFromTaskbar')) expect(m[2], `${m[1]} must tell Home`).toMatch(/noteClosed\(sessionId\)/);

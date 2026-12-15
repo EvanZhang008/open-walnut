@@ -92,6 +92,7 @@ const HOME_ORG = (rel: string): boolean =>
 /** localStorage keys in Home/Org files that are deliberately this device's own (they survive a restart here). */
 const DEVICE_LOCAL_KEYS: Record<string, string> = {
   'walnut.org.place': "the Org page's place; a phone's place is not the Mac's (org-place.ts)",
+  'walnut.org.minimized-marks': "the bar's minimized marks for what this device's Org page shows (orgTaskbarMarks.ts): another device's page never turns them into chips",
   'walnut.org.briefFolded': 'the Brief folded, per device',
   'walnut.org.briefSeen': 'when this device last read each Brief',
   'walnut.home.askSlotHasContent': "whether this device's Quick question slot last had content, so a reload draws the columns' split it had (home-panel-flags.ts)",
