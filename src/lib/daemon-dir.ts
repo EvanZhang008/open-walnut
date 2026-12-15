@@ -369,11 +369,14 @@ function accountDaemonDir(): string | null {
 
 let accountHomeDir: string | null | undefined
 
-/** The passwd entry's home, read once. */
+/**
+ * The passwd entry's home, read once (lib/account.ts): never os.userInfo().homedir, which bun
+ * answers with $HOME, so under a faked HOME the account's real dir would not count.
+ */
 function accountHome(): string | null {
   if (accountHomeDir === undefined) {
     let home = ''
-    try { home = os.userInfo().homedir } catch { /* no passwd entry */ }
+    try { home = accountInfo().homedir } catch { /* no passwd entry, or the lookup could not run */ }
     accountHomeDir = home && path.isAbsolute(home) ? home : null
   }
   return accountHomeDir

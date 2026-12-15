@@ -20,6 +20,8 @@ import path from 'node:path'
 import os from 'node:os'
 import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
+import { readDaemonInstanceHolder } from '../../src/providers/daemon-instance-lock.js'
+import { SHARED_DAEMON_DIR } from '../../src/lib/daemon-dir.js'
 
 let root = ''
 const BUN: string | undefined = testBun()
@@ -104,6 +106,33 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     // exports the one it picks (the dir choice itself: walnut-user-shim.test.ts).
     expect(text).toContain('"$HOME/.cache/open-walnut"')
     expect(text).toContain('export WALNUT_DAEMON_DIR')
+  }, 60_000)
+
+  // 2026-12-14, clouddev: this file's first test left the real /tmp/open-walnut/sessions.json linked
+  // into its temp dir. Under bun os.userInfo().homedir answers $HOME, so the daemon took the faked
+  // home's ~/.cache/open-walnut for the account's own and kept the shared dir for older releases.
+  // Read only: the shared dir is looked at, never written.
+  it('a daemon under a faked HOME never touches the real shared dir: no registry link, no lock there', async () => {
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-fallback-dir-')))
+    const home = path.join(root, 'home')
+    const daemonDir = path.join(home, '.cache', 'open-walnut')
+    fs.mkdirSync(daemonDir, { recursive: true })
+    const sharedExisted = fs.existsSync(SHARED_DAEMON_DIR)
+    await boot({ HOME: home, WALNUT_DAEMON_DIR: daemonDir, WALNUT_LEGACY_STREAMS_DIR: path.join(root, 'no-legacy-streams') })
+    const log = (): string => fs.readdirSync(daemonDir).filter((f) => /^daemon-.*\.log$/.test(f))
+      .map((f) => fs.readFileSync(path.join(daemonDir, f), 'utf-8')).join('\n')
+    expect(await waitFor(() => log().includes('startup: complete'), 30_000)).toBe(true)
+    // The shared-dir decision runs after the passwd read: give it time to act, were it to.
+    await new Promise((r) => setTimeout(r, 3000))
+
+    expect(log()).not.toContain('registry linked for older releases')
+    expect(log()).not.toContain('instance lock of the shared dir')
+    let target: string | null = null
+    try { target = fs.readlinkSync(path.join(SHARED_DAEMON_DIR, 'sessions.json')) } catch { /* no link there */ }
+    expect(target === null || !target.startsWith(root)).toBe(true)
+    const holder = await readDaemonInstanceHolder({ runtimeDir: SHARED_DAEMON_DIR, uid: process.getuid?.() ?? 0, deadlineMs: 2000 })
+    expect(holder?.pid).not.toBe(proc!.pid)
+    if (!sharedExisted) expect(fs.existsSync(SHARED_DAEMON_DIR)).toBe(false)
   }, 60_000)
 
   it('any other dir stays a sandbox: no home streams, no shim', async () => {

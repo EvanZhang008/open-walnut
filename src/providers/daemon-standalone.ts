@@ -108,6 +108,7 @@ import { createAcpDaemon } from './acp-daemon.js'
 import { ACP_HOST_FILES, ACP_HOST_WORKER } from './acp-host-artifacts.js'
 import { singleFile } from '../lib/single-file.js'
 import { handedOverHomeAt, readHandOverStrict } from '../lib/leader-home-gate.js'
+import { primeAccount } from '../lib/account.js'
 import { resolveAgentCommand } from './agent-command-map.js'
 import { createDaemonGit } from './daemon-git.js'
 import { createDaemonSkills } from './daemon-skills.js'
@@ -1401,13 +1402,17 @@ const REGISTRY_FILE = path.join(SERVICE_MODE && DAEMON_STATE_DIR ? DAEMON_STATE_
 type RegistryEntry = CoreRegistryEntry
 // What this daemon leaves in /tmp/open-walnut for a release from before its files moved to the
 // home dir (daemon-older-release-door.ts): that dir's instance lock, and a link to this registry.
-const SERVES_OLDER_RELEASES = servesOlderReleases({
+// Judged by the passwd entry's home (lib/account.ts), read without blocking the loop: bun's
+// os.userInfo().homedir answers $HOME, so a test's daemon under a faked HOME took itself for the
+// account's own and left the real shared dir's registry linked into its temp dir (2026-12-14). A
+// lookup that could not run serves no older release: the shared dir is then never touched.
+const SERVES_OLDER_RELEASES: Promise<boolean> = primeAccount(childUse).catch(() => null).then((account) => servesOlderReleases({
   daemonDir: DAEMON_DIR, serviceMode: SERVICE_MODE, platform: process.platform, resolve: path.resolve,
-  accountHome: ((): string | null => { try { return os.userInfo().homedir || null } catch { return null } })(),
-})
+  accountHome: account?.homedir || null,
+}))
 /** The shared dir is this user's own real dir (made when it is free and no other account's system unit runs its daemon there). */
-function ownsSharedDir(): boolean {
-  if (!SERVES_OLDER_RELEASES) return false
+async function ownsSharedDir(): Promise<boolean> {
+  if (!(await SERVES_OLDER_RELEASES)) return false
   let otherAccountPins = false
   if (process.platform === 'linux') {
     try {
@@ -1421,7 +1426,7 @@ function ownsSharedDir(): boolean {
 }
 /** This daemon's lock, and with it the shared dir's: an older daemon started there gives way to this one. */
 async function withSharedDirLock(own: DaemonInstanceLockOwner): Promise<DaemonInstanceLockOwner> {
-  if (!ownsSharedDir()) return own
+  if (!(await ownsSharedDir())) return own
   try {
     const shared = await acquireDaemonInstanceLock({
       runtimeDir: PROD_DAEMON_DIR, uid: os.userInfo().uid, pid: process.pid, instanceId: DAEMON_INSTANCE_ID, inProcess: !LISTEN,
@@ -1443,8 +1448,8 @@ async function withSharedDirLock(own: DaemonInstanceLockOwner): Promise<DaemonIn
     return own
   }
 }
-function keepOlderReleaseLink(): void {
-  if (!ownsSharedDir()) return
+async function keepOlderReleaseLink(): Promise<void> {
+  if (!(await ownsSharedDir())) return
   const up = os.uptime()
   const did = linkRegistryForOlderReleases({ fs, sharedDir: PROD_DAEMON_DIR, registryFile: REGISTRY_FILE, pid: process.pid, bootMs: up > 0 ? Date.now() - up * 1000 : null })
   if (did === 'linked') logMsg('info', 'registry linked for older releases', { link: path.join(PROD_DAEMON_DIR, 'sessions.json'), registryFile: REGISTRY_FILE })
@@ -7511,7 +7516,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     // Process start to sessions ready: the new daemon's share of an upgrade swap.
     bootMs: Math.round(process.uptime() * 1000),
   })
-  keepOlderReleaseLink()
+  void keepOlderReleaseLink()
   // The leaders the last daemon had linked (leader-restart-hold.ts): marked once the sessions are
   // adopted, so a slow adoption does not use up the window, and still before the gateway socket and
   // the leader's door open (no call or bind comes before it).
@@ -7735,7 +7740,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     ]
     const restored = keepRuntimeFiles({ fs, pid: process.pid, pidFile: PID_FILE, files, touch: [path.join(DAEMON_DIR, 'daemon.owner'), STAMP_FILE, SERVES_FILE, BRIDGE_FILE, ...[...bridgeLinks.keys()].filter(Boolean).map(bridgeFileFor)], touchDirs: [{ dir: GATEWAY_SHIM_DIR, match: /^walnut/ }, { dir: LAUNCH_SHIM_DIR, match: /^[a-z-]+$/ }, { dir: DAEMON_DIR, match: /\.(cjs|mjs|js)$|^daemon-(darwin|linux)-[a-z0-9-]+$|^dtach-/ }], registryFile: REGISTRY_FILE, persistRegistry: () => persistRegistry(), now: new Date() })
     if (restored.length > 0) logMsg('warn', 'runtime files written back', { restored })
-    keepOlderReleaseLink()
+    void keepOlderReleaseLink()
     // The same clock ages this dir's own scratch: no temp cleanup does it in the home dir. Async, off the
     // loop (daemon-core.ts pruneDaemonScratch); a tick while a pass runs joins it, and cleanup() ends it.
     void pruneDaemonScratch({ fs: fs.promises, dir: DAEMON_DIR, ownLogs: [LOG_FILE, EXIT_BREADCRUMB_FILE], now: Date.now(), aborted: () => daemonStopping })
