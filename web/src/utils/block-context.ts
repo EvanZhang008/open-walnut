@@ -19,6 +19,8 @@ const TOP_DRAWS = 3;
 let installedOn: unknown = null;
 let lastInput = -Infinity;
 let mutations = 0;
+/** DOM mutation records since the observer started, never reset (frame-cause.ts diffs it). */
+let mutationsTotal = 0;
 
 export function installBlockContext(): void {
   if (typeof window === 'undefined' || installedOn === window) return;
@@ -30,10 +32,15 @@ export function installBlockContext(): void {
     }
     const root = typeof document !== 'undefined' ? document.documentElement : null;
     if (typeof MutationObserver === 'function' && root) {
-      new MutationObserver((records) => { mutations += records.length; })
+      new MutationObserver((records) => { mutations += records.length; mutationsTotal += records.length; })
         .observe(root, { childList: true, characterData: true, subtree: true });
     }
   } catch { /* attribution is best-effort */ }
+}
+
+/** DOM mutation records counted so far (childList and text; see the header). */
+export function domMutationsTotal(): number {
+  return mutationsTotal;
 }
 
 /** performance.now() of the user's last input, or -Infinity. */

@@ -19,16 +19,35 @@
 
 const SLOW_CB_THRESHOLD_MS = 100;
 const SLOW_CB_BUFFER = 8;
+/**
+ * Shorter ones are kept apart from this long: a key over its 50 ms budget is held by callbacks
+ * under the block threshold, and its line names them (frame-cause.ts). A ring of their own, so a
+ * run of short ones never pushes a slow one out of the tracer's.
+ */
+const SHORT_CB_MS = 30;
+const SHORT_CB_BUFFER = 16;
 
 interface SlowCallback { name: string; dur: number; endedAt: number }
 
 const recentSlowCallbacks: SlowCallback[] = [];
+const recentShortCallbacks: SlowCallback[] = [];
 
-/** Slow callbacks that ENDED at/after the given performance.now() timestamp. */
-export function slowCallbacksSince(t: number): string[] {
-  return recentSlowCallbacks
-    .filter((c) => c.endedAt >= t)
+/**
+ * Callbacks that ENDED at/after the given performance.now() timestamp: the slow ones (100 ms and
+ * over), or with `minMs` under that the short ones from that length too, in the order they ended.
+ */
+export function slowCallbacksSince(t: number, minMs = SLOW_CB_THRESHOLD_MS): string[] {
+  const kept = minMs >= SLOW_CB_THRESHOLD_MS
+    ? recentSlowCallbacks
+    : [...recentSlowCallbacks, ...recentShortCallbacks].sort((a, b) => a.endedAt - b.endedAt);
+  return kept
+    .filter((c) => c.endedAt >= t && c.dur >= minMs)
     .map((c) => `${c.name} (${c.dur}ms)`);
+}
+
+function keep(ring: SlowCallback[], cb: SlowCallback, size: number): void {
+  ring.push(cb);
+  if (ring.length > size) ring.shift();
 }
 
 function describeFn(fn: unknown, kind: string): string {
@@ -47,9 +66,10 @@ function wrapCallback<T extends (...args: never[]) => unknown>(cb: T, kind: stri
       return cb.apply(this, args);
     } finally {
       const dur = performance.now() - t0;
-      if (dur >= SLOW_CB_THRESHOLD_MS) {
-        recentSlowCallbacks.push({ name: describeFn(cb, kind), dur: Math.round(dur), endedAt: performance.now() });
-        if (recentSlowCallbacks.length > SLOW_CB_BUFFER) recentSlowCallbacks.shift();
+      if (dur >= SHORT_CB_MS) {
+        const slow = { name: describeFn(cb, kind), dur: Math.round(dur), endedAt: performance.now() };
+        if (dur >= SLOW_CB_THRESHOLD_MS) keep(recentSlowCallbacks, slow, SLOW_CB_BUFFER);
+        else keep(recentShortCallbacks, slow, SHORT_CB_BUFFER);
       }
     }
   };

@@ -23,6 +23,7 @@
  */
 import { BudgetWindow, CLIENT_BUDGETS, MAX_REPORT_N, type BudgetName, type BudgetReport } from '../../../src/core/usage-watch/client-budgets';
 import { log } from './log';
+import { frameCause, markFrameCause } from './frame-cause';
 
 const FLUSH_MS = 60_000;
 /** Cmd+N waits this long for its composer, then counts as never opened (dropped). */
@@ -43,6 +44,12 @@ export interface ClientBudgetDeps {
    * the rest went; Cmd+N had no sample in four days and nothing said why).
    */
   note: (message: string, data: Record<string, unknown>) => void;
+  /**
+   * Marks a measure that began at `since`; the reader it returns says what ran on the main thread
+   * since then (frame-cause.ts), for its over-budget line. 2026-12-15: 28 keys over budget in the
+   * two minutes after a wake carried only their ms, and nothing said what held them.
+   */
+  cause: (since: number) => () => Record<string, unknown>;
 }
 
 function channelTask(): (cb: () => void) => void {
@@ -70,6 +77,7 @@ function browserDeps(): ClientBudgetDeps {
     hidden: () => document.visibilityState === 'hidden',
     send: (report, how) => sender(report, how),
     note: (message, data) => log.info('budget', message, data),
+    cause: (since) => { const mark = markFrameCause(since); return () => frameCause(mark); },
   };
 }
 
@@ -145,7 +153,7 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
     const now = deps.now();
     return startedAt !== undefined && Number.isFinite(startedAt) && startedAt > 0 && startedAt <= now ? startedAt : now;
   };
-  const end = (name: BudgetName, ms: number, steps?: Array<[string, number]>) => {
+  const end = (name: BudgetName, ms: number, steps?: Array<[string, number]>, cause?: () => Record<string, unknown>) => {
     api.record(name, ms);
     if (ms <= CLIENT_BUDGETS[name]) return;
     const data: Record<string, unknown> = { ms: Math.round(ms), budget: CLIENT_BUDGETS[name] };
@@ -155,10 +163,10 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
       data.steps = Object.fromEntries(steps.map(([step, t]) => { const d = Math.round(t - at); at = t; return [step, d]; }));
       data.paint = Math.round(ms - at);
     }
-    deps.note(`${name} over budget`, data);
+    deps.note(`${name} over budget`, { ...data, ...cause?.() });
   };
-  const finish = (name: BudgetName, t0: number, steps?: Array<[string, number]>) => {
-    api.afterPaint((at) => { if (!hiddenSince(t0)) end(name, at - t0, steps); });
+  const finish = (name: BudgetName, t0: number, steps: Array<[string, number]>, cause: () => Record<string, unknown>) => {
+    api.afterPaint((at) => { if (!hiddenSince(t0)) end(name, at - t0, steps, cause); });
   };
   const api: ClientBudgets = {
     // A window at the most one report may carry (MAX_REPORT_N) leaves at once, so none is refused.
@@ -166,15 +174,17 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
     afterPaint: (then) => deps.raf(() => deps.task(() => then(deps.now()))),
     start(name, startedAt) {
       const t0 = startOf(startedAt);
+      const cause = deps.cause(t0);
       let ended = false;
       const steps: Array<[string, number]> = [];
       return {
         mark(step) { if (!ended) steps.push([step, deps.now() - t0]); },
-        done() { if (!ended) { ended = true; finish(name, t0, steps); } },
+        done() { if (!ended) { ended = true; finish(name, t0, steps, cause); } },
       };
     },
     until(name, startedAt, ready, stages) {
       const t0 = startOf(startedAt);
+      const cause = deps.cause(t0);
       let cancelled = false;
       /** Given up (never ready in time). */
       let over = false;
@@ -210,6 +220,7 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
           steps: { ...(commit !== null ? { commit } : {}), present, paint: ms - (commit ?? 0) - present },
           ...(filledMs !== undefined ? { filled: filledMs === null ? null : Math.round(filledMs), longestFrame: Math.round(longestFrame) } : {}),
           ...(cut ? { [cut]: true } : {}),
+          ...cause(),
         });
       };
       // Hidden after it drew: its time is kept, and its note says so.
@@ -235,7 +246,7 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
         drawn(inFrame, (at) => {
           if (!live()) return;
           shownMs = at - t0;
-          if (!stages) { end(name, shownMs); return; }
+          if (!stages) { end(name, shownMs, undefined, cause); return; }
           api.record(name, shownMs);
           if (!stages.filled) note(undefined);
           else if (filledThen) note(shownMs);

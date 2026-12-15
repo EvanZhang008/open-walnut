@@ -41,10 +41,10 @@ import { describeUntracedBlock, installBlockContext, lastInputAt, takeTickWindow
 import { createAlignmentFilter } from './timer-alignment';
 import { beaconFlush } from './browser-logger';
 import { log } from './log';
+import { describePhases } from './phase-registry';
 
 const SAMPLE_INTERVAL_MS = 100;
 const REPORT_THRESHOLD_MS = 250;
-const RECENT_PHASE_BUFFER = 8;
 const MAX_REPORTS_PER_MIN = 12;
 // Input this long before a block's window counts as the user interacting: such a
 // block is always reported, even if it lands on the alignment phase.
@@ -52,58 +52,9 @@ const INPUT_GRACE_MS = 1000;
 // An unfocused window with no input this long gets plain timers (see the header).
 const IDLE_PLAIN_TIMER_MS = 30_000;
 
-interface ActivePhase { name: string; startedAt: number }
-interface EndedPhase { name: string; startedAt: number; endedAt: number }
-
-const active: ActivePhase[] = [];
-const recentlyEnded: EndedPhase[] = [];
-
-/** Mark the beginning of a traced phase (boot step, heavy render, parse). */
-export function startPhase(name: string): void {
-  active.push({ name, startedAt: performance.now() });
-}
-
-/** Mark the end of a traced phase. Name must match the startPhase call. */
-export function endPhase(name: string): void {
-  const idx = active.findIndex((p) => p.name === name);
-  if (idx < 0) return;
-  const [phase] = active.splice(idx, 1);
-  recentlyEnded.push({ name: phase.name, startedAt: phase.startedAt, endedAt: performance.now() });
-  if (recentlyEnded.length > RECENT_PHASE_BUFFER) recentlyEnded.shift();
-}
-
-/** Bracket a synchronous step. The phase shows up in block attribution. */
-export function tracePhase<T>(name: string, fn: () => T): T {
-  startPhase(name);
-  try {
-    return fn();
-  } finally {
-    endPhase(name);
-  }
-}
-
-/** Bracket an async step (the phase stays active across awaits). */
-export async function tracePhaseAsync<T>(name: string, fn: () => Promise<T>): Promise<T> {
-  startPhase(name);
-  try {
-    return await fn();
-  } finally {
-    endPhase(name);
-  }
-}
-
-/** The traced phases still running, and the ones that ended since `blockStart`. */
-export function describePhases(blockStart: number): { active: string[]; recent: string[] } {
-  const activeNames = active.map(
-    (p) => `${p.name}(+${Math.round(performance.now() - p.startedAt)}ms)`,
-  );
-  // A phase that ENDED during/after the block window very likely contains the
-  // blocking work (sync work ends before our late wakeup runs).
-  const recent = recentlyEnded
-    .filter((p) => p.endedAt >= blockStart)
-    .map((p) => `${p.name}(${Math.round(p.endedAt - p.startedAt)}ms)`);
-  return { active: activeNames, recent };
-}
+// The phase registry lives in phase-registry.ts (no imports, so the budget lines can read it too);
+// its API stays importable from here.
+export { startPhase, endPhase, tracePhase, tracePhaseAsync, describePhases } from './phase-registry';
 
 type BlockReport = Record<string, unknown>;
 

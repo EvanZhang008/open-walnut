@@ -34,8 +34,7 @@ import { CLIENT_BUDGETS, type BudgetName } from '../../../src/core/usage-watch/c
 import { clientBudgets } from './client-budgets';
 import { inputPressedAt } from './input-time';
 import { log } from './log';
-import { describePhases } from './main-thread-tracer';
-import { slowCallbacksSince } from './trace-dispatchers';
+import { frameCause, markFrameCause } from './frame-cause';
 
 /** A gap between two frames longer than this is work the person could see stall the page. */
 export const LONG_FRAME_MS = 50;
@@ -53,8 +52,8 @@ export interface ClickLatencyDeps {
   hidden: () => boolean;
   record: (name: BudgetName, ms: number) => void;
   note: (message: string, data: Record<string, unknown>) => void;
-  /** What the tracer saw during the click (phases, slow callbacks), for an over-budget line. */
-  attribution: (since: number) => Record<string, unknown>;
+  /** Marks a click at `since`; the reader says what ran since (frame-cause.ts), for an over-budget line. */
+  cause: (since: number) => () => Record<string, unknown>;
 }
 
 export interface ClickEventLike {
@@ -81,6 +80,8 @@ export interface ClickLatency {
 
 interface Measure {
   t0: number;
+  /** What ran since the click, read for its over-budget line. */
+  cause: () => Record<string, unknown>;
   /** What was clicked, held until the measure ends (a label's forwarded click is told by it). */
   el: EventTarget | null;
   target: string;
@@ -156,7 +157,7 @@ export function createClickLatency(deps: ClickLatencyDeps): ClickLatency {
       budget: { paint: CLIENT_BUDGETS.click, settled: CLIENT_BUDGETS.clickSettled },
       longFrames: m.longFrames,
       longestFrameMs: Math.round(m.longestFrameMs),
-      ...deps.attribution(m.t0),
+      ...m.cause(),
     });
   };
 
@@ -201,7 +202,7 @@ export function createClickLatency(deps: ClickLatencyDeps): ClickLatency {
       if (current && current.paintMs === undefined && (current.t0 === t0 || (held?.control != null && held.control === e.target))) return;
       if (current) current.cut = true;
       const m: Measure = {
-        t0, el: e.target, target: describeClickTarget(e.target),
+        t0, cause: deps.cause(t0), el: e.target, target: describeClickTarget(e.target),
         prevFrame: now, busyUntil: now, longFrames: 0, longestFrameMs: 0, cut: false, ended: false,
       };
       current = m;
@@ -240,15 +241,7 @@ function browserClickLatency(): ClickLatency {
     hidden: () => document.visibilityState === 'hidden',
     record: (name, ms) => clientBudgets().record(name, ms),
     note: (message, data) => log.info('budget', message, data),
-    attribution: (since) => {
-      const { active, recent } = describePhases(since);
-      const slow = slowCallbacksSince(since);
-      return {
-        ...(active.length ? { activePhases: active } : {}),
-        ...(recent.length ? { endedPhases: recent } : {}),
-        ...(slow.length ? { slowCallbacks: slow } : {}),
-      };
-    },
+    cause: (since) => { const mark = markFrameCause(since); return () => frameCause(mark); },
   });
 }
 

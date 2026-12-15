@@ -24,7 +24,7 @@ function harness() {
     hidden: () => hidden,
     record: (name, ms) => { samples.push([name, ms]); },
     note: (message, data) => { notes.push({ message, data }); },
-    attribution: () => ({ activePhases: ['ui:fullscreen-enter(+40ms)'] }),
+    cause: () => () => ({ activePhases: ['ui:fullscreen-enter(+40ms)'] }),
   });
   /** One frame: its callbacks at `at`, then the tasks they posted `drawMs` later. */
   const frame = (at: number, drawMs = 4) => {
