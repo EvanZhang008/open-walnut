@@ -10,7 +10,9 @@
  * in the same write. Certainly is the merge rule's (thread-merge-way.ts): a decision id of the same
  * kind and the same key, never one given by likeness of words (ask-id-words.ts certainAskId). Settled:
  *  - a card that stores that needs reads the node's turn (working) with no buttons, as his answer on
- *    it would have left it (threads-model.ts fileMessage), its decision id kept for the record;
+ *    it would have left it (threads-model.ts fileMessage); this write leaves its decision id on it as it was,
+ *    but with threads_reply_tag on a later write that puts the card in needs again drops that id
+ *    (thread-popup-rules.ts keepThreadDecisions): it names no decision once the card asks none;
  *  - a card holding the task's own question of that id gives its place to the card he answered on, so
  *    the task's ask reads as answered there (repliedSinceAsk) and the place rule keeps it there
  *    (thread-report-ask.ts placeAsk keeps a held place) instead of drawing it again on the other card.
@@ -19,10 +21,14 @@
  *
  * Only HIS own answer settles (review 2026-12-15: a reply a session sent on a card through the reply
  * route, thread-reply.ts, came with no `writer`, its author kept as `delivery.by`, and settled the
- * other card: a decision he never answered was shown nowhere). hisAnswerSettles below; every caller
- * of fileThreadMessage is listed with its author in tests/core/org/one-decision-answered-authors-guard.test.ts.
+ * other card: a decision he never answered was shown nowhere). Nor a press from a browser under
+ * automation or a test run, which the reply route files as his (second review, 2026-12-15).
+ * hisAnswerSettles below; every caller of fileThreadMessage is listed with its author in
+ * tests/core/org/one-decision-answered-authors-guard.test.ts.
  */
 import { log } from '../../logging/index.js';
+import { ambientAutomatedClient } from '../sessions/automated-client.js';
+import { ambientTestRun } from '../test-run.js';
 import { repliedSinceAsk } from './ask-threads.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { askPlaceOn, decisionKey, sameKey, waitingOn, type DecisionKey } from './thread-merge-way.js';
@@ -88,11 +94,15 @@ export function settleSameDecision(file: ThreadsFile, before: OrgThread | undefi
  * as filed his own (thread-answer-facts.ts hisOwnMessage: no session's or agent's `delivery.by`, never
  * a session's import as his, never a reply that never went), not the same send again, and not a stale
  * press (`answers.stale`: he pressed a button the card had since replaced, so it answers no id the
- * cards ask now). A filing whose author is not certainly he settles nothing: the other card keeps
- * asking him, which he can still answer; a wrong settle would hide a decision. Pure.
+ * cards ask now), and not filed from a browser under automation or a test run: the request's own
+ * facts, read as the send path reads them (hints/hint-send.ts prepareHintedSend: ambientAutomatedClient,
+ * set only where the install counts automation as no person, and ambientTestRun). A filing whose
+ * author is not certainly he settles nothing: the other card keeps asking him, which he can still
+ * answer; a wrong settle would hide a decision. Pure but for that request scope.
  */
 export function hisAnswerSettles(input: Pick<FileMessageInput, 'writer'>, r: Pick<FileMessageResult, 'duplicate' | 'message'>): boolean {
-  return !r.duplicate && (!input.writer || input.writer === 'human') && hisOwnMessage(r.message) && !r.message.answers?.stale;
+  return !r.duplicate && (!input.writer || input.writer === 'human') && hisOwnMessage(r.message) && !r.message.answers?.stale
+    && !ambientAutomatedClient() && ambientTestRun() === undefined;
 }
 
 /**

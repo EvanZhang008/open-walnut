@@ -10,7 +10,10 @@
  *    the settle's tests (the e2e tests/e2e/thread-settle-his-answer-only.test.ts, or a kind of
  *    author below). A new caller, or a new call in a listed file, fails until it is listed.
  *  - The rule (hisAnswerSettles) over every kind of author a filing can carry: only a message he
- *    wrote himself (thread-answer-facts.ts hisOwnMessage) and not a stale press settles.
+ *    wrote himself (thread-answer-facts.ts hisOwnMessage) and not a stale press settles; and not one
+ *    filed while the request is a browser under automation's or a test run's (the request scope the
+ *    send path reads: core/sessions/automated-client.ts, core/test-run.ts), which the reply route
+ *    files as his (second review, 2026-12-15).
  *  - A throw inside the settle never refuses the write of his message: his message is kept and the
  *    failure is logged.
  *
@@ -22,6 +25,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fileAfterHisMessage, hisAnswerSettles } from '../../../src/core/org/one-decision-answered.js'
 import type { FileMessageInput, FileMessageResult, OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { log } from '../../../src/logging/index.js'
+import { withAutomatedClient, type AutomatedClientKind } from '../../../src/core/sessions/automated-client.js'
+import { withTestRun } from '../../../src/core/test-run.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const E2E = 'tests/e2e/thread-settle-his-answer-only.test.ts'
@@ -42,7 +47,11 @@ const AUTHORS = {
   his_stale_press: { input: {}, message: { via: 'follow-up', answers: { ask_id: 'ask-old', stale: true } }, settles: false },
   his_press_on_the_current_ask: { input: {}, message: { via: 'follow-up', answers: { ask_id: 'ask-now' } }, settles: true },
   the_same_send_again: { input: {}, message: { via: 'chat' }, duplicate: true, settles: false },
-} as const satisfies Record<string, { input: Partial<FileMessageInput>; message: Partial<ThreadMessage>; duplicate?: boolean; settles: boolean }>
+  // Filed as his by the reply route, from a request the server marks as no person.
+  a_press_from_a_webdriver_browser: { input: {}, message: { via: 'follow-up', answers: { ask_id: 'ask-now' } }, scope: { automated: 'webdriver' }, settles: false },
+  a_press_from_a_headless_browser: { input: {}, message: { via: 'follow-up', answers: { ask_id: 'ask-now' } }, scope: { automated: 'headless' }, settles: false },
+  a_press_of_a_test_run: { input: {}, message: { via: 'follow-up', answers: { ask_id: 'ask-now' } }, scope: { testRun: 'garden-check' }, settles: false },
+} as const satisfies Record<string, { input: Partial<FileMessageInput>; message: Partial<ThreadMessage>; duplicate?: boolean; scope?: { automated?: AutomatedClientKind; testRun?: string }; settles: boolean }>
 type Author = keyof typeof AUTHORS
 
 /**
@@ -55,8 +64,9 @@ const CALLERS: Record<string, { calls: number; author: string; cases?: { e2e?: s
   'src/core/org/thread-reply.ts': {
     calls: 1, author: 'he, or a session or an agent (the reply route: delivery.by)',
     cases: {
-      e2e: ['a session\'s reply on one leaves the other in needs with its buttons', 'a session\'s reply on the needs card leaves the question where it was', 'his stale press (a button the card had since replaced) settles nothing on the other card', 'his own press through the same route settles both'],
-      authors: ['his_reply_from_a_card_above', 'a_session_reply_from_a_card_above', 'an_agent_reply_from_a_card_above', 'his_stale_press', 'a_reply_that_never_went'],
+      e2e: ['a session\'s reply on one leaves the other in needs with its buttons', 'a session\'s reply on the needs card leaves the question where it was', 'his stale press (a button the card had since replaced) settles nothing on the other card', 'his own press through the same route settles both',
+        'a press with ${mark} on one of two needs cards leaves the other in needs with its buttons', 'a press with ${mark} on the needs card leaves the question where it was'],
+      authors: ['his_reply_from_a_card_above', 'a_session_reply_from_a_card_above', 'an_agent_reply_from_a_card_above', 'his_stale_press', 'a_reply_that_never_went', 'a_press_from_a_webdriver_browser', 'a_press_from_a_headless_browser', 'a_press_of_a_test_run'],
     },
   },
   'src/web/routes/org-threads-v1.ts': { calls: 1, author: 'the caller of the route on its own node: he, a session or an agent (writer), filed via import', cases: { authors: ['a_task_writer', 'an_agent_writer', 'a_session_import_as_his'] } },
@@ -132,13 +142,19 @@ function filing(author: Author): { input: FileMessageInput; r: FileMessageResult
   return { input, r: { file, thread: after, message, created: false, duplicate: 'duplicate' in a ? a.duplicate : false }, was }
 }
 
+/** `fn` inside the request scope the kind of author is filed in (none: a plain request). */
+function inScope<T>(author: Author, fn: () => T): T {
+  const scope = (AUTHORS[author] as { scope?: { automated?: AutomatedClientKind; testRun?: string } }).scope ?? {}
+  return withTestRun(scope.testRun, () => withAutomatedClient(scope.automated, fn))
+}
+
 describe('only a message he wrote himself settles the other cards of its decision', () => {
   afterEach(() => vi.restoreAllMocks())
   for (const author of Object.keys(AUTHORS) as Author[]) {
     it(`${author}: ${AUTHORS[author].settles ? 'settles' : 'never settles'} the other card`, () => {
       const { input, r, was } = filing(author)
-      expect(hisAnswerSettles(input, r)).toBe(AUTHORS[author].settles)
-      const other = fileAfterHisMessage(input, r, was).threads.find((t) => t.id === 'th-b0b0b0b0')!
+      expect(inScope(author, () => hisAnswerSettles(input, r))).toBe(AUTHORS[author].settles)
+      const other = inScope(author, () => fileAfterHisMessage(input, r, was)).threads.find((t) => t.id === 'th-b0b0b0b0')!
       expect(other.state).toBe(AUTHORS[author].settles ? 'working' : 'needs')
       expect(!!other.options).toBe(!AUTHORS[author].settles)
     })

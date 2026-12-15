@@ -6,7 +6,10 @@
  * comes there with no `writer`, its author kept only as `delivery.by`. So a lead's session replying
  * on one of two cards of one decision settled the other card too: the decision he never answered
  * was shown nowhere. A press he made on a button the card had since replaced (`answers.stale`)
- * settled the other cards of the card's new id the same way.
+ * settled the other cards of the card's new id the same way. And a press from a browser under
+ * automation (the header `x-walnut-automated`, or a HeadlessChrome user agent) on the user's own
+ * install (`WALNUT_AUTOMATED_CLIENT_AGENT=1`, read when the server starts) was filed as his and settled
+ * the other card the same way (second review, 2026-12-15).
  *
  *   Garden lead (Threads on, its own session) - a task below it, two cards asking one decision id
  *
@@ -14,7 +17,9 @@
  * buttons; the same with the task's own question on the card Walnut opened for it or on his request
  * card (its place stays where it was); his stale press settles nothing; his own press through the same
  * route still settles both (the e2e tests/e2e/thread-merge-deadlock.test.ts holds his press through
- * his chat). The card the session replied on moves as any reply moves it (threads-model.ts
+ * his chat); a press from a browser under automation settles nothing, the task's question stays where
+ * it was. Every case here runs with the automation switch on, so his own press with neither mark
+ * settling both holds that the switch leaves his answer as it was. The card the session replied on moves as any reply moves it (threads-model.ts
  * fileMessage: an agent may do what he does): that card is not this test's subject.
  *
  * What's real: server, task store, threads store, the routes, the switches. Mocked: constants and the
@@ -43,13 +48,14 @@ import { ASK_PLACES } from '../../src/core/org/thread-merge-way.js'
 
 let base = ''
 let leadId = ''
+let switchWas: string | undefined
 const LEAD_SID = 'bbbbbbbb-1111-4222-8333-44444444ae01'
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const BEDS = ['South bed', 'East bed']
 const PLACE_NAMES: Record<typeof ASK_PLACES[number], string> = { ask_thread: 'the card Walnut opened for it', his_request: 'his request card' }
 
-async function call(p: string, method: string, body: unknown, sid?: string): Promise<{ status: number; body: Record<string, any> }> {
-  const res = await fetch(`${base}/api/v1${p}`, { method, headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, body: JSON.stringify(body) })
+async function call(p: string, method: string, body: unknown, sid?: string, extra: Record<string, string> = {}): Promise<{ status: number; body: Record<string, any> }> {
+  const res = await fetch(`${base}/api/v1${p}`, { method, headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}), ...extra }, body: JSON.stringify(body) })
   return { status: res.status, body: await res.json().catch(() => ({})) as Record<string, any> }
 }
 const message = (r: { body: Record<string, any> }): string => r.body.error?.message ?? JSON.stringify(r.body)
@@ -79,18 +85,27 @@ const needsCard = (id: string, cid: string, askId: string, ask: string, minAgo: 
 } as OrgThread)
 
 /** A reply on the card through the reply route of the lead's Threads: the lead's session (`sid`) or he himself (none). */
-async function replyOn(cardId: string, text: string, askId: string, sid?: string): Promise<void> {
-  const r = await call(`/tasks/${leadId}/threads`, 'POST', { text, thread: cardId, ask_id: askId }, sid)
+async function replyOn(cardId: string, text: string, askId: string, sid?: string, extra: Record<string, string> = {}): Promise<void> {
+  const r = await call(`/tasks/${leadId}/threads`, 'POST', { text, thread: cardId, ask_id: askId }, sid, extra)
   expect(r.status, message(r)).toBeLessThan(300)
   expect(r.body.message?.text).toBe(text)
   // The route's own author mark: the lead's session's reply is that task's, his has none.
   expect(r.body.delivery?.by).toBe(sid ? `task:${leadId}` : undefined)
 }
 
+/** The two marks of a browser under automation (core/sessions/automated-client.ts automatedClientOf). */
+const AUTOMATED: Record<string, Record<string, string>> = {
+  'the webdriver header': { 'x-walnut-automated': 'webdriver' },
+  'a HeadlessChrome user agent': { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36' },
+}
+
 const stored = async (id: string, cid: string): Promise<OrgThread> => (await readThreads(id)).threads.find((t) => t.id === cid)!
 
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  // The user's own install: a browser under automation is never he. The middleware reads it at boot.
+  switchWas = process.env.WALNUT_AUTOMATED_CLIENT_AGENT
+  process.env.WALNUT_AUTOMATED_CLIENT_AGENT = '1'
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -106,6 +121,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await stopServer()
+  if (switchWas === undefined) delete process.env.WALNUT_AUTOMATED_CLIENT_AGENT; else process.env.WALNUT_AUTOMATED_CLIENT_AGENT = switchWas
   vi.restoreAllMocks()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
@@ -179,5 +195,49 @@ describe('the task\'s own question and a needs card of its decision id', () => {
       expect((await stored(id, place.id)).reportAsk?.id).toBe(askId)
       expect((await stored(id, card.id)).reportAsk).toBeUndefined()
     })
+  }
+})
+
+describe('a press from a browser under automation settles nothing', () => {
+  for (const [k, [mark, headers]] of Object.entries(AUTOMATED).entries()) {
+    it(`a press with ${mark} on one of two needs cards leaves the other in needs with its buttons`, async () => {
+      const id = await taskWithSession(`Leek beds ${k}`, `settle-only-robot-${k}`)
+      const ask = `Which bed do the leeks of row ${k} go in, the south bed or the east bed?`
+      const a = needsCard(id, `th-e${k}e${k}e${k}e${k}`, `ask-leeks0${k}`, ask, 80)
+      const b = needsCard(id, `th-f${k}f${k}f${k}f${k}`, `ask-leeks0${k}`, ask, 70)
+      await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, a, b] }, out: null }))
+      await replyOn(a.id, 'South bed', a.askId!, undefined, headers)
+      expect(await stored(id, b.id)).toMatchObject({ state: 'needs', askId: `ask-leeks0${k}` })
+      expect((await stored(id, b.id)).options?.map((o) => o.label)).toEqual(BEDS)
+    })
+
+    for (const where of ASK_PLACES) {
+      it(`a press with ${mark} on the needs card leaves the question where it was (the question on ${PLACE_NAMES[where]})`, async () => {
+        const n = `${k}${ASK_PLACES.indexOf(where)}`
+        const SID = `settle-only-robot-place-${n}`
+        const id = await taskWithSession(`Onion beds ${n}`, SID)
+        const requestId = `th-ee${n}ee${n}`
+        if (where === 'his_request') {
+          const mine = {
+            id: requestId, title: 'Plant the onions', titled: true, state: 'working', createdAt: ago(120), updatedAt: ago(119), by: 'human',
+            messages: [{ id: `tm-ee${n}ee${n}`, at: ago(120), text: 'Please plant the onion sets this week.', via: 'chat', answer: { text: 'Working out which bed suits them.', at: ago(119) } }],
+          } as OrgThread
+          await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, mine] }, out: null }))
+        }
+        const ask = `Which bed do the onions of row ${n} go in: the south bed or the east bed?`
+        const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask, ask_more: 'The east bed drains best.', ask_kind: 'single', ask_options: BEDS, user_kind: 'user_own', user_kind_why: 'It is his own garden' }, SID)
+        expect(set.status, message(set)).toBe(200)
+        await derive(id)
+        const holds = (t: OrgThread) => !!t.reportAsk && (where === 'ask_thread' ? !!t.askThread : t.id === requestId)
+        await vi.waitFor(async () => expect((await readThreads(id)).threads.some(holds)).toBe(true), { timeout: 5000 })
+        const place = (await readThreads(id)).threads.find(holds)!
+        const askId = place.reportAsk!.id
+        const card = needsCard(id, `th-ff${n}ff${n}`, askId, ask, 90)
+        await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, card] }, out: null }))
+        await replyOn(card.id, 'East bed', askId, undefined, headers)
+        expect((await stored(id, place.id)).reportAsk?.id).toBe(askId)
+        expect((await stored(id, card.id)).reportAsk).toBeUndefined()
+      })
+    }
   }
 })
