@@ -58,6 +58,8 @@ export function openThreadLink(threadId: string, anchor?: HTMLElement): void {
   if (asking.has(threadId)) return;
   asking.add(threadId);
   anchor?.setAttribute('aria-busy', 'true');
+  // Taken now: the lookup's answer redraws the text, and this anchor leaves the page with it.
+  const at = anchor?.getBoundingClientRect() ?? null;
   void lookupThreadHolder(threadId).then((r) => {
     asking.delete(threadId);
     anchor?.removeAttribute('aria-busy');
@@ -67,24 +69,22 @@ export function openThreadLink(threadId: string, anchor?: HTMLElement): void {
       return;
     }
     log.info('threads', 'thread link not opened', { threadId, why: r.kind });
-    showThreadLinkNote(anchor, r.kind === 'missing' ? 'No thread has this id.' : 'Could not find this thread just now. Try again.');
+    showThreadLinkNote(at, r.kind === 'missing' ? 'No thread has this id.' : 'Could not find this thread just now. Try again.');
   });
 }
 
 let note: { el: HTMLElement; timer: number } | null = null;
 
 /** A short note beside the link (or at the top of the window), read out by a screen reader. */
-export function showThreadLinkNote(anchor: HTMLElement | undefined, text: string): void {
+export function showThreadLinkNote(rect: DOMRect | null, text: string): void {
   if (note) { window.clearTimeout(note.timer); note.el.remove(); }
   const el = document.createElement('div');
   el.className = 'thread-link-note';
   el.setAttribute('role', 'status');
   el.setAttribute('data-testid', 'thread-link-note');
   el.textContent = text;
-  const doc = anchor?.ownerDocument ?? document;
-  doc.body.append(el);
-  const rect = anchor?.isConnected ? anchor.getBoundingClientRect() : null;
-  const win = doc.defaultView ?? window;
+  document.body.append(el);
+  const win = window;
   const width = el.offsetWidth;
   const left = rect ? Math.max(8, Math.min(rect.left, win.innerWidth - width - 8)) : Math.max(8, (win.innerWidth - width) / 2);
   const below = rect ? rect.bottom + 6 : 16;

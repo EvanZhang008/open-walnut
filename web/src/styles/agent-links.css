@@ -48,6 +48,7 @@ a.thread-link.thread-link-missing:hover {
   color: inherit;
   cursor: default;
   border-bottom: none;
+  text-decoration: none;
 }
 .thread-link-note {
   position: fixed;
