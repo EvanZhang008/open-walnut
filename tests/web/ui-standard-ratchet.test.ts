@@ -230,11 +230,11 @@ describe('UI standard: one look per kind of control', () => {
     expect(restsMuted('.my-thing-btn', [d('color', 'var(--fg-tertiary)')], keys, off)).toBe(true);
     expect(restsMuted('.my-thing-btn', [d('color', 'color-mix(in srgb, var(--fg-muted) 100%, transparent)')], keys, off)).toBe(true);
     // Off, its words are the off words (4.5:1 or more), never a fainter grey.
-    expect(offWordsFaint('.oc-link:disabled', [d('color', 'var(--fg-muted)')], keys)).toBe(true);
+    expect(offWordsFaint('.my-link:disabled', [d('color', 'var(--fg-muted)')], keys)).toBe(true);
     expect(offWordsFaint('.kanban-menu-row[aria-disabled="true"]', [d('color', 'var(--fg-notice)')], keys)).toBe(true);
-    expect(offWordsFaint('.oc-link:disabled', [d('color', 'var(--btn-off-text)')], keys)).toBe(false);
+    expect(offWordsFaint('.my-link:disabled', [d('color', 'var(--btn-off-text)')], keys)).toBe(false);
     expect(offWordsFaint('.wd-button:disabled', [d('color', 'var(--btn-off-text, var(--fg-muted))')], keys)).toBe(false);
-    expect(offWordsFaint('.oc-link:not(:disabled)', [d('color', 'var(--fg-muted)')], keys)).toBe(false);
+    expect(offWordsFaint('.my-link:not(:disabled)', [d('color', 'var(--fg-muted)')], keys)).toBe(false);
   });
 
   // 2026-11-29 review: the off look must win wherever the key renders. A read-only event's mic kept its

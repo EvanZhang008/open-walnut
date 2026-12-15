@@ -110,7 +110,7 @@ function WalnutMemory({ onOpen, held }: { onOpen: (path: string) => void; held: 
               <span>{doc.path}</span>
               <button
                 type="button"
-                className="am-link"
+                className="btn btn-link btn-sm"
                 onClick={() => onOpen(doc.path)}
                 disabled={held}
                 title={held ? 'Save or cancel the instructions first' : undefined}
@@ -276,7 +276,7 @@ export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () =>
         </label>
         {fresh && !text.trim() && <p className="am-note" data-testid="am-default-hint">Empty: Walnut's default applies.</p>}
         {fresh && !followsDefault && (
-          <button type="button" className="am-link am-restore" disabled={busy} onClick={() => { mic.current?.clear(); setText(fallback); setNote(null); area.current?.focus(); }} data-testid="am-restore-default">
+          <button type="button" className="btn btn-link btn-sm am-restore" disabled={busy} onClick={() => { mic.current?.clear(); setText(fallback); setNote(null); area.current?.focus(); }} data-testid="am-restore-default">
             Restore Walnut's default
           </button>
         )}

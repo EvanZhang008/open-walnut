@@ -196,7 +196,7 @@ export function OrgNodeEditor({ mode, onClose, onBusy, onDone }: Props) {
         </label>
         {!instructions.trim() && <p className="oc-form-hint" data-testid="org-node-default-hint">Empty: Walnut's default applies.</p>}
         {!followsDefault && (
-          <button type="button" className="oc-link" data-testid="org-node-restore-default" disabled={busy} onClick={() => { mic.current?.clear(); setInstructions(fallback); }}>
+          <button type="button" className="btn btn-link btn-sm oc-link" data-testid="org-node-restore-default" disabled={busy} onClick={() => { mic.current?.clear(); setInstructions(fallback); }}>
             Restore Walnut's default
           </button>
         )}

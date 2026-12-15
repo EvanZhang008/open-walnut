@@ -70,7 +70,7 @@ const WRITERS: Record<string, { role: Role; why: string }> = {
   'web/src/utils/page-find-geometry.ts: window.scrollBy(0, rect.top + rect.height / 2 - window.innerHeight / 2);': { role: 'his input', why: 'the page find on his keys, the window only' },
   'web/src/hooks/useDialogFocus.ts: if (target) { e.preventDefault(); target.focus(); }': { role: 'his input', why: 'Tab kept inside a dialog: his key' },
   'web/src/components/org/AgentMemoryPanel.tsx: useEffect(() => { if (fresh) area.current?.focus(); }, [fresh]);': { role: 'own box', why: 'a node\'s memory editor, not a Threads list' },
-  'web/src/components/org/AgentMemoryPanel.tsx: <button type="button" className="am-link am-restore" disabled={busy} onClick={() => { mic.current?.clear(); setText(fallback); setNote(null); area.current?.focus(); }} data-testid="am-restore-default">': { role: 'own box', why: 'a node\'s memory editor, not a Threads list' },
+  'web/src/components/org/AgentMemoryPanel.tsx: <button type="button" className="btn btn-link btn-sm am-restore" disabled={busy} onClick={() => { mic.current?.clear(); setText(fallback); setNote(null); area.current?.focus(); }} data-testid="am-restore-default">': { role: 'own box', why: 'a node\'s memory editor, not a Threads list' },
   'web/src/components/org/OrgChannelList.tsx: all[at + (e.key === \'ArrowDown\' ? 1 : -1)]?.focus();': { role: 'his input', why: 'the channel list on his arrow keys' },
   'web/src/components/org/OrgChannelList.tsx: listRef.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(next)}"]`)?.focus();': { role: 'his input', why: 'the channel list on his keys' },
   'web/src/components/org/OrgChartSheet.tsx: btns[next]!.focus();': { role: 'his input', why: 'the org chart\'s menu on his arrow keys' },
