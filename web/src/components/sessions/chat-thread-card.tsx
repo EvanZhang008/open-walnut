@@ -119,7 +119,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const t: OrgThread | undefined = !at.node && !at.gone ? threads?.find((x) => x.id === at.id) : undefined;
   const shared = useMemo(() => sharedAnswers(threads ?? []), [threads]);
   const listHidden = useExperimental('threads_list_hidden');
-  const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming, listHidden), [piece.text, streaming, listHidden]);
+  // A piece's kept list lines are already their words (thread-list-lines.ts ListHideOptions keptAsWords).
+  const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming, listHidden, { keptAsWords: true }), [piece.text, streaming, listHidden]);
   // The row's entry for this thread, by its id now or as the part named it: when its turn filed the part.
   const turnAt = rowThreads?.find((e) => e.id === at.id || e.id === piece.thread)?.turnAt;
   const standing = useMemo(

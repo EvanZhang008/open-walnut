@@ -337,6 +337,11 @@ export interface StripOptions {
    * list he asked for, the whole reply) holds its pair open, so the tag would stay with it.
    */
   keptBlockWrappers?: 'keep' | 'drop';
+  /**
+   * With `listHidden`: the text is a card's piece whose kept list lines are already their words
+   * (thread-list-lines.ts ListHideOptions keptAsWords). Only the cards mode's piece read passes it.
+   */
+  listKeptAsWords?: boolean;
 }
 
 /** The report, the version tags, a trailing thread block and, with the switch on, the list lines (reportView). */
@@ -543,7 +548,7 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
   // threads_list_hidden: the list lines of what shows go (hideListLines). While it streams in, its last
   // line waits while it may still become a list line (the end is in what shows).
   const holdAt = streaming && end >= first && end < before ? (shownAt ? shownAt.indexOf(end) : end) : -1;
-  const list = hideList ? hideListLines(shownLines, shownAt ? shownAt.map((i) => code[i]) : code, holdAt, streaming) : null;
+  const list = hideList ? hideListLines(shownLines, shownAt ? shownAt.map((i) => code[i]) : code, holdAt, { streaming, keptAsWords: opts.listKeptAsWords === true }) : null;
   const head = list ? list.lines : shownLines;
   let kept = start < 0 ? head : [...head, ...out.slice(start).filter((l, j) => !wrapperGone.has(start + j) && keepTag(bare(l), start + j))];
   if (streaming && kept.length > 1 && FIELD_START.test(bare(kept[kept.length - 1])) && kept[kept.length - 1].trim().length >= 4) kept = kept.slice(0, -1);

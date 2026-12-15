@@ -34,7 +34,7 @@ export function listPiecesAsShown(pieces: readonly string[], whole: string, stre
   return pieces.map((text) => {
     if (!text.includes('th-')) return null;
     const lines = text.split('\n');
-    const out = hideListLines(lines, codeLinesOf(lines), -1, false, pool).lines.join('\n');
+    const out = hideListLines(lines, codeLinesOf(lines), -1, { pool }).lines.join('\n');
     // Blank lines off its ends only: an indented code block at its start keeps its indent (review listkept r1).
     return out === text ? null : out.replace(/\n{3,}/gu, '\n\n').replace(/^(?:[ \t]*\r?\n)+/u, '').trimEnd();
   });

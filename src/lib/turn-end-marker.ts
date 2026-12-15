@@ -119,14 +119,15 @@ export function readTurnMarker(text: string | undefined): TurnMarker {
  * is still streaming, a last line that is so far only the START of the marker is
  * held back too, so the tag never flashes up character by character. `listHidden`: the
  * threads_list_hidden switch as the caller read it (internal-lines.ts stripInternalLines).
+ * `piece.keptAsWords`: the text is a card's piece in cards mode (StripOptions listKeptAsWords).
  */
-export function stripTurnMarker(text: string, streaming = false, listHidden = false): string {
+export function stripTurnMarker(text: string, streaming = false, listHidden = false, piece: { keptAsWords?: boolean } = {}): string {
   // Walnut's own lines (the status report, an old version tag) never print (internal-lines.ts),
   // and go first, as in the history parse: the tasks line of an Org chat (message-about.ts) is
   // read among the last lines, which a report after it would push out. The tasks line goes
   // next: it may follow the marker.
   // A kept thread block's wrapper tag goes too (StripOptions): kept, it ran the block's lines together.
-  text = stripAboutTag(stripInternalLines(text, streaming, { listHidden, keptBlockWrappers: 'drop' }), streaming);
+  text = stripAboutTag(stripInternalLines(text, streaming, { listHidden, keptBlockWrappers: 'drop', listKeptAsWords: piece.keptAsWords === true }), streaming);
   const read = readTurnMarker(text);
   if (read.noAction) return read.text;
   if (!streaming) return text;

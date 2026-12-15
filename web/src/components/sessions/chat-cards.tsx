@@ -81,7 +81,8 @@ export function ChatCardPieces({ pieces: chat, msgId, rowAt, rowThreads, streami
         // The first piece keeps the reply's own scope, so nothing of it is built again when a card arrives below it.
         const scope = i === 0 ? msgId : `${msgId ?? ''}:p${i}`;
         if (p.kind === 'card') return <ChatThreadCard key={`c${i}:${p.thread}`} piece={p} rowAt={rowAt} rowId={msgId} rowThreads={rowThreads} rowStreaming={streaming} scope={scope ?? `p${i}`} streaming={streaming && i === tail} md={md} />;
-        const text = stripTurnMarker(stripQuestionTag(p.text), streaming && i === tail, listHidden);
+        // A piece's kept list lines are already their words (thread-list-lines.ts ListHideOptions keptAsWords).
+        const text = stripTurnMarker(stripQuestionTag(p.text), streaming && i === tail, listHidden, { keptAsWords: true });
         return text ? <RichMarkdown key={`w${i}`} text={text} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} /> : null;
       })}
     </>

@@ -379,6 +379,35 @@ describe('threads_list_hidden: a list line that stays reads as words (listLineWo
   })
 })
 
+// Review listkept r3 B1, B2: the walk up from a list line to its lead-in stops at a plain list item, streaming and at
+// the end alike (the owner's M1 rule), so nothing shown is taken back. A lead-in written as a list item is still one
+// (B1); an agent's own list right under the bullets of its work summary is no list he asked for (B2).
+const B_A = 'th-00000000aa01'
+const B_B = 'th-00000000bb02'
+const B_SHAPES: Record<string, { text: string; final: string; sendBack: 'list' | null }> = {
+  'B1: a lead-in written as a list item, the list nested under it': {
+    text: `I fixed the hose.\n\n- Status:\n  - Rain barrel (${B_A}): waiting | needs a pump`,
+    final: 'I fixed the hose.\n\n- Status:\n  - Rain barrel: needs a pump', sendBack: null },
+  'B1: a lead-in written as a list item, the list flat under it': {
+    text: `Done with the fix.\n\n- Still open:\n- Seeds (${B_A}): waiting | the seed order\n- Barrel (${B_B}): done | rain barrel set`,
+    final: 'Done with the fix.\n\n- Still open:\n- Seeds: the seed order\n- Barrel: rain barrel set', sendBack: null },
+  'B1: a lead-in written as a numbered item': {
+    text: `I fixed the hose.\n\n1. Open threads:\n   - Rain barrel (${B_A}): waiting | needs a pump`,
+    final: 'I fixed the hose.\n\n1. Open threads:\n   - Rain barrel: needs a pump', sendBack: null },
+  'B2: an agent\'s own title-first line right under its summary\'s bullets': {
+    text: `Changes:\n- Fixed the hose\n- Dug the beds\n- Rain barrel (${B_A}): waiting | needs a pump\n\nNext I will mulch.`,
+    final: 'Changes:\n- Fixed the hose\n- Dug the beds\n\nNext I will mulch.', sendBack: 'list' },
+  'B2: an agent\'s own line with no list mark right under its summary\'s numbered items': {
+    text: `Steps I took:\n1. Read the notes\n2. Fixed the hose\n${B_A}: waiting | Rain barrel\nNext I will mulch.`,
+    final: 'Steps I took:\n1. Read the notes\n2. Fixed the hose\nNext I will mulch.', sendBack: 'list' },
+  'B2: an agent\'s own id-first line right under its summary\'s bullet': {
+    text: `What I did:\n- Fixed the hose\n- ${B_A}: waiting | Rain barrel | known`,
+    final: 'What I did:\n- Fixed the hose', sendBack: 'list' },
+  'M1: a plain bullet under the lead-in, then a title-first list line': {
+    text: `I did the beds.\n\nHere is my plan:\n- Buy seeds\n- Rain barrel (${B_B}): waiting | needs a pump`,
+    final: 'I did the beds.\n\nHere is my plan:\n- Buy seeds', sendBack: 'list' },
+}
+
 describe('threads_list_hidden: a card part and the words between parts keep the whole reply\'s list lines, and nothing drawn is taken back (listkept, 2026-12-15)', () => {
   const A = 'th-00000000ad01'
   const B = 'th-00000000ad02'
@@ -405,12 +434,17 @@ describe('threads_list_hidden: a card part and the words between parts keep the 
     // trailing-block rule read the wrapper as the words before the block, so a list he asked for went while its
     // items streamed and came back at the end.
     'a list he asked for in a made-up wrapper not named for threads': `The trellis wood is cut.\n\nHere is where they stand:\n\n<garden-status>\n- ${A}: answered | the trellis wood is cut | known\n- Rain barrel (${B}): waiting | the lid is on order | unknown\n</garden-status>\n${end(A)}`,
+    // Review listkept r3 B1, B2, each alone and in a card's part.
+    ...Object.fromEntries(Object.entries(B_SHAPES).filter(([k]) => k.startsWith('B')).flatMap(([k, v]) => [[k, v.text], [`${k}, in a card's part`, `${v.text}\n${end(A)}`]])),
   }
-  /** What the chat draws of a reply in cards mode: each piece's words as it draws them, in order. */
-  const drawn = (raw: string, streaming: boolean) => {
+  /**
+   * What the chat draws of a reply in cards mode: each piece's words as it draws them, in order. A piece's kept list
+   * lines are already their words, and the chat says so (chat-cards.tsx, chat-thread-card.tsx: keptAsWords).
+   */
+  const drawn = (raw: string, streaming: boolean, piece = { keptAsWords: true }) => {
     const c = chatCards(raw, streaming, true)
     if (!c) return stripTurnMarker(raw, streaming, true)
-    return c.pieces.map((p, i) => stripTurnMarker(p.text, streaming && i === c.tail, true)).filter((t) => t.trim()).join('\n\n')
+    return c.pieces.map((p, i) => stripTurnMarker(p.text, streaming && i === c.tail, true, piece)).filter((t) => t.trim()).join('\n\n')
   }
   for (const [name, raw] of Object.entries(SHAPES)) {
     it(`${name}: the pieces read as the whole reply's hide, with no id, field or wrapper`, () => {
@@ -428,20 +462,49 @@ describe('threads_list_hidden: a card part and the words between parts keep the 
       expect(drawn(raw, false)).toBe(prev.trimEnd())
     })
   }
+  // Review listkept r3: a piece's kept lines are already their words, so only the cards mode's piece read passes over a
+  // plain item to the lead-in (keptAsWords). These three took back without it; every other caller keeps the strict walk.
+  it('the three shapes the piece read needs keptAsWords for: none taken back with it, each without it', () => {
+    const takeBacks = (raw: string, piece: { keptAsWords: boolean }) => {
+      let prev = ''
+      let n = 0
+      for (let k = 1; k <= raw.length; k++) {
+        const now = drawn(raw.slice(0, k), true, piece)
+        if (!now.startsWith(prev.trimEnd())) n++
+        prev = now
+      }
+      return n
+    }
+    for (const name of ['a list he asked for after a card', 'a list he asked for inside a card\'s part', 'a list he asked for in a made-up wrapper not named for threads']) {
+      expect(takeBacks(SHAPES[name], { keptAsWords: true }), name).toBe(0)
+      expect(takeBacks(SHAPES[name], { keptAsWords: false }), name).toBeGreaterThan(0)
+    }
+  })
 })
 
-describe('threads_list_hidden: a list line in a list under a lead-in is under it, streaming and at the end (review listkept r2 M1)', () => {
-  const on = (t: string) => stripInternalLines(t, false, { listHidden: true })
-  it('right under a plain item of the lead-in\'s list, a list line stays as its words', () => {
-    expect(on('I did the beds.\n\nHere is my plan:\n- Buy seeds\n- Rain barrel (th-00000000ae02): waiting | needs a pump'))
-      .toBe('I did the beds.\n\nHere is my plan:\n- Buy seeds\n- Rain barrel: needs a pump')
-    expect(on('I did the beds.\n\nHere is my plan:\n- Buy seeds\n- th-00000000ae02: waiting | needs a pump | known'))
-      .toBe('I did the beds.\n\nHere is my plan:\n- Buy seeds\n- needs a pump')
-  })
+describe('threads_list_hidden: a plain list item stops the walk to the lead-in, streaming and at the end (review listkept r3 B1, B2)', () => {
+  for (const [name, { text, final, sendBack }] of Object.entries(B_SHAPES)) {
+    it(`${name}: its final read, its send-back, and nothing shown taken back while it streams`, () => {
+      expect(stripTurnMarker(text, false, true)).toBe(final)
+      expect(threadListSendBack(text)).toBe(sendBack)
+      let prev = ''
+      for (let n = 1; n <= text.length; n++) {
+        const now = stripTurnMarker(text.slice(0, n), true, true)
+        expect(now.startsWith(prev.trimEnd()), `prefix ${n}: ${JSON.stringify(prev)} -> ${JSON.stringify(now)}`).toBe(true)
+        prev = now
+      }
+      expect(final.startsWith(prev.trimEnd())).toBe(true)
+    })
+  }
   it('after a blank line below the items, the agent\'s own list is no part of it: it goes, and the Stop sends it back', () => {
     const own = 'I did the beds.\n\nHere is my plan:\n- Buy seeds\n\n- th-00000000ae02: waiting | needs a pump | known'
-    expect(on(own)).toBe('I did the beds.\n\nHere is my plan:\n- Buy seeds')
+    expect(stripInternalLines(own, false, { listHidden: true })).toBe('I did the beds.\n\nHere is my plan:\n- Buy seeds')
     expect(threadListSendBack(own)).toBe('list')
+  })
+  it('the pass-over a plain item is the cards mode piece read\'s alone: no other caller gets it', () => {
+    const text = B_SHAPES['B2: an agent\'s own title-first line right under its summary\'s bullets'].text
+    expect(stripTurnMarker(text, false, true, { keptAsWords: true })).toBe(stripTurnMarker(text, false, true))
+    expect(stripTurnMarker(text, false, true, {})).toBe(B_SHAPES['B2: an agent\'s own title-first line right under its summary\'s bullets'].final)
   })
 })
 

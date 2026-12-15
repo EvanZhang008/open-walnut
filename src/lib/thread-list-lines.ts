@@ -216,21 +216,20 @@ export interface ListPool { kept: string[]; keptAs: string[] }
  * Which of a reply's lines (`code`: which are code) are list lines, a heading over them and a made-up
  * wrapper around them, and whether a lead-in introduces line `i`: the nearest line above it, past
  * blank lines, list lines, a heading over them, a rule, tags of Walnut's and a made-up wrapper, is a
- * lead-in. A list item right over the next line (one list, no blank line between) is passed over too:
- * a list line in a list under a lead-in is under it, and a kept list line already drawn as its words (a
- * card's piece drawn again while it streams) is still under the lead-in that kept it. The stream and the
- * final read pass over the same lines, so a title shown while it streams is never taken back (review
- * listkept r2 M1: "- Buy seeds" let it reach "- Rain barrel (" while streaming, not at the end).
- * `asList`: a line read as a list line (a last line still coming in, as it would be once whole).
+ * lead-in. A plain list item stops the walk: the stream and the final read go by this one rule, so a
+ * title shown while it streams is never taken back (review listkept r3 B1, B2: "- Status:" is a lead-in,
+ * and an agent's own list under its work summary's bullets is no list he asked for).
+ * `asList`: a line read as a list line (a last line still coming in, as it would be once whole);
+ * `items`: every list item but a lead-in ("- Status:") reads as one too (ListHideOptions keptAsWords, and
+ * only then).
  */
-function shapeOf(head: readonly string[], code: readonly boolean[], asList = -1) {
+function shapeOf(head: readonly string[], code: readonly boolean[], asList = -1, items = false) {
   const b = (l: string) => l.replace(/\r$/u, '');
-  const list = head.map((l, i) => i === asList || (!code[i] && isThreadListLine(b(l))));
-  const itemOver = (j: number) => !code[j] && LIST_ITEM_LINE.test(head[j]) && j + 1 < head.length && head[j + 1].trim() !== '';
+  const list = head.map((l, i) => i === asList || (!code[i] && (isThreadListLine(b(l)) || (items && LIST_ITEM_LINE.test(l) && !isLeadIn(b(l))))));
   const next = (i: number) => { let j = i + 1; while (j < head.length && !head[j].trim()) j++; return j; };
   const headingOver = (i: number) => !code[i] && THREAD_HEADING.test(b(head[i])) && list[next(i)] === true;
   const wrapper = madeUpWrappers(head.map(b), code, list);
-  const passOver = (j: number) => list[j] || itemOver(j) || wrapper[j] || !head[j].trim() || headingOver(j) || (!code[j] && (RULE_LINE.test(b(head[j])) || WALNUT_TAG_LINE.test(b(head[j]))));
+  const passOver = (j: number) => list[j] || wrapper[j] || !head[j].trim() || headingOver(j) || (!code[j] && (RULE_LINE.test(b(head[j])) || WALNUT_TAG_LINE.test(b(head[j]))));
   const introduced = (i: number) => {
     let j = i - 1;
     while (j >= 0 && passOver(j)) j--;
@@ -239,13 +238,29 @@ function shapeOf(head: readonly string[], code: readonly boolean[], asList = -1)
   return { list, next, headingOver, wrapper, introduced };
 }
 
+/** How hideListLines reads the lines; nothing passed is the one rule at the top of this file. */
+export interface ListHideOptions {
+  /** The lines stream in. */
+  streaming?: boolean;
+  /** The lines are a piece of a reply, whose hide decided which list lines stay (ListPool). */
+  pool?: ListPool;
+  /**
+   * The lines are a card's piece whose kept list lines the whole reply's hide already turned into their
+   * words (thread-list-hide.ts listPiecesAsShown), drawn again while it streams: a title-first line right
+   * under such a plain item is still under the lead-in that kept it, so its title shows as it did in the
+   * whole reply. Only that caller says so (review listkept r3: read everywhere, it walked past "- Status:"
+   * and took an agent's own list under its summary's bullets for one he asked for).
+   */
+  keptAsWords?: boolean;
+}
+
 /**
  * With the switch on, the list lines of the lines a reply shows (`code`: which are code, by index;
  * `holdAt`: while it streams in, the index of its last line, which waits while it may still become a
- * list line; -1 for none; `streaming`: it streams in). The rule is at the top of this file. `pool`: the
- * lines are a piece of a reply, whose hide decided which list lines stay (ListPool).
+ * list line; -1 for none). The rule is at the top of this file; `opts`: ListHideOptions.
  */
-export function hideListLines(all: readonly string[], code: readonly boolean[], holdAt: number, streaming = false, pool?: ListPool): ListView & { lines: string[] } {
+export function hideListLines(all: readonly string[], code: readonly boolean[], holdAt: number, opts: ListHideOptions = {}): ListView & { lines: string[] } {
+  const { streaming = false, pool, keptAsWords = false } = opts;
   const b = (l: string) => l.replace(/\r$/u, '');
   const hold = holdAt >= 0 && holdAt < all.length && !code[holdAt] ? b(all[holdAt]) : null;
   let from = hold === null ? -1 : waitsFrom(hold);
@@ -255,7 +270,7 @@ export function hideListLines(all: readonly string[], code: readonly boolean[], 
   // showed, then went with the list). A line with no list mark is any prose so far: its words before
   // the bracket show (review r3: "I merged it into the login thread (" took its sentence back).
   if (hold !== null && from !== 0 && TITLE_ITEM_SO_FAR.test(from > 0 ? hold.slice(0, from) : hold)
-    && !shapeOf(all.slice(0, holdAt + 1), code, holdAt).introduced(holdAt)) from = 0;
+    && !shapeOf(all.slice(0, holdAt + 1), code, holdAt, keptAsWords).introduced(holdAt)) from = 0;
   const head = from < 0 ? all : from === 0 ? all.slice(0, holdAt) : [...all.slice(0, holdAt), all[holdAt].slice(0, from)];
   const { list, next, headingOver, wrapper, introduced: introducedAt } = shapeOf(head, code);
   if (!list.some(Boolean)) return { lines: streaming ? withoutWrapperSoFar([...head], (k) => code[k] === true) : [...head], removed: 0, onlyList: false, kept: [], keptAs: [], bare: false };
