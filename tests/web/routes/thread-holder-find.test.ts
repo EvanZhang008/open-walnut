@@ -86,6 +86,10 @@ beforeAll(async () => {
   expect(order).toHaveLength(NODES)
   Object.assign(last, { node: order[NODES - 1], id: ids.get(order[NODES - 1]!) })
   Object.assign(first, { node: order[0], id: ids.get(order[0]!) })
+  // The modules a lookup loads, loaded now as on a running server: a cold load of them takes seconds
+  // on a busy test machine and would count against the route's deadline.
+  await import('../../../src/core/task-manager.js')
+  await (await import('../../../src/core/org/threads-backend.js')).useThreadsDb()
   // Past the window in which a just-written file is read again on every read (json-kept.ts RACY_MS).
   await new Promise((r) => setTimeout(r, 300))
 }, 60_000)
