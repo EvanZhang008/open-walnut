@@ -139,7 +139,9 @@ export function createDaemonTriggerSet<W extends TriggerSocket>(deps: DaemonTrig
     // Nothing on disk (a fresh daemon): no dir yet either.
     if (triggerScopes.size === 0) return
     try { fs.mkdirSync(TRIGGER_STATE_DIR, { recursive: true, mode: 0o700 }) } catch {}
-    pruneTriggerStateFiles(now)
+    // Not waited for: inside a server's process the files' ages are read off the thread, and
+    // nothing of the start reads what the pass finds (it only removes files no trigger holds).
+    void pruneTriggerStateFiles(now)
   }
 
   /** The trigger ids a triggers.json names, armed or draining. */
@@ -398,7 +400,8 @@ export function createDaemonTriggerSet<W extends TriggerSocket>(deps: DaemonTrig
     else delete scope.push
     if (changed || claimed || taken.length || pushMoved) void persistTriggersFile(home)
     settleTakenTriggers(home, taken)
-    pruneTriggerStateFiles(now)
+    // Not waited for, as at the start.
+    void pruneTriggerStateFiles(now)
     // The reply says what this host now holds (a released clock is the server's again): the set and
     // the state it wrote are on disk before it goes, so a restart never arms what the server took back.
     // Written off the thread: the configure waits (for every file, the inherited set's and the shared

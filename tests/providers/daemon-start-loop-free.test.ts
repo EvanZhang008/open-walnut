@@ -11,6 +11,12 @@
  *     asks it now, off its thread, while it loads the runtime's module.
  *   - A plugin job run's `supervised` file. One profile had 248 ms in writeFileSync and
  *     renameSync under the supervisor's beat while the loop's CPU was 160 ms.
+ *   - The start's steps and the trigger state files nobody owns. Behind the shell came the
+ *     start's reads of its hooks and trigger files and 50 to 100 ms in statSync under
+ *     pruneTriggerStateFiles (the age of every state file of a trigger long gone), all in that
+ *     one turn; another profile had the same statSync run at a triggers.configure. The ages are
+ *     read off the thread now, the start's pass once the start has ended, and the runtime's stop
+ *     ends a pass.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -21,6 +27,10 @@ import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_pro
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHostRuntime, defaultDaemonExtraPaths, type HostRuntimeDeps } from '../../src/providers/host-runtime-core.js'
 import { ELF, HOME, fakeHost } from '../helpers/fake-host-runtime.js'
+import { createDaemonTriggerStore } from '../../src/providers/daemon-trigger-store.js'
+import { createWalnutScope } from '../../src/providers/walnut-scope-core.js'
+import * as triggerCheck from '../../src/providers/trigger-check-core.js'
+import * as triggerClock from '../../src/providers/trigger-clock-core.js'
 import { createPluginJobSupervisor, type PluginJobDeps, type PluginJobSpec } from '../../src/providers/plugin-jobs-core.js'
 import { createStateFileWriter } from '../../src/providers/state-file-writer-core.js'
 import { armFilePoolDeadline } from '../../src/providers/file-pool-deadline.js'
@@ -32,6 +42,13 @@ const IN_PROCESS = fs.readFileSync(path.join(REPO, 'src/providers/in-process-dae
 let dir = ''
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'daemon-start-loop-free-')) })
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: true }) })
+
+/** A promise and the function that settles it. */
+function gate(): { wait: Promise<void>; open: () => void } {
+  let open!: () => void
+  const wait = new Promise<void>((r) => { open = r })
+  return { wait, open }
+}
 
 // The whole start, in a bun process of its own (fixtures/in-process-start-turns.ts says what each field is).
 const FIXTURE = path.resolve(import.meta.dirname, 'fixtures/in-process-start-turns.ts')
@@ -331,4 +348,216 @@ describe('a plugin job run\'s supervised file', () => {
     expect(STANDALONE).toMatch(/const offLoopFiles = LISTEN \? null : createStateFileWriter\(\{/)
     expect(STANDALONE).toMatch(/\.\.\.\(offLoopFiles \? \{ writeBeat: \(file: string, text: string\) => \{ void offLoopFiles\.write\(file, \{ text, mkdir: true, /)
   })
+})
+
+// ── The trigger state files nobody owns ──────────────────────────────────────
+
+describe('the prune of the trigger state files nobody owns', () => {
+  const judge = { ...triggerCheck, ...triggerClock } as never
+  const walnutScope = createWalnutScope({ path, keyOf: (h) => Buffer.from(h).toString('hex').slice(0, 16) })
+  const TTL = triggerCheck.TRIGGER_STATE_TTL_MS
+
+  function store(agesOffThread: boolean, pruneAfter?: Promise<unknown>) {
+    const logged: string[] = []
+    const s = createDaemonTriggerStore({
+      judge, daemonEnv: {}, DAEMON_DIR: dir, HOME_DIR: dir, SERVICE_MODE: false, DAEMON_STATE_DIR: undefined, IS_PROD_DAEMON_DIR: false,
+      walnutScope, gatewayClientHomes: new WeakMap(), wsClients: new Set(), isServerClient: () => false, sendEvent: () => {},
+      logMsg: (_level: string, msg: string, data?: Record<string, unknown>) => { if (msg.startsWith('trigger state pruned')) logged.push(String(data?.file)) },
+      ...(agesOffThread ? { agesOffThread: true } : {}),
+      ...(pruneAfter ? { pruneAfter } : {}),
+    } as never)
+    return { s, logged }
+  }
+
+  /** The state dir of a daemon long in use: files of triggers gone, most inside the TTL, some past it; one a trigger holds. */
+  function seed(): { stateDir: string; now: number } {
+    const stateDir = path.join(dir, 'trigger-state')
+    fs.mkdirSync(stateDir, { recursive: true })
+    const now = Date.now()
+    const old = new Date(now - TTL - 86_400_000)
+    const put = (name: string, stale: boolean) => {
+      fs.writeFileSync(path.join(stateDir, name), '{}')
+      if (stale) fs.utimesSync(path.join(stateDir, name), old, old)
+    }
+    for (let i = 0; i < 40; i++) put(`young-${i}.json`, false)
+    for (let i = 0; i < 3; i++) put(`stale-${i}.json`, true)
+    put('crashed-write.json.123.tmp', true)
+    put('held.json', true)
+    put('notes.txt', true)
+    return { stateDir, now }
+  }
+  const hold = (s: ReturnType<typeof store>['s'], id: string) => s.armedTriggers.set(id, { home: '', def: { id }, state: {} } as never)
+  const left = (stateDir: string) => fs.readdirSync(stateDir).filter((n) => !n.startsWith('young-')).sort()
+  /** The removals the prune queued have ended (they go through the store's file writer). */
+  const removed = (s: ReturnType<typeof store>['s']) => s.triggerWritesLanded()
+
+  it('inside a server reads no file\'s age on the thread, and removes what a process manager of its own removes', async () => {
+    const { stateDir, now } = seed()
+    const own = store(false)
+    hold(own.s, 'held')
+    const ownStats = vi.spyOn(fs, 'statSync')
+    await own.s.pruneTriggerStateFiles(now)
+    // At once, as always: every unowned file's age was read before the call returned.
+    expect(ownStats.mock.calls.filter(([p]) => path.dirname(String(p)) === stateDir)).toHaveLength(44)
+    await removed(own.s)
+    const ownLeft = left(stateDir)
+    expect(ownLeft).toEqual(['held.json', 'notes.txt'])
+    expect(fs.readdirSync(stateDir).filter((n) => n.startsWith('young-'))).toHaveLength(40)
+    // Each removal is logged once it is done.
+    await vi.waitFor(() => expect([...own.logged].sort()).toEqual(['stale-0.json', 'stale-1.json', 'stale-2.json']))
+    ownStats.mockRestore()
+
+    fs.rmSync(stateDir, { recursive: true, force: true })
+    const again = seed()
+    const inServer = store(true)
+    hold(inServer.s, 'held')
+    const stats = vi.spyOn(fs, 'statSync')
+    const listed = vi.spyOn(fs, 'readdirSync')
+    await inServer.s.pruneTriggerStateFiles(again.now)
+    expect(stats.mock.calls.filter(([p]) => path.dirname(String(p)) === stateDir), 'statSync of a state file').toEqual([])
+    expect(listed.mock.calls.filter(([p]) => String(p) === stateDir), 'readdirSync of the state dir').toEqual([])
+    stats.mockRestore(); listed.mockRestore()
+    await removed(inServer.s)
+    expect(left(stateDir)).toEqual(ownLeft)
+    expect(fs.readdirSync(stateDir).filter((n) => n.startsWith('young-'))).toHaveLength(40)
+    await vi.waitFor(() => expect([...inServer.logged].sort()).toEqual([...own.logged].sort()))
+  })
+
+  it('a trigger armed while the ages are read keeps its state file', async () => {
+    const { stateDir, now } = seed()
+    const { s } = store(true)
+    hold(s, 'held')
+    const g = gate()
+    const realStat = fs.promises.stat.bind(fs.promises)
+    vi.spyOn(fs.promises, 'stat').mockImplementation((async (...a: Parameters<typeof fs.promises.stat>) => { await g.wait; return realStat(...a) }) as never)
+    const pruned = s.pruneTriggerStateFiles(now)
+    // Its trigger comes back (a configure, an offline resume) before its age is known.
+    hold(s, 'stale-1')
+    g.open()
+    await pruned
+    await removed(s)
+    expect(left(stateDir)).toEqual(['held.json', 'notes.txt', 'stale-1.json'])
+  })
+
+  it('a prune asked while one runs joins it: each file is looked at once', async () => {
+    const { stateDir, now } = seed()
+    const { s, logged } = store(true)
+    const stat = vi.spyOn(fs.promises, 'stat')
+    await Promise.all([s.pruneTriggerStateFiles(now), s.pruneTriggerStateFiles(now), s.pruneTriggerStateFiles(now)])
+    expect(stat.mock.calls.filter(([p]) => path.dirname(String(p)) === stateDir)).toHaveLength(45)
+    await removed(s)
+    await vi.waitFor(() => expect([...logged].sort()).toEqual(['held.json', 'stale-0.json', 'stale-1.json', 'stale-2.json']))
+  })
+
+  it('a pass asked for at the start begins once the start has ended: nothing of the dir is read before, and all of it after', async () => {
+    const { stateDir, now } = seed()
+    const started = gate()
+    const { s } = store(true, started.wait)
+    const listed = vi.spyOn(fs.promises, 'readdir')
+    const stat = vi.spyOn(fs.promises, 'stat')
+    const read = () => listed.mock.calls.filter(([p]) => String(p) === stateDir).length + stat.mock.calls.filter(([p]) => path.dirname(String(p)) === stateDir).length
+    let ended = false
+    const pass = s.pruneTriggerStateFiles(now).then(() => { ended = true })
+    // The start goes on: its turns of the loop pass, and the pass has not begun.
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r))
+    expect({ read: read(), ended }).toEqual({ read: 0, ended: false })
+    started.open()
+    await pass
+    expect(stat.mock.calls.filter(([p]) => path.dirname(String(p)) === stateDir)).toHaveLength(45)
+    await removed(s)
+    expect(left(stateDir)).toEqual(['notes.txt'])
+  })
+
+  it('the runtime\'s stop ends a pass still reading ages: it asks for no further age, removes nothing after, and none starts later', async () => {
+    // Only stale files, more than one batch of them: a pass left alone removes every one.
+    const stateDir = path.join(dir, 'trigger-state')
+    fs.mkdirSync(stateDir, { recursive: true })
+    const now = Date.now()
+    const old = new Date(now - TTL - 86_400_000)
+    for (let i = 0; i < 30; i++) {
+      fs.writeFileSync(path.join(stateDir, `stale-${i}.json`), '{}')
+      fs.utimesSync(path.join(stateDir, `stale-${i}.json`), old, old)
+    }
+    const { s, logged } = store(true)
+    const g = gate()
+    const realStat = fs.promises.stat.bind(fs.promises)
+    const stat = vi.spyOn(fs.promises, 'stat').mockImplementation((async (...a: Parameters<typeof fs.promises.stat>) => { await g.wait; return realStat(...a) }) as never)
+    const asked = () => stat.mock.calls.filter(([p]) => path.dirname(String(p)) === stateDir).length
+    let ended = false
+    const pass = s.pruneTriggerStateFiles(now).then(() => { ended = true })
+    await vi.waitFor(() => expect(asked()).toBeGreaterThan(0))
+    const askedAtStop = asked()
+    expect(askedAtStop).toBeLessThan(30)
+    const stopped = s.stopTriggerStatePrune()
+    expect(ended, 'the pass is still out: its ages have not come back').toBe(false)
+    // They come back to a stopped runtime, each past the TTL.
+    g.open()
+    await stopped
+    await pass
+    expect(ended).toBe(true)
+    expect(asked(), 'ages asked for after the stop').toBe(askedAtStop)
+    await removed(s)
+    expect(fs.readdirSync(stateDir)).toHaveLength(30)
+    expect(logged).toEqual([])
+    // A stopped runtime's dir may be its successor's: a prune asked later looks at nothing.
+    await s.pruneTriggerStateFiles(now)
+    expect(asked()).toBe(askedAtStop)
+    expect(fs.readdirSync(stateDir)).toHaveLength(30)
+  })
+
+  it('only a runtime inside a server reads them off the thread; no start or configure waits for the pass, and the stop ends it without waiting', () => {
+    expect(STANDALONE).toMatch(/createDaemonTriggerStore\(\{[^\n]*agesOffThread: !LISTEN, pruneAfter: startEnded \}\)/)
+    // Settled when start() ends, either way.
+    expect(STANDALONE).toMatch(/startRun = run\.finally\(\(\) => \{ if \(starting === run\) starting = null; startHasEnded\(\) \}\)/)
+    const set = fs.readFileSync(path.join(REPO, 'src/providers/daemon-trigger-set.ts'), 'utf8')
+    expect(set.match(/pruneTriggerStateFiles\(now\)/g), 'the start\'s and a configure\'s').toHaveLength(2)
+    expect(set.match(/void pruneTriggerStateFiles\(now\)/g)).toHaveLength(2)
+    expect(STANDALONE).toMatch(/try \{ void stopTriggerStatePrune\(\) \} catch \{\}/)
+    expect(STANDALONE).not.toMatch(/await stopTriggerStatePrune\(\)/)
+  })
+})
+
+// ── The whole start, in a process of its own ─────────────────────────────────
+
+describe.skipIf(!BUN)('the runtime\'s start, over a daemon dir long in use', () => {
+  it('inside a server: each step in a later turn, no state file\'s age read on the thread, and the ages are asked for behind the start', async () => {
+    const seen = await startSeen('server')
+    expect(seen.error).toBeUndefined()
+    expect(seen.started).toBe('started')
+    expect(seen.stateAgesReadHere, 'trigger state files whose age was read with statSync').toBe(0)
+    // In order, each done before the next begins, and the loop turned between them.
+    const { hooks, triggers, ownerOnly } = seen.turns!
+    expect([typeof hooks, typeof triggers, typeof ownerOnly]).toEqual(['number', 'number', 'number'])
+    expect(triggers!, 'the trigger set is read in a later turn than the hooks').toBeGreaterThan(hooks!)
+    expect(ownerOnly!, 'the dir\'s owner-only check runs in a later turn than the trigger set').toBeGreaterThan(triggers!)
+    // The start answered before any age was asked for: nothing was removed yet.
+    expect({ agesAsked: seen.agesAskedWhenStarted, stale: seen.staleWhenStarted }).toEqual({ agesAsked: 0, stale: 5 })
+    // The pass still ran to its end behind the start: the stale files went, the rest stayed.
+    expect(seen.pruneFinished).toBe(true)
+    expect(seen.stop).toBe(0)
+    expect(seen.stateFiles).toEqual({ young: 300, stale: 0 })
+  }, 120_000)
+
+  it('inside a server, stopped while the ages are out: the stop answers without them, and what comes back is dropped', async () => {
+    const seen = await startSeen('server-stop')
+    expect(seen.error).toBeUndefined()
+    expect(seen.started).toBe('started')
+    expect(seen.agesHeldAtStop!, 'a pass was out when the runtime stopped').toBeGreaterThan(0)
+    expect(seen.agesHeldAtStop!).toBeLessThan(305)
+    expect(seen.stop).toBe(0)
+    // Every age asked for came back after the stop; none was asked for after it, and no file went.
+    expect({ asked: seen.agesAsked, back: seen.agesBack }).toEqual({ asked: seen.agesHeldAtStop, back: seen.agesHeldAtStop })
+    expect(seen.stateFiles).toEqual({ young: 300, stale: 5 })
+  }, 120_000)
+
+  it('a process manager of its own: the same start, back to back, as it always was', async () => {
+    const seen = await startSeen('program')
+    expect(seen.error).toBeUndefined()
+    expect(seen.started).toBe('started')
+    expect(seen.stateAgesReadHere).toBe(305)
+    const { hooks, triggers, ownerOnly } = seen.turns!
+    expect([triggers, ownerOnly]).toEqual([hooks, hooks])
+    expect(seen.stop).toBe(0)
+    expect(seen.stateFiles).toEqual({ young: 300, stale: 0 })
+  }, 120_000)
 })

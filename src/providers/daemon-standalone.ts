@@ -6596,8 +6596,12 @@ const { hookActions, HOOKS_DIR, daemonHooksByHome, loadDaemonHooksAtBoot, persis
 // ── walnut-trigger: the daemon owns the clock and runs the check; clock routines (clock-routine-v1) ──
 // The store (daemon-trigger-store.ts), the runs and the clock (daemon-trigger-runs.ts), the set
 // (daemon-trigger-set.ts) and the other commands (daemon-trigger-commands.ts).
-const triggerStore = createDaemonTriggerStore({ judge: hostTriggerJudge, daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, walnutScope, gatewayClientHomes, wsClients, isServerClient, sendEvent, logMsg })
-const { TRIGGERS_BASE_DIR, TRIGGER_STATE_DIR, armedTriggers, drainingTriggers, hostDeliveriesInFlight, triggerChecksRunning, triggerScopes, triggerScopeOf, persistTriggersFile, flushTriggerWrites, abandonTriggerWrites, pendingTriggerWrites } = triggerStore
+// Settled once start() has ended, either way: the pass over the trigger state files nobody owns
+// that the start asks for begins behind it (daemon-trigger-store.ts pruneAfter).
+let startHasEnded!: () => void
+const startEnded = new Promise<void>((resolve) => { startHasEnded = resolve })
+const triggerStore = createDaemonTriggerStore({ judge: hostTriggerJudge, daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, walnutScope, gatewayClientHomes, wsClients, isServerClient, sendEvent, logMsg, agesOffThread: !LISTEN, pruneAfter: startEnded })
+const { TRIGGERS_BASE_DIR, TRIGGER_STATE_DIR, armedTriggers, drainingTriggers, hostDeliveriesInFlight, triggerChecksRunning, triggerScopes, triggerScopeOf, persistTriggersFile, flushTriggerWrites, abandonTriggerWrites, stopTriggerStatePrune, pendingTriggerWrites } = triggerStore
 // Trigger files are written off the thread (daemon-trigger-store.ts): a program that exits through
 // process.exit (a crash, a CLI action) writes what is still queued on the way out, as the log does,
 // unless its stop found the dir a successor's (cleanup: a zombie's memory never replaces its successor's).
@@ -7172,6 +7176,12 @@ function cleanup(opts: { registrySaved?: boolean } = {}) {
     if (opts.registrySaved !== true) { try { saveCronCursors() } catch {} }
     try { persistRegistryNow({ unlessClean: opts.registrySaved === true }) } catch {}
   }
+  // The pass over the trigger state files nobody owns, when one still runs (inside a server's
+  // process it reads their ages off the thread, and no start or configure waits for it): it asks
+  // for no further age and removes nothing more (daemon-trigger-store.ts stopTriggerStatePrune).
+  // Not waited for, as the passes daemonStopping ends: the few ages already asked for come back
+  // and are dropped, and a stop never hangs on a file pool that is wedged.
+  try { void stopTriggerStatePrune() } catch {}
   // The trigger files still queued (written off the thread, daemon-trigger-store.ts), now and
   // synchronously: a restart reads every fire, seen id and cursor this daemon saved. Only while the
   // dir is ours, as the registry: a zombie's memory must never replace its successor's.
@@ -7594,11 +7604,23 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     platform: process.platform,
     log: logMsg,
   })
+  // Inside a server's process the thread is the web server's: the hooks, the trigger set and the
+  // storage check behind them each begin in a turn of the loop of their own (loop-budget.ts
+  // yieldTurn), so that server's timers and requests run between them. Back to back behind the
+  // runtime's creation they were one hold of its loop of 258 to 296 ms at each of four starts on
+  // the Mac (2026-12-15). Each is still done, in this order, before the next begins and before the
+  // runtime serves; only the ages of the trigger state files nobody owns are read behind the start
+  // (loadTriggersAtBoot asks for that pass and does not wait: it begins once this start has ended,
+  // startEnded). A program runs them back to back, as it always did: it serves nothing until it
+  // listens.
+  if (!LISTEN) await sharedLoopBudget.yieldTurn()
   loadDaemonHooksAtBoot()
   // Armed triggers survive a daemon restart on their own: the next
   // triggers.configure replaces the set, but until it arrives the checks keep
   // polling (the server may be the thing that is down).
+  if (!LISTEN) await sharedLoopBudget.yieldTurn()
   loadTriggersAtBoot()
+  if (!LISTEN) await sharedLoopBudget.yieldTurn()
   ensureOwnerOnlyStorage()
 
   // Move dead-session stream files from the legacy /tmp location into the
@@ -8169,6 +8191,8 @@ async function stopRuntime(): Promise<number> {
     try { hostMcp.closeAll() } catch {}
     try { usageBudget.close() } catch {}
     try { budgetControl.close() } catch {}
+    // A pass over the trigger state files that a start which threw had asked for never begins.
+    try { void stopTriggerStatePrune() } catch {}
   }
   listeningServer = null
   daemonInstanceLock = null
@@ -8212,7 +8236,7 @@ return {
     if (startRun) return startRun
     const run = startDaemon()
     starting = run
-    startRun = run.finally(() => { if (starting === run) starting = null })
+    startRun = run.finally(() => { if (starting === run) starting = null; startHasEnded() })
     return startRun
   },
   stop: stopRuntime,

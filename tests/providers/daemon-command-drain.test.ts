@@ -798,7 +798,7 @@ describe('daemon command drain', () => {
    * how their watchers stop, the keep of their cron cursors and the registry write.
    */
   const cleanupRunDefaults = () => ({
-    flushTriggerWrites: vi.fn(() => 0), abandonTriggerWrites: vi.fn(), triggerWritesOurs: true, offlineHost: { flushSlices: vi.fn(() => 0) },
+    stopTriggerStatePrune: vi.fn(() => Promise.resolve()), flushTriggerWrites: vi.fn(() => 0), abandonTriggerWrites: vi.fn(), triggerWritesOurs: true, offlineHost: { flushSlices: vi.fn(() => 0) },
     // A standalone process manager's: only one inside a server queues files off the loop.
     offLoopFiles: null,
     cronRuntime: null, usageBudget: { close: vi.fn() }, budgetControl: { close: vi.fn() }, stopBridges: vi.fn(), triggerRuns: { stopTriggers: vi.fn() },
@@ -839,15 +839,18 @@ describe('daemon command drain', () => {
     const kill = vi.fn()
     const usageBudget = { close: vi.fn(() => { order.push('budget-close') }) }
     const budgetControl = { close: vi.fn(() => { order.push('budget-control-close') }) }
-    // The trigger files still queued are written at the stop (the dir is this daemon's: its pid file names it).
-    const flushTriggerWrites = vi.fn(() => 0)
+    // A pass over the trigger state files nobody owns ends at the stop, before the trigger files still
+    // queued are written (the dir is this daemon's: its pid file names it): it queues no removal after.
+    const triggerFiles: string[] = []
+    const stopTriggerStatePrune = vi.fn(() => { triggerFiles.push('prune-stopped'); return Promise.resolve() })
+    const flushTriggerWrites = vi.fn(() => { triggerFiles.push('flushed'); return 0 })
     const abandonTriggerWrites = vi.fn()
     // So is a Walnut's copy whose file write was waiting for its gap (offline-host-core.ts persistSlice).
     const flushSlices = vi.fn(() => 0)
     // Inside a server, what else is queued off the loop (the ACP busy file) is written, then the rest given up.
     const offLoop: string[] = []
     const offLoopFiles = { flushSync: vi.fn(() => { offLoop.push('flush'); return 0 }), abandon: vi.fn(() => { offLoop.push('abandon') }) }
-    const cleanup = compile<(opts?: { registrySaved?: boolean }) => void>(`${extract(source, 'stopSessionWatcher')}\n${extract(source, 'cleanup')}\nreturn cleanup;`, { persistRegistryNow: persistRegistry, ...cleanupRunDefaults(), offlineHost: { flushSlices }, offLoopFiles, flushTriggerWrites, abandonTriggerWrites, sessions, usageBudget, budgetControl, reapAllSessionGroupsSync, saveCronCursors, clearInterval: (timer: unknown) => { cleared.add(timer); order.push(String(timer)) },
+    const cleanup = compile<(opts?: { registrySaved?: boolean }) => void>(`${extract(source, 'stopSessionWatcher')}\n${extract(source, 'cleanup')}\nreturn cleanup;`, { persistRegistryNow: persistRegistry, ...cleanupRunDefaults(), offlineHost: { flushSlices }, offLoopFiles, stopTriggerStatePrune, flushTriggerWrites, abandonTriggerWrites, sessions, usageBudget, budgetControl, reapAllSessionGroupsSync, saveCronCursors, clearInterval: (timer: unknown) => { cleared.add(timer); order.push(String(timer)) },
       process: { pid: 4242, kill },
     })
     if (registrySaved) cleanup({ registrySaved: true })
@@ -865,6 +868,7 @@ describe('daemon command drain', () => {
     expect(reapAllSessionGroupsSync).not.toHaveBeenCalled()
     expect(kill).not.toHaveBeenCalled()
     expect(flushTriggerWrites).toHaveBeenCalledOnce()
+    expect(triggerFiles).toEqual(['prune-stopped', 'flushed'])
     expect(flushSlices).toHaveBeenCalledOnce()
     expect(offLoop).toEqual(['flush', 'abandon'])
     expect(abandonTriggerWrites).not.toHaveBeenCalled()

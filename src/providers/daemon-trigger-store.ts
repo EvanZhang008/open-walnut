@@ -14,6 +14,7 @@ import type { PendingFire, TriggerCheckedEvent, TriggerDef, TriggerHostState } f
 import { checksToResend, settleChecksOnWire, type CheckOnWire, type CheckWireView } from './trigger-unsent-checks.js'
 import { DaemonSessionGate } from './daemon-cron-runtime.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
+import { eachInBatches } from './daemon-core.js'
 import { createStateFileWriter } from './state-file-writer-core.js'
 import type { createWalnutScope } from './walnut-scope-core.js'
 import type { DaemonEnv, DaemonLog, DaemonSendEvent, HostTriggerJudge } from './daemon-module-deps.js'
@@ -68,6 +69,17 @@ export interface DaemonTriggerStoreDeps<W extends TriggerSocket> {
   isServerClient: (ws: W) => boolean
   sendEvent: DaemonSendEvent<W>
   logMsg: DaemonLog
+  /**
+   * A runtime inside a server's process, whose thread is the web server's: the prune of the state
+   * files nobody owns reads their ages off the thread (pruneTriggerStateFiles). Absent: a program
+   * of its own, which reads them at once, as it always did.
+   */
+  agesOffThread?: boolean
+  /**
+   * With agesOffThread: a pass begins once this has settled (the runtime's start has ended), so
+   * the start's own reads and children do not share the file pool and the thread with it.
+   */
+  pruneAfter?: Promise<unknown>
 }
 
 export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTriggerStoreDeps<W>) {
@@ -363,8 +375,13 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
    * Age is what reclaims the directory instead — a file untouched for the seen TTL
    * belongs to a trigger nobody re-armed, and its dedup set has expired anyway.
    * Each Walnut's dir is swept by what that Walnut holds.
+   *
+   * Resolves once every file was looked at: at once in a program of its own; inside a server's
+   * process (`agesOffThread`) after pruneOffThread, the thread free while the ages are read.
+   * Nobody waits for it (a start, a configure): the pass only removes files no trigger holds,
+   * and the one asked for at the start begins behind it (`pruneAfter`).
    */
-  function pruneTriggerStateFiles(nowMs: number): void {
+  function pruneTriggerStateFiles(nowMs: number): Promise<void> {
     const held = new Map<string, Set<string>>()
     for (const e of fireHolders()) {
       const dir = triggerStateDirOf(e.home)
@@ -377,6 +394,7 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
       }
     }
     const dirs = [TRIGGER_STATE_DIR, ...walnutScope.scopeDirs(fs, TRIGGER_STATE_DIR).map(([, dir]) => dir)]
+    if (deps.agesOffThread) return pruneOffThread(dirs, held, nowMs)
     for (const dir of dirs) {
       let names: string[]
       try { names = fs.readdirSync(dir) } catch { continue }
@@ -395,6 +413,72 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
         })
       }
     }
+    return Promise.resolve()
+  }
+
+  /** A trigger holds this state file now: its own, or a taken-over trigger's shared copy. */
+  function stateFileHeld(dir: string, name: string): boolean {
+    for (const e of fireHolders()) {
+      if (triggerStateFileName(e.def.id) !== name) continue
+      if (triggerStateDirOf(e.home) === dir || (!!e.home && !!e.state.sharedCopy && dir === TRIGGER_STATE_DIR)) return true
+    }
+    return false
+  }
+
+  /** The pass of pruneOffThread still running: a prune asked meanwhile gets it (the next one looks again). */
+  let pruning: Promise<void> | null = null
+  /** The runtime stopped (stopTriggerStatePrune): no pass reads another file's age or removes a file. */
+  let pruneStopped = false
+
+  /**
+   * The runtime's stop. A pass still running asks for no further file's age and removes nothing
+   * more (the few ages already asked for come back and are dropped), and none starts after: a
+   * stopped runtime's dir may be its successor's. Resolves once that pass has ended (at once when
+   * none runs); the stop itself does not wait for it, so it never hangs on a wedged file pool.
+   */
+  function stopTriggerStatePrune(): Promise<void> {
+    pruneStopped = true
+    return pruning ?? Promise.resolve()
+  }
+
+  /**
+   * pruneTriggerStateFiles for a runtime inside a server's process: the same files by the same
+   * rule, each dir listed and each file's age read with fs.promises, a few at a time, the loop
+   * given back between them (daemon-core.ts eachInBatches). Read at once, the ages of the files
+   * of triggers long gone (hundreds, each kept for the seen TTL) held the web server's loop 50 to
+   * 100 ms at each start on the Mac and again at a configure (2026-12-15: statSync under this
+   * prune in the stall recorder's profiles). A file found stale is asked about once more before it
+   * goes: a trigger armed, or a write queued, while its age was read keeps it. It begins once
+   * `pruneAfter` has settled and ends early at the runtime's stop (stopTriggerStatePrune). Never
+   * rejects.
+   */
+  function pruneOffThread(dirs: string[], held: Map<string, Set<string>>, nowMs: number): Promise<void> {
+    if (pruneStopped) return Promise.resolve()
+    if (pruning) return pruning
+    const pass = (async () => {
+      if (deps.pruneAfter) await deps.pruneAfter.catch(() => { /* a start that failed: the stop ends this pass */ })
+      for (const dir of dirs) {
+        if (pruneStopped) return
+        let names: string[]
+        try { names = await fs.promises.readdir(dir) } catch { continue }
+        const armedFiles = held.get(dir) ?? new Set<string>()
+        const unowned = names.filter((name) => (name.endsWith('.tmp') || name.endsWith('.json')) && !armedFiles.has(name))
+        await eachInBatches(unowned, async (name) => {
+          const file = path.join(dir, name)
+          if (stateFiles.unsaved(file) !== undefined) return
+          // Already gone: the stat throws, and the file is passed over.
+          if (nowMs - (await fs.promises.stat(file)).mtimeMs <= TRIGGER_STATE_TTL_MS) return
+          if (pruneStopped || stateFileHeld(dir, name) || stateFiles.unsaved(file) !== undefined) return
+          void stateFiles.remove(file).then((removed) => {
+            if (removed && !name.endsWith('.tmp')) logMsg('info', 'trigger state pruned: unarmed and stale', { file: name, ...(dir !== TRIGGER_STATE_DIR ? { dir } : {}) })
+          })
+        }, { aborted: () => pruneStopped })
+      }
+    })().catch((err: unknown) => {
+      logMsg('warn', 'trigger state prune failed', { error: err instanceof Error ? err.message : String(err) })
+    }).finally(() => { if (pruning === pass) pruning = null })
+    pruning = pass
+    return pass
   }
 
   /** A Walnut's triggers.json: the unnamed scope keeps the legacy file. */
@@ -548,7 +632,7 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
     armedTriggers, drainingTriggers, hostDeliveriesInFlight, fireBeingSaved, markFireSaving, rekeyFiresBeingSaved, triggerChecksRunning, triggerScopes, triggersConfigureGate,
     triggerKey, heldTrigger, triggerFor, fireHolders, triggerScopeOf,
     triggerStateDirOf, triggerStatePath, mtimeOf, readTriggerState, persistTriggerState, pruneTriggerStateFiles, persistTriggersFile, removeTriggersFile,
-    triggerWritesLanded, flushTriggerWrites, abandonTriggerWrites, triggerFileUnsaved, pendingTriggerWrites: () => stateFiles.pending(),
+    triggerWritesLanded, flushTriggerWrites, abandonTriggerWrites, stopTriggerStatePrune, triggerFileUnsaved, pendingTriggerWrites: () => stateFiles.pending(),
     sendTriggerEvent, sendTriggerFire, sendCheck, settleChecks, checksToSendAgain, canonicalTriggerDef, triggerOwnerOf,
   }
 }
