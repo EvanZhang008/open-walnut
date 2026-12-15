@@ -23,11 +23,13 @@
  * (mock-session-harness.ts) over a real lead task whose threads file is written before its first read.
  */
 import fs from 'node:fs'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
+import { answerTaskList } from './task-list-stub'
+import { heightOf, inside, readHigher, rowFits, scrollOf, widths } from './top-thread-row-helpers'
 import { closeMenus, pickCards, pickMode } from './chat-cards-mode-helpers'
 import { loadHome, openChatOnLoad, seedColumns } from './draft-helpers'
 import { CARD_TAG_NAME, cardOpenLine, stripCardTags } from '../../../src/lib/card-tag'
@@ -91,9 +93,9 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-/** The chat on the lead's task, the card part's raw text served as the store has it. */
-async function chatOnLead(page: Page, off: readonly string[] = []): Promise<void> {
-  await pinPageFlags(page, FLAGS.filter((f) => !off.includes(f)), off)
+/** The chat on the lead's task, the card part's raw text served as the store has it. `on`: flags pinned on besides FLAGS. */
+async function chatOnLead(page: Page, off: readonly string[] = [], on: readonly string[] = []): Promise<void> {
+  await pinPageFlags(page, [...FLAGS.filter((f) => !off.includes(f)), ...on], off)
   await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     const url = new URL(route.request().url())
@@ -109,41 +111,6 @@ async function shot(page: Page, scope: Locator, name: string, height = 620): Pro
   await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: box.x, y: box.y, width: Math.min(box.width, 1280), height: Math.min(height, box.height) } })
 }
 
-const scrollOf = (hist: Locator) => hist.evaluate((el) => Math.round(el.scrollTop))
-const heightOf = (el: Locator) => el.evaluate((e) => Math.round(e.getBoundingClientRect().height))
-
-/** Scrolls the chat up from its end with the wheel, as he reads an older reply. */
-async function readHigher(page: Page, hist: Locator): Promise<void> {
-  await hist.hover()
-  await page.mouse.wheel(0, 20_000)
-  await page.waitForTimeout(300)
-  await page.mouse.wheel(0, -500)
-  await page.waitForTimeout(700)
-}
-
-/** Every part of `el` lies inside the box of `within` (to the pixel). */
-async function inside(el: Locator, within: Locator): Promise<void> {
-  const a = (await el.boundingBox())!
-  const b = (await within.boundingBox())!
-  expect(a.x, 'left edge').toBeGreaterThanOrEqual(b.x - 1)
-  expect(a.x + a.width, 'right edge').toBeLessThanOrEqual(b.x + b.width + 1)
-  expect(a.y + a.height, 'bottom edge').toBeLessThanOrEqual(b.y + b.height + 1)
-}
-
-/** The row inside its panel, every key of it whole, nothing past its edge. */
-async function rowFits(row: Locator, panel: Locator): Promise<void> {
-  await inside(row, panel)
-  for (const id of ['top-thread-prev', 'top-thread-pos', 'top-thread-next', 'top-thread-row-title', 'top-thread-whole']) await inside(row.getByTestId(id), row)
-  expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'nothing overflows the row').toBe(true)
-  // Show all is never cut: its words fit its own box.
-  expect(await row.getByTestId('top-thread-whole').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
-}
-
-/** What each part of the row takes, for the log (how it gives way as it narrows). */
-const widths = (row: Locator) => row.evaluate((el) => {
-  const w = (sel: string) => { const x = el.querySelector(sel); return x ? Math.round(x.getBoundingClientRect().width) : null }
-  return { row: Math.round(el.getBoundingClientRect().width), pager: w('.top-row-pager'), title: w('.top-row-title'), counts: w('.top-row-counts'), whole: w('.top-row-whole') }
-})
 
 test('cards mode on: one row; the title floats the card without moving the chat; paging; Show all', async ({ page }) => {
   const errors: string[] = []
@@ -162,7 +129,9 @@ test('cards mode on: one row; the title floats the card without moving the chat;
   const title = row.getByTestId('top-thread-row-title')
   await expect(row.getByTestId('top-thread-pos')).toHaveText('1 / 4')
   await expect(title).toContainText('Compost delivery for the back garden')
-  await expect(title).toHaveAttribute('title', LONG)
+  // Its whole words are there to read; no native tooltip repeats them (the peek shows cut text in place).
+  await expect(title.locator('.top-row-title-words')).toHaveText(LONG)
+  expect(await title.getAttribute('title')).toBeNull()
   await expect(title.locator('.top-thread-dot')).toHaveClass(/is-needs/)
   await expect(row.getByTestId('top-thread-left')).toHaveText('3 more')
   await expect(row.getByTestId('top-thread-whole')).toBeVisible()
@@ -268,7 +237,7 @@ test('cards mode on, in a Home column about 420 px wide: the row fits and the ca
   await rowFits(row, panel)
   const words = title.locator('.top-row-title-words')
   expect(await words.evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis')).toBe(true)
-  await expect(title).toHaveAttribute('title', LONG)
+  await expect(words).toHaveText(LONG)
   // The title gives way before the count: at this width "3 more" reads whole.
   const counts = row.locator('.top-row-counts')
   await expect(counts).toHaveText('3 more')
@@ -299,6 +268,115 @@ test('cards mode on, in a Home column about 420 px wide: the row fits and the ca
   expect(errors).toEqual([])
 })
 
+/** Made-up decisions of the lead held on threads other than the compost one: the herbs thread holds
+ *  one; with `two`, the seeds thread a second. The page reads them as the server projects a task's
+ *  own ask onto the thread that holds it (heldAsk) and lists them in the task's Action needed items. */
+async function decisionsElsewhere(page: Page, request: APIRequestContext, two: boolean): Promise<void> {
+  const held: Record<string, string> = { [HERBS]: 'ask-00000000ee03', ...(two ? { [SEEDS]: 'ask-00000000ee04' } : {}) }
+  await page.route(`**/api/v1/tasks/${lead.task}/threads*`, async (route) => {
+    if (route.request().method() !== 'GET' || !new URL(route.request().url()).pathname.endsWith('/threads')) return route.fallback()
+    const response = await route.fetch()
+    const body = await response.json() as { threads?: TaskRow[] }
+    body.threads = (body.threads ?? []).map((t) => held[t.id] ? { ...t, heldAsk: { id: held[t.id], ask: 'Which bed gets the new compost first?', was: String(t.state) } } : t)
+    await route.fulfill({ response, json: body })
+  })
+  const actions = Object.values(held).map((id) => ({ kind: 'ask', id, summary: 'Which bed gets the new compost first?', at: at(30) }))
+  await listWith(page, request, (t) => t.id === lead.task ? { ...t, user_status: { ...(t.user_status as object | undefined ?? {}), state: 'needs', actions } } : t)
+}
+
+for (const two of [false, true]) {
+  const words = two ? /^2 decisions on other threads$/ : /^Decision on [2-4] \/ 4$/
+  test(`cards mode on, a decision on ${two ? 'two other threads' : 'another thread'}: its key fits the row at 421 px and at 280 px`, async ({ page, request }) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    await page.setViewportSize({ width: 1180, height: 800 })
+    await chatOnLead(page, [], ['action_needed_everywhere'])
+    await decisionsElsewhere(page, request, two)
+    for (const side of ['pw-side-a', 'pw-side-b']) {
+      await page.route(`**/api/sessions/${side}/history**`, (route) => route.fulfill({ json: { messages: [], cursor: 0, delta: false } }))
+      await page.route(`**/api/sessions/${side}`, (route) => route.fulfill({ json: { session: { claudeSessionId: side, project: 'Walnut', process_status: 'idle', mode: 'bypass', startedAt: '2026-01-01T00:00:00.000Z', lastActiveAt: new Date().toISOString(), messageCount: 0, title: `Side ${side}` } } }))
+    }
+    await seedColumns(page, [MOCK_SESSION_ID, 'pw-side-a', 'pw-side-b'])
+    await loadHome(page)
+    const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+    await expect(panel).toBeVisible({ timeout: 30_000 })
+    await expect(panel.locator('.session-history')).toContainText('TR_LAST', { timeout: 60_000 })
+    await pickCards(page, panel)
+    const top = panel.getByTestId('top-thread')
+    await expect(top).toHaveAttribute('data-form', 'row', { timeout: 30_000 })
+    const row = top.getByTestId('top-thread-row')
+    const key = row.getByTestId('top-thread-elsewhere')
+    // On a thread that holds none of them, the key names the decisions held elsewhere.
+    for (let i = 0; i < 4 && !(await key.count()); i++) await row.getByTestId('top-thread-next').click()
+    await expect(key).toHaveCount(1, { timeout: 15_000 })
+    const full = async () => (await key.getAttribute('aria-label')) ?? (await key.innerText()).trim()
+    expect(await full()).toMatch(words)
+    const rowHeight = await heightOf(row)
+    const check = async (label: string, wide: number) => {
+      const parts = await widths(row)
+      console.log(`[top-row] ${two ? 'two' : 'one'} decision(s) at ${wide}: ${JSON.stringify(parts)} short=${await key.getAttribute('data-short')}`)
+      // Nothing cut or pushed out: the pager, the key and Show all whole and inside the row.
+      await rowFits(row, panel)
+      expect(await key.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'the key whole').toBe(true)
+      // The key still says a decision waits elsewhere: its dot, its words as its name and tooltip when short.
+      await expect(key.locator('.top-thread-dot.is-needs')).toBeVisible()
+      expect(await full()).toMatch(words)
+      if (await key.getAttribute('data-short')) expect(await key.getAttribute('title')).toContain((await full()))
+      else await expect(key).toHaveText(words)
+      // The title keeps a readable part.
+      expect(parts.words ?? 0, 'the part of the title left').toBeGreaterThanOrEqual(30)
+      expect(await heightOf(row)).toBe(rowHeight)
+      await shot(page, panel, label, 200)
+    }
+    const width = Math.round((await panel.boundingBox())!.width)
+    expect(width).toBeLessThanOrEqual(440)
+    await check(`8-key-${two ? 'two' : 'one'}-421`, width)
+    await panel.evaluate((el) => { el.style.flex = 'none'; el.style.width = '280px'; el.style.minWidth = '280px'; el.style.maxWidth = '280px' })
+    await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBeLessThanOrEqual(282)
+    await check(`8-key-${two ? 'two' : 'one'}-280`, Math.round((await panel.boundingBox())!.width))
+    // Room again: its words come back.
+    await panel.evaluate((el) => { el.style.width = '640px'; el.style.minWidth = '640px'; el.style.maxWidth = '640px' })
+    await expect(key).toHaveText(words)
+    await expect(key).not.toHaveAttribute('data-short', /./)
+    // The key still steps to a thread that holds one.
+    await key.click()
+    await expect(top).toHaveAttribute('data-thread-id', two ? new RegExp(`^(${HERBS}|${SEEDS})$`) : HERBS)
+    expect(errors).toEqual([])
+  })
+}
+
+test('cards mode on: Escape in the floating card\'s reply box closes its @ list first, then the card', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const { row, title } = await rowOnLead(page)
+  await expect(row.getByTestId('top-thread-pos')).toHaveText('1 / 4')
+  await title.click()
+  const float = page.getByTestId('top-thread-float')
+  await expect(float).toHaveAttribute('data-thread-id', COMPOST)
+  const box = float.locator('textarea').first()
+  await expect(box).toBeVisible()
+  await box.click()
+  await page.keyboard.type('Bring it Saturday @')
+  const list = float.locator('.mention-palette')
+  await expect(list).toBeVisible({ timeout: 15_000 })
+  // The innermost thing first: the @ list closes, the card and his words stay.
+  await page.keyboard.press('Escape')
+  await expect(list).toHaveCount(0)
+  await expect(float).toBeVisible()
+  await expect(box).toHaveValue('Bring it Saturday @')
+  await expect(box).toBeFocused()
+  // Then the card, the keys back on the title.
+  await page.keyboard.press('Escape')
+  await expect(float).toHaveCount(0)
+  await expect(title).toBeFocused()
+  // His draft is kept: the card opens with it.
+  await title.click()
+  await expect(float.locator('textarea').first()).toHaveValue('Bring it Saturday @')
+  await float.locator('textarea').first().fill('')
+  await page.keyboard.press('Escape')
+  expect(errors).toEqual([])
+})
+
 test('cards mode off: today\'s card above the chat', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -322,32 +400,31 @@ test('cards mode off: today\'s card above the chat', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
-/** The lead's task read as Main with the mocked session, so Home's chat slot (Ask Walnut) shows this
- *  chat: the shared fixture has no Main session of its own. Every other task is read as it is. */
-async function leadAsMain(page: Page): Promise<void> {
-  await page.route('**/api/tasks*', async (route) => {
-    const req = route.request()
-    if (req.method() !== 'GET' || new URL(req.url()).pathname !== '/api/tasks') return route.fallback()
-    const response = await route.fetch()
-    let body: { tasks?: Array<Record<string, unknown>> }
-    try { body = await response.json() } catch { return route.fulfill({ response }) }
-    if (!Array.isArray(body.tasks)) return route.fulfill({ response })
-    body.tasks = body.tasks.map((t) => t.id === lead.task
-      ? { ...t, org_role: 'main', session_id: MOCK_SESSION_ID, session_ids: [MOCK_SESSION_ID] }
-      : t.org_role === 'main' ? { ...t, org_role: 'lead' } : t)
-    const headers = { ...response.headers() }
-    delete headers['content-length']
-    delete headers['content-encoding']
-    await route.fulfill({ status: response.status(), headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  })
+type TaskRow = Record<string, unknown> & { id: string }
+
+/** The page's task list: the server's as it is now, each row through `patch`, answered by the shared
+ *  stub (task-list-stub.ts), so no other worker's task frames reach the page. */
+async function listWith(page: Page, request: APIRequestContext, patch: (t: TaskRow) => TaskRow): Promise<void> {
+  const res = await request.get('/api/tasks')
+  expect(res.ok(), await res.text()).toBe(true)
+  const rows = ((await res.json()) as { tasks: TaskRow[] }).tasks.map(patch)
+  await answerTaskList(page, () => rows)
 }
 
-test('Home\'s chat slot showing this chat in cards mode: the same one row, whole, drawn once', async ({ page }) => {
+/** The lead's task read as Main with the mocked session, so Home's chat slot (Ask Walnut) shows this
+ *  chat: the shared fixture has no Main session of its own. Every other task is read as it is. */
+async function leadAsMain(page: Page, request: APIRequestContext): Promise<void> {
+  await listWith(page, request, (t) => t.id === lead.task
+    ? { ...t, org_role: 'main', session_id: MOCK_SESSION_ID, session_ids: [MOCK_SESSION_ID] }
+    : t.org_role === 'main' ? { ...t, org_role: 'lead' } : t)
+}
+
+test('Home\'s chat slot showing this chat in cards mode: the same one row, whole, drawn once', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.setViewportSize({ width: 1280, height: 860 })
   await chatOnLead(page)
-  await leadAsMain(page)
+  await leadAsMain(page, request)
   await openChatOnLoad(page)
   await loadHome(page)
   const slot = page.getByTestId('ask-walnut-session')
