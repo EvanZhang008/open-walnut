@@ -27,6 +27,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { notesRoot } from './notes/note-paths.js'
 import { log } from '../logging/index.js'
+import { createTurnClock } from '../lib/loop-turn.js'
 
 export interface TreeNode {
   name: string
@@ -100,6 +101,59 @@ let rewarmTimer: ReturnType<typeof setTimeout> | null = null
 let warmupTimer: ReturnType<typeof setTimeout> | null = null
 
 /**
+ * A build's share of one turn of the event loop, ms. Every directory's listing is sorted and turned
+ * into nodes on the loop, and the listings of many directories arrive in one turn: unbounded, a
+ * build of a 9,500-note vault held the loop 217 to 290 ms in one turn (2026-12-15, the re-warm
+ * after a folder delete; all but a few ms of it String.localeCompare).
+ */
+export const TREE_TURN_MS = 6
+/** A listing is sorted this many entries at a time, and the runs then merged. */
+const SORT_RUN = 256
+/** The merge and the node loop look at the turn's share every this many entries (a power of two). */
+const LOOK_EVERY = 128
+const turn = createTurnClock(TREE_TURN_MS)
+
+// The order of a folder: folders first, then by name as people read it: without `.md` (so "Notes"
+// comes before "Notes (2)"), and numbers in order ("Day 2" before "Day 10"). The two collators are
+// what localeCompare(name, undefined, { numeric: true }) and localeCompare(name) make on every call.
+const byStem = new Intl.Collator(undefined, { numeric: true })
+const byName = new Intl.Collator()
+interface Keyed { entry: import('fs').Dirent; dir: boolean; stem: string }
+const treeOrder = (a: Keyed, b: Keyed): number =>
+  a.dir !== b.dir ? (a.dir ? -1 : 1) : byStem.compare(a.stem, b.stem) || byName.compare(a.entry.name, b.entry.name)
+
+/** Two sorted runs as one; of two that tie, the left run's comes first, as one sort of the whole listing puts them. */
+async function mergeRuns(a: Keyed[], b: Keyed[]): Promise<Keyed[]> {
+  const out = new Array<Keyed>(a.length + b.length)
+  let i = 0
+  let j = 0
+  let n = 0
+  while (i < a.length && j < b.length) {
+    out[n++] = treeOrder(b[j], a[i]) < 0 ? b[j++] : a[i++]
+    if ((n & (LOOK_EVERY - 1)) === 0 && turn.spent()) await turn.next()
+  }
+  while (i < a.length) out[n++] = a[i++]
+  while (j < b.length) out[n++] = b[j++]
+  return out
+}
+
+/** A directory's listing in the tree's order, sorted in runs so a long listing never takes a whole turn. */
+async function inTreeOrder(entries: import('fs').Dirent[]): Promise<import('fs').Dirent[]> {
+  const keyed = entries.map((entry): Keyed => ({ entry, dir: entry.isDirectory(), stem: entry.name.replace(/\.md$/i, '') }))
+  let runs: Keyed[][] = []
+  for (let at = 0; at < keyed.length; at += SORT_RUN) {
+    if (turn.spent()) await turn.next()
+    runs.push(keyed.slice(at, at + SORT_RUN).sort(treeOrder))
+  }
+  while (runs.length > 1) {
+    const merged: Keyed[][] = []
+    for (let i = 0; i < runs.length; i += 2) merged.push(i + 1 < runs.length ? await mergeRuns(runs[i], runs[i + 1]) : runs[i])
+    runs = merged
+  }
+  return (runs[0] ?? []).map((k) => k.entry)
+}
+
+/**
  * Walk one directory: its listing and its mtime are read together, then every
  * child directory is walked concurrently. `dirs` collects the mtimes that
  * `isCurrent()` later re-checks.
@@ -120,33 +174,36 @@ async function walk(dirPath: string, relBase: string, dirs: Map<string, number>)
   }
   dirs.set(dirPath, mtimeMs)
 
-  // Sort: folders first, then by name as people read it: without `.md` (so "Notes" comes before
-  // "Notes (2)"), and numbers in order ("Day 2" before "Day 10").
-  const stem = (name: string) => name.replace(/\.md$/i, '')
-  entries.sort((a, b) => {
-    if (a.isDirectory() && !b.isDirectory()) return -1
-    if (!a.isDirectory() && b.isDirectory()) return 1
-    return stem(a.name).localeCompare(stem(b.name), undefined, { numeric: true }) || a.name.localeCompare(b.name)
-  })
-
-  const nodes = await Promise.all(entries.map(async (entry): Promise<TreeNode | null> => {
-    if (entry.name.startsWith('.')) return null // skip hidden files
-    if (entry.name.startsWith('~$')) return null // Office owner/lock temp files
-    if (entry.name.endsWith('.lock')) return null // a writer's lock (withFileLock), in the one tree's memory folders
+  // Asked first, so the turn's share counts from this listing's arrival, and one that arrives in a
+  // turn other listings used up waits for the next.
+  if (turn.spent()) await turn.next()
+  const sorted = await inTreeOrder(entries)
+  const nodes: Array<TreeNode | null> = new Array<TreeNode | null>(sorted.length).fill(null)
+  // Child directories are walked concurrently; a walk that fails is thrown once all have ended, so
+  // none is left to reject with nobody waiting while this loop gives up a turn.
+  const folders: Promise<void>[] = []
+  let failed: { error: unknown } | null = null
+  for (let i = 0; i < sorted.length; i++) {
+    if ((i & (LOOK_EVERY - 1)) === LOOK_EVERY - 1 && turn.spent()) await turn.next()
+    const entry = sorted[i]
+    if (entry.name.startsWith('.')) continue // skip hidden files
+    if (entry.name.startsWith('~$')) continue // Office owner/lock temp files
+    if (entry.name.endsWith('.lock')) continue // a writer's lock (withFileLock), in the one tree's memory folders
     const relPath = relBase ? `${relBase}/${entry.name}` : entry.name
     if (entry.isDirectory()) {
-      const children = await walk(path.join(dirPath, entry.name), relPath, dirs)
-      return { name: entry.name, path: relPath, type: 'folder', children }
-    }
-    if (entry.name.endsWith('.md')) {
-      return { name: entry.name, path: relPath, type: 'file', kind: 'note' }
-    }
-    if (isAttachmentFile(entry.name)) {
+      folders.push(walk(path.join(dirPath, entry.name), relPath, dirs).then(
+        (children) => { nodes[i] = { name: entry.name, path: relPath, type: 'folder', children } },
+        (error: unknown) => { failed ??= { error } },
+      ))
+    } else if (entry.name.endsWith('.md')) {
+      nodes[i] = { name: entry.name, path: relPath, type: 'file', kind: 'note' }
+    } else if (isAttachmentFile(entry.name)) {
       // Attachments (images/pdf) — shown with their own icon; clicking previews.
-      return { name: entry.name, path: relPath, type: 'file', kind: 'attachment' }
+      nodes[i] = { name: entry.name, path: relPath, type: 'file', kind: 'attachment' }
     }
-    return null
-  }))
+  }
+  await Promise.all(folders)
+  if (failed) throw (failed as { error: unknown }).error
   return nodes.filter((n): n is TreeNode => n !== null)
 }
 

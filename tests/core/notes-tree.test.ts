@@ -116,6 +116,39 @@ describe('walk shape', () => {
     expect(names(tree)).toEqual(['Day 1.md', 'Day 2.md', 'Day 10.md', 'Notes.md', 'Notes (2).md']);
   });
 
+  it('a long listing, sorted in runs and merged, is in the order one localeCompare sort of it gives', async () => {
+    // Names that meet every rule of the order: numbers, case, accents and CJK (as \u escapes), `.md`
+    // and `.MD` stems that tie with another entry's whole name, attachments, and folders among them.
+    // More than two runs of the sort (core/notes-tree.ts SORT_RUN), so runs are merged twice over.
+    let seed = 20261215;
+    const r = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    const pick = <T,>(of: readonly T[]): T => of[Math.floor(r() * of.length)];
+    const words = ['day', 'Day', 'notes', 'Notes', 'plan', '\u00e9t\u00e9', 'Etude', '\u8ba1\u5212', 'zeta', 'Alpha', 'a', 'B'];
+    const made = new Set<string>();
+    const files: string[] = [];
+    const folders: string[] = [];
+    for (let i = 0; made.size < 1_400; i++) {
+      const base = `${pick(words)} ${pick(['', '(2)', String(Math.floor(r() * 30)), `0${Math.floor(r() * 9)}`])}${r() < 0.5 ? ` ${i % 97}` : ''}`.trim();
+      const name = `${base}${pick(['.md', '.md', '.MD', '.png', ''])}`;
+      // A name is taken once whatever its case: the Mac's filesystem holds one of "a.md" and "A.md".
+      if (made.has(name.toLowerCase())) continue;
+      made.add(name.toLowerCase());
+      if (name.includes('.')) files.push(name); else folders.push(name);
+    }
+    await fs.mkdir(path.join(NOTES_DIR, 'long'), { recursive: true });
+    for (const name of folders) await fs.mkdir(path.join(NOTES_DIR, 'long', name));
+    await Promise.all(files.map((name) => fs.writeFile(path.join(NOTES_DIR, 'long', name), '# x')));
+
+    const stem = (name: string) => name.replace(/\.md$/i, '');
+    const one = (list: string[]) => [...list].sort((a, b) => stem(a).localeCompare(stem(b), undefined, { numeric: true }) || a.localeCompare(b));
+    const listed = (await fs.readdir(path.join(NOTES_DIR, 'long'))).filter((name) => !/\.MD$/.test(name));
+    const want = [...one(listed.filter((name) => folders.includes(name))).map((name) => `${name}/`), ...one(listed.filter((name) => files.includes(name)))];
+    expect(want.length).toBeGreaterThan(1_100);
+
+    const { tree } = await getNotesTree();
+    expect(names(tree.find((n) => n.name === 'long')!.children!)).toEqual(want);
+  });
+
   it('a missing vault root yields an empty tree, and is never treated as current', async () => {
     await fs.rm(NOTES_DIR, { recursive: true, force: true });
     const first = await getNotesTree();
