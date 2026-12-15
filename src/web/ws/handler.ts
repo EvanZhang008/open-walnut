@@ -21,7 +21,7 @@ import { selectWsProtocol } from '../../lib/ws-bearer-protocol.js'
 import { upgradeCredential } from './upgrade-credential.js'
 import { leanShaper, newLeanState, wantsLean, type LeanState } from './lean-frames.js'
 import { SocketTraffic } from './traffic.js'
-import { automatedClientIsAgent, automatedClientOf, withAutomatedClient, type AutomatedClientKind } from '../../core/sessions/automated-client.js'
+import { automatedClientIsAgent, automatedClientIsAgentNow, automatedClientOf, withAutomatedClient, type AutomatedClientKind } from '../../core/sessions/automated-client.js'
 import { asPersonCall } from '../../core/session-channel/person-call.js'
 import { isPersonCaller } from '../routes/person-caller.js'
 import { withRpcCaller } from './rpc-caller.js'
@@ -743,7 +743,9 @@ export function attachWss(server: HttpServer): WebSocketServer {
     } catch { /* a bad URL asks for nothing */ }
     const socketId = `${process.pid}-${++socketCounter}`
     const automated = automatedClientOf(request?.headers, request?.url)
-    const person = !!request && isPersonCaller(request)
+    // A browser under automation's socket is never the person's, as its HTTP request is not
+    // (routes/person-caller.ts): decided here once, so no reader of client.person has to add it.
+    const person = !!request && !(automated && automatedClientIsAgentNow()) && isPersonCaller(request)
     const client: Client = { ws, seq: 0, alive: true, mode: 'global', interest: new Set(), socketId, traffic: new SocketTraffic(), ...(device ? { device } : {}), ...(lean ? { lean: newLeanState() } : {}), ...(automated ? { automated } : {}), ...(person ? { person } : {}), ...(bundle ? { bundle } : {}) }
     clients.add(client)
     log.ws.info('client connected', { clientCount: clients.size, lean, socketId, ...(automated ? { automated } : {}) })

@@ -89,8 +89,19 @@ export function ambientAutomatedClient(): AutomatedClientKind | undefined {
 /** Whether this server attributes an automated client's input to an agent (see the file comment). */
 export async function automatedClientIsAgent(env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
   const flag = env.WALNUT_AUTOMATED_CLIENT_AGENT;
-  if (flag === '1') return true;
-  if (flag === '0') return false;
   const { isRealInstall } = await import('../test-run.js');
-  return isRealInstall(env);
+  const on = flag === '1' ? true : flag === '0' ? false : await isRealInstall(env);
+  if (env === process.env) lastAnswer = on;
+  return on;
+}
+
+let lastAnswer: boolean | undefined;
+
+/**
+ * automatedClientIsAgent's last answer for this process, for a reader that cannot wait (a socket's
+ * upgrade, ws/handler.ts). The /api middleware asks at boot, before any socket opens; unasked, true:
+ * a browser under automation is no person unless the server said it stands in for one.
+ */
+export function automatedClientIsAgentNow(): boolean {
+  return lastAnswer ?? true;
 }

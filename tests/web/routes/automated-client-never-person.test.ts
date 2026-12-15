@@ -57,33 +57,37 @@ const NOT_A_FORM: Record<string, string> = {
   callerMarkedNotPerson: 'the caller\'s own mark only; every person decision goes on through a form above',
   callerSidHeader: 'the raw header; the ratchet refuses a route that decides the person from it alone',
   withRpcCaller: 'sets the socket scope the forms read',
+  // send-sent-by.ts: readers of a source a form already chose, never of a request or a socket.
+  queueSentBy: 'reads a source; the source came from a form above',
+  sentByPerson: 'reads a source; the source came from a form above',
+  sendSourceOf: 'reads a source; the source came from a form above',
+  isPersonSendSource: 'reads a source; the source came from a form above',
+  isPersonSource: 'reads a source; the source came from a form above',
 }
 
-/** The files whose exported functions are the rule (every route reaches the person decision through them). */
-const RULE_FILES = [
-  'src/web/routes/person-caller.ts',
-  'src/web/routes/changed-by.ts',
-  'src/web/ws/rpc-caller.ts',
-  'src/core/sessions/request-caller.ts',
-]
-/** send-sent-by.ts also exports source tables: its forms are the ones that read a request or a socket. */
-const SEND_SENT_BY = 'src/core/sessions/send-sent-by.ts'
-
-function exportedFunctions(file: string): string[] {
-  const src = fs.readFileSync(path.join(ROOT, file), 'utf8')
-  return [...src.matchAll(/^export (?:async )?function (\w+)\s*(?:<[^>]*>)?\(([^)]*)\)/gm)].map((m) => ({ name: m[1], params: m[2] }))
-    .filter(({ params }) => file !== SEND_SENT_BY || /\breq\b/.test(params) || params.trim() === '')
-    .map(({ name }) => name)
+/**
+ * The files whose exported functions are the rule (every route reaches the person decision through
+ * them), read from the loaded modules, so an arrow, a re-export or any signature counts.
+ */
+const RULE_MODULES: Record<string, () => Promise<Record<string, unknown>>> = {
+  'src/web/routes/person-caller.ts': () => import('../../../src/web/routes/person-caller.js'),
+  'src/web/routes/changed-by.ts': () => import('../../../src/web/routes/changed-by.js'),
+  'src/web/ws/rpc-caller.ts': () => import('../../../src/web/ws/rpc-caller.js'),
+  'src/core/sessions/request-caller.ts': () => import('../../../src/core/sessions/request-caller.js'),
+  'src/core/sessions/send-sent-by.ts': () => import('../../../src/core/sessions/send-sent-by.js'),
 }
 
 const MODES: LocalProofMode[] = ['enforce', 'observe', 'off']
 afterEach(() => setLocalProofModeForTest('off'))
 
 describe('a browser under automation is never the person, in every form of the rule', () => {
-  it('every exported function of the rule\'s files is probed here, or says why it decides nothing', () => {
-    const missing = [...RULE_FILES, SEND_SENT_BY].flatMap((f) => exportedFunctions(f).map((name) => ({ f, name })))
-      .filter(({ name }) => !(name in FORMS) && !(name in NOT_A_FORM))
-      .map(({ f, name }) => `${f}: ${name}`)
+  it('every exported function of the rule\'s files is probed here, or says why it decides nothing', async () => {
+    const missing: string[] = []
+    for (const [file, load] of Object.entries(RULE_MODULES)) {
+      for (const [name, value] of Object.entries(await load())) {
+        if (typeof value === 'function' && !(name in FORMS) && !(name in NOT_A_FORM)) missing.push(`${file}: ${name}`)
+      }
+    }
     expect(missing, 'a new form of the person rule: add it to FORMS (it must refuse a browser under automation)').toEqual([])
   })
 

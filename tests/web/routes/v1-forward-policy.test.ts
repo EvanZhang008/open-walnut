@@ -213,6 +213,12 @@ describe('headers that cross', () => {
     expect(forwardRequestHeaders({ 'x-walnut-test-run': 'webdriver', 'x-walnut-caller-sid': 'x' })).toEqual({ 'x-walnut-test-run': 'webdriver' })
   })
 
+  it('a browser under automation stays one on the Mac: its mark crosses, a headless agent string is named', () => {
+    expect(forwardRequestHeaders({ 'x-walnut-automated': 'webdriver', accept: 'a' })).toEqual({ accept: 'a', 'x-walnut-automated': 'webdriver' })
+    expect(forwardRequestHeaders({ 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/142.0.0.0 Safari/537.36' })).toEqual({ 'x-walnut-automated': 'headless' })
+    expect(forwardRequestHeaders({ 'user-agent': 'Mozilla/5.0 (Macintosh) Version/26.0 Safari/605.1.15' })).toEqual({})
+  })
+
   it('a header value with a line break is dropped', () => {
     expect(forwardRequestHeaders({ accept: 'a\r\nx-walnut-origin: __local__' })).toEqual({})
   })

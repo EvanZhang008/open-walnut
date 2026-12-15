@@ -11,9 +11,10 @@
  * reads it to decide whether to forward (proxy.ts); the Mac reads it again
  * before it runs a forwarded call (target.ts), so a call the companion should
  * never have sent is refused there too. No imports but the reader of an approval id's owner
- * (itself with none): both sides load it.
+ * and the automation mark's reader (each with none): both sides load it.
  */
 import { ownerOfApprovalId } from '../../core/approvals/approval-owner.js'
+import { AUTOMATED_CLIENT_HEADER, automatedClientOf } from '../../core/sessions/automated-client.js'
 
 /** The methods a forwarded call may use. */
 export const FORWARD_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'])
@@ -398,7 +399,8 @@ export function parseConsoleCopyCall(method: unknown, url: unknown): { rel: stri
  * a test window's marker (core/test-run.ts), so what a test run writes through the
  * companion is a test object on the Mac too, never the user's (2026-10-31: prefs), and an op's
  * own-call marker (ops/executor.ts OP_CALL_HEADER), so the Mac's real-use numbers count it under
- * its tool, never as a route's request. Neither grants anything.
+ * its tool, never as a route's request, and a browser under automation's mark (forwardRequestHeaders).
+ * None grants anything.
  */
 const REQUEST_HEADERS = new Set([
   'accept', 'accept-language', 'content-type',
@@ -431,7 +433,12 @@ function pick(input: unknown, keep: (name: string) => boolean): Record<string, s
 
 /** Only the content and cache headers and the test-run marker: never a credential, a cookie, or a Walnut caller header. */
 export function forwardRequestHeaders(input: unknown): Record<string, string> {
-  return pick(input, (n) => REQUEST_HEADERS.has(n))
+  const out = pick(input, (n) => REQUEST_HEADERS.has(n))
+  // A browser under automation stays one on the Mac (core/sessions/automated-client.ts): its mark
+  // crosses, and a headless browser's agent string, which does not, is named by it. It only lowers.
+  const kind = input && typeof input === 'object' ? automatedClientOf(input as Record<string, string | string[] | undefined>) : undefined
+  if (kind) out[AUTOMATED_CLIENT_HEADER] = kind
+  return out
 }
 
 /** The content and cache headers of the Mac's reply, and the server-written x-walnut-* ones. */

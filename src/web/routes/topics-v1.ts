@@ -23,6 +23,7 @@
  * answered to its author only.
  */
 import { Router, type Request, type Response } from 'express';
+import { callerSidOrOutside } from './changed-by.js';
 import { resolveThreadCaller } from '../../core/org/thread-caller.js';
 import { TopicError, TOPIC_MESSAGE_ID_RE, summarize, type MemberRef, type Topic, type TopicActor, type TopicMessage } from '../../core/topics/topics-model.js';
 import { assertTopicsOn, listTopics, readTopic } from '../../core/topics/topics-store.js';
@@ -144,7 +145,8 @@ topicsV1Router.get('/topics/mail-accounts', route(async () => {
 
 topicsV1Router.get('/topics/:id', route(async (req) => {
   await assertTopicsOn();
-  const topic = await forCaller(await topicOr404(param(req.params.id)), (await resolveThreadCaller(header(req, 'x-walnut-caller-sid'))).by);
+  // What the reader sees is the person's only for his own request (changed-by.ts callerSidOrOutside).
+  const topic = await forCaller(await topicOr404(param(req.params.id)), (await resolveThreadCaller(callerSidOrOutside(req))).by);
   const since = typeof req.query.since === 'string' ? req.query.since : '';
   if (since && !TOPIC_MESSAGE_ID_RE.test(since)) throw new TopicError('bad_input', 400, 'since must be a message id (tpm-...).');
   if (!since) return { status: 200, json: { topic } };
