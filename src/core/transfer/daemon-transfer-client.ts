@@ -492,6 +492,15 @@ export async function realpathOn(host: string, path: string): Promise<string> {
   return (await call<{ path: string }>(host, TRANSFER_CAPABILITY, 'transfer.realpath', { path }, 15_000)).path
 }
 
+/**
+ * Bring session `sid`'s archived history on `host` back to plain files (`transcript.restore`):
+ * for a caller about to change those files (a move to another folder). Reads never ask this;
+ * the host's file commands answer an archived session from its archive.
+ */
+export async function restoreTranscriptOn(host: string, sid: string): Promise<string | null> {
+  return (await call<{ path: string | null }>(host, 'transcript-archive-v1', 'transcript.restore', { sessionId: sid }, 240_000)).path
+}
+
 /** What `host` is (OS, toolchains, cloud, ...); `network:false` skips the network probes. */
 export function probeHostFacts(host: string, opts: { network?: boolean } = {}): Promise<HostFacts> {
   return call<HostFacts>(host, HOST_FACTS_CAPABILITY, 'host.facts', { ...opts }, FACTS_RPC_MS)

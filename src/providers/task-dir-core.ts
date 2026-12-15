@@ -41,7 +41,9 @@ export { createSweepGate, sweepBudgetMs, sweepBusyWords, sweepStop, SWEEP_COMMAN
 // Tool caches pruned while the disk is low (host-cache-prune.ts), and the session history
 // archive (transcript-archive.ts): the source twin loads both through this sidecar too.
 export { bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, pruneHostCaches, type CachePruneResult } from './host-cache-prune.js'
-export { archiveTranscripts, liveTranscriptIdsFromPs, restoreSessionAnywhere, restoreForStart, resumeSourceId, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, restoreForRead, plainFindResults, findNameMatch, type ArchiveReport } from './transcript-archive.js'
+export { archiveTranscripts, liveTranscriptIdsFromPs, restoreSessionAnywhere, restoreForStart, resumeSourceId, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, plainFindResults, findNameMatch, type ArchiveReport } from './transcript-archive.js'
+// A read of an archived session answers from the archive, restoring nothing (transcript-read-through.ts).
+export { readThrough, isArchiveGone, plainListing, openForRead, statForRead, readdirPlain, setRemoteReader, REMOTE_READ_MAX_BYTES, type ArchivedFile, type ReadHandle, type RemoteReader } from './transcript-read-through.js'
 // The page silencer's preload rides this sidecar to the source twin (pw-silence-core.ts).
 export { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'
 

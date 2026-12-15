@@ -136,7 +136,7 @@ describe('fs.find answers what the serial walk answered', () => {
     expect(await find({ path: '~/.claude/projects', name: path.basename(b), maxDepth: 1 })).toMatchObject({ ok: true, files: [b] })
   })
 
-  it('archived as .jsonl.gz: answered restored, as its plain path', async () => {
+  it('archived as .jsonl.gz: answered as its plain path, nothing restored', async () => {
     const home = path.join(tmp, 'archived')
     const projects = path.join(home, '.claude', 'projects')
     const sid = 'c0000000-0000-4000-8000-000000000003'
@@ -152,10 +152,12 @@ describe('fs.find answers what the serial walk answered', () => {
     expect(fs.existsSync(plain)).toBe(false)
     const find = finder(home, [projects])
     expect(await find({ path: '~/.claude/projects', name: `${sid}.jsonl`, maxDepth: 1 })).toMatchObject({ ok: true, files: [plain] })
-    expect(fs.existsSync(plain)).toBe(true)
+    // The find names the path and restores nothing: a read of it goes through the archive.
+    expect(fs.existsSync(plain)).toBe(false)
+    expect(fs.existsSync(plain + '.gz')).toBe(true)
   })
 
-  it('a manifest only (the history kept in remote storage): fetched, answered as its plain path', async () => {
+  it('a manifest only (the history kept in remote storage): answered as its plain path, nothing fetched', async () => {
     const home = path.join(tmp, 'manifest-only')
     const projects = path.join(home, '.claude', 'projects')
     const sid = 'd0000000-0000-4000-8000-000000000004'
@@ -182,10 +184,12 @@ describe('fs.find answers what the serial walk answered', () => {
     const m = JSON.parse(fs.readFileSync(path.join(dir, `${sid}.walnut-archive.json`), 'utf8'))
     await offloadArchived([projects], { ...tier, now: m.remote.uploadedAt + OFFLOAD_KEEP_MS })
     expect(fs.readdirSync(dir)).toEqual([`${sid}.walnut-archive.json`])
-    setRemoteFetcher(async (d, s) => { await fetchRemoteArchive(d, s, { get: async (_r, key, dst) => { fs.writeFileSync(dst, objects.get(key)!) } }) })
+    let fetched = 0
+    setRemoteFetcher(async (d, s) => { fetched++; await fetchRemoteArchive(d, s, { get: async (_r, key, dst) => { fs.writeFileSync(dst, objects.get(key)!) } }) })
     const find = finder(home, [projects])
     expect(await find({ path: '~/.claude/projects', name: `${sid}.jsonl`, maxDepth: 1 })).toMatchObject({ ok: true, files: [plain] })
-    expect(fs.readFileSync(plain, 'utf8')).toContain('kept')
+    expect(fetched).toBe(0)
+    expect(fs.readdirSync(dir)).toEqual([`${sid}.walnut-archive.json`])
   })
 
   it('two matches: both, in the serial walk\'s order (the first is the one a lookup takes)', async () => {
@@ -417,12 +421,12 @@ describe('the two stat lookups answer what their serial loops answered', () => {
     expect(fs.existsSync(path.join(projects, '-work-r50', `${sid}.walnut-archive.json`))).toBe(true)
   })
 
-  it('changes: an archived copy is restored and answered as its plain path', async () => {
+  it('changes: an archived copy is answered as its plain path, nothing restored', async () => {
     const { claudeHome, projects } = tree('stat-archived-rw')
     for (let i = 0; i < 80; i++) fs.mkdirSync(path.join(projects, `-work-w${i}`))
     const plain = await archivedAt(projects, '-work-w50')
     expect(await resolveJsonlPathHostLocal(sid, undefined, claudeHome)).toBe(plain)
-    expect(fs.existsSync(plain)).toBe(true)
+    expect(fs.existsSync(plain)).toBe(false)
   })
 
   it('history: the deadline is still honoured (timedOut), and a copy found before it is answered', async () => {

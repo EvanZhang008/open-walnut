@@ -4,8 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { restorePlain } from '../helpers/restore-archived.js'
 import {
-  MANIFEST_SUFFIX, MIN_FILE_BYTES, RESTORE_KEEP_MS, archiveTranscripts, archivedSessionOf, ensurePlain, noteSessionOpened, plainFindResults, restoreForRead, restoreSession, restoreSessionAnywhere, resumeSourceId, setArchiveInfo, transcriptSessionId,
+  MANIFEST_SUFFIX, MIN_FILE_BYTES, RESTORE_KEEP_MS, archiveTranscripts, archivedSessionOf, noteSessionOpened, plainFindResults, restoreArchivedAt, restoreSession, restoreSessionAnywhere, resumeSourceId, setArchiveInfo, transcriptSessionId,
 } from '../../src/providers/transcript-archive.js'
 
 const DAY = 86_400_000
@@ -69,7 +70,7 @@ describe('transcript archive', () => {
     expect(exists('s-old/tool-results/tiny.txt')).toBe(true)
     expect(exists('s-old' + MANIFEST_SUFFIX)).toBe(true)
 
-    expect(await ensurePlain(path.join(proj, 's-old.jsonl'))).toBe(true)
+    expect(await restorePlain(path.join(proj, 's-old.jsonl'))).toBe(true)
     expect(fs.readFileSync(path.join(proj, 's-old.jsonl'), 'utf8')).toBe(body.main)
     expect(fs.readFileSync(path.join(proj, 's-old/subagents/agent-a1.jsonl'), 'utf8')).toBe(body.agent)
     expect(fs.readFileSync(path.join(proj, 's-old/tool-results/r1.txt'), 'utf8')).toBe(body.tool)
@@ -84,7 +85,7 @@ describe('transcript archive', () => {
     await archiveTranscripts([projects], OLD)
     const agent = path.join(proj, 's-side/subagents/agent-a1.jsonl')
     expect(await archivedSessionOf(agent)).toEqual({ dir: proj, sid: 's-side' })
-    expect(await ensurePlain(agent)).toBe(true)
+    expect(await restorePlain(agent)).toBe(true)
     expect(fs.readFileSync(agent, 'utf8')).toBe(body.agent)
     expect(exists('s-side.jsonl')).toBe(true)
   })
@@ -176,7 +177,7 @@ describe('transcript archive', () => {
     fs.writeSync(fd, '{"late":2}\n')
     fs.closeSync(fd)
     // The same state a daemon that crashed right after the move leaves on disk.
-    expect(await ensurePlain(plain)).toBe(true)
+    expect(await restorePlain(plain)).toBe(true)
     expect(fs.readFileSync(plain, 'utf8')).toBe(body.main + '{"late":2}\n')
     expect(leftovers()).toEqual([])
   })
@@ -204,7 +205,7 @@ describe('transcript archive', () => {
     const plain = path.join(proj, 's-after.jsonl')
     expect((await archiveFully()).second.finalized).toBe(1)
     fs.writeFileSync(plain, '{"type":"user","message":"late line"}\n')
-    expect(await ensurePlain(plain)).toBe(true)
+    expect(await restorePlain(plain)).toBe(true)
     expect(fs.readFileSync(plain, 'utf8')).toBe('{"type":"user","message":"late line"}\n')
     const kept = fs.readdirSync(proj).filter(n => n.startsWith('s-after.jsonl.walnut-conflict-'))
     expect(fs.readFileSync(path.join(proj, kept[0]), 'utf8')).toBe(body.main)
@@ -316,7 +317,7 @@ describe('transcript archive', () => {
     vi.restoreAllMocks()
     expect(exists('s-fail' + MANIFEST_SUFFIX)).toBe(true)
     expect(exists('s-fail.jsonl.gz')).toBe(true)
-    expect(await ensurePlain(path.join(proj, 's-fail.jsonl'))).toBe(true)
+    expect(await restorePlain(path.join(proj, 's-fail.jsonl'))).toBe(true)
   })
 
   it('a restore waits for a pass at work on the session (its lock, no manifest yet)', async () => {
@@ -352,7 +353,7 @@ describe('transcript archive', () => {
     const bytes = fs.readFileSync(gz)
     bytes[bytes.length - 6] ^= 0xff // break the CRC
     fs.writeFileSync(gz, bytes)
-    expect(await ensurePlain(path.join(proj, 's-bad.jsonl'))).toBe(false)
+    expect(await restorePlain(path.join(proj, 's-bad.jsonl'))).toBe(false)
     expect(exists('s-bad.jsonl.gz')).toBe(true)
     expect(exists('s-bad.jsonl')).toBe(false)
     expect(fs.readdirSync(proj).filter(n => n.includes('walnut-tmp'))).toEqual([])
@@ -378,7 +379,7 @@ describe('transcript archive', () => {
     expect(fs.readFileSync(path.join(proj, 's-crash/subagents/agent-a1.jsonl'), 'utf8')).toBe(body.agent)
     expect((await archiveTranscripts([projects], OLD)).sessions).toBe(1)
     expect(fs.readdirSync(proj).filter(n => n.includes('walnut-conflict'))).toEqual([])
-    expect(await ensurePlain(path.join(proj, 's-crash.jsonl'))).toBe(true)
+    expect(await restorePlain(path.join(proj, 's-crash.jsonl'))).toBe(true)
     expect(fs.readFileSync(path.join(proj, 's-crash/subagents/agent-a1.jsonl'), 'utf8')).toBe(body.agent)
     expect(fs.readFileSync(path.join(proj, 's-crash.jsonl'), 'utf8')).toBe(body.main)
   })
@@ -393,7 +394,7 @@ describe('transcript archive', () => {
 
   it('an ordinary missing file is not taken for an archive', async () => {
     expect(await archivedSessionOf(path.join(proj, 'missing.jsonl'))).toBe(null)
-    expect(await ensurePlain(path.join(proj, 'missing.jsonl'))).toBe(false)
+    expect(await restorePlain(path.join(proj, 'missing.jsonl'))).toBe(false)
   })
 
   it('names both forms of a transcript', () => {
@@ -418,7 +419,7 @@ describe('transcript archive', () => {
     makeSession('s-back', Date.now() - 100 * DAY)
     await archiveFully()
     expect(exists('s-back' + MANIFEST_SUFFIX)).toBe(true)
-    expect(await ensurePlain(path.join(proj, 's-back.jsonl'))).toBe(true)
+    expect(await restorePlain(path.join(proj, 's-back.jsonl'))).toBe(true)
     expect(exists('s-back' + MANIFEST_SUFFIX)).toBe(false)
     // Within the day: plain still.
     const soon = await archiveTranscripts([projects], { olderThanMs: 60 * DAY, now: Date.now() + RESTORE_KEEP_MS / 2 })
@@ -435,7 +436,7 @@ describe('transcript archive', () => {
   it('a session written after its restore is young again and stays plain', async () => {
     makeSession('s-wr', Date.now() - 100 * DAY)
     await archiveFully()
-    expect(await ensurePlain(path.join(proj, 's-wr.jsonl'))).toBe(true)
+    expect(await restorePlain(path.join(proj, 's-wr.jsonl'))).toBe(true)
     fs.appendFileSync(path.join(proj, 's-wr.jsonl'), line(99))
     const r = await archiveTranscripts([projects], { olderThanMs: 60 * DAY, now: Date.now() + RESTORE_KEEP_MS + 60_000 })
     expect(r.sessions).toBe(0)
@@ -448,10 +449,10 @@ describe('transcript archive', () => {
     try {
       makeSession('s-why', Date.now() - 100 * DAY)
       await archiveFully()
-      await restoreForRead(path.join(proj, 's-why.jsonl'), [projects], 'fs.stat')
-      expect(lines).toEqual([{ msg: 'transcript restored', sessionId: 's-why', dir: path.basename(proj), why: 'fs.stat' }])
-      // A path that is plain already restores nothing and logs nothing.
-      await restoreForRead(path.join(proj, 's-why.jsonl'), [projects], 'fs.read')
+      expect(await restoreArchivedAt(proj, 's-why', 'a move to another folder')).toBe(true)
+      expect(lines).toEqual([{ msg: 'transcript restored', sessionId: 's-why', dir: path.basename(proj), why: 'a move to another folder' }])
+      // A session that is plain already restores nothing and logs nothing.
+      expect(await restoreArchivedAt(proj, 's-why', 'a move to another folder')).toBe(false)
       expect(lines).toHaveLength(1)
     } finally {
       setArchiveInfo(() => {})
@@ -460,21 +461,16 @@ describe('transcript archive', () => {
 })
 
 describe('transcript archive at the daemon file commands', () => {
-  it('a read under a projects dir restores; a path elsewhere is left alone', async () => {
-    const body = makeSession('s-read', Date.now())
-    await archiveTranscripts([projects], OLD)
-    await restoreForRead(path.join(os.tmpdir(), 'elsewhere', 's-read.jsonl'), [projects])
-    expect(exists('s-read.jsonl')).toBe(false)
-    await restoreForRead(path.join(proj, 's-read', 'subagents'), [projects])
-    expect(fs.readFileSync(path.join(proj, 's-read/subagents/agent-a1.jsonl'), 'utf8')).toBe(body.agent)
-    expect(exists('s-read.jsonl')).toBe(true)
-  })
-
-  it('a find hit on an archive is answered as the plain, restored path; our own files never show', async () => {
+  // What the file commands read of an archived session is tests/providers/transcript-read-through.test.ts.
+  it('a find hit on an archive is answered as the plain path, nothing restored; our own files never show', async () => {
     makeSession('s-find', Date.now())
-    await archiveTranscripts([projects], OLD)
-    const hits = [path.join(proj, 's-find.jsonl.gz'), path.join(proj, 's-find' + MANIFEST_SUFFIX), path.join(proj, 's-find.jsonl')]
+    await archiveFully()
+    const hits = [path.join(proj, 's-find.jsonl.gz'), path.join(proj, 's-find' + MANIFEST_SUFFIX), path.join(proj, '.s-find.walnut-archive.lock')]
     expect(await plainFindResults(hits, 's-find.jsonl')).toEqual([path.join(proj, 's-find.jsonl')])
-    expect(exists('s-find.jsonl')).toBe(true)
+    expect(exists('s-find.jsonl')).toBe(false)
+    expect(exists('s-find.jsonl.gz')).toBe(true)
+    // A `.gz` no manifest names is not the archive's: left out.
+    fs.writeFileSync(path.join(proj, 's-stray.jsonl.gz'), 'x')
+    expect(await plainFindResults([path.join(proj, 's-stray.jsonl.gz')], 's-stray.jsonl')).toEqual([])
   })
 })

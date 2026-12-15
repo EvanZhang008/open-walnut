@@ -521,6 +521,11 @@ export async function executeCompactSession(
     throw new SessionControlError('Could not find session JSONL file. Use /execute instead.', 400);
   }
 
+  // The boundary is added to the transcript itself and the session resumes from it, so an archived
+  // one comes back plain first (the lookup answers an archived one's path with nothing restored).
+  const { restoreArchivedAt } = await import('../../providers/transcript-archive.js');
+  await restoreArchivedAt(jsonlPath.slice(0, jsonlPath.lastIndexOf('/')), actualPlanSessionId, 'a compact before a resume');
+
   // Stop the session process if alive (must stop before JSONL injection): a live CLI
   // keeps its history in memory and would never load the injected boundary.
   if (sourceRecord.process_status !== 'stopped') {

@@ -30,10 +30,10 @@ describe('a named-profile setting with no name', () => {
     expect(resolveRemote({ enabled: true, bucket: 'b', auth: { method: 'profile', profile: 'p1' } }).auth).toEqual({ method: 'profile', profile: 'p1' })
   })
 
-  it('both storage failures carry the hint', () => {
+  it('every storage failure carries the hint', () => {
     expect(read('src/core/backup/s3-backup.ts')).toMatch(/unnamedProfileHint\(cfg\.auth, 'Backup'\)[\s\S]{0,80}backup: run failed/)
     const svc = read('src/core/history-remote/service.ts')
-    expect(svc.match(/unnamedProfileHint\(setting\?\.auth, 'Remote history storage'\)/g)).toHaveLength(2)
+    expect(svc.match(/unnamedProfileHint\(setting\?\.auth, 'Remote history storage'\)/g)).toHaveLength(3)
   })
 
   it('every profile sign-in in the source goes through namedProfileCredentials', () => {

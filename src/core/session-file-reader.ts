@@ -15,7 +15,7 @@ import { log } from '../logging/index.js';
 import { sortedNames } from '../lib/dir-order.js';
 import { isByteCeilingError } from './byte-ceiling.js';
 import { linkFailureKind } from '../providers/link-failure.js';
-import { firstHeldOrRestored, prefixFirst } from '../providers/fs-find-core.js';
+import { firstHeldOrKept, prefixFirst } from '../providers/fs-find-core.js';
 import { MANIFEST_SUFFIX } from '../providers/transcript-archive-names.js';
 
 // ── Path helpers ──
@@ -169,27 +169,31 @@ export async function createFileReader(host?: string): Promise<SessionFileReader
  * Find the local JSONL file for a session (async — non-blocking).
  * If cwd provided, check the exact encoded path.
  * Fallback: search all project dirs for the session ID.
+ *
+ * A session archived on this machine (transcript-archive.ts) answers the path its transcript
+ * has when plain, and NOTHING is restored: no file is at that path. Read it through the
+ * process manager's file commands (DaemonFileReader), which answer from the archive
+ * (transcript-read-through.ts); a start restores it. A caller about to change the file itself
+ * (add a line, move it) restores first, by name (restoreArchivedAt), and is listed in
+ * tests/providers/transcript-archive-sites-ratchet.test.ts.
  */
 export async function findLocalJsonlPath(sessionId: string, cwd?: string): Promise<string | null> {
   const projectsDir = localClaudeProjectsDir();
 
-  // A session archived on this machine (transcript-archive.ts) comes back plain here.
-  const { restoreArchivedAt } = await import('../providers/transcript-archive.js');
   if (cwd) {
     const filePath = canonicalJsonlPath(sessionId, cwd);
     if (await fileExists(filePath)) return filePath;
-    if (await restoreArchivedAt(path.dirname(filePath), sessionId, 'a session file lookup')) return filePath;
+    if (await fileExists(path.join(path.dirname(filePath), sessionId + MANIFEST_SUFFIX))) return filePath;
   }
 
   // Fallback: search all project directories, a long cwd's own folders first, one access per
   // folder up to FIND_WINDOW at once (in series, 1,910 folders were two loop turns each on the
-  // server's own loop); an archived copy comes back plain, restored in order.
+  // server's own loop); a plain copy first, else the folder that keeps its archive.
   try {
     const dirs = prefixFirst(sortedNames(await fsp.readdir(projectsDir)), cwd ? sessionFolderPrefix(cwd) : undefined);
-    const dir = await firstHeldOrRestored(dirs, {
+    const dir = await firstHeldOrKept(dirs, {
       held: (d) => fileExists(path.join(projectsDir, d, `${sessionId}.jsonl`)),
       kept: (d) => fileExists(path.join(projectsDir, d, sessionId + MANIFEST_SUFFIX)),
-      restore: (d) => restoreArchivedAt(path.join(projectsDir, d), sessionId, 'a session file lookup'),
     });
     if (dir !== null) return path.join(projectsDir, dir, `${sessionId}.jsonl`);
   } catch (err) {

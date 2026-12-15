@@ -47,6 +47,7 @@ import { claudeProjectsDir, localClaudeProjectsDir } from './claude-config-dir.j
 import { encodeProjectPath } from './session-file-reader.js';
 import { log } from '../logging/index.js';
 import { sortedNames } from '../lib/dir-order.js';
+import { MANIFEST_SUFFIX } from '../providers/transcript-archive-names.js';
 
 // ── Types ──
 
@@ -692,6 +693,22 @@ export function findAllSubagentJsonlsForAgent(
 export function getLeadSessionJsonlPath(sessionId: string, cwd: string): string {
   const encoded = encodeProjectPath(cwd);
   return path.join(localClaudeProjectsDir(), encoded, `${sessionId}.jsonl`);
+}
+
+/**
+ * The host whose process manager a session's team files are read through, or null to read them
+ * as this machine's own files. A session on another host: that host. A session of this machine
+ * whose history is archived (transcript-archive.ts) has no plain files here, and a read restores
+ * none, so its lead transcript and subagent files are read through this machine's process manager
+ * too, whose file commands answer them from the archive (transcript-read-through.ts).
+ */
+export async function teamFilesHost(sessionId: string, cwd: string | undefined, remoteHost: string | undefined): Promise<string | null> {
+  if (remoteHost) return remoteHost;
+  if (!cwd) return null;
+  const lead = getLeadSessionJsonlPath(sessionId, cwd);
+  const there = (p: string) => fsp.access(p).then(() => true, () => false);
+  if (await there(lead)) return null;
+  return (await there(lead.slice(0, -'.jsonl'.length) + MANIFEST_SUFFIX)) ? '__local__' : null;
 }
 
 // ── Helpers ──

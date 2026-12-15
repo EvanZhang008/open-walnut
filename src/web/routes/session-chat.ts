@@ -30,7 +30,7 @@ import { saveSessionPictures } from './images.js'
 import { log } from '../../logging/index.js'
 import { parseTestRunLabel, testRunMarkingEnabled, withTestRun } from '../../core/test-run.js'
 import { sessionRunner } from '../../providers/claude-code-session.js'
-import { readTeamConfig, findTeammateJsonlPaths, writeToInbox, extractTeamsFromLeadJsonl, findSubagentJsonlByPrompt, getLeadSessionJsonlPath, findAllSubagentJsonlsForAgent, readTeamConfigRemote, extractTeamsFromLeadJsonlRemote, readRemoteSubagentJsonls } from '../../core/team-reader.js'
+import { readTeamConfig, findTeammateJsonlPaths, writeToInbox, extractTeamsFromLeadJsonl, findSubagentJsonlByPrompt, getLeadSessionJsonlPath, findAllSubagentJsonlsForAgent, teamFilesHost, readTeamConfigRemote, extractTeamsFromLeadJsonlRemote, readRemoteSubagentJsonls } from '../../core/team-reader.js'
 import { ActiveTabPoller, readFullFile, parseJsonlLines } from '../../providers/subagent-poller.js'
 import { refuseRealHomeWrite } from '../../providers/ephemeral-session-gate.js'
 import { broadcastEvent } from '../ws/handler.js'
@@ -768,14 +768,16 @@ export function registerSessionChatRpc(): void {
 
     const record = await getSessionByClaudeId(sessionId)
     // Its files are read by the row's name (session-row-owner.ts readHostOf).
-    const isRemote = !!(record && readHostOf(record))
+    // A remote session, or a local one whose history is archived (no plain files here, and a read
+    // restores none): read through that host's process manager (team-reader.ts teamFilesHost).
+    const filesHost = record ? await teamFilesHost(sessionId, record.cwd ?? undefined, (readHostOf(record) && record.host) || undefined) : null
 
     // ── Remote session: read team config/JSONL from remote host ──
-    if (isRemote && record.host) {
+    if (filesHost) {
       // Read config and JSONL in parallel, then merge (same race condition fix as local)
       const [remoteConfig, remoteTeams] = await Promise.all([
-        readTeamConfigRemote(teamName, record.host).catch(() => null),
-        extractTeamsFromLeadJsonlRemote(sessionId, record.host).catch(() => new Map<string, import('../../core/team-reader.js').ExtractedTeamAgent[]>()),
+        readTeamConfigRemote(teamName, filesHost).catch(() => null),
+        extractTeamsFromLeadJsonlRemote(sessionId, filesHost).catch(() => new Map<string, import('../../core/team-reader.js').ExtractedTeamAgent[]>()),
       ])
       const remoteJsonlAgents = remoteTeams.get(teamName)
 
@@ -815,7 +817,7 @@ export function registerSessionChatRpc(): void {
           isLead: false,
           backendType: undefined,
         }))
-        log.web.info('team-info remote fallback: extracted from lead JSONL', { teamName, host: record.host, memberCount: members.length })
+        log.web.info('team-info remote fallback: extracted from lead JSONL', { teamName, host: filesHost, memberCount: members.length })
         return { teamName, members }
       }
 
@@ -907,16 +909,18 @@ export function registerSessionChatRpc(): void {
     const record = await getSessionByClaudeId(sessionId)
     const cwd = record?.cwd
     // Its files are read by the row's name (session-row-owner.ts readHostOf).
-    const isRemote = !!(record && readHostOf(record))
+    // A remote session, or a local one whose history is archived (no plain files here, and a read
+    // restores none): read through that host's process manager (team-reader.ts teamFilesHost).
+    const filesHost = record ? await teamFilesHost(sessionId, cwd ?? undefined, (readHostOf(record) && record.host) || undefined) : null
 
     // ── Remote session: read subagent files via DaemonFileReader ──
-    if (isRemote && record.host && cwd) {
+    if (filesHost && cwd) {
       // Get team info (for prompt matching)
       let fullPrompt: string | undefined
-      const remoteConfig = await readTeamConfigRemote(teamName, record.host)
+      const remoteConfig = await readTeamConfigRemote(teamName, filesHost)
       if (!remoteConfig) {
         // Config deleted — extract from lead JSONL
-        const teams = await extractTeamsFromLeadJsonlRemote(sessionId, record.host)
+        const teams = await extractTeamsFromLeadJsonlRemote(sessionId, filesHost)
         const agents = teams.get(teamName)
         const agent = agents?.find(a => a.name === agentName)
         fullPrompt = agent?.fullPrompt
@@ -924,12 +928,12 @@ export function registerSessionChatRpc(): void {
 
       // Read all subagent files from remote and match
       const { matched, all } = await readRemoteSubagentJsonls(
-        sessionId, record.host, cwd, agentName, fullPrompt,
+        sessionId, filesHost, cwd, agentName, fullPrompt,
       )
 
       if (matched.size === 0) {
         log.web.info('team-agent-subscribe remote: no matched files', {
-          agentName, host: record.host, totalFiles: all.size,
+          agentName, host: filesHost, totalFiles: all.size,
         })
         return { events: [], error: 'JSONL file not found for agent on remote host' }
       }
@@ -943,12 +947,12 @@ export function registerSessionChatRpc(): void {
       }
 
       log.web.info('team-agent-subscribe remote: loaded', {
-        agentName, host: record.host, matchedFiles: matched.size, eventCount: allEvents.length,
+        agentName, host: filesHost, matchedFiles: matched.size, eventCount: allEvents.length,
       })
 
       // Start remote polling for this agent
       startRemoteTeamAgentPolling(sessionId, agentName, {
-        host: record.host,
+        host: filesHost,
         cwd,
         fullPrompt,
         lastEventCount: allEvents.length,

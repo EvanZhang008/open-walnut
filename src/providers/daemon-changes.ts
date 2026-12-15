@@ -24,6 +24,7 @@ import {
   type SessionChangesResult,
 } from './session-changes-core.js'
 import { STEP_BYTES as LEDGER_STEP_BYTES, MIN_STEP_BYTES as LEDGER_MIN_STEP_BYTES, ledgerCursorArg, ledgerStepOfFile } from './session-ledger-core.js'
+import { statForRead } from './transcript-read-through.js'
 import { scanHostUsage, scanCostState, scanSessionCost, scanCodexOutside, createUsagePages } from './usage-host-core.js'
 import { createGitAttribution } from './git-attribution-core.js'
 import { createGitCommitCore, type PlanChanges } from './git-commit-core.js'
@@ -135,7 +136,8 @@ export function createDaemonChanges<W>(deps: DaemonChangesDeps) {
     const cached = changesCache.get(sid)
     if (cached && !refresh) {
       try {
-        const st = await fs.promises.stat(cached.output.jsonlPath)
+        // An archived session's transcript answers the stat its manifest holds (nothing restored).
+        const st = await statForRead(cached.output.jsonlPath)
         if (st.mtimeMs === cached.mtimeMs && st.size === cached.size) {
           cached.lastUsed = Date.now()
           return cached
@@ -206,7 +208,7 @@ export function createDaemonChanges<W>(deps: DaemonChangesDeps) {
     const light = memo?.light
     if (!memo || !light) return null
     try {
-      const st = await fs.promises.stat(light.jsonlPath)
+      const st = await statForRead(light.jsonlPath)
       if (st.mtimeMs !== light.mtimeMs || st.size !== light.size) return null
     } catch { return null }
     memo.lastUsed = Date.now()
@@ -330,7 +332,7 @@ export function createDaemonChanges<W>(deps: DaemonChangesDeps) {
     const asked = typeof cmd.stepBytes === 'number' && Number.isFinite(cmd.stepBytes) ? cmd.stepBytes : LEDGER_STEP_BYTES
     const stepBytes = Math.min(LEDGER_STEP_BYTES, Math.max(LEDGER_MIN_STEP_BYTES, Math.floor(asked)))
     try {
-      const file = await resolveJsonlPathHostLocal(sid, cwd, CLAUDE_CONFIG_HOME, { restore: false })
+      const file = await resolveJsonlPathHostLocal(sid, cwd, CLAUDE_CONFIG_HOME, { archived: false })
       if (!file) return ok({ missing: true })
       const step = await ledgerStepOfFile(file, ledgerCursorArg(cmd.from), stepBytes)
       return step ? ok({ ...step }) : fail('ledger.scan: the transcript could not be opened')

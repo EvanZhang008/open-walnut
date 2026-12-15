@@ -275,6 +275,7 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/providers/transcript-archive.ts': { max: 0, why: CLEAN },
   'src/providers/transcript-offload.ts': { max: 0, why: CLEAN },
   'src/providers/transcript-remote-retry.ts': { max: 0, why: CLEAN },
+  'src/providers/transcript-read-through.ts': { max: 0, why: CLEAN },
   'src/providers/transcript-archive-names.ts': { max: 0, why: CLEAN },
   'src/providers/transcript-rewind-core.ts': { max: 0, why: CLEAN },
   'src/providers/transcript-read-guard-awk.ts': { max: 0, why: CLEAN },

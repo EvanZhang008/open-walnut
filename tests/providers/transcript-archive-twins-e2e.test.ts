@@ -2,8 +2,10 @@
  * The session history archive on the daemon (transcript-archive.ts):
  * `transcript.archive` compresses an old session and leaves a live one, and
  * every file command a reader uses (fs.stat, fs.read, fs.readRange, fs.ls,
- * fs.find) gets the archived session back plain, byte for byte, before it
- * answers. `transcript.restore` brings one back by id, and the capability is
+ * fs.find) answers the archived session's real content, byte for byte, out of
+ * the archive, and brings nothing back to disk (a session only remote storage
+ * holds is read into memory through the server, `history.read`).
+ * `transcript.restore` and a start bring one back, and the capability is
  * advertised.
  *
  * MACHINE SAFETY: HOME, the Claude config dir and the daemon dirs are temp
@@ -124,7 +126,7 @@ describe.skipIf(!BUN)('session history archive: standalone daemon (bun)', () => 
     expect(dry).toMatchObject({ ok: true, dryRun: true })
   }, 120_000)
 
-  it('restores on fs.stat, fs.read, fs.readRange, fs.ls, fs.find and transcript.restore', async () => {
+  it('fs.stat, fs.read, fs.readRange, fs.ls and fs.find answer from the archive and restore nothing; transcript.restore restores', async () => {
     const home = path.join(root, slug + '-r', 'home')
     const proj = path.join(home, '.claude', 'projects', '-work-marina')
     const bodies: Record<string, { main: string; agent: string }> = {}
@@ -133,6 +135,11 @@ describe.skipIf(!BUN)('session history archive: standalone daemon (bun)', () => 
     const { archiveTranscripts } = await import('../../src/providers/transcript-archive.js')
     const r = await archiveTranscripts([path.join(home, '.claude', 'projects')], { olderThanMs: 86_400_000, now: Date.now() + 2 * 86_400_000 })
     expect(r.sessions).toBe(6)
+    // The second step: the originals set aside go, and only the `.gz` files and manifests are left.
+    expect((await archiveTranscripts([path.dirname(proj)], { olderThanMs: 86_400_000, now: Date.now() + 2 * 86_400_000 })).finalized).toBe(6)
+    const kept = () => fs.readdirSync(proj).filter((n) => n.endsWith('.jsonl') || n.endsWith('.jsonl.gz') || n.endsWith('.walnut-archive.json')).sort()
+    const archivedOnly = kept()
+    expect(archivedOnly.filter((n) => n.endsWith('.jsonl'))).toEqual([])
     const d = await boot(slug + '-r', home)
 
     const st = await rpc(d, { cmd: 'fs.stat', path: path.join(proj, 's-stat.jsonl') })
@@ -143,35 +150,41 @@ describe.skipIf(!BUN)('session history archive: standalone daemon (bun)', () => 
     expect(rd.ok).toBe(true)
     expect(rd.data).toBe(bodies['s-read'].main)
 
-    const rr = await rpc(d, { cmd: 'fs.readRange', path: path.join(proj, 's-range.jsonl'), start: 0, length: 100 })
+    const rr = await rpc(d, { cmd: 'fs.readRange', path: path.join(proj, 's-range.jsonl'), start: 50, length: 100 })
     expect(rr.ok).toBe(true)
+    expect(Buffer.from(rr.data as string, 'base64').toString('utf8')).toBe(bodies['s-range'].main.slice(50, 150))
+    expect(rr.fileSize).toBe(Buffer.byteLength(bodies['s-range'].main))
 
     const ls = await rpc(d, { cmd: 'fs.ls', path: path.join(proj, 's-ls', 'subagents') })
     expect(ls.ok).toBe(true)
     expect(JSON.stringify(ls)).toContain('agent-a1.jsonl')
     expect(JSON.stringify(ls)).not.toContain('agent-a1.jsonl.gz')
-    expect(fs.readFileSync(path.join(proj, 's-ls', 'subagents', 'agent-a1.jsonl'), 'utf8')).toBe(bodies['s-ls'].agent)
+    const agent = await rpc(d, { cmd: 'fs.read', path: path.join(proj, 's-ls', 'subagents', 'agent-a1.jsonl'), encoding: 'utf-8' })
+    expect(agent.data).toBe(bodies['s-ls'].agent)
+    expect(fs.readdirSync(path.join(proj, 's-ls', 'subagents'))).toEqual(['agent-a1.jsonl.gz'])
 
     const found = await rpc(d, { cmd: 'fs.find', path: '~/.claude/projects', name: 's-find.jsonl', maxDepth: 3 })
     expect(found).toMatchObject({ ok: true, files: [path.join(proj, 's-find.jsonl')] })
-    expect(fs.readFileSync(path.join(proj, 's-find.jsonl'), 'utf8')).toBe(bodies['s-find'].main)
+
+    // Every read was answered, and the folder is as it was: nothing came back to disk.
+    expect(kept()).toEqual(archivedOnly)
 
     expect(await rpc(d, { cmd: 'transcript.restore', sessionId: 's-restore' })).toMatchObject({ ok: true, path: path.join(proj, 's-restore.jsonl') })
     expect(fs.readFileSync(path.join(proj, 's-restore', 'subagents', 'agent-a1.jsonl'), 'utf8')).toBe(bodies['s-restore'].agent)
     expect(await rpc(d, { cmd: 'transcript.restore', sessionId: 'no-such' })).toMatchObject({ ok: true, path: null })
 
-    // Nothing of the archive is left behind.
-    expect(fs.readdirSync(proj).filter((n) => n.endsWith('.gz') || n.includes('walnut-archive'))).toEqual([])
+    // Only the session that `transcript.restore` was asked for came back, whole.
+    expect(kept()).toEqual(archivedOnly.filter((n) => !n.startsWith('s-restore')).concat('s-restore.jsonl').sort())
   }, 120_000)
 
-  it('a session kept in remote storage comes back through its server (history.fetch), checked by hash', async () => {
+  it('a session kept in remote storage is read through its server (history.read) with nothing restored; a start asks history.fetch', async () => {
     const home = path.join(root, slug + '-s3', 'home')
     const proj = path.join(home, '.claude', 'projects', '-work-marina')
     const body = writeSession(proj, 's-remote')
     writeSession(proj, 's-alone')
     const found = writeSession(proj, 's-found')
     const { archiveTranscripts, setRemoteFetcher } = await import('../../src/providers/transcript-archive.js')
-    const { offloadArchived, fetchRemoteArchive, OFFLOAD_KEEP_MS } = await import('../../src/providers/transcript-offload.js')
+    const { offloadArchived, fetchRemoteArchive, readRemoteArchiveFile, OFFLOAD_KEEP_MS } = await import('../../src/providers/transcript-offload.js')
     const { remoteStore, resolveRemote } = await import('../../src/core/history-remote/store.js')
     const projects = [path.join(home, '.claude', 'projects')]
     const later = Date.now() + 400 * 86_400_000
@@ -191,45 +204,62 @@ describe.skipIf(!BUN)('session history archive: standalone daemon (bun)', () => 
 
       const d = await boot(slug + '-s3', home)
       await rpc(d, { cmd: 'hello' })
-      // This test plays the daemon's server: it answers history.fetch the way the server does.
+      // This test plays the daemon's server: it answers history.read (a read's bytes, into memory)
+      // and history.fetch (a start's restore, to disk) the way the server does.
       const asked: unknown[] = []
       d.ws.on('message', (data: Buffer) => {
-        let msg: { ev?: string; relayId?: number; capability?: string; payload?: { dir?: string; sessionId?: string } }
+        let msg: { ev?: string; relayId?: number; capability?: string; payload?: { dir?: string; sessionId?: string; rel?: string; maxBytes?: number } }
         try { msg = JSON.parse(data.toString()) } catch { return }
-        if (msg.ev !== 'gateway-request' || msg.capability !== 'history.fetch') return
-        asked.push(msg.payload)
-        void fetchRemoteArchive(msg.payload!.dir!, msg.payload!.sessionId!, store).then(
-          (files) => d.ws.send(JSON.stringify({ id: rpcId++, cmd: 'gateway-result', relayId: msg.relayId, result: { files } })),
+        if (msg.ev !== 'gateway-request' || (msg.capability !== 'history.fetch' && msg.capability !== 'history.read')) return
+        const p = msg.payload!
+        asked.push({ capability: msg.capability, dir: p.dir, sessionId: p.sessionId, ...(p.rel ? { rel: p.rel } : {}) })
+        const answer: Promise<Record<string, unknown>> = msg.capability === 'history.read'
+          ? readRemoteArchiveFile(p.dir!, p.sessionId!, p.rel!, store, p.maxBytes!).then((bytes) => ({ data: bytes.toString('base64') }))
+          : fetchRemoteArchive(p.dir!, p.sessionId!, store).then((files) => ({ files }))
+        void answer.then(
+          (result) => d.ws.send(JSON.stringify({ id: rpcId++, cmd: 'gateway-result', relayId: msg.relayId, result })),
           (e: Error) => d.ws.send(JSON.stringify({ id: rpcId++, cmd: 'gateway-result', relayId: msg.relayId, error: e.message, errorCode: 'internal' })),
         )
       })
+      const onDisk = () => fs.readdirSync(proj).filter((n) => !n.endsWith('.walnut-archive.json') && fs.statSync(path.join(proj, n)).isFile())
       const rd = await rpc(d, { cmd: 'fs.read', path: path.join(proj, 's-remote.jsonl'), encoding: 'utf-8' })
       expect(rd.ok).toBe(true)
       expect(rd.data).toBe(body.main)
-      expect(asked).toEqual([{ dir: proj, sessionId: 's-remote' }])
-      expect(fs.readFileSync(path.join(proj, 's-remote', 'subagents', 'agent-a1.jsonl'), 'utf8')).toBe(body.agent)
-      expect(fs.existsSync(path.join(proj, 's-remote.walnut-archive.json'))).toBe(false)
+      const sub = await rpc(d, { cmd: 'fs.read', path: path.join(proj, 's-remote', 'subagents', 'agent-a1.jsonl'), encoding: 'utf-8' })
+      expect(sub.data).toBe(body.agent)
+      expect(asked).toEqual([
+        { capability: 'history.read', dir: proj, sessionId: 's-remote', rel: 's-remote.jsonl' },
+        { capability: 'history.read', dir: proj, sessionId: 's-remote', rel: path.join('s-remote', 'subagents', 'agent-a1.jsonl') },
+      ])
+      // Read into memory: no file came back, and the session is still only in remote storage.
+      expect(onDisk()).toEqual([])
+      expect(fs.readdirSync(path.join(proj, 's-remote', 'subagents'))).toEqual([])
+      expect(fs.existsSync(path.join(proj, 's-remote.walnut-archive.json'))).toBe(true)
 
-      // A find by id (cwd unknown): only the manifest is here, and it answers the transcript, restored.
+      // A find by id (cwd unknown): only the manifest is here, and it answers the transcript's path. Nothing is fetched.
       const f = await rpc(d, { cmd: 'fs.find', name: 's-found.jsonl' })
       expect(f.ok).toBe(true)
       expect(f.files).toEqual([path.join(proj, 's-found.jsonl')])
-      expect(fs.readFileSync(path.join(proj, 's-found.jsonl'), 'utf8')).toBe(found.main)
-      expect(asked).toEqual([{ dir: proj, sessionId: 's-remote' }, { dir: proj, sessionId: 's-found' }])
+      const st = await rpc(d, { cmd: 'fs.stat', path: path.join(proj, 's-found.jsonl') })
+      expect(st).toMatchObject({ ok: true, exists: true, size: Buffer.byteLength(found.main) })
+      expect(asked).toHaveLength(2)
+      expect(onDisk()).toEqual([])
 
-      // Storage down: the read finds no file and the session stays as it was, only in remote storage.
+      // Storage down: the read fails with its reason (never as a missing file) and the session stays as it was.
       s3.faults.failAll = true
       const down = await rpc(d, { cmd: 'fs.read', path: path.join(proj, 's-alone.jsonl'), encoding: 'utf-8' })
       expect(down.ok).toBe(false)
+      expect(String(down.error)).toMatch(/remote storage/)
+      expect(String(down.error)).not.toMatch(/ENOENT/)
       expect(fs.existsSync(path.join(proj, 's-alone.walnut-archive.json'))).toBe(true)
       expect(fs.readdirSync(proj).filter((n) => n.startsWith('s-alone') && (n.endsWith('.gz') || n.includes('walnut-tmp')))).toEqual([])
 
       // 2026-11-19: a start under its id (a resume the server took for never written) is refused
       // with the reason, and no CLI starts a new conversation where the old one belongs.
       const ran = path.join(root, slug + '-s3', 'ran')
-      const st = await rpc(d, { cmd: 'start', sid: 's-alone', cwd: root, message: '', resume: false, args: ['/bin/sh', '-c', `touch ${JSON.stringify(ran)}`, 'sh', '--session-id', 's-alone'] })
-      expect(st.ok).toBe(false)
-      expect(JSON.stringify(st)).toMatch(/s-alone is kept in remote storage and could not be brought back/)
+      const started = await rpc(d, { cmd: 'start', sid: 's-alone', cwd: root, message: '', resume: false, args: ['/bin/sh', '-c', `touch ${JSON.stringify(ran)}`, 'sh', '--session-id', 's-alone'] })
+      expect(started.ok).toBe(false)
+      expect(JSON.stringify(started)).toMatch(/s-alone is kept in remote storage and could not be brought back/)
       expect(fs.existsSync(ran)).toBe(false)
       expect(fs.existsSync(path.join(proj, 's-alone.walnut-archive.json'))).toBe(true)
     } finally {
@@ -241,12 +271,12 @@ describe.skipIf(!BUN)('session history archive: standalone daemon (bun)', () => 
 
   // 2026-11-19: a session no record names (started before homes were recorded, or outside Walnut)
   // was never fetched once its server named its link: the daemon looked only for unnamed links.
-  it('a session no record names comes back through a server that named its Walnut', async () => {
+  it('a session no record names is read through a server that named its Walnut', async () => {
     const home = path.join(root, slug + '-named', 'home')
     const proj = path.join(home, '.claude', 'projects', '-work-marina')
     const body = writeSession(proj, 's-old-import')
     const { archiveTranscripts, setRemoteFetcher } = await import('../../src/providers/transcript-archive.js')
-    const { offloadArchived, fetchRemoteArchive, OFFLOAD_KEEP_MS } = await import('../../src/providers/transcript-offload.js')
+    const { offloadArchived, readRemoteArchiveFile, OFFLOAD_KEEP_MS } = await import('../../src/providers/transcript-offload.js')
     const { remoteStore, resolveRemote } = await import('../../src/core/history-remote/store.js')
     const projects = [path.join(home, '.claude', 'projects')]
     const later = Date.now() + 400 * 86_400_000
@@ -274,17 +304,18 @@ describe.skipIf(!BUN)('session history archive: standalone daemon (bun)', () => 
       expect((await rpc(d, { cmd: 'bridge.configure', home: walnutHome, enabled: false })).ok).toBe(true)
       const asked: unknown[] = []
       d.ws.on('message', (data: Buffer) => {
-        let msg: { ev?: string; relayId?: number; capability?: string; payload?: { dir?: string; sessionId?: string } }
+        let msg: { ev?: string; relayId?: number; capability?: string; payload?: { dir?: string; sessionId?: string; rel?: string; maxBytes?: number } }
         try { msg = JSON.parse(data.toString()) } catch { return }
-        if (msg.ev !== 'gateway-request' || msg.capability !== 'history.fetch') return
-        asked.push(msg.payload)
-        void fetchRemoteArchive(msg.payload!.dir!, msg.payload!.sessionId!, store).then(
-          (files) => d.ws.send(JSON.stringify({ id: rpcId++, cmd: 'gateway-result', relayId: msg.relayId, result: { files } })),
+        if (msg.ev !== 'gateway-request' || msg.capability !== 'history.read') return
+        const p = msg.payload!
+        asked.push({ dir: p.dir, sessionId: p.sessionId, rel: p.rel })
+        void readRemoteArchiveFile(p.dir!, p.sessionId!, p.rel!, store, p.maxBytes!).then(
+          (bytes) => d.ws.send(JSON.stringify({ id: rpcId++, cmd: 'gateway-result', relayId: msg.relayId, result: { data: bytes.toString('base64') } })),
           (e: Error) => d.ws.send(JSON.stringify({ id: rpcId++, cmd: 'gateway-result', relayId: msg.relayId, error: e.message, errorCode: 'internal' })),
         )
       })
       const rd = await rpc(d, { cmd: 'fs.read', path: path.join(proj, 's-old-import.jsonl'), encoding: 'utf-8' })
-      expect(asked).toEqual([{ dir: proj, sessionId: 's-old-import' }])
+      expect(asked).toEqual([{ dir: proj, sessionId: 's-old-import', rel: 's-old-import.jsonl' }])
       expect(rd.ok).toBe(true)
       expect(rd.data).toBe(body.main)
     } finally {

@@ -14,7 +14,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { MANIFEST_SUFFIX, RemoteHistoryError, archiveTranscripts, ensurePlain, restoreForStart, restoreSession, restoreSessionAnywhere, setArchiveLog, setRemoteFetcher } from '../../src/providers/transcript-archive.js'
+import { restorePlain } from '../helpers/restore-archived.js'
+import { MANIFEST_SUFFIX, RemoteHistoryError, archiveTranscripts, restoreForStart, restoreSession, restoreSessionAnywhere, setArchiveLog, setRemoteFetcher } from '../../src/providers/transcript-archive.js'
 import { REMOTE_RETRY_FIRST_MS, REMOTE_RETRY_MS, noteRemoteFailure, recentRemoteFailure, resetRemoteFailures } from '../../src/providers/transcript-remote-retry.js'
 import { OFFLOAD_KEEP_MS, fetchRemoteArchive, offloadArchived } from '../../src/providers/transcript-offload.js'
 import { recordedAuth, remoteStore, remoteTimeouts, resolveRemote } from '../../src/core/history-remote/store.js'
@@ -101,16 +102,18 @@ async function offloaded(sid: string, r = setting()) {
 }
 const manifestOf = (sid: string) => JSON.parse(fs.readFileSync(path.join(proj, sid + MANIFEST_SUFFIX), 'utf8'))
 
-describe('reads after a failed fetch', () => {
+// A restore that is not a start (a move of the session's files, restoreArchivedAt); a read of a file
+// only remote storage holds takes a remembered failure the same way (transcript-read-through.test.ts).
+describe('restores after a failed fetch', () => {
   it('take that failure as their answer: many reads ask the storage nothing more and log it once', async () => {
     await offloaded('s-storm')
     useFetcher()
     s3.faults.failAll = true
     const plain = path.join(proj, 's-storm.jsonl')
-    expect(await ensurePlain(plain)).toBe(false)
+    expect(await restorePlain(plain)).toBe(false)
     const asked = s3.requests.length
     expect(asked).toBeGreaterThan(0)
-    for (let i = 0; i < 25; i++) expect(await ensurePlain(plain)).toBe(false)
+    for (let i = 0; i < 25; i++) expect(await restorePlain(plain)).toBe(false)
     expect(s3.requests.length).toBe(asked)
     expect(logged.filter((m) => m.includes('s-storm') && m.includes('remote storage failed'))).toHaveLength(1)
     // The answer names the first failure, and nothing moved meanwhile.
@@ -124,12 +127,12 @@ describe('reads after a failed fetch', () => {
     useFetcher()
     s3.faults.failAll = true
     const plain = path.join(proj, 's-later.jsonl')
-    expect(await ensurePlain(plain)).toBe(false)
+    expect(await restorePlain(plain)).toBe(false)
     s3.faults.failAll = false
-    expect(await ensurePlain(plain)).toBe(false)
+    expect(await restorePlain(plain)).toBe(false)
     // The failure, aged past the wait: the next read fetches.
     noteRemoteFailure(path.join(proj, 's-later'), 'earlier failure', Date.now() - REMOTE_RETRY_MS - 1)
-    expect(await ensurePlain(plain)).toBe(true)
+    expect(await restorePlain(plain)).toBe(true)
     expect(fs.readFileSync(plain, 'utf8')).toBe(main)
   })
 
@@ -161,9 +164,9 @@ describe('reads after a failed fetch', () => {
     const main = await offloaded('s-two')
     useFetcher()
     s3.faults.failAll = true
-    expect(await ensurePlain(path.join(proj, 's-one.jsonl'))).toBe(false)
+    expect(await restorePlain(path.join(proj, 's-one.jsonl'))).toBe(false)
     s3.faults.failAll = false
-    expect(await ensurePlain(path.join(proj, 's-two.jsonl'))).toBe(true)
+    expect(await restorePlain(path.join(proj, 's-two.jsonl'))).toBe(true)
     expect(fs.readFileSync(path.join(proj, 's-two.jsonl'), 'utf8')).toBe(main)
   })
 })
@@ -173,7 +176,7 @@ describe('a start of a session kept in remote storage', () => {
     const main = await offloaded('s-open')
     useFetcher()
     s3.faults.failAll = true
-    expect(await ensurePlain(path.join(proj, 's-open.jsonl'))).toBe(false)
+    expect(await restorePlain(path.join(proj, 's-open.jsonl'))).toBe(false)
     s3.faults.failAll = false
     const before = gets()
     expect(await restoreForStart([projects], 's-open')).toBe(path.join(proj, 's-open.jsonl'))
@@ -185,7 +188,7 @@ describe('a start of a session kept in remote storage', () => {
     const main = await offloaded('s-join')
     useFetcher()
     s3.faults.failAll = true
-    expect(await ensurePlain(path.join(proj, 's-join.jsonl'))).toBe(false)
+    expect(await restorePlain(path.join(proj, 's-join.jsonl'))).toBe(false)
     s3.faults.failAll = false
     const read = restoreSession(proj, 's-join')
     const open = restoreSession(proj, 's-join', { retryRemote: true })

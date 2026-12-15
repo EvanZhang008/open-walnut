@@ -16,7 +16,7 @@
  * folder, whose name ends in a hash: sessionFolderPrefix in core/session-file-reader.ts); the
  * caller walks everything only when that pass finds nothing.
  *
- * firstInOrder, firstHeldOrRestored, forEachBounded and prefixFirst do the same for the lookups
+ * firstInOrder, firstHeldOrKept, forEachBounded and prefixFirst do the same for the lookups
  * that stat or access one name in each folder: bounded parallel probes, the first in order wins,
  * as in their serial loops. Every lookup of the class uses these (the source ratchet
  * tests/providers/project-folder-lookups-ratchet.test.ts finds a new serial one; the guard
@@ -230,21 +230,18 @@ export async function forEachBounded<T>(
 
 /**
  * The first folder, in the given order, that holds a session's plain transcript (`held`); else
- * the first that keeps an archive of it (`kept`) which `restore` brings back plain. The probes
- * run up to FIND_WINDOW at once; the restores one at a time, in order, as the serial loops that
- * this replaces (session-file-reader.ts findLocalJsonlPath, session-changes-core.ts
- * resolveJsonlPathHostLocal) did. A probe that throws is a no.
+ * the first that keeps an archive of it (`kept`). Nothing is restored: the caller answers the
+ * plain path there, which reads go through the archive for (transcript-read-through.ts). The
+ * probes run up to FIND_WINDOW at once, as the serial loops that this replaces
+ * (session-file-reader.ts findLocalJsonlPath, session-changes-core.ts resolveJsonlPathHostLocal)
+ * did not. A probe that throws is a no.
  */
-export async function firstHeldOrRestored(
+export async function firstHeldOrKept(
   dirs: readonly string[],
-  io: { held(dir: string): Promise<boolean>; kept(dir: string): Promise<boolean>; restore(dir: string): Promise<boolean> },
+  io: { held(dir: string): Promise<boolean>; kept(dir: string): Promise<boolean> },
 ): Promise<string | null> {
   const plain = await firstInOrder(dirs, async (d) => ((await io.held(d)) ? d : null))
   if (plain && 'value' in plain) return plain.value
-  const keeps: boolean[] = new Array(dirs.length).fill(false)
-  await forEachBounded(dirs, async (d, i) => { keeps[i] = await io.kept(d).catch(() => false) })
-  for (let i = 0; i < dirs.length; i++) {
-    if (keeps[i] && (await io.restore(dirs[i]))) return dirs[i]
-  }
-  return null
+  const kept = await firstInOrder(dirs, async (d) => ((await io.kept(d)) ? d : null))
+  return kept && 'value' in kept ? kept.value : null
 }

@@ -9,10 +9,10 @@ import ts from 'typescript'
 export const PROJECTS_ROOT = /CLAUDE_PROJECTS|\b[A-Z_]*PROJECTS[A-Z_]*\b|localClaudeProjectsDir|claudeProjectsDir|claudeProjectsSearchRoots|\bprojectsDirs?\b|\bprojectDirs?\b|\bprojectsRoots?\b|[`'"/]projects(?=[`'"/])|\.claude\/projects/
 /** Methods whose result carries the list they are called on. */
 const CARRY = new Set(['filter', 'map', 'sort', 'slice', 'concat', 'flat', 'flatMap', 'reverse', 'toSorted', 'toReversed', 'values', 'keys', 'entries', 'catch', 'splice'])
-const LISTING_CALLS = new Set(['readdir', 'readdirSync', 'opendir', 'opendirSync', 'listDirs', 'sortedNames', 'list'])
+const LISTING_CALLS = new Set(['readdir', 'readdirPlain', 'readdirSync', 'opendir', 'opendirSync', 'listDirs', 'sortedNames', 'list'])
 /** The names of a project folder listing's root, its folders or their names. */
 const FOLDERS = /project|slug|claudeHome|root|folders|dirs\b/i
-const AWAITED_FS = new Set(['readdir', 'stat', 'lstat', 'access', 'opendir', 'readFile', 'open', 'realpath', 'exists', 'fileExists', 'isFile', 'statFile', 'restoreArchivedAt'])
+const AWAITED_FS = new Set(['readdir', 'stat', 'lstat', 'access', 'opendir', 'readFile', 'open', 'realpath', 'exists', 'fileExists', 'isFile', 'statFile', 'restoreArchivedAt', 'statForRead', 'openForRead'])
 const SYNC_FS = new Set(['readdirSync', 'statSync', 'lstatSync', 'existsSync', 'accessSync', 'opendirSync', 'readFileSync', 'realpathSync', 'openSync'])
 
 type FnNode = ts.FunctionLikeDeclaration & { body: ts.Node }

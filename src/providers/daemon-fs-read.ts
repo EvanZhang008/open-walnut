@@ -3,6 +3,9 @@
  * the cloud bridge may make), fs.readBounded, fs.readRange, fs.ls, fs.find, fs.stat,
  * fs.resolvePath ('path-resolve-v1') and fs.grep ('grep-v1'). The writes are daemon-fs-write.ts.
  *
+ * A read of an archived session's file (transcript-archive.ts) answers its real bytes from the
+ * archive and restores nothing (transcript-read-through.ts): each command asks readThrough first.
+ *
  * Created once per runtime by createDaemonRuntime (daemon-standalone.ts), whose command table
  * takes the returned answers by name. The code is the runtime's as it was; deps carry the runtime's
  * own names, and children start through the runtime's childUse.
@@ -14,7 +17,7 @@ import crypto from 'node:crypto'
 import { createFsLs } from './fs-ls-core.js'
 import { CREDENTIAL_FILE_NAMES, refusedWithCopies } from './credential-files-core.js'
 import { resolvePathHostLocal } from './path-resolve-core.js'
-import { findNameMatch, plainFindResults, restoreForRead } from './task-dir-core.js'
+import { findNameMatch, isArchiveGone, plainFindResults, plainListing, readThrough, type ArchivedFile } from './task-dir-core.js'
 import { findWalk } from './fs-find-core.js'
 import { grepReferencesHostLocal } from './search-grep-core.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
@@ -24,7 +27,7 @@ export interface DaemonFsReadDeps {
   HOME_DIR: string
   /** The CLI's config home (CLAUDE_CONFIG_DIR or ~/.claude). */
   CLAUDE_CONFIG_HOME: string
-  /** Where the CLI keeps transcripts: an archived one is restored before a read. */
+  /** Where the CLI keeps transcripts: a read of an archived one is answered from its archive. */
   CLAUDE_PROJECTS_DIRS: string[]
   childUse: ChildProcessUse
 }
@@ -52,8 +55,23 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
     if (filePath === '~' || filePath.startsWith('~/')) {
       filePath = HOME_DIR + filePath.slice(1)
     }
-    // An archived session's transcript comes back plain first (transcript-archive.ts).
-    await restoreForRead(filePath, CLAUDE_PROJECTS_DIRS, 'fs.read')
+    // An archived session's file is read from its archive, nothing restored (transcript-read-through.ts).
+    const through = await readThrough(filePath, CLAUDE_PROJECTS_DIRS)
+    if (through.archived) {
+      const f = through.archived
+      if (f.size > FS_READ_MAX_BYTES) {
+        return fail('fs.read failed: file is ' + f.size + ' bytes, over the '
+          + FS_READ_MAX_BYTES + '-byte ceiling for one read (EFBIG)')
+      }
+      try {
+        const data = await f.readAll()
+        const enc = !encoding || encoding === 'base64' ? 'base64' : 'utf-8'
+        return ok({ data: data.toString(enc), encoding: enc })
+      } catch (err: unknown) {
+        // Restored under this read (a start): the plain file is there now, read below.
+        if (!isArchiveGone(err)) return fail('fs.read failed: ' + (err as Error).message)
+      }
+    } else filePath = through.at
 
     try {
       // Regular files ONLY, checked BEFORE open: open() on a FIFO with no writer
@@ -180,9 +198,16 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
     if (filePath === '~' || filePath.startsWith('~/')) {
       filePath = HOME_DIR + filePath.slice(1)
     }
-    await restoreForRead(filePath, CLAUDE_PROJECTS_DIRS, 'fs.readBounded')
     if (filePath.includes('..')) return fail('fs.readBounded: invalid path (EDENIED)')
     if (!path.isAbsolute(filePath)) return fail('fs.readBounded: path must be absolute (EDENIED)')
+    // An archived session's file is read from its archive, nothing restored, under the same rules.
+    const through = await readThrough(filePath, CLAUDE_PROJECTS_DIRS)
+    if (through.archived) {
+      const answer = await readBoundedArchived(through.archived, cmd).catch((err: unknown) =>
+        isArchiveGone(err) ? null : fail('fs.readBounded failed: ' + (err as Error).message))
+      // Null: restored under this read (a start), so the plain file is there now, read below.
+      if (answer) return answer
+    } else filePath = through.at
     try {
       // realpath BEFORE the denylist: a symlink at an innocent path must not
       // serve ~/.ssh bytes. ENOENT here doubles as the not-found check.
@@ -248,6 +273,35 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
     }
   }
 
+  /**
+   * fs.readBounded of an archived file: the same refusals, ceilings and answer as for a plain
+   * one. Its version is the archive's record of it (hash, size, mtime), so it holds across the
+   * chunks of one read and changes if the session is restored and written.
+   */
+  async function readBoundedArchived(f: ArchivedFile, cmd: Record<string, unknown>): Promise<Answer> {
+    // The folder's realpath BEFORE the denylist, as for a plain file: a linked folder must not launder a denied path.
+    const resolved = path.join(await fs.promises.realpath(path.dirname(f.path)), path.basename(f.path))
+    if (fsReadBoundedDenied(resolved)) return fail('fs.readBounded: path not permitted (EDENIED)')
+    if (cmd.range === true) {
+      const { offset, length, expectedVersion } = cmd
+      if (!Number.isSafeInteger(offset) || (offset as number) < 0
+        || !Number.isSafeInteger(length) || (length as number) < 0
+        || (length as number) > FS_READ_BOUNDED_RANGE_BYTES
+        || (expectedVersion !== undefined && typeof expectedVersion !== 'string')) {
+        return fail('fs.readBounded: invalid range (EINVAL)')
+      }
+      const version = crypto.createHash('sha256').update(JSON.stringify([resolved, 'archived', f.sha256, f.size, f.mtimeMs])).digest('hex')
+      if (expectedVersion !== undefined && expectedVersion !== version) return fail('fs.readBounded: file changed (ESTALE)')
+      const want = Math.min(length as number, Math.max(0, f.size - (offset as number)))
+      const data = want > 0 ? await f.read(offset as number, want) : Buffer.alloc(0)
+      if (data.length !== want) return fail('fs.readBounded: file changed (ESTALE)')
+      return ok({ data: data.toString('base64'), encoding: 'base64', size: f.size, offset, mtimeMs: f.mtimeMs, version })
+    }
+    if (f.size > FS_READ_BOUNDED_MAX_BYTES) return fail('fs.readBounded: too large (EFBIG)')
+    const data = await f.readAll()
+    return ok({ data: data.toString('base64'), encoding: 'base64', size: data.length })
+  }
+
   // The listing itself (per-entry and whole-listing budgets, symlink following,
   // detail stats) is fs-ls-core.ts.
   const fsLs = createFsLs({
@@ -264,16 +318,20 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
     if (dirPath === '~' || dirPath.startsWith('~/')) {
       dirPath = HOME_DIR + dirPath.slice(1)
     }
-    // An archived session's transcript comes back plain first (transcript-archive.ts).
-    await restoreForRead(dirPath, CLAUDE_PROJECTS_DIRS, 'fs.ls')
-
     try {
       // detail:true adds per-file size/mtimeMs (one stat per entry) — used by the
       // session-changes subagent cache to skip re-reading unchanged files. Off by
       // default so high-frequency callers (git-root walks) don't pay the stats.
-      const r = await fsLs.list(dirPath, cmd.detail === true)
+      let failed: unknown
+      const r = await fsLs.list(dirPath, cmd.detail === true).catch((err: unknown) => { failed = err; return null })
+      // A folder with archived files in it (a project folder, a session's `<sid>/subagents`) lists
+      // them under their plain names, sizes included, and leaves the archive's own files out; nothing
+      // is restored (transcript-read-through.ts). A folder that is gone but that an archive names
+      // files in is listed from the archive.
+      const plain = await plainListing(dirPath, r ? r.entries : null, cmd.detail === true, CLAUDE_PROJECTS_DIRS)
+      if (!r && !plain) throw failed
       // Entries that did not answer in time: the server says "listing incomplete".
-      return ok({ entries: r.entries, resolvedPath: dirPath, ...(r.timedOut > 0 ? { partial: true, timedOut: r.timedOut } : {}) })
+      return ok({ entries: plain ?? r!.entries, resolvedPath: dirPath, ...(r && r.timedOut > 0 ? { partial: true, timedOut: r.timedOut } : {}) })
     } catch (err: unknown) {
       return fail('fs.ls failed: ' + (err as Error).message)
     }
@@ -313,13 +371,14 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
           readdir: (dir) => fs.promises.readdir(dir, { withFileTypes: true }),
         })
         // A `<sid>.jsonl` find also matches an archived `<sid>.jsonl.gz`, or the manifest of one kept
-        // only in remote storage: answer it restored, as its plain path. `dirs` (the folders read)
+        // only in remote storage: answer its plain path, nothing restored (the file commands read that
+        // path through the archive, and a start restores it). `dirs` (the folders read)
         // is what a slow find walked (a history read's marks, history-read-marks.ts).
         return { files: await plainFindResults(found, name), dirs }
       }
       const first = await pass(dirPrefix)
-      // Nothing usable in those folders (the CLI named it from another path, a symlink; only a lock,
-      // or an archive that could not come back): the whole walk, as without a prefix.
+      // Nothing usable in those folders (the CLI named it from another path, a symlink; only a lock):
+      // the whole walk, as without a prefix.
       if (dirPrefix === undefined || first.files.length > 0) return ok(first)
       const all = await pass()
       return ok({ files: all.files, dirs: first.dirs + all.dirs })
@@ -335,8 +394,15 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
     if (filePath === '~' || filePath.startsWith('~/')) {
       filePath = HOME_DIR + filePath.slice(1)
     }
-    // An archived session's transcript comes back plain first (transcript-archive.ts).
-    await restoreForRead(filePath, CLAUDE_PROJECTS_DIRS, 'fs.stat')
+    // An archived session's file answers the plain file's size and mtime from its manifest, nothing
+    // restored (and nothing fetched: one kept only in remote storage answers the same). Its identity
+    // is the inode it had, which holds while it is archived; a restore makes a new file, a new epoch.
+    const through = await readThrough(filePath, CLAUDE_PROJECTS_DIRS)
+    if (through.archived) {
+      const f = through.archived
+      return ok({ exists: true, mtimeMs: f.mtimeMs, size: f.size, dev: 0, ino: f.ino, birthtimeMs: f.mtimeMs, archived: true })
+    }
+    filePath = through.at
 
     try {
       const st = await fs.promises.stat(filePath)
@@ -460,8 +526,21 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
     if (filePath === '~' || filePath.startsWith('~/')) {
       filePath = HOME_DIR + filePath.slice(1)
     }
-    // An archived session's transcript comes back plain first (transcript-archive.ts).
-    await restoreForRead(filePath, CLAUDE_PROJECTS_DIRS, 'fs.readRange')
+    // An archived session's file: the range is decompressed out of its archive, nothing restored.
+    // Ranges that go forward continue one stream (transcript-read-through.ts).
+    const through = await readThrough(filePath, CLAUDE_PROJECTS_DIRS)
+    if (through.archived) {
+      const f = through.archived
+      if (start >= f.size) return { ok: true, bytes: Buffer.alloc(0), fileSize: f.size, eof: true }
+      try {
+        const bytes = await f.read(start, Math.min(length, f.size - start))
+        if (bytes.length === 0) return { ok: false, error: 'fs.readRange failed: the archived copy of ' + f.rel + ' is shorter than its manifest says' }
+        return { ok: true, bytes, fileSize: f.size, eof: start + bytes.length >= f.size }
+      } catch (err: unknown) {
+        // Restored under this read (a start): the plain file is there now, read below.
+        if (!isArchiveGone(err)) return { ok: false, error: 'fs.readRange failed: ' + (err as Error).message }
+      }
+    } else filePath = through.at
 
     let fh: fs.promises.FileHandle | null = null
     try {

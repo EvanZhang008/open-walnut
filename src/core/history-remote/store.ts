@@ -166,16 +166,33 @@ export async function remoteStore(r: ResolvedRemote): Promise<OffloadStore & Fet
       })())
     } finally { d.done() }
   }
-  const getVia = async (remote: { bucket: string; endpoint?: string; region?: string; auth?: unknown }, key: string, dst: string) => {
-    // An object kept in another bucket (the setting changed or was lost since) is read where it was
-    // put, reached the way its upload recorded (a profile name, never a credential), else with these.
-    const other = remote.bucket !== r.bucket || (remote.endpoint ?? '') !== (r.endpoint ?? '')
-    const sink = () => {
+  const getVia = async (remote: { bucket: string; endpoint?: string; region?: string; auth?: unknown }, key: string, dst: string) =>
+    getInto(remote, key, () => {
       const out = fs.createWriteStream(dst, { mode: 0o600 })
       // pipeline() reports its errors; heard here too, so one before it takes the stream is never uncaught.
       out.on('error', () => {})
       return out
-    }
+    })
+  /** The object into memory, refused once it passes `maxBytes`; a try that failed halfway starts its bytes over. */
+  const getBytes = async (remote: { bucket: string; endpoint?: string; region?: string; auth?: unknown }, key: string, maxBytes: number): Promise<Buffer> => {
+    let chunks: Buffer[] = []
+    await getInto(remote, key, () => {
+      chunks = []
+      let size = 0
+      return new Writable({
+        write(chunk: Buffer, _e, cb) {
+          size += chunk.length
+          if (size > maxBytes) return cb(new Error(`the object is over ${maxBytes} bytes`))
+          chunks.push(chunk); cb()
+        },
+      })
+    })
+    return Buffer.concat(chunks)
+  }
+  const getInto = async (remote: { bucket: string; endpoint?: string; region?: string; auth?: unknown }, key: string, sink: () => NodeJS.WritableStream) => {
+    // An object kept in another bucket (the setting changed or was lost since) is read where it was
+    // put, reached the way its upload recorded (a profile name, never a credential), else with these.
+    const other = remote.bucket !== r.bucket || (remote.endpoint ?? '') !== (r.endpoint ?? '')
     if (!other) return read(c, remote.bucket, key, sink)
     const at = { ...r, region: remote.region || r.region, endpoint: remote.endpoint, forcePathStyle: remote.endpoint ? true : r.forcePathStyle }
     const recorded = recordedAuth(remote.auth)
@@ -221,6 +238,7 @@ export async function remoteStore(r: ResolvedRemote): Promise<OffloadStore & Fet
       return { size, sha256: sha.digest('hex') }
     },
     get: getVia,
+    getBytes,
     async remove(key) { await within(0, (abortSignal) => c.send(new s3.DeleteObjectCommand({ Bucket: r.bucket, Key: key }), { abortSignal })) },
   }
 }

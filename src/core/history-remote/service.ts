@@ -4,7 +4,9 @@
  * for its OWN machine's Claude Code history, next to the files: a remote host's history
  * never leaves it (a work machine's transcripts are not the user's to send to his own
  * bucket). It also fetches back: in this process directly (setRemoteFetcher), and for its
- * local daemon through the `history.fetch` capability (capability-router.ts).
+ * local daemon through the `history.fetch` capability (capability-router.ts). A read of a
+ * file only the bucket holds restores nothing: its bytes come into memory (setRemoteReader,
+ * capability `history.read`).
  */
 import os from 'node:os'
 import path from 'node:path'
@@ -61,10 +63,39 @@ export async function fetchLocalArchive(dir: unknown, sid: unknown, deps?: { con
   }
 }
 
-/** This process restores from remote storage itself (session-file-reader and the other server readers). */
+/**
+ * The compressed object of one archive file of `sid` that only remote storage holds, read into
+ * memory: for a read that restores nothing (transcript-read-through.ts). Nothing is written.
+ */
+export async function readLocalArchiveFile(dir: unknown, sid: unknown, rel: unknown, maxBytes: unknown, deps?: { config?: Pick<Config, 'session'> | null; roots?: string[] }): Promise<Buffer> {
+  const { RemoteHistoryError } = await import('../../providers/transcript-archive.js')
+  const { REMOTE_READ_MAX_BYTES } = await import('../../providers/transcript-read-through.js')
+  if (!isLocalProjectDir(dir, deps?.roots) || typeof sid !== 'string' || typeof rel !== 'string') {
+    log.session.warn('session history read refused: not a project dir of this machine', { dir: typeof dir === 'string' ? dir : undefined })
+    throw new RemoteHistoryError('not a session of this machine')
+  }
+  const max = typeof maxBytes === 'number' && maxBytes > 0 ? Math.min(maxBytes, REMOTE_READ_MAX_BYTES) : REMOTE_READ_MAX_BYTES
+  const setting = await currentSetting(deps?.config)
+  const { readRemoteArchiveFile } = await import('../../providers/transcript-offload.js')
+  const started = Date.now()
+  try {
+    const data = await readRemoteArchiveFile(dir, sid, rel, await remoteStore(resolveRemote(setting)), max)
+    log.session.info('session history read from remote storage, nothing restored', { sessionId: sid, rel, bytes: data.length, ms: Date.now() - started })
+    return data
+  } catch (e) {
+    const hint = unnamedProfileHint(setting?.auth, 'Remote history storage')
+    log.session.warn('session history could not be read from remote storage', { sessionId: sid, rel, error: (e as Error).message + hint, ms: Date.now() - started })
+    if (hint && e instanceof RemoteHistoryError) throw new RemoteHistoryError(e.message + hint)
+    throw e
+  }
+}
+
+/** This process fetches from remote storage itself: a restore's files to disk, a read's bytes into memory. */
 export async function installServerFetcher(): Promise<void> {
   const { setRemoteFetcher } = await import('../../providers/transcript-archive.js')
   setRemoteFetcher(async (dir, sid) => { await fetchLocalArchive(dir, sid) })
+  const { setRemoteReader } = await import('../../providers/transcript-read-through.js')
+  setRemoteReader((dir, sid, rel, maxBytes) => readLocalArchiveFile(dir, sid, rel, maxBytes))
 }
 
 export interface RemotePassRow {

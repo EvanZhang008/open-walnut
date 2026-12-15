@@ -183,6 +183,7 @@ SOURCES=(
   src/providers/task-dir-paths.ts
   src/providers/transcript-archive.ts
   src/providers/transcript-remote-retry.ts
+  src/providers/transcript-read-through.ts
   src/providers/transcript-archive-names.ts
   src/providers/host-cache-prune.ts
   src/lib/task-dir.ts

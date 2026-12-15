@@ -1,0 +1,383 @@
+/**
+ * No read brings an archived session back to disk (src/providers/transcript-read-through.ts).
+ * 2026-12-14: the file commands restored before they answered, and one reader that walked
+ * every session brought 664 of them back plain in a morning, 7.6 GB written.
+ *
+ * Each of the process manager's file commands (fs.stat, fs.read, fs.readRange, fs.readBounded,
+ * fs.ls, fs.find) answers for an archived session what it answered while the session was
+ * plain, byte for byte, both when its `.gz` files are here and when only remote storage holds
+ * them, and leaves the folder exactly as it was: no plain file, the archive still there, no
+ * restore logged. The readers that run on the host and open the transcript themselves (the
+ * changes parse, the rewind probe) answer the same too. A start still restores.
+ *
+ * Every session here is made up, in a temp folder: no real transcript is read.
+ */
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { gunzipSync } from 'node:zlib'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createDaemonFsRead } from '../../src/providers/daemon-fs-read.js'
+import { MANIFEST_SUFFIX, archiveTranscripts, restoreForStart, setArchiveInfo, type Manifest } from '../../src/providers/transcript-archive.js'
+import { REMOTE_READ_MAX_BYTES, openForRead, readdirPlain, resetReadThrough, setRemoteReader, statForRead } from '../../src/providers/transcript-read-through.js'
+import { readRemoteArchiveFile, type FetchStore } from '../../src/providers/transcript-offload.js'
+import { resetRemoteFailures } from '../../src/providers/transcript-remote-retry.js'
+import { computeHostLocalChanges, encodeProjectPathCore, resolveJsonlPathHostLocal } from '../../src/providers/session-changes-core.js'
+import { probeTranscriptRewindHostLocal } from '../../src/providers/transcript-rewind-core.js'
+
+const DAY = 86_400_000
+const OLD = { olderThanMs: 60 * DAY, now: Date.now() + 100 * DAY }
+const SID = 's-arch'
+
+let root = ''
+let claudeHome = ''
+/** The made-up transcripts folder of this test's temp home. */
+let madeUp = ''
+let repo = ''
+let proj = ''
+let restores: Array<Record<string, unknown>> = []
+let run: (name: string, cmd: Record<string, unknown>) => Promise<Record<string, unknown>>
+
+beforeEach(() => {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-read-through-')))
+  claudeHome = path.join(root, 'claude')
+  madeUp = path.join(claudeHome, 'projects')
+  repo = path.join(root, 'repo')
+  proj = path.join(madeUp, encodeProjectPathCore(repo))
+  fs.mkdirSync(proj, { recursive: true })
+  fs.mkdirSync(repo)
+  restores = []
+  setArchiveInfo((msg, fields) => restores.push({ msg, ...fields }))
+  const cmds = createDaemonFsRead({ HOME_DIR: root, CLAUDE_CONFIG_HOME: claudeHome, CLAUDE_PROJECTS_DIRS: [madeUp], childUse: {} as never })
+  run = async (name, cmd) => {
+    const a = await (cmds.answers[name] as unknown as (c: Record<string, unknown>, from: null) => Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }>)(cmd, null)
+    return a.ok ? { ok: true, ...a.data } : { ok: false, error: a.error }
+  }
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  setArchiveInfo(() => {})
+  setRemoteReader(null)
+  resetReadThrough()
+  resetRemoteFailures()
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+const filler = (i: number) => JSON.stringify({ type: 'assistant', uuid: `u-${i}`, parentUuid: i ? `u-${i - 1}` : null, cwd: repo, message: { content: `reply ${i} é中 ${'x'.repeat(40)}${(i * 2654435761 % 1e9).toString(36).repeat(12)}` } }) + '\n'
+const toolLine = (name: string, input: Record<string, unknown>) => JSON.stringify({ type: 'assistant', cwd: repo, message: { content: [{ type: 'tool_use', name, input }] } }) + '\n'
+
+/** A made-up session of about 700 KB with a subagent file, a tool result and a file too small to archive. */
+function makeSession(sid = SID): { main: string; agent: string; tool: string } {
+  const main = Array.from({ length: 1500 }, (_, i) => filler(i)).join('')
+    + toolLine('Edit', { file_path: path.join(repo, 'a.ts'), old_string: 'a = 1', new_string: 'a = 2' })
+    + Array.from({ length: 1500 }, (_, i) => filler(i + 1500)).join('')
+  const agent = Array.from({ length: 80 }, (_, i) => filler(i + 9000)).join('')
+    + toolLine('Edit', { file_path: path.join(repo, 'b.ts'), old_string: 'b = 1', new_string: 'b = 2' })
+  const tool = 'tool output é中 '.repeat(3000)
+  const old = (Date.now() - 5 * DAY) / 1000
+  const put = (rel: string, body: string) => {
+    const p = path.join(proj, rel)
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    fs.writeFileSync(p, body)
+    fs.utimesSync(p, old, old)
+  }
+  put(`${sid}.jsonl`, main)
+  put(`${sid}/subagents/agent-a1.jsonl`, agent)
+  put(`${sid}/tool-results/r1.txt`, tool)
+  put(`${sid}/tool-results/tiny.txt`, 'small')
+  return { main, agent, tool }
+}
+
+/** Both steps of the archive: compress and set aside, then remove the originals. */
+async function archive(): Promise<void> {
+  const first = await archiveTranscripts([madeUp], OLD)
+  expect(first.failed).toBe(0)
+  const second = await archiveTranscripts([madeUp], OLD)
+  expect(second.finalized).toBe(first.sessions)
+}
+
+const manifestOf = (sid = SID): Manifest => JSON.parse(fs.readFileSync(path.join(proj, sid + MANIFEST_SUFFIX), 'utf8'))
+
+/** Every file and folder of the made-up home with its size and mtime: what a read must leave as it was. */
+function snapshot(dir = madeUp, out: string[] = []): string[] {
+  const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))
+  entries.forEach((e) => {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) { out.push(path.relative(madeUp, p) + '/'); snapshot(p, out) }
+    else { const s = fs.statSync(p); out.push(`${path.relative(madeUp, p)} ${s.size} ${s.mtimeMs}`) }
+  })
+  return out
+}
+
+const names = (ls: Record<string, unknown>) =>
+  (ls.entries as Array<{ name: string; type: string; size?: number; mtimeMs?: number }>).map((e) => `${e.name} ${e.type} ${e.size ?? '-'} ${e.mtimeMs ?? '-'}`).sort()
+
+/** What every file command answers about the session, in one comparable value. */
+async function answers(sid = SID): Promise<Record<string, unknown>> {
+  const main = path.join(proj, `${sid}.jsonl`)
+  const agent = path.join(proj, sid, 'subagents', 'agent-a1.jsonl')
+  const tool = path.join(proj, sid, 'tool-results', 'r1.txt')
+  const stat = async (p: string) => { const s = await run('fs.stat', { path: p }); return { ok: s.ok, exists: s.exists, size: s.size, mtimeMs: s.mtimeMs } }
+  const range = async (p: string, start: number, length: number, gz = false) => {
+    const r = await run('fs.readRange', { path: p, start, length, ...(gz ? { gz: true } : {}) })
+    const data = r.dataGz ? gunzipSync(Buffer.from(r.dataGz as string, 'base64')).toString('base64') : r.data
+    return { ok: r.ok, error: r.error, data, bytesRead: r.bytesRead, fileSize: r.fileSize, eof: r.eof }
+  }
+  const size = Number((await stat(main)).size)
+  // A reader's walk of the whole file, 64 KB at a time, put back together.
+  const walked: Buffer[] = []
+  let at = 0
+  let more = true
+  while (more) {
+    const r = await run('fs.readRange', { path: main, start: at, length: 64 * 1024 })
+    more = r.ok === true && Number(r.bytesRead) > 0 && r.eof !== true
+    if (r.ok && r.bytesRead) { walked.push(Buffer.from(r.data as string, 'base64')); at += Number(r.bytesRead) }
+  }
+  const bounded = await run('fs.readBounded', { path: tool })
+  const first = await run('fs.readBounded', { path: main, range: true, offset: 0, length: 1000 })
+  const next = await run('fs.readBounded', { path: main, range: true, offset: 1000, length: 5000, expectedVersion: first.version })
+  const stale = await run('fs.readBounded', { path: main, range: true, offset: 0, length: 10, expectedVersion: 'another-version' })
+  return {
+    stat: [await stat(main), await stat(agent), await stat(tool), await stat(path.join(proj, sid, 'tool-results', 'tiny.txt')), await stat(path.join(proj, 'no-such.jsonl'))],
+    readUtf8: await run('fs.read', { path: main, encoding: 'utf-8' }),
+    readBase64: await run('fs.read', { path: agent }),
+    ranges: [
+      await range(main, 0, 100), await range(main, 70_000, 200_000), await range(main, size - 500, 4096), await range(main, 300_000, 64 * 1024, true),
+      // Back before where the last one ended, and past the end.
+      await range(main, 10, 50), await range(main, size, 100), await range(main, size + 5, 100), await range(agent, 5, 9000),
+    ],
+    walked: Buffer.concat(walked).toString('utf8'),
+    bounded: { ok: bounded.ok, data: bounded.data, size: bounded.size },
+    boundedRange: [
+      { ok: first.ok, data: first.data, size: first.size, offset: first.offset, mtimeMs: first.mtimeMs },
+      { ok: next.ok, data: next.data, size: next.size, offset: next.offset },
+      { ok: stale.ok, error: stale.error },
+    ],
+    ls: [
+      names(await run('fs.ls', { path: proj })), names(await run('fs.ls', { path: proj, detail: true })),
+      names(await run('fs.ls', { path: path.join(proj, sid) })),
+      names(await run('fs.ls', { path: path.join(proj, sid, 'subagents'), detail: true })),
+      names(await run('fs.ls', { path: path.join(proj, sid, 'tool-results'), detail: true })),
+    ],
+    find: await run('fs.find', { path: madeUp, name: `${sid}.jsonl`, maxDepth: 3 }).then((f) => f.files),
+  }
+}
+
+/** Remote storage, made up: the session's `.gz` files go into a map and leave the folder, as an offload does. */
+function offloadByHand(sid = SID) {
+  const objects = new Map<string, Buffer>()
+  const asked: string[] = []
+  const state = { down: false }
+  const m = manifestOf(sid)
+  const files = m.files.map((f) => {
+    const gz = path.join(proj, f.rel + '.gz')
+    const data = fs.readFileSync(gz)
+    const key = `made-up/${f.rel}.gz`
+    objects.set(key, data)
+    fs.rmSync(gz)
+    return { rel: f.rel, key, gzSize: data.length, gzSha256: createHash('sha256').update(data).digest('hex'), md5: 'unused' }
+  })
+  fs.writeFileSync(path.join(proj, sid + MANIFEST_SUFFIX), JSON.stringify({ ...m, remote: { bucket: 'made-up', uploadedAt: 1, offloadedAt: 2, files } }))
+  const store: FetchStore = {
+    get: async () => { throw new Error('a read never downloads to disk') },
+    getBytes: async (_remote, key) => {
+      asked.push(key)
+      if (state.down) throw new Error('storage unreachable')
+      return objects.get(key)!
+    },
+  }
+  setRemoteReader((dir, s, rel, maxBytes) => readRemoteArchiveFile(dir, s, rel, store, maxBytes))
+  return { asked, state, objects }
+}
+
+describe('a read of an archived session answers from the archive and restores nothing', () => {
+  it('local .gz: every file command answers what it answered while the session was plain', async () => {
+    const body = makeSession()
+    const plain = await answers()
+    expect((plain.readUtf8 as { data: string }).data).toBe(body.main)
+    expect(plain.walked).toBe(body.main)
+    await archive()
+    expect(fs.existsSync(path.join(proj, `${SID}.jsonl`))).toBe(false)
+    const before = snapshot()
+
+    expect(await answers()).toEqual(plain)
+
+    expect(snapshot()).toEqual(before)
+    expect(before.some((l) => l.startsWith(path.join(path.basename(proj), `${SID}.jsonl.gz`)))).toBe(true)
+    expect(restores).toEqual([])
+  })
+
+  it('only in remote storage: the same answers, read into memory, nothing written', async () => {
+    makeSession()
+    const plain = await answers()
+    await archive()
+    const remote = offloadByHand()
+    const before = snapshot()
+    expect(before.filter((l) => l.includes('.gz'))).toEqual([])
+
+    expect(await answers()).toEqual(plain)
+
+    expect(snapshot()).toEqual(before)
+    expect(restores).toEqual([])
+    // Each object was asked for once, however many ranges were read of it.
+    expect(remote.asked.length).toBeGreaterThan(0)
+    expect(remote.asked.slice().sort()).toEqual([...new Set(remote.asked)].sort())
+  })
+
+  it('remote storage out of reach: the read fails with its reason, never as a missing file, and is not asked again at once', async () => {
+    makeSession()
+    await archive()
+    const remote = offloadByHand()
+    remote.state.down = true
+    const main = path.join(proj, `${SID}.jsonl`)
+
+    // What is known from the manifest needs no storage.
+    expect(await run('fs.stat', { path: main })).toMatchObject({ ok: true, exists: true, archived: true })
+    expect(await run('fs.find', { path: madeUp, name: `${SID}.jsonl` })).toMatchObject({ ok: true, files: [main] })
+    const read = await run('fs.read', { path: main, encoding: 'utf-8' })
+    expect(read.ok).toBe(false)
+    expect(read.error).toMatch(/remote storage/)
+    expect(read.error).not.toMatch(/ENOENT/)
+    const asked = remote.asked.length
+    expect(asked).toBe(1)
+    const again = await Promise.all([1, 2, 3, 4, 5].map(() => run('fs.readRange', { path: main, start: 0, length: 100 })))
+    expect(again.map((r) => r.ok)).toEqual([false, false, false, false, false])
+    expect(again.every((r) => /remote storage|storage unreachable/.test(String(r.error)) && !/ENOENT/.test(String(r.error)))).toBe(true)
+    expect(remote.asked.length).toBe(asked)
+    expect(restores).toEqual([])
+  })
+
+  it('an object over the ceiling is refused with its reason before anything is fetched', async () => {
+    makeSession()
+    await archive()
+    const remote = offloadByHand()
+    const m = manifestOf()
+    m.remote!.files.find((f) => f.rel === `${SID}.jsonl`)!.gzSize = REMOTE_READ_MAX_BYTES + 1
+    fs.writeFileSync(path.join(proj, SID + MANIFEST_SUFFIX), JSON.stringify(m))
+    const read = await run('fs.readRange', { path: path.join(proj, `${SID}.jsonl`), start: 0, length: 100 })
+    expect(read.ok).toBe(false)
+    expect(read.error).toMatch(/too large to read from there/)
+    expect(remote.asked).toEqual([])
+  })
+
+  it('forward ranges of one file continue one stream instead of decompressing from the start each time', async () => {
+    const body = makeSession()
+    await archive()
+    const main = path.join(proj, `${SID}.jsonl`)
+    const opened = vi.spyOn(fs, 'createReadStream')
+    const total = Buffer.byteLength(body.main)
+    const starts = Array.from({ length: Math.ceil(total / (32 * 1024)) }, (_, i) => i * 32 * 1024)
+    const got: Buffer[] = []
+    await starts.reduce(async (prev, at) => {
+      await prev
+      const r = await run('fs.readRange', { path: main, start: at, length: 32 * 1024 })
+      got.push(Buffer.from(r.data as string, 'base64'))
+    }, Promise.resolve())
+    expect(Buffer.concat(got).toString('utf8')).toBe(body.main)
+    expect(got.length).toBeGreaterThan(10)
+    expect(opened.mock.calls.filter((c) => String(c[0]).endsWith('.jsonl.gz')).length).toBe(1)
+  })
+
+  it('the first hour after a pass the original sits aside: a read answers it, with what was written into it since', async () => {
+    const body = makeSession()
+    expect((await archiveTranscripts([madeUp], OLD)).sessions).toBe(1)
+    const aside = path.join(proj, `${SID}.jsonl.walnut-orig`)
+    expect(fs.existsSync(aside)).toBe(true)
+    fs.appendFileSync(aside, filler(77777))
+    const before = snapshot()
+    const read = await run('fs.read', { path: path.join(proj, `${SID}.jsonl`), encoding: 'utf-8' })
+    expect(read.data).toBe(body.main + filler(77777))
+    expect(names(await run('fs.ls', { path: proj }))).toEqual([`${SID} dir - -`, `${SID}.jsonl file - -`])
+    expect(snapshot()).toEqual(before)
+    expect(restores).toEqual([])
+  })
+
+  it('a plain file a writer put there always wins over the archive', async () => {
+    makeSession()
+    await archive()
+    const main = path.join(proj, `${SID}.jsonl`)
+    fs.writeFileSync(main, 'written since\n')
+    expect(await run('fs.read', { path: main, encoding: 'utf-8' })).toMatchObject({ ok: true, data: 'written since\n' })
+    expect(await run('fs.stat', { path: main })).toMatchObject({ ok: true, size: 14 })
+    expect(restores).toEqual([])
+  })
+
+  it('a file no archive names reads as it always did, and the archive\'s own files keep their names', async () => {
+    makeSession()
+    await archive()
+    expect(await run('fs.stat', { path: path.join(proj, SID, 'subagents', 'agent-none.jsonl') })).toEqual({ ok: true, exists: false })
+    const missing = await run('fs.read', { path: path.join(proj, 'no-such.jsonl') })
+    expect(missing.ok).toBe(false)
+    expect(missing.error).toMatch(/ENOENT/)
+    // A lookup stats the manifest by its own name.
+    expect(await run('fs.stat', { path: path.join(proj, SID + MANIFEST_SUFFIX) })).toMatchObject({ ok: true, exists: true })
+  })
+})
+
+describe('the readers on the session\'s own host read an archived session through too', () => {
+  it('finds its transcript without restoring, and opens, stats and lists it from the archive', async () => {
+    const body = makeSession()
+    await archive()
+    const before = snapshot()
+    const main = path.join(proj, `${SID}.jsonl`)
+    expect(await resolveJsonlPathHostLocal(SID, repo, claudeHome)).toBe(main)
+    expect(await resolveJsonlPathHostLocal(SID, undefined, claudeHome)).toBe(main)
+    // A reader that only takes plain files is told there is none.
+    expect(await resolveJsonlPathHostLocal(SID, repo, claudeHome, { archived: false })).toBeNull()
+    expect(await resolveJsonlPathHostLocal(SID, undefined, claudeHome, { archived: false })).toBeNull()
+
+    const want = Buffer.from(body.main)
+    expect(await statForRead(main)).toMatchObject({ size: want.length, archived: true })
+    expect(await readdirPlain(path.join(proj, SID, 'subagents'))).toEqual(['agent-a1.jsonl'])
+    const fh = await openForRead(main)
+    try {
+      const buf = Buffer.alloc(100_000)
+      expect((await fh.read(buf, 0, 100_000, 200_000)).bytesRead).toBe(100_000)
+      expect(buf.equals(want.subarray(200_000, 300_000))).toBe(true)
+      // Just behind where it is (a parser's hash of the tail it passed), then far back, then the end.
+      expect((await fh.read(buf, 0, 4096, 300_000 - 4096)).bytesRead).toBe(4096)
+      expect(buf.subarray(0, 4096).equals(want.subarray(300_000 - 4096, 300_000))).toBe(true)
+      expect((await fh.read(buf, 0, 10, 0)).bytesRead).toBe(10)
+      expect(buf.subarray(0, 10).equals(want.subarray(0, 10))).toBe(true)
+      expect((await fh.read(buf, 0, 100_000, want.length - 7)).bytesRead).toBe(7)
+      expect((await fh.read(buf, 0, 10, want.length)).bytesRead).toBe(0)
+    } finally { await fh.close() }
+    await expect(openForRead(path.join(proj, 'no-such.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(snapshot()).toEqual(before)
+    expect(restores).toEqual([])
+  })
+
+  it('the changes parse and the rewind probe answer the same for the archived session as for the plain one', async () => {
+    execFileSync('git', ['-C', repo, 'init', '-q'])
+    fs.writeFileSync(path.join(repo, 'a.ts'), 'export const a = 2;\n')
+    fs.writeFileSync(path.join(repo, 'b.ts'), 'export const b = 2;\n')
+    makeSession()
+    const files = (out: Awaited<ReturnType<typeof computeHostLocalChanges>>) => out!.result.groups.flatMap((g) => g.files).map((f) => [f.relPath, f.before, f.after]).sort()
+    const plainChanges = files(await computeHostLocalChanges({ sessionId: SID, cwd: repo, claudeHome }))
+    expect(plainChanges.map((f) => f[0])).toEqual(['a.ts', 'b.ts'])
+    const probe = async () => { const p = await probeTranscriptRewindHostLocal({ sessionId: SID, cwd: repo, claudeHome }); return p && { ...p, mtimeMs: Math.round(p.mtimeMs) } }
+    const plainProbe = await probe()
+    expect(plainProbe!.lineCount).toBeGreaterThan(3000)
+
+    await archive()
+    const before = snapshot()
+    expect(files(await computeHostLocalChanges({ sessionId: SID, cwd: repo, claudeHome }))).toEqual(plainChanges)
+    expect(await probe()).toEqual(plainProbe)
+    expect(snapshot()).toEqual(before)
+    expect(restores).toEqual([])
+  })
+})
+
+describe('what still restores', () => {
+  it('a start or resume brings the session back plain, whole, and says so', async () => {
+    const body = makeSession()
+    await archive()
+    expect(await restoreForStart([madeUp], SID)).toBe(path.join(proj, `${SID}.jsonl`))
+    expect(fs.readFileSync(path.join(proj, `${SID}.jsonl`), 'utf8')).toBe(body.main)
+    expect(fs.readFileSync(path.join(proj, SID, 'subagents', 'agent-a1.jsonl'), 'utf8')).toBe(body.agent)
+    expect(fs.readdirSync(proj).filter((n) => n.endsWith('.gz') || n.endsWith(MANIFEST_SUFFIX))).toEqual([])
+    expect(restores).toEqual([{ msg: 'transcript restored', sessionId: SID, dir: path.basename(proj), why: 'a start or resume' }])
+  })
+})

@@ -152,7 +152,7 @@ import { createClockSchedule } from './clock-schedule-core.js'
 import { takeTriggerStateSnapshot } from './trigger-state-snapshot-core.js'
 import { seedTriggerState } from './trigger-state-seed-core.js'
 import type { HostTriggerJudge } from './daemon-module-deps.js'
-import { archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneOpenTaskRepos, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, createBorrowIndex, BORROW_INDEX_FILE, createSweepGate, sweepBudgetMs, sweepBusyWords, sweepStop, type SweepStop, restoreSessionAnywhere, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
+import { setRemoteReader, archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneOpenTaskRepos, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, createBorrowIndex, BORROW_INDEX_FILE, createSweepGate, sweepBudgetMs, sweepBusyWords, sweepStop, type SweepStop, restoreSessionAnywhere, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
 import { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'
 import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
@@ -6262,12 +6262,33 @@ function fetchRemoteHistory(dir: string, sid: string): Promise<void> {
     }
     const deadline = Date.now() + HISTORY_FETCH_MS
     // The daemon's own work: it goes during a handover's pause. A start's restore is drained work, so
-    // the pause waits for it; a file read's restore (fs.read, fs.ls, fs.grep: daemon-fs-read.ts
-    // restoreForRead) is not waited for, and its fetch goes as it always did.
+    // the pause waits for it.
     relayToPrimary(target, home, 'history.fetch', EXTERNAL_CALLER_SID, { dir, sessionId: sid }, respond, false, deadline, undefined, 'own')
   })
 }
 setRemoteFetcher(fetchRemoteHistory)
+
+/**
+ * A read of a file only remote storage holds (transcript-read-through.ts) restores nothing: the
+ * server reads the compressed object into memory and answers its bytes (capability
+ * `history.read`), which are checked against the manifest's hash here and decompressed in memory.
+ * A file command's read is not drained work, so a pause does not wait for it.
+ */
+const HISTORY_READ_MS = 60_000
+function readRemoteHistory(dir: string, sid: string, rel: string, maxBytes: number): Promise<Buffer> {
+  return new Promise<Buffer>((resolve, reject) => {
+    const { target, home } = historyFetchTarget(sid)
+    if (!target) return reject(new RemoteHistoryError('the history of ' + sid + ' is in remote storage, and no server of its Walnut is connected to read it'))
+    const respond = (resp: Parameters<Parameters<typeof relayToPrimary>[5]>[0]) => {
+      if (!resp.ok) return reject(new RemoteHistoryError(resp.error?.message || 'the server could not read it from remote storage'))
+      const data = (resp.result as { data?: unknown }).data
+      if (typeof data !== 'string') return reject(new RemoteHistoryError('the server answered no bytes for ' + rel + ' of ' + sid))
+      resolve(Buffer.from(data, 'base64'))
+    }
+    relayToPrimary(target, home, 'history.read', EXTERNAL_CALLER_SID, { dir, sessionId: sid, rel, maxBytes }, respond, false, Date.now() + HISTORY_READ_MS, undefined, 'own')
+  })
+}
+setRemoteReader(readRemoteHistory)
 
 /**
  * `taskdir.pruneCaches {olderThanMs, transpiler?, installOlderThanMs?}`: bun's transpiler cache

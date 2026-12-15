@@ -20,8 +20,8 @@ function handler(home: string, fsImpl = fs) {
   expect(end).toBeGreaterThan(start)
   const js = ts.transpileModule(source.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   const context = vm.createContext({ fs: fsImpl, path, crypto, Buffer, HOME_DIR: home,
-    // The history archive's restore hook: nothing is archived in these homes.
-    restoreForRead: async () => {}, transcriptRestoreForRead: async () => {}, CLAUDE_PROJECTS_DIRS: [],
+    // The history archive's read-through: nothing is archived in these homes.
+    readThrough: async (p: string) => ({ at: p }), isArchiveGone: () => false, CLAUDE_PROJECTS_DIRS: [],
     ok, fail, CREDENTIAL_FILE_NAMES, refusedWithCopies,
   })
   const run = vm.runInContext(`${js}\n(cmd) => cmdFsReadBounded(cmd)`, context) as (cmd: Record<string, unknown>) => Promise<Answer>

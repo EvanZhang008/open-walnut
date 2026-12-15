@@ -7,7 +7,7 @@
  * session cost, the cost state of a resume, the cron restore and the stream rotation each looked
  * for one transcript with one awaited stat, access, lstat or readdir per folder (1,910 folders:
  * 15 s on a booting host). They now go through src/providers/fs-find-core.ts (findWalk,
- * firstInOrder, firstHeldOrRestored, forEachBounded); project-folder-lookups-bounded.test.ts
+ * firstInOrder, firstHeldOrKept, forEachBounded); project-folder-lookups-bounded.test.ts
  * counts their loop turns.
  *
  * The detector (tests/helpers/serial-folder-loops.ts, TypeScript AST) looks at every file under

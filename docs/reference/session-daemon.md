@@ -720,6 +720,42 @@ while any move runs is held and goes with the task, never `target_archived` (202
 Ratchet: `tests/core/sessions/host-lost-paths.test.ts` (every refusal on an unreachable host, per
 file, with its way out); live: `tests/fleet/host-lost.fleet.ts`.
 
+## A read never brings an archived session back to disk
+
+Old Claude Code sessions are archived on their own host (`src/providers/transcript-archive.ts`):
+`<sid>.jsonl` and the larger files under `<sid>/` become `<file>.gz` beside a manifest, and the
+`.gz` files may later go to remote storage, leaving only the manifest. **Only three things put
+them back as plain files**: a start, resume or fork of the session (`restoreForStart`), the
+`transcript.restore` command, and a change of the files themselves (a move of the conversation to
+another folder, a line added to the transcript; `restoreArchivedAt`). A read never does
+(2026-12-14: reads restored, and one reader that walked every session brought 664 of them back
+in a morning, 7.6 GB written; a whole rebuild of the search index would have brought back all
+24,315).
+
+A read answers the real content from the archive (`src/providers/transcript-read-through.ts`):
+
+| Command | An archived file answers |
+|---|---|
+| `fs.stat` | the plain file's size and mtime from the manifest (`archived: true`); nothing is fetched |
+| `fs.read`, `fs.readBounded`, `fs.readRange` | the bytes, decompressed as a stream out of the local `.gz`: a range skips to its start and keeps only what was asked. Each command keeps its own ceilings and error words. Ranges of one file that go forward continue one stream |
+| `fs.ls` | archived files under their plain names, with their plain sizes, in a project folder and in a session's `<sid>/...` folders; the archive's own files (`.gz`, manifest, lock, temp, set-aside) are left out |
+| `fs.find` | the plain path for a `<sid>.jsonl.gz` or manifest hit, nothing restored |
+
+A file only remote storage holds is read into memory, never to disk: the process manager asks its
+server (capability `history.read`; only the server holds the storage's credentials) for the
+compressed object, checks it against the manifest's hash and decompresses it in memory. At most
+16 MB compressed (`REMOTE_READ_MAX_BYTES`). Over that, or with the storage out of reach, the read
+fails with the reason in words; it never answers "missing", and a failure is remembered for a
+minute or more so a refusing storage is not asked on every read.
+
+A plain file at the path always wins, and so does the original set aside in the first hour after
+a pass (`<file>.walnut-orig`). The lookups (`findLocalJsonlPath`, `resolveJsonlPathHostLocal`)
+answer an archived session's plain path with nothing restored, so **no file is at that path**:
+read it through the file commands, or on the host with `openForRead`, `statForRead`,
+`readdirPlain` and `streamForRead`. Code that must change the file restores first, by name, and
+joins the list in `tests/providers/transcript-archive-sites-ratchet.test.ts`, which fails for any
+other caller of a restore.
+
 ## Daemon restart
 
 **Daemon restart:** old `cleanup()` leaves CLI alive. New daemon reconciles sessions.json then scans `.pgid` files: scan MUST skip sids already adopted (`if (sessions.has(sid)) continue`). All death paths funnel into `reapSession()` in `daemon-core.ts`; it calls `isTurnCompleteExit()` to normalize code to 0 when JSONL tail shows clean turn completion (otherwise every turn-end shows "exit -1" in UI).

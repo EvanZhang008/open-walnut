@@ -153,6 +153,8 @@ export async function handleGatewayCapability(
       return handleToolsCall(callerSid, payload ?? {}, host, d, meta);
     case 'history.fetch':
       return handleHistoryFetch(payload ?? {}, host);
+    case 'history.read':
+      return handleHistoryRead(payload ?? {}, host);
     // Old daemons / old shims still speak these — answer with the replacement
     // instead of a bare unknown-capability error.
     case 'peers.list':
@@ -181,6 +183,23 @@ async function handleHistoryFetch(payload: Record<string, unknown>, host: string
     return { ok: true, result: { files } };
   } catch (e) {
     return err('internal', `history.fetch: ${(e as Error).message}`);
+  }
+}
+
+// ── history.read — a daemon's read of a file only remote storage holds, nothing restored ──
+//
+// The same rule as history.fetch (only the local daemon, only this machine's history, the
+// server reads the manifest itself), but nothing is written: the compressed object comes into
+// memory, at most REMOTE_READ_MAX_BYTES, and goes back as base64 for the daemon to check
+// against the manifest's hash and decompress (transcript-read-through.ts).
+async function handleHistoryRead(payload: Record<string, unknown>, host: string): Promise<CapabilityOutcome> {
+  if (host !== '__local__') return err('bad_request', 'history.read: only this machine\'s history is in remote storage');
+  try {
+    const { readLocalArchiveFile } = await import('../history-remote/service.js');
+    const data = await readLocalArchiveFile(payload.dir, payload.sessionId, payload.rel, payload.maxBytes);
+    return { ok: true, result: { data: data.toString('base64'), bytes: data.length } };
+  } catch (e) {
+    return err('internal', `history.read: ${(e as Error).message}`);
   }
 }
 

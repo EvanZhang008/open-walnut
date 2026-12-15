@@ -51,6 +51,7 @@ import {
   type SkippedRewindCut,
 } from '../core/transcript-chain.js';
 import { resolveJsonlPathHostLocal } from './session-changes-core.js';
+import { statForRead, streamForRead, type ReadStat } from './transcript-read-through.js';
 
 /** A recorded in-place rewind cut, as it rides the wire (see InPlaceRewindCut). */
 export interface RewindProbeCut {
@@ -457,18 +458,21 @@ async function readSlimTranscript(
   jsonlPath: string,
   keepTextForUuid?: string,
 ): Promise<{ lines: RewindTranscriptLine[]; loadedLines: RewindTranscriptLine[]; lineCount: number }> {
-  const stat = await fsp.stat(jsonlPath);
+  // An archived transcript is read out of its archive as one stream, nothing restored (and nothing kept).
+  const seen = await statForRead(jsonlPath);
   const disabled = ['1', 'true', 'yes', 'on'].includes(process.env.CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP?.trim().toLowerCase() ?? '');
   // A read that keeps no line's text, of the CLI's own prefilter as it runs by default, reads only
   // what was appended since its last read of this file (appended-lines-cache.ts). A kept state is
   // the file's own lines folded once, so the answer is the fresh read's.
-  if (!keepTextForUuid && !disabled) {
+  if (!keepTextForUuid && !disabled && !seen.archived) {
+    const stat = await fsp.stat(jsonlPath);
     const { state, appendedBytes, fresh } = await slimReads.read(jsonlPath, stat, (s, text) => foldSlimLine(s, text), (s, st) => s.large === (st.size > CLI_TRANSCRIPT_PREFILTER_BYTES));
     lastSlimRead = { appendedBytes, fresh };
     return { lines: state.lines.slice(), loadedLines: state.prefilter.apply(state.lines.slice()), lineCount: state.lineCount };
   }
-  const state = newSlimState(stat.size, disabled);
-  const stream = fs.createReadStream(jsonlPath, { encoding: 'utf-8' });
+  const state = newSlimState(seen.size, disabled);
+  const stream = await streamForRead(jsonlPath);
+  stream.setEncoding('utf-8');
   const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
   try {
     for await (const text of rl) {
@@ -538,9 +542,9 @@ export async function probeTranscriptRewindHostLocal(
 ): Promise<RewindProbeOutput | null> {
   const jsonlPath = await resolveJsonlPathHostLocal(input.sessionId, input.cwd, input.claudeHome);
   if (!jsonlPath) return null;
-  let st: fs.Stats;
+  let st: ReadStat;
   try {
-    st = await fsp.stat(jsonlPath);
+    st = await statForRead(jsonlPath);
   } catch {
     return null;
   }

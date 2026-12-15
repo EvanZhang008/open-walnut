@@ -1,8 +1,14 @@
 /**
  * Session history archive: Claude Code transcripts nobody has touched for a
  * while are compressed in place on their own host, and come back the moment
- * anything opens them (2026-11-10, the user: keep 60 days plain, compress the
- * rest, decompress on open).
+ * a session is opened to run (2026-11-10, the user: keep 60 days plain, compress
+ * the rest, decompress on open). A read never brings one back: it answers the
+ * real bytes from the archive (transcript-read-through.ts; 2026-12-14, one
+ * reader restored 664 sessions, 7.6 GB written, in a morning). What restores:
+ * a start, resume or fork (restoreForStart), the `transcript.restore` command,
+ * and a change of the files themselves (a move to another folder, a line added
+ * to the transcript: restoreArchivedAt). The list of callers is held by
+ * tests/providers/transcript-archive-sites-ratchet.test.ts.
  *
  * A session is `<projects>/<dir>/<sid>.jsonl` plus its sidecar folder
  * `<sid>/` (subagent transcripts, tool results). Archived, it is
@@ -828,28 +834,6 @@ let info: (msg: string, fields: Record<string, unknown>) => void = () => {}
 export function setArchiveInfo(fn: (msg: string, fields: Record<string, unknown>) => void): void { info = fn }
 
 /**
- * Make sure a transcript or sidecar path is plain before it is opened: when
- * `p` is missing and belongs to an archived session, restore that session.
- * True when `p` exists afterwards. Never throws; a failed restore reads as
- * missing, which every caller already handles.
- */
-export async function ensurePlain(p: string, why?: string): Promise<boolean> {
-  let there = true
-  try { await fsp.lstat(p) } catch { there = false }
-  // Present or not, a path of a session with a manifest (its sidecar folder, a
-  // transcript a stopped pass left plain) is restored, so what it lists is whole.
-  const at = await archivedSessionOf(p)
-  if (!at) return there
-  try { await restoreSession(at.dir, at.sid, why ? { why } : undefined) } catch (e) {
-    // Kept in remote storage and not fetched: the read goes on as for a missing file, so say why here.
-    if (e instanceof RemoteHistoryError && !e.repeated) log(`restore of ${at.sid} from remote storage failed: ${e.message}`)
-    return there
-  }
-  return fsp.lstat(p).then(() => true, () => false)
-}
-
-
-/**
  * The archived session a path belongs to: `<dir>/<sid>.jsonl` itself, or a
  * file under `<dir>/<sid>/`. Checked against the disk (an archive or a
  * manifest must be there), so an ordinary missing file is not taken for one.
@@ -873,8 +857,8 @@ export async function archivedSessionOf(p: string): Promise<{ dir: string; sid: 
 
 /**
  * Find session `sid` archived (or being archived) in any project dir under the
- * roots; restore it and return its plain path. A resume calls this: it marks
- * the session opened first, so a pass at work on it gives up.
+ * roots; restore it and return its plain path (the `transcript.restore` command).
+ * It marks the session opened first, so a pass at work on it gives up.
  */
 export async function restoreSessionAnywhere(projectsDirs: string[], sid: string, why?: string): Promise<string | null> {
   return restoreForStart(projectsDirs, sid, why).catch(() => null)
@@ -932,20 +916,10 @@ export async function restoreForStart(projectsDirs: string[], sid: string, why =
   return null
 }
 
-const underAny = (p: string, roots: readonly string[]): boolean => {
+/** Is `p` one of the roots or under one? */
+export const underAny = (p: string, roots: readonly string[]): boolean => {
   const abs = path.resolve(p)
-  return roots.some((r) => abs === r || abs.startsWith(path.resolve(r) + path.sep))
-}
-
-/**
- * The daemon's file commands call this first with the path they were asked for:
- * a transcript or sidecar path of an archived session under one of the
- * projects dirs comes back plain before the command reads, stats or lists it.
- * Any other path costs one prefix check. Never throws.
- */
-export async function restoreForRead(p: unknown, projectsDirs: readonly string[], why = 'a read'): Promise<void> {
-  if (typeof p !== 'string' || !p || !underAny(p, projectsDirs)) return
-  await ensurePlain(p, why).catch(() => false)
+  return roots.some((r) => abs === path.resolve(r) || abs.startsWith(path.resolve(r) + path.sep))
 }
 
 /**
@@ -962,25 +936,27 @@ export function findNameMatch(entry: string, name: string): boolean {
 
 /**
  * An `fs.find` for `<sid>.jsonl` matches names by substring, so it also finds
- * `<sid>.jsonl.gz`: such a hit is restored and answered as its plain path (or
- * left out when it cannot be), and so is a manifest it matched (findNameMatch);
- * our own lock and temp files and other manifests are left out, and each path is named once.
+ * `<sid>.jsonl.gz`: such a hit is answered as its plain path, and so is a manifest
+ * it matched (findNameMatch). Nothing is restored: the file commands read that path
+ * through the archive (transcript-read-through.ts), and a start restores it. A `.gz`
+ * with no manifest is not ours and is left out, as are our own lock and temp files
+ * and other manifests; each path is named once.
  */
 export async function plainFindResults(found: readonly string[], name: string): Promise<string[]> {
   const out: string[] = []
   for (const f of found) {
     const base = path.basename(f)
-    // A session kept only in remote storage has nothing here but its manifest: restore it, answer its transcript.
+    // A session kept only in remote storage has nothing here but its manifest: answer its transcript.
     if (base.endsWith(MANIFEST_SUFFIX) && findNameMatch(base, name) && !base.includes(name)) {
       const plain = path.join(path.dirname(f), name)
-      if (!(await ensurePlain(plain, 'fs.find').catch(() => false))) continue
       if (!out.includes(plain)) out.push(plain)
       continue
     }
     if (base.includes(TMP_TAG) || base.includes(CONFLICT_TAG) || base.endsWith(ORIG_SUFFIX) || base.endsWith(MANIFEST_SUFFIX) || base.endsWith(LOCK_SUFFIX)) continue
     if (isArchivedTranscriptName(base) && !name.endsWith(ARCHIVE_SUFFIX)) {
       const plain = f.slice(0, -ARCHIVE_SUFFIX.length)
-      if (!(await ensurePlain(plain, 'fs.find').catch(() => false))) continue
+      const sid = transcriptSessionId(base)!
+      if (!(await exists(plain)) && !(SID_RE.test(sid) && (await exists(manifestPath(path.dirname(f), sid))))) continue
       if (!out.includes(plain)) out.push(plain)
       continue
     }
@@ -1019,18 +995,23 @@ export function liveTranscriptIdsFromPs(psOutput: string): Set<string> {
 
 /**
  * Restore session `sid` in project dir `dir` when it is archived there (its
- * manifest is present): async, for callers on a busy event loop that already
- * know the dir. True when its transcript is plain afterwards. Never throws.
+ * manifest is present): for a caller about to change the session's files (move
+ * them, add a line), never for a read. True when its transcript is plain
+ * afterwards. Never throws.
  */
-export async function restoreArchivedAt(dir: string, sid: string, why = 'a server read'): Promise<boolean> {
+export async function restoreArchivedAt(dir: string, sid: string, why = 'a change of its files'): Promise<boolean> {
   if (!SID_RE.test(sid)) return false
   try { await fsp.access(manifestPath(dir, sid)) } catch { return false }
-  return restoreSession(dir, sid, { why }).catch(() => false)
+  return restoreSession(dir, sid, { why }).catch((e) => {
+    // Kept in remote storage and not fetched: the caller goes on without it, so say why here.
+    if (e instanceof RemoteHistoryError && !e.repeated) log(`restore of ${sid} from remote storage failed: ${(e as Error).message}`)
+    return false
+  })
 }
 
 /** The pieces transcript-offload.ts shares with the archive: one lock, one manifest format, one way to place a file. */
 export const archiveInternals = {
-  tryLock, lockWait, withBeat, beat, stillHeld, readManifest, writeManifest, manifestPath, install, tmpName, fsyncPath, exists, heldHere, ORIG_SUFFIX, SID_RE,
+  tryLock, lockWait, withBeat, beat, stillHeld, readManifest, writeManifest, manifestPath, install, tmpName, fsyncPath, exists, heldHere, ORIG_SUFFIX, SID_RE, TMP_TAG, LOCK_SUFFIX,
 }
 
 /** Is session `sid` archived in `dir`? One stat, off the event loop. */

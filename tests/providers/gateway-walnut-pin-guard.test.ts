@@ -57,6 +57,7 @@ const RELAY_CALLERS: Record<string, string> = {
   sendGatewayRequest: 'gatewayTargetFor',
   sendPluginJobGatewayRequest: 'a socket bound to the job\'s own Walnut only',
   fetchRemoteHistory: 'historyFetchTarget: the session\'s own Walnut through gatewayTargetFor',
+  readRemoteHistory: 'historyFetchTarget, as fetchRemoteHistory: a read of a file only remote storage holds',
 }
 
 describe('a session\'s call goes only to a server of its own Walnut', () => {

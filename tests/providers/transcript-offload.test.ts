@@ -9,7 +9,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { MANIFEST_SUFFIX, RemoteHistoryError, archiveTranscripts, ensurePlain, findNameMatch, plainFindResults, restoreSession, setRemoteFetcher } from '../../src/providers/transcript-archive.js'
+import { restorePlain } from '../helpers/restore-archived.js'
+import { MANIFEST_SUFFIX, RemoteHistoryError, archiveTranscripts, findNameMatch, plainFindResults, restoreSession, setRemoteFetcher } from '../../src/providers/transcript-archive.js'
 import { resetRemoteFailures } from '../../src/providers/transcript-remote-retry.js'
 import { OFFLOAD_KEEP_MS, fetchRemoteArchive, offloadArchived, remoteTierStatus, type OffloadStore } from '../../src/providers/transcript-offload.js'
 import { LIFECYCLE_RULE_ID, remoteStore, remoteTimeouts, resolveRemote, setupBucket, testRemote } from '../../src/core/history-remote/store.js'
@@ -127,7 +128,7 @@ describe('remote history tier (fake S3)', () => {
 
     // Opening: fetched, checked, decompressed.
     useFetcher()
-    expect(await ensurePlain(path.join(proj, 's-a.jsonl'))).toBe(true)
+    expect(await restorePlain(path.join(proj, 's-a.jsonl'))).toBe(true)
     expect(fs.readFileSync(path.join(proj, 's-a.jsonl'), 'utf8')).toBe(body.main)
     expect(fs.readFileSync(path.join(proj, 's-a/subagents/agent-a1.jsonl'), 'utf8')).toBe(body.agent)
     expect(fs.existsSync(path.join(proj, 's-a' + MANIFEST_SUFFIX))).toBe(false)
@@ -211,8 +212,8 @@ describe('remote history tier (fake S3)', () => {
   it('opening with storage unreachable, or with no way to fetch, fails plainly and touches nothing', async () => {
     await offloaded('s-off')
     await expect(restoreSession(proj, 's-off')).rejects.toThrow(/in remote storage, and this host cannot fetch it now/)
-    // A reader (the daemon's file commands) gets no plain file and reads on as for a missing one.
-    expect(await ensurePlain(path.join(proj, 's-off.jsonl'))).toBe(false)
+    // A restore that is not a start (a move of its files) gets no plain file and goes on without one.
+    expect(await restorePlain(path.join(proj, 's-off.jsonl'))).toBe(false)
     useFetcher()
     s3.faults.failAll = true
     await expect(restoreSession(proj, 's-off')).rejects.toBeInstanceOf(RemoteHistoryError)
@@ -321,7 +322,7 @@ describe('review round 1 (2026-11-11): integrity, conflicts, deadlines, setup, f
     expect(fs.readdirSync(proj).filter((n) => n.includes('walnut-conflict'))).toEqual([])
   })
 
-  it('a find for <sid>.jsonl matches the manifest of a session only in remote storage and answers its restored transcript', async () => {
+  it('a find for <sid>.jsonl matches the manifest of a session only in remote storage and answers the path of its transcript, nothing fetched', async () => {
     const body = await offloaded('s-find')
     expect(findNameMatch('s-find' + MANIFEST_SUFFIX, 's-find.jsonl')).toBe(true)
     expect(findNameMatch('s-other' + MANIFEST_SUFFIX, 's-find.jsonl')).toBe(false)
@@ -329,7 +330,9 @@ describe('review round 1 (2026-11-11): integrity, conflicts, deadlines, setup, f
     useFetcher()
     const out = await plainFindResults([path.join(proj, 's-find' + MANIFEST_SUFFIX)], 's-find.jsonl')
     expect(out).toEqual([path.join(proj, 's-find.jsonl')])
-    expect(fs.readFileSync(out[0], 'utf8')).toBe(body.main)
+    // The find names the path and fetches nothing: a read of it goes through the archive, a start restores it.
+    expect(fs.existsSync(out[0])).toBe(false)
+    expect(body.main.length).toBeGreaterThan(0)
     // A manifest a find for something else matched (a substring) is still left out.
     expect(await plainFindResults([path.join(proj, 's-x' + MANIFEST_SUFFIX)], 's-x')).toEqual([])
   })

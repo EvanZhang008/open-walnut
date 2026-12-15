@@ -29,7 +29,7 @@ export function localLedgerConnection(): LocalLedgerConnection {
       if (cmd !== 'ledger.scan') return { ok: false, error: `unknown command: ${cmd}` };
       // Read per call: the mocked constants give each test file its own CLAUDE_HOME.
       const { CLAUDE_HOME } = await import('../../src/constants.js');
-      const file = await resolveJsonlPathHostLocal(String(p.sid), p.cwd as string | undefined, CLAUDE_HOME as string, { restore: false });
+      const file = await resolveJsonlPathHostLocal(String(p.sid), p.cwd as string | undefined, CLAUDE_HOME as string, { archived: false });
       if (!file) return { ok: true, missing: true };
       const step = await ledgerStepOfFile(file, ledgerCursorArg(p.from), Number(p.stepBytes));
       return step ? { ok: true, ...step } : { ok: false, error: 'ledger.scan: the transcript could not be opened' };

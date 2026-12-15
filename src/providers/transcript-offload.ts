@@ -51,6 +51,8 @@ export interface OffloadStore {
 export interface FetchStore {
   /** Download `key` of `bucket` (at `endpoint`, in `region`, reached as `auth` when the upload recorded it) into `dst`. */
   get(remote: { bucket: string; endpoint?: string; region?: string; auth?: RemoteAuth }, key: string, dst: string): Promise<void>
+  /** The same object into memory, refused once it passes `maxBytes` (a read that restores nothing). */
+  getBytes?(remote: { bucket: string; endpoint?: string; region?: string; auth?: RemoteAuth }, key: string, maxBytes: number): Promise<Buffer>
 }
 
 export interface OffloadOptions {
@@ -236,6 +238,27 @@ export async function fetchRemoteArchive(dir: string, sid: string, store: FetchS
     }
   }
   return got
+}
+
+/**
+ * The compressed object of archive file `rel` of `sid` in `dir`, read from remote storage into
+ * memory: for a read of a file only remote storage holds (transcript-read-through.ts). Nothing
+ * is written here, and no lock is taken. Checked against the manifest's sha256 and size.
+ */
+export async function readRemoteArchiveFile(dir: string, sid: string, rel: string, store: FetchStore, maxBytes: number): Promise<Buffer> {
+  if (!A.SID_RE.test(sid)) throw new RemoteHistoryError(`not a session id: ${sid}`)
+  const m = await A.readManifest(dir, sid)
+  const rf = m?.remote?.files.find((x) => x.rel === rel)
+  if (!m?.remote || !rf) throw new RemoteHistoryError(`${rel} of ${sid} is not in remote storage`)
+  if (rf.gzSize > maxBytes) throw new RemoteHistoryError(`${rel} of ${sid} is too large to read from remote storage (${rf.gzSize} bytes compressed, at most ${maxBytes})`)
+  if (!store.getBytes) throw new RemoteHistoryError('this remote storage cannot be read into memory')
+  try {
+    const data = await store.getBytes(m.remote, rf.key, maxBytes)
+    if (data.length !== rf.gzSize || createHash('sha256').update(data).digest('hex') !== rf.gzSha256) throw new RemoteHistoryError(`${rf.key} in remote storage does not match what was uploaded`)
+    return data
+  } catch (e) {
+    throw e instanceof RemoteHistoryError ? e : new RemoteHistoryError(`could not read ${rf.key} from remote storage: ${(e as Error).message}`)
+  }
 }
 
 /** Sessions here and their bytes, by where their history is: plain-but-archived here, uploaded, only remote. */

@@ -113,7 +113,9 @@ describe('the handover check and the stop read one rule (guard)', () => {
   it('the daemon\'s own work still relays while paused: a session start\'s history fetch goes, the pause\'s drain waits for it (round 2 regression)', () => {
     expect(body('function fetchRemoteHistory(')).toMatch(/relayToPrimary\(target, home, 'history\.fetch', [^\n]*, 'own'\)/)
     // Only the daemon's own work says so: every caller's call keeps the default ('call').
-    expect(src.match(/, 'own'\)/g)).toHaveLength(1)
+    expect(src.match(/, 'own'\)/g)).toHaveLength(2)
+    // The second: a read of a file only remote storage holds (nothing restored).
+    expect(body('function readRemoteHistory(')).toMatch(/relayToPrimary\(target, home, 'history\.read', [^\n]*, 'own'\)/)
     expect(goesWhilePaused('own')).toBe(true)
   })
 

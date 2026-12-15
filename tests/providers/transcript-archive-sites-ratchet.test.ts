@@ -5,6 +5,12 @@
  * below); each is listed with how it copes. A new file that touches
  * transcripts fails here until it is listed, so the archive never silently
  * hides a session from a reader nobody thought of.
+ *
+ * And no read may bring an archived session back to disk (2026-12-14: reads restored, and one
+ * reader that walked every session brought 664 back plain in a morning, 7.6 GB written). A read
+ * answers from the archive (src/providers/transcript-read-through.ts). The last block lists every
+ * caller of a restore: a start, the `transcript.restore` command, and a change of the files
+ * themselves. A new caller fails it.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -15,8 +21,9 @@ const ROOT = path.resolve(__dirname, '../..')
 
 /** How each file copes with an archived session. */
 const SITES: Record<string, string> = {
-  // Restore at the point of reading.
-  'src/providers/daemon-standalone.ts': 'restores: fs.read/readRange/readBounded/stat/ls/find and a start restores first (restoreForRead, plainFindResults, restoreForStart)',
+  // Read through the archive, restoring nothing (transcript-read-through.ts); a start restores.
+  'src/providers/daemon-standalone.ts': 'reads through: fs.read/readRange/readBounded/stat/ls/find answer from the archive (readThrough, plainListing, plainFindResults); a start restores first (restoreForStart)',
+  'src/providers/transcript-read-through.ts': 'the read-through itself: an archived file\'s bytes from its `.gz` or from remote storage into memory, never to disk',
   'src/providers/daemon-session-start.ts': 'the daemon\'s own stream file (STREAMS_DIR), never a transcript; a start restores its source first (restoreForStart)',
   'src/providers/daemon-session-commands.ts': 'the daemon\'s own stream file (STREAMS_DIR) an attach folds, never a transcript',
   'src/providers/daemon-session-state.ts': 'the daemon\'s own stream files (STREAMS_DIR: getState\'s rebuild, rename, read-history and its subagent files), never a transcript',
@@ -28,41 +35,41 @@ const SITES: Record<string, string> = {
   'src/providers/transcript-archive.ts': 'the archive itself',
   'src/providers/codex-thread-provider.ts': 'reads the first line of a Codex rollout under CODEX_HOME/sessions (Codex\'s own file, which the archive never moves), never a Claude transcript',
   'src/providers/history-ready-core.ts': 'reads bounded .jsonl.gz tails through gunzip without restoring; an offloaded transcript or archived rewind answers none',
-  'src/core/sessions/host-history-kept-disk.ts': 'its own copies of host history answers under cache/host-answers (`<sha1>.jsonl`), never a transcript; a read of the session itself goes to its host, which restores',
+  'src/core/sessions/host-history-kept-disk.ts': 'its own copies of host history answers under cache/host-answers (`<sha1>.jsonl`), never a transcript; a read of the session itself goes to its host, which reads through',
   'src/core/sessions/host-history-kept-side.ts': 'the side records (`<sha1>.ver`) beside those copies under cache/host-answers, never a transcript',
   'src/core/history-remote/loading.ts': 'reads only the manifest (is the session kept remotely?) and a stat of its transcript and .gz',
-  'src/core/session-file-reader.ts': 'restores: findLocalJsonlPath restores a session archived on this machine; every other read goes through the daemon file commands',
-  'src/providers/session-changes-core.ts': 'restores: resolveJsonlPathHostLocal restores on a miss (changes, rewind, path resolution)',
-  'src/providers/daemon-changes.ts': 'ledger.scan finds a transcript with resolveJsonlPathHostLocal({ restore: false }): an archived session answers missing, never restored for a search read',
-  'src/core/session-jsonl-migration.ts': 'restores before it moves a transcript to a new cwd',
+  'src/core/session-file-reader.ts': 'findLocalJsonlPath answers an archived session\'s plain path with nothing restored; every read goes through the daemon file commands',
+  'src/providers/session-changes-core.ts': 'resolveJsonlPathHostLocal answers an archived session\'s plain path with nothing restored; the changes parse opens it with openForRead / statForRead / readdirPlain',
+  'src/providers/daemon-changes.ts': 'ledger.scan finds a transcript with resolveJsonlPathHostLocal({ archived: false }): an archived session answers missing',
+  'src/core/session-jsonl-migration.ts': 'restores before it moves a transcript to a new cwd (a change of the files, not a read)',
   'src/core/stream-retention.ts': 'counts an archived transcript as the copy that makes a stream capture recoverable',
   'src/core/sessions/cli-prompt-record.ts': 'reads the tail of a canonical transcript for the CLI\'s prompt record without restoring: an archived one answers unknown, and the row keeps its prompt',
   'src/core/sessions/adopt-search-session.ts': 'counts an archived transcript as present (a resume restores it)',
   'src/core/leader/switch/session-carry.ts': 'carries and places an archived session as it is (`<sid>.jsonl.gz`, its manifest, its sidecar `.gz` files: historyIn counts it present), so it restores on open in the new folder',
-  // Read through the daemon file commands, which restore.
-  'src/core/daemon-file-reader.ts': 'daemon fs.* (restores)',
-  'src/core/session-changes.ts': 'daemon fs.* (restores)',
-  'src/core/history-anchor-reach.ts': 'daemon fs.* (restores)',
-  'src/core/session-history.ts': 'daemon fs.* (restores)',
-  'src/core/sessions/engine-switch-context.ts': 'daemon fs.* (restores)',
-  'src/core/sessions/folder-gone.ts': 'findLocalJsonlPath / fs.find (both restore)',
-  'src/core/sessions/session-extras.ts': 'findLocalJsonlPath (restores)',
-  'src/core/sessions/session-lifecycle.ts': 'findLocalJsonlPath / fs.find (both restore)',
-  'src/core/sessions/session-record-recovery.ts': 'daemon fs.* (restores)',
-  'src/core/session-health-monitor.ts': 'findLocalJsonlPath (restores); reads live sessions only',
-  'src/core/transfer/daemon-transfer-client.ts': 'fs.find (restores)',
-  'src/core/transfer/engine-records.ts': 'findTranscript, fs.find (restores); a moved session\'s raw transcript is copied to the move\'s archive',
-  'src/core/transfer/transfer.ts': 'fs.find / fs.readRange (restore)',
-  'src/providers/claude-code-session.ts': 'probeSessionPath is fs.stat / fs.find (restore); the rest reads live sessions',
-  'src/utils/plan-message.ts': 'readSessionJsonlContent, daemon fs.* (restores)',
-  'src/providers/path-resolve-core.ts': 'resolveJsonlPathHostLocal (restores)',
-  'src/providers/transcript-rewind-core.ts': 'resolveJsonlPathHostLocal (restores)',
-  'src/core/subagents/on-host.ts': 'fs.find (restores) of its own session\'s transcript, a few minutes old, to remove it',
-  'src/core/team-reader.ts': 'reads a session the history read already restored (the panel opens history first)',
+  // Read through the daemon file commands, which answer from the archive.
+  'src/core/daemon-file-reader.ts': 'daemon fs.* (reads through)',
+  'src/core/session-changes.ts': 'daemon fs.* (reads through)',
+  'src/core/history-anchor-reach.ts': 'daemon fs.* (reads through)',
+  'src/core/session-history.ts': 'daemon fs.* (reads through)',
+  'src/core/sessions/engine-switch-context.ts': 'daemon fs.* (reads through)',
+  'src/core/sessions/folder-gone.ts': 'findLocalJsonlPath / fs.find name the path; a move of the conversation restores it first (restoreArchivedAt, transcript.restore)',
+  'src/core/sessions/session-extras.ts': 'findLocalJsonlPath names the path; execute-compact adds a line to the transcript and resumes it, so it restores first (restoreArchivedAt)',
+  'src/core/sessions/session-lifecycle.ts': 'findLocalJsonlPath / fs.find: is there a conversation to resume (an archived one counts; the start restores it)',
+  'src/core/sessions/session-record-recovery.ts': 'daemon fs.* (reads through)',
+  'src/core/session-health-monitor.ts': 'findLocalJsonlPath, then its own tail read: live sessions only, which a start made plain',
+  'src/core/transfer/daemon-transfer-client.ts': 'fs.find names the path, fs.readRange reads through; restoreTranscriptOn sends transcript.restore for a move',
+  'src/core/transfer/engine-records.ts': 'findTranscript, fs.find, then fs.ls and fs.readRange (read through: plain names and sizes); a moved session\'s raw transcript is copied to the move\'s archive',
+  'src/core/transfer/transfer.ts': 'fs.find / fs.readRange (read through)',
+  'src/providers/claude-code-session.ts': 'probeSessionPath is fs.stat / fs.find (an archived session counts as there; its start restores it); the rest reads live sessions',
+  'src/utils/plan-message.ts': 'readSessionJsonlContent, daemon fs.* (reads through)',
+  'src/providers/path-resolve-core.ts': 'resolveJsonlPathHostLocal, then openForRead: an archived transcript\'s tail is read from the archive',
+  'src/providers/transcript-rewind-core.ts': 'resolveJsonlPathHostLocal, then statForRead / streamForRead: an archived transcript is streamed from the archive',
+  'src/core/subagents/on-host.ts': 'fs.find of its own session\'s transcript, a few minutes old (never archived), to remove it',
+  'src/core/team-reader.ts': 'a plain local session by its own files; an archived local session and a remote one through the daemon file commands (teamFilesHost), which read through',
   // Live sessions only: never older than the archive age.
   'src/providers/stream-fold-core.ts': 'live or resuming sessions; a resume restores before the fold reads the transcript',
   'src/providers/daemon-cron-host.ts': 'a session with an armed cron, which expires after 7 days',
-  'src/providers/follower-reads-core.ts': 'a gate on the plain path; the read behind it restores',
+  'src/providers/follower-reads-core.ts': 'a gate on the plain path; the read behind it reads through',
   'src/utils/session-liveness.ts': 'stream captures of live sessions',
   // Usage and cost read an archive through gunzip, never restoring it (usage-archived-history.test.ts).
   'src/providers/usage-scan-core.ts': 'reads `.jsonl.gz` through gunzip: canonicalFiles, readObjects, the cost state, foldTail',
@@ -83,7 +90,7 @@ const SITES: Record<string, string> = {
   'src/core/time-tracking/screentime-store.ts': 'not a transcript',
   'src/core/time-tracking/store.ts': 'not a transcript',
   'src/core/time-tracking/store-read.ts': 'not a transcript',
-  'src/providers/transfer-core.ts': 'writes a transferred transcript into its own transfer folder; the sending side reads it through fs.find (restores)',
+  'src/providers/transfer-core.ts': 'writes a transferred transcript into its own transfer folder; the sending side reads it through fs.find and fs.readRange (read through)',
   'src/web/routes/time.ts': 'not a transcript',
   'src/providers/codex-outside-core.ts': 'Codex sessions, not Claude Code',
   'src/providers/ephemeral-session-gate.ts': 'argument gate, no file access',
@@ -109,35 +116,33 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 
 /**
  * Search reads every session: on each change, in its ledger walk over all of them, and in a whole
- * rebuild. A read there that restores brings every archived session back plain, from remote storage
+ * rebuild. A read there that restored brought every archived session back plain, from remote storage
  * too (2026-12-14: the ledger walk found this machine's transcripts through the daemon's fs.stat, 328
  * sessions in 45 minutes, about 4 GB written in 10 minutes, 24,672 queued). Each search module that
  * reaches a transcript reader is listed with how it keeps archived sessions as they are.
  */
 const SEARCH_READERS: Record<string, string> = {
-  // Open member: a sync reads one changed session (restores that one); a whole rebuild (manual, or an
-  // empty index) reads every session and so restores every archived one.
-  'src/core/search/build.ts': 'readSessionHistoryTail (restores): one changed session per sync; a whole rebuild restores every archived session',
+  'src/core/search/build.ts': 'readSessionHistoryTail, through the daemon file commands: an archived session\'s body is read from its archive, so a sync and a whole rebuild restore nothing',
 }
 const SEARCH_DIRS = ['src/core/search', 'src/lib/hybrid-search']
-const RESTORING_READERS = /session-history\.js|daemon-file-reader\.js|session-file-reader\.js|locateSessionTranscript\(|readSessionHistory\w*\(/
+const TRANSCRIPT_READERS = /session-history\.js|daemon-file-reader\.js|session-file-reader\.js|locateSessionTranscript\(|readSessionHistory\w*\(/
 
-describe('transcript archive: search never restores an archived session', () => {
+describe('transcript archive: search reads archived sessions as they are', () => {
   const files = SEARCH_DIRS.flatMap((d) => sourceFiles(path.join(ROOT, d)))
     .map((p) => path.relative(ROOT, p).split(path.sep).join('/'))
-  const reaching = files.filter((f) => RESTORING_READERS.test(fs.readFileSync(path.join(ROOT, f), 'utf8')))
+  const reaching = files.filter((f) => TRANSCRIPT_READERS.test(fs.readFileSync(path.join(ROOT, f), 'utf8')))
 
   it('a search module that reaches a transcript reader is listed', () => {
     expect(reaching.filter((f) => !(f in SEARCH_READERS))).toEqual([])
     expect(Object.keys(SEARCH_READERS).filter((f) => !reaching.includes(f))).toEqual([])
   })
 
-  it('the ledger reads only through ledger.scan, which finds a transcript without restoring', () => {
+  it('the ledger reads only through ledger.scan, which takes plain transcripts only', () => {
     const ledger = fs.readFileSync(path.join(ROOT, 'src/core/search/session-ledger.ts'), 'utf8')
     expect(ledger).toMatch(/conn\.send\('ledger\.scan'/)
-    expect(ledger).not.toMatch(RESTORING_READERS)
+    expect(ledger).not.toMatch(TRANSCRIPT_READERS)
     expect(fs.readFileSync(path.join(ROOT, 'src/providers/daemon-changes.ts'), 'utf8'))
-      .toMatch(/resolveJsonlPathHostLocal\(sid, cwd, CLAUDE_CONFIG_HOME, \{ restore: false \}\)/)
+      .toMatch(/resolveJsonlPathHostLocal\(sid, cwd, CLAUDE_CONFIG_HOME, \{ archived: false \}\)/)
   })
 })
 
@@ -154,25 +159,89 @@ describe('transcript archive: every transcript site is listed', () => {
     expect(Object.keys(SITES).filter((f) => !found.includes(f))).toEqual([])
   })
 
-  it('the restoring sites really call the archive', () => {
+  it('the file commands read through the archive, and a start restores', () => {
     const calls: Record<string, RegExp> = {
-      'src/providers/daemon-standalone.ts': /restoreForRead\(filePath, CLAUDE_PROJECTS_DIRS, 'fs\.read'\)[\s\S]*plainFindResults\(found, name\)[\s\S]*restoreForStart\(CLAUDE_PROJECTS_DIRS, archivedSource\)|restoreForStart\(CLAUDE_PROJECTS_DIRS, archivedSource\)[\s\S]*restoreForRead\(filePath, CLAUDE_PROJECTS_DIRS, 'fs\.read'\)/,
-      'src/core/session-file-reader.ts': /restoreArchivedAt\(/,
-      'src/providers/session-changes-core.ts': /restoreArchivedAt\(/,
+      'src/providers/daemon-standalone.ts': /plainFindResults\(found, name\)[\s\S]*restoreForStart\(CLAUDE_PROJECTS_DIRS, archivedSource\)|restoreForStart\(CLAUDE_PROJECTS_DIRS, archivedSource\)[\s\S]*plainFindResults\(found, name\)/,
       'src/core/session-jsonl-migration.ts': /restoreArchivedAt\(/,
       'src/core/stream-retention.ts': /transcriptSessionId\(/,
+      'src/providers/session-changes-core.ts': /openForRead\([\s\S]*statForRead\([\s\S]*readdirPlain\(/,
+      'src/providers/path-resolve-core.ts': /openForRead\(/,
+      'src/providers/transcript-rewind-core.ts': /streamForRead\(/,
     }
     // The daemon reads as its whole runtime: daemon-standalone.ts and its area modules (the fs commands are daemon-fs-read.ts).
     const textOf = (file: string) => (file === 'src/providers/daemon-standalone.ts' ? daemonRuntimeText() : fs.readFileSync(path.join(ROOT, file), 'utf8'))
     for (const [file, re] of Object.entries(calls)) expect(textOf(file), file).toMatch(re)
-    // The daemon restores in each file command.
+    // Each file command asks the read-through first.
     const sa = daemonRuntimeText()
     // fs.readRange's read is readRangeBytes, which its command and the server in this process call (daemon-fs-read.ts).
-    for (const fn of ['cmdFsRead', 'cmdFsStat', 'readRangeBytes', 'cmdFsLs', 'cmdFsReadBounded']) {
+    for (const fn of ['cmdFsRead', 'cmdFsStat', 'readRangeBytes', 'cmdFsReadBounded']) {
       const body = sa.slice(sa.indexOf(`async function ${fn}(`), sa.indexOf('\n}\n', sa.indexOf(`async function ${fn}(`)))
-      expect(body, fn).toMatch(/await restoreForRead\(/)
+      expect(body, fn).toMatch(/await readThrough\(filePath, CLAUDE_PROJECTS_DIRS\)/)
     }
+    const ls = sa.slice(sa.indexOf('async function cmdFsLs('))
+    expect(ls.slice(0, ls.indexOf('\n}\n')), 'cmdFsLs').toMatch(/await plainListing\(dirPath, /)
     const range = sa.slice(sa.indexOf('async function cmdFsReadRange('))
     expect(range.slice(0, range.indexOf('\n  }\n')), 'cmdFsReadRange reads through readRangeBytes').toMatch(/await readRangeBytes\(/)
+  })
+})
+
+/**
+ * The class: anything that brings an archived session back to disk. Every caller in src/ of a
+ * function that restores, and every sender of the `transcript.restore` command, is listed here
+ * with why it may. A read is never a reason: a file not listed that calls one fails, and so does
+ * a new restoring function in the archive that this list does not know.
+ */
+const RESTORERS = ['restoreSession', 'restoreSessionAnywhere', 'restoreForStart', 'restoreArchivedAt', 'restoreTranscriptOn']
+/** Gone for good: they restored for reads. */
+const REMOVED = ['restoreForRead', 'ensurePlain', 'firstHeldOrRestored']
+const MAY_RESTORE: Record<string, { calls: string[]; why: string }> = {
+  'src/providers/transcript-archive.ts': { calls: ['restoreForStart', 'restoreSession'], why: 'the archive itself: its restore functions call each other' },
+  'src/providers/daemon-session-start.ts': { calls: ['restoreForStart'], why: 'a start, resume or fork runs the session: the CLI needs its plain transcript' },
+  'src/providers/daemon-standalone.ts': { calls: ['restoreSessionAnywhere'], why: 'the explicit `transcript.restore` command' },
+  'src/core/session-jsonl-migration.ts': { calls: ['restoreArchivedAt'], why: 'a jsonl migration moves the session\'s files to another folder' },
+  'src/core/sessions/folder-gone.ts': { calls: ['restoreArchivedAt', 'restoreTranscriptOn'], why: 'a move of the conversation to another folder moves the session\'s files' },
+  'src/core/sessions/session-extras.ts': { calls: ['restoreArchivedAt'], why: 'execute-compact adds a line to the transcript and resumes the session from it' },
+  'src/core/transfer/daemon-transfer-client.ts': { calls: ['transcript.restore'], why: 'restoreTranscriptOn: the one sender of `transcript.restore`, for a move on another host' },
+}
+const USE_READ_THROUGH = 'A read must never restore an archived session (2026-12-14: 664 sessions, 7.6 GB written in a morning). '
+  + 'Read it through the archive instead: the process manager\'s fs.* commands answer an archived file\'s real bytes, and code on the host uses '
+  + 'openForRead / statForRead / readdirPlain / streamForRead (src/providers/transcript-read-through.ts). Only a start, the transcript.restore '
+  + 'command and a change of the session\'s files may restore; such a caller is added to MAY_RESTORE with its reason.'
+
+describe('transcript archive: only a start, transcript.restore and a change of the files restore', () => {
+  const files = sourceFiles(path.join(ROOT, 'src')).map((p) => path.relative(ROOT, p).split(path.sep).join('/'))
+  /** Code only: a name in a comment is not a call. */
+  const codeOf = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8')
+    .split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
+  const callsIn = (file: string): string[] => {
+    const code = codeOf(file)
+    const out = RESTORERS.filter((fn) => new RegExp(`(?<!function )\\b${fn}\\(`).test(code))
+    if (/['"`]transcript\.restore['"`]/.test(code) && !/case 'transcript\.restore'/.test(code)) out.push('transcript.restore')
+    return out.sort()
+  }
+
+  it('every caller of a restore is listed with its reason', () => {
+    const found: Record<string, string[]> = {}
+    for (const f of files) { const c = callsIn(f); if (c.length) found[f] = c }
+    const listed = Object.fromEntries(Object.entries(MAY_RESTORE).map(([f, v]) => [f, v.calls.slice().sort()]))
+    expect(found, USE_READ_THROUGH).toEqual(listed)
+  })
+
+  it('the archive has no restoring function this list does not know', () => {
+    const archive = fs.readFileSync(path.join(ROOT, 'src/providers/transcript-archive.ts'), 'utf8')
+    const exported = [...archive.matchAll(/^export (?:async )?function (\w*[rR]estore\w*)\(/gm)].map((m) => m[1]).sort()
+    expect(exported, USE_READ_THROUGH).toEqual(RESTORERS.filter((n) => n !== 'restoreTranscriptOn').sort())
+  })
+
+  it('the functions that restored for a read stay gone', () => {
+    const back = files.filter((f) => REMOVED.some((n) => new RegExp(`\\b${n}\\b`).test(codeOf(f))))
+    expect(back, USE_READ_THROUGH).toEqual([])
+  })
+
+  it('the readers never import a restore', () => {
+    for (const f of ['src/providers/daemon-fs-read.ts', 'src/providers/transcript-read-through.ts', 'src/core/session-file-reader.ts', 'src/providers/session-changes-core.ts',
+      'src/providers/path-resolve-core.ts', 'src/providers/transcript-rewind-core.ts', 'src/core/daemon-file-reader.ts', 'src/core/session-history.ts', 'src/core/search/build.ts']) {
+      expect(codeOf(f), `${f}: ${USE_READ_THROUGH}`).not.toMatch(/\brestore(Session|SessionAnywhere|ForStart|ArchivedAt|TranscriptOn)\b/)
+    }
   })
 })

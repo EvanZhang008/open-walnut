@@ -23,9 +23,9 @@ import { execFile } from 'node:child_process';
 import type { ChildProcessUse } from './daemon-child-spawn.js';
 import { createHash } from 'node:crypto';
 import { parseBashFileOps } from '../core/bash-file-ops.js';
-import { restoreArchivedAt } from './transcript-archive.js';
 import { MANIFEST_SUFFIX } from './transcript-archive-names.js';
-import { firstHeldOrRestored, prefixFirst } from './fs-find-core.js';
+import { firstHeldOrKept, prefixFirst } from './fs-find-core.js';
+import { openForRead, readdirPlain, statForRead, type ReadHandle, type ReadStat } from './transcript-read-through.js';
 import { loadChangesCheckpoint, saveChangesCheckpoint } from './changes-checkpoint.js';
 import { leaderHomeMarkAt, readOnlyGitEnv } from '../lib/leader-home-gate.js';
 
@@ -36,7 +36,7 @@ import { leaderHomeMarkAt, readOnlyGitEnv } from '../lib/leader-home-gate.js';
  * they produce; tests/providers/changes-parser-version.test.ts pins their
  * source so a change without a bump fails.
  */
-export const CHANGES_PARSER_VERSION = 'changes-parser-2';
+export const CHANGES_PARSER_VERSION = 'changes-parser-3';
 
 // ── Public result types (the wire + frontend shape) ──
 
@@ -619,9 +619,9 @@ export interface MainParseState {
   savedOffset?: number;
 }
 
-const epochOf = (st: fs.Stats): string => `${st.dev}:${st.ino}:${Math.floor(st.birthtimeMs)}`;
+const epochOf = (st: Pick<ReadStat, 'dev' | 'ino' | 'birthtimeMs'>): string => `${st.dev}:${st.ino}:${Math.floor(st.birthtimeMs)}`;
 
-async function tailHashAt(fh: fsp.FileHandle, offset: number): Promise<string> {
+async function tailHashAt(fh: Pick<ReadHandle, 'read'>, offset: number): Promise<string> {
   const len = Math.min(TAIL_HASH_BYTES, offset);
   const buf = Buffer.alloc(len);
   let got = 0;
@@ -634,8 +634,8 @@ async function tailHashAt(fh: fsp.FileHandle, offset: number): Promise<string> {
 }
 
 async function optionalTailHash(file: string, offset: number): Promise<string | undefined> {
-  let fh: fsp.FileHandle | undefined;
-  try { fh = await fsp.open(file, 'r'); return await tailHashAt(fh, offset); }
+  let fh: ReadHandle | undefined;
+  try { fh = await openForRead(file); return await tailHashAt(fh, offset); }
   catch { return undefined; } // A disappearing file or unavailable cache check is a miss.
   finally { await fh?.close().catch(() => {}); }
 }
@@ -648,23 +648,25 @@ export function cloneFileMap(src: Map<string, FileAccum>): Map<string, FileAccum
 }
 
 /**
- * Resolve the canonical JSONL path for a session on THIS host. An archived session is restored,
- * unless `restore: false` (a background read that must not bring every old session back: null).
+ * Resolve the canonical JSONL path for a session on THIS host. An archived session
+ * (transcript-archive.ts) answers the path its transcript has when plain, and nothing is
+ * restored: no file is at that path, so its reader opens it with openForRead / statForRead
+ * (transcript-read-through.ts), which read the archive. With `archived: false` an archived
+ * session answers null instead (a reader that only takes plain files: the search ledger's
+ * walk over every session, the rewind probe, whose caller then reads through the file commands).
  */
 export async function resolveJsonlPathHostLocal(
   sessionId: string,
   cwd: string | undefined,
   claudeHome: string,
-  opts: { restore?: boolean } = {},
+  opts: { archived?: boolean } = {},
 ): Promise<string | null> {
   if (cwd && isSafeForProjectEncodingCore(cwd)) {
     const p = path.join(claudeHome, 'projects', encodeProjectPathCore(cwd), `${sessionId}.jsonl`);
     try { await fsp.access(p); return p; } catch { /* fall through to scan */ }
-    // Archived in its own folder and not to be restored: no plain file anywhere (the ledger
-    // walk asks this of every archived session; the scan below is one access per folder).
-    if (opts.restore === false) {
-      try { await fsp.access(p.slice(0, -'.jsonl'.length) + MANIFEST_SUFFIX); return null; } catch { /* not archived there */ }
-    }
+    // Archived in its own folder: no plain file anywhere (the ledger walk asks this of every
+    // archived session; the scan below is one access per folder).
+    try { await fsp.access(p.slice(0, -'.jsonl'.length) + MANIFEST_SUFFIX); return opts.archived === false ? null : p; } catch { /* not archived there */ }
   }
   // Scan project dirs for <sid>.jsonl (hashed-cwd sessions / unknown cwd).
   const projectsDir = path.join(claudeHome, 'projects');
@@ -673,12 +675,11 @@ export async function resolveJsonlPathHostLocal(
   // cwd's own folders (named with its prefix) come first.
   try { dirs = prefixFirst((await fsp.readdir(projectsDir)).sort(), cwd ? sessionFolderPrefixCore(cwd) : undefined); } catch { return null; }
   // One access per folder, up to FIND_WINDOW at once (in series, 1,910 folders were 1,910 loop
-  // turns); an archived session (transcript-archive.ts) comes back plain, restored in order.
+  // turns): a plain copy first, else the folder that keeps its archive.
   const exists = (p: string) => fsp.access(p).then(() => true, () => false);
-  const dir = await firstHeldOrRestored(dirs, {
+  const dir = await firstHeldOrKept(dirs, {
     held: (d) => exists(path.join(projectsDir, d, `${sessionId}.jsonl`)),
-    kept: (d) => opts.restore === false ? Promise.resolve(false) : exists(path.join(projectsDir, d, sessionId + MANIFEST_SUFFIX)),
-    restore: (d) => restoreArchivedAt(path.join(projectsDir, d), sessionId, 'session changes'),
+    kept: (d) => opts.archived === false ? Promise.resolve(false) : exists(path.join(projectsDir, d, sessionId + MANIFEST_SUFFIX)),
   });
   if (dir !== null) return path.join(projectsDir, dir, `${sessionId}.jsonl`);
   return null;
@@ -699,8 +700,9 @@ async function streamParseHostLocal(
   deadlineMs: number,
   resume?: MainParseState,
 ): Promise<MainParseState & { trailing: string; resumed: boolean; readFrom: number } | null> {
-  let fh: fsp.FileHandle;
-  try { fh = await fsp.open(jsonlPath, 'r'); } catch { return null; }
+  // An archived transcript (or subagent file) is read out of its archive, forward, nothing restored.
+  let fh: ReadHandle;
+  try { fh = await openForRead(jsonlPath); } catch { return null; }
   try {
     const st = await fh.stat();
     const epoch = epochOf(st);
@@ -1008,8 +1010,8 @@ export async function computeHostLocalChanges(opts: HostLocalComputeOptions): Pr
   const jsonlPath = await resolveJsonlPathHostLocal(opts.sessionId, opts.cwd, claudeHome);
   if (!jsonlPath) return null;
 
-  let st: fs.Stats;
-  try { st = await fsp.stat(jsonlPath); } catch { return null; }
+  let st: ReadStat;
+  try { st = await statForRead(jsonlPath); } catch { return null; }
 
   // 1. Main JSONL ops (streamed, continuing from the caller's MainParseState).
   const parserVersion = opts.checkpointVersion ?? CHANGES_PARSER_VERSION;
@@ -1037,7 +1039,8 @@ export async function computeHostLocalChanges(opts: HostLocalComputeOptions): Pr
   let subReadBytes = 0;
   const subDir = jsonlPath.replace(/\.jsonl$/, '') + '/subagents';
   let subNames: string[] = [];
-  try { subNames = await fsp.readdir(subDir); } catch { /* no subagents dir */ }
+  // An archived session's subagent files are listed under their plain names (and read from the archive).
+  try { subNames = await readdirPlain(subDir); } catch { /* no subagents dir */ }
   const jsonls = subNames.filter((n) => n.startsWith('agent-') && n.endsWith('.jsonl'));
   const present = new Set(jsonls);
   for (const k of [...subCache.keys()]) {
@@ -1046,11 +1049,12 @@ export async function computeHostLocalChanges(opts: HostLocalComputeOptions): Pr
   for (const name of jsonls) {
     if (Date.now() > deadlineMs) throw new Error('changes: subagent-parse deadline exceeded');
     const p = path.join(subDir, name);
-    let sst: fs.Stats;
-    try { sst = await fsp.stat(p); } catch { subCache.delete(name); continue; }
+    let sst: ReadStat;
+    try { sst = await statForRead(p); } catch { subCache.delete(name); continue; }
     const cached = subCache.get(name) as { size: number; mtimeMs?: number; ctimeMs?: number; epoch?: string; tail?: string; fileMap: Map<string, FileAccum> } | undefined;
     if (cached && cached.size === sst.size && cached.mtimeMs === sst.mtimeMs && cached.ctimeMs === sst.ctimeMs && cached.epoch === epochOf(sst) && cached.tail) {
-      if (await optionalTailHash(p, sst.size) === cached.tail) continue;
+      // An archived file does not change: its tail is not read again (that would decompress it whole).
+      if (sst.archived || await optionalTailHash(p, sst.size) === cached.tail) continue;
     }
     const sub = await streamParseHostLocal(p, deadlineMs);
     if (sub) {

@@ -421,6 +421,9 @@ async function moveTranscript(record: SessionRecord, found: string, to: string):
     if (source && source !== target && await reader.stat(source).catch(() => null)) throw conflict(source, target)
     return false
   }
+  // A move changes the session's files, so an archived conversation comes back plain first and
+  // moves whole (the lookup answers an archived one's path with nothing restored).
+  await restoreToMove(at, found, sid)
   await reader.ensureDir(targetDir)
   // Never over another file. The CLI resumes the copy in its own folder's project dir
   // first, so two copies would quietly continue the older one: say so instead.
@@ -435,6 +438,19 @@ async function moveTranscript(record: SessionRecord, found: string, to: string):
   }
   log.session.info('folder gone: transcript moved', { sessionId: sid, host: record.host ?? '__local__', from: found, to: target })
   return true
+}
+
+/** Bring an archived conversation back plain on its host before its files move. */
+async function restoreToMove(at: string | undefined, found: string, sid: string): Promise<void> {
+  if (isLocal(at)) {
+    const { restoreArchivedAt } = await import('../../providers/transcript-archive.js')
+    await restoreArchivedAt(path.dirname(found), sid, 'a move to another folder')
+    return
+  }
+  // A host whose Walnut server is older has no such command, and its lookup restored already.
+  await (await import('../transfer/daemon-transfer-client.js')).restoreTranscriptOn(at!, sid).catch((err) => log.session.warn('folder gone: could not bring archived history back before the move', {
+    sessionId: sid, host: at, error: err instanceof Error ? err.message : String(err),
+  }))
 }
 
 /** This machine's files, in the shape moveTranscript uses for a host's (the server owns this disk). */

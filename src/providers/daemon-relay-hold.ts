@@ -31,10 +31,10 @@
 /**
  * What may leave this daemon for a server while it is paused for a handover or stops
  * (`daemonCommands.closed`):
- *  - `own`: a relay the daemon's own work makes (history.fetch, fetchRemoteHistory): it goes, as
- *    before this rule. For a session start's restore the pause's drain waits for that start; a file
- *    command's restore (fs.read, fs.ls, fs.grep through restoreForRead, daemon-fs-read.ts) is not
- *    drained work, so the pause does not wait for it (unchanged);
+ *  - `own`: a relay the daemon's own work makes (history.fetch, fetchRemoteHistory; history.read,
+ *    readRemoteHistory): it goes, as before this rule. For a session start's restore the pause's
+ *    drain waits for that start; a file command's read of a file only remote storage holds
+ *    (history.read, transcript-read-through.ts) is not drained work, so the pause does not wait for it;
  *  - `call`: a gateway caller's call that has not gone yet (a waiting call woken or come due, a
  *    busy host_exec asked again, a call on its way to the leader): answered `stopping`, never sent,
  *    and its CLI asks the next daemon;

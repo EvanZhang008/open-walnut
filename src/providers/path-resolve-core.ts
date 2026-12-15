@@ -42,6 +42,7 @@ import os from 'node:os';
 import { execFile } from 'node:child_process';
 import type { ChildProcessUse } from './daemon-child-spawn.js';
 import { resolveJsonlPathHostLocal } from './session-changes-core.js';
+import { openForRead, type ReadHandle } from './transcript-read-through.js';
 import { parsePathRef, isUnsafePathRef } from './path-ref-parse.js';
 
 /** How the answer was found. Reported so logs and the UI can explain themselves. */
@@ -343,9 +344,10 @@ async function transcriptPaths(
 ): Promise<string[]> {
   const jsonlPath = await resolveJsonlPathHostLocal(sessionId, cwd, claudeHome);
   if (!jsonlPath) return [];
-  let fh: fsp.FileHandle;
+  // An archived transcript is read out of its archive, nothing restored (transcript-read-through.ts).
+  let fh: ReadHandle;
   try {
-    fh = await fsp.open(jsonlPath, 'r');
+    fh = await openForRead(jsonlPath);
   } catch {
     return [];
   }
@@ -353,6 +355,9 @@ async function transcriptPaths(
     const st = await fh.stat();
     const tailStart = Math.max(0, st.size - TRANSCRIPT_TAIL_BYTES);
     if (st.size - tailStart <= 0) return [];
+    // An archive reads forward only: its tail is taken in one read, and the windows are cut from it.
+    const tail = fh.archived ? Buffer.alloc(st.size - tailStart) : null;
+    if (tail && (await fh.read(tail, 0, tail.length, tailStart)).bytesRead < tail.length) return [];
 
     const seen = new Set<string>();
     const out: string[] = [];
@@ -362,7 +367,7 @@ async function transcriptPaths(
       if (Date.now() >= deadline) break;
       const winStart = Math.max(tailStart, winEnd - TRANSCRIPT_WINDOW_BYTES);
       const len = winEnd - winStart;
-      const { bytesRead } = await fh.read(buf, 0, len, winStart);
+      const bytesRead = tail ? tail.copy(buf, 0, winStart - tailStart, winEnd - tailStart) : (await fh.read(buf, 0, len, winStart)).bytesRead;
       if (bytesRead <= 0) break;
       // A path may straddle a window boundary; the loss is one candidate out of
       // thousands and the next window usually mentions it again, so we accept it
