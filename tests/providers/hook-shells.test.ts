@@ -27,7 +27,8 @@ function testFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name)
     if (e.isDirectory()) return e.name === 'node_modules' ? [] : testFiles(p)
-    return /\.test\.ts$/.test(e.name) ? [p] : []
+    // Shared helpers too (readback-session.ts starts the readback hook's shells for its tests).
+    return /\.ts$/.test(e.name) && !p.endsWith(path.join('helpers', 'hook-shells.ts')) ? [p] : []
   })
 }
 
