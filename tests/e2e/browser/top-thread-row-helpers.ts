@@ -44,3 +44,10 @@ export const widths = (row: Locator) => row.evaluate((el) => {
   const w = (sel: string) => { const x = el.querySelector(sel); return x ? Math.round(x.getBoundingClientRect().width) : null }
   return { row: Math.round(el.getBoundingClientRect().width), fit: el.getAttribute('data-fit'), pager: w('.top-row-pager'), pos: w('.top-row-pager .top-thread-pos'), title: w('.top-row-title'), words: w('.top-row-title-words'), counts: w('.top-row-counts'), key: w('.top-thread-elsewhere'), whole: w('.top-row-whole') }
 })
+
+/**
+ * The `ui` a page's own config reads answer with (pinPageFlags' `ui`) for a panel count of `n`: read
+ * by that page only, never written to the fixture's shared config, so no panel count lock is needed
+ * (panel-count-lock-guard.test.ts reads the specs for writes).
+ */
+export const pagePanelCount = (n: '3' | '4') => ({ session_panels: n })

@@ -26,7 +26,7 @@ import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-ha
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
-import { heightOf, rowFits, widths } from './top-thread-row-helpers'
+import { heightOf, pagePanelCount, rowFits, widths } from './top-thread-row-helpers'
 import { closeMenus, pickCards, pickMode } from './chat-cards-mode-helpers'
 import { loadHome, openChatOnLoad, seedColumns } from './draft-helpers'
 
@@ -214,7 +214,7 @@ test('cards mode on, Home at 1180 px with the Ask Walnut slot and three chats: t
   page.on('pageerror', (e) => errors.push(e.message))
   await page.setViewportSize({ width: 1180, height: 800 })
   // Three chat columns beside the slot: the fixture's own count is two, and the third one stood out of the row.
-  await chatOnLead(page, [], { session_panels: '3' })
+  await chatOnLead(page, [], pagePanelCount('3'))
   const sides = ['pw-side-a', 'pw-side-b']
   for (const side of sides) {
     await page.route(`**/api/sessions/${side}/history**`, (route) => route.fulfill({ json: { messages: [], cursor: 0, delta: false } }))
