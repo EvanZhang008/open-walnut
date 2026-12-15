@@ -64,6 +64,7 @@ const NOT_A_FORM: Record<string, string> = {
   THREAD_ID: 'the id inside the forms status, list and id; alone, a line as far as it has come while streaming: held back',
   THREAD_TAG_LINE: 'a form through status (threadStateOf reads it)',
   TAG_NAME: 'reads a thread tag\'s name, to find its closing line (inThreadTag): the tag\'s lines are the form status',
+  WRAPPER_NAME: 'reads a wrapper line\'s name, to pair its opening with its closing line: the lines are the form wrapper',
   SELF_CLOSING: 'tells a self-closing thread tag from one that spans lines; both are the form status',
   isField: 'the status report: a mark, as before',
   isBlock: 'the strip\'s own parameter: strict or item lines, both forms',
@@ -99,6 +100,9 @@ const NOT_A_FORM: Record<string, string> = {
   ID_SO_FAR_END: 'an id as far as it has come while streaming: held back, never drawn',
   WALNUT_WRAPPER_LINE: 'the form wrapper (isWrapper, isWrapperOpen)',
   CLOSING_TAG: 'the closing line of a wrapper: the form wrapper',
+  MADE_UP_WRAPPER_LINE: 'a wrapper tag a session made up (isMadeUpWrapper): the form wrapper',
+  isMadeUpWrapper: 'the form wrapper',
+  inBlock: 'decides whether a made-up tag pair wraps thread lines (the forms status, item and list), never a line it hides',
   // The line tests of the thread list rule (thread-list-lines.ts hideListLines, withoutEmptiedWrappers).
   isLeadIn: 'reads the words before a list (a lead-in), which stay',
   listEvidenceIn: 'decides whether a list line stays (without its id), never a line it hides',

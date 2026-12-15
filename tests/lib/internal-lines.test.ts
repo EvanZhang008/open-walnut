@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { HELD_ELSEWHERE, sentenceCount, splitInternalLines, stripInternalLines } from '../../src/lib/internal-lines.js'
+import { HELD_ELSEWHERE, sentenceCount, splitInternalLines, stripInternalLines, threadLineForm } from '../../src/lib/internal-lines.js'
 import { LEGACY_NO_ACTION_TAG, NO_ACTION_TAG, readTurnMarker, stripTurnMarker } from '../../src/lib/turn-end-marker.js'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
 import { shownAcpMessages } from '../../src/providers/acp-journal-projector.js'
@@ -438,6 +438,22 @@ describe('a thread block the keep rules leave in a reply is served as lines, its
     }
     // With the list switch off, every line of the block stays as written.
     for (const line of lines) expect(splitInternalLines(text).text.split('\n')).toContain(line)
+  })
+  // 2026-12-15 QA: a kept list in a tag the session made up (`<thread-status>`): kept, the tag opened a raw-HTML
+  // block and its lines read as one paragraph. Its pair goes, the switch off or on; every line stays a line.
+  it('a kept list in a tag a session made up is served without the tag, one line per line', () => {
+    const made = (lines: string[]) => [WORDS, '', '<thread-status>', ...lines, '</thread-status>']
+    const text = made([PATH_LINE, PLAIN_LINE]).join('\n')
+    expect(splitInternalLines(text).text).toBe([WORDS, '', PATH_LINE, PLAIN_LINE].join('\n'))
+    expect(splitInternalLines(text, true).text).toBe([WORDS, '', PATH_NO_ID].join('\n'))
+    for (const listHidden of [false, true]) expect(stripTurnMarker(text, false, listHidden)).not.toMatch(/thread-status/u)
+    // Its tag lines are thread lines for the chat's closed line.
+    expect(threadLineForm('<thread-status>')).toBe('wrapper')
+    expect(threadLineForm('</thread-status>')).toBe('wrapper')
+    // A tag of HTML, or a made-up pair around words with no thread line, stays as written.
+    for (const kept of [[WORDS, '<details>', PLAIN_LINE, '</details>'], [WORDS, '<garden-note>', 'The beds are dug.', '</garden-note>']]) {
+      expect(splitInternalLines(kept.join('\n')).text).toBe(kept.join('\n'))
+    }
   })
   it('an opening tag line with no closing one stays where it is, as before', () => {
     const text = [WORDS, '<walnut-turn-status>', MORE].join('\n')

@@ -958,11 +958,21 @@ test('on: a saved reply whose only hidden line is its about tag has its closed l
   ];
   const { hist, errors, rawReads } = await openChat(page, rows, { 'hp-ab': `${WORDS}\n${ABOUT}` }, hold);
   const reply = hist.locator('[data-message-id="hp-ab"]');
-  await expect(reply.getByTestId('hidden-thread-run')).toHaveCount(1, { timeout: 30_000 });
+  // From the row's first paint (QA measured 54 -> 113 px, the closed line 3.1 s after a reload): its height at
+  // the frame its words first show, then through the raw read's answer.
+  const first = await reply.evaluate((el) => new Promise<{ height: number; fold: boolean }>((done) => {
+    const tick = () => {
+      const content = el.querySelector('.session-msg-content');
+      if (content?.textContent?.includes('HP_ABOUT_ONLY')) done({ height: content.getBoundingClientRect().height, fold: !!el.querySelector('[data-testid="hidden-thread-run"]') });
+      else requestAnimationFrame(tick);
+    };
+    tick();
+  }));
+  expect(first.fold, 'the closed line is there at the first paint of the words').toBe(true);
   const drawn = ['words:HP_ABOUT_ON', 'threads:Walnut hid 1 task line'];
   expect(await sequence(reply)).toEqual(drawn);
   const heightOf = async () => (await reply.locator('.session-msg-content').boundingBox())!.height;
-  const heights = [await heightOf()];
+  const heights = [first.height, await heightOf()];
   // The raw read was asked and is held: the line drawn so far is the row's own.
   await expect.poll(() => rawReads.length).toBeGreaterThan(0);
   land();

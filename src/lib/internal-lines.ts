@@ -31,7 +31,7 @@ import { ABOUT_TAG_NAME } from '../core/org/message-about.js';
 import { stripCardTags } from './card-tag.js';
 import { ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, LEAD_IN, RULE_LINE, TABLE_OR_QUOTE, THREAD_AFTER_ID,
   THREAD_HEADING, THREAD_ID, THREAD_ID_SO_FAR, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, WALNUT_TAG_LINE,
-  WALNUT_WRAPPER_LINE, SELF_CLOSING, CLOSING_TAG, isWrapperOpen } from './thread-line-patterns.js';
+  WALNUT_WRAPPER_LINE, SELF_CLOSING, CLOSING_TAG, MADE_UP_WRAPPER_LINE, isWrapperOpen } from './thread-line-patterns.js';
 import { hideListLines, isThreadListLine, listLineSoFar, type ListView } from './thread-list-lines.js';
 
 /**
@@ -68,6 +68,8 @@ const FIELD_START = /^\s{0,3}(?:\*\*)?F(?:O(?:R(?:_(?:U(?:S(?:E(?:R(?:_[A-Z0-9_]
 const BRIEF_FIELD = /FOR_USER_BRIEF(?![A-Za-z0-9_])/u;
 
 const TAG_NAME = /<(walnut-[a-z0-9-]+)/iu;
+/** A wrapper tag line's name, opening or closing, Walnut's or one a session made up. */
+const WRAPPER_NAME = /<\/?([a-z][a-z0-9-]*)/iu;
 /** While a reply streams in, a last line that is so far a tag of Walnut's still coming in (no ">" yet). */
 const TAG_SO_FAR = /^\s{0,3}<\/?(?:w(?:a(?:l(?:n(?:u(?:t(?:-[^>\n]*)?)?)?)?)?)?)?$/iu;
 /**
@@ -85,6 +87,8 @@ const tagComing = (line: string) => {
 };
 /** A wrapper tag line of Walnut's (opening or closing, never self-closing). */
 const isWrapper = (line: string) => WALNUT_WRAPPER_LINE.test(line) && !SELF_CLOSING.test(line);
+/** A wrapper tag line a session made up (`<thread-status>`, MADE_UP_WRAPPER_LINE), never self-closing. */
+const isMadeUpWrapper = (line: string) => MADE_UP_WRAPPER_LINE.test(line) && !SELF_CLOSING.test(line);
 /** While a reply streams in, a text that may end with a thread heading (THREAD_HEADING; its lines still to come). */
 const STREAMING_HEADING_END = /(?:threads?|status(?:es)?|updates?|\u7ebf\u7a0b|\u72b6\u6001)[^A-Za-z0-9_]*$/iu;
 /**
@@ -184,7 +188,7 @@ export const THREAD_LINE_FORMS = {
   id: isCutThreadId,
   status: isThreadStatusLine,
   item: (line: string) => THREAD_ITEM.test(line),
-  wrapper: (line: string) => isWrapper(line),
+  wrapper: (line: string) => isWrapper(line) || isMadeUpWrapper(line),
   heading: (line: string) => THREAD_HEADING.test(line),
   rule: (line: string) => RULE_LINE.test(line),
 } as const;
@@ -487,16 +491,21 @@ function reportView(text: string, streaming: boolean, opts: StripOptions): Repor
   }
   // With dropKeptWrappers, a pair of wrapper tag lines anywhere goes too: around a block with more words
   // after it, which is no block of the end at all (2026-12-15 review: its `<walnut-turn-status>` lines
-  // read as text, the list switch on or off). An opening line with no closing one stays where it is.
+  // read as text, the list switch on or off). So does a pair of tags a session made up around thread
+  // lines (`<thread-status>`, 2026-12-15 QA: kept, it glued the kept lines into one paragraph). An
+  // opening line with no closing one stays where it is.
   if (dropKeptWrappers) {
     const opened = new Map<string, number[]>();
+    const inBlock = (i: number) => !code[i] && (strict[i] || item[i] || isThreadListLine(bare(out[i])));
     for (let i = first; i <= last; i++) {
       const line = bare(out[i]);
-      if (code[i] || inThreadTag[i] || !isWrapper(line)) continue;
-      const name = TAG_NAME.exec(line.replace('</', '<'))![1].toLowerCase();
+      const own = isWrapper(line);
+      if (code[i] || inThreadTag[i] || (!own && !isMadeUpWrapper(line))) continue;
+      const name = WRAPPER_NAME.exec(line)![1].toLowerCase();
       if (!CLOSING_TAG.test(line)) { opened.set(name, [...(opened.get(name) ?? []), i]); continue; }
       const at = opened.get(name)?.pop();
-      if (at !== undefined) { wrapperGone.add(at); wrapperGone.add(i); }
+      if (at === undefined) continue;
+      if (own || out.slice(at + 1, i).some((_l, k) => inBlock(at + 1 + k))) { wrapperGone.add(at); wrapperGone.add(i); }
     }
   }
   // From the Brief's field on, everything is the Brief, whatever came after it.

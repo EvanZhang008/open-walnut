@@ -160,6 +160,22 @@ describe('one closed line per reply holds everything Walnut hid of its own lines
     expect(about).toBeGreaterThan(2)
   })
 
+  // 2026-12-15 QA: a kept list in a tag a session made up was glued into one paragraph (the tag, kept in the words,
+  // opened a raw-HTML block once the words around the cut ids were one part).
+  it('a kept list in a made-up tag: the words hold no tag, each kept line its own line, the tag lines in the closed line', () => {
+    const raw = ['<walnut-card open="th-0a1b2c3d4e5f"/>', 'Turn the compost every two weeks.', '', '<thread-status>', 'th-0a1b2c3d4e5f: answered | water the tomatoes every 2 days | known', 'th-1b2c3d4e5f60: answered | the plan is in /srv/garden/beds.md | known', '</thread-status>', '<walnut-card thread="th-0a1b2c3d4e5f" state="answered"/>'].join('\n')
+    for (const listHidden of [false, true]) {
+      for (const row of ['live', 'saved', 'ready'] as const) {
+        const drawn = drawReply(raw, listHidden, row)
+        const words = drawn.parts.flatMap((p) => (p.kind === 'words' ? [p.text] : [])).join('\n')
+        expect(words, `${row} list ${listHidden}`).not.toMatch(/thread-status/u)
+        expect(words.split('\n').filter((l) => l.includes('| known')), `${row} list ${listHidden}`).toHaveLength(listHidden ? 1 : 2)
+        expect(faultsOf(drawn)).toEqual([])
+        if (row === 'ready') expect(drawn.fold).toEqual(expect.arrayContaining(['<thread-status>', '</thread-status>']))
+      }
+    }
+  })
+
   it('the check refuses a second closed line in the middle of a reply, and a Walnut line drawn as a mark', () => {
     const planted = { parts: [{ kind: 'words', text: 'The beds are dug.', key: 'w0', n: 0 }, { kind: 'fold', items: ['<walnut-card open="th-0a1b2c3d4e5f"/>'], key: 'f0' }, { kind: 'words', text: 'The hedge is cut.', key: 'w1', n: 1 }], fold: ['<walnut-turn status="agent-ack"/>'], words: 'The beds are dug.\nThe hedge is cut.' } as unknown as ReplyDrawn & { words: string }
     expect(faultsOf(planted).join('\n')).toMatch(/2 closed lines in one reply[\s\S]*in the middle of the reply/u)
