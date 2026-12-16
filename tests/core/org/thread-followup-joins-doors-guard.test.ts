@@ -84,6 +84,80 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     }
   })
 
+  // 2026-12-16, a walk with a real session: the status side question's FOR_USER_THREAD_MERGE merged three
+  // new questions of his into one open thread with no line of the chat's, under the node's writer, so the
+  // list above (Walnut's writer only) never saw it. The class is every write that leaves a merged record,
+  // whoever's writer it carries: found from the source (who builds a `mergedInto`, who calls those
+  // builders, who calls the merge), each call listed with the word it rests on. A new one fails here.
+  const MERGE_CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossTree|markMergedThere|mergedRecord|threadsAfterMerge)\s*\(/g
+  const callsIn = (text: string, re: RegExp) => [...text.matchAll(re)].filter((m) => !/function\s*\*?\s*$/.test(text.slice(Math.max(0, m.index! - 20), m.index!)))
+  it('only the merge itself builds a merged record, and only the merge calls the builders', () => {
+    // A thread's `mergedInto` given a value (an optional field's type is written `mergedInto?:`).
+    const MAKES = /\bmergedInto\s*:\s*[{a-z_$]|\b(?:const|let)\s+mergedInto\s*=|[{,]\s*mergedInto\s*[},]/g
+    const makers: Record<string, number> = {}
+    for (const f of files(SRC)) {
+      const n = [...fs.readFileSync(f, 'utf8').matchAll(MAKES)].length
+      if (n) makers[rel(f)] = n
+    }
+    expect(makers, 'a new place that writes a thread\'s mergedInto: make it go through mergeThreads').toEqual({
+      // mergedRecord (the merge's own record) and normalizeMergedRecord (read from disk).
+      'src/core/org/thread-merged-record.ts': 2,
+      // The title cleaner keeps the pointer's title in step with the thread's (no new pointer).
+      'src/core/org/threads-model.ts': 1,
+      // markMergedThere (the pointer a merge across the tree leaves, after its mergeThread), and a split's answer naming the thread it went into.
+      'src/core/org/threads-store.ts': 4,
+      // A task merged into another task (TaskMergedInto): no thread.
+      'src/core/task-manager.ts': 1,
+    })
+    const callers = (name: string) => files(SRC).flatMap((f) => callsIn(fs.readFileSync(f, 'utf8'), new RegExp(`\\b${name}\\s*\\(`, 'g')).map(() => rel(f)))
+    expect(callers('mergedRecord')).toEqual(['src/core/org/thread-merged-record.ts'])
+    expect(callers('threadsAfterMerge')).toEqual(['src/core/org/threads-model.ts'])
+    expect(callers('markMergedThere')).toEqual(['src/core/org/thread-tree-merge.ts'])
+  })
+
+  // Every call of the merge, by file, with the word it rests on. `before`: the check that stands in the
+  // 900 characters before each call of the file.
+  const EVERY_MERGE: Record<string, { calls: number; word: string; before?: RegExp }> = {
+    'src/web/routes/org-threads-v1.ts': { calls: 2, word: 'thread_update merge_into: the caller\'s own writer (a session\'s op, or his press)' },
+    'src/core/org/reply-card-merged.ts': { calls: 2, word: 'the session\'s own card line merge="..."' },
+    'src/core/org/reply-card-stop.ts': { calls: 1, word: 'a trial, on a copy, of the session\'s merge line at its Stop check' },
+    'src/core/org/thread-followup-joins.ts': { calls: 3, word: 'the session\'s two doors (its under= line, thread_update branch_of), checked above' },
+    'src/core/org/thread-join-due.ts': { calls: 1, word: 'a join the node itself asked that waited on his decision (markJoinLater keeps a task writer\'s only)' },
+    'src/core/org/thread-join-check.ts': { calls: 1, word: 'a node\'s own split with merge_into, of a message already alone where the check put it' },
+    'src/core/org/thread-one-reply.ts': { calls: 1, word: 'Walnut, on the node\'s one reply for several cards (listed above with its apart check)' },
+    'src/core/org/thread-answered-check.ts': { calls: 1, word: 'Walnut, on the node\'s answer covering several messages (listed above with its apart check)' },
+    'src/core/org/thread-audit-merge.ts': { calls: 4, word: 'Walnut, threads_auto_merge (listed above with its apart check)' },
+    'src/core/org/thread-audit-rules.ts': { calls: 1, word: 'a pure trial (mergeTakes) on a copy: nothing written' },
+    'src/core/org/threads-model.ts': { calls: 5, word: 'the merge\'s own machinery: two trials, its record, a split\'s carry, and carryHisWords on the node\'s merge or close quoting his words' },
+    'src/core/org/threads-store.ts': { calls: 1, word: 'the store\'s locked mergeThread, every caller\'s writer passed through' },
+    'src/core/org/thread-tree-merge.ts': { calls: 3, word: 'a merge across the tree: a trial, the store\'s merge and its pointer, the caller\'s writer passed through' },
+    'src/core/org/thread-merged-record.ts': { calls: 1, word: 'threadsAfterMerge builds the record' },
+    // The status side question is no line of the chat's: it merges only a thread holding no message of his, never a pair kept apart.
+    'src/core/sessions/status-thread-title.ts': { calls: 1, word: 'the status answer: a node-only thread; one of his is proposed (thread-for-now.ts proposeRead)', before: /if \(hasHisMessage\(t\)\) \{[\s\S]*walnutMayMerge\(t, into\)/ },
+  }
+  it('every merge call in the source is listed with the word it rests on, whoever\'s writer it passes', () => {
+    const found: Record<string, number> = {}
+    const unchecked: string[] = []
+    for (const f of files(SRC)) {
+      const text = fs.readFileSync(f, 'utf8')
+      for (const m of callsIn(text, MERGE_CALL)) {
+        found[rel(f)] = (found[rel(f)] ?? 0) + 1
+        const before = EVERY_MERGE[rel(f)]?.before
+        if (before && !before.test(text.slice(Math.max(0, m.index! - 900), m.index!))) unchecked.push(`${rel(f)}@${m.index}`)
+      }
+    }
+    expect(found, 'a new merge call: list it here with the word it rests on (the chat\'s own line, his press, or a Walnut read that only proposes)').toEqual(Object.fromEntries(Object.entries(EVERY_MERGE).map(([f, v]) => [f, v.calls])))
+    expect(unchecked).toEqual([])
+    for (const [f, v] of Object.entries(EVERY_MERGE)) expect(v.word.length, f).toBeGreaterThan(20)
+  })
+
+  it('the status answer\'s merge of a thread of his is a proposal, the judge\'s own way', () => {
+    const status = fs.readFileSync(path.join(ROOT, 'src/core/sessions/status-threads.ts'), 'utf8')
+    expect(status).toMatch(/did\.proposed\.length && sid\) await \(await import\('\.\.\/org\/thread-for-now\.js'\)\)\.proposeRead\(/)
+    const forNow = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-for-now.ts'), 'utf8')
+    expect(forNow).toMatch(/export async function proposeRead[\s\S]{0,900}proposable\(file, t, p\.into\)[\s\S]{0,200}proposeJoin\(/)
+  })
+
   // 2026-12-16: the turn-end judge's clear SAME merged his new question into another open thread on
   // Walnut's read alone; it is a proposal to the node now (thread-for-now-propose.ts). No merge of any
   // writer comes back to the judge's file, nor a split that undoes one.
