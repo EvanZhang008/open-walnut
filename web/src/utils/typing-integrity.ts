@@ -51,17 +51,19 @@ export interface IntegrityWindow {
   overwrittenBy: string[];
   /** Where the caret was when a key landed outside the box (tag.class of the active element). */
   offBoxAt: string[];
+  /** Each dropped key's box and what it looked like a second later (replaced, full, unchanged...). */
+  droppedAt: string[];
 }
 
 export function emptyWindow(): IntegrityWindow {
-  return { keys: 0, inserted: 0, prevented: 0, dropped: 0, overwrites: 0, overwrittenChars: 0, picks: 0, offBox: 0, rescued: 0, preventedBy: [], overwrittenBy: [], offBoxAt: [] };
+  return { keys: 0, inserted: 0, prevented: 0, dropped: 0, overwrites: 0, overwrittenChars: 0, picks: 0, offBox: 0, rescued: 0, preventedBy: [], overwrittenBy: [], offBoxAt: [], droppedAt: [] };
 }
 
 /** Two windows summed: what a test reads across the 30 s windows its run spans. */
 export function sumWindows(a: IntegrityWindow, b: IntegrityWindow): IntegrityWindow {
   const out = emptyWindow();
   for (const k of ['keys', 'inserted', 'prevented', 'dropped', 'overwrites', 'overwrittenChars', 'picks', 'offBox', 'rescued'] as const) out[k] = a[k] + b[k];
-  for (const k of ['preventedBy', 'overwrittenBy', 'offBoxAt'] as const) out[k] = [...new Set([...a[k], ...b[k]])].slice(0, 10);
+  for (const k of ['preventedBy', 'overwrittenBy', 'offBoxAt', 'droppedAt'] as const) out[k] = [...new Set([...a[k], ...b[k]])].slice(0, 10);
   return out;
 }
 
@@ -149,7 +151,33 @@ export interface TypingIntegrityDeps {
   win: Window;
 }
 
-interface PendingKey { at: number; ev: KeyboardEvent }
+/** A key waiting for its input event: its box and that box's text when it was pressed. */
+interface PendingKey { at: number; ev: KeyboardEvent; box: EventTarget; before: string }
+
+/** Its text, for a box that has one. */
+function textOf(box: EventTarget): string {
+  const v = (box as HTMLTextAreaElement).value;
+  return typeof v === 'string' ? v : '';
+}
+
+/**
+ * What a dropped key's box looked like when the key settled, so a line tells a real loss from
+ * a key whose text arrived another way (2026-12-16: one key of 95 read dropped in the Mac app,
+ * with nothing to say which box or why). `inputElsewhereAt` is the last insert input on any
+ * other box.
+ */
+export function dropShape(p: { at: number; ev: { key: string; repeat?: boolean }; box: EventTarget; before: string }, inputElsewhereAt: number): string {
+  const b = p.box as HTMLTextAreaElement;
+  const now = textOf(p.box);
+  const why = !b.isConnected ? 'box replaced'
+    : inputElsewhereAt >= p.at ? 'input went to another box'
+      : b.maxLength > 0 && p.before.length >= b.maxLength ? 'box full'
+        : p.ev.repeat ? 'held key'
+          : now === p.before ? 'text unchanged'
+            : now.includes(p.ev.key) ? 'text changed with no input event'
+              : 'text changed, key not in it';
+  return `${describe(p.box as Element)} (${why})`;
+}
 
 let installed = false;
 
@@ -254,20 +282,31 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
     w.keys++;
     if (rescued) w.rescued++;
     const list = pending.get(box) ?? [];
-    list.push({ at: t, ev: k });
+    list.push({ at: t, ev: k, box, before: textOf(box) });
     pending.set(box, list);
   };
   /** A key's end, once its dispatch is over (its input event came, or it never will). */
   const settle = (p: PendingKey, inserted: boolean) => {
     if (p.ev.defaultPrevented) { w.prevented++; note(w.preventedBy, preventers.get(p.ev) ?? 'a listener before the page\'s own'); }
     else if (inserted) w.inserted++;
-    else w.dropped++;
+    else { w.dropped++; note(w.droppedAt, dropShape(p, lastInputElsewhereAt(p.box))); }
+  };
+  /** The last insert input on each box: a key pressed in one box whose text went to another. */
+  const insertAt = new Map<EventTarget, number>();
+  const lastInputElsewhereAt = (box: EventTarget): number => {
+    let last = -Infinity;
+    for (const [b, at] of insertAt) if (b !== box && at > last) last = at;
+    return last;
   };
   const onInput = (e: Event) => {
     const ie = e as InputEvent;
     if (!isTextBox(e.target)) return;
     typedAt.set(e.target as EventTarget, deps.now());
     if (typeof ie.inputType === 'string' && !ie.inputType.startsWith('insert')) return;
+    insertAt.delete(e.target as EventTarget);
+    insertAt.set(e.target as EventTarget, deps.now());
+    // Only the few boxes typed in lately count.
+    if (insertAt.size > 8) insertAt.delete(insertAt.keys().next().value as EventTarget);
     const list = pending.get(e.target as EventTarget);
     if (!list?.length) return;
     // One input event covers every key the engine coalesced into it.

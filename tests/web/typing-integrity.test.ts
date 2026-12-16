@@ -4,7 +4,7 @@
  * from its menu is not (2026-11-11: the first real window counted two mention picks as lost).
  */
 import { describe, it, expect } from 'vitest'
-import { removedSpan, isTypedKey } from '../../web/src/utils/typing-integrity'
+import { removedSpan, isTypedKey, dropShape, emptyWindow, sumWindows } from '../../web/src/utils/typing-integrity'
 
 describe('removedSpan', () => {
   it('a write that only adds takes nothing', () => {
@@ -45,5 +45,30 @@ describe('isTypedKey', () => {
   })
   it('a key inside a widget that says it owns its keys does not count', () => {
     expect(isTypedKey(key(box({ inside: '[data-owns-keys]' })))).toBe(false)
+  })
+})
+
+describe('dropShape: a dropped key says what its box looked like', () => {
+  // A stand-in box: the shape reads isConnected, maxLength, value, tagName and className.
+  const area = (o: { value?: string; connected?: boolean; max?: number } = {}) => ({
+    tagName: 'TEXTAREA', className: 'composer-input', isConnected: o.connected ?? true, maxLength: o.max ?? -1, value: o.value ?? '',
+  }) as unknown as HTMLTextAreaElement
+  const pressed = (box: HTMLTextAreaElement, before: string, k = 'a', repeat = false) => ({ at: 100, ev: { key: k, repeat }, box, before })
+
+  it('names the box and each way a key can end with no input event', () => {
+    expect(dropShape(pressed(area({ connected: false }), ''), -Infinity)).toBe('textarea.composer-input (box replaced)')
+    expect(dropShape(pressed(area(), ''), 150)).toBe('textarea.composer-input (input went to another box)')
+    expect(dropShape(pressed(area({ value: 'abc', max: 3 }), 'abc'), -Infinity)).toBe('textarea.composer-input (box full)')
+    expect(dropShape(pressed(area({ value: 'ab' }), 'ab', 'c', true), -Infinity)).toBe('textarea.composer-input (held key)')
+    expect(dropShape(pressed(area({ value: 'ab' }), 'ab', 'c'), -Infinity)).toBe('textarea.composer-input (text unchanged)')
+    expect(dropShape(pressed(area({ value: 'abc' }), 'ab', 'c'), -Infinity)).toBe('textarea.composer-input (text changed with no input event)')
+    expect(dropShape(pressed(area({ value: 'x' }), 'ab', 'c'), -Infinity)).toBe('textarea.composer-input (text changed, key not in it)')
+  })
+  it('an input on another box before the key does not count as its text', () => {
+    expect(dropShape(pressed(area({ value: 'ab' }), 'ab', 'c'), 50)).toBe('textarea.composer-input (text unchanged)')
+  })
+  it('the windows a test sums keep each dropped key\'s shape', () => {
+    const a = { ...emptyWindow(), dropped: 1, droppedAt: ['textarea.composer-input (text unchanged)'] }
+    expect(sumWindows(a, emptyWindow()).droppedAt).toEqual(['textarea.composer-input (text unchanged)'])
   })
 })

@@ -37,7 +37,7 @@ import { draftComposer, loadHome, openDraft, REAL_PANEL, seedColumns } from './d
 
 interface Integrity {
   keys: number; inserted: number; prevented: number; dropped: number; overwrites: number; offBox: number; rescued: number
-  preventedBy: string[]; overwrittenBy: string[]; offBoxAt: string[]
+  preventedBy: string[]; overwrittenBy: string[]; offBoxAt: string[]; droppedAt: string[]
 }
 
 const TEXT = 'the quick brown fox jumps over the lazy dog 0123456789 '.repeat(4)
@@ -90,7 +90,7 @@ async function expectEveryKey(page: Page, box: Locator): Promise<void> {
   await page.waitForTimeout(1_200)
   const after = await integrity(page)
   expect(after.keys - before.keys).toBeGreaterThanOrEqual(TEXT.length * 4)
-  expect({ prevented: after.prevented, dropped: after.dropped, overwrites: after.overwrites, offBox: after.offBox, by: [...after.preventedBy, ...after.overwrittenBy, ...after.offBoxAt] })
+  expect({ prevented: after.prevented, dropped: after.dropped, overwrites: after.overwrites, offBox: after.offBox, by: [...after.preventedBy, ...after.overwrittenBy, ...after.offBoxAt, ...after.droppedAt] })
     .toEqual({ prevented: 0, dropped: 0, overwrites: 0, offBox: 0, by: [] })
   await box.fill('')
 }
@@ -280,6 +280,24 @@ test('the typing record names a handler that eats keys and code that cuts typed 
   expect(now.overwrites - before.overwrites).toBe(1)
   expect(now.overwrittenBy.join('\n')).toContain('putOlderTextBack')
   await box.fill('')
+})
+
+test('a dropped key names its box and that its text never came', async ({ page }) => {
+  test.setTimeout(120_000)
+  await seedColumns(page, ['pw-normal-session'])
+  await loadHome(page)
+  const box = page.locator(`${REAL_PANEL} textarea.chat-input-textarea`).first()
+  await expect(box).toBeVisible({ timeout: 30_000 })
+  await box.fill('')
+  await page.keyboard.type('hello ', { delay: 0 })
+  const before = await integrity(page)
+  // A key the engine lost: its keydown reaches the page, and no text and no input event follow.
+  await box.evaluate((el) => { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', bubbles: true, cancelable: true })) })
+  // It settles as dropped once a second passed with no input event for it.
+  await expect.poll(async () => (await integrity(page)).dropped - before.dropped, { timeout: 10_000 }).toBe(1)
+  await expect(box).toHaveValue('hello ')
+  const after = await integrity(page)
+  expect(after.droppedAt.some((at) => at.includes('textarea.chat-input-textarea') && at.includes('(text unchanged)'))).toBe(true)
 })
 
 test('keys typed into a terminal are the terminal\'s, never counted lost', async ({ page }) => {
