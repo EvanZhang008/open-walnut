@@ -31,6 +31,9 @@
    nothing to itself and is written before the bar (OrgThreads.tsx), so the bar, the same layer and
    later in the page, is drawn over them. The bar stays under every overlay (the menu family's own
    layers, drawn at the page's root). Only while the list draws its bar: with no row, as before. */
-.org-threads:has(> [data-thread-list-bar]) > :is(.org-thread-groups, .org-thread-list) { isolation: isolate; }
+/* Each part is named in its own selector (never inside an :is()): a :has() before a last compound that
+   names no element makes Chrome restyle the whole page on every insertion (css-has-invalidation-ratchet). */
+.org-threads:has(> [data-thread-list-bar]) > .org-thread-groups,
+.org-threads:has(> [data-thread-list-bar]) > .org-thread-list { isolation: isolate; }
 /* Cards scrolled under it (thread-sweep-stuck.ts): an edge at its bottom, only then. */
 .thread-list-bar[data-stuck] { box-shadow: 0 -12px 0 var(--bg), 0 1px 0 var(--border); }
