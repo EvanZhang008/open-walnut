@@ -13,8 +13,10 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-taken-many'))
 
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { inputAnswers, takenAskHeld } from '../../../src/core/org/ask-taken.js'
+import { askAgainIfCardLeft, inputAnswers, takenAskHeld } from '../../../src/core/org/ask-taken.js'
 import { fullTold } from '../../../src/core/org/thread-report-ask.js'
+import { addTask, getTask, updateTaskRaw } from '../../../src/core/task-manager.js'
+import { writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import {
   TAKEN_MAX, askTakenOf, takenAskedBack, takenAsksOf, takenFull, takenOff, withTakenAskBack, withTakenCarried, withoutOwnAsk, type AskTaken,
 } from '../../../src/core/org/ask-taken-report.js'
@@ -203,5 +205,35 @@ describe('the cap refusal is told once per state', () => {
     expect(fullTold('task-garden-full', 'th-r0w70000', 'Shall row 7 get the netting?')).toBe(true)
     expect(fullTold('task-garden-full', null)).toBe(false)
     expect(fullTold('task-garden-full', 'th-r0w70000', 'Shall row 7 get the netting?')).toBe(true)
+  })
+})
+
+describe('a card moved to another node, with two decisions taken', () => {
+  it('the moved card asks there: A stays taken, B whose card left needs is asked back; once B is no longer asked and the moved card left needs there, A comes back', async () => {
+    const lead = (await addTask({ title: 'Garden lead', project: 'Garden' })).task.id
+    await updateTaskRaw(lead, { phase: 'IN_PROGRESS', threads_on: true } as never, { source: 'test' })
+    const id = (await addTask({ title: 'Leek beds', project: 'Garden', parent_task_id: lead })).task.id
+    await updateTaskRaw(id, { phase: 'IN_PROGRESS', status_report: two } as never, { source: 'test' })
+    const move = { task: lead, title: 'Garden lead', at: T(30), by: `task:${TASK}` } as never
+    await writeThreadsFor(lead, (cur) => ({ file: { ...cur, threads: [...cur.threads, leekCard({ opener: { text: 'The leeks are ready to go out.', at: T(5), from: 'node', by: `task:${TASK}` } } as never)] }, out: null }))
+    const here = [leekCard({ state: 'pending', movedTo: move }), compostCard({ state: 'pending' })]
+    expect(takenAskHeld(await getTask(id), here, A)).toBe('moved')
+
+    expect(await askAgainIfCardLeft(await getTask(id), here)).toBe(true)
+    let r = (await getTask(id)).status_report!
+    expect(r).toMatchObject({ state: 'needs', ask: COMPOST, ask_id: 'ask-c0mp0st' })
+    expect(takenAsksOf(r).map((e) => e.thread)).toEqual(['th-1eek5001'])
+    // A second derive moves nothing: B is asked, A waits on it.
+    expect(await askAgainIfCardLeft(await getTask(id), here)).toBe(false)
+
+    // The session stops asking B; the moved card still asks A on the lead: A stays taken.
+    await updateTaskRaw(id, (cur) => ({ status_report: withTakenCarried({ state: 'working', at: T(60), now: 'Spreading the compost.' } as StatusReport, cur.status_report) }), { source: 'test' })
+    expect(await askAgainIfCardLeft(await getTask(id), here)).toBe(false)
+    // The lead sets the moved card pending without his answer: A is asked again on the task.
+    await writeThreadsFor(lead, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === 'th-1eek5001' ? { ...t, state: 'pending' as const } : t)) }, out: null }))
+    expect(await askAgainIfCardLeft(await getTask(id), here)).toBe(true)
+    r = (await getTask(id)).status_report!
+    expect(r).toMatchObject({ state: 'needs', ask: LEEKS, ask_id: 'ask-1eek5' })
+    expect(takenAsksOf(r)).toEqual([])
   })
 })
