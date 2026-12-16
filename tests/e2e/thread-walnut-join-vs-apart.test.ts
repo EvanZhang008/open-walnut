@@ -96,11 +96,13 @@ describe('Walnut does not merge his question into another subject, and the node\
     // The turn answers in words and places nothing: the judge reads it.
     await turnEnds(rows, 'Let me look at the saw first.')
     await settled(id)
-    await new Promise((r) => setTimeout(r, 1500))
+    // Walnut acted on its reads: the BRANCH verdict, then the file read of the thread the verdict left alone.
+    await vi.waitFor(async () => { const x = await thread(id); expect(x.branchOf ?? x.mergedInto).toBeDefined() }, { timeout: 20_000, interval: 100 })
     expect((await thread(id)).mergedInto?.id, 'Walnut merged his question into the tulip thread').toBeUndefined()
+    expect((await thread(id)).branchOf).toMatchObject({ id: tulip, via: 'walnut' })
     // The node's next turn places it: another matter, its own title.
     await noticeTurnEnds('A teammate wrote: the saw is in the shed.', `It is a pruning saw for the roses.\n\n${line(id, ' title="Rose saw purpose" apart="a question about the rose pruning saw, not the tulip bulbs"')}`)
-    await new Promise((r) => setTimeout(r, 1500))
+    await vi.waitFor(async () => { const x = await thread(id); expect(x.title).toBe('Rose saw purpose'); expect(x.apart).toBeDefined() }, { timeout: 20_000, interval: 100 })
     const t = await thread(id)
     expect(t.mergedInto).toBeUndefined()
     expect(t.branchOf).toBeUndefined()
@@ -118,11 +120,12 @@ describe('Walnut does not merge his question into another subject, and the node\
     const { rows, id } = await asks('Why is the hose reel leaking, and do we need a new one?')
     await turnEnds(rows, `Probably the washer.\n\n${line(id, ' title="Hose reel leak"')}`)
     await settled(id)
-    await vi.waitFor(() => expect(model.fileReads).toBeGreaterThan(reads), { timeout: 20_000, interval: 100 })
-    await new Promise((r) => setTimeout(r, 1000))
+    // Walnut's file read wrote what it read (a merge on main, a placement now): the apart below must meet it.
+    await vi.waitFor(async () => { expect(model.fileReads).toBeGreaterThan(reads); const x = await thread(id); expect(x.branchOf ?? x.mergedInto).toBeDefined() }, { timeout: 20_000, interval: 100 })
     expect((await thread(id)).mergedInto?.id, 'Walnut merged his question into the tulip thread').toBeUndefined()
+    expect((await thread(id)).branchOf).toMatchObject({ id: tulip, via: 'walnut' })
     await noticeTurnEnds('A teammate wrote: the washer is ordered.', `The washer is on its way.\n\n${line(id, ' apart="the hose reel washer, nothing to do with tulip bulbs"')}`)
-    await new Promise((r) => setTimeout(r, 1500))
+    await vi.waitFor(async () => expect((await thread(id)).apart?.reason).toContain('hose reel washer'), { timeout: 20_000, interval: 100 })
     const t = await thread(id)
     expect(t.mergedInto).toBeUndefined()
     expect(t.branchOf).toBeUndefined()
