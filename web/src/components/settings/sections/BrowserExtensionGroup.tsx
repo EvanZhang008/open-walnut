@@ -16,6 +16,7 @@ import { SegmentedControl } from '../inputs/SegmentedControl'
 import { fetchDevicesList, devicesListChanged } from './cloud/devices-list'
 import { saveErrorMessage } from '../settings-pane-context'
 import { ExtensionInstallSteps, detectBrowser, type ExtBrowser } from '@/components/passwords/ExtensionInstall'
+import { useExperimental } from '@/hooks/useExperimental'
 import { extRows, type ExtDevice, type ExtSeen, type ExtShipped } from './browser-extension-model'
 import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
 
@@ -37,7 +38,10 @@ export const EXTENSION_FEATURES: Array<{ id: string; label: string; help: string
 ]
 
 export function BrowserExtensionGroup({ status }: { status?: ExtensionStatus | null }) {
-  const [browser, setBrowser] = useState<ExtBrowser>(detectBrowser())
+  const safari = useExperimental('safari_extension')
+  // The person's pick, else this browser (Safari once the experiment's state has loaded).
+  const [picked, setBrowser] = useState<ExtBrowser | null>(null)
+  const browser = picked ?? detectBrowser(safari)
   const [devices, setDevices] = useState<ExtDevice[] | null>(null)
   const [error, setError] = useState('')
   /** The list could not be read: said only while there is no list to show (a later read that works clears it). */
@@ -117,11 +121,11 @@ export function BrowserExtensionGroup({ status }: { status?: ExtensionStatus | n
         <SettingsRow
           label="Browser"
           control={<SegmentedControl<ExtBrowser> id="pw-ext-browser" aria-label="Browser" value={browser}
-            options={[{ value: 'chrome', label: 'Chrome' }, { value: 'firefox', label: 'Firefox' }]}
+            options={[{ value: 'chrome', label: 'Chrome' }, { value: 'firefox', label: 'Firefox' }, ...(safari || browser === 'safari' ? [{ value: 'safari' as const, label: 'Safari' }] : [])]}
             onChange={setBrowser} />}
         />
         <SettingsRow
-          label={browser === 'chrome' ? 'Chrome, Edge, Brave or Arc' : 'Firefox'}
+          label={browser === 'chrome' ? 'Chrome, Edge, Brave or Arc' : browser === 'safari' ? 'Safari on a Mac' : 'Firefox'}
           help={<span className="pw-ext-install" style={{ display: 'block', marginTop: 8 }}><ExtensionInstallSteps browser={browser} /></span>}
         />
       </SettingsGroup>

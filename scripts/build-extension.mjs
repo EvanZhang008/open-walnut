@@ -1,16 +1,21 @@
 #!/usr/bin/env bun
 /**
- * Builds the Walnut browser extension (packages/browser-extension) for Chrome and Firefox:
+ * Builds the Walnut browser extension (packages/browser-extension) for Chrome, Firefox and Safari:
  *
  *   dist/extension/chrome/     load this with "Load unpacked"
  *   dist/extension/firefox/    load its manifest.json in about:debugging
+ *   dist/extension/safari/     what the Walnut Mac app carries as its Safari extension
+ *                              (desktop/build-safari-extension.sh); no zip: Safari takes
+ *                              an extension only inside a signed app
  *   dist/web/static/downloads/walnut-extension-{chrome,firefox}.zip
  *                              what Settings → Passwords and /connect-extension offer
  *   dist/web/static/downloads/walnut-extension.json
  *                              { version, build }: the build those zips hold
  *
- * One source, two manifests: Chrome runs the background as a service worker, Firefox as an
- * event page (background.scripts) and needs a gecko id. Every script is one classic file
+ * One source, three manifests: Chrome runs the background as a service worker, Firefox and
+ * Safari as an event page (background.scripts) and Firefox needs a gecko id. Safari gets only
+ * the permissions and keys it supports (SAFARI_LACKS: Xcode's converter lists the rest as
+ * unsupported); the code checks for each of those APIs before it uses one. Every script is one classic file
  * (content scripts cannot be modules), so nothing is split or loaded at run time.
  *
  * Usage: bun scripts/build-extension.mjs [--out <dir>] [--no-zip]
@@ -54,6 +59,8 @@ const PAGES = {
   passkey: { body: 'passkey' },
 }
 const SITES = ['http://*/*', 'https://*/*']
+/** What Safari has no API for (Xcode 27's safari-web-extension-converter lists them): left out of its manifest. */
+export const SAFARI_LACKS = ['downloads', 'clipboardRead', 'idle']
 /**
  * The agent window's own tab (agent-groups.ts): in front while every task's group is folded, so
  * the window says what it is. No script.
@@ -106,7 +113,7 @@ export function manifestFor(browser, build) {
     description: 'Your own Walnut in the browser: a quick question about this page, agents that work here, and passwords from your vault.',
     icons: { 16: 'icons/16.png', 32: 'icons/32.png', 48: 'icons/48.png', 128: 'icons/128.png' },
     action: { default_title: 'Walnut', default_popup: 'popup-ask.html', default_icon: { 16: 'icons/16.png', 32: 'icons/32.png' } },
-    background: browser === 'chrome' ? { service_worker: 'background.js' } : { scripts: ['background.js'] },
+    background: browser === 'chrome' ? { service_worker: 'background.js' } : browser === 'safari' ? { scripts: ['background.js'], persistent: false } : { scripts: ['background.js'] },
     content_scripts: [
       { matches: SITES, js: ['content.js'], all_frames: true, run_at: 'document_idle' },
       // Before a page's own scripts: its window.open hands over to Walnut once the tab is an
@@ -125,7 +132,7 @@ export function manifestFor(browser, build) {
     // Settings. Required, so a copy Walnut set up holds it after its next reload: Chrome grants an
     // unpacked extension's new permissions on reload with no prompt (trusted-switch.ts).
     permissions: ['storage', 'alarms', 'contextMenus', 'scripting', 'downloads', 'clipboardRead', 'clipboardWrite', 'idle',
-      ...(browser === 'chrome' ? ['sidePanel', 'offscreen', 'tabGroups', 'debugger'] : [])],
+      ...(browser === 'chrome' ? ['sidePanel', 'offscreen', 'tabGroups', 'debugger'] : [])].filter((p) => browser !== 'safari' || !SAFARI_LACKS.includes(p)),
     // Every web page (the same warning as http and https alone): a screenshot of an agent's
     // tab (captureVisibleTab) needs all URLs, so it is asked once, at install.
     host_permissions: ['<all_urls>'],
@@ -135,13 +142,16 @@ export function manifestFor(browser, build) {
       'fill-login': { suggested_key: { default: 'Ctrl+Shift+L', mac: 'Command+Shift+L' }, description: 'Fill the login for this page' },
     },
   }
-  // Walnut beside the page (sidepanel.ts): Chrome's side panel, Firefox's sidebar.
+  // Walnut beside the page (sidepanel.ts): Chrome's side panel, Firefox's sidebar. Safari has
+  // neither: its toolbar popup is the same page (popup-ask.html).
   if (browser === 'chrome') m.side_panel = { default_path: 'sidepanel.html' }
-  else m.sidebar_action = { default_panel: 'sidepanel.html', default_title: 'Walnut', default_icon: { 16: 'icons/16.png', 32: 'icons/32.png' }, open_at_install: false }
+  else if (browser === 'firefox') m.sidebar_action = { default_panel: 'sidepanel.html', default_title: 'Walnut', default_icon: { 16: 'icons/16.png', 32: 'icons/32.png' }, open_at_install: false }
   if (browser === 'firefox') {
     // It collects nothing: everything stays between the browser and the person's own Walnut.
     m.browser_specific_settings = { gecko: { id: 'extension@openwalnut.dev', strict_min_version: '128.0', data_collection_permissions: { required: ['none'] } } }
   }
+  // Safari 15.4 is the first with Manifest V3 (macOS 12, the Mac app's oldest system, updates to it).
+  if (browser === 'safari') m.browser_specific_settings = { safari: { strict_min_version: '15.4' } }
   return m
 }
 
@@ -259,7 +269,7 @@ async function main() {
   h.update(AGENT_WINDOW_PAGE)
   h.update(KEEP_WINDOW_PAGE)
   const build = h.digest('hex').slice(0, 12)
-  for (const browser of ['chrome', 'firefox']) {
+  for (const browser of ['chrome', 'firefox', 'safari']) {
     const dir = join(OUT, browser)
     mkdirSync(dir, { recursive: true })
     for (const entry of ENTRIES) copyFileSync(join(tmp, `${entry}.js`), join(dir, `${entry}.js`))
@@ -269,11 +279,11 @@ async function main() {
     writeFileSync(join(dir, 'keep-window.html'), KEEP_WINDOW_PAGE)
     writeFileSync(join(dir, 'manifest.json'), `${JSON.stringify(manifestFor(browser, build), null, 2)}\n`)
     await icons(dir)
-    if (zip) writeZip(dir, join(ZIP_DIR, `walnut-extension-${browser}.zip`))
+    if (zip && browser !== 'safari') writeZip(dir, join(ZIP_DIR, `walnut-extension-${browser}.zip`))
   }
   if (zip) writeFileSync(join(ZIP_DIR, 'walnut-extension.json'), `${JSON.stringify({ version, build }, null, 2)}\n`)
   rmSync(tmp, { recursive: true, force: true })
-  console.log(`build-extension: ${version} → ${relative(ROOT, OUT)}/{chrome,firefox}${zip ? ` and ${relative(ROOT, ZIP_DIR)}` : ''}`)
+  console.log(`build-extension: ${version} → ${relative(ROOT, OUT)}/{chrome,firefox,safari}${zip ? ` and ${relative(ROOT, ZIP_DIR)}` : ''}`)
 }
 
 if (import.meta.main) await main()

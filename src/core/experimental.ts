@@ -1084,6 +1084,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
     ownSwitchOnly: true,
   },
+  {
+    id: 'safari_extension',
+    name: 'Walnut in Safari',
+    summary: 'Settings, Browser extension shows how to turn on the Walnut extension the Mac app carries for Safari.',
+    description: 'The Walnut Mac app carries the Walnut browser extension for Safari: passwords from your vault, the quick question about a page, and Walnut agents, as in Chrome and Firefox (Safari has no side panel: the toolbar popup is the same page). With this on, Settings, Browser extension offers Safari beside Chrome and Firefox with its steps (open the Walnut app once, then turn Walnut on in Safari\'s Settings, Extensions), and the connect page shows them in Safari. Off: Safari is not offered there, as before; the extension stays in the app, off until you turn it on in Safari.',
+    default: false,
+  },
 ] as const;
 
 /**

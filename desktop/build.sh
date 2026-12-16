@@ -202,6 +202,8 @@ fi
 
 # Embedding before the final signature keeps Demo available when only Walnut.app is installed.
 WALNUT_SIGN_IDENTITY="${SIGNED_WITH:--}" bash "$SCRIPT_DIR/build-demo.sh" "$APP_BUNDLE" "$CONTENTS/Helpers/Walnut Demo.app" --uses-parent-release
+# The Walnut extension for Safari (Settings, Extensions in Safari lists it once the app has run).
+WALNUT_SIGN_IDENTITY="${SIGNED_WITH:--}" bash "$SCRIPT_DIR/build-safari-extension.sh" "$APP_BUNDLE"
 # The final signature keeps the hardened runtime and the entitlements of the first one: a plain
 # `--sign` drops both (2026-11-18: since 11-08 every app this script built ran without the hardened
 # runtime, so Walnut could not tell the Mac app from a script: tests/scripts/desktop-app-signing.test.ts).

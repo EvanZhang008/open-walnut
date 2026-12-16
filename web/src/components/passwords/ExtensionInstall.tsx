@@ -1,5 +1,5 @@
 /**
- * How to put the Walnut browser extension in Chrome or Firefox, step by step, with the download
+ * How to put the Walnut browser extension in Chrome, Firefox or Safari, step by step, with the download
  * this Walnut serves (/downloads/walnut-extension-<browser>.zip, built with the web app). Shared
  * by the connect page (/connect-extension) and Settings → Browser extension.
  *
@@ -13,17 +13,15 @@
 import { useState } from 'react';
 import { apiPost } from '@/api/client';
 import { copyTextRobust } from '@/utils/clipboard';
+import type { ExtBrowser } from './ext-browser';
 
-export type ExtBrowser = 'chrome' | 'firefox';
-
-export function detectBrowser(): ExtBrowser {
-  return /Firefox\//.test(navigator.userAgent) ? 'firefox' : 'chrome';
-}
+export { detectBrowser, type ExtBrowser } from './ext-browser';
 
 /** The Walnut extension's Chrome Web Store page (published under Open Walnut, 2026-11-18). */
 export const CHROME_STORE_URL = 'https://chromewebstore.google.com/detail/walnut/ngkloakmnoagffcjhgkjkkmdnomkphgn';
 
-export const EXTENSION_DOWNLOAD: Record<ExtBrowser, string> = {
+/** Safari has no download: the Walnut Mac app carries its extension (desktop/build-safari-extension.sh). */
+export const EXTENSION_DOWNLOAD: Record<Exclude<ExtBrowser, 'safari'>, string> = {
   chrome: '/downloads/walnut-extension-chrome.zip',
   firefox: '/downloads/walnut-extension-firefox.zip',
 };
@@ -112,6 +110,17 @@ function ChromeStoreStep() {
 }
 
 export function ExtensionInstallSteps({ browser }: { browser: ExtBrowser }) {
+  if (browser === 'safari') {
+    return (
+      <ol className="pw-ext-steps" data-testid="ext-steps-safari">
+        <li>The Walnut app for Mac carries the Safari extension. Open the Walnut app once, so Safari finds it.</li>
+        <li>In Safari, open <b>Safari</b>, <b>Settings</b>, <b>Extensions</b> and tick <b>Walnut</b>.</li>
+        <li>Click <b>Always Allow on Every Website</b> when Safari asks, so Walnut can fill your logins on any site.</li>
+        <li>Click the Walnut icon in Safari&apos;s toolbar, then <b>Connect</b>.</li>
+        <li className="pw-ext-note">Safari has no side panel: the Walnut icon opens the same page in its popup. Updates come with the Walnut app.</li>
+      </ol>
+    );
+  }
   if (browser === 'firefox') {
     return (
       <ol className="pw-ext-steps" data-testid="ext-steps-firefox">

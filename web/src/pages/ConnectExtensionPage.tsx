@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiPost } from '@/api/client';
 import { saveErrorMessage } from '@/components/settings/settings-pane-context';
 import { ExtensionInstallSteps, detectBrowser } from '@/components/passwords/ExtensionInstall';
+import { useExperimental } from '@/hooks/useExperimental';
 import { Checkbox } from '@/components/controls';
 import '@/styles/passwords.css';
 
@@ -36,7 +37,8 @@ export function ConnectExtensionPage() {
   const [agents, setAgents] = useState(true);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
-  const browser = detectBrowser();
+  const safari = useExperimental('safari_extension');
+  const browser = detectBrowser(safari);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {

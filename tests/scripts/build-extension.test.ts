@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 // @ts-expect-error a plain .mjs script with no types
-import { manifestFor, writeZip } from '../../scripts/build-extension.mjs'
+import { manifestFor, writeZip, SAFARI_LACKS } from '../../scripts/build-extension.mjs'
 import { extensionDeviceName } from '../../src/web/routes/browser-pair'
 
 describe('extension manifests', () => {
@@ -38,6 +38,55 @@ describe('extension manifests', () => {
       expect(m.web_accessible_resources).toEqual([{ resources: ['menu.html', 'savebar.html'], matches: ['http://*/*', 'https://*/*'] }])
       expect(m.content_scripts[0].all_frames).toBe(true)
     }
+  })
+})
+
+/**
+ * What Safari supports, checked against Xcode 27's safari-web-extension-converter (2026-12-16: it
+ * listed clipboardRead, downloads, idle and sidebar_action as unsupported and nothing else). A
+ * permission or key new to the Safari manifest fails here until someone checks Safari has it.
+ */
+const SAFARI_PERMISSIONS = ['storage', 'alarms', 'contextMenus', 'scripting', 'clipboardWrite']
+const SAFARI_KEYS = ['manifest_version', 'name', 'short_name', 'version', 'version_name', 'description', 'icons', 'action', 'background',
+  'content_scripts', 'permissions', 'host_permissions', 'web_accessible_resources', 'commands', 'browser_specific_settings']
+
+describe('the Safari manifest (the Mac app carries it, desktop/build-safari-extension.sh)', () => {
+  it('runs an event page and asks only for what Safari has', () => {
+    const s = manifestFor('safari', 'abc')
+    expect(s.background).toEqual({ scripts: ['background.js'], persistent: false })
+    expect(s.browser_specific_settings).toEqual({ safari: { strict_min_version: '15.4' } })
+    for (const p of s.permissions) expect(SAFARI_PERMISSIONS, `Safari permission ${p}`).toContain(p)
+    for (const k of Object.keys(s)) expect(SAFARI_KEYS, `Safari manifest key ${k}`).toContain(k)
+    for (const p of SAFARI_LACKS) expect(s.permissions).not.toContain(p)
+    expect(s.sidebar_action).toBeUndefined()
+    expect(s.side_panel).toBeUndefined()
+  })
+
+  it('fills the same pages as Chrome and Firefox: content scripts, the framed pages and the toolbar popup', () => {
+    const s = manifestFor('safari', 'abc')
+    const f = manifestFor('firefox', 'abc')
+    expect(s.content_scripts).toEqual(f.content_scripts)
+    expect(s.web_accessible_resources).toEqual(f.web_accessible_resources)
+    expect(s.host_permissions).toEqual(['<all_urls>'])
+    expect(s.action.default_popup).toBe('popup-ask.html')
+    expect(s.commands).toEqual(f.commands)
+  })
+
+  it('both Mac app builds put it in before the app\'s last signature, as a sandboxed Safari web extension', () => {
+    const read = (f: string) => fs.readFileSync(path.resolve(__dirname, '../../', f), 'utf8')
+    for (const f of ['desktop/build.sh', 'desktop/build-release.sh']) {
+      const text = read(f)
+      const at = text.indexOf('build-safari-extension.sh')
+      expect(at, f).toBeGreaterThan(0)
+      // The app is signed again after it (the last codesign of the bundle comes later).
+      expect(text.lastIndexOf('codesign --force'), f).toBeGreaterThan(at)
+    }
+    const sh = read('desktop/build-safari-extension.sh')
+    expect(sh).toContain('<string>com.apple.Safari.web-extension</string>')
+    expect(sh).toContain('<string>$APP_ID.safari-extension</string>')
+    expect(sh).toContain('WalnutSafariExtension.SafariWebExtensionHandler')
+    expect(sh).toContain('-module-name WalnutSafariExtension')
+    expect(read('desktop/safari-extension/safari-extension.entitlements')).toMatch(/com\.apple\.security\.app-sandbox<\/key>\s*<true\/>/)
   })
 })
 
