@@ -67,6 +67,8 @@ export interface RouterWakeDeps {
   reconcile?(areaId: string): Promise<void>;
   /** The id of the router's wake still waiting in its queue under `key` (event-rows.ts queuedEventRow); absent = none. */
   queuedWake?(sessionId: string, key: string): Promise<string | undefined>;
+  /** Hands each pending item that names its own owner (a GitHub run a task started) to it, before the router (run-owner-pass.ts); absent = none. */
+  routeNamedOwners?(areaId: string, routerTaskId: string, sources: readonly RouterSource[]): Promise<number>;
 }
 
 function defaultDeps(): RouterWakeDeps {
@@ -112,6 +114,10 @@ function defaultDeps(): RouterWakeDeps {
     async followOpen(areaId) {
       const { followOpenArrivals } = await import('./account-intake.js');
       return await followOpenArrivals(areaId, { routesFor: (id, sources) => this.routesFor(id, sources) });
+    },
+    async routeNamedOwners(areaId, routerTaskId, sources) {
+      const { routeNamedOwners } = await import('./run-owner-pass.js');
+      return await routeNamedOwners(areaId, routerTaskId, sources);
     },
     async offerRetries(areaId, sources) {
       const { routerStore } = await import('./runtime.js');
@@ -312,10 +318,20 @@ async function wake(gate: Extract<RouterWakeGate, { ready: true }>, target: stri
   if (records.some((record) => !isRouterAreaSession(record, gate.area))) {
     return { status: 'error', error: 'The router task has a session outside its isolated router profile; it was not woken or restarted.' };
   }
+  // An item that names its owner goes there first, whatever the router is doing: its claim keeps one decision.
+  let named = 0;
+  let waiting: RouterSource[] | undefined;
+  if (deps.routeNamedOwners) {
+    waiting = await pendingSources(gate.file, gate.area, deps);
+    if (waiting.length > 0) named = await deps.routeNamedOwners(gate.area.id, gate.task.id, waiting).catch(() => 0);
+  }
+  const handed = named > 0 ? ` Handed ${named} item${named === 1 ? ' to the task it names' : 's to the tasks they name'}.` : '';
   const open = records.filter((record) => !record.archived);
-  if (open.some((record) => record.process_status === 'running')) return { status: 'ok', summary: 'The router is already processing.' };
-  if ((await pendingSources(gate.file, gate.area, deps, { first: true })).length === 0) {
-    return { status: 'ok', summary: 'No incoming item awaits this router.' };
+  if (open.some((record) => record.process_status === 'running')) return { status: 'ok', summary: `The router is already processing.${handed}` };
+  // Nothing handed on: the list just read still holds.
+  const anyLeft = waiting && named === 0 ? waiting.length > 0 : (await pendingSources(gate.file, gate.area, deps, { first: true })).length > 0;
+  if (!anyLeft) {
+    return { status: 'ok', summary: `No incoming item awaits this router.${handed}` };
   }
   let sessionId: string | undefined = pickDeliverySession(open)?.claudeSessionId
     ?? open.filter((record) => record.process_status === 'error').sort(newestFirst)[0]?.claudeSessionId;
@@ -351,7 +367,7 @@ async function wake(gate: Extract<RouterWakeGate, { ready: true }>, target: stri
   await deps.offerRetries?.(fresh.area.id, window.items).catch(() => undefined);
   return {
     status: 'ok', delivered: { sessionId: sid },
-    summary: `${started ? 'Started the router and sent' : 'Sent'} ${window.items.length} pending items to it.`,
+    summary: `${started ? 'Started the router and sent' : 'Sent'} ${window.items.length} pending items to it.${handed}`,
   };
 }
 

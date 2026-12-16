@@ -317,6 +317,38 @@ describe('router executor', () => {
     expect(isRouterWake(sent!.sessionId)).toBe(false)
   })
 
+  // run-owner-pass.ts: a GitHub run a task started goes to that task before the router hears of it.
+  it('hands the items that name their owner on first and lists only the rest to the router, even while it runs', async () => {
+    const handed = new Set<string>()
+    const calls: Array<{ areaId: string; routerTaskId: string; count: number }> = []
+    const withPass = (fake: Fake) => {
+      const routesFor = fake.routesFor.bind(fake)
+      fake.routesFor = async (areaId, sources) => {
+        const rows = await routesFor(areaId, sources)
+        for (const s of sources) if (handed.has(routerKey(s))) rows.set(routerKey(s), route(s, 'routed'))
+        return rows
+      }
+      fake.routeNamedOwners = async (areaId, routerTaskId, sources) => {
+        calls.push({ areaId, routerTaskId, count: sources.length })
+        handed.add(routerKey(mail('INBOX:1:1')))
+        return 1
+      }
+      return fake
+    }
+    const fake = withPass(deps({ sessions: [routerSession('idle')] }))
+    const result = await createRouterWakeExecutor(fake).run(await wakeJob(), ref, '')
+    expect(calls).toEqual([{ areaId: 'personal', routerTaskId: ROUTER, count: 3 }])
+    expect(JSON.parse(fake.sent[0]!.message).items).toEqual([mail('INBOX:1:0'), mail('INBOX:1:2')])
+    expect(result.summary).toBe('Sent 2 pending items to it. Handed 1 item to the task it names.')
+
+    handed.clear(); calls.length = 0
+    const running = withPass(deps({ sessions: [routerSession('running')] }))
+    expect((await createRouterWakeExecutor(running).run(await wakeJob(), ref, '')).summary)
+      .toBe('The router is already processing. Handed 1 item to the task it names.')
+    expect(calls).toHaveLength(1)
+    expect(running.sent).toEqual([])
+  })
+
   it('wakes again with a new message id while the same batch stays unrouted', async () => {
     const fake = deps({ sessions: [routerSession('stopped')] })
     const executor = createRouterWakeExecutor(fake)
