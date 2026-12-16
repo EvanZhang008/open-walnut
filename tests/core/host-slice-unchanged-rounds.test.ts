@@ -21,7 +21,7 @@ import path from 'node:path';
 import { SESSION_QUEUE_FILE, USER_FILE, WALNUT_HOME } from '../../src/constants.js';
 import { bus } from '../../src/core/event-bus.js';
 import { addTask, deleteTask, updateTask } from '../../src/core/task-manager.js';
-import { createSessionRecord, getSessionByClaudeId, importSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js';
+import { createSessionRecord, getSessionByClaudeId, importSessionRecord, sessionRowsForReplica, updateSessionRecord } from '../../src/core/session-tracker.js';
 import {
   buildChangedHostSlice, buildHostSlice, hostSliceJson, _forgetHostSliceBuildsForTesting, _hostSliceBuildStatsForTesting,
 } from '../../src/core/host-slice.js';
@@ -48,6 +48,31 @@ async function nextMillisecond(): Promise<void> {
   for (let i = 0; i < 50 && Date.now() <= at; i++) await new Promise((r) => setTimeout(r, 1));
 }
 
+/**
+ * A session row with no process behind it, as a stopped session's row is. Made 'running' with no
+ * pid (createSessionRecord's default), the next liveness read anywhere in the flow (an alive-sessions
+ * scan, session-tracker.ts getActiveSessionsByHost, which a prompt build's background fleet read can
+ * start) calls it stale and rewrites it unawaited (fixStaleRecords): a new status and lastActiveAt, a
+ * real change of the copy, landing whenever it lands (2026-12-16, main CI: the six rows below were
+ * repaired during the MEMORY.md case, whose first round then built a copy).
+ */
+function makeSession(sid: string, taskId: string, project: string, cwd: string, extra: Parameters<typeof createSessionRecord>[4] = {}): ReturnType<typeof createSessionRecord> {
+  return createSessionRecord(sid, taskId, project, cwd, { initialProcessStatus: 'stopped', ...extra });
+}
+
+/**
+ * Rows a liveness read would call stale and repair in the background: any not stopped whose
+ * process is not this test's own (session-tracker.ts getAllAliveSessionsByHost, the widest such read).
+ * A round that expects to build nothing runs only where there are none.
+ */
+async function rowsALivenessReadRewrites(): Promise<string[]> {
+  return (await sessionRowsForReplica())
+    .filter((s) => !s.archived && s.provider !== 'embedded' && s.provider !== 'sdk')
+    .filter((s) => s.process_status !== 'stopped' && !(s.process_status === 'error' && s.pid == null))
+    .filter((s) => s.pid !== process.pid)
+    .map((s) => `${s.claudeSessionId} (${s.process_status}, pid ${s.pid ?? 'none'})`);
+}
+
 beforeAll(async () => {
   ids.parent = (await addTask({ title: 'Team lead work', project: 'Acme' })).task.id;
   for (let i = 0; i < 6; i++) ids.team.push((await addTask({ title: `Worker ${i}`, project: 'Acme', parent_task_id: ids.parent, description: `Step ${i} of the plan, with words past Latin-1: \u4e2d\u6587 ${'detail '.repeat(30)}` })).task.id);
@@ -55,7 +80,7 @@ beforeAll(async () => {
   for (let i = 0; i < 20; i++) ids.unrelated.push((await addTask({ title: `Someone else's ${i}`, project: 'Home' })).task.id);
   for (const id of ids.team) {
     const sid = randomUUID();
-    await createSessionRecord(sid, id, 'Acme', WALNUT_HOME, { title: `Session for ${id}` });
+    await makeSession(sid, id, 'Acme', WALNUT_HOME, { title: `Session for ${id}` });
     sids.local.push(sid);
     await nextMillisecond();
   }
@@ -67,15 +92,16 @@ beforeAll(async () => {
   for (let i = 1; i < made.length; i++) expect(made[i]! > made[i - 1]!, `local session ${i} is newer than ${i - 1}: ${made.join(', ')}`).toBe(true);
   for (const id of ids.devbox) {
     const sid = randomUUID();
-    await createSessionRecord(sid, id, 'Infra', '/work', { host: 'devbox', title: `Box session ${id}` });
+    await makeSession(sid, id, 'Infra', '/work', { host: 'devbox', title: `Box session ${id}` });
     sids.devbox.push(sid);
   }
   sids.far = randomUUID();
-  await createSessionRecord(sids.far, ids.unrelated[0]!, 'Home', '/work', { host: 'farbox', title: 'Far away' });
+  await makeSession(sids.far, ids.unrelated[0]!, 'Home', '/work', { host: 'farbox', title: 'Far away' });
 }, 60_000);
 
 /** Each host's copy, as the push round sends it first (nothing held yet). */
 async function pushAll(): Promise<Map<string, string>> {
+  expect(await rowsALivenessReadRewrites(), 'rows a background stale repair would rewrite mid-test').toEqual([]);
   const held = new Map<string, string>();
   for (const host of HOSTS) {
     const slice = await buildChangedHostSlice(host, null, NOW);
@@ -140,7 +166,7 @@ describe('a push round after one row a copy holds changed', () => {
     const held = await pushAll();
     const sid = randomUUID();
     const { task } = await addTask({ title: 'Started just now', project: 'Infra' });
-    await createSessionRecord(sid, task.id, 'Infra', '/work', { host: 'devbox', title: 'A new one' });
+    await makeSession(sid, task.id, 'Infra', '/work', { host: 'devbox', title: 'A new one' });
     const slice = await buildChangedHostSlice('devbox', held.get('devbox')!, NOW);
     expect(slice?.sessions.map((s) => s.sid)).toContain(sid);
   });
@@ -306,7 +332,7 @@ describe('a team Board owner whose chain lost a task', () => {
     const parent = (await addTask({ title: 'Parent soon gone', project: 'Infra' })).task;
     const child = (await addTask({ title: 'Child stays', project: 'Infra', parent_task_id: parent.id })).task;
     const sid = randomUUID();
-    await createSessionRecord(sid, child.id, 'Infra', '/work', { host: 'devbox', title: 'Child session' });
+    await makeSession(sid, child.id, 'Infra', '/work', { host: 'devbox', title: 'Child session' });
     const first = await buildChangedHostSlice('devbox', null, NOW);
     expect(first!.boardOf?.[child.id]).toBe(parent.id);
     await deleteTask(parent.id);
