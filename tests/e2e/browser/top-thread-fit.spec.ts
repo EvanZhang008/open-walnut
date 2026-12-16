@@ -209,7 +209,9 @@ async function pressable(key: Locator): Promise<void> {
 }
 
 test('cards mode on, Home at 1180 px with the Ask Walnut slot and three chats: the row fits its column at every width', async ({ page }) => {
-  test.setTimeout(420_000)
+  // The walk resizes the window about 160 times; WebKit on a busy host took 3.7 min for the sweep
+  // alone and ran past a 7 min limit once (2026-12-16), Chromium about 1 min for the whole case.
+  test.setTimeout(900_000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.setViewportSize({ width: 1180, height: 800 })
