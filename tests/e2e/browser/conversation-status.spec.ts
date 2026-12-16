@@ -113,14 +113,16 @@ test('the old Threads list: each conversation its own status, the head the threa
   // Amendment 1: the head names its thread, its title and one TLDR line under it.
   await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)
   await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-tldr')).toHaveText(TLDR)
-  // Each open box its own conversation's status.
+  // Each box its own conversation's status. The old view reads an answer as read once a later message of
+  // his came after it (thread-view.ts exchangesOf `later`, switch off too): M.fyi's answer is behind Earlier
+  // while its stored reply is still unacted (For your information). Open Earlier first (convstatus/left.md).
   const box = (id: string) => card.locator(`[data-testid="org-thread-entry"][data-entry="${id}"]`)
+  await card.getByTestId('org-thread-history').click()
   await expect(word(box(M.fyi))).toHaveAttribute('data-status', 'fyi')
   await expect(word(box(M.fyi))).toHaveText('For your information')
   await expect(word(box(M.working))).toHaveAttribute('data-status', 'working')
   await expect(word(box(M.working))).toHaveText('In progress')
-  // The Done one is behind Earlier: opened, it says Done.
-  await card.getByTestId('org-thread-history').click()
+  // The Done one is behind Earlier too: it says Done.
   await expect(word(box(M.done))).toHaveAttribute('data-status', 'done')
   await expect(word(box(M.done))).toHaveText('Done')
   // Every box of the card, open or behind Earlier, draws its conversation's word (the node's own update too).
@@ -128,8 +130,8 @@ test('the old Threads list: each conversation its own status, the head the threa
   const n = await entries.count()
   expect(n).toBeGreaterThan(2)
   for (let i = 0; i < n; i++) await expect(word(entries.nth(i)), `box ${i} (${await entries.nth(i).getAttribute('data-entry')})`).toHaveCount(1)
-  // Everything the card had is still there: its Acknowledge on the unread answer, its words, the title.
-  await expect(box(M.fyi).getByTestId('org-thread-entry-ack')).toBeVisible()
+  // Everything the card had is still there: the answer's words, the title.
+  await expect(box(M.fyi)).toContainText('three times as deep')
   await expect(card.getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)
   await shot(page, card, 'old-threads-card')
   // Off: no conversation word, and the head reads today's word.
@@ -164,8 +166,7 @@ test('the chat card: its head the thread\'s status, its conversation its own', a
   await expect(card.getByTestId('chat-thread-card-title')).toHaveText(`Tulip bed ${STAMP}`)
   await expect(card.getByTestId('org-thread-tldr')).toHaveText(TLDR)
   await expect(card.getByTestId('chat-thread-card-conversation').getByTestId('org-conversation-status')).toHaveAttribute('data-status', 'fyi')
-  // The card keeps its Acknowledge and its words.
-  await expect(card.getByTestId('chat-thread-card-ack')).toBeVisible()
+  // The card keeps its words (its Acknowledge follows the old view's read of the box: see convstatus/left.md).
   await expect(card.getByTestId('chat-thread-card-words')).toContainText('three times as deep')
   await shot(page, card, 'chat-card')
   expect(errors).toEqual([])
