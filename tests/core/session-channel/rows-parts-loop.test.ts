@@ -145,6 +145,17 @@ function probeTurns(state: () => string = () => '', beforeTick: () => void = () 
   }
 }
 
+/**
+ * A full collection, now, before a run's count and clock start: what the fixture left (a store of
+ * a real user's size, hundreds of large prompts, the run before) is collected here, so a collection
+ * inside a judged turn collects only what the send made in it, and counts. In run 0 the fixture's
+ * garbage was collected inside judged turns instead: the live send's 27.4 ms, the heap falling
+ * 119.3 MB in that turn, and the leader's 25.2, 58 MB (2026-12-16, restart/c120-alt.log).
+ */
+function collectBeforeRun(): void {
+  (globalThis as { Bun?: { gc(force: boolean): void } }).Bun?.gc(true)
+}
+
 /** The SQLite statements' CPU by kind while `observe` is on (src/lib/sqlite.ts setSqliteCallObserver). */
 function sqlTimes(): { take(): string; observer: import('../../../src/lib/sqlite.js').SqliteCallObserver } {
   let t: Record<string, number> = {}
@@ -251,6 +262,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       const channel = new HostChannel({ log, walnutId: WALNUT, hostId: REPLICA_HOST, ownRows: async () => own })
       const ws = new WebSocket(`ws://127.0.0.1:${port}`, { maxPayload: 64 * 1024 * 1024 })
       await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject) })
+      collectBeforeRun()
       const wallAt = performance.now()
       // The host's own steps a turn, each with its CPU: the rows' JSON (HostChannel's rowText), each
       // send, and the frames from the far side; the turn's CPU outside them is its `other`.
@@ -364,6 +376,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       }
       await far.line('done ')
       while (!channel.leaderLive()) await new Promise((r) => setTimeout(r, 5))
+      collectBeforeRun()
       const wallAt = performance.now()
       probe = probeTurns(() => writing)
       let appended = 0
@@ -427,6 +440,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       let partBatches = 0
       let caught = false
       let held: Promise<void> | null = null
+      collectBeforeRun()
       const probe = probeTurns(() => (lockHeld ? ', the other process holding the write lock' : ''))
       const side = createLeaderSide({
         walnutId: async () => WALNUT, permit: () => ({ permitNumber: 0, epoch: 1 }), switchNow: async () => () => true,
