@@ -9,8 +9,11 @@
  *   - a check line (`if (!open) return`) ends the walk, unless it sits in a block opened after the wait
  *     (it does not cover what follows that block);
  *   - a guard line (`if (reader.alive && ...)`) covers its own statement or block, which is skipped;
- *   - an `else` or `catch` that belongs to the `if` or `try` the wait is inside is skipped (it never runs
- *     after the wait); any other `else`, and every `finally`, is walked;
+ *   - an `else` that belongs to the `if` the wait is inside is skipped (it never runs after the wait);
+ *   - a `catch` of the `try` the wait is inside is skipped too, though it runs exactly when the wait
+ *     throws, the link perhaps gone then: what a catch may do is the caller's to hold (the host
+ *     ratchet holds each catch of HostChannel to failing its own reader, a log, or nothing);
+ *   - any other `else`, and every `finally`, is walked;
  *   - the body of a function nested inside is skipped (its waits are walked on their own);
  *   - the first effect found is the finding; a line with the next wait ends the walk after its effects
  *     are checked (an apply awaited right after a turn counts).
@@ -157,7 +160,8 @@ export class AfterAwaitScan {
       const depth = this.depthAt[k - 1]! - lead
       const branch = /^\s*(\}\s*)?(else|catch)\b/.exec(c)
       // An else or catch of the if or try the wait is inside (its `}` closes the wait's block, or the
-      // wait was the if's own one-line branch just before it): never run after the wait.
+      // wait was the if's own one-line branch just before it): the else never runs after the wait;
+      // the catch runs when it throws, and is held by the caller (header).
       // (The else of a guard runs when the link may be gone: walked.)
       if (branch && !(guarded && branch[2] === 'else') && (depth < low || (lastWasWait && ownIf && depth === base))) {
         // A one-line branch with no block: only its line.

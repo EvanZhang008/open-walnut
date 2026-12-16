@@ -14,8 +14,9 @@
  * Not effects, on purpose: locals of a send (the part, its bytes, k, waitMs, rest); reads of the log
  * and the budget (log.head, startLoopBudget.over()); `draining = false` and `outbox = []` in
  * drainOutbox's finally (they must run whatever the link, and only tidy a reader's own queue).
- * Not walked: a `.catch(...)` continuation; each one in the class only fails its own reader (checked
- * below), which on a gone reader closes a closed link again.
+ * Not walked: a `.catch(...)` continuation, and the catch of a try a wait is in (it runs when the wait
+ * throws, the reader perhaps gone): each one in the class only fails its own reader, logs, or does
+ * nothing (checked below), which on a gone reader closes a closed link again.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -48,8 +49,8 @@ const RULES: ScanRules = {
     /\bif \((?:.*\|\|\s*)?!\w+\.alive\) return\b/,
     /!\(await (?:this\.)?(?:drained|put)\([^()]*\)\)\) return\b/,
   ],
-  /** Runs only while the reader is alive: its statement or block. */
-  guards: [/\b(?:if|while) \(\w+\.alive\b(?!\s*=)/],
+  /** Runs only while the reader is alive: its statement or block (an `||` after it is no guard). */
+  guards: [/\b(?:if|while) \(\w+\.alive(?:\s*&&|\))/],
   /** Answer null or false once the reader is gone (checked below). */
   aliveCalls: ['rowText', 'drained'],
 }
@@ -131,6 +132,23 @@ describe('the host checks its reader is alive after every wait', () => {
     const lines = s.code.split('\n').slice(cls.first - 1, cls.last)
     const conts = lines.filter((l) => /\.(?:then|catch|finally)\(/.test(l))
     for (const l of conts) expect(l).toMatch(/\.catch\(\((\w+)\) => this\.fail\((\w+), \1\)\)/)
+  })
+
+  it('a catch only fails its own reader, logs, or does nothing (the walk skips it, and it runs when the wait throws)', () => {
+    const { s, cls } = scan()
+    const lines = s.code.split('\n').slice(cls.first - 1, cls.last)
+    const bad: string[] = []
+    let seen = 0
+    lines.forEach((l, i) => {
+      if (!/\bcatch\b(?!\()/.test(l)) return
+      seen++
+      const body = /\bcatch\b\s*(?:\(\w+\))?\s*\{(.*)$/.exec(l)?.[1] ?? null
+      const oneLine = body !== null && /^\s*(?:this\.o\.onLog\?\.\(.*\)\s*)?\}\s*$/.test(body)
+      const block = body !== null && body.trim() === '' && /^\s*this\.fail\((\w+), \w+\)\s*$/.test(lines[i + 1] ?? '') && /^\s*\}/.test(lines[i + 2] ?? '')
+      if (!oneLine && !block) bad.push(`${FILE}:${cls.first + i}  ${l.trim()}`)
+    })
+    expect(seen, 'the catches it holds').toBeGreaterThan(0)
+    expect(bad).toEqual([])
   })
 
   it('no wait is followed by a send, a leader change or a move of a reader\'s position before an alive check', () => {
