@@ -162,8 +162,8 @@ export async function syncThreadNodes(
     }
     for (const [node, file] of read) lastSynced.set(node, file);
   };
-  // One read a group (core/read-scope.ts): its nodes' files stat'd once, all at once, before their turn.
-  if (opts.together) await withReadScope(async () => { if (on) await prefetchThreadReads(nodes); await onNodesTurn(nodes, () => syncGroup(nodes)); });
+  // One read a group (core/read-scope.ts): its nodes' files stat'd once, all at once, once it is their turn.
+  if (opts.together) await withReadScope(() => onNodesTurn(nodes, async () => { if (on) await prefetchThreadReads(nodes); await syncGroup(nodes); }));
   else for (const node of nodes) await onNodeTurn(node, () => syncGroup([node]));
   // After the writes, so a search that runs next reads them: the memo drops its thread answers.
   if (counts.written > 0 || counts.removed > 0) noteThreadIndexWritten();

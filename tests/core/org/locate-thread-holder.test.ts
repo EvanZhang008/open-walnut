@@ -4,7 +4,9 @@
  * in turn. Its answer is the old walk's, on both stores (the JSON files and the Threads database):
  * for a live thread, a thread moved away (the node it left keeps only a pointer, never the answer),
  * a closed one, a merged pair, an id no thread has; with no node to skip, its holder skipped, another
- * node skipped and the node it left skipped; asked cold and again once its node is remembered.
+ * node skipped and the node it left skipped; asked cold and again once its node is remembered. And in
+ * the JSON store, a thread the database holds whose export to its file still waits (the experiment
+ * just went off): it is found, as the walk's read of each node found it.
  *
  * What's real: the threads store on each backend, the lookup, the walk below (the old locateThread,
  * kept here as the reference). Mocked: the constants (a temp home).
@@ -17,7 +19,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-locate-th
 
 const { WALNUT_HOME } = await import('../../../src/constants.js')
 const { closeThreadsDb } = await import('../../../src/core/org/threads-db.js')
-const { _resetThreadsBackendForTesting, useThreadsDb } = await import('../../../src/core/org/threads-backend.js')
+const { _resetThreadsBackendForTesting, useThreadsDb, writeThreadsLeftovers } = await import('../../../src/core/org/threads-backend.js')
+const { _setThreadsExportEveryForTesting, dbMutateThreads, flushThreadsExports, threadsJsonFile } = await import('../../../src/core/org/threads-sync.js')
 const store = await import('../../../src/core/org/threads-store.js')
 const { movedAway } = await import('../../../src/core/org/threads-model.js')
 const { findThreadHolder, _forgetThreadHoldersForTesting } = await import('../../../src/core/org/thread-holder-find.js')
@@ -93,3 +96,30 @@ for (const db of [false, true]) {
     }, 60_000)
   })
 }
+
+describe('the JSON store, a thread whose export to its file still waits', () => {
+  it('is found where it lives, as the walk found it', async () => {
+    closeThreadsDb()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    _resetThreadsBackendForTesting(true)
+    expect(await useThreadsDb()).toBe(true)
+    _setThreadsExportEveryForTesting(60_000)
+    try {
+      for (let n = 0; n < 6; n++) await ask(plot(n), `Which cover crop goes on plot ${n}?`)
+      await flushThreadsExports()
+      // The experiment goes off; the JSON side's one look at what the database left is done.
+      _resetThreadsBackendForTesting(false)
+      expect(await useThreadsDb()).toBe(false)
+      await writeThreadsLeftovers()
+      // A database write that began before it went off: in the database now, its file's export waits.
+      const id = 'th-0000000cafe1'
+      await dbMutateThreads(plot(3), (cur) => ({ ...cur, threads: [...cur.threads, { id, title: 'Should the leeks be earthed up?', state: 'pending', tasks: [plot(3)], messages: [{ id: 'tm-0000000cafe1', at: AT, text: 'Should the leeks be earthed up?', via: 'chat' }], createdAt: AT, updatedAt: AT } as never] }), () => true)
+      expect(await fsp.readFile(threadsJsonFile(plot(3)), 'utf8'), 'its file does not name it yet').not.toContain(id)
+      _forgetThreadHoldersForTesting()
+      expect(shape(await locateThread(id))).toEqual({ node: plot(3), id })
+      expect(await walk(id)).toEqual({ node: plot(3), id })
+    } finally {
+      _setThreadsExportEveryForTesting(undefined)
+    }
+  }, 60_000)
+})

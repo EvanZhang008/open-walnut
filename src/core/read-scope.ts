@@ -8,15 +8,26 @@
  * host each way back waits for a CPU again: about 1.1 s of a 1.3 s read (2026-12-15, his data).
  *
  * Inside a scope, `onceInRead(key, gen, read)` runs `read` once per key and generation and hands
- * every later caller in the same scope the same promise. The generation is the caller's count of
- * its own writes of what the key names: a write here (a node's export, a config save) makes the next
- * ask in the scope read again. Outside a scope, and once the scope's function has ended (a timer or
- * a promise it left behind still runs in its async context), `read` runs every time: nothing is
- * shared across reads, so a file changed outside is what the next read sees.
+ * every later caller in the same scope the same promise; `forgetInRead` drops a value no later caller
+ * should start from (a bad or half-saved config.yaml). The generation is the caller's count of the
+ * changes it knows of to what the key names: for a node's threads file, this process's writes of it
+ * or of its mark (threads-sync.ts moved); for config.yaml, this process's writes and an outside edit
+ * config-file-watch.ts announced (config-store.ts announceConfigWritten). Such a change makes the
+ * next ask in the scope read again. Outside a scope, and once the scope's function has ended (a
+ * timer or a promise it left behind still runs in its async context), `read` runs every time:
+ * nothing is shared across reads, so a file changed outside is what the next read sees.
  *
  * Scopes: a GET of the Threads routes (web/routes/org-threads-v1.ts), one pass of the status sync
- * (user-status-sync.ts derivePass), and a node's view (node-view.ts nodeThreadsView) a caller asks
- * for outside either. A scope inside a live one is the outer one.
+ * (user-status-sync.ts derivePass), a node's view (node-view.ts nodeThreadsView) a caller asks for
+ * outside either, and the passes over every node: the thread follow pass (thread-follow.ts), the
+ * choice and letter thread syncs (boards/choice-threads.ts, human-inbox/letter-threads.ts), the
+ * reply sweep (thread-reply.ts) and each group of the thread index sync (search/thread-index.ts).
+ * A scope inside a live one is the outer one.
+ *
+ * A scope can last a whole pass (a follow pass: about 0.1 s quiet, seconds under load). For that
+ * long, a threads file another process changes after the pass's first stat of it is read as it was
+ * (the database's copy) until this process writes that node or the next pass begins; a config.yaml
+ * edited outside is read as it was until the watcher announces the edit (about 2.5 s).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 

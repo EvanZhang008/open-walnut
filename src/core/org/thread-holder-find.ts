@@ -40,7 +40,7 @@ function remember(id: string, node: string): void {
 export async function findThreadHolder(id: string, skip?: string): Promise<ThreadHolder | null> {
   const store = await import('./threads-store.js')
   const { useThreadsDb, writeThreadsLeftovers } = await import('./threads-backend.js')
-  const { threadsJsonFile } = await import('./threads-sync.js')
+  const { flushNodeExport, threadsJsonFile } = await import('./threads-sync.js')
   const holds = async (node: string): Promise<ThreadHolder | null> => {
     const thread = (await store.readThreads(node)).threads.find((x) => x.id === id && !movedAway(x))
     return thread ? { node, thread } : null
@@ -58,7 +58,12 @@ export async function findThreadHolder(id: string, skip?: string): Promise<Threa
   const parseAll = db || pendingFilings() > 0
   for (const node of nodes) {
     if (first.includes(node)) continue
-    if (!parseAll && !(await textNames(threadsJsonFile(node), id))) continue
+    if (!parseAll) {
+      // A database write of this node whose export still waits (the experiment just went off, its
+      // flush not done) goes to the file before the text is asked, as readThreads' own read does.
+      await flushNodeExport(node)
+      if (!(await textNames(threadsJsonFile(node), id))) continue
+    }
     const hit = await holds(node)
     if (hit) { remember(id, node); return hit }
   }

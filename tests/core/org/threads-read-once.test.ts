@@ -20,7 +20,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
-import fsp from 'node:fs/promises'
+import fsp, { type FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 import express from 'express'
 import request from 'supertest'
@@ -43,7 +43,7 @@ import { syncUserStatuses } from '../../../src/core/user-status-sync.js'
 import { resolveThreadAnswers } from '../../../src/core/org/thread-answers.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { withReadScope } from '../../../src/core/read-scope.js'
-import { announceConfigWritten, modifyConfigDoc, readConfigDoc } from '../../../src/core/config-store.js'
+import { _setConfigTimingsForTest, announceConfigWritten, modifyConfigDoc, readConfigDoc } from '../../../src/core/config-store.js'
 
 const DAY = 86_400_000
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -58,12 +58,19 @@ const m = (id: string, at: string) => [{ id: `tm-${id}`, at, text: `About ${id}`
 // ── the count: every fs/promises call and every fs.*Sync call, while `on` ──
 type Call = { fn: string; path: string; startedAt: number; endedAt?: number }
 const seen = { on: false, calls: [] as Call[], sync: [] as string[], seq: 0, answeredAt: Infinity }
+/** Run on the next open of config.yaml (counted or not), with its file handle. */
+const hooks = { configOpen: null as ((fh: FileHandle) => FileHandle) | null }
 function spies(): void {
   const pool = fsp as unknown as Record<string, unknown>
   for (const name of Object.keys(pool)) {
     const real = pool[name]
     if (typeof real !== 'function' || name === 'constants') continue
     vi.spyOn(fsp as never, name as never).mockImplementation(((...args: unknown[]) => {
+      const hook = name === 'open' && String(args[0]) === CONFIG_FILE ? hooks.configOpen : null
+      if (hook) {
+        hooks.configOpen = null
+        return ((real as (...a: unknown[]) => Promise<FileHandle>).apply(fsp, args)).then(hook)
+      }
       if (!seen.on) return (real as (...a: unknown[]) => unknown).apply(fsp, args)
       const call: Call = { fn: name, path: String(args[0]), startedAt: ++seen.seq }
       seen.calls.push(call)
@@ -258,15 +265,35 @@ describe('inside one read, a change it knows of reads again', () => {
   it('a config.yaml that does not parse at the read\'s first ask is not kept: once mended, the next ask in the same read gets it', async () => {
     await setGarden('chard first')
     const good = await fsp.readFile(CONFIG_FILE, 'utf8')
+    // The read's own look again at a bad file, at once.
+    _setConfigTimingsForTest({ readRetryMs: 0 })
     const seenIn = await withReadScope(async () => {
       // An editor's save caught half way.
       await fsp.writeFile(CONFIG_FILE, 'version: 1\nexperimental: [threads_pop_up\n')
       const broken = await readConfigDoc()
       await fsp.writeFile(CONFIG_FILE, good)
       return [broken.source, await garden()]
-    })
+    }).finally(() => _setConfigTimingsForTest(null))
     expect(seenIn[0]).not.toBe('primary')
     expect(seenIn[1]).toBe('chard first')
+  })
+
+  it('a config.yaml read while it changed (a save caught half way that still parses) is not kept: the next ask in the same read reads it again', async () => {
+    await setGarden('kale first')
+    const saved = (await fsp.readFile(CONFIG_FILE, 'utf8')).replace('kale first', 'kale and chard first')
+    // The save lands between the read's two looks at the file: what it read parses, but the file moved under it.
+    hooks.configOpen = (fh) => {
+      const read = fh.readFile.bind(fh)
+      ;(fh as { readFile: unknown }).readFile = async (...a: unknown[]) => {
+        const text = await (read as (...x: unknown[]) => Promise<string>)(...a)
+        await fsp.writeFile(CONFIG_FILE, saved)
+        return text
+      }
+      return fh
+    }
+    const seenIn = await withReadScope(async () => [await garden(), await garden()])
+    expect(hooks.configOpen, 'the read opened config.yaml').toBeNull()
+    expect(seenIn).toEqual(['kale first', 'kale and chard first'])
   })
 
   it('a node\'s file written by its export inside the read: the next read of it stats the file again', async () => {

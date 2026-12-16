@@ -77,6 +77,14 @@ describe('the holder of a thread in the Threads database', () => {
     expect(probe.parses).toEqual([bed(NODES - 1)])
   })
 
+  it('locateThread (findThreadOwner\'s last resort) parses only the node that holds the id, not every node before it', async () => {
+    const r = await ask(bed(NODES - 2), 'Is the cold frame open at night?')
+    _forgetThreadHoldersForTesting()
+    probe.parses = []
+    expect((await locateThread(r.thread.id))?.node).toBe(bed(NODES - 2))
+    expect(probe.parses).toEqual([bed(NODES - 2)])
+  })
+
   it('an id no thread has answers null', async () => {
     expect(await findThreadHolder('th-0000000bad00')).toBeNull()
   })

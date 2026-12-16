@@ -147,15 +147,19 @@ export type ReadResult =
  * The file is read once per read (core/read-scope.ts; each caller still gets its own parse or the
  * shared one): a read of Main's Threads opened config.yaml 9 to 12 times, once per experiment
  * switch it asked about, an open, a stat and a close each (2026-12-15). A change it knows of (a
- * write here, an outside edit the watcher saw) reads again. Only a good text is kept for the read:
- * a bad one (an editor mid-save) is dropped at once, so the next caller reads the file again rather
- * than starting from it and waiting out its own retries. The retries below read the file afresh.
+ * write here, an outside edit the watcher saw) reads again. Only a good, settled text is kept for the
+ * read: a bad one (an editor mid-save) or one read while the file changed (a save caught half way
+ * that still parses) is this caller's answer only, dropped at once, so the next caller reads the file
+ * again rather than starting from it. The retries below read the file afresh.
  */
 export async function readConfigDoc(opts: { shared?: boolean } = {}): Promise<ReadResult> {
   const key = `config-file\u0000${CONFIG_FILE}`;
   const text = onceInRead(key, configChanges, () => readConfigText(CONFIG_FILE));
   let snap = parsedSnapshot(await text, opts);
-  if (snap.state === 'ok') return { source: 'primary', doc: snap.doc! };
+  if (snap.state === 'ok') {
+    if (snap.changing) forgetInRead(key, text);
+    return { source: 'primary', doc: snap.doc! };
+  }
   forgetInRead(key, text);
   let backup = await readBackup();
   if (snap.state === 'missing' && !backup) return { source: 'none' };
