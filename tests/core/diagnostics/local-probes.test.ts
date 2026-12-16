@@ -108,6 +108,27 @@ describe('killLeftoverProbes', () => {
     expect(await answer).toBeNull()
     await vi.waitFor(() => expect(alive()).toBe(false), { timeout: 5_000, interval: 20 })
   })
+
+  it('a login shell that ended is no leftover, though a process it left behind still holds its output', async () => {
+    // The shell prints its PATH, leaves a process holding its output for ten minutes, and ends.
+    const left = path.join(dir, 'left-behind-pid')
+    const shell = fakeShell('bash', `printf "\\n__WALNUT_LOGIN_PATH__=/opt/tools/bin:/usr/bin\\n"; sleep 600 & echo $! > ${left}.tmp && mv ${left}.tmp ${left}`)
+    let answered = false
+    const answer = captureLoginShellPath({ SHELL: shell, HOME: dir }, 600_000).then((found) => { answered = true; return found })
+    await vi.waitFor(() => expect(fs.existsSync(left)).toBe(true), { timeout: 10_000, interval: 20 })
+    const leftPid = Number(fs.readFileSync(left, 'utf8').trim())
+    try {
+      // Its own end takes it off the list. The end of its output is ten minutes away, and until
+      // then its pid may be another process's: nothing here may signal it.
+      await vi.waitFor(() => expect(liveProbeChildren()).toBe(0), { timeout: 10_000, interval: 20 })
+      expect(answered, 'the capture still waits for the output\'s end').toBe(false)
+      expect(killLeftoverProbes()).toBe(0)
+    } finally {
+      try { process.kill(leftPid, 'SIGKILL') } catch { /* gone */ }
+    }
+    // The output ends with the process that held it: the capture answers the PATH the shell printed.
+    expect(await answer).toBe('/opt/tools/bin:/usr/bin')
+  })
 })
 
 describe('PATH helpers', () => {

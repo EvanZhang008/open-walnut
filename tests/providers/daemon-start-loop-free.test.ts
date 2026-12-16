@@ -34,6 +34,7 @@ import * as triggerClock from '../../src/providers/trigger-clock-core.js'
 import { createPluginJobSupervisor, type PluginJobDeps, type PluginJobSpec } from '../../src/providers/plugin-jobs-core.js'
 import { createStateFileWriter } from '../../src/providers/state-file-writer-core.js'
 import { armFilePoolDeadline } from '../../src/providers/file-pool-deadline.js'
+import { DIR_PASS_CONCURRENCY } from '../../src/providers/daemon-core.js'
 import { compileExtracted, extractNamed, missingNames, offPath } from '../helpers/extracted-free-names.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -270,6 +271,41 @@ describe('the PATH of a runtime inside a server (computeDaemonPathAsync)', () =>
     expect(h.children).toHaveLength(1)
     expect(h.children[0]!.killed).toEqual(['SIGKILL'])
     expect(h.sync()).toBe(0)
+  })
+
+  it.each([
+    ['at its 5 s, between two chunks of its marked line', async (shell: Shell) => {
+      shell.stdout.emit('data', Buffer.from('motd banner\n\n__WALNUT_LOGIN_PATH__=/u/nvm22'))
+      await vi.advanceTimersByTimeAsync(5_100)
+    }],
+    ['at the 1 MB limit, inside its marked line', async (shell: Shell) => {
+      // 30 bytes of the line fit under the limit: its newline, the mark and `/u/nvm2`.
+      shell.stdout.emit('data', Buffer.concat([Buffer.alloc(1024 * 1024 - 30, 0x61), Buffer.from('\n__WALNUT_LOGIN_PATH__=/u/nvm22/bin:/usr/bin:/bin\n')]))
+      await vi.advanceTimersByTimeAsync(0)
+    }],
+  ])('a login shell cut short %s gave no PATH: the front of its real one is not taken for it, and the rc file is sourced', async (_name, cut) => {
+    const h = driven(LOGIN_ENV)
+    h.children[0]!.emit('spawn')
+    await cut(h.children[0]!)
+    expect(h.children[0]!.killed).toEqual(['SIGKILL'])
+    expect(h.children.map((c) => c.args[0]), 'the login shell, then the first rc shell').toEqual(['-lc', '-c'])
+    h.children[1]!.emit('spawn')
+    h.children[1]!.stdout.emit('data', Buffer.from(RC_PATH))
+    h.children[1]!.emit('close', 0, null)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.answer()).toMatchObject({ source: 'rc' })
+    expect((h.answer() as { path: string }).path.split(':')[0]).toBe('/from/rc/bin')
+  })
+
+  it('the synchronous ask reads a shell that was cut short the same way: a marked line without its end is no PATH', () => {
+    const endedWith = (stdout: string) => Object.assign(new Error('spawnSync /bin/zsh ETIMEDOUT'), { stdout })
+    const cut = host(LOGIN_ENV, (_file, args) => (args[0] === '-lc' ? endedWith('motd banner\n\n__WALNUT_LOGIN_PATH__=/u/nvm22') : RC_PATH)).rt.computeDaemonPath()
+    expect(cut.source).toBe('rc')
+    expect(cut.path.split(':')[0]).toBe('/from/rc/bin')
+    // One that printed its whole line before it was ended is answered with it, as it always was.
+    const whole = host(LOGIN_ENV, (_file, args) => (args[0] === '-lc' ? endedWith(login()) : RC_PATH)).rt.computeDaemonPath()
+    expect(whole.source).toBe('login-shell')
+    expect(whole.path.split(':')[0]).toBe('/u/nvm22/bin')
   })
 
   it('a login shell that prints nothing in its 5 s is ended and the rc file is sourced, as the synchronous ask does; an rc shell held open fails and the next is asked', async () => {
@@ -582,6 +618,29 @@ describe('the prune of the trigger state files nobody owns', () => {
     await pruned
     await removed(s)
     expect(left(stateDir)).toEqual(['held.json', 'notes.txt', 'stale-1.json'])
+  })
+
+  it.each([
+    ['inside a server, stale files in four batches', true, true, 1 + Math.ceil(30 / DIR_PASS_CONCURRENCY)],
+    ['inside a server, no stale file', true, false, 1],
+    ['a process manager of its own, stale files', false, true, 1],
+  ])('what triggers hold is read once for a batch of ages, never once for each stale file (%s)', async (_name, offThread, stale, reads) => {
+    const stateDir = path.join(dir, 'trigger-state')
+    fs.mkdirSync(stateDir, { recursive: true })
+    const now = Date.now()
+    const old = new Date(now - TTL - 86_400_000)
+    for (let i = 0; i < 30; i++) {
+      fs.writeFileSync(path.join(stateDir, `file-${i}.json`), '{}')
+      if (stale) fs.utimesSync(path.join(stateDir, `file-${i}.json`), old, old)
+    }
+    const { s } = store(offThread)
+    hold(s, 'held')
+    // Each look at what triggers hold lists the armed ones once.
+    const looks = vi.spyOn(s.armedTriggers, 'values')
+    await s.pruneTriggerStateFiles(now)
+    expect(looks).toHaveBeenCalledTimes(reads)
+    await removed(s)
+    expect(fs.readdirSync(stateDir)).toHaveLength(stale ? 0 : 30)
   })
 
   it('a prune asked while one runs joins it: each file is looked at once', async () => {

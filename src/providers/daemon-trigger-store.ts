@@ -14,7 +14,7 @@ import type { PendingFire, TriggerCheckedEvent, TriggerDef, TriggerHostState } f
 import { checksToResend, settleChecksOnWire, type CheckOnWire, type CheckWireView } from './trigger-unsent-checks.js'
 import { DaemonSessionGate } from './daemon-cron-runtime.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
-import { eachInBatches } from './daemon-core.js'
+import { DIR_PASS_CONCURRENCY, eachInBatches } from './daemon-core.js'
 import { createStateFileWriter } from './state-file-writer-core.js'
 import type { createWalnutScope } from './walnut-scope-core.js'
 import type { DaemonEnv, DaemonLog, DaemonSendEvent, HostTriggerJudge } from './daemon-module-deps.js'
@@ -391,7 +391,8 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
       for (const name of pruneCandidates(dir, names, held)) {
         let mtimeMs: number
         try { mtimeMs = fs.statSync(path.join(dir, name)).mtimeMs } catch { continue /* already gone */ }
-        reclaimIfStale(dir, name, mtimeMs, nowMs)
+        // Nothing else runs between the first look at what is held and this one: the same answer.
+        reclaimIfStale(dir, name, mtimeMs, nowMs, () => held)
       }
     }
     return Promise.resolve()
@@ -427,13 +428,14 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
   }
 
   /**
-   * A candidate whose age is known: past the seen TTL it goes, unless a trigger holds it now or a
-   * write was queued for it meanwhile (its age may have been read with the thread free).
+   * A candidate whose age is known: past the seen TTL it goes, unless a trigger holds it now
+   * (`heldNow`: what triggers hold once the age is known, asked only for a stale file) or a write
+   * was queued for it meanwhile (its age may have been read with the thread free).
    */
-  function reclaimIfStale(dir: string, name: string, mtimeMs: number, nowMs: number): void {
+  function reclaimIfStale(dir: string, name: string, mtimeMs: number, nowMs: number, heldNow: () => Map<string, Set<string>>): void {
     if (nowMs - mtimeMs <= TRIGGER_STATE_TTL_MS) return
     const file = path.join(dir, name)
-    if (heldStateFiles().get(dir)?.has(name) || stateFiles.unsaved(file) !== undefined) return
+    if (heldNow().get(dir)?.has(name) || stateFiles.unsaved(file) !== undefined) return
     void stateFiles.remove(file).then((removed) => {
       if (removed && !name.endsWith('.tmp')) logMsg('info', 'trigger state pruned: unarmed and stale', { file: name, ...(dir !== TRIGGER_STATE_DIR ? { dir } : {}) })
     })
@@ -478,11 +480,22 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
         if (pruneStopped) return
         let names: string[]
         try { names = await fs.promises.readdir(dir) } catch { continue }
-        await eachInBatches(pruneCandidates(dir, names, held), async (name) => {
+        // One batch's ages are out at a time, DIR_PASS_CONCURRENCY of them, as in every pass over a dir.
+        const candidates = pruneCandidates(dir, names, held)
+        const batches: string[][] = []
+        for (let i = 0; i < candidates.length; i += DIR_PASS_CONCURRENCY) batches.push(candidates.slice(i, i + DIR_PASS_CONCURRENCY))
+        await eachInBatches(batches, async (batch) => {
           // Already gone: the stat throws, and the file is passed over.
-          const { mtimeMs } = await fs.promises.stat(path.join(dir, name))
-          if (!pruneStopped) reclaimIfStale(dir, name, mtimeMs, nowMs)
-        }, { aborted: () => pruneStopped })
+          const ages = await Promise.all(batch.map((name) => fs.promises.stat(path.join(dir, name)).then((st) => st.mtimeMs, () => null)))
+          if (pruneStopped) return
+          // The batch's ages are all back, and no turn of the loop passes from here to its last
+          // removal: what triggers hold is read once for the batch, when its first stale file asks.
+          let heldNow: Map<string, Set<string>> | null = null
+          batch.forEach((name, i) => {
+            const mtimeMs = ages[i]
+            if (typeof mtimeMs === 'number') reclaimIfStale(dir, name, mtimeMs, nowMs, () => (heldNow ??= heldStateFiles()))
+          })
+        }, { concurrency: 1, aborted: () => pruneStopped })
       }
     })().catch((err: unknown) => {
       logMsg('warn', 'trigger state prune failed', { error: err instanceof Error ? err.message : String(err) })

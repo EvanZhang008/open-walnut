@@ -152,6 +152,15 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
     return null
   }
 
+  /**
+   * What a shell that did not end well printed (its time limit, the 1 MB limit, a failed exit), up
+   * to its last whole line. The marked line is one printf that ends in a newline, so one without
+   * it was cut in the middle, and the PATH read from it would be the front of the real one.
+   */
+  function wholeLines(stdout: string): string {
+    return stdout.slice(0, stdout.lastIndexOf('\n') + 1)
+  }
+
   function isExecutable(p: string): boolean {
     if (!deps.fs) return false
     try {
@@ -212,7 +221,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
       out = String(deps.execFileSync(cmd.shell, ['-lc', cmd.script], {
         env: loginShellEnv(), encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1024 * 1024,
       }))
-    } catch (e) { out = e && (e as { stdout?: unknown }).stdout ? String((e as { stdout?: unknown }).stdout) : '' }
+    } catch (e) { out = e && (e as { stdout?: unknown }).stdout ? wholeLines(String((e as { stdout?: unknown }).stdout)) : '' }
     return parseLoginShellPath(out)
   }
 
@@ -339,7 +348,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
     var cmd = deps.spawn ? loginShellCommand() : null
     if (!cmd) return { path: null, unstarted: false }
     var r = await shellOutput(cmd.shell, ['-lc', cmd.script], loginShellEnv(), timeoutMs && timeoutMs > 0 ? timeoutMs : 5000, true)
-    return { path: r.unstarted ? null : parseLoginShellPath(r.out), unstarted: r.unstarted }
+    return { path: r.unstarted ? null : parseLoginShellPath(r.failed ? wholeLines(r.out) : r.out), unstarted: r.unstarted }
   }
 
   /**
