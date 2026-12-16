@@ -116,6 +116,11 @@ export function readTick(mono: number): TickSample {
   };
 }
 
+/** The machine's one minute load, to a tenth: written into a record, never judged. */
+export function readLoad1(): number {
+  return Math.round(os.loadavg()[0] * 10) / 10;
+}
+
 /** The event-loop monitor's stall threshold: less loop CPU than this cannot hold the loop by itself. */
 const OWN_STALL_CPU_MS = 250;
 

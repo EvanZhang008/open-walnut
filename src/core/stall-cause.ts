@@ -35,6 +35,20 @@ export const STALL_MACHINE_METRIC = 'eventloop.stall.machine'
 export const STALL_LOG_SUBSYSTEM = 'web'
 export const PROBE_LATE_MESSAGE = 'event-loop blocked (probe late)'
 export const HISTOGRAM_STALL_MESSAGE = 'event-loop stall detected (histogram)'
+/**
+ * The stall flight recorder's lines for the short holds (stall-recorder-short.ts): the flight
+ * record of a hold of 250 ms and up that kept no whole profile window, and the line that counts
+ * such holds past their hourly cap. Left to the stall alarms like the two above: the records come
+ * to 30 in a bad hour (their cap), which is the log spike's floor, and the holds are the ones the
+ * histogram line already reports.
+ *
+ * The record has a name of its own, apart from a stall's `event-loop stall flight record`, because
+ * every reader of that line takes each one for a stall of a second or more: the log alarms count
+ * them (2026-11-20 their spike found the board scan that held the loop for one to six seconds),
+ * and a drill fails on one outside its pause (tests/helpers/replica-cluster.ts stallsOutsidePause).
+ */
+export const SHORT_HOLD_RECORD_MESSAGE = 'event-loop short hold flight record'
+export const SHORT_HOLDS_CAPPED_MESSAGE = 'event-loop short holds past the hourly slice cap'
 
 /** Every verdict, classified. A new verdict fails to compile until it is listed here. */
 export const CAUSE_OF_VERDICT: Readonly<Record<HoldVerdict, StallCause>> = {

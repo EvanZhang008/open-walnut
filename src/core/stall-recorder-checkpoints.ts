@@ -21,12 +21,17 @@
  * keeps this timer from running makes a gap of D to D + 100 ms whenever it starts, so every hold
  * of 250 ms or more is seen, and one of 150 to 250 ms is seen when it starts late in the timer's
  * 100 ms (the gap says which: a hold lasted between its gap less 100 ms and its gap).
+ *
+ * Each run also reads the whole process's page fault and involuntary switch counts (readTick's one
+ * getrusage), so a gap says how many of each fell in it: a process that was stopped has none, one
+ * that waited for its memory has faults, one that other processes kept off the CPU has switches.
  */
 
-import { readLoopCpuUs, readLoopIdleMs, type CpuCheckpoint } from './stall-recorder-hold.js';
+import { readLoopCpuUs, readLoopIdleMs, readTick, type CpuCheckpoint } from './stall-recorder-hold.js';
 
-/** How often the timer reads the loop thread's CPU clock (and the loop's idle
- *  time). One threadCpuUsage and one eventLoopUtilization call per checkpoint. */
+/** How often the timer reads the loop thread's CPU clock, the loop's idle time and the
+ *  process's fault and switch counts: one threadCpuUsage, one eventLoopUtilization and one
+ *  getrusage call per checkpoint (readTick). */
 const CPU_CHECKPOINT_MS = 100;
 /** Checkpoints kept: well past one probe interval. */
 const CPU_CHECKPOINTS = 1024;
@@ -45,7 +50,20 @@ export interface CheckpointGap {
   /** The wall clock at each: it runs on while a machine sleeps, where the monotonic one stands. */
   fromWall: number;
   toWall: number;
+  /** What the whole process counted between them; absent or null where it could not be read. */
+  counts?: GapCounts | null;
 }
+
+/**
+ * The whole process's counts across a gap (getrusage, every thread's). What each means on macOS
+ * and on Linux is written at CallWait (blocking-calls.ts): on macOS a page taken back from the
+ * compressor or the swap file is a minor fault, and the involuntary switches hold the waits inside
+ * the kernel too, not only a thread put off the CPU.
+ */
+export interface GapCounts { majorFaults: number; minorFaults: number; involuntary: number }
+
+/** The counts as one run of the timer read them (running totals). */
+interface RunCounts { majflt: number; minflt: number; nivcsw: number }
 
 const monoMs = (): number => Number(process.hrtime.bigint()) / 1e6;
 
@@ -57,7 +75,7 @@ let cpHead = 0;
 let cpCount = 0;
 let checkpointTimer: ReturnType<typeof setInterval> | null = null;
 /** The timer's last run, and who is told of a gap. A checkpoint placed by hand (a test) is no run. */
-let lastRun: { mono: number; cpuUs: number; wall: number } | null = null;
+let lastRun: { mono: number; cpuUs: number; wall: number; counts: RunCounts | null } | null = null;
 let onGap: ((gap: CheckpointGap) => void) | null = null;
 
 /**
@@ -65,13 +83,30 @@ let onGap: ((gap: CheckpointGap) => void) | null = null;
  * or more back. Also called by a reader that needs the gap of a hold that has just ended before
  * the timer's own callback ran (lookForGapNow).
  */
-function timerRun(mono: number = monoMs(), cpuUs: number = readLoopCpuUs(), wall: number = Date.now()): void {
+function timerRun(at?: { mono: number; cpuUs: number; wall: number; counts?: RunCounts | null }): void {
   const before = lastRun;
-  lastRun = { mono, cpuUs, wall };
-  cpuCheckpoint(mono, cpuUs);
-  if (!before || !onGap || mono - before.mono < CHECKPOINT_GAP_MIN_MS) return;
+  if (at) {
+    lastRun = { mono: at.mono, cpuUs: at.cpuUs, wall: at.wall, counts: at.counts ?? null };
+    cpuCheckpoint(at.mono, at.cpuUs);
+  } else {
+    const mono = monoMs();
+    try {
+      const tick = readTick(mono);
+      lastRun = { mono, cpuUs: tick.threadUserUs + tick.threadSysUs, wall: Date.now(), counts: { majflt: tick.majflt, minflt: tick.minflt, nivcsw: tick.nivcsw } };
+      cpuCheckpoint(mono, lastRun.cpuUs, tick.idleMs);
+    } catch {
+      // No counts on this runtime: the checkpoint as it was.
+      lastRun = { mono, cpuUs: readLoopCpuUs(), wall: Date.now(), counts: null };
+      cpuCheckpoint(mono, lastRun.cpuUs);
+    }
+  }
+  const run = lastRun;
+  if (!before || !onGap || run.mono - before.mono < CHECKPOINT_GAP_MIN_MS) return;
+  const counts = run.counts && before.counts
+    ? { majorFaults: run.counts.majflt - before.counts.majflt, minorFaults: run.counts.minflt - before.counts.minflt, involuntary: run.counts.nivcsw - before.counts.nivcsw }
+    : null;
   try {
-    onGap({ fromMono: before.mono, toMono: mono, cpuMs: (cpuUs - before.cpuUs) / 1000, fromWall: before.wall, toWall: wall });
+    onGap({ fromMono: before.mono, toMono: run.mono, cpuMs: (run.cpuUs - before.cpuUs) / 1000, fromWall: before.wall, toWall: run.wall, counts });
   } catch { /* diagnostics only */ }
 }
 
@@ -80,9 +115,9 @@ export function lookForGapNow(): void {
   if (checkpointTimer && lastRun && monoMs() - lastRun.mono >= CHECKPOINT_GAP_MIN_MS) timerRun();
 }
 
-/** Test hook: one run of the timer at the given clocks. */
-export function _checkpointTimerRunForTest(mono: number, cpuUs: number, wall: number): void {
-  timerRun(mono, cpuUs, wall);
+/** Test hook: one run of the timer at the given clocks (and running counts, when the test has them). */
+export function _checkpointTimerRunForTest(mono: number, cpuUs: number, wall: number, counts?: { majflt: number; minflt: number; nivcsw: number }): void {
+  timerRun({ mono, cpuUs, wall, counts });
 }
 
 export function cpuCheckpoint(mono: number = monoMs(), cpuUs: number = readLoopCpuUs(), idleMs: number = readLoopIdleMs()): void {
@@ -101,10 +136,14 @@ export function stopCpuCheckpoints(): void {
   cpHead = 0; cpCount = 0;
   lastRun = null; onGap = null;
 }
-/** Start the checkpoints: the 100 ms timer. `gap` is told of two of its runs far apart. */
-export function startCpuCheckpoints(gap?: (gap: CheckpointGap) => void): void {
+/**
+ * Start the checkpoints: the 100 ms timer. `gap` is told of two of its runs far apart.
+ * `timer: false` (tests): no timer, so the only runs are the ones a test makes by hand.
+ */
+export function startCpuCheckpoints(gap?: (gap: CheckpointGap) => void, opts: { timer?: boolean } = {}): void {
   stopCpuCheckpoints();
   onGap = gap ?? null;
+  if (opts.timer === false) return;
   checkpointTimer = setInterval(() => timerRun(), CPU_CHECKPOINT_MS);
   checkpointTimer.unref?.();
 }

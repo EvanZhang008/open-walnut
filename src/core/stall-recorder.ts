@@ -46,14 +46,18 @@
  *  3. A slice of that profile for a short hold (stall-recorder-slice.ts): the
  *     samples inside a hold of 250 ms and up that kept no whole window, 50 ms
  *     either side, with the nodes on their stacks, as a small profile of its
- *     own (`slice-*.cpuprofile`), and a flight record with `holdId`, `gapMs`
- *     and the heaviest stacks. The probe cannot find these holds (it looks once
- *     a second), so the 100 ms checkpoint timer does: two of its runs 250 ms
- *     or more apart (stall-recorder-checkpoints.ts). A gap the machine slept
- *     through, or one the thread neither ran in nor was sampled in (a stopped
- *     process), is no hold and leaves nothing. Slices have limits of their own
- *     (files, bytes, age, and a count and bytes per hour; past the hourly cap
- *     the holds are only counted, in one line).
+ *     own (`slice-*.cpuprofile`), and a flight record under a name of its own
+ *     (`event-loop short hold flight record`) with `holdId`, `gapMs`, the
+ *     heaviest stacks and what the process counted in the gap. The probe cannot
+ *     find these holds (it looks once a second), so the 100 ms checkpoint timer
+ *     does: two of its runs 250 ms or more apart (stall-recorder-checkpoints.ts).
+ *     A gap the machine slept through, or one the thread neither ran in nor was
+ *     sampled in (a stopped process, one other processes kept off the CPU), is
+ *     no hold and leaves nothing, unless the process took many page faults in
+ *     it: that one keeps a record with no slice (stall-recorder-short.ts
+ *     judgeGap). Slices have limits of their own (files, bytes, age, and a count
+ *     and bytes per hour; past the hourly cap the holds are only counted, in
+ *     one line).
  *
  * Rotation is make-before-break: the next window is a NEW titled profile
  * started before the old one ends, so V8's profiler stays alive across
@@ -84,7 +88,7 @@ import { setProbeObserver, type ProbeObserver, type StallReport } from './event-
 import { closedSectionsSince, describeOpenSections } from './event-loop-sections.js';
 import { memoryPressureSnapshot } from './memory-pressure.js';
 import {
-  captureHold, gcWithin, holdVerdict, mb, pickHoldSpan, readLoopCpuUs, readLoopIdleMs, readTick,
+  captureHold, gcWithin, holdVerdict, mb, pickHoldSpan, readLoad1, readLoopCpuUs, readLoopIdleMs, readTick,
   startGcRing, stopGcRing, type HoldContext, type ProfileHold, type TickSample,
 } from './stall-recorder-hold.js';
 import {
@@ -93,8 +97,8 @@ import {
 import { refreshVmBaseline, resetSystemContext, sampleMemContext } from './stall-recorder-system.js';
 import { pruneStallDir, writeWhole } from './stall-recorder-retention.js';
 import { connectInspectorDriver, stallViews, type CpuProfile, type ProfilerDriver } from './stall-recorder-profiler.js';
-import { indexProfile, SLICE_WINDOW_MAX_NODES, type ProfileIndex } from './stall-recorder-slice.js';
-import { pruneSlices, resetShortHolds, sliceOne, sliceStats, tellCapped, type ShortHold } from './stall-recorder-short.js';
+import { indexProfile, indexSamples, SLICE_WINDOW_MAX_NODES, type ProfileIndex, type SampleIndex } from './stall-recorder-slice.js';
+import { pruneSlices, resetShortHolds, sliceOne, sliceStats, tellCapped, type HoldWindow, type ShortHold } from './stall-recorder-short.js';
 import { onMemoryBurst, processMemoryMb } from './observability/memory-ledger.js';
 import { BURST_KEEP_EVERY_MS, BURST_PROFILE_MIN_MB, profileTopFrames } from './stall-recorder-burst.js';
 import { takeTopSample, wantsTopSample, type TopPending } from './stall-recorder-top.js';
@@ -111,8 +115,10 @@ const AFTER_PROFILE_MIN_MS = 250;
 /** Across a gap the wall clock ran this much further than the monotonic one: the machine slept
  *  (lib/sleep-ledger.ts reads sleep the same way), and nothing held the loop. */
 const SLEPT_SKEW_MS = 1_000;
-/** Short holds noted per window. A window with more is one problem, and a long stall's whole window. */
+/** Short holds kept per window (a record, or a count past the hourly cap). A window with more is one problem, and a long stall's whole window. */
 const SHORT_HOLDS_PER_WINDOW = 60;
+/** Gaps filed per window, holds or not: a minute's window has room for no more (one every 250 ms). */
+const SHORT_GAPS_PER_WINDOW = 240;
 /** The last holds noted, for the stall lines that name them by id. */
 const RECENT_HOLDS = 64;
 
@@ -145,11 +151,13 @@ export interface StallRecorderOptions {
   sliceMaxFiles?: number;
   sliceMaxAgeMs?: number;
   sliceMaxBytes?: number;
-  /** At most this many slices, and this many bytes of them, per hour; the holds past either are only counted. */
+  /** At most this many short hold records (with a slice or without), and this many bytes of slices, per hour; the holds past either are only counted. */
   sliceMaxPerHour?: number;
   sliceMaxBytesPerHour?: number;
   /** A slice larger than this is not written (its flight record still carries the stacks). */
   sliceMaxFileBytes?: number;
+  /** Tests: false starts no checkpoint timer, so the only runs of it are the ones a test makes by hand. */
+  checkpointTimer?: boolean;
   /** Start even where the defaults say off (tests). */
   force?: boolean;
   /** Sample machine paging counters and this process's compressed bytes around a stall. */
@@ -165,8 +173,10 @@ interface WindowRec {
   /** startMono in microseconds, measured around the profile's begin (for clock calibration). */
   startMonoUs: number;
   stalls: StallReport[];
-  /** The short holds noted in this window: each is cut from its profile once the window has ended. */
+  /** The gaps the checkpoint timer noted in this window: each is judged, and cut from its profile, once the window has ended. */
   short: ShortHold[];
+  /** How many of them were holds (against SHORT_HOLDS_PER_WINDOW). */
+  kept: number;
   /** A memory burst fell in this window: it is kept as a burst profile (stall-recorder-burst.ts). */
   burst?: BurstInfo;
 }
@@ -177,11 +187,17 @@ interface HeldProfile {
   profile: CpuProfile;
   win: WindowRec;
   endMono: number;
+  /** A pass over the window's gaps is under way (cutShortHolds): one at a time. */
+  cutting?: boolean;
+  /** Set by keep() once it knows: the file the window was kept whole in, or null (rate limited, the write failed). */
+  whole?: { file: string | null };
 }
 
 
 // ── Recorder state ──────────────────────────────────────────────────────────
 let running = false;
+/** Counts the recorder's starts: work begun in an earlier run (a pass over a window's gaps) stops with it. */
+let runSeq = 0;
 let opts: Required<StallRecorderOptions>;
 let lastTick: TickSample | null = null;
 /** performance.now() minus monotonic ms, so GC entries map onto probe times. */
@@ -307,7 +323,7 @@ async function beginWindow(): Promise<WindowRec | null> {
   const before = monoMs();
   await driver.begin(title);
   const after = monoMs();
-  return { title, startMono: before, startMonoUs: ((before + after) / 2) * 1000, stalls: [], short: [] };
+  return { title, startMono: before, startMonoUs: ((before + after) / 2) * 1000, stalls: [], short: [], kept: 0 };
 }
 
 function scheduleRotate(delayMs: number): void {
@@ -450,6 +466,7 @@ async function keep(held: HeldProfile): Promise<void> {
   if (writesThisHour.length >= opts.maxPerHour) {
     stats.skippedRate += 1;
     void emitRecord(held.win.stalls, null, 'rate-limited');
+    held.whole = { file: null };
     void cutShortHolds(held);
     return;
   }
@@ -494,10 +511,12 @@ async function keep(held: HeldProfile): Promise<void> {
     await emitRecord(held.win.stalls, file, undefined, seen, after);
     await prune();
     // The window's other short holds: no slice (the whole window is on disk), a record that names it.
-    void cutShortHolds(held, file);
+    held.whole = { file };
+    void cutShortHolds(held);
   } catch (err) {
     stats.errors += 1;
     log.web.warn('stall recorder: could not write profile', { error: err instanceof Error ? err.message : String(err) });
+    held.whole = { file: null };
     void cutShortHolds(held);
   }
 }
@@ -517,6 +536,7 @@ function noteShortHold(gap: CheckpointGap): void {
   const hold: ShortHold = {
     id: `${process.pid}-${holdSeq}`, fromMono: gap.fromMono, toMono: gap.toMono, gapMs, cpuMs: gap.cpuMs, startedAt: gap.fromWall,
     suspectSection: describeOpenSections().section, closedSections: closedSectionsSince(gap.fromWall),
+    counts: gap.counts ?? null, load1: readLoad1(),
   };
   sliceStats.noted += 1;
   recentHolds.push({ id: hold.id, toMono: hold.toMono, gapMs: Math.round(gapMs) });
@@ -526,36 +546,65 @@ function noteShortHold(gap: CheckpointGap): void {
   const due = gap.fromMono + CHECKPOINT_PERIOD_MS;
   const held = previous && previous.endMono > due ? previous : null;
   const win = held ? held.win : current && current.startMono <= due ? current : ending && ending.startMono <= due ? ending : null;
-  if (!win || win.short.length >= SHORT_HOLDS_PER_WINDOW) { sliceStats.unfiled += 1; return; }
+  // Whether it was a hold is judged when it is cut (the profile says), so the limit of holds a
+  // window keeps is counted there: a gap that turns out to be none takes no hold's place.
+  if (!win || win.short.length >= SHORT_GAPS_PER_WINDOW) { sliceStats.unfiled += 1; return; }
   win.short.push(hold);
   // A window that has ended is cut from now; an open one once its rotation has its profile.
   if (held) void cutShortHolds(held);
 }
 
 /**
- * Cut the window's short holds not yet cut, each in a turn of the loop of its own. `wholeFile`:
- * the window was kept whole, so a hold inside one of its kept stalls is that stall's (nothing
- * more is written), and the others get a record that names the whole file and no slice.
+ * Judge and cut the window's gaps not yet cut, each in a turn of the loop of its own. One pass at
+ * a time for a window: a gap filed while a pass runs is taken by that pass, so none is cut twice.
+ * A pass ends with the run of the recorder it began in: after a stop and a start its window is gone.
+ *
+ * A window a stall has claimed is left to keep(), which comes back here once it knows whether the
+ * window is on disk (`held.whole`). The probe speaks after the timer, so a pass may already wait
+ * its turn when the claim comes: it stops there. In a window kept whole, a hold inside one of its
+ * kept stalls is that stall's (nothing more is written), and the others get a record that names
+ * the whole file and no slice.
  */
-async function cutShortHolds(held: HeldProfile, wholeFile: string | null = null): Promise<void> {
-  const holds = held.win.short.filter((h) => !h.done);
-  if (holds.length === 0) return;
-  const offsetUs = held.profile.startTime - held.win.startMonoUs;
-  // A window too large to index in one turn is not cut: its holds keep a record that says so.
-  const unindexed = held.profile.nodes.length > SLICE_WINDOW_MAX_NODES ? 'window-too-large' : null;
-  let ix: ProfileIndex | null | undefined;
-  const index = (): ProfileIndex | null => (unindexed ? null : ix === undefined ? (ix = indexProfile(held.profile)) : ix);
-  for (const h of holds) {
-    h.done = true;
-    if (wholeFile && held.win.stalls.some((s) => s.holdStartMono < h.toMono && s.holdEndMono > h.fromMono)) continue;
-    await new Promise<void>((resolve) => { setImmediate(resolve); });
-    if (!running) return;
-    try {
-      await sliceOne(opts, h, offsetUs, index, wholeFile, unindexed);
-    } catch (err) {
-      stats.errors += 1;
-      log.web.debug('stall recorder: a slice failed', { error: err instanceof Error ? err.message : String(err) });
+async function cutShortHolds(held: HeldProfile): Promise<void> {
+  const claimed = (): boolean => held.win.stalls.length > 0 && held.whole === undefined;
+  if (held.cutting || claimed()) return;
+  held.cutting = true;
+  const run = runSeq;
+  try {
+    // A window too large to index in one turn is not cut: its holds keep a record that says so.
+    const unindexed = held.profile.nodes.length > SLICE_WINDOW_MAX_NODES ? 'window-too-large' : null;
+    let samples: SampleIndex | null | undefined;
+    let ix: ProfileIndex | null | undefined;
+    const win: HoldWindow = {
+      offsetUs: held.profile.startTime - held.win.startMonoUs,
+      samples: () => (samples === undefined ? (samples = indexSamples(held.profile)) : samples),
+      // The whole index holds the samples' too: whichever is asked first, the nodes are read once for it.
+      index: () => {
+        if (unindexed) return null;
+        if (ix === undefined) { ix = indexProfile(held.profile, samples); if (samples === undefined) samples = ix; }
+        return ix;
+      },
+      unindexed,
+      wholeFile: null,
+    };
+    // The list as it is at each step: a gap filed meanwhile is at its end.
+    for (let i = 0; i < held.win.short.length; i++) {
+      const h = held.win.short[i];
+      if (h.done) continue;
+      await new Promise<void>((resolve) => { setImmediate(resolve); });
+      if (!running || run !== runSeq || claimed()) return;
+      h.done = true;
+      win.wholeFile = held.whole?.file ?? null;
+      if (win.wholeFile && held.win.stalls.some((s) => s.holdStartMono < h.toMono && s.holdEndMono > h.fromMono)) continue;
+      try {
+        if (await sliceOne(opts, h, win, held.win.kept >= SHORT_HOLDS_PER_WINDOW)) held.win.kept += 1;
+      } catch (err) {
+        stats.errors += 1;
+        log.web.debug('stall recorder: a slice failed', { error: err instanceof Error ? err.message : String(err) });
+      }
     }
+  } finally {
+    held.cutting = false;
   }
 }
 
@@ -669,8 +718,10 @@ export async function startStallRecorder(options: StallRecorderOptions = {}): Pr
     sliceMaxPerHour: options.sliceMaxPerHour ?? 30,
     sliceMaxBytesPerHour: options.sliceMaxBytesPerHour ?? 2 * 1048576,
     sliceMaxFileBytes: options.sliceMaxFileBytes ?? 256 * 1024,
+    checkpointTimer: options.checkpointTimer ?? true,
   };
   running = true;
+  runSeq += 1;
   stopBurstHook ??= onMemoryBurst((b) => { keepProfileForBurst(b); });
   // A crash's leftovers (and anything past retention) go at start, not only
   // after the next kept stall.
@@ -678,7 +729,7 @@ export async function startStallRecorder(options: StallRecorderOptions = {}): Pr
   void pruneSlices(opts).catch(() => { /* best effort */ });
   perfToMonoMs = performance.now() - monoMs();
   lastTick = readTick(monoMs());
-  startCpuCheckpoints(noteShortHold);
+  startCpuCheckpoints(noteShortHold, { timer: opts.checkpointTimer });
   startGcRing();
   setProbeObserver(observer);
   if (opts.systemContext) refreshVmBaseline();
@@ -710,7 +761,7 @@ export async function startStallRecorder(options: StallRecorderOptions = {}): Pr
       kept: stats.kept, skippedRate: stats.skippedRate, errors: stats.errors,
       ...(sliceStats.noted > 0 ? {
         shortHolds: sliceStats.noted, sliceRecords: sliceStats.records, slices: sliceStats.written, slicesCapped: sliceStats.capped,
-        shortHoldsSlept: sliceStats.slept, shortHoldsUnseen: sliceStats.unseen, shortHoldsUnfiled: sliceStats.unfiled,
+        shortHoldsSlept: sliceStats.slept, shortHoldsStarved: sliceStats.starved, shortHoldsUnseen: sliceStats.unseen, shortHoldsUnfiled: sliceStats.unfiled,
         sliceCutMsAvg: sliceStats.cuts ? Math.round((sliceStats.cutMsSum / sliceStats.cuts) * 100) / 100 : 0,
         sliceCutMsMax: Math.round(sliceStats.cutMsMax * 100) / 100,
       } : {}),

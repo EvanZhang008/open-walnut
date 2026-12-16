@@ -52,8 +52,14 @@ beforeAll(() => {
     record('00', 9_002, NEW_HOLD, { profileHold: PROFILE_HOLD, profileAfter: PROFILE_AFTER }, 'new'),
     record('01', 3_000, OLD_HOLD, {}, 'old'),
     // A short hold with its slice; one whose gap leaves room for a hold under 250 ms, with no file; the hour's cap line.
-    JSON.stringify({ time: '2026-10-09T01:02:01.000Z', level: 'warn', subsystem: 'web', message: 'event-loop stall flight record', ...SHORT_HOLD, slice: slicePath() }),
-    JSON.stringify({ time: '2026-10-09T01:03:01.000Z', level: 'warn', subsystem: 'web', message: 'event-loop stall flight record', ...SHORT_HOLD, holdId: '4242-8', gapMs: 290, holdMinMs: 190, slice: null, reason: 'too-large' }),
+    JSON.stringify({ time: '2026-10-09T01:02:01.000Z', level: 'warn', subsystem: 'web', message: 'event-loop short hold flight record', ...SHORT_HOLD, slice: slicePath() }),
+    JSON.stringify({ time: '2026-10-09T01:03:01.000Z', level: 'warn', subsystem: 'web', message: 'event-loop short hold flight record', ...SHORT_HOLD, holdId: '4242-8', gapMs: 290, holdMinMs: 190, slice: null, reason: 'too-large' }),
+    // A gap nothing was sampled in, the thread's CPU low, the process's page faults many: a record with its counts and no slice.
+    JSON.stringify({
+      time: '2026-10-09T01:04:01.000Z', level: 'warn', subsystem: 'web', message: 'event-loop short hold flight record',
+      holdId: '4242-9', gapMs: 520, holdMinMs: 420, threadCpuMs: 4, sampledMs: 0, majorFaults: 12, minorFaults: 3400, involuntarySwitches: 31, load1: 6.2,
+      holdStart: '2026-10-09T01:04:00.000Z', suspectSection: null, stacks: [], slice: null, profile: null, reason: 'unsampled-faults',
+    }),
     JSON.stringify({ time: '2026-10-09T02:00:00.000Z', level: 'warn', subsystem: 'web', message: 'event-loop short holds past the hourly slice cap', holds: 5, longestGapMs: 610, maxPerHour: 30, maxBytesPerHour: 2_097_152 }),
   ].join('\n') + '\n')
   // The slice: the hold's 16 samples and the 50 ms either side, with what it is in the profile itself.
@@ -111,9 +117,12 @@ describe('walnut-logs.sh stalls', () => {
       `2026-10-09T01:02:01.000Z short hold 4242-7 gap=412ms held=312..412ms cpu=380ms sampled=320ms code=1 section=- top=marinaBlock /x/marina.ts:10 ${slicePath()}`)
     // No file for this one: the line says why.
     expect(lines.find((l) => l.includes('short hold 4242-8 '))).toMatch(/ gap=290ms held=190\.\.290ms .* too-large$/)
-    // Neither is taken for a stall of a second or more.
+    // Nothing sampled, but the process took page faults: the line carries the gap's counts and says why there is no slice.
+    expect(lines.find((l) => l.includes('short hold 4242-9 '))).toBe(
+      '2026-10-09T01:04:01.000Z short hold 4242-9 gap=520ms held=420..520ms cpu=4ms sampled=0ms faults=12major/3400minor switches=31 load=6.2 code=- section=- top=- unsampled-faults')
+    // None of them is taken for a stall of a second or more.
     expect(lines.filter((l) => l.includes('late='))).toHaveLength(2)
-    expect(out).toContain('short holds: n=2 of 250ms or more=1 maybe 150 to 250ms=1 with a slice=1 past the hourly cap (counted only)=5')
+    expect(out).toContain('short holds: n=3 of 250ms or more=2 maybe 150 to 250ms=1 with a slice=1 no samples but page faults=1 past the hourly cap (counted only)=5')
     expect(out).toMatch(/: 2 profiles, 1 slices /)
   })
 })

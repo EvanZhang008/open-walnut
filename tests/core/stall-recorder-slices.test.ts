@@ -1,14 +1,16 @@
 /**
  * The stall recorder's slices of short holds (src/core/stall-recorder-slice.ts, -short.ts, and
- * noteShortHold in stall-recorder.ts): what a slice holds, what is no hold (a sleep, a stopped
- * process), the hourly caps, the window kept whole, the switch, retention and the cut itself.
+ * noteShortHold and cutShortHolds in stall-recorder.ts): what a slice holds, what is no hold (a
+ * sleep, a stopped process, a starved one), the gap with page faults and nothing sampled, the
+ * hourly caps, what one window keeps, the window kept whole, the switch, retention and the cut.
  *
  * The guard that every real hold of 300 ms leaves a slice is
  * tests/core/stall-recorder-short-hold-guard.test.ts; the real inspector runs in
  * tests/core/stall-recorder-profile.test.ts. Here the sampler is a stand-in on the real clock
  * (stall-recorder-slice-fakes.ts) that samples only where the test says the thread was in code,
- * so a gap this test did not make (a busy host holding the test process) has nothing sampled in
- * it and leaves nothing.
+ * and the recorder runs without its checkpoint timer unless a case asks for it: the only gaps are
+ * the ones a case makes, with the counts it gives them, so a busy host that holds the test
+ * process adds none.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -18,8 +20,9 @@ import {
   startStallRecorder, stopStallRecorder, stallSlicesEnabled, _noteShortHoldForTest, _recorderObserverForTest, _rotateNowForTest,
   _stallRecorderStats, _tellCappedForTest, type StallRecorderOptions,
 } from '../../src/core/stall-recorder.js'
-import { _checkpointTimerRunForTest, cpuCheckpoints } from '../../src/core/stall-recorder-checkpoints.js'
+import { _checkpointTimerRunForTest, cpuCheckpoints, type CheckpointGap, type GapCounts } from '../../src/core/stall-recorder-checkpoints.js'
 import { pruneStallDir } from '../../src/core/stall-recorder-retention.js'
+import { FAULTS_PER_CPU_MS, judgeGap, STARVED_SWITCHES_MIN, UNSAMPLED_MAJOR_FAULTS_MIN, UNSAMPLED_MINOR_FAULTS_MIN } from '../../src/core/stall-recorder-short.js'
 import { cutSlice, indexProfile, sliceName, sliceUrl, SLICE_NAME_MAX, SLICE_URL_MAX, SLICE_WINDOW_MAX_NODES } from '../../src/core/stall-recorder-slice.js'
 import { readLoopCpuUs } from '../../src/core/stall-recorder-hold.js'
 import { log } from '../../src/logging/index.js'
@@ -31,21 +34,34 @@ describe('the slices of short holds', () => {
   let fp: ReturnType<typeof samplerOnTheRealClock>
 
   const start = async (options: StallRecorderOptions = {}): Promise<void> => {
-    expect(await startStallRecorder({ force: true, dir, windowMs: 3_600_000, postStallMs: 3_600_000, profiler: fp.driver, systemContext: false, slices: true, ...options })).toBe(true)
-    // The timer has run once: a gap is between two of its runs.
-    await vi.waitFor(() => expect([...cpuCheckpoints()].length).toBeGreaterThan(0), { timeout: 30_000, interval: 10 })
+    const all = { force: true, dir, windowMs: 3_600_000, postStallMs: 3_600_000, profiler: fp.driver, systemContext: false, slices: true, checkpointTimer: false, ...options }
+    expect(await startStallRecorder(all)).toBe(true)
+    // With the timer, it has run once: a gap is between two of its runs.
+    if (all.checkpointTimer) await vi.waitFor(() => expect([...cpuCheckpoints()].length).toBeGreaterThan(0), { timeout: 30_000, interval: 10 })
   }
   const sliceFiles = (): SliceFile[] => (fs.existsSync(dir) ? fs.readdirSync(dir) : [])
     .filter((name) => name.startsWith('slice-') && name.endsWith('.cpuprofile'))
     .map((name) => ({ name, ...JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as Omit<SliceFile, 'name'> }))
-  const records = (): Array<Record<string, unknown>> => warns.filter(([m, d]) => m === 'event-loop stall flight record' && typeof d.holdId === 'string').map(([, d]) => d)
-  /** A gap as the checkpoint timer reports it, `ms` long, starting `inMs` from now, with code sampled all through it. */
-  const gap = (inMs: number, ms: number, cpuMs = ms) => {
+  const records = (): Array<Record<string, unknown>> => warns.filter(([m, d]) => m === 'event-loop short hold flight record' && typeof d.holdId === 'string').map(([, d]) => d)
+  const capLines = (): Array<Record<string, unknown>> => warns.filter(([m]) => m === 'event-loop short holds past the hourly slice cap').map(([, d]) => d)
+  const stats = (): ReturnType<typeof _stallRecorderStats>['slices'] => _stallRecorderStats().slices
+  /** A gap as the checkpoint timer reports it, `ms` long, starting `inMs` from now, with nothing sampled in it. `counts`: what the process counted in it. */
+  const quiet = (inMs: number, ms: number, cpuMs: number, counts: GapCounts | null = null): CheckpointGap => {
     const fromMono = mono() + inMs
-    fp.code(fromMono, fromMono + ms)
     const fromWall = Date.now() + inMs
-    return { fromMono, toMono: fromMono + ms, cpuMs, fromWall, toWall: fromWall + ms }
+    return { fromMono, toMono: fromMono + ms, cpuMs, fromWall, toWall: fromWall + ms, counts }
   }
+  /** The same with code sampled all through it. */
+  const gap = (inMs: number, ms: number, cpuMs = ms): CheckpointGap => {
+    const g = quiet(inMs, ms, cpuMs)
+    fp.code(g.fromMono, g.toMono)
+    return g
+  }
+  /** The real monotonic clock is past `at`: a window that ends from now on ended after it. */
+  const clockPast = async (at: number): Promise<void> => {
+    await vi.waitFor(() => expect(mono()).toBeGreaterThan(at), { timeout: 30_000, interval: 5 })
+  }
+  const NONE: GapCounts = { majorFaults: 0, minorFaults: 0, involuntary: 0 }
 
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-slices-'))
@@ -65,6 +81,10 @@ describe('the slices of short holds', () => {
     _noteShortHoldForTest(gap(5, 300))
     await _rotateNowForTest()
     await vi.waitFor(() => expect(sliceFiles()).toHaveLength(1), { timeout: 30_000, interval: 20 })
+    // The record is logged once the file is written: waited for, so it is this case's and no later one's.
+    await vi.waitFor(() => expect(records()).toHaveLength(1), { timeout: 30_000, interval: 20 })
+    // It has a line of its own: whoever reads the stall's line (the log alarms, a drill) takes each for a stall of a second or more.
+    expect(warns.filter(([m]) => m === 'event-loop stall flight record')).toEqual([])
     const [f] = sliceFiles()
     expect(Object.keys(f!).sort()).toEqual(['endTime', 'name', 'nodes', 'samples', 'startTime', 'timeDeltas', 'walnutSlice'])
     // The nodes on the samples' stacks, each rebuilt from five fields: the function no sample was in is not there.
@@ -82,28 +102,75 @@ describe('the slices of short holds', () => {
   })
 
   it('a wait inside a synchronous call is a hold when the profile sampled it, though the thread burned no CPU', async () => {
-    await start()
+    // The real timer: its two runs either side of the wait make the gap, with the counts it read.
+    await start({ checkpointTimer: true })
     const span = waitInACall(400)
     fp.code(...span)
     await turns()
     await _rotateNowForTest()
-    await vi.waitFor(() => expect(records().length).toBeGreaterThanOrEqual(1), { timeout: 30_000, interval: 20 })
-    const record = records().find((r) => Date.parse(r.holdStart as string) <= Date.now())!
+    // The wait's own record is the one with a slice (a busy host can hold this process too: nothing is sampled there).
+    const withSlice = (): Record<string, unknown> | undefined => records().find((r) => typeof r.slice === 'string')
+    await vi.waitFor(() => expect(withSlice()).toBeDefined(), { timeout: 30_000, interval: 20 })
+    const record = withSlice()!
     expect(record.gapMs as number).toBeGreaterThanOrEqual(400)
     expect(record.threadCpuMs as number).toBeLessThan((record.gapMs as number) / 4)
     expect(record.sampledMs as number).toBeGreaterThanOrEqual(200)
     expect(record.slice).toMatch(/slice-.*\.cpuprofile$/)
+    // What the process counted between the two runs, and the machine's load.
+    expect(record).toMatchObject({ majorFaults: expect.any(Number), minorFaults: expect.any(Number), involuntarySwitches: expect.any(Number), load1: expect.any(Number) })
+    for (const k of ['majorFaults', 'minorFaults', 'involuntarySwitches', 'load1']) expect(record[k] as number, k).toBeGreaterThanOrEqual(0)
   })
 
   it('a gap the thread neither ran in nor was sampled in is no hold: a stopped process leaves no slice and no record', async () => {
     await start()
-    // As a stop looks from inside: the clocks go on, the thread burns nothing, and no sample is taken.
-    waitInACall(400)
-    await turns()
-    await vi.waitFor(() => expect(_stallRecorderStats().slices.noted).toBeGreaterThanOrEqual(1), { timeout: 30_000, interval: 10 })
+    // As a stop looks from inside: the clocks go on, the thread burns nothing, no sample is taken, and the process counts next to nothing.
+    _noteShortHoldForTest(quiet(5, 400, 0, { majorFaults: 0, minorFaults: 2, involuntary: 0 }))
+    // The same through two runs of the timer, whose running counts barely move between them.
+    const m = mono() + 1_000
+    const w = Date.now() + 1_000
+    const cpuUs = readLoopCpuUs()
+    _checkpointTimerRunForTest(m, cpuUs, w, { majflt: 7, minflt: 90_000, nivcsw: 400 })
+    _checkpointTimerRunForTest(m + 400, cpuUs + 1_000, w + 400, { majflt: 7, minflt: 90_001, nivcsw: 400 })
+    // And one whose counts could not be read.
+    _noteShortHoldForTest(quiet(2_000, 400, 0))
+    expect(stats().noted).toBe(3)
     await _rotateNowForTest()
-    await vi.waitFor(() => expect(_stallRecorderStats().slices.unseen).toBeGreaterThanOrEqual(1), { timeout: 30_000, interval: 10 })
-    expect(_stallRecorderStats().slices.unseen).toBe(_stallRecorderStats().slices.noted)
+    await vi.waitFor(() => expect(stats().cuts).toBe(3), { timeout: 30_000, interval: 10 })
+    expect(stats()).toMatchObject({ noted: 3, unseen: 3, starved: 0, records: 0, capped: 0, unfiled: 0 })
+    expect(records()).toEqual([])
+    expect(sliceFiles()).toEqual([])
+  })
+
+  it('a gap with nothing sampled and little CPU in which the process took many page faults keeps a record with its counts and no slice, under the same hourly cap', async () => {
+    await start({ sliceMaxPerHour: 2 })
+    // Minor faults (on macOS a page back from the compressor is one), beyond what 6 ms of the thread's CPU explain.
+    const minor = 6 * FAULTS_PER_CPU_MS + UNSAMPLED_MINOR_FAULTS_MIN
+    _noteShortHoldForTest(quiet(5, 420, 6, { majorFaults: 0, minorFaults: minor, involuntary: 12 }))
+    // A few major faults are enough.
+    _noteShortHoldForTest(quiet(1_000, 380, 0, { majorFaults: UNSAMPLED_MAJOR_FAULTS_MIN, minorFaults: 0, involuntary: 0 }))
+    // The two records are the hour's two: a hold after them is only counted.
+    _noteShortHoldForTest(gap(2_000, 300))
+    await _rotateNowForTest()
+    await vi.waitFor(() => expect(stats().cuts).toBe(3), { timeout: 30_000, interval: 10 })
+    await vi.waitFor(() => expect(records()).toHaveLength(2), { timeout: 30_000, interval: 20 })
+    expect(records()[0]).toMatchObject({
+      gapMs: 420, holdMinMs: 320, threadCpuMs: 6, sampledMs: 0, majorFaults: 0, minorFaults: minor, involuntarySwitches: 12,
+      load1: expect.any(Number), stacks: [], slice: null, profile: null, reason: 'unsampled-faults',
+    })
+    expect(records()[1]).toMatchObject({ gapMs: 380, threadCpuMs: 0, sampledMs: 0, majorFaults: UNSAMPLED_MAJOR_FAULTS_MIN, minorFaults: 0, involuntarySwitches: 0, slice: null, reason: 'unsampled-faults' })
+    expect(sliceFiles()).toEqual([])
+    expect(stats()).toMatchObject({ noted: 3, records: 2, written: 0, capped: 1, unseen: 0, starved: 0 })
+  })
+
+  it('the same gap without the faults leaves nothing: with many involuntary switches it is counted as starved, with few as unseen', async () => {
+    await start()
+    const minor = 6 * FAULTS_PER_CPU_MS + UNSAMPLED_MINOR_FAULTS_MIN - 1
+    _noteShortHoldForTest(quiet(5, 420, 6, { majorFaults: UNSAMPLED_MAJOR_FAULTS_MIN - 1, minorFaults: minor, involuntary: STARVED_SWITCHES_MIN - 1 }))
+    _noteShortHoldForTest(quiet(1_000, 420, 6, { majorFaults: 0, minorFaults: minor, involuntary: STARVED_SWITCHES_MIN }))
+    _noteShortHoldForTest(quiet(2_000, 420, 6, { majorFaults: 0, minorFaults: 40, involuntary: 900 }))
+    await _rotateNowForTest()
+    await vi.waitFor(() => expect(stats().cuts).toBe(3), { timeout: 30_000, interval: 10 })
+    expect(stats()).toMatchObject({ noted: 3, unseen: 1, starved: 2, records: 0, capped: 0 })
     expect(records()).toEqual([])
     expect(sliceFiles()).toEqual([])
   })
@@ -136,12 +203,26 @@ describe('the slices of short holds', () => {
     // A slice's record is logged once its file is written.
     await vi.waitFor(() => expect(records()).toHaveLength(2), { timeout: 30_000, interval: 20 })
     expect(records().map((r) => r.gapMs)).toEqual([260, 270])
-    expect(warns.filter(([m]) => m === 'event-loop short holds past the hourly slice cap')).toEqual([])
+    expect(capLines()).toEqual([])
     _tellCappedForTest()
     _tellCappedForTest()
-    expect(warns.filter(([m]) => m === 'event-loop short holds past the hourly slice cap').map(([, d]) => d))
-      .toEqual([{ holds: 3, longestGapMs: 300, maxPerHour: 2, maxBytesPerHour: 2 * 1048576 }])
+    expect(capLines()).toEqual([{ holds: 3, longestGapMs: 300, maxPerHour: 2, maxBytesPerHour: 2 * 1048576 }])
     expect(records()).toHaveLength(2)
+  })
+
+  it('past the hourly cap a gap is still judged first: a stop is not counted with the capped holds, and its length is not their longest', async () => {
+    await start({ sliceMaxPerHour: 1 })
+    _noteShortHoldForTest(gap(5, 300))
+    // Past the cap: a hold, then a stop and a starved gap, each longer than the hold.
+    _noteShortHoldForTest(gap(1_000, 280))
+    _noteShortHoldForTest(quiet(2_000, 900, 0, NONE))
+    _noteShortHoldForTest(quiet(4_000, 800, 3, { majorFaults: 0, minorFaults: 5, involuntary: 400 }))
+    await _rotateNowForTest()
+    await vi.waitFor(() => expect(stats().cuts).toBe(4), { timeout: 30_000, interval: 10 })
+    await vi.waitFor(() => expect(records()).toHaveLength(1), { timeout: 30_000, interval: 20 })
+    expect(stats()).toMatchObject({ noted: 4, records: 1, capped: 1, unseen: 1, starved: 1 })
+    _tellCappedForTest()
+    expect(capLines()).toEqual([{ holds: 1, longestGapMs: 280, maxPerHour: 1, maxBytesPerHour: 2 * 1048576 }])
   })
 
   it('past the hourly bytes a hold is only counted, and a slice over the file limit keeps its record without a file', async () => {
@@ -152,7 +233,7 @@ describe('the slices of short holds', () => {
     expect(records()).toEqual([])
     expect(sliceFiles()).toEqual([])
     await stopStallRecorder()
-    expect(warns.filter(([m]) => m === 'event-loop short holds past the hourly slice cap').map(([, d]) => d.holds)).toEqual([1])
+    expect(capLines().map((d) => d.holds)).toEqual([1])
 
     fp = samplerOnTheRealClock()
     await start({ sliceMaxFileBytes: 200 })
@@ -169,10 +250,43 @@ describe('the slices of short holds', () => {
     await start()
     _noteShortHoldForTest(gap(5, 300))
     await _rotateNowForTest()
-    await vi.waitFor(() => expect(records()).toHaveLength(1), { timeout: 30_000, interval: 20 })
-    expect(records()[0]).toMatchObject({ gapMs: 300, threadCpuMs: 300, sampledMs: 0, slice: null, reason: 'window-too-large', stacks: [] })
+    // A hold the profile sampled while the thread burned next to nothing (a wait inside a call): the samples alone say so.
+    _noteShortHoldForTest(gap(1_000, 300, 4))
+    // And a gap nothing was sampled in: no hold here either.
+    _noteShortHoldForTest(quiet(2_000, 300, 4, NONE))
+    await _rotateNowForTest()
+    await vi.waitFor(() => expect(stats().cuts).toBe(3), { timeout: 30_000, interval: 10 })
+    await vi.waitFor(() => expect(records()).toHaveLength(2), { timeout: 30_000, interval: 20 })
+    expect(records()[0]).toMatchObject({ gapMs: 300, threadCpuMs: 300, slice: null, reason: 'window-too-large', stacks: [] })
+    expect(records()[1]).toMatchObject({ gapMs: 300, threadCpuMs: 4, slice: null, reason: 'window-too-large', stacks: [] })
+    // Fifteen samples 20 ms apart inside each: what they stand for is read without the window's index.
+    for (const r of records()) {
+      expect(r.sampledMs as number).toBeGreaterThanOrEqual(240)
+      expect(r.sampledMs as number).toBeLessThanOrEqual(300)
+    }
     expect(sliceFiles()).toEqual([])
-    expect(_stallRecorderStats().slices).toMatchObject({ noted: 1, records: 1, written: 0, cuts: 1 })
+    expect(stats()).toMatchObject({ noted: 3, records: 2, written: 0, unseen: 1, cuts: 3 })
+  })
+
+  it('a window keeps 60 holds: a gap that was none takes no hold\'s place, and a hold past the 60 is only counted', async () => {
+    await start({ sliceMaxPerHour: 2 })
+    // A starved minute first: 60 gaps nothing ran in. Then 61 holds.
+    for (let i = 0; i < 60; i++) _noteShortHoldForTest(quiet(5 + i * 400, 300, 0, NONE))
+    for (let i = 0; i < 61; i++) _noteShortHoldForTest(gap(30_000 + i * 400, 300))
+    await _rotateNowForTest()
+    await vi.waitFor(() => expect(stats().cuts).toBe(121), { timeout: 30_000, interval: 20 })
+    await vi.waitFor(() => expect(records()).toHaveLength(2), { timeout: 30_000, interval: 20 })
+    // The 60 holds: two records and 58 past the hourly cap. The 61st is past its window's limit.
+    expect(stats()).toMatchObject({ noted: 121, unseen: 60, records: 2, capped: 58, unfiled: 1 })
+  })
+
+  it('a window files 240 gaps: one more is counted and nothing else', async () => {
+    await start()
+    for (let i = 0; i < 241; i++) _noteShortHoldForTest(quiet(5 + i * 400, 300, 0, NONE))
+    expect(stats()).toMatchObject({ noted: 241, unfiled: 1 })
+    await _rotateNowForTest()
+    await vi.waitFor(() => expect(stats().cuts).toBe(240), { timeout: 30_000, interval: 20 })
+    expect(stats()).toMatchObject({ noted: 241, unseen: 240, unfiled: 1, records: 0 })
   })
 
   it('in a window kept whole, a short hold inside the kept stall is the stall\'s, and another names the whole file', async () => {
@@ -193,6 +307,57 @@ describe('the slices of short holds', () => {
     expect(_stallRecorderStats().slices).toMatchObject({ noted: 2, records: 1, written: 0 })
   })
 
+  it('a gap filed into a window while its gaps are being cut is taken by that pass: each gap is cut once', async () => {
+    await start()
+    // A hold that ended before the rotation and is reported after it (its timer run came late).
+    const late = gap(0, 260)
+    _noteShortHoldForTest(gap(2_000, 300))
+    _noteShortHoldForTest(gap(3_000, 310))
+    await clockPast(late.fromMono + 150)
+    // The rotation begins a pass over the first two; the third is filed before that pass has had a turn.
+    await _rotateNowForTest()
+    _noteShortHoldForTest(late)
+    await vi.waitFor(() => expect(records().length).toBeGreaterThanOrEqual(3), { timeout: 30_000, interval: 20 })
+    expect(stats()).toMatchObject({ noted: 3, cuts: 3, records: 3, written: 3 })
+    expect(records().map((r) => r.gapMs).sort()).toEqual([260, 300, 310])
+    expect(new Set(records().map((r) => r.holdId)).size).toBe(3)
+    expect(sliceFiles()).toHaveLength(3)
+  })
+
+  it('a hold of a second or more at a window\'s edge is its stall\'s alone: its gap, filed into the ended window, waits for the probe', async () => {
+    await start({ profileMinMs: 1_000 })
+    // Another short hold of the same window, filed while it was open.
+    _noteShortHoldForTest(gap(5_000, 280))
+    // The long hold began as the window was about to end: its timer run and its probe come after the rotation.
+    const long = gap(0, 1_200)
+    await clockPast(long.fromMono + 150)
+    await _rotateNowForTest()
+    // As the probe's path does in one turn of the loop: the gap first, then the stall.
+    _noteShortHoldForTest(long)
+    _recorderObserverForTest().reported({ lateByMs: 1_100, holdStartMono: long.fromMono, dueMono: long.fromMono + 100, holdEndMono: long.toMono, wallNow: Date.now(), suspectSection: null })
+    await vi.waitFor(() => expect(records()).toHaveLength(1), { timeout: 30_000, interval: 20 })
+    const whole = fs.readdirSync(dir).filter((n) => n.startsWith('stall-') && n.endsWith('.cpuprofile'))
+    expect(whole).toHaveLength(1)
+    // The other hold's record names the whole file. The long hold has the window: no record of its own, no slice.
+    expect(records()[0]).toMatchObject({ gapMs: 280, slice: null, profile: path.join(dir, whole[0]!) })
+    expect(sliceFiles()).toEqual([])
+    expect(stats()).toMatchObject({ noted: 2, records: 1, written: 0, cuts: 1 })
+  })
+
+  it('a pass over a window\'s gaps ends with the run of the recorder it began in: the next run cuts nothing of it', async () => {
+    await start()
+    for (let i = 0; i < 3; i++) _noteShortHoldForTest(gap(5 + i * 400, 300))
+    // The rotation begins the pass; the recorder stops and starts again before the pass has had a turn.
+    await _rotateNowForTest()
+    await stopStallRecorder()
+    fp = samplerOnTheRealClock()
+    await start()
+    for (let i = 0; i < 3; i++) await turns()
+    expect(stats()).toMatchObject({ noted: 0, cuts: 0, records: 0, written: 0 })
+    expect(records()).toEqual([])
+    expect(sliceFiles()).toEqual([])
+  })
+
   it('is off in the test runner unless asked, and has its own switch', async () => {
     expect(stallSlicesEnabled({})).toBe(true)
     expect(stallSlicesEnabled({ VITEST: 'true' })).toBe(false)
@@ -204,6 +369,42 @@ describe('the slices of short holds', () => {
     await turns()
     expect(_stallRecorderStats().slices.noted).toBe(0)
     expect(sliceFiles()).toEqual([])
+  })
+})
+
+describe('judgeGap', () => {
+  const g = (gapMs: number, cpuMs: number, counts: GapCounts | null = null) => ({ gapMs, cpuMs, counts })
+
+  it('a hold is the thread\'s own CPU, or code the profile sampled, for half of the least the hold lasted', () => {
+    // A gap of 400 ms: the hold lasted 300 at least.
+    expect(judgeGap(g(400, 150), 0)).toBe('held')
+    expect(judgeGap(g(400, 149), 0)).toBe('stopped')
+    expect(judgeGap(g(400, 0), 150)).toBe('held')
+    expect(judgeGap(g(400, 0), 149)).toBe('stopped')
+    // Whatever the process counted meanwhile.
+    expect(judgeGap(g(400, 150, { majorFaults: 90, minorFaults: 90_000, involuntary: 900 }), 0)).toBe('held')
+  })
+
+  it('page faults make a record only beyond what the thread\'s own CPU explains: busy code and then a stop is still a stop', () => {
+    // 60 ms of code that allocates, then stopped: 20,000 minor faults, 333 for each ms of CPU.
+    expect(judgeGap(g(500, 60, { majorFaults: 0, minorFaults: 20_000, involuntary: 0 }), 0)).toBe('stopped')
+    const explained = 60 * FAULTS_PER_CPU_MS
+    expect(judgeGap(g(500, 60, { majorFaults: 0, minorFaults: explained + UNSAMPLED_MINOR_FAULTS_MIN - 1, involuntary: 0 }), 0)).toBe('stopped')
+    expect(judgeGap(g(500, 60, { majorFaults: 0, minorFaults: explained + UNSAMPLED_MINOR_FAULTS_MIN, involuntary: 0 }), 0)).toBe('faults')
+    expect(judgeGap(g(500, 0, { majorFaults: UNSAMPLED_MAJOR_FAULTS_MIN - 1, minorFaults: 0, involuntary: 0 }), 0)).toBe('stopped')
+    expect(judgeGap(g(500, 0, { majorFaults: UNSAMPLED_MAJOR_FAULTS_MIN, minorFaults: 0, involuntary: 0 }), 0)).toBe('faults')
+  })
+
+  it('few faults and many involuntary switches is starved, few of both is stopped, and faults come first', () => {
+    // Shapes measured on 2026-12-16 (stall-recorder-short.ts): a stopped process, an idle one, a quiet wait in the kernel.
+    expect(judgeGap(g(480, 1, { majorFaults: 0, minorFaults: 2, involuntary: 0 }), 0)).toBe('stopped')
+    expect(judgeGap(g(300, 0, { majorFaults: 0, minorFaults: 7, involuntary: 17 }), 0)).toBe('stopped')
+    expect(judgeGap(g(355, 13, { majorFaults: 0, minorFaults: 16, involuntary: 128 }), 0)).toBe('starved')
+    expect(judgeGap(g(500, 2, { majorFaults: 0, minorFaults: 16, involuntary: STARVED_SWITCHES_MIN - 1 }), 0)).toBe('stopped')
+    expect(judgeGap(g(500, 2, { majorFaults: 0, minorFaults: 16, involuntary: STARVED_SWITCHES_MIN }), 0)).toBe('starved')
+    expect(judgeGap(g(500, 2, { majorFaults: 0, minorFaults: 5_000, involuntary: 128 }), 0)).toBe('faults')
+    // Counts that could not be read say nothing.
+    expect(judgeGap(g(500, 2, null), 0)).toBe('stopped')
   })
 })
 

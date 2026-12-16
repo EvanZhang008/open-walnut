@@ -157,22 +157,48 @@ A `starved` record, or one at load1 over the cores, names who had the CPU in `to
 
 A short hold (250 ms up to a whole profile's threshold) keeps a slice of the profile instead of
 the window: the samples inside the hold and 50 ms either side, as a small profile of its own
-(`slice-<time>-<gap>ms-<id>.cpuprofile` in the same folder, 4 to 60 KB), and an `event-loop stall
-flight record` line with `holdId`, `gapMs`, `holdMinMs`, `threadCpuMs`, `sampledMs`, the heaviest
-`stacks` (the frame on top first, then its callers) and `slice`. The probe looks once a second and
-cannot find these, so the recorder's 100 ms checkpoint timer does: two of its runs `gapMs` apart
-(250 ms or more) mean the loop was held between `holdMinMs` (the gap less the timer's 100 ms) and
-`gapMs`. So `holdMinMs` of 250 or more is a hold of 250 ms for sure, and under that it may have
-been one of 150 to 250 ms; `stalls` counts the two apart. The same id is on the stall lines of the
-hold's span (`holds: [{ id, gapMs }]` on `event-loop stall detected (histogram)` and `event-loop
-blocked (probe late)`) and in the slice's name. A gap the machine slept through (the wall clock
-ran a second or more past the monotonic one) is no hold, and neither is one the thread neither ran
-in nor was sampled in (a stopped process): both are only counted, in the hourly `stall recorder
-stats` line. A slice holds function names, where each function is (a file's url, line and column)
-and sample times, and nothing else. Limits of their own: 200 files, 16 MB, 3 days, and 30 slices
-or 2 MB in any hour; past the hourly cap the holds are counted in one `event-loop short holds past
-the hourly slice cap` line. When the window of a short hold is kept whole anyway (a long stall in
-the same minute), its record names that profile and no slice is written. `WALNUT_STALL_SLICES=0`
+(`slice-<time>-<gap>ms-<id>.cpuprofile` in the same folder, 4 to 60 KB), and an `event-loop short
+hold flight record` line with `holdId`, `gapMs`, `holdMinMs`, `threadCpuMs`, `sampledMs`, the
+heaviest `stacks` (the frame on top first, then its callers) and `slice`. The line has a name of
+its own so that nothing reading `event-loop stall flight record` takes a short hold for a stall of
+a second or more. The record also carries what the whole process counted in the gap,
+`majorFaults`, `minorFaults` and `involuntarySwitches` (on macOS a page taken back from the
+compressor or the swap file is a minor fault, and the involuntary switches hold the waits inside
+the kernel too), and the machine's `load1`. The probe looks once a second and cannot find these,
+so the recorder's 100 ms checkpoint timer does: two of its runs `gapMs` apart (250 ms or more)
+mean the loop was held between `holdMinMs` (the gap less the timer's 100 ms) and `gapMs`. So
+`holdMinMs` of 250 or more is a hold of 250 ms for sure, and under that it may have been one of
+150 to 250 ms; `stalls` counts the two apart.
+
+What a gap was is judged before anything is kept (`judgeGap` in `src/core/stall-recorder-short.ts`).
+It is a hold when the thread ran its own code, or the profile sampled code on it, for half of
+`holdMinMs`. A gap with neither is no hold: the process was stopped, or other processes had the
+CPU (20 or more involuntary switches in the gap). It is only counted, in the hourly `stall
+recorder stats` line (`shortHoldsUnseen`, `shortHoldsStarved`). One such gap still keeps a record:
+when the process took many page faults in it (4 major ones, or 256 minor ones beyond what the
+thread's CPU explains), the loop may have waited for its own memory where the sampler takes
+nothing, so the record is written with `reason: "unsampled-faults"`, its counts and no slice. A gap
+the machine slept through (the wall clock ran a second or more past the monotonic one) is counted
+as `shortHoldsSlept`.
+
+`slice` is null and `reason` says why when no file was written: `unsampled-faults` (above),
+`window-too-large` (a window of over 12,000 nodes is not indexed), `no-samples`, `too-large` (the
+slice was over 256 KB) or `write-failed`. When the window of a short hold is kept whole anyway (a
+long stall in the same minute), its record names that file in `profile` and no slice is written.
+
+The same id is on the stall lines of the hold's span (`holds: [{ id, gapMs }]` on `event-loop
+stall detected (histogram)` and `event-loop blocked (probe late)`) and in the slice's name. An id
+on a stall line may have no record. The gap was judged no hold (unseen or starved); or it came
+past the hourly cap, or past what one window keeps (60 holds, 240 gaps), and was only counted; or
+it lies inside a stall whose whole window was kept, and that stall's record is its record; or the
+process ended before the window rotated (records are written when the window ends, up to a minute
+after the hold).
+
+A slice holds function names, where each function is (a file's url, line and column) and sample
+times, and nothing else. Limits of their own: 200 files, 16 MB, 3 days, and 30 records or 2 MB in
+any hour; past the hourly cap the holds are counted in one `event-loop short holds past the hourly
+slice cap` line. Both lines belong to the stall alarms (`STALL_LOG_LINES` in
+`src/core/health-monitor/alarms.ts`), so their number raises no log alarm. `WALNUT_STALL_SLICES=0`
 turns the slices off alone. `bun scripts/stall-profile-summary.mjs <slice>` reads a slice as it
 reads a profile.
 

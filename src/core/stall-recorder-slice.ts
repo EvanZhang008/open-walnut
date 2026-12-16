@@ -45,14 +45,24 @@ export interface SliceNode {
   children: number[];
 }
 
-/** A window's profile, read once for every hold cut from it. */
-export interface ProfileIndex {
-  nodes: RawNode[];
-  byId: Map<number, RawNode>;
-  parent: Map<number, number>;
+/**
+ * A window's samples in time order, and whether the node a sample is in is code: enough to say
+ * how much of a hold the profile saw (sampledIn), for a window of any size. No map of the nodes:
+ * one pass over the samples, and one over the nodes that reads only the few a sample is in.
+ */
+export interface SampleIndex {
   /** The time of each sample (profile microseconds). */
   times: Float64Array;
   samples: number[];
+  /** Whether the node of this id, one a sample is in, is no code (the root, the program, idle, the collector). */
+  notCode(id: number): boolean;
+}
+
+/** A window's profile, read once for every hold cut from it. */
+export interface ProfileIndex extends SampleIndex {
+  nodes: RawNode[];
+  byId: Map<number, RawNode>;
+  parent: Map<number, number>;
 }
 
 export interface ProfileSlice {
@@ -111,11 +121,40 @@ function frameText(cf: SliceNode['callFrame']): string {
   return `${cf.functionName || '(anonymous)'} ${cf.url ? `${cf.url.replace(/^file:\/\//, '')}:${cf.lineNumber + 1}` : '(native)'}`;
 }
 
-/** Null when the profile has no samples to cut from. */
-export function indexProfile(profile: CpuProfile): ProfileIndex | null {
+/** The time of each sample; null when the profile has none. */
+function sampleTimes(profile: CpuProfile): Float64Array | null {
   const samples = profile.samples ?? [];
   const deltas = profile.timeDeltas ?? [];
   if (samples.length === 0 || deltas.length !== samples.length) return null;
+  const times = new Float64Array(samples.length);
+  let t = profile.startTime;
+  for (let i = 0; i < samples.length; i++) { t += deltas[i]; times[i] = t; }
+  return times;
+}
+
+const isNotCode = (n: RawNode): boolean => typeof n.callFrame?.functionName === 'string' && NOT_CODE.has(n.callFrame.functionName);
+
+/** Null when the profile has no samples. */
+export function indexSamples(profile: CpuProfile): SampleIndex | null {
+  const times = sampleTimes(profile);
+  if (!times) return null;
+  const samples = profile.samples!;
+  // Only a node a sample is in is read for its name: a window has thousands of nodes and a few dozen of those.
+  const sampled = new Set<number>(samples);
+  const notCode = new Set<number>();
+  for (const n of profile.nodes as RawNode[]) if (sampled.has(n.id) && isNotCode(n)) notCode.add(n.id);
+  return { times, samples, notCode: (id) => notCode.has(id) };
+}
+
+/**
+ * Null when the profile has no samples to cut from. `base`: its samples' index when already read
+ * (null: it has none).
+ */
+export function indexProfile(profile: CpuProfile, base?: SampleIndex | null): ProfileIndex | null {
+  if (base === null) return null;
+  const times = base ? base.times : sampleTimes(profile);
+  if (!times) return null;
+  const samples = base ? base.samples : profile.samples!;
   const nodes = profile.nodes as RawNode[];
   const byId = new Map<number, RawNode>();
   const parent = new Map<number, number>();
@@ -123,10 +162,18 @@ export function indexProfile(profile: CpuProfile): ProfileIndex | null {
     byId.set(n.id, n);
     for (const c of n.children ?? []) parent.set(c, n.id);
   }
-  const times = new Float64Array(samples.length);
-  let t = profile.startTime;
-  for (let i = 0; i < samples.length; i++) { t += deltas[i]; times[i] = t; }
-  return { nodes, byId, parent, times, samples };
+  // With the map a node is asked when a cut first meets it: the index reads no name.
+  const known = new Map<number, boolean>();
+  const notCode = base ? base.notCode : (id: number): boolean => {
+    let no = known.get(id);
+    if (no === undefined) {
+      const n = byId.get(id);
+      no = n !== undefined && isNotCode(n);
+      known.set(id, no);
+    }
+    return no;
+  };
+  return { times, samples, notCode, nodes, byId, parent };
 }
 
 /** The first sample at or after `t` (the samples are in time order). */
@@ -137,6 +184,27 @@ function firstAtOrAfter(times: Float64Array, t: number): number {
     if (times[mid] < t) lo = mid + 1; else hi = mid;
   }
   return lo;
+}
+
+/**
+ * What the profile saw of the hold `[fromUs, toUs]` (profile microseconds): its samples, those
+ * with code on top, and how much of the hold those stand for (ms), each for at most two sampling
+ * intervals (as profileHoldShare counts). A process that was stopped, or a machine asleep, leaves
+ * a hold with none.
+ */
+export function sampledIn(ix: SampleIndex, fromUs: number, toUs: number, intervalUs: number): { held: number; heldCode: number; sampledMs: number } {
+  let held = 0, heldCode = 0, sampledUs = 0;
+  const cap = 2 * intervalUs;
+  for (let i = firstAtOrAfter(ix.times, fromUs); i < ix.times.length; i++) {
+    const t = ix.times[i];
+    if (t > toUs) break;
+    held += 1;
+    if (ix.notCode(ix.samples[i])) continue;
+    heldCode += 1;
+    const next = i + 1 < ix.times.length ? ix.times[i + 1] : t;
+    sampledUs += Math.max(0, Math.min(next, t + cap, toUs) - t);
+  }
+  return { held, heldCode, sampledMs: Math.round(sampledUs / 1000) };
 }
 
 /**
@@ -178,18 +246,13 @@ export function cutSlice(ix: ProfileIndex, fromUs: number, toUs: number, interva
   }
 
   // Inside the hold itself: how much of it the profile saw, and its heaviest stacks.
-  let held = 0, heldCode = 0, sampledUs = 0;
-  const cap = 2 * intervalUs;
+  const { held, heldCode, sampledMs } = sampledIn(ix, fromUs, toUs, intervalUs);
   const byTop = new Map<string, { count: number; leaves: Map<number, number> }>();
   for (let i = first; i < end; i++) {
     const t = ix.times[i];
     if (t < fromUs || t > toUs) continue;
-    held += 1;
     const cf = frames.get(ix.samples[i]);
-    if (!cf || NOT_CODE.has(cf.functionName)) continue;
-    heldCode += 1;
-    const next = i + 1 < ix.times.length ? ix.times[i + 1] : t;
-    sampledUs += Math.max(0, Math.min(next, t + cap, toUs) - t);
+    if (!cf || ix.notCode(ix.samples[i])) continue;
     const top = frameText(cf);
     const group = byTop.get(top) ?? { count: 0, leaves: new Map<number, number>() };
     group.count += 1;
@@ -212,7 +275,7 @@ export function cutSlice(ix: ProfileIndex, fromUs: number, toUs: number, interva
     samples: samples.length,
     held,
     heldCode,
-    sampledMs: Math.round(sampledUs / 1000),
+    sampledMs,
     stacks,
   };
 }

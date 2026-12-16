@@ -10,7 +10,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { startStallRecorder, stopStallRecorder } from '../../src/core/stall-recorder.js'
+import { startStallRecorder, stopStallRecorder, _stallRecorderStats } from '../../src/core/stall-recorder.js'
+import { cpuCheckpoints } from '../../src/core/stall-recorder-checkpoints.js'
 import { startEventLoopMonitor, stopEventLoopMonitor } from '../../src/core/event-loop-monitor.js'
 import { log } from '../../src/logging/index.js'
 import { eventually, withTimersStopped } from '../helpers/wall-clock-cures.js'
@@ -125,8 +126,8 @@ describe('stall flight recorder with the real profiler', () => {
     startEventLoopMonitor()
     // A whole window only for a stall of 30 s: the hold below is far too short for one.
     expect(await startStallRecorder({ force: true, dir, windowMs: 400, postStallMs: 200, profileMinMs: 30_000, systemContext: false, slices: true })).toBe(true)
-    // A rotation and a few runs of the checkpoint timer first.
-    await new Promise((r) => setTimeout(r, loadScaled(600)))
+    // A rotation and a few runs of the checkpoint timer first: both must come, however busy the machine.
+    await eventually('a rotation and three runs of the checkpoint timer', () => _stallRecorderStats().rotations >= 1 && [...cpuCheckpoints()].length >= 3)
     // 360 ms of wall clock (10 ms over what is asserted: that clock counts in whole ms) and 300 ms
     // of the thread's own CPU: more than the 250 ms between two of the timer's runs that makes a
     // short hold, however busy the machine.
@@ -134,7 +135,7 @@ describe('stall flight recorder with the real profiler', () => {
     // A busy machine holds this process too: the record wanted is the one whose stacks name the function.
     let record: Record<string, unknown> | undefined
     await eventually('the short hold\'s flight record and its slice', () => {
-      record = warns.filter(([m, d]) => m === 'event-loop stall flight record' && typeof d.holdId === 'string')
+      record = warns.filter(([m, d]) => m === 'event-loop short hold flight record' && typeof d.holdId === 'string')
         .map(([, d]) => d).find((d) => JSON.stringify(d.stacks).includes('holdTheLoopForTest'))
       return typeof record?.slice === 'string' && fs.existsSync(record.slice)
     })

@@ -18,6 +18,7 @@ import { DAY_MS, hourStart, logDef, signatureId } from '../../../src/core/health
 import { HealthStore, type ServerEvent } from '../../../src/core/health-monitor/store.js'
 import { BUILTIN_ALARMS } from '../../../src/core/health-monitor/alarms.js'
 import { signatureKey } from '../../../src/core/health-monitor/signature.js'
+import { SHORT_HOLD_RECORD_MESSAGE, SHORT_HOLDS_CAPPED_MESSAGE, STALL_LOG_SUBSYSTEM } from '../../../src/core/stall-cause.js'
 import { count } from '../../../src/core/observability/metrics.js'
 import { createSubsystemLogger } from '../../../src/logging/subsystem.js'
 
@@ -399,6 +400,37 @@ describe('health monitor engine', () => {
     expect(h.fixes.map((f) => f.alarmId)).not.toContain(spikeId)
     // the same volume of a kind no alarm claims still rings
     expect(h.m.alarms[`log.spike:${signatureId(fresh)}`]?.state).toBe('ALARM')
+  })
+
+  it('the stall recorder\'s records of short holds, 30 in an hour and the line that counts the rest, raise no log alarm', async () => {
+    // The short holds' hourly cap is the log spike's floor: a bad hour writes 30 records of a kind
+    // whose normal is 0 (and the hours of short holds are the ones the stall alarms already judge).
+    const record = signatureKey(STALL_LOG_SUBSYSTEM, SHORT_HOLD_RECORD_MESSAGE)
+    const capped = signatureKey(STALL_LOG_SUBSYSTEM, SHORT_HOLDS_CAPPED_MESSAGE)
+    const fresh = signatureKey('session', 'gateway relay refused')
+    // three earlier days recorded at this hour with none of these lines: a normal of 0, so 30 in an hour is a spike
+    const hours: Record<string, Record<string, number>> = {}
+    for (let d = 1; d <= 3; d++) hours[String(hourStart(START + 30 * 60_000) - d * DAY_MS)] = {}
+    await fs.writeFile(path.join(dir, 'log-hours.json'), JSON.stringify({ version: 1, hours, meta: {} }))
+    const h = await harness()
+    const web = createSubsystemLogger(STALL_LOG_SUBSYSTEM)
+    const session = createSubsystemLogger('session')
+    // one record a minute for half an hour, then the one line for the holds past the cap; beside each, a line no alarm claims
+    await minutes(h, 30, (i) => {
+      web.warn(SHORT_HOLD_RECORD_MESSAGE, { holdId: `4242-${i + 1}`, gapMs: 300 + i, slice: null })
+      session.warn('gateway relay refused')
+    })
+    web.warn(SHORT_HOLDS_CAPPED_MESSAGE, { holds: 5, longestGapMs: 610, maxPerHour: 30 })
+    await minutes(h, 1)
+    for (const sig of [record, capped]) {
+      expect(h.m.alarms[`log.spike:${signatureId(sig)}`]?.state ?? 'none').not.toBe('ALARM')
+      expect(h.m.alarms[`log.chronic:${signatureId(sig)}`]).toBeUndefined()
+    }
+    // the same 30 of a kind no alarm claims ring, and theirs is the only fix task
+    expect(h.m.alarms[`log.spike:${signatureId(fresh)}`]?.state).toBe('ALARM')
+    expect(h.fixes.map((f) => f.alarmId)).toEqual([`log.spike:${signatureId(fresh)}`])
+    // both are the stall alarm's lines
+    for (const sig of [record, capped]) expect(BUILTIN_ALARMS.find((d) => d.logLines?.includes(sig))?.id).toBe('eventloop.stall')
   })
 
   it('a log spike still going on stays in ALARM across a restart', async () => {

@@ -29,7 +29,7 @@ describe('a short hold of the loop', () => {
   const sliceFiles = (): SliceFile[] => (fs.existsSync(dir) ? fs.readdirSync(dir) : [])
     .filter((name) => name.startsWith('slice-') && name.endsWith('.cpuprofile'))
     .map((name) => ({ name, ...JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as Omit<SliceFile, 'name'> }))
-  const records = (): Array<Record<string, unknown>> => warns.filter(([m, d]) => m === 'event-loop stall flight record' && typeof d.holdId === 'string').map(([, d]) => d)
+  const records = (): Array<Record<string, unknown>> => warns.filter(([m, d]) => m === 'event-loop short hold flight record' && typeof d.holdId === 'string').map(([, d]) => d)
   const sampleTimes = (f: SliceFile): number[] => { let t = f.startTime; return f.timeDeltas.map((d) => (t += d)) }
 
   beforeEach(() => {
