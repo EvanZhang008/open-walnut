@@ -24,9 +24,6 @@ import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile, type Threa
 import { candidatesIn, sameSubjectCandidates, strongMatch, subjectIndex, type SubjectIndex } from '../org/thread-same-subject.js';
 import { markerRe } from './status-marker.js';
 import { isQuestionThread, OWN_QUESTION_DO } from '../org/thread-question.js';
-import { joinLaterNow } from '../org/thread-one-matter.js';
-import { refusedJoinOf } from '../org/thread-join-later.js';
-import { markJoinLater } from '../org/thread-join-due.js';
 import { walnutMayMerge } from '../org/thread-one-reply.js';
 
 /** Held threads one question asks about at most. */
@@ -231,11 +228,8 @@ export function settleHeldTitles(file: ThreadsFile, checked: readonly MergeMark[
       file = done.file;
     } catch (err) {
       if (!(err instanceof ThreadError)) throw err;
-      // threads_join_later: the node's join refused because its target waits on his decision is kept, in this same write (thread-join-due.ts).
-      const join = joinLaterNow() ? refusedJoinOf(err) : null;
-      if (join) file = markJoinLater(file, join, at) ?? file;
-      // His own question refused (threads_each_question): its title stays held and is asked again.
-      if (t.titleHeld && err.code !== 'own_question') writeHeld(m.id);
+      // No join is kept for later (threads_join_later): only a thread holding no word of his gets here, and no join of one waits on his decision.
+      if (t.titleHeld) writeHeld(m.id);
     }
   }
   for (const c of checked) if (!settled.has(c.id) && still(c)?.titleHeld) writeHeld(c.id);

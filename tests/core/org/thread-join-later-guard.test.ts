@@ -7,9 +7,9 @@
  *     refuse a join so ("do not join it");
  *   - every call of mergeThreads (the one merge that refuses it) and every call of the store's
  *     mergeThread (the write most refusals reach), each classified with the behaviour test that proves
- *     its class: it reaches the store's write uncaught (kept there), it is caught and marked in its own
- *     write, it is a trial on a copy, or it is Walnut's own merge (by agent: no mark, the thread check
- *     reads the pair again).
+ *     its class: it reaches the store's write uncaught (kept there), it is a trial on a copy, it is
+ *     Walnut's own merge (by agent: no mark, the thread check reads the pair again), or it is the status
+ *     answer's, which merges no word of his (a proposal to the chat: nothing to keep).
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -35,14 +35,14 @@ function callsIn(src: string, fn: string): number {
 const UNIT = 'tests/core/org/thread-join-later.test.ts'
 const STORE = 'tests/core/org/thread-join-later-store.test.ts'
 const E2E = 'tests/e2e/thread-join-later.test.ts'
-type Way = 'write' | 'marked' | 'trial' | 'walnut' | 'deferred'
+type Way = 'write' | 'trial' | 'walnut' | 'deferred' | 'proposed'
 /** The behaviour test that proves each class. */
 const PROOF: Record<Way, [file: string, name: string]> = {
   write: [STORE, 'refused and kept, then made by the write of his answer, with one merged change'],
-  marked: [UNIT, 'the status answer\'s merge line refused for his waiting decision is kept in its own write'],
   trial: [STORE, 'a refusal met outside a write (the Stop check\'s trial on a copy) is kept too; switch off, it is not'],
   walnut: [UNIT, 'Walnut\'s own merge (by agent) leaves no mark and keeps today\'s words; his own is never refused'],
   deferred: [UNIT, 'the deferred join keeps his question its own: one still waiting for its answer is not merged'],
+  proposed: [UNIT, 'the status answer\'s merge line of his thread into his waiting decision is neither made nor kept for later'],
 }
 
 /** Every call of mergeThreads, by file, in source order, with its class and why. */
@@ -62,7 +62,8 @@ const MERGE_THREADS: Record<string, Array<[Way, string]>> = {
   'src/core/org/thread-audit-rules.ts': [['trial', 'mergeTakes: a dry run that only asks whether the merge takes a pair']],
   'src/core/org/thread-one-reply.ts': [['walnut', 'Walnut\'s grouping of threads one reply answered (by agent)']],
   'src/core/org/thread-answered-check.ts': [['walnut', 'Walnut\'s grouping of questions one answer covers (by agent)']],
-  'src/core/sessions/status-thread-title.ts': [['marked', 'the status answer\'s merge line (the node\'s, task:<id>): caught, marked in the same write']],
+  // 2026-12-16: a thread of his words is only proposed to the chat; one holding none is never join-refused (joinRefusal needs his message), so nothing is kept.
+  'src/core/sessions/status-thread-title.ts': [['proposed', 'the status answer\'s merge line: only a thread holding no word of his, caught; nothing is kept for later']],
 }
 /** Every call of the store's mergeThread, by file, with its class and why. */
 const MERGE_THREAD: Record<string, Array<[Way, string]>> = {
@@ -89,7 +90,7 @@ describe('a node\'s join refused for his waiting decision is kept, wherever it i
         const n = callsIn(read(f), fn)
         if (n) found[f] = n
       }
-      expect(found, `a new call of ${fn}: classify it here (reaches the store's write, caught and marked, a trial copy, or Walnut's own)`).toEqual(
+      expect(found, `a new call of ${fn}: classify it here (reaches the store's write, a trial copy, Walnut's own, or a proposal)`).toEqual(
         Object.fromEntries(Object.entries(table).map(([f, calls]) => [f, calls.length])),
       )
       for (const calls of Object.values(table)) for (const [way] of calls) {
