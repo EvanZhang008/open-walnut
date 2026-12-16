@@ -9,12 +9,13 @@ extension InternalLines {
         let bares = lines.map(bare)
         let code = codeLines(lines)
         let isField = { (i: Int) -> Bool in !code[i] && test(field, bares[i]) }
-        let skipped = { (i: Int) -> Bool in trimmed(bares[i]).isEmpty || (!code[i] && test(ThreadLinePatterns.walnutTag, bares[i])) }
+        let aboutAt = aboutTagLines(bares, code)
+        let skipped = { (i: Int) -> Bool in trimmed(bares[i]).isEmpty || aboutAt[i] || (!code[i] && test(ThreadLinePatterns.walnutTag, bares[i])) }
         let carried = { (i: Int) -> Bool in
             var j = i - 1
             while j >= 0 {
                 defer { j -= 1 }
-                if trimmed(bares[j]).isEmpty || (!code[j] && test(aboutOnlyLine, bares[j])) { continue }
+                if trimmed(bares[j]).isEmpty || aboutAt[j] { continue }
                 if isField(j) { return true }
                 if (code[j] && !test(indentedCode, bares[j])) || !test(continuation, bares[j]) { return false }
             }
@@ -30,7 +31,25 @@ extension InternalLines {
             break
         }
         guard start >= 0 else { return lines }
-        let tags = (start..<lines.count).filter { !code[$0] && test(ThreadLinePatterns.walnutTag, bares[$0]) && test(tagName, bares[$0]) && !isWrapper(bares[$0]) }
+        let tags = (start..<lines.count).filter {
+            aboutAt[$0] || (!code[$0] && test(ThreadLinePatterns.walnutTag, bares[$0]) && test(tagName, bares[$0]) && !isWrapper(bares[$0]))
+        }
         return Array(lines[..<start]) + tags.map { lines[$0] }
+    }
+
+    private static let tagCloseEnd = js(#"/>\s*\z"#)
+
+    /// The lines of every tasks tag outside code, the one-line tag and one written over several lines
+    /// alike (`<walnut-about`, `tasks="..."`, `/>`: MessageAboutTag.start), which every screen takes off:
+    /// the rules that look past a tasks line look past all of its lines (the server's `aboutTagLines`).
+    /// `lines` without their "\r".
+    static func aboutTagLines(_ lines: [String], _ code: [Bool]) -> [Bool] {
+        var out = [Bool](repeating: false, count: lines.count)
+        for i in lines.indices where !code[i] && test(tagCloseEnd, lines[i]) {
+            if test(aboutOnlyLine, lines[i]) { out[i] = true; continue }
+            let s = MessageAboutTag.start(lines, i)
+            if s < i, !code[s..<i].contains(true) { for k in s...i { out[k] = true } }
+        }
+        return out
     }
 }

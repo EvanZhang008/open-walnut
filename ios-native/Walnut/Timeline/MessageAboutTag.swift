@@ -34,14 +34,14 @@ enum MessageAboutTag {
     // `\z`, not `$`: ICU's `$` also matches before a final line break, so "```\r" (a
     // CRLF line) would open a fence the server's JS regex does not see.
     // swiftlint:disable force_try
-    private static let line = try! NSRegularExpression(pattern: #"^\s{0,3}<walnut-about\s+tasks="([^"]*)"\s*/>\s*\z"#)
-    private static let fence = try! NSRegularExpression(pattern: #"^\s{0,3}(`{3,}|~{3,})(.*)\z"#)
+    private static let line = InternalLines.js(#"^\s{0,3}<walnut-about\s+tasks="([^"]*)"\s*/>\s*\z"#)
+    private static let fence = InternalLines.js(#"^\s{0,3}(`{3,}|~{3,})(.*)\z"#)
     private static let idShape = try! NSRegularExpression(pattern: #"^[A-Za-z0-9][A-Za-z0-9_.:-]{2,80}\z"#)
-    private static let idSeparator = try! NSRegularExpression(pattern: #"[\s,]+"#)
+    private static let idSeparator = InternalLines.js(#"[\s,]+"#)
     /// The start of the tag on a line of its own whose close comes on a later line.
-    private static let head = try! NSRegularExpression(pattern: #"^\s{0,3}<walnut-about(?:\s|\z)"#)
+    private static let head = InternalLines.js(#"^\s{0,3}<walnut-about(?:\s|\z)"#)
     /// A line that ends a tag (`/>` at its end; JS `$` with no `m` flag is the end of the text).
-    private static let closeEnd = try! NSRegularExpression(pattern: #"/>\s*\z"#)
+    private static let closeEnd = InternalLines.js(#"/>\s*\z"#)
     // swiftlint:enable force_try
 
     /// The ids a tag lists: comma or space separated, each a task id's characters, in order, once.

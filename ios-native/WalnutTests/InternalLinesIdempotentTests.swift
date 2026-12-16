@@ -13,6 +13,11 @@ final class InternalLinesIdempotentTests: XCTestCase {
     /// The list rule's residue with the thread list hidden, over the replies below (the server's `LIST_RESIDUE_MAX`).
     private static let listResidueMax = 34
     private static let replies = Replies.replies(seed: 1216, count: 10000) + Replies.replies(seed: 7, count: 10000)
+    /// The same shapes with the tasks tag written over three lines, its own set as on the server
+    /// (`SPAN_REPLIES`), with its own residue ratchet (`SPAN_LIST_RESIDUE_MAX`).
+    private static let spanReplies = Replies.replies(seed: 1216, count: 5000, shapes: Replies.shapes.map { $0.hasPrefix("<walnut-about") ? Replies.spanTag : $0 })
+        + Replies.replies(seed: 7, count: 5000, shapes: Replies.shapes + [Replies.spanTag])
+    private static let spanListResidueMax = 19
     private static let wordsLine = try! NSRegularExpression(pattern: #"^(?:Watered|The hedge|Mulch|See /home|Here is|Two things|All good|- compost|1\. dig)"#)
 
     private static let strips: [(name: String, listHidden: Bool, strip: (String) -> String)] = [
@@ -56,6 +61,21 @@ final class InternalLinesIdempotentTests: XCTestCase {
         }
     }
 
+    func testOnePassOverRepliesWithTheTasksTagOverThreeLines() {
+        let x = "Words.\nFOR_USER_NEXT: mulch\n\(Replies.spanTag)\n  carried on value"
+        let once = TimelineTurnMarker.strip(x, listHidden: false)
+        XCTAssertEqual(once, "Words.")
+        XCTAssertEqual(TimelineTurnMarker.strip(once, listHidden: false), once)
+        for s in Self.strips {
+            let changed = Self.spanReplies.filter { let once = s.strip($0); return s.strip(once) != once }
+            if s.listHidden {
+                XCTAssertLessThanOrEqual(changed.count, Self.spanListResidueMax, s.name)
+            } else {
+                XCTAssertEqual(Array(changed.prefix(3)), [], s.name)
+            }
+        }
+    }
+
     func testEveryTasksLineAndARunOfMarkersGoInOneRead() {
         let words = "Watered the beds. The hedge is cut."
         let about = "<walnut-about tasks=\"mvm0n3bu-6910\"/>"
@@ -67,6 +87,8 @@ final class InternalLinesIdempotentTests: XCTestCase {
 /// The server's seeded generator (mulberry32): the same replies every run, on both sides.
 private enum Replies {
     static let words = "Watered the beds. The hedge is cut."
+    /// The tasks tag written over three lines.
+    static let spanTag = "<walnut-about\ntasks=\"mvm0n3bu-6910\"\n/>"
     static let shapes = [
         "Watered the beds.", "The hedge is cut.", "Mulch goes on next week?", "See /home/garden/beds.md for the plan.",
         "Here is where they stand:", "Two things. Both done.", words, "All good.", "", "", "",
@@ -79,7 +101,7 @@ private enum Replies {
         "<walnut-about tasks=\"mvm0n3bu-6910\"/>", "[v16908844] Watered.", "```", "    indented code", "- compost the leaves", "1. dig", "---",
     ]
 
-    static func replies(seed: Int32, count: Int) -> [String] {
+    static func replies(seed: Int32, count: Int, shapes: [String] = shapes) -> [String] {
         var s = UInt32(bitPattern: seed)
         func rnd() -> Double {
             s &+= 0x6d2b_79f5

@@ -137,6 +137,8 @@ describe('the phone runs the same guard', () => {
     const swift = fs.readFileSync(path.join(import.meta.dirname, '../../ios-native/WalnutTests/InternalLinesIdempotentTests.swift'), 'utf8')
     expect(swift).toContain('Replies.replies(seed: 1216, count: 10000) + Replies.replies(seed: 7, count: 10000)')
     expect(swift).toContain(`listResidueMax = ${LIST_RESIDUE_MAX}`)
+    expect(swift).toContain(`spanListResidueMax = ${SPAN_LIST_RESIDUE_MAX}`)
+    expect(swift).toContain(JSON.stringify(SPAN_TAG))
     for (const shape of SHAPES) if (shape) expect(swift, shape).toContain(JSON.stringify(shape).replaceAll('\u00b7', '\\u{00B7}'))
   })
 })

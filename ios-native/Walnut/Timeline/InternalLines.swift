@@ -207,7 +207,8 @@ enum InternalLines {
         }
         // The line above, past blank lines, a tasks line (every screen takes it off) and a wrapper pair
         // that goes: the rules below read the lines as they will stand, so a second read reads them the same.
-        let gone = { (j: Int) -> Bool in blank(j) || (!code[j] && test(aboutOnlyLine, bares[j])) || pairGone.contains(j) }
+        let aboutAt = aboutTagLines(bares, code)
+        let gone = { (j: Int) -> Bool in blank(j) || aboutAt[j] || pairGone.contains(j) }
         let above = { (i: Int) -> Int in
             var j = i - 1
             while j >= 0 && gone(j) { j -= 1 }
@@ -266,7 +267,7 @@ enum InternalLines {
                 defer { i -= 1 }
                 let line = bares[i]
                 if briefAt > first && i >= briefAt { start = i; continue }
-                if trimmed(line).isEmpty || pairGone.contains(i) { continue }
+                if trimmed(line).isEmpty || pairGone.contains(i) || aboutAt[i] { continue }
                 if inBlock(i) { start = i; threads = true; continue }
                 // A heading over thread lines below it is part of the block (the one at its top is added below).
                 if threads && !code[i] && test(P.threadHeading, line) { heading = true; continue }
@@ -324,12 +325,14 @@ enum InternalLines {
         var wrapperGone = Set<Int>()
         if threads {
             // With the list hidden, a made-up wrapper over the block is no words either.
-            let words = out[..<start].map(bare).filter {
-                !trimmed($0).isEmpty && !test(P.walnutTag, $0) && !(listHidden && test(P.madeUpWrapper, $0))
-            }
+            let words = (0..<start).filter { j in
+                let l = bares[j]
+                return !trimmed(l).isEmpty && !aboutAt[j] && !test(P.walnutTag, l) && !(listHidden && test(P.madeUpWrapper, l))
+            }.map { bares[$0] }
             let lead = words.last ?? ""
             let keptTags = (start..<out.count).map { bares[$0] }.enumerated()
-                .filter { test(P.walnutTag, $0.element) && !inThreadTag[start + $0.offset] && !isWrapper($0.element) }.map { $0.element }
+                .filter { aboutAt[start + $0.offset] || (test(P.walnutTag, $0.element) && !inThreadTag[start + $0.offset] && !isWrapper($0.element)) }
+                .map { $0.element }
             let shown = (Array(out[..<start]) + keptTags).joined(separator: "\n")
             // The list is the answer itself: the whole reply, after one sentence outside a made-up tag, or after a lead-in.
             let isTheAnswer = words.isEmpty || (!wrappedFrom(start)
@@ -364,7 +367,8 @@ enum InternalLines {
         let keepTag = { (i: Int) -> Bool in
             let l = bares[i]
             // A tag line in code stays only as code: with the report gone, its fence may be gone too.
-            return !code[i] && test(P.walnutTag, l) && test(tagName, l) && (!threads || (!inThreadTag[i] && !isWrapper(l) && !(streaming && i == end && tagComing(l))))
+            return aboutAt[i] || (!code[i] && test(P.walnutTag, l) && test(tagName, l)
+                && (!threads || (!inThreadTag[i] && !isWrapper(l) && !(streaming && i == end && tagComing(l)))))
         }
         // What shows before the report: a kept block's wrapper tag lines out first (`wrappers` .drop), so
         // the list rule below reads the lines he would read (their indexes in `out`: shownAt; nil when none went).
