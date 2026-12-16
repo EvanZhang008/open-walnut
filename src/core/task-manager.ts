@@ -480,7 +480,7 @@ export function _setCatchUpInPlaceAboveForTesting(rows?: number): void { catchUp
  * time in its own steps (the plan, each turn of reading and decoding, the apply): the longest and
  * in all. `why`: why it took the way it took.
  */
-interface ReloadMeter { startedAt: number; longestTurnMs: number; loopMs: number; why: string; entries: number | null }
+interface ReloadMeter { startedAt: number; longestTurnMs: number; loopMs: number; why: string; entries: number | null; version?: string | null }
 let reloadMeter: ReloadMeter | null = null;
 /** A reload that will read in place (joinBootLoad found too many rows changed): its meter, for loadStore. */
 let inPlaceReload: ReloadMeter | null = null;
@@ -506,26 +506,34 @@ function logReload(meter: ReloadMeter, path: 'change log' | 'in place' | 'worker
  * gone, entries pruned past the position, or more entries than CATCH_UP_MAX_ENTRIES. Its reads are
  * one state only once the rows are read with no commit since its reads (catchUp).
  */
-function planCatchUp(): CatchUpPlan | null {
+/** No catch-up: the reload reads every row in place, as before the log (its reader waits no longer than then). */
+interface InPlace { inPlace: string; entries: number | null }
+function planCatchUp(): CatchUpPlan | InPlace | null {
   if (!changeLogOn || !STORE_CACHE_ENABLED || !STORE_FREEZE_ENABLED) return null;
   const base = taskStoreCache !== null ? taskStoreCache.tasks : droppedTasks;
   const from = taskStoreCache !== null ? cacheLog : droppedLog;
-  if (!base || !from || from.gen !== dbGeneration()) return null;
+  const cannot = (why: string, entries: number | null = null): InPlace => ({ inPlace: `the change log cannot answer: ${why}`, entries });
+  if (!base || !from) return cannot('no position');
+  if (from.gen !== dbGeneration()) return cannot('the store was opened again');
   const db = getDb();
   if (!db) return null;
   try {
     const version = readDataVersion(db);
     const mark = readChangeLogMark(db);
-    if (version === null || !mark || mark.schema !== from.schema) return null;
+    if (version === null || !mark) return cannot('no log');
+    if (mark.schema !== from.schema) return cannot('the schema changed');
     const triggers = (db.prepare(`SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'trigger' AND name IN (${TASK_CHANGE_LOG_TRIGGERS.map(() => '?').join(', ')})`)
       .get(...TASK_CHANGE_LOG_TRIGGERS) as { n: number }).n;
-    if (triggers !== TASK_CHANGE_LOG_TRIGGERS.length) return null;
+    if (triggers !== TASK_CHANGE_LOG_TRIGGERS.length) return cannot('triggers missing');
     const span = mark.seq - from.seq;
-    if (span < 0 || span > CATCH_UP_MAX_ENTRIES) return null;
+    if (span < 0) return cannot('numbers behind the position');
+    if (span > CATCH_UP_MAX_ENTRIES) return { inPlace: `more than ${CATCH_UP_MAX_ENTRIES} entries`, entries: span };
     const logged = span === 0 ? [] : db.prepare('SELECT id FROM task_row_changes WHERE seq > ? AND seq <= ?').pluck().all(from.seq, mark.seq) as string[];
     // Numbered without gaps: fewer entries than numbers is a prune past the position.
-    if (logged.length !== span) return null;
+    if (logged.length !== span) return cannot('entries pruned past the position', span);
     const changed = new Set(logged);
+    // Too many to read again: no scan of the table's ids for a plan that would not be used.
+    if (changed.size > catchUpInPlaceAbove) return { inPlace: `more than ${catchUpInPlaceAbove} rows changed`, entries: span };
     // The table's ids in row order (the store's order), from an index that holds them.
     const idRows = db.prepare('SELECT rowid AS r, id FROM tasks').all() as { r: number; id: string }[];
     idRows.sort((a, b) => a.r - b.r);
@@ -539,10 +547,11 @@ function planCatchUp(): CatchUpPlan | null {
       const kept = baseById.get(id);
       if (changed.has(id) || kept === undefined || storedFingerprint(kept) === undefined) toRead.push(r);
     }
+    if (toRead.length > catchUpInPlaceAbove) return { inPlace: `more than ${catchUpInPlaceAbove} rows changed`, entries: span };
     return { version, mark, entries: span, order, baseById, toRead };
   } catch (err) {
     log.task.warn('task store catch-up from the change log failed; the reload reads every row', { error: err instanceof Error ? err.message : String(err) });
-    return null;
+    return cannot('its read failed');
   }
 }
 
@@ -659,7 +668,7 @@ async function catchUpOrLoad(plan: CatchUpPlan, mark: StoreMark, kind: 'boot' | 
     if (await catchUp(plan, mark)) return 'applied';
     const again = taskStoreCache === null ? planCatchUp() : null;
     const db = getDb();
-    if (again && db && again.version === readDataVersion(db) && await catchUp(again, storeMark(db))) return 'applied';
+    if (again && !('inPlace' in again) && db && again.version === readDataVersion(db) && await catchUp(again, storeMark(db))) return 'applied';
   } catch (err) {
     log.task.warn('task store catch-up from the change log failed; the reload reads every row', { error: err instanceof Error ? err.message : String(err) });
     if (reloadMeter) reloadMeter.why = 'the catch-up failed';
@@ -814,16 +823,20 @@ function joinBootLoad(): Promise<void> | null {
   if (storeViewCurrent()) { bootLoadArmed = false; return null; }
   // A reload of the rows changed since the cache's position only, read on the loop a few at a time,
   // as the load in flight below (catchUpOrLoad). Where the log cannot answer, every row through the worker.
+  // A reload already found to read in place, its reader on the way there (loadStore): no plan again.
+  if (reload && inPlaceReload !== null && inPlaceReload.version === readDataVersion(getDb()!)) return null;
   const startedAt = performance.now();
-  let plan = reload ? planCatchUp() : null;
+  let planned = reload ? planCatchUp() : null;
   // A commit landed between the plan's reads (they are not one state): one more plan.
-  if (plan && plan.version !== readDataVersion(getDb()!)) plan = planCatchUp();
-  const planMs = performance.now() - startedAt;
-  // Too many rows changed for a catch-up to beat one scan: the reader loads in place, as before.
-  if (plan && plan.toRead.length > catchUpInPlaceAbove) {
-    inPlaceReload = { startedAt, longestTurnMs: 0, loopMs: 0, why: `more than ${catchUpInPlaceAbove} rows changed`, entries: plan.entries };
+  if (planned && !('inPlace' in planned) && planned.version !== readDataVersion(getDb()!)) planned = planCatchUp();
+  // Too many rows changed for a catch-up to beat one scan, or the log cannot answer: the reader loads
+  // in place, as before the log, so it waits no longer than it did then.
+  if (planned && 'inPlace' in planned) {
+    inPlaceReload = { startedAt, longestTurnMs: 0, loopMs: 0, why: planned.inPlace, entries: planned.entries, version: readDataVersion(getDb()!) };
     return null;
   }
+  const plan = planned;
+  const planMs = performance.now() - startedAt;
   // Inside a write section the file lock is held. The boot load (its file cold: seconds) never starts
   // there: the section loads in place, as before. A reload does, its pages warm: the section waits for
   // it as for one in flight, at most its bound, then loads in place. Either way the rows it gets are
@@ -843,7 +856,7 @@ function joinBootLoad(): Promise<void> | null {
   let outcome = 'failed' as BootLoadOutcome;
   // Taken after the drop above, with the plan's reads: nothing ran between them.
   const first = plan && plan.version === readDataVersion(getDb()!) ? { plan, mark: storeMark(getDb()!) } : null;
-  reloadMeter = reload ? { startedAt, longestTurnMs: planMs, loopMs: planMs, why: first ? 'rows changed since the position' : 'the change log cannot answer', entries: null } : null;
+  reloadMeter = reload ? { startedAt, longestTurnMs: planMs, loopMs: planMs, why: first ? 'rows changed since the position' : plan ? 'a commit landed between the plan\'s reads' : 'the change log is off', entries: null } : null;
   const load = first ? catchUpOrLoad(first.plan, first.mark, kind) : loadOffThread(bootLoadEndsAt, kind);
   const run = load.then((o) => { outcome = o; }, (err) => {
     log.task.warn('task store boot load failed off the loop thread', { load: kind, error: err instanceof Error ? err.message : String(err) });

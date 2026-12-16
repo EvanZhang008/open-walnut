@@ -373,13 +373,14 @@ own rows written since too (kept when still stored as cached): a cached row gone
 The server prunes the log to its newest 10,000 entries once 20,000 more have come (never past its own
 position; a reader further behind finds the gap), and every insert drops the entry 100,000 before it,
 so the log stays small with no server running (an older build put back, a CLI alone). A bulk
-delete logs one entry a row; more than 20,000 entries since the position, a
-pruned gap, a changed schema (an older build that rebuilt the table drops the triggers) or missing
-triggers reload every row through the boot load's worker and rules (one load for every reader and
-writer, read again when a commit lands under its read, one load in place after two that applied
-nothing), `path: 'worker'` in that line. A write section
-that finds the cache stale under its file lock starts the reload too and waits at most 1.5 s, then
-loads in place. A load keeps each cached task whose row is still stored as the task remembers
+delete logs one entry a row; more than 20,000 entries since the position, a pruned gap, a changed
+schema (an older build that rebuilt the table drops the triggers) or missing triggers reload every
+row in place too, as before the log. A catch-up that a commit beat twice, and every reload with
+`WALNUT_TASK_CHANGE_LOG=0`, reads every row through the boot load's worker and rules (one load for
+every reader and writer, read again when a commit lands under its read, one load in place after two
+that applied nothing), `path: 'worker'` in that line. A write section that finds the cache stale
+under its file lock waits for a catch-up or a load through the worker at most 1.5 s, then loads in
+place. A load keeps each cached task whose row is still stored as the task remembers
 (`rowsChanged` counts the others). A project's settings, a new project and a folder's or launch's project no
 longer empty the cache: the registry is read again into it (`registryWritten`).
 `WALNUT_TASK_CHANGE_LOG=0` reloads every row through the worker; `WALNUT_TASK_RELOAD_OFF_LOOP=0`

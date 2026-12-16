@@ -168,8 +168,8 @@ describe('the log\'s numbers', () => {
     expect(tasks.find((t) => t.id === ids[0])?.title).toBe('one');
     expect(tasks.find((t) => t.id === ids[1])?.title).toBe('two');
     expect(tasks.find((t) => t.id === ids[2])?.title).toBe('the newest');
-    // An entry it had not read is gone ('one'): every row, through the worker.
-    expect(tm._storeStatsForTesting().offThreadLoads - before.offThreadLoads).toBe(1);
+    // An entry it had not read is gone ('one'): every row, in place as before the log.
+    expect(tm._storeStatsForTesting().inPlaceLoads - before.inPlaceLoads).toBe(1);
   });
 });
 

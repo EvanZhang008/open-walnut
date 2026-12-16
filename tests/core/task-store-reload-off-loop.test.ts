@@ -356,6 +356,8 @@ describe('a server\'s reload from the change log', () => {
     expect((await tm.listTasks()).filter((t) => t.summary === 'eleven')).toHaveLength(11);
     expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 0, inPlace: 1 });
     expect(fullScans(seen)).toBe(1);
+    // No plan scanned the table's ids for it: the log's entries alone said too many.
+    expect(seen.filter((sql) => sql.startsWith('SELECT rowid AS r, id FROM tasks'))).toHaveLength(1);
 
     const [byLog, inPlace] = lines();
     expect(Object.keys(byLog!).sort()).toEqual(['entries', 'longestTurnMs', 'loopMs', 'path', 'rowsChanged', 'rowsRead', 'tasks', 'waitMs', 'why'].sort());
@@ -402,10 +404,11 @@ describe('a server\'s reload from the change log', () => {
     });
   });
 
-  it('when the log cannot answer, the reload reads every row through the worker: entries pruned past the position, the triggers dropped', async () => {
+  it('when the log cannot answer, the reload reads every row in place, as before the log (its reader waits no longer than then): entries pruned past the position, the triggers dropped', async () => {
     const ids = await seed(20);
     await serverStart();
     const seen = statementsOnTheLoop();
+    const info = vi.spyOn(log.task, 'info');
     let before = tm._storeStatsForTesting();
 
     // Another reader pruned entries this server has not read yet (all but the newest, which no delete removes).
@@ -414,15 +417,21 @@ describe('a server\'s reload from the change log', () => {
     otherConnection((db) => { db.prepare('DELETE FROM task_row_changes').run(); });
     before = tm._storeStatsForTesting();
     expect((await tm.getTask(ids[1]!)).title).toBe('after the prune');
-    expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 1, inPlace: 0 });
+    expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 0, inPlace: 1 });
 
     // An older build rebuilt the table (its triggers gone): its writes are not in the log.
     otherConnection((db) => { db.exec('DROP TRIGGER task_row_changes_update'); db.prepare('UPDATE tasks SET title = ? WHERE id = ?').run('unlogged', ids[2]!); });
     before = tm._storeStatsForTesting();
     expect((await tm.getTask(ids[2]!)).title).toBe('unlogged');
-    expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 1, inPlace: 0 });
+    expect(reloadsSince(before)).toEqual({ caughtUp: 0, offThread: 0, inPlace: 1 });
 
-    expect(fullScans(seen)).toBe(0);
+    expect(fullScans(seen)).toBe(2);
+    expect(info.mock.calls.filter((c) => c[0] === 'task store reloaded').map((c) => (c[1] as { path: string; why: string })))
+      .toEqual([
+        expect.objectContaining({ path: 'in place', why: 'the change log cannot answer: entries pruned past the position' }),
+        // Dropping a trigger moves schema_version: that is what the plan sees first.
+        expect.objectContaining({ path: 'in place', why: 'the change log cannot answer: the schema changed' }),
+      ]);
   });
 
   it('the log is pruned to its newest entries, never past this server\'s position, and catch-ups go on after it', async () => {
