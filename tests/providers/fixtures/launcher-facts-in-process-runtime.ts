@@ -11,6 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createDaemonRuntime } from '../../../src/providers/daemon-standalone.ts'
+import { guardedPath } from '../../setup/exec-guard-core.ts'
 
 const root = process.argv[2]!
 const home = path.join(root, 'home')
@@ -31,7 +32,7 @@ async function until(test: () => boolean, ms: number): Promise<boolean> {
 const pushed = () => frames.filter((f) => f.ev === 'launcher-facts').map((f) => f.launcher as Record<string, unknown> | null)
 try {
   const runtime = await createDaemonRuntime({
-    env: { ...process.env, HOME: home, SHELL: '/bin/sh', PATH: '/usr/bin:/bin', WALNUT_DAEMON_DIR: path.join(root, 'daemon'), WALNUT_LEGACY_STREAMS_DIR: path.join(root, 'no-legacy') },
+    env: { ...process.env, HOME: home, SHELL: '/bin/sh', PATH: guardedPath([], '/usr/bin:/bin'), WALNUT_DAEMON_DIR: path.join(root, 'daemon'), WALNUT_LEGACY_STREAMS_DIR: path.join(root, 'no-legacy') },
     mode: 'start',
     listen: false,
     launcherFacts: () => facts,
