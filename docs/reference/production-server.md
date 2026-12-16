@@ -375,7 +375,9 @@ or a CHECK in its place), every task write of every process, this build's and ol
 with an error naming `task_row_changes` (or the constraint) and changes nothing, until a process of
 this build opens the file (the open mends it, unless a higher version's triggers are in the file:
 that build owns the table's shape) or the triggers are dropped by hand, with the server stopped. This
-drops every version's:
+drops every version's, and is also what brings the log back after a rollback across a log version
+(the open then warns `task change log of a newer build in the file`, and the server reads every row
+at each reload):
 
 ```sh
 sqlite3 ~/.open-walnut/tasks/tasks.sqlite \
@@ -431,7 +433,7 @@ row` gives `rows`, `compared`, `unknown` (cached tasks with no stored row to com
 `rowsRead`, `differed`, `added`, `gone`, `sameOrder`, `bytesToLoop`, `longestTurnMs`, `loopMs` and `ms`
 (a warning when any row differed, and the table's rows become the cache). A compare that finds the
 cache stale at its start reads nothing and waits for the next reload. A compare that gives up (a
-write landed under it, its read failed) says why in `task store full compare gave up`, and the next
+write landed under it, a write section of the server was open at its apply, its read failed) says why in `task store full compare gave up`, and the next
 starts 5 minutes later, twice as long after each give-up in a row, at most an hour; when none has
 finished for 3 hours a warning says so. A project's settings, a new project and a
 folder's or launch's project no longer empty the cache: the registry is read again into it

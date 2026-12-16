@@ -814,6 +814,12 @@ function changeLogWork(state: ChangeLogState, on: boolean): string[] {
 export function ensureTaskChangeLog(handle: DatabaseType, on: boolean = taskChangeLogEnabled()): void {
   try {
     const found = readChangeLogState(handle);
+    const newer = found.triggers.filter((t) => t.version > TASK_CHANGE_LOG_VERSION).map((t) => t.name);
+    // A newer build's log (a rollback across a log version): this build makes none, and its server
+    // reads every row at each reload until those triggers are dropped (by hand, docs/reference/production-server.md).
+    if (on && newer.length > 0) {
+      log.task.warn('task change log of a newer build in the file: this build makes none, and its server reads every row at each reload; drop those triggers by hand to bring this build\'s back', { newer });
+    }
     if (changeLogWork(found, on).length === 0) return;
     let done: { state: ChangeLogState; work: string[] } | null = null;
     handle.transaction(() => {

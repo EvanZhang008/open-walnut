@@ -965,6 +965,41 @@ describe('the full compare (the change log checked)', () => {
     expect(between.digestReads).toBe(2);
   });
 
+  it('a write section open at the compare\'s apply (it read the store, has written nothing): the compare gives up, and the section\'s whole-store write leaves the row another process changed as the file has it', async () => {
+    const ids = await seed(6);
+    await serverStart();
+    tm._setFullCompareForTesting(tm.FULL_COMPARE_EVERY_MS);
+    const info = vi.spyOn(log.task, 'info');
+    // The first section of a start does its one-off work here, not under the compare.
+    await tm._writeSectionForTesting(async () => {});
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let section: Promise<void> | null = null;
+    tm._onFullCompareStepForTesting(async (step) => {
+      if (step !== 'read' || section) return;
+      // A helper's section: its copy of the store, then a wait before its write.
+      await new Promise<void>((hasRead) => {
+        section = tm._writeSectionForTesting(async () => {
+          const store = await tm._readStoreForTesting();
+          hasRead();
+          await gate;
+          await tm._writeStoreInSectionForTesting(store);
+        });
+      });
+    });
+    unlogged(ids[2]!, 'unlogged', ids[4]!);
+    expect((await tm.getTask(ids[2]!)).title).toBe('Task 2');
+
+    await tm._fullCompareForTesting();
+    release();
+    await section;
+
+    // The section wrote its copy of the whole store: the other process's row is still the file's.
+    expect(taskDb.getDb()!.prepare('SELECT title FROM tasks WHERE id = ?').pluck().get(ids[2]!)).toBe('unlogged');
+    expect(gaveUp(info).map((g) => g.reason)).toEqual(['a write section was open at its apply']);
+    expect(tm._storeStatsForTesting()).toMatchObject({ fullCompares: 0, fullCompareMismatches: 0 });
+  });
+
   /**
    * A compare that would apply (a row changed unlogged), and a write at one of its steps: it gives up
    * there, says so, and the write is in the cache. Each step's check, deleted, makes its test red: the

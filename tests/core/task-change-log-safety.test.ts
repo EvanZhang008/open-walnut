@@ -332,9 +332,13 @@ describe('two builds of other versions on one file', () => {
     });
     const schema = schemaVersion();
 
+    const warn = vi.spyOn(log.task, 'warn');
     await serverStart();
     expect(schemaNames()).toEqual(V2);
     expect(schemaVersion()).toBe(schema);
+    // The open says so, once, naming them.
+    expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('task change log of a newer build')).map((c) => (c[1] as { newer: string[] }).newer.slice().sort()))
+      .toEqual([V2.filter((n) => n.startsWith('trigger:')).map((n) => n.slice('trigger:'.length)).sort()]);
     const info = vi.spyOn(log.task, 'info');
     olderBuild((db) => { db.query('UPDATE tasks SET title = ? WHERE id = ?').run('by the later build', ids[1]!); });
     const before = tm._storeStatsForTesting();
@@ -344,6 +348,20 @@ describe('two builds of other versions on one file', () => {
       .toEqual({ catchUps: 0, offThread: 1, inPlace: 0 });
     expect(info.mock.calls.filter((c) => c[0] === 'task store reloaded').map((c) => c[1]))
       .toEqual([expect.objectContaining({ path: 'worker', why: 'a newer build\'s change log is in the file (this build trusts only its own)' })]);
+  });
+
+  it('version 1\'s statements are as they shipped: a change of what they log needs a higher TASK_CHANGE_LOG_VERSION (another build reads them by their names)', () => {
+    const trim = 'DELETE FROM task_row_changes WHERE seq <= last_insert_rowid() - 20000;';
+    expect(taskDb.TASK_CHANGE_LOG_VERSION).toBe(1);
+    expect(taskDb.taskChangeLogStatements(), 'the triggers changed: raise TASK_CHANGE_LOG_VERSION').toEqual({
+      table: 'CREATE TABLE IF NOT EXISTS task_row_changes (seq INTEGER PRIMARY KEY, id TEXT)',
+      triggers: {
+        task_row_changes_v1_keep_newest: 'CREATE TRIGGER IF NOT EXISTS task_row_changes_v1_keep_newest BEFORE DELETE ON task_row_changes WHEN OLD.seq >= (SELECT MAX(seq) FROM task_row_changes) BEGIN SELECT RAISE(IGNORE); END',
+        task_row_changes_v1_insert: `CREATE TRIGGER IF NOT EXISTS task_row_changes_v1_insert AFTER INSERT ON tasks BEGIN INSERT INTO task_row_changes (id) VALUES (NEW.id); ${trim} END`,
+        task_row_changes_v1_update: `CREATE TRIGGER IF NOT EXISTS task_row_changes_v1_update AFTER UPDATE ON tasks BEGIN INSERT INTO task_row_changes (id) VALUES (NEW.id); INSERT INTO task_row_changes (id) SELECT OLD.id WHERE OLD.id IS NOT NEW.id; ${trim} END`,
+        task_row_changes_v1_delete: `CREATE TRIGGER IF NOT EXISTS task_row_changes_v1_delete AFTER DELETE ON tasks BEGIN INSERT INTO task_row_changes (id) VALUES (OLD.id); ${trim} END`,
+      },
+    });
   });
 
   it('this build\'s open drops a lower version\'s triggers (the unversioned ones made before versions) and makes its own', async () => {

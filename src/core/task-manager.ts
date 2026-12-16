@@ -685,9 +685,10 @@ function rowsById(db: NonNullable<ReturnType<typeof getDb>>): (ids: readonly str
 
 /**
  * Every row's digest read on the worker, compared with the cached object kept for it; the rows that
- * differ read on the loop and compared value by value. Applied only when a row differed and nothing
- * changed since the read began (markHolds, and the same cache) at the apply; the checks before it
- * only save the work of a compare that cannot apply. Null when it finished; else why it gave up.
+ * differ read on the loop and compared value by value. Applied only when a row differed, nothing
+ * changed since the read began (markHolds, and the same cache) and no write section is open, all
+ * checked in the turn of the apply with nothing awaited after; the checks before it only save the
+ * work of a compare that cannot apply. Null when it finished; else why it gave up.
  */
 async function compareEveryRow(): Promise<string | null> {
   // Not inside the reload whose line called it: after it, in a turn of its own.
@@ -783,7 +784,14 @@ async function compareEveryRow(): Promise<string | null> {
   if (!await readRows(unknown)) return 'a write landed while it read the rows that differed';
   if (rows.size !== toRead.length + unknown.length) return 'a row it read again was not there by its id';
   await yieldLoopTurn();
-  if (!await holds('apply')) return 'a write landed before its apply';
+  if (fullCompareStepForTesting) await fullCompareStepForTesting('apply');
+  // Checked here with no await after it (as catchUp's last check): nothing, not even a microtask,
+  // runs between these checks and the apply.
+  if (!markHolds(mark) || taskStoreCache !== cached) return 'a write landed before its apply';
+  // A write section open now may hold a copy of the store it read before this turn and has not
+  // written yet (markHolds cannot see it). Applied under it, its whole-store write would be judged
+  // against the rows as repaired here and write its older copy of each back to the file.
+  if (writeLockDepth > 0) return 'a write section was open at its apply';
   fullCompareAppliedForTesting?.();
   // From here to the apply nothing yields: every row read since the mark is the table's now.
   const applyAt = performance.now();
@@ -1555,6 +1563,8 @@ export async function _setSourceForTesting(id: string, source: TaskSource, ext?:
   });
 }
 
+/** TEST ONLY: a whole-store write of `store` inside a section already open (_writeSectionForTesting). */
+export async function _writeStoreInSectionForTesting(store: TaskStore): Promise<void> { await writeStore(store); }
 /** TEST ONLY: readStore's copy of the whole store, as a helper gets it. */
 export async function _readStoreForTesting(): Promise<TaskStore> { return readStore(); }
 /** TEST ONLY: a whole-store write of `store` under the write lock; `between` runs after the write
