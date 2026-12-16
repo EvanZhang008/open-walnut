@@ -14,8 +14,17 @@ const children = new Map()
 const ends = new Map()
 // The pool's shared pid table (op 'init'): a started child's pid goes into its call's cell at once,
 // so the pool still knows it if this thread ends before its 'spawn' message is read.
+// A cell holds 0 (not begun), -1 (this thread is starting it), -2 (the pool withdrew it: it never
+// starts), or the child's pid.
 let pids = null
 const wrote = (m, child) => { if (pids && m.slot != null && child && child.pid > 0) Atomics.store(pids, m.slot, child.pid) }
+// Claimed right before the start: false when the pool withdrew it first (its caller started it
+// elsewhere), so the two never both start it.
+const claim = (m) => !(pids && m.slot != null) || Atomics.compareExchange(pids, m.slot, 0, -1) === 0
+// Tests only: a cell that holds this thread (Atomics.wait) until the pool lets it go: now, or in the
+// next detached start right after its claim; and a throw after the next streamed start.
+let stallNext = null
+let faultNext = false
 // A streamed child's output streams ('<id>:<fd>'), and how much of each crossed unacked.
 const flows = new Map()
 const OUT_WINDOW = 1024 * 1024
@@ -176,6 +185,12 @@ const handle = (m) => {
     try { (m.fd === 0 ? child?.stdin : m.fd === 2 ? child?.stderr : child?.stdout)?.destroy() } catch {}
   } else if (m.op === 'init') {
     pids = new Int32Array(m.pids)
+  } else if (m.op === 'test-stall') {
+    const cell = new Int32Array(m.cell)
+    if (m.where === 'next-start') stallNext = cell
+    else Atomics.wait(cell, 0, 0)
+  } else if (m.op === 'test-fault-next') {
+    faultNext = true
   } else if (m.op === 'retire') {
     // What still waits never starts: the pool answered the rest POOL_CLOSED; a detached start it
     // waits on is answered here (it never ran).
@@ -211,6 +226,13 @@ const spentWaiting = (m) => {
   return true
 }
 const start = (m) => {
+  if (!claim(m)) {
+    // Withdrawn: the pool already answered its caller, who started it elsewhere.
+    if (m.op === 'spawnDetached') postMessage({ op: 'failed', id: m.id, error: { code: 'POOL_WITHDRAWN', message: 'the caller withdrew this start' } })
+    else answerUnstarted(m, 'SIGKILL')
+    return
+  }
+  if (stallNext && m.op === 'spawnDetached') { const cell = stallNext; stallNext = null; Atomics.wait(cell, 0, 0) }
   if (!spentWaiting(m)) { answerUnstarted(m, (m.options && m.options.killSignal) || 'SIGTERM'); return }
   if (m.op === 'execFile') {
     let child
@@ -240,6 +262,7 @@ const start = (m) => {
     children.set(m.id, child)
     ends.set(m.id, m.options && m.options.detached ? 'group' : 'one')
     wrote(m, child)
+    if (faultNext) { faultNext = false; throw new Error('a throw after the start (test)') }
     guard(m.id, child)
     // A compact copy, moved (never cloned): a chunk's view may sit in a larger slab.
     // Back-pressure by a window: at most OUT_WINDOW bytes of a stream cross that the caller has not

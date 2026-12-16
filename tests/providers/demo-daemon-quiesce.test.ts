@@ -589,6 +589,8 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
       startDueChecks: runs.startDueChecks, TRIGGER_TICK_START_BUDGET_MS: runs.TRIGGER_TICK_START_BUDGET_MS,
       // The checks still waiting for their start on the pool's thread, and the refill after one (none here: the stub starts at once).
       checkStarts: { n: 0 }, refillChecks: () => {},
+      // Checks in a row whose start never came (none here), and the count that tells it.
+      overdueChecks: { n: 0, since: 0 }, TRIGGER_CHECK_OVERDUE_TO_REPORT: runs.TRIGGER_CHECK_OVERDUE_TO_REPORT,
       // The tick's step times for its slow-tick warning (module level too).
       newTickTimes: runs.newTickTimes, noteStart: runs.noteStart, slowTickReport: runs.slowTickReport,
       // A service set's daemon puts its own walnut first (own-walnut-first.ts); this one is the default set's.

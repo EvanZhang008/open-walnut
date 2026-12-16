@@ -36,6 +36,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { ensureTaskDir } from './task-dir-core.js'
 import { permissionMessage, permissionRisk } from './host-exec-guards.js'
 import { cltInstalled, cltMessage, cltStubRun, loginPath, type CltFs } from './host-exec-clt.js'
@@ -53,7 +54,7 @@ import { createScriptRunner } from './host-exec-script.js'
 import { createDetachedScripts } from './host-script-detached.js'
 import { detachedChild, exitFileOf, removeExitFile, wrapperArgv } from './detached-run.js'
 import { ROLLBACK_NOTE, processStart as psStart, settleAdoption, type DetachedKind } from './detached-registry.js'
-import { offLoopStart, type ChildProcessUse, type OffLoopSpawnOptions } from './daemon-child-spawn.js'
+import { offLoopStart, type ChildProcessUse, type OffLoopChild, type OffLoopOutcome, type OffLoopSpawnOptions } from './daemon-child-spawn.js'
 
 export type { JobView, RunReply, RunRequest } from './host-exec-job.js'
 
@@ -65,6 +66,14 @@ export const BACKGROUND_MAX_MS = 2 * 60 * 60_000
 export const DEFAULT_TIMEOUT_MS = 2 * 60_000
 export const OUTPUT_MAX_BYTES = 256 * 1024
 const KILL_GRACE_MS = 3_000
+/**
+ * How long a detached run's start may wait on the spawn pool's thread (daemon-child-spawn.ts offLoop).
+ * A start took 35 to 1,359 ms on a loaded host (2026-12-15), and waits behind a few trigger checks
+ * at most (daemon-trigger-runs.ts TRIGGER_CHECK_STARTS_WAITING_MAX). Past it the thread is taken as
+ * stalled: the start is withdrawn and made here, or, when the thread may already be making it, the
+ * run fails (lateStart below).
+ */
+export const OFF_LOOP_START_MS = 10_000
 const KEEP_FINISHED_MS = 60 * 60_000
 /**
  * A finished job read by its id is answered this long after it ended, from the audit and its log
@@ -87,8 +96,18 @@ export const WAITS_PER_HOST = 32
 export const JOB_ID_RE = /^hx-[A-Za-z0-9_-]{4,64}$/
 const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
 
+/** The start's outcome, or 'late' once `ms` passed without one. */
+function startWithin(start: Promise<OffLoopOutcome>, ms: number): Promise<OffLoopOutcome | 'late'> {
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve('late'), ms)
+    void start.then((outcome) => { clearTimeout(t); resolve(outcome) })
+  })
+}
+
 export interface HostExecDeps {
   spawn: (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess
+  /** @internal OFF_LOOP_START_MS; tests give a shorter one. */
+  offLoopStartMs?: number
   /** Signal a whole process group (the twin's own, signal-checked helper); 0 only asks whether it has a member. */
   killGroup: (pid: number, signal: NodeJS.Signals | 0) => void
   /** The user's login shell (`$SHELL` when it runs), else bash, else sh. */
@@ -418,7 +437,15 @@ export function createHostExec(deps: HostExecDeps) {
       return bad(GOING_MESSAGE, 'daemon_going')
     }
 
+    /** Nothing ran: its end is written before the answer, so a call sent again with this id reads that, and may run it. */
+    const startFailed = async (err: Error): Promise<ExecError> => {
+      void closeFd(fd)
+      await audit({ event: 'end', jobId: id, ...who, error: err.message })
+      return bad(`could not start the shell: ${err.message}`, 'spawn_failed')
+    }
     let child: ChildProcess
+    /** A detached run's wrapper, as node's spawn takes it here when the pool's thread is stalled. */
+    let wrapper: { cmd: string; args: string[]; options: SpawnOptions } | null = null
     // From the call on, an end of this run is a running run's (whenRecorded), its start off the loop awaited.
     o.pending.spawning = true
     try {
@@ -431,21 +458,44 @@ export function createHostExec(deps: HostExecDeps) {
       // would not survive.
       if (job.detached) {
         const w = wrapperArgv(login, plan.args, job.detached.exitFile)
+        wrapper = { cmd: w.cmd, args: w.args, options: { cwd, detached: true, stdio: ['ignore', fd, fd], env } }
         const options: OffLoopSpawnOptions = { cwd, detached: true, stdio: ['ignore', fd, fd], env, offLoop: true }
         child = deps.spawn(w.cmd, w.args, options)
       } else {
         child = deps.spawn(login, plan.args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env })
       }
     } catch (err) {
-      void closeFd(fd)
-      // Written before the answer: a call sent again with this id reads that nothing ran, and may run it.
-      await audit({ event: 'end', jobId: id, ...who, error: (err as Error).message })
-      return bad(`could not start the shell: ${(err as Error).message}`, 'spawn_failed')
+      return startFailed(err as Error)
     }
     // Off the loop its pid comes with 'spawn', or its start fails: it is recorded with what it got
     // (still held as starting meanwhile), as when node's spawn returned with it.
     const offLoop = offLoopStart(child)
-    const outcome = offLoop ? await offLoop : null
+    let outcome: OffLoopOutcome | 'late' | null = offLoop ? await startWithin(offLoop, deps.offLoopStartMs ?? OFF_LOOP_START_MS) : null
+    /** The log's descriptor, still handed to a start the pool's thread has not answered: closed once it did. */
+    let logHeld: Promise<unknown> | null = null
+    /** Started here after all, on node's spawn (the pool's thread never began it). */
+    let startedHere = false
+    if (outcome === 'late') {
+      const late = child as OffLoopChild
+      if (wrapper && late.withdrawStart?.()) {
+        // The pool's thread had not begun it, and now never will: it starts here, on node's spawn, as
+        // before the pool (one start: the withdrawal is what the thread checks right before its own).
+        late.startOverdue?.()
+        try { child = deps.spawn(wrapper.cmd, wrapper.args, wrapper.options) } catch (err) { return startFailed(err as Error) }
+        startedHere = true
+        outcome = null
+      } else {
+        // The thread may be making it now: one more start here could make two. Called off (should it
+        // still start, its group gets SIGKILL at once), the run fails, the pool is not trusted for a while.
+        late.startOverdue?.({ trip: true })
+        try { late.killGroup?.('SIGKILL') } catch { /* told below */ }
+        logHeld = offLoop
+        // The run's own child from here: one that never started (its error is told below).
+        child = Object.assign(new EventEmitter(), { pid: undefined, exitCode: null, signalCode: null, stdin: null, stdout: null, stderr: null }) as unknown as ChildProcess
+        const ms = deps.offLoopStartMs ?? OFF_LOOP_START_MS
+        outcome = { error: Object.assign(new Error(`the spawn pool's thread did not start the run within ${ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`}: it is stalled. The start was called off (should it still come, it is ended at once); run it again`), { code: 'POOL_STALLED' }) }
+      }
+    }
     const startError = outcome && 'error' in outcome ? outcome.error : null
     job.pid = typeof child.pid === 'number' ? child.pid : null
     jobs.set(id, job)
@@ -456,10 +506,13 @@ export function createHostExec(deps: HostExecDeps) {
       // The wrapper holds the log once it started (Bun hands the fd over then); this daemon only reads it.
       let closed = false
       const closeLog = () => { if (!closed) { closed = true; void closeFd(fd) } }
-      child.once('spawn', closeLog)
-      child.once('error', closeLog)
-      // Off the loop both were told while it was awaited.
-      if (offLoop) closeLog()
+      if (logHeld) void logHeld.then(closeLog)
+      else {
+        child.once('spawn', closeLog)
+        child.once('error', closeLog)
+        // Off the loop both were told while it was awaited.
+        if (offLoop && !startedHere) closeLog()
+      }
       if (job.pid !== null) {
         // Both asked for in the spawn's own turn (a daemon that dies right after it still leaves the
         // run's pid in the audit or the registry), then awaited: a later daemon adopts the run by them.

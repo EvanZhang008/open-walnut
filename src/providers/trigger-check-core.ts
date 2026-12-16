@@ -424,6 +424,8 @@ export interface CheckProcessResult {
    * strike against the script: the trigger stays due and runs again (daemon-trigger-runs.ts).
    */
   notRun?: true;
+  /** Not run because its start never came in time: the spawn pool's thread may be stalled (daemon-trigger-runs.ts counts these). */
+  startOverdue?: true;
 }
 
 /**
@@ -1534,9 +1536,12 @@ export function runCheckProcess(
       // A start that never comes (a stalled pool thread) is called off and ends as not run, as late as
       // a run of the full timeout would have settled, so the trigger ticks again.
       stopSettleTimer = startAwakeDeadline(timeoutMs + CHECK_SETTLE_GRACE_MS, () => {
+        // Told to the pool first: a few of these in a row and it is not trusted (spawn-pool.ts
+        // POOL_OVERDUE_TO_TRIP), so the next checks start on this thread, as before the pool.
+        try { child.startOverdue?.(); } catch { /* the pool's own */ }
         killGroup();
         if (opts.signal) opts.signal.removeEventListener('abort', onAbort);
-        finish({ spawnError: 'check not started: its start did not come in time', notRun: true });
+        finish({ spawnError: 'check not started: its start did not come in time', notRun: true, startOverdue: true });
         startOver();
       });
       void started.then((outcome) => {

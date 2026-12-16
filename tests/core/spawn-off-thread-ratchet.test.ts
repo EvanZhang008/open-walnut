@@ -267,7 +267,7 @@ const RUNTIME_SPAWN_BASELINE: Record<string, [number, string]> = {
   'src/providers/daemon-standalone.ts': [6, `${PASSES}, and the terminal's Bun.spawn`],
   'src/providers/daemon-host-transfer.ts': [1, PASSES],
   'src/providers/daemon-host-services.ts': [1, PASSES],
-  'src/providers/host-exec-core.ts': [2, `${PASSES} (detached-registry.ts settleAdoption); and a run with pipes: it may run 2 hours and outlives a stop of the runtime, which a pool's streamed child would not`],
+  'src/providers/host-exec-core.ts': [3, `${PASSES} (detached-registry.ts settleAdoption); a run with pipes: it may run 2 hours and outlives a stop of the runtime, which a pool's streamed child would not; and a detached run's start withdrawn from a stalled pool thread (OFF_LOOP_START_MS)`],
   'src/providers/follower-entry-core.ts': [1, 'not a child start: a session start named spawn'],
   'src/providers/clock-host-start-core.ts': [1, 'not a child start: a session start named spawn'],
   'src/data/pi/transcript-guard-extension.ts': [1, "runs inside pi's own process"],
@@ -373,7 +373,8 @@ export function runtimeSpawnCalls(text: string): Array<{ line: number; offLoop: 
     let offLoop = false
     if (RUNTIME_STARTS.includes(what)) {
       offLoop = OFF_LOOP_ASKED.test(args)
-      for (const id of offLoop ? [] : new Set(args.match(/[A-Za-z_$][\w$]*/g) ?? [])) {
+      // A name the call passes, not a property read (`w.options` names w, never an `options` object).
+      for (const id of offLoop ? [] : new Set(args.match(/(?<![\w$.])[A-Za-z_$][\w$]*/g) ?? [])) {
         const decls = [...code.slice(0, m.index).matchAll(new RegExp(`(?:const|let|var)\\s+${id.replace(/\$/g, '\\$')}\\s*(?::[^=\\n]+)?=\\s*\\{`, 'g'))]
         const decl = decls.at(-1)
         if (decl && OFF_LOOP_ASKED.test(balanced(code, decl.index! + decl[0].length - 1))) { offLoop = true; break }
@@ -446,6 +447,7 @@ describe('process manager modules: the runtime\'s child starts', () => {
       ["const run = use.spawn ?? spawn\nrun('sh', [], { offLoop: true })", [{ what: 'spawn', offLoop: true }]],
       ["deps['spawn']('sh', [])\ndeps.spawn.call(deps, 'sh', [])\ndeps?.spawn?.('sh', [])", [{ what: 'spawn', offLoop: false }, { what: 'spawn', offLoop: false }, { what: 'spawn', offLoop: false }]],
       ["child.on('spawn', () => {})\nconst spawned = child.spawnargs", []],
+      ["const options = { offLoop: true }\ndeps.spawn(w.cmd, w.args, w.options)", [{ what: 'spawn', offLoop: false }]],
     ]
     for (const [text, expected] of shapes) expect(runtimeSpawnCalls(text).map(({ what, offLoop }) => ({ what, offLoop })), text).toEqual(expected)
   })

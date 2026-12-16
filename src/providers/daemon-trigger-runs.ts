@@ -64,6 +64,14 @@ export const TRIGGER_TICK_START_BUDGET_MS = 200
 export const TRIGGER_CHECK_STARTS_WAITING_MAX = 4
 
 /**
+ * Checks in a row whose start never came in time (CheckProcessResult.startOverdue): the spawn pool's
+ * thread is alive but does not answer. Told once as a machine fault (warn, with how many and for how
+ * long); the pool trips itself on the same count (spawn-pool.ts POOL_OVERDUE_TO_TRIP), so the next
+ * checks start on the server's loop, as before the pool.
+ */
+export const TRIGGER_CHECK_OVERDUE_TO_REPORT = 3
+
+/**
  * Start the due checks of one tick, the longest overdue first, until the tick has spent its budget.
  * A trigger left over stays due (nothing about it changes) and is more overdue on the next tick, so
  * it goes ahead of the ones that just ran: none waits for good.
@@ -153,6 +161,8 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
   // The armed checks whose start still waits on the spawn pool's thread (startDueChecks' limit), and
   // the next due ones started as soon as one of those starts is over (one refill at a time).
   const checkStarts = { n: 0 }
+  /** Checks in a row whose start never came (TRIGGER_CHECK_OVERDUE_TO_REPORT), and since when; reset by one that started. */
+  let overdueChecks = { n: 0, since: 0 }
   let refillQueued = false
   function refillChecks(): void {
     if (refillQueued) return
@@ -326,8 +336,18 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       // and it stays due for the next tick.
       if (proc.notRun) {
         logMsg('info', 'trigger run not started: it runs again', { id: entry.def.id, error: proc.spawnError })
+        if (proc.startOverdue) {
+          const at = Date.now()
+          if (overdueChecks.n === 0) overdueChecks.since = at
+          if (++overdueChecks.n === TRIGGER_CHECK_OVERDUE_TO_REPORT) {
+            logMsg('warn', 'trigger checks not started: the spawn pool\'s thread does not answer (a machine fault, no strike); checks start on the server\'s loop for a while', {
+              id: entry.def.id, checks: overdueChecks.n, forMs: at - overdueChecks.since, startWaitMs: proc.durationMs,
+            })
+          }
+        }
         return { outcome: 'quiet', reason: 'not_started' }
       }
+      overdueChecks = { n: 0, since: 0 }
       const parsed = parseCheckStdout(proc.stdout)
       const error = checkErrorOf(proc, parsed)
       // A failure the machine caused (one of the run's calls said so) is no strike against the script.

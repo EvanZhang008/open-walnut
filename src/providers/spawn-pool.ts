@@ -151,13 +151,26 @@ const emitError = (target: EventEmitter, error: Error) => { if (target.listenerC
 /** How often a lost child (see followLost) is checked for its end. */
 export const LOST_POLL_MS = 1000
 
-/** A streamed child or helper the pool ends (its thread died, the pool closed) gets SIGKILL this long after its SIGTERM. */
+/**
+ * A streamed child or helper the pool ends gets SIGKILL this long after its SIGTERM: from this side
+ * when its thread died (the dead thread reaps nothing, so the pid stays the child's), from the
+ * retiring thread when the pool closed (it reaps the child, and its timer checks the child is still there).
+ */
 export const POOL_KILL_GRACE_MS = 2_000
+
+/**
+ * Starts a caller gave up waiting for (startOverdue), in a row with none heard started: the thread
+ * is alive but does not answer (stalled). The pool is then not trusted for POOL_TRIPPED_MS, as after
+ * deaths, and told POOL_STALLED once.
+ */
+export const POOL_OVERDUE_TO_TRIP = 3
 
 /**
  * The shared pid table's size: one cell per call in flight. The thread writes a child's pid into the
  * call's cell in the same turn it started it, so a death of the thread before its 'spawn' message is
- * read still names the child (died). A call made while every cell is taken simply has none.
+ * read still names the child (died). A call made while every cell is taken has none (told once,
+ * POOL_SLOTS_FULL): a thread death before its 'spawn' is read then loses that child, and its start
+ * cannot be withdrawn (spawnDetached's onWithdraw).
  */
 const PID_SLOTS = 1024
 
@@ -188,8 +201,13 @@ async function procEnded(pid: number, seen: { start?: string }): Promise<boolean
 export interface SpawnPool {
   /** node's execFile, started on the pool's thread. */
   execFile(file: string, args: string[], options: Record<string, unknown> | undefined, callback?: Callback): PooledChild
-  /** A child whose stdio are descriptors (or 'ignore'), detached: resolves started, with its pid. */
-  spawnDetached(command: string, args: string[], options: Record<string, unknown>): Promise<PooledChild>
+  /**
+   * A child whose stdio are descriptors (or 'ignore'), detached: resolves started, with its pid.
+   * `start.onWithdraw` gets a withdraw(): true when the thread had not begun the start and now never
+   * will (the call rejects POOL_WITHDRAWN, so its caller may start it elsewhere), false when it may
+   * have (or the call is over).
+   */
+  spawnDetached(command: string, args: string[], options: Record<string, unknown>, start?: { onWithdraw?: (withdraw: () => boolean) => void }): Promise<PooledChild>
   /**
    * node's spawn for a short child whose output is read, started on the pool's thread (see the head).
    * `start.line`: the line it waits its turn in (default: its program's name); lines take turns.
@@ -204,6 +222,12 @@ export interface SpawnPool {
    */
   readonly available: boolean
   /**
+   * A caller gave up waiting for a start it handed to the pool: POOL_OVERDUE_TO_TRIP in a row with
+   * no start heard between trip the pool (POOL_STALLED); `trip` trips it at once (a start that may
+   * still run late).
+   */
+  startOverdue(o?: { trip?: boolean }): void
+  /**
    * Closes the pool: what still waits is answered POOL_CLOSED, helpers are killed, detached children
    * run on (no longer followed; the next runtime adopts them by pid). The thread stays, holding
    * nothing open (unref'd), only to reap those children as they end, then closes itself: ended
@@ -212,6 +236,10 @@ export interface SpawnPool {
   close(): void
   /** @internal Tests only: ends the pool's thread as a crash would. */
   __terminateWorkerForTest(): void
+  /** @internal Tests only: holds the pool's thread (now, or in its next detached start right after the claim) until the returned call. */
+  __stallWorkerForTest(where?: 'now' | 'next-start'): () => void
+  /** @internal Tests only: the thread's next streamed start throws right after the child started. */
+  __faultNextStartForTest(): void
 }
 
 export interface SpawnPoolOptions {
@@ -240,10 +268,30 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
   /** The shared pid table (PID_SLOTS cells, 0: not started), and its free cells. Null without SharedArrayBuffer. */
   const pidSlots = typeof SharedArrayBuffer === 'function' ? new Int32Array(new SharedArrayBuffer(4 * PID_SLOTS)) : null
   const freeSlots = pidSlots ? Array.from({ length: PID_SLOTS }, (_, i) => PID_SLOTS - 1 - i) : []
+  let slotsFullTold = false
   const takeSlot = (): number | undefined => {
     const slot = freeSlots.pop()
     if (slot !== undefined) Atomics.store(pidSlots!, slot, 0)
+    else if (pidSlots && !slotsFullTold) {
+      slotsFullTold = true
+      report(poolError(`more than ${PID_SLOTS} calls of the spawn pool in flight: a call past that has no pid cell (a thread death before its start is heard loses that child; its start cannot be withdrawn)`, 'POOL_SLOTS_FULL'))
+    }
     return slot
+  }
+  /** Cells of starts withdrawn (spawnDetached onWithdraw), by call: free again once the thread answered or died. */
+  const withdrawn = new Map<number, number>()
+  const freeWithdrawn = (id: number) => {
+    const slot = withdrawn.get(id)
+    if (slot === undefined) return
+    withdrawn.delete(id)
+    Atomics.store(pidSlots!, slot, 0)
+    freeSlots.push(slot)
+  }
+  /** Starts given up on in a row (startOverdue), and since when; none once a start is heard. */
+  let overdue = { n: 0, since: 0 }
+  const trip = (at: number, error: Error) => {
+    if (at >= trippedUntil) report(error)
+    trippedUntil = at + POOL_TRIPPED_MS
   }
   /** Its cell is free again once this side knows the pid (or the call is over). */
   const releaseSlot = (p: Pending) => {
@@ -254,11 +302,16 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
   }
   /** The pid the thread wrote for a call it started, else 0. */
   const pidWritten = (p: Pending): number => (p.slot !== undefined && pidSlots ? Atomics.load(pidSlots, p.slot) : 0)
-  /** SIGTERM now, SIGKILL after POOL_KILL_GRACE_MS (a script that traps TERM ends too). Never a pid <= 1. */
-  const endTarget = (pid: number, group: boolean | undefined) => {
+  /**
+   * SIGTERM now; with `hard`, SIGKILL after POOL_KILL_GRACE_MS (a script that traps TERM ends too):
+   * only after a thread death, which leaves the child unreaped, so its pid cannot be another's then.
+   * Never a pid <= 1.
+   */
+  const endTarget = (pid: number, group: boolean | undefined, hard: boolean) => {
     if (!(pid > 1)) return
     const target = group ? -pid : pid
     try { process.kill(target, 'SIGTERM') } catch { return }
+    if (!hard) return
     const t = setTimeout(() => { try { process.kill(target, 'SIGKILL') } catch { /* gone */ } }, POOL_KILL_GRACE_MS)
     ;(t as { unref?: () => void }).unref?.()
   }
@@ -375,7 +428,8 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       if (!quiet) { followLost(child); emitError(child, error) }
       return
     }
-    if (running && !leftToRun) endTarget(child.pid!, p.group)
+    // At close (`quiet`) the retiring thread sends the SIGKILL, guarded: it reaps the child.
+    if (running && !leftToRun) endTarget(child.pid!, p.group, !quiet)
     if (p.failed) { p.failed(error); return }
     emitError(child, error)
     p.callback?.(error, '', '')
@@ -411,6 +465,8 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       try { opts.onLag?.(m as never) } catch { /* the reporter's own */ }
       return
     }
+    // A withdrawn start's answer: its cell is free again (the thread is past it).
+    if (withdrawn.has(m.id)) { freeWithdrawn(m.id); return }
     const p = pending.get(m.id)
     if (p) inScope(p, () => dispatch(m, p))
     else dispatch(m, p)
@@ -419,7 +475,12 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
     try {
       if (m.op === 'fault') {
         // A throw while starting this call answers it; any other is only told.
-        if (p && p.child.pid === undefined) giveUp(m.id, p, errorFrom(m.error as Record<string, unknown>))
+        if (p && p.child.pid === undefined) {
+          // Started before the throw: the child runs, and the table names it, as at a death (died).
+          const pid = pidWritten(p)
+          if (pid > 1) heardStart(p, pid)
+          giveUp(m.id, p, errorFrom(m.error as Record<string, unknown>))
+        }
         else report(errorFrom(m.error as Record<string, unknown>))
         return
       }
@@ -463,6 +524,8 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
     if (worker !== w) return
     worker = null
     try { w.terminate() } catch { /* already gone */ }
+    // A dead thread starts nothing more: the cells of the starts withdrawn from it are free.
+    for (const id of [...withdrawn.keys()]) freeWithdrawn(id)
     const error = poolError(`the spawn pool's thread ended (${why}); the next call starts a new one`, 'POOL_WORKER_DIED')
     // Told first: a caller that starts again from its error callback meets a reporter that already knows.
     report(error)
@@ -485,6 +548,7 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
 
   /** The thread started this call's child (pid): told as its 'spawn' would have been. */
   const heardStart = (p: Pending, pid: number) => {
+    overdue = { n: 0, since: 0 }
     releaseSlot(p)
     p.child.pid = pid
     p.child.emit('spawn')
@@ -607,7 +671,7 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       sendStart(id, { op: 'spawn', id, command, args, options: { ...plainOptions(options), stdio }, umask: opts.umask, at: Date.now(), slot, ...(start?.line ? { line: start.line } : {}) })
       return child
     },
-    spawnDetached(command, args, options) {
+    spawnDetached(command, args, options, start) {
       const signal = options.signal as AbortSignal | undefined
       if (signal?.aborted) return Promise.reject(abortError(signal))
       ensure()
@@ -617,8 +681,31 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
         const slot = takeSlot()
         pending.set(id, { child, started: () => resolve(child), failed: reject, slot, scope: new AsyncResource('SpawnPoolCall'), unwatch: watchAbort(id, child, options) })
         hold()
+        // Withdrawn only while its cell still says the thread has not begun it (0 -> -2; the thread
+        // claims it 0 -> -1 right before its start): then it never starts there. The cell stays
+        // taken until the thread answers or dies.
+        start?.onWithdraw?.(() => {
+          const p = pending.get(id)
+          if (!p || p.slot === undefined || !pidSlots || p.child.pid !== undefined) return false
+          if (Atomics.compareExchange(pidSlots, p.slot, 0, -2) !== 0) return false
+          withdrawn.set(id, p.slot)
+          p.slot = undefined
+          settle(id, p, true)
+          inScope(p, () => p.failed!(poolError('the caller withdrew this start before the pool\'s thread began it', 'POOL_WITHDRAWN')))
+          return true
+        })
         send({ op: 'spawnDetached', id, command, args, options: plainOptions(options), umask: opts.umask, slot })
       })
+    },
+    startOverdue(o = {}) {
+      const at = clock()
+      if (overdue.n === 0) overdue.since = at
+      overdue.n++
+      if (!o.trip && overdue.n < POOL_OVERDUE_TO_TRIP) return
+      const n = overdue.n
+      const forMs = at - overdue.since
+      overdue = { n: 0, since: 0 }
+      trip(at, poolError(`the spawn pool's thread did not start ${n} call(s) in a row in time (over ${Math.round(forMs / 1000)} s): it is stalled; callers start on their own thread for ${POOL_TRIPPED_MS / 60_000} min`, 'POOL_STALLED'))
     },
     get pending() { return pending.size },
     get available() { return clock() >= trippedUntil },
@@ -673,6 +760,13 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       }
     },
     __terminateWorkerForTest() { worker?.terminate() },
+    __stallWorkerForTest(where = 'now') {
+      ensure()
+      const cell = new Int32Array(new SharedArrayBuffer(4))
+      worker!.postMessage({ op: 'test-stall', where, cell: cell.buffer })
+      return () => { Atomics.store(cell, 0, 1); Atomics.notify(cell, 0) }
+    },
+    __faultNextStartForTest() { ensure(); worker!.postMessage({ op: 'test-fault-next' }) },
   }
   return pool
 }
