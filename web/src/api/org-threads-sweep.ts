@@ -4,11 +4,11 @@ import { apiGet, apiPost } from './client';
  * The server's side of the Threads sweep (experiment threads_sweep, src/web/routes/org-threads-sweep-v1.ts):
  * the moment the switch came on, and the one act that reads the cards left unread from before it.
  */
-const BASE = '/api/v1/org/threads-sweep';
+// Each address is written whole: the route guard reads them from here (tests/web/api-v1-callers-exist.test.ts).
 
 /** The moment the switch came on, recorded by this call when none was; null with the switch off. */
 export async function startThreadSweep(): Promise<string | null> {
-  const res = await apiPost<{ since: string | null }>(`${BASE}/start`, undefined, { quietRetry: true });
+  const res = await apiPost<{ since: string | null }>('/api/v1/org/threads-sweep/start', undefined, { quietRetry: true });
   return typeof res.since === 'string' ? res.since : null;
 }
 
@@ -16,14 +16,14 @@ export async function startThreadSweep(): Promise<string | null> {
 export interface SweepOlder { since: string | null; node: number; all: number; partial?: boolean }
 
 export function fetchSweepOlder(node: string): Promise<SweepOlder> {
-  return apiGet<SweepOlder>(`${BASE}/older`, { node });
+  return apiGet<SweepOlder>('/api/v1/org/threads-sweep/older', { node });
 }
 
 /** One batch of older cards marked seen: its id (for the Undo) and how many cards it read. */
 export interface SweepBatch { batch: string; cards: number; answers: number; partial?: boolean }
 
 export function ackSweepOlder(scope: 'node' | 'all', node: string): Promise<SweepBatch> {
-  return apiPost<SweepBatch>(`${BASE}/ack-older`, scope === 'node' ? { scope, node } : { scope });
+  return apiPost<SweepBatch>('/api/v1/org/threads-sweep/ack-older', scope === 'node' ? { scope, node } : { scope });
 }
 
 /**
@@ -35,5 +35,5 @@ export interface SweepUndone { cards: number; answers: number; gone?: number; re
 
 /** Takes that batch back; refused once the server no longer keeps it (15 minutes, or a restart). */
 export function undoSweepOlder(batch: string): Promise<SweepUndone> {
-  return apiPost<SweepUndone>(`${BASE}/undo`, { batch });
+  return apiPost<SweepUndone>('/api/v1/org/threads-sweep/undo', { batch });
 }
