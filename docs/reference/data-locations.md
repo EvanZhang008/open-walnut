@@ -203,7 +203,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/cache/walnut-activity-v5` (and names matching `^cache\/walnut-[a-z]+-v\d+(\.(plist\|srchash))?$`) | machine | no | Native helpers built and signed on this machine |
 | `~/.open-walnut/cache/walnut-app-fda-ok` | machine | no | That the app's disk access permission worked on this machine |
 | `~/.open-walnut/cache/screentime-grant-ok` | machine | no | That the screen time permission worked on this machine |
-| `~/.open-walnut/cache/replica/` | rebuildable | no | A follower's copies of the leader's stores |
+| `~/.open-walnut/cache/replica/` | rebuildable | no | A follower's copies of the leader's stores; on the cloud companion only, push-targets.json (0600) holds the phones' push tokens |
 | `~/.open-walnut/cache/search-replica.sqlite` | rebuildable | no | A follower's copy of the search index |
 | `~/.open-walnut/cache/search-replica.json` | rebuildable | no | A follower's search copy state |
 | `~/.open-walnut/cache/thread-search.sqlite` | rebuildable | no | The thread search index, rebuilt from the threads |

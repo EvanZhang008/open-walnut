@@ -117,6 +117,15 @@ function snapshot(now = Date.now(), from: Iterable<StoredHold> = holds.values())
   }
 }
 
+/**
+ * The state another box's holds make here at `now` (the cloud companion's copy of the Mac's,
+ * replication/kinds/push-targets.ts macQuietHere): each read as this file reads its own, an `until`
+ * on this box's clock. Nothing is stored or published.
+ */
+export function quietStateOf(raw: readonly unknown[], now = Date.now()): QuietState {
+  return snapshot(now, raw.map(normalizeHold).filter((h): h is StoredHold => h !== null))
+}
+
 /** Drop holds whose `until` passed. True when anything was removed. */
 function pruneExpired(now: number): boolean {
   let removed = false

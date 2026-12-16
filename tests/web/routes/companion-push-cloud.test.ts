@@ -5,15 +5,26 @@
  * made-up rows; Apple is a stand-in HTTP/2 server on localhost (WALNUT_APNS_ORIGIN) with a key made
  * here. Nothing reaches a real phone or a real Apple.
  *
+ * The Mac's settings arrive as the `config` kind in the same round (made-up rows through the real
+ * allowlist), as they do from a real Mac.
+ *
  * Pinned:
- *   - the copy holds only what a sender reads (no claims, no work card), at 0600, keyed without the
- *     token; its reader flips each origin to the companion's point of view;
+ *   - the copy holds only what a sender reads (no claims, no work card, no mode or letter types, no
+ *     Expo row), at 0600, keyed without the token; its reader flips each origin to the companion's
+ *     point of view; the companion never calls Expo;
  *   - a new led ask rings each live phone once with the approval payload; a phone unpaired on the
  *     companion is skipped; a token Apple calls dead is not pruned here (no config write);
- *   - quiet on the companion: nothing is sent and nothing is kept for later;
- *   - the test push is answered here, never relayed; a test run gets 409, a second one in 30 s 429;
- *   - "when the Mac is away": sent once, after the backup leader stops hearing the Mac (while
- *     `primaryHeard` still says true), its result kept; a request past 24 h expires unsent;
+ *   - quiet set on the Mac reaches the companion with the copy: nothing is sent and nothing is
+ *     kept; a hold ends by its own `until` on the companion's clock; the companion's own quiet.json
+ *     holds nothing;
+ *   - the copy is used only while the Mac's switch reads on in its settings copy and the copy is
+ *     not stale against that settings copy;
+ *   - the test push is answered here, never relayed, for the phone and for the Mac's own call (its
+ *     pairing token and machine proof); it counts only phones still paired; a test run gets 409, a
+ *     second one in 30 s 429;
+ *   - "when the Mac is away": refused before the companion heard the Mac; then sent once, after the
+ *     backup leader stops hearing the Mac (while `primaryHeard` still says true) and only once the
+ *     Mac's quiet lets it, its result kept; a request past 24 h expires unsent;
  *   - revokes and the experiment turned off empty the copy without a confirm;
  *   - no answer carries a token.
  */
@@ -58,7 +69,12 @@ import { _resetCloudIngestForTesting, postToCloudReplica } from '../../../src/co
 import { copyKinds } from '../../../src/core/replication/kinds/index.js'
 import { syncCopyKinds, type CopyKind, type CopyTarget } from '../../../src/core/replication/kinds/copy-kind.js'
 import { copyStateFile } from '../../../src/core/replication/kinds/gate.js'
-import { pushTargetRowsOf, pushTargetsHere } from '../../../src/core/replication/kinds/push-targets.js'
+import { PUSH_TARGETS_STALE_MS, _resetPushTargetsCopyForTesting, macQuietHere, pushTargetRowsOf, pushTargetsHere } from '../../../src/core/replication/kinds/push-targets.js'
+import { configCopyRows } from '../../../src/core/replication/config-allowlist.js'
+import { MACHINE_PROOF_HEADER } from '../../../src/core/device-actor.js'
+import type { QuietHold } from '../../../src/core/event-types.js'
+import { quietHoldsPushNow } from '../../../src/core/push/quiet-hold.js'
+import { deliverPush } from '../../../src/core/push/deliver.js'
 import { sendableRows } from '../../../src/core/push/send-rows.js'
 import { closeApnsSessions } from '../../../src/core/push/apns.js'
 import { bootPolicy } from '../../../src/core/boot-policy.js'
@@ -71,13 +87,15 @@ import { startAppleStandIn, type AppleStandIn } from '../../helpers/apns-stand-i
 
 const sha = (t: string) => crypto.createHash('sha256').update(t, 'utf-8').digest('hex')
 const tok = () => crypto.randomBytes(16).toString('hex')
-const T = { local: tok(), phone: tok() }
+const T = { local: tok(), phone: tok(), mac: tok() }
 
 /** Made-up device tokens: A paired with the companion, B with the Mac, C a phone the companion unpaired. */
 const A = 'a1'.repeat(32)
 const B = 'b2'.repeat(32)
 const C = 'c3'.repeat(32)
-const TOKENS = [A, B, C]
+/** The retired Expo app's row, paired here: it must never reach the copy nor Expo. */
+const EXPO = 'ExponentPushToken[made-up-expo]'
+const TOKENS = [A, B, C, EXPO]
 
 const macConfig: Record<string, unknown> = {
   experimental: { companion_owns_asks: true },
@@ -85,14 +103,24 @@ const macConfig: Record<string, unknown> = {
     { token: A, platform: 'ios', kind: 'apns', environment: 'production', key_name: 'my-phone', origin: 'relay', registered_at: '2026-12-01T10:00:00.000Z', mode: 'always', claims: ['c-1'], work_card: { token: 'd4'.repeat(32), activity_id: 'act-1', registered_at: '2026-12-01T10:00:00.000Z' }, active_at: 1 },
     { token: B, platform: 'ios', kind: 'apns', environment: 'production', key_name: 'Acme iPad', origin: 'local', registered_at: '2026-12-01T11:00:00.000Z', letter_types: ['action_required'] },
     { token: C, platform: 'ios', kind: 'apns', key_name: 'gone-phone', origin: 'relay', registered_at: '2026-12-01T12:00:00.000Z' },
+    { token: EXPO, platform: 'ios', kind: 'expo', key_name: 'my-phone', origin: 'relay', registered_at: '2026-01-01T00:00:00.000Z' },
   ],
 }
+/** The Mac's live quiet holds, as its quiet-state.ts would answer them. */
+let macHolds: QuietHold[] = []
 
-function macKinds(): CopyKind<any>[] {
-  return copyKinds().filter((k) => k.kind === 'push-targets').map((k) => ({ ...k, watch: () => () => {}, rows: async () => pushTargetRowsOf(macConfig) }))
+/** The Mac's side of a round: its settings (config) and its push rows with its quiet holds, or one kind. */
+function macKinds(only?: string): CopyKind<any>[] {
+  return copyKinds().filter((k) => (only ? k.kind === only : k.kind === 'push-targets' || k.kind === 'config')).map((k) => ({
+    ...k, watch: () => () => {},
+    rows: async () => (k.kind === 'config' ? configCopyRows(macConfig).rows : pushTargetRowsOf(macConfig, macHolds)),
+  }))
 }
 const companion: CopyTarget = { id: 'companion', kind: 'companion', label: 'Cloud companion', available: async () => true, post: (payload, opts) => postToCloudReplica(payload, opts) }
-const round = async () => (await syncCopyKinds(macKinds(), { targets: () => [companion] })).map((r) => `${r.kind}:${r.action}`)
+const round = async (only?: string) => (await syncCopyKinds(macKinds(only), { targets: () => [companion] })).map((r) => `${r.kind}:${r.action}`)
+
+/** Every call this process made to Expo: none may happen (answered here, never sent out). */
+const expoCalls: string[] = []
 
 // The stand-in for Apple (B answers 410 Unregistered).
 let apple: AppleStandIn
@@ -132,6 +160,12 @@ const ledAsk = (what: string) => createApproval({
 })
 
 beforeAll(async () => {
+  const realFetch = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (url.includes('exp.host')) { expoCalls.push(url); return new Response(JSON.stringify({ data: [] }), { status: 200 }) }
+    return realFetch(input, init)
+  })
   apple = await startAppleStandIn()
   apple.dead.add(B)
   seen = apple.seen
@@ -141,6 +175,8 @@ beforeAll(async () => {
   await fs.writeFile(path.join(WALNUT_HOME, 'auth.json'), JSON.stringify({ devices: [
     { name: 'my-phone', id: 'd00000000000000c7', tokenHash: sha(T.phone), createdAt: now },
     { name: 'bridge-local', id: 'd00000000000000d8', tokenHash: sha(T.local), createdAt: now, kind: 'machine' },
+    // The Mac's own pairing here: what its calls to the companion carry (core/net/companion-request.ts).
+    { name: 'acme-mac', id: 'd00000000000000e9', tokenHash: sha(T.mac), createdAt: now },
   ] }), { mode: 0o600 })
   _resetDeviceAuthForTesting()
   server = await startServer({ port: 0, dev: true })
@@ -150,6 +186,7 @@ beforeAll(async () => {
 }, 60_000)
 
 afterAll(async () => {
+  vi.unstubAllGlobals()
   await stopServer()
   closeApnsSessions()
   await apple.close()
@@ -161,17 +198,18 @@ describe('the Mac\'s phone rows on the companion', () => {
   it('a round copies only what a sender reads, at 0600, keyed without the token; the reader flips the origins', async () => {
     expect(bootPolicy('led-ask-ring'), 'a box with lead-approvals rings for its led asks').toBe(true)
     expect(await sendableRows(), 'nothing before the first round').toEqual([])
-    expect(await round()).toEqual(['push-targets:synced'])
+    expect((await round()).sort()).toEqual(['config:synced', 'push-targets:synced'])
     const file = copyStateFile('push-targets')
     expect(fsSync.statSync(file).mode & 0o777).toBe(0o600)
     const text = fsSync.readFileSync(file, 'utf8')
-    for (const banned of ['claims', 'work_card', 'active_at', 'd4'.repeat(32)]) expect(text).not.toContain(banned)
+    for (const banned of ['claims', 'work_card', 'active_at', 'd4'.repeat(32), 'ExponentPushToken', 'letter_types', '"mode"', '"kind"']) expect(text).not.toContain(banned)
     const stored = JSON.parse(text) as { rows: Record<string, Record<string, unknown>> }
     for (const key of Object.keys(stored.rows)) for (const t of TOKENS) expect(key).not.toContain(t)
     const here = await pushTargetsHere()
     expect(here.map((r) => [r.key_name, r.origin]).sort()).toEqual([['Acme iPad', 'relay'], ['gone-phone', 'local'], ['my-phone', 'local']])
     expect(await sendableRows()).toEqual(here)
-    expect(here.find((r) => r.key_name === 'Acme iPad')).toMatchObject({ letter_types: ['action_required'], environment: 'production' })
+    expect(here.find((r) => r.key_name === 'Acme iPad')).toMatchObject({ environment: 'production' })
+    expect(here.find((r) => r.key_name === 'Acme iPad')).not.toHaveProperty('letter_types')
   })
 })
 
@@ -192,16 +230,46 @@ describe('the companion rings for the asks it leads', () => {
     // B came back dead (410) and C belongs to a device the companion no longer pairs: neither is written off here.
     expect(fsSync.existsSync(CONFIG_FILE) ? fsSync.readFileSync(CONFIG_FILE, 'utf8') : null).toBe(configBefore)
     expect((await pushTargetsHere()).length).toBe(3)
+    expect(expoCalls, 'the companion never calls Expo').toEqual([])
   })
 
-  it('quiet on the companion: nothing is sent, and nothing is kept for a reminder', async () => {
-    await setQuiet({ source: 'user', allowPermissions: false })
+  it('deliverPush on the companion never posts to Expo, even handed an Expo row', async () => {
+    const out = await deliverPush([{ token: EXPO, platform: 'ios', key_name: 'my-phone', origin: 'relay', registered_at: '2026-01-01T00:00:00.000Z' }], { title: 'Approve? Push the marina release', body: 'The checks passed.' })
+    expect(out.sent).toBe(0)
+    expect(expoCalls).toEqual([])
+  })
+
+  it('quiet set on the Mac reaches the companion with the copy: nothing is sent, and nothing is kept for a reminder', async () => {
+    macHolds = [{ source: 'user', since: Date.now(), allowPermissions: false }]
+    expect(await round('push-targets')).toEqual(['push-targets:synced'])
     try {
+      expect((await macQuietHere())?.active).toBe(true)
       const from = seen.length
       await ledAsk('Push the marina docs')
       await pause(600)
       expect(seen.length - from).toBe(0)
       expect(heldPushes()).toEqual({ items: [], count: 0 })
+    } finally {
+      macHolds = []
+      await round('push-targets')
+    }
+    expect((await macQuietHere())?.active, 'the hold the Mac cleared left with the next round').toBe(false)
+  })
+
+  it('a hold ends by its own until on the companion\'s clock; the companion\'s own quiet.json holds nothing', async () => {
+    const until = Date.now() + 60 * 60_000
+    macHolds = [{ source: 'plugin:focus', since: Date.now(), until }]
+    await round('push-targets')
+    try {
+      expect((await macQuietHere(Date.now()))?.active).toBe(true)
+      expect((await macQuietHere(until + 1))?.active, 'past its until, with no round').toBe(false)
+    } finally {
+      macHolds = []
+      await round('push-targets')
+    }
+    await setQuiet({ source: 'user', allowPermissions: false })
+    try {
+      expect(await quietHoldsPushNow(), 'the person sets quiet on the Mac; this box\'s own file is nobody\'s').toBe(false)
     } finally {
       await clearQuiet('user')
     }
@@ -213,7 +281,8 @@ describe('the test push on the companion', () => {
     const from = seen.length
     const r = await call('POST', '/api/push/test', {})
     expect(r.status, JSON.stringify(r.body)).toBe(200)
-    expect(r.body.result).toMatchObject({ whenMacAway: false, devices: 3, sent: 1, failed: 1 })
+    // Three APNs rows; C belongs to a phone no longer paired here, so two count.
+    expect(r.body.result).toMatchObject({ whenMacAway: false, devices: 2, sent: 1, failed: 1 })
     expect(relayed.filter((a) => a.startsWith('server.push'))).toEqual([])
     const pushes = seen.slice(from)
     expect(pushes.map((s) => s.path).sort()).toEqual([`/3/device/${A}`, `/3/device/${B}`])
@@ -234,20 +303,39 @@ describe('the test push on the companion', () => {
     expect([probe.status, probe.body.error?.code]).toEqual([409, 'test_run'])
     const fromMac = await call('POST', '/api/push/test', { box: 'companion' })
     expect([fromMac.status, fromMac.body.error?.code]).toEqual([400, 'not_the_mac'])
+    const badBox = await call('GET', '/api/push/test?box=phone')
+    expect([badBox.status, badBox.body.error?.code]).toEqual([400, 'bad_box'])
     expect(seen.length).toBe(from)
   })
 
-  it('when the Mac is away: sent once, after the backup leader stops hearing it, with its result kept', async () => {
+  it('the Mac\'s own call (its pairing token and machine proof, as companionRequest sends them) is answered here', async () => {
+    const r = await call('GET', '/api/push/test', undefined, { Authorization: `Bearer ${T.mac}`, [MACHINE_PROOF_HEADER]: T.local })
+    expect(r.status, JSON.stringify(r.body)).toBe(200)
+    expect(r.body).toMatchObject({ from: 'the cloud companion', configured: true, devices: 2, canSendNow: true })
+  })
+
+  it('when the Mac is away: refused before the Mac was heard; then sent once the Mac is away and its quiet lets it, with its result kept', async () => {
     const leader = (await getBackupLeader())!
-    leader.noteHeartbeat({})
+    expect(leader.status().primaryHeard).toBe(false)
+    const early = await call('POST', '/api/push/test', { whenMacAway: true })
+    expect([early.status, early.body.error?.code]).toEqual([409, 'mac_never_heard'])
+    leader.noteHeartbeat({ backup: true })
     const asked = await call('POST', '/api/push/test', { whenMacAway: true })
     expect(asked.status, JSON.stringify(asked.body)).toBe(200)
     expect(asked.body.pending.expiresAt).toBeTruthy()
     const from = seen.length
     expect(await checkPendingPushTest()).toBe('waiting')
+    // The Mac set quiet before it went away.
+    macHolds = [{ source: 'user', since: Date.now() }]
+    await round('push-targets')
     await pause(700)
     // `primaryHeard` stays true for the life of the process: the check reads the takeover window.
     expect(leader.status().primaryHeard).toBe(true)
+    expect(await checkPendingPushTest(), 'away, but quiet would drop it: it waits').toBe('waiting')
+    expect((await call('GET', '/api/push/test')).body.pending).toBeTruthy()
+    expect(seen.length).toBe(from)
+    macHolds = []
+    await round('push-targets')
     expect(await checkPendingPushTest()).toBe('sent')
     expect(await checkPendingPushTest()).toBe('none')
     const pushes = seen.slice(from)
@@ -259,8 +347,8 @@ describe('the test push on the companion', () => {
     }
     const report = await call('GET', '/api/push/test')
     expect(report.status).toBe(200)
-    expect(report.body).toMatchObject({ configured: true, devices: 3, canSendNow: true, pending: null, macAway: true })
-    expect(report.body.last).toMatchObject({ whenMacAway: true, sent: 1, failed: 1, devices: 3 })
+    expect(report.body).toMatchObject({ configured: true, devices: 2, canSendNow: true, pending: null, macAway: true, primaryHeard: true, backupAllowed: true })
+    expect(report.body.last).toMatchObject({ whenMacAway: true, sent: 1, failed: 1, devices: 2, backupAllowed: true })
     expect(report.body.last.primaryLastSeenAt).toBeTruthy()
     const kept = JSON.parse(fsSync.readFileSync(path.join(WALNUT_HOME, 'local', 'push-test.json'), 'utf8'))
     expect(kept).toMatchObject({ pending: null, last: { whenMacAway: true, sent: 1 } })
@@ -276,18 +364,54 @@ describe('the test push on the companion', () => {
   })
 })
 
+describe('the companion uses its copy only while it is the Mac\'s word now', () => {
+  it('the Mac\'s switch read off in its settings copy: the rows still held are not used', async () => {
+    expect((await pushTargetsHere()).length).toBe(3)
+    const saved = macConfig.experimental
+    macConfig.experimental = {}
+    try {
+      // Only the settings arrive: a Mac whose build no longer sends the push-targets kind.
+      expect(await round('config')).toEqual(['config:synced'])
+      const kept = JSON.parse(fsSync.readFileSync(copyStateFile('push-targets'), 'utf8')) as { rows: Record<string, unknown> }
+      expect(Object.keys(kept.rows).length).toBeGreaterThan(0)
+      expect(await pushTargetsHere()).toEqual([])
+      expect(await sendableRows()).toEqual([])
+    } finally {
+      macConfig.experimental = saved
+      await round()
+    }
+    expect((await pushTargetsHere()).length).toBe(3)
+  })
+
+  it('a copy the Mac stopped sending reads as none once its settings arrive 15 minutes after it', async () => {
+    const file = copyStateFile('push-targets')
+    const kept = JSON.parse(fsSync.readFileSync(file, 'utf8')) as Record<string, unknown>
+    fsSync.writeFileSync(file, JSON.stringify({ ...kept, at: Date.now() - PUSH_TARGETS_STALE_MS - 60_000 }), { mode: 0o600 })
+    _resetPushTargetsCopyForTesting()
+    try {
+      expect(await pushTargetsHere()).toEqual([])
+      const report = await call('GET', '/api/push/test')
+      expect(report.body).toMatchObject({ devices: 0, canSendNow: false })
+    } finally {
+      fsSync.writeFileSync(file, JSON.stringify(kept), { mode: 0o600 })
+      _resetPushTargetsCopyForTesting()
+    }
+    expect((await pushTargetsHere()).length).toBe(3)
+  })
+})
+
 describe('the copy follows the Mac\'s rows', () => {
   it('two revokes of three leave in one round, without a confirm', async () => {
     const all = macConfig.push_tokens as Array<Record<string, unknown>>
     macConfig.push_tokens = all.filter((r) => r.token === B)
-    expect(await round()).toEqual(['push-targets:synced'])
+    expect(await round('push-targets')).toEqual(['push-targets:synced'])
     expect((await pushTargetsHere()).map((r) => r.key_name)).toEqual(['Acme iPad'])
     macConfig.push_tokens = all
   })
 
   it('the experiment turned off on the Mac empties the copy in one round; the companion then sends nothing', async () => {
     macConfig.experimental = {}
-    expect(await round()).toEqual(['push-targets:synced'])
+    expect(await round('push-targets')).toEqual(['push-targets:synced'])
     expect(await pushTargetsHere()).toEqual([])
     const from = seen.length
     await ledAsk('Push the late build')
@@ -296,5 +420,6 @@ describe('the copy follows the Mac\'s rows', () => {
     const report = await call('GET', '/api/push/test')
     expect(report.body).toMatchObject({ devices: 0, canSendNow: false })
     expect(report.body.reason).toContain('holds no phone rows')
+    expect(expoCalls).toEqual([])
   })
 })

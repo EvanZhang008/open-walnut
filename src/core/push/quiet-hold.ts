@@ -171,9 +171,34 @@ async function quietHolds(quiet: QuietState, about: { taskId?: string | null }):
   return true
 }
 
+/**
+ * The quiet a push from this box obeys. On the cloud companion, the Mac's: the person sets quiet
+ * there, and the companion keeps a copy of its holds (replication/kinds/push-targets.ts
+ * macQuietHere), each ending by its `until` on the companion's clock. Elsewhere this box's own.
+ */
+async function pushQuiet(): Promise<QuietState> {
+  if (isFollower()) {
+    const { macQuietHere } = await import('../replication/kinds/push-targets.js')
+    const mac = await macQuietHere()
+    if (mac) return mac
+  }
+  return getQuiet()
+}
+
 /** Whether a push about this task would be held by quiet right now (nothing is kept): what a sender tells an agent about where the person was asked. */
 export async function quietHoldsPushNow(about: { taskId?: string | null } = {}): Promise<boolean> {
-  return quietHolds(await getQuiet(), about)
+  return quietHolds(await pushQuiet(), about)
+}
+
+/**
+ * Why a push would be held right now, in holdPushForQuiet's words, or null; nothing is kept and
+ * nothing logged. For a sender that waits for the hold to end instead of sending into it (the test
+ * push asked for when the Mac is away, push-test.ts).
+ */
+export async function pushHeldNow(about: { taskId?: string | null } = {}): Promise<string | null> {
+  const quiet = await pushQuiet()
+  if (!quiet.active) return doorsClosed() ? DOORS_HELD : null
+  return (await quietHolds(quiet, about)) ? QUIET_HELD : null
 }
 
 /**
@@ -184,13 +209,14 @@ export async function quietHoldsPushNow(about: { taskId?: string | null } = {}):
  *
  * What is held is kept for that one reminder only where a reminder can follow: never on a follower
  * (the cloud companion ringing for the asks it keeps), whose release sends nothing, and never for
- * a sender that says `remember: false` (a test push). There the push is simply not sent.
+ * a sender that says `remember: false` (a test push). There the push is simply not sent. On the
+ * companion the quiet it judges by is the Mac's (pushQuiet).
  */
 export async function holdPushForQuiet(
   channel: string, item: HeldPush, about: { taskId?: string | null } = {}, opts: { remember?: false } = {},
 ): Promise<string | null> {
   const remember = opts.remember !== false && !isFollower()
-  const quiet = await getQuiet()
+  const quiet = await pushQuiet()
   if (!quiet.active) {
     if (!doorsClosed()) return null
     if (!remember) return DOORS_HELD

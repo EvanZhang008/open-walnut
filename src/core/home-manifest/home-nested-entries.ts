@@ -65,7 +65,7 @@ const CACHE_ENTRIES: readonly HomeEntry[] = [
   mach('cache.fda-ok', 'cache/walnut-app-fda-ok', 'file', 'That the app\'s disk access permission worked on this machine'),
   mach('cache.screentime-ok', 'cache/screentime-grant-ok', 'file', 'That the screen time permission worked on this machine'),
   // Follower copies of the leader's data and plain caches.
-  rebuild('cache.replica', 'cache/replica', 'dir', 'A follower\'s copies of the leader\'s stores'),
+  rebuild('cache.replica', 'cache/replica', 'dir', 'A follower\'s copies of the leader\'s stores; on the cloud companion only, push-targets.json (0600) holds the phones\' push tokens'),
   rebuild('cache.search-replica-db', 'cache/search-replica.sqlite', 'sqlite', 'A follower\'s copy of the search index'),
   rebuild('cache.search-replica', 'cache/search-replica.json', 'file', 'A follower\'s search copy state'),
   rebuild('cache.thread-search-db', 'cache/thread-search.sqlite', 'sqlite', 'The thread search index, rebuilt from the threads'),

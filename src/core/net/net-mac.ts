@@ -27,7 +27,7 @@ import { machineLinks, noteSeen, runningChoice, waitForModes } from './net-seen.
 import { keepWhere, noteWhere, withWhere } from './net-where.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
-import { companionRequest, netActive, notOnThisServer } from './companion-request.js'
+import { companionRequest, netActive, notOnThisServer, pairingUnreadable } from './companion-request.js'
 
 export { netActive }
 
@@ -66,7 +66,7 @@ export async function companionPaired(): Promise<boolean> {
   try {
     return !!(await getCloudPairingEndpointAsync({ strict: true }))
   } catch (err) {
-    throw new NetError(503, 'pairing_unreadable', `This machine could not read its cloud companion pairing just now (${(err as Error).message}); nothing was changed. Try again in a minute.`)
+    throw pairingUnreadable(err, 'nothing was changed')
   }
 }
 

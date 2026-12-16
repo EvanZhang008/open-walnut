@@ -12,13 +12,18 @@
  *     boot policy `led-ask-ring`). It needs an APNs key of its own; without one nothing is sent
  *     and apns.ts says why once. Presence is not asked of it (single-use-fence.ts `ring: false`).
  * The Mac's mirror of a led ask never rings: it is announced to the screens only (led-mirrors.ts).
+ * One ask, one banner across a hand-back: when the Mac makes an ask from the same asking write as a
+ * led ask the companion still holds open (its answer to the host was lost and the host asked the Mac
+ * again), the Mac's push takes the companion's ask id as its collapse id, so the phone's banner of
+ * the first is replaced by the second (led-mirror-effects.ts pendingMirrorOfSameAsk). The tap opens
+ * the Mac's ask; the companion's is withdrawn (askedHereToo).
  */
 
 import { bus } from '../event-bus.js'
 import { log } from '../../logging/index.js'
 import { APPROVAL_CHANGED } from './store.js'
 import { firstSentence, needsSummary, summaryWithin } from './summary.js'
-import type { ApprovalView } from './types.js'
+import type { ApprovalRecord, ApprovalView } from './types.js'
 
 export const APPROVAL_PUSH_TYPE = 'approval_request'
 export const APPROVAL_CATEGORY_TAP = 'WALNUT_APPROVAL'
@@ -38,7 +43,7 @@ export const PUSH_SUMMARY_WAIT_MS = 6_000
  * one (the asker's own why, else Walnut's), then who asks (2026-11-14, Walnut VP: the phone shows
  * the summary the dialog leads with). The app reads only `data`, so an older app is unaffected.
  */
-export function approvalPushContent(a: ApprovalView, hostName?: string, summary?: string) {
+export function approvalPushContent(a: ApprovalView, hostName?: string, summary?: string, collapseId: string = a.id) {
   const own = a.context?.whyFrom === 'asker' ? a.context.why : undefined
   const lead = own || summary || (a.context?.whyFrom !== 'asker' ? a.context?.summary : undefined)
   const who = requesterLine(a, hostName)
@@ -48,7 +53,7 @@ export function approvalPushContent(a: ApprovalView, hostName?: string, summary?
     // `mode: 'tap'`: an iPhone app built before approvals took a tap everywhere reads it.
     data: { type: APPROVAL_PUSH_TYPE, approvalId: a.id, mode: 'tap' },
     priority: 10,
-    collapseId: a.id,
+    collapseId,
     category: APPROVAL_CATEGORY_TAP,
     interruptionLevel: 'time-sensitive' as const,
   }
@@ -69,22 +74,38 @@ async function pushNew(a: ApprovalView): Promise<void> {
   }
   // Quiet holds it with every push; the one push after quiet says it waited (quiet-hold.ts). A
   // follower sends no such reminder, so there the push is just not sent and the ask stays listed.
+  const follower = isFollower()
   const held = await holdPushForQuiet('approval-push', { key: `approval:${a.id}`, title: 'An approval waits for you' }, { taskId: a.requester?.taskId })
   if (held) {
-    if (isFollower()) log.notif.info('approval push: not sent, quiet held it (this server sends no reminder after quiet)', { approvalId: a.id, reason: held })
+    if (follower) log.notif.info('approval push: not sent, quiet held it (this server sends no reminder after quiet)', { approvalId: a.id, reason: held })
     return
   }
+  const { getApproval } = await import('./store.js')
+  // Read before any wait, while the companion's copy of the same ask is still open (see the header).
+  const collapseId = follower ? a.id : await sameAskBanner(a.id, getApproval)
   // One push, with the summary when it comes in time: a second push for it would ring the phone again.
-  const waited = !a.context?.summary && needsSummary(a)
+  // A follower writes no summary for the asks it leads (web/routes/approvals-v1.ts), so it waits for none.
+  const waited = !follower && !a.context?.summary && needsSummary(a)
   const summary = a.context?.summary || (waited ? await summaryWithin(a.id, PUSH_SUMMARY_WAIT_MS) : '')
-  if (waited) {
-    // Answered or withdrawn on the Mac while it waited: nothing to ring the phone for.
-    const { getApproval } = await import('./store.js')
+  // Answered or withdrawn while it waited, or on a follower since it was made: nothing to ring the phone for.
+  if (waited || follower) {
     const now = await getApproval(a.id).catch(() => undefined)
     if (now && now.status !== 'pending') return
   }
-  const out = await deliverPush(tokens, approvalPushContent(a, await hostDisplayNameFor(a.requester.host), summary || undefined))
-  log.notif.info('approval push', { approvalId: a.id, attempted: out.attempted, sent: out.sent, failed: out.failed, ...(out.reason ? { reason: out.reason } : {}) })
+  const out = await deliverPush(tokens, approvalPushContent(a, await hostDisplayNameFor(a.requester.host), summary || undefined, collapseId))
+  log.notif.info('approval push', { approvalId: a.id, attempted: out.attempted, sent: out.sent, failed: out.failed, ...(collapseId !== a.id ? { replaces: collapseId } : {}), ...(out.reason ? { reason: out.reason } : {}) })
+}
+
+/** The collapse id of the leader's push for ask `id`: the companion's open copy of the same ask, else its own. */
+async function sameAskBanner(id: string, getApproval: (id: string) => Promise<ApprovalRecord | undefined>): Promise<string> {
+  try {
+    const rec = await getApproval(id)
+    if (!rec?.askKeyHash) return id
+    const { pendingMirrorOfSameAsk } = await import('./led-mirror-effects.js')
+    return (await pendingMirrorOfSameAsk(rec))?.id ?? id
+  } catch {
+    return id
+  }
 }
 
 let started = false

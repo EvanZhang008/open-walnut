@@ -35,20 +35,27 @@ export async function netActive(): Promise<boolean> {
   return semanticLaneDecision({ env: { ...process.env, WALNUT_SEARCH_V2_SEMANTIC: undefined }, isEphemeral: IS_EPHEMERAL, walnutHome: WALNUT_HOME }).on
 }
 
+/** This machine could not read its own pairing (its data repo's git timed out): `outcome` says what did not happen. */
+export function pairingUnreadable(err: unknown, outcome: string): NetError {
+  return new NetError(503, 'pairing_unreadable', `This machine could not read its cloud companion pairing just now (${err instanceof Error ? err.message : String(err)}); ${outcome}. Try again in a minute.`)
+}
+
 /**
  * `fullPath` is the companion's own path (`/api/v1/net/...`, `/api/push/test`). Throws NetError:
- * 409 `test_server` on a throwaway server, 400 `no_companion` when none is paired; a network
- * failure throws as fetch does. Any HTTP answer comes back as it is, for the caller to read.
+ * 409 `test_server` on a throwaway server, 503 `pairing_unreadable` when this Mac could not read
+ * its own pairing (nothing was sent), 400 `no_companion` when none is paired; a network failure or
+ * the deadline throws as fetch does (a `TimeoutError` may come after the request reached the
+ * companion). Any HTTP answer comes back as it is, for the caller to read, with its Retry-After.
  */
 export async function companionRequest(
   fullPath: string,
   init: { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; timeoutMs?: number; noCompanionWords?: string },
-): Promise<{ status: number; body: Record<string, unknown> }> {
+): Promise<{ status: number; body: Record<string, unknown>; retryAfter?: string }> {
   if (!await netActive()) throw new NetError(409, 'test_server', await notOnThisServer())
   const [{ getCloudPairingEndpointAsync }, { machineProofHeaders }] = await Promise.all([
     import('../pairing-targets.js'), import('../../integrations/cloud-bridge-config.js'),
   ])
-  const cloud = await getCloudPairingEndpointAsync({ strict: true })
+  const cloud = await getCloudPairingEndpointAsync({ strict: true }).catch((err: unknown) => { throw pairingUnreadable(err, 'nothing was asked of the companion') })
   if (!cloud) throw new NetError(400, 'no_companion', init.noCompanionWords ?? 'This goes through your cloud companion; pair one first (Settings > Phones & Cloud).')
   const res = await fetch(`${cloud.origin}${fullPath}`, {
     method: init.method,
@@ -58,5 +65,6 @@ export async function companionRequest(
     signal: awakeTimeoutSignal(init.timeoutMs ?? CALL_TIMEOUT_MS),
   })
   const body = await res.json().catch(() => ({})) as Record<string, unknown>
-  return { status: res.status, body }
+  const retryAfter = res.headers.get('retry-after')
+  return { status: res.status, body, ...(retryAfter ? { retryAfter } : {}) }
 }

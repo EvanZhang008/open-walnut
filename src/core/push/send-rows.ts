@@ -2,9 +2,10 @@
  * Which phone rows THIS box sends to: the one answer every sender that may run off the Mac asks.
  *
  *   the Mac (the leader)   its own config.yaml `push_tokens`, the registry (registry.ts), as always;
- *   the cloud companion    its copy of the Mac's rows (replication/kinds/push-targets.ts), which
- *                          the Mac sends only while its experiment `companion_owns_asks` is on,
- *                          with each origin seen from the companion;
+ *   the cloud companion    its copy of the Mac's APNs rows (replication/kinds/push-targets.ts),
+ *                          which the Mac sends only while its experiment `companion_owns_asks` is
+ *                          on, used only while the copy is the Mac's word now (copyInUse), with
+ *                          each origin seen from the companion;
  *   anywhere else          none: a host replica never takes the copy (gate.ts COMPANION_ONLY_KINDS).
  *
  * A follower never writes these rows (deliver.ts): the Mac prunes its own store, and the next

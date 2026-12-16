@@ -189,6 +189,8 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   { method: 'GET', pattern: '/api/v1/activity/detail', away: 'needs-leader', why: 'needs_mac' },
   //   a phone's push registration (this replica's own rows would say "not registered")
   { method: 'GET', pattern: '/api/push/status', away: 'needs-leader', why: 'needs_mac' },
+  //   the test push and its report: this replica keeps no phone rows (push-targets is the companion's only)
+  { method: '*', pattern: '/api/push/test', away: 'needs-leader', why: 'needs_mac' },
   //   the notification feed: the console's read answers from the Mac's `notifications` copy
   //   (routes/notifications.ts); the phone's twin still reads this replica's own store, so it
   //   needs the Mac until it reads the copy too (kinds/notifications.ts readNotificationsCopy)

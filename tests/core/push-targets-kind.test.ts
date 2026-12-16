@@ -7,9 +7,15 @@
  * Pinned:
  *   - rows only while the Mac's experiment `companion_owns_asks` is on ("every experiment on" does
  *     not count), read from the Mac's own config.yaml;
- *   - each row only what a sender reads: never claims, the work card, active_at or a new field;
+ *   - APNs rows only: an Expo token never enters the copy, whatever its label says, and the
+ *     follower refuses one;
+ *   - each phone row only what a sender reads: never claims, the work card, active_at, the mode,
+ *     the letter types or a new field;
+ *   - the Mac's live quiet holds ride as quiet rows, never with their reason;
  *   - the key names the origin, the device and a hash of the token, never the token;
- *   - a config write wakes the kind's round;
+ *   - the companion uses its copy only while the Mac's switch reads on in its settings copy and the
+ *     copy is not stale against that settings copy (copyInUse);
+ *   - a config write and a quiet change wake the kind's round;
  *   - a host replica never keeps it and a host target is never sent it; every companion-only kind
  *     is a companion kind and a registered copy kind (ratchet for the next one).
  */
@@ -21,7 +27,8 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-push-targets-kind'))
 
 import { CONFIG_FILE, WALNUT_HOME } from '../../src/constants.js'
-import { PUSH_TARGETS_KIND, ROW_FIELDS, pushTargetKey, pushTargetRowsOf } from '../../src/core/replication/kinds/push-targets.js'
+import { PHONE_FIELDS, PUSH_TARGETS_KIND, PUSH_TARGETS_STALE_MS, copyInUse, isPushCopyRow, pushTargetKey, pushTargetRowsOf, type PushTargetRow } from '../../src/core/replication/kinds/push-targets.js'
+import { clearQuiet, setQuiet, stopQuiet } from '../../src/core/quiet/quiet-state.js'
 import { COMPANION_COPY_KINDS, COMPANION_ONLY_KINDS, keepsCopies } from '../../src/core/replication/kinds/gate.js'
 import { keepsCopiesTarget, syncCopyKinds, type CopyKind, type CopyTarget } from '../../src/core/replication/kinds/copy-kind.js'
 import { copyKinds } from '../../src/core/replication/kinds/index.js'
@@ -38,9 +45,13 @@ const ROWS = [
   // The same row twice (a hand edit): one row in the copy.
   { token: B, platform: 'ios', key_name: 'Acme iPad', registered_at: '2026-12-02T11:00:00.000Z' },
   { platform: 'ios', key_name: 'no-token' },
+  // The retired Expo app's row, and one whose label says APNs: neither may reach the companion.
+  { token: 'ExponentPushToken[made-up-1]', platform: 'ios', kind: 'expo', key_name: 'old-app', registered_at: '2026-01-01T00:00:00.000Z' },
+  { token: 'ExponentPushToken[made-up-2]', platform: 'ios', kind: 'apns', key_name: 'old-app-2', registered_at: '2026-01-01T00:00:00.000Z' },
 ]
 
 afterEach(async () => {
+  stopQuiet()
   delete process.env.WALNUT_ROLE
   _resetServerRoleForTesting()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -53,19 +64,46 @@ describe('the Mac\'s rows', () => {
     expect(pushTargetRowsOf({ push_tokens: ROWS, experimental: { companion_owns_asks: false } })).toEqual([])
   })
 
-  it('with it on: only what a sender reads, one row per key, keyed without the token', () => {
-    const rows = pushTargetRowsOf({ push_tokens: ROWS, experimental: { companion_owns_asks: true } })
+  it('with it on: APNs rows only, only what a sender reads, one row per key, keyed without the token', () => {
+    const rows = pushTargetRowsOf({ push_tokens: ROWS, experimental: { companion_owns_asks: true } }) as PushTargetRow[]
     expect(rows).toEqual([
-      { token: A, platform: 'ios', key_name: 'my-phone', origin: 'relay', registered_at: '2026-12-01T10:00:00.000Z', kind: 'apns', environment: 'sandbox', mode: 'when-inactive', letter_types: ['action_required'] },
+      { token: A, platform: 'ios', key_name: 'my-phone', origin: 'relay', registered_at: '2026-12-01T10:00:00.000Z', environment: 'sandbox' },
       { token: B, platform: 'ios', key_name: 'Acme iPad', origin: 'local', registered_at: '2026-12-01T11:00:00.000Z' },
     ])
+    expect(JSON.stringify(rows)).not.toContain('ExponentPushToken')
     for (const r of rows) {
-      expect(Object.keys(r).every((k) => (ROW_FIELDS as readonly string[]).includes(k))).toBe(true)
+      expect(Object.keys(r).every((k) => (PHONE_FIELDS as readonly string[]).includes(k))).toBe(true)
       const key = pushTargetKey(r)
       expect(key).not.toContain(r.token)
       expect(key).toBe(`${r.origin}:${r.key_name}:${sha12(r.token)}`)
       expect(PUSH_TARGETS_KIND.key(r)).toBe(key)
     }
+  })
+
+  it('the Mac\'s live quiet holds ride as quiet rows: who, since, until, permissions, scope; never the reason', () => {
+    const holds = [
+      { source: 'user', since: 1_000, reason: 'Deep work on the marina plan', allowPermissions: false },
+      { source: 'plugin:focus', since: 2_000, until: 9_000, scope: { tasks: ['t-acme-1'] } },
+    ]
+    const rows = pushTargetRowsOf({ push_tokens: [], experimental: { companion_owns_asks: true } }, holds)
+    expect(rows).toEqual([
+      { quiet: { source: 'user', since: 1_000, allowPermissions: false } },
+      { quiet: { source: 'plugin:focus', since: 2_000, until: 9_000, allowPermissions: true, scope: { tasks: ['t-acme-1'] } } },
+    ])
+    expect(rows.map((r) => PUSH_TARGETS_KIND.key(r))).toEqual(['quiet:user', 'quiet:plugin:focus'])
+    expect(JSON.stringify(rows)).not.toContain('marina plan')
+    expect(pushTargetRowsOf({ push_tokens: [] }, holds), 'switch off: no quiet rows either').toEqual([])
+  })
+
+  it('the follower takes only the two row shapes: never an Expo token, a mode or a hold\'s reason', () => {
+    const phone = { token: A, platform: 'ios', key_name: 'my-phone', origin: 'relay', registered_at: 'x' }
+    expect(isPushCopyRow(phone)).toBe(true)
+    expect(isPushCopyRow({ ...phone, token: 'ExponentPushToken[made-up-1]' })).toBe(false)
+    expect(isPushCopyRow({ ...phone, kind: 'expo' })).toBe(false)
+    expect(isPushCopyRow({ ...phone, mode: 'always' })).toBe(false)
+    expect(isPushCopyRow({ quiet: { source: 'user', since: 1, allowPermissions: true } })).toBe(true)
+    expect(isPushCopyRow({ quiet: { source: 'user', since: 1, allowPermissions: true, reason: 'x' } })).toBe(false)
+    expect(isPushCopyRow({ quiet: { source: 'user', since: 1, allowPermissions: true }, token: A })).toBe(false)
   })
 
   it('the kind reads the Mac\'s own config.yaml, and a config write wakes its round', async () => {
@@ -79,6 +117,40 @@ describe('the Mac\'s rows', () => {
     try {
       await vi.waitFor(async () => {
         await updateConfig({ experimental: { companion_owns_asks: false } } as never)
+        expect(soon).toHaveBeenCalled()
+      })
+    } finally {
+      stop()
+    }
+  })
+})
+
+describe('the companion uses its copy only while it is the Mac\'s word now', () => {
+  const on = { companion_owns_asks: true }
+  it('none without a copy; none while the Mac\'s switch reads off in its settings copy', () => {
+    expect(copyInUse({ hasCopy: false, macExperimental: on, copyAt: 5, configAt: 5 })).toBe('none')
+    expect(copyInUse({ hasCopy: true, macExperimental: on, copyAt: 0, configAt: 5 })).toBe('none')
+    expect(copyInUse({ hasCopy: true, macExperimental: undefined, copyAt: 5, configAt: 5 })).toBe('switch_off')
+    expect(copyInUse({ hasCopy: true, macExperimental: { companion_owns_asks: false }, copyAt: 5, configAt: 5 })).toBe('switch_off')
+    expect(copyInUse({ hasCopy: true, macExperimental: { every_experiment: true }, copyAt: 5, configAt: 5 })).toBe('switch_off')
+  })
+
+  it('stale once the Mac\'s settings arrive long after this copy last did; both frozen (the Mac away) is fine', () => {
+    const t = 1_000_000_000
+    expect(copyInUse({ hasCopy: true, macExperimental: on, copyAt: t, configAt: t + PUSH_TARGETS_STALE_MS })).toBe('in_use')
+    expect(copyInUse({ hasCopy: true, macExperimental: on, copyAt: t, configAt: t + PUSH_TARGETS_STALE_MS + 1 })).toBe('stale')
+    expect(copyInUse({ hasCopy: true, macExperimental: on, copyAt: t, configAt: t - 60_000 }), 'heard in another order').toBe('in_use')
+    expect(PUSH_TARGETS_STALE_MS).toBe(15 * 60_000)
+  })
+
+  it('a quiet change on the Mac wakes the kind\'s round', async () => {
+    await fs.mkdir(WALNUT_HOME, { recursive: true })
+    const soon = vi.fn()
+    const stop = PUSH_TARGETS_KIND.watch(soon)
+    try {
+      await vi.waitFor(async () => {
+        await setQuiet({ source: 'user', allowPermissions: false })
+        await clearQuiet('user')
         expect(soon).toHaveBeenCalled()
       })
     } finally {

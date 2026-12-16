@@ -179,17 +179,34 @@ async function withdrawIfAskedHere(m: LedMirror): Promise<void> {
   withdrawDuplicate(m.id, own.id, m.askKeyHash)
 }
 
-/** The leader's store just made `rec` (store.ts createApproval): a pending mirror of the same asking write is withdrawn (step 3). */
-export async function askedHereToo(rec: ApprovalRecord): Promise<void> {
-  if (!rec.askKeyHash) return
+/** The pending mirrors of `rec`'s asking write, for the same asker and request (step 3). `say`: warn of a hash that matches another asker's. */
+async function pendingMirrorsOfSameAsk(rec: ApprovalRecord, say: boolean): Promise<ApprovalRecord[]> {
+  if (!rec.askKeyHash) return []
+  const out: ApprovalRecord[] = []
   for (const row of await ledMirrorRows()) {
     if (row.askKeyHash !== rec.askKeyHash || row.status !== 'pending') continue
     if (!sameAsk(rec, row)) {
-      log.web.warn('led ask: a new ask here carries the same asking write but another asker or request; nothing is withdrawn', { approvalId: row.id, here: rec.id })
+      if (say) log.web.warn('led ask: a new ask here carries the same asking write but another asker or request; nothing is withdrawn', { approvalId: row.id, here: rec.id })
       continue
     }
-    withdrawDuplicate(row.id, rec.id, rec.askKeyHash)
+    out.push(row)
   }
+  return out
+}
+
+/** The leader's store just made `rec` (store.ts createApproval): a pending mirror of the same asking write is withdrawn (step 3). */
+export async function askedHereToo(rec: ApprovalRecord): Promise<void> {
+  for (const row of await pendingMirrorsOfSameAsk(rec, true)) withdrawDuplicate(row.id, rec.id, rec.askKeyHash!)
+}
+
+/**
+ * The companion's pending copy of the ask `rec` (the same asking write, step 3), if any. The phone
+ * may already show its banner (the companion rang for it): `rec`'s push takes that mirror's id as
+ * its collapse id, so its banner replaces the first instead of joining it (notify.ts). Only the
+ * id leaves here, never the asking write's hash.
+ */
+export async function pendingMirrorOfSameAsk(rec: ApprovalRecord): Promise<ApprovalRecord | undefined> {
+  return (await pendingMirrorsOfSameAsk(rec, false))[0]
 }
 
 /** Relay the withdrawal; the companion not reached: again later, a few times. Its store refuses a hash that is not the ask's. */

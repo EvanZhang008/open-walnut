@@ -96,7 +96,9 @@ export async function deliverPush(
     outcome.deadTokens.push(...out.deadTokens)
   }
 
-  if (targets.expo.length > 0) {
+  // Never from a follower: Expo needs no key, so a box with no APNs key of its own would still hand
+  // the text to a third party (its copy holds APNs rows only: replication/kinds/push-targets.ts).
+  if (targets.expo.length > 0 && !isFollower()) {
     const out = await sendExpo(targets.expo, content)
     outcome.attempted = outcome.attempted || out.attempted
     if (!out.attempted && out.reason) outcome.reason ??= out.reason
