@@ -221,6 +221,26 @@ describe('compaction', () => {
     expect((await log.read(0)).map((r) => r.seq)).toEqual([7, 8, 9, 10])
     await log.close()
   })
+
+  it('writes each record it keeps as its line on disk, its JSON not made again', async () => {
+    // Making each kept record's JSON again was the most of a compaction's turns on the emitter's
+    // start, every own row whole in the log (2026-12-16, restart/c81-live.log).
+    let log = await open()
+    for (let i = 0; i < 4; i++) log.append('s1', 'session:user-line', { text: 'A', i })
+    await log.flush()
+    await log.close()
+    const file = path.join(dir, 'facts-w1.ndjson')
+    // The same records in other bytes than JSON.stringify makes: `A` written as its escape.
+    await fsp.writeFile(file, (await fsp.readFile(file, 'utf8')).replaceAll('"text":"A"', '"text":"\\u0041"'))
+    log = await open()
+    await log.ack(2)
+    await log.compact()
+    const lines = (await fsp.readFile(file, 'utf8')).split('\n').filter(Boolean)
+    expect(lines).toHaveLength(2)
+    for (const l of lines) expect(l).toContain('"text":"\\u0041"')
+    expect((await log.read(0)).map((r) => [r.seq, (r.data as { text: string }).text])).toEqual([[3, 'A'], [4, 'A']])
+    await log.close()
+  })
 })
 
 describe('snapshot facts while the leader is away (2026-11-25: 1,242 ledger snapshots of 74 KB in one running turn, 102 MB unread)', () => {

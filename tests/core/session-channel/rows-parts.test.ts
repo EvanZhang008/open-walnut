@@ -17,16 +17,17 @@
  *     is said as that row, and holds every reader; each send that goes clears the condition;
  *   - a host's next link applies only after the link before it stopped (leader-side.ts bind).
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { FactLog } from '../../../src/core/session-channel/fact-log.js'
 import {
-  HostChannel, READS_HELD_TURN_ENDS, READS_ROWS_PARTS, ROWS_CAP_HOLD_MS, ROWS_PART_BYTES, ROWS_SEND_HIGH_BYTES, attachLeaderChannel,
+  HostChannel, READS_HELD_TURN_ENDS, READS_ROWS_PARTS, ROWS_CAP_HOLD_MS, ROWS_PART_BYTES, ROWS_SEND_HIGH_BYTES, attachLeaderChannel, nextTurn,
   type AppliedFact, type ChannelCursor, type ChannelFrame, type ChannelLink, type RowsOverCap,
 } from '../../../src/core/session-channel/channel.js'
 import { createLeaderSide, type ChannelSocket } from '../../../src/core/session-channel/leader-side.js'
+import { startLoopBudget } from '../../../src/core/session-channel/start-budget.js'
 import type { SessionRecord } from '../../../src/core/types.js'
 
 let dir = ''
@@ -236,6 +237,25 @@ describe('the host\'s send', () => {
     const live = c.wire.filter((f) => f.op === 'facts' || f.op === 'flow')
     expect(live.map((f) => f.op)).toEqual(['facts', 'facts', 'facts', 'flow'])
     expect(store.applied.map((r) => (r.data as { i: number }).i)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+  })
+
+  it('sends a facts frame only in a turn whose session-side slice is not spent by its other work', async () => {
+    // The emitter's appends spend the slice (start-budget.ts) in the turn they run; a frame beside
+    // them made that turn 25.4 to 28.4 ms (2026-12-16, restart/c79-all.log, c83-live.log).
+    const { log, host } = await hostOf([])
+    const store = new LeaderStore()
+    const c = connect(host, store)
+    await until(() => store.ends.length === 1)
+    await until(() => host.leaderLive())
+    const spent = vi.spyOn(startLoopBudget, 'over').mockReturnValue(true)
+    try {
+      for (let i = 0; i < 4; i++) log.append(`s${i}`, 'session:result', { i, text: 'r'.repeat(100_000) })
+      await log.flush()
+      for (let i = 0; i < 20; i++) await nextTurn()
+      expect(opsOf(c.wire).filter((op) => op === 'facts')).toHaveLength(0)
+    } finally { spent.mockRestore() }
+    await until(() => store.applied.length === 4)
+    expect(store.applied.map((r) => (r.data as { i: number }).i)).toEqual([0, 1, 2, 3])
   })
 
   it('cuts a part by its UTF-8 bytes: rows of CJK text go fewer to a part than their length would allow', async () => {
