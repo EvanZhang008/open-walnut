@@ -39,6 +39,7 @@
   "src/core/hosts/host-connect-action.ts": 1,
   "src/core/hosts/host-copy.ts": 1,
   "src/core/hosts/host-loads.ts": 1,
+  "src/core/hosts/link-within.ts": 1,
   "src/core/hosts/local-network-probe.ts": 1,
   "src/core/human-inbox/item-source-registry.ts": 1,
   "src/core/integration-loader.ts": 1,

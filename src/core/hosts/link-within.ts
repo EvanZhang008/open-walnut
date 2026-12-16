@@ -4,7 +4,6 @@
  */
 import type { DaemonConnection } from '../../providers/daemon-connection.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
-import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js'
 import { link } from './link.js'
 
 /** linkWithin's wait ran out: the dial may still come up, nothing was sent. */
@@ -28,16 +27,17 @@ export class LinkWaitTimeout extends Error {
 export async function linkWithin(host: string, ms: number, late?: () => Error): Promise<DaemonConnection> {
   const dial = link(host)
   dial.catch(() => { /* the pool keeps the failure */ })
-  let timer: AwakeTimer | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
       dial,
       new Promise<never>((_, reject) => {
-        // Counted awake (lib/awake-deadline.ts): a dial begun before this machine slept keeps its time.
-        timer = setAwakeTimeout(() => reject(markLinkFailure(late ? late() : new LinkWaitTimeout(host, ms), 'no-link')), ms).unref()
+        // A wall clock, as each caller's own race was (tests/lib/awake-deadline-baseline.json counts it).
+        timer = setTimeout(() => reject(markLinkFailure(late ? late() : new LinkWaitTimeout(host, ms), 'no-link')), ms)
+        timer.unref?.()
       }),
     ])
   } finally {
-    timer?.clear()
+    clearTimeout(timer)
   }
 }

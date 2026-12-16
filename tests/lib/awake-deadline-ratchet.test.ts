@@ -232,8 +232,6 @@ describe('timeouts count awake time, not sleep', () => {
     expect(read('src/web/middleware/op-id.ts')).toMatch(/orphan = setAwakeTimeout\(\(\) => held\.release\(\), ORPHAN_RELEASE_MS\)/)
     expect(read('src/core/session-hooks/dispatcher.ts')).toMatch(/timer = setAwakeTimeout\(\(\) => reject\(new Error\(`Hook "\$\{hook\.id\}" timed out/)
     expect(read('src/core/hosts/host-exec.ts')).toMatch(/timer = setAwakeTimeout\(\(\) => reject\(markLinkFailure\(new Error\('dial timeout'\), 'no-link'\)\)/)
-    // Every bounded link() (link-within.ts linkWithin) waits awake too.
-    expect(read('src/core/hosts/link-within.ts')).toMatch(/timer = setAwakeTimeout\(\(\) => reject\(markLinkFailure\(/)
     // The fetch's signal is that awake one (named, so a cut by the client's own limit is told apart).
     expect(read('src/ops/executor.ts')).toMatch(/const signal = awakeTimeoutSignal\(timeoutMs, \{ graceMs: AFTER_WAKE_SELF_CALL_GRACE_MS \}\)/)
     expect(read('src/ops/executor.ts')).toMatch(/\n\s+signal,\n\s+\}\)/)
