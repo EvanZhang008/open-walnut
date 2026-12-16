@@ -68,10 +68,11 @@ export async function noteOrgEdge(task: Task, edge: OrgEdge, opts: FollowOpts = 
     const { RECENT_REPLY_MS, ackOnlyStop, buildSubtaskNoticeText, coveringReplyAt } = await import('./subtask-notices.js');
     // A turn that was only an agent-ack is no news for the node above.
     if (ackOnlyStop(edge.kind, edge.lastWords)) return false;
-    const { listTasks } = await import('../task-manager.js');
+    const { taskStoreSnapshot } = await import('../task-manager.js');
     const { followContext, followerSession, statusFollowersOf } = await import('./status-push.js');
-    const all = await listTasks();
-    const { byId, vpOf, main } = await followContext(all);
+    // The store's own frozen rows, read only (task-manager.ts taskStoreSnapshot): listTasks copied
+    // every task (9,106 on the Mac, 2026-12-16) twice per edge, here and in orgFollowerCanHear.
+    const { byId, vpOf, main } = await followContext(await taskStoreSnapshot());
     let follower: Task | undefined;
     let rec: Awaited<ReturnType<typeof followerSession>> = null;
     for (const f of statusFollowersOf(task, byId, vpOf, main)) {
@@ -137,9 +138,9 @@ export async function noteOrgEdge(task: Task, edge: OrgEdge, opts: FollowOpts = 
 export async function orgFollowerCanHear(task: Task, opts: FollowOpts = {}): Promise<boolean> {
   if (!reportsToOrgNode(task, opts)) return false;
   try {
-    const { listTasks } = await import('../task-manager.js');
+    const { taskStoreSnapshot } = await import('../task-manager.js');
     const { followContext, followerSession, statusFollowersOf } = await import('./status-push.js');
-    const { byId, vpOf, main } = await followContext(await listTasks());
+    const { byId, vpOf, main } = await followContext(await taskStoreSnapshot());
     for (const f of statusFollowersOf(task, byId, vpOf, main)) {
       const { mayShareTaskContext } = await import('../router/context-sharing.js');
       if (!await mayShareTaskContext(task.id, f.id)) continue;

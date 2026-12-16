@@ -6727,7 +6727,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           // 49-id false VIOLATIONs on every background-agent turn (0b253ffe).
           // Replies of only card lines are left out (streamedTextIdsToCheck): history draws no
           // row for them by design.
-          if (event.name === 'session:result') {
+          // None for a turn end heard late (BusEvent.late: a host's facts read back after its link
+          // returned, or a stand-down's held end said at its deadline): the check is a sentinel only,
+          // and its whole-history read 15 s later came once per such end, all at once after a wake.
+          // 2026-12-16 18:10Z, the Mac: 59 late ends after a wake, then 8 whole-history reads of their
+          // sessions began within one second, 15 s on (tests/web/late-turn-end-work.test.ts).
+          if (event.name === 'session:result' && !event.late) {
             // A copy of the list: the buffer is cleared after this turn, and the import is async.
             const blocks = sessionStreamBuffer.getSnapshot(sid).blocks.slice()
             if (blocks.some((b) => b.type === 'text' && b.msgId && !b.parentToolUseId)) {

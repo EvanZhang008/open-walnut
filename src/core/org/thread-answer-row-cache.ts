@@ -25,7 +25,11 @@ import type { AnswerRow } from './thread-row-words.js';
  * `cut`: the read's page limit stopped it there, with older rows left unread: a read from further
  * back would stop at the same limit, so it is cut where these rows start.
  */
-export interface HeldRows { rows: readonly AnswerRow[]; covers: string; upTo: string; bornMs: number; usedMs: number; chars: number; cut?: true }
+export interface HeldRows {
+  rows: readonly AnswerRow[]; covers: string; upTo: string; bornMs: number; usedMs: number; chars: number; cut?: true
+  /** The text cap took the read's oldest rows: that read held every row from this time on (its `covers`), and a read from there on joins these, paging only below them (thread-answers.ts rowsSinceRead). */
+  trimmed?: string
+}
 
 /** What a read hands keepRows besides its rows. */
 export interface KeepOpts {
@@ -120,7 +124,7 @@ export function keepRows(sid: string, rows: readonly AnswerRow[], opts: KeepOpts
   let from = covers;
   for (let i = 0; i < start; i++) if (from < rows[i]!.timestamp) from = rows[i]!.timestamp;
   if (start > 0 && from < kept[0]!.timestamp) from = kept[0]!.timestamp;
-  held.set(sid, { rows: kept, covers: from, upTo: new Date(upToMs).toISOString(), bornMs, usedMs: nowMs, chars, ...(cut && start === 0 ? { cut: true as const } : {}) });
+  held.set(sid, { rows: kept, covers: from, upTo: new Date(upToMs).toISOString(), bornMs, usedMs: nowMs, chars, ...(cut && start === 0 ? { cut: true as const } : {}), ...(!cut && start > 0 ? { trimmed: covers } : {}) });
   totalChars += chars;
   while (totalChars > TOTAL_CHARS_MAX && held.size > 1) drop(held.keys().next().value!);
 }

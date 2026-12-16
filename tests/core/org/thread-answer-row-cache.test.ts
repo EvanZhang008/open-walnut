@@ -247,6 +247,37 @@ describe('the answer reader keeps the rows it paged back through', () => {
     expect(again.rows.map((r) => r.msgId)).toEqual(fresh.rows.map((r) => r.msgId))
   })
 
+  it('a read the text cap trimmed is joined: each later turn end pages only below the kept rows, and reads what a fresh read reads', async () => {
+    // A chat with more text since `since` than the cap keeps read every page again at each turn end.
+    // 2026-12-16, the Mac: a lead's chat of 3,583 rows read seven pages at each of 11 turn ends, joining none.
+    const words = 'y'.repeat(2500)
+    fake.rows = chat().map((r) => ({ ...r, text: `${r.text} ${words}` }))
+    const mod = await load()
+    const since = back(19)
+    const first = await read(mod, since)
+    const held = mod.cache.heldRows(SID)!
+    expect(held.trimmed).toBeDefined()
+    expect(held.covers > since).toBe(true)
+    expect(first.pages).toBeGreaterThanOrEqual(4)
+    for (let i = 0; i < 4; i++) {
+      const again = await read(mod, since)
+      // The trimmed front only (and the page below it for its turn's start), never the whole chat again.
+      expect(again.pages, `turn end ${i}`).toBeLessThanOrEqual(2)
+      expect(again.ids, `turn end ${i}`).toEqual(first.ids.concat(Array.from({ length: i }, (_, k) => `n${k}`)))
+      fake.rows.push({ role: 'assistant', text: `New row ${i}. ${words}`, timestamp: iso(NOW - MIN + i * 1000), msgId: `n${i}` })
+    }
+    const joined = await mod.answers._rowsSinceReadForTesting(SID, since)
+    const kept = mod.cache.heldRows(SID)!
+    mod.cache._resetHeldRowsForTesting()
+    const fresh = await mod.answers._rowsSinceReadForTesting(SID, since)
+    // From `since` on, the same rows; before it, the start of the turn they begin in, as far as each read's last page went.
+    const from = (rows: readonly { timestamp: string; msgId?: string }[]) => rows.filter((r) => r.timestamp >= since).map((r) => r.msgId)
+    expect(from(joined.rows)).toEqual(from(fresh.rows))
+    expect(joined.rows.some((r) => r.timestamp < since)).toBe(fresh.rows.some((r) => r.timestamp < since))
+    expect([joined.reached, joined.cut]).toEqual([fresh.reached, fresh.cut])
+    expect(kept.chars).toBeLessThanOrEqual(mod.cache.CHAT_CHARS_MAX)
+  })
+
   it('a read that fits one page keeps nothing', async () => {
     const mod = await load()
     await read(mod, iso(NOW - 30 * MIN))

@@ -184,7 +184,15 @@ async function rowsSinceRead(sid: string, since: string): Promise<{ rows: Answer
     // does not. 2026-12-12, the Mac: a chat whose read the limit stopped read all eight pages again
     // at each turn end, 16 of the 23 older pages after the fix went live.
     const keptReach = kept && Date.parse(kept.covers) <= Date.parse(since);
-    if (!joined && kept && (keptReach || kept.cut) && Date.parse(first) <= Date.parse(kept.upTo)) {
+    // Kept rows the text cap trimmed (thread-answer-row-cache.ts HeldRows.trimmed) are joined too when
+    // the read that kept them held every row from `since` on, and the pages below them are read by
+    // their place: that read reached here within its page limit, so this one, with fewer pages, does.
+    // Before, a chat with more text since `since` than the cap keeps never joined: every turn end read
+    // it all again. 2026-12-16, the Mac: a lead's chat of 3,583 rows read seven pages at each of 11
+    // turn ends and joined none (`org-thread-answers<session:result +439MB`); `kept` on the line below
+    // says which way an entry was kept.
+    const below = !!kept?.trimmed && !keptReach && !kept.cut && Date.parse(kept.trimmed) <= Date.parse(since);
+    if (!joined && kept && (keptReach || kept.cut || below) && Date.parse(first) <= Date.parse(kept.upTo)) {
       // The pages read hold every row from this page's first on, the kept ones every row from
       // kept.covers up to kept.upTo: the rows before it come from them, found by its place there
       // (a row stamped out of order stays where the chat has it), else by its time.
@@ -195,6 +203,14 @@ async function rowsSinceRead(sid: string, since: string): Promise<{ rows: Answer
         const older = (at >= 0 ? kept.rows.slice(0, at) : kept.rows.filter((r) => r.timestamp < first)) as AnswerRow[];
         joined = older;
         if (older.length) pages.unshift(older);
+        if (below) {
+          // Page on from the oldest row held now (the kept rows' first), down to `since`.
+          const floor = older[0] ?? rows[0];
+          before = floor.timestamp;
+          beforeId = floor.msgId;
+          if (p === PAGES_MAX - 1) cut = true;
+          continue;
+        }
         if (keptReach) reached = true;
         else cut = true;
         break;
@@ -220,7 +236,7 @@ async function rowsSinceRead(sid: string, since: string): Promise<{ rows: Answer
     const covers = joined && kept && Date.parse(kept.covers) < Date.parse(own) ? kept.covers : own;
     keepRows(sid, rows, { covers, startedMs, bornMs: joined && kept ? kept.bornMs : startedMs, gen, cut: cut || !!(joined && kept?.cut) });
   }
-  if (built > 1 || joined) log.task.info('org threads: chat read back', { sessionId: sid, pages: built, keptRows: joined?.length ?? 0, rows: rows.length, reached, cut });
+  if (built > 1 || joined) log.task.info('org threads: chat read back', { sessionId: sid, pages: built, keptRows: joined?.length ?? 0, rows: rows.length, reached, cut, kept: !kept ? 'none' : kept.cut ? 'cut' : kept.trimmed ? 'trimmed' : 'whole' });
   return { rows, cut, deep, reached };
 }
 
