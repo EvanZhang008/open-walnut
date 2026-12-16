@@ -51,10 +51,10 @@ import { replyTagNow, replyTagOn } from './reply-card-switch.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { askHeldThroughBox, askedSince } from './held-through-box.js';
 import { askIdByWords, holdsDecisionId, holdsDecisionIdCertainly, withAskId, type AskIdHow } from './ask-id-words.js';
-import { askTakenOf, takenOff, withTakenAskBack, withoutOwnAsk } from './ask-taken-report.js';
+import { askTakenOf, saysWhatItAsks, stillTaken, takenAskedBack, takenFull, takenOff, withoutOwnAsk, type AskTaken } from './ask-taken-report.js';
 
 // The report-level part of a taken ask lives in ask-taken-report.ts; its readers keep importing it from here too.
-export { askTakenOf, takenAskedAt, takenOff, withTakenAskBack, withTakenCarried, withoutOwnAsk, type AskTaken } from './ask-taken-report.js';
+export { askTakenOf, takenAsksOf, takenAskedAt, takenOff, withTakenAskBack, withTakenCarried, withoutOwnAsk, type AskTaken } from './ask-taken-report.js';
 
 /** The question kept on the place, for the record. */
 const ASK_KEPT_MAX = 400;
@@ -429,24 +429,23 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
 }
 
 /**
- * The ask a card took off the report, asked again as it was (ask-taken.ts askAgainIfCardLeft decides
- * when: the card stopped asking and no word of his came), in one write that checks the report is
- * still the one the card took it from, asking nothing of its own. Throws only what the write throws;
- * true when the report changed.
+ * One of the asks cards took off the report asked again as it was (`back`), and the ones his word or
+ * his close settled taken off it (`settled`); ask-taken.ts askAgainIfCardLeft decides which, in one
+ * write that checks the report is still the one they were judged on, asking nothing of its own and
+ * still holding `back`. Throws only what the write throws; true when the report changed.
  */
-export async function askTakenBack(taskId: string, was: StatusReport): Promise<boolean> {
-  const taken = askTakenOf(was);
-  if (!taken) return false;
+export async function askTakenBack(taskId: string, was: StatusReport, back: AskTaken | null, settled: readonly AskTaken[] = []): Promise<boolean> {
+  if (!back && !settled.length) return false;
   const { updateTaskRaw } = await import('../task-manager.js');
   const { changed } = await updateTaskRaw(taskId, (cur) => {
     const now = cur.status_report;
     // Another report, or this one asking or changed meanwhile: that one stands as it is.
-    if (cur.phase === 'COMPLETE' || cur.status === 'done' || !now || now.at !== was.at || askTakenOf(now)?.at !== taken.at || asksOwnAsk(now)) return null;
-    return { status_report: withTakenAskBack(now) };
+    if (cur.phase === 'COMPLETE' || cur.status === 'done' || !now || now.at !== was.at || !askTakenOf(now) || asksOwnAsk(now) || (back && !stillTaken(now, back))) return null;
+    return { status_report: takenAskedBack(now, back, settled, new Date().toISOString()) };
   }, { emitEvent: true, source: 'status-report' });
   return changed;
 }
-const asksOwnAsk = (r: StatusReport): boolean => asksOwn(r);
+const asksOwnAsk = (r: StatusReport): boolean => asksOwn(r) || saysWhatItAsks(r);
 
 /**
  * A status answer on its way to the store (sessions/status-question.ts saveStatusAnswer, before its
@@ -470,6 +469,8 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
     // again as it was if that card stops asking without his answer (ask-taken.ts).
     const { getTask } = await import('../task-manager.js');
     const prev = (await getTask(taskId).catch(() => null))?.status_report;
+    // Full (ask-taken-report.ts TAKEN_MAX): it keeps asking beside the card, two places at worst, never none.
+    if (takenFull(prev, reportWords(report, readDeclared(report.ask_id, undefined).id))) { log.session.info('status answer: too many questions taken by cards already, this one stays asked on the task too', { taskId, threadId: held.id }); return report; }
     return takenOff(withoutOwnAsk(report), stampSaidDecision(report, prev), held.id, new Date().toISOString());
   } catch {
     return report;
@@ -498,13 +499,17 @@ export async function askNowOnThread(taskId: string, only?: (t: OrgThread) => bo
     const held = needsThreadOf(only ? threads.filter(only) : threads, reportWords(task.status_report, task.status_report.ask_id));
     if (!held) return false;
     const was = task.status_report;
+    let full = false;
     const { changed } = await updateTaskRaw(taskId, (cur) => {
       // Another report came meanwhile: that one is judged when it is stored (status-question.ts runs this again then).
       if (cur.phase === 'COMPLETE' || cur.status === 'done' || cur.status_report?.at !== was.at || cur.status_report?.ask !== was.ask) return null;
+      // Full (ask-taken-report.ts TAKEN_MAX): the report keeps asking it beside the card, two places at worst, never none.
+      if (takenFull(cur.status_report, reportWords(cur.status_report, cur.status_report.ask_id))) { full = true; return null; }
       // Asking nothing of its own, stamped as every report is (ask-decision.ts): the decision stays as
       // last_ask, and the ask as it was, asked again if that card stops asking without his answer (ask-taken.ts).
       return { status_report: takenOff(stampSaidDecision(withoutOwnAsk(cur.status_report), cur.status_report), cur.status_report, held.id, new Date().toISOString()) };
     }, { emitEvent: true, source: 'status-report' });
+    if (full) log.task.info('reply card lines: too many questions taken by cards already, the task keeps asking this one too', { taskId, threadId: held.id });
     if (!changed) return false;
     log.task.info('reply card lines: the task\'s own ask is the decision the line put up, kept on its thread only', { taskId, threadId: held.id });
     // Found by the same words exactly (needsThreadOf): the card carries the report's decision from now

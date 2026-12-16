@@ -33,6 +33,7 @@ import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
+import { takenAsksOf } from '../../src/core/org/ask-taken-report.js'
 
 let base = ''
 let leadId = ''
@@ -337,9 +338,10 @@ describe('the older door: a status answer whose ask a card already carries', () 
  * A newer report of the task that leaves the question out (review 2026-12-15): after the card took it,
  * the session says what it works on and asks nothing. That report replaces the one holding the taken
  * ask, so it must carry it (ask-taken-report.ts withTakenCarried), or a card that then leaves needs
- * without his answer leaves the decision asked nowhere. A report that asks a question of its own drops
- * it; his own report carries it (it is no answer to the decision); his answer before the newer report
- * still holds it off.
+ * without his answer leaves the decision asked nowhere. A report that asks a question of its own keeps
+ * it waiting, and a second card taking that question keeps both, each judged by his word on its own
+ * card (2026-12-16 review); his own report carries it (it is no answer to the decision); his answer
+ * before the newer report still holds it off.
  */
 describe('a newer report of the task that leaves the question out', () => {
   /** The session's next turn-end status answer: what it works on, no ask, a turn after the one that asked. */
@@ -392,21 +394,99 @@ describe('a newer report of the task that leaves the question out', () => {
     await expectNotAskedAgain(id, 'his answer, then a newer status answer')
   })
 
-  it('a newer report that asks a question of its own drops the old one: the card leaving needs never brings it back', async () => {
+  const compostOf = (k: string) => `How much compost do I order for the chard beds of row ${k}: two bags now, or none until spring?`
+  /** The session asks a second decision B in its report while A's card holds A. */
+  async function asksSecond(id: string, sid: string, k: string): Promise<void> {
+    const compost = compostOf(k)
+    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: compost, ask_more: 'The chard beds are half empty after the leeks went out, and two bags fill both. I recommend yes: the garden centre has them this week only.', ask_kind: 'single', ask_options: ['Order two bags now', 'Order none until spring'], user_kind: 'user_own', user_kind_why: 'It is his own money' }, sid)
+    expect(set.status, message(set)).toBe(200)
+    expect((await getTask(id)).status_report?.ask).toBe(compost)
+  }
+  /** Asked again: the report asks A under its id, and it waits on him in one place. */
+  async function expectAskedAgainOnce(id: string, askId: string, ask: string, what: string): Promise<void> {
+    await deriveSettled(id)
+    await vi.waitFor(async () => {
+      const task = await getTask(id)
+      expect(task.status_report?.ask, `${what}: ${JSON.stringify(task.status_report)}`).toBe(ask)
+      expect(task.status_report?.ask_id, what).toBe(askId)
+      expect(askItem(task), `${what}: ${JSON.stringify(task.user_status)}`).toMatchObject({ id: askId })
+      expect(await waiting(id), what).toHaveLength(1)
+    }, { timeout: 8000 })
+  }
+  const takenThreads = (r: unknown): string[] => takenAsksOf(r as never).map((e) => e.thread)
+
+  it('a newer report that asks a question of its own keeps the old one waiting: asked again once its card left needs and the new one is no longer asked (2026-12-16 review)', async () => {
     const sid = 'askback-newer-own-19'
     const id = await taskWithSession('Leek beds 19', sid)
     const { askId, ask } = await questionOnHisRequest('19', id, sid, 'chard')
     const card = await cardTakesIt(id, sid, '19', 'chard', ask, askId)
-    const compost = 'How much compost do I order for the chard beds: two bags now, or none until spring?'
-    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: compost, ask_more: 'The chard beds are half empty after the leeks went out, and two bags fill both. I recommend yes: the garden centre has them this week only.', ask_kind: 'single', ask_options: ['Order two bags now', 'Order none until spring'], user_kind: 'user_own', user_kind_why: 'It is his own money' }, sid)
-    expect(set.status, message(set)).toBe(200)
-    expect((await getTask(id)).status_report?.ask).toBe(compost)
+    await asksSecond(id, sid, '19')
+    expect(takenThreads((await getTask(id)).status_report)).toEqual([card])
     const off = await pending(id, card, sid)
     expect(off.status, message(off)).toBe(200)
+    // One ask at a time: the report asks the compost, the chard decision waits, kept.
     await deriveSettled(id)
     const task = await getTask(id)
-    expect(task.status_report?.ask, JSON.stringify(task.status_report)).toBe(compost)
-    expect((task.status_report as { ask_taken?: unknown }).ask_taken).toBeUndefined()
+    expect(task.status_report?.ask, JSON.stringify(task.status_report)).toBe(compostOf('19'))
+    expect(takenThreads(task.status_report)).toEqual([card])
+    // The session stops asking the compost: the chard decision is asked again, never lost.
+    const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'working', now: 'Raking the chard beds.' }, sid)
+    expect(set.status, message(set)).toBe(200)
+    await expectAskedAgainOnce(id, askId, ask, 'newer own ask, card pending, then the new ask ends')
+  })
+
+  /** A second card of the task's own takes B: the report asks nothing and holds both. */
+  async function secondCardTakes(id: string, sid: string, k: string, firstCard: string): Promise<{ cardB: string; bId: string }> {
+    await asksSecond(id, sid, k)
+    const open = await call(`/tasks/${id}/threads/open`, 'POST', {
+      title: 'Compost order', text: 'The chard beds need feeding.', from: 'node', state: 'needs',
+      reply: `${compostOf(k)} I recommend two bags now.`, options: [{ label: 'Order two bags now' }, { label: 'Order none until spring' }], user_kind: 'user_own', user_kind_why: 'It is his own money',
+      separate_reason: 'The compost order is another decision from the choice of bed.',
+    }, sid)
+    expect(open.status, message(open)).toBe(201)
+    const cardB = open.body.thread.id as string
+    await deriveSettled(id)
+    await vi.waitFor(async () => {
+      const task = await getTask(id)
+      expect(task.status_report?.ask, JSON.stringify(task.status_report)).toBeFalsy()
+      expect(takenThreads(task.status_report)).toEqual([firstCard, cardB])
+      expect((await waiting(id)).sort()).toEqual([firstCard, cardB].sort())
+    }, { timeout: 8000 })
+    const bId = (await stored(id, cardB))!.askId!
+    expect(bId).toBeTruthy()
+    return { cardB, bId }
+  }
+
+  it("his answer on B's card never settles A: A's card leaving needs asks A again, B stays answered", async () => {
+    const sid = 'askback-two-cards-21'
+    const id = await taskWithSession('Leek beds 21', sid)
+    const { askId, ask } = await questionOnHisRequest('21', id, sid, 'chard')
+    const card = await cardTakesIt(id, sid, '21', 'chard', ask, askId)
+    const { cardB, bId } = await secondCardTakes(id, sid, '21', card)
+    const r = await call(`/tasks/${leadId}/threads`, 'POST', { text: 'Order two bags now', thread: cardB, ask_id: bId })
+    expect(r.status, message(r)).toBeLessThan(300)
+    await deriveSettled(id)
+    const off = await pending(id, card, sid)
+    expect(off.status, message(off)).toBe(200)
+    await expectAskedAgainOnce(id, askId, ask, "his answer on B's card, then A's card pending")
+    // B was answered on its card: it left the report and is never asked again.
+    expect(takenThreads((await getTask(id)).status_report)).toEqual([])
+  })
+
+  it("his answer on A's card settles A; B stays on its card", async () => {
+    const sid = 'askback-two-cards-22'
+    const id = await taskWithSession('Leek beds 22', sid)
+    const { askId, ask } = await questionOnHisRequest('22', id, sid, 'chard')
+    const card = await cardTakesIt(id, sid, '22', 'chard', ask, askId)
+    const { cardB } = await secondCardTakes(id, sid, '22', card)
+    const r = await call(`/tasks/${leadId}/threads`, 'POST', { text: 'South bed', thread: card, ask_id: askId })
+    expect(r.status, message(r)).toBeLessThan(300)
+    await deriveSettled(id)
+    const w = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { state: 'working', reply: 'Planting the chard in the south bed.' }, sid)
+    console.log(`after his answer on A's card, an agent's working: ${w.status} ${w.status >= 300 ? message(w) : ''}`)
+    await expectNotAskedAgain(id, "his answer on A's card")
+    expect(await waiting(id)).toEqual([cardB])
+    expect(takenThreads((await getTask(id)).status_report)).toEqual([cardB])
   })
 
   it('his own report write that asks nothing carries it: an agent then sets the card pending, the decision is asked again', async () => {

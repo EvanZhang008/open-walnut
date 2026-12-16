@@ -250,7 +250,7 @@ describe('every stored status_report goes through the turn-end gate or is the ex
     // (askTakenBack, ask-taken.ts): the fields it puts back are the ones it took, as stamped then.
     expect(files.sort()).toEqual(['src/core/org/thread-report-ask.ts', 'src/core/sessions/report-set.ts', 'src/core/sessions/status-question.ts'])
     expect(fss.readFileSync(path.join(ROOT, 'src/core/org/thread-report-ask.ts'), 'utf-8')).toMatch(/status_report:\s*takenOff\(stampSaidDecision\(withoutOwnAsk\(/)
-    expect(fss.readFileSync(path.join(ROOT, 'src/core/org/thread-report-ask.ts'), 'utf-8')).toMatch(/status_report:\s*withTakenAskBack\(now\)/)
+    expect(fss.readFileSync(path.join(ROOT, 'src/core/org/thread-report-ask.ts'), 'utf-8')).toMatch(/status_report:\s*takenAskedBack\(now, back, settled, /)
     expect(fss.readFileSync(path.join(ROOT, 'src/core/sessions/status-question.ts'), 'utf-8')).toMatch(/keepOwnAskWrite\(report, prev, sessionId, rec\?\.humanInputAt\)/)
   })
 })

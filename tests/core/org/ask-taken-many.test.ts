@@ -1,0 +1,184 @@
+/**
+ * Several decisions a card took, none lost (2026-12-16 review: `ask_taken` had one slot, so a newer
+ * report asking another decision B dropped A, a take of B overwrote it, and his answer to B counted
+ * as his word for A). src/core/org/ask-taken-report.ts keeps a chain (the newest in `ask_taken`, the
+ * one before inside its ask), ask-taken.ts judges each one by its own cards and its own window of his
+ * input to the session, and asks back one at a time, the oldest first.
+ *
+ * Invented garden data.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-taken-many'))
+
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { inputAnswers, takenAskHeld } from '../../../src/core/org/ask-taken.js'
+import {
+  TAKEN_MAX, askTakenOf, takenAskedBack, takenAsksOf, takenFull, takenOff, withTakenAskBack, withTakenCarried, withoutOwnAsk, type AskTaken,
+} from '../../../src/core/org/ask-taken-report.js'
+import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import type { StatusReport } from '../../../src/core/user-status.js'
+
+const TASK = 'task-garden-many'
+const T = (m: number) => new Date(Date.UTC(2026, 11, 15, 10, m)).toISOString()
+const LEEKS = 'Which bed do the leeks go in: the south bed or the east bed?'
+const COMPOST = 'Shall I order two bags of compost now, or none until spring?'
+const askA = { state: 'needs', at: T(0), ask: LEEKS, ask_id: 'ask-1eek5', ask_options: [{ label: 'South bed' }, { label: 'East bed' }] } as StatusReport
+/** A taken by its card at :05. */
+const oneTaken = takenOff(withoutOwnAsk(askA), askA, 'th-1eek5001', T(5))
+/** Then the report asks B at :20 (A carried), and B's card takes it at :25. */
+const asksB = withTakenCarried({ state: 'needs', at: T(20), ask: COMPOST, ask_id: 'ask-c0mp0st', ask_options: [{ label: 'Two bags now' }, { label: 'None until spring' }] } as StatusReport, oneTaken)
+const two = takenOff(withoutOwnAsk(asksB), asksB, 'th-c0mp0001', T(25))
+const [A, B] = takenAsksOf(two) as [AskTaken, AskTaken]
+const taskOf = (r: StatusReport) => ({ id: TASK, phase: 'IN_PROGRESS', status: 'todo', status_report: r }) as never
+
+const card = (id: string, ask: string, askId: string, over: Partial<OrgThread> = {}): OrgThread => ({
+  id, title: id, titled: true, state: 'needs', askId, reply: `${ask} I recommend the first.`, reply_by: `task:${TASK}`, by: `task:${TASK}`,
+  createdAt: T(5), updatedAt: T(5), needsAt: T(5), messages: [], ...over,
+} as OrgThread)
+const leekCard = (over: Partial<OrgThread> = {}) => card('th-1eek5001', LEEKS, 'ask-1eek5', over)
+const compostCard = (over: Partial<OrgThread> = {}) => card('th-c0mp0001', COMPOST, 'ask-c0mp0st', over)
+const request = (over: Partial<OrgThread> = {}): OrgThread => ({ id: 'th-reqe5t01', title: 'Plant out the garden', titled: true, state: 'working', createdAt: T(0), updatedAt: T(0), by: 'human', messages: [], ...over } as OrgThread)
+const his = (id: string, at: string, text: string, answers?: string) => ({ id, at, text, via: 'follow-up', ...(answers ? { answers: { ask_id: answers } } : {}) }) as never
+
+beforeAll(() => setReplyTag(true))
+afterAll(() => setReplyTag(false))
+
+describe('the stored shape', () => {
+  it('the newest is ask_taken; the one before rides inside its ask; each knows when the next was asked', () => {
+    expect(askTakenOf(two)).toMatchObject({ thread: 'th-c0mp0001', ask: { ask: COMPOST, ask_taken: { thread: 'th-1eek5001', ask: { ask: LEEKS } } } })
+    expect(A).toMatchObject({ thread: 'th-1eek5001', asked_at: T(0), next_at: T(20) })
+    expect(B).toMatchObject({ thread: 'th-c0mp0001', asked_at: T(20) })
+    expect(B.next_at).toBeUndefined()
+    // Each entry read on its own: no chain inside it.
+    expect((A.ask as { ask_taken?: unknown }).ask_taken).toBeUndefined()
+  })
+
+  it('a report asking B kept A: A waits while B is asked (one ask at a time)', () => {
+    expect(takenAsksOf(asksB).map((e) => e.thread)).toEqual(['th-1eek5001'])
+    expect(takenAskHeld(taskOf(asksB), [leekCard({ state: 'pending' })])).toBe('asks')
+  })
+
+  it('older data: a report with only ask_taken, and one without asked_at, reads as before', () => {
+    expect(takenAsksOf(oneTaken)).toEqual([{ ...askTakenOf(oneTaken), asked_at: T(0) }])
+    const { asked_at: _gone, ...first } = askTakenOf(oneTaken)!
+    const old = { ...withoutOwnAsk(askA), at: T(7), ask_taken: first } as StatusReport
+    expect(takenAsksOf(old)).toEqual([{ ...first, asked_at: T(7) }])
+    // Alone, any word of his on any card of the task since it was asked holds it, as before.
+    expect(takenAskHeld(taskOf(old), [leekCard({ state: 'pending' }), request({ messages: [his('tm-a1', T(8), 'Plant them out.')] })])).toBe('his_word')
+    expect(takenAskHeld(taskOf(old), [leekCard({ state: 'pending' })])).toBeNull()
+  })
+
+  it('a broken chain ends where it breaks, and nothing that is no chain is read as one', () => {
+    const broken = { ...two, ask_taken: { ...askTakenOf(two)!, ask: { ...askTakenOf(two)!.ask, ask_taken: { thread: 'th-x', ask: {} } } } } as StatusReport
+    expect(takenAsksOf(broken).map((e) => e.thread)).toEqual(['th-c0mp0001'])
+    expect(takenAsksOf({ state: 'working', at: T(1), ask_taken: 'leeks' } as never)).toEqual([])
+    expect(takenAsksOf(null)).toEqual([])
+  })
+
+  it('an older build: its ask-back of the newest leaves the one before as its single slot; its carry keeps the chain', () => {
+    // The older build's own code, as it was: withTakenAskBack and withTakenCarried's carry.
+    const { ask_taken: newest, last_ask: _l, ...rest } = two as StatusReport & { ask_taken: AskTaken }
+    const backOld = { ...rest, ...newest.ask, state: 'needs' } as StatusReport
+    expect(backOld.ask).toBe(COMPOST)
+    expect(askTakenOf(backOld)).toMatchObject({ thread: 'th-1eek5001', ask: { ask: LEEKS } })
+    // Read again by this build: the report asks B, A is kept and waits.
+    expect(takenAsksOf(backOld).map((e) => e.thread)).toEqual(['th-1eek5001'])
+    expect(takenAskHeld(taskOf(backOld), [leekCard({ state: 'pending' })])).toBe('asks')
+    const carriedOld = { state: 'working', at: T(40), ask_taken: { ...newest, asked_at: newest.asked_at } } as StatusReport
+    expect(takenAsksOf(carriedOld).map((e) => e.thread)).toEqual(['th-1eek5001', 'th-c0mp0001'])
+  })
+})
+
+describe('his word is judged per decision', () => {
+  const leftNeeds = () => [leekCard({ state: 'pending' }), compostCard({ state: 'pending' })]
+
+  it('his answer on B\'s card never settles A; on A\'s card it does', () => {
+    const onB = [leekCard({ state: 'pending' }), compostCard({ state: 'working', messages: [his('tm-b1', T(30), 'Two bags now', 'ask-c0mp0st')] })]
+    expect(takenAskHeld(taskOf(two), onB, A)).toBeNull()
+    expect(takenAskHeld(taskOf(two), onB, B)).toBe('his_word')
+    // Typed words on B's card, no button: still not about A.
+    const typedOnB = [leekCard({ state: 'pending' }), compostCard({ state: 'working', messages: [his('tm-b2', T(30), 'Order them.')] })]
+    expect(takenAskHeld(taskOf(two), typedOnB, A)).toBeNull()
+    const onA = [leekCard({ state: 'working', messages: [his('tm-a2', T(30), 'South bed')] }), compostCard({ state: 'pending' })]
+    expect(takenAskHeld(taskOf(two), onA, A)).toBe('his_word')
+    expect(takenAskHeld(taskOf(two), onA, B)).toBeNull()
+  })
+
+  it('an answer naming its id counts anywhere; one naming the other decision never counts, even on its card', () => {
+    const named = [...leftNeeds(), request({ messages: [his('tm-r1', T(30), 'South bed', 'ask-1eek5')] })]
+    expect(takenAskHeld(taskOf(two), named, A)).toBe('his_word')
+    const crossed = [leekCard({ state: 'pending', messages: [his('tm-a3', T(30), 'Two bags now', 'ask-c0mp0st')] }), compostCard({ state: 'pending' })]
+    expect(takenAskHeld(taskOf(two), crossed, A)).toBeNull()
+  })
+
+  it('a word of his before the decision was asked is no answer to it', () => {
+    // On B's card at :15, before the task asked B at :20.
+    const early = [leekCard({ state: 'pending' }), compostCard({ state: 'pending', messages: [his('tm-b4', T(15), 'Two bags now')] })]
+    expect(takenAskHeld(taskOf(two), early, B)).toBeNull()
+  })
+
+  it('his input to the session answers the decision the task asked last before it', () => {
+    expect(inputAnswers(A, T(10), two.at)).toBe(true)
+    expect(inputAnswers(A, T(30), two.at)).toBe(false)
+    expect(inputAnswers(B, T(30), two.at)).toBe(true)
+    expect(inputAnswers(B, T(10), two.at)).toBe(false)
+    expect(inputAnswers(A, undefined, two.at)).toBe(false)
+    // Alone (no next_at), any input since it was asked, as before.
+    expect(inputAnswers(takenAsksOf(oneTaken)[0]!, T(50), oneTaken.at)).toBe(true)
+  })
+
+  it('a card still asking carries its own decision only', () => {
+    const bWaits = [leekCard({ state: 'pending' }), compostCard()]
+    expect(takenAskHeld(taskOf(two), bWaits, B)).toBe('carried')
+    expect(takenAskHeld(taskOf(two), bWaits, A)).toBeNull()
+  })
+})
+
+describe('asked back one at a time, the oldest first, none lost', () => {
+  it('both cards left needs: A comes back, B waits on it, then B comes back once A is no longer asked', () => {
+    const back = withTakenAskBack(two, undefined, T(45))
+    expect(back).toMatchObject({ state: 'needs', ask: LEEKS, ask_id: 'ask-1eek5' })
+    expect(takenAsksOf(back).map((e) => e.thread)).toEqual(['th-c0mp0001'])
+    // B was asked before A came back: what he types from :45 answers A, not B.
+    expect(takenAsksOf(back)[0]).toMatchObject({ asked_at: T(20), next_at: T(45) })
+    expect(inputAnswers(takenAsksOf(back)[0]!, T(46), back.at)).toBe(false)
+    expect(takenAskHeld(taskOf(back), [leekCard({ state: 'pending' }), compostCard({ state: 'pending' })])).toBe('asks')
+    // His answer to A, then the session's next report asks nothing: B comes back.
+    const after = withTakenCarried({ state: 'working', at: T(50), now: 'Planting the leeks.' } as StatusReport, back)
+    expect(takenAsksOf(after).map((e) => e.thread)).toEqual(['th-c0mp0001'])
+    expect(takenAskHeld(taskOf(after), [compostCard({ state: 'pending' })])).toBeNull()
+    expect(withTakenAskBack(after)).toMatchObject({ state: 'needs', ask: COMPOST, ask_id: 'ask-c0mp0st' })
+  })
+
+  it('the derive\'s write asks one back and takes off the ones his word settled', () => {
+    expect(takenAskedBack(two, B, [A], T(45))).toMatchObject({ state: 'needs', ask: COMPOST })
+    expect(askTakenOf(takenAskedBack(two, B, [A], T(45)))).toBeNull()
+    expect(takenAsksOf(takenAskedBack(two, null, [B], T(45))).map((e) => e.thread)).toEqual(['th-1eek5001'])
+    expect(takenAskedBack(two, null, [], T(45))).toBe(two)
+  })
+
+  it('the same decision taken again on another card replaces its older take', () => {
+    const again = { ...withoutOwnAsk(two), state: 'needs', at: T(40), ask: LEEKS, ask_id: 'ask-1eek5' } as StatusReport
+    const retaken = takenOff(withoutOwnAsk(again), again, 'th-1eek5002', T(41))
+    expect(takenAsksOf(retaken).map((e) => e.thread)).toEqual(['th-c0mp0001', 'th-1eek5002'])
+    // A take of its own (askOnNeedsThread, on a fresh report) merged with the stored chain: once each.
+    const fresh = takenOff(withoutOwnAsk({ ...askA, at: T(40) }), { ...askA, at: T(40) }, 'th-1eek5002', T(41))
+    expect(takenAsksOf(withTakenCarried(fresh, two)).map((e) => e.thread)).toEqual(['th-c0mp0001', 'th-1eek5002'])
+  })
+
+  it(`at most ${TAKEN_MAX} taken: the next take is refused, the same decision again is not`, () => {
+    let r: StatusReport = { state: 'working', at: T(0) } as StatusReport
+    for (let i = 0; i < TAKEN_MAX; i++) {
+      const asking = { ...r, state: 'needs', at: T(i * 2 + 1), ask: `Shall row ${i + 1} get the netting this week, yes or no?`, ask_id: `ask-r0w${i + 1}0` } as StatusReport
+      expect(takenFull(asking, { id: asking.ask_id, ask: asking.ask })).toBe(false)
+      r = takenOff(withoutOwnAsk(asking), asking, `th-r0w${i + 1}0000`, T(i * 2 + 2))
+    }
+    expect(takenAsksOf(r)).toHaveLength(TAKEN_MAX)
+    expect(takenFull(r, { ask: 'Shall the pond be drained before the frost, yes or no?' })).toBe(true)
+    expect(takenFull(r, { id: 'ask-r0w10', ask: 'Shall row 1 get the netting this week, yes or no?' })).toBe(false)
+    // A carry never drops one, whatever the count.
+    expect(takenAsksOf(withTakenCarried({ state: 'working', at: T(59) } as StatusReport, r))).toHaveLength(TAKEN_MAX)
+  })
+})

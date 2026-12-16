@@ -14,6 +14,10 @@
  *    writers find, e.g. tests/core/own-write-of-turn.test.ts), counted per file, is listed in WRITES
  *    with its case, and each case's text is found in that file. A new writer, or a new write in a
  *    listed file, fails until it names its case.
+ *  - Several taken at once (2026-12-16 review: a newer report asking another decision dropped the
+ *    first, a second take overwrote it): every case is run on a report holding two taken decisions
+ *    and must keep both (KEEPS: a new case fails until it says how), and nothing under src/ but
+ *    ask-taken-report.ts writes `ask_taken` by hand.
  *  - The rule itself, pure.
  *
  * Invented garden data.
@@ -27,7 +31,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-taken
 
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { takenAskHeld } from '../../../src/core/org/ask-taken.js'
-import { askTakenOf, takenAskedAt, takenOff, withTakenAskBack, withTakenCarried, withoutOwnAsk } from '../../../src/core/org/ask-taken-report.js'
+import { askTakenOf, takenAskedAt, takenAskedBack, takenAsksOf, takenOff, withTakenAskBack, withTakenCarried, withoutOwnAsk } from '../../../src/core/org/ask-taken-report.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import type { StatusReport } from '../../../src/core/user-status.js'
 
@@ -50,7 +54,7 @@ const WRITES: Record<string, Array<{ what: string; case: Case; re: RegExp }>> = 
     { what: 'the card read kept with the ask (keepReportRead): only on a report that asks', case: 'keeps the stored report', re: /const r = cur\.status_report;\s*return reportIsDoorCard\(r\)[^\n]*\{ status_report: \{ \.\.\.r, ask_read: mark \} \}/ },
   ],
   'src/core/org/thread-report-ask.ts': [
-    { what: 'askTakenBack: the taken ask asked again on the report it was taken from', case: 'asks it again', re: /status_report: withTakenAskBack\(now\)/ },
+    { what: 'askTakenBack: one taken ask asked again on the report it was taken from, the ones his word settled taken off, the others kept', case: 'asks it again', re: /status_report: takenAskedBack\(now, back, settled, / },
     { what: 'askNowOnThread: a card takes the ask off the stored report', case: 'takes', re: /status_report: takenOff\(stampSaidDecision\(withoutOwnAsk\(cur\.status_report\), cur\.status_report\), cur\.status_report, held\.id, / },
   ],
 }
@@ -140,17 +144,32 @@ describe('the rule: a newer report carries the taken ask while it asks nothing i
     expect(takenAskedAt(withTakenCarried(spread, stored))).toBe(AT)
   })
 
-  it('a report that says itself what it asks drops it', () => {
+  it('a report that asks the same decision itself drops it: its own door takes it again', () => {
+    const says: Record<string, StatusReport> = {
+      'the same ask again': { ...asked, at: NEWER },
+      'the same ask pointed at another task (its words)': { state: 'needs', at: NEWER, ask: ASK, same_as: 'task-other' } as StatusReport,
+      'the same ask handed a node above it': { state: 'waiting', at: NEWER, handed_ask: { request: 'rq-0a0a0a0a', taskId: 'task-lead', ask: ASK } } as StatusReport,
+    }
+    for (const [what, r] of Object.entries(says)) {
+      expect(askTakenOf(withTakenCarried(r, stored)), what).toBeNull()
+      expect(askTakenOf(withTakenCarried({ ...r, ask_taken: askTakenOf(stored) } as StatusReport, stored)), `${what}, spread`).toBeNull()
+    }
+  })
+
+  it('a report that says it asks another decision keeps it, marked with when that one was asked (2026-12-16 review)', () => {
     const says: Record<string, StatusReport> = {
       'its own ask': { state: 'needs', at: NEWER, ask: 'Shall I order more compost: yes or no?' } as StatusReport,
-      'the same ask again (its own door takes it again)': { ...asked, at: NEWER },
       'a kindless ask': { state: 'needs', at: NEWER, kindless_ask: true } as StatusReport,
       "another task's ask": { state: 'waiting', at: NEWER, same_as: 'task-other' } as StatusReport,
       'an ask handed a node above it': { state: 'waiting', at: NEWER, same_as_request: 'rq-0a0a0a0a' } as StatusReport,
     }
     for (const [what, r] of Object.entries(says)) {
-      expect(askTakenOf(withTakenCarried(r, stored)), what).toBeNull()
-      expect(askTakenOf(withTakenCarried({ ...r, ask_taken: askTakenOf(stored) } as StatusReport, stored)), `${what}, spread`).toBeNull()
+      for (const next of [r, { ...r, ask_taken: askTakenOf(stored) } as StatusReport]) {
+        const kept = withTakenCarried(next, stored)
+        expect(askTakenOf(kept), what).toMatchObject({ thread: 'th-c0ffee01', asked_at: AT, next_at: NEWER })
+        // While it says what it asks, the taken one waits: one ask at a time.
+        expect(takenAskHeld(taskOf(kept), [card({ state: 'pending' })]), what).toBe('asks')
+      }
     }
   })
 
@@ -177,9 +196,11 @@ describe('the rule: a newer report carries the taken ask while it asks nothing i
     // Another report stored meanwhile (its own time): nothing is taken from what the writer read.
     const other = { ...back, at: '2026-12-15T10:30:00.000Z' }
     expect(askTakenOf(withTakenCarried(working, other, stored))).toBeNull()
-    // A report made before the ask came back that asks a question of its own still drops it.
+    // A report made before the ask came back that asks a question of its own keeps it waiting (2026-12-16 review);
+    // one that asks that same question again drops it: it asks it itself.
     const own = { state: 'needs', at: NEWER, ask: 'Shall I order more compost: yes or no?' } as StatusReport
-    expect(askTakenOf(withTakenCarried(own, back, stored))).toBeNull()
+    expect(askTakenOf(withTakenCarried(own, back, stored))).toMatchObject({ thread: 'th-c0ffee01', next_at: NEWER })
+    expect(askTakenOf(withTakenCarried({ ...asked, at: NEWER }, back, stored))).toBeNull()
   })
 
   it('a take of its own (askOnNeedsThread) stands; nothing taken, nothing carried', () => {
@@ -203,5 +224,71 @@ describe('the rule: a newer report carries the taken ask while it asks nothing i
     const first = { ...withoutOwnAsk(asked), ask_taken: old } as StatusReport
     expect(takenAskedAt(first)).toBe(AT)
     expect(takenAskedAt(withTakenCarried(working, first))).toBe(AT)
+  })
+})
+
+/** A report with two taken decisions: the leeks (taken first), then the compost (taken after it was asked). */
+const COMPOST = 'Shall I order two bags of compost now, or none until spring?'
+const askedB = { state: 'needs', at: '2026-12-15T10:30:00.000Z', ask: COMPOST, ask_id: 'ask-c0mp0st', ask_options: [{ label: 'Two bags now' }, { label: 'None until spring' }] } as StatusReport
+const two = takenOff(withoutOwnAsk({ ...askedB, ask_taken: askTakenOf(stored) } as StatusReport), { ...askedB, ask_taken: askTakenOf(stored) } as StatusReport, 'th-c0ffee02', '2026-12-15T10:35:00.000Z')
+const threadsOf = (r: StatusReport) => takenAsksOf(r).map((e) => e.thread)
+const LATER = '2026-12-15T10:50:00.000Z'
+const hedge = { state: 'needs', at: LATER, ask: 'Shall the hedge be cut back to one metre this week?' } as StatusReport
+
+/** Each case, run on `two`: the reports it may write, and the taken decisions each must still hold. */
+const KEEPS: Record<Case, () => Array<{ what: string; out: StatusReport; holds: string[] }>> = {
+  carries: () => [
+    { what: 'a report asking nothing', out: withTakenCarried(working, two), holds: ['th-c0ffee01', 'th-c0ffee02'] },
+    { what: 'his own report', out: withTakenCarried({ ...working, by: 'human' } as StatusReport, two), holds: ['th-c0ffee01', 'th-c0ffee02'] },
+    { what: 'a report asking a third decision', out: withTakenCarried({ state: 'needs', at: NEWER, ask: 'Shall the hedge be cut back to one metre this week?' } as StatusReport, two), holds: ['th-c0ffee01', 'th-c0ffee02'] },
+    { what: 'a report asking the leeks again (that one is its own again)', out: withTakenCarried({ ...asked, at: NEWER }, two), holds: ['th-c0ffee02'] },
+    { what: 'a take of its own beside them', out: withTakenCarried(takenOff(withoutOwnAsk(hedge), hedge, 'th-c0ffee03', LATER), two), holds: ['th-c0ffee01', 'th-c0ffee02', 'th-c0ffee03'] },
+    { what: 'a report made before one came back meanwhile', out: withTakenCarried(working, withTakenAskBack(two), two), holds: ['th-c0ffee01', 'th-c0ffee02'] },
+  ],
+  'keeps the stored report': () => [{ what: 'a spread with a mark', out: { ...two, ask_read: NEWER } as StatusReport, holds: ['th-c0ffee01', 'th-c0ffee02'] }],
+  takes: () => {
+    const third = { ...withoutOwnAsk(two), state: 'needs', ask: hedge.ask, at: LATER } as StatusReport
+    return [{ what: 'a third take', out: takenOff(withoutOwnAsk(third), third, 'th-c0ffee03', LATER), holds: ['th-c0ffee01', 'th-c0ffee02', 'th-c0ffee03'] }]
+  },
+  'asks it again': () => {
+    const [a, b] = takenAsksOf(two)
+    return [
+      { what: 'the oldest asked again', out: takenAskedBack(two, a!, [], NEWER), holds: ['th-c0ffee02'] },
+      { what: 'the newest asked again', out: takenAskedBack(two, b!, [], NEWER), holds: ['th-c0ffee01'] },
+      { what: 'the oldest settled by his word', out: takenAskedBack(two, null, [a!], NEWER), holds: ['th-c0ffee02'] },
+    ]
+  },
+}
+
+describe('several taken decisions: every writer keeps each one', () => {
+  it('the report holds both, the newest where an older build reads it', () => {
+    expect(threadsOf(two)).toEqual(['th-c0ffee01', 'th-c0ffee02'])
+    expect(askTakenOf(two)).toMatchObject({ thread: 'th-c0ffee02', ask: { ask: COMPOST, ask_taken: { thread: 'th-c0ffee01', ask: { ask: ASK } } } })
+    // The leeks were asked before the compost: his input after that answers the compost, not the leeks.
+    expect(takenAsksOf(two)[0]).toMatchObject({ asked_at: AT, next_at: askedB.at })
+  })
+
+  it('each listed case keeps every taken decision it does not ask or settle', () => {
+    const cases = new Set(Object.values(WRITES).flat().map((w) => w.case))
+    for (const c of cases) {
+      expect(KEEPS[c], `case "${c}": say how it keeps several taken decisions`).toBeTypeOf('function')
+      for (const k of KEEPS[c]()) expect(threadsOf(k.out), `${c}: ${k.what}`).toEqual(k.holds)
+    }
+  })
+
+  /** Every hand write of `ask_taken` under src/ (a key, an assignment, a delete), outside the one module that owns it. */
+  function handWrites(extra: Record<string, string> = {}): string[] {
+    const files = Object.fromEntries(srcFiles(path.join(ROOT, 'src')).map((f) => [path.relative(ROOT, f).split(path.sep).join('/'), readFileSync(f, 'utf8')]))
+    return Object.entries({ ...files, ...extra })
+      .filter(([rel, text]) => rel !== 'src/core/org/ask-taken-report.ts' && /\bask_taken\s*(?::|=(?!=))|delete\s+[\w.?]*\bask_taken\b/.test(code(text)))
+      .map(([rel]) => rel)
+  }
+
+  it('nothing but ask-taken-report.ts writes ask_taken by hand', () => {
+    expect(handWrites()).toEqual([])
+    expect(handWrites({ 'src/core/garden-drop.ts': 'export const drop = (r) => ({ ...r, ask_taken: undefined })' })).toEqual(['src/core/garden-drop.ts'])
+    expect(handWrites({ 'src/core/garden-drop.ts': 'export function drop(r) { delete r.ask_taken; return r }' })).toEqual(['src/core/garden-drop.ts'])
+    // A read is no write.
+    expect(handWrites({ 'src/core/garden-read.ts': 'export const has = (r) => !!(r as { ask_taken?: unknown }).ask_taken' })).toEqual([])
   })
 })
