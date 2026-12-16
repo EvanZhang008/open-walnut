@@ -131,6 +131,13 @@ async function sweepOrphanPrompts(): Promise<number> {
 }
 
 let jobTimer: ReturnType<typeof setTimeout> | null = null;
+/** The store generation a job was armed for: once a store open, also after its timer ran. */
+let armedGeneration: number | null = null;
+
+/** Tests: a job's timer is set and has not run. */
+export function _promptJobArmedForTesting(): boolean {
+  return jobTimer !== null;
+}
 
 export interface PromptJobResult { gate: PromptGate; strip?: PromptPassResult; swept?: number }
 
@@ -201,9 +208,12 @@ export async function runPromptJob(opts: {
 
 /** Once per store open on the leader, past the boot burst: runPromptJob. A failure is logged; the next open tries again. */
 export function armPromptJob(delayMs = PROMPT_JOB_DELAY_MS): void {
-  if (jobTimer || isFollower() || isHostReplica()) return;
   const generation = dbGeneration();
+  if (jobTimer || armedGeneration === generation || isFollower() || isHostReplica()) return;
+  armedGeneration = generation;
   jobTimer = setTimeout(() => {
+    // Ran: no timer is armed now (it read as armed until the store closed).
+    jobTimer = null;
     void runPromptJob({ generation }).catch((err) => log.session.warn('session prompts: the maintenance pass failed', { error: err instanceof Error ? err.message : String(err) }));
   }, delayMs);
   jobTimer.unref?.();
@@ -213,6 +223,7 @@ export function armPromptJob(delayMs = PROMPT_JOB_DELAY_MS): void {
 export function disarmPromptJob(): void {
   if (jobTimer) clearTimeout(jobTimer);
   jobTimer = null;
+  armedGeneration = null;
   passEpoch += 1;
 }
 onSessionDbClose(disarmPromptJob);

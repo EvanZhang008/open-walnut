@@ -12,7 +12,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-prompt-write
 
 import { TASKS_DIR, WALNUT_HOME } from '../../src/constants.js';
 import { _sessionDbOpenForTesting, applySessionCopy, closeDb, getDb, keepPromptTextsInPayload, orphanPromptSessionIdsOffLoop, PROMPT_TEXT_REFS_COLUMN, stripPromptBatch, sweepSessionPromptsOf } from '../../src/core/session-db.js';
-import { armPromptJob, disarmPromptJob, PROMPT_SWEEP_BATCH, runPromptPass, sweepSessionPrompts } from '../../src/core/session-prompt-jobs.js';
+import { _promptJobArmedForTesting, armPromptJob, disarmPromptJob, PROMPT_SWEEP_BATCH, runPromptPass, sweepSessionPrompts } from '../../src/core/session-prompt-jobs.js';
 import { closeDb as closeTaskDb } from '../../src/core/task-db.js';
 import { _resetForTesting, addTask } from '../../src/core/task-manager.js';
 import {
@@ -307,6 +307,25 @@ describe('the prompt maintenance at a store close', () => {
       await vi.advanceTimersByTimeAsync(2_000);
       expect(_sessionDbOpenForTesting()).toBe(false);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('an armed job reads as armed until its timer runs, and not after; it is armed once a store open', async () => {
+    await seed('armed-runs');
+    disarmPromptJob();
+    vi.useFakeTimers();
+    try {
+      armPromptJob(1_000);
+      expect(_promptJobArmedForTesting()).toBe(true);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(_promptJobArmedForTesting()).toBe(false);
+      // The same open: not armed again.
+      armPromptJob(1_000);
+      expect(_promptJobArmedForTesting()).toBe(false);
+    } finally {
+      // The pass it started stops before its next batch.
+      disarmPromptJob();
       vi.useRealTimers();
     }
   });
