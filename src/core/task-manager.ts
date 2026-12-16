@@ -1908,10 +1908,10 @@ async function loadStore(): Promise<TaskStore> {
   if (decodeEvery) droppedTasks = null;
   // One snapshot (a read transaction): the log's position, the ids it says changed since the dropped
   // snapshot's, and the rows. Not IMMEDIATE: a read takes no write lock.
-  const { logMark, taskRows, changed } = db.transaction(() => {
+  const { logMark, rows: taskRows, changed } = db.transaction(() => {
     const mark = readChangeLogMark(db);
     const rows = db.prepare('SELECT * FROM tasks').all() as Record<string, any>[];
-    return { logMark: mark, taskRows: rows, changed: !decodeEvery && droppedTasks && STORE_FREEZE_ENABLED && mark ? changedSinceDropped(db, mark, known) : null };
+    return { logMark: mark, rows, changed: !decodeEvery && droppedTasks && STORE_FREEZE_ENABLED && mark ? changedSinceDropped(db, mark, known) : null };
   }).deferred();
   const decoded = decodeTaskRows(taskRows, STORE_CACHE_ENABLED, decodeEvery ? undefined : reusableTasks(changed), changed ?? undefined);
   const store = applyLoadedStore(db, { ...decoded, logMark }, 'in place', version);
