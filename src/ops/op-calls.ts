@@ -67,13 +67,15 @@ const RECORD_CELLS = 6
 export function opCallsMemoryReading(): { entries: number; chars: number; objects: number } {
   return { entries: calls.size, chars: heldBytes, objects: calls.size === 0 ? 0 : heldCells + calls.size * RECORD_CELLS }
 }
+/** The kept calls' budget on the memory ledger (registered once a call is kept: joinLedger). */
+export const OP_CALLS_BUDGET_BYTES = 128 * 1024 * 1024
 let onLedger = false
 /** The memory ledger hears of the calls once this process keeps one (a CLI that never does never loads it). */
 function joinLedger(): void {
   if (onLedger) return
   onLedger = true
   void import('../core/observability/memory-ledger.js').then(({ registerMemoryHolder }) => {
-    registerMemoryHolder({ name: 'op-calls.calls', budgetBytes: 128 * 1024 * 1024, read: opCallsMemoryReading })
+    registerMemoryHolder({ name: 'op-calls.calls', budgetBytes: OP_CALLS_BUDGET_BYTES, read: opCallsMemoryReading })
   }).catch(() => { onLedger = false })
 }
 /** When this process began keeping calls; a call started after it and not held never reached it. */

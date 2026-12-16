@@ -103,25 +103,23 @@ describe('every memory sample carries the session counts', () => {
 describe('node-view.kept', () => {
   const task = (id: string) => ({ id, title: `Prune ${id}`, tags: ['garden'] }) as unknown as Task
   it('reads zero when empty', () => {
-    expect(keptViewsReading(new Map())).toEqual({ entries: 0, objects: 0, bytes: 0, lists: 0, staleRows: 0 })
+    expect(keptViewsReading(new Map())).toEqual({ entries: 0, objects: 0, bytes: 0, lists: 0 })
   })
 
-  it('counts the views, the distinct lists they pin, and the rows only older lists hold', () => {
-    const now = Array.from({ length: 300 }, (_, i) => task(`t${i}`))
-    // An older list: the same rows but 100 of them since rewritten (new objects in the newest list).
-    const older = now.map((t, i) => (i < 100 ? task(t.id) : t))
+  it('counts the views and the arrays of rows around their nodes, as node-view.ts keeps them (no whole list)', () => {
+    const rows = Array.from({ length: 300 }, (_, i) => task(`t${i}`))
     const view = { threads: [{ id: 'th1', title: 'Seed trays', messages: [{ text: 'Order the seed trays' }] }], carried: [] }
     const kept = new Map<string, KeptViewLike>([
-      ['a', { view, usedAt: 2, inputs: { all: now } }],
-      ['b', { view, usedAt: 1, inputs: { all: older, around: now.slice(0, 3) } }],
+      ['a', { view, usedAt: 2, inputs: { around: rows.slice(0, 40) } }],
+      ['b', { view, usedAt: 1, inputs: { around: rows.slice(40, 43), personAt: { tasks: rows.slice(0, 5) } } }],
     ])
     const r = keptViewsReading(kept)
     expect(r.entries).toBe(2)
     expect(r.lists).toBe(3)
-    expect(r.staleRows).toBeGreaterThan(80)
-    expect(r.staleRows).toBeLessThan(120)
-    expect(r.objects).toBeGreaterThan(r.staleRows * 3)
-    expect(r.bytes).toBeGreaterThan(603 * 8)
+    expect(r.objects).toBeGreaterThan(2 * 3)
+    // 48 pointer slots, plus the views; the shared store rows themselves are not counted again.
+    expect(r.bytes).toBeGreaterThanOrEqual(48 * 8)
+    expect(r.bytes).toBeLessThan(1024 * 1024)
   })
 })
 

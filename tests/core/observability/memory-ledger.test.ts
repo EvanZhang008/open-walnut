@@ -614,8 +614,16 @@ describe('the caches that grow with the user\'s data are on the ledger', () => {
     // views and the task lists they pin (node-view.kept, 192 MB), the session objects' own fields
     // (claude-code-session.instances, 96 MB), and the threads' views now counted by their cells too
     // (threads.texts, 64 to 128 MB), and about 10 MB of a holder node-view.ts's imports load. The live heap grew 1 to 2 GB an hour while the holders stayed flat.
-    const total = readMemoryHolders().filter((r) => !r.name.startsWith('test.')).reduce((n, r) => n + r.budgetBytes, 0);
-    expect(total / 1048576).toBeLessThanOrEqual(1567);
+    // 1911 the same day: the holders that register only once their module runs count here too, by their
+    // budgets: the kept op calls (op-calls.calls, 128 MB, at the first call) and the in-process process
+    // manager's four (216 MB, when it starts in this process).
+    const { OP_CALLS_BUDGET_BYTES } = await import('../../../src/ops/op-calls.js');
+    const { BUDGETS: DAEMON_BUDGETS } = await import('../../../src/providers/in-process-daemon-memory.js');
+    const late = new Map<string, number>([['op-calls.calls', OP_CALLS_BUDGET_BYTES], ...Object.entries(DAEMON_BUDGETS)]);
+    const held = readMemoryHolders().filter((r) => !r.name.startsWith('test.'));
+    const total = held.filter((r) => !late.has(r.name)).reduce((n, r) => n + r.budgetBytes, 0)
+      + [...late.values()].reduce((n, b) => n + b, 0);
+    expect(total / 1048576).toBeLessThanOrEqual(1911);
   });
 });
 

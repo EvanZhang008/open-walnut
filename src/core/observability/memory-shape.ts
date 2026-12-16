@@ -93,12 +93,11 @@ function sampled(n: number, at: (i: number) => unknown, depth: number, budget: {
 
 function sampledIter<T>(n: number, it: Iterator<T>, parts: (e: T) => unknown[], depth: number, budget: { left: number }, out: HeapShape): void {
   if (n === 0) return;
-  const step = Math.max(1, Math.floor(n / SAMPLE));
+  // The first SAMPLE entries, scaled to all: a Map or Set cannot skip ahead, and stepping through the
+  // rest to space the sample out would make each read as long as the container.
   const part: HeapShape = { chars: 0, objects: 0, bytes: 0 };
   let walked = 0;
-  let i = 0;
-  for (let r = it.next(); !r.done && budget.left > 0; r = it.next(), i++) {
-    if (i % step !== 0) continue;
+  for (let r = it.next(); !r.done && budget.left > 0 && walked < SAMPLE; r = it.next()) {
     for (const p of parts(r.value)) walk(p, depth - 1, budget, part);
     walked++;
   }

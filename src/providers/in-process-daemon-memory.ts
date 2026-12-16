@@ -10,7 +10,8 @@ import { registerMemoryHolder, registerSampleNote } from '../core/observability/
 import type { DaemonMemoryReading } from './daemon-memory.js'
 
 /** The holders, by row name, and their budgets. */
-const BUDGETS: Record<string, number> = {
+/** The in-process process manager's holders' budgets (registered when it starts in this process). */
+export const BUDGETS: Record<string, number> = {
   'daemon.sessions': 128 * 1048576,
   'daemon.sendQueues': 64 * 1048576,
   'daemon.agentSubs': 16 * 1048576,
