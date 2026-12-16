@@ -95,8 +95,11 @@ function rebuildAll(): void {
   allCache = Array.from(statuses.values());
 }
 
+/** Every listener hears every change: one that throws keeps it from none after it (logged). */
 function notify(): void {
-  for (const l of listeners) l();
+  for (const l of listeners) {
+    try { l(); } catch (err) { log.warn('host-status', 'a listener failed', { error: String(err) }); }
+  }
 }
 
 /**

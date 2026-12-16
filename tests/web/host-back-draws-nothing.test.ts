@@ -93,6 +93,19 @@ describe('useHostBack', () => {
     expect(backs).toBe(1)
   })
 
+  it('a reader that throws keeps the return from no other reader', async () => {
+    function Throws() {
+      hosts.useHostBack('box', () => { throw new Error('reader failed') })
+      return null
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await act(() => root.render(React.createElement(React.Fragment, null, React.createElement(Throws), React.createElement(Chat, { host: 'box' }))))
+    await act(() => hosts.seedHostStatus(frame('box', 2, false)))
+    await act(() => hosts.seedHostStatus(frame('box', 3, true)))
+    expect(backs).toBe(1)
+    warn.mockRestore()
+  })
+
   it('a mount that starts before its host has any status calls back once it went down and came up', async () => {
     await act(() => root.render(React.createElement(Chat, { host: 'later', key: 'later' })))
     await act(() => hosts.seedHostStatus(frame('later', 1, true)))

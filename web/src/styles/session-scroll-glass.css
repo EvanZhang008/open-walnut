@@ -90,7 +90,8 @@ html[data-glass="solid"] { --sp-glass-bg: var(--bg); --sp-glass-blur: none; --sp
    (the default, read as var(--sp-cover, var(--sp-header-h))), or none where the
    body starts below it: the Files split, a banner above the split, or a row of
    its own in flow above the timeline. Read by globals.css, chat-reading.css,
-   code-block.css and thread-card.css, which fall back to the header unset. ── */
+   threads-only.css and threads-view-search.css, which fall back to the header
+   unset (the rows take none of it: globals.css, `.session-history > *`). ── */
 .session-panel.is-glass-chat .session-panel-split.is-changed-open .session-panel-body,
 .session-panel.is-glass-chat:has(> .session-error-banner, > .session-action-panel) .session-panel-body {
   --sp-cover: 0px;
