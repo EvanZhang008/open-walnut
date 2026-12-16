@@ -13,7 +13,7 @@
  * agent-downloads.ts, and real input (off by default) in agent-trusted.ts (drags in agent-drag.ts,
  * dialogs in agent-dialog.ts).
  */
-import { ext, isFirefox, type Sender } from './ext'
+import { browserName, ext, isChrome, type Sender } from './ext'
 import { more } from './agent-api'
 import { ApiError, call, connection } from './walnut-api'
 import { buildOf } from './self-update'
@@ -525,14 +525,14 @@ export async function agentLoop(): Promise<void> {
           ...(await within(fileAccessOn(), 5000, false) ? ['file-access'] : []),
           // A covered window's frame says whether live pictures could show it, and view_grant opens
           // the page that turns them on (agent-live.ts, grant-open.ts); Chrome only (the debugger).
-          ...(isFirefox ? [] : ['live-pictures']),
+          ...(isChrome ? ['live-pictures'] : []),
         ]
         // Replaced while it gathered the report (it was stuck): the new loop polls, never both.
         const tabs = await within(report(), 10_000, undefined)
         if (gen !== loopGen) break
         const r = await call<{ commands: WireCommand[]; screenShared?: boolean }>('POST', '/browser/poll', {
           // No report in time (a tab that does not answer): this poll names no tabs, and Walnut keeps what it knew.
-          browser: isFirefox ? 'firefox' : 'chrome', id: ext.runtime.id, version: ext.runtime.getManifest().version, build: buildOf(ext.runtime.getManifest().version_name) ?? undefined, caps, tabs, waitMs: 25_000,
+          browser: browserName, id: ext.runtime.id, version: ext.runtime.getManifest().version, build: buildOf(ext.runtime.getManifest().version_name) ?? undefined, caps, tabs, waitMs: 25_000,
         }, { noSession: true, timeoutMs: 40_000 })
         backoff = 1000
         // This machine's screen shared: the agent window goes to the Dock (agent-window.ts).

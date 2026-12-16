@@ -299,7 +299,7 @@ describe('the watch is where an agent holds a tab', () => {
     let top: unknown = true
     vi.doMock('../../../packages/browser-extension/src/walnut-api', () => ({ call: (_m: string, p: string, body: Record<string, unknown>) => { calls.push({ path: p, body }); return Promise.resolve({}) } }))
     vi.doMock('../../../packages/browser-extension/src/agent-api', () => ({ more: { scripting: { executeScript: (o: { world?: string }) => Promise.resolve([{ frameId: 0, result: o.world === 'MAIN' ? top : true }]) } } }))
-    vi.doMock('../../../packages/browser-extension/src/ext', () => ({ isFirefox: false, ext: { tabs: { get: () => Promise.resolve({ url: 'https://login.example.test/start' }), sendMessage: () => Promise.resolve() } } }))
+    vi.doMock('../../../packages/browser-extension/src/ext', () => ({ isFirefox: false, isSafari: false, isChrome: true, browserName: 'chrome', ext: { tabs: { get: () => Promise.resolve({ url: 'https://login.example.test/start' }), sendMessage: () => Promise.resolve() } } }))
     // The clock is set by hand: when a page began is compared with since when the tab is watched.
     const began = Date.now()
     const clock = vi.spyOn(Date, 'now').mockReturnValue(began)

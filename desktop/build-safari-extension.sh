@@ -13,6 +13,9 @@ set -euo pipefail
 #                          runtime and the sandbox Safari requires, before the parent is signed again
 #   WALNUT_SIGN_KEYCHAIN   the keychain that identity is in
 #   WALNUT_SAFARI_UNIVERSAL=1  arm64 and x86_64 (the release); else this Mac's arch
+#   WALNUT_SIGN_TIMESTAMP=1    a secure timestamp on the signature (the release: notarization
+#                              needs it; a local build stays offline-safe without it)
+#   WALNUT_SAFARI_EXTENSION_DIR  pages built already (else built here from this checkout)
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$SCRIPT_DIR/.."
@@ -21,9 +24,18 @@ APP="${1:?Pass the Walnut.app the extension goes into}"
 APP_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")
 APP_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
 APP_BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist" 2>/dev/null || echo "$APP_VERSION")
-EXT_SRC="${WALNUT_SAFARI_EXTENSION_DIR:-$ROOT/dist/extension/safari}"
-if [ ! -f "$EXT_SRC/manifest.json" ]; then
-    "${WALNUT_BUN:-bun}" "$ROOT/scripts/build-extension.mjs" --out "$ROOT/dist/extension" --no-zip
+# Built from this checkout every time, never a copy left in dist/ by an older build (it would ship
+# pages that do not match this Walnut). A release checkout has no node_modules: install them first.
+if [ -n "${WALNUT_SAFARI_EXTENSION_DIR:-}" ]; then
+    EXT_SRC="$WALNUT_SAFARI_EXTENSION_DIR"
+    [ -f "$EXT_SRC/manifest.json" ] || { echo "WALNUT_SAFARI_EXTENSION_DIR has no manifest.json: $EXT_SRC" >&2; exit 1; }
+else
+    BUN="${WALNUT_BUN:-bun}"
+    [ -d "$ROOT/node_modules" ] || (cd "$ROOT" && "$BUN" install --frozen-lockfile)
+    EXT_OUT="$(mktemp -d "${TMPDIR:-/tmp}/walnut-safari-ext.XXXXXX")"
+    trap 'rm -rf "$EXT_OUT"' EXIT
+    "$BUN" "$ROOT/scripts/build-extension.mjs" --out "$EXT_OUT" --no-zip
+    EXT_SRC="$EXT_OUT/safari"
 fi
 
 APPEX="$APP/Contents/PlugIns/Walnut Safari Extension.appex"
@@ -89,12 +101,13 @@ cat > "$APPEX/Contents/Info.plist" <<PLIST
 PLIST
 
 ID="${WALNUT_SIGN_IDENTITY:--}"
-KEYCHAIN_ARGS=()
-[ -n "${WALNUT_SIGN_KEYCHAIN:-}" ] && KEYCHAIN_ARGS=(--keychain "$WALNUT_SIGN_KEYCHAIN")
+SIGN_ARGS=()
+[ -n "${WALNUT_SIGN_KEYCHAIN:-}" ] && SIGN_ARGS+=(--keychain "$WALNUT_SIGN_KEYCHAIN")
+[ "${WALNUT_SIGN_TIMESTAMP:-0}" = 1 ] && SIGN_ARGS+=(--timestamp)
 if [ "$ID" = "-" ]; then
     codesign --force --sign - --entitlements "$SCRIPT_DIR/safari-extension/safari-extension.entitlements" "$APPEX"
 else
-    codesign --force --options runtime --timestamp --entitlements "$SCRIPT_DIR/safari-extension/safari-extension.entitlements" \
-        "${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"}" --sign "$ID" "$APPEX"
+    codesign --force --options runtime --entitlements "$SCRIPT_DIR/safari-extension/safari-extension.entitlements" \
+        "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}" --sign "$ID" "$APPEX"
 fi
 echo "Safari extension: $APPEX ($APP_ID.safari-extension)"

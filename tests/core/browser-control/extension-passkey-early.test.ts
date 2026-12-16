@@ -523,7 +523,7 @@ describe('the tab\'s note', () => {
     vi.doMock('../../../packages/browser-extension/src/agent-api', () => ({
       more: { scripting: { executeScript: (o: { world?: string; func: (...a: unknown[]) => unknown; args?: unknown[] }) => Promise.resolve([{ frameId: 0, result: o.world === 'MAIN' ? inWorld(p, () => o.func(...(o.args ?? []))) : true }]) } },
     }))
-    vi.doMock('../../../packages/browser-extension/src/ext', () => ({ isFirefox: firefox, ext: { tabs: { get: () => Promise.resolve({ url: 'https://shop.example.test/' }), sendMessage: () => Promise.resolve() } } }))
+    vi.doMock('../../../packages/browser-extension/src/ext', () => ({ isFirefox: firefox, isSafari: false, isChrome: !firefox, browserName: firefox ? 'firefox' : 'chrome', ext: { tabs: { get: () => Promise.resolve({ url: 'https://shop.example.test/' }), sendMessage: () => Promise.resolve() } } }))
     try { return await import('../../../packages/browser-extension/src/agent-passkey') } finally {
       for (const m of ['walnut-api', 'agent-api', 'ext']) vi.doUnmock(`../../../packages/browser-extension/src/${m}`)
     }

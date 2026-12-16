@@ -15,7 +15,7 @@
  * query in the listing: they could carry the password.
  */
 import { more } from './agent-api'
-import { ext, isFirefox } from './ext'
+import { ext, isChrome, isSafari } from './ext'
 import { CdpError, acquireDebugger, dropDebugger, holdersOf, releaseDebugger, type Send } from './cdp'
 import { AgentError, agentTabs, allowed, filledHere, filledOrigins, nearPerson, originOf, walnutCheck, where, type AgentTab, type WireCommand } from './agent-shared'
 import { walnutAddress } from './walnut-address'
@@ -74,7 +74,7 @@ function listen(): void {
 
 /** Why this tab may not record, or nothing. */
 async function gate(tabId: number, rec: AgentTab): Promise<void> {
-  if (isFirefox) throw new AgentError('Recording a tab\'s requests and console needs Chrome: Firefox does not let extensions use its debugger.', 'trusted_off')
+  if (!isChrome) throw new AgentError(`Recording a tab's requests and console needs Chrome: ${isSafari ? 'Safari' : 'Firefox'} does not let extensions use its debugger.`, 'trusted_off')
   if (!(await trustedReady())) throw new AgentError(`Recording a tab's requests and console uses the browser's debugger. ${REAL_INPUT_SWITCH}`, 'trusted_off')
   if (nearPerson(rec)) {
     throw new AgentError('An agent records only a tab it opened, never the person\'s own tab or one theirs opened. Open the page in a tab of your own (open {url, record: true}): it has the person\'s sign-ins too.', 'not_agent_opened')

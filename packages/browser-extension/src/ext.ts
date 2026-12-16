@@ -86,6 +86,12 @@ interface StorageArea {
 const g = globalThis as any
 export const ext: ExtApi = (g.browser ?? g.chrome) as ExtApi
 export const isFirefox = typeof g.browser !== 'undefined' && typeof g.browser.runtime?.getBrowserInfo === 'function'
+/** Safari: its pages live under safari-web-extension:// (it has no getBrowserInfo, so it is not Firefox). */
+export const isSafari = !isFirefox && /^safari-web-extension:/.test(String(g.browser?.runtime?.getURL?.('') ?? ''))
+/** Chrome and the browsers built on it (Edge, Brave, Arc): the only ones that give an extension the debugger, tab groups and offscreen pages. */
+export const isChrome = !isFirefox && !isSafari
+/** The browser's name as Walnut lists it (POST /browser/poll). */
+export const browserName: 'chrome' | 'firefox' | 'safari' = isFirefox ? 'firefox' : isSafari ? 'safari' : 'chrome'
 
 /** Messages the background answers. Every reply is `{ ok: true, ... }` or `{ ok: false, error, code? }`. */
 export async function ask<T = Record<string, unknown>>(msg: { type: string; [k: string]: unknown }): Promise<T & { ok: boolean; error?: string; code?: string }> {

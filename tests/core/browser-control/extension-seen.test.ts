@@ -42,6 +42,8 @@ describe('the words Settings shows', () => {
     ['an older build in Walnut\'s folder', { build: 'aaaaaa111111' }, 'updating'],
     ['an older build loaded from another folder', { build: 'aaaaaa111111', install: 'unpacked' as const }, 'reload'],
     ['a store copy', { install: 'store' as const, build: 'aaaaaa111111' }, 'store'],
+    // Safari's copy comes with the Mac app: never "set it up again below" (Chrome's folder way).
+    ['Safari\'s copy, older than this Walnut', { install: 'mac-app' as const, build: 'aaaaaa111111' }, 'mac-app'],
     // Older than these reports: no build named, so nothing is known about how it updates (builds change without a new version).
     ['a copy that names no build, same version', { build: undefined, install: undefined }, 'unknown'],
     ['a copy that names no build, older version', { build: undefined, install: undefined, version: '0.6.1' }, 'unknown'],
@@ -76,10 +78,10 @@ describe('the words Settings shows', () => {
 
   it('the line stays one short help line for every update kind, heard from long ago; the rest is on hover', () => {
     const longAgo = new Date(now - 30 * 86_400_000).toISOString()
-    const kinds: Partial<ExtSeen>[] = [{}, { build: 'aaaaaa111111' }, { build: 'aaaaaa111111', install: 'unpacked' }, { install: 'store' }, { build: undefined, install: undefined }]
+    const kinds: Partial<ExtSeen>[] = [{}, { build: 'aaaaaa111111' }, { build: 'aaaaaa111111', install: 'unpacked' }, { install: 'store' }, { install: 'mac-app' }, { build: undefined, install: undefined }]
     const lines = kinds.map((over) => extRows([device], [seen({ ...over, version: '10.20.300', at: longAgo })], new Map(), shipped, now)[0])
     lines.push(extRows([device], [], new Map(), shipped, now)[0])
-    expect(new Set(lines.map((r) => r.update))).toEqual(new Set(['current', 'updating', 'reload', 'store', 'unknown']))
+    expect(new Set(lines.map((r) => r.update))).toEqual(new Set(['current', 'updating', 'reload', 'store', 'mac-app', 'unknown']))
     for (const r of lines) {
       expect(r.line.length, r.line).toBeLessThanOrEqual(HELP_MAX)
       expect(r.detail.length).toBeGreaterThan(0)

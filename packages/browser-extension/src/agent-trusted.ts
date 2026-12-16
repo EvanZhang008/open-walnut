@@ -29,7 +29,7 @@
  */
 import { more } from './agent-api'
 import { realInputOn } from './trusted-switch'
-import { isFirefox, type Tab } from './ext'
+import { isChrome, isSafari, type Tab } from './ext'
 import { cdpClick, cdpEvaluate, cdpHover, cdpPress, cdpSetFiles, cdpType, cdpWheel } from './cdp'
 import { run, watched } from './agent-debugger'
 import { ACTING_MS, AgentError, acting, agentWindowId, checkPage, filledHere, frameOp, nearPerson, personsTab, reached, settled, where, WALNUT_PAGE, type AgentTab, type WireCommand } from './agent-shared'
@@ -75,7 +75,7 @@ const OFF = `Real input is off in this browser. ${REAL_INPUT_SWITCH} Without it,
 
 /** The debugger permission and the person's real-input switch (trusted-switch.ts). */
 export async function trustedReady(): Promise<boolean> {
-  return !isFirefox && !!more.debugger && await realInputOn()
+  return isChrome && !!more.debugger && await realInputOn()
 }
 
 /** Steps that go through the debugger by default (trustedByDefault), with no `trusted` asked. */
@@ -137,7 +137,7 @@ export async function defaultTrustedAct(c: WireCommand, tabId: number, tab: Tab,
 
 /** `soft`: a step trustedByDefault chose (it falls back where the page's events would do). */
 export async function trustedAct(c: WireCommand, tabId: number, tab: Tab, rec: AgentTab, soft = false): Promise<Record<string, unknown>> {
-  if (!(await trustedReady())) throw new AgentError(isFirefox ? 'Real input needs Chrome: Firefox does not let extensions use its debugger.' : OFF, 'trusted_off')
+  if (!(await trustedReady())) throw new AgentError(!isChrome ? `Real input needs Chrome: ${isSafari ? 'Safari' : 'Firefox'} does not let extensions use its debugger.` : OFF, 'trusted_off')
   let a = c.args
   if (inFrame(a.ref) || inFrame(a.to_ref)) throw new AgentError('Real input works in the top frame of the page only: use the action without trusted in a frame.', 'trusted_frame')
   await checkPage(c.allow, tab.url ?? '')

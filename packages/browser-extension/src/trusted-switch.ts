@@ -24,7 +24,7 @@
  * switches off leaves it held and unused.
  */
 import { more } from './agent-api'
-import { ext, isFirefox } from './ext'
+import { ext, isChrome } from './ext'
 
 export const REAL_INPUT_KEY = 'realInput'
 /** Set to 'person' when the person themselves set `realInput` (the Settings switch). */
@@ -33,7 +33,7 @@ export const LIVE_PICTURES_KEY = 'livePictures'
 
 const DEBUGGER = { permissions: ['debugger'] }
 
-export const debuggerGranted = (): Promise<boolean> => (isFirefox ? Promise.resolve(false) : more.permissions.contains(DEBUGGER).catch(() => false))
+export const debuggerGranted = (): Promise<boolean> => (!isChrome ? Promise.resolve(false) : more.permissions.contains(DEBUGGER).catch(() => false))
 
 /**
  * Real input as stored now: the person's own choice when they made one, else whether the permission
@@ -56,20 +56,20 @@ async function livePicturesWanted(): Promise<boolean> {
 
 /** Real input: the permission and the switch (on unless the person turned it off). */
 export async function realInputOn(): Promise<boolean> {
-  if (isFirefox) return false
+  if (!isChrome) return false
   const flag = await migrateRealInput()
   return flag && await debuggerGranted()
 }
 
 /** Live pictures: the permission, and not turned off. */
 export async function livePicturesOn(): Promise<boolean> {
-  if (isFirefox) return false
+  if (!isChrome) return false
   return await debuggerGranted() && await livePicturesWanted()
 }
 
 /** What the popup's two switches show: real input, live pictures, and whether the permission is held. */
 export async function trustedInputState(): Promise<{ available: boolean; on: boolean; livePictures: boolean; permission: boolean }> {
-  if (isFirefox) return { available: false, on: false, livePictures: false, permission: false }
+  if (!isChrome) return { available: false, on: false, livePictures: false, permission: false }
   return { available: true, on: await realInputOn(), livePictures: await livePicturesOn(), permission: await debuggerGranted() }
 }
 
@@ -80,7 +80,7 @@ export async function trustedInputState(): Promise<{ available: boolean; on: boo
  * switch back. Answers whether real input is on now.
  */
 export function setTrustedInput(on: boolean): Promise<boolean> {
-  if (isFirefox) return Promise.resolve(false)
+  if (!isChrome) return Promise.resolve(false)
   const stored = ext.storage.local.set({ [REAL_INPUT_KEY]: on, [REAL_INPUT_BY_KEY]: 'person' }).catch(() => undefined)
   if (!on) return stored.then(() => false, () => false)
   return more.permissions.request(DEBUGGER).catch(() => false).then(async (granted) => {
@@ -92,7 +92,7 @@ export function setTrustedInput(on: boolean): Promise<boolean> {
 
 /** The live pictures switch, from the person's click (same rule as setTrustedInput). Answers whether live pictures are on now. */
 export function setLivePictures(on: boolean): Promise<boolean> {
-  if (isFirefox) return Promise.resolve(false)
+  if (!isChrome) return Promise.resolve(false)
   const stored = ext.storage.local.set({ [LIVE_PICTURES_KEY]: on }).catch(() => undefined)
   if (!on) return stored.then(() => false, () => false)
   return more.permissions.request(DEBUGGER).catch(() => false).then(async (granted) => { await stored; return granted })

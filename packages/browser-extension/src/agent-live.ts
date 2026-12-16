@@ -33,7 +33,7 @@
  * (`not_web`: chrome:// and the like refuse extensions).
  */
 import { more } from './agent-api'
-import { ext, isFirefox } from './ext'
+import { ext, isChrome } from './ext'
 import { keptReady } from './agent-keep'
 import { CANCEL_COOL_MS, CdpError, acquireDebugger, barCancelled, endAllLingers, endLinger, endMark, holdersOf, keepCancel, lingerAfter, releaseDebugger, type LingerIf } from './cdp'
 import { dialogOf, orphanOf } from './agent-dialog'
@@ -112,7 +112,7 @@ function listen(): void {
 
 /** Whether pictures through the debugger may be taken of the tab now, or why not. */
 export async function liveState(tabId: number, now = Date.now()): Promise<LiveState> {
-  if (isFirefox || !more.debugger) return 'unavailable'
+  if (!isChrome || !more.debugger) return 'unavailable'
   await cancelKnown()
   if (barCancelled(tabId, now)) return 'cancelled'
   if (!(await livePicturesOn())) return await debuggerGranted() ? 'off' : 'no_permission'

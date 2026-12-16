@@ -6,7 +6,7 @@
  * agent-takeover.ts (pagePasskey).
  */
 import { more } from './agent-api'
-import { ext, isFirefox } from './ext'
+import { ext, isChrome } from './ext'
 import { WATCH_NOTE, inBridge, inPage, offInPage } from './agent-passkey-page'
 import { call } from './walnut-api'
 
@@ -18,7 +18,7 @@ const PATCH_MS = 1500
  * The tab's note is left only where an early script reads it: the manifest's early script is the
  * Chrome build's alone (scripts/build-extension.mjs), so elsewhere no page gets a key nobody reads.
  */
-const NOTE: [string] | [] = isFirefox ? [] : [WATCH_NOTE]
+const NOTE: [string] | [] = isChrome ? [WATCH_NOTE] : []
 
 /**
  * The watch goes in as a page starts loading or as the agent opens the tab, for this task; with

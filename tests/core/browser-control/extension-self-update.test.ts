@@ -100,6 +100,8 @@ describe('the extension updates itself from the folder Walnut keeps', () => {
     expect(said()).toEqual({ version: '0.6.25', install: 'store' })
     expect(api.paths.every((p) => p.startsWith('/browser/panel?'))).toBe(true)
     expect(installKindOf('sideload', false)).toBe('other')
+    // Safari has no management API: its copy is the one the Walnut Mac app carries.
+    expect(installKindOf(undefined, false, true)).toBe('mac-app')
   })
 
   it('reads the build from version_name', () => {

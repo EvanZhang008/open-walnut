@@ -8,8 +8,9 @@
  */
 
 /** How the browser installed it (the extension's self-update.ts installKindOf; Settings words it in browser-extension-model.ts). */
-export type InstallKind = 'walnut-folder' | 'unpacked' | 'store' | 'other'
-const KINDS: readonly InstallKind[] = ['walnut-folder', 'unpacked', 'store', 'other']
+/** mac-app: Safari's copy, which the Walnut Mac app carries and updates with itself. */
+export type InstallKind = 'walnut-folder' | 'unpacked' | 'store' | 'mac-app' | 'other'
+const KINDS: readonly InstallKind[] = ['walnut-folder', 'unpacked', 'store', 'mac-app', 'other']
 
 export interface ExtensionSeen {
   device: string

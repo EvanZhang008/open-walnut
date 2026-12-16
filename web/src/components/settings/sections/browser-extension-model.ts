@@ -6,7 +6,7 @@
 import { AGENTS_IN_BROWSER } from './browser-labels'
 import { timeAgo } from '@/utils/time'
 
-export type InstallKind = 'walnut-folder' | 'unpacked' | 'store' | 'other'
+export type InstallKind = 'walnut-folder' | 'unpacked' | 'store' | 'mac-app' | 'other'
 
 /** One paired extension (a device named `extension-*`). */
 export interface ExtDevice { name: string; info?: { deviceName?: string }; createdAt: string; lastUsedAt?: string }
@@ -14,7 +14,7 @@ export interface ExtDevice { name: string; info?: { deviceName?: string }; creat
 export interface ExtSeen { device: string; version: string; build?: string; install?: InstallKind; at: string }
 export interface ExtShipped { version: string; build: string }
 
-export type ExtUpdate = 'current' | 'updating' | 'reload' | 'store' | 'unknown'
+export type ExtUpdate = 'current' | 'updating' | 'reload' | 'store' | 'mac-app' | 'unknown'
 
 export interface ExtRowModel {
   device: string
@@ -41,6 +41,8 @@ export const LIVE_MS = 15 * 60_000
 export function updateOf(seen: ExtSeen | undefined, shipped: ExtShipped | null | undefined): ExtUpdate {
   if (!seen?.version) return 'unknown'
   if (seen.install === 'store') return 'store'
+  // Safari's copy comes with the Walnut Mac app: a newer one comes with the app's update, never a folder.
+  if (seen.install === 'mac-app') return 'mac-app'
   if (!seen.build) return 'unknown'
   if (!shipped || seen.build === shipped.build) return 'current'
   if (seen.install === 'walnut-folder') return 'updating'
@@ -53,6 +55,7 @@ const UPDATE_WORDS: Record<ExtUpdate, string> = {
   updating: 'updates itself within 10 minutes',
   reload: 'outdated: set it up again below',
   store: 'updates through its store',
+  'mac-app': 'updates with the Walnut Mac app',
   unknown: 'how it updates is not known yet',
 }
 const NOT_REPORTED_WHY = 'An older extension, or one that has not checked in since Walnut started.'
@@ -61,6 +64,7 @@ const UPDATE_DETAIL: Record<ExtUpdate, string> = {
   updating: 'A newer build is ready: it updates itself within 10 minutes.',
   reload: 'Older than this Walnut. Set it up from Walnut\'s folder below once, and it updates itself from then on.',
   store: 'It updates through the browser\'s store.',
+  'mac-app': 'Safari\'s copy comes with the Walnut Mac app, and a newer one with the app\'s next update.',
   unknown: `How it updates is not reported yet. ${NOT_REPORTED_WHY}`,
 }
 

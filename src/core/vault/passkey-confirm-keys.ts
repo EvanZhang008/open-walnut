@@ -54,7 +54,7 @@ export async function listConfirmKeys(): Promise<ConfirmKeyView[]> {
 
 /** An extension page's origin: the only place a confirm key may be made and used. */
 export function extensionOrigin(o: unknown): o is string {
-  return typeof o === 'string' && /^(chrome-extension|moz-extension|extension):\/\/[a-z0-9-]{1,128}$/i.test(o)
+  return typeof o === 'string' && /^(chrome-extension|moz-extension|safari-web-extension|extension):\/\/[a-z0-9-]{1,128}$/i.test(o)
 }
 
 // ── enrollment: a challenge first, so a replayed old registration is refused ──

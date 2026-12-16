@@ -54,7 +54,7 @@ describe('the Safari manifest (the Mac app carries it, desktop/build-safari-exte
   it('runs an event page and asks only for what Safari has', () => {
     const s = manifestFor('safari', 'abc')
     expect(s.background).toEqual({ scripts: ['background.js'], persistent: false })
-    expect(s.browser_specific_settings).toEqual({ safari: { strict_min_version: '15.4' } })
+    expect(s.browser_specific_settings).toEqual({ safari: { strict_min_version: '16.4' } })
     for (const p of s.permissions) expect(SAFARI_PERMISSIONS, `Safari permission ${p}`).toContain(p)
     for (const k of Object.keys(s)) expect(SAFARI_KEYS, `Safari manifest key ${k}`).toContain(k)
     for (const p of SAFARI_LACKS) expect(s.permissions).not.toContain(p)
@@ -86,6 +86,13 @@ describe('the Safari manifest (the Mac app carries it, desktop/build-safari-exte
     expect(sh).toContain('<string>$APP_ID.safari-extension</string>')
     expect(sh).toContain('WalnutSafariExtension.SafariWebExtensionHandler')
     expect(sh).toContain('-module-name WalnutSafariExtension')
+    // Built from the checkout every time (a copy left in dist/ by an older build would ship stale
+    // pages), with node_modules installed first in a release checkout, which has none.
+    expect(sh).not.toMatch(/if \[ ! -f "\$EXT_SRC\/manifest\.json" \]/)
+    expect(sh).toContain('install --frozen-lockfile')
+    // The timestamp only where the release asks for it: a local build signs offline.
+    expect(read('desktop/build-release.sh')).toMatch(/WALNUT_SIGN_TIMESTAMP=1 [^\n]*build-safari-extension\.sh/)
+    expect(read('desktop/build.sh')).not.toMatch(/WALNUT_SIGN_TIMESTAMP=1 [^\n]*build-safari-extension\.sh/)
     expect(read('desktop/safari-extension/safari-extension.entitlements')).toMatch(/com\.apple\.security\.app-sandbox<\/key>\s*<true\/>/)
   })
 })

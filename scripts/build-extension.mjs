@@ -150,8 +150,9 @@ export function manifestFor(browser, build) {
     // It collects nothing: everything stays between the browser and the person's own Walnut.
     m.browser_specific_settings = { gecko: { id: 'extension@openwalnut.dev', strict_min_version: '128.0', data_collection_permissions: { required: ['none'] } } }
   }
-  // Safari 15.4 is the first with Manifest V3 (macOS 12, the Mac app's oldest system, updates to it).
-  if (browser === 'safari') m.browser_specific_settings = { safari: { strict_min_version: '15.4' } }
+  // Safari 16.4: the first with storage.session, which holds the extension's vault session (an older
+  // Safari skips the extension rather than run it without).
+  if (browser === 'safari') m.browser_specific_settings = { safari: { strict_min_version: '16.4' } }
   return m
 }
 

@@ -287,7 +287,7 @@ STANDALONE_DEMO="$SCRIPT_DIR/Walnut Demo.app"
 WALNUT_DEMO_UNIVERSAL=1 WALNUT_SIGN_IDENTITY="${SIGNED_WITH:--}" bash "$SCRIPT_DIR/build-demo.sh" "$APP_BUNDLE" "$STANDALONE_DEMO"
 WALNUT_DEMO_UNIVERSAL=1 WALNUT_SIGN_IDENTITY="${SIGNED_WITH:--}" bash "$SCRIPT_DIR/build-demo.sh" "$APP_BUNDLE" "$CONTENTS/Helpers/Walnut Demo.app" --uses-parent-release
 # The Walnut extension for Safari, signed before the parent is notarized like the Demo copies.
-WALNUT_SAFARI_UNIVERSAL=1 WALNUT_SIGN_IDENTITY="${SIGNED_WITH:--}" bash "$SCRIPT_DIR/build-safari-extension.sh" "$APP_BUNDLE"
+WALNUT_SAFARI_UNIVERSAL=1 WALNUT_SIGN_TIMESTAMP=1 WALNUT_SIGN_IDENTITY="${SIGNED_WITH:--}" bash "$SCRIPT_DIR/build-safari-extension.sh" "$APP_BUNDLE"
 if [ -n "$SIGNED_WITH" ]; then sign_app "$SIGNED_WITH"; else codesign --force --sign - "$APP_BUNDLE"; fi
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 

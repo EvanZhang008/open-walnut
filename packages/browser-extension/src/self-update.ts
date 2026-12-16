@@ -16,7 +16,7 @@
  * Settings, Browser extension, shows each connected browser's version and how it updates
  * (src/core/browser-control/extension-seen.ts).
  */
-import { ext } from './ext'
+import { ext, isSafari } from './ext'
 import { call, connection } from './walnut-api'
 import { keepForReload } from './agent-keep'
 import { CLEAR_MS } from './bg-clipboard'
@@ -40,8 +40,12 @@ async function ownFile(name: string): Promise<Record<string, unknown> | null> {
 
 export type { InstallKind } from '../../../src/core/browser-control/extension-seen'
 
-/** How the browser installed this copy (management.getSelf's installType, and Walnut's folder marker in its own files). */
-export function installKindOf(installType: unknown, hasWalnutMarker: boolean): InstallKind {
+/**
+ * How the browser installed this copy (management.getSelf's installType, and Walnut's folder marker
+ * in its own files). Safari has no management API: its copy is the one the Walnut Mac app carries.
+ */
+export function installKindOf(installType: unknown, hasWalnutMarker: boolean, safari = false): InstallKind {
+  if (safari) return 'mac-app'
   if (installType === 'development') return hasWalnutMarker ? 'walnut-folder' : 'unpacked'
   if (installType === 'normal') return 'store'
   return 'other'
@@ -55,7 +59,7 @@ export async function selfUpdate(force = false): Promise<void> {
   if (!(await connection())) return
   const self = await Promise.resolve(ext.management?.getSelf?.()).catch(() => null)
   const marker = self?.installType === 'development' ? await ownFile('walnut-folder.json') : null
-  const said = new URLSearchParams({ version: String(manifest.version ?? ''), ...(own ? { build: own } : {}), install: installKindOf(self?.installType, typeof marker?.folder === 'string') })
+  const said = new URLSearchParams({ version: String(manifest.version ?? ''), ...(own ? { build: own } : {}), install: installKindOf(self?.installType, typeof marker?.folder === 'string', isSafari) })
   const r = await call<{ extension?: { build?: unknown; folder?: unknown } }>('GET', `/browser/panel?${said}`, undefined, { noSession: true, timeoutMs: 20_000 }).catch(() => null)
   if (!own || self?.installType !== 'development') return
   const want = typeof r?.extension?.build === 'string' ? r.extension.build : ''
