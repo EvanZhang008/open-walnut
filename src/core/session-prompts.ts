@@ -109,19 +109,33 @@ export function textRefsOf(column: unknown): { appliedAppendSystemPrompt?: Sessi
 }
 
 /**
- * The sha256 of a prompt text, of the last two texts hashed kept: one row write hashes the same
- * text up to three times (its payload stub, withPromptStubs; its prompt row, planSessionRow; and
- * the no-op check, sameSpawnPrompt), 1.5 ms each for a 234 KB spawn prompt (a probe, 2026-12-16).
- * A kept text is compared first (the same string object costs nothing; an equal copy, a memcmp).
+ * The sha256 of a prompt text, the last three texts used kept with theirs: one row write hashes the
+ * same text up to three times (its payload stub, withPromptStubs; its prompt row, planSessionRow;
+ * and the no-op check, sameSpawnPrompt), 1.5 ms each for a 234 KB spawn prompt (a probe,
+ * 2026-12-16), and a write of a new persona and a new spawn prompt uses three texts (the next
+ * persona, the stored one, the next spawn prompt). A kept text is compared first (the same string
+ * object costs nothing; an equal copy, a memcmp) and goes to the front when used. A text over
+ * PROMPT_HASH_KEEP_CHARS (as session-db.ts keeps no text that long either) is hashed and not kept.
  */
+const PROMPT_HASH_KEEP_CHARS = 1024 * 1024;
+const PROMPT_HASH_KEPT = 3;
 const lastHashed: Array<{ text: string; sha: string }> = [];
 export function promptSha256(text: string): string {
-  for (const h of lastHashed) if (h.text === text) return h.sha;
+  const at = lastHashed.findIndex((h) => h.text === text);
+  if (at >= 0) {
+    const [hit] = lastHashed.splice(at, 1);
+    lastHashed.unshift(hit);
+    return hit.sha;
+  }
   const sha = createHash('sha256').update(text, 'utf8').digest('hex');
+  if (text.length > PROMPT_HASH_KEEP_CHARS) return sha;
   lastHashed.unshift({ text, sha });
-  if (lastHashed.length > 2) lastHashed.pop();
+  if (lastHashed.length > PROMPT_HASH_KEPT) lastHashed.pop();
   return sha;
 }
+
+/** Forgets the kept hashes (a test starts with none). */
+export function _resetPromptHashesForTesting(): void { lastHashed.length = 0; }
 
 /**
  * The stub of one text; a persona's also says whether it is blank (isRouterAreaSession asks).
