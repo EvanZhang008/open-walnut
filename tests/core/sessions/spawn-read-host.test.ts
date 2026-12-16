@@ -21,7 +21,7 @@ vi.mock('../../../src/core/server-role.js', async (orig) => ({
   isHostReplicaProgram: () => role.replica,
 }))
 
-import { spawnReadHost } from '../../../src/core/sessions/session-row-owner.js'
+import { spawnReadHost, thisMachineReadHost } from '../../../src/core/sessions/session-row-owner.js'
 import { clearSelfHost, installSelfHost, type SelfHostLink } from '../../../src/replica/self-host.js'
 import { DaemonFileReader } from '../../../src/core/daemon-file-reader.js'
 import { DEFAULT_CLAUDE_PROJECTS_ROOT } from '../../../src/core/claude-config-dir.js'
@@ -79,6 +79,23 @@ describe('spawnReadHost', () => {
     const note: TranscriptUnknownNote = {}
     expect(await new DaemonFileReader(spawnReadHost(undefined)).probeSessionPath(SID, CWD, 1_000, note)).toBe(OWN)
     expect(note).toEqual({})
+  })
+
+  it('the own-path lookup through the follower link never answers absent (another Walnut\'s file reads as absent there)', async () => {
+    role.replica = true
+    process.env.WALNUT_HOST_KEY = 'devbox'
+    installSelfHost({ aliases: ['devbox'], link: followerLink([DEFAULT_CLAUDE_PROJECTS_ROOT]) })
+    const note: TranscriptUnknownNote = {}
+    expect(await new DaemonFileReader('devbox').ownSessionPath(SID, CWD, 1_000, note)).toBeUndefined()
+    expect(note.why).toBe('scoped-miss')
+  })
+
+  it('this machine\'s reader name: __local__ on a leader, the host key on a replica with its follower link', () => {
+    expect(thisMachineReadHost()).toBe('__local__')
+    role.replica = true
+    process.env.WALNUT_HOST_KEY = 'devbox'
+    installSelfHost({ aliases: ['devbox'], link: followerLink([]) })
+    expect(thisMachineReadHost()).toBe('devbox')
   })
 })
 

@@ -794,6 +794,8 @@ export class DaemonFileReader implements SessionFileReader {
         return timeoutMs ? linkWithin(this.host, timeoutMs) : link(this.host)
       },
       roots: claudeProjectsSearchRoots(this.host), sessionId, cwd, timeoutMs, find, note,
+      // This host's own name on a host replica: its follower link, which answers another Walnut's file as absent.
+      scoped: isSelfHost(this.host),
     })
   }
 

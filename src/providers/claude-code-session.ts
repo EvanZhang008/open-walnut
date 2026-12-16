@@ -3917,7 +3917,7 @@ export class ClaudeCodeSession {
       }
       if (!modeNamed && !slim) {
         const { resolveClaudeLaunchMode } = await import('./claude-launch-mode.js')
-        const choice = await resolveClaudeLaunchMode(host || '__local__', resolvedCwd)
+        const choice = await resolveClaudeLaunchMode(host, resolvedCwd)
         this._mode = choice.mode
         this._activity = choice.mode === 'plan' ? 'planning' : 'implementing'
         if (choice.cli) args.push('--permission-mode', choice.cli)
@@ -16676,7 +16676,7 @@ export class SessionRunner {
     const SDK_MODES_WITHOUT_VOCABULARY: ReadonlySet<string> = new Set(['auto'])
     const sdkMode: SessionMode | undefined = (mode && VALID_SESSION_MODE_IDS.has(mode))
       ? (SDK_MODES_WITHOUT_VOCABULARY.has(mode) ? 'default' : mode as SessionMode)
-      : await (await import('./claude-launch-mode.js')).resolveSdkClaudeLaunchMode(data.host || '__local__', cwd)
+      : await (await import('./claude-launch-mode.js')).resolveSdkClaudeLaunchMode(data.host, cwd)
 
     // Start via session server client
     const result = await this.sdkClient.startSession({

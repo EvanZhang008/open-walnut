@@ -452,7 +452,10 @@ export function createFollowerReads(deps: FollowerReadsDeps) {
     if (inScope(home, cmd.path)) return { pass: true }
     // A transcripts root itself (not what is in it): its stat lets a reader prove its own session
     // wrote no transcript (core/transcript-lookup.ts) and tells nothing of another Walnut.
-    if (c === 'fs.stat' && absolute(cmd.path) && (deps.claudeProjectsDirs ?? []).some((d) => realRoot(d) === realOf(expand(str(cmd.path))))) return { pass: true }
+    if (c === 'fs.stat' && absolute(cmd.path) && !isGuarded(path.resolve(expand(str(cmd.path))))) {
+      const real = realOf(expand(str(cmd.path)))
+      if (!isGuarded(real) && (deps.claudeProjectsDirs ?? []).some((d) => realRoot(d) === real)) return { pass: true }
+    }
     if (c === 'fs.stat') { refuse(home, c); return { answer: { exists: false } } }
     return refuse(home, c)
   }

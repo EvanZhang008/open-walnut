@@ -4,6 +4,10 @@ import { readEngineSettings, type EngineSettingsView } from '../core/agents/engi
 import { DaemonFileReader } from '../core/daemon-file-reader.js'
 import { sessionModeFromCli, type SessionMode } from '../core/types.js'
 import { claudeVersionAtLeast } from '../core/hosts/claude-version-floor.js'
+import { isHostReplica } from '../core/server-role.js'
+import { thisHostKey } from '../core/sessions/session-row-owner.js'
+import { localFileReads } from '../core/local-file-reads.js'
+import { log } from '../logging/index.js'
 
 export interface ClaudeLaunchMode {
   mode: SessionMode
@@ -51,9 +55,22 @@ export async function managedModePresent(read: (path: string) => Promise<Buffer 
   return answers.some(Boolean)
 }
 
-export async function resolveClaudeLaunchMode(host = '__local__', cwd?: string): Promise<ClaudeLaunchMode> {
-  const reader = new DaemonFileReader(host)
+/** `host` names this machine: none, '__local__', or on a host replica its own key. */
+function isThisMachine(host: string | null | undefined): boolean {
+  return !host || host === '__local__' || (isHostReplica() && host === thisHostKey())
+}
+
+/**
+ * The launch mode on `host` (none: this machine). On a host replica this machine's settings are
+ * read from its own disk (core/local-file-reads.ts): '__local__' is refused there, and its follower
+ * link answers the engine's config dir as not found, which would read as no setting at all.
+ */
+export async function resolveClaudeLaunchMode(target?: string | null, cwd?: string): Promise<ClaudeLaunchMode> {
+  const here = isThisMachine(target)
+  const host = here ? '__local__' : target!
+  const reader = here && isHostReplica() ? localFileReads : new DaemonFileReader(host)
   let timer: ReturnType<typeof setTimeout> | undefined
+  let why: string | undefined
   const read = async (): Promise<ClaudeLaunchMode> => {
     const view = await readEngineSettings('claude', host, {
       read: (p, max) => reader.readFileBytes(p, max),
@@ -70,18 +87,25 @@ export async function resolveClaudeLaunchMode(host = '__local__', cwd?: string):
       : (await import('../core/hosts/host-readiness.js')).getHostReadiness(host)?.claude.version
     // An engine version not known yet (a host whose readiness has not come in since this
     // server started) gives the safe default, not the host's answer.
+    if (!version) why = 'the engine version on this host is not known yet'
     return version ? selectClaudeLaunchMode(view, version) : { ...selectClaudeLaunchMode(view, undefined), degraded: true }
   }
   try {
-    return await Promise.race([
-      read().catch((): ClaudeLaunchMode => ({ mode: 'default', source: 'engine', degraded: true })),
-      new Promise<ClaudeLaunchMode>(resolve => { timer = setTimeout(() => resolve({ mode: 'default', source: 'engine', degraded: true }), 4000) }),
+    const choice = await Promise.race([
+      read().catch((err: unknown): ClaudeLaunchMode => {
+        why = err instanceof Error ? err.message : String(err)
+        return { mode: 'default', source: 'engine', degraded: true }
+      }),
+      new Promise<ClaudeLaunchMode>(resolve => { timer = setTimeout(() => { why ??= 'no answer within 4 s'; resolve({ mode: 'default', source: 'engine', degraded: true }) }, 4000) }),
     ])
+    // Said, so a session that runs with the engine's default where the host names a mode shows why.
+    if (choice.degraded) log.session.info('launch mode degraded: the settings could not be read; the engine default stands', { host, cwd, why, replicaLocal: here && isHostReplica() })
+    return choice
   } finally { clearTimeout(timer) }
 }
 
 /** This SDK does not advertise Auto, so only its implicit default falls back. */
-export async function resolveSdkClaudeLaunchMode(host: string, cwd?: string): Promise<SessionMode | undefined> {
+export async function resolveSdkClaudeLaunchMode(host?: string | null, cwd?: string): Promise<SessionMode | undefined> {
   const chosen = await resolveClaudeLaunchMode(host, cwd)
   // Missing Auto support changes only our fallback, never an engine setting.
   return chosen.source === 'fallback' ? 'default' : undefined

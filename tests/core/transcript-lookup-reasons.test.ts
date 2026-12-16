@@ -38,12 +38,12 @@ function fake(w: Wire): LookupLink {
 }
 const rootThere = { [ROOT]: { ok: true, exists: true } }
 
-type RunInput = { wire?: Wire; open?: () => Promise<LookupLink>; cwd?: string; find?: boolean }
+type RunInput = { wire?: Wire; open?: () => Promise<LookupLink>; cwd?: string; find?: boolean; scoped?: boolean; timeoutMs?: number }
 async function run(o: RunInput) {
   const note: TranscriptUnknownNote = {}
   const found = await lookupTranscript({
     open: o.open ?? (async () => fake(o.wire ?? {})), roots: [ROOT], sessionId: SID,
-    cwd: o.cwd ?? CWD, timeoutMs: 1_000, find: o.find ?? true, note,
+    cwd: o.cwd ?? CWD, timeoutMs: o.timeoutMs ?? 1_000, find: o.find ?? true, scoped: o.scoped, note,
   })
   return { path: found, note }
 }
@@ -57,6 +57,7 @@ const CASES: Record<TranscriptUnknownReason, RunInput> = {
   'archive-kept': { wire: { stat: { ...rootThere, [KEPT]: { ok: true, exists: true } } } },
   'find-failed': { wire: { stat: rootThere, find: { ok: false } } },
   'no-answer': { wire: { throws: 'daemon command timeout: fs.stat (1000ms)' } },
+  'scoped-miss': { wire: { stat: rootThere }, find: false, scoped: true },
 }
 
 describe('a transcript lookup that cannot tell says why', () => {
@@ -84,6 +85,32 @@ describe('a transcript lookup that cannot tell says why', () => {
     const hit = `${ROOT}/-x-aaaa-1f2e/${SID}.jsonl`
     expect((await run({ cwd: LONG_CWD, wire: { find: { ok: true, files: [hit] } } })).path).toBe(hit)
     expect((await run({ cwd: LONG_CWD })).note.why).toBe('long-cwd')
+  })
+
+  // 2026-12-16 review: a host's follower link answers another Walnut's transcript as absent, so a
+  // miss at its own path through it is never an absence; the find refuses another Walnut's outright.
+  it('a scoped reader: an own-path miss is unknown, never absent; found stays found; the find still proves absence', async () => {
+    expect(await run({ wire: { stat: rootThere }, find: false, scoped: true })).toEqual({ path: undefined, note: { why: 'scoped-miss' } })
+    expect((await run({ wire: { stat: { ...rootThere, [OWN]: { ok: true, exists: true } } }, find: false, scoped: true })).path).toBe(OWN)
+    expect(await run({ wire: { stat: rootThere }, scoped: true })).toEqual({ path: null, note: {} })
+    expect(await run({ wire: { stat: rootThere }, find: false })).toEqual({ path: null, note: {} })
+  })
+
+  it('every command gets what is left of one deadline, and a spent deadline is no-answer', async () => {
+    const given: number[] = []
+    const slow: LookupLink = {
+      send: async (cmd, params, ms) => {
+        given.push(ms ?? -1)
+        await new Promise((r) => setTimeout(r, 30))
+        return cmd === 'fs.stat' && params.path === ROOT ? { ok: true, exists: true } : cmd === 'fs.find' ? { ok: true, files: [] } : { ok: true, exists: false }
+      },
+    }
+    const at = Date.now()
+    const r = await run({ open: async () => slow, timeoutMs: 80 })
+    expect(r.note.why).toBe('no-answer')
+    expect(Date.now() - at).toBeLessThan(400)
+    expect(given[0]).toBeLessThanOrEqual(80)
+    for (let i = 1; i < given.length; i++) expect(given[i]).toBeLessThan(given[i - 1]!)
   })
 
   it('proven absent and found leave no reason', async () => {

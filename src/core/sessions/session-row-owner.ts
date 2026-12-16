@@ -200,7 +200,15 @@ export function readHostOf(row: Pick<SessionRecord, 'host'> | null | undefined):
  * failed with "needs your Mac"). Guard: tests/core/sessions/spawn-read-host.test.ts.
  */
 export function spawnReadHost(execHost: string | null | undefined): string {
-  if (execHost && execHost !== '__local__') return execHost
+  return execHost && execHost !== '__local__' ? execHost : thisMachineReadHost()
+}
+
+/**
+ * The name this machine's own files are read by through DaemonFileReader: '__local__' on the
+ * leader, this host's own key on a host replica whose follower link serves reads (spawnReadHost).
+ * Only for files that are this machine's; a synced row's '__local__' still means the Mac.
+ */
+export function thisMachineReadHost(): string {
   const own = thisHostKey()
   return own && isSelfHost(own) ? own : '__local__'
 }

@@ -29,6 +29,7 @@ export const TRANSCRIPT_UNKNOWN_REASONS = {
   'archive-kept': 'an archive manifest sits at its own path: its history is kept in remote storage',
   'find-failed': 'the find over the transcripts roots failed',
   'no-answer': 'a command to the host failed or got no answer within the deadline',
+  'scoped-miss': 'an owner-scoped reader (a host\'s follower link) answers another Walnut\'s file as absent, so a miss at its own path proves nothing without the find',
 } as const
 
 export type TranscriptUnknownReason = keyof typeof TRANSCRIPT_UNKNOWN_REASONS
@@ -48,6 +49,8 @@ export interface LookupInput {
   timeoutMs?: number
   /** Also walk the roots (probeSessionPath); else only the own path (ownSessionPath). */
   find: boolean
+  /** The link answers what is not this Walnut's as absent (a host's follower link, replica/self-host.ts). */
+  scoped?: boolean
   note?: TranscriptUnknownNote
 }
 
@@ -65,42 +68,51 @@ export async function lookupTranscript(o: LookupInput): Promise<string | null | 
   const unknown = noter(o.note)
   const safe = isSafeForProjectEncoding(o.cwd)
   if (!safe && !o.find) return unknown('long-cwd')
-  let conn: LookupLink
+  const started = Date.now()
+  let link: LookupLink
   try {
-    conn = await o.open()
+    link = await o.open()
   } catch (err) {
     return unknown('no-link', said(err))
   }
+  // Each command gets what is left of the one deadline, so the whole lookup stays inside it.
+  const conn = { send: (cmd: string, params: Record<string, unknown>): Promise<Answer> => {
+    if (o.timeoutMs === undefined) return link.send(cmd, params)
+    const left = o.timeoutMs - (Date.now() - started)
+    if (left <= 0) throw new Error(`no answer within the lookup's ${o.timeoutMs} ms`)
+    return link.send(cmd, params, left)
+  } }
   const name = `${o.sessionId}.jsonl`
   try {
     if (safe) {
       for (const root of o.roots) {
-        const rootStat = await conn.send('fs.stat', { path: root }, o.timeoutMs)
+        const rootStat = await conn.send('fs.stat', { path: root })
         if (!rootStat.ok) return unknown('stat-failed', root)
         const own = path.posix.join(root, encodeProjectPath(o.cwd), name)
         if (!rootStat.exists) {
           // A scoped reader (a host's follower link, follower-reads-core.ts) may see its own
           // session's transcript at its own path, though not the root above it.
-          const seen = await conn.send('fs.stat', { path: own }, o.timeoutMs)
+          const seen = await conn.send('fs.stat', { path: own })
           return seen.ok && seen.exists ? own : unknown('root-unseen', root)
         }
-        const ownStat = await conn.send('fs.stat', { path: own }, o.timeoutMs)
+        const ownStat = await conn.send('fs.stat', { path: own })
         if (!ownStat.ok) return unknown('stat-failed', own)
         if (ownStat.exists) return own
         // An archive's manifest there proves the CLI wrote it, even while its files are only in
         // remote storage and could not be fetched: never absent (transcript-archive.ts).
         if (o.find) {
-          const kept = await conn.send('fs.stat', { path: own.slice(0, -'.jsonl'.length) + MANIFEST_SUFFIX }, o.timeoutMs)
+          const kept = await conn.send('fs.stat', { path: own.slice(0, -'.jsonl'.length) + MANIFEST_SUFFIX })
           if (!kept.ok) return unknown('stat-failed', own)
           if (kept.exists) return unknown('archive-kept', own)
         }
       }
-      if (!o.find) return null
+      // A scoped reader's miss may be a refusal: only the find (which refuses another Walnut's outright) proves absence.
+      if (!o.find) return o.scoped ? unknown('scoped-miss') : null
     }
     // A long cwd's own path is not known here: the find still sees its copy, never its absence.
     const dirPrefix = safe ? undefined : sessionFolderPrefix(o.cwd)
     for (const root of o.roots) {
-      const result = await conn.send('fs.find', { path: root, name, maxDepth: TRANSCRIPT_FIND_DEPTH, ...(dirPrefix ? { dirPrefix } : {}) }, o.timeoutMs)
+      const result = await conn.send('fs.find', { path: root, name, maxDepth: TRANSCRIPT_FIND_DEPTH, ...(dirPrefix ? { dirPrefix } : {}) })
       if (!result.ok) return unknown('find-failed', root)
       const files = result.files as string[] | undefined
       if (files?.length) return files[0]

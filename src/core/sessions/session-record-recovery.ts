@@ -150,8 +150,9 @@ export async function recoverSessionRecordFromJsonl(
       const already = await getSessionByClaudeId(sessionId)
       if (already) return already
 
-      const { DaemonFileReader } = await import('../daemon-file-reader.js')
-      const reader = new DaemonFileReader('__local__')
+      const [{ DaemonFileReader }, { thisMachineReadHost }] = await Promise.all([import('../daemon-file-reader.js'), import('./session-row-owner.js')])
+      // This machine's files: on a host replica by its own key, as '__local__' is refused there.
+      const reader = new DaemonFileReader(thisMachineReadHost())
       const jsonlPath = await reader.findSessionPath(sessionId, FIND_TIMEOUT_MS)
       const size = jsonlPath ? (await reader.stat(jsonlPath))?.size : undefined
       if (!jsonlPath || size === undefined || size < MIN_JSONL_BYTES) {
