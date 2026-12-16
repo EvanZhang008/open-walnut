@@ -4,7 +4,7 @@
  * own and would have turned it off at the copied block's end).
  */
 import { describe, expect, it } from 'vitest'
-import { REAL_MAC_ENV, testCopyReason } from '../../../plugin-store/walnut-rhythm/src/server/test-copy'
+import { REAL_MAC_ENV, accountHomeDir, homeOfUid, testCopyReason } from '../../../plugin-store/walnut-rhythm/src/server/test-copy'
 
 const TMP = ['/tmp', '/var/folders/xy/T']
 const ME = { accountHome: '/Users/me' }
@@ -32,5 +32,28 @@ describe('testCopyReason', () => {
 
   it(`a test that drives the Mac on purpose sets ${REAL_MAC_ENV}=1`, () => {
     expect(testCopyReason({ dataDir: '/tmp/x', argv: ['--_ephemeral-child'], env: { [REAL_MAC_ENV]: '1', VITEST: 'true' }, tmpRoots: TMP })).toBeNull()
+  })
+
+  // 2026-12-16: the account's home was bun's os.userInfo() home, which answers $HOME, so a stand-in
+  // home never showed. It comes from the user database (made-up entries below).
+  it('the account home is read from the user database, never from $HOME', () => {
+    const passwd = 'root:x:0:0:root:/root:/bin/bash\nmarina:x:1234:1234:Marina: Ops:/home/marina:/bin/zsh\n'
+    expect(homeOfUid(passwd, 1234)).toBe('/home/marina')
+    expect(homeOfUid(passwd, 99)).toBeNull()
+    // macOS's id -P: class, change and expire before the full name, which may hold a colon.
+    expect(homeOfUid('marina:********:501:20::0:0:Marina: Ops:/Users/marina:/bin/zsh\n', 501)).toBe('/Users/marina')
+    const asked: string[] = []
+    const io = (platform: string) => ({
+      platform, uid: 501,
+      run: (file: string, args: string[]) => { asked.push([file, ...args].join(' ')); return 'marina:********:501:20::0:0:Marina:/Users/marina:/bin/zsh' },
+      read: (file: string) => { asked.push(file); return 'marina:x:501:20:Marina:/home/marina:/bin/sh' },
+    })
+    expect(accountHomeDir(io('darwin'))).toBe('/Users/marina')
+    expect(accountHomeDir(io('linux'))).toBe('/home/marina')
+    expect(asked).toEqual(['/usr/bin/id -P', '/etc/passwd'])
+    expect(accountHomeDir({ ...io('linux'), uid: null })).toBeNull()
+    expect(accountHomeDir({ ...io('darwin'), run: () => null })).toBeNull()
+    // With the entry read, a stand-in HOME shows.
+    expect(testCopyReason({ dataDir: '/srv/fake/.open-walnut', argv: [], env: { HOME: '/srv/fake' }, tmpRoots: TMP, accountHome: accountHomeDir(io('darwin')) })).toBe('a Walnut with a stand-in home folder')
   })
 })

@@ -10,6 +10,7 @@
  * the Mac but never changes it, unless the test asks for that on purpose with
  * WALNUT_RHYTHM_REAL_MAC=1.
  */
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -47,8 +48,41 @@ export function testCopyReason(input: {
   return null
 }
 
-function accountHomeDir(): string | null {
-  try { return os.userInfo().homedir || null } catch { return null }
+/**
+ * The account's own home from the user database, never $HOME: bun's os.userInfo() answers $HOME,
+ * so a stand-in home never showed (2026-12-16). The steps of the core's lib/account.ts, which a
+ * plugin cannot import: `id -P` on macOS, /etc/passwd elsewhere. Asked once, when the plugin
+ * starts; null when it cannot be read (the other signals still count).
+ */
+export function accountHomeDir(io: {
+  platform: string
+  uid: number | null
+  run: (file: string, args: string[]) => string | null
+  read: (file: string) => string | null
+} = realAccountIo): string | null {
+  if (io.uid === null) return null
+  const text = io.platform === 'darwin' ? io.run('/usr/bin/id', ['-P']) : io.read('/etc/passwd')
+  return text === null ? null : homeOfUid(text, io.uid)
+}
+
+/** The home of `uid` in passwd lines (name:passwd:uid:gid:...:dir:shell, macOS's longer form too). */
+export function homeOfUid(text: string, uid: number): string | null {
+  for (const line of text.split('\n')) {
+    const f = line.trim().split(':')
+    // The home and shell are read from the end: Directory Services lets a colon into the full name.
+    if (f.length >= 7 && f[2] === String(uid) && f[f.length - 2]!.startsWith('/')) return f[f.length - 2]!
+  }
+  return null
+}
+
+const realAccountIo = {
+  platform: process.platform,
+  uid: typeof process.getuid === 'function' ? process.getuid() : null,
+  run: (file: string, args: string[]): string | null => {
+    const r = spawnSync(file, args, { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] })
+    return r.status === 0 ? r.stdout : null
+  },
+  read: (file: string): string | null => { try { return fs.readFileSync(file, 'utf8') } catch { return null } },
 }
 
 function sameDir(a: string, b: string): boolean {

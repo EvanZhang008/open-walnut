@@ -27,9 +27,9 @@ const home = process.env.HOME ?? ''
 // account's home comes from its user record (Bun's os.userInfo().homedir follows $HOME).
 const accountHome = await (async () => {
   const { execFileSync } = await import('node:child_process')
-  const os = await import('node:os')
   try {
-    if (process.platform === 'darwin') return execFileSync('dscl', ['.', '-read', `/Users/${os.userInfo().username}`, 'NFSHomeDirectory'], { encoding: 'utf8' }).split(':').pop()!.trim()
+    // id -P: the entry of this process's uid (a name from Bun's userInfo would be $USER's). The home is next to last.
+    if (process.platform === 'darwin') return execFileSync('/usr/bin/id', ['-P'], { encoding: 'utf8' }).trim().split(':').slice(-2)[0]!.trim()
     return execFileSync('getent', ['passwd', String(process.getuid?.() ?? '')], { encoding: 'utf8' }).split(':')[5]!.trim()
   } catch {
     return ''
