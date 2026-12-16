@@ -56,6 +56,7 @@ import { LOOP_SQLITE_BUDGET_MS } from '../../../src/core/sqlite-loop-budget.js'
 import { CJK_WORDS, fillHostReplicaSessions, REPLICA_HOST, rng, size, text } from '../../helpers/real-size-home.js'
 import { threadCpuIsPrecise, threadCpuMs } from '../../helpers/thread-cpu.js'
 import { CALL_CPU_FLOOR_MS } from '../../helpers/loop-sqlite-verdict.js'
+import { turnDiag, type TurnDiag } from '../../helpers/turn-diag.js'
 import type { SessionRecord } from '../../../src/core/types.js'
 
 const ENV = ['WALNUT_ROLE', 'WALNUT_HOST_KEY'] as const
@@ -117,7 +118,19 @@ const heapNow: () => number = (() => {
  * windows it was 0.2 to 1.9 ms of each turn, and up to 22 percent of the samples of the host's
  * longest turns (c107-probe.log, c104-stacks-host-send.txt).
  */
+/**
+ * ROWS_PARTS_LOOP_DIAG=1: each probe also profiles its run and reports, after it, what filled each
+ * turn past the budget (tests/helpers/turn-diag.ts). A measurement of its own, for a diagnosis only.
+ */
+const DIAG = !!process.env.ROWS_PARTS_LOOP_DIAG
+
+/** The diagnosis of a run's turns past the budget, printed when ROWS_PARTS_LOOP_DIAG is set. */
+async function sayDiag(label: string, m: Probed): Promise<void> {
+  if (DIAG) console.info(`[turn diag] ${label}: ${await m.diag.report(LOOP_SQLITE_BUDGET_MS)}`)
+}
+
 function probeTurns(state: () => string = () => '', beforeTick: () => void = () => {}): { note(event: string, ms?: number): void; stop(): Probed } {
+  const diag = turnDiag(DIAG)
   let lastHeap = heapNow()
   let last = threadCpuMs()!
   let turnMs = 0
@@ -143,6 +156,7 @@ function probeTurns(state: () => string = () => '', beforeTick: () => void = () 
     const what = `${d.toFixed(1)} ms, heap ${mb(lastHeap)} -> ${mb(heap)} MB${fell}${gc}${state()}: ${events.join(' ') || 'none of the send\'s own steps'}${other}`
     if (d > LOOP_SQLITE_BUDGET_MS) over.push(what)
     if (d > turnMs) longest = what
+    diag.tick(d, `${mb(lastHeap)} -> ${mb(heap)} MB`)
     turnMs = Math.max(turnMs, d)
     lastHeap = heap
     events = []
@@ -157,11 +171,11 @@ function probeTurns(state: () => string = () => '', beforeTick: () => void = () 
       events.push(event)
       if (ms !== undefined) notedMs = (notedMs ?? 0) + ms
     },
-    stop: () => { tick(); clearInterval(probe); gcObserver?.disconnect(); return { turnMs, turns, over, longest, load: os.loadavg()[0]! } },
+    stop: () => { tick(); clearInterval(probe); gcObserver?.disconnect(); return { turnMs, turns, over, longest, load: os.loadavg()[0]!, diag } },
   }
 }
 
-interface Probed { turnMs: number; turns: number; over: string[]; longest: string; load: number }
+interface Probed { turnMs: number; turns: number; over: string[]; longest: string; load: number; diag: TurnDiag }
 
 /** One run's line: its longest turn and what was in it, the turns past the budget of all, the load. */
 function runLine(name: string, m: Probed, wallMs: number, extra = ''): string {
@@ -371,6 +385,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       jsonSpy.mockRestore()
       const m = probe.stop()
       const wallMs = performance.now() - wallAt
+      await sayDiag(`host send run ${run}`, m)
       h.onClose()
       ws.close()
       await far.stop()
@@ -508,6 +523,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       await far.line('recs ')
       const m = probe.stop()
       const wallMs = performance.now() - wallAt
+      await sayDiag(`live run ${run}`, m)
       h.onClose()
       ws.close()
       await far.stop()
@@ -640,6 +656,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       if (held) await held
       const m = probe.stop()
       const wallMs = performance.now() - wallAt
+      await sayDiag(`leader ${name}`, m)
       side.stop()
       await host.stop()
       await new Promise<void>((resolve) => wss.close(() => resolve()))
