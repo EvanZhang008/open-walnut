@@ -17,6 +17,7 @@
  * Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
 import { cardView, unreadReplyAbove, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, unreadReplyOf, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
 import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../src/core/org/reply-card-switch'
@@ -234,5 +235,28 @@ describe('threads_ack_every_card: the unit rules', () => {
     setAckEveryCard(() => true)
     expect(cardStartsFolded(fyi)).toBe(false)
     expect(cardStartsFolded(work)).toBe(true)
+  })
+})
+
+describe('every Acknowledge key presses through the one stay path', () => {
+  // A key that wrote around leave.patch (useLeaveCard.ts, the list's useAckStay update under it) would
+  // read his words without the card greying in place with its Undo (2026-12-16: the stay is the promise
+  // of every Acknowledge). `onClick={onAck}` is a key whose caller hands in the press (CardBoxFootAck,
+  // OrgThreads.tsx: `onAck={() => void leave.patch(ackPatch)}`): its caller is checked the same way.
+  const dir = 'web/src/components/org'
+  const KEY = /data-testid="org-thread(?:-entry)?-ack(?:-every)?"[^>]*?onClick=\{([^}]*)\}/g
+  it('each key\'s press is leave.patch, or an onAck its caller builds from leave.patch', () => {
+    const loose: string[] = []
+    let n = 0
+    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.tsx'))) {
+      const src = fs.readFileSync(`${dir}/${f}`, 'utf8')
+      for (const m of src.matchAll(KEY)) {
+        n++
+        if (!/leave\.patch\(/.test(m[1]!) && m[1]!.trim() !== 'onAck') loose.push(`${f}: ${m[0].slice(0, 120)}`)
+      }
+      for (const m of src.matchAll(/onAck=\{([^}]*\})?[^}]*\}/g)) if (!/leave\.patch\(/.test(m[0])) loose.push(`${f}: onAck not through leave.patch: ${m[0].slice(0, 120)}`)
+    }
+    expect(n).toBeGreaterThanOrEqual(6)
+    expect(loose).toEqual([])
   })
 })

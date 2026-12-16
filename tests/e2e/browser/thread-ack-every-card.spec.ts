@@ -18,6 +18,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
+import { holdServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -39,6 +40,7 @@ const CASES: Case[] = [
 ]
 const nodes = new Map<string, { project: string; lead: string; id: string; msg: string }>()
 const made: string[] = []
+let walnutHomeOfRun = ''
 
 test.describe.configure({ mode: 'default' })
 test.setTimeout(180_000)
@@ -47,6 +49,7 @@ test.beforeAll(async ({ request }) => {
   test.setTimeout(240_000)
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  walnutHomeOfRun = walnutHome
   const now = Date.now()
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
   for (const [i, c] of CASES.entries()) {
@@ -123,6 +126,16 @@ async function storedThread(page: Page, lead: string, id: string): Promise<{ sta
   return body.threads.find((t) => t.id === id)!
 }
 
+/**
+ * The server's own threads_ack_stays held on for `run`: the page's flags alone grey the card, but its Undo
+ * is the server's record of his press (threads-store.ts patchThread, thread-ack-undo.ts), kept only with
+ * the server's switch on, as production has it (both read one config).
+ */
+async function withServerStays(request: Parameters<typeof holdServerFlags>[0], run: () => Promise<void>): Promise<void> {
+  const release = await holdServerFlags(request, walnutHomeOfRun, { threads_ack_stays: true })
+  try { await run() } finally { await release(request) }
+}
+
 /** His press on the card's Acknowledge, its write answered. */
 async function acknowledge(page: Page, card: Locator, id: string): Promise<void> {
   const key = card.locator(ACK).first()
@@ -133,7 +146,7 @@ async function acknowledge(page: Page, card: Locator, id: string): Promise<void>
   expect(res.ok(), `PATCH ${res.status()}: ${await res.text()}`).toBe(true)
 }
 
-test('a Working card with a reply he has not read: open in For your information, Acknowledge greys it with Undo, it stays Working and leaves the group after the stay', async ({ page }) => {
+test('a Working card with a reply he has not read: open in For your information, Acknowledge greys it with Undo, it stays Working and leaves the group after the stay', async ({ page, request }) => withServerStays(request, async () => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const c = CASES[0]!
@@ -154,9 +167,9 @@ test('a Working card with a reply he has not read: open in For your information,
   await endTimer(page)
   await expect(rail.locator(`[data-testid="org-thread-group"][data-group="read"] [data-thread-id="${n.id}"]`)).toHaveCount(0, { timeout: 30_000 })
   expect(errors).toEqual([])
-})
+}))
 
-test('his Undo brings the reply back unread, with its Acknowledge', async ({ page }) => {
+test('his Undo brings the reply back unread, with its Acknowledge', async ({ page, request }) => withServerStays(request, async () => {
   const c = CASES[1]!
   const n = nodes.get(c.name)!
   const rail = await openLead(page, c)
@@ -172,9 +185,9 @@ test('his Undo brings the reply back unread, with its Acknowledge', async ({ pag
   await expect(card.getByTestId('thread-ack-stay-undo')).toHaveCount(0)
   await expect.poll(async () => (await storedThread(page, n.lead, n.id)).messages.find((m) => m.id === n.msg)?.readAt ?? null, { timeout: 15_000 }).toBeNull()
   await expect(rail.locator(`[data-testid="org-thread-group"][data-group="read"] [data-thread-id="${n.id}"]`)).toHaveCount(1)
-})
+}))
 
-test('a thread its node closed with a reply he has not read: Acknowledge greys the reply with Undo; the thread stays closed', async ({ page }) => {
+test('a thread its node closed with a reply he has not read: Acknowledge greys the reply with Undo; the thread stays closed', async ({ page, request }) => withServerStays(request, async () => {
   const c = CASES[2]!
   const n = nodes.get(c.name)!
   const rail = await openLead(page, c)
@@ -190,7 +203,7 @@ test('a thread its node closed with a reply he has not read: Acknowledge greys t
   const stored = await storedThread(page, n.lead, n.id)
   expect(stored.closed).toBeTruthy()
   expect(stored.messages.find((m) => m.id === n.msg)?.readAt).toBeTruthy()
-})
+}))
 
 test('off: the Working card with an unread reply starts folded, no Acknowledge on it', async ({ page }) => {
   const c = CASES[3]!
