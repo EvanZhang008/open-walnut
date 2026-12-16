@@ -895,6 +895,76 @@ describe('the full compare (the change log checked)', () => {
     expect((await tm.getTask(ids[1]!)).title).toBe('raw');
   });
 
+  it('another process commits right after the compare\'s last check: the cache\'s log position is the one of the rows applied, so the next reload reads that commit, and a whole-store write keeps it', async () => {
+    const ids = await seed(6);
+    await serverStart();
+    tm._setFullCompareForTesting(tm.FULL_COMPARE_EVERY_MS);
+    let committed = false;
+    tm._onFullCompareApplyForTesting(() => { if (!committed) { committed = true; otherTitle(ids[5]!, 'after the check'); } });
+    unlogged(ids[2]!, 'unlogged', ids[4]!);
+    expect((await tm.getTask(ids[2]!)).title).toBe('Task 2');
+
+    await tm._fullCompareForTesting();
+
+    expect(committed).toBe(true);
+    expect(tm._storeStatsForTesting()).toMatchObject({ fullCompares: 1, fullCompareMismatches: 1 });
+    expect((await tm.getTask(ids[5]!)).title).toBe('after the check');
+    await tm._writeStoreForTesting(await tm._readStoreForTesting());
+    expect(taskDb.getDb()!.prepare('SELECT title FROM tasks WHERE id = ?').pluck().get(ids[5]!)).toBe('after the check');
+    expect((await tm.getTask(ids[2]!)).title).toBe('unlogged');
+  });
+
+  it('a compare its timer starts on a stale cache reads nothing and is no give-up; the next reload starts it', async () => {
+    const ids = await seed(4);
+    await serverStart();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    tm._setFullCompareForTesting(60_000);
+    const info = vi.spyOn(log.task, 'info');
+    otherTitle(ids[0]!, 'one');
+    expect((await tm.getTask(ids[0]!)).title).toBe('one');
+    await tm._fullCompareForTesting();
+    expect(between.digestReads).toBe(1);
+    // Another process commits and nobody reads: the cache stays stale when the timer fires.
+    otherTitle(ids[1]!, 'two');
+    await vi.advanceTimersByTimeAsync(60_000);
+    await tm._fullCompareForTesting();
+    expect(between.digestReads).toBe(1);
+    expect(gaveUp(info)).toEqual([]);
+    // No timer left to find it stale again: the next reload starts the compare.
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(between.digestReads).toBe(1);
+    expect((await tm.getTask(ids[1]!)).title).toBe('two');
+    await tm._fullCompareForTesting();
+    expect(between.digestReads).toBe(2);
+    expect(comparedLines(info)).toHaveLength(2);
+    expect(gaveUp(info)).toEqual([]);
+  });
+
+  it('a compare still running when the compare\'s state is reset (a test\'s reset) leaves the new state alone', async () => {
+    const ids = await seed(4);
+    await serverStart();
+    tm._setFullCompareForTesting(tm.FULL_COMPARE_EVERY_MS);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    tm._onFullCompareStepForTesting(async (step) => { if (step === 'read') await held; });
+    otherTitle(ids[0]!, 'one');
+    expect((await tm.getTask(ids[0]!)).title).toBe('one');
+    const stale = tm._fullCompareForTesting();
+    expect(stale).not.toBeNull();
+    for (let i = 0; i < 100_000 && between.digestReads === 0; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(between.digestReads).toBe(1);
+
+    tm._setFullCompareForTesting(tm.FULL_COMPARE_EVERY_MS);
+    release();
+    await stale;
+
+    // The new state's first compare is still due at the next reload.
+    otherTitle(ids[1]!, 'two');
+    expect((await tm.getTask(ids[1]!)).title).toBe('two');
+    await tm._fullCompareForTesting();
+    expect(between.digestReads).toBe(2);
+  });
+
   /**
    * A compare that would apply (a row changed unlogged), and a write at one of its steps: it gives up
    * there, says so, and the write is in the cache. Each step's check, deleted, makes its test red: the

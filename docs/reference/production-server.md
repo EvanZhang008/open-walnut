@@ -429,7 +429,8 @@ tasks); the loop compares those with the digests of the cached tasks' stored row
 rows whose digests differ, to compare them value by value. The line `task store compared with every
 row` gives `rows`, `compared`, `unknown` (cached tasks with no stored row to compare), `digestsDiffered`,
 `rowsRead`, `differed`, `added`, `gone`, `sameOrder`, `bytesToLoop`, `longestTurnMs`, `loopMs` and `ms`
-(a warning when any row differed, and the table's rows become the cache). A compare that gives up (a
+(a warning when any row differed, and the table's rows become the cache). A compare that finds the
+cache stale at its start reads nothing and waits for the next reload. A compare that gives up (a
 write landed under it, its read failed) says why in `task store full compare gave up`, and the next
 starts 5 minutes later, twice as long after each give-up in a row, at most an hour; when none has
 finished for 3 hours a warning says so. A project's settings, a new project and a

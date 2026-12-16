@@ -552,6 +552,8 @@ function logReload(meter: ReloadMeter, path: 'change log' | 'in place' | 'worker
  * differ, to compare them value by value. The count of rows that differed is logged (a warning
  * when any did), and when any did, the cache is made the table's.
  *
+ * A compare that finds the cache stale at its start (another connection committed, a reload runs)
+ * reads nothing and is no give-up: the next reload, whose cache is current, starts it.
  * A compare that gives up (a write landed under it, its read failed) says why, and the next one
  * starts FULL_COMPARE_RETRY_MS later, twice as long after each give-up in a row, never longer than
  * FULL_COMPARE_EVERY_MS: before 2026-12-16 a compare that gave up started again at the next reload,
@@ -590,6 +592,11 @@ export function _setFullCompareForTesting(everyMs: number | null, opts: { retryM
 }
 /** Tests: the full compare running, to wait for (null when none). */
 export function _fullCompareForTesting(): Promise<void> | null { return fullCompare; }
+/** Why a compare gave up when the cache was not current at its start: no give-up, the next reload starts it. */
+const FULL_COMPARE_NOT_CURRENT = 'the cache was not current at its start';
+/** Tests: runs right after the compare's last check, before its apply (another process commits there). */
+let fullCompareAppliedForTesting: (() => void) | null = null;
+export function _onFullCompareApplyForTesting(fn: (() => void) | null): void { fullCompareAppliedForTesting = fn; }
 /** Tests: `fn` runs at each step of a compare (null: none). */
 export function _onFullCompareStepForTesting(fn: ((step: FullCompareStep) => void | Promise<void>) | null): void { fullCompareStepForTesting = fn; }
 
@@ -603,6 +610,7 @@ function resetFullCompare(): void {
   fullCompareWaitingSince = null;
   fullCompareStaleWarnedAt = -Infinity;
   fullCompareStepForTesting = null;
+  fullCompareAppliedForTesting = null;
 }
 
 /** The wait before the next compare after `giveUps` in a row gave up. */
@@ -624,11 +632,21 @@ function fullCompareIfDue(): void {
   if (!changeLogOn || fullCompareEveryMs === null || fullCompare !== null) return;
   const startedAt = Date.now();
   if (fullCompareDueAt !== null && startedAt < fullCompareDueAt) return;
+  const waitStarts = fullCompareWaitingSince === null;
   fullCompareWaitingSince ??= startedAt;
   // Taken at the start: whatever this one does, the next does not start before this.
   fullCompareDueAt = startedAt + fullCompareRetryDelay(fullCompareGiveUps + 1);
   const run: Promise<void> = compareEveryRow().catch((err: unknown) => `its read failed: ${err instanceof Error ? err.message : String(err)}`).then((gaveUp) => {
+    // A run the state was reset under (a test's reset) leaves the new state alone.
+    if (fullCompare !== run) return;
     const now = Date.now();
+    // Nothing read: the cache was stale or being loaded. No give-up and no wait: the next reload,
+    // whose cache is current, starts it (a timer here would only find the cache stale again).
+    if (gaveUp === FULL_COMPARE_NOT_CURRENT) {
+      fullCompareDueAt = null;
+      if (waitStarts) fullCompareWaitingSince = null;
+      return;
+    }
     if (gaveUp === null) {
       fullCompareGiveUps = 0;
       fullCompareLastReason = null;
@@ -646,7 +664,8 @@ function fullCompareIfDue(): void {
       log.task.warn('task store full compare: none has finished for a long time; the change log is not checked meanwhile', { sinceMs: waited, giveUps: fullCompareGiveUps, lastReason: gaveUp });
     }
   }).finally(() => {
-    if (fullCompare === run) fullCompare = null;
+    if (fullCompare !== run) return;
+    fullCompare = null;
     armFullCompareTimer();
   });
   fullCompare = run;
@@ -675,8 +694,12 @@ async function compareEveryRow(): Promise<string | null> {
   await yieldLoopTurn();
   const db = getDb();
   const cached = taskStoreCache;
-  if (!db || cached === null || !storeViewCurrent()) return 'the cache was not current at its start';
+  if (!db || cached === null || !storeViewCurrent()) return FULL_COMPARE_NOT_CURRENT;
   const mark = storeMark(db);
+  // The log's position with the mark: the apply's check proves no commit landed since, so every row
+  // the compare reads is of this position. Read at the apply, a commit after the check would be
+  // taken as in the cache (its entry before the position), and a whole-store write could undo it.
+  const logMark = readChangeLogMark(db);
   const startedAt = performance.now();
   const meter = { longestTurnMs: 0, loopMs: 0 };
   const turn = (ms: number) => { meter.loopMs += ms; if (ms > meter.longestTurnMs) meter.longestTurnMs = ms; };
@@ -761,6 +784,7 @@ async function compareEveryRow(): Promise<string | null> {
   if (rows.size !== toRead.length + unknown.length) return 'a row it read again was not there by its id';
   await yieldLoopTurn();
   if (!await holds('apply')) return 'a write landed before its apply';
+  fullCompareAppliedForTesting?.();
   // From here to the apply nothing yields: every row read since the mark is the table's now.
   const applyAt = performance.now();
   const tasks = new Array<Task>(read.keys.length);
@@ -785,7 +809,7 @@ async function compareEveryRow(): Promise<string | null> {
   }
   storeStats.fullCompares += 1;
   storeStats.fullCompareMismatches += mismatched;
-  applyLoadedStore(db, { tasks, shadow: { fingerprints, order: read.keys }, registry: readRegistryRows(db), reused, logMark: readChangeLogMark(db) }, 'compared', mark.version ?? undefined);
+  applyLoadedStore(db, { tasks, shadow: { fingerprints, order: read.keys }, registry: readRegistryRows(db), reused, logMark }, 'compared', mark.version ?? undefined);
   turn(performance.now() - applyAt);
   log.task.warn('task store compared with every row: rows differed from the cache; the table\'s rows are the cache now', { ...counts, longestTurnMs: Math.round(meter.longestTurnMs), loopMs: Math.round(meter.loopMs) });
   return null;
