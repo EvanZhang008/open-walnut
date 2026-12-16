@@ -360,7 +360,8 @@ describe('daemon wiring: session reap, registry, orphan poll, send paths and str
   // epoch would not change), and reap dead-session streams after 7 days.
   it('daemon: derive prod streams dir from HOME with legacy /tmp fallback', () => {
     expect(standaloneSrc).toMatch(/PROD_STREAMS_DIR = path\.join\(HOME_DIR, '\.open-walnut', 'tmp', 'streams'\)/)
-    expect(standaloneSrc).toMatch(/LEGACY_STREAMS_DIR = process\.env\.WALNUT_LEGACY_STREAMS_DIR \|\| '\/tmp\/open-walnut-streams'/)
+    expect(standaloneSrc).toMatch(/LEGACY_STREAMS_DEFAULT = '\/tmp\/open-walnut-streams'/)
+    expect(standaloneSrc).toMatch(/LEGACY_STREAMS_DIR = process\.env\.WALNUT_LEGACY_STREAMS_DIR \|\| LEGACY_STREAMS_DEFAULT/)
   })
   it('daemon: migrate legacy streams at startup, skipping live pgids and never overwriting', () => {
     expect(standaloneSrc).toMatch(/function migrateLegacyStreams/)

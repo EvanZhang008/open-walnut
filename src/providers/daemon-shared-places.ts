@@ -16,7 +16,7 @@
  */
 
 /** The daemon's log line, once, when it leaves the shared places alone (the guard tests read it). */
-export const SHARED_PLACES_LEFT_ALONE = 'machine-wide shared places left alone: this daemon runs under a HOME that is not the account\'s'
+export const SHARED_PLACES_LEFT_ALONE = 'machine-wide shared places left alone: this process runs under a HOME that is not the account\'s'
 
 /** Whether a daemon whose HOME is `home` may write in the machine-wide shared places. */
 export function sharedPlacesAreOurs(io: {

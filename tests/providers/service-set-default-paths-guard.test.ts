@@ -55,6 +55,7 @@ const PLACES: Array<['binary' | 'daemon', string, Verdict]> = [
   ['daemon', "  return path.join(home, '.cache', 'open-walnut')", 'compared only (accountDaemonDir, serverImagesDir): a set\'s DAEMON_DIR is its own runtime dir, never the account\'s home daemon dir'],
   ['daemon', "PROD_STREAMS_DIR = path.join(HOME_DIR, '.open-walnut', 'tmp', 'streams')", 'prod dir only: a set\'s STREAMS_DIR is its install root\'s (SET_ID)'],
   ['daemon', "LEGACY_STREAMS_DIR = ", 'prod dir only: migrated only when STREAMS_DIR is PROD_STREAMS_DIR'],
+  ['daemon', "LEGACY_STREAMS_DEFAULT = ", 'prod dir only, and the account\'s own daemon\'s only (sharedPlacesOurs): a set never migrates'],
   ['daemon', "'.open-walnut', 'local', 'spawn-journal.jsonl')", 'shared by the spec: the spawn journal and cli-owners beside it'],
   ['daemon', "LEGACY_SPAWN_LEDGER_DIR = ", 'shared by the spec: its markers move into the shared spawn journal'],
   ['daemon', "'/tmp/open-walnut-test-' + ISOLATED_FOR", 'test servers only: an isolated daemon\'s own root'],

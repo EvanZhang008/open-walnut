@@ -391,6 +391,7 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/daemon-lost-files.ts',
   'src/providers/daemon-older-release-door.ts',
   'src/providers/session-registry-path.ts',
+  'src/providers/daemon-shared-places.ts',
   'src/providers/daemon-command-drain.ts',
   'src/providers/daemon-repeatable-commands.ts',
   'src/providers/demo-daemon-quiesce-core.ts',
