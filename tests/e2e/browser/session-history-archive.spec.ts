@@ -1,7 +1,8 @@
 /**
  * A session whose history the archive compressed (src/providers/transcript-archive.ts)
- * opens like any other: its messages show, and the transcript is back on disk
- * plain, byte for byte as the archive's manifest recorded it
+ * opens like any other: its messages show, read from the archive itself. Since
+ * 2026-12-15 no read brings it back to disk (transcript-read-through.ts): the
+ * transcript and its subagent file stay compressed beside their manifest
  * (archived-history-fixture.ts seeds it already compressed).
  */
 import { test, expect } from '@playwright/test'
@@ -10,7 +11,7 @@ import path from 'node:path'
 import { ARCHIVED_LAST_ANSWER, ARCHIVED_SESSION, ARCHIVED_TASK, ARCHIVED_TITLE } from './archived-history-fixture'
 import { waitForBoardList } from './home-navigation-helpers'
 
-test('an archived session opens with its whole history and is plain on disk again', async ({ page }) => {
+test('an archived session opens with its whole history and stays archived on disk', async ({ page }) => {
   const res = await page.request.get(`/api/sessions/${ARCHIVED_SESSION}`)
   expect(res.ok()).toBeTruthy()
   const body = await res.json() as { cwd?: string; session?: { cwd?: string } }
@@ -33,9 +34,12 @@ test('an archived session opens with its whole history and is plain on disk agai
   await expect(panel.getByText('The invoice export drops the last line item', { exact: false })).toBeVisible({ timeout: 30_000 })
   await expect(panel.getByText(ARCHIVED_LAST_ANSWER)).toBeVisible()
 
-  expect(fs.existsSync(plain), 'opening it restored the transcript').toBe(true)
-  expect(fs.existsSync(`${plain}.gz`)).toBe(false)
-  expect(fs.existsSync(path.join(dir, `${ARCHIVED_SESSION}.walnut-archive.json`))).toBe(false)
-  expect(fs.readFileSync(path.join(dir, ARCHIVED_SESSION, 'subagents', 'agent-pw1.jsonl'), 'utf8')).toContain('checked page 119')
+  // Read through the archive: nothing was written back plain.
+  expect(fs.existsSync(plain), 'opening it left the transcript archived').toBe(false)
+  expect(fs.existsSync(`${plain}.gz`)).toBe(true)
+  expect(fs.existsSync(path.join(dir, `${ARCHIVED_SESSION}.walnut-archive.json`))).toBe(true)
+  const sidecar = path.join(dir, ARCHIVED_SESSION, 'subagents', 'agent-pw1.jsonl')
+  expect(fs.existsSync(sidecar), 'its subagent file stayed archived too').toBe(false)
+  expect(fs.existsSync(`${sidecar}.gz`)).toBe(true)
   await page.waitForTimeout(1500)
 })

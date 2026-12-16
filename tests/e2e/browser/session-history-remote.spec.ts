@@ -1,8 +1,9 @@
 /**
  * A session whose history went to remote storage (src/providers/transcript-offload.ts) opens
  * like any other: the panel says it is loading from remote storage while the download runs
- * (the fake storage holds each download a few seconds), then shows the whole conversation,
- * and the transcript is plain on disk again (remote-history-fixture.ts seeds it offloaded).
+ * (the fake storage holds each download a few seconds), then shows the whole conversation.
+ * Since 2026-12-15 the read takes the archive into memory only (transcript-read-through.ts):
+ * nothing comes back to disk, only the manifest stays (remote-history-fixture.ts seeds it offloaded).
  */
 import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
@@ -11,7 +12,7 @@ import { ARCHIVED_LAST_ANSWER } from './archived-history-fixture'
 import { REMOTE_IDS } from './remote-history-fixture'
 import { waitForBoardList } from './home-navigation-helpers'
 
-test('a session kept in remote storage shows a loading line, then its whole history, and is plain on disk again', async ({ page }) => {
+test('a session kept in remote storage shows a loading line, then its whole history, and nothing comes back to disk', async ({ page }) => {
   const res = await page.request.get(`/api/sessions/${REMOTE_IDS.sid}`)
   expect(res.ok()).toBeTruthy()
   const body = await res.json() as { cwd?: string; session?: { cwd?: string } }
@@ -38,10 +39,13 @@ test('a session kept in remote storage shows a loading line, then its whole hist
   await expect(panel.getByText(ARCHIVED_LAST_ANSWER)).toBeVisible()
   await expect(panel.locator('.session-history-loading-line')).toHaveCount(0)
 
-  expect(fs.existsSync(plain), 'opening it restored the transcript').toBe(true)
+  // Read from remote storage into memory: neither the transcript nor its archive was written here.
+  expect(fs.existsSync(plain), 'opening it brought nothing back to disk').toBe(false)
   expect(fs.existsSync(`${plain}.gz`)).toBe(false)
-  expect(fs.existsSync(manifest)).toBe(false)
-  expect(fs.readFileSync(path.join(dir, REMOTE_IDS.sid, 'subagents', 'agent-pw1.jsonl'), 'utf8')).toContain('checked page 119')
+  expect(fs.existsSync(manifest)).toBe(true)
+  const sidecar = path.join(dir, REMOTE_IDS.sid, 'subagents', 'agent-pw1.jsonl')
+  expect(fs.existsSync(sidecar)).toBe(false)
+  expect(fs.existsSync(`${sidecar}.gz`)).toBe(false)
   await page.waitForTimeout(1500)
 })
 
