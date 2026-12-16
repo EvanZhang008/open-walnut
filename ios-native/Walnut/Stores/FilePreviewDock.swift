@@ -374,6 +374,21 @@ final class FilePreviewDock {
     /// The dock bar's whole existence condition.
     var dockBarVisible: Bool { docked != nil && presented == nil }
 
+    /// How tall the seat's capsule is while it is DRAWN, 0 while it is not (no seat, the keyboard
+    /// up, the composer's height unknown): the bar tells it itself (`FilePreviewDockBar.onHeight`),
+    /// since its height is its text's and the reader's type size. Read by whatever floats over the
+    /// bottom edge of a page the seat rests on (the jump to the newest message), through `seatRoom`.
+    private(set) var seatHeight: CGFloat = 0
+
+    /// How far above a page's own bottom edge (the composer's top) the seat's top stands: the gap it
+    /// floats with and its height. 0 while no seat is drawn.
+    var seatRoom: CGFloat { seatHeight > 0 ? FilePreviewDockBar.gap + seatHeight : 0 }
+
+    func reportSeatHeight(_ height: CGFloat) {
+        guard seatHeight != height else { return }
+        seatHeight = height
+    }
+
     /// The last positive height ANY registered composer reported, or nil while none
     /// is registered.
     ///

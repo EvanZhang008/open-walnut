@@ -158,6 +158,17 @@ final class FilePreviewDockTests: XCTestCase {
             "the evicted report must still reopen where he left it")
     }
 
+    /// What floats over the bottom of a page stands above the seat only while the seat is drawn
+    /// (the jump to the newest message, `JumpToNewestButton`).
+    func testTheSeatRoomIsItsGapAndHeightWhileTheBarIsDrawnAndNothingAfter() {
+        let dock = FilePreviewDock()
+        XCTAssertEqual(dock.seatRoom, 0, "no seat has been drawn")
+        dock.reportSeatHeight(44)
+        XCTAssertEqual(dock.seatRoom, FilePreviewDockBar.gap + 44)
+        dock.reportSeatHeight(0)
+        XCTAssertEqual(dock.seatRoom, 0, "the bar left: what floated above it comes back down")
+    }
+
     func testDockBarShowsOnlyWhenThereIsASeatAndNothingIsOnScreen() {
         let dock = FilePreviewDock()
         XCTAssertFalse(dock.dockBarVisible, "no preview has ever been opened")

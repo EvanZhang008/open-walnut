@@ -39,4 +39,10 @@ enum SendKeepsPlace {
 
     /// A store's send: whether it re-pins and scrolls to the newest message.
     @MainActor static func goesToEnd(pinned: Bool, gap: CGFloat) -> Bool { rule(keepsPlace: isOn, pinned: pinned, gap: gap) }
+
+    /// Pure: whether he reads earlier in a conversation, which is when the jump to the newest message
+    /// is offered. Not pinned, and the end known to be more than `nearEnd` under what he sees: a send
+    /// from here would stay where he reads (`rule`). A gap no timeline told yet is not reading earlier
+    /// (the button must not flash on a conversation that has not scrolled).
+    static func readsEarlier(pinned: Bool, gap: CGFloat) -> Bool { !pinned && gap > nearEnd && gap < unknownGap }
 }

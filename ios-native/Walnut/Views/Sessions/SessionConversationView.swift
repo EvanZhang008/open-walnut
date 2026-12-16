@@ -1184,6 +1184,14 @@ struct SessionConversationView: View {
             programmaticFrozen: { programmaticGeometryFrozen },
             repin: { scrollToBottom() }
         ))
+        // The way down after a send that stayed where he reads (`SendKeepsPlace`); draws only then.
+        .overlay(alignment: .bottomTrailing) {
+            JumpToNewestButton(
+                readsEarlier: { store.readsEarlier },
+                hasFailedSend: { store.hasFailedSend },
+                jump: { store.jumpToNewest() }
+            )
+        }
     }
 
     /// Freeze geometry briefly so this programmatic move cannot masquerade as

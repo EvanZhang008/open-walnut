@@ -288,6 +288,9 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     /// automatic retry is still pending ("Waiting for Mac…"). nil = the plain
     /// give-up copy.
     var retryNotice: String? = nil
+    /// The bubble reads as the red "Not sent": it failed and no automatic retry is coming. A failed
+    /// bubble that still carries a `retryNotice` reads as the grey "Waiting for ..." and sends itself.
+    var showsNotSent: Bool { failed == true && retryNotice == nil }
 
     private enum CodingKeys: String, CodingKey {
         case id, role, text, createdAt, kind, source, detail, resultPreview, agent

@@ -1318,6 +1318,14 @@ private struct MessageListView: View {
             programmaticFrozen: { programmaticGeometryFrozen },
             repin: { scrollToBottom() }
         ))
+        // The way down after a send that stayed where he reads (`SendKeepsPlace`); draws only then.
+        .overlay(alignment: .bottomTrailing) {
+            JumpToNewestButton(
+                readsEarlier: { chat.readsEarlier },
+                hasFailedSend: { chat.hasFailedSend },
+                jump: { chat.jumpToNewest() }
+            )
+        }
         .onDisappear {
             // Clear the flag too: cancelling the reset task alone would leave
             // a retained (tab-switched) view permanently geometry-frozen.

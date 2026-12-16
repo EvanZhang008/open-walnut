@@ -309,12 +309,39 @@ final class SessionConversationStore {
     /// `@ObservationIgnored` for the same reason as ChatStore's: it is written
     /// from inside the scroll view's layout pass and never read by a view body.
     @ObservationIgnored var bottomPinned = true {
-        didSet { if bottomPinned { readerLoadedHead = false } }
+        didSet {
+            if bottomPinned { readerLoadedHead = false }
+            updateReadsEarlier()
+        }
     }
     /// How far the conversation's end is under what he sees, as the timeline last told it
     /// (`SendKeepsPlace`; unknown until it does). Written from the same layout pass as the pin:
     /// never observed.
-    @ObservationIgnored var endGap: CGFloat = SendKeepsPlace.unknownGap
+    @ObservationIgnored var endGap: CGFloat = SendKeepsPlace.unknownGap {
+        didSet { updateReadsEarlier() }
+    }
+    /// He reads earlier in the conversation (`SendKeepsPlace.readsEarlier`): the one OBSERVED
+    /// shadow of the two fields above, so the jump to the newest message redraws when he
+    /// crosses the line and never on a scroll. Every write of the pin or the gap passes
+    /// through `updateReadsEarlier`, so it cannot go stale.
+    private(set) var readsEarlier = false
+
+    private func updateReadsEarlier() {
+        let now = SendKeepsPlace.readsEarlier(pinned: bottomPinned, gap: endGap)
+        if now != readsEarlier { readsEarlier = now }
+    }
+
+    /// The jump to the newest message (the button over the timeline): pins the conversation to
+    /// its end and asks the timeline to scroll there, as a send at the end does.
+    func jumpToNewest() {
+        bottomPinned = true
+        scrollToBottomSignal += 1
+    }
+
+    /// A send of his own that did not go sits at the end, out of sight when he reads earlier: the
+    /// jump says so. Only the bubbles drawn as "Not sent" count (`ChatMessage.showsNotSent`), never
+    /// one waiting for its automatic retry, which sends itself. Only the unsettled bubbles are read.
+    var hasFailedSend: Bool { pendingUser.contains { $0.showsNotSent } }
     /// The oldest rows held came from the reader's own Load earlier taps. While
     /// they read them (unpinned), reconcile keeps them; back at the bottom the
     /// usual cap applies again.

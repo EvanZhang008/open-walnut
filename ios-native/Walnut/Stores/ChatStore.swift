@@ -216,13 +216,41 @@ final class ChatStore {
     /// layout pass (`ScrollBottomTracking`) and is only ever read imperatively —
     /// never from a view body. Observing it made every geometry sample invalidate
     /// the timeline that produced it, which spun the main thread forever (P0-2).
-    @ObservationIgnored var bottomPinned = true
+    @ObservationIgnored var bottomPinned = true {
+        didSet { updateReadsEarlier() }
+    }
     /// How far the conversation's end is under what he sees, as the timeline last told it
     /// (`SendKeepsPlace`; unknown until it does). Written from the same layout pass as the pin:
     /// never observed.
-    @ObservationIgnored var endGap: CGFloat = SendKeepsPlace.unknownGap
+    @ObservationIgnored var endGap: CGFloat = SendKeepsPlace.unknownGap {
+        didSet { updateReadsEarlier() }
+    }
+    /// He reads earlier in the conversation (`SendKeepsPlace.readsEarlier`): the one OBSERVED
+    /// shadow of the two fields above, so the jump to the newest message redraws when he
+    /// crosses the line and never on a scroll. Every write of the pin or the gap passes
+    /// through `updateReadsEarlier`, so it cannot go stale.
+    private(set) var readsEarlier = false
     /// Bumped after layout-shifting mutations that should restore pinned intent.
     private(set) var scrollToBottomSignal = 0
+
+    private func updateReadsEarlier() {
+        let now = SendKeepsPlace.readsEarlier(pinned: bottomPinned, gap: endGap)
+        if now != readsEarlier { readsEarlier = now }
+    }
+
+    /// The jump to the newest message (the button over the timeline): pins the conversation to
+    /// its end and asks the timeline to scroll there, as a send at the end does.
+    func jumpToNewest() {
+        bottomPinned = true
+        scrollToBottomSignal += 1
+    }
+
+    /// A send of his own that did not go sits at the end, out of sight when he reads earlier: the
+    /// jump says so. Only the bubbles drawn as "Not sent" count (`ChatMessage.showsNotSent`), never
+    /// one waiting for its automatic retry. Only the last rows are read (a failed bubble stays where
+    /// it was put, and what follows it is a turn's rows), so a redraw never scans the history.
+    var hasFailedSend: Bool { messages.suffix(Self.failedSendLookback).contains { $0.showsNotSent } }
+    private static let failedSendLookback = 40
 
     /// First-paint pin guard. The first canonical load asks ScrollPosition to
     /// establish its bottom edge after variable-height rows have laid out.

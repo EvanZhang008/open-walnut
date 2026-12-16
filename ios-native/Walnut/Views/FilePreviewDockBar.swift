@@ -53,7 +53,8 @@ struct FilePreviewDockOverlay: View {
                     target: target,
                     onOpen: { reopened = target },
                     onClose: { dock.closeDocked() },
-                    composer: dock.composerClearance
+                    composer: dock.composerClearance,
+                    onHeight: { dock.reportSeatHeight($0) }
                 )
             }
         }
@@ -175,6 +176,9 @@ struct FilePreviewDockBar: View {
     /// second as the first is what painted the seat across the whole control row
     /// after a background/return (see `ComposerClearance`).
     var composer: ComposerClearance = .noComposer
+    /// Told the capsule's height once it is laid out, and 0 when the bar leaves: what floats over
+    /// the page above the seat reads it (`FilePreviewDock.seatRoom`) to stand clear.
+    var onHeight: (CGFloat) -> Void = { _ in }
 
     /// Standard iPhone portrait tab bar, excluding the home-indicator safe area
     /// (which the overlay already respects). The overlay is attached to the
@@ -338,6 +342,11 @@ struct FilePreviewDockBar: View {
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
         )
         .shadow(color: .black.opacity(0.14), radius: 8, y: 2)
+        // The capsule alone, before the clearance below it: how much room the seat takes up the page.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { measured in
+            onHeight(measured)
+        }
+        .onDisappear { onHeight(0) }
         // The tab pill's own insets, not a hand-picked 12 — see `horizontalInset`.
         .padding(.horizontal, Self.horizontalInset)
         .padding(.bottom, Self.bottomClearance(composer: composer))
