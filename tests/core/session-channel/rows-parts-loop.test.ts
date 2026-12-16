@@ -269,14 +269,40 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
         probe?.note(`flush ${kb}K ${(threadCpuMs()! - at).toFixed(1)}`)
         try { await run } finally { writing = '' }
       }
+      // Its compaction (a file past compactBytes), and the channel's live send of a durable batch.
+      const compacting = log as unknown as { compactNow(): Promise<void> }
+      const compactNow = compacting.compactNow.bind(log)
+      compacting.compactNow = async () => {
+        const was = writing
+        writing = `${was} (a compaction under way)`
+        try { await compactNow() } finally { writing = was }
+      }
+      const sending = channel as unknown as { live(recs: unknown[]): void }
+      const live = sending.live.bind(channel)
+      sending.live = (recs) => {
+        const at = threadCpuMs()!
+        live(recs)
+        probe?.note(`live(${recs.length} records) ${(threadCpuMs()! - at).toFixed(1)}`)
+      }
       await far.line('done ')
       while (!channel.leaderLive()) await new Promise((r) => setTimeout(r, 5))
       const wallAt = performance.now()
       probe = probeTurns(() => writing)
+      let appended = 0
+      let appendMs = 0
       for (const row of own) {
-        if (startLoopBudget.over()) await startLoopBudget.yieldTurn()
+        if (startLoopBudget.over()) {
+          probe.note(`appends(${appended}) ${appendMs.toFixed(1)}`)
+          appended = 0
+          appendMs = 0
+          await startLoopBudget.yieldTurn()
+        }
+        const at = threadCpuMs()!
         log.append(row.claudeSessionId, 'row', { resync: true, patch: row })
+        appended++
+        appendMs += threadCpuMs()! - at
       }
+      probe.note(`appends(${appended}) ${appendMs.toFixed(1)}`)
       await far.line('recs ')
       const m = probe.stop()
       const wallMs = performance.now() - wallAt
@@ -286,7 +312,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       await log.close()
       await fsp.rm(dir, { recursive: true, force: true })
       turns.push(m.turnMs)
-      reports.push(`run ${run}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns, ${(wallMs / 1000).toFixed(2)} s whole${m.over.length ? ` (over: ${m.over.join(' | ')})` : ''}`)
+      reports.push(`run ${run}: ${m.turnMs.toFixed(1)} ms longest of ${m.turns} turns, ${(wallMs / 1000).toFixed(2)} s whole${m.over.length ? ` (over: ${m.over.join(' | ')})` : ` (longest: ${m.longest})`}`)
     }
     const report = `[rows live, host] ${own.length} rows whole: ${reports.join('; ')}`
     console.info(report)

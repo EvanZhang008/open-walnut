@@ -428,10 +428,12 @@ export class HostChannel {
   }
 
   /**
-   * Room for another facts frame in this turn: the session side's slice not spent (start-budget.ts,
-   * its clock started at the turn's first frame) and the link holding no more than
-   * ROWS_SEND_HIGH_BYTES unwritten. A frame a turn made a read-back of the emitter's start 20 to 80
-   * percent longer than one send of it (2026-12-16, restart/c64-alt.log).
+   * Room for a facts frame in this turn: the session side's slice not spent (start-budget.ts: shared
+   * with its other work of the turn, the emitter's appends and the log's reads and writes) and the
+   * link holding no more than ROWS_SEND_HIGH_BYTES unwritten. A frame a turn made a read-back of the
+   * emitter's start 20 to 80 percent longer than one send of it; frames on a slice of their own,
+   * beside the emitter's 8 ms of appends in the same turn, came to 25.4 to 28.4 ms (2026-12-16,
+   * restart/c64-alt.log, c79-all.log, c83-live.log).
    */
   private roomNow(reader: Reader): boolean {
     return reader.alive && !startLoopBudget.over() && (reader.link.buffered?.() ?? 0) <= ROWS_SEND_HIGH_BYTES
@@ -547,12 +549,11 @@ export class HostChannel {
         // The event loop between slices of frames, and the link's written what it holds: a large
         // read-back never holds this service for its whole length, nor sits whole in the socket's queue.
         if (!(await this.drained(reader))) return
-        startLoopBudget.over()
-        do {
+        while (rest.length > 0 && this.roomNow(reader)) {
           const left = this.sendFactsFrame(reader, rest, true)
           reader.sentUpTo = rest[rest.length - left.length - 1]!.seq
           rest = left
-        } while (rest.length > 0 && this.roomNow(reader))
+        }
         await nextTurn()
       }
     }
@@ -568,15 +569,11 @@ export class HostChannel {
       const fresh = recs.filter((x) => x.seq > r.sentUpTo)
       if (fresh.length === 0) continue
       r.sentUpTo = fresh[fresh.length - 1].seq
-      // One frame of a read-back's size now; the rest of the batch from the outbox, a turn's slice of
-      // frames at a time. One durable batch of the emitter's start (each own row whole) was 25 to 55
-      // frames sent in one turn of 98 to 378 ms (2026-12-15, rows-parts-loop.test.ts).
-      if (r.outbox.length > 0 || r.draining) r.outbox.push(fresh)
-      else {
-        const rest = this.sendFactsFrame(r, fresh)
-        if (rest.length === 0) continue
-        r.outbox.push(rest)
-      }
+      // From the outbox, in a turn of its own, a slice of frames at a time: one durable batch of the
+      // emitter's start (each own row whole) was 25 to 55 frames sent in one turn of 98 to 378 ms
+      // (2026-12-15), and its first frame sent here, in the log's write, came to 9.8 ms of a turn of
+      // 27.4 beside the emitter's appends (2026-12-16, rows-parts-loop.test.ts, c81-live.log).
+      r.outbox.push(fresh)
       void this.drainOutbox(r)
     }
   }
@@ -596,14 +593,13 @@ export class HostChannel {
       while (r.alive && r.outbox.length > 0) {
         await nextTurn()
         if (!(await this.drained(r))) return
-        startLoopBudget.over()
-        do {
+        while (r.outbox.length > 0 && this.roomNow(r)) {
           const head = r.outbox[0]!
           if (!Array.isArray(head)) { r.outbox.shift(); r.link.send(head); continue }
           const rest = this.sendFactsFrame(r, head)
           if (rest.length > 0) r.outbox[0] = rest
           else r.outbox.shift()
-        } while (r.outbox.length > 0 && this.roomNow(r))
+        }
       }
     } catch (err) {
       this.fail(r, err)

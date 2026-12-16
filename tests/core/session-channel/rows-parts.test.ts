@@ -230,8 +230,8 @@ describe('the host\'s send', () => {
     for (let i = 0; i < 12; i++) log.append(`s${i}`, 'session:result', { i, text: 'r'.repeat(100_000) })
     await log.flush()
     host.flow('s11', 'session:text-delta', { sessionId: 's11', delta: 'after', msgId: 'm' })
-    // Only the first frame goes in the turn the batch became durable.
-    expect(opsOf(c.wire).filter((op) => op === 'facts')).toHaveLength(1)
+    // None goes in the turn the batch became durable (the log's write): it goes from the outbox.
+    expect(opsOf(c.wire).filter((op) => op === 'facts')).toHaveLength(0)
     await until(() => store.applied.length === 12 && c.wire.some((f) => f.op === 'flow'))
     const live = c.wire.filter((f) => f.op === 'facts' || f.op === 'flow')
     expect(live.map((f) => f.op)).toEqual(['facts', 'facts', 'facts', 'flow'])

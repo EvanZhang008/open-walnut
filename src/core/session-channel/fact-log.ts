@@ -431,23 +431,29 @@ export class FactLog {
   }
 
   private async compactNow(): Promise<void> {
-    const { records } = await readRecords(this.file)
+    const { records, raw } = await readRecords(this.file, true)
     const kept = compactRecords(records.filter((r) => r.seq > this.state.acked))
     const tmp = `${this.file}.tmp`
     const fh = await fsp.open(tmp, 'w', 0o600)
     let written = 0
     try {
-      // Made and written a piece of about FACT_WRITE_BYTES at a time, as a flush writes (writeBuffered):
-      // a log of the emitter's start (every own row whole) was 27 MB joined, encoded and written in
-      // one turn of 30 to 40 ms (2026-12-15, rows-parts-loop.test.ts live).
+      // Written a piece of about FACT_WRITE_BYTES at a time, as a flush writes (writeBuffered): a log
+      // of the emitter's start (every own row whole) was 27 MB joined, encoded and written in one
+      // turn of 30 to 40 ms (2026-12-15, rows-parts-loop.test.ts live). A record kept as it was goes
+      // as its line on disk, made again only when compactRecords stood another in for it: its JSON
+      // made again was the most of a compaction's loop (2026-12-16, c81-live.log).
+      const nl = Buffer.from('\n')
       for (let i = 0; i < kept.length;) {
-        let text = ''
-        for (; i < kept.length && (text === '' || text.length <= FACT_WRITE_BYTES); i++) {
-          if (startLoopBudget.over()) await startLoopBudget.yieldTurn()
-          text += JSON.stringify(kept[i]) + '\n'
+        const parts: Buffer[] = []
+        let bytes = 0
+        for (; i < kept.length && (bytes === 0 || bytes <= FACT_WRITE_BYTES); i++) {
+          const line = raw?.get(kept[i])
+          if (!line && startLoopBudget.over()) await startLoopBudget.yieldTurn()
+          const b = line ?? Buffer.from(JSON.stringify(kept[i]))
+          parts.push(b, nl)
+          bytes += b.length + 1
         }
-        const { bytesWritten } = await fh.write(text)
-        const bytes = Buffer.byteLength(text)
+        const { bytesWritten } = await fh.write(Buffer.concat(parts, bytes))
         if (bytesWritten !== bytes) throw new Error(`a short write (${bytesWritten} of ${bytes} bytes)`)
         written += bytes
       }
@@ -488,10 +494,12 @@ export class FactLog {
  * Every caller reads under the log's serial chain, or in open before the log is handed out, so
  * nothing writes the file between the slices.
  */
-async function readRecords(file: string): Promise<{ records: FactRecord[]; validBytes: number; totalBytes: number }> {
+/** `raw`: each record's line as it is on disk, its newline left out (compactNow writes a record it keeps as it was). */
+async function readRecords(file: string, keepRaw = false): Promise<{ records: FactRecord[]; validBytes: number; totalBytes: number; raw?: Map<FactRecord, Buffer> }> {
   let buf: Buffer
   try { buf = await fsp.readFile(file) } catch { return { records: [], validBytes: 0, totalBytes: 0 } }
   const records: FactRecord[] = []
+  const raw = keepRaw ? new Map<FactRecord, Buffer>() : undefined
   let start = 0
   let valid = 0
   while (start < buf.length) {
@@ -499,14 +507,18 @@ async function readRecords(file: string): Promise<{ records: FactRecord[]; valid
     const nl = buf.indexOf(10, start)
     if (nl < 0) break // a torn last line
     try {
-      const r = JSON.parse(buf.subarray(start, nl).toString('utf8')) as FactRecord
+      const line = buf.subarray(start, nl)
+      const r = JSON.parse(line.toString('utf8')) as FactRecord
       // In seq order, once each: a record kept twice (a write retried after its sync failed) is read once.
-      if (r && r.kind === 'session-fact' && Number.isSafeInteger(r.seq) && r.seq > (records[records.length - 1]?.seq ?? 0)) records.push(r)
+      if (r && r.kind === 'session-fact' && Number.isSafeInteger(r.seq) && r.seq > (records[records.length - 1]?.seq ?? 0)) {
+        records.push(r)
+        raw?.set(r, line)
+      }
     } catch { break }
     start = nl + 1
     valid = start
   }
-  return { records, validBytes: valid, totalBytes: buf.length }
+  return { records, validBytes: valid, totalBytes: buf.length, ...(raw ? { raw } : {}) }
 }
 
 /** The inline cap of a fact log's records on disk, unless its options name another. */
