@@ -43,6 +43,18 @@
  *     off-cpu hold the stack only says where the thread was parked, not what
  *     used the time (the summary script flags that case).
  *
+ *  3. A slice of that profile for a short hold (stall-recorder-slice.ts): the
+ *     samples inside a hold of 250 ms and up that kept no whole window, 50 ms
+ *     either side, with the nodes on their stacks, as a small profile of its
+ *     own (`slice-*.cpuprofile`), and a flight record with `holdId`, `gapMs`
+ *     and the heaviest stacks. The probe cannot find these holds (it looks once
+ *     a second), so the 100 ms checkpoint timer does: two of its runs 250 ms
+ *     or more apart (stall-recorder-checkpoints.ts). A gap the machine slept
+ *     through, or one the thread neither ran in nor was sampled in (a stopped
+ *     process), is no hold and leaves nothing. Slices have limits of their own
+ *     (files, bytes, age, and a count and bytes per hour; past the hourly cap
+ *     the holds are only counted, in one line).
+ *
  * Rotation is make-before-break: the next window is a NEW titled profile
  * started before the old one ends, so V8's profiler stays alive across
  * windows. Stopping the last profile disposes it, and the next start then walks
@@ -58,7 +70,8 @@
  * against no recorder, in loop thread CPU per second: an idle loop +1.7 to
  * 4.8 ms, a loop of 1 ms timers +3 to 10.6 ms, a loop reading a socket +7.7 to
  * 19.6 ms. Kill switches:
- * WALNUT_STALL_RECORDER=0 (everything), WALNUT_STALL_PROFILE=0 (profile only).
+ * WALNUT_STALL_RECORDER=0 (everything), WALNUT_STALL_PROFILE=0 (profile only),
+ * WALNUT_STALL_SLICES=0 (the slices of short holds only).
  * Summarize a kept profile with `node scripts/stall-profile-summary.mjs <file>`.
  */
 
@@ -68,15 +81,20 @@ import { performance } from 'node:perf_hooks';
 import { LOG_DIR } from '../constants.js';
 import { log } from '../logging/index.js';
 import { setProbeObserver, type ProbeObserver, type StallReport } from './event-loop-monitor.js';
+import { closedSectionsSince, describeOpenSections } from './event-loop-sections.js';
 import { memoryPressureSnapshot } from './memory-pressure.js';
 import {
   captureHold, gcWithin, holdVerdict, mb, pickHoldSpan, readLoopCpuUs, readLoopIdleMs, readTick,
   startGcRing, stopGcRing, type HoldContext, type ProfileHold, type TickSample,
 } from './stall-recorder-hold.js';
-import { cpuCheckpoint, cpuCheckpoints, startCpuCheckpoints, stopCpuCheckpoints } from './stall-recorder-checkpoints.js';
+import {
+  CHECKPOINT_PERIOD_MS, cpuCheckpoint, cpuCheckpoints, lookForGapNow, startCpuCheckpoints, stopCpuCheckpoints, type CheckpointGap,
+} from './stall-recorder-checkpoints.js';
 import { refreshVmBaseline, resetSystemContext, sampleMemContext } from './stall-recorder-system.js';
 import { pruneStallDir, writeWhole } from './stall-recorder-retention.js';
 import { connectInspectorDriver, stallViews, type CpuProfile, type ProfilerDriver } from './stall-recorder-profiler.js';
+import { indexProfile, SLICE_WINDOW_MAX_NODES, type ProfileIndex } from './stall-recorder-slice.js';
+import { pruneSlices, resetShortHolds, sliceOne, sliceStats, tellCapped, type ShortHold } from './stall-recorder-short.js';
 import { onMemoryBurst, processMemoryMb } from './observability/memory-ledger.js';
 import { BURST_KEEP_EVERY_MS, BURST_PROFILE_MIN_MB, profileTopFrames } from './stall-recorder-burst.js';
 import { takeTopSample, wantsTopSample, type TopPending } from './stall-recorder-top.js';
@@ -90,6 +108,13 @@ const HOLD_CONTEXT_MIN_MS = 1_000;
  *  part (`profileAfter`): the code a stop's backlog or a block behind the
  *  recorder's checkpoint ran, which the hold's own view does not cover. */
 const AFTER_PROFILE_MIN_MS = 250;
+/** Across a gap the wall clock ran this much further than the monotonic one: the machine slept
+ *  (lib/sleep-ledger.ts reads sleep the same way), and nothing held the loop. */
+const SLEPT_SKEW_MS = 1_000;
+/** Short holds noted per window. A window with more is one problem, and a long stall's whole window. */
+const SHORT_HOLDS_PER_WINDOW = 60;
+/** The last holds noted, for the stall lines that name them by id. */
+const RECENT_HOLDS = 64;
 
 export interface StallRecorderOptions {
   /** Keep a CPU profile for stalls >= this (ms). */
@@ -114,6 +139,17 @@ export interface StallRecorderOptions {
   maxPerHour?: number;
   /** Turn the profiler off but keep the hold context. */
   profile?: boolean;
+  /** Keep a slice of the profile for a short hold (off: only long stalls keep anything). */
+  slices?: boolean;
+  /** Slice retention, apart from the whole windows': newest N files, max age, max total bytes. */
+  sliceMaxFiles?: number;
+  sliceMaxAgeMs?: number;
+  sliceMaxBytes?: number;
+  /** At most this many slices, and this many bytes of them, per hour; the holds past either are only counted. */
+  sliceMaxPerHour?: number;
+  sliceMaxBytesPerHour?: number;
+  /** A slice larger than this is not written (its flight record still carries the stacks). */
+  sliceMaxFileBytes?: number;
   /** Start even where the defaults say off (tests). */
   force?: boolean;
   /** Sample machine paging counters and this process's compressed bytes around a stall. */
@@ -129,6 +165,8 @@ interface WindowRec {
   /** startMono in microseconds, measured around the profile's begin (for clock calibration). */
   startMonoUs: number;
   stalls: StallReport[];
+  /** The short holds noted in this window: each is cut from its profile once the window has ended. */
+  short: ShortHold[];
   /** A memory burst fell in this window: it is kept as a burst profile (stall-recorder-burst.ts). */
   burst?: BurstInfo;
 }
@@ -151,11 +189,15 @@ let perfToMonoMs = 0;
 let driver: ProfilerDriver | null = null;
 let current: WindowRec | null = null;
 let previous: HeldProfile | null = null;
+/** The window a rotation is ending: the next one is open, this one's profile is not back yet. */
+let ending: WindowRec | null = null;
 let rotateTimer: ReturnType<typeof setTimeout> | null = null;
 let rotating = false;
 let windowSeq = 0;
 let writesThisHour: number[] = [];
 const stats = { rotations: 0, rotateMsMax: 0, rotateMsSum: 0, firstStartMs: 0, kept: 0, skippedRate: 0, errors: 0 };
+let holdSeq = 0;
+let recentHolds: Array<{ id: string; toMono: number; gapMs: number }> = [];
 let statsTimer: ReturnType<typeof setInterval> | null = null;
 
 const monoMs = (): number => Number(process.hrtime.bigint()) / 1e6;
@@ -174,6 +216,17 @@ function envNum(name: string, fallback: number): number {
 export function stallRecorderEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.WALNUT_STALL_RECORDER === '0') return false;
   if (env.WALNUT_STALL_RECORDER === '1') return true;
+  return !env.VITEST;
+}
+
+/**
+ * The slices of short holds: on wherever the recorder is, except in the test runner, where a test
+ * asks for them (`slices: true`, or WALNUT_STALL_SLICES=1): a test process is held often enough by
+ * its own setup that every recorder test would otherwise write slices of it.
+ */
+export function stallSlicesEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.WALNUT_STALL_SLICES === '0') return false;
+  if (env.WALNUT_STALL_SLICES === '1') return true;
   return !env.VITEST;
 }
 
@@ -198,6 +251,11 @@ const observer: ProbeObserver = {
     // Who had the CPU: asked now, as the hold ends, while those processes still run.
     for (const r of keepNow) if (!topSamples.has(r)) startTopSample(r, r.hold);
     onStalls(keepNow);
+  },
+  shortHolds(sinceMono: number): Array<{ id: string; gapMs: number }> {
+    // A hold that has just ended may not be noted yet: its timer and the caller's came due inside it.
+    lookForGapNow();
+    return recentHolds.filter((h) => h.toMono >= sinceMono).map(({ id, gapMs }) => ({ id, gapMs }));
   },
 };
 
@@ -249,7 +307,7 @@ async function beginWindow(): Promise<WindowRec | null> {
   const before = monoMs();
   await driver.begin(title);
   const after = monoMs();
-  return { title, startMono: before, startMonoUs: ((before + after) / 2) * 1000, stalls: [] };
+  return { title, startMono: before, startMonoUs: ((before + after) / 2) * 1000, stalls: [], short: [] };
 }
 
 function scheduleRotate(delayMs: number): void {
@@ -268,7 +326,7 @@ async function rotate(): Promise<void> {
     // Make before break: the next window starts BEFORE this one ends, so the
     // profiler is never idle and never re-walks the heap on the next begin.
     const next = await beginWindow();
-    if (next) current = next;
+    if (next) { current = next; ending = win; }
     // The old window ends where its end() began; that instant is the edge.
     const endMono = monoMs();
     const profile = await driver.end(win.title);
@@ -277,16 +335,19 @@ async function rotate(): Promise<void> {
     stats.rotateMsSum += ms;
     if (ms > stats.rotateMsMax) stats.rotateMsMax = ms;
     const held: HeldProfile = { profile, win, endMono };
+    ending = null;
     if (win.stalls.length > 0) {
       previous = null;
       void keep(held);
     } else if (win.burst) {
       previous = null;
       void keepBurst(held, win.burst);
+      void cutShortHolds(held);
     } else {
       // Kept one window back: a stall whose probe fires just after this
       // rotation (both timers expire at the end of the same hold) claims it.
       previous = held;
+      void cutShortHolds(held);
     }
     if (opts.systemContext) refreshVmBaseline();
   } catch (err) {
@@ -294,6 +355,7 @@ async function rotate(): Promise<void> {
     log.web.debug('stall recorder: rotation failed', { error: err instanceof Error ? err.message : String(err) });
   } finally {
     rotating = false;
+    ending = null;
     scheduleRotate(opts.windowMs);
   }
 }
@@ -388,6 +450,7 @@ async function keep(held: HeldProfile): Promise<void> {
   if (writesThisHour.length >= opts.maxPerHour) {
     stats.skippedRate += 1;
     void emitRecord(held.win.stalls, null, 'rate-limited');
+    void cutShortHolds(held);
     return;
   }
   writesThisHour.push(now);
@@ -430,11 +493,72 @@ async function keep(held: HeldProfile): Promise<void> {
     stats.kept += 1;
     await emitRecord(held.win.stalls, file, undefined, seen, after);
     await prune();
+    // The window's other short holds: no slice (the whole window is on disk), a record that names it.
+    void cutShortHolds(held, file);
   } catch (err) {
     stats.errors += 1;
     log.web.warn('stall recorder: could not write profile', { error: err instanceof Error ? err.message : String(err) });
+    void cutShortHolds(held);
   }
 }
+
+// ── Short holds ─────────────────────────────────────────────────────────────
+
+/**
+ * Two runs of the checkpoint timer far apart (stall-recorder-checkpoints.ts): the loop ran
+ * nothing in between. Filed into the profile window that holds it, as onStalls files a stall.
+ */
+function noteShortHold(gap: CheckpointGap): void {
+  if (!running || !opts.slices || !driver) return;
+  const gapMs = gap.toMono - gap.fromMono;
+  // Asleep, not held: the wall clock ran on while the monotonic one stood still.
+  if ((gap.toWall - gap.fromWall) - gapMs > SLEPT_SKEW_MS) { sliceStats.slept += 1; return; }
+  holdSeq += 1;
+  const hold: ShortHold = {
+    id: `${process.pid}-${holdSeq}`, fromMono: gap.fromMono, toMono: gap.toMono, gapMs, cpuMs: gap.cpuMs, startedAt: gap.fromWall,
+    suspectSection: describeOpenSections().section, closedSections: closedSectionsSince(gap.fromWall),
+  };
+  sliceStats.noted += 1;
+  recentHolds.push({ id: hold.id, toMono: hold.toMono, gapMs: Math.round(gapMs) });
+  if (recentHolds.length > RECENT_HOLDS) recentHolds = recentHolds.slice(-RECENT_HOLDS);
+  // The hold covered the timer's due time, and no rotation runs inside a hold: a window that
+  // ended after the due time holds all of it, else the open one, else the one a rotation is ending.
+  const due = gap.fromMono + CHECKPOINT_PERIOD_MS;
+  const held = previous && previous.endMono > due ? previous : null;
+  const win = held ? held.win : current && current.startMono <= due ? current : ending && ending.startMono <= due ? ending : null;
+  if (!win || win.short.length >= SHORT_HOLDS_PER_WINDOW) { sliceStats.unfiled += 1; return; }
+  win.short.push(hold);
+  // A window that has ended is cut from now; an open one once its rotation has its profile.
+  if (held) void cutShortHolds(held);
+}
+
+/**
+ * Cut the window's short holds not yet cut, each in a turn of the loop of its own. `wholeFile`:
+ * the window was kept whole, so a hold inside one of its kept stalls is that stall's (nothing
+ * more is written), and the others get a record that names the whole file and no slice.
+ */
+async function cutShortHolds(held: HeldProfile, wholeFile: string | null = null): Promise<void> {
+  const holds = held.win.short.filter((h) => !h.done);
+  if (holds.length === 0) return;
+  const offsetUs = held.profile.startTime - held.win.startMonoUs;
+  // A window too large to index in one turn is not cut: its holds keep a record that says so.
+  const unindexed = held.profile.nodes.length > SLICE_WINDOW_MAX_NODES ? 'window-too-large' : null;
+  let ix: ProfileIndex | null | undefined;
+  const index = (): ProfileIndex | null => (unindexed ? null : ix === undefined ? (ix = indexProfile(held.profile)) : ix);
+  for (const h of holds) {
+    h.done = true;
+    if (wholeFile && held.win.stalls.some((s) => s.holdStartMono < h.toMono && s.holdEndMono > h.fromMono)) continue;
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
+    if (!running) return;
+    try {
+      await sliceOne(opts, h, offsetUs, index, wholeFile, unindexed);
+    } catch (err) {
+      stats.errors += 1;
+      log.web.debug('stall recorder: a slice failed', { error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+}
+
 
 /**
  * The hold context with the final GC numbers (GC entries for collections inside
@@ -536,15 +660,25 @@ export async function startStallRecorder(options: StallRecorderOptions = {}): Pr
     maxBytes: options.maxBytes ?? 256 * 1048576,
     maxPerHour: options.maxPerHour ?? 20,
     profile: options.profile ?? envFlag('WALNUT_STALL_PROFILE') !== '0',
+    slices: options.slices ?? stallSlicesEnabled(),
+    // 2026-12-15, the Mac: 13 short holds in the busiest hour, their slices 4 to 60 KB (median 13).
+    // 200 files are three days at nine an hour over eight hours; 16 MB holds 200 of the largest.
+    sliceMaxFiles: options.sliceMaxFiles ?? 200,
+    sliceMaxAgeMs: options.sliceMaxAgeMs ?? 3 * 86_400_000,
+    sliceMaxBytes: options.sliceMaxBytes ?? 16 * 1048576,
+    sliceMaxPerHour: options.sliceMaxPerHour ?? 30,
+    sliceMaxBytesPerHour: options.sliceMaxBytesPerHour ?? 2 * 1048576,
+    sliceMaxFileBytes: options.sliceMaxFileBytes ?? 256 * 1024,
   };
   running = true;
   stopBurstHook ??= onMemoryBurst((b) => { keepProfileForBurst(b); });
   // A crash's leftovers (and anything past retention) go at start, not only
   // after the next kept stall.
   void prune().catch(() => { /* best effort */ });
+  void pruneSlices(opts).catch(() => { /* best effort */ });
   perfToMonoMs = performance.now() - monoMs();
   lastTick = readTick(monoMs());
-  startCpuCheckpoints();
+  startCpuCheckpoints(noteShortHold);
   startGcRing();
   setProbeObserver(observer);
   if (opts.systemContext) refreshVmBaseline();
@@ -574,14 +708,21 @@ export async function startStallRecorder(options: StallRecorderOptions = {}): Pr
       rotateMsAvg: Math.round((stats.rotateMsSum / stats.rotations) * 10) / 10,
       rotateMsMax: Math.round(stats.rotateMsMax * 10) / 10,
       kept: stats.kept, skippedRate: stats.skippedRate, errors: stats.errors,
+      ...(sliceStats.noted > 0 ? {
+        shortHolds: sliceStats.noted, sliceRecords: sliceStats.records, slices: sliceStats.written, slicesCapped: sliceStats.capped,
+        shortHoldsSlept: sliceStats.slept, shortHoldsUnseen: sliceStats.unseen, shortHoldsUnfiled: sliceStats.unfiled,
+        sliceCutMsAvg: sliceStats.cuts ? Math.round((sliceStats.cutMsSum / sliceStats.cuts) * 100) / 100 : 0,
+        sliceCutMsMax: Math.round(sliceStats.cutMsMax * 100) / 100,
+      } : {}),
       ...memoryFields(),
     });
     stats.rotateMsMax = 0;
+    sliceStats.cutMsMax = 0;
   }, envNum('WALNUT_STALL_STATS_MS', 3_600_000));
   statsTimer.unref?.();
   log.web.info('stall recorder started', {
     profile: driver !== null, firstStartMs: stats.firstStartMs, intervalUs: opts.intervalUs, windowMs: opts.windowMs,
-    profileMinMs: opts.profileMinMs, dir: opts.dir, ...memoryFields(),
+    profileMinMs: opts.profileMinMs, slices: driver !== null && opts.slices, dir: opts.dir, ...memoryFields(),
   });
   return true;
 }
@@ -599,25 +740,39 @@ export async function stopStallRecorder(): Promise<void> {
   lastBurstKeepAt = -Infinity;
   lastBurstKeepRssMb = 0;
   setProbeObserver(null);
+  // The holds past the cap are told of before their count goes.
+  tellCapped(opts);
   if (rotateTimer) { clearTimeout(rotateTimer); rotateTimer = null; }
   if (statsTimer) { clearInterval(statsTimer); statsTimer = null; }
   stopGcRing();
   const d = driver;
   const win = current;
-  driver = null; current = null; previous = null; lastTick = null;
+  driver = null; current = null; previous = null; ending = null; lastTick = null;
   stopCpuCheckpoints();
   if (d) {
     if (win) { try { await d.end(win.title); } catch { /* not started */ } }
     try { await d.close(); } catch { /* already gone */ }
   }
   writesThisHour = []; windowSeq = 0; clusterPending = [];
+  recentHolds = []; holdSeq = 0;
+  resetShortHolds();
   resetSystemContext();
   Object.assign(stats, { rotations: 0, rotateMsMax: 0, rotateMsSum: 0, firstStartMs: 0, kept: 0, skippedRate: 0, errors: 0 });
 }
 
 /** Test hook: rotation and keep counters. */
-export function _stallRecorderStats(): typeof stats & { running: boolean; windowOpen: boolean; previousHeld: boolean; clusterPending: number; currentStalls: number } {
-  return { ...stats, running, windowOpen: current !== null, previousHeld: previous !== null, clusterPending: clusterPending.length, currentStalls: current?.stalls.length ?? 0 };
+export function _stallRecorderStats(): typeof stats & { running: boolean; windowOpen: boolean; previousHeld: boolean; clusterPending: number; currentStalls: number; slices: typeof sliceStats } {
+  return { ...stats, running, windowOpen: current !== null, previousHeld: previous !== null, clusterPending: clusterPending.length, currentStalls: current?.stalls.length ?? 0, slices: { ...sliceStats } };
+}
+
+/** Test hook: two runs of the checkpoint timer far apart, as the timer reports them. */
+export function _noteShortHoldForTest(gap: CheckpointGap): void {
+  noteShortHold(gap);
+}
+
+/** Test hook: the line that counts the holds past the hourly cap, now. */
+export function _tellCappedForTest(): void {
+  tellCapped(opts);
 }
 
 /** Test hook: force a rotation now and wait for it. */

@@ -1,13 +1,15 @@
 #!/usr/bin/env bun
-// Summarize a CPU profile kept by the stall flight recorder (src/core/stall-recorder.ts).
+// Summarize a CPU profile kept by the stall flight recorder (src/core/stall-recorder.ts): a
+// whole window (stall-*.cpuprofile) or the slice of a short hold (slice-*.cpuprofile).
 //
 //   bun scripts/stall-profile-summary.mjs <file.cpuprofile | dir> [--top N] [--all]
 //
 // With a directory, the newest profile in it is used (default dir:
 // stall-profiles in the server's runtime dir: $WALNUT_DAEMON_DIR, else /tmp/open-walnut,
 // or ~/.cache/open-walnut for a second user on the machine, src/lib/daemon-dir.ts).
-// The sibling .json (written with the profile) names each stall's hold window;
-// the summary covers only the samples inside the holds unless --all is given.
+// The sibling .json (written with the profile) names each stall's hold window; a
+// slice names its own hold (its `walnutSlice` field) and has 50 ms of samples either
+// side of it. The summary covers only the samples inside the holds unless --all is given.
 // Time is weighted by each sample's real duration, so a starved sampler that
 // took few samples still adds up to the hold's wall time. Samples are taken on
 // a wall clock: a loop thread that was not running (descheduled under machine
@@ -41,6 +43,8 @@ if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
 const profile = JSON.parse(fs.readFileSync(target, 'utf8'))
 const metaPath = target.replace(/\.cpuprofile$/, '.json')
 const meta = fs.existsSync(metaPath) ? JSON.parse(fs.readFileSync(metaPath, 'utf8')) : null
+// A short hold's slice says what it is in the profile itself.
+const slice = !meta && profile.walnutSlice ? profile.walnutSlice : null
 
 const byId = new Map()
 for (const n of profile.nodes) byId.set(n.id, n)
@@ -60,6 +64,7 @@ if (meta && !flag('--all')) {
     windows.push({ from: s.holdStartMono * 1000 + meta.offsetUs, to: s.holdEndMono * 1000 + meta.offsetUs, stall: s })
   }
 }
+if (slice && !flag('--all')) windows.push({ from: slice.holdFromUs, to: slice.holdToUs, stall: null, slice })
 if (windows.length === 0) windows.push({ from: profile.startTime, to: profile.endTime, stall: null })
 
 const label = (cf) => {
@@ -77,7 +82,7 @@ const category = (cf) => {
 const ms = (us) => (us / 1000).toFixed(1)
 
 console.log(`profile: ${target}`)
-console.log(`window: ${ms(profile.endTime - profile.startTime)} ms, ${n} samples${meta ? `, interval ${meta.intervalUs} us, node ${meta.node}` : ''}`)
+console.log(`window: ${ms(profile.endTime - profile.startTime)} ms, ${n} samples${meta ? `, interval ${meta.intervalUs} us, node ${meta.node}` : slice ? `, interval ${slice.intervalUs} us` : ''}`)
 
 for (const w of windows) {
   console.log('\n' + '='.repeat(100))
@@ -114,6 +119,14 @@ for (const w of windows) {
         console.log('  stacks below are what it was doing when it lost the CPU, weighted by how long it stayed off,')
         console.log('  not CPU it spent. Read the verdict and the machine (load, memory) before blaming the top function.')
       }
+    }
+  } else if (w.slice) {
+    const h = w.slice
+    console.log(`short hold ${h.holdId} at ${h.holdStart}: the checkpoint timer's runs ${h.gapMs} ms apart, so held ${h.holdMinMs ?? '?'} to ${h.gapMs} ms; suspectSection ${h.suspectSection ?? 'none'}`)
+    console.log(`  loop thread cpu ${h.threadCpuMs} ms; code sampled for ${h.sampledMs} ms of it (${h.heldCode} of the hold's ${h.held} samples)`)
+    if (typeof h.threadCpuMs === 'number' && h.threadCpuMs < 0.3 * h.gapMs) {
+      console.log(`  NOTE: the loop thread ran only ${h.threadCpuMs} ms of the ${h.gapMs} ms: the stacks below are where it waited`)
+      console.log('  (a synchronous call that blocks, or a thread that lost the CPU), not CPU it spent.')
     }
   } else {
     console.log('whole profile')

@@ -2,6 +2,10 @@
  * Retention for the stall flight recorder's directory (stall-recorder.ts): kept
  * profiles and their meta live and die together, newest first, bounded by
  * count, age and total size; temp files a dead writer left behind go too.
+ *
+ * Two kinds of file share the directory, each with limits of its own, so neither
+ * can push the other out: whole windows (`stall-`, a long stall's or a memory
+ * burst's) and the slices of short holds (`slice-`, stall-recorder-slice.ts).
  */
 
 import fsp from 'node:fs/promises';
@@ -13,8 +17,12 @@ export interface StallRetention {
   maxBytes: number;
 }
 
-/** `.tmp-<pid>-stall-...`: a write in flight (writeWhole), or one a crash left behind. */
-const TMP_NAME = /^\.tmp-(\d+)-stall-/;
+/** The names of the whole windows and of the slices. */
+export const WHOLE_PREFIX = 'stall-';
+export const SLICE_PREFIX = 'slice-';
+
+/** `.tmp-<pid>-stall-...`, `.tmp-<pid>-slice-...`: a write in flight (writeWhole), or one a crash left behind. */
+const TMP_NAME = /^\.tmp-(\d+)-(?:stall|slice)-/;
 /** A write takes milliseconds; a temp file this old is no write in flight, whoever made it. */
 const TMP_STALE_MS = 10 * 60_000;
 
@@ -49,14 +57,15 @@ export async function writeWhole(file: string, body: string): Promise<void> {
   }
 }
 
-export async function pruneStallDir(dir: string, limits: StallRetention): Promise<void> {
+/** Prune the files of one kind (`prefix`) to its limits; the other kind's files are not counted or touched. */
+export async function pruneStallDir(dir: string, limits: StallRetention, prefix: string = WHOLE_PREFIX): Promise<void> {
   let names: string[];
   try { names = await fsp.readdir(dir); } catch { return; }
   const rows: { name: string; mtime: number; size: number }[] = [];
   for (const name of names) {
     const tmp = TMP_NAME.exec(name);
     if (tmp) { await sweepTemp(dir, name, Number(tmp[1])); continue; }
-    if (!name.startsWith('stall-')) continue;
+    if (!name.startsWith(prefix)) continue;
     try {
       const st = await fsp.stat(path.join(dir, name));
       rows.push({ name, mtime: st.mtimeMs, size: st.size });

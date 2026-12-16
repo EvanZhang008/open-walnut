@@ -117,6 +117,56 @@ describe('stall flight recorder with the real profiler', () => {
     // Longer than before: the hold now lasts until it burned its CPU, which a busy machine stretches.
   }, 40_000)
 
+  it('keeps a slice for a real hold too short for a whole window, and the slice names the holding function', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-slice-'))
+    const warns: Array<[string, Record<string, unknown>]> = []
+    vi.spyOn(log.web, 'warn').mockImplementation((msg: string, data?: Record<string, unknown>) => { warns.push([msg, data ?? {}]) })
+    vi.spyOn(log.web, 'info').mockImplementation(() => {})
+    startEventLoopMonitor()
+    // A whole window only for a stall of 30 s: the hold below is far too short for one.
+    expect(await startStallRecorder({ force: true, dir, windowMs: 400, postStallMs: 200, profileMinMs: 30_000, systemContext: false, slices: true })).toBe(true)
+    // A rotation and a few runs of the checkpoint timer first.
+    await new Promise((r) => setTimeout(r, loadScaled(600)))
+    // 360 ms of wall clock (10 ms over what is asserted: that clock counts in whole ms) and 300 ms
+    // of the thread's own CPU: more than the 250 ms between two of the timer's runs that makes a
+    // short hold, however busy the machine.
+    holdTheLoopForTest(360, 300)
+    // A busy machine holds this process too: the record wanted is the one whose stacks name the function.
+    let record: Record<string, unknown> | undefined
+    await eventually('the short hold\'s flight record and its slice', () => {
+      record = warns.filter(([m, d]) => m === 'event-loop stall flight record' && typeof d.holdId === 'string')
+        .map(([, d]) => d).find((d) => JSON.stringify(d.stacks).includes('holdTheLoopForTest'))
+      return typeof record?.slice === 'string' && fs.existsSync(record.slice)
+    })
+    expect(record!.gapMs as number).toBeGreaterThanOrEqual(350)
+    expect(record!.holdMinMs as number).toBeGreaterThanOrEqual(250)
+    expect(record!.threadCpuMs as number).toBeGreaterThanOrEqual(300)
+    const stacks = record!.stacks as Array<{ share: number; frames: string[] }>
+    expect(stacks[0]!.frames[0]).toMatch(/holdTheLoopForTest|threadCpuMs/)
+    // The slice is in the profiles' folder under its own name, with the hold's id; no whole window was kept.
+    const file = record!.slice as string
+    expect(path.dirname(file)).toBe(dir)
+    expect(path.basename(file)).toMatch(new RegExp(`^slice-.*-${record!.holdId as string}\\.cpuprofile$`))
+    expect(fs.readdirSync(dir).filter((f) => f.startsWith('stall-'))).toEqual([])
+    const slice = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+      walnutSlice: { holdId: string; gapMs: number }
+      nodes: Array<Record<string, unknown> & { callFrame: Record<string, unknown> }>; samples: number[]; timeDeltas: number[]
+    }
+    expect(slice.walnutSlice).toMatchObject({ holdId: record!.holdId, gapMs: record!.gapMs })
+    expect(slice.samples.length).toBe(slice.timeDeltas.length)
+    // Function names, where each is, and sample times: nothing else of the window.
+    for (const node of slice.nodes) {
+      expect(Object.keys(node).sort()).toEqual(['callFrame', 'children', 'hitCount', 'id'])
+      expect(Object.keys(node.callFrame).sort()).toEqual(['columnNumber', 'functionName', 'lineNumber', 'scriptId', 'url'])
+    }
+    expect(slice.nodes.map((n) => n.callFrame.functionName)).toContain('holdTheLoopForTest')
+    // The summary reads it as it reads a whole profile: the hold's own samples name the function.
+    const summary = execFileSync(process.execPath, [path.join(repoRoot, 'scripts/stall-profile-summary.mjs'), file, '--top', '5'], { encoding: 'utf8' })
+    expect(summary).toContain(`short hold ${record!.holdId as string} `)
+    expect((summary.split('top self time')[1] ?? '').split('\n').slice(1, 4).join('\n')).toContain('holdTheLoopForTest')
+    fs.rmSync(dir, { recursive: true, force: true })
+  }, 40_000)
+
   // A profile end that never answers held every stopStallRecorder() for its 10 s
   // timeout, and a SIGTERMed server sat in it until its 7 s shutdown bail
   // (src/commands/web.ts): measured on bun before it had a driver of its own.

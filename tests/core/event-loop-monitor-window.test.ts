@@ -26,7 +26,7 @@ vi.mock('../../src/core/stall-recorder-hold.js', async (orig) => ({
   readLoopCpuUs: () => fake.loopCpuUs,
 }))
 
-import { markCriticalSection, startEventLoopMonitor, stopEventLoopMonitor, type MonitorClocks } from '../../src/core/event-loop-monitor.js'
+import { markCriticalSection, setProbeObserver, startEventLoopMonitor, stopEventLoopMonitor, type MonitorClocks } from '../../src/core/event-loop-monitor.js'
 import { log } from '../../src/logging/index.js'
 
 let wall = 1_000_000
@@ -54,6 +54,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  setProbeObserver(null)
   stopEventLoopMonitor()
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -106,6 +107,26 @@ describe('histogram stall line', () => {
     const [starved, busy] = histogramLines()
     expect(starved).toMatchObject({ loopCpuMs: 40, offCpu: true })
     expect(busy).toMatchObject({ loopCpuMs: 900, offCpu: false })
+  })
+
+  it('names the short holds the flight recorder noted in the window, by the id their slices carry', () => {
+    pass(150_000)
+    warnSpy.mockClear()
+    const askedSince: number[] = []
+    let noted: Array<{ id: string; gapMs: number }> = [{ id: '4242-7', gapMs: 412 }]
+    setProbeObserver({ tick() {}, hold: () => undefined, reported() {}, shortHolds: (sinceMono) => { askedSince.push(sinceMono); return noted } })
+    const windowStart = mono
+    fake.maxNs = 400e6
+    pass(5_000)
+    // The recorder noted none in the next window: its line carries no `holds`.
+    noted = []
+    fake.maxNs = 300e6
+    pass(5_000)
+    const [first, second] = histogramLines()
+    expect(first.holds).toEqual([{ id: '4242-7', gapMs: 412 }])
+    expect(second).not.toHaveProperty('holds')
+    // Each line asks for the holds of its own window.
+    expect(askedSince).toEqual([windowStart, windowStart + 5_000])
   })
 
   it('section CPU is the loop thread\'s: a section that only waited reads as awaiting', () => {

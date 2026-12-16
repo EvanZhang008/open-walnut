@@ -49,6 +49,15 @@ Claude Code CLI: `docs/reference/logs-and-debugging.md`.
   compressed bytes and the kernel memory pressure level. Read them with
   `scripts/walnut-logs.sh stalls` and `bun scripts/stall-profile-summary.mjs [file]`; never
   attach a profiler to production first.
+  A short hold (250 ms and up, too short for a whole window) keeps a slice of the profile: the
+  samples inside it and 50 ms either side as `slice-*.cpuprofile` in the same folder, and a
+  flight record with `holdId`, `gapMs`, `holdMinMs` and the heaviest `stacks`
+  (`src/core/stall-recorder-short.ts`, `src/core/stall-recorder-slice.ts`). It is found by the
+  100 ms checkpoint timer (two runs 250 ms or more apart), never by the probe; a gap the machine
+  slept through or a stopped process leaves nothing. A slice holds only function names, file
+  locations and sample times. Its limits are its own: 200 files, 16 MB, 3 days, 30 slices or
+  2 MB an hour, then one counting line. The cut runs on the loop, one hold per turn; the file is
+  written with async fs. `WALNUT_STALL_SLICES=0` turns only the slices off.
   Windows rotate make-before-break (the next titled profile starts before the old one ends,
   `src/core/stall-recorder-profiler.ts`). Do not turn that back into `Profiler.stop` +
   `Profiler.start`: a start with no profile running walks the whole heap, measured 0.4 to 2 s

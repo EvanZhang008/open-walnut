@@ -114,6 +114,8 @@ export interface ProbeObserver {
   tick(monoNow: number): void
   hold(lateByMs: number, monoNow: number): Record<string, unknown> | undefined
   reported(report: StallReport): void
+  /** The short holds noted since `sinceMono`, by the id their slice and flight record carry. */
+  shortHolds?(sinceMono: number): Array<{ id: string; gapMs: number }>
 }
 let probeObserver: ProbeObserver | null = null
 export function setProbeObserver(next: ProbeObserver | null): void {
@@ -174,6 +176,18 @@ function windowEvidence(maxMs: number, windowStartWall: number): Record<string, 
   }
 }
 
+/**
+ * `holds`: the short holds the flight recorder noted in the span a stall line is about, each by the
+ * id of its slice and its flight record (`holdId`) and the gap it made between two of the
+ * recorder's checkpoints. A stall line and what named its code are matched by that id.
+ */
+function shortHoldsSince(sinceMono: number): { holds?: Array<{ id: string; gapMs: number }> } {
+  try {
+    const holds = probeObserver?.shortHolds?.(sinceMono)
+    return holds && holds.length > 0 ? { holds } : {}
+  } catch { return {} }
+}
+
 function resetWindowCounters(): void {
   const c = readWindowCounters()
   windowLoopCpuUs = c.cpuUs
@@ -201,6 +215,7 @@ export function startEventLoopMonitor(clocksOverride?: MonitorClocks): void {
     const monoNow = clocks.monoNow()
     const sleptMs = (wallNow - lastWindowWallAt) - (monoNow - lastWindowMonoAt)
     const windowStartWall = lastWindowWallAt
+    const windowStartMono = lastWindowMonoAt
     lastWindowWallAt = wallNow
     lastWindowMonoAt = monoNow
     if (sleptMs > SLEEP_GAP_MS) {
@@ -231,6 +246,7 @@ export function startEventLoopMonitor(clocksOverride?: MonitorClocks): void {
           return { suspectSection: section, openSections: detail, sectionAwaiting: awaiting }
         })(),
         ...windowEvidence(maxMs, windowStartWall),
+        ...shortHoldsSince(windowStartMono),
       }
       // Giant "stalls" (minutes) are almost always sleep artifacts the
       // wall-vs-mono gap can't see on Apple Silicon (see wakeTimeChangedSince).
@@ -307,6 +323,7 @@ export function startEventLoopMonitor(clocksOverride?: MonitorClocks): void {
           sectionAwaiting: awaiting,
           ...(blocking ? { blocking } : {}),
           ...(hold ? { hold } : {}),
+          ...shortHoldsSince(prevProbeMono),
         }
         const report = (): void => {
           log.web.warn(PROBE_LATE_MESSAGE, payload)

@@ -29,8 +29,16 @@ const OLD_HOLD = {
 const PROFILE_HOLD = { samples: 40, coverage: 0.97, codeShare: 1, idleShare: 0, gcShare: 0, top: [{ frame: 'marinaBlock /x/marina.ts:10', share: 0.9 }] }
 const PROFILE_AFTER = { samples: 12, coverage: 0.8, codeShare: 0.75, idleShare: 0.25, gcShare: 0, top: [{ frame: 'acmeAfter /x/acme.ts:20', share: 0.7 }] }
 
+/** A short hold's record (stall-recorder-short.ts): the gap between two runs of the checkpoint timer, and its slice. */
+const SHORT_HOLD = {
+  holdId: '4242-7', gapMs: 412, holdMinMs: 312, threadCpuMs: 380, sampledMs: 320, holdStart: '2026-10-09T01:02:00.000Z', suspectSection: null,
+  profileHold: { samples: 16, coverage: 0.96, codeShare: 1, idleShare: 0, gcShare: 0, top: [{ frame: 'marinaBlock /x/marina.ts:10', share: 1 }] },
+  stacks: [{ share: 1, frames: ['marinaBlock /x/marina.ts:10', 'acmeCaller /x/acme.ts:3'] }], profile: null,
+}
+
 let dir: string
 const profilePath = (name: string): string => path.join(dir, 'stall-profiles', `stall-${name}.cpuprofile`)
+const slicePath = (): string => path.join(dir, 'stall-profiles', 'slice-20261009T010200Z-412ms-4242-7.cpuprofile')
 
 beforeAll(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-readers-'))
@@ -43,7 +51,27 @@ beforeAll(() => {
   fs.writeFileSync(path.join(dir, 'open-walnut-2026-10-09.log'), [
     record('00', 9_002, NEW_HOLD, { profileHold: PROFILE_HOLD, profileAfter: PROFILE_AFTER }, 'new'),
     record('01', 3_000, OLD_HOLD, {}, 'old'),
+    // A short hold with its slice; one whose gap leaves room for a hold under 250 ms, with no file; the hour's cap line.
+    JSON.stringify({ time: '2026-10-09T01:02:01.000Z', level: 'warn', subsystem: 'web', message: 'event-loop stall flight record', ...SHORT_HOLD, slice: slicePath() }),
+    JSON.stringify({ time: '2026-10-09T01:03:01.000Z', level: 'warn', subsystem: 'web', message: 'event-loop stall flight record', ...SHORT_HOLD, holdId: '4242-8', gapMs: 290, holdMinMs: 190, slice: null, reason: 'too-large' }),
+    JSON.stringify({ time: '2026-10-09T02:00:00.000Z', level: 'warn', subsystem: 'web', message: 'event-loop short holds past the hourly slice cap', holds: 5, longestGapMs: 610, maxPerHour: 30, maxBytesPerHour: 2_097_152 }),
   ].join('\n') + '\n')
+  // The slice: the hold's 16 samples and the 50 ms either side, with what it is in the profile itself.
+  fs.writeFileSync(slicePath(), JSON.stringify({
+    walnutSlice: {
+      version: 1, holdId: '4242-7', pid: 4242, holdStart: '2026-10-09T01:02:00.000Z', gapMs: 412, holdMinMs: 312, threadCpuMs: 380, sampledMs: 320,
+      intervalUs: 20_000, samples: 26, held: 21, heldCode: 16, holdFromUs: 5_050_000, holdToUs: 5_462_000, suspectSection: null, stacks: SHORT_HOLD.stacks,
+    },
+    nodes: [
+      { id: 1, callFrame: { functionName: '(root)', scriptId: '0', url: '', lineNumber: -1, columnNumber: -1 }, hitCount: 0, children: [2, 4] },
+      { id: 2, callFrame: { functionName: 'acmeCaller', scriptId: '7', url: 'file:///x/acme.ts', lineNumber: 2, columnNumber: 0 }, hitCount: 0, children: [3] },
+      { id: 3, callFrame: { functionName: 'marinaBlock', scriptId: '8', url: 'file:///x/marina.ts', lineNumber: 9, columnNumber: 0 }, hitCount: 16, children: [] },
+      { id: 4, callFrame: { functionName: '(idle)', scriptId: '0', url: '', lineNumber: -1, columnNumber: -1 }, hitCount: 10, children: [] },
+    ],
+    // 3 idle samples before the hold, 16 of code in it, 7 idle after: 20 ms apart from the slice's start.
+    startTime: 5_000_000, endTime: 5_520_000,
+    samples: [...Array(3).fill(4), ...Array(16).fill(3), ...Array(7).fill(4)], timeDeltas: Array(26).fill(20_000),
+  }))
   // 300 samples 20 ms apart in one code frame, and the meta naming the stall.
   const prof = {
     nodes: [
@@ -73,6 +101,21 @@ describe('walnut-logs.sh stalls', () => {
     const old = lines.find((l) => l.includes('late=3000ms'))
     expect(old).toContain(' cpu code=- sampled=- cpu=3800/4000ms held=-ms after=-ms afterCode=- waited=-ms pause=-/-ms base=-/-ms ')
   })
+
+  it('prints a short hold with the range it lasted, its top frame and its slice, and counts them apart from the ones past the cap', () => {
+    const out = execFileSync('bash', [path.join(ROOT, 'scripts/walnut-logs.sh'), 'stalls', '0'], {
+      env: { ...process.env, WALNUT_LOG_DIR: dir }, encoding: 'utf8',
+    })
+    const lines = out.split('\n')
+    expect(lines.find((l) => l.includes('short hold 4242-7 '))).toBe(
+      `2026-10-09T01:02:01.000Z short hold 4242-7 gap=412ms held=312..412ms cpu=380ms sampled=320ms code=1 section=- top=marinaBlock /x/marina.ts:10 ${slicePath()}`)
+    // No file for this one: the line says why.
+    expect(lines.find((l) => l.includes('short hold 4242-8 '))).toMatch(/ gap=290ms held=190\.\.290ms .* too-large$/)
+    // Neither is taken for a stall of a second or more.
+    expect(lines.filter((l) => l.includes('late='))).toHaveLength(2)
+    expect(out).toContain('short holds: n=2 of 250ms or more=1 maybe 150 to 250ms=1 with a slice=1 past the hourly cap (counted only)=5')
+    expect(out).toMatch(/: 2 profiles, 1 slices /)
+  })
 })
 
 describe('stall-profile-summary.mjs', () => {
@@ -86,6 +129,15 @@ describe('stall-profile-summary.mjs', () => {
       + ' with a 3000 ms pause before the probe (the loop ran 5% of the time before, its largest turn 5 ms); process cpu 1502 ms')
     expect(out).toContain('of 40 samples, 97% of the hold sampled; top marinaBlock /x/marina.ts:10 90%')
     expect(out).toContain('profile after the hold, up to the probe: code 75% of 12 samples, 80% sampled; top acmeAfter /x/acme.ts:20 70%')
+  })
+
+  it('reads a slice by the hold it names itself: only the samples inside the hold, with its range', () => {
+    const out = execFileSync(process.execPath, [path.join(ROOT, 'scripts/stall-profile-summary.mjs'), slicePath(), '--top', '3'], { encoding: 'utf8' })
+    expect(out).toContain('short hold 4242-7 at 2026-10-09T01:02:00.000Z: the checkpoint timer\'s runs 412 ms apart, so held 312 to 412 ms; suspectSection none')
+    expect(out).toContain('loop thread cpu 380 ms; code sampled for 320 ms of it (16 of the hold\'s 21 samples)')
+    // The 16 code samples of 20 ms and the idle ones after them, up to the hold's end.
+    expect(out).toMatch(/320\.0 ms\s+100\.0%\s+marinaBlock \/x\/marina\.ts:10:1/)
+    expect(out).toContain('marinaBlock /x/marina.ts:10:1\n      <- acmeCaller /x/acme.ts:3:1')
   })
 
   it('reads a record from before the span fields as it always did', () => {

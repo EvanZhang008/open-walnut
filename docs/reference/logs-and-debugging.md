@@ -116,7 +116,7 @@ scripts/walnut-logs.sh slow [ms]         # deliveries slower than ms (default 30
 scripts/walnut-logs.sh daemon <sid>      # which daemon-d-*.log serves a sid
 scripts/walnut-logs.sh jsonl <sid>       # tail the session's CLI .jsonl stream
 scripts/walnut-logs.sh file <substr>     # ⭐ ONE timeline for ONE file: reads + writes + refusals + the editor's decisions
-scripts/walnut-logs.sh stalls [mins]     # ⭐ "the server froze": stall flight records (verdict, loop CPU vs hold, GC, paging) + kept CPU profiles
+scripts/walnut-logs.sh stalls [mins]     # ⭐ "the server froze": stall flight records (verdict, loop CPU vs hold, GC, paging) + kept CPU profiles, and the short holds with their slices
 scripts/walnut-logs.sh req <id> | task <id> | errors [n] | tail [n]
 ```
 
@@ -155,7 +155,28 @@ reading a socket (measured 2026-10-07 against no recorder).
 A `starved` record, or one at load1 over the cores, names who had the CPU in `topCpu` (one sample off the loop as the hold ends, 8 s deadline, at most every 10 s, taken at `at`; `src/core/stall-recorder-top.ts`): the top 8 by CPU (`cpu`, `rssMb`, `etime`, `cmd`, `own` self/child/descendant), plus `busyCount` and `busyCpuPct` over 5%.
 `source` is `top` (Linux, current CPU from top's second frame) or `ps` (macOS recent; Linux lifetime, when top fails). `cmd` is the executable's name plus only a script file or `-m` module, never arguments. A sample not back in time follows as one `event-loop stall top processes` line naming its records' `holdStarts`.
 
-The shorter stalls (250 ms and up, no profile) are the `event-loop stall detected (histogram)`
+A short hold (250 ms up to a whole profile's threshold) keeps a slice of the profile instead of
+the window: the samples inside the hold and 50 ms either side, as a small profile of its own
+(`slice-<time>-<gap>ms-<id>.cpuprofile` in the same folder, 4 to 60 KB), and an `event-loop stall
+flight record` line with `holdId`, `gapMs`, `holdMinMs`, `threadCpuMs`, `sampledMs`, the heaviest
+`stacks` (the frame on top first, then its callers) and `slice`. The probe looks once a second and
+cannot find these, so the recorder's 100 ms checkpoint timer does: two of its runs `gapMs` apart
+(250 ms or more) mean the loop was held between `holdMinMs` (the gap less the timer's 100 ms) and
+`gapMs`. So `holdMinMs` of 250 or more is a hold of 250 ms for sure, and under that it may have
+been one of 150 to 250 ms; `stalls` counts the two apart. The same id is on the stall lines of the
+hold's span (`holds: [{ id, gapMs }]` on `event-loop stall detected (histogram)` and `event-loop
+blocked (probe late)`) and in the slice's name. A gap the machine slept through (the wall clock
+ran a second or more past the monotonic one) is no hold, and neither is one the thread neither ran
+in nor was sampled in (a stopped process): both are only counted, in the hourly `stall recorder
+stats` line. A slice holds function names, where each function is (a file's url, line and column)
+and sample times, and nothing else. Limits of their own: 200 files, 16 MB, 3 days, and 30 slices
+or 2 MB in any hour; past the hourly cap the holds are counted in one `event-loop short holds past
+the hourly slice cap` line. When the window of a short hold is kept whole anyway (a long stall in
+the same minute), its record names that profile and no slice is written. `WALNUT_STALL_SLICES=0`
+turns the slices off alone. `bun scripts/stall-profile-summary.mjs <slice>` reads a slice as it
+reads a profile.
+
+The shorter stalls (250 ms and up) are also the `event-loop stall detected (histogram)`
 lines, one per 5 s window (`src/core/event-loop-monitor.ts`). `suspectSection` is the longest-open
 critical section, or `boot` when none is open in the first two minutes after start (`sinceStartS`);
 an open section only means the stall fell while it ran, so read `openSections` (wall vs the loop

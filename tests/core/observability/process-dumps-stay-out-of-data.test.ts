@@ -23,6 +23,7 @@ const DUMP_WRITER = /\.heapsnapshot|\.cpuprofile|generateHeapSnapshot|getHeapSna
 const KNOWN_WRITERS = [
   'src/core/observability/memory-ledger.ts', // heap snapshots: HEAP_SNAPSHOT_DIR
   'src/core/stall-recorder.ts', // CPU profiles of a stall: LOG_DIR/stall-profiles
+  'src/core/stall-recorder-short.ts', // slices of those profiles for short holds: the same folder, handed in the recorder's options
 ];
 
 function tsFiles(dir: string, out: string[] = []): string[] {

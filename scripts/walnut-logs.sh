@@ -782,7 +782,10 @@ PY
     # stalls [mins]: the stall flight recorder's records (src/core/stall-recorder.ts):
     # one line per kept stall with its verdict (cpu / starved / gc / paging /
     # off-cpu), the loop thread's CPU against the hold, GC, faults, machine paging,
-    # and the kept CPU profile. Summarize a profile with
+    # and the kept CPU profile; one line per short hold (250 ms to 1 s, a slice of
+    # the profile) with the time between the checkpoint timer's two runs (gap), the
+    # range the hold lasted, the thread's CPU, how much of it the profile saw, the
+    # frame on top and the slice. Summarize a profile or a slice with
     #   bun scripts/stall-profile-summary.mjs <profile>   (no argument: the newest)
     mins="${1:-1440}"
     if [[ "$mins" == "0" ]]; then since="1970-01-01T00:00:00"; else
@@ -793,15 +796,28 @@ PY
     # shellcheck disable=SC2086
     cat $logs | grep -aF 'event-loop stall flight record' | jq -r --arg since "$since" '
       select(.time >= $since) |
-      "\(.time) late=\(.lateByMs)ms \(.hold.verdict // "?")\(if .hold.loadStretched then "(load-stretched)" else "" end) code=\(.profileHold.codeShare // "-") sampled=\(.profileHold.coverage // "-") cpu=\(.hold.mainCpuMs // "?")/\(.hold.windowMs // "?")ms held=\(.hold.holdCpuMs // "-")ms after=\(.hold.afterHoldCpuMs // "-")ms afterCode=\(.profileAfter.codeShare // "-") waited=\(.hold.loopIdleMs // "-")ms pause=\(.hold.afterWaitMs // "-")/\(.hold.afterHoldPauseMs // "-")ms base=\(.hold.baseCpuShare // "-")/\(.hold.baseTurnMs // "-")ms sys=\(.hold.mainSysMs // "?") gc=\(.hold.gcMs // "?")ms majflt=\(.hold.majorFaults // "?") invcsw=\(.hold.invCtxSwitches // "?") load=\(.hold.load1 // "?") rss=\(.hold.rssMb // "?")MB heap=\(.hold.heapUsedMb // "?")MB swapins=\(.system.swapins // "?") decompress=\(.system.decompressions // "?") cmprs=\(.process.compressedMb // "-")MB \(.profile // .reason // "no profile")"'
+      if .holdId then
+      "\(.time) short hold \(.holdId) gap=\(.gapMs)ms held=\(.holdMinMs)..\(.gapMs)ms cpu=\(.threadCpuMs // "?")ms sampled=\(.sampledMs // "?")ms code=\(.profileHold.codeShare // "-") section=\(.suspectSection // "-") top=\(.stacks[0].frames[0] // "-") \(.slice // .profile // .reason // "no slice")"
+      else
+      "\(.time) late=\(.lateByMs)ms \(.hold.verdict // "?")\(if .hold.loadStretched then "(load-stretched)" else "" end) code=\(.profileHold.codeShare // "-") sampled=\(.profileHold.coverage // "-") cpu=\(.hold.mainCpuMs // "?")/\(.hold.windowMs // "?")ms held=\(.hold.holdCpuMs // "-")ms after=\(.hold.afterHoldCpuMs // "-")ms afterCode=\(.profileAfter.codeShare // "-") waited=\(.hold.loopIdleMs // "-")ms pause=\(.hold.afterWaitMs // "-")/\(.hold.afterHoldPauseMs // "-")ms base=\(.hold.baseCpuShare // "-")/\(.hold.baseTurnMs // "-")ms sys=\(.hold.mainSysMs // "?") gc=\(.hold.gcMs // "?")ms majflt=\(.hold.majorFaults // "?") invcsw=\(.hold.invCtxSwitches // "?") load=\(.hold.load1 // "?") rss=\(.hold.rssMb // "?")MB heap=\(.hold.heapUsedMb // "?")MB swapins=\(.system.swapins // "?") decompress=\(.system.decompressions // "?") cmprs=\(.process.compressedMb // "-")MB \(.profile // .reason // "no profile")"
+      end'
     # shellcheck disable=SC2086
     cat $logs | grep -aF 'event-loop blocked (probe late)' | jq -rs --arg since "$since" '
       map(select(.time >= $since and .hold != null)) |
       if length == 0 then "holds >= 1s with context: none" else
       "holds >= 1s with context: n=\(length) verdicts=\(map(.hold.verdict) | group_by(.) | map("\(.[0])=\(length)") | join(" "))" end'
+    # Short holds: a gap of 350 ms or more between the timer's runs is a hold of 250 ms or more
+    # for sure; a gap of 250 to 350 ms may be one of 150 to 250 ms. Past the hourly cap they are
+    # only counted (one line per hour).
+    # shellcheck disable=SC2086
+    cat $logs | grep -aF -e 'event-loop stall flight record' -e 'event-loop short holds past the hourly slice cap' | jq -rs --arg since "$since" '
+      map(select(.time >= $since)) |
+      (map(select(.holdId != null))) as $short | (map(select(.message == "event-loop short holds past the hourly slice cap") | .holds) | add // 0) as $capped |
+      if ($short | length) == 0 and $capped == 0 then "short holds (250 ms to 1 s): none" else
+      "short holds: n=\($short | length) of 250ms or more=\($short | map(select(.holdMinMs >= 250)) | length) maybe 150 to 250ms=\($short | map(select(.holdMinMs < 250)) | length) with a slice=\($short | map(select(.slice != null)) | length) past the hourly cap (counted only)=\($capped)" end'
     pdir="$LOG_DIR/stall-profiles"
     if [[ -d "$pdir" ]]; then
-      echo "── kept profiles in $pdir: $(ls "$pdir"/*.cpuprofile 2>/dev/null | wc -l | tr -d ' ') ──"
+      echo "── kept in $pdir: $(ls "$pdir"/stall-*.cpuprofile 2>/dev/null | wc -l | tr -d ' ') profiles, $(ls "$pdir"/slice-*.cpuprofile 2>/dev/null | wc -l | tr -d ' ') slices ──"
     fi
     ;;
 
