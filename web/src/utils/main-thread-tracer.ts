@@ -102,16 +102,21 @@ export function initMainThreadTracer(): void {
   // Background-tab guard: browsers throttle hidden-tab timers to 1/min or less, so a
   // backgrounded tab reports fake "blocks" of 30-200+s (2026-07-24: 42 bogus
   // >30s reports, worst 211s, all at page-age 70+min: the tab was just hidden).
-  // A wakeup is skipped when the page was hidden at any moment since it was armed:
-  // the first wakeup after the page shows again still carries the throttled gap,
-  // however late it runs. It used to be skipped only when it ran within 350 ms of the
-  // page showing, and the page's own work on coming back (every panel subscribing to
-  // its stream again, the reads held while hidden) can hold that wakeup longer: on
-  // 2026-12-15 Chrome reported a 34,040 ms "block" 214 ms after the page re-subscribed
-  // its panels, while the page had logged lines inside that span.
+  // The first wakeup after the page shows again still carries the throttled gap, however
+  // late it runs, so a wakeup the page spent hidden at any moment since it was armed is
+  // late only from the moment it was due or the page showed, whichever is later. On
+  // 2026-12-15 Chrome reported a 34,040 ms "block" 214 ms after the page re-subscribed its
+  // panels (the page had logged lines inside that span): it was the hidden gap. Past the
+  // threshold from the showing, that much is the thread's own (the work of coming back:
+  // every panel subscribing to its stream again, the reads held while hidden), reported as
+  // a block from the showing (`afterShown`). A page hidden and shown again before the
+  // wakeup was due is late from when it was due, as if never hidden.
   let hiddenUntil = document.visibilityState === 'visible' ? -Infinity : Infinity;
   document.addEventListener('visibilitychange', () => {
-    hiddenUntil = document.visibilityState === 'visible' ? performance.now() : Infinity;
+    const shown = document.visibilityState === 'visible';
+    hiddenUntil = shown ? performance.now() : Infinity;
+    // The draws and mutations a block from the showing names start at the showing.
+    if (shown) takeTickWindow();
   });
 
   const tick = (): void => {
@@ -123,18 +128,22 @@ export function initMainThreadTracer(): void {
     const plainTimers = !visible || (!hasFocus() && now - lastInputAt() > IDLE_PLAIN_TIMER_MS);
     alignment.keepPhaseAcrossRuns(visible && plainTimers); // alignment is expected only then
 
-    // blockStart is when this wakeup was armed (rearm sets expectedAt one interval on).
-    if (!visible || hiddenUntil >= blockStart) {
-      alignment.onTime(); // a held wakeup is reported, a run ends: nothing pairs across a gap
-    } else if (lateBy < REPORT_THRESHOLD_MS) {
-      alignment.onTime();
+    // blockStart is when this wakeup was armed (rearm sets expectedAt one interval on). A wakeup
+    // the page spent hidden after it was armed is late only from the moment the page showed.
+    const heldHidden = hiddenUntil >= blockStart;
+    const from = heldHidden ? Math.max(expectedAt, hiddenUntil) : expectedAt;
+    const late = now - from;
+    if (!visible || late < REPORT_THRESHOLD_MS) {
+      alignment.onTime(); // on time, or hidden now: a run ends, nothing pairs across a gap
     } else {
-      const { active: activeNames, recent } = describePhases(blockStart);
-      const slowCbs = slowCallbacksSince(blockStart);
+      const spanStart = heldHidden ? from : blockStart;
+      const { active: activeNames, recent } = describePhases(spanStart);
+      const slowCbs = slowCallbacksSince(spanStart);
       const traced = activeNames.length > 0 || recent.length > 0 || slowCbs.length > 0;
-      const interacting = lastInputAt() >= blockStart - INPUT_GRACE_MS;
-      alignment.late(now, lateBy, !traced && !interacting, {
-        blockedMs: Math.round(lateBy),
+      const interacting = lastInputAt() >= spanStart - INPUT_GRACE_MS;
+      alignment.late(now, late, !traced && !interacting, {
+        blockedMs: Math.round(late),
+        ...(hiddenUntil > expectedAt ? { afterShown: true } : {}),
         sincePageLoadMs: Math.round(now),
         activePhases: activeNames.length ? activeNames : undefined,
         endedDuringBlock: recent.length ? recent : undefined,

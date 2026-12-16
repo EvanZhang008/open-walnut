@@ -63,7 +63,7 @@ afterEach(() => {
 })
 
 describe('main-thread tracer: a wait the page spent hidden is not a block', () => {
-  it('skips the first wakeup after the page shows, even when the work of showing holds it past 350 ms', () => {
+  it('counts the first wakeup after the page shows only from the showing: the 34 s hidden is no block, the 400 ms of coming back is', () => {
     // Traced work in the window, as the page's own resubscribe would be: not the reason to skip.
     startPhase('resubscribe-panels')
     setVisibility('hidden')
@@ -74,7 +74,7 @@ describe('main-thread tracer: a wait the page spent hidden is not a block', () =
     clock += 400
     endPhase('resubscribe-panels')
     vi.advanceTimersByTime(100)
-    expect(blocks()).toEqual([])
+    expect(blocks().map((b) => [b.blockedMs, b.afterShown])).toEqual([[400, true]])
   })
 
   it('skips it when it runs at once after the page shows, as before', () => {
@@ -90,7 +90,7 @@ describe('main-thread tracer: a wait the page spent hidden is not a block', () =
     setVisibility('hidden')
     clock += 34_000
     setVisibility('visible')
-    clock += 400
+    clock += 20
     vi.advanceTimersByTime(100)
     // Armed after the page showed: a 600 ms hold now is the thread's, and it is reported.
     startPhase('history-merge')
