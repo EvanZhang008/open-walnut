@@ -10,7 +10,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as model from '../../../src/core/org/threads-model.js';
 import { finishedCloseRefusal, forgetNodeCloses, setNodeCloses } from '../../../src/core/org/thread-node-close.js';
 import { threadRow } from '../../../src/ops/org-answer-shapes.js';
-import { owedQuestions, questionRefusal, decisionRefusal } from '../../../src/core/org/thread-owed.js';
+import { owedQuestions, questionRefusal, decisionRefusal, OWED_REFUSAL_MAX_BYTES } from '../../../src/core/org/thread-owed.js';
+import { setJoinLater } from '../../../src/core/org/thread-one-matter.js';
 
 const T0 = Date.UTC(2026, 11, 9, 9, 0, 0);
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString();
@@ -29,7 +30,7 @@ const his = (id: string, sec: number, text: string, answer?: Partial<model.Threa
 /** What the read says (thread_list's row) and what the finished close says, side by side. */
 const both = (t: model.OrgThread) => ({ read: { state: threadRow(t).state, unanswered: threadRow(t).unanswered }, refused: finishedCloseRefusal(file(t), t, by)?.code ?? null });
 
-afterEach(() => { forgetNodeCloses(); });
+afterEach(() => { forgetNodeCloses(); setJoinLater(false); });
 
 describe('the shapes the read called answered and the close refused', () => {
   it('holding words under an older question, the node answered the thread past them: answered, and it closes', () => {
@@ -97,12 +98,53 @@ describe('the one rule still refuses what is really owed or his', () => {
   });
 });
 
-describe('the refusal is short', () => {
-  it('names the message, why, and the call in a few hundred bytes', () => {
-    const t = thread([his('tm-0c0c0c00000d', 0, 'x'.repeat(500))], { reply: undefined, replyAt: undefined });
-    const q = Buffer.byteLength(questionRefusal(t, 'closed')!.message);
-    const d = Buffer.byteLength(decisionRefusal({ ...t, state: 'needs' }, 'closed')!.message);
-    expect(q).toBeLessThanOrEqual(300);
-    expect(d).toBeLessThanOrEqual(300);
+describe('a decision letter or Board choice: his decision only while it holds him in needs', () => {
+  // settleHeldThread: a letter he had answered for him leaves the thread open, answered, its mark done.
+  const settled = (extra: Partial<model.OrgThread>) => thread([his('tm-0c0c0c00000e', 0, 'Mulch or bark?', {})], extra);
+  for (const joinLater of [false, true]) {
+    it(`threads_join_later ${joinLater ? 'on' : 'off'}: an ended letter or choice on an answered thread closes, as on main`, () => {
+      setJoinLater(joinLater);
+      for (const extra of [{ letter: { done: true } }, { choice: { done: true } }, { letter: {} }] as Partial<model.OrgThread>[]) {
+        const t = settled(extra);
+        expect(both(t), JSON.stringify(extra)).toEqual({ read: { state: 'answered', unanswered: 0 }, refused: null });
+      }
+    });
+  }
+
+  it('a live letter in needs is refused, naming the letter, and offers no state write over it', () => {
+    setJoinLater(false);
+    const t = settled({ state: 'needs', letter: {} } as Partial<model.OrgThread>);
+    const r = finishedCloseRefusal(file(t), t, by)!;
+    expect(r.code).toBe('not_reacted');
+    expect(r.message).toContain('waits on his decision (its decision letter)');
+    expect(r.message).not.toContain('"state":"answered"');
+    expect(decisionRefusal({ ...t, state: 'needs', letter: undefined }, 'closed')!.message).toContain('(state needs)');
+  });
+});
+
+describe('the refusal is short and can be followed', () => {
+  it('names the message, why, and the call within the byte cap, whatever script his words are in', () => {
+    const long = ['x'.repeat(500), '\u4f60\u597d'.repeat(200), '\ud83c\udf31'.repeat(200)];
+    for (const text of long) {
+      // The longest ids Walnut writes: a held item's thread id (24 hex), a message id of the same length.
+      const t = { ...thread([his(`tm-${'0'.repeat(24)}`, 0, text)], { reply: undefined, replyAt: undefined }), id: `th-${'c'.repeat(24)}` };
+      const q = questionRefusal(t, 'closed')!.message;
+      expect(Buffer.byteLength(q), q).toBeLessThanOrEqual(OWED_REFUSAL_MAX_BYTES);
+      expect(q).toContain(`tm-${'0'.repeat(24)}`);
+      expect(q, 'never half of a character').not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+      expect(q, 'no lone surrogate escaped by the quote').not.toMatch(/\\ud[89ab][0-9a-f]{2}/);
+    }
+    const d = Buffer.byteLength(decisionRefusal({ ...thread([]), id: `th-${'c'.repeat(24)}`, state: 'needs' }, 'closed')!.message);
+    expect(d).toBeLessThanOrEqual(OWED_REFUSAL_MAX_BYTES);
+  });
+
+  it('his words close it only without close_why, as the refusal says: the same close with both is refused again', () => {
+    setNodeCloses(true);
+    const t = thread([his('tm-0c0c0c00000f', 0, 'Can the old bean poles go? close this one please')], { reply: undefined, replyAt: undefined });
+    const first = () => model.updateThread(file(t), t.id, { close: 'acked', close_why: 'Poles cleared.' }, by, at(500));
+    expect(first).toThrow(/user_words, no close_why/);
+    expect(() => model.updateThread(file(t), t.id, { close: 'acked', close_why: 'Poles cleared.', user_words: 'close this one please' }, by, at(500))).toThrow(/tm-0c0c0c00000f/);
+    const closed = model.updateThread(file(t), t.id, { close: 'acked', user_words: 'close this one please' }, by, at(500));
+    expect(closed.thread.closed).toMatchObject({ how: 'acked', onHisWord: true });
   });
 });

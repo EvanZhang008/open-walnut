@@ -15,8 +15,8 @@
  * through applies this one rule (tests/core/org/node-close-doors.test.ts): there is one, thread_update
  * close with close_why (threads-model.ts updateThread). A reply's card line state="done" is not such a
  * close: it is read as before the switch (sessions/status-thread-line.ts). Refused: a thread that waits on his
- * decision (needs, a live decision letter or Board choice), one that holds a question of his without
- * its answer (holding words only, or none), both by the read's own rule (thread-owed.ts), and a thread
+ * decision (needs or its options, as the read's Needs you group reads it), one that holds a question of
+ * his without its answer (holding words only, or none), both by the read's own rule (thread-owed.ts), and a thread
  * of another node. Such a close marks nothing as
  * read or known by him and asks no model whether he reacted (thread-seen-check.ts): it claims no
  * reaction of his.

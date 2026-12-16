@@ -12,25 +12,27 @@
  * once asked (askOwner) on a thread no longer in needs. So each said the other was wrong.
  *
  * The rule, the record alone:
- *  - his decision waits: open, in needs, or holding a live decision letter or Board choice
- *    (thread-one-matter.ts waitsOnHisDecision, the rule a join into it is refused by too). A task
+ *  - his decision waits: open, and in needs or with its choices (options), as the read's group reads
+ *    it (thread-groups.ts: Needs you is state needs). A decision letter or Board choice waits on him
+ *    only so (held-marks.ts holdsHeld: live and in needs); one that left needs, or ended, is its own
+ *    conversation (held-thread-model.ts settleHeldThread), so a mark alone refuses nothing. A task
  *    that once asked it (askOwner) counts only while it is in needs, as the read's group reads it
- *    (thread-groups.ts, thread-task-ask.ts threadAskedIn);
+ *    (thread-task-ask.ts threadAskedIn). The join's stricter rule (thread-one-matter.ts
+ *    waitsOnHisDecision: any held item while threads_join_later is off) answers another question:
+ *    whether his words may go into the card, never whether it may close;
  *  - his question is owed: a message of his that asks an answer (asksAnswer: never a plain "ok,
  *    thanks" or a letter's message) on holding words the node did not answer past (answered-since.ts
  *    heldOwed), or with no answer of its own, sent after his newest message that has one
  *    (thread-answer-facts.ts answeredUpTo: an older one is history) and reaching the thread after the
  *    node's summary (thread-reply-standing.ts replyStanding summaryRepliedAt: a summary after it is
  *    its reply). A message joined only for its timing counts too: a closed card must not hide it.
- * What the card DRAWS (a box that still says it waits) stays cardView's. Pure but for the join switch.
+ * What the card DRAWS (a box that still says it waits) stays cardView's. Pure.
  */
 import { answeredUpTo, asksAnswer, type HoldThread } from './thread-answer-facts.js';
 import { heldOwed, type AnsweredSinceThread } from './answered-since.js';
 import { reachedAt, replyStanding, type StandingThread } from './thread-reply-standing.js';
-import { waitsOnHisDecision } from './thread-one-matter.js';
+import { holdsHeld, liveHeld } from './held-marks.js';
 import type { OrgThread } from './threads-model.js';
-
-export { waitsOnHisDecision };
 
 /** A thread as the rule reads it (threads-model.ts OrgThread, or a read of one). */
 export type OwedThread = AnsweredSinceThread & HoldThread & StandingThread & {
@@ -62,36 +64,62 @@ export interface OwedRefusal { code: 'no_answer' | 'not_reacted'; status: 409; m
 /** The words of the decision refusal the op's corrected call reads (ops/org-threads.ts withCorrectedCall). */
 export const HIS_DECISION_WORDS = 'waits on his decision';
 
-const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}\u2026` : s);
+/** Every refusal the rule makes is at most this many bytes: the node reads each one. */
+export const OWED_REFUSAL_MAX_BYTES = 300;
+/** His words quoted in a refusal: at most this many characters, fewer when the bytes run out. */
+const QUOTE_MAX = 40;
+const QUOTE_MIN = 8;
+
+const bytes = (s: string): number => new TextEncoder().encode(s).length;
+/** `s` cut to `n` characters, never inside one (an emoji is two UTF-16 units). */
+const clip = (s: string, n: number): string => {
+  const chars = Array.from(s);
+  return chars.length > n ? `${chars.slice(0, n - 1).join('').trimEnd()}\u2026` : s;
+};
 
 /** The call that answers an owed question of thread `id`: a summary written after it is its reply. */
 export const answerCall = (id: string, reply = '<its answer>'): string => `thread_update {"id":"${id}","reply":"${reply}","state":"answered"}`;
 
-/** What holds his decision on `t`, in the refusal's words. */
-const heldBy = (t: Pick<OrgThread, 'state' | 'options' | 'letter' | 'choice'>): string =>
-  t.state === 'needs' || t.options?.length ? 'state needs' : t.letter ? 'its decision letter' : 'its Board choice';
+type DecisionThread = Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice'> & { closed?: unknown };
 
-/** Why `what` ("closed") of thread `t` is refused for his decision, or null. Pure but for the switch waitsOnHisDecision reads. */
-export function decisionRefusal(t: Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice'> & { closed?: unknown }, what: string): OwedRefusal | null {
-  if (t.closed || !waitsOnHisDecision(t)) return null;
+/** His decision waits on `t` (the rule above): open, in needs or with its choices. Pure. */
+export function decisionWaits(t: Omit<DecisionThread, 'id'>): boolean {
+  return !t.closed && (t.state === 'needs' || !!t.options?.length);
+}
+
+/** What holds his decision on `t`, in the refusal's words: its live letter or Board choice, else its state. */
+const heldBy = (t: DecisionThread): string =>
+  holdsHeld(t, 'letter') ? 'its decision letter' : holdsHeld(t, 'choice') ? 'its Board choice' : t.state === 'needs' ? 'state needs' : 'its options';
+
+/** Why `what` ("closed") of thread `t` is refused for his decision, or null. Pure. */
+export function decisionRefusal(t: DecisionThread, what: string): OwedRefusal | null {
+  if (!decisionWaits(t)) return null;
   const held = heldBy(t);
-  const off = held === 'state needs' ? `; a decision no longer wanted: ${answerCall(t.id, '<what changed>')} first` : '';
+  // A letter or Board choice is settled by its own answer; a plain decision the node may take off its card.
+  const item = liveHeld(t, 'letter') || liveHeld(t, 'choice');
+  const off = item ? '' : `; a decision no longer wanted: ${answerCall(t.id, '<what changed>')} first`;
   return { code: 'not_reacted', status: 409, message: `Not ${what}: thread ${t.id} ${HIS_DECISION_WORDS} (${held}). His answer, or his words asking to close it (user_words), settles it${off}.` };
 }
 
 /**
  * Why `what` ("closed") of thread `t` is refused for a question of his, or null: the first owed one
- * names its message, why it counts as unanswered and the call that answers it. `only`: the one kind a
- * caller refuses. Short: every byte is read by the node. Pure.
+ * names its message, why it counts as unanswered and the call that answers it, in at most
+ * OWED_REFUSAL_MAX_BYTES (his words quoted shorter when they take more bytes, CJK text). `only`: the
+ * one kind a caller refuses. His words close it only without close_why (threads-model.ts updateThread:
+ * a close with close_why never reads them), so the refusal says so: a node that retried with both
+ * would be refused the same way again. Pure.
  */
 export function questionRefusal(t: OwedThread & { id: string }, what: string, only?: OwedWhy): OwedRefusal | null {
   const q = owedQuestions(t).find((x) => !only || x.why === only);
   if (!q) return null;
   const why = q.why === 'holding' ? 'only your holding words' : 'none under it, nothing of yours since';
-  return { code: 'no_answer', status: 409, message: `Not ${what}: his message ${q.id} ${JSON.stringify(clip(q.text, 40))} on ${t.id} has no answer yet (${why}). Answer it: ${answerCall(t.id)}, or close on his words (user_words).` };
+  const say = (n: number) => `Not ${what}: his message ${q.id} ${JSON.stringify(clip(q.text, n))} has no answer yet (${why}). Answer it: ${answerCall(t.id)}; or close on his words: user_words, no close_why.`;
+  let n = QUOTE_MAX;
+  while (n > QUOTE_MIN && bytes(say(n)) > OWED_REFUSAL_MAX_BYTES) n -= 2;
+  return { code: 'no_answer', status: 409, message: say(n) };
 }
 
 /** His decision, then his questions: what a close that needs no reaction of his is refused for (thread-node-close.ts). Pure. */
-export function owedRefusal(t: OwedThread & Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice'>, what: string): OwedRefusal | null {
+export function owedRefusal(t: OwedThread & DecisionThread, what: string): OwedRefusal | null {
   return decisionRefusal(t, what) ?? questionRefusal(t, what);
 }
