@@ -9,7 +9,7 @@
  * is the kind of bulk that ended the bridge in the field.
  */
 import { describe, it, expect } from 'vitest'
-import { capRelayedPage, isTranscriptCursor, TRANSCRIPT_RELAY_MAX_BYTES } from '../../../src/web/routes/session-transcript-relay.js'
+import { capRelayedPage, isTranscriptCursor, markSinceFromRows, TRANSCRIPT_RELAY_MAX_BYTES } from '../../../src/web/routes/session-transcript-relay.js'
 
 interface Row { role: string; text: string; timestamp: string; kind?: string; inputPreview?: string }
 
@@ -92,5 +92,18 @@ describe('isTranscriptCursor', () => {
     for (const bad of ['yesterday', 'Jan 1 2026', '2026-13-45T99:99:99Z', 'x'.repeat(60), '', '2026-01-01']) {
       expect(isTranscriptCursor(bad), bad).toBe(false)
     }
+  })
+})
+
+describe('markSinceFromRows', () => {
+  it('says from the rows whether a copy reaches since, and keeps what a body already says', () => {
+    const p = page(toolRows(3, 1, 100), true)
+    expect(markSinceFromRows(p, ts(100)).sinceReached).toBe(true)
+    expect(markSinceFromRows(p, ts(150)).sinceReached).toBe(true)
+    expect(markSinceFromRows(p, ts(99)).sinceReached).toBe(false)
+    // Not truncated: the copy is the whole session, so nothing after `since` is missing from it.
+    expect(markSinceFromRows({ ...p, truncated: false }, ts(99)).sinceReached).toBe(true)
+    expect(markSinceFromRows({ ...p, sinceReached: true }, ts(99)).sinceReached).toBe(true)
+    expect(markSinceFromRows(page([]), ts(99))).not.toHaveProperty('sinceReached')
   })
 })

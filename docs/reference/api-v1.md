@@ -3361,8 +3361,15 @@ directory on that host.
     answers `400 invalid_since`. A page built with it says whether it got there
     (additive, 2026-11-24): `sinceReached: true` when no entry before the page is
     after `since`, `false` when the 600-entry bound stopped it first; absent when
-    the server cannot tell (a bounded window that starts at the page, the saved
-    copy), and then the page before answers it.
+    the server cannot tell (a bounded window that starts at the page), and then
+    the page before answers it. Every other answer with rows to a `since`
+    read says it too (2026-12-16): a cloud replica's page from the tail of the session's
+    file says whether its windows reached `since` (`false` when the largest window,
+    or the read's time, ran out first), and a saved copy, which knows no cursor,
+    says it from its rows (`true` when it is the whole session or its first row
+    is at or before `since`). A
+    `false` means the rows in between are missing from this answer, not from the
+    session: replacing what you hold with it drops them.
   - `ids=1` (additive, 2026-11-24) gives each row of a built page its `msgId`, and
     `beforeId=<msgId>` (with `before`, the `msgId` of the row stamped `before`) ends the
     page just before that row by its place in the file rather than by time: a row stamped

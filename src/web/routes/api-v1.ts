@@ -4199,7 +4199,7 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
     /** When this read began: what ran before a read of the session's host counts toward the phone's one wait. */
     const readBeganAt = Date.now()
     const { readSessionTranscript, exportSessionTranscripts, buildSessionTranscript, TRANSCRIPT_VISIBLE_MAX } = await import('../../core/session-projection.js')
-    const { isTranscriptCursor: isTime, isTranscriptRowId } = await import('./session-transcript-relay.js')
+    const { isTranscriptCursor: isTime, isTranscriptRowId, markSinceFromRows } = await import('./session-transcript-relay.js')
     const sessionId = paramStr(req.params.id)
     const wantFresh = req.query.fresh === '1'
     const wantRich = req.query.rich === '1'
@@ -4260,6 +4260,8 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
      * shape). A client that did not ask has nothing to learn from it.
      */
     const send = (body: object, rich: boolean, pageable: boolean): void => {
+      // Only a pageable answer is built with the cursors; any copy says from its rows whether it reaches `since`.
+      if (rawSince && !pageable) body = markSinceFromRows(body as { messages?: unknown; sinceReached?: boolean }, rawSince)
       res.json(wantRich ? { ...body, rich, ...(pageable ? { pageable: true } : {}) } : body)
     }
     const answer = (body: object, rich: boolean, pageable = false): void => {

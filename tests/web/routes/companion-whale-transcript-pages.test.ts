@@ -146,6 +146,19 @@ describe('a long session on a host, the Mac away', () => {
     expect(texts(res.body).at(-1)).toBe('answer 199')
     // Ten turns of 100 KB: the 1 MB window reaches it, and no larger one is read.
     expect(k.reads).toEqual(TAIL_WINDOW_STEPS.slice(0, 2))
+    expect(res.body.sinceReached).toBe(true)
+  })
+
+  // 2026-12-16: a catch-up read whose `since` is older than the largest window reaches was
+  // answered pageable with the rows the windows held, and nothing said it stopped short: the
+  // phone replaced the rows it held with them.
+  it('a poll whose since the largest window does not reach says so', async () => {
+    const since = at(100, 3)
+    const res = await get(`?fresh=1&rich=1&since=${encodeURIComponent(since)}`)
+    expect(res.status).toBe(200)
+    expect(res.body.messages[0].timestamp > since).toBe(true)
+    expect(res.body).toMatchObject({ pageable: true, truncated: true, sinceReached: false })
+    expect(Math.max(...k.reads)).toBe(TAIL_WINDOW_STEPS.at(-1)!)
   })
 
   it('an older page is read from the same file: only rows strictly older than the cursor, so nothing shows twice', async () => {

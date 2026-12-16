@@ -122,6 +122,13 @@ export interface TailPage {
   sessionId: string
   exportedAt: string
   truncated: boolean
+  /**
+   * Only on a page asked with `since`: whether it reaches back to it (the primary's field of the
+   * same name). 2026-12-16: with the Mac away a phone's catch-up read was answered with the rows a
+   * window held within the read's budget, 11 rows that all came after the phone's newest one, and
+   * nothing in the answer said it stopped short: the phone took it for the whole page.
+   */
+  sinceReached?: boolean
   messages: TranscriptRow[]
 }
 
@@ -141,7 +148,7 @@ export function windowCut(main: string, cut: boolean | undefined, tailBytes: num
 }
 
 /** The [start, end) of `rows` that answers `want`, and whether it holds all that was asked. */
-export function tailPageBounds(rows: readonly TranscriptRow[], want: TailWant): { start: number; end: number; full: boolean } {
+export function tailPageBounds(rows: readonly TranscriptRow[], want: TailWant): { start: number; end: number; full: boolean; reachedSince: boolean } {
   let end = rows.length
   if (want.before !== undefined) while (end > 0 && rows[end - 1].timestamp >= want.before) end--
   const floor = Math.max(0, end - TAIL_PAGE_MAX)
@@ -171,7 +178,7 @@ export function tailPageBounds(rows: readonly TranscriptRow[], want: TailWant): 
     && rows[start - 1].timestamp === rows[start].timestamp; back++) start--
   // A window that holds no row answers no page: cut, a larger one is read (a newest page asked without `visible` too).
   const enoughText = visible === 0 ? end > 0 : seen >= visible
-  return { start, end, full: capped || (enoughText && reachedSince) }
+  return { start, end, full: capped || (enoughText && reachedSince), reachedSince }
 }
 
 /** How long the whole growing read may take: past it, the page is answered from the windows read. */
@@ -213,7 +220,7 @@ export async function readTailWindowPage(
     const b = tailPageBounds(got.rows, want)
     if (b.full || !got.cut) {
       if (want.before !== undefined) noteOlderPageStep(sessionId, step)
-      return page(sessionId, got.rows, b, got.cut)
+      return page(sessionId, got.rows, b, got.cut, want)
     }
   }
   if (want.before !== undefined) noteOlderPageStep(sessionId, steps.length - 1)
@@ -221,7 +228,7 @@ export async function readTailWindowPage(
   const b = tailPageBounds(last.rows, want)
   // An older page short of what was asked still answers when it holds rows: the next page reads on.
   if (want.before !== undefined && b.end - b.start === 0) return null
-  return page(sessionId, last.rows, b, last.cut)
+  return page(sessionId, last.rows, b, last.cut, want)
 }
 
 /** The window step each session's last older page needed (bounded: the newest sessions asked). */
@@ -235,12 +242,15 @@ function noteOlderPageStep(sessionId: string, step: number): void {
 /** Test seam. */
 export function _resetTailWindowForTesting(): void { olderPageStep.clear() }
 
-function page(sessionId: string, rows: TranscriptRow[], b: { start: number; end: number }, cut: boolean): TailPage {
+function page(sessionId: string, rows: TranscriptRow[], b: { start: number; end: number; reachedSince: boolean }, cut: boolean, want: TailWant): TailPage {
+  // A window that is the whole file, read from its first row, holds every row after `since` too.
+  const sinceReached = want.since === undefined ? undefined : b.reachedSince || (!cut && b.start === 0)
   return {
     version: 1,
     sessionId,
     exportedAt: new Date().toISOString(),
     truncated: cut || b.start > 0,
+    ...(sinceReached !== undefined ? { sinceReached } : {}),
     messages: rows.slice(b.start, b.end),
   }
 }

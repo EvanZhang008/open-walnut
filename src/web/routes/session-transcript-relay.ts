@@ -43,6 +43,24 @@ export { isTranscriptRowId }
 /** Same safe-id alphabet readSessionTranscript enforces (ids land in filenames). */
 const SAFE_SESSION_ID = /^[A-Za-z0-9_-]+$/
 
+/**
+ * A `since` read answered from a copy that knows no cursor (the bridge tail of the stream
+ * file, the synced or exported file): whether its rows reach back to `since`, judged from
+ * the rows alone. A copy of the whole session, or one whose first row is at or before `since`,
+ * misses no row after it; a copy that starts later says `false`, never nothing. 2026-12-16: with the Mac away the
+ * companion answered a phone's catch-up read with the last 512 KB of a busy session, eleven
+ * rows starting after the phone's newest one, and nothing in the answer said so: the phone
+ * took it for the whole page. A body that says already (the primary's own build) is kept.
+ */
+export function markSinceFromRows<T extends { messages?: unknown; sinceReached?: boolean; truncated?: unknown }>(body: T, since: string): T {
+  if (body.sinceReached !== undefined || !Array.isArray(body.messages) || body.messages.length === 0) return body
+  const first = (body.messages[0] as PageRow).timestamp
+  const at = Date.parse(since)
+  // A copy of the whole session (`truncated: false`) holds every row there is.
+  const reached = body.truncated === false || (typeof first === 'string' && Number.isFinite(at) && Date.parse(first) <= at)
+  return { ...body, sinceReached: reached }
+}
+
 // ── The primary's half ──
 
 /**

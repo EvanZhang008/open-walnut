@@ -19,6 +19,16 @@ describe('the page bounds of a tail window', () => {
     expect(tailPageBounds(r, { since: ts(90) }).full).toBe(false)
   })
 
+  it('a page asked with since says whether it reaches it; one asked without says nothing', async () => {
+    const window = (cut: boolean) => async (): Promise<TailRead | null> => ({ rows: rows(100, 112), cut })
+    expect((await readTailWindowPage('s', { since: ts(105) }, window(true), [1]))?.sinceReached).toBe(true)
+    // The largest window still starts after `since`: the rows in between are not in the page.
+    expect((await readTailWindowPage('s', { since: ts(90) }, window(true), [1]))?.sinceReached).toBe(false)
+    // A window that is the whole file holds every row there is.
+    expect((await readTailWindowPage('s', { since: ts(90) }, window(false), [1]))?.sinceReached).toBe(true)
+    expect(await readTailWindowPage('s', {}, window(true), [1])).not.toHaveProperty('sinceReached')
+  })
+
   it('an older page holds only rows strictly older than the cursor', () => {
     const b = tailPageBounds(rows(0, 100), { before: ts(60), visible: 10 })
     expect(b.end).toBe(60)

@@ -196,6 +196,39 @@ describe('transcript paging on a replica', () => {
     expect((older.body.error as { code?: string })?.code).toBe('page_unavailable')
   }, 30_000)
 
+  // 2026-12-16: with the Mac away, a phone's catch-up read (`since` = its newest row) was
+  // answered from a copy that ignores the cursor and starts later, and nothing said so.
+  it('no bridge: a since read answered from a copy says from its rows whether it reaches since', async () => {
+    const at = (iso: string) => encodeURIComponent(iso)
+    const cases: Array<[string, string, boolean]> = [
+      ['?fresh=1&rich=1', '2026-01-01T00:05:00.000Z', false],
+      ['?fresh=1&rich=1', '2026-01-01T00:10:00.000Z', true],
+      ['?fresh=1', '2026-01-01T00:05:00.000Z', false],
+      ['', '2026-01-01T00:20:00.000Z', true],
+    ]
+    for (const [qs, since, reached] of cases) {
+      const r = await getTranscript(`${qs}${qs ? '&' : '?'}since=${at(since)}`)
+      expect(r.status, `${qs} ${since}`).toBe(200)
+      expect(r.body.messages).toEqual([SYNCED])
+      expect(r.body.sinceReached, `${qs} ${since}`).toBe(reached)
+      expect(r.body.pageable).toBeUndefined()
+    }
+    // Without `since` the copy says nothing about it, as before.
+    expect((await getTranscript('?fresh=1&rich=1')).body).not.toHaveProperty('sinceReached')
+  }, 30_000)
+
+  it("the primary's own since page is passed on as built", async () => {
+    const primary = connectFakePrimary()
+    primary.onControl = answerTranscript(() => primaryPage(['newest'], false))
+    try {
+      const r = await getTranscript(`?fresh=1&rich=1&since=${encodeURIComponent('2026-01-01T00:30:00.000Z')}`)
+      expect(r.body.pageable).toBe(true)
+      expect(r.body).not.toHaveProperty('sinceReached')
+    } finally {
+      primary.close()
+    }
+  }, 30_000)
+
   it('an older primary without the action degrades the same way', async () => {
     const primary = connectFakePrimary()
     primary.onControl = (frame) => ({ error: `Unknown control action: ${frame.action}` })
