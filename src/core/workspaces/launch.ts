@@ -25,6 +25,7 @@ import { belongsToWorkspace, insideRoot, isLaunchReady, needsCreation, setupBloc
 import { deferStart, managerDeps, recordRequestFailure, requestWorkspace } from './manager.js'
 import { role } from '../server-role.js'
 import type { VouchedJob } from '../plugin-jobs/job-caller.js'
+import type { ProgramCaller } from '../program-owner.js'
 
 function normHost(host: string | undefined | null): string {
   return !host || host === 'local' ? '__local__' : host
@@ -63,7 +64,7 @@ export interface DeferredTaskStart { taskId: string; title: string; started: fal
 /** What a task-start hands a workspace to replay once it is ready. */
 export interface TaskStartAsk {
   message?: string; model?: string; mode?: string; effort?: string; engine?: string; cwd?: string
-  requestedAt?: string; callerSid?: string; callerJob?: VouchedJob; callerUnproven?: boolean; userRequest?: string; expectReply?: boolean; replyTimeoutSecs?: number; handsOn?: string; source: string
+  requestedAt?: string; callerSid?: string; callerJob?: VouchedJob; callerProgram?: ProgramCaller; callerUnproven?: boolean; userRequest?: string; expectReply?: boolean; replyTimeoutSecs?: number; handsOn?: string; source: string
 }
 
 export function taskStartPending(task: Task, params: TaskStartAsk): WorkspacePendingStart {
@@ -76,6 +77,8 @@ export function taskStartPending(task: Task, params: TaskStartAsk): WorkspacePen
     ...(params.engine ? { engine: params.engine } : {}),
     ...(params.callerSid ? { caller_sid: params.callerSid } : {}),
     ...(params.callerSid && params.callerJob ? { caller_job: { plugin: params.callerJob.plugin, job: params.callerJob.job, host: params.callerJob.host } } : {}),
+    // The outside program that asked it (core/program-owner.ts): its key's hash, never the key.
+    ...(params.callerProgram ? { caller_program: { label: params.callerProgram.label, host: params.callerProgram.host, key_hash: params.callerProgram.keyHash } } : {}),
     ...(params.callerUnproven ? { caller_unproven: true as const } : {}),
     ...(params.userRequest ? { user_request: params.userRequest } : {}),
     ...(params.expectReply !== undefined ? { expect_reply: params.expectReply } : {}),

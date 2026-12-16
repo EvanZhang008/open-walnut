@@ -4078,11 +4078,18 @@ ledger. Both end up in the same persistent message queue.
   key, `at`). Its later sends into that task, and its starts of it, arrive as a peer note
   `from="<label> (program that created this task)"` with no `anonymous` mark and a note telling the
   session to follow it as that program's instructions for this task, under a send budget of its
-  own (30 a minute). A key works only from the host that created the task, only into the tasks it
-  created, and only as the raw key: the stored hash opens nothing. No body field sets
-  `program_owner`. Another host's `walnut` CLI sends the label and key on its gateway call
-  (`sender`, `senderKey`), never in the op's arguments. A server older than this ignores the
-  header: the program reads as an anonymous one, as before.
+  own (30 a minute). The envelope names it by the label and host it was stamped with (a reserved
+  name such as `Walnut` or `person` is stamped `program`). A key works only from the host that
+  created the task, only into the tasks it created, and only as the raw key: the stored hash opens
+  nothing. On this machine the header counts only from its own trusted origin, as this machine;
+  another host's `walnut` CLI sends the label and key on its gateway call (`sender`, `senderKey`,
+  never in the op's arguments), and the relay names that host's program to its own routes by a
+  token only it holds. No body field sets `program_owner`. Only the leader stamps it: a task created
+  while the leader is away (a host's own server or the companion answering) has no owner, and its
+  program's sends into it read as anonymous. Any process of the same user on the program's host can
+  read its key, as it can read any secret of that user. `task_get_bulk` takes the field `execution`
+  (additive, 2026-12-16): each task's `execution` as `task_get` answers it, in one call. A server
+  older than this ignores the header: the program reads as an anonymous one, as before.
 
 ### Session launch (additive) — create a session from mobile
 

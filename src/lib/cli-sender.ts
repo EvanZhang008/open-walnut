@@ -19,6 +19,8 @@ export const SENDER_LABEL_HEADER = 'x-walnut-sender';
  * rides only this header (or the gateway payload's `senderKey`), never an op's arguments or a log.
  */
 export const SENDER_KEY_HEADER = 'x-walnut-sender-key';
+/** A relayed program's held token on the server's own self-calls (core/program-owner.ts), never its key. */
+export const CALLER_PROGRAM_HEADER = 'x-walnut-caller-program';
 
 /** A key as a program holds it: long and random. Shorter or other characters are no key. */
 export const SENDER_KEY_PATTERN = /^[A-Za-z0-9_-]{32,256}$/;
@@ -32,6 +34,19 @@ export function senderKeyOf(raw: unknown): string | undefined {
 /** The env's sender key when it is one; else none. */
 export function envSenderKey(env: NodeJS.ProcessEnv = process.env): string | undefined {
   return senderKeyOf(env.WALNUT_SENDER_KEY);
+}
+
+/**
+ * A program's label and key as they ride a gateway call (wn-cli.ts senderArg writes them, the relay in
+ * core/peers/capability-router.ts reads them): a well-formed key only, and no label for the person.
+ */
+export function senderFields(raw: { sender?: unknown; senderKey?: unknown }): { sender?: string; senderKey?: string } {
+  const named = typeof raw.sender === 'string' ? raw.sender.trim() : '';
+  // The person named: theirs, with no program behind it (as cliOpCaller reads it on the Mac).
+  if (named && PERSON.has(named.toLowerCase())) return {};
+  const senderKey = senderKeyOf(raw.senderKey);
+  const sender = named ? senderLabel(named) : undefined;
+  return { ...(sender ? { sender } : {}), ...(senderKey ? { senderKey } : {}) };
 }
 
 const PERSON = new Set(['person', 'user', 'me', 'human']);
@@ -70,8 +85,10 @@ export function cliOpCaller(
 ): CliOpCaller {
   const sid = (env.WALNUT_SESSION_ID ?? '').trim();
   if (sid) return { callerSid: sid };
-  // A sender key makes the call a program's even from a terminal: a person never needs one.
-  const senderKey = envSenderKey(env);
+  // A sender key makes the call a program's even from a terminal (a person never needs one), unless
+  // WALNUT_SENDER=person says the person runs it: then it is theirs, and the key is not sent.
+  const personNamed = PERSON.has((env.WALNUT_SENDER ?? '').trim().toLowerCase());
+  const senderKey = personNamed ? undefined : envSenderKey(env);
   const sender = cliAutomationSender(env, ttys) ?? (senderKey ? 'script' : undefined);
   if (sender) return { sender, ...(senderKey ? { senderKey } : {}) };
   return { callerMode: 'human' as const };

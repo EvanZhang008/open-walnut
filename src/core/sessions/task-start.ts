@@ -812,13 +812,15 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
         const { frameAsWalnut, readsAsPerson, framingCallerOf } = await import('./send-frame.js');
         // An engine switch attributes its own first line (engine-switch.ts prepare): the person's words as
         // theirs, an agent's framed, and Walnut's carried context as a hint block a display takes off.
+        // The outside program that created this task, proved by its sender key, named as its stamp names
+        // it (core/program-owner.ts ownerOf). Never for a session, an App or a vouched job, whatever the route read.
+        const programStarter = caller?.kind === 'session' || (caller?.kind === 'external' && caller.app) || params.callerJob
+          ? undefined : (await import('../program-owner.js')).ownerOf(task, params.callerProgram);
         const framedStart = params.source === 'engine-switch' ? startBody : frameStartText(startBody, {
           source: params.message?.trim() ? params.source : 'task-description', ...(params.callerSid ? { callerSid: params.callerSid } : {}),
           // A plugin job its host vouched for: its App's job starts the task (send-frame.ts), never "Walnut (caller:external)".
           ...(caller?.kind === 'external' && !caller.app && params.callerJob ? { job: params.callerJob } : {}),
-          // The outside program that created this task, proved by its sender key (core/program-owner.ts).
-          ...(caller?.kind === 'external' && !caller.app && !params.callerJob && params.callerProgram
-            && (await import('../program-owner.js')).ownsTask(task, params.callerProgram) ? { program: params.callerProgram } : {}),
+          ...(programStarter ? { program: programStarter } : {}),
           ...(caller?.kind === 'session' ? { caller: await framingCallerOf(caller.record) } : {}), ...(requestId ? { requestId } : {}),
         });
         let firstMessage = framedStart + (replyTrailer ? `\n${replyTrailer}` : '');

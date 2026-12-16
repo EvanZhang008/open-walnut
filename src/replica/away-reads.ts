@@ -329,7 +329,12 @@ let bulkProject: ((row: Row, fields: string[]) => Record<string, unknown>) | nul
 async function loadBulkProject(): Promise<(row: Row, fields: string[]) => Record<string, unknown>> {
   if (!bulkProject) {
     const { bulkGetFromTasks } = await import('../core/task-bulk-get.js')
-    bulkProject = (row, fields) => bulkGetFromTasks([row.id], [row as never], fields.length ? fields : undefined).items[0] as Record<string, unknown>
+    bulkProject = (row, fields) => {
+      const item = bulkGetFromTasks([row.id], [row as never], fields.length ? fields : undefined).items[0] as Record<string, unknown>
+      // A session's state is the Mac's to read: away from it, `execution` says it is not known, never left out.
+      if (fields.includes('execution') && !item.error && item.execution === undefined) item.execution = { state: 'unknown', error: 'the Mac is away: its sessions\' state is not known here' }
+      return item
+    }
   }
   return bulkProject
 }

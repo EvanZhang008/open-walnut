@@ -492,8 +492,8 @@ async function programOwnerOf(caller: CallerIdentity, input: SessionSendInput, t
   if (caller.kind !== 'external' || caller.app || input.callerJob || !input.callerProgram || !taskId) return undefined;
   const { getTask } = await import('../task-manager.js');
   const task = await getTask(taskId).catch(() => null);
-  const { ownsTask } = await import('../program-owner.js');
-  return ownsTask(task, input.callerProgram) ? input.callerProgram : undefined;
+  // Named as the task's stamp names it, never by this call's own label (core/program-owner.ts ownerOf).
+  return (await import('../program-owner.js')).ownerOf(task, input.callerProgram);
 }
 
 /** Caller classes the envelope decision keys on. */
@@ -1159,7 +1159,8 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
       : appSender ? appSenderName(appSender.app, appSender.appJob)
         : programOwner ? `${programOwner.label} (program that created this task)`
         : input.callerLabel ? `automation: ${input.callerLabel}` : walnutSends ? `Walnut (${input.source})` : 'an unidentified process';
-    const host = caller.kind === 'session' ? displayHost(caller.record.host) : input.callerHost?.trim().slice(0, 64) || 'unknown';
+    const host = caller.kind === 'session' ? displayHost(caller.record.host)
+      : programOwner ? displayHost(programOwner.host) : input.callerHost?.trim().slice(0, 64) || 'unknown';
     const heldTaskId = target.taskId ?? target.session.taskId;
     // Its message id keys it (a replay holds nothing more) and names it to op_result; on disk
     // before this send is answered, so a restart cannot drop it (held-notices-store.ts).
@@ -1178,6 +1179,8 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
       ...(caller.kind === 'session' ? {
         from: caller.record.claudeSessionId, whole: true, ...(caller.record.taskId ? { fromTask: caller.record.taskId } : {}),
       } : {}),
+      // The program that created the task is kept whole too: its notes are its work, not noise.
+      ...(programOwner ? { whole: true } : {}),
       ...(heldTaskId ? { task: heldTaskId } : {}),
     });
     if (full) {
@@ -1271,9 +1274,9 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
       : {
         title: '',
         shortId: '',
-        // No transport host = genuinely unknown; never guess 'local' for an
-        // anonymous sender the way displayHost() does for tracked sessions.
-        host: input.callerHost?.trim()
+        // A verified owner's host is the one its key was proven from. Otherwise no transport host =
+        // genuinely unknown; never guess 'local' for an anonymous sender the way displayHost() does.
+        host: programOwner ? displayHost(programOwner.host) : input.callerHost?.trim()
           ? displayHost(input.callerHost.trim().slice(0, 64))
           : walnutSends ? 'local' : 'unknown',
         anonymous: true,

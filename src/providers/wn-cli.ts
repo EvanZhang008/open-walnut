@@ -28,7 +28,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { GatewayError, GatewayErrorCode, GatewayOp, GatewayRequest, GatewayResponse } from './gateway-core.js'
 import { EXTERNAL_CALLER_SID, wellKnownGatewaySocketPaths } from './gateway-core.js'
-import { envSenderKey, senderLabel } from '../lib/cli-sender.js'
+import { senderFields } from '../lib/cli-sender.js'
 import { saysAskAgain } from './follower-gateway-core.js'
 import {
   GATEWAY_ANSWER_SLACK_MS, GATEWAY_WAIT_NOTICE_MS, WALNUT_CLI_TIMEOUT_MS, cliWaitMs, gatewayLineAgain, gatewayListLine, mcpWaitMs, toolsCallLine, toolsCallLineWithin, waitNoticeText,
@@ -1607,10 +1607,7 @@ export function testRunArg(env: NodeJS.ProcessEnv = process.env): { testRun?: st
  * hub ignores both fields.
  */
 export function senderArg(env: NodeJS.ProcessEnv = process.env): { sender?: string; senderKey?: string } {
-  const senderKey = envSenderKey(env)
-  const named = (env.WALNUT_SENDER ?? '').trim()
-  const sender = named ? senderLabel(named) : undefined
-  return { ...(sender ? { sender } : {}), ...(senderKey ? { senderKey } : {}) }
+  return senderFields({ sender: env.WALNUT_SENDER, senderKey: env.WALNUT_SENDER_KEY })
 }
 
 /**

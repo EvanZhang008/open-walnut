@@ -22,25 +22,39 @@ function files(dir: string): string[] {
   })
 }
 
-const JOB = /\.\.\.\((\w+)\.callerJob \? \{ callerJob: \1\.callerJob \} : \{\}\)/g
-const PROGRAM = /\.\.\.\((\w+)\.callerProgram \? \{ callerProgram: \1\.callerProgram \} : \{\}\)/g
+/** Each spelling a hand-off of the job takes, and the program's beside it: an object spread, a stored
+ *  deferred start's field (workspaces/launch.ts), and its replay (workspaces/manager.ts). */
+const PAIRS: Array<[RegExp, RegExp]> = [
+  [/\.\.\.\((\w+)\.callerJob \? \{ callerJob: \1\.callerJob \} : \{\}\)/g, /\.\.\.\((\w+)\.callerProgram \? \{ callerProgram: \1\.callerProgram \} : \{\}\)/g],
+  [/\.\.\.\((\w+)\.callerSid && \1\.callerJob \? \{ caller_job:/g, /\.\.\.\((\w+)\.callerProgram \? \{ caller_program:/g],
+  [/\.\.\.callerJobOf\((\w+)\)/g, /\.\.\.callerProgramOf\((\w+)\)/g],
+  // A stored start replayed from its row (sessions/start-queue.ts): its program goes with it.
+  [/startSessionForTask\(\{ \.\.\.(\w+)\.params,/g, /\.\.\.callerProgramOf\((\w+)\)/g],
+]
 
 describe('the program owner rides every hand-off of the vouched job', () => {
   const rows = files(SRC).map((f) => {
     const text = fs.readFileSync(f, 'utf8')
-    const count = (re: RegExp, owner: string) => [...text.matchAll(re)].filter((m) => m[1] === owner).length
-    const owners = new Set([...text.matchAll(JOB)].map((m) => m[1]!))
-    return { file: path.relative(SRC, f), owners: [...owners].map((o) => ({ owner: o, job: count(JOB, o), program: count(PROGRAM, o) })) }
+    const owners = PAIRS.flatMap(([job, program], kind) => {
+      const ids = new Set([...text.matchAll(job)].map((m) => m[1]!))
+      return [...ids].map((o) => ({
+        owner: `${o} (spelling ${kind})`,
+        job: [...text.matchAll(job)].filter((m) => m[1] === o).length,
+        program: [...text.matchAll(program)].filter((m) => m[1] === o).length,
+      }))
+    })
+    return { file: path.relative(SRC, f), owners }
   }).filter((r) => r.owners.length && r.file !== READER)
 
   it('finds the hand-offs it guards (the scan is live)', () => {
     expect(rows.map((r) => r.file).sort()).toEqual(expect.arrayContaining([
       'core/sessions/task-session-claim.ts', 'core/sessions/task-start.ts', 'web/routes/messages-v1.ts', 'web/routes/task-v1.ts',
+      'core/workspaces/launch.ts', 'core/workspaces/manager.ts', 'core/sessions/start-queue.ts',
     ]))
   })
 
-  it.each(files(SRC).map((f) => path.relative(SRC, f)).filter((f) => rows.some((r) => r.file === f)))('%s hands the program on as often as the job', (file) => {
+  it.each(rows.map((r) => r.file))('%s hands the program on as often as the job', (file) => {
     const row = rows.find((r) => r.file === file)!
-    for (const o of row.owners) expect(o.program, `${file}: ${o.owner}.callerJob handed on ${o.job}x, ${o.owner}.callerProgram ${o.program}x`).toBe(o.job)
+    for (const o of row.owners) expect(o.program, `${file}: ${o.owner}: the job handed on ${o.job}x, the program ${o.program}x`).toBe(o.job)
   })
 })

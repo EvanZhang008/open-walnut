@@ -17,8 +17,8 @@ import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { vouchedPluginJob, type VouchedJob } from '../plugin-jobs/job-caller.js'
 import { callerSidHeader, callerSidOrOutside, OUTSIDE_CALLER_SID, wordsCallerSid } from '../../web/routes/changed-by.js'
 import { requestOrigin } from '../../web/middleware/request-origin.js'
-import { SENDER_KEY_HEADER, SENDER_LABEL_HEADER } from '../../lib/cli-sender.js'
-import { programCallerOf, type ProgramCaller } from '../program-owner.js'
+import { CALLER_PROGRAM_HEADER, SENDER_KEY_HEADER, SENDER_LABEL_HEADER } from '../../lib/cli-sender.js'
+import { localProgramCallerOf, relayedProgramOf, type ProgramCaller } from '../program-owner.js'
 
 export interface RequestCaller {
   /** The caller sid header, trimmed; undefined only for the person, `external` for another caller that names none. */
@@ -48,8 +48,11 @@ export function requestCaller(req: RequestLike): RequestCaller {
   const callerJob = callerUnproven ? undefined : vouchedPluginJob(req) ?? undefined
   // A sender key counts only for an outside caller that is nothing more: no session, not the person,
   // no vouched job, no unproven session sid (core/program-owner.ts, trust chain step 2).
+  // A relayed program is named by the relay's token on a self-call through its own host's link; a raw
+  // key counts only from this machine's own trusted origin, as this machine's (never a host it names).
   const callerProgram = !callerUnproven && !callerJob && wordsCallerSid(req) === OUTSIDE_CALLER_SID
-    ? programCallerOf(one(req.headers[SENDER_KEY_HEADER]), one(req.headers[SENDER_LABEL_HEADER]), requestOrigin(req))
+    ? relayedProgramOf(one(req.headers[CALLER_PROGRAM_HEADER]), requestOrigin(req))
+      ?? localProgramCallerOf(one(req.headers[SENDER_KEY_HEADER]), one(req.headers[SENDER_LABEL_HEADER]), requestOrigin(req))
     : undefined
   return {
     ...(callerSid ? { callerSid } : {}), ...(outside ? { outside: true as const } : {}), ...(callerJob ? { callerJob } : {}),

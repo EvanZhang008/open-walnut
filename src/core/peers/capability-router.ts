@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import type { GatewayError } from '../../providers/gateway-core.js';
 import { EXTERNAL_CALLER_SID, isBusyAgainOp, isExternalCallerSid } from '../../providers/gateway-core.js';
 import { GATEWAY_WRITE_MAX_PER_WINDOW, PeerThrottle } from './peer-throttle.js';
-import { senderKeyOf, senderLabel } from '../../lib/cli-sender.js';
+import { senderFields } from '../../lib/cli-sender.js';
 import { answerKey, CHECK_CALL_REFUSED_OP, refusedAsWritten } from '../../providers/check-call-report.js';
 
 export type CapabilityOutcome =
@@ -97,13 +97,6 @@ function err(
   extra?: { retryAfterMs?: number; detail?: unknown; api?: GatewayError['api'] },
 ): CapabilityOutcome {
   return { ok: false, error: { code, message, ...extra } };
-}
-
-/** The label and key an outside program's CLI put on its call (wn-cli.ts senderArg), when well formed. */
-function programSenderOf(payload: Record<string, unknown>): { sender?: string; senderKey?: string } {
-  const senderKey = senderKeyOf(payload.senderKey)
-  const sender = typeof payload.sender === 'string' && payload.sender.trim() ? senderLabel(payload.sender) : undefined
-  return { ...(sender ? { sender } : {}), ...(senderKey ? { senderKey } : {}) }
 }
 
 /**
@@ -561,18 +554,24 @@ async function answerToolsCall(
   const { relayedCallerUnproven } = await import('../../lib/caller-unproven.js');
   const unproven = relayedCallerUnproven(payload);
   // The job's token ends with the call: its place in the hold goes back (job-caller.ts releaseRelayJob).
+  // An outside program's label and key from its own CLI on that host, for a caller with no session,
+  // no vouched job and no trigger check (wn-cli.ts senderArg).
+  const relayed = isExternalCallerSid(callerSid) && !meta.pluginJob && !payload.triggerCaller && !unproven ? senderFields(payload) : {};
+  const { holdRelayProgram, programCallerFor, releaseRelayProgram } = await import('../program-owner.js');
+  const programToken = relayed.senderKey ? holdRelayProgram(programCallerFor(relayed.senderKey, relayed.sender, host)) : undefined;
   const r = await withTestRun(testRun, () => executeOp(name, (args ?? {}) as Record<string, unknown>, {
 callerSid, callerHost: host, origin: hostOrigin(host), ...(proofToken ? { callerProof: proofToken } : {}), ...(triggerToken ? { callerTrigger: triggerToken } : {}), ...(callId ? { callId } : {}),
 ...(meta.pluginJob ? { callerPluginId: meta.pluginJob.plugin, callerPluginJob: meta.pluginJob.job } : {}),
 ...(jobToken ? { callerJob: jobToken } : {}),
 ...(unproven ? { callerUnproven: true } : {}),
-// An outside program's label and sender key from its own CLI on that host (core/program-owner.ts):
-// only for a caller with no session and no vouched job; a route hashes the key and binds it to this host.
-...(isExternalCallerSid(callerSid) && !meta.pluginJob && !payload.triggerCaller ? programSenderOf(payload) : {}),
+...(relayed.sender ? { sender: relayed.sender } : {}),
+// An outside program that sent its key from that host (core/program-owner.ts): held here as its key's
+// hash and this link's host, named to the op's self-calls by a token; the raw key goes no further.
+...(programToken ? { callerProgram: programToken } : {}),
 ...(meta.callerWaitsUntil !== undefined ? { callerWaitsUntil: meta.callerWaitsUntil } : {}),
   ...(forAgent ? { forAgent } : {}),
   ...(answerReader ? { answerReader } : {}),
-})).finally(() => releaseRelayJob(jobToken));
+})).finally(() => { releaseRelayJob(jobToken); releaseRelayProgram(programToken); });
   // Real use (core/usage-watch): the call's outcome and its answer's size as its client prints it.
   // A test run's calls stay out of it.
   if (!testRun) {

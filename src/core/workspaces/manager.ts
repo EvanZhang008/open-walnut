@@ -26,6 +26,7 @@ import { log } from '../../logging/index.js'
 import { role } from '../server-role.js'
 import { missingIsNull } from '../../lib/id-ref.js'
 import { storedVouchedJob } from '../plugin-jobs/job-caller.js'
+import { storedProgramCaller } from '../program-owner.js'
 
 const POLL_MS = 1_500
 export const START_RPC_MS = 30_000
@@ -83,6 +84,12 @@ function callerJobOf(pending: WorkspacePendingStart): { callerJob?: NonNullable<
   return job ? { callerJob: job } : {}
 }
 
+/** The outside program a replayed task-start was asked by (core/program-owner.ts), when it was one. */
+function callerProgramOf(pending: WorkspacePendingStart): { callerProgram?: NonNullable<ReturnType<typeof storedProgramCaller>> } {
+  const program = storedProgramCaller(pending.caller_program)
+  return program ? { callerProgram: program } : {}
+}
+
 /** Keys with a `later` timer set (realDeps.later). */
 const laterKeys = new Set<string>()
 
@@ -112,7 +119,7 @@ const realDeps: WorkspaceManagerDeps = {
       await startSessionForTask({
         taskIdPrefix: task.id, requestedAt: pending.at, message: pending.message, model: pending.model, mode: pending.mode,
         ...(pending.effort ? { effort: pending.effort as SessionEffort } : {}),
-        engine: pending.engine as never, callerSid: pending.caller_sid, ...callerJobOf(pending), callerUnproven: pending.caller_unproven === true,
+        engine: pending.engine as never, callerSid: pending.caller_sid, ...callerJobOf(pending), ...callerProgramOf(pending), callerUnproven: pending.caller_unproven === true,
         ...(pending.user_request ? { userRequest: pending.user_request } : {}), expectReply: pending.expect_reply,
         replyTimeoutSecs: pending.reply_timeout_secs, source: pending.source ?? 'workspace',
       ...(pending.hands_on ? { handsOn: pending.hands_on } : {}),
@@ -147,7 +154,7 @@ const realDeps: WorkspaceManagerDeps = {
     await startSessionForTask({
       taskIdPrefix: task.id, requestedAt: pending.at, message: `${pending.message}\n\n${note}`, model: pending.model, mode: pending.mode,
       ...(pending.effort ? { effort: pending.effort as SessionEffort } : {}),
-      engine: pending.engine as never, callerSid: pending.caller_sid, ...callerJobOf(pending), callerUnproven: pending.caller_unproven === true,
+      engine: pending.engine as never, callerSid: pending.caller_sid, ...callerJobOf(pending), ...callerProgramOf(pending), callerUnproven: pending.caller_unproven === true,
       ...(pending.user_request ? { userRequest: pending.user_request } : {}), expectReply: pending.expect_reply,
       replyTimeoutSecs: pending.reply_timeout_secs, source: pending.source ?? 'workspace',
       ...(pending.hands_on ? { handsOn: pending.hands_on } : {}),

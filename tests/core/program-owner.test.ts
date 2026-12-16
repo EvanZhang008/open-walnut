@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto'
 import { describe, it, expect } from 'vitest'
-import { originHost, ownerStamp, ownerThrottleKey, ownsTask, programCallerOf } from '../../src/core/program-owner.js'
+import { holdRelayProgram, localProgramCallerOf, ownerOf, ownerStamp, ownerThrottleKey, ownsTask, programCallerFor, programLabel, relayedProgramOf, releaseRelayProgram, storedProgramCaller } from '../../src/core/program-owner.js'
 import { cliOpCaller, envSenderKey, senderKeyOf } from '../../src/lib/cli-sender.js'
 import { senderArg } from '../../src/providers/wn-cli.js'
 
@@ -23,63 +23,87 @@ describe('a sender key', () => {
   it('the CLI reads it from WALNUT_SENDER_KEY, and a key makes the call a program\'s even at a terminal', () => {
     expect(envSenderKey({ WALNUT_SENDER_KEY: KEY })).toBe(KEY)
     expect(envSenderKey({ WALNUT_SENDER_KEY: 'weak' })).toBeUndefined()
-    expect(cliOpCaller({ WALNUT_SENDER: 'asf-runner', WALNUT_SENDER_KEY: KEY }, [false, false, false])).toEqual({ sender: 'asf-runner', senderKey: KEY })
+    expect(cliOpCaller({ WALNUT_SENDER: 'team-runner', WALNUT_SENDER_KEY: KEY }, [false, false, false])).toEqual({ sender: 'team-runner', senderKey: KEY })
     expect(cliOpCaller({ WALNUT_SENDER_KEY: KEY }, [true, true, true])).toEqual({ sender: 'script', senderKey: KEY })
     // A session's own call never carries a key: it is the session.
     expect(cliOpCaller({ WALNUT_SESSION_ID: 'sid-1', WALNUT_SENDER_KEY: KEY }, [false, false, false])).toEqual({ callerSid: 'sid-1' })
     expect(cliOpCaller({}, [true, false, false])).toEqual({ callerMode: 'human' })
+    // WALNUT_SENDER=person keeps it the person's, and sends no key.
+    expect(cliOpCaller({ WALNUT_SENDER: 'person', WALNUT_SENDER_KEY: KEY }, [true, false, false])).toEqual({ callerMode: 'human' })
   })
 
   it('a host\'s CLI puts the label and key on its gateway payload, never a malformed key', () => {
-    expect(senderArg({ WALNUT_SENDER: 'asf-runner', WALNUT_SENDER_KEY: KEY })).toEqual({ sender: 'asf-runner', senderKey: KEY })
+    expect(senderArg({ WALNUT_SENDER: 'team-runner', WALNUT_SENDER_KEY: KEY })).toEqual({ sender: 'team-runner', senderKey: KEY })
     expect(senderArg({ WALNUT_SENDER_KEY: 'weak' })).toEqual({})
     expect(senderArg({})).toEqual({})
+    expect(senderArg({ WALNUT_SENDER: 'person', WALNUT_SENDER_KEY: KEY })).toEqual({})
   })
 })
 
 describe('the program a request names', () => {
-  it('comes from this machine or a host\'s link, never a paired device or an unknown origin', () => {
-    expect(originHost('__local__')).toBe('__local__')
-    expect(originHost('host:clouddev')).toBe('clouddev')
-    for (const o of ['remote-http', 'unknown', 'host:', '', undefined]) expect(originHost(o), String(o)).toBeUndefined()
-    expect(programCallerOf(KEY, 'asf-runner', 'host:clouddev')).toEqual({ label: 'asf-runner', host: 'clouddev', keyHash: hash(KEY) })
-    expect(programCallerOf(KEY, undefined, '__local__')).toEqual({ label: 'script', host: '__local__', keyHash: hash(KEY) })
-    expect(programCallerOf(KEY, 'asf-runner', 'remote-http')).toBeUndefined()
-    expect(programCallerOf('weak', 'asf-runner', '__local__')).toBeUndefined()
+  it('a raw key counts only from this machine\'s own trusted origin, as this machine', () => {
+    expect(localProgramCallerOf(KEY, 'team-runner', '__local__')).toEqual({ label: 'team-runner', host: '__local__', keyHash: hash(KEY) })
+    expect(localProgramCallerOf(KEY, undefined, '__local__')).toEqual({ label: 'script', host: '__local__', keyHash: hash(KEY) })
+    // A loopback caller that names a host's origin, a paired device, an unknown origin: nothing.
+    for (const o of ['host:newdev', 'remote-http', 'unknown', '', undefined]) expect(localProgramCallerOf(KEY, 'team-runner', o), String(o)).toBeUndefined()
+    expect(localProgramCallerOf('weak', 'team-runner', '__local__')).toBeUndefined()
+  })
+
+  it('a relayed program is named only by the token the relay held, on a call through its own host\'s link', () => {
+    const token = holdRelayProgram(programCallerFor(KEY, 'team-runner', 'newdev'))!
+    expect(relayedProgramOf(token, 'host:newdev')).toEqual({ label: 'team-runner', host: 'newdev', keyHash: hash(KEY) })
+    expect(relayedProgramOf(token, 'host:olddev')).toBeUndefined()
+    expect(relayedProgramOf(token, '__local__')).toBeUndefined()
+    expect(relayedProgramOf('a'.repeat(48), 'host:newdev')).toBeUndefined()
+    expect(relayedProgramOf(KEY, 'host:newdev')).toBeUndefined()
+    releaseRelayProgram(token)
+    expect(relayedProgramOf(token, 'host:newdev')).toBeUndefined()
+  })
+
+  it('a reserved name is no program\'s: it would read as Walnut or the person', () => {
+    for (const name of ['Walnut', 'walnut-core', 'person', 'User', 'system', 'your user']) expect(programLabel(name), name).toBe('program')
+    expect(programLabel('team-runner')).toBe('team-runner')
+    expect(programLabel(undefined)).toBe('script')
   })
 })
 
 describe('owning a task', () => {
-  const me = programCallerOf(KEY, 'asf-runner', 'host:clouddev')!
+  const me = programCallerFor(KEY, 'team-runner', 'clouddev')!
   const task = { program_owner: ownerStamp(me, new Date('2026-12-16T00:00:00Z')) }
 
   it('the stamp keeps the label, host and the key\'s hash, never the key', () => {
-    expect(task.program_owner).toEqual({ label: 'asf-runner', host: 'clouddev', key_hash: hash(KEY), at: '2026-12-16T00:00:00.000Z' })
+    expect(task.program_owner).toEqual({ label: 'team-runner', host: 'clouddev', key_hash: hash(KEY), at: '2026-12-16T00:00:00.000Z' })
     expect(JSON.stringify(task)).not.toContain(KEY)
   })
 
   it('is the same key from the same host, and nothing else', () => {
     expect(ownsTask(task, me)).toBe(true)
     // Another key, the same key from another host, a task with no owner, no caller.
-    expect(ownsTask(task, programCallerOf(`${KEY}x`, 'asf-runner', 'host:clouddev'))).toBe(false)
-    expect(ownsTask(task, programCallerOf(KEY, 'asf-runner', 'host:olddev'))).toBe(false)
-    expect(ownsTask(task, programCallerOf(KEY, 'asf-runner', '__local__'))).toBe(false)
+    expect(ownsTask(task, programCallerFor(`${KEY}x`, 'team-runner', 'clouddev'))).toBe(false)
+    expect(ownsTask(task, programCallerFor(KEY, 'team-runner', 'olddev'))).toBe(false)
+    expect(ownsTask(task, programCallerFor(KEY, 'team-runner', '__local__'))).toBe(false)
     expect(ownsTask({}, me)).toBe(false)
     expect(ownsTask(null, me)).toBe(false)
     expect(ownsTask(task, undefined)).toBe(false)
-    // The label is the caller's own word: another label with the right key still owns it.
-    expect(ownsTask(task, programCallerOf(KEY, 'renamed', 'host:clouddev'))).toBe(true)
+    // The label is the caller's own word: another label with the right key still owns it, named by the stamp.
+    expect(ownerOf(task, programCallerFor(KEY, 'Walnut', 'clouddev'))?.label).toBe('team-runner')
   })
 
   it('the stored hash, presented as a key, opens nothing', () => {
-    const fromHash = programCallerOf(task.program_owner.key_hash, 'asf-runner', 'host:clouddev')
+    const fromHash = programCallerFor(task.program_owner.key_hash, 'team-runner', 'clouddev')
     expect(fromHash).toBeDefined()
     expect(ownsTask(task, fromHash)).toBe(false)
   })
 
+  it('a deferred start keeps the key\'s hash only, and a malformed one names nobody', () => {
+    expect(storedProgramCaller({ label: 'team-runner', host: 'clouddev', key_hash: hash(KEY) })).toEqual(me)
+    expect(storedProgramCaller({ label: 'Walnut', host: 'clouddev', key_hash: hash(KEY) })?.label).toBe('program')
+    for (const bad of [null, {}, { host: 'clouddev', key_hash: 'zz' }, { host: '', key_hash: hash(KEY) }]) expect(storedProgramCaller(bad)).toBeUndefined()
+  })
+
   it('its throttle bucket is its key and host, never its label', () => {
-    expect(ownerThrottleKey(me)).toBe(ownerThrottleKey(programCallerOf(KEY, 'renamed', 'host:clouddev')!))
-    expect(ownerThrottleKey(me)).not.toBe(ownerThrottleKey(programCallerOf(KEY, 'asf-runner', 'host:olddev')!))
-    expect(ownerThrottleKey(me)).not.toContain('asf-runner')
+    expect(ownerThrottleKey(me)).toBe(ownerThrottleKey(programCallerFor(KEY, 'renamed', 'clouddev')!))
+    expect(ownerThrottleKey(me)).not.toBe(ownerThrottleKey(programCallerFor(KEY, 'team-runner', 'olddev')!))
+    expect(ownerThrottleKey(me)).not.toContain('team-runner')
   })
 })

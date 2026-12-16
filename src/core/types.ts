@@ -810,6 +810,9 @@ export interface StartQueueEntry {
   /** Its host's daemon could not prove `caller_sid` (lib/caller-unproven.ts): the replay's ceiling
    *  reads an outside caller. An older Walnut ignores it; the stored mode was capped already. */
   caller_unproven?: true;
+  /** The outside program that asked it, proved by its sender key (core/program-owner.ts): its key's
+   *  hash only. The replay's first message is that program's if it owns the task. */
+  caller_program?: { label: string; host: string; key_hash: string };
   /** The host it waits for now ('__local__' = this Mac); placed again when it starts, it may run on another with room. Older entries have none. */
   host?: string;
   /** Why that host has no room, in words that stay the same while it waits ("all 24 slots taken"). */

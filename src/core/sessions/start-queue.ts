@@ -24,6 +24,7 @@ import { log } from '../../logging/index.js';
 import type { SessionStartParams, SessionStartResult } from './task-start.js';
 import type { HostsFullDetail } from './host-admission.js';
 import { clause } from '../../utils/format.js';
+import { storedProgramCaller } from '../program-owner.js';
 
 export const START_QUEUE_SOURCE = 'start-queue';
 /** The first pass after boot, then one every so often for a team resumed since. */
@@ -72,6 +73,12 @@ export async function queuedStartResult(task: Task, detail?: HostsFullDetail): P
   } };
 }
 
+/** The outside program a queued start was asked by (core/program-owner.ts), when it was one. */
+function callerProgramOf(entry: StartQueueEntry): { callerProgram?: import('../program-owner.js').ProgramCaller } {
+  const program = storedProgramCaller(entry.caller_program);
+  return program ? { callerProgram: program } : {};
+}
+
 /** Store the original start once. Retries never replace its message or make another waiting task. */
 export async function waitForHostSlot(params: SessionStartParams, detail: HostsFullDetail): Promise<SessionStartResult> {
   return queueStart(params, detail.taskId, { host: detail.host, reason: detail.reason, wait: 'slot' }, detail);
@@ -92,6 +99,8 @@ export async function queueStart(params: SessionStartParams, taskId: string, wha
   const entry: StartQueueEntry = {
     at: new Date().toISOString(), parent_id: caller?.taskId ?? taskId, caller_sid: caller?.claudeSessionId ?? '',
     ...(params.callerUnproven ? { caller_unproven: true as const } : {}),
+    // The outside program that asked it (core/program-owner.ts): its key's hash, never the key.
+    ...(params.callerProgram ? { caller_program: { label: params.callerProgram.label, host: params.callerProgram.host, key_hash: params.callerProgram.keyHash } } : {}),
     ...(!caller ? { source: params.source } : {}),
     host: what.host, reason: what.reason, ...(what.wait === 'slot' ? { wait_for_slot: true as const } : { wait_for_host: true as const }),
     ...(what.macWhy ? { mac_why: what.macWhy } : {}),
@@ -202,7 +211,7 @@ export async function startQueuedNow(taskId: string): Promise<SessionStartResult
     return { taskId, title: result.task.title, started: true, ...(entry.routine_session_id ? { sessionId: entry.routine_session_id } : {}) };
   }
   const { startSessionForTask } = await import('./task-start.js');
-  return await startSessionForTask({ ...entry.params, taskIdPrefix: taskId, callerSid: entry.caller_sid, callerUnproven: entry.caller_unproven === true, source: entry.source ?? START_QUEUE_SOURCE, byPerson: true, queuedAt: entry.at });
+  return await startSessionForTask({ ...entry.params, taskIdPrefix: taskId, callerSid: entry.caller_sid, callerUnproven: entry.caller_unproven === true, ...callerProgramOf(entry), source: entry.source ?? START_QUEUE_SOURCE, byPerson: true, queuedAt: entry.at });
 }
 
 /**
@@ -357,7 +366,7 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
         continue;
       }
       // Placed again: it goes to the host with room that has its files (start-placement.ts).
-      const result = await startSessionForTask({ ...entry.params, taskIdPrefix: t.id, callerSid: entry.caller_sid, callerUnproven: entry.caller_unproven === true, source: entry.source ?? START_QUEUE_SOURCE, queuedAt: entry.at, answerWithinMs: 110_000 });
+      const result = await startSessionForTask({ ...entry.params, taskIdPrefix: t.id, callerSid: entry.caller_sid, callerUnproven: entry.caller_unproven === true, ...callerProgramOf(entry), source: entry.source ?? START_QUEUE_SOURCE, queuedAt: entry.at, answerWithinMs: 110_000 });
       if (result.queued) { out.held.push(t.id); continue; }
       out.started.push(t.id);
       log.session.info('queued start started', { taskId: t.id, askerId: entry.parent_id, host: entry.host, queuedAt: entry.at });

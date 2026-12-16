@@ -60,6 +60,8 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
     // src/lib/cli-sender.ts; a local process with no proof of the person's client: person-caller.ts):
     // an anonymous sender that names itself, never the user, in every proof mode (changed-by.ts wordsCallerSid).
     const automationCaller = !callerSidHeader(req) && wordsCallerSid(req) === OUTSIDE_CALLER_SID
+    // A program on another host that named itself: its host's link relays the label (wn-cli.ts senderArg).
+    const relayedAutomation = !automationCaller && trust.callerSid === OUTSIDE_CALLER_SID && !trust.callerJob && !!header(req, SENDER_LABEL_HEADER)
     // threads_one_id: the message that hands the work over says which thread it is (core/org/thread-handoff.ts):
     // the one it names, or (threads_hand_quoted) the ones whose waiting words of his it quotes, under the
     // hand-off's own condition: a send that asks for work (a reply, the default down a team, or hands_on).
@@ -93,7 +95,7 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
         messageId: str(b.messageId),
         // A note that asks nothing starts no turn at once (sessions/quiet-notes.ts): wake=false, or a
         // script's note that ends "No reply needed".
-        ...(asksNothing({ wake: typeof b.wake === 'boolean' ? b.wake : undefined, text: str(b.text) ?? '', automation: automationCaller })
+        ...(asksNothing({ wake: typeof b.wake === 'boolean' ? b.wake : undefined, text: str(b.text) ?? '', automation: automationCaller || relayedAutomation })
           && !b.in_reply_to && b.expect_reply !== true && !b.hands_on && b.force !== true && b.answers_ask !== true
           ? { wake: false } : typeof b.wake === 'boolean' ? { wake: b.wake } : {}),
         // A reply's structured fields (core/peers/structured-reply.ts); absent on a plain send.
@@ -103,9 +105,7 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
         // src/lib/cli-sender.ts): an anonymous sender that names itself, never the user.
         ...(automationCaller
           ? { callerSid: 'external', callerLabel: senderLabel(header(req, SENDER_LABEL_HEADER)) }
-          // A program on another host that named itself: its host's link relays the label (wn-cli.ts senderArg).
-          : trust.callerSid === 'external' && header(req, SENDER_LABEL_HEADER) && !trust.callerJob
-            ? { callerSid: 'external', callerLabel: senderLabel(header(req, SENDER_LABEL_HEADER)) }
+          : relayedAutomation ? { callerSid: 'external', callerLabel: senderLabel(header(req, SENDER_LABEL_HEADER)) }
             : { callerSid: trust.callerSid }),
         // An outside program's sender key (core/program-owner.ts): its messages into a task it created are its own.
         ...(trust.callerProgram ? { callerProgram: trust.callerProgram } : {}),
