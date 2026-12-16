@@ -73,13 +73,19 @@ const BASELINE: Record<string, number> = {
   'src/lib/account.ts': 1,
 };
 
+/**
+ * Server-reachable code: src/, and a plugin's server code, which runs in the server's process too
+ * (2026-12-16: one ran `id -P` with spawnSync in activate()). A pathspec, so it must match files.
+ */
+const SCANNED = ['src/', ':(glob)plugin-store/*/src/**']
+
 function countSyncCalls(): Map<string, number> {
   // git grep is fast and respects the repo tree; -n gives one line per site.
   const out = execFileSync(
     'git',
     // POSIX ERE (git grep) has no \b; the call-shape `execSync(`/`spawnSync(`
     // is distinctive enough on its own.
-    ['grep', '-nE', '(execSync|execFileSync|spawnSync) ?\\(', '--', 'src/'],
+    ['grep', '-nE', '(execSync|execFileSync|spawnSync) ?\\(', '--', ...SCANNED],
     { cwd: repoRoot, encoding: 'utf8' },
   );
   const counts = new Map<string, number>();
@@ -109,6 +115,15 @@ describe('event-loop blocking ratchet', () => {
       }
     }
     expect(violations, violations.join('\n\n')).toEqual([]);
+  });
+
+  it('every scanned place reaches files (a pathspec that matches nothing would pass everything)', () => {
+    for (const spec of SCANNED) {
+      const files = execFileSync('git', ['ls-files', '--', spec], { cwd: repoRoot, encoding: 'utf8' }).split('\n').filter(Boolean)
+      expect(files.length, spec).toBeGreaterThan(0)
+    }
+    const plugins = execFileSync('git', ['ls-files', '--', SCANNED[1]!], { cwd: repoRoot, encoding: 'utf8' })
+    expect(plugins).toContain('plugin-store/walnut-rhythm/src/server.ts')
   });
 
   it('baseline entries are still accurate (ratchet only tightens)', () => {

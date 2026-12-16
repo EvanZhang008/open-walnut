@@ -21,7 +21,7 @@ import { buildPublicState, stateFingerprint } from './server/public-state'
 import { RhythmRuntime } from './server/runtime'
 import { rhythmStatusItem, STATUS_ITEM_ID } from './server/status-item'
 import { SpotifyControl } from './server/spotify'
-import { testCopyReason } from './server/test-copy'
+import { accountHomeDir, testCopyReason } from './server/test-copy'
 
 const TICK_MS = 30_000
 /** Land the phase change just after the boundary, never a hair before it. */
@@ -57,7 +57,7 @@ export async function activate(walnut: WalnutServerApi): Promise<void> {
     : undefined
   const shortcutsDir = path.join(walnut.storage.dataDir, 'shortcuts')
   // A test copy reads the Mac (the Focus mirror) but never changes it: see test-copy.ts.
-  const testCopy = testCopyReason({ dataDir: walnut.storage.dataDir })
+  const testCopy = testCopyReason({ dataDir: walnut.storage.dataDir, accountHome: await accountHomeDir() })
   const changesMac = process.platform === 'darwin' && testCopy === null
   if (process.platform === 'darwin' && testCopy) walnut.log.info(`Rhythm leaves Do Not Disturb and Spotify alone on ${testCopy}`)
   const macos = new MacosBridge({

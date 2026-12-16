@@ -31,12 +31,12 @@ describe('testCopyReason', () => {
   })
 
   it(`a test that drives the Mac on purpose sets ${REAL_MAC_ENV}=1`, () => {
-    expect(testCopyReason({ dataDir: '/tmp/x', argv: ['--_ephemeral-child'], env: { [REAL_MAC_ENV]: '1', VITEST: 'true' }, tmpRoots: TMP })).toBeNull()
+    expect(testCopyReason({ dataDir: '/tmp/x', argv: ['--_ephemeral-child'], env: { [REAL_MAC_ENV]: '1', VITEST: 'true' }, tmpRoots: TMP, accountHome: null })).toBeNull()
   })
 
   // 2026-12-16: the account's home was bun's os.userInfo() home, which answers $HOME, so a stand-in
   // home never showed. It comes from the user database (made-up entries below).
-  it('the account home is read from the user database, never from $HOME', () => {
+  it('the account home is read from the user database, never from $HOME, off the event loop', async () => {
     const passwd = 'root:x:0:0:root:/root:/bin/bash\nmarina:x:1234:1234:Marina: Ops:/home/marina:/bin/zsh\n'
     expect(homeOfUid(passwd, 1234)).toBe('/home/marina')
     expect(homeOfUid(passwd, 99)).toBeNull()
@@ -45,15 +45,15 @@ describe('testCopyReason', () => {
     const asked: string[] = []
     const io = (platform: string) => ({
       platform, uid: 501,
-      run: (file: string, args: string[]) => { asked.push([file, ...args].join(' ')); return 'marina:********:501:20::0:0:Marina:/Users/marina:/bin/zsh' },
-      read: (file: string) => { asked.push(file); return 'marina:x:501:20:Marina:/home/marina:/bin/sh' },
+      run: async (file: string, args: string[]) => { asked.push([file, ...args].join(' ')); return 'marina:********:501:20::0:0:Marina:/Users/marina:/bin/zsh' },
+      read: async (file: string) => { asked.push(file); return 'marina:x:501:20:Marina:/home/marina:/bin/sh' },
     })
-    expect(accountHomeDir(io('darwin'))).toBe('/Users/marina')
-    expect(accountHomeDir(io('linux'))).toBe('/home/marina')
+    expect(await accountHomeDir(io('darwin'))).toBe('/Users/marina')
+    expect(await accountHomeDir(io('linux'))).toBe('/home/marina')
     expect(asked).toEqual(['/usr/bin/id -P', '/etc/passwd'])
-    expect(accountHomeDir({ ...io('linux'), uid: null })).toBeNull()
-    expect(accountHomeDir({ ...io('darwin'), run: () => null })).toBeNull()
+    expect(await accountHomeDir({ ...io('linux'), uid: null })).toBeNull()
+    expect(await accountHomeDir({ ...io('darwin'), run: async () => null })).toBeNull()
     // With the entry read, a stand-in HOME shows.
-    expect(testCopyReason({ dataDir: '/srv/fake/.open-walnut', argv: [], env: { HOME: '/srv/fake' }, tmpRoots: TMP, accountHome: accountHomeDir(io('darwin')) })).toBe('a Walnut with a stand-in home folder')
+    expect(testCopyReason({ dataDir: '/srv/fake/.open-walnut', argv: [], env: { HOME: '/srv/fake' }, tmpRoots: TMP, accountHome: await accountHomeDir(io('darwin')) })).toBe('a Walnut with a stand-in home folder')
   })
 })

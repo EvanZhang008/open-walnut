@@ -10,7 +10,7 @@
  * the Mac but never changes it, unless the test asks for that on purpose with
  * WALNUT_RHYTHM_REAL_MAC=1.
  */
-import { spawnSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -28,8 +28,8 @@ export function testCopyReason(input: {
   argv?: readonly string[]
   env?: Record<string, string | undefined>
   tmpRoots?: readonly string[]
-  /** The account's own home folder, from the user database (never $HOME). */
-  accountHome?: string | null
+  /** The account's own home folder, from the user database (never $HOME): accountHomeDir(). Null: not known. */
+  accountHome: string | null
 }): string | null {
   const env = input.env ?? process.env
   if (env[REAL_MAC_ENV] === '1') return null
@@ -38,7 +38,7 @@ export function testCopyReason(input: {
   if (env.VITEST || env.VITEST_WORKER_ID || env.NODE_ENV === 'test') return 'a test run'
   const roots = input.tmpRoots ?? [os.tmpdir(), '/tmp']
   if (underAny(input.dataDir, roots)) return 'a Walnut with its data in the temp folder'
-  const accountHome = input.accountHome !== undefined ? input.accountHome : accountHomeDir()
+  const accountHome = input.accountHome
   const taskRoots = [
     ...(accountHome ? [path.join(env.XDG_STATE_HOME || path.join(accountHome, '.local', 'state'), 'open-walnut', 'tasks')] : []),
     ...(env.WALNUT_TASK_DIR && path.isAbsolute(env.WALNUT_TASK_DIR) ? [env.WALNUT_TASK_DIR] : []),
@@ -52,16 +52,17 @@ export function testCopyReason(input: {
  * The account's own home from the user database, never $HOME: bun's os.userInfo() answers $HOME,
  * so a stand-in home never showed (2026-12-16). The steps of the core's lib/account.ts, which a
  * plugin cannot import: `id -P` on macOS, /etc/passwd elsewhere. Asked once, when the plugin
- * starts; null when it cannot be read (the other signals still count).
+ * starts, off the event loop (an async child with a timeout: the plugin runs in the server);
+ * null when it cannot be read (the other signals still count).
  */
-export function accountHomeDir(io: {
+export async function accountHomeDir(io: {
   platform: string
   uid: number | null
-  run: (file: string, args: string[]) => string | null
-  read: (file: string) => string | null
-} = realAccountIo): string | null {
+  run: (file: string, args: string[]) => Promise<string | null>
+  read: (file: string) => Promise<string | null>
+} = realAccountIo): Promise<string | null> {
   if (io.uid === null) return null
-  const text = io.platform === 'darwin' ? io.run('/usr/bin/id', ['-P']) : io.read('/etc/passwd')
+  const text = io.platform === 'darwin' ? await io.run('/usr/bin/id', ['-P']) : await io.read('/etc/passwd')
   return text === null ? null : homeOfUid(text, io.uid)
 }
 
@@ -78,11 +79,10 @@ export function homeOfUid(text: string, uid: number): string | null {
 const realAccountIo = {
   platform: process.platform,
   uid: typeof process.getuid === 'function' ? process.getuid() : null,
-  run: (file: string, args: string[]): string | null => {
-    const r = spawnSync(file, args, { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] })
-    return r.status === 0 ? r.stdout : null
-  },
-  read: (file: string): string | null => { try { return fs.readFileSync(file, 'utf8') } catch { return null } },
+  run: (file: string, args: string[]): Promise<string | null> => new Promise((resolve) => {
+    execFile(file, args, { encoding: 'utf8', timeout: 2000 }, (error, stdout) => resolve(error ? null : String(stdout)))
+  }),
+  read: (file: string): Promise<string | null> => fs.promises.readFile(file, 'utf8').catch(() => null),
 }
 
 function sameDir(a: string, b: string): boolean {
