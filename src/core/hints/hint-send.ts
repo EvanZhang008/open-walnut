@@ -564,7 +564,13 @@ export async function prepareHintedSend(
  * told. A failure throws, so the view says the preview is unavailable instead of "none".
  */
 export async function previewNextSendHints(sessionId: string, record: HintRecord | null | undefined): Promise<CarriedHint[]> {
-  return (await prepareHintedSend(sessionId, record, '', { sentBy: 'person', inChat: true, threads: false, throwOnFailure: true })).hints;
+  const { stepClock } = await import('../../lib/step-clock.js');
+  const clock = stepClock();
+  const hints = (await prepareHintedSend(sessionId, record, '', { sentBy: 'person', inChat: true, threads: false, throwOnFailure: true, clock })).hints;
+  // Where a slow preview spent its time, as every send says (core/sessions/send-steps.ts).
+  const slow = clock.slow(2_000);
+  if (slow) log.session.info('message hints: the next-send preview was slow', { sessionId, ...slow });
+  return hints;
 }
 
 /**

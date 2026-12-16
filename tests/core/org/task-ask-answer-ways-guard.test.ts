@@ -50,7 +50,9 @@ const WAYS: Record<string, { calls: number; way: string; reach: 'files' | 'no_ta
   'src/providers/daemon-connection.ts': { calls: 1, way: 'his message relayed from the companion (the phone away from home)', reach: 'files', door: 'src/web/routes/session-send-v1.ts' },
   'src/core/org/thread-follow.ts': { calls: 1, way: 'his Follow up on a card that moved, sent where it lives now', reach: 'files', door: 'src/core/org/thread-reply.ts' },
   'src/core/session-message-queue.ts': { calls: 1, way: 'a queued send of a person\'s source (prepareQueuedHintedSend)', reach: 'files', door: 'src/web/routes/session-chat.ts' },
-  'src/core/hints/hint-send.ts': { calls: 1, way: 'prepareQueuedHintedSend itself, into prepareHintedSend', reach: 'files', door: 'src/web/routes/session-chat.ts' },
+  'src/core/hints/hint-send.ts': {
+    calls: 2, way: 'prepareQueuedHintedSend itself, into prepareHintedSend; and previewNextSendHints, a preview that sends and files nothing (threads: false)', reach: 'files', door: 'src/web/routes/session-chat.ts',
+  },
   'src/core/sessions/side-thread-manager.ts': { calls: 2, way: 'a side thread (threads: false): no task\'s question is asked there', reach: 'no_task' },
 }
 

@@ -520,7 +520,7 @@ test.describe('keyboard and touch in one walk', () => {
     const video = !!process.env.CONTEXT_LAYERS_VIDEO
     const context = await browser.newContext({
       viewport: PHONE.viewport, screen: PHONE.screen, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: PHONE.userAgent,
-      ...(video ? { recordVideo: { dir: `${SHOTS}/video-phone`, size: PHONE.viewport } } : {}),
+      ...(video ? { recordVideo: { dir: `${SHOTS}/video-phone` } } : {}),
     })
     const page = await context.newPage()
     const beat = async () => { if (video) await page.waitForTimeout(600) }
