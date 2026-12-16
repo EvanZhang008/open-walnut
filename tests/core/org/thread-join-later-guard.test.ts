@@ -70,7 +70,6 @@ const MERGE_THREAD: Record<string, Array<[Way, string]>> = {
   'src/core/org/reply-card-merged.ts': [['write', 'the reply\'s merge line at the turn end (writeMerges)']],
   'src/core/org/thread-tree-merge.ts': [['write', 'the merge after the move, on the node holding the target']],
   'src/core/org/thread-audit-merge.ts': [['walnut', 'the thread check\'s merge (by agent)'], ['walnut', 'the thread check\'s merge across tasks (by agent)']],
-  'src/core/org/thread-for-now.ts': [['walnut', 'the turn end\'s judge (by agent)']],
   'src/core/org/thread-followup-joins.ts': [['write', 'threads_followup_joins: the store\'s merge, uncaught here; a branch of his message\'s thread read as the merge it means; its target is never one waiting on his decision (joinCandidates), and each caller writes the branch as asked when it is refused']],
 }
 

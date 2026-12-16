@@ -21,9 +21,11 @@
  *   C. What is still unplaced at the turn end (no Stop check ran: an old hook, one that timed out;
  *      or the hold was not answered): off the reply path, the thread check's judge reads it against
  *      the candidates within a deadline. Its verdict is written only if the thread is still unplaced
- *      and as the judge read it (signature): a clear `same` joins it (the node is told on its next
- *      message, with the thread_split that undoes it), all `different` keeps it apart with the
- *      reason, anything else leaves it its own thread. With threads_layers on the judge has a fourth
+ *      and as the judge read it (signature): a clear `same` never joins it, it is a proposal (the node
+ *      is told on its next message which open thread Walnut read it as, with the merge line and the
+ *      apart line that answer it: thread-for-now-propose.ts; his message stays its own card until the
+ *      node says, and if it never does), all `different` keeps it apart with the reason, anything else
+ *      leaves it its own thread. With threads_layers on the judge has a fourth
  *      word, BRANCH (another question of a candidate's matter): never a merge and never apart, so the
  *      thread is left for Walnut's own grouping (thread-layers-auto.ts reads it once its mark goes).
  *   D. The candidate threads are one function (joinCandidates), so a thread Walnut closed as settled
@@ -34,13 +36,13 @@
  * runs inside a store lock: reads, then one locked write each, checked again inside it.
  */
 import { log } from '../../logging/index.js';
-import { oneMatterNow, waitsOnHisDecision } from './thread-one-matter.js';
+import { keptApartPair, oneMatterNow, waitsOnHisDecision } from './thread-one-matter.js';
 export { forNowMark, keptApartPair } from './thread-one-matter.js';
 import { AUDIT_JUDGE_SYSTEM, judgeInput, pairKey, readJudgement, type RepeatCandidate } from './thread-audit-rules.js';
 import { branchCandidates, underNow } from './thread-under.js';
 import { cardReadNow } from './card-read-now.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
-import { splitBackWords } from './thread-audit-merge.js';
+import { proposalOf, proposeJoin, settleProposals } from './thread-for-now-propose.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import type { ReplyTurn } from './thread-question.js';
 import type { OrgThread, ThreadApart, ThreadsFile } from './threads-model.js';
@@ -68,6 +70,17 @@ export function joinCandidates(threads: readonly OrgThread[], t: Pick<OrgThread,
   return threads
     .filter((x) => x.id !== t.id && (!x.closed || (named ? settledByWalnut(x) : opensForLine(x, now))) && !x.movedTo && !x.mergedInto && !waitsOnHisDecision(x) && !x.foldedUnder)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+/**
+ * The open thread `t` may be proposed to join (the judge's SAME on `intoId`): `t` is still its own card
+ * and no decision of his, and `intoId` is still one of its candidates (open, not waiting on his
+ * decision) and not a thread it was kept apart from. Pure but for the clock.
+ */
+export function proposable(file: Pick<ThreadsFile, 'threads'>, t: OrgThread, intoId: string): OrgThread | undefined {
+  if (t.closed || t.mergedInto || t.movedTo || t.apart || t.branchOf || waitsOnHisDecision(t)) return undefined;
+  const into = joinCandidates(file.threads, t).find((c) => c.id === intoId);
+  return into && !keptApartPair(t, into) ? into : undefined;
 }
 
 /** A mark set inside this turn (`after`: the last turn's end, unknown after a restart). Pure. */
@@ -232,8 +245,10 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
     // message: one list over the whole turn would keep only the last line per thread and lose an earlier reason.
     const now = turnLinesNow(file, turnReplyTexts(input, true).map((text) => readCardTags(text, cardReadNow(false)))).flatMap((r) => r.cards);
     const row = (provisional: string, more: Record<string, unknown>) => log.task.info('one matter: placed', { taskId: input.taskId, provisional, stopRan: input.stopRan, ...more });
-    // The node's apart on a thread Walnut placed under a parent once its mark had gone takes that placement off too.
+    // The node's apart on a thread Walnut placed under a parent once its mark had gone takes that placement off too,
+    // and its apart on a thread Walnut proposed joining another is recorded; a line that places a proposed thread answers it.
     await apartOverWalnut(input.taskId, file, now, `task:${input.taskId}`);
+    await settleProposals(input.taskId, now, file.threads, (c) => !!(c.merge || c.under || apartOf(c)));
     // The session's own joins and branches are logged by the store's write that makes them (threads-store.ts mergeThread, patchThread).
     const marked = file.threads.filter((t) => t.forNow && (hisIn(t, input.sessionId) || !t.messages.some((m) => m.sid)));
     if (!marked.length) return;
@@ -275,14 +290,17 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
  * word on a thread outranks Walnut's own placing (experiment threads_layers_auto): one kept apart
  * loses a parent Walnut gave it, in the same write (which records the no: thread-layers.ts hisNo),
  * and one whose mark went with no reason is read for a parent only now (thread-layers-auto.ts
- * noteTurnPlaced), after the turn that answered it.
+ * noteTurnPlaced), after the turn that answered it. `read`: called with the store as the write found
+ * it, inside the lock, before anything changes.
  */
-async function writeMarks(taskId: string, ids: readonly string[], apart: ReadonlyMap<string, ThreadApart>, when?: (t: OrgThread) => boolean): Promise<string[]> {
+async function writeMarks(taskId: string, ids: readonly string[], apart: ReadonlyMap<string, ThreadApart>, when?: (t: OrgThread) => boolean, read?: (cur: ThreadsFile) => void): Promise<string[]> {
   const store = await import('./threads-store.js');
   const { withBranch, branchViaOf, walnutPlacementsUndone, WALNUT_UNDONE_LOG } = await import('./thread-layers.js');
   const placed: string[] = [];
   const undone: Array<ReturnType<typeof walnutPlacementsUndone>[number] & { by: string }> = [];
   const written = await store.writeThreadsFor(taskId, (cur) => {
+    // What the write found, before it changes anything, for a caller deciding inside the lock (the SAME proposal).
+    read?.(cur);
     const asked: string[] = [];
     const wrote: string[] = [];
     const threads = cur.threads.map((t) => {
@@ -315,6 +333,9 @@ async function writeMarks(taskId: string, ids: readonly string[], apart: Readonl
 /** An open thread Walnut placed under a parent by its own read (`via` walnut), its mark gone. Pure. */
 const walnutPlacedUnmarked = (t: OrgThread | undefined, branchViaOf: (via: unknown, by?: unknown) => string | undefined): t is OrgThread =>
   !!t && !t.forNow && !t.closed && !t.mergedInto && !t.movedTo && !!t.branchOf && branchViaOf(t.branchOf.via, t.branchOf.by) === 'walnut';
+/** An open thread of its own, its mark gone, no reason kept yet, that Walnut proposed joining an open thread (thread-for-now-propose.ts): that thread. */
+const proposedUnmarked = (taskId: string, t: OrgThread | undefined): string | undefined =>
+  t && !t.forNow && !t.closed && !t.mergedInto && !t.movedTo && !t.apart && !t.branchOf ? proposalOf(taskId, t.id) : undefined;
 
 /**
  * The node's word wins over Walnut's placing at any turn, not only the one his message was filed in:
@@ -322,12 +343,14 @@ const walnutPlacedUnmarked = (t: OrgThread | undefined, branchViaOf: (via: unkno
  * under= or merge= after it) that Walnut put under a parent after the turn that answered it (the
  * BRANCH verdict, Walnut's file or group read) takes that placement off and keeps the reason, with
  * the no recorded, as writeMarks does for a thread still marked (2026-12-15: the node's later apart
- * left Walnut's placement standing). One locked write, checked again inside it. Never throws.
+ * left Walnut's placement standing). The same line on a thread Walnut proposed joining another (the
+ * judge's SAME) keeps its reason, from that thread: the node's answer to the proposal. One locked
+ * write, checked again inside it. Never throws.
  */
 async function apartOverWalnut(taskId: string, file: ThreadsFile, lines: readonly CardTag[], by: `task:${string}`): Promise<void> {
   try {
     const { withBranch, branchViaOf, walnutPlacementsUndone, WALNUT_UNDONE_LOG } = await import('./thread-layers.js');
-    const why = new Map(file.threads.filter((t) => walnutPlacedUnmarked(t, branchViaOf)).flatMap((t) => { const w = apartIn(lines, t.id); return w ? [[t.id, w] as const] : []; }));
+    const why = new Map(file.threads.filter((t) => walnutPlacedUnmarked(t, branchViaOf) || proposedUnmarked(taskId, t)).flatMap((t) => { const w = apartIn(lines, t.id); return w ? [[t.id, w] as const] : []; }));
     if (!why.size) return;
     const store = await import('./threads-store.js');
     const at = new Date().toISOString();
@@ -337,6 +360,12 @@ async function apartOverWalnut(taskId: string, file: ThreadsFile, lines: readonl
       const wrote: string[] = [];
       for (const [id, reason] of why) {
         const t = next.threads.find((x) => x.id === id);
+        const into = proposedUnmarked(taskId, t);
+        if (into) {
+          next = { ...next, threads: next.threads.map((x) => (x.id === id ? { ...x, apart: { reason: reason.slice(0, 300), at, by, from: [into] } } : x)) };
+          wrote.push(id);
+          continue;
+        }
         if (!walnutPlacedUnmarked(t, branchViaOf)) continue;
         const parent = t.branchOf!.id;
         next = withBranch(next, id, null, { by, at });
@@ -356,9 +385,10 @@ async function apartOverWalnut(taskId: string, file: ThreadsFile, lines: readonl
 interface Judged { t: OrgThread; candidates: OrgThread[]; sig: string }
 
 /**
- * C: each judged thread joins on a clear `same`, stays apart on `different`, stays its own
- * otherwise, each written only while the thread is still unplaced and reads as the judge read it
- * (else the verdict is dropped: how "changed"); its mark goes in that same write. One log row each.
+ * C: each judged thread is proposed to the node on a clear `same` (never merged: how "proposed"),
+ * stays apart on `different`, stays its own otherwise, each written only while the thread is still
+ * unplaced and reads as the judge read it (else the verdict is dropped: how "changed"); its mark goes
+ * in that same write. One log row each.
  * Never throws.
  */
 async function joinJudged(input: ForNowTurn, judged: readonly Judged[]): Promise<void> {
@@ -366,7 +396,6 @@ async function joinJudged(input: ForNowTurn, judged: readonly Judged[]): Promise
 }
 
 async function judgeEach(input: ForNowTurn, judged: readonly Judged[]): Promise<void> {
-  const store = await import('./threads-store.js');
   for (const { t, candidates, sig } of judged) {
     const base = { taskId: input.taskId, provisional: t.id, by: 'walnut' };
     const asRead = (x: OrgThread | undefined) => !!x?.forNow && readSignature(x) === sig;
@@ -381,20 +410,19 @@ async function judgeEach(input: ForNowTurn, judged: readonly Judged[]): Promise<
         const wrote = await writeMarks(input.taskId, [t.id], new Map([[t.id, handed]]), (x) => !!x.forNow);
         log.task.info('one matter: placed', { ...base, by: 'session', verdict: v.kind, how: wrote.length ? 'apart' : 'changed', kept: t.id });
       } else if (v.kind === 'same') {
-        const into = v.into;
-        const when = (cur: ThreadsFile): boolean => asRead(cur.threads.find((x) => x.id === t.id));
-        try {
-          await store.mergeThread(input.taskId, t.id, into.id, 'agent', { replyTurn: input.turn, when });
-        } catch (err) {
-          // Changed since the judge read it (his Follow up, the next turn's line), or refused (a decision): kept, its mark goes.
-          const changed = err instanceof store.ThreadChangedError;
-          await writeMarks(input.taskId, [t.id], new Map());
-          log.task.info('one matter: placed', { ...base, verdict: v.kind, how: changed ? 'changed' : 'refused', kept: t.id, ...(changed ? {} : { error: err instanceof Error ? err.message : String(err) }) });
-          continue;
-        }
-        const { rideLine } = await import('../sessions/status-riding.js');
-        rideLine(input.sessionId, `thread-for-now:${t.id}`, `Walnut put his message in ${t.id} under ${into.id} ${JSON.stringify(into.title)}, the thread of its subject${v.reason ? ` (${v.reason})` : ''}.${splitBackWords(into.id, t.messages.map((m) => m.id))}`);
-        log.task.info('one matter: placed', { ...base, verdict: v.kind, how: 'joined', kept: into.id });
+        // A clear SAME is Walnut's read, never the node's word: no merge (2026-12-16, a wrong SAME put his new
+        // question into another open thread). The mark goes and the node is told what Walnut read, with the two
+        // lines that answer it; his message stays its own card meanwhile. Checked inside the write: still as the
+        // judge read it, and still a join the node could make (never a thread waiting on his decision, never one
+        // kept apart from it).
+        const found: { seen?: OrgThread; into?: OrgThread } = {};
+        await writeMarks(input.taskId, [t.id], new Map(), undefined, (cur) => {
+          found.seen = cur.threads.find((x) => x.id === t.id);
+          found.into = found.seen && asRead(found.seen) ? proposable(cur, found.seen, v.into.id) : undefined;
+        });
+        const { seen, into } = found;
+        const told = seen && into ? await proposeJoin(input.taskId, input.sessionId, seen, into, v.reason) : false;
+        log.task.info('one matter: placed', { ...base, verdict: v.kind, how: into ? (told ? 'proposed' : 'not_told') : asRead(seen) ? 'refused' : 'changed', kept: t.id, ...(into ? { proposed: into.id } : {}) });
       } else if (v.kind === 'branch') {
         // Another question of that thread's matter: never merged, never kept apart; its mark goes, and Walnut's own grouping reads it (thread-layers-auto.ts noteTurnPlaced).
         await writeMarks(input.taskId, [t.id], new Map());

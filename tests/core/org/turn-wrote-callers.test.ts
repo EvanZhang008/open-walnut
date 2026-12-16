@@ -95,7 +95,6 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-answers.ts setThreadAnswers': [1, ANSWER],
   'src/core/org/thread-answers.ts sweepClosedThreads': [1, SETTLE],
   'src/core/org/thread-for-now.ts writeThreadsFor': [2, PLACE],
-  'src/core/org/thread-for-now.ts mergeThread': [1, MERGE],
   'src/core/org/thread-followup-joins.ts mergeThread': [1, MERGE],
   'src/core/topics/topic-host.ts openNodeThread': [1, 'quiet: a topic host\'s own thread, opened by Walnut'],
   'src/core/topics/topic-host.ts moveThread': [1, MOVE],

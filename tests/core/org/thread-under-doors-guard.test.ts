@@ -35,7 +35,6 @@ const PERFORMERS: Record<string, string> = {
   'src/core/org/thread-audit-merge.ts mergePair mergeThread': KNOWS,
   'src/core/org/thread-audit-merge.ts mergePair mergeThread #2': KNOWS,
   'src/core/org/thread-join-due.ts joinsDue mergeThreads': KNOWS,
-  'src/core/org/thread-for-now.ts judgeEach mergeThread': 'the turn end\'s judge merges only its SAME here; its fourth word BRANCH joins only through thread-followup-joins.ts joinFollowUp (threads_followup_joins on: his follow-up on a thread his words may join), else never merges',
   'src/core/org/thread-followup-joins.ts joinFollowUp mergeThread': 'a branch read as the merge it means (threads_followup_joins): only his message\'s thread, only into a thread his words may join (never one waiting on his decision); a separate piece of work named (separate_reason, apart=) keeps its branch, and a refused join leaves the branch to be written as asked',
   'src/core/org/reply-card-stop.ts check mergeThreads': 'a dry run of a merge line on a copy: nothing is written; a line\'s under is tried beside it (underRefusal)',
   'src/core/org/thread-audit-merge.ts losesNothing mergeThreads': 'a dry run on a copy of two cards whose pair the thread check already let through (never one layer)',
@@ -59,6 +58,7 @@ const RULE_BESIDE = 'an always-loaded rule: with threads_layers on, session-cont
 
 const WORDS: Record<string, string> = {
   'src/core/org/thread-followup-joins.ts keptUnderWords': 'told after a line\'s under= was written as a branch (threads_followup_joins kept it under because the reply gives the parent its own words): it names the branch it left and offers merge_into as the next step, never another under',
+  'src/core/org/thread-for-now-propose.ts proposalWords': 'the turn end\'s judge read SAME (that thread\'s own subject, not another question of it: that is BRANCH, which is never proposed), so the node is offered the merge line or the apart line only',
   'src/core/org/reply-card-stop.ts CARD_STOP_LINES.forNow': KNOWS,
   'src/core/org/reply-card-stop.ts CARD_STOP_LINES.merge': KNOWS,
   'src/core/org/reply-card-stop.ts CARD_STOP_LINES.nothing': KNOWS,
