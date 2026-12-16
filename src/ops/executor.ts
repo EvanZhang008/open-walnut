@@ -20,7 +20,7 @@ import { ANSWER_MAX_HEADER } from '../lib/answer-max.js'
 import { z } from 'zod'
 import { AFTER_WAKE_SELF_CALL_GRACE_MS, awakeTimeoutSignal } from '../lib/awake-deadline.js'
 import { answerErrorCode, unconfirmedWrite } from '../lib/unconfirmed-write.js'
-import { CALLER_KIND_HEADER, SENDER_LABEL_HEADER } from '../lib/cli-sender.js'
+import { CALLER_KIND_HEADER, SENDER_KEY_HEADER, SENDER_LABEL_HEADER, senderKeyOf } from '../lib/cli-sender.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { TEST_RUN_HEADER, ambientTestRun, parseTestRunLabel } from '../core/test-run.js'
 import { CLIENT_HOLD_MAX_MS, ambientAnswerBy, answerByHeader } from '../lib/answer-by.js'
@@ -160,6 +160,8 @@ export const CALLER_JOB_HEADER = 'x-walnut-caller-job'
  */
 interface CallerProvenance {
   host?: string; proof?: string; trigger?: string; job?: string; sid?: string; unproven?: true; explicitSid?: string; callerKind: 'person' | 'agent'; pluginId?: string; pluginJob?: string; origin: string; beforeMutation?: () => Promise<void>; sender?: string
+  /** An outside program's sender key (core/program-owner.ts): sent only for a caller with no session. */
+  senderKey?: string
   /** The op, when a session called it as an MCP tool: each request says so (core/sessions/loaded-tools.ts). */
   mcpTool?: string
   /** Who reads the answer (ExecuteOpOptions.answerReader), for the handler's caller. */
@@ -310,6 +312,10 @@ async function rawRequest(
         ...(prov.unproven ? { [CALLER_UNPROVEN_HEADER]: '1' } : {}),
         // No session and no person behind it: a script or a scheduled job (src/lib/cli-sender.ts).
         ...(!prov.sid && prov.callerKind === 'agent' ? { [CALLER_KIND_HEADER]: 'automation', ...(prov.sender ? { [SENDER_LABEL_HEADER]: prov.sender } : {}) } : {}),
+        // An outside program's label and key, relayed from another host's CLI (caller sid `external`):
+        // the key rides only for a caller with no session (core/program-owner.ts).
+        ...(prov.sid === 'external' && prov.callerKind === 'agent' && prov.sender ? { [SENDER_LABEL_HEADER]: prov.sender } : {}),
+        ...((!prov.sid || prov.sid === 'external') && prov.callerKind === 'agent' && prov.senderKey ? { [SENDER_KEY_HEADER]: prov.senderKey } : {}),
         ...(selfToken ? { Authorization: `Bearer ${selfToken}` } : {}),
         // A call to this server itself made for a client off this machine proves it is ours (lib/forward-proof.ts).
         ...(selfRoot && prov.origin === REMOTE_HTTP_ORIGIN ? forwardProofHeader() : {}),
@@ -489,6 +495,8 @@ export interface ExecuteOpOptions {
   forAgent?: AnswerSurface
   /** The CLI's automation label when no session and no person stands behind the call (cli-sender.ts). */
   sender?: string
+  /** That program's sender key (cli-sender.ts SENDER_KEY_HEADER): it owns the tasks it creates. */
+  senderKey?: string
   /** Recheck a frozen human plan immediately before each mutation self-call. */
   beforeMutation?: () => Promise<void>
   callerHost?: string
@@ -712,6 +720,7 @@ export async function executeOp(
       beforeMutation: options.beforeMutation,
       origin,
       ...(options.sender ? { sender: options.sender } : {}),
+      ...(!human && senderKeyOf(options.senderKey) ? { senderKey: senderKeyOf(options.senderKey) } : {}),
       ...(options.callerProof ? { proof: options.callerProof } : {}),
       ...(options.callerTrigger ? { trigger: options.callerTrigger } : {}),
       ...(options.callerJob ? { job: options.callerJob } : {}),

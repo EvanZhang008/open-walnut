@@ -154,7 +154,7 @@ export async function frameAsTaskWriter(text: string, writer: string | undefined
  */
 export function frameStartText(
   text: string,
-  opts: { source: string; callerSid?: string; caller?: FramingCaller; requestId?: string; job?: { plugin: string; job: string; host: string } },
+  opts: { source: string; callerSid?: string; caller?: FramingCaller; requestId?: string; job?: { plugin: string; job: string; host: string }; program?: { label: string; host: string } },
 ): string {
   if (!readsAsPerson(text)) return text;
   if (opts.caller) {
@@ -171,6 +171,13 @@ export function frameStartText(
     return buildPeerWrapper(text, {
       title: '', shortId: '', anonymous: true, ...jobAppSender(opts.job),
       host: !opts.job.host || opts.job.host === '__local__' ? 'local' : opts.job.host,
+    });
+  }
+  // The outside program that created the task (core/program-owner.ts): its start is its own instruction.
+  if (opts.program) {
+    return buildPeerWrapper(text, {
+      title: '', shortId: '', anonymous: true, program: opts.program.label,
+      host: !opts.program.host || opts.program.host === '__local__' ? 'local' : opts.program.host,
     });
   }
   // An automation names itself first (startRouteSource): its callerSid, when set, is only the outside

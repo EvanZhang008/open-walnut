@@ -4072,6 +4072,17 @@ ledger. Both end up in the same persistent message queue.
   session with no terminal on stdin, stdout or stderr (a LaunchAgent, cron), or
   when `WALNUT_SENDER` names it; `WALNUT_SENDER=person` keeps a person's own
   pipeline theirs. A call without the headers reads as before.
+- A program that also sends `x-walnut-sender-key: <key>` (additive, 2026-12-16; 32 to 256
+  characters of `[A-Za-z0-9_-]`, the CLI's `WALNUT_SENDER_KEY`) owns each task it creates with
+  `POST /tasks`: the task keeps `program_owner` (`label`, `host`, `key_hash` = hex SHA-256 of the
+  key, `at`). Its later sends into that task, and its starts of it, arrive as a peer note
+  `from="<label> (program that created this task)"` with no `anonymous` mark and a note telling the
+  session to follow it as that program's instructions for this task, under a send budget of its
+  own (30 a minute). A key works only from the host that created the task, only into the tasks it
+  created, and only as the raw key: the stored hash opens nothing. No body field sets
+  `program_owner`. Another host's `walnut` CLI sends the label and key on its gateway call
+  (`sender`, `senderKey`), never in the op's arguments. A server older than this ignores the
+  header: the program reads as an anonymous one, as before.
 
 ### Session launch (additive) — create a session from mobile
 

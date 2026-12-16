@@ -13,6 +13,26 @@
 
 export const CALLER_KIND_HEADER = 'x-walnut-caller-kind';
 export const SENDER_LABEL_HEADER = 'x-walnut-sender';
+/**
+ * The sender key an outside program names in `WALNUT_SENDER_KEY` (core/program-owner.ts): the tasks
+ * it creates are its own, and its later messages into them read as its instructions. A secret: it
+ * rides only this header (or the gateway payload's `senderKey`), never an op's arguments or a log.
+ */
+export const SENDER_KEY_HEADER = 'x-walnut-sender-key';
+
+/** A key as a program holds it: long and random. Shorter or other characters are no key. */
+export const SENDER_KEY_PATTERN = /^[A-Za-z0-9_-]{32,256}$/;
+
+/** A raw key, if it is one (trimmed); anything else is no key. The CLI and the server read it alike. */
+export function senderKeyOf(raw: unknown): string | undefined {
+  const v = typeof raw === 'string' ? raw.trim() : '';
+  return SENDER_KEY_PATTERN.test(v) ? v : undefined;
+}
+
+/** The env's sender key when it is one; else none. */
+export function envSenderKey(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return senderKeyOf(env.WALNUT_SENDER_KEY);
+}
 
 const PERSON = new Set(['person', 'user', 'me', 'human']);
 
@@ -37,7 +57,7 @@ export function cliAutomationSender(
 }
 
 /** The explicit caller every CLI `executeOp` passes: a session, an automation, or the person. */
-export type CliOpCaller = { callerSid: string } | { sender: string } | { callerMode: 'human' };
+export type CliOpCaller = { callerSid: string } | { sender: string; senderKey?: string } | { callerMode: 'human' };
 
 /**
  * The executor no longer reads WALNUT_SESSION_ID itself (a server's own env must never name
@@ -50,7 +70,9 @@ export function cliOpCaller(
 ): CliOpCaller {
   const sid = (env.WALNUT_SESSION_ID ?? '').trim();
   if (sid) return { callerSid: sid };
-  const sender = cliAutomationSender(env, ttys);
-  if (sender) return { sender };
+  // A sender key makes the call a program's even from a terminal: a person never needs one.
+  const senderKey = envSenderKey(env);
+  const sender = cliAutomationSender(env, ttys) ?? (senderKey ? 'script' : undefined);
+  if (sender) return { sender, ...(senderKey ? { senderKey } : {}) };
   return { callerMode: 'human' as const };
 }

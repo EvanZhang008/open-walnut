@@ -154,6 +154,9 @@ export interface SessionSendInput {
   /** The plugin job a caller `external` is, as its host's daemon vouched (plugin-jobs/job-caller.ts, read by
    *  sessions/request-caller.ts): only who the envelope names (its App's job), never a gate (appSenderOf). */
   callerJob?: import('../plugin-jobs/job-caller.js').VouchedJob;
+  /** An outside program that presented its sender key (core/program-owner.ts, read by sessions/request-caller.ts):
+   *  into a task it created, its message is its own (named, not anonymous) under its own send budget. Never a gate. */
+  callerProgram?: import('../program-owner.js').ProgramCaller;
   /** false: the note asks nothing, so it starts no turn at once; it rides the target's next message,
    *  or goes on its own once the oldest held for that target waited 15 minutes or 10 wait
    *  (sessions/quiet-notes.ts). A script's note that ends "No reply needed" is read so too.
@@ -478,6 +481,19 @@ function appSenderOf(caller: CallerIdentity, job: SessionSendInput['callerJob'])
   if (caller.kind !== 'external') return undefined;
   if (caller.app) return { app: caller.app };
   return job ? jobAppSender(job) : undefined;
+}
+
+/**
+ * The outside program a send comes from when it created the target task (core/program-owner.ts): an
+ * outside caller (no session, not an App, no vouched job) whose sender key's hash and host match the
+ * task's `program_owner`. Undefined for every other caller and every task it did not create.
+ */
+async function programOwnerOf(caller: CallerIdentity, input: SessionSendInput, taskId: string | undefined): Promise<import('../program-owner.js').ProgramCaller | undefined> {
+  if (caller.kind !== 'external' || caller.app || input.callerJob || !input.callerProgram || !taskId) return undefined;
+  const { getTask } = await import('../task-manager.js');
+  const task = await getTask(taskId).catch(() => null);
+  const { ownsTask } = await import('../program-owner.js');
+  return ownsTask(task, input.callerProgram) ? input.callerProgram : undefined;
 }
 
 /** Caller classes the envelope decision keys on. */
@@ -1101,14 +1117,20 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
   // another session (named peer-note) or an unidentified process (anonymous).
   const walnutSends = caller.kind === 'human' && !!input.source && !isPersonSource(input.source);
   const fenced = caller.kind !== 'human' || walnutSends;
+  // The outside program that created the target task, proved by its sender key (core/program-owner.ts).
+  const programOwner = await programOwnerOf(caller, input, target.taskId ?? target.session.taskId);
   if (fenced && !walnutSends) {
     // An anonymous (env-less) caller is bucketed per HOST, not under one global
     // `external` key: otherwise a runaway agent on a dev box would throttle the
-    // user's own terminal on the Mac. A tracked session is its own bucket.
+    // user's own terminal on the Mac. A tracked session is its own bucket, and so
+    // is a verified owner (its key, never its label): a key that owns nothing
+    // stays in its host's bucket, so a new key per call buys no budget.
+    const { OWNER_SEND_MAX_PER_WINDOW, ownerThrottleKey } = await import('../program-owner.js');
     const senderKey = caller.kind === 'session'
       ? caller.record.claudeSessionId
+      : programOwner ? ownerThrottleKey(programOwner)
       : `external@${input.callerHost?.trim().slice(0, 64) || 'local'}`;
-    const decision = sharedThrottle.admit(senderKey, targetSid, text, input.messageId);
+    const decision = sharedThrottle.admit(senderKey, targetSid, text, input.messageId, programOwner ? OWNER_SEND_MAX_PER_WINDOW : undefined);
     if (!decision.allowed) {
       // A repeat says what it is, apart from the sender's rate; a second copy of the very message (same id)
       // says that: a held journal's replay drops the copy and never retries a repeat (offline-handover.ts).
@@ -1135,6 +1157,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
     const label = caller.kind === 'session'
       ? sessionHandle(await senderTitleOf(caller.record), caller.record.claudeSessionId)
       : appSender ? appSenderName(appSender.app, appSender.appJob)
+        : programOwner ? `${programOwner.label} (program that created this task)`
         : input.callerLabel ? `automation: ${input.callerLabel}` : walnutSends ? `Walnut (${input.source})` : 'an unidentified process';
     const host = caller.kind === 'session' ? displayHost(caller.record.host) : input.callerHost?.trim().slice(0, 64) || 'unknown';
     const heldTaskId = target.taskId ?? target.session.taskId;
@@ -1255,6 +1278,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
           : walnutSends ? 'local' : 'unknown',
         anonymous: true,
         ...(appSender ? appSender
+          : programOwner ? { program: programOwner.label }
           : input.callerLabel ? { automation: input.callerLabel } : walnutSends ? {
             automation: input.source?.startsWith('automation:') ? input.source.slice('automation:'.length) : `Walnut (${input.source})`,
           } : {}),

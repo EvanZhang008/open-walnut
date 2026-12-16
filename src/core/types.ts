@@ -1178,6 +1178,10 @@ export interface Task {
    *  blob, local-only, never pushed to sync backends; an older Walnut ignores it and shows
    *  the task as before. */
   plugin_only?: string;
+  /** The outside program that created this task with a sender key (core/program-owner.ts): its
+   *  label, host and the key's hash. Its later messages into this task read as its instructions.
+   *  Set only by a create; no update writes it. Payload blob, local-only; an older Walnut ignores it. */
+  program_owner?: import('./program-owner.js').ProgramOwner;
   /** Why a task in a project that syncs to an outside service is kept local
    *  (src/core/private-tasks/): the Walnut-side gate holds it while the small model judges it
    *  (`checking`), after it or the user's private words found it private (`private`), when the

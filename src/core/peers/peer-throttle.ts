@@ -75,7 +75,7 @@ export class PeerThrottle {
    * one step (check-then-record as a single call — no gap for a concurrent
    * admit to overrun the cap).
    */
-  admit(senderSid: string, targetSid: string, text: string, messageId?: string): ThrottleDecision {
+  admit(senderSid: string, targetSid: string, text: string, messageId?: string, max: number = PEER_SEND_MAX_PER_WINDOW): ThrottleDecision {
     const t = this.now();
     const cutoff = t - PEER_SEND_WINDOW_MS;
     const live = (this.sends.get(senderSid) ?? []).filter((ts) => ts >= cutoff);
@@ -91,10 +91,11 @@ export class PeerThrottle {
     }
 
     // 2. Per-sender rolling window.
-    if (live.length >= PEER_SEND_MAX_PER_WINDOW) {
+    // `max`: a sender with its own budget (a verified program owner, core/program-owner.ts).
+    if (live.length >= max) {
       this.sends.set(senderSid, live);
-      // Oldest in-window send falling out of the window frees a slot.
-      const retryAfterMs = Math.max(1, live[0] + PEER_SEND_WINDOW_MS - t);
+      // The oldest in-window send that frees a slot when it falls out of the window.
+      const retryAfterMs = Math.max(1, live[live.length - max] + PEER_SEND_WINDOW_MS - t);
       return { allowed: false, retryAfterMs };
     }
 

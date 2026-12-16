@@ -3065,6 +3065,10 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
     // A `@tag` host (host-select.ts) is the ask; the host it picked may differ on a retry.
     if (typeof fingerprintBody.launch_host_asked === 'string') delete fingerprintBody.launch_host
     const stampedCwd = await createTimeCwd(placementReq, caller, decision).catch(() => undefined)
+    const { requestCaller } = await import('../../core/sessions/request-caller.js')
+    // A replica's create (a host's own server, the companion) owns nothing: only the leader stamps it.
+    const programCaller = isFollower() ? undefined : requestCaller(req).callerProgram
+    const programOwner = programCaller ? (await import('../../core/program-owner.js')).ownerStamp(programCaller) : undefined
     const { refineShortTitle } = await import('../../core/sessions/task-title-brake.js')
     const finalTitle = rules.title
     const titleShortenedFrom = rules.titleShortenedFrom
@@ -3091,6 +3095,9 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
         ...(local === true ? { source: 'local' as const } : {}),
         ...(director ? { director } : {}),
         ...(typeof pureLeaderRaw === 'boolean' ? { pure_leader: pureLeaderRaw } : {}),
+        // An outside program that named its sender key owns what it creates (core/program-owner.ts):
+        // read off the request's credential, never the body; a replay that reuses a task changes nothing.
+        ...(programOwner ? { program_owner: programOwner } : {}),
         asyncPush: true,
       }
       // Human/AI create surface (phone Quick Add, `walnut add`, the task_create

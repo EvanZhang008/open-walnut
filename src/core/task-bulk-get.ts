@@ -33,6 +33,10 @@ export const BULK_GET_FIELDS = [
   // What a task pill needs to name a task the client list lacks
   // (web/src/stores/entity-label-store.ts lookup).
   'org_role',
+  // Whether its session runs, idles, waits on a prompt or failed: task_get's `execution`, for many
+  // tasks in one call (2026-12-16: a team runner read five sessions with five task_get calls). The
+  // route fills it (it reads the sessions); a projection over bare tasks leaves it out.
+  'execution',
 ] as const;
 export type BulkGetField = (typeof BULK_GET_FIELDS)[number];
 
@@ -141,6 +145,7 @@ export function projectTaskFields(task: Task, fields: readonly BulkGetField[]): 
       item.pinned = Boolean(task.pinned);
       continue;
     }
+    if (field === 'execution') continue;
     const value = (task as unknown as Record<string, unknown>)[field];
     if (value !== undefined && value !== '' && !(Array.isArray(value) && value.length === 0)) {
       item[field] = value;

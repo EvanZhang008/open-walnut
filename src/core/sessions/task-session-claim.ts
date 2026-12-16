@@ -82,6 +82,8 @@ export async function continueTaskConversation(
     text: string; callerSid?: string; expectReply?: boolean; replyTimeoutSecs?: number; handsOn?: string; source?: string;
     /** The plugin job a caller `external` is, as its host vouched: the message names its App's job (session-send-core.ts). */
     callerJob?: import('../plugin-jobs/job-caller.js').VouchedJob;
+    /** An outside program's sender key: into a task it created, the message is its own (core/program-owner.ts). */
+    callerProgram?: import('../program-owner.js').ProgramCaller;
   },
 ): Promise<{ sessionId: string; requestId?: string; delivery: 'queued' | 'deferred'; handedOn?: string[]; handOnRefused?: { id: string; reason: string }[] }> {
   const { updateSessionRecord } = await import('../session-tracker.js');
@@ -94,6 +96,7 @@ export async function continueTaskConversation(
     text: opts.text,
     callerSid: opts.callerSid,
     ...(opts.callerJob ? { callerJob: opts.callerJob } : {}),
+    ...(opts.callerProgram ? { callerProgram: opts.callerProgram } : {}),
     ...(opts.source ? { source: opts.source } : {}),
     expectReply: opts.expectReply,
     replyTimeoutSecs: opts.replyTimeoutSecs,

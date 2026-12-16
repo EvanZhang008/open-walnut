@@ -61,6 +61,8 @@ export interface SessionStartParams {
   callerSid?: string;
   /** The plugin job a caller `external` is, as its host's daemon vouched (plugin-jobs/job-caller.ts): the mode ceiling's caller. */
   callerJob?: VouchedJob;
+  /** An outside program's sender key (core/program-owner.ts): a start of a task it created reads as its own. Never a gate. */
+  callerProgram?: import('../program-owner.js').ProgramCaller;
   /** Its host's daemon could not prove `callerSid` (lib/caller-unproven.ts): the ceiling reads an outside caller. */
   callerUnproven?: boolean;
   startAttemptId?: string;
@@ -627,6 +629,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
       const sent = await continueTaskConversation(conversation, {
         text: params.message?.trim() || task.description || `Working on task: ${task.title}`,
         callerSid: params.callerSid, ...(params.callerJob ? { callerJob: params.callerJob } : {}),
+        ...(params.callerProgram ? { callerProgram: params.callerProgram } : {}),
         source: keptStartSource(params), expectReply: params.expectReply, replyTimeoutSecs: params.replyTimeoutSecs,
         ...(params.handsOn ? { handsOn: params.handsOn } : {}),
       }).then((r) => { resumeSlot?.(SLOT_HOLD_MS); return r; }, (e: unknown) => { resumeSlot?.(0); throw e; });
@@ -813,6 +816,9 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
           source: params.message?.trim() ? params.source : 'task-description', ...(params.callerSid ? { callerSid: params.callerSid } : {}),
           // A plugin job its host vouched for: its App's job starts the task (send-frame.ts), never "Walnut (caller:external)".
           ...(caller?.kind === 'external' && !caller.app && params.callerJob ? { job: params.callerJob } : {}),
+          // The outside program that created this task, proved by its sender key (core/program-owner.ts).
+          ...(caller?.kind === 'external' && !caller.app && !params.callerJob && params.callerProgram
+            && (await import('../program-owner.js')).ownsTask(task, params.callerProgram) ? { program: params.callerProgram } : {}),
           ...(caller?.kind === 'session' ? { caller: await framingCallerOf(caller.record) } : {}), ...(requestId ? { requestId } : {}),
         });
         let firstMessage = framedStart + (replyTrailer ? `\n${replyTrailer}` : '');
@@ -995,6 +1001,7 @@ export async function moveFromLostHost(task: Task, params: SessionStartParams): 
   const sent = await continueTaskConversation(record, {
     text: params.message?.trim() || task.description || `Working on task: ${task.title}`,
     callerSid: params.callerSid, ...(params.callerJob ? { callerJob: params.callerJob } : {}),
+    ...(params.callerProgram ? { callerProgram: params.callerProgram } : {}),
     source: keptStartSource(params), expectReply: params.expectReply, replyTimeoutSecs: params.replyTimeoutSecs,
     ...(params.handsOn ? { handsOn: params.handsOn } : {}),
   });

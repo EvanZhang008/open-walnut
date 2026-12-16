@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import type { GatewayError } from '../../providers/gateway-core.js';
 import { EXTERNAL_CALLER_SID, isBusyAgainOp, isExternalCallerSid } from '../../providers/gateway-core.js';
 import { GATEWAY_WRITE_MAX_PER_WINDOW, PeerThrottle } from './peer-throttle.js';
+import { senderKeyOf, senderLabel } from '../../lib/cli-sender.js';
 import { answerKey, CHECK_CALL_REFUSED_OP, refusedAsWritten } from '../../providers/check-call-report.js';
 
 export type CapabilityOutcome =
@@ -96,6 +97,13 @@ function err(
   extra?: { retryAfterMs?: number; detail?: unknown; api?: GatewayError['api'] },
 ): CapabilityOutcome {
   return { ok: false, error: { code, message, ...extra } };
+}
+
+/** The label and key an outside program's CLI put on its call (wn-cli.ts senderArg), when well formed. */
+function programSenderOf(payload: Record<string, unknown>): { sender?: string; senderKey?: string } {
+  const senderKey = senderKeyOf(payload.senderKey)
+  const sender = typeof payload.sender === 'string' && payload.sender.trim() ? senderLabel(payload.sender) : undefined
+  return { ...(sender ? { sender } : {}), ...(senderKey ? { senderKey } : {}) }
 }
 
 /**
@@ -558,6 +566,9 @@ callerSid, callerHost: host, origin: hostOrigin(host), ...(proofToken ? { caller
 ...(meta.pluginJob ? { callerPluginId: meta.pluginJob.plugin, callerPluginJob: meta.pluginJob.job } : {}),
 ...(jobToken ? { callerJob: jobToken } : {}),
 ...(unproven ? { callerUnproven: true } : {}),
+// An outside program's label and sender key from its own CLI on that host (core/program-owner.ts):
+// only for a caller with no session and no vouched job; a route hashes the key and binds it to this host.
+...(isExternalCallerSid(callerSid) && !meta.pluginJob && !payload.triggerCaller ? programSenderOf(payload) : {}),
 ...(meta.callerWaitsUntil !== undefined ? { callerWaitsUntil: meta.callerWaitsUntil } : {}),
   ...(forAgent ? { forAgent } : {}),
   ...(answerReader ? { answerReader } : {}),

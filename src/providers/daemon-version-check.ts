@@ -130,6 +130,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/sleep-ledger.ts',
   // A socket refused before a byte left (nothing listens): the CLI's daemon socket, walnut-net's control socket.
   'src/lib/nothing-listens.ts',
+  // An outside program's sender label and key the CLI puts on its call (wn-cli.ts senderArg).
+  'src/lib/cli-sender.ts',
   'src/providers/lost-call-follow.ts',
   // The wait a lost read is sent again with (ops/wait-args.ts argsWithWaitLeft), imported by the CLI
   // (wn-cli.ts) and the MCP server (walnut-mcp-stdio.ts).

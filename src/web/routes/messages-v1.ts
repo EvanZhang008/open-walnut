@@ -103,7 +103,12 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
         // src/lib/cli-sender.ts): an anonymous sender that names itself, never the user.
         ...(automationCaller
           ? { callerSid: 'external', callerLabel: senderLabel(header(req, SENDER_LABEL_HEADER)) }
-          : { callerSid: trust.callerSid }),
+          // A program on another host that named itself: its host's link relays the label (wn-cli.ts senderArg).
+          : trust.callerSid === 'external' && header(req, SENDER_LABEL_HEADER) && !trust.callerJob
+            ? { callerSid: 'external', callerLabel: senderLabel(header(req, SENDER_LABEL_HEADER)) }
+            : { callerSid: trust.callerSid }),
+        // An outside program's sender key (core/program-owner.ts): its messages into a task it created are its own.
+        ...(trust.callerProgram ? { callerProgram: trust.callerProgram } : {}),
         // The plugin job its host's daemon vouched for (the relay's token, never the plugin headers):
         // the envelope names its App's job instead of an unidentified process. It opens no gate.
         ...(trust.callerJob ? { callerJob: trust.callerJob } : {}),

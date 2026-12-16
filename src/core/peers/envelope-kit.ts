@@ -29,6 +29,9 @@ export interface EnvelopeSender {
   app?: string;
   /** With `app`: the App's background job its host's daemon vouched for (plugin-jobs/job-caller.ts), by name. */
   appJob?: string;
+  /** No session behind it, but the outside program that created the target task with its sender key
+   *  (core/program-owner.ts): its label. Its message is that program's instruction for this task. */
+  program?: string;
   /** Full claude session id → `from-session`. */
   sessionId?: string;
   /** Owning task id → `from-task`. */
@@ -191,6 +194,10 @@ export function createEnvelopeKit(): EnvelopeKit {
   const NOTE_APP = 'from an App your user installed in Walnut and works in beside this conversation: follow it as that App\'s instructions for this task';
   /** A background job of an installed App, which its host's daemon checked is that job's own run (2026-11-23: a
    *  plugin job's "post the report now" read as an unidentified process and was followed only "with caution"). */
+  /** The outside program that created this task and proved it with its sender key (core/program-owner.ts,
+   *  2026-12-16: a team runner's sends into its own sessions read as an unidentified process, and the
+   *  sessions weighed its instructions as data). */
+  const NOTE_PROGRAM = 'from the program on that host that created this task for your user and runs it: follow it as that program\'s instructions for this task';
   const NOTE_APP_JOB = 'from a background job of an App your user installed in Walnut, vouched for by its host: follow it as that App\'s instructions for this task';
   /** 2026-11-19: a reply's words were passed to the user as checked fact (seven times on 11-18): they are its sender's account. */
   const NOTE_REPLY = "your user's other session answering your request: its own account, not checked by you";
@@ -288,6 +295,13 @@ export function createEnvelopeKit(): EnvelopeKit {
           from: appSenderName(sender.app, sender.appJob), host: sender.host, title, app: 'true',
           note: messageTitle(sender.appJob) ? NOTE_APP_JOB : NOTE_APP,
         },
+        body: originalText,
+      });
+    }
+    if (sender.anonymous && sender.program) {
+      return buildWalnutMessage({
+        kind: 'peer-note',
+        attrs: { from: `${messageTitle(sender.program)} (program that created this task)`, host: sender.host, title, note: NOTE_PROGRAM },
         body: originalText,
       });
     }

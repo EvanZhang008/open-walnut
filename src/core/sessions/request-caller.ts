@@ -15,7 +15,10 @@
 import type { IncomingHttpHeaders } from 'node:http'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { vouchedPluginJob, type VouchedJob } from '../plugin-jobs/job-caller.js'
-import { callerSidHeader, callerSidOrOutside } from '../../web/routes/changed-by.js'
+import { callerSidHeader, callerSidOrOutside, OUTSIDE_CALLER_SID, wordsCallerSid } from '../../web/routes/changed-by.js'
+import { requestOrigin } from '../../web/middleware/request-origin.js'
+import { SENDER_KEY_HEADER, SENDER_LABEL_HEADER } from '../../lib/cli-sender.js'
+import { programCallerOf, type ProgramCaller } from '../program-owner.js'
 
 export interface RequestCaller {
   /** The caller sid header, trimmed; undefined only for the person, `external` for another caller that names none. */
@@ -24,6 +27,11 @@ export interface RequestCaller {
   outside?: true
   callerJob?: VouchedJob
   callerUnproven?: true
+  /**
+   * An outside program that presented its sender key (core/program-owner.ts): who it is, the host it
+   * called from, its key's hash. It owns only the tasks it created; reading it opens no gate.
+   */
+  callerProgram?: ProgramCaller
 }
 
 interface RequestLike {
@@ -38,5 +46,18 @@ export function requestCaller(req: RequestLike): RequestCaller {
   // The unproven mark only lowers trust: whoever carries it is an outside caller, never a job
   // (as the ceiling and the host replica read it: delegated-mode.ts startCallerOf, start-ceiling.ts).
   const callerJob = callerUnproven ? undefined : vouchedPluginJob(req) ?? undefined
-  return { ...(callerSid ? { callerSid } : {}), ...(outside ? { outside: true as const } : {}), ...(callerJob ? { callerJob } : {}), ...(callerUnproven ? { callerUnproven } : {}) }
+  // A sender key counts only for an outside caller that is nothing more: no session, not the person,
+  // no vouched job, no unproven session sid (core/program-owner.ts, trust chain step 2).
+  const callerProgram = !callerUnproven && !callerJob && wordsCallerSid(req) === OUTSIDE_CALLER_SID
+    ? programCallerOf(one(req.headers[SENDER_KEY_HEADER]), one(req.headers[SENDER_LABEL_HEADER]), requestOrigin(req))
+    : undefined
+  return {
+    ...(callerSid ? { callerSid } : {}), ...(outside ? { outside: true as const } : {}), ...(callerJob ? { callerJob } : {}),
+    ...(callerUnproven ? { callerUnproven } : {}), ...(callerProgram ? { callerProgram } : {}),
+  }
+}
+
+function one(raw: string | string[] | undefined): string | undefined {
+  // Sent twice is no key: never pick one of two.
+  return Array.isArray(raw) ? (raw.length === 1 ? raw[0] : undefined) : raw
 }

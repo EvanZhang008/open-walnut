@@ -1830,6 +1830,8 @@ export interface AddTaskInput {
    *  marker goes on at create. The route decides it (POST /api/v1/tasks: the tag in `tags` from a
    *  caller that is not a session); a PLUGIN_RUN_TAG in `tags` is dropped without it. */
   program_run?: boolean;
+  /** The outside program creating it with a sender key (Task.program_owner): the route stamps it. */
+  program_owner?: import('./program-owner.js').ProgramOwner;
   /** An org node (see Task.org_role): the main agent or a project lead. */
   org_role?: import('./types.js').OrgRole;
   router_area_id?: string;
@@ -3985,6 +3987,7 @@ export async function addTask(input: AddTaskInput): Promise<{ task: Task; syncRe
       ...(input.director === 'yes' || input.director === 'no' ? { director: input.director } : {}),
       ...(typeof input.pure_leader === 'boolean' ? { pure_leader: input.pure_leader } : {}),
       ...(keptBy ? { plugin_only: keptBy } : {}),
+      ...(input.program_owner ? { program_owner: input.program_owner } : {}),
       ...(syncHold ? { sync_hold: syncHold } : {}),
       // Born pinned (interactive/AI creates — newTaskPinDefault), in the tier
       // the caller named, in ONE store write. An absent focus_tier IS Satellite

@@ -838,6 +838,14 @@ tasksRouter.get('/bulk', async (req: Request, res: Response, next: NextFunction)
       if (err instanceof BulkGetError) { res.status(400).json({ error: err.message }); return }
       throw err
     }
+    // `execution` reads the sessions, only of the tasks this batch named (task_get's own reading).
+    if (result.fields.includes('execution')) {
+      const named = new Map(allTasks.map((t) => [t.id, t]))
+      const rows = result.items.filter((i) => !i.error && named.has(i.id))
+      const enriched = await enrichTasksWithSessionStatus(rows.map((i) => named.get(i.id)!))
+      const { taskExecution } = await import('../../ops/task-execution.js')
+      rows.forEach((item, i) => { item.execution = taskExecution(enriched[i] as unknown as Record<string, unknown>) })
+    }
     res.json({
       count: result.items.length, errors: result.errors, fields: result.fields, tasks: result.items,
       ...(result.fields.includes('summary') ? { hint: SUMMARY_IS_HISTORY } : {}),
@@ -910,7 +918,8 @@ tasksRouter.post('/', async (req: Request, res: Response, next: NextFunction) =>
     const { title, priority, status, pinned, focus_tier: focusTier } = req.body
     // Everything else goes to addTask by name; the correlation id and the confirm fields never do.
     const { client_request_id: clientRequestId, confirm_new: confirmNew, new_reason: newReason,
-      user_words: userWords, project_reason: _projectReason, ...body } = req.body
+      // An outside program's ownership comes only from its sender key (core/program-owner.ts), never a body.
+      user_words: userWords, project_reason: _projectReason, program_owner: _programOwner, ...body } = req.body
 
     if (typeof title !== 'string' || title.trim() === '') {
       res.status(400).json({ error: 'title must be a non-empty string' })

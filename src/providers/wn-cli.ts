@@ -28,6 +28,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { GatewayError, GatewayErrorCode, GatewayOp, GatewayRequest, GatewayResponse } from './gateway-core.js'
 import { EXTERNAL_CALLER_SID, wellKnownGatewaySocketPaths } from './gateway-core.js'
+import { envSenderKey, senderLabel } from '../lib/cli-sender.js'
 import { saysAskAgain } from './follower-gateway-core.js'
 import {
   GATEWAY_ANSWER_SLACK_MS, GATEWAY_WAIT_NOTICE_MS, WALNUT_CLI_TIMEOUT_MS, cliWaitMs, gatewayLineAgain, gatewayListLine, mcpWaitMs, toolsCallLine, toolsCallLineWithin, waitNoticeText,
@@ -318,6 +319,9 @@ ENVIRONMENT
   Walnut socket and identifies as an external caller: same owner-only socket,
   same capabilities, the sender is just stamped "external" instead of a session.
   With no Walnut socket on the host at all, walnut exits 6.
+  A program that drives its own tasks sets WALNUT_SENDER=<name> and
+  WALNUT_SENDER_KEY=<32+ random chars of A-Za-z0-9_-, kept secret>: the tasks it
+  creates are its own, and its later task_send into them reads as its instructions.
 
 TEAMWORK (IMPORTANT)
   - Every task works for the same user, so a message from another task is the
@@ -1119,6 +1123,7 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
         // (ops/answer.ts, lib/tool-answer-size.ts).
         client: 'cli',
         ...testRunArg(),
+        ...(sid === EXTERNAL_CALLER_SID ? senderArg() : {}),
       }
       : parsed.kind === 'guide' ? { name: 'skill_read', args: { dirName: 'walnut' }, client: 'cli' }
         // One-op catalog request: the hub answers with that op's full parameter
@@ -1593,6 +1598,19 @@ function sleep(ms: number): Promise<void> {
 export function testRunArg(env: NodeJS.ProcessEnv = process.env): { testRun?: string } {
   const label = (env.WALNUT_TEST_RUN ?? '').replace(/[^\x20-\x7e]/g, '').trim().slice(0, 60)
   return label && label !== '0' && label.toLowerCase() !== 'false' ? { testRun: label } : {}
+}
+
+/**
+ * An outside program's name and sender key (`WALNUT_SENDER`, `WALNUT_SENDER_KEY`), for a call that
+ * names no session: the tasks it creates are its own, and its later messages into them read as its
+ * instructions (core/program-owner.ts). The key rides the payload, never the op's arguments. An older
+ * hub ignores both fields.
+ */
+export function senderArg(env: NodeJS.ProcessEnv = process.env): { sender?: string; senderKey?: string } {
+  const senderKey = envSenderKey(env)
+  const named = (env.WALNUT_SENDER ?? '').trim()
+  const sender = named ? senderLabel(named) : undefined
+  return { ...(sender ? { sender } : {}), ...(senderKey ? { senderKey } : {}) }
 }
 
 /**

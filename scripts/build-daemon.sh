@@ -112,6 +112,7 @@ SOURCES=(
   src/lib/awake-deadline.ts
   src/lib/sleep-ledger.ts
   src/lib/nothing-listens.ts
+  src/lib/cli-sender.ts
   src/providers/lost-call-follow.ts
   src/ops/wait-args.ts
   src/providers/acp-daemon.ts
