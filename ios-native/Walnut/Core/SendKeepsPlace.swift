@@ -13,6 +13,8 @@ import Foundation
 /// (the web's band; the pin alone lets go 200 points up and comes back only within 40, so a
 /// reader back at 60 points from the end is at the end and not pinned). Anywhere else it stays
 /// where he reads, and his own scroll takes him down. Off: every send re-pins, as before.
+/// A pinned conversation follows every new row whatever the gap, so a pinned reader up to 200
+/// points up is following and the send goes to the end.
 ///
 /// Every send path of the two conversation stores asks here before it re-pins
 /// (tests/ios/send-keeps-place-guard.test.ts).
@@ -26,6 +28,10 @@ enum SendKeepsPlace {
 
     /// How far under what he sees the end may be and still count as where he is (the web's SEND_NEAR_PX).
     static let nearEnd: CGFloat = 80
+
+    /// A store's gap before its timeline told one: no gap is known, so the pin alone decides.
+    /// Never 0: a timeline that stopped telling would read as "at the end" on every send.
+    static let unknownGap: CGFloat = .greatestFiniteMagnitude
 
     /// Pure: `keepsPlace` is the experiment, `pinned` whether the conversation follows its end,
     /// `gap` how far its end was under what he sees when the timeline last scrolled.

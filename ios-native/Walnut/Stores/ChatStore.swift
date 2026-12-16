@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -216,9 +217,10 @@ final class ChatStore {
     /// never from a view body. Observing it made every geometry sample invalidate
     /// the timeline that produced it, which spun the main thread forever (P0-2).
     @ObservationIgnored var bottomPinned = true
-    /// How far the conversation's end was under what he sees when the timeline last scrolled
-    /// (`SendKeepsPlace`). Written from the same layout pass as the pin: never observed.
-    @ObservationIgnored var endGap: CGFloat = 0
+    /// How far the conversation's end is under what he sees, as the timeline last told it
+    /// (`SendKeepsPlace`; unknown until it does). Written from the same layout pass as the pin:
+    /// never observed.
+    @ObservationIgnored var endGap: CGFloat = SendKeepsPlace.unknownGap
     /// Bumped after layout-shifting mutations that should restore pinned intent.
     private(set) var scrollToBottomSignal = 0
 
@@ -555,15 +557,15 @@ final class ChatStore {
         }
     }
 
-    /// Switch console agent: park the current stream, swap conversation scope.
     /// Another conversation on screen follows its end: where he read the last one is not its
     /// place. A new chat loads no page that would pin it, and a send no longer pins by itself
     /// (`SendKeepsPlace`), so its first reply would stream out of sight.
     private func followFreshConversation() {
         bottomPinned = true
-        endGap = 0
+        endGap = SendKeepsPlace.unknownGap
     }
 
+    /// Switch console agent: park the current stream, swap conversation scope.
     func switchAgent(_ agentID: String) {
         guard agentID != activeAgentID else { return }
         followFreshConversation()

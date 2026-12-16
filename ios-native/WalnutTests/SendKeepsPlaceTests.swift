@@ -51,6 +51,7 @@ final class SendKeepsPlaceTests: XCTestCase {
         XCTAssertTrue(SendKeepsPlace.rule(keepsPlace: true, pinned: false, gap: 60), "on, a few lines from the end: the send follows")
         XCTAssertTrue(SendKeepsPlace.rule(keepsPlace: true, pinned: false, gap: SendKeepsPlace.nearEnd))
         XCTAssertFalse(SendKeepsPlace.rule(keepsPlace: true, pinned: false, gap: SendKeepsPlace.nearEnd + 1))
+        XCTAssertFalse(SendKeepsPlace.rule(keepsPlace: true, pinned: false, gap: SendKeepsPlace.unknownGap), "no gap told yet: the pin alone decides")
     }
 
     /// Scripted turns run to their end, so no reply is still streaming into a store under test.
@@ -145,6 +146,7 @@ final class SendKeepsPlaceTests: XCTestCase {
 
     func testAChatSendWhileReadingEarlierStaysWhereHeReads() async throws {
         let chat = try await chatReadEarlier()
+        defer { chat.closeStream() }
         SendKeepsPlace.forced = true
         let before = chat.scrollToBottomSignal
         let words = "About the point I am reading"
@@ -157,6 +159,7 @@ final class SendKeepsPlaceTests: XCTestCase {
 
     func testOffAChatSendGoesToTheNewestMessageAsBefore() async throws {
         let chat = try await chatReadEarlier()
+        defer { chat.closeStream() }
         let before = chat.scrollToBottomSignal
         _ = await chat.sendReportingOutcome("From up here, the old way")
         XCTAssertTrue(chat.bottomPinned, "off: a send re-pins, as before")
@@ -166,9 +169,10 @@ final class SendKeepsPlaceTests: XCTestCase {
 
     func testAnotherChatFollowsItsEnd() async throws {
         let chat = try await chatReadEarlier()
+        defer { chat.closeStream() }
         SendKeepsPlace.forced = true
         chat.startNewConversation()
         XCTAssertTrue(chat.bottomPinned, "a new chat kept the place he read the last one at: its first reply would stream out of sight")
-        XCTAssertEqual(chat.endGap, 0)
+        XCTAssertEqual(chat.endGap, SendKeepsPlace.unknownGap, "the new chat kept the last one's gap")
     }
 }

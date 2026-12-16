@@ -148,6 +148,8 @@ final class TimelineCollectionController: UIViewController {
         }
         repinAfterGeometryChange()
         pinCodeHeaders()
+        // The keyboard or a taller composer moves the end without a scroll.
+        noteEndGap(distanceFromBottom())
     }
 
     override func viewSafeAreaInsetsDidChange() {

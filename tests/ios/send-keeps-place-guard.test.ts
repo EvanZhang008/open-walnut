@@ -109,6 +109,28 @@ describe('a send on the phone pins a conversation to its end only by the one rul
     })
   })
 
+  it('every timeline tells its store how far the end is, on a scroll, a layout and an apply', () => {
+    // A timeline that stops telling leaves the gap unknown, and the band near the end is gone.
+    const src = (rel: string) => files.find((f) => f.rel === rel)?.src ?? ''
+    const hosts = files.filter((f) => /\bTimelineHost\(/.test(f.src) && f.rel !== 'Timeline/TimelineHarnessView.swift' && f.rel !== 'Timeline/TimelineHost.swift').map((f) => f.rel).sort()
+    expect(hosts).toEqual(['Timeline/ChatTimelineBody.swift', 'Timeline/SessionTimelineBody.swift'])
+    expect(src('Timeline/ChatTimelineBody.swift')).toContain('noteEndGap: { chat.endGap = $0 },')
+    expect(src('Timeline/SessionTimelineBody.swift')).toContain('noteEndGap: { store.endGap = $0 },')
+    expect(codeLines(src('Timeline/TimelineHost.swift')).filter((l) => l === 'controller.noteEndGap = noteEndGap')).toHaveLength(2)
+    const tells = codeLines(src('Timeline/TimelineCollectionController.swift')).filter((l) => l.includes('noteEndGap(distanceFromBottom())'))
+    expect(tells, 'scrollViewDidScroll, viewDidLayoutSubviews and followOrRestore each tell the gap').toHaveLength(3)
+    for (const store of ['Stores/ChatStore.swift', 'Stores/SessionConversationStore.swift']) {
+      expect(src(store)).toContain('@ObservationIgnored var endGap: CGFloat = SendKeepsPlace.unknownGap')
+    }
+  })
+
+  it('a view asks for the end only where it did: the keyboard, for a pinned reader', () => {
+    // `repinSignal += 1` scrolls to the end and pins from the view, past both stores. A new one
+    // on a send path is the same bug by another way.
+    const repins = files.flatMap((f) => codeLines(f.src).filter((l) => /\brepinSignal \+= 1\b/.test(l)).map(() => f.rel)).sort()
+    expect(repins).toEqual(['Views/Chat/ChatView.swift', 'Views/Sessions/SessionConversationView.swift'])
+  })
+
   it('the only other writers of the pin are the reader\'s scroll and the stores\' own field', () => {
     const writers = files.flatMap((f) => codeLines(f.src).filter((l) => /\bbottomPinned = (?!true\b)/.test(l)).map((l) => `${f.rel}: ${l}`)).sort()
     expect(writers).toEqual([
@@ -123,6 +145,7 @@ describe('a send on the phone pins a conversation to its end only by the one rul
     expect(rule).toContain('static let experimentID = "chat_send_keeps_place"')
     expect(rule).toContain('static func rule(keepsPlace: Bool, pinned: Bool, gap: CGFloat) -> Bool { !keepsPlace || pinned || gap <= nearEnd }')
     expect(rule).toContain('static let nearEnd: CGFloat = 80')
+    expect(rule).toContain('static let unknownGap: CGFloat = .greatestFiniteMagnitude')
   })
 
   it('the scanner sees a bare pin and leaves one under the rule alone', () => {

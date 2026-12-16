@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -310,9 +311,10 @@ final class SessionConversationStore {
     @ObservationIgnored var bottomPinned = true {
         didSet { if bottomPinned { readerLoadedHead = false } }
     }
-    /// How far the conversation's end was under what he sees when the timeline last scrolled
-    /// (`SendKeepsPlace`). Written from the same layout pass as the pin: never observed.
-    @ObservationIgnored var endGap: CGFloat = 0
+    /// How far the conversation's end is under what he sees, as the timeline last told it
+    /// (`SendKeepsPlace`; unknown until it does). Written from the same layout pass as the pin:
+    /// never observed.
+    @ObservationIgnored var endGap: CGFloat = SendKeepsPlace.unknownGap
     /// The oldest rows held came from the reader's own Load earlier taps. While
     /// they read them (unpinned), reconcile keeps them; back at the bottom the
     /// usual cap applies again.
