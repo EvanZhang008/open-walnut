@@ -1,10 +1,10 @@
 /**
- * A session record recovered on a host replica is this host's own row (host = its key, judge 'host').
+ * A lost session record is rebuilt by the leader only: a host replica leaves it alone.
  *
- * 2026-12-16 review: once recovery read this machine by the host's own key it reached
- * importSessionRecord on a replica, which stamped no host: the row would read as the Mac's there
- * (readHostOf '__local__', rowOwnedHere false), and the own-row writer refuses such a row. The
- * import now takes the same born-judge rule as createSessionRecord, and recovery names this host.
+ * 2026-12-16 review: a row a replica rebuilt for itself has no start that handed its session to this
+ * host, so the leader refuses it as not this host's own (handed-sessions.ts) and raises a false Health
+ * item, while the session would run where the Mac cannot see it. So recovery on a replica reads no
+ * transcript and stores nothing, even with the transcript right here.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -20,7 +20,6 @@ import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
 import * as sessionDb from '../../../src/core/session-db.js'
 import * as tracker from '../../../src/core/session-tracker.js'
 import { recoverSessionRecordFromJsonl, _resetSessionRecordRecoveryForTesting } from '../../../src/core/sessions/session-record-recovery.js'
-import { rowOwnedHere } from '../../../src/core/sessions/session-row-owner.js'
 import { encodeProjectPath } from '../../../src/core/session-file-reader.js'
 
 const KEY = 'devbox'
@@ -62,11 +61,8 @@ afterAll(async () => {
 })
 
 describe('session record recovery on a host replica', () => {
-  it('stores the recovered row as this host\'s own', async () => {
-    const record = await recoverSessionRecordFromJsonl(SID)
-    expect(record).not.toBeNull()
-    const stored = await tracker.getSessionByClaudeId(SID)
-    expect(stored).toMatchObject({ claudeSessionId: SID, host: KEY, judge: 'host', cwd: CWD })
-    expect(rowOwnedHere(stored!, KEY)).toBe(true)
+  it('leaves a lost record to the leader: nothing is stored, though the transcript is here', async () => {
+    expect(await recoverSessionRecordFromJsonl(SID)).toBeNull()
+    expect(await tracker.getSessionByClaudeId(SID)).toBeNull()
   })
 })

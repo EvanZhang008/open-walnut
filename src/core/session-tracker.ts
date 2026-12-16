@@ -2729,8 +2729,7 @@ function deleteSessionRowSqlite(db: import('../lib/sqlite.js').Database, claudeS
  */
 /**
  * A row a host that runs its sessions makes on itself is its own from birth (session-db.ts own-row
- * writer): it is never written as a plain row first. The one rule for every row this process makes
- * (createSessionRecord, importSessionRecord).
+ * writer): it is never written as a plain row first.
  */
 function bornJudge(host: string | undefined, judge?: 'host'): { judge?: 'host' } {
   return judge === 'host' || (host && host === ownRowHostKey()) ? { judge: 'host' } : {}
@@ -2807,7 +2806,6 @@ export async function importSessionRecord(opts: {
         type: 'interactive',
         ...(opts.cwd ? { cwd: opts.cwd } : {}),
         ...(opts.host ? { host: opts.host } : {}),
-        ...bornJudge(opts.host),
         ...(opts.title ? { title: opts.title } : {}),
         ...(opts.engine ? { engine: opts.engine } : {}),
         ...(opts.provider ? { provider: opts.provider } : {}),

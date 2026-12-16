@@ -36,6 +36,7 @@
 
 import { withoutCredentials } from '../credential-text.js'
 import { log } from '../../logging/index.js'
+import { isHostReplica } from '../server-role.js'
 import type { SessionRecord } from '../types.js'
 
 /** JSONLs smaller than this are noise (an aborted spawn), not worth reviving. */
@@ -146,13 +147,19 @@ export async function recoverSessionRecordFromJsonl(
   const run = (async (): Promise<SessionRecord | null> => {
     try {
       // Re-check under the dedup guard: a concurrent recovery may have won.
-      const [{ getSessionByClaudeId, importSessionRecord }, { ownRowHostKey }] = await Promise.all([import('../session-tracker.js'), import('../session-db.js')])
+      const { getSessionByClaudeId, importSessionRecord } = await import('../session-tracker.js')
       const already = await getSessionByClaudeId(sessionId)
       if (already) return already
+      // A lost record is rebuilt by the leader only: on a host replica a row rebuilt here has no start
+      // that handed its session to this host, so the leader refuses it as not this host's own
+      // (handed-sessions.ts) and raises a false Health item, while the session would run unseen.
+      if (isHostReplica()) {
+        log.session.info('session record recovery: left to the leader on a host replica', { sessionId })
+        return null
+      }
 
-      const [{ DaemonFileReader }, { thisMachineReadHost }] = await Promise.all([import('../daemon-file-reader.js'), import('./session-row-owner.js')])
-      // This machine's files: on a host replica by its own key, as '__local__' is refused there.
-      const reader = new DaemonFileReader(thisMachineReadHost())
+      const { DaemonFileReader } = await import('../daemon-file-reader.js')
+      const reader = new DaemonFileReader('__local__')
       const jsonlPath = await reader.findSessionPath(sessionId, FIND_TIMEOUT_MS)
       const size = jsonlPath ? (await reader.stat(jsonlPath))?.size : undefined
       if (!jsonlPath || size === undefined || size < MIN_JSONL_BYTES) {
@@ -202,9 +209,6 @@ export async function recoverSessionRecordFromJsonl(
         taskId: '', // the task link was part of the lost row
         project: '',
         cwd: evidence.cwd,
-        // On a host that runs its sessions the transcript is its own, so the row is too: host = its key,
-        // judge 'host' (importSessionRecord's bornJudge, as the host port's createSessionRecord). Null elsewhere.
-        ...(ownRowHostKey() ? { host: ownRowHostKey()! } : {}),
         title: deriveTitle(evidence.firstUserText),
         startedAt: evidence.firstTimestamp,
         lastActiveAt: evidence.lastTimestamp,

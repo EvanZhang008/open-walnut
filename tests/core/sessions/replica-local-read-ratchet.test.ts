@@ -51,6 +51,8 @@ const ALLOWED: Record<string, string> = {
     'the same area router check, at its resume',
   "src/providers/acp-session-history.ts|readAcpSessionHistoryStateHere|new DaemonFileReader(readHostOf(record) ?? '__local__')":
     'readHostOf is the row\'s own read name (an own row on a host carries the host key); a row with none is the Mac\'s',
+  "src/core/sessions/session-record-recovery.ts|recoverSessionRecordFromJsonl|new DaemonFileReader('__local__')":
+    'reached only on the leader: a host replica leaves a lost record to the leader and returns before it (its rebuilt row would be refused there)',
   "src/providers/claude-launch-mode.ts|resolveClaudeLaunchMode|new DaemonFileReader(host)":
     'this machine reaches it only on a leader (its own process manager); on a host replica this machine is read from its own disk (replicaLocal)',
 }
