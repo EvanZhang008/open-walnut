@@ -17,7 +17,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-re
 
 import { setOneCard } from '../../../src/core/org/one-card.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { askedOnThreads, askThreadFor, needsThreadOf, placeAsk, reportAskOf, taskAskNow, withHeldAsk, withoutOwnAsk } from '../../../src/core/org/thread-report-ask.js'
+import { askThreadFor, placeAsk, reportAskOf, taskAskNow, withHeldAsk, withoutOwnAsk } from '../../../src/core/org/thread-report-ask.js'
+import { askedOnThreads, needsThreadOf, threadDecisionsOf } from '../../../src/core/org/card-decision.js'
 import { decisionsUpPart } from '../../../src/core/sessions/status-thread-asked.js'
 import { readThreadLines, threadQuestionBlock, settleStateFromThreads, planThreadWrites } from '../../../src/core/sessions/status-threads.js'
 import { readStatusReport } from '../../../src/core/session-hooks/builtins.js'
@@ -26,6 +27,7 @@ import { threadCounts } from '../../../src/core/org/thread-groups.js'
 import { applyActions } from '../../../src/core/action-needed.js'
 import { deriveUserStatus, type StatusReport, type UserStatus } from '../../../src/core/user-status.js'
 import { normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { HELD_BY_THREAD } from '../../../src/core/org/thread-holds.js'
 
 const NOW = Date.parse('2026-11-20T02:40:00Z')
 const T = (min: number) => new Date(Date.parse('2026-11-20T02:00:00Z') + min * 60_000).toISOString()
@@ -384,25 +386,61 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
     expect(askedOnThreads({ threads_on: true }, [needs, other])).toEqual([])
   })
 
-  it('on: the same question reworded with the same choices finds the thread, and no place is made beside it', () => {
+  it('on: the same question reworded with the same choices is no evidence either (2026-12-15): the ask is placed by the rule', () => {
     setReplyTag(true)
-    expect(needsThreadOf([needs, other], words)?.id).toBe('th-aaaaaa01')
-    const f = file(needs, other)
+    expect(needsThreadOf([needs, other], words)).toBeNull()
+    expect(placeAsk(file(needs, other), reworded, T(10)).threads.find((t) => t.reportAsk)?.id).toBe('th-aaaaaa02')
+    // The card holding the ask's id for certain is the one that carries it: no place beside it, and an earlier one goes.
+    const f = file({ ...needs, askId: 'ask-aaaa01' }, other)
     expect(placeAsk(f, reworded, T(10))).toBe(f)
-    // A place an earlier answer made for it goes.
-    const placed = file(needs, { ...other, reportAsk: { id: 'ask-aaaa01', at: T(8) } })
+    const placed = file({ ...needs, askId: 'ask-aaaa01' }, { ...other, reportAsk: { id: 'ask-aaaa01', at: T(8) } })
     expect(placeAsk(placed, reworded, T(10)).threads.some((t) => t.reportAsk)).toBe(false)
+  })
+
+  it('on: two decisions whose words are alike are two, whether the card got the task\'s id by its words or holds its own (2026-12-15)', () => {
+    setReplyTag(true)
+    const DAYS = [{ id: 'o1', label: 'Monday' }, { id: 'o2', label: 'Tuesday' }]
+    const apple = { id: 'ask-a991e001', ask: 'Which day should the apple trees be pruned?', options: DAYS }
+    const appleWords = { ...apple, options: DAYS.map((o) => o.label) }
+    const hedge = thread('th-aaaaaa03', { title: 'Hedge', state: 'needs', ask: 'Which day should the hedge be trimmed?', options: DAYS })
+    // The words alone, or the task's id the card line got because of them (ask-id-words.ts), find no thread.
+    for (const card of [hedge, { ...hedge, askId: 'ask-4ed9e001' }, { ...hedge, askId: apple.id, askIdByWords: `apart:${apple.id}` }]) {
+      expect(needsThreadOf([card, other], appleWords)).toBeNull()
+      // The task's own ask is placed beside it, so both wait on him.
+      expect(placeAsk(file(card, other), apple, T(10)).threads.find((t) => t.reportAsk)?.id).toBe('th-aaaaaa02')
+      // The card holds no Action needed item of the task's.
+      expect(HELD_BY_THREAD.ask!({ id: apple.id }, card)).toBe(false)
+    }
+    // The card names no decision by an id it holds only by words: no teammate's fold reads it as the task's;
+    // the status question still shows that id with its door (M2).
+    const byWords = { ...hedge, askId: apple.id, askIdByWords: `apart:${apple.id}` }
+    expect(threadDecisionsOf({ threads_on: true }, [byWords, other])).toMatchObject([{ thread: 'th-aaaaaa03', ask: 'Which day should the hedge be trimmed?', byWords: apple.id, open: true }])
+    expect(threadDecisionsOf({ threads_on: true }, [byWords, other])[0].id).toBeUndefined()
+    expect(askedOnThreads({ threads_on: true }, [byWords, other])).toEqual([{ ask: 'Which day should the hedge be trimmed?', thread: 'th-aaaaaa03', byWords: apple.id }])
+    expect(decisionsUpPart(askedOnThreads({ threads_on: true }, [byWords, other]))).toContain(`"Which day should the hedge be trimmed?" (th-aaaaaa03, not yet ${apple.id}: if it is that decision, its card line with decision="${apple.id}")`)
+    // M3: a mark written before this release (the bare id) still holds on screen, as its folds and holds relied on it.
+    const oldMark = { ...hedge, askId: apple.id, askIdByWords: apple.id }
+    expect(needsThreadOf([oldMark, other], appleWords)?.id).toBe('th-aaaaaa03')
+    expect(HELD_BY_THREAD.ask!({ id: apple.id }, oldMark)).toBe(true)
+    expect(askedOnThreads({ threads_on: true }, [oldMark, other])).toEqual([{ ask: 'Which day should the hedge be trimmed?', thread: 'th-aaaaaa03', id: apple.id }])
+    // Held for certain, it is the task's decision: found, and it holds the item.
+    const named = { ...hedge, askId: apple.id }
+    expect(needsThreadOf([named, other], appleWords)?.id).toBe('th-aaaaaa03')
+    expect(HELD_BY_THREAD.ask!({ id: apple.id }, named)).toBe(true)
   })
 
   it('on: the decision id the thread stores decides, whatever the words', () => {
     setReplyTag(true)
     const named = { ...needs, askId: 'ask-aaaa01' }
     expect(needsThreadOf([named, other], { id: 'ask-aaaa01', ask: 'Where do the tomatoes go?' })?.id).toBe('th-aaaaaa01')
-    // Within one task two ids are not yet two decisions (each place mints its own until linked): the words rule still reads.
-    expect(needsThreadOf([named, other], { id: 'ask-bbbb02', ask: ASK })?.id).toBe('th-aaaaaa01')
-    expect(needsThreadOf([named, other], { id: 'ask-bbbb02', ask: 'Where do the tomatoes go?' })).toBeNull()
-    // A thread's own stamp (threads_pop_up) is no decision id: the words decide.
-    expect(needsThreadOf([{ ...needs, askId: 'ak-0123456789' }, other], { id: 'ask-bbbb02', ask: ASK })?.id).toBe('th-aaaaaa01')
+    // Another id with its choices left out is another decision (2026-12-15: alike words never make two one) ...
+    expect(needsThreadOf([named, other], { id: 'ask-bbbb02', ask: ASK })).toBeNull()
+    // ... but the same question with the same choices word for word, case and spaces aside, is the same decision (H2a).
+    expect(needsThreadOf([named, other], { id: 'ask-bbbb02', ask: ` raised BED or planting straight in the  ground for the tomatoes?`, options: ['raised bed', 'In the ground'] })?.id).toBe('th-aaaaaa01')
+    // The id rule's case: a report's id (ask-) in any case; a thread's own stamp (threads_pop_up) only as written.
+    expect(needsThreadOf([{ ...needs, askId: 'ASK-AAAA01' }, other], { id: 'ask-aaaa01', ask: 'Where do the tomatoes go?' })?.id).toBe('th-aaaaaa01')
+    expect(needsThreadOf([{ ...needs, askId: 'ak-0123456789' }, other], { id: 'ak-0123456789', ask: 'Where do the tomatoes go?' })?.id).toBe('th-aaaaaa01')
+    expect(needsThreadOf([{ ...needs, askId: 'AK-0123456789' }, other], { id: 'ak-0123456789', ask: 'Where do the tomatoes go?' })).toBeNull()
   })
 
   it('on: shared words alone are no evidence (review 2026-11-25, B2): reworded with no choices, or two decisions of one subject', () => {
@@ -431,11 +469,15 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
 
   it('on: only an open thread that waits on him for its own decision counts', () => {
     setReplyTag(true)
-    expect(needsThreadOf([{ ...needs, state: 'answered' }], { ask: ASK })).toBeNull()
-    expect(needsThreadOf([{ ...needs, closed: { how: 'acked', at: T(2), by: 'human' } }], { ask: ASK })).toBeNull()
-    expect(needsThreadOf([{ ...needs, askOwner: { task: 'task-b', at: T(2), by: 'task:task-a' } }], { ask: ASK })).toBeNull()
-    // With no ask of its own, its summary's first sentence is what it asks.
-    expect(needsThreadOf([{ ...needs, ask: undefined, reply: `${ASK} I recommend the raised bed.` }], { ask: ASK })?.id).toBe('th-aaaaaa01')
+    // Found by the id it holds for certain (since 2026-12-15 words alone find none).
+    const held = { ...needs, askId: 'ask-aaaa0101' }
+    const asked = { id: 'ask-aaaa0101', ask: ASK }
+    expect(needsThreadOf([held], asked)?.id).toBe('th-aaaaaa01')
+    expect(needsThreadOf([{ ...held, state: 'answered' }], asked)).toBeNull()
+    expect(needsThreadOf([{ ...held, closed: { how: 'acked', at: T(2), by: 'human' } }], asked)).toBeNull()
+    expect(needsThreadOf([{ ...held, askOwner: { task: 'task-b', at: T(2), by: 'task:task-a' } }], asked)).toBeNull()
+    // With no ask of its own (its summary's first sentence asks it), the id still finds it.
+    expect(needsThreadOf([{ ...held, ask: undefined, reply: `${ASK} I recommend the raised bed.` }], asked)?.id).toBe('th-aaaaaa01')
   })
 
   it('the report without its ask keeps its state and words, and every field of the ask goes', () => {
@@ -445,8 +487,8 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
 
   it('the question names the decisions that are up, for a task only, at most three, each cut, with the decision id a card stores', () => {
     setReplyTag(true)
-    expect(askedOnThreads({ threads_on: true }, [needs, other])).toEqual([{ ask: ASK }])
-    expect(askedOnThreads({ threads_on: true }, [{ ...needs, askId: 'ask-aaaa01' }, other])).toEqual([{ ask: ASK, id: 'ask-aaaa01' }])
+    expect(askedOnThreads({ threads_on: true }, [needs, other])).toEqual([{ ask: ASK, thread: 'th-aaaaaa01' }])
+    expect(askedOnThreads({ threads_on: true }, [{ ...needs, askId: 'ask-aaaa01' }, other])).toEqual([{ ask: ASK, thread: 'th-aaaaaa01', id: 'ask-aaaa01' }])
     expect(askedOnThreads({ threads_on: true, org_role: 'lead' }, [needs, other])).toEqual([])
     const TAIL = ' A decision up there stays out of FOR_USER_ASK, which is for another decision only (your earlier ask too, once a card asks it); named there anyway, FOR_USER_ASK_ID is that card\'s id. FOR_USER_STATE is needs-you while one waits on him.'
     expect(decisionsUpPart([])).toBe('')
@@ -457,6 +499,8 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
     expect(many).toContain('"One?"; "Two?"; "Three?".')
     expect(many).not.toContain('Four?')
     expect(Buffer.byteLength(decisionsUpPart([{ ask: 'x'.repeat(400), id: 'ask-aaaaaaaaaaaa' }]))).toBeLessThanOrEqual(275 + 160 + 19)
+    // A card holding the ask's id by words only: its door costs 85 bytes more on that row, and only there.
+    expect(Buffer.byteLength(decisionsUpPart([{ ask: 'x'.repeat(400), byWords: 'ask-aaaaaaaaaaaa', thread: 'th-aaaaaaaaaaaa' }]))).toBeLessThanOrEqual(275 + 160 + 19 + 105)
   })
 
   it('N2: a status answer naming a card\'s id asks no decision of its own, whatever its words; with no id the strict rule stays', () => {

@@ -9,7 +9,7 @@
  *   1. The replay's shape (threads_reply_tag on, the node's thread_create into needs): the decision
  *      shows once, on the node's card (thread-report-ask.ts keepAskOnThread runs askNowOnThread for a
  *      card whatever door put it in needs): the report asks nothing of its own, the card carries the
- *      question's decision id (given by its words, so no certain tie for a merge), his request card
+ *      question's decision id (for certain: its question and choices are the report's word for word), his request card
  *      holds no place; his answer on the card leaves nothing asking. Only a card the task's own session
  *      put up takes the question: one another session (the lead's) put up leaves the report asking.
  *   2. The merges: a plain merge of his request card and the node's card names the stated merge
@@ -199,9 +199,11 @@ describe('the replay\'s shape: the node opens a needs card for the task\'s quest
       expect(task.status_report?.ask).toBeFalsy()
       expect(task.user_status?.state).toBe('needs')
     }, { timeout: 5000 })
-    // One card waits on him: the node's, carrying the question's id (given by its words: no certain tie).
+    // One card waits on him: the node's, carrying the question's id for certain (its question and
+    // choices are the report's word for word: card-decision.ts needsThreadOf, ask-alike.ts sameDecisionExactly).
     expect(await waiting(id)).toEqual([card])
-    expect(await stored(id, card)).toMatchObject({ state: 'needs', askId, askIdByWords: askId })
+    expect(await stored(id, card)).toMatchObject({ state: 'needs', askId })
+    expect((await stored(id, card)).askIdByWords).toBeUndefined()
     expect((await stored(id, request)).reportAsk).toBeUndefined()
   })
 

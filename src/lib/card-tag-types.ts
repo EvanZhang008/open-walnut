@@ -50,6 +50,8 @@ export interface CardTag {
   since?: string;
   /** With needs on a thread that asked before: the same decision again, or a new one. */
   decision?: (typeof CARD_DECISIONS)[number];
+  /** decision="ask-...": the task's decision this line asks, named (decision reads "same"; org/ask-alike.ts). */
+  decisionId?: string;
   /** His own words, quoted: with done, his ask to close the thread; with merge, his ask to combine. */
   words?: string;
   /** Why the thread his message opened is another subject than the open ones (org/thread-for-now.ts). */

@@ -382,7 +382,8 @@ describe('a decision line carries what a write after his words needs', () => {
   it.each([
     ['a field and its alias both', `<walnut-card ${NEEDS} since="Checked." since_you_wrote="Checked again."/>`, /names since once/],
     ['kind and user_kind both', `<walnut-card thread="${FENCE}" state="needs" ask="Which wood?" kind="spending" user_kind="spending"/>`, /names kind once/],
-    ['a decision that is neither', `<walnut-card ${NEEDS} decision="maybe"/>`, /decision is "same" or "new", not "maybe"/],
+    ['a decision that is neither', `<walnut-card ${NEEDS} decision="maybe"/>`, /decision is "same", "new" or the task's decision id \(ask-\.\.\.\), not "maybe"/],
+    ['a decision id of no report\'s kind', `<walnut-card ${NEEDS} decision="ak-0123456789"/>`, /decision is "same", "new" or the task's decision id/],
     ['since on a line that asks nothing', `<walnut-card thread="${FENCE}" state="answered" since="Checked."/>`, /since go with state="needs" only/],
     ['decision on a line that asks nothing', `<walnut-card thread="${FENCE}" state="working" decision="same"/>`, /decision go with state="needs" only/],
     ['an alias beside a merge', `<walnut-card thread="${FENCE}" merge="${SEEDS}" since_you_wrote="Checked."/>`, /merge goes alone/],

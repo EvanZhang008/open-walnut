@@ -7,7 +7,7 @@
  * Pure; invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { needsThreadOf, putUpByTask } from '../../../src/core/org/thread-report-ask.js'
+import { needsThreadOf, putUpByTask } from '../../../src/core/org/card-decision.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 

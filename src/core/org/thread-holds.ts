@@ -7,12 +7,15 @@
  *   letter  a thread opened from a decision letter (opener letter, its id the ref) or holding it (letter)
  *   ask     the task's own ask on its thread (thread-report-ask.ts: heldAsk), or the decision id a
  *           thread stores while it asks it in needs (askId; once it left needs it holds nothing,
- *           review 2026-11-25 N3: an answered thread hid the same decision asked again)
+ *           review 2026-11-25 N3: an answered thread hid the same decision asked again), only
+ *           when it holds that id for certain (ask-id-words.ts holdsDecisionId: an id given by
+ *           likeness of words holds nothing, 2026-12-15)
  *   choice  a Board choice a leader's thread holds (choice: its Board and id)
  *   question, permission, approval  live prompts and approvals: no thread holds them
  * Pure.
  */
 import type { ActionItem, ActionKind } from '../action-needed.js';
+import { holdsDecisionId } from './ask-id-words.js';
 
 /** What a thread carries that can hold an item; the stored thread and the web's both have it. */
 export interface HoldingThread {
@@ -22,6 +25,8 @@ export interface HoldingThread {
   letter?: { id: string; done?: boolean; off?: boolean };
   heldAsk?: { id: string };
   askId?: string;
+  /** The askId given by likeness of words (ask-id-words.ts): in its `apart:` form it holds no item; the older bare form still holds one (shownAskId). */
+  askIdByWords?: string;
   state?: string;
   closed?: unknown;
   choice?: { board: string; id: string; done?: boolean; off?: boolean };
@@ -31,7 +36,7 @@ type Held = Pick<ActionItem, 'id' | 'board'>;
 
 export const HELD_BY_THREAD: Record<ActionKind, ((it: Held, t: HoldingThread) => boolean) | null> = {
   letter: (it, t) => (t.opener?.from === 'letter' && t.opener.ref === it.id) || (!!t.letter && !t.letter.done && !t.letter.off && t.letter.id === it.id),
-  ask: (it, t) => t.heldAsk?.id === it.id || (t.askId === it.id && t.state === 'needs' && !t.closed),
+  ask: (it, t) => t.heldAsk?.id === it.id || (holdsDecisionId(t, it.id) && t.state === 'needs' && !t.closed),
   choice: (it, t) => !!t.choice && !t.choice.done && !t.choice.off && t.choice.id === it.id && (!it.board || t.choice.board === it.board),
   question: null,
   permission: null,

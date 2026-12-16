@@ -72,6 +72,7 @@ import { decisionBoxSeen } from './choice-reads.js';
 import { choiceSeenReadOn } from './choice-reads-seen.js';
 import { choiceReadsNow } from './choice-reads-switch.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
+import { marksAskId } from './ask-id-words.js';
 import { BRANCH_OUT } from './box-ref.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction, readsAsThanks } from './plain-reaction.js';
@@ -637,7 +638,8 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   askId?: string;
   /**
    * The `askId` Walnut gave this card because its words look like another question's (ask-id-words.ts):
-   * no certain match for a merge. Applies only while it equals `askId`; absent: certain. An older version keeps it unread.
+   * no certain match for a merge. Applies only while it names `askId` (the bare id, or `apart:<id>` written
+   * since the screen reads it too: ask-id-words.ts WORDS_APART); absent: certain. An older version keeps it unread.
    */
   askIdByWords?: string;
   /** The decision letter this thread holds (experiment letters_as_threads, letter-thread-model.ts). */
@@ -1061,7 +1063,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   // the field): it was made on the node the thread left, so it says nothing here (review 2026-12-04).
   if (next.quoteKept && next.movedFrom && next.movedFrom.at > next.quoteKept.at) delete next.quoteKept;
   // A mark of an id the card no longer holds says nothing (ask-id-words.ts).
-  if (next.askIdByWords !== undefined && !(isStr(next.askIdByWords) && next.askIdByWords === next.askId)) delete next.askIdByWords;
+  if (next.askIdByWords !== undefined && !marksAskId(next.askIdByWords, next.askId)) delete next.askIdByWords;
   if (next.askOwner && !(typeof next.askOwner === 'object' && isStr(next.askOwner.task) && next.askOwner.task && isStr(next.askOwner.at))) delete next.askOwner;
   if (next.ackedResult !== undefined && typeof next.ackedResult !== 'boolean') delete next.ackedResult;
   if (next.lineReplyAt !== undefined && !isStr(next.lineReplyAt)) delete next.lineReplyAt;

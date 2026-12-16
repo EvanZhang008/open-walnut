@@ -34,7 +34,7 @@ import { _dropNodeThreadsForTesting, childrenByParent, completeStatusFacts, read
 import { askKey, FOLDABLE_SOURCES } from '../../src/core/same-ask.js'
 import { setReplyTag } from '../../src/core/org/reply-card-switch.js'
 import { bindDecisionOwnerNow } from '../../src/core/decision-owner.js'
-import { cardDecisionId } from '../../src/core/org/thread-report-ask.js'
+import { cardDecisionId } from '../../src/core/org/card-decision.js'
 import { keepThreadDecisions } from '../../src/core/org/thread-popup-rules.js'
 import type { OrgThread, ThreadMessage } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'

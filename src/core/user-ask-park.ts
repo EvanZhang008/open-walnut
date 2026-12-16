@@ -107,7 +107,7 @@ export async function asksUserFresh(
   if (opts.ownReport !== false && reportAsksOwn(opts.report !== undefined ? opts.report : task.status_report)) return true;
   try {
     const [{ readThreads }, { asksHim }, { snoozedNow }] = await Promise.all([
-      import('./org/threads-store.js'), import('./org/thread-report-ask.js'), import('./org/thread-view.js'),
+      import('./org/threads-store.js'), import('./org/card-decision.js'), import('./org/thread-view.js'),
     ]);
     return (await readThreads(task.id)).threads.some((t) => asksHim(t) && !snoozedNow(t));
   } catch {

@@ -26,7 +26,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
-import { CARD_STOP_CALLS, CARD_STOP_LINES, CARD_STOP_NO_HOLD, SAID_NUDGES, cardStopEnd, cardStopReason, saidNudgeKey } from '../../../src/core/org/reply-card-stop.js'
+import { ALIKE_NUDGES, CARD_STOP_CALLS, CARD_STOP_LINES, CARD_STOP_MAYBE, CARD_STOP_NO_HOLD, SAID_NUDGES, asksNoLine, cardStopEnd, cardStopReason, saidNudgeKey } from '../../../src/core/org/reply-card-stop.js'
 import { answeredBeforeHimReason, staleSummaryReason } from '../../../src/core/org/thread-summary-stop.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { REMINDER_QUIET_REASON } from '../../../src/core/sessions/reminder-quiet.js'
@@ -135,7 +135,7 @@ describe('the card line check sends back only lines to write', () => {
 
   it('the reason is built in one place, which ends it with the words that ask for lines alone', () => {
     expect([...src.matchAll(/\breason: (?!string\b)/g)]).toHaveLength(1)
-    expect(src).toContain('reason: due.length ? cardStopReason(due.map((x) => x.line), due.filter((x) => CARD_STOP_CALLS.includes(x.kind)).length) : null')
+    expect(src).toContain('reason: due.length ? cardStopReason(due.map((x) => x.line), due.filter((x) => asksNoLine(x.kind)).length) : null')
     for (const n of [1, 2, 5]) {
       const lines = Array.from({ length: n }, (_, i) => `line ${i + 1}.`)
       expect(cardStopReason(lines).endsWith(cardStopEnd(n)), `${n} lines`).toBe(true)
@@ -173,6 +173,7 @@ describe('the card line check sends back only lines to write', () => {
       returned: CARD_STOP_LINES.returned(t.id, ['since', 'decision']),
       nothing: CARD_STOP_LINES.nothing(t.id, 'handed'),
       said: CARD_STOP_LINES.said({ thread: t.id, what: 'continues', attr: 'continues="#9"', why: `#9 is no request of ${t.id}; its requests: #1, #2` }),
+      alike: CARD_STOP_LINES.alike(t.id, { id: 'ask-0000000a1', ask: 'Larch or oak for the orchard fence posts?', on: 'th-0000000000b2' }),
     }
     for (const [kind, text] of Object.entries(texts)) expect(text, kind).not.toMatch(THREAD_WRITE)
     // The store's fields in a decision's refusal are given as the line's own attributes.
@@ -183,6 +184,21 @@ describe('the card line check sends back only lines to write', () => {
     expect(texts.close).toMatch(/its line again with words="\.\.\." quoting him exactly\.$/)
     // A refused place names the line's attribute and the thread's numbers, and asks for the line again.
     expect(texts.said).toContain(`continues="#9" (#9 is no request of ${t.id}; its requests: #1, #2). Its line again with continues="..."`)
+  })
+
+  it('a decision line alike the task\'s open ask (ask-alike.ts) is asked once, and its reason ends as a call\'s: its answer may be no line', () => {
+    expect(ALIKE_NUDGES).toBe(1)
+    expect([...CARD_STOP_MAYBE]).toEqual(['alike'])
+    expect(asksNoLine('alike')).toBe(true)
+    expect(asksNoLine('waits')).toBe(true)
+    expect(asksNoLine('missing')).toBe(false)
+    const line = CARD_STOP_LINES.alike('th-0000000000a1', { id: 'ask-0000000a1', ask: 'Larch or oak for the orchard fence posts?', on: 'th-0000000000b2' })
+    expect(line).toBe('the decision on th-0000000000a1 looks like the open "Larch or oak for the orchard fence posts?" on th-0000000000b2: if it is that one, its line again with decision="ask-0000000a1"; else write nothing.')
+    expect(cardStopReason([line], 1)).toBe(`Walnut: ${line} ${cardStopEnd(1, 1)}`)
+    // Its cost when sent (a send-back is rare, but its words go to the model): under 300 bytes for this ask.
+    expect(Buffer.byteLength(cardStopReason([line], 1))).toBeLessThan(300)
+    // Held once each pair, the line written all the same: both decisions show until the session says which.
+    expect(src).toContain("(nudged.get(`${taskId}:${key}`) ?? 0) < ALIKE_NUDGES) things.push({ key, kind: 'alike'")
   })
 
   it('a place the turn end would refuse (threads_reply_said) holds a turn once; a stop that follows a hold runs no card check', () => {

@@ -178,6 +178,8 @@ async function saveStatusAnswer(
 ): Promise<boolean> {
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
   const { withTakenCarried } = await import('../org/ask-taken-report.js');
+  // What the answer itself said of its decision (FOR_USER_ASK_ID), before any stamp replaces it.
+  const saidAskId = report.ask_id;
   // A finished task reads Done whatever its session said, and a write to a COMPLETE row would
   // announce it as completed again (updateTaskRaw names the event by phase).
   const current = await getTask(taskId).catch(() => null);
@@ -250,7 +252,11 @@ async function saveStatusAnswer(
   // A card line that put this decision up after askOnNeedsThread read the threads (a write past the
   // question's wait): read again now that the answer is stored, so the two meet without waiting for
   // the next status answer (org/thread-report-ask.ts askNowOnThread; review 2026-11-25).
-  if (holdsAsk) await (await import('../org/thread-report-ask.js')).askNowOnThread(taskId);
+  if (holdsAsk) {
+    const [asks, alike] = await Promise.all([import('../org/thread-report-ask.js'), import('../org/ask-alike.js')]);
+    // Not met: a reworded ask alike an open card's decision is told once here, now that it is stored (org/ask-alike.ts).
+    if (!(await asks.askNowOnThread(taskId))) await alike.tellAlikeAfterAnswer(taskId, sessionId, saidAskId);
+  }
   // The turn's reply may have answered a question of his whose thread still reads working (a turn
   // he did not start among them): judged after the lines, never awaited (org/thread-answered-check.ts).
   // `storedAt`: a summary written after this answer was stored is newer than the check, even one that waited in line.

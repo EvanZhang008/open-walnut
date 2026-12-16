@@ -38,6 +38,7 @@ const STOP_SAMPLES: { [K in keyof typeof CARD_STOP_LINES]: () => string[] } = {
   under: () => [CARD_STOP_LINES.under(T, 'threads_layers is off')],
   nothing: () => DONE_KINDS.map((k) => CARD_STOP_LINES.nothing(T, k)),
   said: () => [CARD_STOP_LINES.said({ thread: T, what: 'continues', attr: 'continues="#9"', why: `#9 is no request of ${T}; its requests: #1, #3` }), CARD_STOP_LINES.said({ thread: T, what: 'replaces', attr: 'replaces="#2"', why: `#2 is on th-bbbbbbbbbbbb: say it in th-bbbbbbbbbbbb's line` })],
+  alike: () => [CARD_STOP_LINES.alike(T, { id: 'ask-a991e001', ask: 'Which day should the apple trees be pruned?', on: 'th-bbbbbbbbbbbb' }), CARD_STOP_LINES.alike(T, { id: 'ask-a991e001', ask: 'Which day should the apple trees be pruned?' })],
 }
 
 /** One sample of each told refusal: a new builder fails until it has one. */

@@ -209,12 +209,18 @@ describe('every path that settles an ask for the user reads his words first', ()
     // is then, and stamped (the decision kept as last_ask), so the same ask asked again keeps its id.
     'src/core/org/thread-report-ask.ts': (c) => {
       expect(c).toMatch(/export async function askNowOnThread[\s\S]*?const held = needsThreadOf\([\s\S]*?if \(!held\) return false[\s\S]*?updateTaskRaw\(taskId, \(cur\) => \{[\s\S]*?cur\.status_report\?\.ask !== was\.ask\) return null[\s\S]*?status_report: takenOff\(stampSaidDecision\(withoutOwnAsk\(cur\.status_report\), cur\.status_report\), cur\.status_report, held\.id, /)
-      // Only a thread that waits on him for a decision of the task's own (never closed, moved or a pointer).
-      expect(c).toMatch(/const asksHim = \(t: OrgThread\): boolean => !t\.closed && !t\.movedTo && t\.state === 'needs' && !t\.askOwner/)
-      // The same decision by the id the thread stores, else by the one task's words rule (never shared words alone).
-      expect(c).toMatch(/export function needsThreadOf[\s\S]*?threads\.find\(\(t\) => asksHim\(t\) && !asideNotByHim\(t, now\) && sameAsThread\(/)
-      // One rule for one task's decision in two places (ask-decision.ts sameTaskDecision), the merge's too.
-      expect(c).toMatch(/const sameAsThread = \(t: OrgThread, ask: DecisionWords\): boolean => sameTaskDecision\(threadWords\(t\), ask\)/)
+      // Only a thread that waits on him for a decision of the task's own (never closed, moved or a pointer);
+      // which decision a card carries is read in card-decision.ts (split from this file, 2026-12-15).
+      expect(c).toMatch(/import \{[^}]*\bneedsThreadOf\b[^}]*\} from '\.\/card-decision\.js'/)
+      const cards = read('src/core/org/card-decision.ts')
+      // asksHim lives in ask-alike.ts beside the brake that reads it (review round 2, N1); card-decision.ts takes it from there.
+      expect(read('src/core/org/ask-alike.ts')).toMatch(/const asksHim = \(t: OrgThread\): boolean => !t\.closed && !t\.movedTo && t\.state === 'needs' && !t\.askOwner/)
+      expect(cards).toMatch(/import \{[^}]*\basksHim\b[^}]*\} from '\.\/ask-alike\.js'/)
+      // The same decision only by the id the thread holds for certain, or the same words exactly (since 2026-12-15: never by likeness of words).
+      expect(cards).toMatch(/export function needsThreadOf[\s\S]*?threads\.find\(\(t\) => asksHim\(t\) && !asideNotByHim\(t, now\) && holdsDecisionId\(t, ask\.id\)\)\s*\?\? threads\.find\(\(t\) => asksHim\(t\) && !asideNotByHim\(t, now\) && sameDecisionExactly\(threadWords\(t\), ask\)\)/)
+      expect(c + cards).not.toMatch(/const sameAsThread =/)
+      // One rule for a card and another place (ask-id-words.ts): the id read through shownAskId (a mark of the older form still holds there; the merge reads certainAskId).
+      expect(read('src/core/org/ask-id-words.ts')).toMatch(/export function holdsDecisionId[\s\S]*?const own = shownAskId\(t\);/)
       // The ask a card took, brought back (askTakenBack) only on the report it was taken from, asking
       // nothing; and only when no word of his came (his message on a card of the task, his input to its
       // session, his close), read before the write (ask-taken.ts).

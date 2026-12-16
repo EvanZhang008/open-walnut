@@ -1,31 +1,76 @@
 /**
  * A card's decision id that rests on likeness of words (2026-12-15). With threads_reply_tag on, a
  * card line asking a decision can be given the decision id of the question its task asks when their
- * words look alike (thread-report-ask.ts cardDecision, and askNowOnThread through needsThreadOf):
+ * words look alike (card-decision.ts cardDecision; until 2026-12-15 askNowOnThread too):
  * "Which day should the hedge be trimmed?" got the id of "Which day should the apple trees be
  * pruned?" (both Monday or Tuesday). A merge then read the shared id as certain and one of the two
  * decisions was gone. The rule of the merge (thread-merge-way.ts): two cards are one decision only by
  * a shared id or the caller's word, never by likeness; so an id given by likeness is no shared id.
+ * The screen reads the same rule (holdsDecisionId): a card is the task's own ask, its Action needed
+ * item or a teammate's fold only by an id it holds for certain. Every reader of the raw `askId` in
+ * src/ and web/src is listed in ASK_ID_READERS with why it may read it so
+ * (tests/core/org/ask-id-readers-guard.test.ts).
  *
  * The mark: `OrgThread.askIdByWords` holds the id it marks, the value `askId` had when Walnut gave it
- * by words. It applies only while it equals `askId`, so every write that gives the card another id
+ * by words. It applies only while it names `askId`, so every write that gives the card another id
  * (a mint, a move, an older release that spreads the thread with a new id) leaves it stale and inert
  * with no code of its own; normalizeThread drops a stale one on read. Absent: the id is certain,
- * as every thread file written before this mark reads. Pure.
+ * as every thread file written before this mark reads. Two forms (the owner, 2026-12-15: no split on
+ * upgrade): the bare id, written from 31f26fc646 until the screen read the mark, is no certain match
+ * for a merge but still holds its place on screen, as the holds and folds of that time relied on it;
+ * `apart:<id>` (WORDS_APART), written from then on, holds nothing anywhere. The merge carries the
+ * value as it is (thread-merge-way.ts carriedDecision), so the form rides with the id. Pure.
  */
 import type { OrgThread } from './threads-model.js';
 
 /** How a card's decision id was given: by likeness of words, or certain (minted for it, carried with it, named). */
 export type AskIdHow = 'words' | 'certain';
 
-/** The card's decision id was given by likeness of words (and has not been given again since). Pure. */
+/** The mark's form written since the screen reads it: holds nothing on screen either. */
+export const WORDS_APART = 'apart:';
+
+/** Whether `mark` marks the id `id` (either form). Pure. */
+export function marksAskId(mark: unknown, id: unknown): boolean {
+  return typeof id === 'string' && !!id && (mark === id || mark === `${WORDS_APART}${id}`);
+}
+
+/** The card's decision id was given by likeness of words (and has not been given again since): no certain match for a merge. Pure. */
 export function askIdByWords(t: Pick<OrgThread, 'askId' | 'askIdByWords'>): boolean {
-  return !!t.askId && t.askIdByWords === t.askId;
+  return marksAskId(t.askIdByWords, t.askId);
+}
+
+/** The id the card holds on screen: none when it was given by words in the mark's newer form (WORDS_APART). Pure. */
+export function shownAskId(t: Pick<OrgThread, 'askId' | 'askIdByWords'>): string | undefined {
+  return t.askId && t.askIdByWords === `${WORDS_APART}${t.askId}` ? undefined : t.askId;
+}
+
+/** The id the card holds only by likeness of words, in the mark's newer form: the status question lists it with its door. Pure. */
+export function wordsOnlyAskId(t: Pick<OrgThread, 'askId' | 'askIdByWords'>): string | undefined {
+  return t.askId && !shownAskId(t) ? t.askId : undefined;
 }
 
 /** The card's decision id when it is certain, else undefined: what a merge may match on. Pure. */
 export function certainAskId(t: Pick<OrgThread, 'askId' | 'askIdByWords'>): string | undefined {
   return askIdByWords(t) ? undefined : t.askId;
+}
+
+/**
+ * Whether the card `t` holds the decision `id` for certain: the one rule by which a card and another
+ * place (the task's own ask, an Action needed item, a teammate's fold) are one decision on screen,
+ * as they are for a merge (thread-merge-way.ts waitingOn): an id given by likeness of words agrees
+ * with nothing, and words never do (2026-12-15: the hedge card hid the apple trees' question from
+ * Needs you). Ids of a report's kind (`ask-`) match in any case; any other id only as written. A mark
+ * in its older form (written before the screen read it) still holds here (shownAskId). Pure.
+ */
+export function holdsDecisionId(t: Pick<OrgThread, 'askId' | 'askIdByWords'>, id: string | null | undefined): boolean {
+  const own = shownAskId(t);
+  if (!own || !id) return false;
+  return own === id || (/^ask-/i.test(own) && own.toLowerCase() === id.toLowerCase());
+}
+
+/** `t` holds `id` with no mark of either form: certain for a merge too, nothing left to upgrade. Pure. */
+export function holdsDecisionIdCertainly(t: Pick<OrgThread, 'askId' | 'askIdByWords'>, id: string | null | undefined): boolean {
+  return holdsDecisionId(t, id) && !askIdByWords(t);
 }
 
 /** How the id `t` holds now was given. Pure. */
@@ -36,7 +81,7 @@ export function askIdHow(t: Pick<OrgThread, 'askId' | 'askIdByWords'>): AskIdHow
 /** `t` holding the decision id `id`, given `how`: the mark set for words, gone for certain. Pure. */
 export function withAskId<T extends OrgThread>(t: T, id: string, how: AskIdHow): T {
   const { askIdByWords: _mark, ...rest } = t;
-  return { ...rest, askId: id, ...(how === 'words' ? { askIdByWords: id } : {}) } as T;
+  return { ...rest, askId: id, ...(how === 'words' ? { askIdByWords: `${WORDS_APART}${id}` } : {}) } as T;
 }
 
 /**
@@ -54,12 +99,57 @@ export function withAskId<T extends OrgThread>(t: T, id: string, how: AskIdHow):
 export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' | 'carries' | 'clears' | 'view'; why: string }>> = {
   'thread-popup-rules.ts#stampAskIds': { how: 'certain', why: 'mints a card id (ak-) when a card enters needs, else keeps the id the card holds' },
   'thread-popup-rules.ts#keepThreadDecisions': { how: 'certain', why: 'mints a new id when the card asks another question; likeness only keeps the card\'s own id' },
-  'thread-report-ask.ts#markThreadDecision': { how: 'carries', why: 'stores the id with the how its caller decided (cardDecision, askNowOnThread)' },
-  'thread-report-ask.ts#askNowOnThread': { how: 'words', why: 'gives the report\'s id to the card needsThreadOf found by its words' },
+  'thread-report-ask.ts#markThreadDecision': { how: 'carries', why: 'stores the id with the how its caller decided (cardDecision, declareTaskDecision)' },
+  'thread-report-ask.ts#declareTaskDecision': { how: 'certain', why: 'the session named it: a line already up, given again with decision="ask-..." after the Stop check asked (ask-alike.ts)' },
+  'thread-report-ask.ts#askNowOnThread': { how: 'certain', why: 'the card asks the report\'s question with its choices word for word (ask-alike.ts sameDecisionExactly): the same decision; a card found only by the id it holds (needsThreadOf) is upgraded by that test alone, never by the report\'s ask_said' },
   'thread-report-ask.ts#heldOn': { how: 'view', why: 'the task\'s own question read on the card that holds its place; never stored' },
   'reply-card-decision.ts#applyNeedsCard': { how: 'carries', why: 'stores what cardDecision decided, with its how' },
   'thread-merge-way.ts#carriedDecision': { how: 'carries', why: 'the moving card\'s id and mark go onto the card that stays' },
   'thread-merge-way.ts#heldAsTaskAsk': { how: 'clears', why: 'a needs held as the task\'s ask holds no id of its own' },
   'threads-store.ts#patchThread': { how: 'certain', why: 'askOwner: the caller named the task (ask_owner); or taken off' },
   'thread-supersede.ts#setAsideNamed': { how: 'clears', why: 'a superseded card points at no task\'s ask' },
+};
+
+/**
+ * Every place in src/ and web/src that reads a raw `askId` (`.askId`, `['askId']`, a destructuring), and why it may: none of them
+ * makes a card one decision with another place; that is holdsDecisionId's alone (it reads the id
+ * through certainAskId). tests/core/org/ask-id-readers-guard.test.ts enumerates the reads from the
+ * source against this list, so a reader added later with no row fails: a new reader that matches a
+ * card with another place's decision goes through holdsDecisionId or certainAskId instead. Keyed
+ * `<path from the repo root>#<enclosing function>`.
+ *  - own: the card's own id, read for that card itself (its replies, its pop-up row, its stamp, its
+ *    request view): which question this card asks, never whether another place asks it too.
+ *  - carries: moves the id with its mark, deciding nothing.
+ *  - sentence: words only, picking a refusal's sentence, never what goes.
+ *  - other: the `askId` of something that is no card (a reply record, an answer, an approval).
+ */
+export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 'sentence' | 'other'; why: string }>> = {
+  'src/core/org/thread-requests-replies.ts#fileReplies': { how: 'own', why: 'a card\'s own ask changed since its last reply: a new reply' },
+  'src/core/org/thread-requests-replies.ts#holdsAsk': { how: 'own', why: 'the card\'s own ask is among its replies' },
+  'src/core/org/thread-requests-replies.ts#askOf': { how: 'own', why: 'the reply event names the ask its card shows' },
+  'src/core/org/thread-requests-replies.ts#fileOne': { how: 'other', why: 'a reply record against an event of the same card' },
+  'src/core/org/thread-requests.ts#askStands': { how: 'own', why: 'a reply of the card asks what the card asks now' },
+  'src/core/org/thread-requests.ts#derivedOf': { how: 'own', why: 'the card\'s request view names the ask it shows' },
+  'src/core/org/thread-reply.ts#replyOnThread': { how: 'own', why: 'his reply names the ask his card showed (its needs or the task ask it holds); stale when the card asks another now' },
+  'src/core/org/reflection/inputs.ts#threadsFromRecords': { how: 'own', why: 'the reflection\'s read of a card, never written back' },
+  'src/core/org/reflection/candidates.ts#cardJudgedNow': { how: 'own', why: 'a key for one card\'s own ask' },
+  'src/core/org/reflection/candidates.ts#threadCardCandidates': { how: 'own', why: 'the card a candidate names' },
+  'src/core/org/thread-requests-write.ts#openAsks': { how: 'own', why: 'the open asks of one card, by its own id' },
+  'src/core/org/thread-requests-write.ts#numberRequests': { how: 'other', why: 'a reaction names the ask it answers' },
+  'src/core/org/thread-requests-write.ts#placeReactions': { how: 'other', why: 'his answer finds the request of the same card that asked it' },
+  'src/core/org/thread-requests-write.ts#actOnAsk': { how: 'other', why: 'a reply record of the same card' },
+  'src/core/org/thread-merge-way.ts#needsWordsOf': { how: 'sentence', why: 'the words of a card for a refusal\'s sentence; the merge keys by certainAskId (waitingOn)' },
+  'src/core/org/thread-merge-way.ts#carriedDecision': { how: 'carries', why: 'the moving card\'s id and mark go onto the card that stays' },
+  'src/core/org/thread-merge-way.ts#heldAsTaskAsk': { how: 'carries', why: 'a needs held as the task\'s ask drops its id and mark (destructured away)' },
+  'src/core/org/thread-popup-rules.ts#stampAskIds': { how: 'own', why: 'keeps or mints the card\'s own id' },
+  'src/core/org/thread-popup-rules.ts#keepThreadDecisions': { how: 'own', why: 'the same card asking another question gets a new id' },
+  'src/core/org/card-decision.ts#cardDecision': { how: 'own', why: 'a card asking its own question again keeps its id, with how it was given (askIdHow)' },
+  'src/core/org/ask-alike.ts#alikeOpenAsk': { how: 'own', why: 'whether the line\'s own card holds a decision id at all, as cardDecision\'s `again` asks; never matched with another place' },
+  'src/core/org/thread-report-ask.ts#markThreadDecision': { how: 'own', why: 'the card holds this id already: nothing to write' },
+  'src/core/org/thread-popup.ts#rowOf': { how: 'own', why: 'the pop-up row names the ask its card shows' },
+  'src/core/org/threads-model.ts#normalizeThread': { how: 'own', why: 'a mark of an id the card no longer holds is dropped' },
+  'src/core/org/thread-requests-ack.ts#boxAnswersDecision': { how: 'own', why: 'a reply of the card answers what the card asks' },
+  'src/core/same-ask.ts#answerHolds': { how: 'other', why: 'an answer to a task\'s ask against the decision a fold kept (card-decision.ts threadDecisionsOf gives only certain ids)' },
+  'src/core/approvals/led-mirrors.ts#readLedAskState': { how: 'other', why: 'an approval\'s journal row' },
+  'web/src/components/org/request-view-decision.tsx#DecisionCard': { how: 'own', why: 'a reply of the card asks what the card asks now' },
 };

@@ -45,8 +45,9 @@ import { log } from '../../logging/index.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { replacedLine } from './thread-ended.js';
-import { askTakenBack, asideNotByHim, asksHim, asksOwn, closedOnHisWord, needsThreadOf } from './thread-report-ask.js';
+import { askTakenBack, closedOnHisWord } from './thread-report-ask.js';
 import { askTakenOf, takenAskedAt, type AskTaken } from './ask-taken-report.js';
+import { asideNotByHim, asksHim, asksOwn, needsThreadOf } from './card-decision.js';
 
 /** Why the ask a card took is not asked again now (takenAskHeld). */
 export type TakenHeld = 'none' | 'ended' | 'asks' | 'carried' | 'replaced' | 'moved' | 'his_close' | 'his_word';

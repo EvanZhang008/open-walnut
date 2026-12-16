@@ -157,7 +157,7 @@ export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'th
       if (out.reminded) log.session.info('status question: thread reminder', { taskId: task.id, sessionId: at.sessionId, why: out.reminded, listed: out.refs.size, bytes: Buffer.byteLength(out.block) });
     }
     // The decisions its threads already carry in needs are said once, on their cards (org/thread-report-ask.ts).
-    const { askedOnThreads } = await import('../org/thread-report-ask.js');
+    const { askedOnThreads } = await import('../org/card-decision.js');
     return { block: out.block + decisionsUpPart(askedOnThreads(task, file.threads)), refs: out.refs, toldRows };
   } catch {
     return { block: '', refs: new Map(), toldRows: [] };

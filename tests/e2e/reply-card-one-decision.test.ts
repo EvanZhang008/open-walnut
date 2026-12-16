@@ -14,6 +14,14 @@
  * the task's threads as his clients get them, and the task's own status. Both orders: the line
  * first and the status answer after, and the status ask first with a later line for it. With the
  * switch off, today's behaviour stays, shown on a thread a thread_update put in needs.
+ *
+ * Since 2026-12-15 two places are one decision only by an id (ask-id-words.ts holdsDecisionId), never
+ * by likeness of words: a status answer asking again a decision a card asks names the card's id
+ * (FOR_USER_ASK_ID, as the question lists it); a line alike the task's open ask is sent back once by
+ * the Stop check (ask-alike.ts), and its answer naming the ask's id (decision="ask-...") makes them one.
+ * Until the session says so, both show: the gardening case (the apple trees and the hedge, both Monday
+ * or Tuesday) stays two. The original premise of cases 1 and 2 (no id written) is
+ * tests/e2e/reply-card-one-decision-words.test.ts.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -28,7 +36,10 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakes, filedUnder, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, stopHookContinues, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+import { CARD_STOP_LINES, cardStopReason } from '../../src/core/org/reply-card-stop.js'
+import { holdsDecisionId } from '../../src/core/org/ask-id-words.js'
+import { HELD_BY_THREAD } from '../../src/core/org/thread-holds.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000dec1d'
 const SWITCHES = { threads_reminder: true, threads_one_card: true }
@@ -52,6 +63,15 @@ const asking = (ask: string, options: string): string => [
   'FOR_USER_NEXT: He picks, then I order.',
 ].join('\n')
 const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Planning the garden.'
+/** The card's id the status question lists for a decision a card already asks ("... (ask-...)"). */
+const listedId = (prompt: string, ask: string): string => {
+  const at = prompt.indexOf(`"${ask}" (`)
+  const id = at < 0 ? undefined : /^\((ask-[a-z0-9]+)\)/.exec(prompt.slice(at + ask.length + 3))?.[1]
+  expect(id, `the question lists ${ask} with its id`).toBeTruthy()
+  return id!
+}
+/** The status answer of a session that asks again a decision a card asks: in its own words, naming the card's id as the question lists it. */
+const askingAgain = (ask: string, options: string, up: string) => (prompt: string): string => `${asking(ask, options)}\nFOR_USER_ASK_ID: ${listedId(prompt, up)}`
 
 type Shown = OrgThread & { heldAsk?: { id: string; ask: string } }
 /** His Threads as his clients read them: the cards that wait on him now. */
@@ -77,7 +97,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
   let tomatoes = ''
   let fence = ''
 
-  it('the line first: the status answer naming the same decision in other words adds no second card and no place on another thread', async () => {
+  it('the line first: the status answer naming the same decision in other words, with the card\'s id, adds no second card and no place on another thread', async () => {
     await setTag(true, SWITCHES)
     // An open subject first: the thread the place rule took for the ask.
     await say('When should I start the compost heap?')
@@ -91,8 +111,8 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     rows = await cliTakes()
     tomatoes = filedUnder(rows[0])
     expect(tomatoes).not.toBe(compost)
-    // The session says the decision again in the status answer, reworded, as the real one did.
-    flow.statusAnswer = asking('Pick where the tomatoes go: in a raised bed, or planted straight in the ground?', 'Raised bed (recommended) | In the ground')
+    // The session says the decision again in the status answer, reworded, as the real one did, naming the card's id as the question lists it.
+    flow.statusAnswer = askingAgain('Pick where the tomatoes go: in a raised bed, or planted straight in the ground?', 'Raised bed (recommended) | In the ground', 'Raised bed or planting straight in the ground for the tomatoes?')
     endedAt = await turnEnds(rows, `Both work; the raised bed warms sooner.\n\n<walnut-card thread="${tomatoes}" state="needs" title="Tomato bed" ask="Raised bed or planting straight in the ground for the tomatoes?" summary="Both work; the raised bed warms sooner and costs twice the budget." options="Raised bed (recommended); In the ground" kind="spending" why="the raised bed costs twice the budget he set"/>`)
     const q = await questionAfter(endedAt)
     // Up before the question was built, with its buttons (the mark the real session wrote is no part of a button's words).
@@ -116,10 +136,10 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     expect(q.prompt).toMatch(/Your threads' cards already ask him: "Raised bed or planting straight in the ground for the tomatoes\?" \(ask-[a-z0-9]+\)\. A decision up there stays out of FOR_USER_ASK/)
   }, 60_000)
 
-  it('a later turn while the decision is still up: said again word for word, or left out, it stays one card', async () => {
+  it('a later turn while the decision is still up: said again word for word with the card\'s id, or left out, it stays one card', async () => {
     await say('And how big should the heap be?', compost)
     let rows = await cliTakes()
-    flow.statusAnswer = asking('Raised bed or planting straight in the ground for the tomatoes?', 'Raised bed (recommended) | In the ground')
+    flow.statusAnswer = askingAgain('Raised bed or planting straight in the ground for the tomatoes?', 'Raised bed (recommended) | In the ground', 'Raised bed or planting straight in the ground for the tomatoes?')
     let endedAt = await turnEnds(rows, `A cubic metre holds its heat.\n\n<walnut-card thread="${compost}" state="answered" summary="A cubic metre; start now."/>`)
     await questionAfter(endedAt)
     expect((await waitingOnHim()).map((t) => t.id)).toEqual([tomatoes])
@@ -152,7 +172,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     }, { timeout: 10_000, interval: 200 })
   }, 40_000)
 
-  it('the status ask first, a later line for the same decision: the ask moves to the line\'s thread at the turn\'s end, before any status answer', async () => {
+  it('the status ask first, a later line for the same decision in other words: sent back once, and its line naming the ask\'s id moves the ask to the line\'s thread at the turn\'s end, before any status answer', async () => {
     // He settles the soil; the task asks nothing of its own again.
     await say('40 bags.', compost)
     let rows = await cliTakes()
@@ -179,7 +199,25 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     await say('Is the heap warm yet?', compost)
     rows = await cliTakes()
     flow.statusAnswer = asking('Larch or oak for the orchard fence posts?', 'Larch (recommended) | Oak')
-    endedAt = await turnEnds(rows, `Not yet.\n\n<walnut-card thread="${compost}" state="answered" summary="A cubic metre with a lid; not warm yet."/>\n<walnut-card thread="${fence}" state="needs" ask="Which wood for the orchard fence posts: larch or oak?" summary="Both last ten years or more; oak costs twice as much as larch." options="Larch; Oak" kind="spending" why="oak costs twice the budget he set"/>`)
+    const fenceLine = (more = '') => `<walnut-card thread="${fence}" state="needs" ask="Which wood for the orchard fence posts: larch or oak?" summary="Both last ten years or more; oak costs twice as much as larch." options="Larch; Oak" kind="spending" why="oak costs twice the budget he set"${more}/>`
+    const reply = `Not yet.\n\n<walnut-card thread="${compost}" state="answered" summary="A cubic metre with a lid; not warm yet."/>\n${fenceLine()}`
+    const askId = (await task()).status_report?.ask_id
+    expect(askId).toMatch(/^ask-/)
+    // The Stop check: the line's words are alike the task's open ask and no id joins them, so the turn goes back once, asking which.
+    const held = await stopHook(reply)
+    expect(held.decision).toBe('block')
+    expect(held.reason).toBe(cardStopReason([CARD_STOP_LINES.alike(fence, { id: askId!, ask: 'Larch or oak for the orchard fence posts?' })], 1))
+    // Until it says, both show: the line is up on its card, and the task still asks its own.
+    expect(of((await readThreads(taskId)).threads, fence)).toMatchObject({ state: 'needs', ask: 'Which wood for the orchard fence posts: larch or oak?' })
+    expect((await task()).status_report?.ask).toBe('Larch or oak for the orchard fence posts?')
+    // Once: the same reply at a stop again goes on.
+    expect((await stopHook(reply)).decision).toBeUndefined()
+    // The session says it is that one, with that line alone as the turn's next message (the hook asks nothing on a stop it caused).
+    await streamMessage(reply, rows)
+    await stopHookContinues(held.reason!)
+    // Its answer names the ask's id (decision="same" alone is thread-return.ts's: this card's own decision again, H1).
+    await streamMessage(fenceLine(` decision="${askId}"`))
+    endedAt = await resultEnds(rows, fenceLine(` decision="${askId}"`))
     const q = await questionAfter(endedAt)
     // When the question was asked (no answer of this turn stored yet): the decision is the thread's alone.
     expect(of(q.threads, fence)).toMatchObject({ state: 'needs', ask: 'Which wood for the orchard fence posts: larch or oak?' })
@@ -200,6 +238,9 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
   }, 90_000)
 
   it('switch off: a thread a thread_update put in needs and the same decision as the task\'s ask stay as today', async () => {
+    // Its premise (review 2026-12-15, F5): exactly one open thread can take the ask (compost), so the
+    // place rule puts it there; a case added before this one that leaves another open must close it.
+    expect((await readThreads(taskId)).threads.filter((t) => !t.closed && !t.movedTo && t.state !== 'needs' && t.state !== 'waiting').map((t) => t.id)).toEqual([compost])
     await setTag(false, SWITCHES)
     await say('Which liner for the pond?')
     const rows = await cliTakes()
@@ -215,4 +256,50 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     expect(held).toHaveLength(1)
     expect(held[0]).not.toBe(pond)
   }, 40_000)
+
+  it('the gardening case: the task asks about the apple trees, a card line about the hedge, both Monday or Tuesday: sent back once; with no answer both are counted, both cards show, and the task still asks', async () => {
+    const APPLES = 'Which day should the apple trees be pruned?'
+    // After the switch-off case: on again; the apple trees are the task's next ask.
+    await setTag(true, SWITCHES)
+    await say('When should the apple trees be pruned?')
+    let rows = await cliTakes()
+    const apples = filedUnder(rows[0])
+    flow.statusAnswer = asking(APPLES, 'Monday (recommended) | Tuesday')
+    let endedAt = await turnEnds(rows, `Late winter, on a dry day.\n\n<walnut-card thread="${apples}" state="working" title="Pruning the apple trees"/>`)
+    await questionAfter(endedAt)
+    expect((await task()).status_report?.ask).toBe(APPLES)
+    const appleId = (await task()).status_report!.ask_id!
+    expect(await places()).toContain(apples)
+
+    await say('A separate thing: the hedge by the gate needs a trim. Put it to me as a decision.')
+    rows = await cliTakes()
+    const hedge = filedUnder(rows[0])
+    expect(hedge).not.toBe(apples)
+    const reply = `The hedge can go the same week.\n\n<walnut-card thread="${hedge}" state="needs" title="Hedge trim" ask="Which day should the hedge be trimmed?" summary="Both days are dry; Monday leaves Tuesday for clearing." options="Monday (recommended); Tuesday" kind="spending" why="a hired trimmer costs twice the budget on Tuesday"/>`
+    const held = await stopHook(reply)
+    expect(held.decision).toBe('block')
+    expect(held.reason).toBe(cardStopReason([CARD_STOP_LINES.alike(hedge, { id: appleId, ask: APPLES, on: apples })], 1))
+    // The session writes nothing more: the hook's next stop goes on, and the turn ends on its reply.
+    expect((await stopHook(reply)).decision).toBeUndefined()
+    endedAt = await turnEnds(rows, reply)
+    await questionAfter(endedAt)
+    await vi.waitFor(async () => {
+      const cards = await waitingOnHim()
+      expect(cards.find((t) => t.id === hedge)).toMatchObject({ ask: 'Which day should the hedge be trimmed?' })
+      expect(cards.find((t) => t.id === apples)?.heldAsk?.ask).toBe(APPLES)
+      const t = await task()
+      expect(t.status_report?.ask).toBe(APPLES)
+      expect(ownAsk(t)).toHaveLength(1)
+    }, { timeout: 10_000, interval: 200 })
+    // The hedge card holds the apple trees' id by words at most: never one decision with it.
+    const card = of((await readThreads(taskId)).threads, hedge)!
+    expect(holdsDecisionId(card, appleId)).toBe(false)
+    // Both counted as his client counts them (review F2): the hedge card his client reads holds no
+    // item of the task's, so Needs you shows the task's apple item and the hedge card, two.
+    const shown = (await waitingOnHim()).find((t) => t.id === hedge)!
+    expect(HELD_BY_THREAD.ask!({ id: appleId }, shown)).toBe(false)
+    const t = await task()
+    expect(ownAsk(t).map((i) => i.id)).toEqual([appleId])
+    expect((await waitingOnHim()).filter((c) => !ownAsk(t).some((i) => HELD_BY_THREAD.ask!(i, c))).map((c) => c.id)).toContain(hedge)
+  }, 90_000)
 })

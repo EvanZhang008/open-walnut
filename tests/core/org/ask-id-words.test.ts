@@ -20,8 +20,9 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { cardDecision, markThreadDecision } from '../../../src/core/org/thread-report-ask.js'
-import { askIdByWords, certainAskId } from '../../../src/core/org/ask-id-words.js'
+import { markThreadDecision } from '../../../src/core/org/thread-report-ask.js'
+import { cardDecision } from '../../../src/core/org/card-decision.js'
+import { askIdByWords, askIdHow, certainAskId, holdsDecisionId, shownAskId, withAskId, wordsOnlyAskId, WORDS_APART } from '../../../src/core/org/ask-id-words.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { StatusReport } from '../../../src/core/user-status.js'
@@ -73,6 +74,30 @@ describe('the mark reads only while it names the id the card holds', () => {
     expect(askIdByWords({ askId: 'ask-n3w0ne', askIdByWords: D })).toBe(false)
     expect(askIdByWords({ askIdByWords: D })).toBe(false)
   })
+
+  it('two forms (2026-12-15): the bare id written before the screen read it still holds on screen; apart:<id> holds nothing; neither is certain for a merge', () => {
+    const old = { askId: D, askIdByWords: D }
+    const now = { askId: D, askIdByWords: `${WORDS_APART}${D}` }
+    expect(withAskId(thread('th-a1000009', { state: 'needs', ask: HEDGE }), D, 'words').askIdByWords).toBe(`apart:${D}`)
+    for (const t of [old, now]) { expect(askIdByWords(t)).toBe(true); expect(certainAskId(t)).toBeUndefined(); expect(askIdHow(t)).toBe('words') }
+    expect(holdsDecisionId(old, D)).toBe(true)
+    expect(shownAskId(old)).toBe(D)
+    expect(wordsOnlyAskId(old)).toBeUndefined()
+    expect(holdsDecisionId(now, D)).toBe(false)
+    expect(shownAskId(now)).toBeUndefined()
+    expect(wordsOnlyAskId(now)).toBe(D)
+    // A stale mark of either form says nothing.
+    expect(askIdByWords({ askId: 'ask-n3w0ne', askIdByWords: `apart:${D}` })).toBe(false)
+    expect(holdsDecisionId({ askId: 'ask-n3w0ne', askIdByWords: `apart:${D}` }, 'ask-n3w0ne')).toBe(true)
+  })
+
+  it('the id rule: a report\'s id (ask-) matches in any case, any other id only as written', () => {
+    expect(holdsDecisionId({ askId: 'ASK-A991E001' }, 'ask-a991e001')).toBe(true)
+    expect(holdsDecisionId({ askId: 'ak-0123456789' }, 'ak-0123456789')).toBe(true)
+    expect(holdsDecisionId({ askId: 'AK-0123456789' }, 'ak-0123456789')).toBe(false)
+    expect(holdsDecisionId({ askId: 'ask-a991e001' }, 'ask-a991e002')).toBe(false)
+    expect(holdsDecisionId({ askId: 'ask-a991e001' }, undefined)).toBe(false)
+  })
 })
 
 beforeEach(() => closeThreadsDb())
@@ -88,10 +113,10 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
       setReplyTag(true)
       await put(node, [thread('th-a1000002', { state: 'needs', ask: HEDGE })])
       expect(await markThreadDecision(node, 'th-a1000002', D, 'words')).toBe(true)
-      expect(await read(node, 'th-a1000002')).toMatchObject({ askId: D, askIdByWords: D })
+      expect(await read(node, 'th-a1000002')).toMatchObject({ askId: D, askIdByWords: `apart:${D}` })
       // A later write keeps it with its id.
       await set(node, 'th-a1000002', { reply: 'Monday is dry.' })
-      expect(await read(node, 'th-a1000002')).toMatchObject({ askId: D, askIdByWords: D })
+      expect(await read(node, 'th-a1000002')).toMatchObject({ askId: D, askIdByWords: `apart:${D}` })
       expect(await markThreadDecision(node, 'th-a1000002', D, 'words')).toBe(false)
       expect(await markThreadDecision(node, 'th-a1000002', D, 'certain')).toBe(true)
       expect((await read(node, 'th-a1000002')).askIdByWords).toBeUndefined()
@@ -115,6 +140,19 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
       const old = await read(`${node}-old`, 'th-a1000004')
       expect(old.askId).toBe('ask-0lder1')
       expect(old.askIdByWords).toBeUndefined()
+    })
+
+    it('an old-shaped thread (the bare mark, written before this release) reads back as it was: held on screen, no match for a merge', async () => {
+      await put(`${node}-bare`, [thread('th-a1000006', { state: 'needs', ask: HEDGE, askId: D, askIdByWords: D })])
+      const back = await read(`${node}-bare`, 'th-a1000006')
+      expect(back).toMatchObject({ askId: D, askIdByWords: D })
+      expect(holdsDecisionId(back, D)).toBe(true)
+      expect(certainAskId(back)).toBeUndefined()
+      // The newer form is kept as written too, and holds nothing.
+      await put(`${node}-apart`, [thread('th-a1000007', { state: 'needs', ask: HEDGE, askId: D, askIdByWords: `apart:${D}` })])
+      const apart = await read(`${node}-apart`, 'th-a1000007')
+      expect(apart.askIdByWords).toBe(`apart:${D}`)
+      expect(holdsDecisionId(apart, D)).toBe(false)
     })
 
     it('a thread with no mark reads as written: its id certain', async () => {

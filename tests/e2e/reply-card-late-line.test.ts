@@ -63,19 +63,27 @@ describe('a decision line later than the status answer\'s read', () => {
   it('lands between the read and the store: the stored answer stops asking it at once, one card is left', async () => {
     await setTag(true, { threads_reminder: true, threads_one_card: true })
     await say('Raised bed or straight in the ground for the tomatoes? Put it to me as a decision.')
-    const rows = await cliTakes()
+    let rows = await cliTakes()
     const tomatoes = filedUnder(rows[0])
-    const card = readCardTags(LINE.replace('TH', tomatoes)).cards[0]!
-    expect(card).toBeTruthy()
-    // The session says the decision in its status answer; its line's write lands in the window.
+    // The session says the decision in its status answer: the task's own ask, with its decision id.
     flow.statusAnswer = [
       'FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ASK}`,
       'FOR_USER_ASK_OWN: spending: the dearer choice costs twice the budget he set', 'FOR_USER_ASK_KIND: single',
       'FOR_USER_ASK_OPTIONS: Raised bed (recommended) | In the ground', 'FOR_USER_NOW: The choice is laid out for him.', 'FOR_USER_NEXT: He picks, then I order.',
     ].join('\n')
+    await questionAfter(await turnEnds(rows, 'Both work; the raised bed warms sooner.'))
+    expect((await getTask(flow.taskId))!.status_report?.ask).toBe(ASK)
+    // Its next turn puts it on the card with a line in other words, naming that decision's id (since
+    // 2026-12-15 words alone join nothing, and decision="same" alone is thread-return.ts's, ask-alike.ts),
+    // and the line's write lands in the window.
+    const askId = (await getTask(flow.taskId))!.status_report!.ask_id!
+    await say('And when should the beans be sown?')
+    rows = await cliTakes()
+    const card = readCardTags(LINE.replace('TH', tomatoes).replace('/>', ` decision="${askId}"/>`)).cards[0]!
+    expect(card).toMatchObject({ decision: 'same', decisionId: askId })
     let wrote = false
     late.write = async () => { await applyNeedsCard(flow.taskId, SID, card); wrote = true }
-    const endedAt = await turnEnds(rows, 'Both work; the raised bed warms sooner.')
+    const endedAt = await turnEnds(rows, 'Sow the beans in May.')
     await questionAfter(endedAt)
     expect(wrote).toBe(true)
 
@@ -89,6 +97,39 @@ describe('a decision line later than the status answer\'s read', () => {
     await vi.waitFor(async () => {
       const t = (await getTask(flow.taskId))!
       expect(t.user_status).toMatchObject({ state: 'needs', source: 'thread' })
+      expect((t.user_status?.actions ?? []).filter((i) => i.kind === 'ask')).toEqual([])
+    }, { timeout: 10_000, interval: 200 })
+  }, 60_000)
+
+  it('the original premise (no id written): a reworded line landing in the window shows both, and the session is told once right after the answer is stored', async () => {
+    const BEANS = 'Should the beans go up canes or a net?'
+    await say('Canes or a net for the runner beans? Put it to me as a decision.')
+    let rows = await cliTakes()
+    const beans = filedUnder(rows[0])
+    flow.statusAnswer = [
+      'FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${BEANS}`, 'FOR_USER_ASK_OWN: spending: a net costs twice the budget he set', 'FOR_USER_ASK_KIND: single',
+      'FOR_USER_ASK_OPTIONS: Canes (recommended) | Net', 'FOR_USER_NOW: The choice is laid out for him.', 'FOR_USER_NEXT: He picks, then I buy.',
+    ].join('\n')
+    // The line lands between the read and the store, reworded, naming nothing.
+    const card = readCardTags(`<walnut-card thread="${beans}" state="needs" title="Bean supports" ask="Canes or a net for the runner beans to climb?" summary="Canes are cheaper; a net is quicker to put up." options="Canes (recommended); Net" kind="spending" why="a net costs twice the budget he set"/>`).cards[0]!
+    let wrote = false
+    late.write = async () => { await applyNeedsCard(flow.taskId, SID, card); wrote = true }
+    await questionAfter(await turnEnds(rows, 'Canes are cheaper; a net is quicker.'))
+    expect(wrote).toBe(true)
+    // Both show: the card, and the task's own ask (no id joins them; alike words never do).
+    expect((await getTask(flow.taskId))!.status_report?.ask).toBe(BEANS)
+    expect((await readThreads(flow.taskId)).threads.find((t) => t.id === beans)).toMatchObject({ state: 'needs', ask: 'Canes or a net for the runner beans to climb?' })
+    // Told once, on its next message (or the next question's row of the card, whichever comes first).
+    const { ridingLine } = await import('../../src/core/sessions/status-riding.js')
+    expect(ridingLine(SID, `alike-answer:${beans}`)).toMatch(new RegExp(`Your FOR_USER_ASK looks like the decision ${beans}'s card asks \\("Canes or a net for the runner beans to climb\\?"\\): if it is that one, leave it out of FOR_USER_ASK`))
+    // The session follows it: its next answer leaves the ask out, and one card is left.
+    await say('Thanks.', beans)
+    rows = await cliTakes()
+    flow.statusAnswer = 'FOR_USER_STATE: needs-you\nFOR_USER_NOW: The bean supports wait for him.\nFOR_USER_NEXT: He picks, then I buy.'
+    await questionAfter(await turnEnds(rows, 'Noted.'))
+    expect((await getTask(flow.taskId))!.status_report?.ask).toBeUndefined()
+    await vi.waitFor(async () => {
+      const t = (await getTask(flow.taskId))!
       expect((t.user_status?.actions ?? []).filter((i) => i.kind === 'ask')).toEqual([])
     }, { timeout: 10_000, interval: 200 })
   }, 60_000)

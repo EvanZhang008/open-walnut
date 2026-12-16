@@ -73,21 +73,36 @@ const UP_ASK_MAX = 160;
 
 /**
  * The question's part on the decisions the task's own threads already carry in needs
- * (org/thread-report-ask.ts askedOnThreads; a card line put them up): '' for none. 2026-11-25: a
+ * (org/card-decision.ts askedOnThreads; a card line put them up): '' for none. 2026-11-25: a
  * session that had put a decision up with its line said it again as FOR_USER_ASK, and he saw it
  * twice. The question says it is up, so the session need not say it twice. Said again all the same,
  * the session names the card's decision id (FOR_USER_ASK_ID), and Walnut keeps it on the thread
  * only by that id (askOnNeedsThread), however it was worded (review 2026-11-25, N2: "Wood or
  * plastic for the compost bin?" and "Should the compost bin be wood or plastic?" are one decision
- * that no strict word rule joins). Pure.
+ * that no strict word rule joins). A card holding your ask's id by likeness of words only (2026-12-15)
+ * is listed with that id and its one door, the card line naming it (M2 of that review). Pure.
  */
-export function decisionsUpPart(asks: ReadonlyArray<{ ask: string; id?: string }>): string {
+export function decisionsUpPart(asks: ReadonlyArray<{ ask: string; id?: string; byWords?: string; thread?: string }>): string {
   const quoted = asks.slice(0, UP_MAX).map((a) => {
     const w = a.ask.replace(/\s+/g, ' ').trim();
-    return `"${w.slice(0, cutEnd(w, UP_ASK_MAX))}"${a.id ? ` (${a.id})` : ''}`;
+    // An id it holds only because its words look like your ask's joins nothing (org/ask-alike.ts): its door is named.
+    const id = a.id ? ` (${a.id})` : a.byWords ? ` (${a.thread ? `${a.thread}, ` : ''}not yet ${a.byWords}: if it is that decision, its card line with decision="${a.byWords}")` : '';
+    return `"${w.slice(0, cutEnd(w, UP_ASK_MAX))}"${id}`;
   });
   if (!quoted.length) return '';
   return `\nYour threads' cards already ask him: ${quoted.join('; ')}. A decision up there stays out of FOR_USER_ASK, which is for another decision only (your earlier ask too, once a card asks it); named there anyway, FOR_USER_ASK_ID is that card's id. FOR_USER_STATE is needs-you while one waits on him.`;
+}
+
+/** How much of the card's question the told line quotes. */
+const TOLD_ASK_MAX = 160;
+
+/**
+ * The line a status answer alike an open card hears (org/ask-alike.ts tellAlikeAsk: status-riding.ts
+ * rideLine, and the card's row of the next question). It names the side question's field, so it lives here.
+ */
+export function alikeAnswerText(thread: string, cardAsk: string): string {
+  const w = cardAsk.replace(/\s+/g, ' ').trim();
+  return `Your FOR_USER_ASK looks like the decision ${thread}'s card asks ("${w.length > TOLD_ASK_MAX ? `${w.slice(0, TOLD_ASK_MAX - 1)}…` : w}"): if it is that one, leave it out of FOR_USER_ASK, the card asks him; if another, nothing.`;
 }
 
 /**

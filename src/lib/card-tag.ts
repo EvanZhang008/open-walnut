@@ -34,7 +34,9 @@
  *            latest and title, and the same line twice is one: card-merge-line.ts)
  *   since    with needs, after his message there: what was done about it (thread_update since_you_wrote)
  *   decision with needs on a thread that asked before: "same" (that decision again) or "new" (another
- *            one: Walnut answers this thread and opens the new decision as its own, reply-card-decision.ts)
+ *            one: Walnut answers this thread and opens the new decision as its own, reply-card-decision.ts);
+ *            or the task's own decision id (ask-...): this line asks that decision, read as "same" by
+ *            the store (org/ask-alike.ts: the one door that makes a card the task's ask for certain)
  *   words    his own words, quoted: with state="done" he asked to close the thread (or said it is done
  *            or no longer wanted) and it closes now; with merge he asked to combine the two. The store
  *            reads them against what he wrote, as thread_update's user_words (2026-11-29, the user, on a
@@ -131,6 +133,8 @@ export const CARD_ALIASES: Readonly<Record<string, Attribute>> = { since_you_wro
 /** What only a decision carries. */
 const NEEDS_ONLY: readonly Attribute[] = ['ask', 'options', 'kind', 'why', 'since', 'decision'];
 export const CARD_DECISIONS = ['same', 'new'] as const;
+/** A task's decision id as a line's decision names it (core/ask-decision.ts isDecisionId). */
+const DECISION_ID = /^ask-[a-z0-9]{4,12}$/i;
 
 
 /** The line as a session writes it. */
@@ -216,7 +220,8 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
   if (!needs && stray.length) return { error: `${thread}: ${stray.join(', ')} go with state="needs" only` };
   if (needs && !got.get('ask')) return { error: `${thread}: state="needs" takes ask="what he decides"` };
   const decision = got.get('decision');
-  if (decision !== undefined && !(CARD_DECISIONS as readonly string[]).includes(decision)) return { error: `${thread}: decision is "same" or "new", not "${decision}"` };
+  const decisionId = decision !== undefined && DECISION_ID.test(decision) ? decision : undefined;
+  if (decision !== undefined && !decisionId && !(CARD_DECISIONS as readonly string[]).includes(decision)) return { error: `${thread}: decision is "same", "new" or the task's decision id (ask-...), not "${decision}"` };
   const under = got.get('under');
   if (under !== undefined && (!THREAD_ID.test(under) || under === thread)) return { error: `${thread}: under names another open thread (th-...), not "${under}"` };
   // threads_followup_joins: under with apart is a separate piece of work under that thread (its why); else one or the other.
@@ -235,7 +240,7 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
     const v = got.get(name);
     if (v) card[name] = v;
   }
-  if (decision) card.decision = decision as CardTag['decision'];
+  if (decisionId) { card.decision = 'same'; card.decisionId = decisionId; } else if (decision) card.decision = decision as CardTag['decision'];
   if (seen) card.seen = true;
   if (options.length) card.options = options;
   return { card };

@@ -378,7 +378,7 @@ export function personsReply(m: { delivery?: { by?: string } }): boolean {
  * His own words on a thread: a message he wrote himself (personsReply), never one a session filed
  * as his (`via: 'import'`, which keeps no author) nor a reply of his that never went. The one
  * reading of "his own words only": the decisions a task's threads carry read when he last wrote by
- * it (thread-report-ask.ts threadDecisionsOf), and a quoted hand-off reads only these
+ * it (card-decision.ts threadDecisionsOf), and a quoted hand-off reads only these
  * (thread-hand-quote.ts). Pure.
  */
 export function hisOwnMessage(m: { via?: string; delivery?: { by?: string; state?: string } }): boolean {

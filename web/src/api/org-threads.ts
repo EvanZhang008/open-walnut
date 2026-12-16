@@ -164,6 +164,10 @@ export interface OrgThread {
   heldAsk?: { id: string; ask: string; more?: string; reply?: string; was: string };
   /** Projected with heldAsk: the decision id of the task's own ask it holds (the Action needed item's id). */
   askId?: string;
+  /** The askId Walnut gave it because its words look like another question's (core/org/ask-id-words.ts):
+   *  in its `apart:` form (`apart:<askId>`) that id holds no Action needed item; the bare form (equal to
+   *  askId, written before the screen read the mark) still holds it (thread-holds.ts). */
+  askIdByWords?: string;
   /** While it waits on him (needs): the choices he clicks, one shape wherever a choice shows
    *  (core/ask-options.ts); a click is his answer in words, the label. */
   options?: Array<{ id: string; label: string; detail?: string; recommended?: boolean }>;

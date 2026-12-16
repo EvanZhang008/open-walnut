@@ -23,7 +23,8 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { markThreadDecision, needsThreadOf, threadDecisionsOf } from '../../../src/core/org/thread-report-ask.js'
+import { markThreadDecision } from '../../../src/core/org/thread-report-ask.js'
+import { needsThreadOf, threadDecisionsOf } from '../../../src/core/org/card-decision.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -63,7 +64,7 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
       expect(back.map(({ entered: _entered, ...t }) => t)).toEqual(older)
       setReplyTag(true)
       expect(threadDecisionsOf({ threads_on: true }, back).map((d) => [d.thread, d.id])).toEqual([['th-c0b1d001', undefined], ['th-c0b1d002', undefined]])
-      // Its words alone then: the same question finds it, an id of another decision does not change that.
+      // Word for word it is the same decision (2026-12-15, H2a); reworded, its words find nothing (only an id a card holds for certain does).
       expect(needsThreadOf(back, { id: D, ask: ASK })?.id).toBe('th-c0b1d001')
       expect(needsThreadOf(back, { id: D, ask: 'Should the compost bin have a lid?' })).toBeNull()
     })

@@ -364,10 +364,10 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
         continue;
       }
       if (mine.asked.has(needsKey(c)) || upAlready(current, c)) {
-        // Up already (the check before the turn's end wrote it): no mark of a refusal stays.
-        noteLineAsks(task.id, [], [c.thread]);
         // The same decision again with another summary: that summary is not written, and is told (threads_line_words_current).
         if (!mine.asked.has(needsKey(c)) && lineWordsCurrentNow()) { const up = sameAskNewWords(current, c); if (up) refuse(refusal.unwritten(up, 'store_refused', ASK_UP)); }
+        // Up already (the check before the turn's end wrote it): no mark of a refusal stays; naming the task's decision id (the Stop check's `alike` send-back, ask-alike.ts) one card.
+        noteLineAsks(task.id, [], [c.thread]); if (c.decisionId) await (await import('./thread-report-ask.js')).declareTaskDecision(task.id, c);
         applied.push(c.thread);
         continue;
       }

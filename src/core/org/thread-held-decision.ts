@@ -8,7 +8,7 @@
  *
  * The decision is known by its id: the thread stores the decision id it carries (OrgThread.askId,
  * a report's `ask-...` id: the task's own when the line asked it, a new one otherwise;
- * thread-report-ask.ts cardDecisionId, markThreadDecision), and a fold keeps the id of the
+ * card-decision.ts cardDecisionId, thread-report-ask.ts markThreadDecision), and a fold keeps the id of the
  * decision it folded under (SameAskFold.decision). With no id on one side (a thread an older build
  * wrote, a fold made before), only the same words in other words count (ask-decision.ts
  * oneDecision), never shared words: two decisions on one subject stay two. The rules, read by every fold:
@@ -32,7 +32,11 @@ import { replyTagNow } from './reply-card-switch.js';
  * (absent on one an older build wrote), whether it waits on him for it now, and his newest message
  * of his own there.
  */
-export interface ThreadDecision { thread: string; ask: string; id?: string; open: boolean; heAt?: string }
+export interface ThreadDecision {
+  thread: string; ask: string; id?: string; open: boolean; heAt?: string;
+  /** The id an open card holds by likeness of words only (ask-id-words.ts wordsOnlyAskId): names no decision here; the status question shows it with its door. */
+  byWords?: string;
+}
 
 /** What a fold reads of a holder's threads. */
 export interface HolderThreads { decisions: ThreadDecision[] }
@@ -104,7 +108,7 @@ export async function holderThreadsOf(tasks: ReadonlyArray<Task | undefined>, ro
   const out = new Map<string, HolderThreads>();
   if (!replyTagNow()) return out;
   try {
-    const [{ placesAskOnThread }, { threadDecisionsOf }] = await Promise.all([import('../sessions/status-threads.js'), import('./thread-report-ask.js')]);
+    const [{ placesAskOnThread }, { threadDecisionsOf }] = await Promise.all([import('../sessions/status-threads.js'), import('./card-decision.js')]);
     const asking = tasks.filter((t): t is Task => !!t && !closed(t) && placesAskOnThread(t));
     if (!asking.length) return out;
     const read: ThreadRows = rows ?? (async (t) => (await (await import('./threads-store.js')).readThreads(t.id)).threads);

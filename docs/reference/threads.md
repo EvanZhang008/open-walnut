@@ -1156,6 +1156,22 @@ line of its own outside a code block with at most 3 other lines after it; a quot
   `threads_kept_by_walnut` off its thread block takes the card form that switch already gives
   (1,396 bytes for three threads instead of 796; no change where that switch is on). A send-back
   ends with 101 bytes (one line) or 132 (several). Off, no text names the tag and nothing reads it.
+- **A decision alike another open one** (since 2026-12-15, the owner: the server brakes it, not a
+  prompt). Two places are one decision only by an id (`ask-id-words.ts` `holdsDecisionId`) or the
+  same question with the same choices word for word after case and spaces (`ask-alike.ts`
+  `sameDecisionExactly`). Braked once in each order. A card line alike the task's own open ask: the
+  Stop check sends it back (`alikeOpenAsk`, kind `alike`) naming the ask's id, 197 bytes for a
+  41-character ask plus the 82-byte end; the answer is the line again with `decision="ask-..."`, the
+  one door that gives the card the task's id for certain (`cardDecision`, `declareTaskDecision`).
+  `decision="same"` alone keeps its `thread-return.ts` meaning and joins nothing. Never sent back
+  for `decision="new"`, a named id, or a card holding an id of its own for certain. A status answer
+  (FOR_USER_ASK, no FOR_USER_ASK_ID) alike an open card: stored as said, and told once on the
+  session's next message or the next status question's row of that card (`tellAlikeAsk`, the
+  refused-rows path), since the Stop check is over when it arrives. Both show until the session
+  says. The status question lists a card holding the ask's id by words only with that id and its
+  door. Marks: the bare-id form written before this release still holds on screen (no split on
+  upgrade); `apart:<id>` from now on holds nothing; both are no certain match for a merge. The
+  once-counts live in memory: a restart may send one again.
 
 Code: `src/lib/card-tag.ts` (the reader and the strip), `src/core/org/reply-card.ts` (the write),
 `reply-card-decision.ts` (a decision line, a new decision), `reply-card-stop.ts` (the send-back), `reply-card-switch.ts`, `src/core/sessions/status-thread-carded.ts`

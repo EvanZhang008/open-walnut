@@ -169,7 +169,7 @@ export function needsPatch(t: DecisionThread, c: CardTag): ThreadPatch {
 }
 
 /** One decision line as its own words: the same line again is the same write. */
-export const needsKey = (c: CardTag): string => JSON.stringify([c.thread, c.ask, c.options ?? [], c.kind ?? '', c.why ?? '', c.summary ?? '', c.title ?? '', c.since ?? '', c.decision ?? '']);
+export const needsKey = (c: CardTag): string => JSON.stringify([c.thread, c.ask, c.options ?? [], c.kind ?? '', c.why ?? '', c.summary ?? '', c.title ?? '', c.since ?? '', c.decision ?? '', c.decisionId ?? '']);
 
 /**
  * The decision this line asks is already up on its thread (the same question and choices): the
@@ -256,7 +256,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const lacks = returnLacks(before, patch, by, patchHandsToUser(before, patch));
   const missing = lacks.filter((l): l is CardLack => l !== 'new');
   if (missing.length) throw new CardLineLacks(card.thread, missing);
-  const asks = await import('./thread-report-ask.js');
+  const [asks, cards] = await Promise.all([import('./thread-report-ask.js'), import('./card-decision.js')]);
   let target = card.thread;
   let opened: string | undefined;
   if (lacks.includes('new')) {
@@ -270,8 +270,9 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);
   // The decision it carries, by id: the task's own when the line asks it, so the folds under it follow it (thread-held-decision.ts).
-  // How it was given goes with it: the task's id given by likeness of words is no certain match for a merge (ask-id-words.ts).
-  const given = asks.cardDecision(opened ? undefined : before, { ask: patch.ask, options: card.options }, report);
+  // How it was given goes with it: the task's id given by likeness of words is no certain match for a merge (ask-id-words.ts),
+  // unless the line names the task's decision id (decision="ask-...", ask-alike.ts: the Stop check asks it once).
+  const given = cards.cardDecision(opened ? undefined : before, { ask: patch.ask, options: card.options, decision: card.decision, ...(card.decisionId ? { decisionId: card.decisionId } : {}) }, report);
   await asks.markThreadDecision(taskId, target, given.id, given.how);
   // The task's own ask, when it is this decision, is the thread's from now on: shown once (thread-report-ask.ts).
   await asks.askNowOnThread(taskId);
