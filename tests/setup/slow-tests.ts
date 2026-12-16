@@ -251,7 +251,15 @@ export const SLOW_GUARD_SOURCES: Readonly<Record<string, readonly string[]>> = {
     'src/core/sqlite-loop-budget.ts', 'tests/helpers/cron-replay-streams.ts',
   ],
   'tests/core/session-channel/host-own-rows-loop.test.ts': ['src/core/session-channel/host-boot.ts', 'src/core/session-channel/start-budget.ts', 'src/core/session-tracker.ts', 'src/core/session-db.ts', 'src/providers/loop-budget.ts'],
-  'tests/core/session-channel/rows-parts-loop.test.ts': ['src/core/session-channel/channel.ts', 'src/core/session-channel/leader-apply.ts', 'src/core/session-channel/leader-side.ts', 'src/core/session-channel/host-door.ts', 'src/core/session-tracker.ts', 'src/core/session-channel/start-budget.ts'],
+  // Every file its verdicts judge: the live case the log's writes, compaction and FACT_WRITE_BYTES, each
+  // facts frame's making and rebuild (lean-records, record-text), the leader's row writes and lock wait
+  // (session-db), every slice's clock (loop-budget), and the guard's own far side, fixture and clocks.
+  'tests/core/session-channel/rows-parts-loop.test.ts': [
+    'src/core/session-channel/channel.ts', 'src/core/session-channel/leader-apply.ts', 'src/core/session-channel/leader-side.ts', 'src/core/session-channel/host-door.ts',
+    'src/core/session-tracker.ts', 'src/core/session-channel/start-budget.ts', 'src/core/session-channel/fact-log.ts', 'src/core/session-channel/lean-records.ts',
+    'src/core/session-channel/record-text.ts', 'src/core/session-db.ts', 'src/providers/loop-budget.ts',
+    'tests/helpers/rows-parts-far-side.ts', 'tests/helpers/real-size-home.ts', 'tests/helpers/loop-sqlite-verdict.ts', 'tests/helpers/turn-diag.ts', 'tests/helpers/thread-cpu.ts',
+  ],
 }
 
 /**

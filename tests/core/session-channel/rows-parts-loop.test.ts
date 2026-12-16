@@ -16,8 +16,9 @@
  *     third part, so the parts that come meanwhile wait and then apply after it. Three times on a
  *     store that already holds the rows (every wake of the leader); once more with each row also
  *     whole in the host's log (the emitter's start, a `resync` record) written during the send, so
- *     the leader reads them back and applies them as facts after the end; then once on a store that
- *     holds none of them (measured only, below).
+ *     the leader reads them back and applies them as facts after the end, the probe on until the
+ *     leader's position reaches the log's head; then once on a store that holds none of them
+ *     (measured only, below).
  *
  * Each case is judged three ways, every one a hard assertion (judge()):
  *   1. the work each step does at once, whatever the load (workBounds): a rows part, a facts frame, a
@@ -64,12 +65,29 @@ vi.mock('../../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader()
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
-import { LOOP_SQLITE_BUDGET_MS } from '../../../src/core/sqlite-loop-budget.js'
-import { CJK_WORDS, fillHostReplicaSessions, REPLICA_HOST, rng, size, text } from '../../helpers/real-size-home.js'
+import { LOOP_SQLITE_BUDGET_MS as PRODUCT_BUDGET_MS } from '../../../src/core/sqlite-loop-budget.js'
+import { CJK_WORDS, fillHostReplicaSessions, HOST_JUDGED_ROWS, REPLICA_HOST, rng, size, text } from '../../helpers/real-size-home.js'
 import { threadCpuIsPrecise, threadCpuMs } from '../../helpers/thread-cpu.js'
-import { CALL_CPU_FLOOR_MS } from '../../helpers/loop-sqlite-verdict.js'
+import { CALL_CPU_FLOOR_MS as SHARED_TOP_MS } from '../../helpers/loop-sqlite-verdict.js'
 import { turnDiag, type TurnDiag } from '../../helpers/turn-diag.js'
 import type { SessionRecord } from '../../../src/core/types.js'
+
+/**
+ * The sizes and times this guard was measured at, written here, not read from the product: a size
+ * raised in the product would raise its bound with it (a 4 MB part within "its" bound). Each is held
+ * equal to the product's own (each case's first assertion, and the last describe's for the two
+ * times), so a change of one fails here: another size is a new measurement, made here on purpose.
+ */
+const MEASURED = {
+  ROWS_PART_BYTES: 512 * 1024, ROWS_PART_ROWS: 64,
+  REPLAY_BATCH: 256, REPLAY_FRAME_BYTES: 512 * 1024, FACT_WRITE_BYTES: 1024 * 1024,
+  FACTS_APPLY_MAX_RECS: 1024,
+  LOOP_SQLITE_BUDGET_MS: 25, CALL_CPU_FLOOR_MS: 50,
+} as const
+const { LOOP_SQLITE_BUDGET_MS, CALL_CPU_FLOOR_MS } = MEASURED
+/** A product constant and the value this guard was measured at, as one object each, for a pin's message. */
+const pinOf = <K extends keyof typeof MEASURED>(product: Record<K, number>): [Record<K, number>, Record<K, number>] =>
+  [product, Object.fromEntries(Object.keys(product).map((k) => [k, MEASURED[k as K]])) as Record<K, number>]
 
 const ENV = ['WALNUT_ROLE', 'WALNUT_HOST_KEY'] as const
 const savedEnv = Object.fromEntries(ENV.map((k) => [k, process.env[k]]))
@@ -359,6 +377,13 @@ beforeAll(async () => {
   const { ownSessionRows } = await import('../../../src/core/session-channel/host-boot.js')
   own = await ownSessionRows(REPLICA_HOST)
   largestRow = Math.max(...own.map((r) => Buffer.byteLength(JSON.stringify(r))))
+  // What every case judges is there: the 872 rows, their 38 MB, the largest row, the Chinese text
+  // (measured at the tip: 38,098,136 bytes, the largest 566,665, about 3 rows in 10 with Chinese).
+  // Fewer own rows (a change to who owns a row) would leave every list a bound walks empty.
+  expect(own.length, 'the fixture: own rows').toBe(HOST_JUDGED_ROWS)
+  expect(own.reduce((n, r) => n + Buffer.byteLength(JSON.stringify(r)), 0), 'the fixture: bytes of the rows\' JSON').toBeGreaterThan(36_000_000)
+  expect(largestRow, 'the fixture: the largest row').toBeGreaterThan(400 * 1024)
+  expect(own.filter((r) => /[\u4e00-\u9fff]/.test(JSON.stringify(r))).length, 'the fixture: rows with Chinese text').toBeGreaterThan(own.length * 0.2)
   rowsFile = path.join(os.tmpdir(), `rows-parts-loop-${process.pid}.json`)
   await fsp.writeFile(rowsFile, JSON.stringify(own))
   // From here this process is the leader: the store holds the host's rows as a leader's copy does,
@@ -383,12 +408,17 @@ afterAll(async () => {
 describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy dev host\'s rows with their prompts', () => {
   it.runIf(threadCpuIsPrecise)('the host\'s end holds its loop no longer than the budget', { timeout: 300_000, retry: 0 }, async () => {
     const { FactLog } = await import('../../../src/core/session-channel/fact-log.js')
-    const { HostChannel, isChannelFrame, ROWS_PART_BYTES, ROWS_PART_ROWS } = await import('../../../src/core/session-channel/channel.js')
+    const channelJs = await import('../../../src/core/session-channel/channel.js')
+    const { HostChannel, isChannelFrame } = channelJs
     const { WebSocket } = await import('#ws')
     const reports: string[] = []
     const turns: RunTurns[] = []
     const problems: string[] = []
-    expect([ROWS_PART_BYTES, ROWS_PART_ROWS].every((n) => n > 0)).toBe(true)
+    {
+      const [product, measured] = pinOf({ ROWS_PART_BYTES: channelJs.ROWS_PART_BYTES, ROWS_PART_ROWS: channelJs.ROWS_PART_ROWS })
+      expect(product, 'the sizes this guard was measured at: another is a new measurement').toEqual(measured)
+    }
+    const { ROWS_PART_BYTES, ROWS_PART_ROWS } = MEASURED
     for (let run = 0; run < 3; run++) {
       const far = farSide(['leader', '1'])
       const port = Number((await far.line('port ')).split(' ')[1])
@@ -464,8 +494,10 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       // is at most one part and the row that did not fit (the next part's first), plus the small
       // frames' JSON (the hello and the rows-end: at most 64 KB of slack).
       const most = { rows: 0, partBytes: 0, made: 0, unturned: 0 }
+      let rowsSeen = 0
       for (const [k, f] of rowFrames.entries()) {
         const rs = (JSON.parse(f.text) as { rows: unknown[] }).rows
+        rowsSeen += rs.length
         const rowsBytes = rs.reduce<number>((n, r) => n + utf8(JSON.stringify(r)), 0)
         most.rows = Math.max(most.rows, rs.length)
         if (rs.length > 1) most.partBytes = Math.max(most.partBytes, rowsBytes)
@@ -477,6 +509,9 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
         const madeBytes = f.madeBefore.reduce((n, t) => n + utf8(t), 0)
         if (madeBytes > ROWS_PART_BYTES + largestRow + 64 * 1024) problems.push(`run ${run} frame ${k}: ${madeBytes} bytes of JSON made since the frame before, past ${ROWS_PART_BYTES + largestRow + 64 * 1024}`)
       }
+      // What the bounds walked was there: a frame of rows not found by its text leaves them empty.
+      if (rowsSeen !== own.length) problems.push(`run ${run}: the rows frames seen hold ${rowsSeen} of ${own.length} rows`)
+      if (!(m.steppedMs > 0)) problems.push(`run ${run}: no turn had a step`)
       turns.push(m)
       reports.push(runLine(`run ${run}`, m, wallMs, `, work: ${rowFrames.length} frames of rows, at most ${most.rows} rows and ${most.partBytes} bytes of rows a part of more than one, at most ${most.made} bytes of JSON made between two, ${most.unturned} sent with no turn before`))
     }
@@ -490,14 +525,19 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
     // slice of the start budget at a time (host-emitter.ts wholeRows), made durable every
     // FACT_FLUSH_MS, each durable batch sent live (channel.ts live()).
     const { FactLog, FACT_FLUSH_MS } = await import('../../../src/core/session-channel/fact-log.js')
-    const { HostChannel, isChannelFrame, REPLAY_BATCH, REPLAY_FRAME_BYTES } = await import('../../../src/core/session-channel/channel.js')
-    const { FACT_WRITE_BYTES } = await import('../../../src/core/session-channel/fact-log.js')
+    const channelJs = await import('../../../src/core/session-channel/channel.js')
+    const { HostChannel, isChannelFrame } = channelJs
+    const factLogJs = await import('../../../src/core/session-channel/fact-log.js')
     const { startLoopBudget } = await import('../../../src/core/session-channel/start-budget.js')
     const { WebSocket } = await import('#ws')
     const reports: string[] = []
     const turns: RunTurns[] = []
     const problems: string[] = []
-    expect([REPLAY_BATCH, REPLAY_FRAME_BYTES, FACT_WRITE_BYTES].every((n) => n > 0)).toBe(true)
+    {
+      const [product, measured] = pinOf({ REPLAY_BATCH: channelJs.REPLAY_BATCH, REPLAY_FRAME_BYTES: channelJs.REPLAY_FRAME_BYTES, FACT_WRITE_BYTES: factLogJs.FACT_WRITE_BYTES })
+      expect(product, 'the sizes this guard was measured at: another is a new measurement').toEqual(measured)
+    }
+    const { REPLAY_BATCH, REPLAY_FRAME_BYTES, FACT_WRITE_BYTES } = MEASURED
     for (let run = 0; run < 3; run++) {
       const far = farSide(['leader', '1', String(own.length)])
       const port = Number((await far.line('port ')).split(' ')[1])
@@ -515,6 +555,8 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       const writes: Array<{ chars?: number; bytes?: number }> = []
       let inFlight = 0
       let atOnce = 0
+      // How often each hook ran: one that never runs (a renamed or bound method, another write call) sees nothing.
+      const ran = { lives: 0, flushes: 0, compactions: 0 }
       const open = fsp.open
       const openSpy = vi.spyOn(fsp, 'open').mockImplementation((async (...a: Parameters<typeof fsp.open>) => {
         const fh = await open(...a)
@@ -545,6 +587,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       let writing = ''
       logged.writeBuffered = async () => {
         // A step under way until its last piece is written: each turn of it is one the code ran in.
+        ran.flushes++
         const p = probe
         p?.begin()
         try { await writeOne() } finally { p?.end() }
@@ -561,6 +604,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       const compacting = log as unknown as { compactNow(): Promise<void> }
       const compactNow = compacting.compactNow.bind(log)
       compacting.compactNow = async () => {
+        ran.compactions++
         const was = writing
         writing = `${was} (a compaction under way)`
         const p = probe
@@ -570,6 +614,7 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       const sending = channel as unknown as { live(recs: unknown[]): void }
       const live = sending.live.bind(channel)
       sending.live = (recs) => {
+        ran.lives++
         probe?.mark()
         const at = threadCpuMs()!
         inLive = true
@@ -616,8 +661,10 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       // the largest row and 4 KB.
       const line = largestRow + 4096
       const most = { inLive: 0, recs: 0, frameBytes: 0, write: 0 }
+      let recsSeen = 0
       for (const [k, f] of factsFrames.entries()) {
         const recs = (JSON.parse(f.text) as { recs: unknown[] }).recs
+        recsSeen += recs.length
         const recsBytes = recs.reduce<number>((n, r) => n + utf8(JSON.stringify(r)), 0)
         if (f.inLive) most.inLive++
         most.recs = Math.max(most.recs, recs.length)
@@ -632,6 +679,10 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
         most.write = Math.max(most.write, n)
         if (n > FACT_WRITE_BYTES + line) problems.push(`run ${run} write ${k}: ${n} ${w.chars !== undefined ? 'characters' : 'bytes'}, past ${FACT_WRITE_BYTES + line}`)
       }
+      // What the bounds walked was there, and every hook ran.
+      if (recsSeen < own.length) problems.push(`run ${run}: the facts frames seen hold ${recsSeen} of ${own.length} records`)
+      if (ran.lives === 0 || ran.flushes === 0 || ran.compactions === 0 || writes.length === 0) problems.push(`run ${run}: a hook never ran (live ${ran.lives}, log writes ${ran.flushes}, compactions ${ran.compactions}, pieces ${writes.length})`)
+      if (!(m.steppedMs > 0)) problems.push(`run ${run}: no turn had a step`)
       turns.push(m)
       reports.push(runLine(`run ${run}`, m, wallMs, `, work: ${factsFrames.length} facts frames, ${most.inLive} inside a live send, at most ${most.recs} records and ${most.frameBytes} bytes of records a frame of more than one; ${writes.length} writes of the log, at most ${most.write} a piece, at most ${atOnce} under way at once`))
     }
@@ -661,11 +712,15 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
     startWalCheckpointer()
     const locker = farSide(['lock', SESSION_DB_PATH])
     await locker.line('ready')
-    const { ROWS_PART_ROWS } = await import('../../../src/core/session-channel/channel.js')
-    const { FACTS_APPLY_MAX_RECS } = await import('../../../src/core/session-channel/leader-apply.js')
+    const channelJs = await import('../../../src/core/session-channel/channel.js')
+    const leaderApplyJs = await import('../../../src/core/session-channel/leader-apply.js')
     const results: Array<{ name: string; turnMs: number; steppedMs: number; report: string; judged: boolean; scenario: string }> = []
     const problems: string[] = []
-    expect([ROWS_PART_ROWS, FACTS_APPLY_MAX_RECS].every((n) => n > 0)).toBe(true)
+    {
+      const [product, measured] = pinOf({ ROWS_PART_ROWS: channelJs.ROWS_PART_ROWS, FACTS_APPLY_MAX_RECS: leaderApplyJs.FACTS_APPLY_MAX_RECS })
+      expect(product, 'the sizes this guard was measured at: another is a new measurement').toEqual(measured)
+    }
+    const { ROWS_PART_ROWS, FACTS_APPLY_MAX_RECS } = MEASURED
 
     /** One send of the host's rows to this leader, the write lock held 200 ms after the third part. */
     async function once(name: string, records: 'none' | 'during', judged = true, scenario = name): Promise<void> {
@@ -674,6 +729,11 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       let partBatches = 0
       const most = { part: 0, end: 0, facts: 0 }
       let caught = false
+      // The read-back's applies (the rows whole in the host's log) and the rows the parts' batches took.
+      let factsTo = 0
+      let factRows = 0
+      let factBatches = 0
+      let partRows = 0
       let held: Promise<void> | null = null
       collectBeforeRun()
       const probe = probeTurns(() => (lockHeld ? ', the other process holding the write lock' : ''))
@@ -708,6 +768,9 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
           probe.begin()
           let r: Awaited<ReturnType<typeof applyHostChannelBatch>>
           try { r = await applyHostChannelBatch(b) } finally { probe.end() }
+          const took = (r as { taken?: number }).taken ?? b.rows.length
+          if (kind === 'part') partRows += took
+          if (kind === 'facts') { factBatches++; factRows += took; factsTo = Math.max(factsTo, b.cursor.seq) }
           probe.note(`${kind}(${b.rows.length} rows ${kb}K, took ${(r as { taken?: number }).taken ?? b.rows.length}) ${(threadCpuMs()! - at).toFixed(1)} [${sql.take()}]`)
           return r
         },
@@ -730,8 +793,12 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       const wallAt = performance.now()
       const host = farSide(['host', rowsFile, `ws://127.0.0.1:${(wss.address() as { port: number }).port}`, records, WALNUT, REPLICA_HOST])
       await host.line('linked')
+      // The host's log holds each own row once, seq 1 to own.length, written after its hello (head
+      // 0): the leader is caught up at the rows end, so the wait is for the position itself, and the
+      // read-back's apply is inside the window (it stopped at the rows end before, review round 3).
+      const head = records === 'during' ? own.length : 0
       const end = Date.now() + 600_000
-      while (!caught && Date.now() < end) await new Promise((r) => setTimeout(r, 20))
+      while ((!caught || factsTo < head) && Date.now() < end) await new Promise((r) => setTimeout(r, 20))
       if (held) await held
       const m = probe.stop()
       const wallMs = performance.now() - wallAt
@@ -741,7 +808,12 @@ describe.skipIf(process.platform !== 'linux')('a host\'s rows send, on a busy de
       await new Promise<void>((resolve) => wss.close(() => resolve()))
       expect(caught, name).toBe(true)
       expect(loadChannelCursor(REPLICA_HOST)?.logId, name).not.toBe('old-log')
-      const report = runLine(name, m, wallMs, `, ${partBatches} part batches, work: at most ${most.part} rows a part's batch, ${most.end} rows in the batch settling the rows, ${most.facts} records a facts batch`)
+      // What the case judges was there: every row came in parts, and the log's rows applied as facts.
+      expect(partRows, `${name}: the rows the parts' batches took`).toBe(own.length)
+      expect(factsTo, `${name}: the read-back applied up to the host log's head`).toBe(head)
+      expect(factRows, `${name}: every row of the log applied as a fact`).toBe(head)
+      expect(m.steppedMs, `${name}: a turn had a step`).toBeGreaterThan(0)
+      const report = runLine(name, m, wallMs, `, ${partBatches} part batches, ${factBatches} facts batches of ${factRows} rows, work: at most ${most.part} rows a part's batch, ${most.end} rows in the batch settling the rows, ${most.facts} records a facts batch`)
       results.push({ name, turnMs: m.turnMs, steppedMs: m.steppedMs, report, judged, scenario })
     }
 
@@ -814,5 +886,42 @@ describe('verdict 3 judges the turns a step ran in, and reports the others', () 
     expect(b.idle.over).toHaveLength(1)
     expect(line).toContain(`past ${CALL_CPU_FLOOR_MS} ms: ${b.idle.over[0]}`)
     expect(b.idle.over[0]).toMatch(/^6\d\.\d ms CPU in [0-9.]+ ms wall, ([0-9.]+ ms on a CPU, [0-9.]+ ms waiting to run, \d+ slices|no schedstat)/)
+  })
+
+  it.runIf(threadCpuIsPrecise)('a step started by mark() or note() names its turn, and a step under way names every turn between its begin and its end', async () => {
+    const marked = probeTurns()
+    await turnsPass()
+    marked.mark()
+    spin(60)
+    await turnsPass()
+    const a = marked.stop()
+    expect(a.steppedMs, 'mark() then 60 ms in its turn').toBeGreaterThanOrEqual(60)
+
+    const noted = probeTurns()
+    await turnsPass()
+    noted.note('a step')
+    spin(60)
+    await turnsPass()
+    const b = noted.stop()
+    expect(b.steppedMs, 'note() then 60 ms in its turn').toBeGreaterThanOrEqual(60)
+
+    // The long turn holds neither the begin nor the end: only the step under way names it (a log
+    // write between its pieces, an apply that waited for the lock).
+    const spanned = probeTurns()
+    await turnsPass()
+    spanned.begin()
+    await turnsPass()
+    spin(60)
+    await turnsPass()
+    spanned.end()
+    await turnsPass()
+    const c = spanned.stop()
+    expect(c.steppedMs, '60 ms in a turn between a begin and an end').toBeGreaterThanOrEqual(60)
+    expect(c.idle.over, 'no turn with no step past the top').toEqual([])
+  })
+
+  it('the budget and the top are the values this guard was measured at (another is a new measurement)', () => {
+    const [product, measured] = pinOf({ LOOP_SQLITE_BUDGET_MS: PRODUCT_BUDGET_MS, CALL_CPU_FLOOR_MS: SHARED_TOP_MS })
+    expect(product).toEqual(measured)
   })
 })
