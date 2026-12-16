@@ -17,6 +17,7 @@ const ROOT = path.resolve(import.meta.dirname, '../..')
 
 const KEPT: Record<string, string> = {
   'tests/scripts/mac-ps-broker.test.ts': 'lists the ps argument shapes the Mac broker accepts; it measures nothing',
+  'tests/core/machine-load-log.test.ts': 'checks the ps arguments of the machine load line, which names the busiest processes of a minute (whole seconds are enough there); it holds no share under a limit',
 }
 
 function files(dir: string): string[] {

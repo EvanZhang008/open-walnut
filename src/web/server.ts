@@ -2116,6 +2116,16 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   } catch (err) {
     log.web.warn('stall recorder failed to start', { error: err instanceof Error ? err.message : String(err) })
   }
+  // The machine's load, one line a minute (src/core/machine-load-log.ts), so a slow page or a late
+  // trigger can be read next to it.
+  if (process.env.WALNUT_MACHINE_LOAD_LOG !== '0' && !process.env.VITEST) {
+    try {
+      const { startMachineLoadLog } = await import('../core/machine-load-log.js')
+      startMachineLoadLog()
+    } catch (err) {
+      log.web.warn('machine load log failed to start', { error: err instanceof Error ? err.message : String(err) })
+    }
+  }
   // File pool watch: a stall the loop monitor cannot see, every file call waiting behind a
   // pool of held file threads, and who holds them (src/core/file-pool-watch.ts).
   if (process.env.WALNUT_FILE_POOL_WATCH !== '0' && !process.env.VITEST) {

@@ -129,6 +129,7 @@ export const CLOCKS: Record<string, Clock[]> = {
   'src/core/sqlite-wal-checkpoint.ts': [['gated', 'Every 10 s checkpoints a database whose WAL holds its threshold (PASSIVE, on a worker thread): pages move from the WAL into the database file, its rows unchanged; checkpointRound asks homeWritesStopped() first.']],
   'src/core/file-pool-watch.ts': [['none', 'A 5 s probe stats the data home and logs; the capture runs sample/lsof or reads /proc. Writes nothing.'], ['none', 'The 50 ms heartbeat during one probe: memory only.']],
   'src/core/slow-call-sampler.ts': [['none', 'The 50 ms interval runs in the worker and reads a shared stamp;']],
+  'src/core/machine-load-log.ts': [['none', 'Every minute runs ps off the loop and logs the machine load, its CPU in use and the busiest processes: a log line only, no file write (stopMachineLoadLog in stopServer).']],
   'src/core/stall-recorder-checkpoints.ts': [['none', 'Memory only: a 100 ms ring buffer of CPU checkpoints.']],
   'src/core/stall-recorder.ts': [['none', '238: rolling CPU-profile window rotation (in memory until a stall is kept); 532: hourly stats log line.']],
   'src/core/standby/apply-status.ts': [['not-server', 'Not the leader\'s server: it runs inside `walnut standby receive` as a background job on the STANDBY machine (receiveApply, called only from receive.ts), via the daemon\'s exec.run;']],

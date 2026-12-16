@@ -91,6 +91,7 @@ const REPORTS: Record<string, string> = {
   'scripts/leader-switch/real/preflight.sh': 'prints the other machine\'s load for rehearsal (b)\'s one-time go or no-go (real-world.ts judgeFacts: refuse at or above the core count), never waits on it',
   'scripts/pw-cleanup.sh': 'prints the load in its status',
   'src/core/file-pool-watch.ts': 'writes the machine load into a held file pool line, never waits on it',
+  'src/core/machine-load-log.ts': 'writes the load, with the machine CPU in use and the busiest processes, into a line once a minute, never waits on it',
   'src/core/session-health-monitor.ts': 'writes the load per core into its slow-tick warning, never waits on it',
   'src/core/stall-recorder-hold.ts': 'writes the load into a stall record',
   'src/core/sessions/host-history-answer.ts': 'writes the load into its slow-answer line (host history answer slow), never waits on it',

@@ -122,6 +122,7 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/core/file-pool-watch.ts': [UNREAD, UNREAD],
   'src/core/slow-call-sampler.ts': [UNREAD],
   'src/core/stall-recorder-checkpoints.ts': [UNREAD],
+  'src/core/machine-load-log.ts': [['light', 'Once a minute it starts ps through spawn-off-thread (the child starts off the loop), sums two readings and writes one log line; a tick still waiting on ps skips the next one: next to nothing on the loop at a wake.']],
   'src/core/stall-recorder.ts': [UNREAD],
   'src/core/standby/runner.ts': [UNREAD],
   'src/core/status-consistency.ts': [UNREAD],
