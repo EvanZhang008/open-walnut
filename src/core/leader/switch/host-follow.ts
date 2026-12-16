@@ -51,7 +51,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { assertOutwardDoor, leaderPermitActive } from './doors.js'
 import { cleanDoorUrls, doorKeyId, doorUrlRefusal } from '../../session-channel/door-wire.js'
-import type { PermitPair } from '../../session-channel/channel.js'
+import type { PermitPair } from '../../session-channel/permit-pair.js'
 import { checkHostRoot, HOST_ROOT, walnutDirs, walnutDirsOf, type WalnutHostDirs } from '../../host-server/install.js'
 import type { SwitchServiceRun } from '../../host-server/switch-held.js'
 

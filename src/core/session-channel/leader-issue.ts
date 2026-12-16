@@ -39,7 +39,7 @@ import { foundHostUnadopted, type FoundFlags } from '../hosts/found-hosts.js'
 import { hostSwitchNow } from './switch.js'
 import { anyHostRevoked, hostAliasesNow, hostRevokedNow, revokedAsIn, setRevokedHosts, stickyAliasesOf } from './revoked-hosts.js'
 import type { Duplex } from 'node:stream'
-import type { PermitPair } from './channel.js'
+import type { PermitPair } from './permit-pair.js'
 
 /** A host already checked is asked again at most this often (its doors unchanged). */
 export const CHECK_EVERY_MS = 10 * 60_000

@@ -26,7 +26,8 @@
  */
 import type { Duplex } from 'node:stream'
 import { callArgsOut } from './host-calls.js'
-import { attachLeaderChannel, isChannelFrame, type ChannelCursor, type ChannelFrame, type ChannelLink, type PermitPair } from './channel.js'
+import { attachLeaderChannel, isChannelFrame, type ChannelCursor, type ChannelFrame, type ChannelLink } from './channel.js'
+import type { PermitPair } from './permit-pair.js'
 import { HOST_SESSIONS_PATH, HostCallError, hostSessionsOff, type LiveState } from './host-api.js'
 import { hostSessionsAnswered } from './host-sessions-off.js'
 import { createLeaderApply, HostRevoked } from './leader-apply.js'

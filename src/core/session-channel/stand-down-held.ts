@@ -23,7 +23,7 @@
  *
  * What the leader hears of them (land 6 review, N5): the emitter wrote each turn end of the
  * stand-down to the fact log at once, marked `standDownHeld` (host-resend.ts turnEndStamp). A leader
- * that reads that mark (it says so on its resume: channel.ts LEADER_READS, READS_HELD_TURN_ENDS)
+ * that reads that mark (it says so on its resume: channel.ts READS_HELD_TURN_ENDS)
  * notes the turn end for its boot reconcile but says nothing of it (leader-apply.ts), so a misfire's
  * newer leader never moves the task to NEED_ACTION and pushes for a turn the host is about to
  * continue. The host owes that leader the end instead, said again once it is judged: stamped as its

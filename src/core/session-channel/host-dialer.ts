@@ -27,7 +27,8 @@
  * the leader issues again (over its own link) is dialed at once. A door URL must be wss://, or
  * ws:// to loopback (an ssh tunnel).
  */
-import { comparePermit, isChannelFrame, type HostChannel, type PermitPair } from './channel.js'
+import { isChannelFrame, type HostChannel } from './channel.js'
+import { comparePermit, type PermitPair } from './permit-pair.js'
 import { DOOR_CLOSE, doorKeyId, doorSecret, doorUrlRefusal, hostDoorProof, isDoorFrame, leaderDoorProof, proofsEqual, type DoorFrame } from './door-wire.js'
 import { readHostCredential, updateHostCredentialDoors, type HostCredential } from './host-credential-file.js'
 import { answerDoorCall, type DoorPeer } from './door-calls.js'

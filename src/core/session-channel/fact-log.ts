@@ -57,7 +57,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { SNAPSHOT_FACTS, TURN_END_FACT, TURN_SUMMARY_FACTS } from './event-classes.js'
-import { comparePermit, isPermitPair, type PermitPair } from './channel.js'
+import { comparePermit, isPermitPair, type PermitPair } from './permit-pair.js'
 import { startLoopBudget } from './start-budget.js'
 
 export interface FactRef { epoch?: string; v?: number; bytes: number }

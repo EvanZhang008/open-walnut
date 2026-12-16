@@ -26,7 +26,9 @@ export const MAX_LABELS = 400;
 
 // host-call: the answer text of each call this leader made to a host's server, by host and route
 // (session-channel/leader-links.ts requestOverStream).
-export type Wire = 'daemon-in' | 'daemon-out' | 'channel-in' | 'http-out' | 'sqlite' | 'host-call';
+// channel-rec: the records of one session-channel facts frame in eight, by host and record kind,
+// as they crossed (session-channel/lean-records.ts sampleRecordSizes): which records `channel-in` is.
+export type Wire = 'daemon-in' | 'daemon-out' | 'channel-in' | 'channel-rec' | 'http-out' | 'sqlite' | 'host-call';
 
 interface Tally { n: number; chars: number }
 interface Bucket { start: number; by: Map<string, Tally> }

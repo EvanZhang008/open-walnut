@@ -33,7 +33,8 @@ import { startHostDialer, type HostDialer } from '../../../src/core/session-chan
 import { readHostCredential, updateHostCredentialDoors, writeHostCredentialFile } from '../../../src/core/session-channel/host-credential-file.js'
 import { _resetDoorCallPrefixesForTesting, allowDoorCallPrefix, answerDoorCall } from '../../../src/core/session-channel/door-calls.js'
 import { setMachineIdHomeForTest } from '../../../src/core/machine-id.js'
-import type { HostChannel, PermitPair } from '../../../src/core/session-channel/channel.js'
+import type { HostChannel } from '../../../src/core/session-channel/channel.js'
+import type { PermitPair } from '../../../src/core/session-channel/permit-pair.js'
 import type { ChannelSocket } from '../../../src/core/session-channel/leader-links.js'
 
 const MACHINE = 'd4'.repeat(16)

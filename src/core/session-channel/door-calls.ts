@@ -8,7 +8,7 @@
 import { HOST_CREDENTIAL_PATH, HOST_DOORS_PATH } from './door-wire.js'
 import { HOST_SESSIONS_OFF, HOST_SESSIONS_PATH } from './host-api.js'
 import type { HostSessionRoutes } from './host-routes.js'
-import type { PermitPair } from './channel.js'
+import type { PermitPair } from './permit-pair.js'
 
 /**
  * Who a call frame comes from: the leader at the other end of this host's dialed socket, which proved

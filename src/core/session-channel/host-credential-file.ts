@@ -16,7 +16,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { machineIdFile, readMachineId } from '../machine-id.js'
 import { cleanDoorUrls, doorKeyId, doorUrlRefusal, DOOR_SECRET_RE } from './door-wire.js'
-import { comparePermit, isPermitPair, type PermitPair } from './channel.js'
+import { comparePermit, isPermitPair, type PermitPair } from './permit-pair.js'
 
 const WALNUT_ID_RE = /^[A-Za-z0-9_.-]{1,128}$/
 

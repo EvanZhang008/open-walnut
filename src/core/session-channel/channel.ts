@@ -16,9 +16,9 @@
  *                         (comparePermit): permitNumber the write permission's record number (0
  *                         while the permit system is off), epoch the leader's claim on this host;
  *                         a resume without `epoch` (an older leader) reads as (0, permitNumber).
- *                         reads: the marks on records this leader's build reads (LEADER_READS;
- *                         absent: an older leader that reads none), so a host says a record again
- *                         only to a leader that waits for it (stand-down-held.ts)
+ *                         reads: the marks on records this leader's build reads (READS_HELD_TURN_ENDS
+ *                         and lean-records.ts leaderLean; absent: an older leader that reads none),
+ *                         so a host says a record again only to one that waits (stand-down-held.ts)
  *                         The host refuses a pair lower than the highest it has seen (a leader
  *                         that lost its permit replays nothing and trims nothing)
  *   listener -> host listen {walnutId}        a reader that never confirms (the cloud companion):
@@ -33,7 +33,10 @@
  *                         frame's position, so a frame of a replaced link is skipped whole
  *   host -> reader  facts {recs, replay?, sentAt} records in seq order; `replay`: read back from the
  *                         log, not live; `now`/`sentAt`: the host's clock, so the leader can tell
- *                         how old a record is on its own clock (late facts, below)
+ *                         how old a record is on its own clock (late facts, below); to a leader
+ *                         whose resume names this host's lean token, what the link already carried
+ *                         unchanged is left out and put back on arrival (`lean`: the lean frame's
+ *                         number on this link; lean-records.ts)
  *   host -> reader  flow  {sid, name, data}   a text delta: only to a reader that is caught up
  *   leader -> host  ack   {logId, upTo}       the leader applied everything up to `upTo`
  *   leader -> host  resync {sids}             rows the leader could not apply as sent (no base row, a
@@ -54,14 +57,16 @@
 import type { FactLog, FactRecord } from './fact-log.js'
 import { FlowMerger } from './flow-merge.js'
 import { noteDroppedRecords } from './dropped-records.js'
+import { hostLean, leaderLean, noteLeanRebuildFailed, sampleRecordSizes, type LeanRecordRebuild, type LeanRecordRules, type LeanRecordShaper } from './lean-records.js'
 import type { SessionRecord } from '../types.js'
+import { comparePermit, permitOfResume, type PermitPair } from './permit-pair.js'
 
 export type ChannelFrame =
   | { ch: 'sf'; op: 'hello'; walnutId: string; hostId: string; logId: string; floor: number; head: number; now?: number }
   | { ch: 'sf'; op: 'resume'; walnutId: string; hostId: string; permitNumber: number; epoch?: number; logId: string; after: number; reads?: string[] }
   | { ch: 'sf'; op: 'listen'; walnutId: string }
   | { ch: 'sf'; op: 'rows'; rows: SessionRecord[]; upTo: number; rowsAt: number; logId: string; gone?: string[] }
-  | { ch: 'sf'; op: 'facts'; recs: FactRecord[]; replay?: true; sentAt?: number }
+  | { ch: 'sf'; op: 'facts'; recs: FactRecord[]; replay?: true; sentAt?: number; lean?: number }
   | { ch: 'sf'; op: 'flow'; sid: string; name: string; data: unknown; to?: string[] }
   | { ch: 'sf'; op: 'ack'; logId: string; upTo: number }
   | { ch: 'sf'; op: 'resync'; sids: string[] }
@@ -77,41 +82,15 @@ export function isChannelFrame(v: unknown): v is ChannelFrame {
   return !!f && typeof f === 'object' && f.ch === 'sf' && typeof f.op === 'string'
 }
 
-/** Which leader a host trusts: the write permission's record number (0: no permit system), then the leader's claim epoch. */
-export interface PermitPair { permitNumber: number; epoch: number }
-
-/** Is `v` a pair of two safe non-negative integers? */
-export function isPermitPair(v: unknown): v is PermitPair {
-  const p = v as Partial<PermitPair> | null
-  return !!p && typeof p === 'object' && Number.isSafeInteger(p.permitNumber) && Number.isSafeInteger(p.epoch) && p.permitNumber! >= 0 && p.epoch! >= 0
-}
-
-/**
- * The one comparison of two leaders' standing (resume and the door's welcome): by permitNumber,
- * then by epoch. Negative when `a` is lower, 0 when equal, positive when higher.
- */
-export function comparePermit(a: PermitPair, b: PermitPair): number {
-  if (a.permitNumber !== b.permitNumber) return a.permitNumber < b.permitNumber ? -1 : 1
-  if (a.epoch !== b.epoch) return a.epoch < b.epoch ? -1 : 1
-  return 0
-}
-
-/** A resume's pair: an older leader sends no epoch, and its permitNumber was the epoch (0, n). */
-export function permitOfResume(f: { permitNumber?: unknown; epoch?: unknown }): PermitPair | null {
-  const pair = f.epoch === undefined ? { permitNumber: 0, epoch: f.permitNumber as number } : { permitNumber: f.permitNumber as number, epoch: f.epoch as number }
-  return isPermitPair(pair) ? pair : null
-}
-
 /** A leader reads the `standDownHeld` mark on a turn end: it says nothing of one and waits for the host to say it again (stand-down-held.ts). */
 export const READS_HELD_TURN_ENDS = 'stand-down-held-v1'
-/** What this build's leader names on its resume (`reads`). */
-export const LEADER_READS: readonly string[] = [READS_HELD_TURN_ENDS]
 
 /** Records per facts frame when the log is read back, and about the most bytes one frame holds. */
 const REPLAY_BATCH = 256
 const REPLAY_FRAME_BYTES = 4 * 1024 * 1024
 
-interface Reader { link: ChannelLink; leader: boolean; caughtUp: boolean; sentUpTo: number; alive: boolean; reads: ReadonlySet<string> }
+/** `lean`: what this reader was sent, for a leader that reads lean records (lean-records.ts); null: whole records. */
+interface Reader { link: ChannelLink; leader: boolean; caughtUp: boolean; sentUpTo: number; alive: boolean; reads: ReadonlySet<string>; lean: LeanRecordShaper | null }
 
 export interface HostChannelOptions {
   log: FactLog
@@ -127,6 +106,8 @@ export interface HostChannelOptions {
   onLeaderLinked?(): void
   /** How long text and thinking deltas merge into one flow frame (flow-merge.ts; 0: each goes at once). */
   flowMergeMs?: number
+  /** The rules this end leans by (default this build's; a test plays an end of another build). */
+  leanRules?: LeanRecordRules
   now?: () => number
   onLog?: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 }
@@ -144,7 +125,7 @@ export class HostChannel {
 
   /** A new link (either direction). Returns the frame handler and the close handler for it. */
   attach(link: ChannelLink): { onFrame(frame: ChannelFrame): void; onClose(): void } {
-    const reader: Reader = { link, leader: false, caughtUp: false, sentUpTo: 0, alive: true, reads: new Set() }
+    const reader: Reader = { link, leader: false, caughtUp: false, sentUpTo: 0, alive: true, reads: new Set(), lean: null }
     const log = this.o.log
     // The head is every record this host holds now, a buffered one too: the leader is caught up
     // (onCaughtUp) only once it has them all, and a buffered one reaches it live after its flush.
@@ -221,6 +202,7 @@ export class HostChannel {
     }
     reader.leader = true
     reader.reads = new Set(Array.isArray(f.reads) ? f.reads.filter((x): x is string => typeof x === 'string') : [])
+    reader.lean = hostLean(reader.reads, this.o.leanRules)
     this.leaderReader = reader
     this.readers.add(reader)
     try {
@@ -270,7 +252,8 @@ export class HostChannel {
       if (recs.length === 0) { reader.sentUpTo = Math.max(reader.sentUpTo, head); continue }
       for (const frame of replayFrames(recs)) {
         if (!reader.alive) return
-        reader.link.send({ ch: 'sf', op: 'facts', recs: frame, replay: true, sentAt: this.now() })
+        // Leaned frame by frame, in order: a long read-back never shapes all of it in one turn.
+        reader.link.send({ ch: 'sf', op: 'facts', ...(reader.lean ? reader.lean.frame(frame) : { recs: frame }), replay: true, sentAt: this.now() })
         reader.sentUpTo = frame[frame.length - 1].seq
         // The event loop between frames: a large read-back never holds this service for its whole length.
         await new Promise<void>((resolve) => setImmediate(resolve))
@@ -287,7 +270,7 @@ export class HostChannel {
       if (!r.alive || !r.caughtUp) continue
       const fresh = recs.filter((x) => x.seq > r.sentUpTo)
       if (fresh.length === 0) continue
-      r.link.send({ ch: 'sf', op: 'facts', recs: fresh, sentAt: this.now() })
+      r.link.send({ ch: 'sf', op: 'facts', ...(r.lean ? r.lean.frame(fresh) : { recs: fresh }), sentAt: this.now() })
       r.sentUpTo = fresh[fresh.length - 1].seq
     }
   }
@@ -321,6 +304,8 @@ export interface ChannelCursor { logId: string; seq: number }
 /**
  * One applied record, as the leader's handler gets it. `happenedAt`: when it happened, on this
  * leader's clock (the host's `at` moved by the link's offset), the time a late fact is counted by.
+ * Read only: its `data` may share values with later records of the link (lean-records.ts), so a
+ * reader copies what it would change, never edits it in place.
  */
 export interface AppliedFact extends FactRecord { late: boolean; happenedAt: number }
 
@@ -348,6 +333,8 @@ export interface LeaderChannelOptions {
   /** How old a record must be, on this leader's clock, when it is applied to read as late (default 60 s). */
   lateMs?: number
   ackEveryMs?: number
+  /** The rules this end rebuilds lean records by (default this build's; a test plays an end of another build). */
+  leanRules?: LeanRecordRules
   now?: () => number
   onLog?: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 }
@@ -371,6 +358,8 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
     offset = offset === null ? d : Math.min(offset, d)
   }
   let chain: Promise<void> = Promise.resolve()
+  /** What the host left out of this link's records (lean-records.ts), put back as each frame arrives; null: the resume asked for whole records. */
+  let lean: LeanRecordRebuild | null = null
   let ackTimer: ReturnType<typeof setTimeout> | null = null
   let open = true
   /** The host log's head its hello named, until the position reaches it (then null: said once). */
@@ -420,7 +409,9 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
           // its rows first (channel header). A host it never heard of replays its log from the start.
           const p = o.permit()
           const after = known || !c ? cursor.seq : -1
-          link.send({ ch: 'sf', op: 'resume', walnutId: o.walnutId, hostId, permitNumber: p.permitNumber, epoch: p.epoch, logId, after, reads: [...LEADER_READS] })
+          const leanEnd = leaderLean(hostId, o.leanRules, now())
+          lean = leanEnd.rebuild
+          link.send({ ch: 'sf', op: 'resume', walnutId: o.walnutId, hostId, permitNumber: p.permitNumber, epoch: p.epoch, logId, after, reads: [READS_HELD_TURN_ENDS, ...leanEnd.reads] })
           helloHead = Number.isFinite(frame.head) ? frame.head : 0
           // A rows frame comes first when the leader asked for them (-1), whatever the position.
           if (after >= 0) noteCaughtUp()
@@ -438,8 +429,19 @@ export function attachLeaderChannel(link: ChannelLink, o: LeaderChannelOptions):
         })
       } else if (frame.op === 'facts') {
         noteHostClock(frame.sentAt)
-        if (waiting && waiting.length < COALESCE_MAX_FRAMES) { waiting.push(frame); return }
-        const batch = [frame]
+        const sent = Array.isArray(frame.recs) ? frame.recs : []
+        sampleRecordSizes(hostId, sent)
+        // Every lean frame, in arrival order, before any is skipped: both ends keep the same state.
+        const recs = frame.lean === undefined ? sent : lean ? lean.frame(frame.lean, sent) : null
+        if (!recs) {
+          noteLeanRebuildFailed(hostId, (msg, data) => o.onLog?.('warn', msg, data), now())
+          open = false
+          link.close('lean_rebuild_failed')
+          return
+        }
+        const whole = { ...frame, recs }
+        if (waiting && waiting.length < COALESCE_MAX_FRAMES) { waiting.push(whole); return }
+        const batch = [whole]
         serial(async () => {
           if (waiting === batch) waiting = null
           const all = batch.flatMap((f) => f.recs)

@@ -40,7 +40,7 @@
  */
 import os from 'node:os'
 import path from 'node:path'
-import { comparePermit, isPermitPair, type PermitPair } from './channel.js'
+import { comparePermit, isPermitPair, type PermitPair } from './permit-pair.js'
 import { allowDoorCallPrefix, type DoorPeer } from './door-calls.js'
 import type { HandedOverHome } from '../../lib/leader-home-gate.js'
 import { isKeepPointerRead } from '../hosts/host-exec-keep.js'
