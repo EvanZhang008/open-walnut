@@ -410,3 +410,64 @@ describe('a file picked from the viewer\'s tree', () => {
     })
   }
 })
+
+type UrlSyncMod = typeof import('../../web/src/hooks/useUrlSync')
+/** What Home's address sync was asked to apply, in order (null: nothing pending). */
+const applied: Array<{ taskId: string | null; fromLoad: boolean } | null> = []
+
+/** Home: a session column (a phone layer on a phone) and the address sync, which applies a Back or Forward. */
+function Home({ sync }: { sync: UrlSyncMod }) {
+  const phone = phoneMod.usePhoneLayout()
+  const { pending, clearPending } = sync.useUrlSync({ focusedTaskId: 't-1', sessionColumns: ['s-1'], activeProject: undefined, visible: true })
+  store.usePhoneOverlay({ id: SID, kind: 'session', open: phone, keepOnBreakpoint: true, bar: { title: 'Session' }, onClose: () => {} })
+  useEffect(() => {
+    applied.push(pending ? { taskId: pending.taskId, fromLoad: pending.fromLoad } : null)
+    if (pending) clearPending()
+  }, [pending, clearPending])
+  return null
+}
+/** AppShell installs the store in its own effect, after Home's (React runs child effects first). */
+function HomeShell({ sync }: { sync: UrlSyncMod }) {
+  useEffect(() => { install() }, [])
+  return createElement(Home, { sync })
+}
+
+describe('the layers\' own unwind as the window widens is not a Back for the address sync', () => {
+  for (const order of ['first load', 'after a remount'] as const) {
+    it(`${order}: widening lands on Home's ?task= entry and opens nothing; the user's own Back still applies`, async () => {
+      // 2026-12-15, files-changed-ask-here.spec.ts:650 on the built SPA: the unwind's popstate came
+      // after the page was desktop, read as a Back, and its ?task= opened the task's detail over the session.
+      const sync = await import('../../web/src/hooks/useUrlSync')
+      const savedLocation = win.location
+      win.location = { href: 'http://localhost/?task=t-1', pathname: '/', search: '?task=t-1' }
+      try {
+        applied.length = 0
+        if (order === 'after a remount') install()
+        container = doc.createElement('div')
+        doc.body.appendChild(container)
+        root = createRoot(container, { onUncaughtError: (e: unknown) => { errors.push(e) }, onCaughtError: (e: unknown) => { errors.push(e) } })
+        await step(() => root!.render(createElement(HomeShell, { sync })))
+        expect(applied.filter(Boolean)).toEqual([{ taskId: 't-1', fromLoad: true }])
+        await setPhone(true)
+        expect(store.phoneOverlayIds()).toEqual([SID])
+        expect(hist().i).toBe(1)
+        // The address the sync writes from here on (its debounced first write is over by now).
+        await step(() => new Promise((r) => setTimeout(r, 400)))
+        const written: unknown[] = []
+        const replace = hist().replaceState.bind(hist())
+        hist().replaceState = (s: unknown, _t?: string, url?: unknown) => { written.push(url); replace(s) }
+        await setPhone(false)
+        expect(errors).toEqual([])
+        expect(hist().i, 'the unwind took the layer\'s entry off history').toBe(0)
+        expect(applied.filter(Boolean), 'the unwind applied the address it landed on').toEqual([{ taskId: 't-1', fromLoad: true }])
+        expect(written, 'the address the unwind landed on is written again from the page').toContain('/?s1=s-1&task=t-1')
+        // A Back the user takes on the desktop is still applied.
+        hist().pushState(null)
+        await step(() => hist().back())
+        expect(applied.filter(Boolean)).toEqual([{ taskId: 't-1', fromLoad: true }, { taskId: 't-1', fromLoad: false }])
+      } finally {
+        win.location = savedLocation
+      }
+    })
+  }
+})

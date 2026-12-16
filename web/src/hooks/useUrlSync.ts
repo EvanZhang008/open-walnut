@@ -4,6 +4,7 @@ import { projectToUrl, projectFromUrl } from '@/components/tasks/task-tabs';
 import { isPlaceholderColumnId } from '@/utils/column-ids';
 import { getThreadLeaves, subscribeThreadLeaves, threadParamsFor } from '@/utils/thread-stack-persist';
 import { isPhoneLayout } from './usePhoneLayout';
+import { isPhoneOverlayLanding } from './usePhoneOverlayHistory';
 
 // `?proj=` <-> internal tab id mapping lives in components/tasks/task-tabs.ts,
 // next to the sentinel definitions it encodes (and unit-testable without this
@@ -143,19 +144,25 @@ export function useUrlSync(opts: UseUrlSyncOpts): {
 
   // Popstate listener — browser back/forward (rare on SPA, but handle gracefully)
   useEffect(() => {
-    const handlePopState = () => {
+    const handlePopState = (event: PopStateEvent) => {
       if (window.location.pathname !== '/') return;
       // C24: on a phone, back and forward move between layers, and each layer's
       // own entry closes it (usePhoneOverlayHistory). The Home entry still
       // carries the `?task=` a row tap wrote, so applying it here reopened the
       // task detail the user had just peeled off with two backs.
       if (isPhoneLayout()) return;
+      // The same entry, reached by the layers' own unwind as the window widens past
+      // phone width: the page is desktop by then, and applying its `?task=` opened the
+      // task detail over the session the user had open. The page stays as it is, and so
+      // the address is written again from it: the entry holds the address it had when the
+      // first layer opened.
+      if (isPhoneOverlayLanding(event)) { schedule({ now: true }); return; }
       const parsed = parseUrlParams(false);
       if (parsed) setPending(parsed);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [schedule]);
 
   return { pending, clearPending };
 }

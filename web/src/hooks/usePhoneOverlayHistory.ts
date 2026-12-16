@@ -325,8 +325,29 @@ function removeFromStack(e: LiveEntry): boolean {
   return stack.length !== before;
 }
 
+/** Each popstate as first read: the landing of a back or go this store made itself, or not. */
+const ownLandings = new WeakMap<object, boolean>();
+
+/**
+ * True when this popstate is the landing of a history step the phone layers took themselves (a
+ * layer's close, the unwind as the window leaves phone width), not the user's Back or Forward.
+ * Such a landing is only bookkeeping: the entry it lands on carries the address the page had
+ * when the first layer opened, which is not where the user is (2026-12-15: widening from phone
+ * width landed on Home's `?task=` entry, and the address sync opened that task's detail over the
+ * session). Fixed at the first read of the event, so a listener added before this store's own
+ * gets the same answer as one added after it.
+ */
+export function isPhoneOverlayLanding(event: object): boolean {
+  let own = ownLandings.get(event);
+  if (own === undefined) {
+    own = pendingBacks > 0;
+    ownLandings.set(event, own);
+  }
+  return own;
+}
+
 function onPopState(event: PopStateEvent): void {
-  if (pendingBacks > 0) pendingBacks -= 1;
+  if (isPhoneOverlayLanding(event)) pendingBacks = Math.max(0, pendingBacks - 1);
   if (pendingBacks === 0 && pendingBackTimer) { clearTimeout(pendingBackTimer); pendingBackTimer = null; }
   const { kept, closed } = popToDepth(stack, markerDepth(event.state));
   if (closed.length > 0) {
