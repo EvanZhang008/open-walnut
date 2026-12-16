@@ -458,8 +458,8 @@ export function assertPathAllowed(
       throw new FileContentError('Path not permitted', 403)
     }
     // …and never WRITE a local file there at all. The cloud replica's only
-    // readable roots ARE its live session state (/tmp/open-walnut/sessions.json,
-    // the stream JSONLs) — handing a paired device an editor for those is a
+    // readable roots ARE its live session state (the daemon's runtime dir, the
+    // stream JSONLs) — handing a paired device an editor for those is a
     // corruption vector with no user-facing purpose. Remote (`host=`) writes are
     // unaffected: they execute on the trusted exec host's daemon.
     if (intent === 'write') {

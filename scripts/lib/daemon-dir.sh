@@ -7,8 +7,9 @@
 #                      /tmp/open-walnut, unless another user owns it (or it is a symlink or a file,
 #                      or it is free and another account's system unit runs its daemon there), then
 #                      $HOME/.cache/open-walnut.
-#   walnut_daemon_dir  the local session daemon's own files (daemon.port, daemon.pid, sessions.json,
-#                      its logs): WALNUT_DAEMON_DIR when set; else the dir a daemon of ours runs in
+#   walnut_daemon_dir  the local session daemon's own files (daemon.port, daemon.pid, its logs, and a
+#                      daemon program's sessions.json; a host's one service keeps that in its state
+#                      dir, src/providers/session-registry-path.ts): WALNUT_DAEMON_DIR when set; else the dir a daemon of ours runs in
 #                      (/tmp/open-walnut, then $HOME/.cache/open-walnut; a pid file from before the
 #                      last boot is no daemon); else the one a login service of ours pins; else the
 #                      one a daemon of ours wrote its files in since this machine booted (the later

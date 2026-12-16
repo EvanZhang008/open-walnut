@@ -121,6 +121,19 @@ describe.each(ROLES)('the one service ($role): fold prewarm', ({ fact }) => {
     expect(report).toMatchObject({ registryFile: handed, registered: 1, outcome: 'ran' })
   })
 
+  it('a pending handover wins over an older registry a service left in the state dir', async () => {
+    // The host ran as a service, went back to two processes, and switches again: the state dir still
+    // holds the old service's registry, and the start overwrites it from the handover.
+    writeRegistry(serviceRegistryFile(state), 'old-service-1')
+    const handed = programRegistryFile(runtime)
+    writeRegistry(handed, 'handed-2')
+    fs.writeFileSync(path.join(state, 'handover.json'), JSON.stringify({ version: 1, registryFile: handed, registry: { version: 1, sessions: {} } }))
+    const report = await prewarmOf()
+    expect(runPrewarm).toHaveBeenCalledTimes(1)
+    expect(runPrewarm.mock.calls[0]![0]).toMatchObject({ registryFile: handed })
+    expect(report).toMatchObject({ registryFile: handed, registered: 1, outcome: 'ran' })
+  })
+
   it('a child that read no sessions where the server counted some is a warning, not "done"', async () => {
     writeRegistry(serviceRegistryFile(state), 'svc-2')
     runPrewarm.mockResolvedValueOnce({ outcome: 'ran', sessions: 0, written: 0, cut: 0, ms: 1, registryFileRead: programRegistryFile(runtime) })
@@ -134,6 +147,8 @@ describe('the two-process setup and a non-service in-process server: fold prewar
   it('reads the registry in the runtime dir (mode start), whatever state dir the env names', async () => {
     writeRegistry(programRegistryFile(runtime), 'prog-1')
     writeRegistry(serviceRegistryFile(state), 'not-mine')
+    // A handover is a service's to take: a daemon program's start never reads one.
+    fs.writeFileSync(path.join(state, 'handover.json'), JSON.stringify({ version: 1, registryFile: serviceRegistryFile(state), registry: { version: 1, sessions: {} } }))
     const prev = process.env.WALNUT_DAEMON_STATE_DIR
     process.env.WALNUT_DAEMON_STATE_DIR = state
     try {

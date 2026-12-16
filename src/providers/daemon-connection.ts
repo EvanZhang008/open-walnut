@@ -7017,6 +7017,10 @@ export class DaemonConnection {
    * and the update is asked again when the prewarm is over. A failed prewarm lets the upgrade go ahead.
    */
   private async holdUpgradeForFoldPrewarm(expected: string, remoteVersion: string): Promise<boolean> {
+    // The remote prewarm reads a daemon program's registry (remoteFoldPrewarmRegistry). A host whose
+    // hello says it is its one service keeps its registry in its state dir, and its own start prewarms
+    // in process (local-daemon.ts): nothing is prepared from here.
+    if (this._servesAs.serves !== 'daemon') return false
     let run = this._foldPrewarm
     if (run && run.version === expected && run.done) return false
     if (!run || run.version !== expected) {

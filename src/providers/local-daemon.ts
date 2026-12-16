@@ -484,14 +484,12 @@ export class LocalDaemon {
       prewarm: async (): Promise<FoldPrewarmReport> => {
         // The registry the runtime about to start keeps: by the same env and mode (a service's is in its state dir).
         const env = await spawnEnv()
-        let registryFile = this.registryFileOf(env)
-        let need = await foldPrewarmNeed(registryFile)
-        // A service's first start after a daemon program handed over: it has no registry of its own
-        // yet (the start writes it from the handover), and adopts from the registry the handover names.
-        if (!need.need && need.why === 'no-registry' && this.service && env.WALNUT_DAEMON_STATE_DIR) {
-          const handed = await pendingHandoverRegistryFile(env.WALNUT_DAEMON_STATE_DIR)
-          if (handed) { registryFile = handed; need = await foldPrewarmNeed(handed) }
-        }
+        // A service start with a handover pending (a daemon program handed over) adopts from the registry
+        // the handover names: the start writes the state dir's registry from it, over any older one a
+        // service left there before the host went back to two processes (daemon-service-handover.ts).
+        const handed = this.service && env.WALNUT_DAEMON_STATE_DIR ? await pendingHandoverRegistryFile(env.WALNUT_DAEMON_STATE_DIR) : null
+        const registryFile = handed ?? this.registryFileOf(env)
+        const need = await foldPrewarmNeed(registryFile)
         if (!need.need) return { registryFile, skipped: need.why }
         const target = inProcessRuntimeTarget()
         // Bounded (fold-prewarm.ts): the child stops at its own deadline, 20 s before the bound,

@@ -120,6 +120,20 @@ describe('DaemonConnection upgrade with a remote fold prewarm', () => {
     expect(stops(seen)).toHaveLength(0)
   })
 
+  it('a host whose hello says it is its one service is never prepared for from here', async () => {
+    // Its registry is in its state dir, not where the remote probe reads (remoteFoldPrewarmRegistry),
+    // and its own start prewarms in process.
+    const conn = new DaemonConnection('devbox', TARGET)
+    ;(conn as unknown as { _servesAs: unknown })._servesAs = { serves: 'walnut-serve', serviceHome: '/home/tester/.open-walnut' }
+    const prewarm = vi.spyOn(priv(conn), 'prewarmRemoteFolds').mockResolvedValue(undefined)
+    await expect(priv(conn).holdUpgradeForFoldPrewarm(EXPECTED_VERSION, 'walnut-daemon-old00000')).resolves.toBe(false)
+    expect(prewarm).not.toHaveBeenCalled()
+    // A daemon program's hello: the same call prepares.
+    ;(conn as unknown as { _servesAs: unknown })._servesAs = { serves: 'daemon', serviceHome: null }
+    await expect(priv(conn).holdUpgradeForFoldPrewarm(EXPECTED_VERSION, 'walnut-daemon-old00000')).resolves.toBe(false)
+    expect(prewarm).toHaveBeenCalledTimes(1)
+  })
+
   it('a current daemon is never prepared for', async () => {
     const conn = new DaemonConnection('devbox', TARGET)
     vi.spyOn(priv(conn), 'getExpectedDaemonVersion').mockReturnValue(EXPECTED_VERSION)

@@ -88,6 +88,8 @@ export interface DaemonDirLocalChoice {
  * The files a daemon writes in its dir when it starts and keeps there while it runs, one of which
  * is left even after the temp cleanup took every regular file (it removes no socket). Names from
  * daemon-standalone.ts and gateway-core.ts (tests/lib/daemon-dir.test.ts holds them together).
+ * A host's one service keeps its sessions.json in its state dir, not here; its runtime dir still
+ * dates by daemon.instance, which the runtime freshens hourly in every mode (keepRuntimeFiles).
  */
 export const DAEMON_STATE_MARKERS = ['daemon.instance', 'sessions.json', 'agent-gateway.sock', 'daemon.port', 'daemon.pid'] as const
 

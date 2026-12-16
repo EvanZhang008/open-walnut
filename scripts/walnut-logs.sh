@@ -9,7 +9,9 @@
 # The local session daemon's own dir ($DAEMON_LOG_DIR: ~/.cache/open-walnut, or $LOG_DIR on an
 # install whose daemon still runs from there; scripts/lib/daemon-dir.sh):
 #   daemon-d-<pid>-<id>.log        per-daemon-instance JSON logs (remote/local session spawns)
-#   sessions.json                  session registry
+#   sessions.json                  session registry of a daemon program; a host's one service
+#                                  (serve, lead) keeps it in its state dir instead
+#                                  (src/providers/session-registry-path.ts)
 # Streams ($STREAMS_DIR, default ~/.open-walnut/tmp/streams; legacy /tmp fallback):
 #   <sid>.jsonl / .jsonl.err / .pipe / .pgid   per-session CLI output (source of truth)
 #

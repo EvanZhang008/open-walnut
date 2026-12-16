@@ -23,7 +23,7 @@
  * so the probe reports a live prewarm and the caller waits for it.
  */
 import { shq } from './remote-sh.js'
-import { programRegistryFile } from './session-registry-path.js'
+import { FOLD_PREWARM_REGISTRY_ENV, programRegistryFile } from './session-registry-path.js'
 
 /** Streams below this fold fast enough at boot (fold-checkpoint-core MIN_BYTES). */
 export const REMOTE_FOLD_PREWARM_MIN_BYTES = 8 * 1024 * 1024
@@ -46,6 +46,15 @@ export function remoteFoldPrewarmPidFile(daemonDir: string): string {
   return `${daemonDir}/fold-prewarm.pid`
 }
 
+/**
+ * The registry the probe reads and the child is handed: an unmanaged remote daemon program's (mode
+ * start), in its runtime dir. A managed host returns before the probe, and a host whose hello says it
+ * is its one service never gets here (DaemonConnection.holdUpgradeForFoldPrewarm).
+ */
+export function remoteFoldPrewarmRegistry(daemonDir: string): string {
+  return programRegistryFile(daemonDir)
+}
+
 /** Prints RUNNING when the pid file names a live prewarm (a reused pid runs something else). */
 function runningCheck(daemonDir: string): string[] {
   const pidFile = shq(remoteFoldPrewarmPidFile(daemonDir))
@@ -65,8 +74,7 @@ function runningCheck(daemonDir: string): string[] {
  */
 export function buildRemoteFoldPrewarmProbe(daemonDir: string, format: number): string {
   if (!Number.isSafeInteger(format) || format < 0) throw new Error(`invalid fold checkpoint format: ${format}`)
-  // An unmanaged remote daemon program (mode start): a managed one returns before the probe.
-  const registry = shq(programRegistryFile(daemonDir))
+  const registry = shq(remoteFoldPrewarmRegistry(daemonDir))
   const head = `{"v":${format},`
   return [
     ...runningCheck(daemonDir),
@@ -128,7 +136,10 @@ export function buildRemoteFoldPrewarmStartCmd(opts: RemoteFoldPrewarmCmdOpts): 
     if (value.includes('\n')) throw new Error(`env var ${key} for the Walnut server must be single-line`)
   }
   const dir = remoteFoldPrewarmDir(opts.daemonDir)
-  const env = Object.entries(opts.env).map(([k, v]) => `${k}=${shq(v)}`)
+  const env = Object.entries(opts.env).filter(([k]) => k !== FOLD_PREWARM_REGISTRY_ENV).map(([k, v]) => `${k}=${shq(v)}`)
+  // The file the probe counted, never one the child picks itself (it honours an absolute path only).
+  const registry = remoteFoldPrewarmRegistry(opts.daemonDir)
+  if (registry.startsWith('/')) env.push(`${FOLD_PREWARM_REGISTRY_ENV}=${shq(registry)}`)
   env.push('WALNUT_FOLD_PREWARM_DEADLINE="$1"')
   const child = `env ${env.join(' ')} ${shq(opts.execPath)} --prewarm-folds > out.json 2>> ${shq(`${opts.daemonDir}/fold-prewarm.log`)}; echo $? > rc`
   return [

@@ -17,8 +17,9 @@ import path from 'node:path'
 import { FOLD_CHECKPOINT_FORMAT } from '../../src/providers/fold-checkpoint-core.js'
 import {
   REMOTE_FOLD_PREWARM_MIN_BYTES, buildRemoteFoldPrewarmProbe, parseRemoteFoldPrewarmPoll, parseRemoteFoldPrewarmProbe,
-  remoteFoldPrewarmDir, remoteFoldPrewarmPidFile, runRemoteFoldPrewarm, type RemoteFoldPrewarmIo,
+  remoteFoldPrewarmDir, remoteFoldPrewarmPidFile, remoteFoldPrewarmRegistry, runRemoteFoldPrewarm, type RemoteFoldPrewarmIo,
 } from '../../src/providers/remote-fold-prewarm.js'
+import { FOLD_PREWARM_REGISTRY_ENV } from '../../src/providers/session-registry-path.js'
 import { guardedPath } from '../setup/exec-guard-core.js'
 import { testBun } from '../helpers/bun-runtime.js'
 
@@ -185,6 +186,23 @@ describe('runRemoteFoldPrewarm against the real standalone daemon', () => {
     const run = io({ exec: async (script) => { run.calls.push(script); return '' } })
     await expect(runRemoteFoldPrewarm(run)).rejects.toThrow('did not finish')
     expect(run.calls).toHaveLength(1)
+  })
+})
+
+describe('the child reads the registry the probe counted', () => {
+  it('is handed that file, whatever registry the env it was given names', async () => {
+    const jsonl = path.join(streams, 'live.jsonl')
+    bigStream(jsonl)
+    registry({ live: jsonl })
+    // Stands in for the staged daemon file: says which registry it was told to read.
+    const tell = path.join(root, 'telling-runtime')
+    fs.writeFileSync(tell, `#!/bin/sh\nprintf '{"registry":"%s"}\\n' "$${FOLD_PREWARM_REGISTRY_ENV}"\n`, { mode: 0o755 })
+    const run = io({ execPath: tell })
+    run.env = { ...run.env, [FOLD_PREWARM_REGISTRY_ENV]: path.join(root, 'elsewhere', 'registry-of-another-runtime') }
+    const result = await runRemoteFoldPrewarm(run)
+    expect(result).toMatchObject({ outcome: 'ran', streams: 1 })
+    expect(remoteFoldPrewarmRegistry(daemonDir)).toBe(path.join(daemonDir, 'sessions.json'))
+    expect(result.outcome === 'ran' && result.summary).toEqual({ registry: remoteFoldPrewarmRegistry(daemonDir) })
   })
 })
 
