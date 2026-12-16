@@ -293,6 +293,43 @@ final class ThreadsListPerfUITests: XCTestCase {
         XCTAssertGreaterThan(Int(auto[7]) ?? 0, 5000, "the list hardly moved")
     }
 
+    /// Where a tap reaches a row: under the bar, clear of the scroll-edge pockets (`listBand`) and a
+    /// full touch target above the chat box.
+    private func tapBand(_ app: XCUIApplication) -> ClosedRange<CGFloat> {
+        let list = listBand(app)
+        let box = element(app, "chat.composer")
+        guard box.exists else { return list }
+        return list.lowerBound...max(list.lowerBound + 1, min(list.upperBound, box.frame.minY - boxClearance))
+    }
+
+    /// The first element whose identifier passes `match`, drawn whole inside `tapBand` and holding
+    /// still across two reads, each read ONE snapshot of the tree. Asking each of the page's dozens
+    /// of keys `isHittable` resolved the whole heavy tree once a key: the test ran 589 to 948 s on
+    /// main CI (2026-12-16). And a field that read as hittable under the chat box took no tap (CI
+    /// run 49742568419, "no keyboard for the Follow up": the field at y 780, the chat box's field at
+    /// 706, the tab bar from 791). Flings the list on until one is in the band.
+    private func bringInSight(_ app: XCUIApplication, _ match: (String) -> Bool) -> (id: String, frame: CGRect)? {
+        for attempt in 0..<13 {
+            if attempt > 0 { fling(app, up: true) }
+            var last: CGRect?
+            for _ in 0..<10 {
+                let band = tapBand(app)
+                guard let hit = (try? app.snapshot())?.allNodes.first(where: {
+                    match($0.identifier) && !$0.frame.isEmpty && $0.frame.minY >= band.lowerBound && $0.frame.maxY <= band.upperBound
+                }) else { break }
+                if hit.frame == last { return (hit.identifier, hit.frame) }
+                last = hit.frame
+                // A pause between two reads, not a wait for the work: the loop ends on what it reads.
+                RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            }
+        }
+        return nil
+    }
+
+    private func tap(_ app: XCUIApplication, at frame: CGRect) {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+    }
+
     private func tapHead(_ app: XCUIApplication, _ head: XCUIElement, _ card: XCUIElement, shows: Bool, _ phase: String) {
         // From the list's top: an opened group brings its head to the top, under the page's floating
         // header, where a tap reaches the header (the head still reads as hittable there).
@@ -326,40 +363,27 @@ final class ThreadsListPerfUITests: XCTestCase {
         tapHead(app, needs, first, shows: true, "open Needs you")
 
         // Two Acknowledge keys in sight: each greys its box where it is.
-        var p = perf(app)
+        var p: [String: String] = [:]
         for n in 0..<2 {
-            let acks = app.descendants(matching: .any).matching(identifier: "org.thread.box.ack")
-            var key = acks.allElementsBoundByIndex.first { $0.isHittable }
-            for _ in 0..<12 where key == nil {
-                fling(app, up: true)
-                key = acks.allElementsBoundByIndex.first { $0.isHittable }
-            }
-            let ack = try XCTUnwrap(key, "no Acknowledge in sight")
-            settle(ack)
+            let ack = try XCTUnwrap(bringInSight(app) { $0 == "org.thread.box.ack" }, "no Acknowledge in sight")
             p = perf(app)
-            ack.tap()
+            tap(app, at: ack.frame)
             Thread.sleep(forTimeInterval: 3)
             let q = perf(app); report("Acknowledge \(n + 1)", p, q); p = q
         }
         shot(app, "heavy-acked")
 
         // A Follow up field (a box's own, or the card's): focus it and type.
-        let fields = app.textViews.matching(NSPredicate(format:
-            "identifier ENDSWITH '.input' AND (identifier BEGINSWITH 'org.thread.boxFollowUp.' OR identifier BEGINSWITH 'org.thread.followUp.')"))
-        var found = fields.allElementsBoundByIndex.first { $0.isHittable }
-        for _ in 0..<12 where found == nil {
-            fling(app, up: true)
-            found = fields.allElementsBoundByIndex.first { $0.isHittable }
-        }
-        let field = try XCTUnwrap(found, "no Follow up field in sight")
-        settle(field)
+        let field = try XCTUnwrap(bringInSight(app) { id in
+            id.hasSuffix(".input") && (id.hasPrefix("org.thread.boxFollowUp.") || id.hasPrefix("org.thread.followUp."))
+        }, "no Follow up field in sight")
         p = perf(app)
-        field.tap()
+        tap(app, at: field.frame)
         Thread.sleep(forTimeInterval: 3)
-        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "no keyboard for the Follow up")
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "no keyboard for the Follow up \(field.id) at \(field.frame)")
         var q = perf(app); report("focus Follow up", p, q); p = q
         let t0 = Date()
-        field.typeText("Thanks, go ahead please")
+        app.typeText("Thanks, go ahead please")
         print("[evidence] type 23 characters: \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
         Thread.sleep(forTimeInterval: 1)
         q = perf(app); report("type 23 characters", p, q)

@@ -270,17 +270,26 @@ final class OrgThreadsStore {
         await load()
     }
 
-    /// The native refresh task can be cancelled once the pull ends. Keep its bounded read and
-    /// reconnect attempts alive; a newer load still supersedes them through the generation fence.
-    /// The asks the cards show are read beside it, in a task of their own for the same reason:
-    /// awaited inside the pull's task (6f4a4b0f4a), the pull ending cancelled that read.
+    /// The native refresh task can be cancelled once the pull ends: the read goes on (`load`). The
+    /// asks the cards show are read beside it, in a task of their own for the same reason: awaited
+    /// inside the pull's task (6f4a4b0f4a), the pull ending cancelled that read.
     func refresh() async {
         let asks = Task { await self.askRead() }
-        await Task { await self.load() }.value
+        await load()
         await asks.value
     }
 
+    /// One read of the list, in a task of its own: the caller's task ending (a view's `.task` that
+    /// SwiftUI cancels as it rebuilds the view, a pull that ends) never ends the read. Every surface
+    /// of the node shares this store, and some start no read while one is out (`warm`, the retry
+    /// loops): a read cancelled while it was the newest left the page on "Loading threads…" with
+    /// nothing asking again and no read failed (2026-12-16, main CI: 45 s on it). A newer load still
+    /// supersedes it through the generation fence.
     func load() async {
+        await Task { await self.loadNow() }.value
+    }
+
+    private func loadNow() async {
         generation += 1
         let gen = generation
         let started = Date()

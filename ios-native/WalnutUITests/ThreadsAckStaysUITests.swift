@@ -321,6 +321,9 @@ final class ThreadsAckStaysUITests: XCTestCase {
         let ackA = inside(cardA, "org.thread.box.ack").firstMatch
         XCTAssertTrue(bringAboveKeyboard(app, ackA, avoiding: inputA), "the first card's Acknowledge is not in sight above the keyboard")
         ackA.tap()
+        // Which half failed, when one does (2026-12-15, main CI run 49497896566: "the card did not grey
+        // in place", with no evidence of whether the tap reached the key).
+        XCTAssertTrue(poll(3) { state.writeAt(a) != nil }, "the Acknowledge above the keyboard was not sent")
         XCTAssertTrue(poll(3) { (try? self.moment())?.greyed(a) == true }, "the card did not grey in place")
         XCTAssertTrue(poll(3) { !keys.exists }, "the greyed card's own Follow up kept the keyboard")
         shot(app, "4-own-box-let-go")
