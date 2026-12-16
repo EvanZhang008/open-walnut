@@ -73,6 +73,8 @@ const NOT_A_FORM: Record<string, string> = {
   isThreadStatusLine: 'the form status',
   isWrapper: 'the form wrapper',
   isWrapperOpen: 'a wrapper still coming in while streaming, the form wrapper once whole',
+  CLIENT_READ_TAGS: 'the tags a client reads back from the text: never a wrapper, never a hidden line',
+  isClientReadTagLine: 'keeps a tag a client reads out of the form wrapper: never a hidden line',
   threadLineSoFar: 'a thread line as far as it has come while streaming: held back, never drawn',
   headingSoFar: 'a heading as far as it has come while streaming: held back, never drawn',
   tagComing: 'a tag still coming in while streaming: held back, never drawn',
