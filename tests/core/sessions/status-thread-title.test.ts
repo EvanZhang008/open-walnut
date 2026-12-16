@@ -24,7 +24,7 @@ import { openNotWaiting } from '../../../src/core/org/thread-view.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { applyThreadLines, listForQuestion, readThreadLines, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
-import { holdRepeatTitles, MERGES_ASKED_MAX, repeatedBy, settleHeldTitles, throughMerges } from '../../../src/core/sessions/status-thread-title.js'
+import { holdRepeatTitles, MERGES_ASKED_MAX, nearThreads, repeatedBy, settleHeldTitles, throughMerges } from '../../../src/core/sessions/status-thread-title.js'
 
 const TASK = 'orchard-title-task'
 const NODE = `task:${TASK}` as const
@@ -219,6 +219,23 @@ describe('the same answer can merge an untitled thread (review: no wait for the 
     expect(after.threads.find((t) => t.id === second)?.mergedInto).toBeUndefined()
     expect(after.threads.find((t) => t.id === second)).toMatchObject({ state: 'answered', reply: 'The change reached all 12 ovens: https://example.com/ovens/rollout' })
     expect(after.threads.find((t) => t.id === first)).toMatchObject({ title: FIRST, state: 'answered', reply: 'Dana approved the oven timer change and it is merged.' })
+    // The answer gave it no title: it keeps the one it shows, so the next question neither asks it a title nor offers the merge again.
+    const own = after.threads.find((t) => t.id === second)!
+    expect(own).toMatchObject({ titled: true, title: f.threads.find((t) => t.id === second)!.title })
+    const next = ask(after)
+    expect(next.refs.get(refOf(next.refs, second))!.untitled).toBeFalsy()
+    expect(next.block).not.toContain('FOR_USER_THREAD_MERGE')
+  })
+
+  it('the title it gives beside the merge line is written; a thread kept apart is listed beside nothing', async () => {
+    const { f, first, second } = twoCards()
+    await seed(f)
+    const q = ask(f)
+    await applyThreadLines(TASK, readThreadLines(`FOR_USER_THREAD_MERGE: ${refOf(q.refs, second)} | ${refOf(q.refs, first)}\nFOR_USER_THREAD_TITLE: ${refOf(q.refs, second)} | Bakery ovens rollout`, q.refs))
+    expect((await readThreads(TASK)).threads.find((t) => t.id === second)).toMatchObject({ title: 'Bakery ovens rollout', titled: true })
+    const t = f.threads.find((x) => x.id === second)!
+    expect(nearThreads(f, t, Date.parse(at(50)))).toEqual([first])
+    expect(nearThreads(f, { ...t, apart: { reason: 'the ovens rollout, not the review', at: at(43), by: 'agent', from: [first] } }, Date.parse(at(50)))).toEqual([])
   })
 
   it('settleHeldTitles: one holding his words is proposed, never merged; a pair kept apart, by Walnut\'s own check too, is neither', () => {
@@ -237,9 +254,15 @@ describe('the same answer can merge an untitled thread (review: no wait for the 
     const opened = openThread(f, { title: 'Oven timer follow-up', text: 'Checking the bakery ovens for the timer change', from: 'node', state: 'answered' }, NODE, at(44))
     const node = { thread: opened.thread, file: { ...opened.file, threads: opened.file.threads.map((t) => { if (t.id !== opened.thread.id) return t; const { titled: _t, ...rest } = t; return rest }) } }
     expect(settleHeldTitles(node.file, [], mark(node.thread.id), NODE, when).proposed).toEqual([])
+    // ... merged into another card the node opened (a card it opened joins only one it opened too: mergeThreads' way rule) ...
+    const other = openThread(node.file, { title: 'Oven timer rollout notes', text: 'Rollout notes for the oven timer change', from: 'node', state: 'answered' }, NODE, at(46))
+    const made = settleHeldTitles(other.file, [], [{ id: node.thread.id, into: other.thread.id }], NODE, when)
+    expect(made.merged.map((m) => [m.from, m.into])).toEqual([[node.thread.id, other.thread.id]])
+    expect(made.proposed).toEqual([])
+    expect(made.file.threads.find((t) => t.id === node.thread.id)?.mergedInto?.id).toBe(other.thread.id)
     // ... and never a merge across a pair kept apart.
-    const kept = { ...node.file, threads: node.file.threads.map((t) => (t.id === node.thread.id ? { ...t, apart: { reason: 'a follow-up of its own, not the review', at: at(45), by: 'agent' as const, from: [first] } } : t)) }
-    expect(settleHeldTitles(kept, [], mark(node.thread.id), NODE, when)).toMatchObject({ merged: [], proposed: [] })
+    const kept = { ...other.file, threads: other.file.threads.map((t) => (t.id === node.thread.id ? { ...t, apart: { reason: 'a follow-up of its own, not the notes', at: at(45), by: 'agent' as const, from: [other.thread.id] } } : t)) }
+    expect(settleHeldTitles(kept, [], [{ id: node.thread.id, into: other.thread.id }], NODE, when)).toMatchObject({ merged: [], proposed: [] })
   })
 
   it('one thread only: no merge line is offered', () => {
@@ -303,6 +326,9 @@ describe('lines and marks through a merge', () => {
     expect(t.messages.map((m) => m.text)).not.toContain('ok thanks, and did it reach every oven?')
     expect(after.threads.find((x) => x.id === second)!.messages.map((m) => m.text)).toContain('ok thanks, and did it reach every oven?')
     expect(after.threads.find((x) => x.id === second)!.mergedInto).toBeUndefined()
+    // Its known mark is still written; its line, resting on a seen claim whose reaction of his is on the other card now, is not.
+    expect(t.known).toBeTruthy()
+    expect(t).toMatchObject({ state: 'answered', reply: 'Dana approved the oven timer change and it is merged.' })
   })
 })
 
@@ -357,7 +383,7 @@ describe('the class: every place that sets a thread\'s title as given', () => {
   // Each file under src/ that writes `titled: true` (or `titled = true`), and why it is not the hold's.
   const CLASSIFIED: Record<string, string> = {
     'src/core/org/threads-model.ts': 'updateThread: the node\'s own thread_update title, or a status title the hold let through; openThread: a thread a node opens (thread_create: refuseSameSubjectThread; FOR_USER_THREAD_NEW: newSubjectsOnly makes a repeat that thread\'s line)',
-    'src/core/sessions/status-thread-title.ts': 'the held title, written after the question asked',
+    'src/core/sessions/status-thread-title.ts': 'the held title, written after the question asked; titleAsShown: a thread of his whose merge was proposed keeps the title it shows',
     'src/core/org/choice-thread-model.ts': 'a choice he must make opens its own thread (needs)',
     'src/core/org/letter-thread-model.ts': 'a letter he must answer opens its own thread (needs)',
     'src/core/org/line-threads.ts': 'a task line read as a thread, never stored',

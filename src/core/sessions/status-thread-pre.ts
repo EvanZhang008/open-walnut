@@ -13,7 +13,7 @@ import type { ThreadsFile, ThreadWriter } from '../org/threads-model.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import type { StatusReport } from '../user-status.js';
 import { linesAfterSplits, splitJoins, type JoinSplits } from './status-thread-split.js';
-import { holdRepeatTitles, settleHeldTitles, throughMerges, type HeldMerge, type ProposedMerge } from './status-thread-title.js';
+import { holdRepeatTitles, settleHeldTitles, throughMerges, titleAsShown, type HeldMerge, type ProposedMerge } from './status-thread-title.js';
 import type { StatusThreadLine, ThreadMark, ThreadMarks } from './status-threads.js';
 
 export interface AnswerSteps {
@@ -53,6 +53,11 @@ export function answerSteps(report: Pick<StatusReport, 'joins_checked' | 'thread
       const s = settleHeldTitles(cur, checks ?? [], merges ?? [], by, at);
       ({ file: cur, merged, proposed } = s);
       out.push(...merged.map((m) => m.into), ...s.titled);
+      // A proposed thread the answer gave no title keeps the one it shows, so it is not asked again at every turn end.
+      const named = new Set(titles.filter((t) => t.title).map((t) => t.id));
+      const own = titleAsShown(cur, proposed.map((p) => p.from).filter((id) => !named.has(id)), by, at);
+      cur = own.file;
+      out.push(...own.titled);
     }
     holding = new Set();
     if (titles.length) ({ file: cur, held: holding } = holdRepeatTitles(cur, titles, at));

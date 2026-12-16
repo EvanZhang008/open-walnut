@@ -96,7 +96,8 @@ const NEAR_WORDS = 2;
  */
 export function nearThreads(file: ThreadsFile, t: OrgThread, now: number, index?: SubjectIndex): string[] {
   const first = t.messages[0];
-  if (t.titled || t.closed || t.movedTo || t.opener || !first || isQuestionThread(t)) return [];
+  // One kept apart (by anyone) is no merge of the answer's: nothing is listed beside it.
+  if (t.titled || t.closed || t.movedTo || t.opener || t.apart || !first || isQuestionThread(t)) return [];
   const inPool = (x: OrgThread) => x.id !== t.id && !x.closed && !x.movedTo && x.createdAt <= first.at;
   const pool = file.threads.filter(inPool);
   const lastBefore = (x: OrgThread) => x.messages.reduce((a, m) => (m.at < first.at && m.at > a ? m.at : a), '');
@@ -128,7 +129,7 @@ export function nearAll(file: ThreadsFile, threads: readonly OrgThread[], now: n
 }
 
 /** The line the question adds beside its title line: an untitled thread that is another listed one's subject. */
-export const MERGE_UNTITLED_LINE = 'One that is the subject of another listed thread instead: FOR_USER_THREAD_MERGE: <ref> | <that ref> (a thread of his messages is never merged here: Walnut asks your chat, whose own line joins it, so give it its own line too; one waiting on him takes no line: answer his words there with thread_update). Unsure: keep it apart.';
+export const MERGE_UNTITLED_LINE = 'One that is the subject of another listed thread instead: FOR_USER_THREAD_MERGE: <ref> | <that ref> (a thread of his messages is never merged here: Walnut asks your chat, whose own line joins it, so give it its title line too; one waiting on him takes no line: answer his words there with thread_update). Unsure: keep it apart.';
 
 /** The question's part for the held threads it asks about (each with the listed ref it reads like), '' for none. Pure. */
 export function mergeQuestionPart(asked: ReadonlyArray<{ ref: string; held: HeldTitle; likeRef: string }>): string {
@@ -182,9 +183,28 @@ export interface ProposedMerge { from: string; into: string }
  * (2026-12-16, a walk with a real session: the side question's FOR_USER_THREAD_MERGE put three new
  * questions of his into one open thread with no word from the chat, one of them after Walnut's own
  * check had read the pair as different subjects; his "ok, thanks" there then closed them all). The
- * chat agent files his messages; the answer's read is a proposal (status-threads.ts proposeMerges). Pure.
+ * chat agent files his messages; the answer's read is a proposal (org/thread-for-now.ts proposeRead).
+ * Any message counts: a thread's messages are only ever his words as filed (thread-capture.ts; an
+ * agent's reply on his card is his action too), and the per-message rule (thread-readable.ts
+ * isHisMessage) needs the write's own `posted` ids, which an answer does not have: without them a post
+ * of his on the node's Threads (`import`) would read as nobody's and be merged. Pure.
  */
 export const hasHisMessage = (t: Pick<OrgThread, 'messages' | 'opened'>): boolean => t.messages.length > 0 || t.opened?.by === 'him';
+
+/**
+ * The threads of `ids` still open and untitled keep the title they show as their own (pure, inside the
+ * answer's write): a thread of his whose merge was proposed, with no title line in the answer, is
+ * otherwise asked its title and offered the merge again at every turn end. Answers the ids written.
+ */
+export function titleAsShown(file: ThreadsFile, ids: readonly string[], by: ThreadWriter, at: string): { file: ThreadsFile; titled: string[] } {
+  const titled: string[] = [];
+  const threads = file.threads.map((t) => {
+    if (!ids.includes(t.id) || t.closed || t.titled || t.titleHeld) return t;
+    titled.push(t.id);
+    return { ...t, titled: true, updatedAt: at, by };
+  });
+  return { file: titled.length ? { ...file, threads } : file, titled };
+}
 
 /**
  * Carry out the answer's merges and its word on the held threads it was asked about (pure, inside

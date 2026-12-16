@@ -107,13 +107,19 @@ describe('with no word from the chat, his new question is never merged', () => {
     // What Walnut read is the session's to answer: one proposal, riding its next message.
     expect(ridingLine(SID, `thread-for-now:${id}`)).toContain(`<walnut-card thread="${id}" merge="${compost}"/>`)
     expect(ridingLine(SID, `thread-for-now:${id}`)).toContain('the status answer read it as that subject')
+    // It stays a card of its own with the title it shows, so no later turn end asks its title or offers the merge again.
+    expect(t.titled).toBe(true)
 
     // His "ok, thanks" on the compost card, and the node closes that card on his words: only that card.
     const ok = await asks('Ok, thanks.', compost)
     expect(ok.id).toBe(compost)
     expect(ok.rows.map((r) => r.message).join('\n')).toContain(`<walnut-card thread="${id}" merge="${compost}"/>`)
-    await questionAfter(await turnEnds(ok.rows, `Glad it helps.\n\n<walnut-card thread="${compost}" state="done" words="Ok, thanks."/>`))
+    const next = await questionAfter(await turnEnds(ok.rows, `Glad it helps.\n\n<walnut-card thread="${compost}" state="done" words="Ok, thanks."/>`))
     await vi.waitFor(async () => expect((await thread(compost)).closed).toBeDefined(), { timeout: 20_000, interval: 100 })
+    // The next status question lists it as a titled card of its own: no title asked, no merge offered beside it.
+    const row = listed(next.prompt).find((l) => l.startsWith(t.title.slice(0, 30)))
+    expect(row, next.prompt).toBeDefined()
+    expect(row).not.toMatch(/untitled|just before it/)
     const after = await thread(id)
     expect(after.closed, 'his tomato question closed with the compost card').toBeUndefined()
     expect(after.mergedInto).toBeUndefined()
