@@ -95,11 +95,20 @@ task once asked (`askOwner`) on a thread no longer in needs. Now both ask
   needs); one that ended or left needs refuses nothing. A task's old ask (`askOwner`) counts only in
   needs too; the task keeps asking him on its own report. The join's stricter rule
   (`thread-one-matter.ts` `waitsOnHisDecision`) decides only whether his words may go into the card.
-- **His question is owed**: a message of his that asks something (never a plain "ok, thanks" or a
-  letter's message) on holding words the node did not answer past (`answered-since.ts` `heldOwed`),
-  or with no answer of its own, sent after his newest answered message and reaching the thread after
-  the node's summary. `thread_get`'s "N with no answer yet" and `thread_list`'s `unanswered` count
-  exactly these.
+- **His question is owed** only while nothing the node wrote after it answers it: a message of his
+  that asks something (never a plain "ok, thanks" or a letter's message) with no answer of its own,
+  sent after his newest answered message and reaching the thread after the node's summary; or on
+  holding words the summary does not answer (`summaryAnswers`). The summary answers held words when
+  the card does not mark it outdated by that message (`thread-reply-standing.ts` `outdatesSummary`,
+  the stale mark read per message), its words are not holding words themselves (`onlyHoldsWork`),
+  the thread is in answered or needs (never working or pending, where the work goes on), and it is
+  past those holding words (`answered-since.ts` `pastHeld`: filed at or before it, a reply's part
+  that answered other messages of his never answers this one, a hand-off settled after it is owed its
+  result). His Acknowledge or Known mark is no answer. A summary with no `replyAt` (written before
+  2026-11-07) has no time after his question and answers nothing; one with no `reply_by` reads as the
+  node's, as the card reads it. `thread_get`'s "N with no answer yet" and `thread_list`'s
+  `unanswered` count exactly these (2026-12-16: three answered cards whose summaries were rewritten
+  after his message read 1, 6 and 2 unanswered and refused their close).
 - **`close_why`** (experiment `threads_node_closes_finished`) closes a thread of the node's own
   Threads that owes him nothing by this rule, with no reaction of his. A refusal names the message
   (`tm-...`), why it counts, and the call that answers it: `thread_update {"id":"th-...","reply":"<its
@@ -110,7 +119,8 @@ task once asked (`askOwner`) on a thread no longer in needs. Now both ask
 - The Known and plain closes refuse a question of his by the same rule (`threads-model.ts`
   `checkClose`, `refuseOwedKnownClose`). What the card draws (a box that still says it waits) is
   still `cardView`'s. Guards: `tests/core/org/thread-owed-guard.test.ts` (every such refusal goes
-  through the rule), `tests/core/org/thread-owed.test.ts`, `tests/e2e/thread-node-closes-finished.test.ts`.
+  through the rule), `tests/core/org/thread-owed.test.ts`, `tests/core/org/thread-owed-summary.test.ts`,
+  `tests/e2e/thread-node-closes-finished.test.ts`.
 
 
 ## Every turn end is filed once, however late the leader hears it
