@@ -14,7 +14,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-taken
 
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { askAgainIfCardLeft, inputAnswers, takenAskHeld } from '../../../src/core/org/ask-taken.js'
-import { fullTold } from '../../../src/core/org/thread-report-ask.js'
+import { takeRefusedTold } from '../../../src/core/org/thread-report-ask.js'
 import { addTask, getTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import {
@@ -200,11 +200,11 @@ describe('asked back one at a time, the oldest first, none lost', () => {
 
 describe('the cap refusal is told once per state', () => {
   it('the same refusal at every derive logs once; a take that went through, or another ask, logs again', () => {
-    expect(fullTold('task-garden-full', 'th-r0w60000', 'Shall row 6 get the netting?')).toBe(true)
-    expect(fullTold('task-garden-full', 'th-r0w60000', 'Shall row 6 get the netting?')).toBe(false)
-    expect(fullTold('task-garden-full', 'th-r0w70000', 'Shall row 7 get the netting?')).toBe(true)
-    expect(fullTold('task-garden-full', null)).toBe(false)
-    expect(fullTold('task-garden-full', 'th-r0w70000', 'Shall row 7 get the netting?')).toBe(true)
+    expect(takeRefusedTold('task-garden-full', 'th-r0w60000', 'Shall row 6 get the netting?')).toBe(true)
+    expect(takeRefusedTold('task-garden-full', 'th-r0w60000', 'Shall row 6 get the netting?')).toBe(false)
+    expect(takeRefusedTold('task-garden-full', 'th-r0w70000', 'Shall row 7 get the netting?')).toBe(true)
+    expect(takeRefusedTold('task-garden-full', null)).toBe(false)
+    expect(takeRefusedTold('task-garden-full', 'th-r0w70000', 'Shall row 7 get the netting?')).toBe(true)
   })
 })
 
