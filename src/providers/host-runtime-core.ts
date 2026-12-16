@@ -13,12 +13,12 @@
  */
 
 import type {
-  ClaudeKind, ClaudeProbe, EnsureClaudeResult, HostPreflightResult, HostRuntimeDeps,
+  ClaudeKind, ClaudeProbe, DaemonPath, EnsureClaudeResult, HostPreflightResult, HostRuntimeDeps, SpawnedShell,
 } from './host-runtime-types.js'
 
 // Types and the shell snippet live in host-runtime-types.ts; this module stays their import path.
 export { NODE_DISCOVERY_SHELL } from './host-runtime-types.js'
-export type { ClaudeKind, ClaudeProbe, EnsureClaudeResult, HostPreflightResult, HostRuntimeDeps }
+export type { ClaudeKind, ClaudeProbe, DaemonPath, EnsureClaudeResult, HostPreflightResult, HostRuntimeDeps, SpawnedShell }
 
 /** Self-contained factory: see the file comment before adding any reference outside it. */
 export function createHostRuntime(deps: HostRuntimeDeps) {
@@ -252,49 +252,94 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
   }
 
   /**
-   * In front of a shell asked with deps.execFile, which reads a child's stderr into the same 1 MB
-   * as its stdout and ends the child when either is full: the shell's stdin and stderr are
-   * /dev/null, as under the synchronous ask's `stdio: ['ignore', 'pipe', 'ignore']`. Start files
-   * that print more than that to stderr then answer the same PATH both ways.
+   * `file args` run with deps.spawn, the thread free while it runs: what it printed, whether it
+   * failed, and whether it was never started (`unstarted`). The child is the one the synchronous
+   * ask starts: its stdin ignored, its stdout read, its stderr ignored (`quiet`: the login shell)
+   * or read and dropped (an rc shell), each stream up to 1 MB, and `timeoutMs` counted from the
+   * moment the child started, as execFileSync counts it.
+   *
+   * What it prints is collected as it comes. At the time limit (a start file that never ends, or
+   * a process it left behind that holds the output open) the child is ended and what was printed
+   * by then is the answer, as the error of execFileSync carries it: no shell is asked a second
+   * time for being slow.
+   *
+   * `unstarted`: nothing was asked. The child did not start within `timeoutMs` of the call (a
+   * spawn pool starts one child at a time, 100 to 400 ms each on a loaded Mac, and that wait is
+   * not the shell's time), it could not be started, or deps.spawn threw. The caller then asks the
+   * synchronous way, whose answer is the one this must give.
    */
-  var UNREAD_STDIO = 'exec "$0" "$@" </dev/null 2>/dev/null'
-
-  /**
-   * `file args` run with deps.execFile, the thread free while it runs: what it printed, whether it
-   * failed, and whether it was given up on (`late`). Its stdin is closed at once, so a start file
-   * that reads it sees the end. `unread`: its stdin and stderr are /dev/null (UNREAD_STDIO). A
-   * process its start files left behind can hold the output open, and execFile's callback waits
-   * for that past the kill: the wait ends a little after `timeoutMs`.
-   */
-  function shellOutput(file: string, args: string[], env: Record<string, string | undefined>, timeoutMs: number, unread: boolean): Promise<{ out: string; failed: boolean; late: boolean }> {
+  function shellOutput(file: string, args: string[], env: Record<string, string | undefined>, timeoutMs: number, quiet: boolean): Promise<{ out: string; failed: boolean; unstarted: boolean }> {
     return new Promise(function (resolve) {
+      var MAX = 1024 * 1024
+      var chunks: Buffer[] = []
+      var outBytes = 0
+      var errBytes = 0
       var answered = false
+      var started = false
       var timer: ReturnType<typeof setTimeout> | null = null
-      var answer = function (out: string, failed: boolean, late: boolean) {
+      var child: SpawnedShell | null = null
+      var within = function (then: () => void) {
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(then, timeoutMs)
+        var t = timer as unknown as { unref?: () => void }
+        if (typeof t.unref === 'function') t.unref()
+      }
+      // The child is ended and its output let go of: a process it left behind may hold that open
+      // for as long as it lives, and nothing here waits for it or reads what it prints.
+      var end = function () {
+        try { if (child && typeof child.kill === 'function') child.kill('SIGKILL') } catch { /* gone */ }
+        var streams = child ? [child.stdout, child.stderr] : []
+        for (var i = 0; i < streams.length; i++) {
+          var stream = streams[i]
+          try { if (stream && typeof stream.destroy === 'function') stream.destroy() } catch { /* closed */ }
+        }
+      }
+      var answer = function (failed: boolean, unstarted: boolean) {
         if (answered) return
         answered = true
         if (timer) clearTimeout(timer)
-        resolve({ out: out, failed: failed, late: late })
+        resolve({ out: Buffer.concat(chunks).toString('utf-8'), failed: failed, unstarted: unstarted })
       }
-      timer = setTimeout(function () { answer('', true, true) }, timeoutMs + 250)
-      var t = timer as unknown as { unref?: () => void }
-      if (typeof t.unref === 'function') t.unref()
+      var began = function () {
+        if (started || answered) return
+        started = true
+        within(function () { end(); answer(true, false) })
+      }
+      var bytes = function (chunk: unknown): Buffer { return Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)) }
+      within(function () { end(); answer(true, true) })
       try {
-        var run = unread ? { file: '/bin/sh', args: ['-c', UNREAD_STDIO, file].concat(args) } : { file: file, args: args }
-        var child = deps.execFile!(run.file, run.args, { env: env, encoding: 'utf-8', timeout: timeoutMs, maxBuffer: 1024 * 1024 }, function (err, stdout) {
-          answer(String(stdout || ''), !!err, false)
-        }) as { stdin?: { end?: () => void } | null } | undefined
-        if (child && child.stdin && typeof child.stdin.end === 'function') child.stdin.end()
-      } catch { answer('', true, false) }
+        child = deps.spawn!(file, args, { env: env, stdio: ['ignore', 'pipe', quiet ? 'ignore' : 'pipe'] }) as SpawnedShell
+        child.on('spawn', began)
+        child.on('error', function () { if (!started) answer(true, true) })
+        if (child.stdout) child.stdout.on('data', function (chunk: unknown) {
+          if (answered) return
+          began()
+          var b = bytes(chunk)
+          if (outBytes + b.length > MAX) { chunks.push(b.subarray(0, MAX - outBytes)); outBytes = MAX; end(); answer(true, false); return }
+          outBytes += b.length
+          chunks.push(b)
+        })
+        if (child.stderr) child.stderr.on('data', function (chunk: unknown) {
+          if (answered) return
+          began()
+          errBytes += bytes(chunk).length
+          if (errBytes > MAX) { end(); answer(true, false) }
+        })
+        child.on('close', function (code: unknown) { answer(code !== 0, false) })
+      } catch { answer(true, true) }
     })
   }
 
-  /** captureLoginShellPathSync with the thread free: the same shell, script, env, 5 s and unread stderr. */
-  async function captureLoginShellPath(): Promise<{ path: string | null; late: boolean }> {
-    var cmd = loginShellCommand()
-    if (!cmd) return { path: null, late: false }
-    var r = await shellOutput(cmd.shell, ['-lc', cmd.script], loginShellEnv(), 5000, true)
-    return { path: parseLoginShellPath(r.out), late: r.late }
+  /**
+   * captureLoginShellPathSync with the thread free: the same shell, script, clean env, time limit
+   * (5 s unless the caller gives its own) and ignored stdin and stderr. The one capture of this
+   * kind: a server's own readiness check asks through it too (diagnostics/local-probes.ts).
+   */
+  async function captureLoginShellPath(timeoutMs?: number): Promise<{ path: string | null; unstarted: boolean }> {
+    var cmd = deps.spawn ? loginShellCommand() : null
+    if (!cmd) return { path: null, unstarted: false }
+    var r = await shellOutput(cmd.shell, ['-lc', cmd.script], loginShellEnv(), timeoutMs && timeoutMs > 0 ? timeoutMs : 5000, true)
+    return { path: r.unstarted ? null : parseLoginShellPath(r.out), unstarted: r.unstarted }
   }
 
   /**
@@ -302,15 +347,15 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
    * stderr is read into the same 1 MB both ways (a shell that fills it fails both ways); what it
    * printed there is dropped here, where the synchronous ask passes it on to this process's own.
    */
-  async function rcSourcedPath(homeDir: string): Promise<{ path: string | null; late: boolean }> {
+  async function rcSourcedPath(homeDir: string): Promise<{ path: string | null; unstarted: boolean }> {
     var cmds = rcSourceCommands(homeDir)
     for (var i = 0; i < cmds.length; i++) {
       var r = await shellOutput(cmds[i].shell, ['-c', cmds[i].script], deps.env, 5000, false)
-      if (r.late) return { path: null, late: true }
+      if (r.unstarted) return { path: null, unstarted: true }
       var res = r.failed ? null : rcPathOf(r.out)
-      if (res) return { path: res, late: false }
+      if (res) return { path: res, unstarted: false }
     }
-    return { path: null, late: false }
+    return { path: null, unstarted: false }
   }
 
   /**
@@ -320,15 +365,15 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
    * first, so a not-logged-in ~/.local/bin/claude can win there, exactly as it
    * would in that user's terminal.
    */
-  function computeDaemonPath(): { path: string; source: 'login-shell' | 'rc' | 'none' } {
+  function computeDaemonPath(): DaemonPath {
     var login = captureLoginShellPathSync()
-    var source: 'login-shell' | 'rc' | 'none' = 'login-shell'
+    var source: DaemonPath['source'] = 'login-shell'
     if (!login) { login = rcSourcedPathSync(home()); source = login ? 'rc' : 'none' }
     return daemonPathFrom(login, source)
   }
 
   /** The PATH from what the user's shell gave (`login`: null when it gave none) and where that came from. */
-  function daemonPathFrom(login: string | null, source: 'login-shell' | 'rc' | 'none'): { path: string; source: 'login-shell' | 'rc' | 'none' } {
+  function daemonPathFrom(login: string | null, source: DaemonPath['source']): DaemonPath {
     var h = home()
     var guarded = testGuardedPath(h)
     if (guarded && guarded.pinned) return { path: buildDaemonPath(guarded.path, [], ''), source: source }
@@ -337,22 +382,23 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
   }
 
   /**
-   * computeDaemonPath's answer with the thread free while the shells run (deps.execFile), for a
+   * computeDaemonPath's answer with the thread free while the shells run (deps.spawn), for a
    * runtime inside a server's process, whose thread is the web server's. There the login shell's
    * start files held the server's loop 85 to 126 ms at each of five starts on a Mac (2026-12-15,
    * spawnSync under captureLoginShellPathSync in the stall recorder's profiles), and the work
    * behind them made that a stall of 258 to 296 ms.
-   * null: not answered this way (no execFile, or a shell had to be given up on: `late`, its
-   * output still held open a moment past its 5 s). The caller then asks the old way
-   * (computeDaemonPath), so the answer never hangs on such a shell and is the one it always was.
+   * null: not answered this way (no deps.spawn, or a shell that was never started: shellOutput's
+   * `unstarted`). The caller then asks the old way (computeDaemonPath), which holds its thread
+   * while it asks and gives the answer this would have given. A shell that started and was slow,
+   * or printed nothing of use, is answered here as the synchronous ask answers it.
    */
-  async function computeDaemonPathAsync(): Promise<{ path: string; source: 'login-shell' | 'rc' | 'none' } | null> {
-    if (!deps.execFile) return null
+  async function computeDaemonPathAsync(): Promise<DaemonPath | null> {
+    if (!deps.spawn) return null
     var login = await captureLoginShellPath()
-    if (login.late) return null
+    if (login.unstarted) return null
     if (login.path) return daemonPathFrom(login.path, 'login-shell')
     var rc = await rcSourcedPath(home())
-    if (rc.late) return null
+    if (rc.unstarted) return null
     return daemonPathFrom(rc.path, rc.path ? 'rc' : 'none')
   }
 
@@ -642,6 +688,10 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
     parseLoginShellPath: parseLoginShellPath,
     computeDaemonPath: computeDaemonPath,
     computeDaemonPathAsync: computeDaemonPathAsync,
+    /** The login shell's PATH, asked with the thread free; null when it gave none within `timeoutMs`. */
+    captureLoginShellPath: function (timeoutMs?: number): Promise<string | null> {
+      return captureLoginShellPath(timeoutMs).then(function (r) { return r.path })
+    },
     resolveOnPath: resolveOnPath,
     ensureClaude: ensureClaude,
     probeClaude: probeClaude,

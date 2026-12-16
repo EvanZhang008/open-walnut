@@ -32,10 +32,29 @@ export const NODE_DISCOVERY_SHELL = 'node -v >/dev/null 2>&1 || {'
 
 type ExecCallback = (err: (Error & { code?: unknown; killed?: boolean; signal?: string | null }) | null, stdout: string | Buffer, stderr: string | Buffer) => void
 
+/** The PATH a process manager runs with, and where the user's part of it came from. */
+export interface DaemonPath { path: string; source: 'login-shell' | 'rc' | 'none' }
+
+/** A stream of a child's output: what it prints as it comes, and a way to let go of it. */
+interface ShellOutputStream { on(event: 'data', listener: (chunk: unknown) => void): unknown; destroy?(): unknown }
+
+/** What computeDaemonPathAsync needs of a child deps.spawn started: its output as it comes, its start and end, and a way to end it. */
+export interface SpawnedShell {
+  stdout?: ShellOutputStream | null
+  stderr?: ShellOutputStream | null
+  on(event: 'spawn' | 'error' | 'close', listener: (...args: unknown[]) => void): unknown
+  kill?(signal?: string): unknown
+}
+
 export interface HostRuntimeDeps {
   fs?: Pick<typeof fsType, 'statSync' | 'accessSync' | 'openSync' | 'readSync' | 'closeSync' | 'readdirSync' | 'existsSync' | 'constants'>
   execFile?: (file: string, args: string[], opts: Record<string, unknown>, cb: ExecCallback) => unknown
   execFileSync?: (file: string, args: string[], opts: Record<string, unknown>) => string | Buffer
+  /**
+   * node's spawn, or a spawn pool's (the thread free while the child starts): the shells asked
+   * with the thread free (computeDaemonPathAsync, captureLoginShellPath). A SpawnedShell comes back.
+   */
+  spawn?: (file: string, args: string[], opts: Record<string, unknown>) => unknown
   /** Live reference (process.env), so later PATH edits are seen. */
   env: Record<string, string | undefined>
   now?: () => number

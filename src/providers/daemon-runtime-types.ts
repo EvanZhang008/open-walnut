@@ -1,5 +1,6 @@
 import type { RangeBytesAnswer } from './daemon-fs-read.js'
 import type { FollowerEntry } from './follower-entry-core.js'
+import type { DaemonPath } from './host-runtime-types.js'
 
 /**
  * The session daemon as a runtime a process creates (createDaemonRuntime in daemon-standalone.ts):
@@ -47,7 +48,7 @@ export interface DaemonRuntimeOptions {
    * (in-process-daemon.ts askBootPath). It resolves null when it could not be asked that way.
    * Absent or null: the runtime asks its login shell itself, at once, as a daemon program does.
    */
-  bootPath?: Promise<{ path: string; source: 'login-shell' | 'rc' | 'none' } | null>
+  bootPath?: Promise<DaemonPath | null>
   /**
    * With listen false: daemon.pid names this process. Only a host's one service, which a leader
    * finds by its command line; a server on the leader's own machine never writes one.

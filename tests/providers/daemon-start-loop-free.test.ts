@@ -23,7 +23,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHostRuntime, defaultDaemonExtraPaths, type HostRuntimeDeps } from '../../src/providers/host-runtime-core.js'
 import { ELF, HOME, fakeHost } from '../helpers/fake-host-runtime.js'
@@ -34,6 +34,7 @@ import * as triggerClock from '../../src/providers/trigger-clock-core.js'
 import { createPluginJobSupervisor, type PluginJobDeps, type PluginJobSpec } from '../../src/providers/plugin-jobs-core.js'
 import { createStateFileWriter } from '../../src/providers/state-file-writer-core.js'
 import { armFilePoolDeadline } from '../../src/providers/file-pool-deadline.js'
+import { compileExtracted, extractNamed, missingNames, offPath } from '../helpers/extracted-free-names.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const STANDALONE = fs.readFileSync(path.join(REPO, 'src/providers/daemon-standalone.ts'), 'utf8')
@@ -60,11 +61,11 @@ afterAll(() => {
   for (const r of roots) fs.rmSync(r, { recursive: true, force: true })
 })
 
-type StartMode = 'server' | 'server-stop' | 'program'
+type StartMode = 'server' | 'server-stop' | 'server-no-path' | 'program'
 interface StartSeen {
   started?: string; error?: string; stop?: number
   loginShell?: string; shellUmask?: string; runtimePath?: string; shellRanWhileLoading?: boolean; syncChildren?: string[]
-  stateAgesReadHere?: number; turns?: { hooks?: number; triggers?: number; ownerOnly?: number }
+  stateAgesReadHere?: number; turns?: { created?: number; syncAsk?: number; pidFile?: number; hooks?: number; triggers?: number; ownerOnly?: number }
   agesAskedWhenStarted?: number; staleWhenStarted?: number; pruneFinished?: boolean
   agesHeldAtStop?: number; agesAsked?: number; agesBack?: number
   stateFiles?: { young: number; stale: number }
@@ -100,18 +101,19 @@ function startSeen(mode: StartMode): Promise<StartSeen> {
 describe('the PATH of a runtime inside a server (computeDaemonPathAsync)', () => {
   type Call = { file: string; args: string[]; opts: Record<string, unknown> }
   const FILES = { '/bin/zsh': { content: ELF, exec: true }, '/bin/bash': { content: ELF, exec: true }, [`${HOME}/.zshrc`]: { content: '' } }
-  /** In front of a shell whose stdin and stderr nobody reads (host-runtime-core.ts UNREAD_STDIO). */
-  const UNREAD = 'exec "$0" "$@" </dev/null 2>/dev/null'
-  /** The shell a call runs and its arguments, past that wrapper when it has one. */
-  const shellOf = (c: { file: string; args: string[] }) => (c.file === '/bin/sh' && c.args[0] === '-c' && c.args[1] === UNREAD
-    ? { file: c.args[2]!, args: c.args.slice(3), unread: true }
-    : { file: c.file, args: c.args, unread: false })
+  /** A child deps.spawn hands back: the test tells its start, its output and its end. */
+  interface Shell extends EventEmitter { stdout: EventEmitter; stderr: EventEmitter | null; killed: string[]; kill(signal?: string): boolean }
+  function shellChild(opts: Record<string, unknown>): Shell {
+    const stdio = opts.stdio as string[]
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: stdio[2] === 'pipe' ? new EventEmitter() : null, killed: [] as string[] }) as Shell
+    child.kill = (signal = 'SIGTERM') => { child.killed.push(signal); return true }
+    return child
+  }
 
   /** A host whose shells answer `answer` to the synchronous ask and to the one that frees the thread, each counted. */
   function host(env: Record<string, string | undefined>, answer: (file: string, args: string[]) => string | Error) {
     const sync: Call[] = []
     const off: Call[] = []
-    let stdinEnded = 0
     const { deps } = fakeHost(FILES, () => ({ code: 0 }), env)
     deps.execFileSync = (file, args, opts) => {
       sync.push({ file, args, opts })
@@ -119,21 +121,26 @@ describe('the PATH of a runtime inside a server (computeDaemonPathAsync)', () =>
       if (r instanceof Error) throw r
       return r
     }
-    deps.execFile = ((file, args, opts, cb) => {
+    deps.spawn = (file, args, opts) => {
       off.push({ file, args, opts })
-      const shell = shellOf({ file, args })
-      const r = answer(shell.file, shell.args)
-      queueMicrotask(() => (r instanceof Error ? cb(Object.assign(r, { code: 1 }), '', '') : cb(null, r, '')))
-      return { stdin: { end: () => { stdinEnded++ } } }
-    }) as HostRuntimeDeps['execFile']
-    return { rt: createHostRuntime(deps), sync, off, stdinEnded: () => stdinEnded }
+      const child = shellChild(opts)
+      const r = answer(file, args)
+      queueMicrotask(() => {
+        child.emit('spawn')
+        if (!(r instanceof Error)) child.stdout.emit('data', Buffer.from(r))
+        child.emit('close', r instanceof Error ? 1 : 0, null)
+      })
+      return child
+    }
+    return { rt: createHostRuntime(deps), sync, off }
   }
 
   const login = () => 'motd banner\n\n__WALNUT_LOGIN_PATH__=/u/nvm22/bin:/usr/bin:/bin\n'
+  const RC_PATH = '/from/rc/bin:/usr/local/bin:/usr/bin:/bin\n'
   const cases: Array<[string, Record<string, string | undefined>, (file: string, args: string[]) => string | Error]> = [
     ['the login shell answers', { HOME, USER: 'dev', SHELL: '/bin/zsh', PATH: '/opt/node18/bin:/usr/bin', NODE_OPTIONS: '--inspect' }, login],
-    ['no $SHELL: the rc file is sourced', { HOME, PATH: '/usr/bin' }, () => '/from/rc/bin:/usr/local/bin:/usr/bin:/bin\n'],
-    ['the login shell gives no PATH: the rc file is sourced', { HOME, SHELL: '/bin/zsh', PATH: '/usr/bin' }, (_f, args) => (args[0] === '-lc' ? 'no mark here\n' : '/from/rc/bin:/usr/local/bin:/usr/bin:/bin\n')],
+    ['no $SHELL: the rc file is sourced', { HOME, PATH: '/usr/bin' }, () => RC_PATH],
+    ['the login shell gives no PATH: the rc file is sourced', { HOME, SHELL: '/bin/zsh', PATH: '/usr/bin' }, (_f, args) => (args[0] === '-lc' ? 'no mark here\n' : RC_PATH)],
     ['every shell fails', { HOME, SHELL: '/bin/zsh', PATH: '/inherited' }, () => new Error('timed out')],
     ['a shell this never asks (fish) and no rc answer', { HOME, SHELL: '/usr/bin/fish', PATH: '/inherited' }, () => ''],
     ['a daemon a test started (the exec guard on its PATH)', { HOME, SHELL: '/bin/zsh', PATH: '/test/fakes:/repo/guard:/usr/bin', WALNUT_TEST_EXEC_GUARD: '/repo/guard' }, login],
@@ -146,14 +153,15 @@ describe('the PATH of a runtime inside a server (computeDaemonPathAsync)', () =>
     const inServer = host(env, answer)
     expect(await inServer.rt.computeDaemonPathAsync()).toEqual(expected)
     expect(inServer.sync, 'synchronous children').toEqual([])
-    // The same shells, asked the same way, in the same order: file, arguments, env and time limit.
-    const asked = (calls: Call[]) => calls.map((c) => ({ file: shellOf(c).file, args: shellOf(c).args, env: c.opts.env, timeout: c.opts.timeout }))
+    // The same shells, asked the same way, in the same order: file, arguments and env.
+    const asked = (calls: Call[]) => calls.map((c) => ({ file: c.file, args: c.args, env: c.opts.env }))
     expect(asked(inServer.off)).toEqual(asked(own.sync))
-    // Where the synchronous ask reads neither stdin nor stderr (the login shell: stdio ignore, pipe,
-    // ignore), this one does not either; an rc shell's are read both ways.
-    expect(inServer.off.map((c) => shellOf(c).unread)).toEqual(own.sync.map((c) => Array.isArray(c.opts.stdio)))
-    // A start file that reads its input sees the end at once, as with the synchronous ask's ignored stdin.
-    expect(inServer.stdinEnded()).toBe(inServer.off.length)
+    // The login shell's stdin and stderr are read by nobody, as under the synchronous ask (stdio
+    // ignore, pipe, ignore); an rc shell's stderr is read both ways, and its stdin is at its end.
+    expect(own.sync.map((c) => c.opts.stdio)).toEqual(own.sync.map((c) => (c.args[0] === '-lc' ? ['ignore', 'pipe', 'ignore'] : undefined)))
+    expect(inServer.off.map((c) => c.opts.stdio)).toEqual(inServer.off.map((c) => (c.args[0] === '-lc' ? ['ignore', 'pipe', 'ignore'] : ['ignore', 'pipe', 'pipe'])))
+    // Its time limit is this ask's own, counted from the child's start (the cases below): the starter is given none.
+    expect(inServer.off.map((c) => c.opts.timeout)).toEqual(inServer.off.map(() => undefined))
   })
 
   it('the answers are the ones the cases name (the rule itself, so both ways are not wrong alike)', async () => {
@@ -171,7 +179,7 @@ describe('the PATH of a runtime inside a server (computeDaemonPathAsync)', () =>
     fs.writeFileSync(shell, ['#!/bin/sh', 'head -c 3145728 /dev/zero >&2', 'cat >/dev/null', 'printf "\\n__WALNUT_LOGIN_PATH__=%s\\n" "/from-login-shell/bin:/usr/bin:/bin"', ''].join('\n'), { mode: 0o755 })
     const rt = createHostRuntime({
       fs, env: { HOME: dir, SHELL: shell, PATH: '/usr/bin:/bin' }, platform: process.platform, arch: process.arch,
-      execFile: execFile as unknown as HostRuntimeDeps['execFile'], execFileSync: execFileSync as unknown as HostRuntimeDeps['execFileSync'],
+      spawn: spawn as unknown as HostRuntimeDeps['spawn'], execFileSync: execFileSync as unknown as HostRuntimeDeps['execFileSync'],
     })
     const own = rt.computeDaemonPath()
     expect(own.source).toBe('login-shell')
@@ -179,35 +187,137 @@ describe('the PATH of a runtime inside a server (computeDaemonPathAsync)', () =>
     expect(await rt.computeDaemonPathAsync()).toEqual(own)
   }, 60_000)
 
-  it.each([
-    ['the login shell', { HOME, SHELL: '/bin/zsh', PATH: '/usr/bin' }],
-    ['an rc shell', { HOME, PATH: '/usr/bin' }],
-  ])('%s whose output stays held open is given up on a moment past its 5 s: no answer, and no synchronous child of its own', async (_name, env) => {
+  /**
+   * A host whose shells the test drives by hand, under fake timers: `children` are the ones started
+   * with the thread free, in order, and the synchronous ask (counted) answers the login PATH.
+   * Its execFile answers as a spawn pool answers a call whose time limit went by before its turn:
+   * the login shell killed with nothing printed, an rc shell its PATH. The ask this one replaced
+   * went through execFile and took that for a login shell with no PATH (the rc file's instead).
+   */
+  function driven(env: Record<string, string | undefined>) {
     vi.useFakeTimers()
     const { deps } = fakeHost(FILES, () => ({ code: 0 }), env)
+    const children: Array<Shell & { file: string; args: string[] }> = []
     let sync = 0
     deps.execFileSync = () => { sync++; return login() }
-    // The callback never comes: a process the shell's start files left behind holds its output open.
-    deps.execFile = (() => ({ stdin: { end: () => {} } })) as HostRuntimeDeps['execFile']
+    deps.spawn = (file, args, opts) => {
+      const child = Object.assign(shellChild(opts), { file, args })
+      children.push(child)
+      return child
+    }
+    deps.execFile = ((_file, args, _opts, cb) => {
+      queueMicrotask(() => (args.includes('-lc')
+        ? cb(Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGTERM', code: null }), '', '')
+        : cb(null, RC_PATH, '')))
+      return { stdin: { end: () => {} } }
+    }) as HostRuntimeDeps['execFile']
     const rt = createHostRuntime(deps)
     let answer: unknown = 'waiting'
     void rt.computeDaemonPathAsync().then((a) => { answer = a })
-    await vi.advanceTimersByTimeAsync(5_000)
-    expect(answer, 'still waiting inside the shell\'s own time limit').toBe('waiting')
-    await vi.advanceTimersByTimeAsync(300)
-    // The runtime then asks the old way (below): the answer never hangs on such a shell.
-    expect(answer).toBeNull()
-    expect(sync).toBe(0)
+    return { children, sync: () => sync, answer: () => answer }
+  }
+  const LOGIN_ENV = { HOME, SHELL: '/bin/zsh', PATH: '/usr/bin' }
+
+  it('a login shell the pool never starts is not answered: no PATH of an rc file, none of the defaults, and the caller asks the synchronous way', async () => {
+    // The pool's thread is busy with other starts (one at a time, 100 to 400 ms each on a loaded
+    // Mac): the shell's 5 s go by before its turn. The synchronous ask would have got the login PATH.
+    const h = driven(LOGIN_ENV)
+    await vi.advanceTimersByTimeAsync(5_100)
+    expect(h.answer(), 'the PATH this ask gave for a shell that never ran').toBeNull()
+    // Nothing more is asked: no rc shell, and no synchronous child of its own.
+    expect(h.children.map((c) => c.args[0])).toEqual(['-lc'])
+    expect(h.children[0]!.killed).toEqual(['SIGKILL'])
+    expect(h.sync()).toBe(0)
   })
 
-  it('the server asks before it loads the runtime\'s module, under the umask of the runtime\'s children; the runtime takes that answer, else asks at once', () => {
+  it.each([
+    ['the pool cannot start it (an error before its start)', (c: Shell) => { c.emit('error', new Error('spawn pool closed')) }],
+  ])('a login shell %s is not answered either', async (_name, fail) => {
+    const h = driven(LOGIN_ENV)
+    fail(h.children[0]!)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.answer()).toBeNull()
+    expect(h.children).toHaveLength(1)
+  })
+
+  it('the shell\'s 5 s count from its start, not from the call: one that waited its turn 3 s still has 5 s to answer', async () => {
+    const h = driven(LOGIN_ENV)
+    await vi.advanceTimersByTimeAsync(3_000)
+    h.children[0]!.emit('spawn')
+    // 7 s after the call, 4 s after its start.
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(h.answer()).toBe('waiting')
+    h.children[0]!.stdout.emit('data', Buffer.from(login()))
+    h.children[0]!.emit('close', 0, null)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.answer()).toMatchObject({ source: 'login-shell' })
+    expect((h.answer() as { path: string }).path.split(':')[0]).toBe('/u/nvm22/bin')
+    expect(h.children[0]!.killed).toEqual([])
+  })
+
+  it('a login shell whose output stays held open answers with what it printed, at its 5 s: asked once, with no synchronous child', async () => {
+    // A process its start files left behind holds its output open: the shell printed its PATH and
+    // ended, and the output's end never comes. The synchronous ask returns that PATH at its time limit.
+    const h = driven(LOGIN_ENV)
+    h.children[0]!.emit('spawn')
+    h.children[0]!.stdout.emit('data', Buffer.from('motd banner\n\n__WALNUT_LOGIN_PATH__=/u/nvm22'))
+    h.children[0]!.stdout.emit('data', Buffer.from('/bin:/usr/bin:/bin\n'))
+    await vi.advanceTimersByTimeAsync(4_900)
+    expect(h.answer(), 'still inside the shell\'s own time limit').toBe('waiting')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(h.answer()).toMatchObject({ source: 'login-shell' })
+    expect((h.answer() as { path: string }).path.split(':')[0]).toBe('/u/nvm22/bin')
+    expect(h.children).toHaveLength(1)
+    expect(h.children[0]!.killed).toEqual(['SIGKILL'])
+    expect(h.sync()).toBe(0)
+  })
+
+  it('a login shell that prints nothing in its 5 s is ended and the rc file is sourced, as the synchronous ask does; an rc shell held open fails and the next is asked', async () => {
+    const h = driven(LOGIN_ENV)
+    h.children[0]!.emit('spawn')
+    await vi.advanceTimersByTimeAsync(5_100)
+    expect(h.children[0]!.killed).toEqual(['SIGKILL'])
+    expect(h.children.map((c) => `${c.file} ${c.args[0]}`)).toEqual(['/bin/zsh -lc', '/bin/zsh -c'])
+    // The first rc shell prints a PATH and never ends: a failed call, whatever it printed.
+    h.children[1]!.emit('spawn')
+    h.children[1]!.stdout.emit('data', Buffer.from(RC_PATH))
+    await vi.advanceTimersByTimeAsync(5_100)
+    expect(h.children.map((c) => `${c.file} ${c.args[0]}`)).toEqual(['/bin/zsh -lc', '/bin/zsh -c', '/bin/bash -c'])
+    h.children[2]!.emit('spawn')
+    h.children[2]!.stdout.emit('data', Buffer.from('/second/rc/bin:/usr/local/bin:/usr/bin:/bin\n'))
+    h.children[2]!.emit('close', 0, null)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.answer()).toMatchObject({ source: 'rc' })
+    expect((h.answer() as { path: string }).path.split(':')[0]).toBe('/second/rc/bin')
+    expect(h.sync()).toBe(0)
+  })
+
+  it('an rc shell the pool never starts is not answered either', async () => {
+    const h = driven({ HOME, PATH: '/usr/bin' })
+    await vi.advanceTimersByTimeAsync(5_100)
+    expect(h.answer()).toBeNull()
+    expect(h.children).toHaveLength(1)
+  })
+
+  it('a shell that prints more than 1 MB is ended there and counts as failed', async () => {
+    const h = driven(LOGIN_ENV)
+    h.children[0]!.emit('spawn')
+    h.children[0]!.stdout.emit('data', Buffer.alloc(1024 * 1024 + 1, 0x61))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.children[0]!.killed).toEqual(['SIGKILL'])
+    // No PATH in what it printed: the rc file is sourced next.
+    expect(h.children.map((c) => c.args[0])).toEqual(['-lc', '-c'])
+  })
+
+  it('the server asks before it loads the runtime\'s module, under the umask of the runtime\'s children', () => {
     const start = IN_PROCESS.slice(IN_PROCESS.indexOf('export function startInProcessDaemon('))
-    expect(start).toContain('const bootPath = askBootPath(opts.env)')
+    expect(start.indexOf('const bootPath = askBootPath(opts.env)')).toBeGreaterThan(-1)
     expect(start.indexOf('const bootPath = askBootPath(opts.env)')).toBeLessThan(start.indexOf('await loadRuntimeModule()'))
-    expect(start).toMatch(/listen: false,\n\s+bootPath,\n/)
     expect(IN_PROCESS).toContain('[\'-c\', \'umask 077 && exec "$0" "$@"\', file, ...args]')
-    expect(STANDALONE).toMatch(/const askedPath = options\.bootPath \? await options\.bootPath\.catch\(\(\) => null\) : null/)
-    expect(STANDALONE).toMatch(/const bootPath = askedPath \?\? hostRuntime\.computeDaemonPath\(\)/)
+    // The check on a Mac's real login shell (tests/e2e/browser/login-shell-path-mac.spec.ts) asks behind the same shell.
+    const onAMac = fs.readFileSync(path.join(REPO, 'tests/e2e/browser/login-shell-path-compare.ts'), 'utf8')
+    expect(onAMac).toContain('const UMASK_WRAPPER = \'umask 077 && exec "$0" "$@"\'')
+    expect(onAMac).toContain('[\'-c\', UMASK_WRAPPER, file, ...args]')
     expect(STANDALONE.match(/computeDaemonPath\(\)/g), 'the one synchronous ask of the runtime').toHaveLength(1)
     expect(STANDALONE, 'the runtime asks no shell this way itself').not.toContain('computeDaemonPathAsync')
   })
@@ -223,6 +333,20 @@ describe.skipIf(!BUN)('the login shell at a start (real runtime, a process of it
     expect(seen.syncChildren, 'children started synchronously during the start').toEqual([])
   }, 120_000)
 
+  it('inside a server whose own ask gave nothing, the runtime asks its login shell itself, in a later turn than its creation, and runs with that PATH', async () => {
+    const seen = await startSeen('server-no-path')
+    expect(seen.error).toBeUndefined()
+    expect(seen.started).toBe('started')
+    // Asked the old way: one synchronous child, this loop held while it ran.
+    expect(seen.syncChildren).toEqual(['sh -lc'])
+    expect(seen.loginShell).toBe('blocked')
+    expect(seen.runtimePath!.split(':')).toContain('/from-login-shell/bin')
+    // What the module built before the ask and the ask itself are two turns of the server's loop,
+    // though the answer (none) was there before the runtime was created.
+    expect(seen.turns!.syncAsk!, 'the turn of the synchronous ask against the turn the runtime\'s creation was called in').toBeGreaterThan(seen.turns!.created!)
+    expect(seen.stop).toBe(0)
+  }, 120_000)
+
   it('a process manager of its own asks it at once, as always; both run with the same PATH and ask under the same umask', async () => {
     const [own, inServer] = await Promise.all([startSeen('program'), startSeen('server')])
     expect(own.error).toBeUndefined()
@@ -230,6 +354,7 @@ describe.skipIf(!BUN)('the login shell at a start (real runtime, a process of it
     // Nothing of that process runs meanwhile: it serves nothing yet.
     expect(own.loginShell).toBe('blocked')
     expect(own.syncChildren).toEqual(['sh -lc'])
+    expect(own.turns!.syncAsk, 'asked in the turn its creation was called in').toBe(own.turns!.created)
     expect(own.shellUmask).toBe('0077')
     expect(own.runtimePath!.split(':')).toContain('/from-login-shell/bin')
     expect({ path: inServer.runtimePath, umask: inServer.shellUmask }).toEqual({ path: own.runtimePath, umask: own.shellUmask })
@@ -346,7 +471,27 @@ describe('a plugin job run\'s supervised file', () => {
 
   it('only a runtime inside a server hands its writer over: the one of its other files written off the loop', () => {
     expect(STANDALONE).toMatch(/const offLoopFiles = LISTEN \? null : createStateFileWriter\(\{/)
-    expect(STANDALONE).toMatch(/\.\.\.\(offLoopFiles \? \{ writeBeat: \(file: string, text: string\) => \{ void offLoopFiles\.write\(file, \{ text, mkdir: true, /)
+    // The runtime's own expression for what its supervisor is built with, run with a server's
+    // writer and with none (a program).
+    const text = `return ${extractNamed(STANDALONE, 'pluginJobs')};`
+    const built = (offLoopFiles: unknown): { writeBeat?: (file: string, text: string) => void } => {
+      const stand = offPath(missingNames(text, []))
+      const deps = compileExtracted<{ writeBeat?: (file: string, text: string) => void }>(text, {
+        ...stand.env,
+        // What the expression reads while it is built; the rest it reads only inside the functions it hands over.
+        fs, path, offLoopFiles, walnutScope: { keyOf: () => '' }, daemonEnv: {}, KEEPS_SESSIONS: false,
+        createPluginJobDoor: () => ({}), createPluginJobSupervisor: (given: unknown) => given,
+      })
+      expect(stand.reached, 'names reached that this run stands in for').toEqual([])
+      return deps
+    }
+    const handed: Array<[string, { text?: string; mkdir?: boolean }]> = []
+    const inServer = built({ write: (file: string, what: { text?: string; mkdir?: boolean }) => { handed.push([file, what]); return Promise.resolve(true) } })
+    expect(typeof inServer.writeBeat, 'the supervisor of a runtime inside a server is given a writeBeat').toBe('function')
+    inServer.writeBeat!('/runs/r1/supervised', 'beat 1')
+    expect(handed.map(([file, what]) => [file, what.text, what.mkdir])).toEqual([['/runs/r1/supervised', 'beat 1', true]])
+    // A program's supervisor is given none: it writes the file at once (the case above).
+    expect(built(null).writeBeat).toBeUndefined()
   })
 })
 
@@ -505,6 +650,50 @@ describe('the prune of the trigger state files nobody owns', () => {
     expect(fs.readdirSync(stateDir)).toHaveLength(30)
   })
 
+  it('a pass whose start ended in an error is ended by the stop that follows: it reads no age and removes nothing', async () => {
+    const { stateDir, now } = seed()
+    // The start threw after it asked for the pass: what the pass waits for settles all the same.
+    const failed = Promise.reject(new Error('the start threw'))
+    failed.catch(() => {})
+    const { s, logged } = store(true, failed)
+    const stat = vi.spyOn(fs.promises, 'stat')
+    const pass = s.pruneTriggerStateFiles(now)
+    // The process the runtime runs inside stops it as soon as it sees the start's error.
+    await failed.catch(() => {})
+    void s.stopTriggerStatePrune()
+    await pass
+    await removed(s)
+    expect(stat.mock.calls.filter(([p]) => path.dirname(String(p)) === stateDir), 'ages asked for').toEqual([])
+    expect(left(stateDir)).toEqual(['crashed-write.json.123.tmp', 'held.json', 'notes.txt', 'stale-0.json', 'stale-1.json', 'stale-2.json'])
+    expect(logged).toEqual([])
+  })
+
+  it.each([
+    ['a start that threw part way', false],
+    ['a runtime that started', true],
+  ])('the runtime\'s stop ends the pass first, before it waits for anything or gives the dir\'s lock back (%s)', async (_name, started) => {
+    const order: string[] = []
+    const text = `${extractNamed(STANDALONE, 'stopRuntime')}\nreturn stopRuntime;`
+    const stand = offPath(missingNames(text, []))
+    const stopRuntime = compileExtracted<() => Promise<number>>(text, {
+      ...stand.env,
+      // A start still on its way when the stop is called: the stop waits for it to end.
+      starting: (async () => { await Promise.resolve(); order.push('start-ended'); if (!started) throw new Error('the start threw') })(),
+      stopStarted: started ? async () => { order.push('stopped-as-started'); return 0 } : undefined,
+      listeningServer: { stop: () => { order.push('listener-closed') } },
+      netSupervisor: { stop: async () => {} },
+      daemonInstanceLock: { release: async () => { order.push('lock-released') } },
+      oneShot: { disposeAll: () => {} }, hostMcp: { closeAll: () => {} }, usageBudget: { close: () => {} }, budgetControl: { close: () => {} },
+      stopTriggerStatePrune: () => { order.push('prune-stopped'); return Promise.resolve() },
+      releaseWhatAnExitWould: () => { order.push('rest-released') },
+    })
+    expect(await stopRuntime()).toBe(0)
+    expect(stand.reached).toEqual([])
+    expect(order).toEqual(started
+      ? ['prune-stopped', 'start-ended', 'stopped-as-started', 'rest-released']
+      : ['prune-stopped', 'start-ended', 'listener-closed', 'lock-released', 'rest-released'])
+  })
+
   it('only a runtime inside a server reads them off the thread; no start or configure waits for the pass, and the stop ends it without waiting', () => {
     expect(STANDALONE).toMatch(/createDaemonTriggerStore\(\{[^\n]*agesOffThread: !LISTEN, pruneAfter: startEnded \}\)/)
     // Settled when start() ends, either way.
@@ -526,8 +715,9 @@ describe.skipIf(!BUN)('the runtime\'s start, over a daemon dir long in use', () 
     expect(seen.started).toBe('started')
     expect(seen.stateAgesReadHere, 'trigger state files whose age was read with statSync').toBe(0)
     // In order, each done before the next begins, and the loop turned between them.
-    const { hooks, triggers, ownerOnly } = seen.turns!
-    expect([typeof hooks, typeof triggers, typeof ownerOnly]).toEqual(['number', 'number', 'number'])
+    const { pidFile, hooks, triggers, ownerOnly } = seen.turns!
+    expect([typeof pidFile, typeof hooks, typeof triggers, typeof ownerOnly]).toEqual(['number', 'number', 'number', 'number'])
+    expect(hooks!, 'the hooks are read in a later turn than the start\'s last step before them (its read of the dir\'s pid file)').toBeGreaterThan(pidFile!)
     expect(triggers!, 'the trigger set is read in a later turn than the hooks').toBeGreaterThan(hooks!)
     expect(ownerOnly!, 'the dir\'s owner-only check runs in a later turn than the trigger set').toBeGreaterThan(triggers!)
     // The start answered before any age was asked for: nothing was removed yet.
@@ -555,8 +745,8 @@ describe.skipIf(!BUN)('the runtime\'s start, over a daemon dir long in use', () 
     expect(seen.error).toBeUndefined()
     expect(seen.started).toBe('started')
     expect(seen.stateAgesReadHere).toBe(305)
-    const { hooks, triggers, ownerOnly } = seen.turns!
-    expect([triggers, ownerOnly]).toEqual([hooks, hooks])
+    const { pidFile, hooks, triggers, ownerOnly } = seen.turns!
+    expect([pidFile, triggers, ownerOnly]).toEqual([hooks, hooks, hooks])
     expect(seen.stop).toBe(0)
     expect(seen.stateFiles).toEqual({ young: 300, stale: 0 })
   }, 120_000)

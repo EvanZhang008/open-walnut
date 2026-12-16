@@ -5,14 +5,18 @@
  * the start did to this process's event loop:
  *
  *   - `loginShell`: what the login shell (a stand-in, below) saw of this process while it ran:
- *     'turned' when a timer of this loop ran meanwhile, 'blocked' when none did before it gave up;
+ *     'turned' when this loop ran meanwhile (it saw the shell begin and told it so), 'blocked'
+ *     when it was asked synchronously (nothing of this loop ran before it gave up);
  *     `shellUmask`: the umask it ran under; `runtimePath`: the PATH the runtime runs with after it;
  *   - `shellRanWhileLoading`: the login shell had begun before the runtime's module was loaded
  *     (the module's load waits for it here, up to a bound);
  *   - `syncChildren`: the children this thread started synchronously during the start;
  *   - `stateAgesReadHere`: how many trigger state files had their age read with statSync;
- *   - `turns`: the turn of this loop in which each step of the start read its file (the hooks
- *     file, the trigger set, the owner-only check of the dir), counted by a setImmediate chain;
+ *   - `turns`: the turn of this loop, counted by a setImmediate chain, in which each step ran:
+ *     `created` (the runtime's creation was called), `syncAsk` (its first synchronous child: the
+ *     login shell asked the old way), `pidFile` (the start's read of the dir's pid file, the last
+ *     thing it does before its hooks), then the hooks file, the trigger set and the owner-only
+ *     check of the dir;
  *   - `agesAskedWhenStarted`: the state files whose age had been asked for off the thread when
  *     the start answered (this script holds every such answer back until then, so a start that
  *     waits for them answers only at a bound); `staleWhenStarted`: the stale files still there
@@ -24,7 +28,9 @@
  *
  * argv[2]: a temp root this script may fill (the test removes it). argv[3]: 'server' starts the
  * runtime the way a Walnut server does (startInProcessDaemon), 'server-stop' the same and stops it
- * while the state files' ages are still out, 'program' runs it as a process manager of its own.
+ * while the state files' ages are still out, 'server-no-path' creates it as a server does when
+ * that server's ask for the PATH gave nothing (bootPath resolves null: the runtime asks its login
+ * shell itself), 'program' runs it as a process manager of its own.
  * MACHINE SAFETY: a temp root only; nothing is signalled.
  */
 import fs from 'node:fs'
@@ -32,8 +38,9 @@ import path from 'node:path'
 import { TRIGGER_STATE_TTL_MS } from '../../../src/providers/trigger-check-core.ts'
 
 const root = process.argv[2]!
-const mode = process.argv[3] as 'server' | 'server-stop' | 'program'
-const inServer = mode !== 'program'
+const mode = process.argv[3] as 'server' | 'server-stop' | 'server-no-path' | 'program'
+/** The server asks the login shell with its thread free; in the other modes the runtime asks it synchronously. */
+const askedOffThread = mode === 'server' || mode === 'server-stop'
 const home = path.join(root, 'home')
 const dir = path.join(root, 'd')
 const stateDir = path.join(dir, 'trigger-state')
@@ -54,10 +61,11 @@ for (let i = 0; i < STALE; i++) {
   fs.utimesSync(file, longAgo, longAgo)
 }
 
-// The login shell the runtime's PATH is asked of: a stand-in that says it began, waits (a few
-// seconds at most, a moment in 'program' mode) for a file a timer of this process writes once it
-// began, says what it saw and its umask, and answers a PATH. Asked synchronously it holds this
-// loop, so the file never comes.
+// The login shell the runtime's PATH is asked of: a stand-in that says it began, waits for a file
+// this process writes once its loop saw that (below), says what it saw and its umask, and answers
+// a PATH. Asked with the thread free it waits for that file as long as it takes (its asker ends
+// it at the shell's own time limit). Asked synchronously it holds this loop, so the file cannot
+// come: there it looks three times and says so.
 const shell = path.join(root, 'bin', 'sh')
 const shellBegan = path.join(root, 'login-shell-began')
 fs.mkdirSync(path.dirname(shell), { recursive: true })
@@ -65,25 +73,22 @@ fs.writeFileSync(shell, [
   '#!/bin/sh',
   `: > "${shellBegan}"`,
   `umask > "${root}/login-shell-umask"`,
-  `tries=${inServer ? 30 : 3}`,
+  // Left behind by a killed test it ends too: once its root is gone, and at 1,200 looks at the latest.
   'i=0',
-  `while [ ! -e "${root}/loop-turned" ] && [ "$i" -lt "$tries" ]; do sleep 0.1; i=$((i+1)); done`,
+  ...(askedOffThread
+    ? [`while [ ! -e "${root}/loop-turned" ] && [ -d "${root}" ] && [ "$i" -lt 1200 ]; do sleep 0.05; i=$((i+1)); done`]
+    : [`while [ ! -e "${root}/loop-turned" ] && [ "$i" -lt 3 ]; do sleep 0.1; i=$((i+1)); done`]),
   `if [ -e "${root}/loop-turned" ]; then echo turned > "${root}/login-shell-saw"; else echo blocked > "${root}/login-shell-saw"; fi`,
   'printf "\\n__WALNUT_LOGIN_PATH__=%s\\n" "/from-login-shell/bin:/usr/bin:/bin"',
   '',
 ].join('\n'), { mode: 0o755 })
 
-// Each turn of this loop, counted; and the file the stand-in shell waits for, written by a timer
-// of this loop once the shell has begun.
+// Each turn of this loop, counted.
 let turn = 0
 let counting = true
 const tick = (): void => { turn++; if (counting) setImmediate(tick) }
 setImmediate(tick)
 const existsNow = fs.existsSync.bind(fs)
-const marker = setInterval(() => {
-  if (!existsNow(shellBegan)) return
-  try { fs.writeFileSync(path.join(root, 'loop-turned'), '1') } catch { /* the root is gone */ }
-}, 5)
 
 /** Waits for `cond`, at most `ms`: whether it came. */
 async function until(cond: () => boolean, ms: number): Promise<boolean> {
@@ -102,6 +107,7 @@ const syncChildren: string[] = []
 const real = { readFileSync: fs.readFileSync, statSync: fs.statSync, writeFileSync: fs.writeFileSync, readdirSync: fs.readdirSync, stat: fs.promises.stat }
 const note = (step: string): void => { if (!(step in turns)) turns[step] = turn }
 ;(fs as unknown as Record<string, unknown>).readFileSync = function (...a: unknown[]) {
+  if (String(a[0]) === path.join(dir, 'daemon.pid')) note('pidFile')
   if (String(a[0]) === path.join(dir, 'hooks.json')) note('hooks')
   if (String(a[0]) === path.join(dir, 'triggers.json')) note('triggers')
   return (real.readFileSync as (...b: unknown[]) => unknown).apply(fs, a)
@@ -120,6 +126,7 @@ const realSpawnSync = Bun.spawnSync
 ;(Bun as unknown as Record<string, unknown>).spawnSync = function (...a: unknown[]) {
   const first = a[0] as { cmd?: unknown[] } | unknown[]
   const cmd = Array.isArray(first) ? first : (first?.cmd ?? [])
+  note('syncAsk')
   syncChildren.push(cmd.slice(0, 2).map((part) => path.basename(String(part))).join(' '))
   return (realSpawnSync as (...b: unknown[]) => unknown).apply(Bun, a)
 }
@@ -153,12 +160,14 @@ const shellFacts = (): void => {
   out.stateAgesReadHere = stateAgesReadHere
 }
 try {
-  if (inServer) {
+  if (askedOffThread) {
     const ipd = await import('../../../src/providers/in-process-daemon.ts')
     // The module's load ends once the login shell has begun: a server that asks it only after the
-    // load never sees that, and the load goes on at the bound.
+    // load never sees that, and the load goes on at the bound. This loop saw the shell begin while
+    // the shell still ran (it waits for this file): the shell is told.
     ipd.provideDaemonRuntime(async () => {
       out.shellRanWhileLoading = await until(() => existsNow(shellBegan), 15_000)
+      if (out.shellRanWhileLoading) (real.writeFileSync as (f: string, d: string) => void).call(fs, path.join(root, 'loop-turned'), '1')
       return await import(STANDALONE) as never
     })
     const start = ipd.startInProcessDaemon({ dir, env })
@@ -189,7 +198,12 @@ try {
   } else {
     agesMayCome()
     const { createDaemonRuntime } = await import(STANDALONE)
-    const runtime = await createDaemonRuntime({ env, mode: 'start', exit: (code: number) => { exits.push(code) } })
+    note('created')
+    const runtime = await createDaemonRuntime({
+      env, mode: 'start', exit: (code: number) => { exits.push(code) },
+      // Inside a server whose own ask gave nothing: no listener, and the PATH handed over is null.
+      ...(mode === 'server-no-path' ? { listen: false, bootPath: Promise.resolve(null) } : {}),
+    })
     out.started = (await runtime.start()).kind
     shellFacts()
     // The stop writes what the trigger store still had queued, its removals included.
@@ -200,7 +214,6 @@ try {
   out.error = err instanceof Error ? (err.stack ?? err.message) : String(err)
 } finally {
   counting = false
-  clearInterval(marker)
 }
 out.exits = exits
 process.stdout.write(JSON.stringify(out) + '\n')

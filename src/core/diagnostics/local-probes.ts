@@ -9,12 +9,13 @@
  *     login-shell PATH, the daemon fallbacks, then inherited).
  *   - compiler and dtach: the runtime's resolveOnPath on that PATH, separately,
  *     so they stay right when the claude preflight runs out of time.
- *   - the login-shell PATH: the runtime's own script and parser. The daemon
- *     captures it with execFileSync, which would freeze the server's event loop
- *     for up to 5s, so this file runs the same script through async execFile.
+ *   - the login-shell PATH: the runtime's own capture with the thread free
+ *     (host-runtime-core.ts captureLoginShellPath, the one a process manager
+ *     inside a server asks through). Its synchronous twin would freeze the
+ *     server's event loop for up to 5s.
  *
- * Every child goes through `trackedExecFile`, so the CLI can end the ones a
- * deadline left running (`killLeftoverProbes`) and exit at once. Nothing here
+ * Every child goes through `trackedExecFile` or `trackedSpawn`, so the CLI can
+ * end the ones a deadline left running (`killLeftoverProbes`) and exit at once. Nothing here
  * reads a credential or returns an environment variable's value other than
  * PATH and SHELL, and nothing writes: the CLI reads config.yaml read-only.
  */
@@ -24,7 +25,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { type ChildProcess } from 'node:child_process'
-import { execFile } from '../../lib/spawn-off-thread.js'
+import { execFile, spawn } from '../../lib/spawn-off-thread.js'
 import {
   buildDaemonPath,
   createHostRuntime,
@@ -45,8 +46,6 @@ export const PATH_ENTRIES_SHOWN = 12
 /** The daemon's own budget for the login-shell capture (captureLoginShellPathSync). */
 export const LOGIN_SHELL_TIMEOUT_MS = 5_000
 
-/** Pure methods only (no fs/exec): the login-shell script and its parser. */
-const PURE_RUNTIME = createHostRuntime({ env: {} })
 /** fs only: resolveOnPath for the cheap compiler and dtach lookups. */
 const FS_RUNTIME = createHostRuntime({ fs, env: {} })
 
@@ -76,6 +75,19 @@ export const trackedExecFile: Exec = (file, args, opts, cb) => {
   const killed = Object.assign(new Error(`Command failed: ${file}`), { killed: true, signal: 'SIGKILL', code: null })
   liveChildren.set(child, () => answer(killed as Parameters<typeof cb>[0], '', ''))
   child.once('exit', () => liveChildren.delete(child))
+  return child
+}
+
+/**
+ * spawn that remembers the child until it exits, for the login shell's capture. Ended as a
+ * leftover, it tells its own end at once ('close', which would otherwise wait for a process the
+ * shell left behind to let go of its output): the capture answers with what was printed.
+ */
+const trackedSpawn: NonNullable<HostRuntimeDeps['spawn']> = (file, args, opts) => {
+  const child = spawn(file, args, opts as Parameters<typeof spawn>[2])
+  liveChildren.set(child, () => { child.emit('close', null, 'SIGKILL') })
+  child.once('exit', () => liveChildren.delete(child))
+  child.once('error', () => liveChildren.delete(child))
   return child
 }
 
@@ -115,32 +127,14 @@ export function sessionPath(loginPath: string | null, env: Env): string {
 }
 
 /**
- * The user's login-shell PATH, captured in a clean environment exactly like the
- * daemon's captureLoginShellPathSync (same script, same kept variables, same
- * 5s budget), but without blocking: a slow rc file costs this request, not
- * every route.
+ * The user's login-shell PATH, asked in a clean environment with this thread free: the capture a
+ * process manager inside a server uses (host-runtime-core.ts captureLoginShellPath: the script,
+ * kept variables and stdio of its synchronous ask), with `timeoutMs` counted from the shell's
+ * start. A slow rc file costs this request, not every route. Null: no shell this asks, or no
+ * PATH within the time.
  */
 export function captureLoginShellPath(env: Env, timeoutMs: number): Promise<string | null> {
-  const shell = env.SHELL
-  const script = shell ? PURE_RUNTIME.loginShellScript(shell) : null
-  if (!shell || !script) return Promise.resolve(null)
-  const clean: Record<string, string> = { PATH: '/usr/bin:/bin', TERM: 'dumb' }
-  for (const key of ['HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TMPDIR']) {
-    const v = env[key]
-    if (v) clean[key] = v
-  }
-  return new Promise((resolve) => {
-    // The kill reaches the shell only; a child it left behind can hold stdout
-    // open, and execFile's callback waits for that. The deadline must not.
-    const timer = setTimeout(() => resolve(null), timeoutMs + 250)
-    timer.unref?.()
-    const done = (value: string | null) => { clearTimeout(timer); resolve(value) }
-    const child = trackedExecFile(shell, ['-lc', script], {
-      env: clean, encoding: 'utf-8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024,
-    }, (_err, stdout) => done(PURE_RUNTIME.parseLoginShellPath(String(stdout ?? ''))))
-    // An rc file that reads stdin must see EOF, not wait for the timeout.
-    ;(child as ChildProcess | undefined)?.stdin?.end()
-  })
+  return createHostRuntime({ fs, env, spawn: trackedSpawn }).captureLoginShellPath(timeoutMs)
 }
 
 // ── claude, compiler, dtach ──

@@ -822,10 +822,12 @@ const hostRuntime = createHostRuntime({
 // A program asks its login shell at once: it serves nothing yet. Inside a server's process the
 // thread is the web server's, and the shell's start files held that loop 85 to 126 ms at each
 // start on the Mac (2026-12-15): that server asked already, off its thread, while this module
-// loaded (options.bootPath), and what it got is taken here. With none handed, or a shell it had to
-// give up on (null), the shell is asked here, at once, as it always was.
+// loaded (options.bootPath), and what it got is taken here. With none handed, or a shell that
+// server's spawn pool did not start (null), the shell is asked here, at once, as it always was:
+// this thread is held while it answers.
 const askedPath = options.bootPath ? await options.bootPath.catch(() => null) : null
-// What was built so far and what is built from here are two turns of that server's loop.
+// What was built so far and what is built from here are two turns of that server's loop, also
+// when the answer was there before this module asked for it.
 if (!LISTEN) await sharedLoopBudget.yieldTurn()
 const bootPath = askedPath ?? hostRuntime.computeDaemonPath()
 // A test server's isolated daemon installs Claude Code and dtach under its own HOME
@@ -8177,6 +8179,11 @@ const followerSeat: FollowerSeat = (() => {
 
 /** What start() made: stopped the way a SIGTERM always stopped it; before that, what creating it started. */
 async function stopRuntime(): Promise<number> {
+  // First, before this stop waits for anything or gives the dir's lock back: a pass over the
+  // trigger state files nobody owns (asked for by the start, begun once that start ended, also in
+  // an error) reads no further age and removes nothing from here on. The dir may be the next
+  // runtime's the moment the lock is free, and this pass knows only this runtime's triggers.
+  try { void stopTriggerStatePrune() } catch {}
   if (starting) await starting.catch(() => {})
   let code = 0
   if (stopStarted) {
@@ -8191,8 +8198,6 @@ async function stopRuntime(): Promise<number> {
     try { hostMcp.closeAll() } catch {}
     try { usageBudget.close() } catch {}
     try { budgetControl.close() } catch {}
-    // A pass over the trigger state files that a start which threw had asked for never begins.
-    try { void stopTriggerStatePrune() } catch {}
   }
   listeningServer = null
   daemonInstanceLock = null

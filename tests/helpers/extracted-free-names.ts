@@ -66,6 +66,32 @@ export function freeNames(code: string, globals: object = globalThis): string[] 
   return [...read].filter((name) => !declared.has(name) && !(name in globals) && name !== 'undefined' && name !== 'arguments').sort()
 }
 
+const parsedForExtract = new Map<string, ts.SourceFile>()
+
+/**
+ * The text of the function declared `name` in `source`, or, with no function of that name, of
+ * what a variable or property of that name is set to. One parse per source text (the runtime's is
+ * a few MB).
+ */
+export function extractNamed(source: string, name: string): string {
+  let parsed = parsedForExtract.get(source)
+  if (!parsed) {
+    parsed = ts.createSourceFile('extracted.ts', source, ts.ScriptTarget.ES2022, true)
+    parsedForExtract.set(source, parsed)
+  }
+  let found: ts.Node | undefined
+  let fallback: ts.Node | undefined
+  const visit = (node: ts.Node): void => {
+    if (ts.isFunctionDeclaration(node) && node.name?.text === name) found = node
+    else if (!fallback && (ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node)) && node.name.getText(parsed) === name) fallback = node.initializer
+    if (!found) ts.forEachChild(node, visit)
+  }
+  visit(parsed)
+  found ??= fallback
+  if (!found) throw new Error(`no ${name} in the source`)
+  return found.getText(parsed)
+}
+
 /** The names `code` reads that `provided` does not hand in: [] when the run can read them all. */
 export function missingNames(code: string, provided: Iterable<string>, globals: object = globalThis): string[] {
   const have = new Set(provided)

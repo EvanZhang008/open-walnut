@@ -382,47 +382,61 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
    * and the one asked for at the start begins behind it (`pruneAfter`).
    */
   function pruneTriggerStateFiles(nowMs: number): Promise<void> {
-    const held = new Map<string, Set<string>>()
-    for (const e of fireHolders()) {
-      const dir = triggerStateDirOf(e.home)
-      if (!held.has(dir)) held.set(dir, new Set())
-      held.get(dir)!.add(triggerStateFileName(e.def.id))
-      // A taken-over trigger's shared copy is held too.
-      if (e.home && e.state.sharedCopy) {
-        if (!held.has(TRIGGER_STATE_DIR)) held.set(TRIGGER_STATE_DIR, new Set())
-        held.get(TRIGGER_STATE_DIR)!.add(triggerStateFileName(e.def.id))
-      }
-    }
+    const held = heldStateFiles()
     const dirs = [TRIGGER_STATE_DIR, ...walnutScope.scopeDirs(fs, TRIGGER_STATE_DIR).map(([, dir]) => dir)]
     if (deps.agesOffThread) return pruneOffThread(dirs, held, nowMs)
     for (const dir of dirs) {
       let names: string[]
       try { names = fs.readdirSync(dir) } catch { continue }
-      const armedFiles = held.get(dir) ?? new Set<string>()
-      for (const name of names) {
-        // A temp a crash left mid-write (a live write's temp is seconds old) goes at the same age.
-        const temp = name.endsWith('.tmp')
-        if ((!temp && !name.endsWith('.json')) || armedFiles.has(name)) continue
-        const file = path.join(dir, name)
-        if (stateFiles.unsaved(file) !== undefined) continue
-        try {
-          if (nowMs - fs.statSync(file).mtimeMs <= TRIGGER_STATE_TTL_MS) continue
-        } catch { continue /* already gone */ }
-        void stateFiles.remove(file).then((removed) => {
-          if (removed && !temp) logMsg('info', 'trigger state pruned: unarmed and stale', { file: name, ...(dir !== TRIGGER_STATE_DIR ? { dir } : {}) })
-        })
+      for (const name of pruneCandidates(dir, names, held)) {
+        let mtimeMs: number
+        try { mtimeMs = fs.statSync(path.join(dir, name)).mtimeMs } catch { continue /* already gone */ }
+        reclaimIfStale(dir, name, mtimeMs, nowMs)
       }
     }
     return Promise.resolve()
   }
 
-  /** A trigger holds this state file now: its own, or a taken-over trigger's shared copy. */
-  function stateFileHeld(dir: string, name: string): boolean {
-    for (const e of fireHolders()) {
-      if (triggerStateFileName(e.def.id) !== name) continue
-      if (triggerStateDirOf(e.home) === dir || (!!e.home && !!e.state.sharedCopy && dir === TRIGGER_STATE_DIR)) return true
+  // The prune's rule, once, for both ways its files' ages are read (at once in a program, off the
+  // thread inside a server): which files a trigger holds, which names it looks at, and what goes.
+
+  /** The state files triggers hold now, by dir: each one's own, and a taken-over trigger's shared copy. */
+  function heldStateFiles(): Map<string, Set<string>> {
+    const held = new Map<string, Set<string>>()
+    const hold = (dir: string, name: string): void => {
+      let names = held.get(dir)
+      if (!names) held.set(dir, names = new Set())
+      names.add(name)
     }
-    return false
+    for (const e of fireHolders()) {
+      hold(triggerStateDirOf(e.home), triggerStateFileName(e.def.id))
+      if (e.home && e.state.sharedCopy) hold(TRIGGER_STATE_DIR, triggerStateFileName(e.def.id))
+    }
+    return held
+  }
+
+  /**
+   * The names of `dir` a prune reads the age of: state files, and the temps a crash left mid-write
+   * (a live write's temp is seconds old, so it goes at the same age), that no trigger of `held`
+   * holds and that have no write queued.
+   */
+  function pruneCandidates(dir: string, names: string[], held: Map<string, Set<string>>): string[] {
+    const armedFiles = held.get(dir)
+    return names.filter((name) => (name.endsWith('.json') || name.endsWith('.tmp')) && !armedFiles?.has(name)
+      && stateFiles.unsaved(path.join(dir, name)) === undefined)
+  }
+
+  /**
+   * A candidate whose age is known: past the seen TTL it goes, unless a trigger holds it now or a
+   * write was queued for it meanwhile (its age may have been read with the thread free).
+   */
+  function reclaimIfStale(dir: string, name: string, mtimeMs: number, nowMs: number): void {
+    if (nowMs - mtimeMs <= TRIGGER_STATE_TTL_MS) return
+    const file = path.join(dir, name)
+    if (heldStateFiles().get(dir)?.has(name) || stateFiles.unsaved(file) !== undefined) return
+    void stateFiles.remove(file).then((removed) => {
+      if (removed && !name.endsWith('.tmp')) logMsg('info', 'trigger state pruned: unarmed and stale', { file: name, ...(dir !== TRIGGER_STATE_DIR ? { dir } : {}) })
+    })
   }
 
   /** The pass of pruneOffThread still running: a prune asked meanwhile gets it (the next one looks again). */
@@ -448,12 +462,15 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
    * of triggers long gone (hundreds, each kept for the seen TTL) held the web server's loop 50 to
    * 100 ms at each start on the Mac and again at a configure (2026-12-15: statSync under this
    * prune in the stall recorder's profiles). A file found stale is asked about once more before it
-   * goes: a trigger armed, or a write queued, while its age was read keeps it. It begins once
-   * `pruneAfter` has settled and ends early at the runtime's stop (stopTriggerStatePrune). Never
-   * rejects.
+   * goes (reclaimIfStale): a trigger armed, or a write queued, while its age was read keeps it. It
+   * begins once `pruneAfter` has settled and ends early at the runtime's stop
+   * (stopTriggerStatePrune). Never rejects.
    */
   function pruneOffThread(dirs: string[], held: Map<string, Set<string>>, nowMs: number): Promise<void> {
     if (pruneStopped) return Promise.resolve()
+    // A prune asked while a pass runs joins it, with that pass's view of what is held: the file of
+    // a trigger disarmed since stays until the next prune (a configure, a start). Joining only
+    // ever keeps a file: each stale one is asked about again, as things are then, before it goes.
     if (pruning) return pruning
     const pass = (async () => {
       if (deps.pruneAfter) await deps.pruneAfter.catch(() => { /* a start that failed: the stop ends this pass */ })
@@ -461,17 +478,10 @@ export function createDaemonTriggerStore<W extends TriggerSocket>(deps: DaemonTr
         if (pruneStopped) return
         let names: string[]
         try { names = await fs.promises.readdir(dir) } catch { continue }
-        const armedFiles = held.get(dir) ?? new Set<string>()
-        const unowned = names.filter((name) => (name.endsWith('.tmp') || name.endsWith('.json')) && !armedFiles.has(name))
-        await eachInBatches(unowned, async (name) => {
-          const file = path.join(dir, name)
-          if (stateFiles.unsaved(file) !== undefined) return
+        await eachInBatches(pruneCandidates(dir, names, held), async (name) => {
           // Already gone: the stat throws, and the file is passed over.
-          if (nowMs - (await fs.promises.stat(file)).mtimeMs <= TRIGGER_STATE_TTL_MS) return
-          if (pruneStopped || stateFileHeld(dir, name) || stateFiles.unsaved(file) !== undefined) return
-          void stateFiles.remove(file).then((removed) => {
-            if (removed && !name.endsWith('.tmp')) logMsg('info', 'trigger state pruned: unarmed and stale', { file: name, ...(dir !== TRIGGER_STATE_DIR ? { dir } : {}) })
-          })
+          const { mtimeMs } = await fs.promises.stat(path.join(dir, name))
+          if (!pruneStopped) reclaimIfStale(dir, name, mtimeMs, nowMs)
         }, { aborted: () => pruneStopped })
       }
     })().catch((err: unknown) => {

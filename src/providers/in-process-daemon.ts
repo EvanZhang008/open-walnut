@@ -15,7 +15,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { DaemonRuntime, DaemonRuntimeOptions } from './daemon-runtime-types.js'
 import { createHostRuntime } from './host-runtime-core.js'
-import { execFile } from '../lib/spawn-off-thread.js'
+import { spawn } from '../lib/spawn-off-thread.js'
 import { IN_PROCESS_DAEMON_URL, type InProcessConnect } from './in-process-daemon-socket.js'
 import { decideLauncherEnd } from './launcher-leaving.js'
 import { DAEMON_BINARIES_DIR, WALNUT_HOME } from '../constants.js'
@@ -131,14 +131,26 @@ export function inProcessRuntimeTarget(): { binaryPath: string; version: string 
  * 126 ms at each start on the Mac (2026-12-15). Asked here it runs off this thread (the server's
  * spawn pool) while the runtime's module loads, under the umask the runtime gives its own children
  * (daemon-standalone.ts CHILD_UMASK: this start passes none of its own). Never rejects; null: not
- * answered (the runtime then asks its login shell itself, the old way).
+ * answered (the pool did not start the shell); the runtime then asks its login shell itself, the
+ * old way.
+ *
+ * Asked here and not by the runtime through its own spawn pool once it is loaded: that ask starts
+ * only after the module's load, and the start then takes that much longer. Measured with the
+ * compiled start probe, 30 alternated pairs at load 95 to 134, 305 trigger state files and a login
+ * shell of 100 ms: the start's total 652.5 ms asked here against 777.5 ms asked by the runtime
+ * (median of the paired differences 108 ms, the runtime's ask slower in 20 pairs of 30); the
+ * longest turn of the loop the same (211.1 against 198.9 ms, slower in 15 of 30).
+ * The price: the PATH is put together by this build's host-runtime-core.ts, and the runtime may be
+ * another build's (loadRuntimeModule: the runtime dir holds whatever the last deploy published).
+ * A fix to how the PATH is asked or assembled reaches a runtime inside a server only with that
+ * server's build. The compiled file runs one build for both.
  */
 function askBootPath(env: NodeJS.ProcessEnv): NonNullable<DaemonRuntimeOptions['bootPath']> {
   try {
     const host = createHostRuntime({
       fs, env, platform: process.platform, arch: process.arch,
-      execFile: (file, args, options, callback) =>
-        (execFile as unknown as (...a: unknown[]) => unknown)('/bin/sh', ['-c', 'umask 077 && exec "$0" "$@"', file, ...args], options, callback),
+      spawn: (file, args, options) =>
+        (spawn as unknown as (...a: unknown[]) => unknown)('/bin/sh', ['-c', 'umask 077 && exec "$0" "$@"', file, ...args], options),
     })
     return host.computeDaemonPathAsync().catch(() => null)
   } catch { return Promise.resolve(null) }
