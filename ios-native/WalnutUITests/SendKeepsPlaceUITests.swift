@@ -123,7 +123,10 @@ final class SendKeepsPlaceUITests: XCTestCase {
         let app = UITestLaunch.launch(arguments)
         let chatTab = app.tab(.chat)
         XCTAssertTrue(chatTab.waitForExistence(timeout: 60), "the demo never opened")
-        chatTab.tap()
+        // The app opens on the Chat tab, and a tap on the tab already selected takes its chat to
+        // the first row (the first run of this test: the chat opened on its newest row, then
+        // this tap sent it to the top).
+        if !chatTab.isSelected { chatTab.tap() }
         XCTAssertTrue(row(app, Self.lastRow).waitForExistence(timeout: 30), "the sample conversation never opened on its newest row")
         XCTAssertTrue(element(app, "chat.composer").waitForExistence(timeout: 20), "no chat box on the sample conversation")
         // The chat reads the server's switches when it appears (VoiceModeHandsFreeUITests waits the same).
