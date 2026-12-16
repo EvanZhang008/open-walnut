@@ -423,9 +423,13 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     // standing ask's item has no choices, so even a card asking it word for word stayed a decision of
     // its own beside it). Only a card the task's own session put up (putUpByTask): a lead's leaves the
     // report asking (review 2026-12-15). True: the report changed, its places went with it.
-    if (reported && ownCardAsks(task.id, await read(), task.status_report) && await askNowOnThread(task.id, (t) => putUpByTask(t, task.id))) return true;
+    // Not while a lead answered it in his place (answeredFor) or another task asks it (sameAsk): the
+    // take would end that answer or that fold, and his Needs you would read the card again (review
+    // 2026-12-16). A snooze is no answer: the card takes it.
+    const join = !!reported && !task.user_status?.answeredFor && !task.user_status?.sameAsk;
+    if (join && ownCardAsks(task.id, await read(), task.status_report) && await askNowOnThread(task.id, (t) => putUpByTask(t, task.id))) return true;
     // A card of its own only alike it joins nothing; the session is told once how to make the two one.
-    if (reported && task.session_id) tellOwnCardAlike(task.id, task.session_id, await read(), task.status_report);
+    if (join && task.session_id) tellOwnCardAlike(task.id, task.session_id, await read(), task.status_report);
     if (ask === undefined) { if (now) askNotPlaced(task.id, 'status_behind'); return false; }
     // One a thread in needs already carries keeps no place (needsThreadOf): it clears like none.
     const carried = ask ? needsThreadOf(await read(), taskAskWords(ask)) : null;

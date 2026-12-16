@@ -43,7 +43,7 @@ import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { replyTagNow, setReplyTag } from '../../src/core/org/reply-card-switch.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { openThread, type OrgThread, type ThreadWriter } from '../../src/core/org/threads-model.js'
-import { declareTaskDecision } from '../../src/core/org/thread-report-ask.js'
+import { declareTaskDecision, keepAskOnThread } from '../../src/core/org/thread-report-ask.js'
 import { pendingRiding } from '../../src/core/sessions/status-riding.js'
 import type { Task } from '../../src/core/types.js'
 
@@ -64,7 +64,15 @@ async function derive(id: string): Promise<void> {
   await settleUserStatusSync()
 }
 async function deriveSettled(id: string): Promise<void> {
-  for (let i = 0; i < 4; i++) { await derive(id); await new Promise((r) => setTimeout(r, 150)) }
+  for (let i = 0; i < 4; i++) await derive(id)
+}
+/**
+ * The derive's take (keepAskOnThread) run once more and awaited, on the task and its Threads as they
+ * are now: the derive starts it without waiting, so a check that nothing was taken reads only after
+ * one take has run to its end.
+ */
+async function takeRan(id: string): Promise<void> {
+  await keepAskOnThread(await getTask(id))
 }
 
 async function taskWithSession(title: string, sid: string): Promise<string> {
@@ -123,7 +131,7 @@ async function standingQuestion(k: string, id: string, sid: string, crop: string
     expect(item?.options, JSON.stringify(item)).toBeUndefined()
   }, { timeout: 8000 })
   await deriveSettled(id)
-  expect(await waiting(id)).toEqual([request])
+  await vi.waitFor(async () => expect(await waiting(id)).toEqual([request]), { timeout: 5000 })
   return { request, askId }
 }
 
@@ -143,6 +151,7 @@ async function expectCardAlone(id: string, request: string, card: string, askId:
 /** The report keeps asking its decision, and the card keeps a decision of its own. */
 async function expectNotJoined(id: string, card: string, askId: string, ask: string, what: string): Promise<void> {
   await deriveSettled(id)
+  await takeRan(id)
   const r = (await getTask(id)).status_report
   expect(r?.ask, `${what}: ${JSON.stringify(r)}`).toBe(ask)
   expect(r?.ask_id, what).toBe(askId)
@@ -241,11 +250,13 @@ describe("a card that asks the task's own decision while the status reads it as 
     // Two places he sees until the session says it is that decision: the card and his request card.
     expect(await waiting(id)).toEqual([card, request].sort())
     // Told once, on the session's next message, naming the card line that joins them.
+    await vi.waitFor(() => expect(pendingRiding(sid)?.text ?? '').toContain(`decision="${askId}"`), { timeout: 5000 })
     const told = pendingRiding(sid)?.text ?? ''
     expect(told, told).toContain(card)
     expect(told, told).toContain(`decision="${askId}"`)
     expect(told.split(`decision="${askId}"`).length - 1, 'told once').toBe(1)
     await deriveSettled(id)
+    await takeRan(id)
     expect((pendingRiding(sid)?.text ?? '').split(`decision="${askId}"`).length - 1, 'still told once after more derives').toBe(1)
     // The call it names: the card line again with decision="<the task's id>" (declareTaskDecision).
     expect(await declareTaskDecision(id, { thread: card, ask: reworded('4', 'squash'), options: BEDS, decisionId: askId })).toBe(true)
@@ -259,10 +270,12 @@ describe("a card that asks the task's own decision while the status reads it as 
     const card = await WAYS['thread_create into needs'](id, sid, '5', 'squash', otherSubject('5'))
     await expectNotJoined(id, card, askId, question('5', 'squash'), 'other subject')
     expect(await waiting(id)).toEqual([card, request].sort())
-    // Words that only look alike (ask-decision.ts sameOwnDecision) may tell the session once: the
-    // line only asks ("if another, nothing"), so the two stay two decisions whatever it reads.
+    // The words look alike (ask-decision.ts sameOwnDecision: the same choices, a shared subject), so
+    // the session is told once; the line only asks ("if another, nothing"), so the two stay two.
+    await vi.waitFor(() => expect(pendingRiding(sid)?.text ?? '').toContain(`decision="${askId}"`), { timeout: 5000 })
     const told = pendingRiding(sid)?.text ?? ''
-    if (told.includes(`decision="${askId}"`)) expect(told).toContain('if another, nothing')
+    expect(told, told).toContain(card)
+    expect(told, told).toContain('if another, nothing')
     await expectNotJoined(id, card, askId, question('5', 'squash'), 'other subject, after more derives')
   })
 
@@ -277,6 +290,7 @@ describe("a card that asks the task's own decision while the status reads it as 
       const cid = await cardBy(id, by as ThreadWriter, '8', 'squash', question('8', 'squash'))
       expect((await stored(id, cid))?.state, by).toBe('needs')
       await deriveSettled(id)
+      await takeRan(id)
       const r = (await getTask(id)).status_report
       expect(r?.ask, `${by}: ${JSON.stringify(r)}`).toBe(before.ask)
       expect(r?.ask_id, by).toBe(askId)
@@ -299,5 +313,67 @@ describe("a card that asks the task's own decision while the status reads it as 
     // The process that starts again reads every node's Threads afresh.
     _dropNodeThreadsForTesting()
     await expectCardAlone(id, request, card, askId, 'derive after a restart')
+  })
+
+  // The take runs before the check of the status's shape (review 2026-12-16): a derive that read the
+  // task while its status still showed the decision asked before (the status follows its report in
+  // that same pass) takes the report's new decision onto the task's own card all the same.
+  it('the status still shows an older decision when the own card goes up: the card takes the report\'s decision', async () => {
+    const sid = 'standing-take-10'
+    const id = await taskWithSession('Squash beds 10', sid)
+    // An older decision, of another subject with other choices (so it keeps an id of its own).
+    const barrel = 'Should the rain barrel of row 10 be emptied before the frost?'
+    const older = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: barrel, ask_more: 'A full barrel can crack in a hard frost.', ask_kind: 'single', ask_options: ['Empty it', 'Keep it full'], user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
+    expect(older.status, message(older)).toBe(200)
+    await vi.waitFor(async () => { await derive(id); expect(askItem(await getTask(id))?.summary).toBe(barrel) }, { timeout: 8000 })
+    const behind = (await getTask(id)).user_status
+    const behindId = askItem(await getTask(id))!.id
+    // The report moves on to the bed question, and the session's own card asks it word for word;
+    // nothing takes it at the write (the switch off, as when the process ends right after it).
+    setReplyTag(false)
+    let card = ''
+    try {
+      // A new decision, said so (ask_id "new"): the report's id moves on, the status's item stays.
+      const next = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask_id: 'new', ask: question('10', 'squash'), ask_more: 'The south bed gets the most sun.', ask_kind: 'single', ask_options: BEDS, user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
+      expect(next.status, message(next)).toBe(200)
+      card = await cardBy(id, `task:${id}` as ThreadWriter, '10', 'squash', question('10', 'squash'))
+      await settleUserStatusSync()
+    } finally { setReplyTag(true) }
+    const now = await getTask(id)
+    expect(now.status_report?.ask, 'nothing took it at the write').toBe(question('10', 'squash'))
+    const askId = now.status_report!.ask_id!
+    expect(askId).not.toBe(behindId)
+    // The derive's take, on the task as that pass read it: its status a step behind its report.
+    expect(await keepAskOnThread({ ...now, user_status: behind })).toBe(true)
+    const r = (await getTask(id)).status_report
+    expect(r?.ask, JSON.stringify(r)).toBeFalsy()
+    expect(r?.ask_taken?.thread).toBe(card)
+    expect(r?.ask_taken?.ask.ask_id).toBe(askId)
+    expect(await stored(id, card)).toMatchObject({ state: 'needs', askId })
+  })
+
+  // A decision a lead answered in his place (user_status.answeredFor) is not his to answer any more:
+  // the task's own card that asks it takes nothing, so the answer keeps holding the report's ask (a
+  // take would end it, and his Needs you would read the card for a decision already answered).
+  it('a decision a lead answered for him: the own card that asks it takes nothing, the answer still holds it', async () => {
+    const sid = 'standing-take-11'
+    const id = await taskWithSession('Squash beds 11', sid)
+    await standingQuestion('11', id, sid, 'squash')
+    const answered = await call('/messages', 'POST', { to: id, text: 'The south bed: it gets the most sun.', answers_ask: true }, LEAD_SID)
+    expect(answered.status, message(answered)).toBe(202)
+    await vi.waitFor(async () => { await derive(id); expect((await getTask(id)).user_status?.answeredFor?.by).toBe(leadId) }, { timeout: 8000 })
+    const before = (await getTask(id)).status_report!
+    setReplyTag(false)
+    let card = ''
+    try { card = await cardBy(id, `task:${id}` as ThreadWriter, '11', 'squash', question('11', 'squash')) } finally { setReplyTag(true) }
+    _dropNodeThreadsForTesting()
+    await deriveSettled(id)
+    await takeRan(id)
+    const after = await getTask(id)
+    expect(after.status_report?.ask, JSON.stringify(after.status_report)).toBe(before.ask)
+    expect(after.status_report?.ask_taken).toBeUndefined()
+    expect(after.user_status?.answeredFor?.by, JSON.stringify(after.user_status)).toBe(leadId)
+    expect(after.user_status?.state).toBe('waiting')
+    expect((await stored(id, card))?.state).toBe('needs')
   })
 })
