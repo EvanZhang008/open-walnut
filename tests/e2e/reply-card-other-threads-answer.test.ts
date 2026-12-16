@@ -30,7 +30,6 @@ import { settleStatusQuestion } from '../../src/core/sessions/status-question.js
 import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
-import { setAnsweredJudgeOverride } from '../../src/core/org/thread-answered-check.js'
 
 const SID = '77777777-6666-4777-8888-eeeeeeeeeeee'
 chat.sid = SID
@@ -38,19 +37,12 @@ chat.sid = SID
 async function setFlags(stream: boolean): Promise<void> {
   const experimental = {
     reply_thread_line: true, reply_turn_threads: true, threads_reply_tag: true, threads_kept_by_walnut: true, threads_one_matter: true,
-    threads_reply_is_card: true, threads_card_stream: stream, threads_reminder: true, threads_each_question: true,
+    threads_reply_is_card: true, threads_card_stream: stream, threads_reminder: true,
   }
   const put = await fetch(`${chat.base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental }) })
   expect(put.status).toBe(200)
   await vi.waitFor(() => { expect([replyIsCardNow(), cardStreamNow()]).toEqual([true, stream]) }, { timeout: 5000 })
 }
-
-/** The words of the X2 part every shape writes: the worst judge quotes them as the answer to any question. */
-const X2_QUOTE = 'fence posts are set a third deep'
-/** The answered check's two reads as the worst model gives them: every question answered, quoting the X2 part. */
-const judged: string[] = []
-const judge = async (input: string): Promise<string> => { judged.push(input); return 'ANSWERED: 1' }
-const confirm = async (input: string): Promise<string> => { judged.push(input); return `"${X2_QUOTE}" => YES` }
 
 /** A thread's words with its opening line and its own line, as a session writes them with the reply as the card. */
 const part = (thread: string, words: string, latest: string) => `<walnut-card open="${thread}"/>\n${words}\n<walnut-card thread="${thread}" state="answered" latest="${latest}"/>`
@@ -95,11 +87,9 @@ beforeAll(async () => {
   chat.leadId = (await ensureProjectLead('Garden')).id
   await createSessionRecord(SID, chat.leadId, 'Garden', WALNUT_HOME)
   await updateSessionRecord(SID, { process_status: 'stopped' })
-  setAnsweredJudgeOverride(judge, confirm)
 }, 60_000)
 
 afterAll(async () => {
-  setAnsweredJudgeOverride(null)
   delete process.env.WALNUT_THREAD_JOIN_SECS
   delete process.env.WALNUT_THREAD_REOPEN_SECS
   await stopServer()
@@ -124,7 +114,6 @@ describe('his message on Y gets no answer from a reply whose parts name only X1 
   ] as const)('stream $stream, $lines lines, parts in $rows row(s), his message in the $when turn', async ({ stream, lines, rows, when }) => {
     await setFlags(stream)
     const k = `${stream ? 'on' : 'off'}-${lines}-${rows}-${when}`
-    judged.length = 0
     // The three subject threads, each answered by a turn of its own.
     const x1 = await hisMessage(`which seeds go in the order this spring, ${k}?`)
     await replies([part(x1, 'Beans, peas and two kinds of lettuce.', 'Beans, peas, lettuce')])
@@ -155,8 +144,8 @@ describe('his message on Y gets no answer from a reply whose parts name only X1 
     await nextTurn(`${k} d`)
     // Every read of the chat has had its turn: the turn-end pass and a page read.
     await resolveThreadAnswers(chat.leadId)
-    // The answered check judged M on this very reply (the worst judge said yes), and still filed nothing.
-    if (when === 'new') expect(judged.some((j) => j.includes(mWords)), 'the answered check read M').toBe(true)
+    // The answered check runs only after a status answer is stored, which this chat's session gives none
+    // of: its door is held by answerOfRow, its only source of a whole reply (tests/core/org/answer-names-its-thread-guard.test.ts).
     const stored = await answerOn(yM, mWords)
     expect(stored, `M on Y: ${JSON.stringify(stored)}`).toBeUndefined()
     // X1 and X2 keep their own words.

@@ -105,9 +105,12 @@ describe('each one keeps a reply with an opening line whole off every card', () 
     const rows = [row('user', his.text, undefined, 0), row('assistant', 'Checking the poles.', cardOpenLine(A), 1), row('assistant', 'Two metres, tied in threes.', cardTagLine(A), 2)]
     expect(turnOpensCards(rows, 2)).toBe(true)
     expect(answerOfRow(rows, 2)).toBeNull()
-    // The same reply with only end lines hidden: today's answer, whole.
+    // The same reply with only end lines hidden: still no answer, its words are A's part (turnNamesThreads, 2026-12-16);
+    // with no card line at all, the answer, whole.
     const plain = [rows[0], row('assistant', 'Two metres, tied in threes.', cardTagLine(A), 2)]
-    expect(answerOfRow(plain, 1)).toMatchObject({ text: 'Two metres, tied in threes.' })
+    expect(answerOfRow(plain, 1)).toBeNull()
+    const bare = [rows[0], row('assistant', 'Two metres, tied in threes.', undefined, 2)]
+    expect(answerOfRow(bare, 1)).toMatchObject({ text: 'Two metres, tied in threes.' })
     // An opening of an earlier turn, behind his message, is not this turn's.
     const earlier = [row('assistant', 'Old.', opened, 0), row('user', his.text, undefined, 1), row('assistant', 'New.', undefined, 2)]
     expect(turnOpensCards(earlier, 2)).toBe(false)
@@ -117,9 +120,12 @@ describe('each one keeps a reply with an opening line whole off every card', () 
     const rows = [row('user', his.text, undefined, 1), row('assistant', 'Poles: two metres. Tulips: November.', [cardOpenLine(A), cardOpenLine(B), cardTagLine(A), cardTagLine(B)].join('\n'), 2)]
     const until = { wholeUntil: new Date(Date.UTC(2026, 11, 5, 10)).toISOString() }
     expect(answersFromRows([his], rows, until).size).toBe(0)
-    // The same turn with no opening line: today's answer (so the row was found, and only the opening kept it off).
+    // The same turn with end lines only: still none, the words are A's and B's parts (turnNamesThreads, 2026-12-16).
     const plain = [rows[0], { ...rows[1], hidden: [cardTagLine(A), cardTagLine(B)].join('\n') }]
-    expect(answersFromRows([his], plain, until).get('tm-1')).toMatchObject({ text: 'Poles: two metres. Tulips: November.' })
+    expect(answersFromRows([his], plain, until).size).toBe(0)
+    // With no card line: the answer (so the row was found, and only the lines kept it off).
+    const bare = [rows[0], { ...rows[1], hidden: undefined }]
+    expect(answersFromRows([his], bare, until).get('tm-1')).toMatchObject({ text: 'Poles: two metres. Tulips: November.' })
   })
 
   it('partsFromTurn: a card with no words gets none of the last message when any message of the turn opens a card', () => {
