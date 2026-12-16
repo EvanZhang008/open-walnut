@@ -77,9 +77,14 @@ describe('every door that asks him a decision reads what he answered', () => {
 
   it('the lookup runs the privacy rule on its inputs before any text is built', () => {
     const src = code('src/core/ask-repeat.ts')
-    const lookup = src.slice(src.indexOf('async function lookup('))
-    expect(lookup).toMatch(/keptFromProviders\(writer[\s\S]*privacyAllows\([\s\S]*repeatIn\(/)
-    expect(src.indexOf('privacyAllows(writer, a')).toBeLessThan(src.indexOf('repeatLine(found'))
+    // The one read of the answers filters them (answersFor: privacyAllows) for a writer the private mark does not cover.
+    const lookup = src.slice(src.indexOf('async function lookup('), src.indexOf('export function meaningCandidates('))
+    expect(lookup).toMatch(/keptFromProviders\(writer[\s\S]*answersFor\(writer, files\.flat\(\)/)
+    expect(src.slice(src.indexOf('export function answersFor('), src.indexOf('export function repeatLine('))).toMatch(/privacyAllows\(writer, a, byId, projects\)/)
+    // Every reader of answers (the word levels, the model's list, the line) reads the filtered ones only.
+    expect(src.match(/\banswersOn\(/g)?.length, 'answersOn is called by the lookup only').toBe(2)
+    expect(src).toMatch(/repeatIn\(a, read\.answers/)
+    expect(src).toMatch(/meaningCandidates\(asks, read\.answers/)
   })
 
   it('only refuseSameAsk calls refuseRepeat', () => {

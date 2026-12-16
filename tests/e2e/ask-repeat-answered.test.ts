@@ -8,13 +8,13 @@
  *
  * Held here through the real routes: the same question word for word on a card (thread_update) is
  * refused once (409 same_ask) naming his card and his choice, and the same write again goes through;
- * alike words on a report (task_report_set) go through and are told once on the writer's session's
- * next message; a private task on either side is told nothing and refused nothing, and no words of
- * the private side reach the other; the switch off is today's behaviour; an answer older than 7 days
- * is nothing.
+ * alike words on a report (task_report_set) likewise; other words are refused once when the fast
+ * model says his answer settles them (asks_same_by_meaning on), and go through when it says NONE or
+ * that switch is off; a private task on either side is refused nothing, and no words of the private
+ * side reach the other; the switch off is today's behaviour; an answer older than 7 days is nothing.
  *
- * What's real: server, task store, threads store, the routes, the switches, the riding lines. Mocked:
- * constants and the Claude CLI (no session runs). Invented garden data.
+ * What's real: server, task store, threads store, the routes, the switches. Mocked: constants, the
+ * Claude CLI (no session runs) and the fast model (setMeaningJudgeOverride). Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -34,11 +34,13 @@ import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
+import { clearMeaningCache, meaningCheckOn, setMeaningJudgeOverride } from '../../src/core/same-ask-meaning.js'
 
 const ASK = 'Restart the greenhouse pump now, or wait for the timer to restart it tonight?'
 const ALIKE = 'Should I restart the greenhouse pump now, or wait for the timer to restart it tonight for us?'
+/** The same decision in words that share no question with ASK: only the model can tell. */
+const OTHER_WORDS = 'The pump firmware has an update waiting. Shall I install it this afternoon, which restarts the pump?'
 const CHOSE = 'Wait for the timer'
 const OPTIONS = [{ label: 'Restart now' }, { label: CHOSE }]
 const KIND = { user_kind: 'irreversible', user_kind_why: 'A restart now loses the morning log for good' }
@@ -95,7 +97,16 @@ async function teamOf(project: string): Promise<string> {
   await updateTaskRaw(id, { threads_on: true, phase: 'IN_PROGRESS' } as never, { source: 'test' })
   return id
 }
-const repeatRides = (sid: string) => ridingKeys(sid).filter((k) => k.startsWith('ask-repeat:'))
+/** The model's stand-in: SAME for the listed answered request whose line holds `needle`, else NONE; every input kept. */
+const judged: string[] = []
+function sameAs(needle: string | null): void {
+  setMeaningJudgeOverride(async (input) => {
+    judged.push(input)
+    if (!needle) return 'NONE'
+    const m = input.split('\n').map((l) => /^(\d+)\. From .*$/.exec(l)).find((x) => x && x[0].includes(needle))
+    return m ? `SAME: ${m[1]}` : 'NONE'
+  })
+}
 
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -122,6 +133,7 @@ beforeAll(async () => {
 }, 120_000)
 
 afterAll(async () => {
+  setMeaningJudgeOverride(null)
   await stopServer()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
@@ -142,27 +154,82 @@ describe('another team asks the decision he answered', () => {
     expect((await readThreads(w.id)).threads.find((t) => t.id === tid)?.state).toBe('needs')
   })
 
-  it('alike words on a report: it goes through, and the session is told once', async () => {
+  it('alike words on a report: refused once, said as a likeness; the same report again goes through', async () => {
     const w = await taskWithSession('Seedling trays', 'Allotment', allotmentLead)
     const first = await report(w, ALIKE)
-    expect(first.status, first.text).toBe(200)
-    expect(repeatRides(w.sid)).toHaveLength(1)
-    const line = ridingLine(w.sid, repeatRides(w.sid)[0]!)!
-    expect(line).toContain('Greenhouse pump restart')
-    expect(line).toContain(`he chose "${CHOSE}"`)
-    const again = await report(w, `${ALIKE} `)
+    expect(first.status, first.text).toBe(409)
+    expect(first.text).toContain('answered what looks like this decision on the card')
+    expect(first.text).toContain('Greenhouse pump restart')
+    expect(first.text).toContain(`he chose \\"${CHOSE}\\"`)
+    const again = await report(w, ALIKE)
     expect(again.status, again.text).toBe(200)
-    expect(repeatRides(w.sid)).toHaveLength(1)
   })
 
-  it('a private writer: nothing told, nothing refused', async () => {
+  it('other words: refused once when the fast model says his answer settles it; NONE, or that switch off, lets it through', async () => {
+    // Each writer in a team of its own, so today's team check finds none of the other writers' asks.
+    // The words alone find nothing: the switch for the model off, the report goes through and the model is not asked.
+    sameAs('Greenhouse pump restart')
+    const plain = await taskWithSession('Vine watering', 'Vines', await teamOf('Vines'))
+    expect((await report(plain, OTHER_WORDS)).status).toBe(200)
+    expect(judged).toEqual([])
+    await setSwitches({ asks_same_by_meaning: true })
+    await vi.waitFor(async () => expect(await meaningCheckOn()).toBe(true), { timeout: 5000 })
+    try {
+      // NONE: it goes through, and the model read his answered card under the answered rule.
+      clearMeaningCache()
+      sameAs(null)
+      const none = await taskWithSession('Hop pruning', 'Hops', await teamOf('Hops'))
+      expect((await report(none, OTHER_WORDS)).status).toBe(200)
+      const read = judged.find((i) => i.includes('requests he answered'))
+      expect(read, judged.join('\n---\n')).toBeDefined()
+      expect(read).toContain(`a card on its Threads "Greenhouse pump restart": ${ASK} He answered: ${CHOSE}`)
+      expect(read).toContain(OTHER_WORDS)
+      // SAME: refused once, said as a likeness, naming his card and his choice; again, it goes through.
+      clearMeaningCache()
+      judged.length = 0
+      sameAs('Greenhouse pump restart')
+      const w = await taskWithSession('Berry feeding', 'Berries', await teamOf('Berries'))
+      const first = await report(w, OTHER_WORDS)
+      expect(first.status, first.text).toBe(409)
+      expect(first.text).toContain('same_ask')
+      expect(first.text).toContain('answered what looks like this decision on the card')
+      expect(first.text).toContain(`he chose \\"${CHOSE}\\"`)
+      const asked = judged.length
+      const again = await report(w, OTHER_WORDS)
+      expect(again.status, again.text).toBe(200)
+      expect(judged.length, 'the same write again asks the model nothing new').toBe(asked)
+    } finally {
+      setMeaningJudgeOverride(null)
+      await setSwitches({ asks_same_by_meaning: false })
+      await vi.waitFor(async () => expect(await meaningCheckOn()).toBe(false), { timeout: 5000 })
+    }
+  })
+
+  it('the node that holds his answered card asks the same again: its own Threads are never read, nothing is refused here', async () => {
+    const own = await taskWithSession('Orchard well', 'Wells', await teamOf('Wells'))
+    const ask = 'Drill the orchard well deeper this spring, or wait a season?'
+    const card = needsCard(own.id, 'th-feed0004', 'ak-pump0004', ask)
+    await writeThreadsFor(own.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { ...card, title: 'Orchard well depth' }] }, out: null }))
+    expect((await call('POST', `/api/v1/tasks/${own.id}/threads`, { text: 'Wait a season', thread: card.id, ask_id: 'ak-pump0004' })).status).toBeLessThan(300)
+    // Another task asking it is refused: the card is read for everyone else.
+    const other = await taskWithSession('Well pump', 'Springs', await teamOf('Springs'))
+    const refused = await report(other, ask)
+    expect(refused.status, refused.text).toBe(409)
+    expect(refused.text).toContain('Orchard well depth')
+    // The node itself is told nothing of its own card by this check.
+    const r = await report(own, ask)
+    expect(r.text).not.toContain('Orchard well depth')
+    expect(r.text).not.toContain('he chose')
+  })
+
+  it('a private writer: nothing refused', async () => {
     const hold = { sync_hold: { target: 'tracker', state: 'chosen', by: 'user', reason: 'Kept local when it was created', at: ago(5) } }
     const w = await taskWithSession('Private greenhouse notes', 'Beans', await teamOf('Beans'), hold)
     const tid = await openCard(w, 'Pump, my own notes')
     const r = await toNeeds(w, tid)
     expect(r.status, r.text).toBe(200)
-    expect(r.text).not.toContain(CHOSE)
-    expect(repeatRides(w.sid)).toEqual([])
+    expect(r.text).not.toContain('he chose')
+    expect(r.text).not.toContain('Greenhouse pump restart')
   })
 
   it('a private card: its words reach no other task', async () => {
@@ -178,7 +245,6 @@ describe('another team asks the decision he answered', () => {
     expect(r.status, r.text).toBe(200)
     expect(r.text).not.toContain('Private seal')
     expect(r.text).not.toContain('Cover it')
-    expect(repeatRides(w.sid)).toEqual([])
   })
 
   it('an answer older than 7 days: nothing', async () => {
@@ -193,7 +259,6 @@ describe('another team asks the decision he answered', () => {
     const tid = await openCard(w, 'Barrels')
     const r = await toNeeds(w, tid, ask)
     expect(r.status, r.text).toBe(200)
-    expect(repeatRides(w.sid)).toEqual([])
   })
 
   it('the switch off: today\'s behaviour, nothing checked', async () => {
@@ -204,12 +269,11 @@ describe('another team asks the decision he answered', () => {
     const tid = await openCard(w, 'Pump for the south greenhouse')
     const r = await toNeeds(w, tid)
     expect(r.status, r.text).toBe(200)
-    expect(r.text).not.toContain(CHOSE)
-    expect(repeatRides(w.sid)).toEqual([])
+    expect(r.text).not.toContain('he chose')
+    expect(r.text).not.toContain('Greenhouse pump restart')
     const trays = await taskWithSession('Trays two', 'Herbs', herbLead)
     const rep = await report(trays, ALIKE)
     expect(rep.status, rep.text).toBe(200)
-    expect(repeatRides(trays.sid)).toEqual([])
     await setSwitches({ asks_once_across_org: true })
   })
 })

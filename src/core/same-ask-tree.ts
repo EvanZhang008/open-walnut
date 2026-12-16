@@ -325,7 +325,7 @@ export async function refuseSameAsk(
     throw new SameAskError(matterReportMessage(report, what), { taskId: report.taskId, title: report.title, ask: report.said, where: 'status', relation: 'elsewhere', matter: report.matter });
   }
   // A decision he answered in the last 7 days, anywhere in the org (experiment asks_once_across_org, ask-repeat.ts).
-  await (await import('./ask-repeat.js')).refuseRepeat(taskId, text, what, decision, everything, [...parts, meaningWords ?? '']);
+  await (await import('./ask-repeat.js')).refuseRepeat(taskId, text, what, decision, everything, [...parts, meaningWords ?? ''], restatesStanding(self, text, decision));
 }
 
 /**

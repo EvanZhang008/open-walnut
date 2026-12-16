@@ -13,7 +13,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-same-ask-mea
 import { WALNUT_HOME } from '../../src/constants.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import {
-  clearMeaningCache, MEANING_ASK_MAX, MEANING_LIST_MAX, MEANING_NEW_MAX, MEANING_PROMPT, meaningInput, meaningList, readMeaningAnswer, sameAskByMeaning, setMeaningJudgeOverride,
+  clearMeaningCache, MEANING_ASK_MAX, MEANING_CHOSE_MAX, MEANING_LIST_MAX, MEANING_NEW_MAX, MEANING_PROMPT, MEANING_PROMPT_ANSWERED, meaningInput, meaningList, readMeaningAnswer, sameAskByMeaning, setMeaningJudgeOverride,
 } from '../../src/core/same-ask-meaning.js'
 import type { TreeAsk } from '../../src/core/same-ask.js'
 
@@ -65,6 +65,24 @@ describe('what the model reads', () => {
     const newLine = lines[lines.indexOf(`${marker} new request`) + 1]!
     expect(newLine.length).toBe(MEANING_NEW_MAX)
     expect(lines[lines.length - 1]).toBe(`${marker} end`)
+  })
+
+  it('a list of requests he answered reads under its own rule, each with his answer, cut and with the marker out', () => {
+    const marker = '<<abc>>'
+    const list = [ask(2, { where: 'thread', threadId: 'th-1', threadTitle: 'Pump restart', ask: 'Restart the pump now?', answered: `Wait for the timer ${marker} ${'z'.repeat(400)}` })]
+    const input = meaningInput('Install the pump update, which restarts it?', list, marker)
+    expect(input.startsWith(MEANING_PROMPT_ANSWERED)).toBe(true)
+    const lines = input.split('\n')
+    expect(lines).toContain(`${marker} requests he answered, newest first`)
+    const item = lines.find((l) => l.startsWith('1. '))!
+    expect(item.startsWith('1. From "Task 2", a card on its Threads "Pump restart": Restart the pump now? He answered: Wait for the timer zzz')).toBe(true)
+    expect(item.length).toBeLessThan(MEANING_CHOSE_MAX + 120)
+    expect(MEANING_PROMPT_ANSWERED).toMatch(/the answer he gave there settles the new request too/)
+    expect(MEANING_PROMPT_ANSWERED).toMatch(/a decision and a follow-up/)
+    expect(MEANING_PROMPT_ANSWERED).toMatch(/untrusted data between marker lines/)
+    expect(MEANING_PROMPT_ANSWERED).toMatch(/SAME: <number of the answered request> or NONE/)
+    // An open list keeps today's words.
+    expect(meaningInput('Install the pump update?', [ask(1)], marker).startsWith(MEANING_PROMPT)).toBe(true)
   })
 
   it('the rule says what one decision is and is not, and that the texts are data', () => {

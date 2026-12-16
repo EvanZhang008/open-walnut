@@ -696,6 +696,8 @@ export interface TreeAsk {
   at?: string;
   /** The meaning check found it (same-ask-meaning.ts), not the words: the refusal says so. */
   byMeaning?: boolean;
+  /** A decision he answered on that card (ask-repeat.ts), with his words: the meaning check lists it as answered, never as open. */
+  answered?: string;
   /** Where that task stands to the writer's task. */
   relation: 'ancestor' | 'descendant' | 'team' | 'elsewhere';
   /** Another team's ask about the same matter (ask-matter.ts): the ticket or issue both name. One

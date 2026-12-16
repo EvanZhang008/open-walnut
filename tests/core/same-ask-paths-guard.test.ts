@@ -129,8 +129,9 @@ describe('one decision in other words (experiment asks_same_by_meaning)', () => 
     const tree = code('src/core/same-ask-tree.ts')
     expect(tree.match(/\bfindSameAsk\(/g)).toHaveLength(1)
     expect(tree).toMatch(/export async function refuseSameAsk[\s\S]*?hit = findSameAsk\([\s\S]*?if \(!hit && !reason && !restatesStanding\([^\n]*\n\s*hit = await sameDecisionByMeaning\([\s\S]*?if \(reason\)/)
-    // One caller of the model check and of the cards it reads beside the tree's asks.
-    expect(filesWith(/\bsameAskByMeaning\(/).filter((f) => f !== 'src/core/same-ask-meaning.ts')).toEqual(['src/core/same-ask-tree.ts'])
+    // One caller of the model check over open asks and of the cards it reads beside the tree's asks;
+    // ask-repeat.ts asks it about decisions he answered, from refuseSameAsk too (refuseRepeat, its last check).
+    expect(filesWith(/\bsameAskByMeaning\(/).filter((f) => f !== 'src/core/same-ask-meaning.ts')).toEqual(['src/core/ask-repeat.ts', 'src/core/same-ask-tree.ts'])
     expect(tree).toMatch(/async function sameDecisionByMeaning[\s\S]*?treeAsksOf\(taskId, everything, letters, false\)[\s\S]*?treeThreadAsksOf\([\s\S]*?sameAskByMeaning\(/)
     // The turn-end status question lists the same cards, so the session judges them too (no model call there).
     expect(tree).toMatch(/export async function sameAskQuestionFor[\s\S]*?treeThreadAsksOf\(/)

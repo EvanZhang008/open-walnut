@@ -1,11 +1,12 @@
 /**
  * The lookup of a decision he answered on a card (src/core/ask-repeat.ts): how his answer is read
- * from a thread record, the certainty levels (id, words, alike), the 7-day window, the privacy rule
+ * from a thread record, the certainty levels (id, words, alike), the answers the model reads for the
+ * meaning level, the 7-day window, the privacy rule
  * on the lookup's inputs, and the line's text and bytes. Pure parts only; the doors are held by
  * tests/e2e/ask-repeat-answered.test.ts. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { answersOn, privacyAllows, repeatIn, repeatLevel, repeatLine, type HisAnswer } from '../../src/core/ask-repeat.js'
+import { answersFor, answersOn, meaningCandidates, privacyAllows, repeatIn, repeatLevel, repeatLine, type HisAnswer } from '../../src/core/ask-repeat.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 
@@ -81,14 +82,18 @@ describe('how sure the new ask repeats it', () => {
     expect(repeatLevel({ text: ASK, exact: true }, answer())).toBe('words')
   })
 
-  it('alike: words alike, never more', () => {
+  it('alike: the same content words in the same order, framing words aside', () => {
     expect(repeatLevel({ text: 'Should we water the tomato beds tonight, or wait for the forecast rain to do it for us?' }, answer())).toBe('alike')
   })
 
   it.each([
     'Do not water the tomato beds tonight, or wait for the forecast rain to do it?',
     'Order more seed potatoes for the north plot?',
-  ])('another decision: nothing (%s)', (text) => {
+    // Shares "wait" and a shape, nothing else: the looser likeness of one task's own ask called these alike.
+    'Drill the orchard well deeper this spring, or wait a season?',
+    // The same decision in other words is the model's to judge, never the words'.
+    'Tomato beds: is it better to let the forecast rain do the watering?',
+  ])('another decision, or other words: nothing by the words (%s)', (text) => {
     expect(repeatLevel({ text }, answer())).toBeNull()
   })
 
@@ -100,6 +105,26 @@ describe('how sure the new ask repeats it', () => {
     expect(repeatIn({ text: ASK, decisionId: 'ak-33cc44' }, [newer, byId], NOW)?.answer.threadId).toBe('th-000003')
     expect(repeatIn({ text: ASK }, [answer({ at: ago(7 * 24 + 1) })], NOW)).toBeNull()
     expect(repeatIn({ text: ASK }, [answer({ at: ago(7 * 24 - 1) })], NOW)?.level).toBe('words')
+  })
+})
+
+describe('the answers the model reads for the meaning level', () => {
+  const pump = answer({ threadId: 'th-00000c', title: 'Greenhouse pump', ask: 'Restart the greenhouse pump now, or wait for the timer?', chose: 'Wait for the timer', at: ago(30) })
+  const beds = answer({ threadId: 'th-00000d', at: ago(2) })
+  const hedge = answer({ threadId: 'th-00000e', title: 'Hedge', ask: 'Trim the hedge on Monday?', chose: 'Yes', at: ago(1) })
+
+  it('the ones sharing the most words with the new ask first, then the newest, at most max', () => {
+    const asks = [{ text: 'Shall the pump in the greenhouse get a firmware update and a restart?' }]
+    expect(meaningCandidates(asks, [beds, hedge, pump], 8, NOW).map((a) => a.threadId)).toEqual(['th-00000c', 'th-00000e', 'th-00000d'])
+    expect(meaningCandidates(asks, [beds, hedge, pump], 1, NOW).map((a) => a.threadId)).toEqual(['th-00000c'])
+  })
+
+  it('CJK words count by pairs; an answer older than 7 days is never listed', () => {
+    // "Restart the pump at a convenient time?" answered "wait for the update"; the new ask: "install the update and restart the pump?" (test data only).
+    const zh = answer({ threadId: 'th-00000f', title: '\u6c34\u6cf5', ask: '\u8981\u4e0d\u8981\u627e\u4e2a\u65b9\u4fbf\u7684\u65f6\u5019\u91cd\u542f\u6c34\u6cf5\uff1f', chose: '\u7b49\u66f4\u65b0\u81ea\u5df1\u91cd\u542f', at: ago(30) })
+    const asks = [{ text: '\u8981\u4e0d\u8981\u88c5\u66f4\u65b0\u5e76\u91cd\u542f\u6c34\u6cf5\uff1f' }]
+    expect(meaningCandidates(asks, [hedge, zh], 1, NOW).map((a) => a.threadId)).toEqual(['th-00000f'])
+    expect(meaningCandidates(asks, [{ ...zh, at: ago(7 * 24 + 1) }], 8, NOW)).toEqual([])
   })
 })
 
@@ -127,6 +152,13 @@ describe('the privacy rule, on the lookup\'s inputs', () => {
     expect(privacyAllows(task('w'), { tasks: ['node-a'] }, byId(task('w'), outNode), PROJECTS)).toBe(true)
   })
 
+  it('an answer on the writer\'s own Threads is never read; another node\'s is', () => {
+    const all = [answer({ node: 'w', threadId: 'th-00000a', tasks: ['w'] }), answer({ node: 'node-a', threadId: 'th-00000b' })]
+    expect(answersFor(task('w'), all, byId(task('w'), task('node-a')), PROJECTS).map((a) => a.threadId)).toEqual(['th-00000b'])
+    // The privacy rule still runs on what is left.
+    expect(answersFor(task('w'), all, byId(task('w'), task('node-a', { router_area_id: 'home' } as never)), PROJECTS)).toEqual([])
+  })
+
   it('another area, or a card task gone from the store: nothing', () => {
     expect(privacyAllows(task('w'), { tasks: ['node-a'] }, byId(task('w'), task('node-a', { router_area_id: 'home' } as never)), PROJECTS)).toBe(false)
     expect(privacyAllows(task('w'), { tasks: ['gone'] }, byId(task('w')), PROJECTS)).toBe(false)
@@ -139,7 +171,10 @@ describe('the line', () => {
     expect(line).toContain('"Tomato beds watering" of Vegetable garden lead (5f0c2a8e-1111-4222-8333-444455556666)')
     expect(line).toContain(`at ${ago(20).slice(5, 16).replace('T', ' ')} UTC: he chose "Wait for the rain"`)
     expect(line).not.toContain('\n')
+    expect(line.startsWith('The user already answered this on the card')).toBe(true)
     expect(Buffer.byteLength(line)).toBeLessThanOrEqual(520)
+    // Alike words or the model's word: said as a likeness, never as a fact.
+    for (const level of ['alike', 'meaning'] as const) expect(repeatLine({ level, answer: answer() }, 'Vegetable garden lead').startsWith('The user answered what looks like this decision on the card')).toBe(true)
   })
 
   it('CJK words: bytes bounded', () => {
