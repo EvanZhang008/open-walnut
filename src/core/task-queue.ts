@@ -51,6 +51,7 @@ import type { Task } from './types.js';
 import type { TaskOp } from './task-outbox.js';
 import { personWrote, type TaskWriter } from './user-ask-park.js';
 import { QUEUEABLE_TASK_FIELDS } from '../providers/offline-host-core.js';
+import type { CarriedReport } from './offline-merge/carried-report.js';
 import { _clearCompanionBasesForTesting, companionBaseOf, forgetCompanionBases, putCompanionBases } from './companion-bases.js';
 
 /** Placeholder sessionId for box-level `server.*` relay actions (routines-v1 uses the same). */
@@ -81,7 +82,7 @@ function mintOpId(): string {
  *  whole-list ordering (no per-row LWW clock). */
 export type TaskOpInput =
   | { type: 'create'; task: Task; callerSid?: string; humanTouchAt?: string }
-  | { type: 'update'; task: Task; touched?: string[]; append?: { note?: string }; fields?: TaskFieldWrites; by?: TaskWriter }
+  | { type: 'update'; task: Task; touched?: string[]; append?: { note?: string }; fields?: TaskFieldWrites; by?: TaskWriter; report?: CarriedReport }
   | { type: 'delete'; id: string }
   | { type: 'reorder'; project: string; taskIds: string[] }
   | { type: 'reorder-pins'; taskIds: string[] };
@@ -105,6 +106,7 @@ export function buildTaskOp(op: TaskOpInput): TaskOp {
         ...(op.append?.note ? { append: { note: op.append.note } } : {}),
         ...(op.fields && Object.keys(op.fields).length ? { fields: op.fields } : {}),
         ...(op.by ? { by: op.by } : {}),
+        ...(op.report ? { report: op.report } : {}),
       };
   }
 }
@@ -209,7 +211,11 @@ export function forgetKnownTaskRows(ids: readonly string[]): void {
 export function companionFieldWrites(task: Task, touched: readonly string[] | undefined): TaskFieldWrites | undefined {
   const known = companionBaseOf(task.id);
   try {
-    const fields = (touched ?? []).filter((f) => !DERIVED.has(f) && MERGEABLE.has(f));
+    // An event that names no fields: the ones whose value moved from this box's base (the Mac's row as
+    // copied, then every write made here), so it is merged by field too, never sent as a whole row the
+    // Mac's gate drops once its row moved on (2026-12-16: a cleared focus tier, every session-link write).
+    const named = touched ?? (known ? changedFromBase(task, known) : []);
+    const fields = named.filter((f) => !DERIVED.has(f) && MERGEABLE.has(f));
     if (fields.length === 0) return undefined;
     const row = task as unknown as Record<string, unknown>;
     const fallback = Date.parse(task.updated_at) || Date.now();
@@ -222,6 +228,20 @@ export function companionFieldWrites(task: Task, touched: readonly string[] | un
   } finally {
     putCompanionBases([{ id: task.id, row: baseRowOf(task) }]);
   }
+}
+
+/**
+ * Never derived from the base: pin fields, whose clear (`null`) reads on the Mac as "not named"
+ * (offline-merge/pin-fields.ts), so a derived one would be acked and not applied; and the long text
+ * fields, which a projection import may hold as a preview (task-outbox.ts LEGACY_NEVER_APPLY): a
+ * derived preview would replace the Mac's whole text. They stay a named write's.
+ */
+const NEVER_DERIVED = new Set(['pinned', 'focus_tier', 'pin_order', 'summary', 'description', 'note']);
+
+/** The fields the Mac merges whose value on `task` is not the base's. */
+function changedFromBase(task: Task, base: Record<string, unknown>): string[] {
+  const row = baseRowOf(task);
+  return Object.keys(row).filter((f) => !NEVER_DERIVED.has(f) && f in base && JSON.stringify(row[f]) !== JSON.stringify(base[f] ?? null));
 }
 
 /** Tests only. */
@@ -430,7 +450,7 @@ async function journalOp(op: TaskOp): Promise<boolean> {
   try {
     const { journalTaskFields } = await import('./companion-journal.js');
     // person: who wrote it rides the record, so the Mac's drain lets only a person's park through.
-    return journalTaskFields({ opId: op.opId, taskId: op.task.id, fields: op.fields, ...(personWrote(op.by) ? { person: true } : {}) })?.ok === true;
+    return journalTaskFields({ opId: op.opId, taskId: op.task.id, fields: op.fields, ...(personWrote(op.by) ? { person: true } : {}), ...(op.report ? { report: op.report as unknown as Record<string, unknown> } : {}) })?.ok === true;
   } catch (err) {
     log.task.warn('task-queue: the journal did not take a task write, queueing it', { opId: op.opId, err: String(err) });
     return false;

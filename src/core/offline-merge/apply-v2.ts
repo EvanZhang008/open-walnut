@@ -49,7 +49,7 @@ export { RefusedWrite, replayFailure };
  * state of an ask the companion keeps for a host it led, kept here as a read-only mirror
  * (apply-approval-state.ts), named in a drain only while its experiment is on (SWITCHED_V2_KINDS).
  */
-export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'session-send-direct', 'approval-state'] as const;
+export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'start-dropped', 'session-send-direct', 'approval-state'] as const;
 
 /**
  * Kinds this Mac applies only while an experiment is on in its settings (core/experimental.ts), by
@@ -240,6 +240,12 @@ async function applyTaskFields(ctx: V2Context, record: V2Record): Promise<void> 
       const { noteReviewScore } = await import('../sessions/session-send-core.js');
       await noteReviewScore(taskId, score, 'complete', { at: typeof s.at === 'string' ? s.at : undefined });
     }
+  }
+  // What the close said (offline-merge/carried-report.ts): written while the close this record made stands and
+  // no report was written since, also on a replay (an earlier drain that stopped between the two writes).
+  if (outcome !== 'gone' && record.report) {
+    const { applyCarriedReport } = await import('./carried-report.js');
+    await applyCarriedReport(taskId, record.report, ctx.at);
   }
   if (outcome === 'applied') ctx.result.replayed++; else ctx.result.skipped++;
 }
@@ -522,6 +528,8 @@ export async function applyV2(ctx: V2Context, record: V2Record): Promise<void> {
     case 'inbox-reply-direct': return (await import('./apply-inbox-reply.js')).applyInboxReply(ctx, record);
     // A start asked while away that its writer could not run: kept, and run after the drain (asked-starts.ts).
     case 'start-asked': return (await import('./asked-starts.js')).applyStartAsked(ctx, record as never);
+    // A start the companion kept, called off: its task was closed there before this Mac took the start.
+    case 'start-dropped': return (await import('./asked-starts.js')).applyStartDropped(ctx, record as never);
     // A person's send the companion delivered to its session without this Mac: filed in its Threads.
     case 'session-send-direct': return (await import('./apply-session-send-direct.js')).applySessionSendDirect(ctx, record);
     // The state of an ask the companion keeps for a host it led: this Mac's read-only mirror of it.

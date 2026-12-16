@@ -25,7 +25,7 @@ vi.mock('../../../src/constants.js', () => ({ ...createMockConstants('walnut-sta
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { _resetCompanionJournalForTesting, companionJournalDir, companionJournalDue, companionJournalRecords, companionJournalTaskIds, journalTaskCreate } from '../../../src/core/companion-journal.js'
 import { addTask } from '../../../src/core/task-manager.js'
-import { journalStartAsked, keepStartForMac, keptStartAnswer, madeWhileAway } from '../../../src/core/leader/start-kept.js'
+import { dropKeptStartForMac, journalStartAsked, keepStartForMac, keptStartAnswer, madeWhileAway } from '../../../src/core/leader/start-kept.js'
 import { getOp } from '../../../src/ops/index.js'
 
 const SID = '5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a'
@@ -114,6 +114,38 @@ describe('the op reads a kept start as one the Mac runs later', () => {
     if (!hit) throw new Error(`unexpected ${method} ${p}`)
     return hit[1]
   }
+
+  it('a close of a task whose start it kept calls that start off, only for a Mac that drains the kind', async () => {
+    macDrainsKinds(['task-fields', 'task-create', 'start-asked', 'start-dropped'])
+    const id = await madeHere('Marina review')
+    expect((await journalStartAsked({ taskId: id, args: { message: 'Review it' }, sid: SID }))?.ok).toBe(true)
+    expect(await dropKeptStartForMac(id)).toBe(true)
+    expect(companionJournalRecords().filter((r) => r.taskId === id).map((r) => r.kind)).toEqual(['task-create', 'start-asked', 'start-dropped'])
+    // A task this box did not make and kept no start for: nothing is written.
+    const other = (await addTask({ title: 'Marina other', project: 'Marina' } as never)).task.id
+    expect(await dropKeptStartForMac(other)).toBe(false)
+    // An older Mac that does not drain the kind gets no record (it would not know it).
+    macDrainsKinds(['task-fields', 'task-create', 'start-asked'])
+    const old = await madeHere('Marina older Mac')
+    expect((await journalStartAsked({ taskId: old, args: { message: 'Review it' }, sid: SID }))?.ok).toBe(true)
+    expect(await dropKeptStartForMac(old)).toBe(false)
+    expect(companionJournalRecords().filter((r) => r.taskId === old).map((r) => r.kind)).toEqual(['task-create', 'start-asked'])
+  })
+
+  it('a second close after a reopen and a new kept start calls that start off too; a repeat close writes none', async () => {
+    macDrainsKinds(['task-fields', 'task-create', 'start-asked', 'start-dropped'])
+    const id = await madeHere('Marina reopened review')
+    expect((await journalStartAsked({ taskId: id, args: { message: 'Review it' }, sid: SID }))?.ok).toBe(true)
+    expect(await dropKeptStartForMac(id)).toBe(true)
+    // The same close again: the waiting call-off covers it.
+    expect(await dropKeptStartForMac(id)).toBe(false)
+    // Reopened, started again, closed again: the new start gets its own call-off after it.
+    expect((await journalStartAsked({ taskId: id, args: { message: 'Review it again' }, sid: SID }))?.ok).toBe(true)
+    expect(await dropKeptStartForMac(id)).toBe(true)
+    expect(companionJournalRecords().filter((r) => r.taskId === id).map((r) => r.kind)).toEqual(['task-create', 'start-asked', 'start-dropped', 'start-asked', 'start-dropped'])
+    // Each call-off names its close's time, so the Mac spares a start asked after it.
+    expect(companionJournalRecords().filter((r) => r.kind === 'start-dropped' && r.taskId === id).every((r) => typeof (r as { closedAt?: unknown }).closedAt === 'number')).toBe(true)
+  })
 
   it('task_create: the answer says first that the Mac starts it, is no error, and never asks for a task_start', async () => {
     const op = getOp('task_create')!

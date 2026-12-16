@@ -828,6 +828,22 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     return []
   }
 
+  /** A task-fields record that sets the phase or the status. */
+  function phaseWrite(r: Record<string, unknown>): boolean {
+    const f = (r.fields ?? {}) as Record<string, unknown>
+    return 'phase' in f || 'status' in f
+  }
+
+  /** Two task-fields records that set the same fields, with the same phase and status (a close made twice). */
+  function sameFields(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+    const fa = (a.fields ?? {}) as Record<string, { value?: unknown } | undefined>
+    const fb = (b.fields ?? {}) as Record<string, { value?: unknown } | undefined>
+    const ka = Object.keys(fa).sort()
+    const kb = Object.keys(fb).sort()
+    if (ka.length !== kb.length || !ka.every((k, i) => k === kb[i])) return false
+    return ['phase', 'status'].every((k) => !(k in fa) || fa[k]?.value === fb[k]?.value)
+  }
+
   /** `at`: the field's own write time once a fold merged writes made at different times. */
   type Fields = Record<string, { base: unknown; value: unknown; at?: number }>
 
@@ -864,6 +880,13 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     // A person's write and another writer's are never one record: the Mac lets only a
     // person's park through (the companion's `person` mark, user-ask-park.ts).
     if (body.kind === 'task-fields' && (last.person === true) !== (body.person === true)) return { kind: 'none' }
+    // A phase write (a close, a reopen) folds only with the very same write (a close made twice: same fields,
+    // same phase and status; a close and a reopen naming the same fields stay two),
+    // and a close's carried report never: the Mac judges a fold as one write (2026-12-16): a pin and a later
+    // close read as pinning a done task and were refused whole, a close and a status-only reopen lost the
+    // reopen, a close folded with a later edit took that edit's time as its completion time.
+    if (body.kind === 'task-fields' && (last.report !== undefined || body.report !== undefined)) return { kind: 'none' }
+    if (body.kind === 'task-fields' && (phaseWrite(last) || phaseWrite(body)) && !sameFields(last, body)) return { kind: 'none' }
     const frozen = j.frozen.has(last.seq)
     if (body.kind === 'task-fields') {
       const prev = (last.fields ?? {}) as Fields

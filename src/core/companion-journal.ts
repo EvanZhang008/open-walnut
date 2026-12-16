@@ -121,12 +121,12 @@ export function companionJournalDue(): boolean {
 
 /**
  * Tasks a record still names (their rows are held against copy rounds until the Mac has them, and
- * their queued ops wait behind them). Not a `start-asked`: it writes no field of the task, and one a
+ * their queued ops wait behind them). Not a `start-asked` or a `start-dropped`: they write no field of the task, and one a
  * rolled-back Mac leaves undrained would hold the task's row and its ops for good.
  */
 export function companionJournalTaskIds(): Set<string> {
   const out = new Set<string>()
-  for (const r of companionJournalRecords()) if (typeof r.taskId === 'string' && r.kind !== 'start-asked') out.add(r.taskId)
+  for (const r of companionJournalRecords()) if (typeof r.taskId === 'string' && r.kind !== 'start-asked' && r.kind !== 'start-dropped') out.add(r.taskId)
   return out
 }
 
@@ -147,11 +147,14 @@ export function journalTaskFields(input: {
   fields: Record<string, { base: unknown; value: unknown; at?: number }>
   /** A person made the write (user-ask-park.ts TaskWriter): the Mac lets their park through. */
   person?: boolean
+  /** What a close said (offline-merge/carried-report.ts): the Mac writes it on the task with the close. */
+  report?: Record<string, unknown>
 }): AppendResult | null {
   if (!macDrains('task-fields')) return null
   const r = journalOf().append(COMPANION_JOURNAL_HOME, {
     kind: 'task-fields', op: 'task_update', taskId: input.taskId, fields: input.fields,
     ...(input.person ? { person: true } : {}),
+    ...(input.report ? { report: input.report } : {}),
   }, { opId: input.opId, coalesce: true, limit: true })
   if (r.ok) {
     log.task.info('companion journal: saved a task write for the Mac', { taskId: input.taskId, opId: r.opId, seq: r.seq, ...(r.coalesced ? { coalesced: true } : {}), ...(r.duplicate ? { duplicate: true } : {}) })
@@ -196,12 +199,12 @@ export function journalTaskCreate(input: {
 
 /**
  * The kinds whose writer lives in its own module, through appendForMac: each names its kind literally at
- * its call (`start-asked`: leader/start-kept.ts journalStartAsked; `session-send-direct`, a person's send
+ * its call (`start-asked`: leader/start-kept.ts journalStartAsked; `start-dropped`: start-kept.ts dropKeptStartForMac; `session-send-direct`, a person's send
  * this box delivered without the Mac: sessions/sent-without-leader.ts; `approval-state`, the state of an
  * ask this box keeps for a host it led: approvals/led-state.ts), where the class guard reads it
  * (tests/web/routes/v1-forward-held.test.ts).
  */
-export type KindWrittenElsewhere = 'start-asked' | 'session-send-direct' | 'approval-state'
+export type KindWrittenElsewhere = 'start-asked' | 'start-dropped' | 'session-send-direct' | 'approval-state'
 
 /**
  * The kinds this build writes for the Mac that a Mac names only once this box said so: those the

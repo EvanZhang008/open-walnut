@@ -96,6 +96,10 @@ async function loadMac() {
     indexer: await import('../../../src/core/notes-indexer.js'),
     notesRoute: await import('../../../src/web/routes/notes-v2.js'),
     recentTouch: await import('../../../src/core/recent-task-touch.js'),
+    askedStarts: await import('../../../src/core/offline-merge/asked-starts.js'),
+    ledger: await import('../../../src/core/offline-merge/ledger.js'),
+    hostClock: await import('../../../src/core/offline-merge/host-clock.js'),
+    logging: await import('../../../src/logging/index.js'),
   }
 }
 
@@ -563,6 +567,184 @@ describe('the Mac drains the companion\'s journal', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 10_001 })
     try { await mac.drain.drainCompanionJournalNow() } finally { vi.useRealTimers() }
     expect((await mac.tm.getTask(id)).title).toBe('Fern care, water twice a week')
+    expect(companion.journal.companionJournalRecords()).toEqual([])
+  })
+
+  it('a pin and a later close stay two records, and both land (a fold read as pinning a done task)', async () => {
+    const id = (await mac.tm.addTask({ title: 'Acme pin then close', project: 'Acme' } as never)).task.id
+    companion.journal.journalTaskFields({ opId: opId(), taskId: id, fields: { pinned: { base: false, value: true, at: Date.now() } } })
+    companion.journal.journalTaskFields({ opId: opId(), taskId: id, fields: { phase: { base: 'TODO', value: 'COMPLETE', at: Date.now() }, status: { base: 'todo', value: 'done', at: Date.now() } } })
+    // A later edit after the close is its own record too (a fold gave the close the edit's time).
+    companion.journal.journalTaskFields({ opId: opId(), taskId: id, fields: { title: { base: 'Acme pin then close', value: 'Acme pin then close, renamed', at: Date.now() } } })
+    expect(companion.journal.companionJournalRecords().filter((r) => r.taskId === id)).toHaveLength(3)
+    await mac.drain.drainCompanionJournalNow()
+    expect(await mac.tm.getTask(id)).toMatchObject({ pinned: true, phase: 'COMPLETE', title: 'Acme pin then close, renamed' })
+    expect(companion.journal.companionJournalRecords()).toEqual([])
+  })
+
+  it('a close and a reopen naming the same fields stay two records; the same close twice is one', async () => {
+    const id = (await mac.tm.addTask({ title: 'Acme close then reopen', project: 'Acme' } as never)).task.id
+    const close = () => ({ phase: { base: 'TODO', value: 'COMPLETE', at: Date.now() }, status: { base: 'todo', value: 'done', at: Date.now() } })
+    companion.journal.journalTaskFields({ opId: opId(), taskId: id, fields: close() })
+    companion.journal.journalTaskFields({ opId: opId(), taskId: id, fields: close() })
+    expect(companion.journal.companionJournalRecords().filter((r) => r.taskId === id)).toHaveLength(1)
+    companion.journal.journalTaskFields({ opId: opId(), taskId: id, fields: { phase: { base: 'COMPLETE', value: 'TODO', at: Date.now() }, status: { base: 'done', value: 'todo', at: Date.now() } } })
+    expect(companion.journal.companionJournalRecords().filter((r) => r.taskId === id)).toHaveLength(2)
+    await mac.drain.drainCompanionJournalNow()
+    const t = await mac.tm.getTask(id)
+    expect(t.phase).toBe('TODO')
+    // The close between them is on the record (online, a close and a reopen leave it too).
+    expect(t.first_completed_at).toBeTruthy()
+    expect(companion.journal.companionJournalRecords()).toEqual([])
+  })
+
+  it('a close carries what it said: the Mac writes the report with the close, Partial when not_done', async () => {
+    const id = (await mac.tm.addTask({ title: 'Acme review', project: 'Acme' } as never)).task.id
+    const closeOp = opId()
+    const closeRecord = {
+      opId: closeOp, taskId: id,
+      fields: { phase: { base: 'TODO', value: 'COMPLETE', at: Date.now() }, status: { base: 'todo', value: 'done', at: Date.now() } },
+      report: { result: 'Reviewed: two findings', not_done: ['the second finding is not fixed'], by: 'task:acme-lead-1' },
+    }
+    companion.journal.journalTaskFields(closeRecord)
+    await mac.drain.drainCompanionJournalNow()
+    const t = await mac.tm.getTask(id)
+    expect(t.phase).toBe('COMPLETE')
+    expect(t.result_report).toMatchObject({ via: 'complete', result: 'Reviewed: two findings', not_done: ['the second finding is not fixed'], by: 'task:acme-lead-1' })
+    // The same op again (its live copy landed first, or a Mac that stopped before its ack) never writes the report again.
+    const firstAt = t.result_report!.at
+    companion.journal.journalTaskFields(closeRecord)
+    await mac.drain.drainCompanionJournalNow()
+    expect((await mac.tm.getTask(id)).result_report!.at).toBe(firstAt)
+    // A report the record carries in a bad shape is left off; the close still lands.
+    const id2 = (await mac.tm.addTask({ title: 'Acme review two', project: 'Acme' } as never)).task.id
+    companion.journal.journalTaskFields({ opId: opId(), taskId: id2, fields: { phase: { base: 'TODO', value: 'COMPLETE', at: Date.now() } }, report: { result: 42 } as never })
+    await mac.drain.drainCompanionJournalNow()
+    expect(await mac.tm.getTask(id2)).toMatchObject({ phase: 'COMPLETE' })
+    expect((await mac.tm.getTask(id2)).result_report).toBeUndefined()
+  })
+
+  it('a drain that stopped between a close and its report finishes it on the replay; a newer close of the Mac\'s keeps its own', async () => {
+    const id = (await mac.tm.addTask({ title: 'Acme replayed review', project: 'Acme' } as never)).task.id
+    // The same record handed again, as a Mac that stopped before its ack gets it (same seq, same time).
+    const rec = {
+      v: 2, seq: 1, at: Date.now() - 60_000, kind: 'task-fields', opId: opId(), rev: 1, op: 'task_complete', taskId: id,
+      fields: { phase: { base: 'TODO', value: 'COMPLETE', at: Date.now() - 60_000 }, status: { base: 'todo', value: 'done', at: Date.now() - 60_000 } },
+      report: { result: 'Reviewed: one finding', by: 'task:acme-lead-2' },
+    }
+    const hand = async () => {
+      const acked: number[] = []
+      mac.handover._resetOfflineHandoverForTesting()
+      await mac.handover.runOfflineHandover({
+        hostKey: 'companion', journalV2: true,
+        send: async (cmd: string, p?: Record<string, unknown>) => {
+          if (cmd === 'offline.drain') return { ok: true, records: [rec].filter((r) => !acked.includes(r.seq)), now: Date.now() }
+          if (cmd === 'offline.ack') acked.push(...((p?.seqs as number[]) ?? []))
+          return { ok: true }
+        },
+      } as never)
+      return acked
+    }
+    // Each hand is a whole drain of this record (one the companion's sweep started meanwhile is joined: again).
+    const handWhole = () => vi.waitFor(async () => expect(await hand()).toEqual([1]), { timeout: 20_000, interval: 200 })
+    await handWhole()
+    expect(await mac.tm.getTask(id)).toMatchObject({ phase: 'COMPLETE', result_report: { via: 'complete', result: 'Reviewed: one finding' } })
+    // The drain stopped after the close and before its report and its ledger row (a crash): the replay
+    // reaches the record again, the close is already on the row, and the report is written then.
+    let ledgers = 0
+    // One clock offset for every replay here (a remeasure between drains moves a record's time a little).
+    const offset = mac.hostClock.hostClockOffset('companion')
+    mac.hostClock._setHostClockForTesting('companion', offset ?? 0)
+    const freshLedger = () => mac.ledger._setLedgerFileForTesting(path.join(constantsBase.WALNUT_HOME, 'cache', `replay-ledger-${++ledgers}.sqlite`))
+    try {
+      await mac.tm.updateTaskRaw(id, () => ({ result_report: null }) as never)
+      expect((await mac.tm.getTask(id)).result_report).toBeFalsy()
+      freshLedger()
+      await handWhole()
+      expect((await mac.tm.getTask(id)).result_report).toMatchObject({ via: 'complete', result: 'Reviewed: one finding' })
+      // Written already: a replay leaves it as it is.
+      const at = (await mac.tm.getTask(id)).result_report!.at
+      freshLedger()
+      await handWhole()
+      expect((await mac.tm.getTask(id)).result_report!.at).toBe(at)
+      // The Mac reopened and closed it itself, with no report: a late copy of the old close keeps off it.
+      await mac.tm.toggleComplete(id)
+      expect((await mac.tm.getTask(id)).phase).not.toBe('COMPLETE')
+      await mac.tm.updateTaskRaw(id, () => ({ result_report: null }) as never)
+      await mac.tm.toggleComplete(id)
+      expect((await mac.tm.getTask(id)).phase).toBe('COMPLETE')
+      freshLedger()
+      await handWhole()
+      expect((await mac.tm.getTask(id)).result_report).toBeFalsy()
+    } finally {
+      mac.ledger._setLedgerFileForTesting(null)
+      mac.hostClock._setHostClockForTesting('companion', offset)
+    }
+  })
+
+  it('a close, a reopen and a second close in one outage: the second close\'s report stands', async () => {
+    const id = (await mac.tm.addTask({ title: 'Acme closed twice', project: 'Acme' } as never)).task.id
+    const t0 = Date.now() - 120_000
+    const phase = (from: string, to: string, at: number) => ({ phase: { base: from, value: to, at }, status: { base: from === 'COMPLETE' ? 'done' : 'todo', value: to === 'COMPLETE' ? 'done' : 'todo', at } })
+    const records: Array<Record<string, unknown> & { seq: number }> = [
+      { v: 2, seq: 1, at: t0, kind: 'task-fields', opId: opId(), rev: 1, op: 'task_complete', taskId: id, fields: phase('TODO', 'COMPLETE', t0), report: { result: 'First close', by: 'task:acme-lead-3' } },
+      { v: 2, seq: 2, at: t0 + 10_000, kind: 'task-fields', opId: opId(), rev: 1, op: 'task_update', taskId: id, fields: phase('COMPLETE', 'TODO', t0 + 10_000) },
+      { v: 2, seq: 3, at: t0 + 20_000, kind: 'task-fields', opId: opId(), rev: 1, op: 'task_complete', taskId: id, fields: phase('TODO', 'COMPLETE', t0 + 20_000), report: { result: 'Second close', not_done: ['one item left'], by: 'task:acme-lead-3' } },
+    ]
+    const acked: number[] = []
+    mac.handover._resetOfflineHandoverForTesting()
+    await mac.handover.runOfflineHandover({
+      hostKey: 'companion', journalV2: true,
+      send: async (cmd: string, p?: Record<string, unknown>) => {
+        if (cmd === 'offline.drain') return { ok: true, records: records.filter((r) => !acked.includes(r.seq)), now: Date.now() }
+        if (cmd === 'offline.ack') acked.push(...((p?.seqs as number[]) ?? []))
+        return { ok: true }
+      },
+    } as never)
+    expect(acked).toEqual([1, 2, 3])
+    expect(await mac.tm.getTask(id)).toMatchObject({ phase: 'COMPLETE', result_report: { result: 'Second close', not_done: ['one item left'] } })
+  })
+
+  it('a call-off timed at its close spares a start asked after it', async () => {
+    const id = `mcj${Date.now().toString(36)}ks02`
+    const t0 = Date.now() - 60_000
+    // The close came first, then a reopen and a new ask; the call-off was written after the new ask (it waited on a lookup).
+    const records: Array<Record<string, unknown> & { seq: number }> = [
+      { v: 2, seq: 1, at: t0 + 10_000, kind: 'start-asked', opId: opId(), rev: 1, taskId: id, args: { message: 'Review it again' }, actor: { kind: 'session', sid: 'acme-session-0002' } },
+      { v: 2, seq: 2, at: t0 + 11_000, kind: 'start-dropped', opId: opId(), rev: 1, taskId: id, closedAt: t0 },
+    ]
+    const acked: number[] = []
+    mac.handover._resetOfflineHandoverForTesting()
+    await mac.handover.runOfflineHandover({
+      hostKey: 'companion', journalV2: true,
+      send: async (cmd: string, p?: Record<string, unknown>) => {
+        if (cmd === 'offline.drain') return { ok: true, records: records.filter((r) => !acked.includes(r.seq)), now: Date.now() }
+        if (cmd === 'offline.ack') acked.push(...((p?.seqs as number[]) ?? []))
+        return { ok: true }
+      },
+    } as never)
+    expect(acked).toEqual([1, 2])
+    expect(mac.askedStarts.askedStarts().filter((a) => a.taskId === id)).toHaveLength(1)
+  })
+
+  it('a start kept for the Mac and called off by the task\'s close on the companion never runs', async () => {
+    const id = `mcj${Date.now().toString(36)}ks01`
+    companion.journal.journalTaskCreate({ opId: opId(), taskId: id, fields: { title: 'Acme kept start' }, placement: { project: 'Acme' } })
+    // The records leader/start-kept.ts writes (journalStartAsked, then dropKeptStartForMac at the close;
+    // their own decisions are pinned in tests/core/leader/start-kept.test.ts). The close itself reaches
+    // the Mac only later (the file queue); the call-off rides the journal.
+    expect(companion.journal.appendForMac({ kind: 'start-asked', taskId: id, args: { message: 'Review the Acme change' } }, { limit: true, actor: { kind: 'session', sid: 'acme-session-0001' } })).toMatchObject({ ok: true })
+    expect(companion.journal.appendForMac({ kind: 'start-dropped', taskId: id }, { limit: true })).toMatchObject({ ok: true })
+    const info = vi.spyOn(mac.logging.log.session, 'info')
+    const warn = vi.spyOn(mac.logging.log.session, 'warn')
+    await mac.drain.drainCompanionJournalNow()
+    await mac.askedStarts.runAskedStarts('test')
+    expect(await mac.tm.getTask(id)).toMatchObject({ id, phase: 'TODO' })
+    expect(mac.askedStarts.askedStarts().filter((a) => a.taskId === id)).toEqual([])
+    expect(info.mock.calls.some(([m, d]) => String(m).includes('called off') && (d as { taskId?: string; dropped?: boolean })?.taskId === id && (d as { dropped?: boolean }).dropped === true)).toBe(true)
+    const ran = [...info.mock.calls, ...warn.mock.calls].filter(([m, d]) => String(m).startsWith('asked starts:') && (d as { taskId?: string })?.taskId === id)
+    expect(ran).toEqual([])
+    info.mockRestore(); warn.mockRestore()
     expect(companion.journal.companionJournalRecords()).toEqual([])
   })
 

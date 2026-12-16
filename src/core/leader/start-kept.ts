@@ -87,12 +87,54 @@ export async function journalKeptStart(taskId: string, body: unknown, caller: Ke
  */
 export async function journalStartAsked(input: { opId?: string; taskId: string; args: Record<string, unknown>; sid: string; unproven?: boolean; callerHost?: string }): Promise<AppendResult | null> {
   const [{ appendForMac }, { log }] = await Promise.all([import('../companion-journal.js'), import('../../logging/index.js')])
+  if (input.taskId) keptHere.add(input.taskId)
   const r = appendForMac({
     kind: 'start-asked', taskId: input.taskId, args: input.args,
     // What the asking caller was, for the Mac's start (asked-starts.ts): the same ceiling as online, its host.
     ...(input.unproven ? { unproven: true as const } : {}), ...(input.callerHost ? { callerHost: input.callerHost } : {}),
   }, { ...(input.opId ? { opId: input.opId } : {}), limit: true, actor: { kind: 'session', sid: input.sid } })
+  if (!r?.ok) keptHere.delete(input.taskId)
   if (r?.ok) log.task.info('companion journal: saved a start for the Mac to run when it is back', { taskId: input.taskId, opId: r.opId, seq: r.seq, ...(r.duplicate ? { duplicate: true } : {}) })
   else if (r) log.task.error('companion journal: a start for the Mac was refused', { taskId: input.taskId, code: r.code, why: r.why, error: r.message })
   return r
+}
+
+/**
+ * Tasks this process kept a start for (its record may be acked already, the Mac holding the start until
+ * the task's create reaches it): a call-off of one of them passes the journal's cap. Lost on a restart:
+ * then the call-off of a task whose start-asked is acked takes the cap like any write.
+ */
+const keptHere = new Set<string>()
+
+/**
+ * A task this box kept a start for was closed here before the Mac took it: the start is called off
+ * (`start-dropped`), so the Mac never starts a task its asker already closed, whichever way the close
+ * itself reaches it (2026-12-16: four review tasks made and closed through the companion were started
+ * when the Mac came back, because their closes reached it after the kept starts ran). Written only
+ * while a `start-asked` of the task waits in this box's journal or its create has not reached the Mac
+ * (the Mac may hold the start, waiting for the task), and only for a Mac that drains the kind. The
+ * Mac drops its kept start of the task, if any, when it takes the record (asked-starts.ts).
+ */
+export async function dropKeptStartForMac(taskId: string, closedAt = Date.now()): Promise<boolean> {
+  try {
+    const [{ appendForMac, companionJournalRecords, macDrains }, { log }] = await Promise.all([import('../companion-journal.js'), import('../../logging/index.js')])
+    if (!macDrains('start-dropped')) return false
+    // The task's starts and call-offs still waiting, in journal order: a waiting call-off covers every start
+    // before it, never one kept after it (a close, a reopen, a new start, a second close: a call-off again).
+    const mine = companionJournalRecords().filter((r) => (r.kind === 'start-dropped' || r.kind === 'start-asked') && r.taskId === taskId)
+    if (mine.at(-1)?.kind === 'start-dropped') return false
+    const asked = mine.length > 0
+    if (!asked && !keptHere.has(taskId) && !(await madeWhileAway(taskId))) return false
+    // Past the journal's cap for a start known kept (one call-off per start, which took the cap itself): a
+    // refused call-off would leave that start to run. A task only made here takes the cap like any write.
+    // `closedAt`: the close's time, so the Mac calls off only starts asked before it (a reopen and a new ask
+    // while this waited above stay).
+    const r = appendForMac({ kind: 'start-dropped', taskId, closedAt }, { limit: !(asked || keptHere.has(taskId)) })
+    if (r?.ok) keptHere.delete(taskId)
+    if (r?.ok) log.task.info('companion journal: a start kept for the Mac is called off, its task was closed', { taskId, opId: r.opId, seq: r.seq })
+    else if (r) log.task.error('companion journal: calling off a kept start was refused', { taskId, code: r.code, why: r.why, error: r.message })
+    return r?.ok === true
+  } catch {
+    return false
+  }
 }

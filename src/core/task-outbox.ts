@@ -104,6 +104,8 @@ export type TaskOp =
       /** Who made the write (additive, 2026-12-03): only a person's park applies on the Mac
        *  (user-ask-park.ts). An op without it is an older companion's (opByPerson). */
       by?: TaskWriter;
+      /** What a close said (additive, 2026-12-16; offline-merge/carried-report.ts): the Mac writes it once the close stands. */
+      report?: import('./offline-merge/carried-report.js').CarriedReport;
     }
   | { opId: string; type: 'delete'; at: string; id: string }
   /** Whole-project row reorder (additive). No per-row LWW clock — arrival

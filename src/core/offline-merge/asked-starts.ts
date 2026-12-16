@@ -291,6 +291,14 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
   // An unproven caller online reads as an outside caller for the start-mode ceiling: the same here.
   // Outside any caller scope the drain ran in (a person's would drop the sid and the mark, an agent's
   // would replace the sid): the record names who asks.
+  // Read again last: a drain that called this start off (start-dropped) or closed the task while the steps
+  // above waited wins over the copy this run holds.
+  const still = (await load()).get(s.taskId);
+  const now = await exactTask(s.taskId);
+  if (!still || still.opId !== s.opId || still.rev !== s.rev || !now || now.phase === 'COMPLETE' || now.status === 'done') {
+    log.session.info('asked starts: the start was called off or its task closed meanwhile; not started', { taskId: task.id, host: s.hostKey });
+    return 'done';
+  }
   const r = await outsideCallerScope(() => executeOp('task_start', { ...s.args, id: task.id }, { ...opts, callId, ...(s.unproven ? { callerUnproven: true } : {}) }));
   // A start still coming up (start_unconfirmed) goes on by itself; one that met a session (its asker
   // started it a moment ago) is that start: neither is a failure to tell.
@@ -388,6 +396,36 @@ export async function applyStartAsked(
   });
   ctx.result.replayed++;
   log.session.info('offline handover: a start asked while away is kept; it runs after the drain', { host: ctx.hostKey, taskId, seq: record.seq, opId: record.opId, ...(replaced ? { replaced } : {}) });
+}
+
+/**
+ * Apply one `start-dropped` record (apply-v2.ts): the companion closed the task before this Mac took the
+ * start it kept, so the kept start of that task from the same writer, if any, is dropped and never runs
+ * (leader/start-kept.ts dropKeptStartForMac). One kept by another writer, or one not kept yet, is left.
+ */
+export async function applyStartDropped(
+  ctx: { hostKey: string; offset?: number; remap: Map<string, string>; result: { replayed: number; skipped: number } },
+  record: { seq: number; opId?: string; taskId?: unknown; closedAt?: unknown },
+): Promise<void> {
+  const { RefusedWrite } = await import('./patch-check.js');
+  const { resolveTaskId } = await import('./apply-fields.js');
+  const minted = typeof record.taskId === 'string' ? record.taskId : '';
+  if (!minted) throw new RefusedWrite('a start called off while away names no task');
+  const taskId = resolveTaskId(ctx.hostKey, minted, ctx.remap);
+  // The close's time on this Mac's clock: a start asked after it (a reopen, a new ask) is not called off.
+  const cutoff = typeof record.closedAt === 'number' && Number.isFinite(record.closedAt) ? record.closedAt + (ctx.offset ?? 0) : Infinity;
+  const dropped = await locked(async () => {
+    const map = await load();
+    const kept = map.get(taskId);
+    if (kept?.hostKey !== ctx.hostKey || kept.askedAt > cutoff) return false;
+    const next = new Map(map);
+    next.delete(taskId);
+    await save(next);
+    cache = next;
+    return true;
+  });
+  if (dropped) ctx.result.replayed++; else ctx.result.skipped++;
+  log.session.info('offline handover: a start kept while away is called off, its task was closed there', { host: ctx.hostKey, taskId, seq: record.seq, opId: record.opId, dropped });
 }
 
 /** Tests only. */

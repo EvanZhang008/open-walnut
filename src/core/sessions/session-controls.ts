@@ -35,6 +35,7 @@ import type { SessionMode, SessionRecord, Task } from '../types.js';
 import { engineCaps } from '../agents/engine-registry.js';
 import { rememberAskWalnutSessionPick } from './ask-walnut-launch.js';
 import { parseCompanionFields } from '../offline-merge/companion-op.js';
+import { readCarriedReport } from '../offline-merge/carried-report.js';
 import { parseTaskWriter } from '../user-ask-park.js';
 import { RemoteReadError, saysHostAway } from '../hosts/remote-read-error.js';
 import { isPersonSource } from './send-sent-by.js';
@@ -1242,6 +1243,8 @@ function parseTaskOpParams(p: Record<string, unknown>): import('../task-outbox.j
   const sentAt = typeof raw.sentAt === 'number' && Number.isFinite(raw.sentAt) ? raw.sentAt : undefined;
   // Who made the write (additive): only a person's park applies here (user-ask-park.ts).
   const by = parseTaskWriter(raw.by);
+  // What a close said (offline-merge/carried-report.ts), read whole: a malformed one is left off.
+  const report = readCarriedReport(raw.report);
   return {
     opId, type: 'update', at, task: task as Task,
     ...(touched?.length ? { touched } : {}),
@@ -1250,6 +1253,7 @@ function parseTaskOpParams(p: Record<string, unknown>): import('../task-outbox.j
     ...(flush ? { flush } : {}),
     ...(sentAt !== undefined ? { sentAt } : {}),
     ...(by ? { by } : {}),
+    ...(report ? { report } : {}),
   };
 }
 

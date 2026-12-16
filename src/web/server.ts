@@ -5093,6 +5093,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // (events-v1) and by reconcileAfterPull() from the auto-commit loop below.
       const { importProjectionOnCloud } = await import('../core/task-outbox.js')
       const { dispatchTaskOp, startTaskQueueFlush, companionFieldWrites, noteKnownTaskRows } = await import('../core/task-queue.js')
+      const { carriedReportOf } = await import('../core/offline-merge/carried-report.js')
+      const { dropKeptStartForMac } = await import('../core/leader/start-kept.js')
       const { companionDeleteId } = await import('../core/task-deleted-id.js')
       bus.subscribe('task-outbox', (event) => {
         // Ops the apply path itself produced (import/apply) are event-silent, but
@@ -5139,11 +5141,19 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           // Each field with its base, so the Mac merges it by field (WP13). An append carries
           // them too (its time, delete wins); the Mac concatenates it by its own rule.
           const fields = companionFieldWrites(data.task, touched)
+          // A close (a complete, a batch, a PATCH of its phase or status): a start this box kept for the Mac is
+          // called off (leader/start-kept.ts), and what the close said rides with it (offline-merge/carried-report.ts),
+          // also when its event does not name the report (a PATCH close ends a Partial unnamed): the Mac writes it
+          // once the close stands.
+          const closes = data.task.phase === 'COMPLETE' && (event.name === EventNames.TASK_COMPLETED || !touched || touched.includes('phase') || touched.includes('status'))
+          if (closes) void dropKeptStartForMac(data.task.id)
+          const report = closes ? carriedReportOf(data.task) : undefined
           void dispatchTaskOp({
             type: 'update', task: data.task,
             ...(touched ? { touched } : {}),
             ...(appendNote ? { append: { note: appendNote } } : {}),
             ...(fields ? { fields } : {}),
+            ...(report ? { report } : {}),
             // Always named: an op with none reads as an older companion's (user-ask-park.ts opByPerson).
             by: data.by ?? { kind: 'walnut' },
           })

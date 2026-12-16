@@ -40,6 +40,7 @@ import { _closeCompanionBasesForTesting } from '../../src/core/companion-bases.j
 import { askedStarts, runAskedStarts, _resetAskedStartsForTesting } from '../../src/core/offline-merge/asked-starts.js'
 import { QUEUEABLE_TASK_FIELDS } from '../../src/providers/offline-host-core.js'
 import { phaseWriteFields } from '../../src/core/phase.js'
+import { carriedReportOf } from '../../src/core/offline-merge/carried-report.js'
 import type { Task } from '../../src/core/types.js'
 
 const SID = '5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a'
@@ -94,12 +95,13 @@ function companionClose(made: Task, at: number): Extract<TaskOp, { type: 'update
   noteKnownTaskRows([made])
   const closed = {
     ...made, phase: 'COMPLETE', status: 'done', completed_at: iso(at), updated_at: iso(at),
-    result_report: { result: 'Reviewed: two findings, both fixed', at: iso(at) },
+    result_report: { via: 'complete', result: 'Reviewed: two findings, both fixed', not_done: ['the load test was not run'], by: 'task:marina-lead', at: iso(at) },
     field_at: { phase: iso(at), status: iso(at) },
   } as unknown as Task
   const touched = [...phaseWriteFields('COMPLETE'), 'result_report']
   const fields = companionFieldWrites(closed, touched)
-  return buildTaskOp({ type: 'update', task: closed, touched, ...(fields ? { fields } : {}), by: { kind: 'walnut' } }) as Extract<TaskOp, { type: 'update' }>
+  const report = carriedReportOf(closed)
+  return buildTaskOp({ type: 'update', task: closed, touched, ...(fields ? { fields } : {}), ...(report ? { report } : {}), by: { kind: 'walnut' } }) as Extract<TaskOp, { type: 'update' }>
 }
 
 beforeEach(() => {
@@ -132,6 +134,8 @@ describe('a companion close of a task it made while the Mac was away', () => {
     const r = await applyTaskOp(JSON.parse(JSON.stringify(close)))
     expect(r).toMatchObject({ applied: true, reason: 'updated' })
     expect(await getTask(made.id)).toMatchObject({ phase: 'COMPLETE', status: 'done' })
+    // What the close said is on the Mac's row too: Partial, as the close left it.
+    expect((await getTask(made.id)).result_report).toMatchObject({ via: 'complete', result: 'Reviewed: two findings, both fixed', not_done: ['the load test was not run'], by: 'task:marina-lead' })
   })
 
   it('journaled after its create and its kept start, the close lands in the drain and the start never runs', async () => {
@@ -139,12 +143,23 @@ describe('a companion close of a task it made while the Mac was away', () => {
     const made = madeAway(newId(), t0)
     const close = companionClose(made, t0 + 60_000)
     // The companion journals a write of a task with records still in its journal (task-queue.ts journalOp).
-    const closeRecord = { v: 2, seq: 0, at: t0 + 60_000, kind: 'task-fields', opId: close.opId, rev: 1, op: 'task_update', taskId: made.id, fields: close.fields }
+    const closeRecord = { v: 2, seq: 0, at: t0 + 60_000, kind: 'task-fields', opId: close.opId, rev: 1, op: 'task_update', taskId: made.id, fields: close.fields, report: close.report }
     const records = [createRecord(made, `op-cca-create-${++n}`), askedRecord(made.id)]
     closeRecord.seq = ++seq
     await drain([...records, closeRecord])
     expect(await getTask(made.id)).toMatchObject({ phase: 'COMPLETE', status: 'done' })
     expect(h.starts).toEqual([])
     expect(askedStarts()).toEqual([])
+    expect((await getTask(made.id)).result_report).toMatchObject({ result: 'Reviewed: two findings, both fixed', not_done: ['the load test was not run'] })
+  })
+
+  it('an update event that names no fields is merged by field from this box\'s base, never sent as a whole row', () => {
+    const base = madeAway(newId(), Date.now() - 60_000)
+    noteKnownTaskRows([{ ...base, due_date: '2026-12-20', focus_tier: 'acme-tier' } as Task])
+    const after = { ...base, due_date: undefined, focus_tier: undefined, updated_at: iso(Date.now()) } as unknown as Task
+    // The cleared date goes by field; a pin field is never derived (its clear reads as "not named" on the Mac).
+    expect(companionFieldWrites(after, undefined)).toEqual({ due_date: { base: '2026-12-20', value: null, at: Date.parse(after.updated_at) } })
+    // No base known for the task: as before (the whole row).
+    expect(companionFieldWrites(madeAway(newId(), Date.now()), undefined)).toBeUndefined()
   })
 })

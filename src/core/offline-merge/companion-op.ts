@@ -240,6 +240,12 @@ export async function applyCompanionFields(op: UpdateOp, raw: Record<string, Fie
     const outcome = op.append?.note
       ? await appendNote(op, noteAt, m.opKeyOf(ctx, record)!)
       : await m.applyFields(ctx as never, record as never, taskId, fields, m.opKeyOf(ctx, record));
+    // What the close said (carried-report.ts): written while the close this op made stands and no report was
+    // written since, also on a replay (an apply that stopped between the two writes).
+    if (outcome !== 'gone' && op.report) {
+      const { applyCarriedReport } = await import('./carried-report.js');
+      await applyCarriedReport(taskId, op.report, times.at);
+    }
     // Delete wins: a task the Mac deleted drops the write, listed as a host drain lists it.
     if (outcome === 'gone') conflicts.add({ seq: 0, opId: op.opId, recordKind: 'task-fields', kind: 'task-deleted', taskId, replica: fields });
     conflicts.flush();
