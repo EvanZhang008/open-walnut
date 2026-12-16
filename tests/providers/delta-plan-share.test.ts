@@ -207,7 +207,7 @@ describe('a stuck heavy job never holds the others', () => {
     const stuck = withHeavyBuffers('made-up stuck job', 1, () => new Promise<void>((resolve) => { releaseStuck = resolve }), 30)
     let nextRan = false
     const next = withHeavyBuffers('made-up next job', 1, async () => { nextRan = true })
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await new Promise((resolve) => setImmediate(resolve))
     expect(nextRan).toBe(false)
     await next
     expect(nextRan).toBe(true)

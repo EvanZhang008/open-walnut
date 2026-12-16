@@ -40,7 +40,7 @@ const NAMED_ON_PURPOSE: Array<[string, string, string]> = [
   ['src/core/session-channel/channel.ts', 'return {', 'the link\'s handlers (attachLeaderChannel\'s answer)'],
   ['src/core/session-channel/channel.ts', 'return { ...r, late: at - happenedAt > lateMs, happenedAt }', 'each record kept, with its time on this leader\'s clock'],
   ['src/core/session-channel/channel.ts', 'if (!open) return', 'a frame after this link closed: the host replays from the applied position on the next link, nothing is lost'],
-  ['src/core/session-channel/channel.ts', 'if (waiting && waiting.length < COALESCE_MAX_FRAMES) { waiting.push(frame); return }', 'a facts frame joins the batch queued before it: applied with it, not dropped'],
+  ['src/core/session-channel/channel.ts', 'if (waiting && waiting.length < COALESCE_MAX_FRAMES) { waiting.push(whole); return }', 'a facts frame joins the batch queued before it: applied with it, not dropped'],
   ['src/core/session-channel/channel.ts', 'if (fresh.length === 0) return', 'every record of the batch was at or below the position: said by the line before (at_or_below_position)'],
   ['src/core/session-channel/channel.ts', 'if (sids.length === 0) return', 'an ask for nothing'],
   ['src/core/session-channel/leader-side.ts', 'if (sids.length === 0) return', 'an ask for nothing'],
