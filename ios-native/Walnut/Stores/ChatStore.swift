@@ -216,6 +216,9 @@ final class ChatStore {
     /// never from a view body. Observing it made every geometry sample invalidate
     /// the timeline that produced it, which spun the main thread forever (P0-2).
     @ObservationIgnored var bottomPinned = true
+    /// How far the conversation's end was under what he sees when the timeline last scrolled
+    /// (`SendKeepsPlace`). Written from the same layout pass as the pin: never observed.
+    @ObservationIgnored var endGap: CGFloat = 0
     /// Bumped after layout-shifting mutations that should restore pinned intent.
     private(set) var scrollToBottomSignal = 0
 
@@ -553,8 +556,17 @@ final class ChatStore {
     }
 
     /// Switch console agent: park the current stream, swap conversation scope.
+    /// Another conversation on screen follows its end: where he read the last one is not its
+    /// place. A new chat loads no page that would pin it, and a send no longer pins by itself
+    /// (`SendKeepsPlace`), so its first reply would stream out of sight.
+    private func followFreshConversation() {
+        bottomPinned = true
+        endGap = 0
+    }
+
     func switchAgent(_ agentID: String) {
         guard agentID != activeAgentID else { return }
+        followFreshConversation()
         listsByAgent[activeAgentID] = (conversations, asksListed ? asks : nil, activeID)
         agentSwitchGeneration &+= 1
         let thisSwitch = agentSwitchGeneration
@@ -721,6 +733,7 @@ final class ChatStore {
     /// then revalidate messages from the network.
     func select(_ id: String?) {
         guard id != activeID || sse == nil else { return }
+        if id != activeID { followFreshConversation() }
         activeID = id
         // A new chat is remembered as such: a return to it stays a new chat.
         ChatPlace.save(conversation: id, agentID: activeAgentID)
@@ -1383,7 +1396,7 @@ final class ChatStore {
         defer { if drain == nil { wordSendsInFlight.remove(optimistic.id) } }
         // His own send goes to the newest message only where he is there already, with the
         // experiment on (SendKeepsPlace); off, every send re-pins, as before.
-        if SendKeepsPlace.goesToEnd(pinned: bottomPinned) {
+        if SendKeepsPlace.goesToEnd(pinned: bottomPinned, gap: endGap) {
             bottomPinned = true
             if isActive { scrollToBottomSignal += 1 }
         }
@@ -1739,7 +1752,7 @@ final class ChatStore {
         messages.append(bubble)
         if let activeID { localRowConversation[bubble.id] = activeID }
         // His own send: to the newest message only where he is there already (SendKeepsPlace).
-        if SendKeepsPlace.goesToEnd(pinned: bottomPinned) {
+        if SendKeepsPlace.goesToEnd(pinned: bottomPinned, gap: endGap) {
             bottomPinned = true
             scrollToBottomSignal += 1
         }
@@ -2315,7 +2328,7 @@ final class ChatStore {
         localRowConversation[rowID] = conversationID
         // His own send goes to the newest message only where he is there already, with the
         // experiment on (SendKeepsPlace); off, every send re-pins, as before.
-        if SendKeepsPlace.goesToEnd(pinned: bottomPinned) {
+        if SendKeepsPlace.goesToEnd(pinned: bottomPinned, gap: endGap) {
             bottomPinned = true
             if isActive { scrollToBottomSignal += 1 }
         }
@@ -2616,7 +2629,7 @@ final class ChatStore {
         joinsOut[conversationID, default: 0] += 1
         // His own send goes to the newest message only where he is there already, with the
         // experiment on (SendKeepsPlace); off, every send re-pins, as before.
-        if SendKeepsPlace.goesToEnd(pinned: bottomPinned) {
+        if SendKeepsPlace.goesToEnd(pinned: bottomPinned, gap: endGap) {
             bottomPinned = true
             if isActive { scrollToBottomSignal += 1 }
         }

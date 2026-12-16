@@ -148,6 +148,7 @@ struct SessionTimelineBody: View {
                 scrollToBottomSignal: store.scrollToBottomSignal + repinSignal,
                 isPinned: { store.bottomPinned },
                 setPinned: { store.bottomPinned = $0 },
+                noteEndGap: { store.endGap = $0 },
                 geometryFrozen: keyboardGeometryFrozen,
                 onAction: { action in
                     switch action {

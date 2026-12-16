@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Whether his own send takes a conversation to its newest message (the server experiment
@@ -7,9 +8,11 @@ import Foundation
 /// 2026-12-15, the user: "walnut shouldn't auto go to bottom if user is reply not at bottom, most
 /// of the time I want to discuss at a point, and then I send message it directly go to bottom".
 /// He reads a point earlier in a conversation, writes about it, and the send threw him to the
-/// newest message. With the experiment on, a send goes there only when he is there already (the
-/// conversation is pinned to its end: `ScrollBottomTracking`); anywhere else it stays where he
-/// reads, and his own scroll takes him down. Off: every send re-pins, as before.
+/// newest message. With the experiment on, a send goes there only when he is there already: the
+/// conversation is pinned to its end, or its end is within `nearEnd` points under what he sees
+/// (the web's band; the pin alone lets go 200 points up and comes back only within 40, so a
+/// reader back at 60 points from the end is at the end and not pinned). Anywhere else it stays
+/// where he reads, and his own scroll takes him down. Off: every send re-pins, as before.
 ///
 /// Every send path of the two conversation stores asks here before it re-pins
 /// (tests/ios/send-keeps-place-guard.test.ts).
@@ -21,9 +24,13 @@ enum SendKeepsPlace {
 
     @MainActor static var isOn: Bool { forced ?? ServerClientSettings.shared.isOn(experimentID) }
 
-    /// Pure: `keepsPlace` is the experiment, `pinned` whether the conversation follows its end.
-    static func rule(keepsPlace: Bool, pinned: Bool) -> Bool { !keepsPlace || pinned }
+    /// How far under what he sees the end may be and still count as where he is (the web's SEND_NEAR_PX).
+    static let nearEnd: CGFloat = 80
+
+    /// Pure: `keepsPlace` is the experiment, `pinned` whether the conversation follows its end,
+    /// `gap` how far its end was under what he sees when the timeline last scrolled.
+    static func rule(keepsPlace: Bool, pinned: Bool, gap: CGFloat) -> Bool { !keepsPlace || pinned || gap <= nearEnd }
 
     /// A store's send: whether it re-pins and scrolls to the newest message.
-    @MainActor static func goesToEnd(pinned: Bool) -> Bool { rule(keepsPlace: isOn, pinned: pinned) }
+    @MainActor static func goesToEnd(pinned: Bool, gap: CGFloat) -> Bool { rule(keepsPlace: isOn, pinned: pinned, gap: gap) }
 }

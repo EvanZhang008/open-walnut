@@ -8,9 +8,12 @@
  * there, wherever he was reading ("Sending explicitly accepts a re-pin").
  *
  * Read from the source: every line of the app that pins a conversation to its end
- * (`bottomPinned = true`) stands inside `if SendKeepsPlace.goesToEnd(pinned: bottomPinned) {`, so
- * a new send path that pins without asking fails here. The one other writer is the reader's own
- * scroll (`setPinned` from the timeline's geometry), listed below.
+ * (`bottomPinned = true`) stands inside `if SendKeepsPlace.goesToEnd(pinned: bottomPinned, gap: endGap) {`,
+ * so a new send path that pins without asking fails here. The other writers are listed below: the
+ * reader's own scroll (`setPinned` from the timeline's geometry) and another conversation coming
+ * on screen (`followFreshConversation`). Every line that scrolls a conversation to its end
+ * (`scrollToBottomSignal += 1`) is counted per file with what it stands under, so a send path that
+ * scrolls there without pinning fails here too.
  */
 import { describe, expect, it } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -31,19 +34,24 @@ function swiftFiles(dir: string): string[] {
 /** A line's code, its `//` comment left out. */
 const codeOf = (line: string) => line.replace(/\/\/.*$/, '').trim()
 
+/** A file's lines as code: block comments blanked (their line breaks kept), each `//` comment left out. */
+const codeLines = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, '')).split('\n').map(codeOf)
+
 const PIN = /\bbottomPinned = true\b/
-const ASK = 'if SendKeepsPlace.goesToEnd(pinned: bottomPinned) {'
+const ASK = 'if SendKeepsPlace.goesToEnd(pinned: bottomPinned, gap: endGap) {'
+/** Another conversation on screen follows its end: no place of his to keep there. */
+const FRESH = 'private func followFreshConversation() {'
 
 /** Every pin of a conversation to its end outside the rule, as `file:line`; the property's own default left out. */
 function barePins(files: { rel: string; src: string }[]): string[] {
   const out: string[] = []
   for (const f of files) {
-    const lines = f.src.split('\n').map(codeOf)
+    const lines = codeLines(f.src)
     lines.forEach((line, i) => {
       if (!PIN.test(line) || /\bvar bottomPinned = true\b/.test(line)) return
       let k = i - 1
       while (k >= 0 && lines[k] === '') k--
-      if (k < 0 || lines[k] !== ASK) out.push(`${f.rel}:${i + 1}`)
+      if (k < 0 || (lines[k] !== ASK && lines[k] !== FRESH)) out.push(`${f.rel}:${i + 1}`)
     })
   }
   return out
@@ -57,15 +65,52 @@ describe('a send on the phone pins a conversation to its end only by the one rul
   })
 
   it('the five send paths ask it', () => {
-    const asks = files.flatMap((f) => f.src.split('\n').filter((l) => codeOf(l) === ASK).map(() => f.rel)).sort()
+    const asks = files.flatMap((f) => codeLines(f.src).filter((l) => l === ASK).map(() => f.rel)).sort()
     expect(asks).toEqual([
       'Stores/ChatStore.swift', 'Stores/ChatStore.swift', 'Stores/ChatStore.swift', 'Stores/ChatStore.swift',
       'Stores/SessionConversationStore.swift',
     ])
   })
 
+  it('another conversation on screen is the one pin outside the rule, in the chat store alone', () => {
+    const fresh = files.flatMap((f) => codeLines(f.src).filter((l) => l === FRESH).map(() => f.rel))
+    expect(fresh).toEqual(['Stores/ChatStore.swift'])
+  })
+
+  it('every scroll to the end stands where it did: a send scrolls only under the rule', () => {
+    // Each `scrollToBottomSignal += 1` with the pin it stands under ('asked': the line after a
+    // pin under the rule). A new one is a new way to the end: under the rule if a send takes it.
+    const bumps: Record<string, string[]> = {}
+    for (const f of files) {
+      // The developer's timeline harness scrolls a made-up conversation of its own: no send leaves it.
+      if (f.rel === 'Timeline/TimelineHarnessView.swift') continue
+      const lines = codeLines(f.src)
+      lines.forEach((line, i) => {
+        if (!/\bscrollToBottomSignal \+= 1\b/.test(line)) return
+        const asked = i >= 2 && PIN.test(lines[i - 1]!) && lines[i - 2] === ASK
+        ;(bumps[f.rel] ??= []).push(asked ? 'asked' : line)
+      })
+    }
+    expect(bumps).toEqual({
+      'Stores/ChatStore.swift': [
+        'if self.isActive { self.scrollToBottomSignal += 1 }', // select: another conversation painted from its cache
+        'if isActive && (!initialPaintDone || (changed && wasAtBottom)) { scrollToBottomSignal += 1 }', // loadMessages
+        'asked', 'asked', 'asked', 'asked',
+        'scrollToBottomSignal += 1', // the streaming follow, behind `guard ... bottomPinned`
+        'if isActive && wasAtBottom { scrollToBottomSignal += 1 }',
+      ],
+      'Stores/SessionConversationStore.swift': [
+        'if isActive && (firstPaint || (changed && wasPinned)) { scrollToBottomSignal += 1 }',
+        'asked',
+        'scrollToBottomSignal += 1', // the streaming follow, behind `guard ... bottomPinned`
+        'if isActive && wasPinned { scrollToBottomSignal += 1 }',
+        'if isActive && bottomPinned { scrollToBottomSignal += 1 }',
+      ],
+    })
+  })
+
   it('the only other writers of the pin are the reader\'s scroll and the stores\' own field', () => {
-    const writers = files.flatMap((f) => f.src.split('\n').map(codeOf).filter((l) => /\bbottomPinned = (?!true\b)/.test(l)).map((l) => `${f.rel}: ${l}`)).sort()
+    const writers = files.flatMap((f) => codeLines(f.src).filter((l) => /\bbottomPinned = (?!true\b)/.test(l)).map((l) => `${f.rel}: ${l}`)).sort()
     expect(writers).toEqual([
       'Timeline/ChatTimelineBody.swift: setPinned: { chat.bottomPinned = $0 },',
       'Timeline/SessionTimelineBody.swift: setPinned: { store.bottomPinned = $0 },',
@@ -76,7 +121,8 @@ describe('a send on the phone pins a conversation to its end only by the one rul
   it('the rule reads the experiment by its id, and off it pins as before', () => {
     const rule = readFileSync(join(app, 'Core/SendKeepsPlace.swift'), 'utf8')
     expect(rule).toContain('static let experimentID = "chat_send_keeps_place"')
-    expect(rule).toContain('static func rule(keepsPlace: Bool, pinned: Bool) -> Bool { !keepsPlace || pinned }')
+    expect(rule).toContain('static func rule(keepsPlace: Bool, pinned: Bool, gap: CGFloat) -> Bool { !keepsPlace || pinned || gap <= nearEnd }')
+    expect(rule).toContain('static let nearEnd: CGFloat = 80')
   })
 
   it('the scanner sees a bare pin and leaves one under the rule alone', () => {
@@ -86,5 +132,8 @@ describe('a send on the phone pins a conversation to its end only by the one rul
     expect(barePins([asked])).toEqual([])
     const field = { rel: 'x.swift', src: '    @ObservationIgnored var bottomPinned = true' }
     expect(barePins([field])).toEqual([])
+    // A rule named only in a comment asks nothing.
+    const commented = { rel: 'x.swift', src: `func send() {\n    /* ${ASK} */\n    bottomPinned = true\n}` }
+    expect(barePins([commented])).toEqual(['x.swift:3'])
   })
 })

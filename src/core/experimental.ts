@@ -70,7 +70,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'chat_send_keeps_place',
     name: 'A send keeps your place',
     summary: 'A message you send while reading earlier in a conversation leaves it where you read.',
-    description: 'When you send a message while reading earlier in a conversation, the conversation stays where you read instead of going to its newest message: a session chat (every page of Tree Mode too), a letter\'s conversation, a review card\'s conversation and the quick bar\'s answers. At the newest message, a send still shows what you sent and its answer. Your own scroll takes you to the newest message, and so does the arrow at the bottom of a session chat. Off: every send goes to the newest message, as before.',
+    description: 'When you send a message while reading earlier in a conversation, the conversation stays where you read instead of going to its newest message: a session chat (every page of Tree Mode too), a letter\'s conversation, a review card\'s conversation and the quick bar\'s answers. The phone\'s chats and session chats do the same. At the newest message, a send still shows what you sent and its answer. Your own scroll takes you to the newest message, and so does the arrow at the bottom of a session chat. Off: every send goes to the newest message, as before.',
     default: false,
   },
   {

@@ -57,6 +57,8 @@ struct TimelineHost: UIViewControllerRepresentable {
     /// consumed (reads/writes the store's @ObservationIgnored bottomPinned).
     var isPinned: () -> Bool
     var setPinned: (Bool) -> Void
+    /// The store's `endGap` (`SendKeepsPlace`); a host without one tells nobody.
+    var noteEndGap: (CGFloat) -> Void = { _ in }
     /// Keyboard / programmatic geometry freeze from the page (repin machine).
     var geometryFrozen: () -> Bool
     /// Row-level user actions (retry / discard / load-earlier / image tap).
@@ -73,6 +75,7 @@ struct TimelineHost: UIViewControllerRepresentable {
         coordinator.controller = controller
         controller.isPinned = isPinned
         controller.setPinned = setPinned
+        controller.noteEndGap = noteEndGap
         controller.geometryFrozen = geometryFrozen
         controller.onAction = { [weak coordinator] action in
             coordinator?.handle(action)
@@ -98,6 +101,7 @@ struct TimelineHost: UIViewControllerRepresentable {
         // Closures capture the CURRENT store; refresh them on every update.
         controller.isPinned = isPinned
         controller.setPinned = setPinned
+        controller.noteEndGap = noteEndGap
         controller.geometryFrozen = geometryFrozen
         coordinator.onAction = onAction
         coordinator.latestInput = TimelineInput(

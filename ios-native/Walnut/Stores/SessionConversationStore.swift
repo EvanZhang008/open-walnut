@@ -310,6 +310,9 @@ final class SessionConversationStore {
     @ObservationIgnored var bottomPinned = true {
         didSet { if bottomPinned { readerLoadedHead = false } }
     }
+    /// How far the conversation's end was under what he sees when the timeline last scrolled
+    /// (`SendKeepsPlace`). Written from the same layout pass as the pin: never observed.
+    @ObservationIgnored var endGap: CGFloat = 0
     /// The oldest rows held came from the reader's own Load earlier taps. While
     /// they read them (unpinned), reconcile keeps them; back at the bottom the
     /// usual cap applies again.
@@ -1648,7 +1651,7 @@ final class SessionConversationStore {
         pendingUser.append(optimistic)
         // His own send goes to the newest message only where he is there already, with the
         // experiment on (SendKeepsPlace); off, every send re-pins, as before.
-        if SendKeepsPlace.goesToEnd(pinned: bottomPinned) {
+        if SendKeepsPlace.goesToEnd(pinned: bottomPinned, gap: endGap) {
             bottomPinned = true
             if isActive { scrollToBottomSignal += 1 }
         }

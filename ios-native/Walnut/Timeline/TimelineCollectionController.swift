@@ -20,6 +20,8 @@ final class TimelineCollectionController: UIViewController {
     // Wiring from the host (set before viewDidLoad).
     var isPinned: () -> Bool = { true }
     var setPinned: (Bool) -> Void = { _ in }
+    /// How far the end is under the viewport, told on every scroll (`SendKeepsPlace`).
+    var noteEndGap: (CGFloat) -> Void = { _ in }
     var geometryFrozen: () -> Bool = { false }
     var onAction: (TimelineRowAction) -> Void = { _ in }
     /// Fired when the layout width first becomes known / changes (rotation):
@@ -289,6 +291,8 @@ final class TimelineCollectionController: UIViewController {
     private func followOrRestore(anchor: ViewportAnchor?, holdsRow: Bool = false,
                                  gestureRow: (id: String, minY: CGFloat)? = nil) {
         collectionView.layoutIfNeeded()
+        // Rows added under a reader move the end away without a scroll: the gap is told here too.
+        defer { noteEndGap(distanceFromBottom()) }
         // A live gesture (finger down OR deceleration) owns the position in
         // BOTH branches. Restoring the anchor mid-deceleration is not benign:
         // setContentOffset kills the momentum, so a reader flicking back
@@ -613,6 +617,7 @@ extension TimelineCollectionController: UICollectionViewDataSource, UICollection
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         updateIntent()
+        noteEndGap(distanceFromBottom())
         pinCodeHeaders()
         loadEarlierNearTop()
     }

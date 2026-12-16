@@ -56,6 +56,7 @@ struct ChatTimelineBody: View {
                 scrollToBottomSignal: chat.scrollToBottomSignal + repinSignal,
                 isPinned: { chat.bottomPinned },
                 setPinned: { chat.bottomPinned = $0 },
+                noteEndGap: { chat.endGap = $0 },
                 geometryFrozen: keyboardGeometryFrozen,
                 onAction: { action in
                     switch action {
