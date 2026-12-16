@@ -183,12 +183,13 @@ describe.skipIf(process.platform !== 'linux')('the task store\'s boot load, on a
     expect(past.ways).toEqual({ caughtUp: 0, inPlace: 1, offThread: 0 })
     expect({ reused: past.reused, compared: past.compared }).toEqual({ reused: MEASURED_TASK_ROWS - many - 1, compared: 0 })
     // Every row: the load in place as before the log (one read of every row, the registry's three
-    // tables), and three one-row reads more (the plan's mark and trigger check, the load's mark).
+    // tables), and four one-row reads more (the plan's mark, its trigger check and its count of the
+    // rows among the newest entries, the load's mark).
     expect(every.ways).toEqual({ caughtUp: 0, inPlace: 1, offThread: 0 })
     expect({ reused: every.reused, compared: every.compared }).toEqual({ reused: 0, compared: 0 })
     expect(every.taskRows).toEqual([{ sql: 'SELECT * FROM tasks', rows: MEASURED_TASK_ROWS }])
     const beforeTheLog = 1 + 3
-    expect(every.calls.length).toBeLessThanOrEqual(beforeTheLog + 3)
+    expect(every.calls.length).toBeLessThanOrEqual(beforeTheLog + 4)
     expect(every.calls.filter((c) => !/^SELECT \* FROM tasks$|^SELECT .* FROM (task_projects|task_groups|custom_tiers)\b/.test(c.sql)).every((c) => c.rows <= 1)).toBe(true)
     const reloads = new Map([...seen].filter(([, o]) => o.family.startsWith('leader reload')))
     const { problems, report } = loopVerdict(reloads, {})

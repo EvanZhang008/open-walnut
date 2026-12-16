@@ -10,10 +10,10 @@
  * loads applies, and when an off-thread read is dropped, is task-manager.ts's (the boot load).
  */
 import { LOOP_BUDGET_MS } from '../providers/loop-budget.js';
-import { readOffThread } from '../lib/sqlite-read-worker.js';
+import { readOffThread, readRowDigestsOffThread, rowDigest, type RowDigests } from '../lib/sqlite-read-worker.js';
 import type { Database } from '../lib/sqlite.js';
 import { freezeCachedTask, storedFingerprint, STORE_FREEZE_ENABLED } from './task-cache-rows.js';
-import { sameFingerprint, storedRowFingerprint, type RowFingerprint, type RowShadow } from './task-row-shadow.js';
+import { INSERT_COLS, sameFingerprint, storedRowFingerprint, type RowFingerprint, type RowShadow } from './task-row-shadow.js';
 import { rowToTask } from './task-db.js';
 import type { Task } from './types.js';
 
@@ -92,6 +92,30 @@ export async function readTaskRowsOffThread(db: Database, deadlineMs = BOOT_LOAD
     registry: { projects: (projects ?? []) as RegistryRows['projects'], groups: (groups ?? []) as RegistryRows['groups'], tiers: (tiers ?? []) as RegistryRows['tiers'] },
     logMark: changeLogMarkOf(mark?.[0] as { seq: number | null; schema: number } | undefined),
   };
+}
+
+/** Digests per message from the worker (readTaskDigestsOffThread): about 50 KB. */
+export const TASK_DIGESTS_PER_MESSAGE = 2_000;
+
+/**
+ * Every task row's id and digest (sqlite-read-worker.ts rowDigest over INSERT_COLS, the values a
+ * stored fingerprint holds), in the order the loop's own scan reads them, read on a worker thread:
+ * the full compare (task-manager.ts compareEveryRow). About 25 bytes a row come to the loop, where
+ * the rows themselves were 35 MB for 8,853 tasks.
+ */
+export function readTaskDigestsOffThread(db: Database, deadlineMs = BOOT_LOAD_DEADLINE_MS): Promise<RowDigests> {
+  return readRowDigestsOffThread(db, { sql: 'SELECT * FROM tasks', key: 'id', columns: INSERT_COLS }, { deadlineMs, chunkRows: TASK_DIGESTS_PER_MESSAGE });
+}
+
+/** A stored fingerprint's digest (rowDigest), computed once per fingerprint: a cached task keeps its own until its row changes. */
+const fingerprintDigests = new WeakMap<RowFingerprint, bigint>();
+export function fingerprintDigest(fingerprint: RowFingerprint): bigint {
+  let digest = fingerprintDigests.get(fingerprint);
+  if (digest === undefined) {
+    digest = rowDigest(fingerprint);
+    fingerprintDigests.set(fingerprint, digest);
+  }
+  return digest;
 }
 
 /**

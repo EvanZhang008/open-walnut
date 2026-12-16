@@ -365,23 +365,34 @@ names carry their version (`task_row_changes_v1_insert`, `_update`, `_delete`, `
 open (`ensureTaskChangeLog`, at every open that is not a host replica's) makes this build's where they
 are missing or the table is broken, drops a lower version's, and changes nothing when a higher
 version's are in the file, so two builds on one file never rewrite each other's. A trigger is taken by
-its name, never by its text. The log's `id` takes NULL and the table has no other constraint, so on a
+its name, never by its text, so a build reads only its own version's log: with a higher version's
+triggers in the file it makes none of its own, and its server reads every row at each reload (through
+the worker), as with the log off. The log's `id` takes NULL and the table has no other constraint, so on a
 sound file a trigger cannot fail, and no write is ever retried without them.
 
-If something outside Walnut breaks the table (drops it, puts a view or other columns in its place),
-every task write of every process, this build's and older ones', fails with an error naming
-`task_row_changes` and changes nothing, until a process of this build opens the file (the open mends
-it) or the triggers are dropped by hand, with the server stopped:
+If something outside Walnut breaks the table (drops it, puts a view, other columns, a unique index
+or a CHECK in its place), every task write of every process, this build's and older ones', fails
+with an error naming `task_row_changes` (or the constraint) and changes nothing, until a process of
+this build opens the file (the open mends it, unless a higher version's triggers are in the file:
+that build owns the table's shape) or the triggers are dropped by hand, with the server stopped. This
+drops every version's:
 
 ```sh
 sqlite3 ~/.open-walnut/tasks/tasks.sqlite \
-  'DROP TRIGGER IF EXISTS task_row_changes_v1_insert; DROP TRIGGER IF EXISTS task_row_changes_v1_update;
-   DROP TRIGGER IF EXISTS task_row_changes_v1_delete; DROP TRIGGER IF EXISTS task_row_changes_v1_keep_newest;'
+  "SELECT 'DROP TRIGGER \"' || name || '\";' FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'task_row_changes_*'" \
+  | sqlite3 ~/.open-walnut/tasks/tasks.sqlite
 ```
 
-(The same with no `v1_` for a file a build before versions made.) `WALNUT_TASK_CHANGE_LOG=0` is the
-switch for both sides: an open drops this build's triggers and makes none, and a reload reads every
-row through the worker. An older build has no such switch: there, the commands above.
+`WALNUT_TASK_CHANGE_LOG=0` is the
+switch for both sides, in the process that has it: its open drops this build's triggers and every
+lower version's and makes none (a warning says so), and its server's reloads read every row through
+the worker. The log is off only while every process that opens the file has the setting: a process
+without it (a CLI, a hook, another server) makes the triggers again at its next open. With the
+setting in some processes only, the triggers come and go with their opens; each drop and each make
+changes the schema, so a server reading the log reads every row at its next reload after either, and
+reads every row in place at each reload while the triggers are gone: no write made without them is
+missed, but those reloads cost what they did before the log. An older build has no such switch:
+there, the commands above.
 
 The cache remembers the number it is complete through; a reload (`planCatchUp`, `catchUp`) reads the
 ids logged since, the table's ids from its id index (a REPLACE that deletes a row on another unique
@@ -392,8 +403,9 @@ below the measured crossover of the two ways), and the reload reads every row in
 before the log, so its reader waits about as long as it did then. The plan reads the log 512 entries
 at a time and stops once they name more rows than the threshold; that load in place reads the rest in
 the same read transaction as the rows, decodes the rows the log names and keeps the others with no
-compare. As many entries as cached tasks (and over the threshold): no entry is read, and every row is
-decoded, as before the log. More than 20,000 entries since the position, a gap in the numbers, an
+compare. As many entries as cached tasks (and over the threshold), most of the newest 512 of rows of
+their own: the entries are not read one by one, and every row is decoded, as before the log; the
+server's own writes of the same few rows again and again do not count as every row changed. More than 20,000 entries since the position, a gap in the numbers, an
 entry with no id, a changed schema (an older build that rebuilt the table drops the triggers) or a
 version's triggers not all there: every row in place too, each compared with the task kept for it.
 
@@ -409,10 +421,18 @@ loop's time in its own steps), and never a task's content; with `WALNUT_TASK_REL
 is no such line. The position moves only with a load or a catch-up, so a catch-up reads the server's
 own rows written since too (kept when still stored as cached): a cached row gone wrong is read again.
 
-The log is a hint, checked: once after the first reload of a server's start, then at the first reload
-an hour after the last, every row is read on the worker and compared with the task kept for it
-(`compareEveryRow`); the line `task store compared with every row` gives the rows that differed (a
-warning when any did, and the rows read become the cache). A project's settings, a new project and a
+The log is a hint, checked: once after the first reload of a server's start, then an hour after the
+last compare that finished (a timer, or a reload, whichever comes first), every row is checked against
+the task kept for it (`compareEveryRow`). A worker reads every row and sends the loop only each row's
+id and a 64-bit digest of its values (about 25 bytes a row, where the rows are 35 MB for 8,853
+tasks); the loop compares those with the digests of the cached tasks' stored rows and reads only the
+rows whose digests differ, to compare them value by value. The line `task store compared with every
+row` gives `rows`, `compared`, `unknown` (cached tasks with no stored row to compare), `digestsDiffered`,
+`rowsRead`, `differed`, `added`, `gone`, `sameOrder`, `bytesToLoop`, `longestTurnMs`, `loopMs` and `ms`
+(a warning when any row differed, and the table's rows become the cache). A compare that gives up (a
+write landed under it, its read failed) says why in `task store full compare gave up`, and the next
+starts 5 minutes later, twice as long after each give-up in a row, at most an hour; when none has
+finished for 3 hours a warning says so. A project's settings, a new project and a
 folder's or launch's project no longer empty the cache: the registry is read again into it
 (`registryWritten`). `WALNUT_TASK_RELOAD_OFF_LOOP=0` puts the reloads back on the loop
 (`tests/core/task-store-reload-off-loop.test.ts`); every place that still empties the cache is listed

@@ -669,21 +669,27 @@ const TASK_PROJECTS_DDL = `
  *
  * The triggers cannot fail on a sound file: the log's id takes NULL (tasks.id may hold one), and the
  * table has no other constraint. So a task write fails for the log only when something outside
- * Walnut broke the table (dropped it, put a view or other columns in its place): then every write of
- * every process to tasks fails with an error naming task_row_changes, until a process of this build
- * opens the file (ensureTaskChangeLog mends it) or the triggers are dropped by hand
- * (docs/reference/production-server.md gives the commands). No build retries a write without them.
+ * Walnut broke the table (dropped it, put a view, other columns or a constraint in its place): then
+ * every write of every process to tasks fails with an error naming task_row_changes, until a
+ * process of this build opens the file (ensureTaskChangeLog mends it) or the triggers are dropped by
+ * hand (docs/reference/production-server.md gives the commands). No build retries a write without
+ * them.
  *
  * Versions: a trigger's name carries the version of the build that made it
  * (task_row_changes_v1_insert, ...). A build makes and mends only its own version's triggers, drops
  * only lower versions', and changes nothing when a higher version's are in the file: two builds that
- * open the same file never rewrite each other's. Every version keeps the same table and the same
- * four names with its number, and logs the same ids; a version that cannot must use another table.
+ * open the same file never rewrite each other's. A build reads only its own version's log: with a
+ * higher version's triggers in the file it makes none and its server reads every row at a reload
+ * (changeLogTriggersOf), since a name says nothing of what a trigger does.
  * What the log cannot see is checked by its reader: a REPLACE that deletes another row on a unique
  * key fires no delete trigger (recursive_triggers is off), so the reader takes the table's ids from
  * its index; a schema change (an older build rebuilding the table drops these triggers) moves
  * schema_version, and the reader then reads every row. An older build ignores the table; its writes
- * still log. WALNUT_TASK_CHANGE_LOG=0: an open drops this version's triggers and makes none.
+ * still log. WALNUT_TASK_CHANGE_LOG=0: an open drops this version's triggers and every lower
+ * version's, and makes none, for that process only: a process without the setting makes them again
+ * at its next open. Each drop and each make moves schema_version, so a server whose cache position
+ * was read before it reads every row at its next reload, and no write made while the triggers were
+ * gone is missed.
  */
 export const TASK_CHANGE_LOG_TABLE = 'task_row_changes';
 /** The version this build's triggers carry in their names. */
@@ -704,17 +710,23 @@ function triggerVersion(name: string): { version: number; kind: TriggerKind } | 
 /** The names of every trigger that may be the log's, one row (CHANGE_LOG_TRIGGERS_SQL's `names`, space-separated). */
 export const CHANGE_LOG_TRIGGERS_SQL = "SELECT group_concat(name, ' ') AS names FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'task_row_changes_*'";
 /**
- * The log is whole: the highest version's four triggers are all in the file (this build's, or a
- * newer build's, which log the same ids into the same table). `names`: CHANGE_LOG_TRIGGERS_SQL's.
+ * The log as this build may read it, from the names of its triggers (CHANGE_LOG_TRIGGERS_SQL's
+ * `names`): `whole` when this version's four triggers are all in the file and no newer version's
+ * is; `newer` when a newer build's trigger is there. A build trusts only its own version's log: a
+ * name says nothing of what a trigger does, and a newer build's may log in another way. With a newer
+ * build's triggers in the file this build makes none (changeLogWork), and its server reads every row
+ * at a reload (task-manager.ts planCatchUp), as with the log off.
  */
-export function changeLogTriggersWhole(names: string | null | undefined): boolean {
-  const found = new Map<number, Set<TriggerKind>>();
+export function changeLogTriggersOf(names: string | null | undefined): { whole: boolean; newer: boolean } {
+  const mine = new Set<TriggerKind>();
+  let newer = false;
   for (const name of (names ?? '').split(' ')) {
     const t = triggerVersion(name);
-    if (t) (found.get(t.version) ?? found.set(t.version, new Set()).get(t.version)!).add(t.kind);
+    if (!t) continue;
+    if (t.version > TASK_CHANGE_LOG_VERSION) newer = true;
+    else if (t.version === TASK_CHANGE_LOG_VERSION) mine.add(t.kind);
   }
-  const top = Math.max(0, ...found.keys());
-  return top >= 1 && found.get(top)!.size === TRIGGER_KINDS.length;
+  return { whole: !newer && mine.size === TRIGGER_KINDS.length, newer };
 }
 /** The log's table, then this build's triggers by name, one statement each; `cap`: TASK_CHANGE_LOG_CAP (a test makes a smaller one). */
 export function taskChangeLogStatements(cap: number = TASK_CHANGE_LOG_CAP): { table: string; triggers: Record<string, string> } {
@@ -743,7 +755,7 @@ export function taskChangeLogEnabled(): boolean {
 /** What an open finds of the log: the table's shape, and the triggers by version. */
 interface ChangeLogState {
   /** 'missing', 'sound' (a table an insert of an id alone always fits), or what is wrong with it. */
-  table: 'missing' | 'sound' | 'a view' | 'other columns';
+  table: 'missing' | 'sound' | 'a view' | 'other columns' | 'other constraints';
   /** Every trigger of the log in the file, with its version. */
   triggers: { name: string; version: number }[];
 }
@@ -758,7 +770,12 @@ function readChangeLogState(handle: DatabaseType): ChangeLogState {
     const sound = seq !== undefined && seq.pk === 1 && cols.filter((c) => c.pk > 0).length === 1 && /^integer$/i.test(seq.type)
       && id !== undefined && id.notnull === 0
       && cols.every((c) => c === seq || c === id || c.notnull === 0 || c.dflt_value !== null);
-    table = sound ? 'sound' : 'other columns';
+    // Nor a constraint an insert of an id may fail on (put there from outside): a unique index (the
+    // second write of a task would fail), a CHECK, a foreign key.
+    const unique = (handle.prepare(`PRAGMA index_list(${TASK_CHANGE_LOG_TABLE})`).all() as { unique: number }[]).some((i) => i.unique === 1);
+    const sql = handle.prepare('SELECT sql FROM sqlite_master WHERE name = ?').pluck().get(TASK_CHANGE_LOG_TABLE) as string | null;
+    const constrained = unique || /\b(CHECK|REFERENCES|UNIQUE)\b/i.test(sql ?? '');
+    table = !sound ? 'other columns' : constrained ? 'other constraints' : 'sound';
   } else if (type !== undefined) {
     table = 'a view';
   }
@@ -771,14 +788,14 @@ function readChangeLogState(handle: DatabaseType): ChangeLogState {
 function changeLogWork(state: ChangeLogState, on: boolean): string[] {
   // A trigger of this build's name is taken as this build's: by name, never by its text.
   const present = new Set(state.triggers.map((t) => t.name));
-  // Off: this build's triggers dropped, nothing made.
-  if (!on) return TASK_CHANGE_LOG_TRIGGERS.filter((name) => present.has(name)).map((name) => `DROP TRIGGER IF EXISTS "${name}"`);
+  // Off: this build's triggers and every older build's dropped, nothing made (a newer build's are its own).
+  if (!on) return state.triggers.filter((t) => t.version <= TASK_CHANGE_LOG_VERSION).map((t) => `DROP TRIGGER IF EXISTS "${t.name}"`);
   // A newer build's log: its own to keep; this build changes nothing, and makes nothing of its own.
   if (state.triggers.some((t) => t.version > TASK_CHANGE_LOG_VERSION)) return [];
   const work: string[] = [];
   for (const t of state.triggers) if (t.version < TASK_CHANGE_LOG_VERSION) work.push(`DROP TRIGGER IF EXISTS "${t.name}"`);
   if (state.table === 'a view') work.push(`DROP VIEW IF EXISTS ${TASK_CHANGE_LOG_TABLE}`);
-  else if (state.table === 'other columns') work.push(`DROP TABLE IF EXISTS ${TASK_CHANGE_LOG_TABLE}`);
+  else if (state.table === 'other columns' || state.table === 'other constraints') work.push(`DROP TABLE IF EXISTS ${TASK_CHANGE_LOG_TABLE}`);
   const want = taskChangeLogStatements();
   if (state.table !== 'sound') work.push(want.table);
   // The table made again drops the trigger on it (keep_newest): made again too (IF NOT EXISTS).
@@ -806,11 +823,15 @@ export function ensureTaskChangeLog(handle: DatabaseType, on: boolean = taskChan
       done = { state, work };
     })();
     const made = done as { state: ChangeLogState; work: string[] } | null;
-    // A file that had the log and lost part of it (a fresh file, or one an older build made, has none to mend).
-    if (made && made.work.length > 0 && (made.state.table !== 'missing' || made.state.triggers.length > 0)) {
-      log.task.warn(on ? 'task change log mended at open' : 'task change log triggers dropped at open (WALNUT_TASK_CHANGE_LOG=0)', {
-        table: made.state.table, triggers: made.state.triggers.map((t) => t.name),
+    if (!made || made.work.length === 0) return;
+    if (!on) {
+      // The switch holds for this process only: a process without it makes them again at its next open.
+      log.task.warn('task change log triggers dropped at open (WALNUT_TASK_CHANGE_LOG=0); a process without the setting makes them again at its open', {
+        dropped: made.state.triggers.filter((t) => t.version <= TASK_CHANGE_LOG_VERSION).map((t) => t.name),
       });
+    } else if (made.state.table !== 'missing' || made.state.triggers.length > 0) {
+      // A file that had the log and lost part of it (a fresh file, or one an older build made, has none to mend).
+      log.task.warn('task change log mended at open', { table: made.state.table, triggers: made.state.triggers.map((t) => t.name) });
     }
   } catch (err) {
     log.task.warn('task change log could not be made at open; left as it was (readers read every row while it is not whole)', { error: err instanceof Error ? err.message : String(err) });

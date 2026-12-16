@@ -5,11 +5,13 @@
  *  - a rollback to an older build: the file opens and writes as before, and the log stays bounded;
  *  - the triggers dropped: every task write lands and the server reads each (every row, the log
  *    not whole), and the next open makes them again;
- *  - the table broken from outside (dropped, a view or other columns in its place): every task write
- *    of every process fails, loudly, with an error naming task_row_changes, and changes nothing; the
- *    next open of this build mends it, and the writes land and log again;
- *  - two builds of other versions on one file never change each other's triggers;
- *  - WALNUT_TASK_CHANGE_LOG=0: an open drops this build's triggers and makes none;
+ *  - the table broken from outside (dropped, a view, other columns or a constraint in its place):
+ *    every task write of every process fails, loudly, with an error naming task_row_changes (or the
+ *    constraint), and changes nothing; the next open of this build mends it, and the writes land and
+ *    log again;
+ *  - two builds of other versions on one file never change each other's triggers, and a build reads
+ *    only its own version's log (with a later build's in the file, every row);
+ *  - WALNUT_TASK_CHANGE_LOG=0: an open drops this build's and lower versions' triggers and makes none;
  *  - a backup copy (db.backup: VACUUM INTO) opens with its triggers and goes on logging;
  *  - a host replica's open makes nothing.
  * An older build is a raw bun:sqlite connection. The CLI is a child process running this tree. Each
@@ -263,6 +265,34 @@ describe.each(BREAKS)('the change log with %s', (_name, breakIt, error) => {
   });
 });
 
+/** A constraint put on the log from outside, which an insert of an id may fail on: its columns are sound. */
+const CONSTRAINTS: [string, (db: RawDatabase) => void, RegExp][] = [
+  ['a unique index on its ids', (db) => { db.exec('CREATE UNIQUE INDEX task_row_changes_unique_id ON task_row_changes(id)'); }, /UNIQUE constraint failed: task_row_changes\.id/],
+  ['a CHECK on its ids', (db) => { db.exec('DROP TABLE task_row_changes; CREATE TABLE task_row_changes (seq INTEGER PRIMARY KEY, id TEXT CHECK (length(id) < 3))'); }, /CHECK constraint failed/],
+];
+
+describe.each(CONSTRAINTS)('the change log with %s', (_name, constrain, error) => {
+  it('a task write fails with the constraint\'s error and changes nothing; the next open of this build makes the table again, and the writes land and log', async () => {
+    const ids = await seed(3);
+    await serverStart();
+    olderBuild(constrain);
+    // A hook's raw UPDATE (an upsert or a REPLACE passes its conflict rule into the trigger's insert).
+    expect(() => hookConnection((db) => { db.prepare('UPDATE tasks SET title = ? WHERE id = ?').run('from a hook', ids[0]!); })).toThrow(error);
+    expect(olderBuild((db) => (db.query('SELECT title FROM tasks WHERE id = ?').get(ids[0]!) as { title: string }).title)).toBe('Task 0');
+
+    taskDb.closeDb();
+    tm._resetForTesting();
+    const warn = vi.spyOn(log.task, 'warn');
+    taskDb.getDb();
+    expect(schemaNames()).toEqual(HEALTHY);
+    expect(warn.mock.calls.filter((c) => c[0] === 'task change log mended at open').map((c) => (c[1] as { table: string }).table)).toEqual(['other constraints']);
+    hookConnection((db) => { db.prepare('UPDATE tasks SET title = ? WHERE id = ?').run('from a hook', ids[0]!); });
+    hookConnection((db) => { db.prepare('UPDATE tasks SET title = ? WHERE id = ?').run('the same row again', ids[0]!); });
+    expect((await tm.getTask(ids[0]!)).title).toBe('the same row again');
+    expect(olderBuild((db) => db.query('SELECT id FROM task_row_changes ORDER BY seq').all().map((r) => (r as { id: string }).id))).toEqual([ids[0], ids[0]]);
+  });
+});
+
 describe('a trigger on the log that is not the log\'s', () => {
   it('a failure it raises is thrown as it is, with nothing retried and nothing dropped (an open leaves a trigger of another name alone)', async () => {
     const ids = await seed(2);
@@ -291,19 +321,29 @@ describe('two builds of other versions on one file', () => {
   };
   const V2 = ['table:task_row_changes', 'trigger:task_row_changes_v2_delete', 'trigger:task_row_changes_v2_insert', 'trigger:task_row_changes_v2_keep_newest', 'trigger:task_row_changes_v2_update'];
 
-  it('this build\'s open with a later build\'s triggers in the file changes no schema and makes none of its own; its server reads changes from that log', async () => {
+  it('this build\'s open with a later build\'s triggers in the file changes no schema and makes none of its own; its server trusts only its own version\'s log and reads every row through the worker', async () => {
     const ids = await seed(3);
     taskDb.closeDb();
-    olderBuild(laterBuild);
+    // The later build logs its own way: an update's entry is not the row's id (a name says nothing of what a trigger does).
+    olderBuild((db) => {
+      laterBuild(db);
+      db.exec('DROP TRIGGER task_row_changes_v2_update');
+      db.exec("CREATE TRIGGER task_row_changes_v2_update AFTER UPDATE ON tasks BEGIN INSERT INTO task_row_changes (id) VALUES ('v2:' || NEW.id); END");
+    });
     const schema = schemaVersion();
 
     await serverStart();
     expect(schemaNames()).toEqual(V2);
     expect(schemaVersion()).toBe(schema);
+    const info = vi.spyOn(log.task, 'info');
     olderBuild((db) => { db.query('UPDATE tasks SET title = ? WHERE id = ?').run('by the later build', ids[1]!); });
     const before = tm._storeStatsForTesting();
     expect((await tm.getTask(ids[1]!)).title).toBe('by the later build');
-    expect(tm._storeStatsForTesting().catchUps - before.catchUps).toBe(1);
+    const after = tm._storeStatsForTesting();
+    expect({ catchUps: after.catchUps - before.catchUps, offThread: after.offThreadLoads - before.offThreadLoads, inPlace: after.inPlaceLoads - before.inPlaceLoads })
+      .toEqual({ catchUps: 0, offThread: 1, inPlace: 0 });
+    expect(info.mock.calls.filter((c) => c[0] === 'task store reloaded').map((c) => c[1]))
+      .toEqual([expect.objectContaining({ path: 'worker', why: 'a newer build\'s change log is in the file (this build trusts only its own)' })]);
   });
 
   it('this build\'s open drops a lower version\'s triggers (the unversioned ones made before versions) and makes its own', async () => {
@@ -341,11 +381,17 @@ describe('two builds of other versions on one file', () => {
 });
 
 describe('WALNUT_TASK_CHANGE_LOG=0', () => {
-  it('an open drops this build\'s triggers and makes none; task writes land, and the server reads every row', async () => {
+  it('an open drops this build\'s triggers and a lower version\'s, makes none, and says so; task writes land, and the server reads every row; a process without the setting makes them again', async () => {
     const ids = await seed(3);
+    taskDb.closeDb();
+    // A lower version's trigger left beside this build's (the unversioned set made before versions).
+    olderBuild((db) => { db.exec('CREATE TRIGGER task_row_changes_insert AFTER INSERT ON tasks BEGIN INSERT INTO task_row_changes (id) VALUES (NEW.id); END'); });
     process.env.WALNUT_TASK_CHANGE_LOG = '0';
+    const warn = vi.spyOn(log.task, 'warn');
     await serverStart();
     expect(schemaNames()).toEqual(['table:task_row_changes']);
+    expect(warn.mock.calls.filter((c) => String(c[0]).startsWith('task change log')).map((c) => [c[0], (c[1] as { dropped: string[] }).dropped.slice().sort()]))
+      .toEqual([['task change log triggers dropped at open (WALNUT_TASK_CHANGE_LOG=0); a process without the setting makes them again at its open', ['task_row_changes_insert', ...taskDb.TASK_CHANGE_LOG_TRIGGERS].sort()]]);
     await tm.updateTask(ids[0]!, { title: 'with the log off' });
     olderBuild((db) => { db.query('UPDATE tasks SET title = ? WHERE id = ?').run('another process', ids[1]!); });
     expect((await tm.getTask(ids[1]!)).title).toBe('another process');

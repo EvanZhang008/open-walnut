@@ -77,6 +77,130 @@ try {
 }
 `
 
+/**
+ * One row's digest: its values in order, each with its kind, through Bun's 64-bit xxHash, each
+ * value's hash the seed of the next. Rows whose values are the same (===, one by one) have the same
+ * digest; rows that differ have different ones but for a 64-bit collision. Strings are hashed as
+ * UTF-8, however the runtime holds them. Its source runs in the digest worker too (DIGEST_WORKER),
+ * so it uses nothing but its argument and Bun.
+ */
+export function rowDigest(values: ArrayLike<unknown>): bigint {
+  const xx = (globalThis as unknown as { Bun: { hash: { xxHash64: (data: string | Uint8Array, seed?: bigint) => bigint } } }).Bun.hash.xxHash64
+  let h = 0n
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i]
+    if (v === null || v === undefined) h = xx('z', h)
+    else if (typeof v === 'string') h = xx(v, xx('s', h))
+    else if (typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean') h = xx(typeof v + ':' + String(v), h)
+    else if (v instanceof Uint8Array) h = xx(v, xx('u', h))
+    else h = xx('o:' + String(v), h)
+  }
+  return h
+}
+
+/** The digests of a statement's rows (readRowDigestsOffThread): each row's key, and its digest at the same index. */
+export interface RowDigests {
+  keys: string[]
+  digests: BigUint64Array
+  /** What came to this thread: the keys' characters and the digests' bytes. */
+  bytes: number
+}
+
+const DIGEST_WORKER = String.raw`
+const { parentPort, workerData } = require('node:worker_threads')
+const rowDigest = ${rowDigest.toString()}
+let db
+try {
+  db = new Database(workerData.file, { readonly: true, create: false })
+  db.exec('PRAGMA busy_timeout = ' + workerData.busyTimeout)
+  db.exec('BEGIN')
+  const columns = workerData.columns
+  const values = new Array(columns.length)
+  const keys = []
+  const all = []
+  // Row by row: no row is kept, only its key and digest.
+  for (const row of db.query(workerData.sql).iterate(...(workerData.args || []))) {
+    for (let i = 0; i < columns.length; i++) { const v = row[columns[i]]; values[i] = v === undefined ? null : v }
+    keys.push(String(row[workerData.key]))
+    all.push(rowDigest(values))
+  }
+  // Closed before the answer (as READ_WORKER): the parent ends the worker on it.
+  db.exec('COMMIT'); db.close(); db = null
+  // In parts: each part's digests move to the loop with no copy.
+  const chunk = workerData.chunkRows
+  for (let at = 0; at < keys.length; at += chunk) {
+    const part = BigUint64Array.from(all.slice(at, at + chunk))
+    parentPort.postMessage({ part: true, keys: keys.slice(at, at + chunk), digests: part }, [part.buffer])
+  }
+  parentPort.postMessage({ ok: true, count: keys.length })
+} catch (error) {
+  try { db && db.close() } catch {}
+  db = null
+  parentPort.postMessage({ ok: false, message: error && error.message ? error.message : String(error) })
+}
+`
+
+/**
+ * The digest (rowDigest) of each row of `sql`, over `columns` in that order (a column the row lacks
+ * counts as null), with the row's `key`, read on a worker thread from one snapshot of `db`'s file.
+ * Only the keys and the digests come to this thread (8 bytes a row and its key), never the rows: a
+ * caller that holds rows already finds which differ, and reads only those. `:memory:` is read in place.
+ */
+export function readRowDigestsOffThread(db: Database, query: { sql: string; key: string; columns: readonly string[]; args?: readonly unknown[] }, opts: { deadlineMs?: number; chunkRows?: number } = {}): Promise<RowDigests> {
+  const file = db.name
+  if (!file || file === ':memory:') {
+    return Promise.resolve().then(() => {
+      const keys: string[] = []
+      const all: bigint[] = []
+      const values = new Array<unknown>(query.columns.length)
+      for (const row of db.prepare(query.sql).all(...(query.args ?? [])) as Record<string, unknown>[]) {
+        for (let i = 0; i < query.columns.length; i++) { const v = row[query.columns[i]!]; values[i] = v === undefined ? null : v }
+        keys.push(String(row[query.key]))
+        all.push(rowDigest(values))
+      }
+      const digests = BigUint64Array.from(all)
+      return { keys, digests, bytes: keys.reduce((n, k) => n + k.length, 0) + digests.byteLength }
+    })
+  }
+  const chunkRows = opts.chunkRows && opts.chunkRows > 0 ? Math.floor(opts.chunkRows) : 2_000
+  const keys: string[] = []
+  const parts: BigUint64Array[] = []
+  let bytes = 0
+  return new Promise((resolve, reject) => {
+    const worker = sqliteWorker(DIGEST_WORKER, { workerData: { file, sql: query.sql, args: query.args ?? [], key: query.key, columns: query.columns, busyTimeout: 5_000, chunkRows } })
+    let settled = false
+    const deadlineMs = opts.deadlineMs ?? READ_OFF_THREAD_DEADLINE_MS
+    const timer = setAwakeTimeout(() => settle(new Error(`the database read did not finish in ${deadlineMs} ms`)), deadlineMs)
+    const settle = (err?: Error, result?: RowDigests): void => {
+      if (settled) return
+      settled = true
+      timer.clear()
+      void worker.terminate()
+      if (err) reject(err)
+      else resolve(result!)
+    }
+    worker.on('message', (m: { ok?: boolean; part?: true; keys?: string[]; digests?: BigUint64Array; count?: number; message?: string }) => {
+      if (m.part) {
+        if (m.keys && m.digests) {
+          for (const k of m.keys) { keys.push(k); bytes += k.length }
+          parts.push(m.digests)
+          bytes += m.digests.byteLength
+        }
+        return
+      }
+      if (!m.ok) return settle(new Error(m.message ?? 'the database read failed'))
+      const digests = new BigUint64Array(keys.length)
+      let at = 0
+      for (const part of parts) { digests.set(part, at); at += part.length }
+      // A short answer is never taken for the table: a row missing from it would read as gone.
+      if (at !== keys.length || keys.length !== m.count) return settle(new Error(`the database read lost rows on the way: ${m.count ?? '?'} rows sent, ${keys.length} keys and ${at} digests arrived`))
+      settle(undefined, { keys, digests, bytes })
+    })
+    worker.once('error', (err) => settle(err instanceof Error ? err : new Error(String(err))))
+    worker.once('exit', (code) => settle(new Error(`the database read worker exited with code ${code}`)))
+  })
+}
+
 /** The same read on this thread, in one transaction: a `:memory:` database, and a fallback's read here (readFallback). */
 export function readInPlace(db: Database, queries: readonly ReadQuery[], prelude: readonly string[] = []): ReadRows[] {
   for (const sql of prelude) db.exec(sql)
