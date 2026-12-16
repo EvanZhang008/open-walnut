@@ -74,9 +74,12 @@ export function withoutHeldLines(hidden: string, raw: string): string {
   let from = lines.length - 1;
   const last = lines.length - 1;
   for (const s of cardSpans(lines)) if (s.open || s.end === last) from = Math.min(from, s.start);
-  const about = aboutHeldAt(raw);
-  if (about) from = Math.min(from, lines.length - about.lines);
-  from = Math.min(from, aboutStart(lines, last));
+  if (raw.includes('<walnut-about')) {
+    const about = aboutHeldAt(raw, lines);
+    if (about) from = Math.min(from, lines.length - about.lines);
+    // A tag over several lines the open last line closes, outside code (in code nothing is hidden to hold).
+    if (outsideFence(lines.map(bare))[last]) from = Math.min(from, aboutStart(lines, last));
+  }
   const held = lines.slice(from).map((l) => l.trim()).filter(Boolean);
   const out = hidden.split('\n');
   let end = out.length;

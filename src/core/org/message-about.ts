@@ -77,27 +77,35 @@ export function aboutStart(lines: readonly string[], end: number): number {
 }
 
 /**
- * Read the tag off a message's text. Only within its last three non-blank lines; a tag written over
- * several lines is one of them, read and taken off as the one-line tag is (2026-12-15 review: it was
- * left in the reply as text).
+ * Read the tag off a message's text. Its ids come from the tag within its last three non-blank lines; a tag written
+ * over several lines is one of them, read and taken off as the one-line tag is (2026-12-15 review: it was left in
+ * the reply as text). The text loses every tag line outside a code fence, a second one or one higher up too
+ * (2026-12-16 review: one taken off per read left the next for a second strip, which took it and the report above
+ * it, so a line showed live and went at turn end).
  */
 export function readAboutTag(text: string | undefined): AboutRead {
   const src = text ?? '';
   if (!src.includes(`<${ABOUT_TAG_NAME}`)) return { text: src, ids: [], tagged: false };
   const lines = src.split('\n');
   const outside = outsideFence(lines);
+  const gone = new Set<number>();
+  let ids: string[] | null = null;
   let seen = 0;
-  for (let i = lines.length - 1; i >= 0 && seen < 3; i--) {
+  for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i]!.trim()) continue;
     seen++;
+    if (!lines[i]!.includes('>')) continue;
     const from = aboutStart(lines, i);
     const tag = from === i ? lines[i]! : lines.slice(from, i + 1).map((l) => l.trim()).join(' ');
     const m = outside.slice(from, i + 1).every(Boolean) ? ABOUT_LINE.exec(tag) : null;
     if (!m) continue;
-    const rest = [...lines.slice(0, from), ...lines.slice(i + 1)].join('\n').replace(/\s+$/, '');
-    return { text: rest, ids: aboutIds(m[1]!), tagged: true };
+    for (let k = from; k <= i; k++) gone.add(k);
+    if (ids === null && seen <= 3) ids = aboutIds(m[1]!);
+    i = from;
   }
-  return { text: src, ids: [], tagged: false };
+  if (!gone.size) return { text: src, ids: [], tagged: false };
+  const rest = lines.filter((_l, k) => !gone.has(k)).join('\n').replace(/\s+$/, '');
+  return { text: rest, ids: ids ?? [], tagged: ids !== null };
 }
 
 /**
@@ -106,7 +114,7 @@ export function readAboutTag(text: string | undefined): AboutRead {
  */
 export function stripAboutTag(text: string, streaming = false): string {
   const read = readAboutTag(text);
-  if (read.tagged) return read.text;
+  if (read.text !== text) return read.text;
   if (!streaming) return text;
   const held = aboutHeldAt(text);
   if (!held) return text;
@@ -120,9 +128,10 @@ export function stripAboutTag(text: string, streaming = false): string {
  * `from`: the index of the first character of that line; `lines`: how many lines, to the end, are held. Null for
  * none, and for a tag inside a fenced code block: that is code, drawn as it comes (2026-12-16 review: code lines
  * after one vanished and came back). The fold of hidden lines holds the same lines (lib/card-lines-out.ts
- * withoutHeldLines). Only the end is read, and the fences only when a tag is held (this runs on every delta).
+ * withoutHeldLines). Only the end is read, and the fences only when a tag is held (this runs on every delta);
+ * `lines`: the text split at its line breaks, when the caller has them.
  */
-export function aboutHeldAt(text: string): { from: number; lines: number } | null {
+export function aboutHeldAt(text: string, lines?: readonly string[]): { from: number; lines: number } | null {
   const cut = text.lastIndexOf('\n');
   const tail = text.slice(cut + 1).trim();
   const head = `<${ABOUT_TAG_NAME}`;
@@ -139,9 +148,9 @@ export function aboutHeldAt(text: string): { from: number; lines: number } | nul
     }
   }
   if (!held) return null;
-  const before = text.slice(0, held.from).split('\n');
-  const outside = outsideFence(text.split('\n'));
-  return outside[before.length - 1] ? held : null;
+  // The text's lines, split once (a caller that has them passes them): the held head is line `count - held.lines`.
+  const all = lines ?? text.split('\n');
+  return outsideFence(all)[all.length - held.lines] ? held : null;
 }
 
 /** The shape the fallback reads (a history row). */

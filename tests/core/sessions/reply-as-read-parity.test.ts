@@ -214,8 +214,9 @@ const bothWays = (m: Omit<Multi, 'lines'>): Multi[] => [{ ...m, lines: 'each' },
 const MULTI: Multi[] = [
   // The review's case A: read alone, the second block is "text that begins with a report", which stays.
   ...bothWays({ kind: 'words, then a block of only a status report', blocks: [{ text: 'Words one.' }, { text: REPORT }], reads: 'Words one.' }),
-  // The review's case B: the leader looks for the about line among the joined text's last three lines.
-  ...bothWays({ kind: 'an about line ends the first block, three lines follow in the second', blocks: [{ text: `Answer.\n${ABOUT}` }, { text: 'Line 1\nLine 2\nLine 3' }], reads: `Answer.\n${ABOUT}\nLine 1\nLine 2\nLine 3` }),
+  // The review's case B: the leader looks for the about line among the joined text's last three lines; one higher up
+  // names no tasks but leaves the text all the same (2026-12-16: every tasks line goes in one read).
+  ...bothWays({ kind: 'an about line ends the first block, three lines follow in the second', blocks: [{ text: `Answer.\n${ABOUT}` }, { text: 'Line 1\nLine 2\nLine 3' }], reads: 'Answer.\nLine 1\nLine 2\nLine 3' }),
   ...bothWays({ kind: 'an about line ends the first block, one line follows in the second', blocks: [{ text: `Answer.\n${ABOUT}` }, { text: 'Line 1' }], reads: 'Answer.\nLine 1', about: ABOUT_IDS }),
   // The review's case N: the words around a tool call are one row, above the call.
   ...bothWays({ kind: 'words, a tool call, words', blocks: [{ text: 'Before the call.' }, { command: 'ls marina' }, { text: `After the call.\n${END}` }], reads: 'Before the call.\nAfter the call.', tools: 1 }),

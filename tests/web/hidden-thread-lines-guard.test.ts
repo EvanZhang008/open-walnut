@@ -54,6 +54,7 @@ const NOT_A_FORM: Record<string, string> = {
   VERSION_TAG: 'an old version tag, cut off the start of a line: a mark of its own',
   STATUS_FIELD_LINE: 'the status report (isField): a mark, as before',
   FIELD_START: 'a field name still coming in: held back, never drawn',
+  ABOUT_ONLY_LINE: 'a tasks line, passed over when the strip walks up (every screen takes it off, message-about.ts): never a line it takes',
   BRIEF_FIELD: 'the Brief, a field of the status report',
   WALNUT_TAG_LINE: 'Walnut\'s own self-closing tags (the turn-end marker, the tasks line): folded as tags (hiddenRuns walnutTagOf, hidden-walnut-tags-guard); a wrapper among them is a form',
   TAG_SO_FAR: 'a tag still coming in: held back, never drawn',

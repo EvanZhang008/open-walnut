@@ -104,6 +104,13 @@ describe('finding 3: a tasks line written over several lines never reaches the f
     expect(savedFold(FINDING_3)).toBe('')
   })
 
+  it('a tasks line above the report is never in the fold, while written or once saved (review round 2)', () => {
+    const above = 'The beds are dug.\n<walnut-about tasks="mvm0n3bu-6910"/>\nFOR_USER_STATE: done\nFOR_USER_NOW: nothing\nFOR_USER_BRIEF: the beds'
+    expect(linesOf(liveFold(above))).not.toContain('<walnut-about tasks="mvm0n3bu-6910"/>')
+    walk(above)
+    walk('The beds are dug.\n<walnut-about tasks="mvm0n3bu-6910"/>\n\nth-1b2c3d4e5f60: done | the beds\nFOR_USER_STATE: done')
+  })
+
   it('character by character, alone and after a report', () => {
     walk(FINDING_3)
     walk('The beds are dug.\nFOR_USER_STATE: working\n<walnut-about\ntasks="mvm0n3bu-6910"\n/>')

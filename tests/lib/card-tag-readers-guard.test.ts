@@ -175,7 +175,6 @@ const NOT_A_READER: Record<string, string> = {
   'message-about.ts outsideFence': 'marks code fences',
   'message-about.ts aboutHeldAt': 'says where a tasks line still being written starts, shows none (stripAboutTag is the reader)',
   'message-about.ts aboutStart': 'says which line a tasks line ending on a line starts at, shows none',
-  'internal-lines.ts untilSettled': 'runs a strip\'s one pass until it settles: the pass it is given is the reader',
   'message-about.ts envelopeFromTask': 'reads an envelope of a user row',
   'message-about.ts sentToTasks': 'reads a tool call',
   'message-about.ts messageAbout': 'reads rows the history parse already stripped (part 2 covers its caller)',
@@ -290,6 +289,7 @@ describe('3. a place with its own pattern for the tasks line or the agent-ack li
     },
     'src/core/history-parse.ts': { how: 'asks only whether to read the tasks line, off rows already split (part 2)' },
     'src/core/sessions/session-request-notify.ts': { how: 'tells an ack-only turn apart; the words it quotes go through the envelope kit\'s clip' },
+    'src/lib/card-lines-out.ts': { how: 'asks only whether the reply as written may hold a tasks line to hold back from the developer\'s fold (withoutHeldLines)' },
   }
   const found = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)]
     .filter((f) => !MODULES.includes(f))
@@ -337,7 +337,7 @@ describe('4. the phone\'s twins drop the card line the same way', () => {
   it('the phone\'s strip of Walnut\'s lines runs the card strip before and after the report, as the server\'s does', () => {
     const src = read('ios-native/Walnut/Timeline/InternalLines.swift')
     expect(src).toContain('CardTagLines.strip(stripReport(CardTagLines.strip(text, streaming: streaming), streaming: streaming), streaming: streaming)')
-    expect(read('src/lib/internal-lines.ts')).toContain('(t) => stripCardTags(stripReportLines(stripCardTags(t, streaming), streaming, opts), streaming));')
+    expect(read('src/lib/internal-lines.ts')).toContain('return stripCardTags(stripReportLines(stripCardTags(text, streaming), streaming, opts), streaming);')
     // The marker's reader takes the card lines off before it looks for the marker, on both sides.
     expect(read('ios-native/Walnut/Timeline/TimelineTurnShape.swift')).toContain('MessageAboutTag.read(CardTagLines.strip(text)).text')
     expect(read('src/lib/turn-end-marker.ts')).toContain('readAboutTag(stripCardTags(text ?? \'\')).text')
@@ -524,7 +524,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
 
   /** Every call of the card line's reader outside card-tag.ts: file, function, what it is given first, and what that is. */
   const CALLS: Array<[string, string, string, string]> = [
-    ['src/lib/internal-lines.ts', 'stripCardTags', 't', 'the whole reply, or the text a pass before gave (untilSettled)'],
+    ['src/lib/internal-lines.ts', 'stripCardTags', 'text', 'the whole reply'],
     ['src/lib/internal-lines.ts', 'stripCardTags', 'stripReportLines', 'the whole reply, its report off'],
     ['src/lib/internal-lines.ts', 'stripCardTags', 'text', 'the whole reply (threadListView, experiment threads_list_hidden)'],
     ['src/lib/turn-end-marker.ts', 'stripCardTags', 'text', 'the whole reply'],

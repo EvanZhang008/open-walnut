@@ -1,0 +1,25 @@
+{
+  "about": "Web-only cases of the strip of Walnut's lines (src/lib/internal-lines.ts stripInternalLines, nothing passed), added with the one-pass idempotent strip (2026-12-16). Same shape as cases.json, which the iOS InternalLinesTests read; the phone task moves these into cases.json with its port (stage3/hidefix-port.md). Invented garden data.",
+  "cases": [
+    {
+      "label": "a thread block is not kept for a question in the report's field, which goes anyway",
+      "text": "Watered the beds. The hedge is cut.\n\nth-1b2c3d4e5f60: working | the beds\nFOR_USER_ASK: wire or wood?",
+      "shown": "Watered the beds. The hedge is cut."
+    },
+    {
+      "label": "a thread block is not kept for a path only in the report's field",
+      "text": "Watered the beds. The hedge is cut.\n\nth-1b2c3d4e5f60: working | the beds\nFOR_USER_NOW: /home/garden/plan.md",
+      "shown": "Watered the beds. The hedge is cut."
+    },
+    {
+      "label": "the Brief is the report's end before a block is looked for: the block above it goes",
+      "text": "Watered the beds. The hedge is cut.\n\nth-1b2c3d4e5f60: done | the beds\n\nFOR_USER_BRIEF: the beds\nAll good.",
+      "shown": "Watered the beds. The hedge is cut."
+    },
+    {
+      "label": "a rule between a field and a thread block below it is the report's: both go",
+      "text": "Watered the beds. The hedge is cut.\nFOR_USER_NEXT: mulch\n---\nth-1b2c3d4e5f60: working | the beds",
+      "shown": "Watered the beds. The hedge is cut."
+    }
+  ]
+}

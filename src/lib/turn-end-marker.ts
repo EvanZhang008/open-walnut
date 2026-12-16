@@ -25,7 +25,7 @@
 
 import { readAboutTag, stripAboutTag } from '../core/org/message-about.js';
 import { stripCardTags } from './card-tag.js';
-import { FENCE, INDENTED_CODE, stripInternalLines, untilSettled } from './internal-lines.js';
+import { FENCE, INDENTED_CODE, stripInternalLines } from './internal-lines.js';
 // The web client reads the hidden lines of a reply through this module (@open-walnut/turn-end-marker).
 export { threadLineForm, type ThreadLineForm } from './internal-lines.js';
 export { hiddenLinesOf, replyPartsOf, type ReplyPart } from './reply-parts.js';
@@ -111,7 +111,14 @@ export function readTurnMarker(text: string | undefined): TurnMarker {
     else if (mark[0] === open[0] && mark.length >= open.length && !m[2].trim()) open = null;
   }
   if (open !== null) return { text: src, noAction: false };
-  return { text: lines.slice(0, last).join('\n').replace(/\s+$/, ''), noAction: true };
+  // A marker written twice at the end goes whole (2026-12-16 review: one per read left the next for a second strip).
+  let cut = last;
+  for (let k = last - 1; k >= 0; k--) {
+    if (!lines[k].trim()) continue;
+    if (!TAGS.includes(lines[k].trim()) || INDENTED_CODE.test(lines[k])) break;
+    cut = k;
+  }
+  return { text: lines.slice(0, cut).join('\n').replace(/\s+$/, ''), noAction: true };
 }
 
 /**
@@ -122,12 +129,6 @@ export function readTurnMarker(text: string | undefined): TurnMarker {
  * `piece.keptAsWords`: the text is a card's piece in cards mode (StripOptions listKeptAsWords).
  */
 export function stripTurnMarker(text: string, streaming = false, listHidden = false, piece: { keptAsWords?: boolean } = {}): string {
-  // A whole text is stripped until it settles (internal-lines.ts untilSettled): taking off the marker or the
-  // tasks line can leave a report or a thread block at the end that a next read would take off too.
-  return untilSettled(text, streaming, (t) => stripTurnMarkerOnce(t, streaming, listHidden, piece));
-}
-
-function stripTurnMarkerOnce(text: string, streaming: boolean, listHidden: boolean, piece: { keptAsWords?: boolean }): string {
   // Walnut's own lines (the status report, an old version tag) never print (internal-lines.ts),
   // and go first, as in the history parse: the tasks line of an Org chat (message-about.ts) is
   // read among the last lines, which a report after it would push out. The tasks line goes
